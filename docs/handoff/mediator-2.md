@@ -84,7 +84,29 @@ Start with one. Add a doer only for an independent ready leg, with the flag of t
 
     Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>; fourth: <id> (<date>) <why>; fifth: <id> (<date>) <why>
 
-A sixth cannot write. Doers here and on other hosts count together. The first can still work from a legacy page. Each other one requires a reason on that line that no earlier one has. Each works on a separate branch. A stop frees its place without moving another doer, and prints the line for those left. The sibling trees use -d2 to -d5 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
+A sixth cannot write. Doers here and on other hosts count together. The first can still work from a legacy page. Each other one requires a reason on that line that no earlier one has. Each works on a separate branch. A stop frees its place without moving another doer, and prints the line for those left. The sibling trees use -d2 to -d5 with the same ownership, cleanliness and merge checks. A lead on another host starts as many there from slice crew-far on (next part). This supersedes the earlier two-doer limit.
+
+## Places of the doers (12-25, leg crew, slice crew-far; not installed)
+
+Each doer holds a place that Mission gave it (docs/research/mediator-2/crew.md; model tla/crew.tla.ts). A mission whose lead runs on a
+linked host now has doers two to five there, each in a worktree of its own on that host. The first start of the new command writes
+`.<slug>.crew` beside the ledger; an older command does not read it.
+
+Before a way back to the older command: stop doers 2 to 5 on linked hosts with the new command. The older one knows only one doer
+there: it would leave the others and their worktrees with nobody to stop them. The file may stay. When the new command is back, a doer
+that the older one started has no place yet and cannot write from a linked host: the next `doer start` or `doer stop` of its mission
+takes it in, while there is room under five.
+
+`doer start` and `doer stop` are now one code (src/mission/doer-cmds.ts) for the lead's mission tool and for the command: the plugin's
+core checks who asks and hands them over. Before, a lost reply at home had two outcomes, by who had asked.
+
+Output that is new, none of the old lines changed: `doer start --second` to `--fifth` work on a linked host (they were refused); `doer stop
+--id` of a start that was not finished says the place is free; new refusals name an unfinished start, a host that did not answer, a
+lost places file, and a write by an agent with no place.
+
+Left on purpose, both low (review of 65710e2e): `mission` from an agent's shell with `PASEO_AGENT_ID` set reaches `doer start` and
+`stop` as if it were the mission tool (server/core/cli.ts `tool:`), as it did before this slice; and the terminal of a host gives a line
+with a bare carriage return in it ("a\rb") back as its first part (server/term-run.ts), with the line count unchanged.
 
 ## First doer with a new mission (doer-reconcile, v1)
 

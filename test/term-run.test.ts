@@ -13,7 +13,7 @@ const bin = mkdtempSync(join(tmpdir(), "term-run-bin-")), noBin = mkdtempSync(jo
 writeFileSync(join(bin, "stty"), "#!/bin/sh\nexit 0\n"); chmodSync(join(bin, "stty"), 0o755);
 writeFileSync(join(noBin, "stty"), "#!/bin/sh\nexit 1\n"); chmodSync(join(noBin, "stty"), 0o755);
 
-function fakeHost(o: { drop?: boolean; dieAfterReady?: boolean; noStty?: boolean } = {}) {
+function fakeHost(o: { drop?: boolean; dieAfterReady?: boolean; noStty?: boolean; lose?: string } = {}) {
   const procs = new Map<string, ReturnType<typeof spawn>>(), typed: string[] = [], killed: string[] = [];
   let n = 0;
   const rc = {
@@ -24,7 +24,7 @@ function fakeHost(o: { drop?: boolean; dieAfterReady?: boolean; noStty?: boolean
     },
     observeTerminal: (id: string, cb: (e: unknown) => void) => {
       const p = procs.get(id)!;
-      const on = (b: Buffer) => { cb({ type: "output", data: new Uint8Array(b) }); if (o.dieAfterReady && b.toString().includes("-ready")) p.kill("SIGKILL"); };
+      const on = (b: Buffer) => { cb({ type: "output", data: new Uint8Array(o.lose === undefined ? b : Buffer.from(b.toString().split("\n").filter((l) => !l.endsWith(o.lose!)).join("\n"))) }); if (o.dieAfterReady && b.toString().includes("-ready")) p.kill("SIGKILL"); };
       p.stdout!.on("data", on); p.stderr!.on("data", on);
       let upd: ((m: unknown) => void) | undefined;
       p.on("close", () => upd?.({ type: "terminal_stream_exit", payload: {} }));
@@ -52,6 +52,14 @@ describe("term run", () => {
     // no typed line is longer than 76 characters and a CR
     expect(h.typed.join("").split("\r").every((l) => l.length <= 76 || l.startsWith("mission-term-"))).toBe(true);
     expect(h.killed).toEqual(["t1"]);
+  });
+
+  test("an output line that is lost on the way is an error, not a shorter answer; empty lines count and are dropped", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "term-run-")), script = "echo '## main'; echo; echo ' M notes.txt'";
+    const run = (h: ReturnType<typeof fakeHost>) => termRunOn(h.rc, { cwd: dir, workspaceId: "w", ms: 10_000 })(script, [], "");
+    expect(await run(fakeHost())).toEqual({ code: 0, out: "## main\n M notes.txt" });
+    // without the count it reads as a worktree with nothing in it
+    await expect(run(fakeHost({ lose: " M notes.txt" }))).rejects.toThrow("2 of the 3 lines of its output came");
   });
 
   test("a file it writes under umask 077 is 0600; the scratch folder goes", async () => {

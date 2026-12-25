@@ -1,6 +1,7 @@
 import { cameHome, farLines, HERE } from "../../shared/far-lead.ts";
 import { homeLaunch, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
+import { crewBook } from "../../shared/crew.ts";
 import { noMail } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
@@ -1461,7 +1462,7 @@ export const cmdRetire = operation({
     const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open();
     // a first doer that is still asked for ends with its lead: no launch of it runs beside this, and its record is written
     // only under the lock; a lead launch that nobody can speak for is settled there too
-    const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), mine = asked.there() || launch.pending() ? await d.lock.run({ input: m }) : null;
+    const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), crew = crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }), mine = asked.there() || launch.pending() || crew.there() ? await d.lock.run({ input: m }) : null;
     try {
     // before the leads are read, and before an archive makes one invisible: a late registration may be in that list
     const at = await launch.settle(P);
@@ -1516,6 +1517,7 @@ export const cmdRetire = operation({
       h.say(t.table(TABLES.ARCHIVE, { agentId: x.id, status: "archived", archivedAt: at }));
       went.push(x.id);
     }
+    crew.end();
     if (mine !== null) asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
     // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
     const termsEnded = await d.endOwned.run({ input: { P, owner: `${m.p}/${m.s}` } });

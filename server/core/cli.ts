@@ -55,6 +55,11 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     w: (text) => { stdout += text + "\n"; deps.onOut?.(text + "\n"); },
     e: (text) => { stderr += text + "\n"; deps.onErr?.(text + "\n"); },
     check: deps.check, paseo: async () => (port ??= remember(await connect(deps.paseo))),
+    app: async (argv) => {
+      const { runOnApp } = await import("../send-app.ts"), r = await runOnApp(argv, { ...deps, cfg: c.cfg }, { tool: c.agentId !== "" });
+      stdout += r.stdout; stderr += r.stderr;
+      return r.code;
+    },
   };
   try {
     // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused

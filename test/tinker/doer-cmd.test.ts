@@ -69,7 +69,7 @@ const fake = (): PaseoPort => ({
   },
   send: async () => ({}),
   updateAgent: async (id, ch) => { log.push(`update ${id} ${JSON.stringify(ch)}`); },
-  setAgentMetadata: async (id, md) => { log.push(`tag ${id} ${JSON.stringify(md)}`); },
+  setAgentMetadata: async (id, md) => { log.push(`tag ${id} ${JSON.stringify(md)}`); for (const a of agents) if (a.id === id) a.metadata = md; },
   archiveAgent: async (id) => { log.push(`archive ${id}`); const a = agents.find((x) => x.id === id); if (a) a.status = "archived"; return "2026-12-22T01:00:00Z"; },
   ...(canCancel ? { cancelAgent: async (id: string) => { log.push(`cancel ${id}`); } } : {}),
   ...(canSet ? { setAgent: async (id: string, ch: object) => { log.push(`set ${id} ${JSON.stringify(ch)}`); } } : {}),
@@ -193,7 +193,7 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
   expect(one.calls[0]).toContain("Never mark a leg done or use mission send");
   expect(one.calls).toEqual([
     'run ws-one claude/claude-opus-5-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} ' + DOER_ROLE + 'build the app, from the page',
-    'tag one-1doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one"}}',
+    'tag one-1doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one","place":true}}',
   ]);
   for (const bad of ["  ", "<why>", "x", "123"]) await said("one-lead", ["doer", "start", "proj/one", "more", "--second", bad], "give the reason of the second: mission doer start proj/one \"<brief>\" --second \"<why>\"");
   await said("one-lead", ["doer", "start", "proj/one", "more"], "proj/one has a doer (one-1do): stop it first: mission doer stop proj/one, or start a second with --second \"<why>\"");
@@ -221,7 +221,7 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
     `Put on the page: Doer: one-1doer-aaaa (2026-12-22); second: one-2doer-aaaa (${day}) the phone app is its own leg`]);
   expect(two.calls).toEqual([`worktree ${join(dir, "one-wt")} one-br-d2 from refs/heads/one-br fresh`, 'meta ws-one-br-d2 {"doerTree":{"key":"proj/one","branch":"one-br-d2"}}', "title ws-one-br-d2 d2: proj/one",
     'run ws-one-br-d2 review/gpt-5 auto-review medium d: proj/one {"project":"proj","mission":"one","role":"doer"} ' + DOER_ROLE + 'the phone app',
-    'tag one-2doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one-br-d2"}}']);
+    'tag one-2doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one-br-d2","place":true}}']);
   expect(git(join(dir, "one-br-d2"), "rev-parse", "--abbrev-ref", "HEAD").trim()).toBe("one-br-d2");
   expect(lines("one").at(-2)?.text).toBe(`doer worktree: ${join(dir, "one-br-d2")} on one-br-d2 for one-2doer-aaaa`);
   for (const flags of [["--second", "wrong slot"], ["--third", "<why>"], ["--second", "app", "--third", "docs"], ["--third"], []]) {
@@ -540,7 +540,29 @@ test("a doer at rest (Paseo says closed: its turn ended) is still there until it
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "proj/one has no live doer");
 });
 
-test("doer host: a far mission (doer-far): the mission command starts its doer on the lead's host, in its workspace there, as a child of that lead, on its provider; one doer; set and stop find it", async () => {
+test("the places of the doers at home (crew-far): both cores keep the file, refuse a start when it is lost and write it anew from the doers there", async () => {
+  const book = (s: string) => join(ledgers, "proj", `.${s}.crew`), places = (s: string) => JSON.parse(readFileSync(book(s), "utf8")).places.map((p: { agentId: string; state: string; serverId: string; dir: string }) => [back(p.agentId), p.state, p.serverId, p.dir.replace(`/${s}-br`, "/one-br")]);
+  // the worktree an earlier test left on that branch
+  for (const s of ["one", "two"]) if (existsSync(join(dir, `${s}-br-d2`))) { git(proj, "worktree", "remove", "--force", join(dir, `${s}-br-d2`)); git(proj, "branch", "-D", `${s}-br-d2`); }
+  expect((await both("one-lead", ["doer", "start", "proj/one", "first"])).code).toBe(0);
+  expect((await both("one-lead", ["doer", "start", "proj/one", "docs", "--second", "the docs of the port"])).err).toBe("");
+  const was = places("one"), ids = agents.filter((a) => a.labels.mission === "one" && a.labels.role === "doer" && a.status !== "archived" && a.id !== "one-0stray").map((a) => a.id);
+  expect(was).toEqual([[ids[0], "live", "", ""], [ids[1], "live", "", join(dir, "one-br-d2")]]);
+  expect(places("two")).toEqual(was);
+  for (const lose of [(s: string) => rmSync(book(s)), (s: string) => writeFileSync(book(s), "[]")]) {
+    for (const s of ["one", "two"]) lose(s);
+    const at = log.length, a = await app(["doer", "start", "proj/one", "more", "--third", "tests"], "one-lead"), b = await core(["doer", "start", "proj/two", "more", "--third", "tests"], "two-lead");
+    expect(a.code).toBe(1);
+    expect(a.err).toContain(`written anew from its live doers (${ids.map((x) => x.slice(0, 7)).join(", ")}), which go on`);
+    expect({ ...b, err: back(b.err).replaceAll(".two.crew", ".one.crew") }).toEqual(a);
+    expect(log.length).toBe(at);
+    expect([places("one"), places("two")]).toEqual([was, was]);
+  }
+  for (const id of ids) expect((await both("one-lead", ["doer", "stop", "proj/one", "--id", id.slice(0, 7)])).err).toBe("");
+  expect([places("one"), places("two")]).toEqual([[], []]);
+});
+
+test("doer host: a far mission (doer-far): the mission command starts its doer on the lead's host, in its workspace there, as a child of that lead, on its provider; set and stop find it", async () => {
   const day = new Date().toISOString().slice(0, 10);
   // the far lead as its host lists it: on that host's account, in the workspace hostStart made there
   const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1", workspaceId: "ws-far" };
@@ -580,14 +602,13 @@ test("doer host: a far mission (doer-far): the mission command starts its doer o
     expect(s).toEqual({ code: 0, err: "", out: `doer one-21doer-aaaa of proj/one: model claude/claude-far-1, effort high, mode auto\nPut on the page: Doer: one-21doer-aaaa (${day})\nHear each turn end: subscribe with Paseo's subscribe_agent (agentId one-21doer-aaaa).\n` });
     expect(log.slice(at)).toEqual([
       'run ws-far claude/claude-far-1 auto high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} ' + DOER_ROLE + 'build it',
-      'tag one-21doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"far-lead","workspace":"ws-far"}}',
+      'tag one-21doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"far-lead","workspace":"ws-far","place":true}}',
     ]);
     expect(onHost.get("one-21doer-aaaa")).toBe("far");
     // its birth tag goes to its host's daemon, not by the merged list (an agent not listed yet there would go home)
     expect(tagsOn).toEqual(["far one-21doer-aaaa doer"]);
     expect(decided("one").at(-1)).toBe("decided: doer one-21doer-aaaa start: model claude/claude-far-1, effort high, mode auto: by the lead");
-    // one doer on a far host: a second waits on a later leg; a first again is refused as at home
-    expect(await app1(["doer", "start", "proj/one", "more", "--second", "the phone app is its own leg"], { remote: true })).toEqual({ code: 1, out: "", err: "mission: a second doer of proj/one on host far waits on a later leg: go on with one doer\n" });
+    // a first again is refused as at home; a second there: crew-far.test.ts
     expect((await app1(["doer", "start", "proj/one", "more"], { remote: true })).err).toBe("mission: proj/one has a doer (one-21d): stop it first: mission doer stop proj/one, or start a second with --second \"<why>\"\n");
     // a start runs under the mission's start lock: one that another start holds is refused (the lock waits 5 s for a
     // send, so the holder holds it longer)
@@ -623,7 +644,7 @@ test("doer host: a far mission (doer-far): the mission command starts its doer o
     expect(byHuman.out.split("\n")[0]).toBe("doer one-22doer-aaaa of proj/one: model codex/gpt-5, effort high, mode auto-review");
     expect(log.slice(h)).toEqual([
       'run ws-srv codex/gpt-5 auto-review high d: proj/one {"project":"proj","mission":"one","role":"doer","paseo.parent-agent-id":"far-lead"} ' + DOER_ROLE + 'build it',
-      'tag one-22doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"","workspace":"ws-srv"}}',
+      'tag one-22doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"","workspace":"ws-srv","place":true}}',
     ]);
     // an agent here is not the far lead, even a lead's record of this mission left here: none of the four
     for (const [sub, rest2] of [["start", ["x"]], ["stop", []], ["set", ["--effort", "low"]], ["answer", ["allow", "ok"]]] as const) {

@@ -61,7 +61,7 @@ export const rulesLead = operation({
       "Run it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n" +
       "  start: the mission and the brief; for another independent ready leg, give the next free place (second, third, fourth or fifth) with its reason. Then subscribe to it with Paseo's subscribe_agent.\n" +
       "  stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With multiple doers, give id.\n" +
-      "Your lead on another host: mission_doer starts your doer on this host, as at home. One doer: no second one here yet.\n" +
+      "Your lead on another host: mission_doer starts your doers on this host, as at home: up to five, each after the first in its own worktree there.\n" +
       "Write its id on the page: Doer: <id> (<date>).\n" +
       "Start with one doer. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>. Go on with fourth: and fifth:.\n" +
       "mission refuses the writes of any doer past 5.\n" +

@@ -1,0 +1,156 @@
+// The places of a mission's doers (mission/mediator-2 crew): one file beside the ledger, .<slug>.crew, changed only under the
+// mission lock and by a whole-file rename. A place is written before anything is made for it, with the id its agent will have
+// and the key the daemon keeps that one creation by. So a second start, a lost reply or a crash goes on with the same place and
+// makes no second agent. No file: a mission from before it, and the rules of that time hold.
+import type { Creation, LaunchStore } from "./home-launch.ts";
+import { MAX_DOERS } from "./doer-slots.ts";
+import { noneMade } from "./home-launch.ts";
+
+/** taken: nothing is made yet. making: its worktree may be there. placed: its worktree is there. starting: its agent may be
+ *  there. live: its agent is there, also at rest. */
+export type PlaceState = "taken" | "making" | "placed" | "starting" | "live";
+/** request: the key of its creation. agentId: the id it will have, then the one it has. serverId: its host, "" for this
+ *  machine. branch, dir, workspaceId: its own worktree, "" for the mission's. how: "old" was there before the file. */
+export interface Place { request: string; agentId: string; state: PlaceState; serverId: string; workspaceId: string; dir: string; branch: string; reason: string; how: "start" | "old"; by: string; at: string }
+export type Places = readonly Place[];
+
+/** What the birth tag of a doer with a place says besides its mission: when its file is gone, this tells that there was one. */
+export const PLACED = { place: true } as const;
+/** An agent as a daemon lists it. */
+export interface Listed { id: string; workspaceId: string | null; createdAt: string; labels?: Record<string, string>; metadata?: Record<string, unknown> }
+const bornAs = (a: Listed): Record<string, unknown> => { const t = a.metadata?.mission; return t !== null && typeof t === "object" ? t as Record<string, unknown> : {}; };
+/** The agents that hold a doer's place of the mission: its live doers, and one that only its birth tag or the page's Doer: line
+ *  still names (who.ts lets both write). The oldest first. */
+export const holders = <A extends Listed>(all: readonly A[], live: readonly A[], key: string, named: readonly string[]): A[] =>
+  all.filter((a) => {
+    const l = a.labels ?? {}, other = (l.project !== undefined && l.mission !== undefined && `${l.project}/${l.mission}` !== key) || l.role === "lead" || l.role === "retired";
+    return live.some((x) => x.id === a.id) || (!other && ((bornAs(a).key === key && bornAs(a).role === "doer") || named.some((n) => n.length >= 7 && a.id.startsWith(n))));
+  })
+    .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+
+/** The place an agent holds. */
+export const placeOf = (all: Places, agentId: string): Place | undefined => all.find((p) => p.agentId === agentId);
+/** The place a start left unfinished; a next start goes on with it, so there is one at most. */
+export const openPlace = (all: Places): Place | undefined => all.find((p) => p.state !== "live");
+/** A new place, when there is room and no other is unfinished; else the places as they are. */
+export const take = (all: Places, p: Place, most: number): Places => (all.length >= most || openPlace(all) || placeOf(all, p.agentId) ? all : [...all, p]);
+export const change = (all: Places, request: string, x: Partial<Place>): Places => all.map((p) => (p.request === request ? { ...p, ...x } : p));
+export const leave = (all: Places, request: string): Places => all.filter((p) => p.request !== request);
+
+/** What the daemon says of a creation. none: surely no agent was made; over: it was made; runs: it is being made; unknown: the
+ *  daemon has no record of it, so it never came there. */
+export type Word = "none" | "over" | "runs" | "unknown";
+export const wordOf = (c: Creation | null | undefined): Word =>
+  !c ? "unknown" : noneMade(c) ? "none" : c.phase === "completed" || (c.phase === "failed" && !c.outcomeUnknown) ? "over" : "runs";
+
+/** A place after a look at its daemon. listed: the daemon lists its agent; the list was read after the word. */
+export function seen(p: Place, listed: boolean, word: Word): "live" | "free" | "open" | "again" {
+  if (listed) return "live";
+  // taken: nothing was made for it. live: its agent was archived
+  if (p.state === "live" || p.state === "taken") return "free";
+  if (p.state !== "starting") return "open";
+  // made and not listed: archived since. Refused by the daemon: it needs a new key
+  return word === "over" ? "free" : word === "none" ? "again" : "open";
+}
+
+/** "" when an agent of the mission may write by its place; else the line that refuses it. No file, or one that does not read:
+ *  the older rules say, so the doers there are go on with their work. */
+export const placeSays = (all: Places | "gone" | "bad", agentId: string, key: string): string => (typeof all === "string" || placeOf(all, agentId) ? ""
+  : `${key} gave agent ${agentId.slice(0, 7)} no place: it writes nothing here. Its doers: ${all.map((p) => p.agentId.slice(0, 7)).join(", ") || "none"}. Ask the lead`);
+
+const text = (x: unknown): x is string => typeof x === "string";
+const STATES: readonly string[] = ["taken", "making", "placed", "starting", "live"];
+const isPlace = (x: Place | null): boolean => x !== null && typeof x === "object" && [x.request, x.agentId].every((v) => text(v) && v !== "")
+  && STATES.includes(x.state) && [x.serverId, x.workspaceId, x.dir, x.branch, x.reason, x.how, x.by, x.at].every(text);
+
+/** The file of one mission. refuse: how a file that does not read ends the command. */
+export function crewBook(store: Pick<LaunchStore, "read" | "replace" | "remove">, dir: string, m: { p: string; s: string }, refuse: (line: string) => never) {
+  const key = `${m.p}/${m.s}`, file = `${dir}/${m.p}/.${m.s}.crew`;
+  /** gone: no file; bad: one that does not read. Neither says that no doer is there */
+  const look = (): Places | "gone" | "bad" => {
+    const raw = store.read(file);
+    if (raw === null) return "gone";
+    let r: { version?: unknown; mission?: unknown; places?: unknown } | null = null;
+    try { r = JSON.parse(raw); } catch { /* bad */ }
+    return r?.version !== 1 || r.mission !== key || !Array.isArray(r.places) || !r.places.every(isPlace) ? "bad" : r.places;
+  };
+  const read = (): Places => {
+    const all = look();
+    return all === "gone" ? [] : all === "bad" ? refuse(`the places of ${key} do not read (${file}): nothing starts now`) : all;
+  };
+  const save = (all: Places): Places => { store.replace(file, JSON.stringify({ version: 1, mission: key, places: all }) + "\n"); return all; };
+  return {
+    look, read, save, key, file,
+    /** a file that does not read, kept beside the new one */
+    aside: (): void => { const raw = store.read(file); if (raw !== null) store.replace(file + ".bad", raw); },
+    there: (): boolean => store.read(file) !== null,
+    change: (request: string, x: Partial<Place>): Places => save(change(read(), request, x)),
+    /** the place of a request, or of an agent, comes free */
+    leave(id: string): void { const all = read(), left = all.filter((p) => p.request !== id && p.agentId !== id); if (left.length < all.length) save(left); },
+    /** the mission is over: no places */
+    end: (): void => { if (store.read(file) !== null) store.remove(file); },
+  };
+}
+export type CrewBook = ReturnType<typeof crewBook>;
+
+const labelled = (a: Listed, role: string, key: string): boolean => a.labels?.role === role && `${a.labels.project}/${a.labels.mission}` === key;
+/** The leads of the mission that a daemon lists. */
+export const leadsIn = (all: readonly Listed[], key: string): string[] => all.filter((a) => labelled(a, "lead", key) && (bornAs(a).key ?? key) === key).map((a) => a.id);
+/** The places with the doers that an older command started while the file was there: the doer's labels and birth tag of the
+ *  mission, made by a lead of it, and no word of a place, as every start of this one has. While there is room. */
+export const older = (all: Places, at: string, has: readonly Listed[], key: string, leads: readonly string[]): Places => {
+  const theirs = (a: Listed): boolean => labelled(a, "doer", key) && bornAs(a).key === key && bornAs(a).role === "doer" && bornAs(a).place !== true
+    && [bornAs(a).by, a.labels?.["paseo.parent-agent-id"]].some((x) => typeof x === "string" && leads.includes(x));
+  return has.reduce<Places>((now, a) => (now.length < MAX_DOERS && !placeOf(now, a.id) && theirs(a) ? [...now, old(a, at)] : now), all);
+};
+
+/** The file is lost (it does not read, or it is gone and a live doer's birth tag says it had a place): written anew from the
+ *  holders the daemon lists and the worktrees the ledger names. The line that says so, for a start to refuse with; "" when
+ *  nothing is wrong. A start that was not finished is not in the new file: its doer, when it comes after all, has no
+ *  place. */
+export function mend(book: CrewBook, at: string, has: readonly Listed[], trees: ReadonlyMap<string, { br: string; id: string }>, leads: readonly string[] = []): string {
+  const now = book.look();
+  if (typeof now !== "string") { const all = older(now, at, has, book.key, leads); if (all !== now) book.save(all); return ""; }
+  if (now !== "bad" && !has.some((a) => bornAs(a).place === true)) return "";
+  if (now === "bad") book.aside();
+  book.save(has.map((a) => {
+    const t = [...trees].find(([, x]) => x.id === a.id);
+    return { ...old(a, at), dir: t?.[0] ?? "", branch: t?.[1].br ?? "" };
+  }));
+  const who = has.map((a) => a.id.slice(0, 7)).join(", ");
+  return `the places of ${book.key} ${now === "bad" ? `did not read (kept as ${book.file}.bad)` : `were gone (${book.file})`}: written anew from its live doers (${who || "none"}), which go on. A start that was not finished is no longer known`;
+}
+
+/** The places after a look at their daemon. at: the host the mission's doers are on; a place on another host is from before the
+ *  lead moved: its doer went by the old lead's token. has: the holders the daemon lists, read after the words. came: the places
+ *  whose agent came though no start said so; busy: the unfinished one is being made now. An agent the file does not name gets no
+ *  place here, not even a free one: it came after its place was given back, or Mission did not start it. gone: the places
+ *  that came free with a worktree there: the ledger may not name it yet. */
+export function looked(before: Places, at: string, has: readonly Listed[], word: (p: Place) => Word, fresh: () => string): { all: Places; came: Place[]; gone: Place[]; busy: boolean } {
+  let all = before, busy = false;
+  const came: Place[] = [], gone: Place[] = [];
+  for (const p of before) {
+    const says = word(p), now = p.serverId !== at ? "free" : seen(p, has.some((a) => a.id === p.agentId), says);
+    if (now === "free") { all = leave(all, p.request); if (p.serverId === at && p.dir !== "") gone.push(p); }
+    else if (now === "again") all = change(all, p.request, { request: fresh(), agentId: fresh(), state: p.dir === "" ? "taken" : "placed" });
+    else if (now === "live" && p.state !== "live") { all = change(all, p.request, { state: "live" }); came.push(p); }
+    else if (now === "open" && says === "runs") busy = true;
+  }
+  return { all, came, gone, busy };
+}
+
+/** What a start finds: the unfinished place, those that came, and those that came free. Throws when the daemon does not say what became of a creation. */
+export async function settle(book: CrewBook, at: string, has: readonly Listed[], ask: (p: Place) => Promise<Creation | null | undefined>, relist: () => Promise<readonly Listed[]>, leads: readonly string[] = []): Promise<{ open: Place | undefined; came: Place[]; gone: Place[]; busy: boolean }> {
+  const before = book.read(), words = new Map<string, Word>();
+  for (const p of before) if (p.state === "starting" && p.serverId === at && !has.some((a) => a.id === p.agentId)) words.set(p.request, wordOf(await ask(p)));
+  const list = words.size > 0 ? await relist() : has, { all: left, came, gone, busy } = looked(before, at, list, (p) => words.get(p.request) ?? "unknown", () => crypto.randomUUID());
+  // no file: a mission from before it. Its first start takes in all its doers (base), also those with no birth tag
+  const all = book.there() ? older(left, at, list, book.key, leads) : left;
+  if (JSON.stringify(all) !== JSON.stringify(before)) book.save(all);
+  return { open: openPlace(all), came, gone, busy };
+}
+/** The places a first start of a mission from before the file begins with: its doers of that time; later the file's own. */
+export const base = (now: Places | "gone" | "bad", at: string, has: readonly Listed[]): Places => (typeof now === "string" ? has.map((a) => old(a, at)) : now);
+/** The place of a doer that was there before the file. */
+export const old = (a: { id: string; workspaceId: string | null; createdAt: string }, at: string): Place =>
+  ({ request: a.id, agentId: a.id, state: "live", serverId: at, workspaceId: a.workspaceId ?? "", dir: "", branch: "", reason: "", how: "old", by: "", at: a.createdAt });

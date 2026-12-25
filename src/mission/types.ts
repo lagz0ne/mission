@@ -281,6 +281,8 @@ export interface PaseoPort {
   /** answers an open permission prompt of the agent (Paseo's respondToPermission): allow, or deny with the why; only a
    *  port on a daemon has it (mission doer answer) */
   answerAgent?(agentId: string, requestId: string, answer: { allow: boolean; why: string }): Promise<void>;
+  /** whether this daemon makes an agent only once for a key, under an id the caller chose (RunRequest birth) */
+  startsOnce?(): Promise<boolean>;
   createWorkspace(dir: string, title: string, metadata: Record<string, unknown>): Promise<string>;
   setWorkspaceMetadata(id: string, metadata: Record<string, unknown>): Promise<void>;
   setWorkspaceTitle(id: string, title: string): Promise<void>;

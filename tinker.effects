@@ -119,8 +119,12 @@ doer.allowSays value writes{}
 doer.answer value writes{}
 doer.answerSays value writes{}
 doer.args value writes{}
+doer.came value writes{}
+doer.crew value writes{}
 doer.decided value writes{}
 doer.farGone value writes{}
+doer.farMission value writes{}
+doer.farPlace value writes{}
 doer.first value writes{}
 doer.firstMove value writes{}
 doer.gitTrees value writes{}
@@ -128,6 +132,8 @@ doer.inside value writes{}
 doer.live value writes{}
 doer.pick value writes{}
 doer.pickAsk value writes{}
+doer.placeBack value writes{}
+doer.placeEnd value writes{}
 doer.reads value writes{}
 doer.secondTree value writes{}
 doer.set value writes{}
@@ -139,6 +145,7 @@ doer.treeEnd value writes{}
 doer.treeFind value writes{}
 doer.treeKeep value writes{}
 doer.treeKey value writes{}
+doer.treeNamed value writes{}
 doer.treeUsers value writes{}
 doer.treeWhose value writes{}
 doer.trees value writes{}
@@ -227,6 +234,8 @@ pair.pageDoer value writes{}
 pair.pageText value writes{}
 rules.takeover value writes{}
 rules.text value writes{}
+site.here value writes{}
+site.on value writes{}
 telemetry.batch value writes{}
 telemetry.record value writes{}
 telemetry.ship value writes{}
