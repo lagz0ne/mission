@@ -65,3 +65,30 @@ export const siteOn = operation({
     };
   },
 });
+
+/** The commits that a worktree made itself, by the log git keeps of its HEAD: a commit, an amend, a pick, a merge, a rebase or a pull that was no
+ *  fast-forward. What it only checked out or moved to is not in there, whatever branch holds it. null: git cannot read that log. */
+export const madeCommits = operation({
+  label: "site.madeCommits",
+  run: async (_, { input: { on, dir } }: Operation.Ctx<{ on: Site; dir: string }>): Promise<ReadonlySet<string> | null> => {
+    const log = await on.git(dir, ["log", "-g", "--format=%H %gs", "HEAD", "--"]);
+    return log === null ? null : new Set(log.split("\n").flatMap((l) => {
+      const [, sha, what = ""] = /^([0-9a-f]{40,64}) (.*)$/.exec(l) ?? [];
+      // the subject of a commit can end in these words too: "rebase (pick): x: fast-forward", "cherry-pick: x: fast-forward"
+      const moved = /^(?:merge|pull)\b(?!.*\([a-z]+\): ).*: fast-forward$/i.test(what) || /^(?:cherry-pick|rebase)\b[^:]*: fast-forward$/.test(what)
+        || /^(?:rebase|pull)\b[^:]*(?:\((?:start|finish|abort|reset)\)| finished)/.test(what) || /^am --abort\b/.test(what);
+      return sha !== undefined && !moved && /^(?:commit|am|revert|cherry-pick|merge|rebase|pull)\b/.test(what) ? [sha] : [];
+    }));
+  },
+});
+
+/** How many commits a revision has that no other branch has, here or on a remote: a reviewer's own, on its branch br. head: its folder's
+ *  HEAD has them too, so they are not lost. remote: false for a branch it did not get from Mission, whose copy on a remote is
+ *  another's. null: git does not know the revision. */
+export const ownCommits = operation({
+  label: "site.ownCommits",
+  run: async (_, { input: { on, dir, rev, br, head, remote } }: Operation.Ctx<{ on: Site; dir: string; rev: string; br: string; head?: boolean; remote?: boolean }>): Promise<number | null> => {
+    const said = await on.git(dir, ["rev-list", "--count", rev, "--not", ...(br === "" ? [] : [`--exclude=${br}`]), "--branches", ...(br === "" || remote === false ? [] : [`--exclude=*/${br}`]), "--remotes", ...(head === true ? ["HEAD"] : [])]);
+    return said === null || !/^\d+$/.test(said.trim()) ? null : Number(said.trim());
+  },
+});

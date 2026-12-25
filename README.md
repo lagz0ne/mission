@@ -80,6 +80,10 @@ or later and npm.
    A limit of one model ("You've reached your Fable limit for this week") holds only for agents on that model. They move to
    another account, or wait and are told to go on after the reset; agents on other models stay and notice nothing. No new agent
    of Mission starts on that model there before the reset. A model's weekly window in Paseo's usage reading counts the same way.
+
+   What a mission's reviewer runs on (`mission doer start <mission> "<brief>" --reviewer`) is
+   `"reviewer": { "model": "<provider>/<model>", "effort": "<effort>", "mode": "<mode>" }`. There is no default: without that word the start
+   asks for `--model`.
 3. **Check.** The doctor and the status must run (there is no mission yet). The doctor checks the dependencies first:
    each one missing (a tool, the config file, a project folder, the daemon) is one `MISSING` line with its fix, and it
    exits 2.
@@ -178,7 +182,7 @@ made at the container's next start. An install that is killed in the middle goes
 reboot too, where the user's systemd starts at boot (`loginctl enable-linger`). With no systemd, run `resume` then.
 
 On Mission's daemon a lead started by `mission start` or `new` gets its rules as its system prompt, and the
-`mission mcp` server in its session (tools road, leg, open, log, close, note, pin, rules, send, doer, term, terms). A
+`mission mcp` server in its session (tools road, leg, open, log, close, note, pin, rules, send, doer, verdict, term, terms). A
 harness Paseo drives with no system prompt (the ACP ones) still gets the rules in its first prompt. `mission adopt`
 gives neither yet: the lead runs `mission rules`. Other machines are hosts of Mission's daemon, as Paseo's hosts
 are (`scripts/hosts-smoke.ts` shows it). `mission start <mission> --host <label>` starts its lead on one, by its Paseo

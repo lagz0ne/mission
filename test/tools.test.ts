@@ -59,7 +59,8 @@ test("there is a tool for each command, and no other", () => {
   // lead (lead release) is the human's alone, at a terminal (launch-guards, 12-24)
   const NO_TOOL = ["claim", "free", "who", "worktree", "lead"];
   // inbox is the app's alone (src/mission/inbox.ts), with its tool so a lead reads it without its shell (roles-build.3)
-  const APP_ONLY = ["inbox", "note"];
+  // so is the reviewer's verdict (src/mission/verdict.ts)
+  const APP_ONLY = ["inbox", "note", "verdict"];
   expect(TOOLS.map((t) => t.command).sort()).toEqual([...Object.keys(COMMANDS).filter((k) => !NO_TOOL.includes(k)), ...APP_ONLY].sort());
   for (const t of TOOLS) { expect(t.name).toMatch(/^[a-z][a-z0-9_]{0,63}$/); expect(t.description.length).toBeGreaterThan(20); }
 });

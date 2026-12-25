@@ -139,6 +139,23 @@ per agent. The mission_doer tool takes `adopt` and `close`. To free a place on a
 A way back to an older command: it does not read `.<slug>.strays`; an adopted doer is to it a doer by its label and birth tag, but it
 counts it from its birth: when that is before the first doer's, the page's Doer: line has to be put in the order of birth.
 
+Slice crew-review (12-25, not installed; crew.md "The reviewer" has the rules and the limits). One reviewer for each mission:
+`mission doer start <key> "<brief>" --reviewer` (the mission_doer tool takes `reviewer`), and `mission verdict <key> <leg> pass|return <sha> "<why>"`
+(new tool mission_verdict). New output: the line `reviewer: <id>, <host>` in `mission status` and `mission road`, only when there is one. The
+install must put the `reviewer` word in the config, or a start of one is refused: the human's rule for reviews is Fable 5.2, high, auto. In the
+new tool changes the kit that a linked host's plugin is checked by (server/managed-peer.ts expectedKit): a managed host needs the same build in
+the same step, or its link is refused as incompatible. In the
+plugin each `mission doer` command now runs in the app (src/mission/doer-cmds.ts); the core only reads the words. A way back to an older command: it
+does not read `.<slug>.reviewer`, and its status shows no reviewer; stop the reviewer before it.
+
+The install of crew-review is one step: the controller, the plugin, the command and each linked host together. An older command or controller
+beside the new one takes the reviewer for an agent with no place or for a doer: its look lists it as not registered, its `doer adopt` makes it
+a doer that can take a leg, its `doer close` archives it and leaves its place, and its `retire` leaves it alive. Before a way back: stop each
+reviewer with the new command (`mission doer stop <key> --id <id>`), then go back. The human's word on the review of 13e10dfe (12-25, through the
+lead): its three findings are fixed, none is left as a limit: a place file that does not read gives no verdict; a commit that the reviewer's
+own worktree made gets none, whatever branch has it; an agent's shell gives none. The usage line of `mission doer` names `--reviewer` once,
+for start and adopt.
+
 ## Accounts in the daemon's config (12-25, leg keep-accounts; not installed)
 
 Until now each `mission daemon start`, also one with the daemon running, wrote the home's config.json anew from the live Paseo's. The
@@ -159,8 +176,8 @@ install of `087b5c89` so dropped two accounts that the app had added in the runn
   daemon writes, an older version's too. An older one does not write it into `.carried-accounts`, so after it the last carry counts as
   not known. What the running daemon writes into config.json changes neither file, so it does not matter to this test. What the test
   does not see: an older version's `daemon start` while the daemon runs (it writes the config and no hash). The way back script does just
-  that, so it removes `.carried-accounts` first. That older start also drops the accounts that were added here, as on 12-25: write their
-  names down before a way back, and put them back after it.
+  that, so it removes `.carried-accounts` first. That older start also drops the accounts that were added here, as on 12-25: the way
+  back script copies them before it and puts them back after it through the running daemon, and says so when that did not work.
 - A pid file is there and Paseo cannot say whether the daemon runs: refused before anything is written. The daemon ended between that
   look and the start: it started on the config as it was, and a line says that nothing was carried.
 

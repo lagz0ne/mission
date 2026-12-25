@@ -387,7 +387,7 @@ const LINK_MS = 8000;
  *  ends a route's handshake itself (the first word over an open route takes little). */
 const ALONE_MS = 20_000;
 /** The commands about one mission, whose host they need: every other one reads over all hosts. */
-const ONE_HOST = ["send", "start", "new", "migrate", "retire", "doer"];
+const ONE_HOST = ["send", "start", "new", "migrate", "retire", "doer", "verdict"];
 
 export function placementHosts(cfg: Pick<Config, "lead" | "place">, argv: readonly string[], hosts: readonly { serverId: string; projects: Record<string, string> }[]): string[] {
   if (cfg.place === "home" || !["start", "new"].includes(argv[0] ?? "") || argv.includes("--host")) return [];

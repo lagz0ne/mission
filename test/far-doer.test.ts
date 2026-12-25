@@ -48,6 +48,7 @@ beforeAll(async () => {
   // a doer that says another mission than its lead's token
   agent("doer-othr", { project: "proj", mission: "creative", role: "doer", "paseo.parent-agent-id": "lead-perf" });
   agent("doer-arch", { project: "proj", mission: "perf", role: "doer", "paseo.parent-agent-id": "lead-perf" }, { archivedAt: "2026-12-01T00:00:00Z", lastStatus: "closed" });
+  agent("revw-perf", { project: "proj", mission: "perf", role: "reviewer", "paseo.parent-agent-id": "lead-perf" });
   agent("work-perf", { project: "proj", mission: "perf", role: "worker", "paseo.parent-agent-id": "lead-perf" });
 });
 afterAll(async () => { await srv.close(); await (await scope).close(); rmSync(dir, { recursive: true, force: true }); });
@@ -82,6 +83,20 @@ test("far: a doer does not send, term or terms; nothing runs", async () => {
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("a doer does not");
   }
+  expect(ran).toEqual([]);
+});
+
+test("far: the reviewer goes to home as itself, with its verdict and its reads; home knows it by its place", async () => {
+  for (const [who, w] of [["revw-perf", ["verdict", "proj/perf", "build", "pass", "abc1234", "the tests hold"]], ["revw-perf", ["road", "proj/perf"]], ["doer-perf", ["verdict", "proj/perf", "build", "pass", "abc1234", "the tests hold"]]] as const) {
+    ran.length = 0;
+    const r = await shim([...w], { PASEO_AGENT_ID: who });
+    expect({ w, code: r.code, err: r.err }).toEqual({ w, code: 0, err: "" });
+    // the reviewer's label there goes with it; a doer has no such word
+    expect(ran).toMatchObject([{ argv: w, env: { PASEO_AGENT_ID: "lead-perf", MISSION_FAR_DOER: who, MISSION_FAR_ROLE: who === "revw-perf" ? "reviewer" : "" } }]);
+  }
+  ran.length = 0;
+  expect((await shim(["verdict", "proj/perf", "build", "pass"], { PASEO_AGENT_ID: "revw-perf" })).code).not.toBe(0);
+  expect((await shim(["send", "proj/other", "hi"], { PASEO_AGENT_ID: "revw-perf" })).err).toContain("a doer does not");
   expect(ran).toEqual([]);
 });
 
@@ -198,6 +213,11 @@ test("home: a far doer's write is recorded with the doer as actor, only under it
   expect(byOf("far")).toEqual(["paseo-lead-fa@hostb", "paseo-lead-fa@hostb", "paseo-doer-fa@hostb"]);
   const shape = mission(["leg", "proj/far", "ship", "next", "the ship"], { ...far, MISSION_FAR_DOER: "doer-far1" });
   expect(shape.stderr).toBe("mission: a doer cannot move a leg to next of proj/far. Put it in your report to the lead.\n");
+  // the reviewer's word from its host only narrows more: no write is left, and with no doer word it says nothing
+  const n = byOf("far").length, reader = mission(["note", "proj/far", "test", "found: x"], { ...far, MISSION_FAR_DOER: "revw-far1", MISSION_FAR_ROLE: "reviewer" });
+  expect(reader.stderr).toStartWith("mission: the reviewer of proj/far writes only its verdict");
+  expect(byOf("far").length).toBe(n);
+  expect(mission(["note", "proj/far", "test", "found: x"], { ...far, MISSION_FAR_ROLE: "reviewer" }).status).toBe(0);
   // the doer word with no lead's token is nobody's
   const forged = mission(["leg", "proj/far", "x", "next", "x"], { ...far, PASEO_AGENT_ID: "someone", MISSION_FAR_DOER: "doer-far1" });
   expect(forged.status).not.toBe(0);

@@ -2,7 +2,7 @@
 // the command line takes, runs the same core, and gives back the same text.
 import { z } from "zod";
 import { type Deps, runCli } from "./core/cli.ts";
-import { ORDINALS, PLACES } from "../shared/doer-slots.ts";
+import { ORDINALS, PLACES, REVIEWER_SAYS } from "../shared/doer-slots.ts";
 import { runOnApp } from "./send-app.ts";
 
 export interface ToolSpec {
@@ -78,20 +78,23 @@ export const TOOLS: ToolSpec[] = [
   tool("doer", "Run your mission's doer (the lead's, inside the grants): start one with a brief (second, third, fourth or fifth, the next free place, gives the reason for an additional independent leg), stop it (each open stream of its legs gets a line first; it is revoked and archived), set its model, effort or mode, or answer its open permission prompt (answer allow or deny, why its reason; ask names the prompt when it has more). An agent that works for the mission without a place (mission status shows it as not registered): adopt it (id and why; it takes the next free place and keeps its session, folder and work; it is told nothing) or close it (id and why; its turn ends and it is archived, its files stay). In Claude auto or explicit auto-review, the lead decides tool prompts even for outside, unresolved, symlink or unverifiable remote paths. Keep ordinary safeguards for Codex auto and unknown providers in auto. A mode change, or a prompt for an irreversible step, is the human's: an ask leg. A mode above the doer cap (config doerModes) is the human's: an ask leg. Each writes a decided: line.",
     { mission: M, action: z.enum(["start", "stop", "set", "answer", "adopt", "close"]).describe("start, stop, set, answer, adopt or close"), brief: z.string().optional().describe("start: the doer's brief, from the page, in five parts"),
       model: z.string().optional().describe("start: <provider>/<model>; set: the model"), effort: z.string().optional().describe("The thinking option, such as high"), mode: z.string().optional().describe("The permission mode, inside the doer cap"),
-      ...Object.fromEntries(PLACES.map((x) => [x.label, z.string().optional().describe(x.says)])), id: z.string().optional().describe("stop, set, answer: which doer, when there is more than one (a start of its id); adopt, close: the agent with no place"),
+      ...Object.fromEntries(PLACES.map((x) => [x.label, z.string().optional().describe(x.says)])), reviewer: flag(REVIEWER_SAYS), id: z.string().optional().describe("stop, set, answer: which doer, when there is more than one (a start of its id); adopt, close: the agent with no place"),
       answer: z.enum(["allow", "deny"]).optional().describe("answer: allow or deny the prompt"), ask: z.string().optional().describe("answer: which prompt, when the doer has more (its whole id)"),
       why: z.string().optional().describe("Why, for the decided: line; left out: by the lead. answer: needed; a deny gives it to the doer. adopt, close: needed") },
     // an empty value is left out, as the stdio tool leaves it out (cmds/mcp.ts opt)
     // answer: its verdict and why go as words, not flags (mission doer answer <key> allow|deny "<why>"); so does the why of adopt and close
     (i) => [i.action, i.mission, ...(i.action === "start" ? [i.brief ?? ""] : i.action === "answer" ? [i.answer ?? "", i.why ?? ""] : i.action === "adopt" || i.action === "close" ? [i.why ?? ""] : []),
-      ...(i.action === "answer" ? ["id", "ask"] : i.action === "adopt" ? [...ORDINALS, "id"] : i.action === "close" ? ["id"] : ["model", "effort", "mode", ...ORDINALS, "id", "why"]).flatMap((k) => (typeof i[k] === "string" && i[k] !== "" ? [`--${k}`, i[k]] : []))]),
+      ...(i.action === "answer" ? ["id", "ask"] : i.action === "adopt" ? [...ORDINALS, "id"] : i.action === "close" ? ["id"] : ["model", "effort", "mode", ...ORDINALS, "id", "why"]).flatMap((k) => (typeof i[k] === "string" && i[k] !== "" ? [`--${k}`, i[k]] : [])), ...on("--reviewer", i.reviewer)]),
+  tool("verdict", "The reviewer's only: its verdict on a leg, pass or return, on the commit it read and tested, with why (the worst finding first, each with its file and line). Refused when its worktree has a changed file that git tracks, a commit of its own, or stands on another commit; new files that git does not track may be there. It is a note on the leg, and the lead hears it once. The lead moves the leg.",
+    { mission: M, leg: z.string().describe("The leg"), verdict: z.enum(["pass", "return"]), sha: z.string().describe("The commit under review"), why: z.string().describe("The reason; the full report goes in your last message") },
+    (i) => [i.mission, i.leg, i.verdict, i.sha, i.why]),
 ];
 
 /** Runs a tool for an agent. The text is what the command line prints: stdout, then stderr. */
 export async function runTool(spec: ToolSpec, input: unknown, agentId: string, deps: Omit<Deps, "agentId">): Promise<{ text: string; isError: boolean }> {
   // send runs on the app, as the bin's send: its mark, flags and shadow lines (mission-mediator; codex review 12-17)
   // inbox and a leg --under are the app's alone (roles-build.3: every lead command has its tool)
-  const argv = spec.argv(input), run = spec.command === "note" || spec.command === "send" || spec.command === "inbox" || (spec.command === "leg" && argv.includes("--under")) ? runOnApp : runCli;
+  const argv = spec.argv(input), run = spec.command === "note" || spec.command === "verdict" || spec.command === "send" || spec.command === "inbox" || (spec.command === "leg" && argv.includes("--under")) ? runOnApp : runCli;
   const r = await run([spec.command, ...argv], { ...deps, agentId });
   return { text: r.stdout + r.stderr, isError: r.code !== 0 };
 }

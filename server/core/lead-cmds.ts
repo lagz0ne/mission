@@ -590,7 +590,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   const now = iso(c.now()), P = await c.paseo();
   // a first doer that is still asked for ends with its lead: no launch of it runs beside this, and its record is written
   // only under the lock; a lead launch that nobody can speak for is settled there too
-  const asked = first(c, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m), crew = crewBook(launchStore, c.cfg.ledgerDir, m, die), mine = asked.there() || launch.pending() || crew.there() ? await lock(c, m) : null;
+  const asked = first(c, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(launchStore, c.cfg.ledgerDir, m, die, hand)), mine = asked.there() || launch.pending() || crews.some((x) => x.there()) ? await lock(c, m) : null;
   try {
   // before the leads are read: a launch that is known now may have its lead in that list
   const at = await launch.settle(P);
@@ -616,7 +616,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
     c.w(table(ARCHIVE, { agentId: d.id, status: "archived", archivedAt: at }));
     went.push(d.id);
   }
-  crew.end();
+  for (const x of crews) x.end();
   if (mine !== null) asked.stopped(went, new Date(c.now()).toISOString(), true);
   // a worktree goes with its workspace (Paseo removes the folder, uncommitted files too), so only when it holds
   // nothing that origin/main lacks (MT5); else it stays for a ship or the next lead

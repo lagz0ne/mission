@@ -338,3 +338,24 @@ test("a look that saw the same writes nothing, but that the time of the look doe
   await v.look();
   expect(v.seen()).toBeNull();
 });
+
+test("the reviewer: the look writes how it is, for status and road, and tells the lead nothing; after a retired one the line goes", async () => {
+  const w = world([], [child(Y, LEAD, { metadata: tag("reviewer", { place: true }), labels: { ...mine, role: "reviewer" } })]), file = w.book("reviewer");
+  writeFileSync(file, JSON.stringify({ version: 1, mission: KEY, places: [place(Y, { serverId: "srv", dir: "/r", branch: "one-br-r" })] }) + "\n");
+  await w.look();
+  expect([w.seen()?.reviewer, w.strays(), w.notes()]).toEqual([[{ id: Y, host: "srv", state: "running" }], [], []]);
+  for (const cmd of ["status", "road"]) expect(await w.cli(cmd, KEY)).toContain("reviewer: eeeeeee running, hosta\n");
+  w.down = "no answer";
+  await w.look();
+  expect(await w.cli("road", KEY)).toContain("reviewer: eeeeeee host hosta lost");
+  w.down = "";
+  writeFileSync(file, JSON.stringify({ version: 1, mission: KEY, places: [] }) + "\n");
+  w.set("srv", (s) => { s.agents[0]!.archivedAt = T; });
+  await w.look();
+  expect([w.seen(), (await w.cli("road", KEY)).includes("reviewer")]).toEqual([null, false]);
+  // no file, but an agent that Mission started as one: it is known by its tag, and is no stray
+  rmSync(file);
+  w.set("srv", (s) => { s.agents[0]!.archivedAt = null; });
+  await w.look();
+  expect([w.seen()?.reviewer?.map((x) => x.id), w.strays()]).toEqual([[Y], []]);
+});

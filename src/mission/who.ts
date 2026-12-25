@@ -1,12 +1,13 @@
-import { crewBook, placeSays } from "../../shared/crew.ts";
+import { crewBook, farReviewer, noVerdict, onlyVerdict, placeSays } from "../../shared/crew.ts";
 import { mark, noDone } from "../../shared/review.ts";
-import { pageIds, remoteSlots } from "../../shared/doer-slots.ts";
+import { bornHand, pageIds, remoteSlots } from "../../shared/doer-slots.ts";
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md): the caller's role in a mission, by
 // birth, not by a label it can set on itself. mission start tags its lead (Paseo metadata mission.key, lead-cmds.ts
 // mtag); the page's Doer: line names a doer, or mission doer start tags one (metadata mission.role doer), or the lead
 // made it with Paseo's create_agent (labels role=doer of the mission, paseo.parent-agent-id the tagged lead). No agent id:
 // the human only at a real terminal, else read only. A lead on another host goes by its token. The levels: 0 anyone
-// (read), 1 doer (work), 2 lead (steer), 3 human (gate). The same as server/core/who.ts.
+// (read), 1 doer (work), 2 lead (steer), 3 human (gate). The reviewer reads, and gives its verdict (cmd verdict). The same as
+// server/core/who.ts.
 import { type Operation, operation } from "@tinkered/core";
 
 import { actor, doerGate, lfile, liveAgentFiles, missionLeads } from "./ctx.ts";
@@ -17,10 +18,11 @@ import { legs, readLedger } from "./ledger.ts";
 import type { Line } from "./types.ts";
 import { text } from "./text.ts";
 
-export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "other"; why: string }
+export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "reviewer" | "other"; why: string }
 /** doers: the agent ids the page's Doer: line names, each a prefix that only one agent here has (whoCalls). farDoer:
- *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. */
-export interface WhoFacts { key: string; id: string; tty: boolean; record: unknown; doers: string[]; remote?: string; farDoer?: boolean; parent?: unknown; sole?: boolean; parentSole?: boolean }
+ *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. reviewer: that agent has the
+ *  reviewer's place, or its host's command says it is the reviewer, so to a reviewer. */
+export interface WhoFacts { key: string; id: string; tty: boolean; record: unknown; doers: string[]; remote?: string; farDoer?: boolean; reviewer?: boolean; parent?: unknown; sole?: boolean; parentSole?: boolean }
 
 /** The ids the page's Doer: line names (7 or more chars each): its first, and those after "second:" to "fifth:". */
 export const pageDoers = operation({
@@ -38,7 +40,7 @@ export const leadOf = operation({
   depends: { text },
   run: ({ text: t }, { input: r }: Operation.Ctx<{ record: unknown; key: string; sole?: boolean }>): boolean => {
     const born = t.get(t.get(r.record, "metadata"), "mission"), labels = t.get(r.record, "labels"), key = t.get(born, "key");
-    if (r.record === null || t.get(labels, "role") !== "lead" || t.get(born, "role") === "doer") return false;
+    if (r.record === null || t.get(labels, "role") !== "lead" || bornHand(born)) return false;
     return key === r.key || (r.sole === true && key == null && `${t.str(t.get(labels, "project"))}/${t.str(t.get(labels, "mission"))}` === r.key);
   },
 });
@@ -95,11 +97,14 @@ export const roleOf = operation({
   depends: { text, leadOf, doerBorn },
   run: ({ text: t, leadOf: lo, doerBorn: db }, { input: f }: Operation.Ctx<WhoFacts>): Who => {
     const ask = `Ask its lead: mission send ${f.key} "..."`;
+    if (f.remote === f.key && f.farDoer === true && f.reviewer === true) return { level: 0, role: "reviewer", why: `the reviewer of ${f.key}, by its lead's token` };
     if (f.remote === f.key && f.farDoer === true) return { level: 1, role: "doer", why: `a doer of ${f.key}, by its lead's token` };
     if (f.remote !== undefined) return f.remote === f.key ? { level: 2, role: "lead", why: `the lead of ${f.key}, by its token` } : { level: 0, role: "other", why: `a lead of ${f.remote}, not of ${f.key}: read only. ${ask}` };
     if (f.id === "") return f.tty ? { level: 3, role: "human", why: "the human at a terminal" } : { level: 0, role: "other", why: "no agent id and no terminal: read only. Run it at a terminal, or as an agent of the mission" };
     const labels = t.get(f.record, "labels");
     if (lo.run({ input: { record: f.record, key: f.key, sole: f.sole === true } })) return { level: 2, role: "lead", why: `the lead of ${f.key}` };
+    const tag = t.get(t.get(f.record, "metadata"), "mission");
+    if (t.get(tag, "key") === f.key && t.get(tag, "role") === "reviewer") return { level: 0, role: "reviewer", why: `the reviewer of ${f.key}` };
     const born = db.run({ input: f });
     if (born !== "") return { level: 1, role: "doer", why: born === "tag" ? `a doer of ${f.key}` : `a doer of ${f.key}, made by its lead` };
     const says = t.get(labels, "role") === "lead" && `${t.str(t.get(labels, "project"))}/${t.str(t.get(labels, "mission"))}` === f.key;
@@ -125,8 +130,8 @@ export const recordOf = operation({
 /** Who an agent is in mission m: whoCalls for that id (the doctor asks it for each live doer, as no terminal). */
 export const whoIs = operation({
   label: "who.is",
-  depends: { cfg, liveAgentFiles, pageText, pageDoers, roleOf, recordOf, soleLead, text },
-  run: (d, { input: x }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; id: string; tty: boolean; remote?: string; farDoer?: boolean }>): Who => {
+  depends: { cfg, host: host.required, liveAgentFiles, pageText, pageDoers, roleOf, recordOf, soleLead, text },
+  run: (d, { input: x }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; id: string; tty: boolean; remote?: string; farDoer?: boolean; farReviewer?: boolean }>): Who => {
     const m = x.m, key = `${m.p}/${m.s}`;
     const record = d.recordOf.run({ input: x.id });
     // a doer its lead made: the record of the parent Paseo names
@@ -141,7 +146,8 @@ export const whoIs = operation({
     const doers = record === null ? [] : d.pageDoers.run({ input: d.pageText.run({ input: { hd, s: m.s } }) }).flatMap(one);
     // a lead with no tag (started before it) counts when it is the mission's only open lead here; so does its doer's parent
     const sole = d.soleLead.run({ input: { record, m } }), parentSole = d.soleLead.run({ input: { record: parent, m } });
-    return d.roleOf.run({ input: { key, id: x.id, tty: x.tty, record, doers, sole, parentSole, ...(x.remote !== undefined ? { remote: x.remote } : {}), ...(x.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) } });
+    const reviewer = x.farDoer === true && farReviewer(crewBook(d.host.get().launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, "reviewer").look(), x.id, x.farReviewer === true);
+    return d.roleOf.run({ input: { key, id: x.id, tty: x.tty, record, doers, sole, parentSole, ...(reviewer ? { reviewer } : {}), ...(x.remote !== undefined ? { remote: x.remote } : {}), ...(x.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) } });
   },
 });
 
@@ -151,7 +157,7 @@ export const whoCalls = operation({
   depends: { caller, whoIs },
   run: (d, { input: m }: Operation.Ctx<{ p: string; s: string; hd?: string }>): Who => {
     const c = d.caller;
-    return d.whoIs.run({ input: { m, id: c.agentId, tty: c.tty !== false, ...(c.remote ? { remote: c.remote.mission } : {}), ...(c.farDoer === true ? { farDoer: true } : {}) } });
+    return d.whoIs.run({ input: { m, id: c.agentId, tty: c.tty !== false, ...(c.remote ? { remote: c.remote.mission } : {}), ...(c.farDoer === true ? { farDoer: true } : {}), ...(c.farReviewer === true ? { farReviewer: true } : {}) } });
   },
 });
 
@@ -173,7 +179,7 @@ const WHAT: Readonly<Record<string, string>> = {
   log: "write a note", "log --check": "change a stream's check", "log --leg": "move a stream to a leg", note: "write a note", open: "open a stream", close: "close a stream", claim: "claim files", free: "free files", "leg now": "take a leg",
   "leg done": "mark a leg done", "leg next": "move a leg to next", "leg ask": "make an ask leg", "leg cut": "cut a leg", "leg --after": "move a leg",
   "leg --waits": "set what a leg waits on", "leg --under": "put a leg under another", "leg add": "add a leg", "ledger --verify": "write check results",
-  pin: "pin a line in the chat", unpin: "take a pin off the chat", inbox: "read the inbox", retire: "retire", migrate: "move the lead to another host",
+  verdict: "give the verdict", pin: "pin a line in the chat", unpin: "take a pin off the chat", inbox: "read the inbox", retire: "retire", migrate: "move the lead to another host",
   "new --first-doer": "ask for the first doer of", doer: "run a doer", "doer start": "start a doer", "doer stop": "stop a doer", "doer set": "set a doer's model, effort or mode", "doer answer": "answer a doer's prompt", "doer adopt": "adopt an agent as a doer", "doer close": "close an agent with no place",
   "doer retry": "retry the first doer of", "doer cancel": "cancel the first doer of", "doer release": "release the first doer of", "lead release": "release the lead launch of",
 };
@@ -193,6 +199,8 @@ export const levelSays = operation({
   depends: { needOf },
   run: (d, { input: { w, key, a } }: Operation.Ctx<{ w: Who; key: string; a: Act }>): string => {
     const n = d.needOf.run({ input: a });
+    if (a.cmd === "verdict") return w.role === "reviewer" || w.role === "human" ? "" : noVerdict(key, w.why);
+    if (w.role === "reviewer") return onlyVerdict(key);
     if (w.role === "doer" && a.cmd === "leg" && a.state === "done") return noDone(key, a.leg ?? "<leg>");
     if (w.level >= n.need) return "";
     if (n.need === 3) return `only the human may ${WHAT[n.key] ?? n.key} ${key}. Ask the human.`;
@@ -262,11 +270,11 @@ export const gate = operation({
   run: (d, { input: { m, a } }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; a: Act }>): Who => {
     const key = `${m.p}/${m.s}`, w = d.whoCalls.run({ input: m }), says = d.levelSays.run({ input: { w, key, a } });
     if (says !== "") throw new Die(says);
-    // the doer controls (start, stop, set, answer; roles-build.3): an agent runs them through the daemon's id (the mission
+    // the doer controls (start, stop, set, answer; roles-build.3) and the reviewer's verdict: an agent runs them through the daemon's id (the mission
     // tool) or a far token, never from its shell, where any id can be set. A lead's own shell moves its own legs (next,
     // ask, cut) again (ask-shell-legs, 12-22): leads with no mission tool in their session work without a restart.
     const n = d.needOf.run({ input: a }), c = d.caller;
-    if (n.need >= 2 && a.cmd === "doer" && c.agentId !== "" && !c.remote && c.tool !== true) throw new Die(`an agent's shell cannot ${WHAT[n.key] ?? n.key} of ${key}: use the mission tool mission_${a.cmd}.`);
+    if (((n.need >= 2 && a.cmd === "doer") || a.cmd === "verdict") && c.agentId !== "" && !c.remote && c.tool !== true) throw new Die(`an agent's shell cannot ${WHAT[n.key] ?? n.key} of ${key}: use the mission tool mission_${a.cmd}.`);
     if (w.role !== "doer") return w;
     if (!c.remote) {
       const cap = d.doerGate.run({ input: { m, key, me: c.agentId } });

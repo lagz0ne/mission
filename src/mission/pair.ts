@@ -4,6 +4,7 @@
 // The same as server/core/pair.ts doerOf.
 import { type Operation, operation } from "@tinkered/core";
 
+import { reviewersIn } from "../../shared/crew.ts";
 import { contextTokens } from "./agents.ts";
 import { agentRecords } from "./ctx.ts";
 import type { PortAgent } from "./types.ts";
@@ -47,7 +48,7 @@ export const only = operation({
   },
 });
 
-/** The doers a retire archives: each agent labelled role=doer of the mission, and the one the page names when Paseo here
+/** The doers a retire archives, and the reviewer: each agent labelled role=doer of the mission, and the one the page names when Paseo here
  *  has it and it is of this mission: its labels name it, or it names no mission and its parent is one of the mission's
  *  leads (ours: a lead now, or a record of this mission, so a retire run again after a half one still finds it). */
 export const doersToRetire = operation({
@@ -55,7 +56,7 @@ export const doersToRetire = operation({
   depends: { pageDoer, only },
   run: (d, { input }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string }; page: string; leads: readonly string[]; ours?: (parent: string) => boolean }>): PortAgent[] => {
     const { A, m, page, leads, ours } = input;
-    const out = A.filter((x) => x.labels.role === "doer" && x.labels.project === m.p && x.labels.mission === m.s);
+    const out = [...A.filter((x) => x.labels.role === "doer" && x.labels.project === m.p && x.labels.mission === m.s), ...reviewersIn(A, `${m.p}/${m.s}`)];
     const id = d.pageDoer.run({ input: page }), named = id === "" ? undefined : d.only.run({ input: { A, id } });
     const l = named?.labels ?? {}, parent = l["paseo.parent-agent-id"] ?? "";
     const labelled = l.project === m.p && l.mission === m.s, unlabelled = !l.project && !l.mission;

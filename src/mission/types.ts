@@ -1,5 +1,6 @@
 import type { Birth } from "../../shared/first-doer.ts";
 import type { Creation, LaunchStore } from "../../shared/home-launch.ts";
+import type { ReviewerWord } from "../../shared/provider-mode.ts";
 import type { RotationStrategy } from "../../shared/rotation-strategy.ts";
 // The shapes the mission tools pass around: the config, the host (disk, processes, terminal), the port to Paseo.
 // Types only: the cmd gives the values.
@@ -13,6 +14,8 @@ export interface Config {
   doer?: string;
   /** the modes a lead may give its doer (roles.md Grants: the mode cap); none: DOER_MODES of server/core/config.ts */
   doerModes?: string[];
+  /** what a new reviewer runs on (mission doer start --reviewer); none: the start asks for --model */
+  reviewer?: ReviewerWord;
   mode: string;
   thinking: string;
   reporterThinking: string;

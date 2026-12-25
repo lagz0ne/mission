@@ -94,6 +94,12 @@ test("whoIs and the doctor: the only open lead with no tag is known, and its doe
     };
     expect([await level("one", "old-0101"), await level("one", "doer-0101"), await level("two", "old-0201"), await level("two", "old-0202"),
       await level("three", "old-0301"), await level("four", "new-0401"), await level("four", "old-0402"), await level("five", "old-0501"), await level("seven", "sam-0701")]).toEqual([2, 1, 0, 0, 2, 2, 0, 0, 0]);
+    // a caller on a linked host: what its command says of the reviewer's label narrows it, in both cores; alone it says nothing
+    for (const [more, role] of [[{ farDoer: true }, "doer"], [{ farDoer: true, farReviewer: true }, "reviewer"], [{ farReviewer: true }, "lead"]] as const) {
+      const m = { p: "proj", s: "one" }, x = { id: "far-0999", tty: false, remote: "proj/one", ...more }, core = coreWhoIs(c, m, x);
+      expect(await live.run(whoIs, { input: { m, ...x } })).toEqual(core);
+      expect(core.role).toBe(role);
+    }
     // the doctor: Paseo's live list
     writeFileSync(join(ph, "agents", "w", "chat-0998.json"), JSON.stringify({ id: "chat-0998", labels: {} }));
     // old-0999 has no record here, chat-0998's record does not say it is a lead (Paseo's list does): who.ts reads the record

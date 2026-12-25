@@ -1,8 +1,8 @@
 // Who works for a mission without a place, and what status and road say of its agents (shared/crew-see.ts).
 import { expect, test } from "bun:test";
 
-import { leadsIn, type Place } from "../shared/crew.ts";
-import { crewLines, type Held, judged, nothingSeen, type Row, sameSeen, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
+import { farReviewer, holders, leadsIn, type Place, reviewerLost, reviewersBy } from "../shared/crew.ts";
+import { crewLines, cutAdopt, type Held, judged, nothingSeen, type Row, sameSeen, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
 import type { LaunchStore } from "../shared/home-launch.ts";
 
 const KEY = "app/one", T = "2026-12-25T10:00:00.000Z", NOW = Date.parse(T);
@@ -13,7 +13,7 @@ const lead = (more: Partial<Row> = {}): Row => row(LEAD, { labels: { role: "lead
 const child = (i: string, of: string, more: Partial<Row> = {}): Row => row(i, { status: "running", ...more, labels: { "paseo.parent-agent-id": of, ...more.labels } });
 const doer = (i: string, more: Partial<Row> = {}): Row => row(i, { labels: { role: "doer", project: "app", mission: "one", "paseo.parent-agent-id": LEAD }, metadata: { mission: { key: KEY, role: "doer", by: LEAD, place: true } }, ...more });
 const place = (i: string, more: Partial<Place> = {}): Place => ({ request: "r" + i, agentId: i, state: "live", serverId: "", workspaceId: "w", dir: "", branch: "", reason: "", how: "start", by: LEAD, at: T, ...more });
-const held = (more: Partial<Held> = {}): Held => ({ places: [place(D1)], named: [], also: [], leads: [LEAD], ...more });
+const held = (more: Partial<Held> = {}): Held => ({ places: [place(D1)], reviewer: [], named: [], also: [], leads: [LEAD], ...more });
 const see = (rows: Row[], h: Held = held(), before = new Map<string, string>()): Sight => sightOf(rows, new Map([[KEY, h]]), before).get(KEY)!;
 const strays = (rows: Row[], h?: Held, before?: Map<string, string>): string[] => see(rows, h, before).strays.map((s) => s.row.id);
 const has = (x: Sight): string[][] => [x.doers.map((a) => a.id), x.strays.map((s) => s.row.id), x.chats.map((a) => a.id)];
@@ -190,4 +190,63 @@ test("a look that saw the same says so, in any order; its time does not count", 
   const b = seenNow(null, see([child(Y, LEAD, { host: "srv" }), child(X, LEAD), lead(), doer(D1)]), { b: "hostb", srv: "hosta" }, ["c", "b"], "2026-12-25T11:00:00.000Z");
   expect(sameSeen(a, b)).toBe(true);
   for (const x of [{ ...a, lost: ["b"] }, { ...a, strays: [{ ...a.strays[0]!, state: "idle" }, a.strays[1]!] }, { ...a, note: { id: "n", at: T, ids: [X] } }, { ...a, doers: [] }, { ...a, hosts: { srv: "hosta" } }, { ...a, chats: [{ id: Z, host: "" }] }]) expect(sameSeen(a, x)).toBe(false);
+});
+
+const reviewer = (i: string, more: Partial<Row> = {}): Row => row(i, { labels: { role: "reviewer", project: "app", mission: "one", "paseo.parent-agent-id": LEAD }, metadata: { mission: { key: KEY, role: "reviewer", by: LEAD, place: true } }, ...more });
+test("the reviewer: its place makes it no stray and no doer; its label or its tag alone does not", () => {
+  const rows = [lead(), doer(D1), reviewer(Y, { status: "running" })], h = held({ reviewer: [place(Y)] }), x = see(rows, h);
+  expect([has(x), x.reviewer.map((a) => a.id)]).toEqual([[[D1], [], []], [Y]]);
+  expect(strays(rows)).toEqual([Y]);
+  expect(strays([lead(), doer(D1), row(Y, { status: "running", labels: { role: "reviewer", project: "app", mission: "one" } })])).toEqual([Y]);
+  // what it starts is the mission's too
+  expect(strays([...rows, child(X, Y)], h)).toEqual([X]);
+  expect([judged(rows, KEY, h, Y, []), judged(rows, KEY, held(), Y, [])]).toEqual(["reviewer", "stray"]);
+});
+
+test("the reviewer holds no doer's place, also when the page's Doer: line names it", () => {
+  const r = row(X, { metadata: { mission: { key: KEY, role: "reviewer", by: LEAD, place: true } } });
+  expect(holders([doer(D1), r, row(Y)], [doer(D1)], KEY, [X.slice(0, 8), Y.slice(0, 8)]).map((a) => a.id)).toEqual([D1, Y]);
+});
+
+test("a caller on a linked host is the reviewer by its place here, and only by one that reads", () => {
+  expect([farReviewer([place(X)], X), farReviewer([place(X)], D1), farReviewer("gone", X), farReviewer("bad", X), farReviewer("bad", D1)]).toEqual([true, false, false, false, false]);
+  // what its host says of its label only narrows
+  expect([farReviewer("gone", X, true), farReviewer("bad", X, true), farReviewer([], X, true)]).toEqual([true, true, true]);
+});
+
+test("the reviewer that keeps the place of a lost file: the last that the ledger names, else the oldest", () => {
+  const a = reviewer(X), b = reviewer(Y), all = [a, b], said = (i: string, verb = "start") => ({ text: `decided: reviewer ${i} ${verb}: model m: by the lead` });
+  expect(reviewersBy(all, []).map((r) => r.id)).toEqual([X, Y]);
+  expect(reviewersBy(all, [said(Y)]).map((r) => r.id)).toEqual([Y, X]);
+  expect(reviewersBy(all, [said(Y), said(X, "adopt"), said(Y, "set"), { text: 5 }]).map((r) => r.id)).toEqual([X, Y]);
+  expect(reviewersBy(all, [said(X), said(Y, "adopt")]).map((r) => r.id)).toEqual([Y, X]);
+});
+
+test("the reviewer in the lines, also with its host away; a file from before it reads", () => {
+  const p = place(Y, { serverId: "srv", branch: "one-br-r" }), h = held({ reviewer: [p] }), rows = [lead(), doer(D1), reviewer(Y, { host: "srv", status: "running" })], first = seenNow(null, see(rows, h), { srv: "hosta" }, [], T);
+  expect(crewLines(KEY, [place(D1)], first, NOW, [p])).toEqual(["doers 1 of 5: bbbbbbb idle, home", "reviewer: eeeeeee running, hosta"]);
+  expect([nothingSeen(first, [place(D1)], [p]), nothingSeen(first, [place(D1)]), nothingSeen({ ...first, reviewer: [] }, [place(D1)])]).toEqual([false, false, true]);
+  // its host does not answer: it stays, and the line says so
+  const away = seenNow(first, see([lead(), doer(D1)], h), { srv: "hosta" }, ["srv"], T);
+  expect([away.reviewer, crewLines(KEY, [place(D1)], away, NOW, [p])[1]]).toEqual([[{ id: Y, host: "srv", state: "running" }], "reviewer: eeeeeee host hosta lost"]);
+  expect(seenNow(first, see([lead(), doer(D1)], h), {}, [], T).reviewer).toEqual([]);
+  // no file of its place, or one that does not read: as the controller saw it
+  for (const how of ["gone", "bad"] as const) expect(crewLines(KEY, null, first, NOW, how).slice(1)).toEqual(["reviewer: eeeeeee running, hosta", reviewerLost(KEY, how)]);
+  // one that does not read is said also when no agent is seen; no file and no reviewer is nothing
+  expect(crewLines(KEY, null, null, NOW, "bad")).toEqual([reviewerLost(KEY, "bad")]);
+  // it stopped or started its turn: that is news for the file
+  expect([sameSeen(first, { ...first, at: "x" }), sameSeen(first, { ...first, reviewer: [{ id: Y, host: "srv", state: "idle" }] })]).toEqual([true, false]);
+  const store = memory(), book = seenBook(store, "/l", MISSION);
+  book.save(first);
+  expect(book.read()!.reviewer).toEqual(first.reviewer);
+  const { reviewer: _, ...old } = JSON.parse(store.files.get(book.file)!);
+  store.files.set(book.file, JSON.stringify(old));
+  expect(book.read()).toMatchObject({ doers: first.doers });
+  expect(sameSeen(book.read()!, { ...first, reviewer: [] })).toBe(true);
+  expect(crewLines(KEY, [place(D1)], book.read(), NOW)).toEqual([]);
+});
+
+test("an adopt that was cut is named with its own words", () => {
+  expect(cutAdopt(KEY, "ddddddd", "reviewer")).toContain('mission doer adopt app/one "<why>" --id ddddddd --reviewer');
+  expect(cutAdopt(KEY, "ddddddd")).not.toContain("--reviewer");
 });

@@ -147,9 +147,9 @@ function workerRuns(cfg: Config, L: Lead, homes: readonly string[], live: (home:
   for (const home of homes) if (live(home)) for (const f of agentFiles({ ...cfg, paseoHome: home, otherHome: "" }, (n) => n.endsWith(".json"))) {
     try {
       const text = readFileSync(f, "utf8");
-      if (!text.includes('"worker"') && !text.includes('"doer"')) continue;
+      if (!text.includes('"worker"') && !text.includes('"doer"') && !text.includes('"reviewer"')) continue;
       const r = JSON.parse(text), l = r.labels ?? {};
-      if ((l.role === "doer" || l.role === "worker") && l.project === L.project && l.mission === L.mission && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing")) return true;
+      if ((l.role === "doer" || l.role === "reviewer" || l.role === "worker") && l.project === L.project && l.mission === L.mission && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing")) return true;
     } catch { /* a record that does not read is no worker */ }
   }
   return false;

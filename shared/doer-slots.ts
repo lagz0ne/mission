@@ -8,11 +8,16 @@ export type Ordinal = (typeof ORDINALS)[number];
 const COUNTS = ["no", "one", "two", "three", "four"];
 /** What the tools say of each place's field. */
 export const PLACES = ORDINALS.map((label, i) => ({ label, says: `start, adopt: a ${label} doer while ${COUNTS[i + 1]} ${i === 0 ? "runs" : "run"}, and why` }));
+export const REVIEWER_SAYS = "start, adopt: the mission's one reviewer, not a doer: a worktree of its own, its model from the config, its one write a verdict. stop, set and answer name it by id";
 /** The start flag of each place, and how the usage line shows them. */
 export const PLACE_FLAGS: readonly string[] = ORDINALS.map((o) => `--${o}`);
 export const PLACE_USE = `[${PLACE_FLAGS.map((x) => `${x} "<why>"`).join(" | ")}]`;
-/** The usage of the two commands for an agent that works without a place (shared/crew-see.ts). */
-export const ADOPT_USE = `mission doer adopt <project>/<slug> "<why>" --id <id> ${PLACE_USE} | mission doer close <project>/<slug> "<why>" --id <id>`;
+/** The branch of a reviewer's own worktree, beside the mission's branch (a second doer's is -d2), and who has a worktree by its branch. */
+export const reviewerBranch = (base: string): string => `${base}-r`;
+export const treeOf = (branch: string): { hand: "doer" | "reviewer"; who: string; of: string; next: string; base: string } =>
+  ({ ...(branch.endsWith("-r") ? { hand: "reviewer" as const, who: "the reviewer", of: "the reviewer", next: "a next reviewer" } : { hand: "doer" as const, who: "a second doer", of: "a doer", next: "a next second doer" }), base: branch.replace(/-(?:d\d|r)$/, "") });
+/** The usage of the two commands for an agent that works without a place (shared/crew-see.ts), and of the reviewer's flag, once for both. */
+export const ADOPT_USE = `mission doer start|adopt <project>/<slug> … --reviewer | mission doer adopt <project>/<slug> "<why>" --id <id> ${PLACE_USE} | mission doer close <project>/<slug> "<why>" --id <id>`;
 /** What the ledger says of the model a doer runs on. */
 export const modelSays = (a: { provider?: string; model?: string | null; thinking?: string | null; mode?: string | null }): string =>
   `model ${a.provider ?? "?"}${a.model ? "/" + a.model : ""}, effort ${a.thinking ?? "?"}, mode ${a.mode ?? "?"}`;
@@ -204,4 +209,8 @@ export function stopLine(live: readonly Agent[], remote: Entry[], day: string, p
 // Mutable labels must not route a tagged doer into a less restricted account switch.
 export function bornDoer(tag: unknown) {
   return typeof tag === "object" && tag !== null && "role" in tag && tag.role === "doer";
+}
+/** Tagged at birth as a hand of a mission, its doer or its reviewer: never its lead, whatever its labels say. */
+export function bornHand(tag: unknown) {
+  return bornDoer(tag) || (typeof tag === "object" && tag !== null && "role" in tag && tag.role === "reviewer");
 }
