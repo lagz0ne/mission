@@ -749,9 +749,13 @@ report.board exits{value} faults{} reads{} writes{} calls{report.board.parts,rep
 report.board.parts exits{value} faults{} reads{} writes{} calls{report.parts} uses{} needs{} tables{} tree{.filter for(|| if(.some) report.parts && if else)} own{8} depth{3} reach{1} weight{11}
 report.board.row exits{value} faults{} reads{} writes{} calls{report.parts} uses{} needs{} tables{} tree{report.parts if if ?:} own{3} depth{1} reach{1} weight{4}
 report.parts exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
-report.road exits{value} faults{} reads{} writes{} calls{report.parts,report.road.legs} uses{} needs{} tables{} tree{report.parts if report.parts report.road.legs ?:} own{2} depth{3} reach{5} weight{40}
+report.road exits{value} faults{} reads{} writes{} calls{report.parts,report.road.legs} uses{} needs{} tables{} tree{report.parts if report.parts report.road.legs ?:} own{2} depth{3} reach{9} weight{58}
+report.road.crew exits{value} faults{} reads{} writes{} calls{report.road.crew.line} uses{} needs{} tables{} tree{.filter(report.road.crew.line) ?:} own{1} depth{2} reach{4} weight{21}
+report.road.crew.line exits{value} faults{} reads{} writes{} calls{report.parts,report.road.doers,report.road.hand} uses{} needs{} tables{} tree{report.road.doers if report.road.hand if report.parts if if ||} own{5} depth{1} reach{3} weight{9}
+report.road.doers exits{value} faults{} reads{} writes{} calls{report.parts,report.road.hand} uses{} needs{} tables{} tree{report.parts if .flatMap(??(report.road.hand)) ?:} own{2} depth{1} reach{2} weight{5}
+report.road.hand exits{value} faults{} reads{} writes{} calls{report.parts} uses{} needs{} tables{} tree{report.parts &&} own{1} depth{1} reach{1} weight{2}
 report.road.leg exits{value} faults{} reads{} writes{} calls{report.parts,report.road.said} uses{} needs{} tables{} tree{report.parts if report.road.said} own{1} depth{1} reach{2} weight{4}
-report.road.legs exits{value} faults{} reads{} writes{} calls{report.road.leg,report.road.under} uses{} needs{} tables{} tree{.filter(&&) for(report.road.leg if else else else) for(report.road.under && if else)} own{12} depth{3} reach{4} weight{40}
+report.road.legs exits{value} faults{} reads{} writes{} calls{report.road.crew,report.road.leg,report.road.under} uses{} needs{} tables{} tree{.filter(&&) for(report.road.leg if else else else) for(report.road.under && if else) report.road.crew} own{12} depth{3} reach{8} weight{58}
 report.road.said exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: ?? ?:} own{2} depth{1} reach{0} weight{2}
 report.road.under exits{value} faults{} reads{} writes{} calls{report.parts} uses{} needs{} tables{} tree{for(report.parts if else) .findLastIndex ?: ?: ?: ?: ?:} own{9} depth{2} reach{1} weight{12}
 serverHealth.check exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,page} tables{} tree{?: catch} own{2} depth{1} reach{0} weight{2}
@@ -1290,4 +1294,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{19} lines{3657}
-outside tests files{284} lines{66613}
+outside tests files{285} lines{66845}
