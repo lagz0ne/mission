@@ -3,9 +3,11 @@
 # "account": the account is out until the reset. "model": one model is at its limit, the account has room for others.
 # "other": no limit of the plan. A new version: read its strings again.
 # The third field: "made up": written for this test, seen in neither source. "older": from Mission's tests of before 12-25, in
-# neither source now. None: the sentence, or the parts it is put together from, is in the source; the times are examples.
+# neither source now. "not seen": the form with a year is remembered from Claude Code's source, the 2.1.358 binary does not
+# show it. None: the sentence, or the parts it is put together from, is in the source; the times are examples.
 account	You've hit your session limit · resets 3pm (UTC)
 account	You've hit your weekly limit · resets Dec 26, 12am (UTC)
+account	You've hit your weekly limit · resets Jan 1, 2027, 12am (UTC)	not seen
 account	You've hit your weekly limit for all models · resets Dec 26, 12am (UTC)	made up
 account	You've hit your usage limit · resets 3pm (UTC)
 account	You've hit your limit · resets 3pm (UTC)

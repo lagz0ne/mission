@@ -22,7 +22,7 @@ import { canon } from "./claims.ts";
 import { actor, hostNote, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
-import { keyOf } from "./agents.ts";
+import { keyOf, wsFind } from "./agents.ts";
 import { HOST_KEY, lock, meta, ON_HOST, ws } from "./lead-cmds.ts";
 import { legOf, legs, lstate, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
@@ -366,7 +366,7 @@ export const placeBack = operation({
  *  one in a worktree of its own there. */
 export const doerStart = operation({
   label: "doer.start",
-  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, liveDoers, startSays, ws, meta, secondTree, pageText, readLedger, doerTrees, lfile, lock, farGone, farPlace, farMission, hostNote, first, crewOf, doerCame, treeNamed, placeBack, siteHere, siteOn, modelOuts },
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, liveDoers, startSays, ws, meta, secondTree, pageText, readLedger, doerTrees, lfile, lock, farGone, farPlace, farMission, hostNote, first, crewOf, doerCame, treeNamed, placeBack, siteHere, siteOn, modelOuts, wsFind },
   run: async (d, { input: { m, brief, f, why, firstMode, far, port }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; firstMode: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`, h = d.host.get(), day = (ms: number): string => d.text.iso(ms).slice(0, 10), now = clock.currentTimeMillis();
     if (brief.trim() === "") d.startSays.run({ input: { key, brief, live: [] } });
@@ -428,8 +428,13 @@ export const doerStart = operation({
     const there = far === null ? undefined : await d.farPlace.run({ input: { key, far, P, A } }), lead = there?.lead;
     const leadsOwn = lead?.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
     const provider = f.model ?? (leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), thinking = f.effort ?? d.cfg.thinking;
+    // the daemon that holds the mission's workspace, as mission start asks it (src/mission/lead-cmds.ts spawnLead): none yet, it is made at home
+    const onDaemon = async (): Promise<string> => {
+      if (far !== null || !P.workspaceHost) return far?.serverId ?? "home";
+      try { const w = d.wsFind.run({ input: { W: await P.workspaces("all"), m } }); return w === "" ? "home" : await P.workspaceHost(w); } catch { return ""; }
+    };
     // a model that is at its limit on that account: it would stop at its first turn
-    const hit = left.open ? undefined : d.modelOuts.run({ input: { host: far?.serverId ?? "home", now } }).find((l) => l.id === provider.split("/")[0] && sameModel(l.model ?? "", provider.split("/").slice(1).join("/")));
+    const hit = left.open ? undefined : d.modelOuts.run({ input: { host: await onDaemon(), now } }).find((l) => l.id === provider.split("/")[0] && sameModel(l.model ?? "", provider.split("/").slice(1).join("/")));
     if (hit) throw new Die(`the account ${hit.id} is at its ${hit.model} limit until ${d.text.iso(hit.until)}: no doer of ${key} starts on that model there. Name another with --model <provider/model>, or start it then`);
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
     const request: DoerMode = { provider, firstMode, explicit: f.mode, cap: d.cfg.doerModes ?? DOER_MODES, key };

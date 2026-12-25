@@ -31,6 +31,8 @@ const cfg = () => loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json
 const agents: PortAgent[] = [], log: string[] = [];
 const made: Record<string, number> = {};
 let canSet = true, canCancel = true, canAnswer = true;
+/** Which daemon holds a workspace, for a port of several. */
+let atHost: ((id: string) => Promise<string>) | null = null;
 /** git in a folder of the test; it throws on a failure. */
 const git = (cwd: string, ...args: string[]): string => {
   const g = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" });
@@ -72,6 +74,7 @@ const fake = (): PaseoPort => ({
   setAgentMetadata: async (id, md) => { log.push(`tag ${id} ${JSON.stringify(md)}`); for (const a of agents) if (a.id === id) a.metadata = md; },
   archiveAgent: async (id) => { log.push(`archive ${id}`); const a = agents.find((x) => x.id === id); if (a) a.status = "archived"; return "2026-12-22T01:00:00Z"; },
   ...(canCancel ? { cancelAgent: async (id: string) => { log.push(`cancel ${id}`); } } : {}),
+  ...(atHost ? { workspaceHost: atHost } : {}),
   ...(canSet ? { setAgent: async (id: string, ch: object) => { log.push(`set ${id} ${JSON.stringify(ch)}`); } } : {}),
   ...(canAnswer ? { answerAgent: async (id: string, rid: string, x: object) => { log.push(`answer ${id} ${rid} ${JSON.stringify(x)}`); } } : {}),
   createWorkspace: async (at, name) => { const id = `ws-${at.split("/").pop() ?? ""}`; spaces.push({ id, name, dir: at, createdAt: "2026-12-22T00:00:00Z", metadata: {}, background: false }); log.push(`workspace ${at} ${name}`); return id; },
@@ -563,11 +566,11 @@ test("the places of the doers at home (crew-far): both cores keep the file, refu
 });
 
 test("a model at its limit on the account: no doer starts on it there before the reset, one on another model does", async () => {
-  const file = join(ledgers, ".account-memory.json"), until = Date.parse("2099-01-01T00:00:00Z"), at = log.length;
-  writeFileSync(file, JSON.stringify({ version: 1, outs: [], known: [], asks: [], told: [], models: [{ host: "home", id: "claude", model: "fable", until, at: 0 }, { host: "srv", id: "claude", model: "opus", until, at: 0 }] }));
+  const file = join(ledgers, ".account-memory.json"), found = Date.now(), until = found + 86_400_000, at = log.length;
+  writeFileSync(file, JSON.stringify({ version: 1, outs: [], known: [], asks: [], told: [], models: [{ host: "home", id: "claude", model: "fable", until, at: found }, { host: "srv", id: "claude", model: "opus", until, at: found }] }));
   try {
     const no = await both("one-lead", ["doer", "start", "proj/one", "work", "--model", "claude/claude-fable-5-2"]);
-    expect([no.code, no.err]).toEqual([1, "mission: the account claude is at its fable limit until 2099-01-01T00:00:00Z: no doer of proj/one starts on that model there. Name another with --model <provider/model>, or start it then\n"]);
+    expect([no.code, no.err]).toEqual([1, `mission: the account claude is at its fable limit until ${new Date(until).toISOString().slice(0, 19)}Z: no doer of proj/one starts on that model there. Name another with --model <provider/model>, or start it then\n`]);
     expect(log.length).toBe(at);
     const yes = await both("one-lead", ["doer", "start", "proj/one", "work", "--model", "claude/claude-opus-5-6"]);
     expect([yes.code, yes.err]).toEqual([0, ""]);
@@ -812,4 +815,29 @@ test("doer host: recheck registration after locking, even if the selected far le
     spaces.splice(space);
     onHost.delete(binding.agentId);
   }
+});
+
+test("a kept limit of a model is read as the controller reads it, on the daemon that holds the mission's workspace", async () => {
+  // the tests before this one made more doers of one mission than of its twin: count both from the same number
+  for (const s of ["one", "two"]) made[s] = 90;
+  const file = join(ledgers, ".account-memory.json"), now = Date.now(), week = 7 * 86_400_000, until = now + 86_400_000;
+  const keep = (...models: object[]): void => { writeFileSync(file, JSON.stringify({ version: 1, models: models.map((x) => ({ host: "home", id: "claude", model: "fable", until, at: now - 60_000, ...x })) })); };
+  const start = () => both("one-lead", ["doer", "start", "proj/one", "work", "--model", "claude/claude-fable-5-2"]), says = (ms: number): string => `is at its fable limit until ${new Date(ms).toISOString().slice(0, 19)}Z`;
+  const starts = async (): Promise<void> => { const r = await start(); expect([r.code, r.err]).toEqual([0, ""]); expect((await both("one-lead", ["doer", "stop", "proj/one"])).code).toBe(0); };
+  try {
+    // a week at most from when it was found, also for a number no clock has
+    for (const wild of [now + 30 * 86_400_000, 1e18]) { keep({ until: wild }); const r = await start(); expect(r.code).toBe(1); expect(r.err).toContain(says(now - 60_000 + week)); }
+    // found ahead of now, no time of it, long ago, no model: none of them holds
+    keep({ at: now + 3_600_000 }, { at: undefined }, { at: 0, until: 1e18 }, { at: -1e300, until: 1e300 }, { model: "" });
+    await starts();
+    // the workspace on another daemon of this machine, on a host, and on one that cannot be asked
+    keep({});
+    atHost = async () => "";
+    await starts();
+    atHost = async () => { throw new Error("no workspace"); };
+    await starts();
+    keep({ host: "srv" });
+    atHost = async (id) => (id.startsWith("ws-") ? "srv" : "");
+    expect((await start()).err).toContain(says(until));
+  } finally { atHost = null; rmSync(file, { force: true }); }
 });

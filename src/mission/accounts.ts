@@ -8,7 +8,7 @@
 // progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
 import { beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
-import { accountWindow, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
+import { accountWindow, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
 import { providerFamily } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -49,8 +49,10 @@ export const REFUSED = new RegExp("^\\s*(?:" + [
 ].join("|") + ")", "i");
 /** A limit error whose reset reads the same whenever it is read: a time in seconds, or a day. */
 const DATED = /\|\d{9,11}\b|resets [A-Z][a-z]{2} \d/;
+/** The limit's own name has "weekly" in it: not a word on the week later in the text. */
+const WEEKLY = /^(?:(?!\blimit\b)[^\n])*\bweekly\b/i;
 /** A limit error that says when it resets (limitReset reads the time). */
-const STATED = /\|\d{9,11}\b|resets (?:[A-Z][a-z]{2} \d{1,2}, )?\d{1,2}(?::\d{2})?\s*(?:am|pm)/;
+const STATED = /\|\d{9,11}\b|resets (?:[A-Z][a-z]{2} \d{1,2}, (?:\d{4}, )?)?\d{1,2}(?::\d{2})?\s*(?:am|pm)/;
 /** How long a refused login is believed on its error's word alone; the keepers' memory holds it until a turn there works. */
 export const REFUSED_MS = REFUSED_WEEK_MS;
 /** An error whose prompt is older than this starts no refusal: its agent only stands there, and the login may work since. */
@@ -96,7 +98,7 @@ export const zoneTime = operation({
  * last change). "resets 3pm (UTC)" (a session limit) is the first 3pm after at - 19 h: the session window is 5 h, so
  * the reset is in the 24 h around at, also when at came up to 19 h after the error. A limit of the week or of one model may be
  * up to 24 h ahead with no day said: the first 3pm after at, less the few minutes at may be late. "resets Nov 21, 12am (UTC)" (a
- * weekly limit) is the first Nov 21 after at - 358 days. "usage limit reached|<epoch s>": that time. No reset in the text: at + 5 h.
+ * weekly limit) is the first Nov 21 after at - 358 days, or in the year it says ("resets Jan 1, 2027, 12am"). "usage limit reached|<epoch s>": that time. No reset in the text: at + 5 h.
  */
 export const limitReset = operation({
   label: "account.limit-reset",
@@ -104,20 +106,21 @@ export const limitReset = operation({
   run: (d, { input }: Operation.Ctx<{ text: string; at: number }>): number => {
     const epoch = /\|(\d{9,11})\b/.exec(input.text);
     if (epoch) return Number(epoch[1]) * 1000;
-    const m = /resets (?:([A-Z][a-z]{2}) (\d{1,2}), )?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?: \(([^)]+)\))?/.exec(input.text);
+    const m = /resets (?:([A-Z][a-z]{2}) (\d{1,2}), (?:(\d{4}), )?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?: \(([^)]+)\))?/.exec(input.text);
     if (!m) return input.at + SESSION_MS;
 
-    const tz = m[6] ?? "UTC", h = (Number(m[3]) % 12) + (m[5] === "pm" ? 12 : 0), mi = Number(m[4] ?? 0);
+    const tz = m[7] ?? "UTC", h = (Number(m[4]) % 12) + (m[6] === "pm" ? 12 : 0), mi = Number(m[5] ?? 0);
     // a wall time on a day (y, mo, day) in the zone
     const on = (y: number, mo: number, day: number): number => d.zoneTime.run({ input: { y, mo, d: day, h, mi, tz } });
     const mon = MONTHS.indexOf(m[1] ?? "");
     // a weekly reset is at most 7 days after the error, and at is the error or later: the first such day after
     // at - 358 days (so an at that came late does not push a passed reset to the next year)
     if (mon >= 0) {
+      if (m[3]) return on(Number(m[3]), mon, Number(m[2]));
       const y = d.wallClock.run({ input: { ms: input.at, tz } }).y;
       return [y - 1, y, y + 1].map((n) => on(n, mon, Number(m[2]))).find((r) => r > input.at - 358 * DAY_MS) ?? input.at + SESSION_MS;
     }
-    const from = input.at - (/\bweekly\b/i.test(input.text) || limitModel(input.text) !== "" ? LATE_MS : DAY_MS - SESSION_MS), w = d.wallClock.run({ input: { ms: from, tz } }), r = on(w.y, w.mo, w.d);
+    const from = input.at - (WEEKLY.test(input.text) || limitModel(input.text) !== "" ? LATE_MS : DAY_MS - SESSION_MS), w = d.wallClock.run({ input: { ms: from, tz } }), r = on(w.y, w.mo, w.d);
     return r > from ? r : on(w.y, w.mo, w.d + 1);
   },
 });
@@ -210,9 +213,8 @@ export const modelOuts = operation({
     try { said = JSON.parse(d.host.get().read(`${d.cfg.ledgerDir}/${MEMORY_FILE}`) ?? "null"); } catch { return []; }
     const all: unknown = typeof said === "object" && said !== null ? Reflect.get(said, "models") : null;
     return (Array.isArray(all) ? all : []).flatMap((x: unknown) => {
-      if (typeof x !== "object" || x === null) return [];
-      const o: Record<string, unknown> = { ...x };
-      return o.host === input.host && typeof o.id === "string" && typeof o.model === "string" && typeof o.until === "number" && o.until > input.now ? [{ id: o.id, model: o.model, until: o.until }] : [];
+      const l = keptLimit(x, input.now);
+      return l && l.host === input.host && l.until > input.now ? [{ id: l.id, model: l.model, until: l.until }] : [];
     });
   },
 });

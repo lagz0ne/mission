@@ -267,10 +267,18 @@ test("usage limit: when Claude's limit text resets", async () => {
     // the agent changed days after the weekly reset: that reset has passed, not next year's
     ["You've hit your weekly limit · resets Dec 21, 12am (UTC)", z("2026-12-24T10:00:00Z"), z("2026-12-21T00:00:00Z")],
     ["You've hit your weekly limit · resets Dec 28, 12am (UTC)", z("2027-01-03T10:00:00Z"), z("2026-12-28T00:00:00Z")],
+    // from a week before the new year the day is in the coming one, said without a year or with it; a year that is said is taken
+    ["You've hit your weekly limit · resets Jan 1, 12am (UTC)", z("2026-12-28T10:00:00Z"), z("2027-01-01T00:00:00Z")],
+    ["You've hit your weekly limit · resets Jan 1, 2027, 12am (UTC)", z("2026-12-28T10:00:00Z"), z("2027-01-01T00:00:00Z")],
+    ["You've hit your weekly limit · resets Jan 1, 2027, 5:30am (Asia/Saigon)", z("2027-01-02T10:00:00Z"), z("2026-12-31T22:30:00Z")],
+    ["You've hit your weekly limit · resets Dec 30, 2026, 5pm (UTC)", z("2027-12-27T00:00:00Z"), z("2026-12-30T17:00:00Z")],
     // one of the week or of a model may be a day ahead with no day said; read a little after the reset, it has passed
     ["You've hit your weekly limit · resets 3pm (UTC)", z("2026-12-16T07:00:00Z"), z("2026-12-16T15:00:00Z")],
     ["You've hit your Opus limit · resets 3pm (UTC)", z("2026-12-16T16:00:00Z"), z("2026-12-17T15:00:00Z")],
     ["You've hit your Opus limit · resets 3pm (UTC)", z("2026-12-16T15:02:00Z"), z("2026-12-16T15:00:00Z")],
+    ["Claude weekly usage limit reached · resets 3pm (UTC)", z("2026-12-16T16:00:00Z"), z("2026-12-17T15:00:00Z")],
+    // the limit's own name says of what it is, not a word on the week after it
+    ["You've hit your session limit · resets 3pm (UTC) · 80% of your weekly limit used", z("2026-12-16T16:00:00Z"), z("2026-12-16T15:00:00Z")],
     // the older text with an epoch; a limit with no reset: 5 h; a zone no one knows: UTC
     ["Claude AI usage limit reached|1766000000", NOW, 1766000000_000],
     ["You've hit your limit", NOW, NOW + 5 * 3_600_000],
@@ -284,6 +292,8 @@ test("usage limit: when Claude's limit text resets", async () => {
   const got = await live.run(p.limitsOf, { input: { agents, now: NOW } });
   await live.close();
   expect(got.map((l) => [l.id, new Date(l.until).toISOString()])).toEqual(cases.map(([, , until], i) => [`claude-${i}`, new Date(until).toISOString()]));
+  // each says its reset, but the one with no reset in it
+  expect(cases.filter((_, i) => !got[i]?.stated).map(([text]) => text)).toEqual(["You've hit your limit"]);
 });
 
 const hit = (id: string, provider: string, status: string, h = 0): PortAgent =>
