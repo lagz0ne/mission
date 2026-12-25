@@ -814,6 +814,34 @@ describe("mission daemon", () => {
     expect(said).toBe("daemon: started · pid 1 · /s\n");
     expect([p.plugins().genui.path, readdirSync(copy).length, existsSync(beside)]).toEqual([copy, 3000, false]);
   });
+  test("a copy that is there but empty, or with parts missing, is made again; one that is whole, or behind a link, is not touched", async () => {
+    const p = pair(), id = "5c2e8bff-263f-46f3-8422-1fcfb53c08f5", dir = join(p.from, "plugins", "genui", id), copy = join(p.w.home, "carried-plugins", "genui", id);
+    mkdirSync(join(dir, "lib", "deep"), { recursive: true });
+    for (const f of ["a.js", "lib/b.js", "lib/deep/c.js"]) writeFileSync(join(dir, f), f);
+    p.config({ plugins: { genui: { source: "directory", path: dir, enabled: true } } });
+    const all = () => readdirSync(copy, { recursive: true }).map(String).sort(), want = ["a.js", "lib", "lib/b.js", "lib/deep", "lib/deep/c.js"];
+    await p.start();
+    expect(all()).toEqual(want);
+    for (const gone of ["lib/deep/c.js", "lib", "a.js", "."]) {
+      rmSync(join(copy, gone), { recursive: true }); mkdirSync(copy, { recursive: true });
+      expect(await p.start()).toBe("daemon: started · pid 1 · /s\n");
+      expect([all(), readFileSync(join(copy, "lib", "deep", "c.js"), "utf8"), p.plugins().genui.path]).toEqual([want, "lib/deep/c.js", copy]);
+    }
+    // what the plugin wrote in its folder is no reason to make it again
+    writeFileSync(join(copy, "own.js"), "own"); writeFileSync(join(copy, "a.js"), "changed here");
+    await p.start();
+    expect([all(), readFileSync(join(copy, "a.js"), "utf8")]).toEqual([[...want, "own.js"].sort(), "changed here"]);
+    // the human put a link there: nothing goes behind it
+    const far = join(p.w.home, "..", "far"); mkdirSync(join(far, id), { recursive: true }); writeFileSync(join(far, id, "mine.js"), "mine");
+    rmSync(join(copy, ".."), { recursive: true }); symlinkSync(far, join(copy, ".."));
+    await p.start();
+    expect(all()).toEqual(["mine.js"]);
+    // the install is gone there: a copy with something in it stays in use, an empty one is said
+    rmSync(join(copy, "..")); mkdirSync(copy, { recursive: true }); writeFileSync(join(copy, "a.js"), "a"); rmSync(dir, { recursive: true });
+    expect([await p.start(), all()]).toEqual(["daemon: started · pid 1 · /s\n", ["a.js"]]);
+    rmSync(join(copy, "a.js"));
+    expect(await p.start()).toContain(`cannot copy the plugin genui from ${dir} (ENOENT)`);
+  });
   test("the copy that another start makes now stays; the one of a start that is over goes", async () => {
     const p = pair(), of = (pid: number) => join(p.w.home, ".carried-plugins." + pid), other = spawn("sleep", ["60"]);
     try {
