@@ -147,7 +147,26 @@ export const pins = data({
   key: (one: ChatPins) => ({ project: one.project, slug: one.slug }),
 });
 
-export const boardLive = remoteData({ missions, firstStarts, pins });
+/** A mission by its key. */
+const place = z.object({ project: z.string(), slug: z.string() });
+
+/**
+ * An old name of a mission (names.json, `shared/names.ts`): where it leads. `own`: it has its own old ledger, as a
+ * mission merged into another; its road stays there to read.
+ */
+export const formerName = z.extend(place, { to: place, own: z.boolean() });
+
+export type FormerName = z.infer<typeof formerName>;
+
+/** The old names of the missions, each by its own project and slug. */
+export const formerNames = data({
+  label: "board.formerNames",
+  mode: "keyed",
+  parse: formerName,
+  key: (one: FormerName) => ({ project: one.project, slug: one.slug }),
+});
+
+export const boardLive = remoteData({ missions, firstStarts, pins, formerNames });
 
 /** A note on a leg: when, and what. */
 export const note = z.object({ at: z.string(), text: z.string() });

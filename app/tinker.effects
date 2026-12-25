@@ -296,6 +296,7 @@ ledgers.card value writes{}
 ledgers.detail found writes{}
 ledgers.detail missing writes{}
 ledgers.focus value writes{}
+ledgers.formerNames value writes{}
 ledgers.host value writes{}
 ledgers.landed value writes{}
 ledgers.leadState value writes{}
