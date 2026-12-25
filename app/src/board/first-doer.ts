@@ -195,8 +195,10 @@ export const firstLines = resource({
   factory: ({ firstSays }) => {
     const says = (seen: Seen) => firstSays.run({ input: seen });
     const every = (seen: Seen | undefined) => {
-      // not read, or no request of Mission's own: one read as the page shows is enough
-      if (!seen || seen.view.kind === "none") return 0;
+      // the server did not answer yet (it starts again, or the phone lost its network)
+      if (!seen) return 10_000;
+      // no request of Mission's own: one read as the page shows is enough
+      if (seen.view.kind === "none") return 0;
       const lines = says(seen);
       // a doer that is there can still get a second one beside it (late_doer)
       if (!lines) return 60_000;

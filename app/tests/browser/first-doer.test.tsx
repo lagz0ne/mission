@@ -264,6 +264,21 @@ test("a request that is over, with an older launch that may still make a doer: R
   expect(ui.moves).toEqual([{ move: "release", request: "r1", revision: 7 }]);
 });
 
+test("a first read that fails is read again: a blocked first doer comes to light", async () => {
+  const no = { code: "launch_refused", message: "No such model." };
+  let down = true;
+  let reads = 0;
+  const ui = await show(status({ state: "blocked", reason: no }), 1000, [1280, 800], () => {
+    reads += 1;
+    if (down) throw new Error("the server starts again");
+  });
+  await expect.poll(() => reads, { timeout: 10_000 }).toBe(1);
+  expect(ui.bar()).toBeNull();
+
+  down = false;
+  await expect.poll(ui.words, { timeout: 14_000 }).toBe("The doer did not startNo such model.");
+}, 40_000);
+
 test("a move that is refused says why, and the page shows what is true now", async () => {
   const no = { code: "launch_refused", message: "No such model." };
   const ui = await show(status({ ...all, state: "blocked", reason: no }));
