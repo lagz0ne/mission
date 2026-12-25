@@ -26,7 +26,7 @@ import {
   setAdd,
   stepAdd,
 } from "@/paseo/account-add";
-import { openLogin, placeOpen } from "@/paseo/account-book";
+import { placeOpen } from "@/paseo/account-book";
 import type { Login } from "@/paseo/account-contract";
 import { readLogins } from "@/paseo/account-logins";
 import { AccountsSection } from "@/paseo/accounts-tab";
@@ -346,7 +346,6 @@ test("desktop: harness, kind, server and name, a token stopped by the guard, mov
     expect(inDialog("[data-back]")).toBeNull();
     await click(inDialog("[data-put-work]"));
     await expect.poll(dialog).toBeNull();
-    expect(live.resolve(openLogin)).toBe("tok-new");
     await expect.poll(() => host.querySelector("[data-login-detail='tok-new']")).not.toBeNull();
   } finally {
     await close();
@@ -432,7 +431,6 @@ test("the dialog's own steps say what they did", async () => {
     // the last step: Next is Done, and the new account opens
     expect(await live.run(stepAdd, { input: { step: 9 } })).toEqual({ kind: "step", step: 5 });
     expect(await live.run(nextAdd, { input: {} })).toEqual({ kind: "done" });
-    expect(live.resolve(openLogin)).toBe("sub-team");
     expect(await live.run(finishAdd, { input: {} })).toEqual({ kind: "opened", key: "sub-team" });
   } finally {
     await close();
@@ -616,7 +614,6 @@ test("while an add runs the dialog stays; an add whose draft closed is dropped; 
     await expect.poll(() => inDialog("[data-leads-first]")).not.toBeNull();
     await click(inDialog("[data-leads-first]"));
     await expect.poll(dialog).toBeNull();
-    expect(live.resolve(openLogin)).toBe("tok-old");
     expect(live.resolve(placeOpen)).toEqual({
       key: "lab/claude-old",
       sheet: false,

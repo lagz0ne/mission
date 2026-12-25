@@ -138,6 +138,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     origin,
     // a message with photos goes inline as base64: take what Paseo's daemon takes (100 MiB), not Tinker's 1 MiB
     maxPayload: 100 * 1024 * 1024,
+    // a file for an agent (file-contract.ts) goes on to its host before the answer: a slow link takes its time
+    uploadDeadline: 30 * 60_000,
   });
   const table = routes({
     stop: signal,
@@ -220,6 +222,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "ask.answer": store.answer,
           "mission.run": life.run,
           "doer.run": life.doer,
+          "first.read": life.first,
+          "first.move": life.move,
           "mission.page": page.read,
           "projects.read": page.projects,
           "project.add": page.add,
@@ -248,6 +252,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "host.read": daemonSide.hostRead,
           "host.agents": daemonSide.hostAgents,
           "file.read": daemonSide.fileRead,
+          "file.send": daemonSide.fileSend,
           "profiles.usage": usageRead,
           "profiles.pair": pairAccount,
           "profiles.change": accountChange,

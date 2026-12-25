@@ -10,12 +10,14 @@ import { go } from "@/paseo/state";
 import {
   type Notice,
   firstWords,
+  ownerUnknown,
   missionRun,
   doerRun,
   ran,
   runCapSeconds,
   type Ran,
 } from "./contract";
+import { readFirstDoer } from "./first-doer";
 import { handOver } from "./hand-over";
 import { board } from "./index";
 import { making, newDraft, completeDraft } from "./new-draft";
@@ -53,6 +55,8 @@ export const newMs = (runCapSeconds + 30) * 1000;
  * than slowMs.
  */
 export type Making = {
+  /** Mission itself starts the doer and tells the lead (contract v1): this tab starts none, and sends no message. */
+  owner?: "mission";
   finish?: Finish;
   first?: Ran;
   notice?: Notice;
@@ -680,9 +684,10 @@ const startDoer = operation({
     firstWords,
     tell: bridge.api["daemon.call"],
     stepTo,
+    readFirstDoer,
   },
   run: async (
-    { making, roster, assignment, firstWords, tell, stepTo },
+    { making, roster, assignment, firstWords, tell, stepTo, readFirstDoer },
     { input: finish }: Operation.Ctx<Finish>,
   ) => {
     const { project, slug } = finish;
@@ -696,6 +701,23 @@ const startDoer = operation({
       }
       return false;
     };
+    // Who starts the doer was settled by mission new. With its reply lost, only the server knows: a request of
+    // Mission's own, in any state, is never started or told of from here.
+    const owner = async () => {
+      if (making.get()?.owner) return "mission";
+      if (finish.first || finish.id) return "app";
+      const view = await readFirstDoer.run({ input: { project, slug } });
+      if (!view) return "";
+      return view.kind === "none" ? "app" : "mission";
+    };
+    const who = await owner();
+    if (who === "") {
+      return fail("Could not check who starts the doer. Nothing was sent. Check again.", finish);
+    }
+    if (who === "mission") {
+      making.update((now) => now && { ...now, owner: "mission" });
+      return true;
+    }
     if (!roster.original(finish)) {
       return fail(
         finish.server
@@ -1034,6 +1056,13 @@ export const checkLead = operation({
   },
 });
 
+/** The server's own refusals: it ran no `mission new`. */
+const notMade = [
+  ownerUnknown,
+  "This server cannot start a doer. Choose Home.",
+  "Least busy server is off. Choose Home or a named server.",
+];
+
 /** Like the doer preflight, accept only complete refusals before any launch.
  * lead.taken writes pairs to stdout. Worktree creation and tagging failures print two lines to stderr. */
 export const newRefused = operation({
@@ -1105,6 +1134,15 @@ export const newRefused = operation({
       return make?.[1] === key || tag?.[1] === key;
     };
 
+    // mission new --first-doer refuses these before it changes anything (shared/first-doer.ts)
+    const first = (line: string) =>
+      /^mission: (the first doer needs the controller, and none that can start it runs here|mode \S+ is above the doer cap) \([^()]*\)(\. Start it: mission daemon start\. Or leave out --first-doer)?$/.test(
+        line,
+      ) ||
+      /^mission: (give a value after --doer-\w+|--doer-\w+ takes one word, not ".*")$/.test(line) ||
+      (line.startsWith(`mission: the first doer record of ${key} cannot be read (`) &&
+        line.endsWith("): nothing starts until it is mended"));
+
     const guard = (line: string) => {
       if (
         [
@@ -1113,7 +1151,8 @@ export const newRefused = operation({
           `mission: unknown project: ${project}`,
           `mission: another start of ${key} runs now. Wait a minute, then: mission status ${key}`,
           `mission: ${key} works in a worktree, its ledger says; --main does not move it`,
-        ].includes(line)
+        ].includes(line) ||
+        first(line)
       ) {
         return true;
       }
@@ -1134,8 +1173,7 @@ export const newRefused = operation({
     };
 
     if (result.kind === "failed") {
-      if (result.why === "This server cannot start a doer. Choose Home.") return true;
-      if (result.why === "Least busy server is off. Choose Home or a named server.") return true;
+      if (notMade.includes(result.why)) return true;
       return (
         slug === "reporter" && result.why === "The reporter name is reserved for Project chat."
       );
@@ -1236,7 +1274,8 @@ export const newMission = operation({
       }
 
       made = true;
-      making.update((now) => now && { ...now, first: told.first, notice: told.notice });
+      const { first, notice, owner } = told;
+      making.update((now) => now && { ...now, first, notice, owner });
       if (checking()) {
         stepTo.run({ input: { project, slug, step: "lead", failed: false } });
         await checkLead.run({ input: { project, slug } });

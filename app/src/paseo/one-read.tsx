@@ -7,7 +7,7 @@ import { useRef, type ReactNode } from "react";
 
 import { openAdd } from "./account-add";
 import type { Login, LoginRoom, LoginBook } from "./account-contract";
-import { loginBook } from "./account-logins";
+import { loginBook, loginsWait, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
 import { readEngines } from "./engines";
@@ -131,18 +131,64 @@ export function Reading({
   );
 }
 
-/** menu: the name its options are shown under, when it has them */
-type Line = { key: string; link?: RowLink; menu?: string; content: ReactNode };
+/** menu: the name its options are shown under, and its login in the list's book, when it has them */
+type Line = {
+  key: string;
+  link?: RowLink;
+  menu?: { name: string; listed: Login };
+  content: ReactNode;
+};
 
 const item =
-  "flex h-10 cursor-default items-center rounded-md px-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent";
+  "flex h-10 cursor-default items-center rounded-md px-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent data-disabled:text-muted-foreground/70";
+
+/**
+ * Why the menu's actions do not work yet, in a card of its own under the menu, in the room the menu keeps there: as it
+ * comes and goes, no action moves under the finger. A read that ended short, failed or is lost: a tap reads again.
+ */
+function MenuWait({ listed }: { listed: Login }) {
+  const book = useData(loginBook);
+  const wait = useData(loginsWait);
+  const read = useRun(readLogins);
+
+  const why = () => {
+    if (wait === "late") return "No answer yet.";
+    if (wait === "running" || book.kind === "loading") return "";
+    if (book.kind === "failed") return "Couldn’t read accounts.";
+
+    const silent = new Set(book.servers.filter((one) => one.note).map((one) => one.server));
+    const names = listed.places
+      .filter((one) => silent.has(one.server))
+      .map((one) => one.serverName);
+    return names.length
+      ? [...new Set(names)].join(", ") + " did not answer."
+      : "This account is not there now.";
+  };
+  const said = why();
+  return (
+    <div className="absolute inset-x-0 top-full mt-1 rounded-lg bg-popover p-1 shadow-overlay ring-1 ring-foreground/10">
+      <ContextMenu.Item
+        data-menu-wait
+        closeOnClick={false}
+        disabled={!said}
+        className="flex h-12 cursor-default flex-col justify-center rounded-md px-2.5 text-sm outline-hidden select-none data-highlighted:bg-accent"
+        onClick={() => read.run({ input: {} })}
+      >
+        <span role="status" className="text-xs text-muted-foreground">
+          {said || "Loading…"}
+        </span>
+        {said ? <span>Try again</span> : null}
+      </ContextMenu.Item>
+    </div>
+  );
+}
 
 /**
  * What an account row's menu does: open it, then what its page offers (offers), each with that page's dialog, which
  * asks first. The dialogs know the accounts of the management book, so the row's login is found there, as its page
- * finds it; until that read comes, only Open.
+ * finds it. Until that read comes, the actions show as the list's own login has them, and take no tap (MenuWait).
  */
-function AccountActions({ row }: { row: string }) {
+function AccountActions({ row, listed }: { row: string; listed: Login }) {
   const { opened, offers } = useResource(accountRows);
   const book = useData(loginBook);
   const navigate = useNavigate();
@@ -150,6 +196,10 @@ function AccountActions({ row }: { row: string }) {
   const retire = useRun(openRetire);
 
   const login = book.kind === "read" ? opened(book.logins, row) : undefined;
+  const now = login ? offers(login) : [];
+  // the actions it opened with keep their place while it is open; one that only the later read offers comes last
+  const first = useRef(login ? now : offers(listed)).current;
+  const later = now.filter(({ word }) => !first.some((one) => one.word === word));
   return (
     <>
       <ContextMenu.Item
@@ -158,25 +208,21 @@ function AccountActions({ row }: { row: string }) {
       >
         Open
       </ContextMenu.Item>
-      {login &&
-        offers(login).map(({ word, mode }) => (
-          <ContextMenu.Item
-            key={word}
-            className={item + (mode === "remove" ? " text-destructive" : "")}
-            onClick={() =>
-              mode
-                ? retire.run({ input: { key: login.key, mode } })
-                : move.run({ input: { key: login.key } })
-            }
-          >
-            {word}
-          </ContextMenu.Item>
-        ))}
-      {book.kind !== "read" && (
-        <p role="status" className="px-2.5 py-2 text-xs text-muted-foreground">
-          {book.kind === "failed" ? "Couldn’t read accounts." : "Loading…"}
-        </p>
-      )}
+      {[...first, ...later].map(({ word, mode }) => (
+        <ContextMenu.Item
+          key={word}
+          disabled={!now.some((one) => one.word === word)}
+          className={item + (mode === "remove" ? " text-destructive" : "")}
+          onClick={() => {
+            if (!login) return;
+            if (mode) retire.run({ input: { key: login.key, mode } });
+            else move.run({ input: { key: login.key } });
+          }}
+        >
+          {word}
+        </ContextMenu.Item>
+      ))}
+      {login ? null : <MenuWait listed={listed} />}
     </>
   );
 }
@@ -185,7 +231,18 @@ function AccountActions({ row }: { row: string }) {
  * An account row's options on a hold, a right click or Shift+F10 (the human, 12-24: "better to hold and also right
  * click to show options"), as a project's name in the missions menu has them (chats/menu-groups.tsx).
  */
-function AccountMenu({ row, name, children }: { row: string; name: string; children: ReactNode }) {
+function AccountMenu({
+  row,
+  name,
+  listed,
+  children,
+}: {
+  row: string;
+  name: string;
+  /** its login in the list's book */
+  listed: Login;
+  children: ReactNode;
+}) {
   const profiles = useRun(readProfiles);
   const engines = useRun(readEngines);
   const box = useRef<HTMLDivElement>(null);
@@ -225,12 +282,16 @@ function AccountMenu({ row, name, children }: { row: string; name: string; child
         {children}
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Positioner className="z-50 outline-none">
+        {/* the room at the foot is for MenuWait: 56 px and its gap */}
+        <ContextMenu.Positioner
+          className="z-50 outline-none"
+          collisionPadding={{ top: 5, left: 5, right: 5, bottom: 65 }}
+        >
           <ContextMenu.Popup
             aria-label={name}
             className="min-w-40 rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10 outline-none"
           >
-            <AccountActions row={row} />
+            <AccountActions row={row} listed={listed} />
           </ContextMenu.Popup>
         </ContextMenu.Positioner>
       </ContextMenu.Portal>
@@ -407,7 +468,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
           return {
             key: one.key,
             link: { to: "/accounts/$login", params: { login: one.key } },
-            menu: shown,
+            menu: { name: shown, listed: one },
             content: <Reading room={room} name={shown} />,
           };
         })
@@ -450,7 +511,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
                   return (
                     <li key={key}>
                       {menu ? (
-                        <AccountMenu row={key} name={menu}>
+                        <AccountMenu row={key} {...menu}>
                           {row}
                         </AccountMenu>
                       ) : (

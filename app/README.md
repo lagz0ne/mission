@@ -39,9 +39,9 @@ bun run check         # tsc, tests, build
 
 ## One Core
 
-The mission tools at the repo root import `@tinkered/core` from the root's `node_modules`, an older
-version than the app's. Two Cores do not know each other's units, so the app loads the root's
+The mission tools at the repo root import `@tinkered/core` from the root's `node_modules`, a second
+copy of the app's version. Two Cores do not know each other's units, so the app loads the root's
 tools on its own Core: `scripts/one-core.ts` (a Bun plugin, preloaded by `bunfig.toml` and used by
 `scripts/build-server.ts`), the `@tinkered/core` alias in `vite.config.ts` (tests), and the
-`paths` entry in `tsconfig.json` (types). When the root moves to the app's Core version, all
-three can go.
+`paths` entry in `tsconfig.json` (types). All three stay
+as long as the root has a `node_modules` of its own: the same version in two folders is still two Cores.

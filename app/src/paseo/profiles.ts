@@ -2,7 +2,7 @@ import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { accountRequest, harnessChange, type AccountBook } from "./account-contract";
-import { readLogins } from "./account-logins";
+import { loginBook, loginsWait, readLogins } from "./account-logins";
 import { readOld } from "./account-reload";
 import { bridge } from "./bridge";
 import type { HostUsage, Profile } from "./contract";
@@ -31,8 +31,15 @@ type Loaded = { kind: "read"; count: number } | { kind: "failed"; error: string 
  * and mutations always supersede it, even if an earlier host is still replying. */
 const profileReader = resource({
   label: "paseo.profiles.reader",
-  depends: { read: bridge.api["profiles.read"], list: profileList.controller, readLogins, readOld },
-  factory: ({ read, list, readLogins, readOld }, { clock }) => {
+  depends: {
+    read: bridge.api["profiles.read"],
+    list: profileList.controller,
+    logins: loginBook.controller,
+    wait: loginsWait.controller,
+    readLogins,
+    readOld,
+  },
+  factory: ({ read, list, logins, wait, readLogins, readOld }, { clock }) => {
     let pending: Promise<Loaded> | undefined;
     let generation = 0;
     let freshUntil = 0;
@@ -90,14 +97,24 @@ const profileReader = resource({
           ? { kind: "failed", error }
           : { kind: "read", count: list.get().profiles.length };
       },
+      /** The last read of the logins failed, or a server did not answer it: its logins are not there. */
+      short: () => {
+        const got = logins.get();
+        return got.kind !== "read" || got.servers.some((one) => one.note);
+      },
+      /** Reads the logins alone. One that runs is not asked twice: each new read drops the answer of the one before. */
+      logins: async (): Promise<Loaded> => {
+        if (wait.get() !== "running") await readLogins.run({ input: {} });
+        return { kind: "read", count: list.get().profiles.length };
+      },
       run: (automatic?: boolean): Promise<Loaded> => {
-        if (automatic && pending) return pending;
-        if (automatic && clock.currentTimeMillis() < freshUntil) {
-          // the profiles are fresh; the logins are read alone, once
-          return readLogins
-            .run({ input: {} })
-            .then(() => ({ kind: "read", count: list.get().profiles.length }));
+        if (automatic && pending) {
+          // the read under way asked for the logins once: a short answer to that would stay until it ends
+          if (self.short()) void self.logins();
+          return pending;
         }
+        // the profiles are fresh; the logins are read alone, once
+        if (automatic && clock.currentTimeMillis() < freshUntil) return self.logins();
 
         pending = self.load(++generation);
         return pending;

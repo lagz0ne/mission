@@ -71,10 +71,19 @@ function the<T extends Element>(host: Element, selector: string, kind: new () =>
   return found;
 }
 
-test("images from a file and a paste go on the message; while the agent works it can stop or wait its turn", async () => {
+test("images from a file and a paste, and a text file, go on the message; while the agent works it can stop or wait its turn", async () => {
   const calls: string[] = [];
   let down = false;
+  const notes = {
+    type: "uploaded_file" as const,
+    id: "up1",
+    fileName: "notes.txt",
+    mimeType: "text/plain",
+    size: 5,
+    path: "/home/uploads/up1/notes.txt",
+  };
   const fake = fakeLink([entry("running")], false, {
+    upload: async () => ({ requestId: "r1", file: notes, error: null }),
     call: async (method, args) => {
       if (down) throw new Error("Paseo is down");
       // the chat's sub-agents, read for the strip over the box: none here, and not a call this test checks
@@ -112,6 +121,7 @@ test("images from a file and a paste go on the message; while the agent works it
   const picker = the(host, 'input[type="file"]', HTMLInputElement);
   pick(picker, [png, new File(["notes"], "notes.txt", { type: "text/plain" })]);
   await expect.poll(() => host.querySelectorAll("[data-picture]").length).toBe(1);
+  await expect.poll(() => host.querySelector("[data-box-file=ready]")?.textContent).toContain("notes.txt");
 
   const pasted = new DataTransfer();
   pasted.items.add(png);
@@ -120,16 +130,17 @@ test("images from a file and a paste go on the message; while the agent works it
   the(host, '[data-picture] button[aria-label="Remove the image"]', HTMLButtonElement).click();
   await expect.poll(() => host.querySelectorAll("[data-picture]").length).toBe(1);
 
-  // after the turn, with the image; then the images are gone from the box
+  // after the turn, with the image and the file; then both are gone from the box
   await expect.poll(() => host.querySelector('[aria-label="Stop"]')).not.toBeNull();
   text.value = "Look at this";
   the(host, '[aria-label="Send after this turn"]', HTMLButtonElement).click();
   await expect
     .poll(() => calls)
     .toEqual([
-      'sendAgentMessage ["a1","Look at this",{"images":[{"mimeType":"image/png","data":"iVBORw0KGgo="}],"activeTurnBehavior":"queue"}]',
+      `sendAgentMessage ["a1","Look at this",{"images":[{"mimeType":"image/png","data":"iVBORw0KGgo="}],"attachments":[${JSON.stringify(notes)}],"activeTurnBehavior":"queue"}]`,
     ]);
   await expect.poll(() => host.querySelectorAll("[data-picture]").length).toBe(0);
+  expect(host.querySelector("[data-box-file]")).toBeNull();
 
   await expect.poll(() => host.querySelector('[aria-label="Stop"]')).not.toBeNull();
   the(host, '[aria-label="Stop"]', HTMLButtonElement).click();

@@ -3,7 +3,7 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { expect, test, vi } from "vite-plus/test";
 
 import type { Link } from "@/paseo/bridge.server";
-import { helpersOf, lines, order, type Line } from "@/paseo/feed";
+import { lines, runs, type Line } from "@/paseo/feed";
 import {
   closeSubagent,
   loadSubagents,
@@ -315,25 +315,7 @@ test("an Agent call that launched a sub-agent stays out of the folded steps", as
     shell(7),
   ].forEach((one) => write.set(one));
 
-  expect(live.resolve(order({ agent: "a1" })).get()).toBe("1 2 3 4,5 6 7");
-
-  held();
-  await live.close();
-});
-
-test("the sub-agents that run count, also those sent to the background", async () => {
-  const fake = fakeDaemon([described("s1", "running"), described("s2", "completed")]);
-  const live = await start(fake);
-  const write = live.controller(lines);
-  // both launches returned at once (background); a third call still runs, and the daemon does not list it
-  [launch(1, "s1"), launch(2, "s2"), launch(3, "s3", "running")].forEach((one) => write.set(one));
-
-  const count = live.resolve(helpersOf({ agent: "a1" }));
-  const held = count.watch(() => undefined);
-  await expect.poll(() => count.get()).toBe(2);
-
-  fake.emit({ kind: "upsert", subagent: described("s1", "completed") });
-  await expect.poll(() => count.get()).toBe(1);
+  expect(live.resolve(runs({ agent: "a1" })).get()).toBe("1 ~2 3 ~4,5 6 ~7");
 
   held();
   await live.close();
@@ -681,35 +663,6 @@ test("a panel closed while its timeline is read stays closed, and keeps what the
   await live.close();
 });
 
-test("a running sub-agent the daemon ties to no call counts once", async () => {
-  const fake = fakeDaemon([described("s1", "running", { toolCallId: null })]);
-  const live = await start(fake);
-  live.controller(lines).set(launch(1, "s1", "running"));
-
-  const count = live.resolve(helpersOf({ agent: "a1" }));
-  const held = count.watch(() => undefined);
-  await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(1);
-  expect(count.get()).toBe(1);
-
-  held();
-  await live.close();
-});
-
-test("each running sub-agent tied to no call stands for one running call, not all of them", async () => {
-  const fake = fakeDaemon([described("s1", "running", { toolCallId: null })]);
-  const live = await start(fake);
-  const write = live.controller(lines);
-  [launch(1, "s1", "running"), launch(2, "s4", "running")].forEach((one) => write.set(one));
-
-  const count = live.resolve(helpersOf({ agent: "a1" }));
-  const held = count.watch(() => undefined);
-  await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(1);
-  expect(count.get()).toBe(2);
-
-  held();
-  await live.close();
-});
-
 test("an old word on a sub-agent leaves the list in flight free to set it", async () => {
   const listed = [described("s1", "running")];
   const fake = fakeDaemon(listed);
@@ -737,23 +690,6 @@ test("an old word on a sub-agent leaves the list in flight free to set it", asyn
   });
   late();
   await expect.poll(() => one.get()?.status).toBe("failed");
-
-  held();
-  await live.close();
-});
-
-test("a sub-agent's own sub-agent, tied to no call, does not stand for the lead's running calls", async () => {
-  const fake = fakeDaemon([
-    described("s5", "running", { toolCallId: null, parentSubagentId: "s0" }),
-  ]);
-  const live = await start(fake);
-  live.controller(lines).set(launch(1, "s4", "running"));
-
-  const count = live.resolve(helpersOf({ agent: "a1" }));
-  const held = count.watch(() => undefined);
-  await expect.poll(() => live.resolve(subagents.where({ agent: "a1" })).get().length).toBe(1);
-  // s5 runs, and so does the lead's own call for s4, which the daemon does not list
-  await expect.poll(() => count.get()).toBe(2);
 
   held();
   await live.close();

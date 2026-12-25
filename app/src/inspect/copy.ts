@@ -70,6 +70,22 @@ const fieldOf = operation({
   },
 });
 
+/**
+ * Does it show, or what is in it? A wrapper of display: contents has no box, so the browser never calls it visible: the
+ * nearest element around it that has one says it.
+ */
+const showsOf = operation({
+  label: "inspect.copy.shows",
+  input: one,
+  run: (_, { input: { element } }) => {
+    let at: Element | null = element;
+    while (at && !at.checkVisibility() && getComputedStyle(at).display === "contents") {
+      at = at.parentElement;
+    }
+    return at !== null && at.checkVisibility();
+  },
+});
+
 /** Is it a box out of the view? A wrapper with no size can hold what shows (a dialog, a menu): that is not. */
 const outOf = operation({
   label: "inspect.copy.out",
@@ -142,14 +158,14 @@ const headRow = operation({
 const bodyRow = operation({
   label: "inspect.copy.body",
   input: one,
-  depends: { attrsOf, fieldOf, outOf, emptied },
-  run: ({ attrsOf, fieldOf, outOf, emptied }, { input }): Row => {
+  depends: { attrsOf, fieldOf, showsOf, outOf, emptied },
+  run: ({ attrsOf, fieldOf, showsOf, outOf, emptied }, { input }): Row => {
     const { element } = input;
     const tag = element.localName;
     const ns = spaces.get(element.namespaceURI);
     const attrs = { ...attrsOf.run({ input }), ...fieldOf.run({ input }) };
     const line = { tag, attrs, ...(ns ? { ns } : {}) };
-    if (!element.checkVisibility()) return { line, kids: [] };
+    if (!showsOf.run({ input })) return { line, kids: [] };
     if (boxes.has(tag) || outOf.run({ input })) {
       return { line: { ...line, attrs: { ...attrs, ...emptied.run({ input }) } }, kids: [] };
     }

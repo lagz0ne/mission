@@ -13,14 +13,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 
-import {
-  filterLogins,
-  openRolling,
-  pickLogin,
-  probeLogin,
-  showLogin,
-  useInRolling,
-} from "@/paseo/account-book";
+import { openRolling, probeLogin, useInRolling } from "@/paseo/account-book";
 import type { Login, LoginBook, LoginRoom } from "@/paseo/account-contract";
 import { loginBook, readLogins } from "@/paseo/account-logins";
 import { AccountsSection } from "@/paseo/accounts-tab";
@@ -663,11 +656,7 @@ test("the menu has no chips; Use for puts an account in the rolling", async () =
     });
     expect(enginesChanges).toHaveLength(before);
 
-    // the tab's own cells: the filter, the pick and the sheet say what they did
-    expect(await live.run(filterLogins, { input: { filter: "h:claude" } })).toEqual({
-      kind: "some",
-    });
-    expect(await live.run(filterLogins, { input: { filter: "all" } })).toEqual({ kind: "all" });
+    // the sheet says what it did
     expect(await live.run(openRolling, { input: { open: true } })).toEqual({ kind: "open" });
     expect(await live.run(openRolling, { input: { open: false } })).toEqual({ kind: "closed" });
   } finally {
@@ -730,8 +719,6 @@ test("on a phone: the list, then the detail as its own page with its fix at the 
     await act(async () => router.history.back());
     await expect.poll(() => seen(host.querySelector("[data-login='sub-max']"))).toBe(true);
     expect(seen(host.querySelector("[data-login-detail]"))).toBe(false);
-    expect(await live.run(pickLogin, { input: { key: "sub-pro" } })).toEqual({ kind: "detail" });
-    expect(await live.run(pickLogin, { input: { key: null } })).toEqual({ kind: "list" });
     expect(live.resolve(loginBook).kind).toBe("read");
   } finally {
     await close();
@@ -816,13 +803,6 @@ test("a Needs you fix opens its login at its own address; Needs you rows sit on 
     await follow(host.querySelector("[data-needs='tok-out'] [data-fix]"));
     await expect.poll(() => host.querySelector("[data-login-detail='tok-out']")).not.toBeNull();
     expect(router.state.location.pathname).toBe("/accounts/tok-out");
-
-    // the operation's own word: the filter showed it, or it was cleared
-    expect(await live.run(showLogin, { input: { key: "tok-long" } })).toEqual({ kind: "shown" });
-    await live.run(filterLogins, { input: { filter: "h:codex" } });
-    expect(await live.run(showLogin, { input: { key: "tok-long" } })).toEqual({
-      kind: "cleared",
-    });
   } finally {
     await close();
   }

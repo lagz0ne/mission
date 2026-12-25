@@ -30,6 +30,7 @@ import {
 } from "./account-retire-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farDoers, farLeads, farReach } from "./far";
+import { fileSend } from "./file-contract";
 
 export type MissionUses = {
   project: string;
@@ -356,6 +357,8 @@ export const paseoApi = rpc({
     }),
     output: sent,
   },
+  /** a file for an agent's next message, to the Paseo that holds the agent (file-contract.ts) */
+  "file.send": fileSend,
   "agent.timeline": {
     input: z.object({
       agent: z.string(),

@@ -23,6 +23,15 @@ export const overviewBook = data<LoginsRead | { kind: "loading" }>({
   initial: { kind: "loading" },
 });
 
+/** Whether the newest read of the logins (loginBook) still runs; `late`: it has had no answer for LATE_MS. */
+export const loginsWait = data<"none" | "running" | "late">({
+  label: "accounts.logins.wait",
+  initial: "none",
+});
+
+/** The server gives each server 5 s (account-book.server.ts, HOST_MS): an answer after this long may never come. */
+const LATE_MS = 8_000;
+
 /** What a login needs from the human, and on which of its servers: a new sign-in, a new token or key, or a probe. */
 export type LoginFix = {
   kind: "signin" | "token" | "probe";
@@ -117,14 +126,32 @@ export const readLogins = operation({
     keepLogins,
     turns: readTurns,
     overview: overviewBook.controller,
+    wait: loginsWait.controller,
   },
-  run: async ({ read, keepLogins, turns, overview }, { input }) => {
+  run: async ({ read, keepLogins, turns, overview, wait }, { input, clock }) => {
     const mine = input.overview ? undefined : turns.start("logins");
+    const answered = new AbortController();
+    if (mine) {
+      wait.set("running");
+      void clock.sleep(LATE_MS, answered.signal).then(
+        () => mine.newest() && wait.set("late"),
+        () => undefined,
+      );
+    }
+
     const answer = await read
       .run({ input: input.overview ? {} : { management: true } })
       .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
+    answered.abort();
     mine?.end();
-    if (mine?.newest()) keepLogins.run({ input: answer });
+    if (mine?.newest()) {
+      // also when the keeping fails: the menu does not wait for a read that has ended
+      try {
+        keepLogins.run({ input: answer });
+      } finally {
+        wait.set("none");
+      }
+    }
 
     if (input.overview) overview.set(answer);
     return answer;

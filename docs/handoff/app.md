@@ -240,7 +240,7 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   chat area"): bridge.server.ts usageOf puts lastUsage, sessionMetrics, activeTurn.startedAt and backgroundWork on
   each Agent; src/paseo/working.tsx draws Working over the box (a CSS ping, transform and opacity only, still under
   reduced motion; the turn's time written by a ref each second, none while the tab hides; jobs in the background;
-  sub-agents from feed.ts helpersOf) and ContextRing by send (a Popover with tokens and the provider's figures).
+  sub-agents) and ContextRing by send (a Popover with tokens and the provider's figures).
 - Picture viewer (12-13, leg pinch; the human: "a modal view so can capture pinch"): src/components/picture.tsx opens a
   reply's picture over the whole screen on dark, as PhotoSwipe or iOS Photos: the stage is touch-action none, so the
   page never zooms; two fingers zoom about their centre, one moves it while bigger, a double tap zooms to 2.5x or back,
@@ -290,7 +290,7 @@ Stack: shadcn + @tinkered/core + @tinkered/react, in `app/`.
   (mission-chat.tsx Menu) is the one list: an overlay under the chat on a phone (swipe back, or the bar's menu button,
   swipe.ts open), a column beside the chat from md; the brief is a column of its own from xl (was lg). Its foot is
   Settings only (phone; wide, the Rail has it, now Missions and Settings). Older missions fold out at the list's end
-  (OlderRow; pages.ts puts them after the active ones, olderOf counts them). The brief has nothing of the chat (no
+  (OlderRow; pages.ts puts them after the active ones). The brief has nothing of the chat (no
   lead line, no box to the lead); with no lead, src/chats/admin.tsx is docked at the brief's foot (602d28e; the
   human: "Those administrative should be nicely place at the dock for that pane"): No lead + Start a lead, then
   Worktree, Page, Retire, small.

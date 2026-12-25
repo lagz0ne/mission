@@ -14,14 +14,14 @@ import { tmpdir } from "node:os";
 import { disk } from "@repo/server/disk.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
+import { capsule, createScope, isEventFor } from "@tinkered/core";
 import { makeTestClock, memory, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
 import { accountBook, seenWrite } from "@/paseo/account-book.server";
 import type { Login, LoginBook } from "@/paseo/account-contract";
-import { loginBook, readLogins } from "@/paseo/account-logins";
+import { keepLogins, loginBook, loginsWait, readLogins } from "@/paseo/account-logins";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { readUses } from "@/paseo/mission-uses";
 import { missionUses } from "@/paseo/mission-uses.server";
@@ -1001,6 +1001,36 @@ test("a login read that ends after a newer one is not kept: the newest read wins
   }
 });
 
+test("a login read whose keeping fails does not leave the menu waiting", async () => {
+  const first = () => exits({ file: process.env.TINKER_EXITS });
+  const breaks = { now: true };
+  const breaker = capsule({
+    label: "test.keep.breaks",
+    govern: { keep: keepLogins },
+    hooks: {
+      run: (event) => {
+        if (breaks.now && isEventFor(event, keepLogins)) throw new Error("cannot keep");
+        return event.next();
+      },
+    },
+  });
+  const live = await joined(fakeLink([]).link, { first, capsules: [breaker] });
+  const book: LoginBook = { kind: "read", logins: [], servers: [], note: "kept" };
+
+  try {
+    loginsNow.book = book;
+    await expect(live.run(readLogins, { input: {} })).rejects.toThrow("cannot keep");
+    expect(live.resolve(loginsWait)).toBe("none");
+
+    breaks.now = false;
+    expect(await live.run(readLogins, { input: {} })).toEqual(book);
+    expect(live.resolve(loginBook)).toEqual(book);
+  } finally {
+    loginsNow.reads = 0;
+    await live.close();
+  }
+});
+
 test("opening the overview can neither cancel nor replace an in-flight management read", async () => {
   const first = () => exits({ file: process.env.TINKER_EXITS });
   const live = await joined(fakeLink([]).link, { first, capsules: [] });
@@ -1064,6 +1094,63 @@ test("one refresh reads the logins once: a profile read reads them, a fresh one 
     });
     expect(loginsNow.reads).toBe(2);
   } finally {
+    loginsNow.reads = 0;
+    await live.close();
+  }
+});
+
+test("a short answer is asked for again while the profiles still read; a read that runs is not asked twice", async () => {
+  const first = () => exits({ file: process.env.TINKER_EXITS });
+  const slow = Promise.withResolvers<void>();
+  const answers: Record<string, unknown> = {
+    getDaemonConfig: { config: {} },
+    listProviderUsage: { providers: [] },
+    listHosts: { hosts: [] },
+    getLastServerInfoMessage: { serverId: "home" },
+    fetchAgents: { entries: [], pageInfo: { nextCursor: null } },
+  };
+  const call = async (method: string) => {
+    if (method !== "getProvidersSnapshot") return answers[method] ?? null;
+    await slow.promise;
+    return { entries: [] };
+  };
+  const live = await joined(fakeLink([], false, { call }).link, { first, capsules: [] });
+
+  const book: LoginBook = { kind: "read", logins: [], servers: [], note: "" };
+  // one server did not answer in time: its logins are not in this one
+  const short = { ...book, servers: [{ server: "lab", name: "Lab", note: "no answer in 5 s" }] };
+  const ask = () => live.run(readProfiles, { input: { automatic: true } });
+  const kept = () => live.resolve(loginBook);
+  let release: () => void = () => undefined;
+  loginsNow.book = short;
+  loginsNow.reads = 0;
+
+  try {
+    const one = ask();
+    await expect.poll(kept).toEqual(short);
+    // the profiles still read: the next ask joins them, and reads the logins that were not there
+    loginsNow.book = book;
+    const two = ask();
+    await expect.poll(kept).toEqual(book);
+    expect(loginsNow.reads).toBe(2);
+
+    // the logins are all there: another ask reads nothing
+    const three = ask();
+    slow.resolve();
+    await Promise.all([one, two, three]);
+    expect(loginsNow.reads).toBe(2);
+
+    // the profiles are fresh, two asks quickly after each other: the second leaves the first one's read alone
+    loginsNow.wait = () => new Promise<void>((done) => (release = done));
+    const both = [ask(), ask()];
+    await expect.poll(() => loginsNow.reads).toBe(3);
+    release();
+    await Promise.all(both);
+    expect(loginsNow.reads).toBe(3);
+  } finally {
+    slow.resolve();
+    release();
+    loginsNow.wait = async () => undefined;
     loginsNow.reads = 0;
     await live.close();
   }

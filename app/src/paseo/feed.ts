@@ -8,6 +8,7 @@ import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { firstItems, humanMessageId } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
+import { sentFile } from "./file-contract";
 import { finds } from "./find";
 import { agentCall, homes } from "./homes";
 import { leadOf as leadPick } from "./lead-of";
@@ -991,17 +992,6 @@ export const keyedRuns = resource({
   },
 });
 
-/**
- * A chat's line ids in order, as one text: the list draws again only when a line comes or goes. Spaces part the
- * lines; the ids of a run of steps are joined by commas.
- */
-export const order = resource({
-  label: "paseo.chat.order",
-  config: { agent: agentId.required },
-  depends: (c) => ({ all: runs({ agent: c.agent }) }),
-  factory: ({ all }) => all.get().replaceAll("~", ""),
-});
-
 const runIds = tag<string>({ label: "paseo.chat.run" });
 
 /** The sequence number of a chat's newest line; none: -Infinity. A page of older items leaves it the same. */
@@ -1080,47 +1070,6 @@ export const stepsOf = resource({
 
     const count = `${ids.size} step${ids.size === 1 ? "" : "s"}`;
     return [count, tools, busy].filter(Boolean).join(" · ");
-  },
-});
-
-/**
- * How many sub-agents the agent runs now: those the daemon says still run, also those sent to the background (their
- * Agent call ended at once). A daemon that lists none: its sub-agent calls still running since its last words or yours.
- * Reading the count follows the lead's sub-agents.
- */
-export const helpersOf = resource({
-  label: "paseo.chat.helpers",
-  config: { agent: agentId.required },
-  depends: (c) => ({
-    marks: marksOf({ agent: c.agent }),
-    helpers: subagents.where({ agent: c.agent }),
-    watch: watchSubagents({ agent: c.agent }),
-  }),
-  factory: ({ marks, helpers }) => {
-    const listed = [...helpers.get()];
-    const known = new Set(listed.map((one) => one.callId).filter(Boolean));
-    // one the daemon ties to no call may be any running call's: it stands for one of those calls; a sub-agent's own
-    // sub-agent was launched by no call of the lead's
-    const untied = listed.filter(
-      (one) => one.status === "running" && !one.callId && one.parent === "",
-    ).length;
-
-    const all = marks.get();
-    const said = all.filter(
-      (mark) => mark.type === "assistant_message" || mark.type === "user_message",
-    );
-    const since = Math.max(-1, ...said.map((mark) => mark.at));
-    const unlisted = all.filter(
-      (mark) =>
-        mark.at > since &&
-        mark.type === "tool_call" &&
-        mark.status === "running" &&
-        mark.sub &&
-        !known.has(mark.call),
-    );
-
-    const running = listed.filter((one) => one.status === "running").length;
-    return running + Math.max(0, unlisted.length - untied);
   },
 });
 
@@ -1318,9 +1267,12 @@ const readBase64 = operation({
   },
 });
 
+/** The pictures an agent sees as pictures: what Claude takes. Any other file, SVG and HEIC too, goes as a file. */
+export const pictureTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
 /**
- * Puts the images among `files` on the agent's next message, a big photo made smaller, one at a time (a 48 MP photo
- * drawn is about 190 MB); other files stay out.
+ * Puts the pictures among `files` on the agent's next message, a big photo made smaller, one at a time (a 48 MP photo
+ * drawn is about 190 MB). Gives back the ones it could not read; other files go another way (send-files.ts).
  */
 export const attach = operation({
   label: "paseo.chat.attach",
@@ -1331,14 +1283,17 @@ export const attach = operation({
   depends: { pictures: pictures.controller, shrinkPicture, readBase64 },
   run: async ({ pictures, shrinkPicture, readBase64 }, { input: { agent, files } }) => {
     const read: Picture[] = [];
-    for (const given of files.filter((file) => file.type.startsWith("image/"))) {
+    const failed: File[] = [];
+    for (const given of files.filter((file) => pictureTypes.has(file.type))) {
       const file = await shrinkPicture.run({ input: given });
-      read.push({ mimeType: file.type || given.type, data: await readBase64.run({ input: file }) });
+      const data = await readBase64.run({ input: file }).catch(() => undefined);
+      if (data === undefined) failed.push(given);
+      else read.push({ mimeType: file.type || given.type, data });
     }
 
     const all = pictures.get();
     pictures.set({ ...all, [agent]: [...(all[agent] ?? []), ...read] });
-    return read.length;
+    return { read: read.length, failed };
   },
 });
 
@@ -1373,6 +1328,8 @@ export const turnOf = operation({
 // gives the message its id (humanMessageId, outbox.ts): its line comes back with it.
 const attachmentFields = {
   images: z.optional(z.array(z.object({ mimeType: z.string(), data: z.string() }))),
+  /** files its agent's Paseo has already (send-files.ts); none: left out */
+  attachments: z.optional(z.array(sentFile)),
   messageId: z.optional(humanMessageId),
   /** steer a running turn, as fixed at the message's first try (sending.ts); none: as turnOf says now */
   steer: z.optional(z.boolean()),
@@ -1415,6 +1372,7 @@ const switchAndSend = operation({
       thinkingOptionId: choice.thinking,
       text,
       images,
+      attachments: input.attachments,
       activeTurnBehavior: "queue",
       ...(input.messageId ? { messageId: input.messageId } : {}),
     };
@@ -1433,7 +1391,7 @@ const switchAndSend = operation({
 });
 
 /**
- * A message as it goes: to an idle agent, plain text through Mission's server, as `mission send` sends it. With images,
+ * A message as it goes: to an idle agent, plain text through Mission's server, as `mission send` sends it. With images or files,
  * to wait for the agent's turn to end, or to steer (`turnOf`: a running agent here, any agent on another host), through
  * Paseo's own call. A plain send to a working agent would interrupt its turn (Paseo's default for a sender that is no
  * agent; mission/bugee S1).
@@ -1453,19 +1411,24 @@ export const deliver = operation({
     turnOf,
   },
   run: async ({ send, call, outgoing, turnOf }, { input }) => {
-    const { agent, text, queue, messageId } = input;
+    const { agent, text, queue, messageId, attachments } = input;
     // an agent on another host (`homes`): each way goes to it, routed
     const turn = turnOf.run({ input: { agent } });
     const server = turn.server;
     const steer = input.steer ?? turn.steer;
     const { images, accepted } = outgoing.take(agent, input.images);
     const behavior = queue ? "queue" : steer ? "steer" : undefined;
-    if (!images.length && !behavior) {
+    if (![images.length, attachments, behavior].some(Boolean)) {
       return send.run({ input: { agent, text, server, id: messageId } });
     }
 
     // the tab's id only when it has one: Mission's server marks a peer-looking text itself (humanSend)
-    const options = () => ({ images, activeTurnBehavior: behavior, ...(messageId ? { messageId } : {}) });
+    const options = () => ({
+      images,
+      attachments,
+      activeTurnBehavior: behavior,
+      ...(messageId ? { messageId } : {}),
+    });
     const answer = await call.run({
       input: { method: "sendAgentMessage", args: [agent, text, options()], server },
     });

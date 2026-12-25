@@ -53,6 +53,7 @@ export function fakeLink(
     Pick<
       Link,
       | "send"
+      | "upload"
       | "timeline"
       | "follow"
       | "permit"
@@ -102,6 +103,7 @@ export function fakeLink(
       if (text.endsWith("unsent")) throw new Error("Paseo is down");
       sent.push(`${agent}: ${text}`);
     },
+    upload: () => Promise.reject(new Error("no uploads in this test")),
     timeline: () => Promise.reject(new Error("no timelines in this test")),
     follow: () => () => undefined,
     permit: async (agent, request, answer) => {
@@ -422,8 +424,8 @@ const answerLate = operation({
   run: () => ({ kind: "late" }) as const,
 });
 
-export function serverSide(fake: Link) {
-  const side = paseoServer({ url: "ws://test/ws" });
+export function serverSide(fake: Link, env: Record<string, string | undefined> = {}) {
+  const side = paseoServer({ url: "ws://test/ws", env });
   return {
     capsules: [
       menus.live({ serve: true }),
@@ -442,6 +444,7 @@ export function serverSide(fake: Link) {
           "host.read": side.hostRead,
           "host.agents": side.hostAgents,
           "file.read": side.fileRead,
+          "file.send": side.fileSend,
           "profiles.usage": usageRead,
           "profiles.pair": pairAccount,
           "profiles.change": accountChange,

@@ -26,6 +26,7 @@ import { termOwners } from "@/terms/contract";
 import { OwnedTerms } from "@/terms/owned";
 import { TermsScreen } from "@/terms/terms-screen";
 
+import { noFirst } from "./first-doer";
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 import "@/style.css";
@@ -217,6 +218,7 @@ async function setUp(first: string, fails: string[] = [], extra: string[] = []) 
         input: boardApi["mission.run"].input,
         run: () => ({ kind: "failed", why: "not here" }) as const,
       }),
+      ...noFirst,
       "doer.run": operation({
         label: "test.terms.doer",
         input: boardApi["doer.run"].input,
