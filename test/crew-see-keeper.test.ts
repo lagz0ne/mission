@@ -213,6 +213,11 @@ test("the lead that hears is the mission's one lead: none while it moves; on its
   w.set("srv", (s) => { s.agents.push(agent(far, { labels: { ...mine, role: "lead" }, metadata: tag("lead") })); });
   await w.look();
   expect([w.notes().map((n) => n.to), w.calls("srv").length]).toEqual([[far], 1]);
+  // two tokens for the one mission: which lead is the right one is not known
+  tokenStore(file).mint({ agentId: id("9"), mission: KEY, serverId: "srv", name: "hosta" });
+  w.set("srv", (s) => { s.agents.push(child(Z, far)); });
+  await w.look();
+  expect([w.strays().includes(Z), w.calls("srv").length]).toEqual([true, 1]);
   // two leads listed at home and no token: nobody is told until one is left
   const v = world([child(X, LEAD), agent(far, { labels: { ...mine, role: "lead" }, metadata: tag("lead") })]);
   await v.look();
