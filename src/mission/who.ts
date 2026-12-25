@@ -178,7 +178,7 @@ const WHAT: Readonly<Record<string, string>> = {
   log: "write a note", "log --check": "change a stream's check", "log --leg": "move a stream to a leg", note: "write a note", open: "open a stream", close: "close a stream", claim: "claim files", free: "free files", "leg now": "take a leg",
   "leg done": "mark a leg done", "leg next": "move a leg to next", "leg ask": "make an ask leg", "leg cut": "cut a leg", "leg --after": "move a leg",
   "leg --waits": "set what a leg waits on", "leg --under": "put a leg under another", "leg add": "add a leg", "ledger --verify": "write check results",
-  inbox: "read the inbox", retire: "retire", migrate: "move the lead to another host",
+  verdict: "give the verdict", inbox: "read the inbox", retire: "retire", migrate: "move the lead to another host",
   "new --first-doer": "ask for the first doer of", doer: "run a doer", "doer start": "start a doer", "doer stop": "stop a doer", "doer set": "set a doer's model, effort or mode", "doer answer": "answer a doer's prompt", "doer adopt": "adopt an agent as a doer", "doer close": "close an agent with no place",
   "doer retry": "retry the first doer of", "doer cancel": "cancel the first doer of", "doer release": "release the first doer of", "lead release": "release the lead launch of",
 };
@@ -269,11 +269,11 @@ export const gate = operation({
   run: (d, { input: { m, a } }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; a: Act }>): Who => {
     const key = `${m.p}/${m.s}`, w = d.whoCalls.run({ input: m }), says = d.levelSays.run({ input: { w, key, a } });
     if (says !== "") throw new Die(says);
-    // the doer controls (start, stop, set, answer; roles-build.3): an agent runs them through the daemon's id (the mission
+    // the doer controls (start, stop, set, answer; roles-build.3) and the reviewer's verdict: an agent runs them through the daemon's id (the mission
     // tool) or a far token, never from its shell, where any id can be set. A lead's own shell moves its own legs (next,
     // ask, cut) again (ask-shell-legs, 12-22): leads with no mission tool in their session work without a restart.
     const n = d.needOf.run({ input: a }), c = d.caller;
-    if (n.need >= 2 && a.cmd === "doer" && c.agentId !== "" && !c.remote && c.tool !== true) throw new Die(`an agent's shell cannot ${WHAT[n.key] ?? n.key} of ${key}: use the mission tool mission_${a.cmd}.`);
+    if (((n.need >= 2 && a.cmd === "doer") || a.cmd === "verdict") && c.agentId !== "" && !c.remote && c.tool !== true) throw new Die(`an agent's shell cannot ${WHAT[n.key] ?? n.key} of ${key}: use the mission tool mission_${a.cmd}.`);
     if (w.role !== "doer") return w;
     if (!c.remote) {
       const cap = d.doerGate.run({ input: { m, key, me: c.agentId } });

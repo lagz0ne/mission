@@ -96,7 +96,7 @@ export const reviewerRefusal = (key: string, live: readonly Listed[], places: Pl
     : `${id} was made as the reviewer of ${key} and has no place: it gives no verdict. ${key} has one at most: stop it first: mission doer stop ${key} --id ${id}`;
 };
 /** The one line for a reviewer that does anything but read and give its verdict. */
-export const onlyVerdict = (key: string): string => `the reviewer of ${key} writes only its verdict: mission verdict ${key} <leg> pass|return <sha> "<why>"`;
+export const onlyVerdict = (key: string): string => `the reviewer of ${key} writes only its verdict: the mission tool mission_verdict, or on a linked host mission verdict ${key} <leg> pass|return <sha> "<why>"`;
 /** Who may give a verdict, for all but the reviewer. */
 export const noVerdict = (key: string, who: string): string => `only the reviewer of ${key} gives a verdict; ${who}`;
 /** Is an agent that calls from a linked host, by its lead's token, the reviewer? Its record is there, so its place here says it, and
