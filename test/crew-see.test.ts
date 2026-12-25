@@ -210,6 +210,8 @@ test("the reviewer holds no doer's place, also when the page's Doer: line names 
 
 test("a caller on a linked host is the reviewer by its place here, and only by one that reads", () => {
   expect([farReviewer([place(X)], X), farReviewer([place(X)], D1), farReviewer("gone", X), farReviewer("bad", X), farReviewer("bad", D1)]).toEqual([true, false, false, false, false]);
+  // what its host says of its label only narrows
+  expect([farReviewer("gone", X, true), farReviewer("bad", X, true), farReviewer([], X, true)]).toEqual([true, true, true]);
 });
 
 test("the reviewer that keeps the place of a lost file: the last that the ledger names, else the oldest", () => {

@@ -100,8 +100,9 @@ export const onlyVerdict = (key: string): string => `the reviewer of ${key} writ
 /** Who may give a verdict, for all but the reviewer. */
 export const noVerdict = (key: string, who: string): string => `only the reviewer of ${key} gives a verdict; ${who}`;
 /** Is an agent that calls from a linked host, by its lead's token, the reviewer? Its record is there, so its place here says it, and
- *  only one that reads: a torn file makes no reviewer, and takes no right from a doer. */
-export const farReviewer = (reviewer: Places | "gone" | "bad", agentId: string): boolean => typeof reviewer !== "string" && placeOf(reviewer, agentId) !== undefined;
+ *  only one that reads: a torn file makes no reviewer, and takes no right from a doer. said: its host's command read the reviewer's
+ *  label there (x-mission-role). That gives no right: it only takes a doer's writes from it when its place is lost. */
+export const farReviewer = (reviewer: Places | "gone" | "bad", agentId: string, said = false): boolean => said || (typeof reviewer !== "string" && placeOf(reviewer, agentId) !== undefined);
 /** The file of the reviewer's place is lost: no verdict, for no one, and what the lead runs. */
 export const reviewerLost = (key: string, how: "gone" | "bad"): string =>
   `the reviewer's place of ${key} ${how === "bad" ? "does not read" : "is gone"}: no verdict until the lead runs mission doer start ${key} "<brief>" --reviewer, which writes it anew from its live reviewer and starts none`;

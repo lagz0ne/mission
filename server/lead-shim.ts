@@ -418,13 +418,13 @@ const agentIdOf = () => process.env.MISSION_LEAD_ID || process.env.PASEO_AGENT_I
 
 /** An agent with an id and no token file of its own: it goes as its lead only when Paseo's record of it runs, names a
  *  mission (labels project and mission) and a parent (paseo.parent-agent-id) whose token file is of that same mission.
- *  A doer or the reviewer (role=doer, role=reviewer) then writes as itself; any other child reads. Else it goes as nobody: never by its folder. */
+ *  A doer or the reviewer (role=doer, role=reviewer) then writes as itself, and the reviewer's word goes with it; any other child reads. Else it goes as nobody: never by its folder. */
 function childOf(id, read, soft) {
   const r = recordOf(id), l = labelsOf(r), mine = missionOf(r);
   const parent = typeof l["paseo.parent-agent-id"] === "string" ? l["paseo.parent-agent-id"] : "";
   const runs = r !== null && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing");
   const p = mine !== "" && runs && /^[A-Za-z0-9-]{1,80}$/.test(parent) && parent !== id ? read(parent + ".json") : null;
-  if (p && p.mission === mine) return l.role === "doer" || l.role === "reviewer" ? { lead: p, byId: false, doer: id } : { lead: p, byId: false };
+  if (p && p.mission === mine) return l.role === "doer" || l.role === "reviewer" ? { lead: p, byId: false, doer: id, role: l.role } : { lead: p, byId: false };
   return soft ? null : stop("agent " + id.slice(0, 8) + " has no lead token on this host: a lead goes by its own token file, a doer by its lead's (Paseo labels role=doer, project and mission of that lead, paseo.parent-agent-id, running)", 1);
 }
 
@@ -521,11 +521,11 @@ function post(url, headers, body, ms) {
 async function main(argv) {
   const cmd = argv[0] || "";
   const args = parse(argv);
-  const { lead, byId, sender, doer } = callerOf(cmd);
+  const { lead, byId, sender, doer, role } = callerOf(cmd);
   const writes = writing(cmd, args);
   if (writes && process.env.MISSION_IN_CHECK === "1") stop("a check only reads: " + cmd + " writes the ledger", 1);
   // a doer works its lead's road: the ledger, yes; send, term and terms are the lead's
-  // verdict is the reviewer's, which goes as a doer does: home knows it by its place
+  // verdict is the reviewer's, which goes as a doer does: home knows it by its place, and by this role
   if (doer && writes && cmd !== "verdict" && !DOER_WRITES.includes(cmd)) stop("a doer does not " + cmd + ": its lead does. A doer runs " + READS.concat(DOER_WRITES).join(", "), 1);
   if (writes && !byId && !sender && !doer) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: " + READS.join(", ") + ", or run it at home", 1);
   const body = JSON.stringify({ jsonrpc: "2.0", id: "shim-" + process.pid + "-" + Date.now(), method: "tools/call", params: { name: cmd === "unpin" ? "pin" : cmd, arguments: args } });
@@ -534,7 +534,7 @@ async function main(argv) {
   let res;
   for (let tries = 0; ; tries++) {
     try {
-      res = await post(lead.url, { "content-type": "application/json", accept: "application/json", authorization: "Bearer " + lead.token, "mcp-protocol-version": "2025-06-18", "x-mission-shim": doer ? DOER_VERSION : VERSION, ...(doer ? { "x-mission-doer": doer } : {}) }, body, ms);
+      res = await post(lead.url, { "content-type": "application/json", accept: "application/json", authorization: "Bearer " + lead.token, "mcp-protocol-version": "2025-06-18", "x-mission-shim": doer ? DOER_VERSION : VERSION, ...(doer ? { "x-mission-doer": doer } : {}), ...(role === "reviewer" ? { "x-mission-role": role } : {}) }, body, ms);
       break;
     } catch (e) {
       const why = (e && e.code) || (e && e.name) || String(e);

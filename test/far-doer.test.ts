@@ -91,7 +91,8 @@ test("far: the reviewer goes to home as itself, with its verdict and its reads; 
     ran.length = 0;
     const r = await shim([...w], { PASEO_AGENT_ID: who });
     expect({ w, code: r.code, err: r.err }).toEqual({ w, code: 0, err: "" });
-    expect(ran).toMatchObject([{ argv: w, env: { PASEO_AGENT_ID: "lead-perf", MISSION_FAR_DOER: who } }]);
+    // the reviewer's label there goes with it; a doer has no such word
+    expect(ran).toMatchObject([{ argv: w, env: { PASEO_AGENT_ID: "lead-perf", MISSION_FAR_DOER: who, MISSION_FAR_ROLE: who === "revw-perf" ? "reviewer" : "" } }]);
   }
   ran.length = 0;
   expect((await shim(["verdict", "proj/perf", "build", "pass"], { PASEO_AGENT_ID: "revw-perf" })).code).not.toBe(0);
@@ -212,6 +213,11 @@ test("home: a far doer's write is recorded with the doer as actor, only under it
   expect(byOf("far")).toEqual(["paseo-lead-fa@hostb", "paseo-lead-fa@hostb", "paseo-doer-fa@hostb"]);
   const shape = mission(["leg", "proj/far", "ship", "next", "the ship"], { ...far, MISSION_FAR_DOER: "doer-far1" });
   expect(shape.stderr).toBe("mission: a doer cannot move a leg to next of proj/far. Put it in your report to the lead.\n");
+  // the reviewer's word from its host only narrows more: no write is left, and with no doer word it says nothing
+  const n = byOf("far").length, reader = mission(["note", "proj/far", "test", "found: x"], { ...far, MISSION_FAR_DOER: "revw-far1", MISSION_FAR_ROLE: "reviewer" });
+  expect(reader.stderr).toStartWith("mission: the reviewer of proj/far writes only its verdict");
+  expect(byOf("far").length).toBe(n);
+  expect(mission(["note", "proj/far", "test", "found: x"], { ...far, MISSION_FAR_ROLE: "reviewer" }).status).toBe(0);
   // the doer word with no lead's token is nobody's
   const forged = mission(["leg", "proj/far", "x", "next", "x"], { ...far, PASEO_AGENT_ID: "someone", MISSION_FAR_DOER: "doer-far1" });
   expect(forged.status).not.toBe(0);

@@ -300,7 +300,7 @@ else {
   const keysOnly = env.MISSION_VIA === "mcp", keysCaller = Boolean((farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "") || remote !== undefined || farDoer || viaTool || Boolean(env.MISSION_FAR_SENDER);
   portArgv = portArgvOf(argv, namesFile, cfg.ledgerDir, cfg.projects, { agent: keysCaller, keysOnly });
   try {
-    code = await live.run(app.main, { input: { argv, namesFile, ...(keysOnly ? { keysOnly: true } : {}), agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(viaTool ? { tool: true } : {}),
+    code = await live.run(app.main, { input: { argv, namesFile, ...(keysOnly ? { keysOnly: true } : {}), agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(farDoer && env.MISSION_FAR_ROLE === "reviewer" ? { farReviewer: true } : {}), ...(viaTool ? { tool: true } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues
       ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}),
       // only a real terminal is the human when no agent id is set (roles.md); a script, a pipe or a hook is not, unless

@@ -18,7 +18,7 @@ import { pageText } from "./pair.ts";
 export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "reviewer" | "other"; why: string }
 /** doers: the agent ids the page's Doer: line names, each a prefix that only one agent here has (whoCalls). farDoer:
  *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. reviewer: that agent has the
- *  reviewer's place, so to a reviewer. */
+ *  reviewer's place, or its host's command says it is the reviewer, so to a reviewer. */
 export interface WhoFacts { key: string; id: string; tty: boolean; record: Record<string, any> | null; doers: string[]; remote?: string; farDoer?: boolean; reviewer?: boolean; parent?: Record<string, any> | null; sole?: boolean; parentSole?: boolean }
 
 /** The ids the page's Doer: line names (7 or more chars each): its first, and those after "second:" to "fifth:". */
@@ -82,10 +82,10 @@ export function roleOf(f: WhoFacts): Who {
 export function whoCalls(c: Ctx, m: { p: string; s: string; hd?: string }): Who {
   // the server core runs for an agent (the plugin gives its id) or for code in this process (the view, the tests): no
   // shell reaches it with no id, so tty is false only when the caller says so
-  return whoIs(c, m, { id: c.agentId, tty: c.tty !== false, ...(c.linkedMission !== undefined ? { remote: c.linkedMission } : {}), ...(c.farDoer === true ? { farDoer: true } : {}) });
+  return whoIs(c, m, { id: c.agentId, tty: c.tty !== false, ...(c.linkedMission !== undefined ? { remote: c.linkedMission } : {}), ...(c.farDoer === true ? { farDoer: true } : {}), ...(c.farReviewer === true ? { farReviewer: true } : {}) });
 }
 /** Who an agent is in mission m: whoCalls for that id (the doctor asks it for each live doer, as no terminal). */
-export function whoIs(c: Ctx, m: { p: string; s: string; hd?: string }, a: { id: string; tty: boolean; remote?: string; farDoer?: boolean }): Who {
+export function whoIs(c: Ctx, m: { p: string; s: string; hd?: string }, a: { id: string; tty: boolean; remote?: string; farDoer?: boolean; farReviewer?: boolean }): Who {
   const key = `${m.p}/${m.s}`, record = recordOf(c, a.id);
   // a doer its lead made: the record of the parent Paseo names
   const pid: unknown = record?.labels?.role === "doer" ? record.labels["paseo.parent-agent-id"] : undefined;
@@ -96,7 +96,7 @@ export function whoIs(c: Ctx, m: { p: string; s: string; hd?: string }, a: { id:
   const doers = record === null ? [] : pageDoers(pageText({ hd, s: m.s })).flatMap(one);
   // a lead with no tag (started before it) counts when it is the mission's only open lead here; so does its doer's parent
   const sole = soleLead(c, record, m), parentSole = soleLead(c, parent, m);
-  const reviewer = a.farDoer === true && farReviewer(crewBook(launchStore, c.cfg.ledgerDir, m, die, "reviewer").look(), a.id);
+  const reviewer = a.farDoer === true && farReviewer(crewBook(launchStore, c.cfg.ledgerDir, m, die, "reviewer").look(), a.id, a.farReviewer === true);
   return roleOf({ key, id: a.id, tty: a.tty, record, doers, sole, parentSole, ...(reviewer ? { reviewer } : {}), ...(a.remote !== undefined ? { remote: a.remote } : {}), ...(a.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) });
 }
 /** An agent's record here; a record is a JSON object with keys: null, a number or {} is none, and so is an archived one

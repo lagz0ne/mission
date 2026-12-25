@@ -21,7 +21,7 @@ import { text } from "./text.ts";
 export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "reviewer" | "other"; why: string }
 /** doers: the agent ids the page's Doer: line names, each a prefix that only one agent here has (whoCalls). farDoer:
  *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. reviewer: that agent has the
- *  reviewer's place, so to a reviewer. */
+ *  reviewer's place, or its host's command says it is the reviewer, so to a reviewer. */
 export interface WhoFacts { key: string; id: string; tty: boolean; record: unknown; doers: string[]; remote?: string; farDoer?: boolean; reviewer?: boolean; parent?: unknown; sole?: boolean; parentSole?: boolean }
 
 /** The ids the page's Doer: line names (7 or more chars each): its first, and those after "second:" to "fifth:". */
@@ -131,7 +131,7 @@ export const recordOf = operation({
 export const whoIs = operation({
   label: "who.is",
   depends: { cfg, host: host.required, liveAgentFiles, pageText, pageDoers, roleOf, recordOf, soleLead, text },
-  run: (d, { input: x }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; id: string; tty: boolean; remote?: string; farDoer?: boolean }>): Who => {
+  run: (d, { input: x }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; id: string; tty: boolean; remote?: string; farDoer?: boolean; farReviewer?: boolean }>): Who => {
     const m = x.m, key = `${m.p}/${m.s}`;
     const record = d.recordOf.run({ input: x.id });
     // a doer its lead made: the record of the parent Paseo names
@@ -146,7 +146,7 @@ export const whoIs = operation({
     const doers = record === null ? [] : d.pageDoers.run({ input: d.pageText.run({ input: { hd, s: m.s } }) }).flatMap(one);
     // a lead with no tag (started before it) counts when it is the mission's only open lead here; so does its doer's parent
     const sole = d.soleLead.run({ input: { record, m } }), parentSole = d.soleLead.run({ input: { record: parent, m } });
-    const reviewer = x.farDoer === true && farReviewer(crewBook(d.host.get().launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, "reviewer").look(), x.id);
+    const reviewer = x.farDoer === true && farReviewer(crewBook(d.host.get().launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, "reviewer").look(), x.id, x.farReviewer === true);
     return d.roleOf.run({ input: { key, id: x.id, tty: x.tty, record, doers, sole, parentSole, ...(reviewer ? { reviewer } : {}), ...(x.remote !== undefined ? { remote: x.remote } : {}), ...(x.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) } });
   },
 });
@@ -157,7 +157,7 @@ export const whoCalls = operation({
   depends: { caller, whoIs },
   run: (d, { input: m }: Operation.Ctx<{ p: string; s: string; hd?: string }>): Who => {
     const c = d.caller;
-    return d.whoIs.run({ input: { m, id: c.agentId, tty: c.tty !== false, ...(c.remote ? { remote: c.remote.mission } : {}), ...(c.farDoer === true ? { farDoer: true } : {}) } });
+    return d.whoIs.run({ input: { m, id: c.agentId, tty: c.tty !== false, ...(c.remote ? { remote: c.remote.mission } : {}), ...(c.farDoer === true ? { farDoer: true } : {}), ...(c.farReviewer === true ? { farReviewer: true } : {}) } });
   },
 });
 

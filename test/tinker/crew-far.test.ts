@@ -117,8 +117,8 @@ function world(o: { ownTree?: boolean } = {}) {
     },
     close: async () => {},
   });
-  /** The mission command as the lead there calls it; me: a doer there, by its lead's token. */
-  const app = async (argv: string[], me = ""): Promise<{ code: number; out: string; err: string }> => {
+  /** The mission command as the lead there calls it; me: a doer there, by its lead's token; says: what the command there read of its label. */
+  const app = async (argv: string[], me = "", says = ""): Promise<{ code: number; out: string; err: string }> => {
     const said = { out: "", err: "" };
     const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, ...(w.noLock ? { flock: async () => async () => {} } : {}), termOn, farLeadOf: (k: string) => (k === KEY ? { agentId: LEAD, serverId: "far", name: "far" } : null),
       out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; } }) });
@@ -126,7 +126,7 @@ function world(o: { ownTree?: boolean } = {}) {
     const a = missionApp({ cfg: { ...loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") }), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
     const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
     try {
-      const code = await live.run(a.main, { input: { argv, agentId: me || LEAD, taskActor: "", cwd: proj, tty: false, tool: true, remote: { mission: KEY, host: "far", name: "far" }, ...(me ? { farDoer: true } : {}) } });
+      const code = await live.run(a.main, { input: { argv, agentId: me || LEAD, taskActor: "", cwd: proj, tty: false, tool: true, remote: { mission: KEY, host: "far", name: "far" }, ...(me ? { farDoer: true } : {}), ...(says === "reviewer" ? { farReviewer: true } : {}) } });
       return { code: code === 0 ? 0 : 1, ...said };
     } finally { await live.close(); }
   };
@@ -606,4 +606,53 @@ test("a reviewer on a linked host: its worktree is made there, it writes only it
   rmSync(join(tree, "scratch.test.ts"));
   expect(well(await w.stop(id)).out).toContain("reviewer worktree removed: " + tree + " and its branch one-br-r");
   expect([existsSync(tree), w.reader(), w.places().length, (await verdict()).code]).toEqual([false, [], 1, 1]);
+});
+
+test("a reviewer on a linked host whose place is lost: with its label from there it writes nothing, with no such word it is as before; a doer keeps its rights", async () => {
+  for (const crew of ["none", "doer", "torn", "gone"]) for (const lost of ["torn", "gone"]) {
+    const w = world(), book = join(w.dir, "ledgers", "proj", ".one.reviewer");
+    w.merged = true;
+    well(await w.app(["leg", KEY, "road", "now", "the work"])); well(await w.app(["leg", KEY, "more", "next", "more work"]));
+    const sha = git(w.wt, "rev-parse", "HEAD").trim();
+    well(await w.app(["doer", "start", KEY, "review leg road", "--reviewer"]));
+    const r = w.agents.find((a) => a.labels.role === "reviewer")!;
+    if (crew !== "none") well(await w.start(1));
+    if (crew === "torn") writeFileSync(w.book, "torn"); if (crew === "gone") rmSync(w.book);
+    if (lost === "torn") writeFileSync(book, "torn"); else rmSync(book);
+    const n = w.lines().length, ready = ["note", KEY, "road", "ready for check " + sha];
+    for (const argv of [ready, ["leg", KEY, "more", "now"], ["leg", KEY, "more", "now", "ready for check " + sha], ["open", KEY, "s1", "x", "--check", "true", "--leg", "road"], ["log", KEY, "s1", "hello"], ["claim", KEY, "a.txt"]])
+      expect({ crew, lost, argv, err: (await w.app(argv, r.id, "reviewer")).err }).toMatchObject({ err: "mission: the reviewer of " + KEY + ' writes only its verdict: the mission tool mission_verdict, or on a linked host mission verdict ' + KEY + ' <leg> pass|return <sha> "<why>"\n' });
+    // the word gives no right: no verdict with no place, for it or for a doer that says it
+    expect((await w.app(["verdict", KEY, "road", "pass", sha, "the tests hold"], r.id, "reviewer")).err).toContain("no verdict until the lead runs mission doer start");
+    well(await w.app(["road", KEY], r.id, "reviewer"));
+    expect(w.lines().length).toBe(n);
+    if (crew !== "none") {
+      well(await w.app(ready, w.doers()[0]!.id));
+      expect((await w.app(["doer", "stop", KEY, "x"], w.doers()[0]!.id, "reviewer")).code).toBe(1);
+    }
+    // a command there from before the word: as it was
+    const old = await w.app(ready, r.id);
+    expect({ crew, code: old.code }).toEqual({ crew, code: crew === "doer" ? 1 : 0 });
+  }
+}, 60_000);
+
+test("a reviewer on a linked host: its own commit there, and a log that git there cannot read, get no verdict", async () => {
+  const w = world();
+  w.merged = true;
+  well(await w.app(["leg", KEY, "road", "now", "the work"]));
+  writeFileSync(join(w.wt, "a.txt"), "b\n"); git(w.wt, "commit", "-q", "-am", "the work");
+  const sha = git(w.wt, "rev-parse", "HEAD").trim(), tree = join(w.dir, "far", "one-br-r");
+  well(await w.app(["doer", "start", KEY, "review leg road", "--reviewer"]));
+  const r = w.agents.find((a) => a.labels.role === "reviewer")!, n = w.lines().length;
+  const verdict = (s: string) => w.app(["verdict", KEY, "road", "pass", s, "the tests hold"], r.id, "reviewer");
+  w.cut.git = /log -g/;
+  expect((await verdict(sha)).err).toBe("mission: git cannot read the log of " + tree + ": no verdict\n");
+  w.mend();
+  writeFileSync(join(tree, "a.txt"), "mine\n"); git(tree, "commit", "-q", "-am", "mine");
+  const mine = git(tree, "rev-parse", "HEAD").trim();
+  git(w.clone, "branch", "taken", mine);
+  expect((await verdict(mine)).err).toContain(mine.slice(0, 12) + " was made in " + tree + ": a reviewer gives no verdict on its own commit");
+  expect([w.lines().length, w.sent.length]).toEqual([n, 0]);
+  git(tree, "reset", "-q", "--hard", sha);
+  well(await verdict(sha));
 });
