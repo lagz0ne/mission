@@ -656,11 +656,14 @@ paseo.own.other exits{value} faults{} reads{} writes{} calls{paseo.own.alive,pas
 paseo.own.text exits{value} faults{} reads{} writes{} calls{} uses{module:node:fs/promises} needs{await,given} tables{} tree{catch} own{1} depth{1} reach{0} weight{1}
 paseo.own.words exits{value} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{} needs{await} tables{} tree{||(||(??)) paseo.own.json paseo.own.text ?:} own{3} depth{1} reach{2} weight{5}
 paseo.panel.tab exits{kept} faults{} reads{paseo.panel.tabs.of} writes{paseo.panel.tabs.set} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
-paseo.peer.call exits{value} faults{} reads{} writes{} calls{} uses{} needs{@getpaseo/protocol} tables{} tree{?: ?:(?? ?? ??)} own{2} depth{1} reach{0} weight{2}
+paseo.peer.call exits{value} faults{} reads{} writes{} calls{} uses{} needs{@getpaseo/protocol} tables{} tree{?: ?:(|| ?? ??)} own{3} depth{1} reach{0} weight{3}
+paseo.peer.chatFor exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& || ?:(??)} own{3} depth{1} reach{0} weight{3}
+paseo.peer.knownAs exits{value} faults{} reads{} writes{} calls{paseo.peer.chatFor,paseo.peer.missionOf} uses{} needs{} tables{} tree{if paseo.peer.chatFor if paseo.peer.missionOf && if ||(?:)} own{6} depth{1} reach{2} weight{11}
 paseo.peer.mail exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? .reduce(?: if(?? ??) && if) ?? ?: ?:} own{9} depth{2} reach{0} weight{9}
+paseo.peer.missionOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& ?:} own{2} depth{1} reach{0} weight{2}
 paseo.peer.send exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:(??) .map(??) .filter(&&) ??} own{2} depth{1} reach{0} weight{2}
-paseo.peer.sent exits{value} faults{} reads{} writes{} calls{paseo.peer.send,paseo.peer.wrapped} uses{} needs{} tables{} tree{paseo.peer.wrapped ?? for(if(paseo.peer.send))} own{3} depth{3} reach{2} weight{11}
-paseo.peer.wrapped exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?: if .map ?? ??} own{2} depth{1} reach{0} weight{2}
+paseo.peer.sent exits{value} faults{} reads{} writes{} calls{paseo.peer.send,paseo.peer.wrapped} uses{} needs{} tables{} tree{paseo.peer.wrapped ?? for(if(paseo.peer.send))} own{3} depth{3} reach{2} weight{12}
+paseo.peer.wrapped exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?: if .map || ??} own{3} depth{1} reach{0} weight{3}
 paseo.plugins.approve exits{synced,unreachable} faults{} reads{paseo.plugins.approved.get} writes{paseo.plugins.approved.set} calls{paseo.plugins.sync} uses{} needs{await,page} tables{} tree{paseo.plugins.sync} own{0} depth{0} reach{1} weight{0}
 paseo.plugins.launch exits{launched} faults{} reads{} writes{paseo.plugins.failures.update} calls{} uses{paseo.host,paseo.plugins.approvals} needs{await,given} tables{} tree{?:(.filter) .map .update(.filter(.some) .flatMap(?:)) .filter} own{4} depth{3} reach{0} weight{4}
 paseo.plugins.refresh exits{synced,unreachable} faults{} reads{} writes{paseo.plugins.approved.set,paseo.plugins.installed.set,paseo.reach.set} calls{paseo.plugins.launch} uses{paseo.daemon,paseo.plugins.approvals} needs{@getpaseo/client,@getpaseo/protocol,await,given} tables{} tree{.catch if .map(?? ?? .some(&&)) .flatMap(&& ?:) ?:(paseo.plugins.launch) ??} own{6} depth{4} reach{1} weight{13}
@@ -1037,6 +1040,7 @@ view src/paseo/chat-screen.tsx#FeedError reads{?} runs{}
 view src/paseo/chat-screen.tsx#FilesBeside reads{?,paseo.files.panel.get} runs{}
 view src/paseo/chat-screen.tsx#FindBar reads{?,paseo.chat.finds.of} runs{paseo.chat.find,paseo.chat.find.step,paseo.chat.find.toggle}
 view src/paseo/chat-screen.tsx#FindButton reads{} runs{paseo.chat.find.toggle}
+view src/paseo/chat-screen.tsx#From reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
 view src/paseo/chat-screen.tsx#GenuiOff reads{paseo.plugins.failures.get,paseo.plugins.installed.get,paseo.plugins.running.get,paseo.plugins.starting.get} runs{paseo.plugins.approve}
 view src/paseo/chat-screen.tsx#Newest reads{?} runs{}
 view src/paseo/chat-screen.tsx#Older reads{?,paseo.chat.feeds.of} runs{}
@@ -1346,4 +1350,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{287} lines{68339}
+outside tests files{287} lines{68417}

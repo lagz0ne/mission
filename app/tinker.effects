@@ -507,7 +507,10 @@ paseo.own.json value writes{}
 paseo.own.other value writes{}
 paseo.own.text value writes{}
 paseo.own.words value writes{}
+paseo.peer.chatFor value writes{}
+paseo.peer.knownAs value writes{}
 paseo.peer.mail value writes{}
+paseo.peer.missionOf value writes{}
 paseo.peer.send value writes{}
 paseo.peer.sent value writes{}
 paseo.peer.wrapped value writes{}

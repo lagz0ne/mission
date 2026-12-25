@@ -1,6 +1,6 @@
 import { operation, type Operation, resource } from "@tinkered/core";
 
-import { humanMessagePrefix } from "./contract";
+import { type Agent, humanMessagePrefix } from "./contract";
 import type { Line } from "./feed";
 
 // Who sent a chat line that is not the human's own (the human, 12-22: "keep me as 'me' only"). Paseo draws every prompt
@@ -102,7 +102,7 @@ export const peerCall = operation({
   run: (_, { input: item }: Operation.Ctx<Call>): Omit<Peer, "kind"> => {
     const am = item.agentMessage;
     const plain = item.detail.type === "plain_text" ? item.detail : undefined;
-    const said = am ? { from: am.sender.title ?? am.sender.id, text: am.text } : { from: plain?.label ?? "agent", text: plain?.text ?? "" };
+    const said = am ? { from: am.sender.title || am.sender.id, text: am.text } : { from: plain?.label ?? "agent", text: plain?.text ?? "" };
     const text = said.text.replace(/^[^]*<agent-response>\n?([^]*?)\n?<\/agent-response>[^]*$/, "$1");
     return { from: said.from, notes: [{ from: said.from, meta: "", text }] };
   },
@@ -120,7 +120,7 @@ export const peerWrapped = operation({
     if (tag === undefined) return undefined;
 
     const attrs = new Map([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map((one) => [one[1], one[2]]));
-    const from = attrs.get("source-agent-title") ?? attrs.get("source-agent-id") ?? "agent";
+    const from = attrs.get("source-agent-title") || attrs.get("source-agent-id") || "agent";
     const body = text.replace(/<\/?paseo-message\b[^>]*>/g, "").trim();
     return { kind: (attrs.get("kind") ?? "message").replace(/^agent-/, ""), from, notes: [{ from, meta: "", text: body }] };
   },
@@ -183,6 +183,63 @@ export const peerMail = operation({
     const kind = count + (count === "1" ? " note" : " notes");
     return { kind, from: "Mailbox", notes: notes.length > 0 ? notes : [{ from: "Mailbox", meta: "", text: rows.join("\n") }] };
   },
+});
+
+/** A sender with no title is named by its id. */
+const agentId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** What the tab knows of a sender. */
+export type Known = Pick<Agent, "title" | "labels" | "reporter">;
+
+/** The project a Project chat is of, when an agent is one; a label alone does not make one. */
+const chatFor = operation({
+  label: "paseo.peer.chatFor",
+  run: (_, { input: { labels, reporter } }: { input: Known }): string =>
+    labels.mission === "reporter" && (reporter === "verified" || reporter === "archived")
+      ? (labels.project ?? "")
+      : "",
+});
+
+/** The mission ("project/mission") an agent is the lead or a doer of; "" for any other, and for a Project chat. */
+const missionOf = operation({
+  label: "paseo.peer.missionOf",
+  run: (_, { input: { labels } }: { input: Known }): string => {
+    const { project, mission } = labels;
+    return project && mission && mission !== "reporter" ? `${project}/${mission}` : "";
+  },
+});
+
+/**
+ * The name of a sender Paseo gave only by its id: its project's Project chat, its mission as a lead, its title, its
+ * mission as a doer; an agent the tab does not know, its short id.
+ */
+export const peerKnownAs = operation({
+  label: "paseo.peer.knownAs",
+  depends: { chatFor, missionOf },
+  run: (
+    { chatFor, missionOf },
+    { input: { id, agent } }: { input: { id: string; agent: Known | undefined } },
+  ): string => {
+    const short = id.slice(0, 7);
+    if (!agent) return short;
+
+    const project = chatFor.run({ input: agent });
+    if (project) return "Project chat for " + project;
+
+    const mission = missionOf.run({ input: agent });
+    if (mission && agent.labels.role === "lead") return mission;
+    return agent.title || (mission ? "doer of " + mission : short);
+  },
+});
+
+/** The name of a sender: `idOf` a name that is an id (else ""), and what to call that one. */
+export const peerNames = resource({
+  label: "paseo.peer.names",
+  depends: { peerKnownAs },
+  factory: ({ peerKnownAs }) => ({
+    idOf: (from: string) => (agentId.test(from) ? from : ""),
+    of: (id: string, agent: Known | undefined) => peerKnownAs.run({ input: { id, agent } }),
+  }),
 });
 
 /** Who sent a line: "useResource(peerOf).of(line.item)"; the human's own, or not a message: undefined. */
