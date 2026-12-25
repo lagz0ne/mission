@@ -28,6 +28,8 @@ const api = rpc({
 
 /** The names the implementation ran for, in order. */
 const ran: string[] = [];
+/** How long each body was that the implementation got whole. */
+const whole: number[] = [];
 const held = Promise.withResolvers<void>();
 
 const put = operation({
@@ -36,7 +38,9 @@ const put = operation({
   run: async (_, { input }) => {
     ran.push(input.name);
     if (input.name === "hold") await held.promise; // holds the POST open, the body unread
-    return { name: input.name, type: input.file.type, text: await input.file.text() };
+    const text = await input.file.text();
+    whole.push(text.length);
+    return { name: input.name, type: input.file.type, text };
   },
 });
 
@@ -50,35 +54,42 @@ const gate = operation({
     Object(input.input).name === "no" ? input.refuse({ why: "no" }) : undefined,
 });
 
-const link = wsServer.server({
-  path: "/rpc",
-  services: [api],
-  maxUploads: 2,
-  uploadDeadline: 300,
-});
+/** A server that cuts a body after `uploadDeadline` ms. */
+async function serving(uploadDeadline: number) {
+  const link = wsServer.server({ path: "/rpc", services: [api], maxUploads: 2, uploadDeadline });
+  const backend = await createScope({
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      api({ implement: { "file.put": put, plain }, onStart: [gate] }),
+      link,
+    ],
+  }).ready;
 
-const backend = await createScope({
-  capsules: [
-    exits({ file: process.env.TINKER_EXITS }),
-    api({ implement: { "file.put": put, plain }, onStart: [gate] }),
-    link,
-  ],
-}).ready;
+  const door = backend.resolve(link);
+  const bun = Bun.serve({
+    port: 0,
+    idleTimeout: 0,
+    websocket: door.websocket as never,
+    fetch: async (r, b) => {
+      const reply = door.upgrade(r, backend, b as never);
+      if (reply !== undefined) return reply ?? undefined;
+      return (await door.post(r, backend)) ?? new Response(null, { status: 404 });
+    },
+  });
+  return {
+    door,
+    base: `localhost:${bun.port}/rpc`,
+    close: async () => {
+      await bun.stop(true);
+      await backend.close();
+    },
+  };
+}
 
-const door = backend.resolve(link);
-
-const bun = Bun.serve({
-  port: 0,
-  idleTimeout: 0,
-  websocket: door.websocket as never,
-  fetch: async (r, b) => {
-    const reply = door.upgrade(r, backend, b as never);
-    if (reply !== undefined) return reply ?? undefined;
-    return (await door.post(r, backend)) ?? new Response(null, { status: 404 });
-  },
-});
-
-const base = `localhost:${bun.port}/rpc`;
+// As long as cmds/server.ts gives a body. With a short time, a busy machine cuts the body before it is counted, and the
+// call fails with a 200: only the test of the deadline has a short one.
+const main = await serving(30 * 60_000);
+const { door, base } = main;
 
 const browser = await createScope({
   capsules: [
@@ -90,13 +101,12 @@ const browser = await createScope({
 
 afterAll(async () => {
   await browser.close();
-  await bun.stop(true);
-  await backend.close();
+  await main.close();
 });
 
 /** A POST as a browser would send it, with each header the test names. */
-const post = (address: string, headers: Record<string, string>, body?: BodyInit) =>
-  fetch(`http://${base}/${address}`, {
+const post = (address: string, headers: Record<string, string>, body?: BodyInit, to = base) =>
+  fetch(`http://${to}/${address}`, {
     method: "POST",
     headers: { "x-input": '{"name":"raw"}', "content-type": "text/plain", ...headers },
     body: body ?? "hi",
@@ -174,17 +184,25 @@ test("the guards answer before the body is read", async () => {
   expect(ran).toEqual([]); // no guard let the implementation run
 });
 
-test("a body with no Content-Length is counted: past the max it is 413", async () => {
-  const chunks = [new Uint8Array(600), new Uint8Array(600)];
-  const stream = new ReadableStream<Uint8Array>({
-    pull(out) {
-      const next = chunks.shift();
-      if (next) out.enqueue(next);
-      else out.close();
-    },
-  });
-  const answer = await post("file.put", { "content-type": "application/octet-stream" }, stream);
-  expect(answer.status).toBe(413);
+test("a body with no Content-Length is counted: one byte past the max is 413, and the implementation gets none of it", async () => {
+  whole.length = 0;
+  const send = async (...sizes: number[]) => {
+    const chunks = sizes.map((size) => new Uint8Array(size));
+    const stream = new ReadableStream<Uint8Array>({
+      pull(out) {
+        const next = chunks.shift();
+        if (next) out.enqueue(next);
+        else out.close();
+      },
+    });
+    const type = { "content-type": "application/octet-stream" };
+    return (await post("file.put", type, stream)).status;
+  };
+
+  expect([await send(600, 600), await send(1024, 1), await send(1025)]).toEqual([413, 413, 413]);
+  expect(whole).toEqual([]);
+  expect(await send(512, 512)).toBe(200);
+  expect(whole).toEqual([1024]);
 });
 
 test("an onStart refusal answers refused, and the implementation never runs", async () => {
@@ -213,12 +231,17 @@ test("a body that stalls is cut at the deadline: the call fails, the POST ends",
       out.enqueue(new TextEncoder().encode("half"));
     },
   });
+  const short = await serving(300);
+  whole.length = 0;
   const started = Date.now();
-  const answer = await post("file.put", { "content-type": "application/octet-stream" }, stream);
+  const type = { "content-type": "application/octet-stream" };
+  const answer = await post("file.put", type, stream, short.base);
 
   expect(answer.status).toBe(200);
   expect(await answer.json()).toEqual({ ok: false, kind: "failed", payload: {} });
   expect(Date.now() - started).toBeLessThan(2000);
+  expect(whole).toEqual([]);
+  await short.close();
 });
 
 test("a bytes key sent as socket text has no bytes: it is invalid", async () => {

@@ -1,6 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+import { ws } from "@tinkered/bun";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
@@ -8,6 +9,7 @@ import { expect, test } from "vite-plus/test";
 import { bridge } from "@/paseo/bridge";
 import type { UploadFile } from "@/paseo/bridge.server";
 import type { TimelineItem, TimelinePage } from "@/paseo/daemon";
+import { FILE_MAX } from "@/paseo/file-contract";
 
 import { fakeLink, serverSide } from "./browser/paseo-side";
 
@@ -59,8 +61,9 @@ async function server(items: TimelineItem[] = [], env: Record<string, string> = 
   });
 
   const side = serverSide(fake.link, env);
+  const socket = ws.server({ path: "/rpc", services: side.services });
   const scope = await createScope({
-    capsules: [exits({ file: process.env.TINKER_EXITS }), ...side.capsules],
+    capsules: [exits({ file: process.env.TINKER_EXITS }), ...side.capsules, socket],
     presets: side.presets,
   }).ready;
   const api = bridge.api;
@@ -78,6 +81,13 @@ async function server(items: TimelineItem[] = [], env: Record<string, string> = 
           file: new Blob([text]),
         },
       }),
+    /** a tab's POST of a file, as the server's door takes it */
+    post: (body: ReadableStream<Uint8Array>) => {
+      const input = JSON.stringify({ agent: "a1", name: "big", mimeType: "" });
+      const headers = { "x-input": input, "content-type": "application/octet-stream" };
+      const url = "http://app.test/rpc/file.send";
+      return scope.resolve(socket).post(new Request(url, { method: "POST", headers, body }), scope);
+    },
     call: (method: string, args: unknown[], server?: string) =>
       scope.run(api["daemon.call"], { input: { method, args, server } }),
     lines: async () => {
@@ -116,6 +126,24 @@ test("a host that does not take the file: the answer says why", async () => {
     kind: "failed",
     error: "ENOSPC: disk full",
   });
+  await live.close();
+});
+
+test("a file one byte past the limit that does not say its length is 413, and Paseo gets nothing of it", async () => {
+  const live = await server();
+  const mb = new Uint8Array(1024 * 1024);
+  let left = FILE_MAX + 1;
+  const body = new ReadableStream<Uint8Array>({
+    pull(out) {
+      if (left === 0) return out.close();
+      const next = mb.subarray(0, left);
+      left -= next.byteLength;
+      out.enqueue(next);
+    },
+  });
+
+  expect((await live.post(body))?.status).toBe(413);
+  expect(live.uploads).toEqual([]);
   await live.close();
 });
 
