@@ -127,18 +127,29 @@ with a bare carriage return in it ("a\rb") back as its first part (server/term-r
 Until now each `mission daemon start`, also one with the daemon running, wrote the home's config.json anew from the live Paseo's. The
 install of `087b5c89` so dropped two accounts that the app had added in the running daemon. Now:
 
-- `.carried-accounts` (0600) keeps the names of the live accounts (agents.providers) at the last carry and a hash of each part, no
-  value. So a start knows: only here and never carried: added here, stays. Only here and carried once: removed there, goes. Only there
+- `.carried-accounts` (0600) keeps the names of the live accounts (agents.providers) at the last carry and a hash of each part (with a
+  random salt), no value. So a start knows: only here and never carried: added here, stays. Only here and carried once: removed there, goes. Only there
   and carried once: retired here, stays away. Only there and never carried: new, comes.
 - Both have it: the side that changed a part since the last carry has the word, part by part (a pause here and a new login there both
   hold). Both changed the same part: this home's stays, because the human set it in Mission's app and the running agents use it.
 - A start while the daemon runs writes nothing in the home, no plugin settings either. The daemon writes that file itself at each change
   of a setting and reads a carry only when it starts, so nobody needs the write; a reload would have taken accounts from running agents.
   The next start with the daemon down carries. The line "its config changed since it started" also says that a carry waits.
-- The live config is gone: its accounts go as before, those added here stay (when no carry was kept yet, all go, as before).
+- The live config is gone: its accounts go as before and are named, those added here stay. When the last carry is not known all stay,
+  and one line names them.
+- That file is good only for the start it was written with: it also holds the hash in `.config-started`, which each start that starts a
+  daemon writes, an older version's too. An older one does not write it into `.carried-accounts`, so after it the last carry counts as
+  not known. What the running daemon writes into config.json changes neither file, so it does not matter to this test. What the test
+  does not see: an older version's `daemon start` while the daemon runs (it writes the config and no hash). The way back script does just
+  that, so it removes `.carried-accounts` first. That older start also drops the accounts that were added here, as on 12-25: write their
+  names down before a way back, and put them back after it.
+- A pid file is there and Paseo cannot say whether the daemon runs: refused before anything is written. The daemon ended between that
+  look and the start: it started on the config as it was, and a line says that nothing was carried.
 
 What a start cannot tell: at the first start of this version nothing is known of the last carry, so no account goes, one that only the
-live config has comes, and one that is not the same stays as here; one line names them all, once. An account that was retired here and
+live config has comes, and one that is not the same stays as here; one line names them all, at a start while the daemon runs too (once, `.accounts-said` keeps its
+hash), so an install shows them. The line gives the way to take one from the live config: not by a removal in Accounts, which means
+"retired here". An account that was retired here and
 later added again on the live side under the same name stays away (add it in Accounts). An account that was removed and made again
 under the same name between two starts reads as changed.
 
@@ -148,7 +159,11 @@ appendSystemPrompt, the tools, usage and git settings, relay, mcpServer, cors, a
 dictation and voice. None takes a login from a running agent. Mission's own parts (OWN in cmds/daemon.ts) stay.
 
 Known and left: the line "its config changed since it started" also comes after a change that the running daemon made and uses
-already (an account added in the app). No restart is needed for those.
+already (an account added in the app). No restart is needed for those. A carry that the pinned server refuses only because of a merge
+(`command` taken off here, `extends` changed there) stops each start and names the live config. A start cut between config.json and
+`.carried-accounts`, with a live change before the next one, keeps the middle login for good. Two starts at the same moment write the same
+files, but the second may still replace config.json after the first one's daemon is up. A pid that another process got in the same boot
+reads as a running daemon. An account retired here that the live `agents.metadataGeneration` names stays named there.
 
 ## First doer with a new mission (doer-reconcile, v1)
 
