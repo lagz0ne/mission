@@ -21,9 +21,11 @@ const [leadPort, poolPort] = process.argv.slice(-2).map(Number);
 const WAIT_MS = Number(process.env.MISSION_BROKER_WAIT_MS) || 2000;
 const FIRST_MS = Number(process.env.MISSION_BROKER_FIRST_MS) || 30000;
 const MAX_IDLE = 32;
+// how long it waits for a lead port that is still taken: an old broker that home ended may need a moment to go
+const PORT_MS = Number(process.env.MISSION_BROKER_PORT_MS) || 8000;
 // with no pool stream from home for this long, the broker goes: it frees the lead port for the next one home starts
 const LONE_MS = Number(process.env.MISSION_BROKER_LONE_MS) || 120000;
-let up = false, pairs = 0, lastHome = Date.now();
+let up = false, pairs = 0, lastHome = Date.now(), portBy = 0;
 const idle = [], waiting = [];
 let secret = "";
 const say = (s) => process.stdout.write(s + "\n");
@@ -95,13 +97,19 @@ const leads = net.createServer((l) => {
 pool.maxConnections = 64;
 leads.maxConnections = 256;
 pool.on("error", (e) => fail("pool port: " + e.message));
-leads.on("error", (e) => fail("lead port: " + e.message));
+leads.on("error", (e) => {
+  if (!up && e.code === "EADDRINUSE" && Date.now() < portBy) { setTimeout(() => leads.listen(leadPort, "127.0.0.1"), 200); return; }
+  fail("lead port: " + e.message);
+});
+leads.on("listening", () => { up = true; say("${BROKER_OK} " + leads.address().port + " " + pool.address().port); });
 let line = "";
 // in a terminal the secret is read with echo off (raw), where Enter comes as \r
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding("utf8");
 // home sends the secret only after this line, so no echo can show it
 say("${BROKER_ASK}");
+// home went away before it gave the secret: nothing else ends this terminal
+setTimeout(() => { if (secret === "") fail("no secret came"); }, Number(process.env.MISSION_BROKER_ASK_MS) || 60000).unref();
 process.stdin.on("data", (d) => {
   if (secret !== "") return;
   line += d;
@@ -110,7 +118,7 @@ process.stdin.on("data", (d) => {
   secret = line.slice(0, i).trim();
   line = "";
   if (secret.length < 32) fail("a secret of 32 signs or more on stdin");
-  pool.listen(poolPort, "127.0.0.1", () => leads.listen(leadPort, "127.0.0.1", () => { up = true; say("${BROKER_OK} " + leads.address().port + " " + pool.address().port); }));
+  pool.listen(poolPort, "127.0.0.1", () => { portBy = Date.now() + PORT_MS; leads.listen(leadPort, "127.0.0.1"); });
 });
 process.stdin.on("end", () => process.exit(0));
 setInterval(() => { if (up && idle.length === 0 && pairs === 0 && Date.now() - lastHome > LONE_MS) { say("mission-broker-alone no stream from home in " + LONE_MS + " ms"); process.exit(0); } if (idle.length > 0) lastHome = Date.now(); }, 5000).unref();

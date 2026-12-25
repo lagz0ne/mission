@@ -100,23 +100,26 @@ function markShown(cfg: Config, key: string, shown: string, agentId: string, now
   const prints = printsAt(textAt(printsFile(cfg.home, agentId)), key, at);
   return prints.length > 0 ? (prints.length === 1 ? prints[0]?.mark ?? null : null) : road().last >= at - LOCK_WAIT ? null : markOf(road());
 }
-/** When the turn before this one ended, in ms, as the one that sends the nudge saw it; null when it saw none. It keeps the
- *  end of this one. The Stop hook that only holds (--hold-only) does not: it sees the same end as the plugin, just before. */
+/** When the turn before this one ended, in ms, as the one that sends the nudge saw it; null when it saw none, or one that
+ *  lies ahead (the clock went back). It keeps the end of this one. The Stop hook that only holds (--hold-only) does not: it
+ *  sees the same end as the plugin, just before. */
 function endBefore(cfg: Config, L: Lead, agentId: string, now: () => number): number | null {
   const file = leadFile(cfg, "turn-ended", agentId);
   if (L.mission === "reporter" || file === "") return null;
   const was = Number.parseInt(textAt(file) ?? "", 10);
   try { putWhole(file, `${now()}\n`); } catch { /* no end known: a road counts as one of its own turn */ }
-  return Number.isNaN(was) ? null : was;
+  return Number.isNaN(was) || was > now() ? null : was;
 }
+/** How much later than it was the end of a turn can be seen, in ms: Paseo can stand still, and a far lead's stop comes home. */
+const END_LATE = 60_000;
 /** Does a turn show an old road: a print of an earlier turn, and the road says something else now. Only a print that is
- *  known tells it. A road printed in this turn is good, also when a leg changed after it, by whoever: the lead cannot
+ *  known tells it, and one made less than END_LATE before that end counts as one of this turn. A road printed in this turn is good, also when a leg changed after it, by whoever: the lead cannot
  *  know that, each new print could be late again, and the next quiet turn is asked for the road. */
 function oldRoad(cfg: Config, key: string, facts: TurnFacts, agentId: string, before: number | null, now: () => number, road: () => Road): boolean {
   const at = facts.shown === undefined || before === null ? null : minuteOf(facts.shown, now());
   if (at === null || before === null) return false;
   const [p, ...more] = printsAt(textAt(printsFile(cfg.home, agentId)), key, at);
-  return p !== undefined && more.length === 0 && p.t < before && p.mark !== markOf(road());
+  return p !== undefined && more.length === 0 && p.t < before - END_LATE && p.mark !== markOf(road());
 }
 /** Keeps the road a turn showed; one whose words are not known leaves no record. A new session of the agent showed none
  *  yet: the record of the one before it goes. A compaction keeps the session, so its record stays. The plugin knows no

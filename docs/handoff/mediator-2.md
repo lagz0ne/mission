@@ -11,7 +11,7 @@ Ready to install, not installed: branch `next` (12-25), one version of three par
 - `strategy-ready` `50189367`: a refused login puts its account out, moves that stop a running turn have an end, and the limit of one model is no limit of the account; on `next` itself that limit is kept by account and model.
 - `crew` `ea8656f3` (slice crew-far): up to five doers on a linked host, a place for each doer, one start and stop code. Not in it: strays shown and adopted (crew-see), the reviewer's place, the refusal of an agent's own starts.
 Install it with `sh dist/mediator-2/golive-next.sh <sha> --check` (looks only), then the same without `--check`: from `3cf5327c` only, with the records that `goback-7.sh` reads, and it goes back by itself when its check fails.
-Each install, and each way back: compare the account names in the daemon home's config.json before and after (names only, never a value): `jq -r '.agents.providers | keys[]' config.json`. The `mission daemon start` of `087b5c89` and older drops the accounts that were added in the running daemon.
+Each install, and each way back: compare the account names in the daemon home's config.json before and after (names only, never a value): `jq -r '.agents.providers | keys[]' config.json`. A way back to a version from before keep-plugins (12-25): with Mission's daemon stopped, copy the folder `plugin-settings` of the daemon home to a place outside it first, and put it back when the newer version is there again. The start of an older version writes the live Paseo's settings over it, and with none there it removes the folder. The `mission daemon start` of `087b5c89` and older drops the accounts that were added in the running daemon.
 Way back from it to `3cf5327c`. 1. With the new command still live, `mission doer stop <key> --id <id>` for each of doers 2 to 5 on a linked host: `3cf5327c` knows one doer there, refuses to start a second, and would leave the others with nobody to stop them. 2. `sh dist/mediator-2/goback-7.sh <the sha that was installed>`: the script takes the version to undo and puts back the one before it. (`goback-7.sh 3cf5327c` would go one further, to `ec108f7b`.) 3. `sh dist/mediator-2/check-up.sh 3cf5327c`.
 What `3cf5327c` does with the new files. `.<slug>.crew`: nothing, it neither reads nor removes it; its own starts and stops are not in it, and the new command sets that right when it is back ("Places of the doers"). `.account-memory.json`: it reads the file (the moves, the go-ons, the limits of whole accounts) and passes over the fields it does not know: `models`, `refused`, `worked` and `went`. At its first change it writes the file without them, so the limits of one model, the refused logins and the count of go-ons are forgotten; when the new command is back, it finds a refusal again from an error under a day old, and a limit from an agent that still shows it. The limits of one model in the file take no account out there, for anybody. Tried with both versions on one file: `sh dist/mediator-2/next/old-reads-memory.sh` (in the worktree, not in git). It reads each limit in an agent's error as one of the whole account, so a new "You've hit your Opus limit" takes the account out for everybody again, and the new command, when it is back, keeps such an entry until its reset. A move under way with `rotationStrategy.running: "interrupt"` is finished by `3cf5327c` too: it has the same file. An account whose login is refused is not out for it, and nobody is moved off it. A first doer that is asked for and not there yet: `3cf5327c` goes on with the request (the same file and form). Its birth tag names no place, so the new command, when it is back, takes that doer in at the next `doer start` or `doer stop` of its mission.
 At the first look after the install (by the review's run on made-up daemons): a lead that stands on a refused login under a day old is moved to another account with a prompt, and the leads that run on that account are queued to move after their turn; if an answer came there since, that lead gets one message to go on. `3cf5327c` did nothing in either case.
@@ -217,6 +217,8 @@ pictures). Now, file by file:
 - The live config is gone: the files that a start copied and nobody changed go; with no record none goes.
 - A plugin whose new version rewrites its settings (Paseo's migrate) changed them here: they stay this home's.
 - An older version's start still puts the live settings over all of them. Before a way back, copy `plugin-settings` away.
+- What cannot be cleaned up stays, and stops no start: a folder with no write right, an old copy. A settings file here that does not read is
+  the human's own. A link at `carried-plugins`, or in it, is not followed when old copies go.
 
 The folder a plugin runs from: an install by the live Paseo is in `<live home>/plugins/<id>/<uuid>`, and its next update of that plugin removes
 the folder (Paseo 0.22.3, plugins/index.js updateSource, managed-source.js removeVersion; shown with that code in made-up homes). Mission's
@@ -228,6 +230,28 @@ path is the old one. An older version's start names the live folder again; it le
 
 A linked host: a start there touches no plugin setting and no plugin path (its home machine writes them), and forgets what was copied before
 the machine was one. A path that points into another Paseo's home on that machine stays such a path.
+
+## The way back to a linked host after a standstill (12-25, leg broker-port; not installed)
+
+The broker on a host holds the lead port. After a standstill of home its tunnel is gone and home starts a new one. Paseo there gives a
+terminal only in a workspace that is not archived; the broker's key is of one workspace, and where somebody archived it each start made a
+new one. The old broker was looked for in the archived one only, so it was not found, and held the port until it went by itself (LONE_MS,
+2 min after the last stream). Seen on two hosts; one had 148 such workspaces.
+- A start ends the brokers on its folder in every workspace, and waits up to 8 s for the port. A list or a kill that fails is one line in
+  the controller's log.
+- It uses the first workspace, else the oldest of the others there, else a new one. Once it is up, the other empty ones on the folder are
+  archived, one at a time and at most 20 at a start; the log line says how many are left ("20 archived, 128 left"; those in use count too),
+  and the next start of the broker takes the next 20. Not measured: the time it takes on a real host, and the load on its Paseo.
+- One with another terminal or an agent stays: an archive ends both. The two lists are read again right before each archive: two
+  more questions over the link for each. Something opened between that reading and the archive, a moment later, is still lost.
+- Paseo 0.21.1 answers a list of terminals that failed with an empty one. So a list without the broker's own new terminal archives nothing,
+  and a round it happens in ends there. A failed list of agents is an error in 0.21.1 and in 0.22.3, with the same end.
+- A clone that is a git worktree is left alone, with all its old workspaces: Paseo runs the project's teardown commands when it archives a
+  workspace of a worktree it made, and its list does not say whether it or a person made one.
+- Only a terminal named exactly "mission broker" is a broker's. "tail mission broker log" is a person's.
+- LONE_MS stays 2 min: a shorter one would free the port in a standstill, and another user of that host could take it.
+- Two controllers that keep a broker on the same folder of the same host end each other's: that was so before.
+- With an old broker that no list shows, the wait is as before, up to 2 min.
 
 ## mission road is short (12-25, leg short-road; not installed)
 

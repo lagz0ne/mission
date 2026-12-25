@@ -174,7 +174,9 @@ const fakeRc = (o: { observe?: "throw"; createMs?: number; killMs?: number } = {
   let feed: (s: string) => void = () => {};
   const rc = {
     createWorkspace: async () => ({ workspace: { id: "ws" } }),
-    listTerminals: async () => ({ terminals: [{ id: "old-mine", name: bridgeTerminal("fake", "own1") }, { id: "old-other", name: bridgeTerminal("fake", "own2") }] }),
+    // as Paseo lists them: of one workspace when it is named, else of a folder, else all
+    listTerminals: async (cwd?: string, _id?: string, more?: { workspaceId?: string }) => ({ terminals: [{ id: "old-mine", name: bridgeTerminal("fake", "own1"), workspaceId: "an-older-ws", cwd: "/r" }, { id: "old-other", name: bridgeTerminal("fake", "own2"), workspaceId: "ws", cwd: "/r" }, { id: "old-far", name: bridgeTerminal("fake", "own1"), workspaceId: "far-ws", cwd: "/r2" }]
+      .filter((t) => (more?.workspaceId !== undefined ? t.workspaceId === more.workspaceId : cwd === undefined || t.cwd === cwd)) }),
     killTerminal: async (id: string) => { await Bun.sleep(o.killMs ?? 0); killed.push(id); },
     createTerminal: async (_cwd: string, name: string) => { await Bun.sleep(o.createMs ?? 0); made.push(name); return { terminal: { id: "new" } }; },
     observeTerminal: (_id: string, cb: (e: any) => void) => { if (o.observe === "throw") throw new Error("no stream"); feed = (s) => cb({ type: "output", data: s }); return { ready: Promise.resolve({}), subscribe: () => {}, release: () => {} }; },

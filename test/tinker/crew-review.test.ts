@@ -403,6 +403,13 @@ test("a rebase that runs something at each commit, one with merges and an am tha
   well(await w.verdict(r.id, "pass", last, "by a rebase with merges"));
   // "reset" is on the commit that the merge was put on
   for (const s of [sha, three, git(w.wt, "rev-parse", "side")]) { at(s); well(await w.verdict(r.id, "pass", s, "where the rebase went")); }
+  // a fast-forward to a name that ends in brackets, as "(pick)" does
+  for (const [n, name] of [[last, "feat(x)"], [merged, "fix(ci)"]] as const) {
+    at(sha); git(w.tree, "reflog", "expire", "--expire=now", "HEAD"); git(w.proj, "branch", name, n);
+    if (n === last) git(w.tree, "merge", "-q", "--ff-only", name); else git(w.tree, "pull", "-q", "--ff-only", ".", name);
+    expect(said(1).toLowerCase()).toEndWith(name + ": fast-forward");
+    well(await w.verdict(r.id, "pass", n, "by a branch named " + name));
+  }
   at(merged); well(await w.verdict(r.id, "pass", merged, "the merge of the doer"));
   at(last); writeFileSync(join(w.dir, "old.patch"), git(w.tree, "format-patch", "-1", "--stdout", three) + "\n");
   expect(tries(w.tree, "am", "-q", join(w.dir, "old.patch"))).not.toBe(0); git(w.tree, "am", "--abort");

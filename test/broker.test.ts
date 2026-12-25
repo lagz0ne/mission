@@ -170,8 +170,18 @@ describe("broker and pool", () => {
   });
 
   test("a port taken first: the broker does not start", async () => {
-    const r = await broker([String(leadPort), "0"]);
-    expect(r.line.startsWith(BROKER_FAILED)).toBe(true);
+    const at = Date.now(), r = await broker([String(leadPort), "0"], SECRET, { MISSION_BROKER_PORT_MS: "700" });
+    expect(r.line).toStartWith(BROKER_FAILED + " lead port: ");
+    // it waited for the port first
+    expect(Date.now() - at).toBeGreaterThan(600);
+  });
+
+  test("a broker that gets no secret ends", async () => {
+    const p = spawn(process.execPath, [file, "0", "0"], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, MISSION_BROKER_ASK_MS: "300" } });
+    let out = "";
+    p.stdout!.on("data", (d) => { out += d; });
+    expect(await new Promise((ok) => p.once("exit", ok))).toBe(1);
+    expect(out).toContain(BROKER_FAILED + " no secret came");
   });
 
   test("a short secret is refused", async () => {

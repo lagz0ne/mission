@@ -34,14 +34,14 @@ test("the controller still finds old brokers hidden from mission terms", async (
   const killed: string[] = [];
   const client = {
     listTerminals: async () => ({ terminals: [
-      { id: "broker", name: "mission broker", workspaceId: "ws" },
-      { id: "user", name: "shell", workspaceId: "scratch" },
+      { id: "broker", name: "mission broker", workspaceId: "ws", cwd: "/dir" },
+      { id: "user", name: "tail mission broker log", workspaceId: "scratch", cwd: "/dir" },
     ] }),
     fetchWorkspace: async (id: string) => ({ id, background: true, metadata: id === "ws" ? { "mission.internal": "broker" } : {} }),
     killTerminal: async (id: string) => killed.push(id),
   };
   expect((await portOn(client).listTerminals?.())?.map((row) => row.id)).toEqual(["user"]);
-  expect(await killOldBrokers(client, "/dir", "ws")).toBe(1);
+  expect(await killOldBrokers(client, "/dir")).toBe(1);
   expect(killed).toEqual(["broker"]);
 });
 
