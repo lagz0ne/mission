@@ -4,6 +4,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, onTestFinished, test } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
 import { ChatBody } from "@/paseo/chat-screen";
@@ -215,4 +216,73 @@ test("scrolled up a little, the newest line in the middle grows as its reply str
   await frames();
 
   expect(over.getBoundingClientRect().top - before).toBe(0);
+});
+
+/** The newest line grows by a line every 40 ms, as a reply that streams; it stops at the test's end. */
+function streams(scroller: HTMLElement) {
+  const newest = [...scroller.querySelectorAll("[data-at]")].at(-1);
+  if (!(newest instanceof HTMLElement)) throw new Error("no newest line");
+
+  const line = { grown: 0, paused: false };
+  const timer = setInterval(() => {
+    if (line.paused) return;
+
+    line.grown += 1;
+    newest.style.paddingBottom = `${line.grown * 20}px`;
+  }, 40);
+
+  onTestFinished(() => clearInterval(timer));
+  return line;
+}
+
+/** The button that goes down to the newest, once the chat is far enough up to show it. */
+async function toNewest(scroller: HTMLElement) {
+  await expect.poll(() => scroller.parentElement?.hasAttribute("data-away")).toBe(true);
+  const button = scroller.parentElement?.querySelector("[aria-label='Go to the newest']");
+  if (!(button instanceof HTMLElement)) throw new Error("no button");
+  return button;
+}
+
+test("while a reply streams, the button still goes all the way down to the newest, and stays there", async () => {
+  const scroller = await mount();
+  scroller.scrollTop = -1500;
+  await frames();
+  const line = streams(scroller);
+  const button = await toNewest(scroller);
+  await expect.poll(() => line.grown).toBeGreaterThan(2);
+
+  button.click();
+  await expect.poll(() => scroller.scrollTop, { timeout: 3_000 }).toBeGreaterThan(-2);
+  const then = line.grown;
+  await expect.poll(() => line.grown).toBeGreaterThan(then + 4);
+  expect(scroller.scrollTop).toBeGreaterThan(-2);
+});
+
+test("a reader who scrolls up while the button's run goes down keeps their place as the reply streams on", async () => {
+  const scroller = await mount();
+  scroller.scrollTop = -4000;
+  await frames();
+  const line = streams(scroller);
+  const button = await toNewest(scroller);
+
+  button.click();
+  await expect.poll(() => scroller.scrollTop, { interval: 10 }).toBeGreaterThan(-3000);
+  await userEvent.wheel(scroller, { delta: { y: -300 } });
+  await expect.poll(() => scroller.scrollTop).toBeLessThan(-100);
+  // the wheel's own scroll is over
+  await new Promise((done) => setTimeout(done, 400));
+
+  // measured with the stream at rest: between a growth and the hold's answer to it, the place is not drawn yet
+  line.paused = true;
+  await frames();
+  const read = middleLine(scroller);
+  if (!read) throw new Error("no line in the middle");
+  const before = read.getBoundingClientRect().top;
+  const then = line.grown;
+
+  line.paused = false;
+  await expect.poll(() => line.grown).toBeGreaterThan(then + 6);
+  line.paused = true;
+  await frames();
+  expect(Math.abs(read.getBoundingClientRect().top - before)).toBeLessThan(1);
 });
