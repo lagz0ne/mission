@@ -113,6 +113,14 @@ for (const [name, run] of Object.entries(runners)) describe(name + " leg claims"
     expect(freed.files.sort()).toEqual(["docs/my page.md", "src"]);
   });
 
+  test("a leg that was cut and used again has no old wait: its doer may take it", async () => {
+    const doer = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", worker = "paseo-" + doer.slice(0, 7);
+    writeFileSync(join(root, ".paseo", "agents", "d1", doer + ".json"), JSON.stringify({ id: doer, labels: { ...labels, role: "doer" }, archivedAt: null, metadata: { mission: { key, project: "gamma", slug: "bgm", role: "doer" } } }));
+    for (const line of [{ leg: "first", state: "next" }, { leg: "again", state: "next", waits: "first" }, { leg: "again", state: "cut" }, { leg: "again", state: "next", worker }])
+      appendFileSync(file, JSON.stringify({ kind: "leg", text: "x", ...line }) + "\n");
+    expect(await run(["leg", key, "again", "now"], doer)).toMatchObject({ code: 0, stderr: "" });
+  });
+
   test("a retire-style free line clears every listed path across live legs", async () => {
     expect((await claim("build", "src")).code).toBe(0);
     expect((await claim("review", "docs")).code).toBe(0);
