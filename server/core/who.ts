@@ -1,21 +1,25 @@
 import { mark, noDone } from "../../shared/review.ts";
-import { pageIds } from "../../shared/doer-slots.ts";
+import { crewBook, farReviewer, onlyVerdict } from "../../shared/crew.ts";
+import { bornHand, pageIds } from "../../shared/doer-slots.ts";
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md): the caller's role in a mission, by
 // birth, not by a label it can set on itself. mission start tags its lead (Paseo metadata mission.key, server/core
 // lead-cmds.ts mtag); the page's Doer: line names a doer, or mission doer start tags one (metadata mission.role doer), or
 // the lead made it with Paseo's create_agent (labels role=doer of the mission, paseo.parent-agent-id the tagged lead).
 // No agent id: the human only at a real terminal, else read only. A lead on another host goes by its token. The levels:
-// 0 anyone (read), 1 doer (work), 2 lead (steer), 3 human (gate). The same as src/mission/who.ts.
+// 0 anyone (read), 1 doer (work), 2 lead (steer), 3 human (gate). The reviewer reads here; its verdict is a command of the app.
+// The same as src/mission/who.ts.
 import { basename, join } from "node:path";
 
 import { type Ctx, actor, agentFiles, agentRecord, die, lfile, localCap, missionLeads } from "./ctx.ts";
+import { launchStore } from "./launch-store.ts";
 import { type Line, legs, readLedger } from "./ledger.ts";
 import { pageText } from "./pair.ts";
 
-export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "other"; why: string }
+export interface Who { level: 0 | 1 | 2 | 3; role: "human" | "lead" | "doer" | "reviewer" | "other"; why: string }
 /** doers: the agent ids the page's Doer: line names, each a prefix that only one agent here has (whoCalls). farDoer:
- *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. */
-export interface WhoFacts { key: string; id: string; tty: boolean; record: Record<string, any> | null; doers: string[]; remote?: string; farDoer?: boolean; parent?: Record<string, any> | null; sole?: boolean; parentSole?: boolean }
+ *  a far doer's call on its lead's token (x-mission-doer): it only narrows the token, to a doer. reviewer: that agent has the
+ *  reviewer's place, so to a reviewer. */
+export interface WhoFacts { key: string; id: string; tty: boolean; record: Record<string, any> | null; doers: string[]; remote?: string; farDoer?: boolean; reviewer?: boolean; parent?: Record<string, any> | null; sole?: boolean; parentSole?: boolean }
 
 /** The ids the page's Doer: line names (7 or more chars each): its first, and those after "second:" to "fifth:". */
 export function pageDoers(page: string): string[] {
@@ -27,7 +31,7 @@ export function pageDoers(page: string): string[] {
  *  counts too, as mission status shows it for LEAD (a lead started before the tag; the go-live blocker, 12-22). */
 export function leadOf(r: Record<string, any> | null | undefined, key: string, sole = false): boolean {
   const born = r?.metadata?.mission ?? {};
-  if (r == null || r.labels?.role !== "lead" || born.role === "doer") return false;
+  if (r == null || r.labels?.role !== "lead" || bornHand(born)) return false;
   return born.key === key || (sole && born.key == null && `${r.labels?.project ?? ""}/${r.labels?.mission ?? ""}` === key);
 }
 /** Is the record the only open lead of the mission here, and did it steer a leg of it (who.ts counts its untagged lead
@@ -62,11 +66,13 @@ export function doerBorn(f: WhoFacts): boolean {
 /** The role of a caller in the mission key, from what is known of it. */
 export function roleOf(f: WhoFacts): Who {
   const ask = `Ask its lead: mission send ${f.key} "..."`;
+  if (f.remote === f.key && f.farDoer === true && f.reviewer === true) return { level: 0, role: "reviewer", why: `the reviewer of ${f.key}, by its lead's token` };
   if (f.remote === f.key && f.farDoer === true) return { level: 1, role: "doer", why: `a doer of ${f.key}, by its lead's token` };
   if (f.remote !== undefined) return f.remote === f.key ? { level: 2, role: "lead", why: `the lead of ${f.key}, by its token` } : { level: 0, role: "other", why: `a lead of ${f.remote}, not of ${f.key}: read only. ${ask}` };
   if (f.id === "") return f.tty ? { level: 3, role: "human", why: "the human at a terminal" } : { level: 0, role: "other", why: "no agent id and no terminal: read only. Run it at a terminal, or as an agent of the mission" };
   const labels = f.record?.labels ?? {}, born = f.record?.metadata?.mission ?? {};
   if (leadOf(f.record, f.key, f.sole === true)) return { level: 2, role: "lead", why: `the lead of ${f.key}` };
+  if (born.key === f.key && born.role === "reviewer") return { level: 0, role: "reviewer", why: `the reviewer of ${f.key}` };
   if (doerBorn(f)) return { level: 1, role: "doer", why: (born.key === f.key && born.role === "doer") || f.doers.includes(f.id) ? `a doer of ${f.key}` : `a doer of ${f.key}, made by its lead` };
   const says = labels.role === "lead" && `${labels.project}/${labels.mission}` === f.key;
   return { level: 0, role: "other", why: says ? `agent ${f.id.slice(0, 7)} says it is a lead of ${f.key}, but mission start did not make it: read only. ${ask}` : `agent ${f.id.slice(0, 7)} is not the lead or a doer of ${f.key}: read only. ${ask}` };
@@ -90,7 +96,9 @@ export function whoIs(c: Ctx, m: { p: string; s: string; hd?: string }, a: { id:
   const doers = record === null ? [] : pageDoers(pageText({ hd, s: m.s })).flatMap(one);
   // a lead with no tag (started before it) counts when it is the mission's only open lead here; so does its doer's parent
   const sole = soleLead(c, record, m), parentSole = soleLead(c, parent, m);
-  return roleOf({ key, id: a.id, tty: a.tty, record, doers, sole, parentSole, ...(a.remote !== undefined ? { remote: a.remote } : {}), ...(a.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) });
+  const placed = (hand: "doer" | "reviewer") => crewBook(launchStore, c.cfg.ledgerDir, m, die, hand).look();
+  const reviewer = a.farDoer === true && farReviewer(placed("reviewer"), placed("doer"), a.id);
+  return roleOf({ key, id: a.id, tty: a.tty, record, doers, sole, parentSole, ...(reviewer ? { reviewer } : {}), ...(a.remote !== undefined ? { remote: a.remote } : {}), ...(a.farDoer === true ? { farDoer: true } : {}), ...(parent !== null ? { parent } : {}) });
 }
 /** An agent's record here; a record is a JSON object with keys: null, a number or {} is none, and so is an archived one
  *  (mission doer stop archives a doer: its Doer: line no longer gives it writes). As src/mission/who.ts reads it. */
@@ -127,6 +135,7 @@ export function needOf(a: Act): { key: string; need: 0 | 1 | 2 | 3 } {
 /** "" when the caller's level is enough, else the one line that refuses it, with the next step. */
 export function levelSays(w: Who, key: string, a: Act): string {
   const n = needOf(a);
+  if (w.role === "reviewer") return onlyVerdict(key);
   if (w.role === "doer" && a.cmd === "leg" && a.state === "done") return noDone(key, a.leg ?? "<leg>");
   if (w.level >= n.need) return "";
   if (n.need === 3) return `only the human may ${WHAT[n.key] ?? n.key} ${key}. Ask the human.`;

@@ -1,4 +1,4 @@
-import { bornDoer } from "../shared/doer-slots.ts";
+import { bornDoer, bornHand } from "../shared/doer-slots.ts";
 import { candidate, observeRecovery, recover, releaseRecovery, safePlan } from "./doer-heal.ts";
 import { interrupter, type MoveStore } from "./interrupt.ts";
 import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts";
@@ -183,7 +183,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     // the probes only report: one that is not kept is said, and the rotation goes on
     try { if (reported) o.probes?.(key, probesOf(name, reported, [...every(now0), ...(o.also?.()[name] ?? [])], have, now())); }
     catch (e) { o.say?.(`accounts: ${name}: its probes were not kept: ${e instanceof Error ? e.message : String(e)}`); }
-    const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornDoer(a.metadata?.mission) && ours(a));
+    const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornHand(a.metadata?.mission) && ours(a));
     const c = here(now0, have);
     const ids = every(c);
     const profiles = o.probeFile && port.rotationProfiles

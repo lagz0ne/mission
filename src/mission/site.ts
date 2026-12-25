@@ -65,3 +65,14 @@ export const siteOn = operation({
     };
   },
 });
+
+/** How many commits a revision has that no other branch has, here or on a remote: a reviewer's own, on its branch br. head: its folder's
+ *  HEAD has them too, so they are not lost. remote: false for a branch it did not get from Mission, whose copy on a remote is
+ *  another's. null: git does not know the revision. */
+export const ownCommits = operation({
+  label: "site.ownCommits",
+  run: async (_, { input: { on, dir, rev, br, head, remote } }: Operation.Ctx<{ on: Site; dir: string; rev: string; br: string; head?: boolean; remote?: boolean }>): Promise<number | null> => {
+    const said = await on.git(dir, ["rev-list", "--count", rev, "--not", ...(br === "" ? [] : [`--exclude=${br}`]), "--branches", ...(br === "" || remote === false ? [] : [`--exclude=*/${br}`]), "--remotes", ...(head === true ? ["HEAD"] : [])]);
+    return said === null || !/^\d+$/.test(said.trim()) ? null : Number(said.trim());
+  },
+});

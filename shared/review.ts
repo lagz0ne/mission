@@ -1,9 +1,10 @@
 // The review states are marks on ordinary leg lines. Older readers still see now/next/ask/done/cut.
 type Line = Record<string, unknown>;
-type Role = "human" | "lead" | "doer" | "other";
+type Role = "human" | "lead" | "doer" | "reviewer" | "other";
 type Road = readonly { leg: string; state: string; text: unknown; waits: string[] | string | null }[];
 
 export const noMail = "a doer sends no mail to another mission. Put it in your report to the lead.";
+export const noReviewerMail = "a reviewer sends no mail: its verdict goes to the lead. Put a question in your last message.";
 export const noDone = (key: string, id: string) =>
   `a doer does not set a leg done. Say it is ready: mission leg ${key} ${id} now "ready for check <sha>"`;
 export const mark = (text: unknown) => /^(shipping|ready for check) ([a-f0-9]{7,64})$/i.exec(String(text));

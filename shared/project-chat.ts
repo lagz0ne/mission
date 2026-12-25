@@ -1,3 +1,4 @@
+import { bornHand } from "./doer-slots.ts";
 import { QUESTION_RULES } from "./questions.ts";
 // The existing reporter identity and files are the persistent conversation for a project.
 export const REPORTER_README = `# Project chat memory
@@ -37,7 +38,7 @@ export function projectOwner(agents: readonly Candidate[], { p, s }: { p: string
   const lead = found[0];
   if (!lead) return;
   const tag = lead.metadata?.mission as { key?: string; role?: string } | undefined;
-  if (!validId(lead.id) || (tag?.key && tag.key !== p + "/" + s) || tag?.role === "doer")
+  if (!validId(lead.id) || (tag?.key && tag.key !== p + "/" + s) || bornHand(tag))
     fail(`cannot confirm the lead of ${p}/${s}. Run: mission doctor`);
   return lead.id;
 }

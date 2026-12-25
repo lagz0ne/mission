@@ -1,4 +1,4 @@
-import { noMail } from "./review.ts";
+import { noMail, noReviewerMail } from "./review.ts";
 import { projectOwner, verifyReporter } from "./project-chat.ts";
 
 type Refuse = (message: string) => never;
@@ -14,6 +14,7 @@ export async function leadSource(records: readonly RecordOfAgent[], remote: stri
   // A missing local file must not turn a live lead into an unmarked sender.
   if (id && !records.length) records = (await discover()).filter(a => a.id === id);
   if (records.some(r => r.labels?.role === "doer" || (r.metadata?.mission as { role?: string } | undefined)?.role === "doer")) fail(noMail);
+  if (records.some(r => (r.metadata?.mission as { role?: string } | undefined)?.role === "reviewer")) fail(noReviewerMail);
   const lead = records.find(r => r.labels?.role === "lead");
   const labels = lead?.labels;
   if (!lead) return "";

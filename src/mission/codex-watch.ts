@@ -1,4 +1,4 @@
-import { bornDoer } from "../../shared/doer-slots.ts";
+import { bornHand } from "../../shared/doer-slots.ts";
 import { startAccounts } from "../../shared/provider-mode.ts";
 // The Codex usage watch (slice 2 of the box jobs, the human 12-21): it replaces the box timer that read one Codex
 // account's weekly use each minute and, at the switch point, moved the work to Claude. It reads only what the daemon gives
@@ -122,7 +122,7 @@ export const codexSwitches = operation({
     // The rotation keeper alone checks doer assignments, host grants and permission caps.
     const late = (t: string | undefined): boolean => input.now - Date.parse(t ?? "") < STOPPED_MS;
     const stopped = (a: PortAgent): boolean => LIMIT.test(a.lastError ?? "") && late(a.updatedAt) && late(a.lastUserMessageAt ?? a.updatedAt);
-    const targets = input.agents.filter((a) => a.labels.role !== "doer" && a.labels.role !== "heartbeat" && !bornDoer(a.metadata?.mission)
+    const targets = input.agents.filter((a) => a.labels.role !== "doer" && a.labels.role !== "heartbeat" && !bornHand(a.metadata?.mission)
       && codex(a) && a.status !== "closed" && (a.labels.role === "lead" || a.status === "running" || a.status === "initializing" || stopped(a) || a.id in input.pending));
     const confirmed = input.agents.filter((a) => a.id in input.pending && input.to.includes((a.provider ?? "").split("/")[0] ?? "")).map((a) => a.id);
     return { targets, confirmed };
