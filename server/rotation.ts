@@ -119,7 +119,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     memory.limits(key, found, accounts, (l) => o.say?.(l.refused === undefined ? `accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`
       : `accounts: ${l.id} on ${name}: its login is refused: out until a turn works there again`),
       good, (id, refused) => o.say?.(refused ? `accounts: ${id} on ${name} works again after its login was refused` : `accounts: ${id} on ${name} has room: the limit kept from before this controller started is dropped`),
-      (id) => o.say?.(`accounts: ${weekLine(id, name, agents)}`));
+      (id) => o.say?.(`accounts: ${weekLine(id, name, agents, now())}`));
   // the turns that worked on an account whose login was refused before: the model answered after that (a turn that was
   // stopped, or whose runtime closed, ends with no error too). In one that still runs, a call or a thought is an answer too
   const works = async (key: string, port: PaseoPort, turns: { agent: string; id: string; at: number; last: number; runs?: true }[], seen: Limit[]): Promise<Good[]> => {

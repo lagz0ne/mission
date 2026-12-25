@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { accountMemory, memoryFile } from "../server/account-memory.ts";
+import { accountMemory, memoryFile, weekLine } from "../server/account-memory.ts";
 import { portOn } from "../server/daemon-port.ts";
 import { keepHeartbeats } from "../server/heartbeat.ts";
 import { probeBook } from "../server/probe.ts";
@@ -353,6 +353,15 @@ test("a heartbeat whose own model is at its limit takes no account out, and is s
   t.fail(hb, NOW, "You've hit your Haiku limit");
   await t.run(30 * MIN);
   expect([t.w.did, t.w.said.filter((l) => l.includes("heartbeat's model"))]).toEqual([[], ['accounts: claude-b on home: its heartbeat\'s model is at its own limit, which says nothing of the account: name another one in "probe"']]);
+});
+
+test("the week line says that the account is asked only when a heartbeat asks it", () => {
+  const beat = (at: number): PortAgent => ({ id: "hb", title: null, status: "idle", metadata: {}, workspaceId: "w", cwd: "/tmp", createdAt: iso(NOW), background: false, provider: "claude", labels: { role: "heartbeat", account: "claude", owner: "me" }, lastUserMessageAt: iso(at) }) as unknown as PortAgent;
+  const none = "and nothing asks it: after a new sign-in, send one message to an agent on it.";
+  expect(weekLine("claude", "home", [beat(NOW - HOUR)], NOW)).toContain("and is asked once a day.");
+  expect(weekLine("claude", "home", [], NOW)).toContain(none);
+  expect(weekLine("claude", "home", [beat(NOW - 3 * DAY)], NOW)).toContain(none);
+  expect(weekLine("claude-b", "home", [beat(NOW - HOUR)], NOW)).toContain(none);
 });
 
 // what the installed Claude Code (2.1.358) says to a refused request, and what other programs say of their own

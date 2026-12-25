@@ -72,7 +72,9 @@ or later and npm.
    or a heartbeat is answered on that account again. No time, no reset and no usage reading ends a refused login. While it is
    refused, a small background chat asks the account each hour (each few minutes in the first quarter of an hour), so an
    agent may wait up to about an hour after a new sign-in. After a week the log says once who still waits, and the account is
-   asked once a day. One message of yours to any agent on that account ends the wait sooner. An agent that is refused again is
+   asked once a day. One message of yours to any agent on that account ends the wait sooner. With no agent of yours on it, or
+   when the log says that nothing asks it (its harness has no cheap model in `"probe"`): sign in, start any chat on that
+   account in Paseo and send it one message. Its answer ends the wait. An agent that is refused again is
    told to go on once an hour at most, and three times in all; then it waits for a message of yours.
 
    A limit of one model ("You've reached your Fable limit for this week") is no limit of the account. A model's weekly window

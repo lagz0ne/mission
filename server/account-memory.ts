@@ -119,11 +119,13 @@ const askOf = (v: unknown): Ask[] => {
     ? [{ by, from, to, at, failed: get(v, "failed") !== false, seen: typeof seen === "string" ? seen : "", ...(get(v, "refused") === true ? { refused: true as const } : {}) }] : [];
 };
 
-/** The word on a login that was refused for REFUSED_MS: how it goes on, and which leads and doers stand and wait for it. */
-export function weekLine(id: string, name: string, agents: readonly PortAgent[]): string {
+/** The word on a login that was refused for REFUSED_MS: how it goes on, and which leads and doers stand and wait for it.
+ *  A heartbeat chat there with a prompt in the last two days asks it; with none, only a person's message does. */
+export function weekLine(id: string, name: string, agents: readonly PortAgent[], now: number): string {
+  const asked = agents.some((a) => a.labels.role === "heartbeat" && a.labels.account === id && now - Date.parse(a.lastUserMessageAt ?? "") < 2 * 86_400_000);
   const wait = agents.filter((a) => (a.labels.role === "lead" || a.labels.role === "doer") && account(a.provider) === id && a.status !== "closed" && !running(a) && REFUSED.test(a.lastError ?? ""))
     .map((a) => `${a.labels.role} ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"})`);
-  return `${id} on ${name}: its login is refused for ${REFUSED_MS / 86_400_000} days: it stays out until a turn works there, and is asked once a day. ${wait.length > 0 ? `Still waiting for it: ${wait.join(", ")}` : "No lead or doer waits for it"}`;
+  return `${id} on ${name}: its login is refused for ${REFUSED_MS / 86_400_000} days: it stays out until a turn works there, and ${asked ? "is asked once a day" : "nothing asks it: after a new sign-in, send one message to an agent on it"}. ${wait.length > 0 ? `Still waiting for it: ${wait.join(", ")}` : "No lead or doer waits for it"}`;
 }
 
 const account = (provider: string | undefined): string => (provider ?? "").split("/")[0] ?? "";
