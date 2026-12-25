@@ -39,7 +39,7 @@ Before investigating a build, assign one live doer the leg, scope, acceptance ch
 Run it with the mission_doer tool; your shell may not. Each action writes a decided: note.
   start: the mission and the brief; for another independent ready leg, give the next free place (second, third, fourth or fifth) with its reason. Then subscribe to it with Paseo's subscribe_agent.
   stop; set: model, effort or mode; answer: allow or deny, why, and ask (the id of the prompt you read). With multiple doers, give id.
-Your lead on another host: mission_doer starts your doer on this host, as at home. One doer: no second one here yet.
+Your lead on another host: mission_doer starts your doers on this host, as at home: up to five, each after the first in its own worktree there.
 Write its id on the page: Doer: <id> (<date>).
 Start with one doer. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>. Go on with fourth: and fifth:.
 mission refuses the writes of any doer past 5.

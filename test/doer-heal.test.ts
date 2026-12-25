@@ -3,8 +3,8 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { type AccountMemory, accountMemory } from "../server/account-memory.ts";
-import { moveFiles, type MoveStore } from "../server/interrupt.ts";
+import { type AccountMemory, accountMemory, memoryFile } from "../server/account-memory.ts";
+import { LOOKS, moveFiles, type MoveStore } from "../server/interrupt.ts";
 import { type CodexWatchPort, keepCodexWatch } from "../server/codex-watch.ts";
 import { keepAccounts } from "../server/rotation.ts";
 import { doerCredentials } from "../server/remote-doer.ts";
@@ -177,6 +177,18 @@ test("an exhausted idle doer moves on a confirmed limit, a late permission reque
     await w.keeper().look();
     expect(w.events.length).toBe(change === "none" ? 1 : 0);
   }
+});
+
+test("a doer's move goes by the time of the error, not by a title set after it: also at the look right before the switch", async () => {
+  // it stopped at 06:30 and was over at 07:00; its title was set at 07:59, and it is 08:00
+  const { a, events, home, keeper, local } = world(), iso = (min: number) => new Date(now + min * 60000).toISOString();
+  home.push({ ...a, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", provider: "other", status: "error", busy: false, labels: { role: "reporter" }, metadata: {},
+    lastError: "You've hit your weekly limit · resets 7am (UTC)", lastUserMessageAt: iso(-95), updatedAt: iso(-1) });
+  let reads = 0;
+  local.timeline = async (who) => { reads++; return who[0] === "c" ? [{ type: "user_message", at: iso(-95) }, { type: "assistant_message", at: iso(-90), error: true }] : []; };
+  await keeper().look();
+  expect(events.map((e) => e.opts.provider)).toEqual(["other"]);
+  expect(reads).toBe(1);
 });
 
 test("a running switch uses the daemon queue and the original agent id", async () => {
@@ -540,6 +552,56 @@ for (const what of ["its queue", "the move's file"]) test("a doer whose stop fai
   await k.look();
   expect(calls).toEqual(["stop"]);
   expect(w.events).toHaveLength(1);
+});
+
+for (const what of ["its queue", "the move's file"]) test("a doer whose stop fails at every look (" + what + ") is said once, and moves after its turn at a bounded look", async () => {
+  const w = world(), queued = w.local.queued!;
+  w.cfg.rotationStrategy = { running: "interrupt" };
+  w.local.movesOnce = async () => true;
+  w.a.activeTurnId = "t1";
+  const intent = () => readdirSync(join(w.dir, "p")).some((f) => f.endsWith(".tmp"));
+  w.local.queued = async (id) => { if (what === "its queue" && intent()) throw Error("no answer"); return queued(id); };
+  w.local.cancelAgent = async () => { throw Error("not to be stopped"); };
+  const real = moveFiles(w.dir), k = w.keeper(undefined, { ...real, put: (x) => { if (what === "the move's file") throw Error("no answer"); real.put(x); } });
+  for (let i = 1; i < LOOKS; i++) { await k.look(); w.clock.now += 60_000; }
+  expect([w.events.length, intent()]).toEqual([0, false]);
+  expect(w.logs).toEqual(["accounts: doer aaaaaaa on home waits for verified recovery: nothing was sent: no answer"]);
+  for (let i = 0; i < 4; i++) { await k.look(); w.clock.now += 60_000; }
+  expect(w.events).toHaveLength(1);
+  expect(w.events[0].opts).toMatchObject({ provider: "other", mode: "auto-review" });
+  expect(w.events[0].text).not.toContain("stopped your turn");
+});
+
+for (const host of ["home", "srv"]) test("a doer whose login was refused moves to an account that works, and is told so once " + host, async () => {
+  const w = world(host);
+  w.f.full = false;
+  Object.assign(w.a, { status: "error", busy: false, lastError: "Claude Code cannot use your Claude subscription, oauth_org_not_allowed", lastUserMessageAt: at });
+  await w.keeper().look();
+  await w.keeper().look();
+  expect(w.events).toHaveLength(1);
+  expect(w.events[0]).toMatchObject({ name: host, to: id, opts: { provider: "other", mode: "auto-review" } });
+  expect(w.logs.filter((l) => l.includes("its login is refused: out until a turn works there again")).length).toBeGreaterThan(0);
+  expect(w.logs.some((l) => l.includes("usage limit"))).toBe(false);
+});
+
+test("a doer that waits on a refused login is said once, and told to go on once when a turn is answered there, over a restart", async () => {
+  const w = world();
+  w.f.full = false; w.f.target = 100;
+  Object.assign(w.a, { status: "error", busy: false, lastError: "Failed to authenticate. API Error: 401 OAuth access token is invalid.", lastUserMessageAt: at });
+  const looks = async (n: number) => { for (let i = 0; i < n; i++) { await w.keeper(accountMemory(() => w.clock.now, memoryFile(join(w.dir, "memory.json")))).look(); w.clock.now += 11 * 60_000; } };
+  const k = w.keeper();
+  await k.look(); await k.look();
+  expect(w.logs.filter((l) => l.includes("stays on claude"))).toHaveLength(1);
+  await looks(3);
+  expect(w.events).toHaveLength(0);
+  // the lead, on the same account, is answered after it
+  const later = (s: number) => new Date(Date.parse(at) + s * 1000).toISOString();
+  Object.assign(w.lead, { lastUserMessageAt: later(60), updatedAt: later(90) });
+  w.local.timeline = async (who) => (who === boss ? [{ type: "assistant_message", at: later(80) }] : []) as never;
+  await looks(5);
+  expect(w.events).toHaveLength(1);
+  expect(w.events[0]).toMatchObject({ to: id, opts: { steer: false } });
+  expect(w.events[0].text).toContain("Mission doer");
 });
 
 test("a doer whose move is refused after its stop is told to go on, and its next move waits for the turn", async () => {

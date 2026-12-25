@@ -1,3 +1,4 @@
+import { REFUSED_WEEK_MS } from "../shared/beat-pace.ts";
 import { STRATEGY } from "../shared/rotation-strategy.ts";
 import { accountMemory, memoryFile } from "./account-memory.ts";
 import { moveFiles } from "./interrupt.ts";
@@ -10,7 +11,6 @@ import { doerAccess } from "./remote-doer.ts";
 // tools and their text are those of mission mcp (cmds/mcp.ts). A remote lead writes only its own mission; send goes to any lead, as itself. Its checks run
 // on its own host, in a terminal there (server/remote-check.ts), never on this machine.
 // The tools run "this program" (cmds/mcp.ts runner): serve this only from the mission program itself.
-import type { HostProbes, Probe } from "./probe.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -330,7 +330,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
-  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig, watchedAccounts }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, shownProbes, withBeats, withRead }, { keepFirstDoers }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts")]);
+  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig, watchedAccounts }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, probeBook }, { keepFirstDoers }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts")]);
   const ports = async () => {
     const d = await daemon();
     let listed = true;
@@ -363,22 +363,17 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // each host's account probes (server/probe.ts), by its id, for Engines to show; a host keeps its last probes until its
   // next usage read, also across a restart (a file that does not read starts empty)
   const probeFile = resolve(ledgerDir, ".account-probes.json");
-  // the file: each host's usage read and heartbeats (kept apart: server/probe.ts HostProbes) and what to show from them
-  const probed: Record<string, HostProbes> = (() => {
+  // the file: each host's usage read and heartbeats (kept apart: server/probe.ts probeBook) and what to show from them
+  const probes = probeBook((() => {
     try {
       const kept: unknown = JSON.parse(readFileSync(probeFile, "utf8"));
       return kept && typeof kept === "object" && !Array.isArray(kept) ? Object.fromEntries(Object.entries(kept).map(([h, v]) => [h, hostRead(v)])) : {};
     } catch { return {}; }
-  })();
-  // a usage read names every account of the host (whole); a heartbeat only its own
-  const keepProbes = (host: string, list: Probe[], whole: boolean): void => {
-    const was = probed[host] ?? { read: null, beats: [] };
-    probed[host] = whole ? withRead(was, list) : withBeats(was, list);
-    const file = Object.fromEntries(Object.entries(probed).map(([h, p]) => [h, { ...p, shown: shownProbes(p) }]));
+  })(), (host) => memory.refused(host).map((r) => r.id), (all) => {
     const tmp = probeFile + "." + process.pid;
-    writeFileSync(tmp, JSON.stringify(file), { mode: 0o600 });
+    writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 });
     renameSync(tmp, probeFile);
-  };
+  }, (host) => memory.refused(host).filter((r) => Date.now() - r.at >= REFUSED_WEEK_MS).map((r) => r.id));
   // the accounts the Codex watch may move work to: probed as the rotation's are, so no move is blind
   const also = (): Record<string, string[]> => { try { return watchedAccounts(loadConfig(process.env, configFile).codexWatch); } catch { return {}; } };
   // the rotation and the Codex watch move the same leads: one memory, so that a lead is switched once
@@ -397,11 +392,10 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
       writeFileSync(tmp, data, { mode: 0o600 });
       renameSync(tmp, waitFile);
     },
-    probes: (host, list) => keepProbes(host, list, true),
-    // a heartbeat's failed turn puts its account out, for a while from that turn (rotation.ts PROBE_OUT_MS)
-    outs: (host) => shownProbes(probed[host] ?? { read: null, beats: [] })
-      .filter((p) => p.by === "heartbeat" && p.ok === false).map((p) => ({ id: p.id, at: p.at, why: p.why })),
-    beats: (host) => shownProbes(probed[host] ?? { read: null, beats: [] }).filter((p) => p.by === "heartbeat" && p.ok === true).map((p) => ({ id: p.id, at: p.at })),
+    probes: (host, list) => probes.put(host, list, true),
+    // a heartbeat's failed turn puts its account out, for a while from that turn (shared/beat-pace.ts)
+    outs: probes.outs,
+    beats: probes.beats,
     cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
     ports,
     // a lead of a mission with no ledger here is another controller's
@@ -412,10 +406,11 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // token), one short prompt each beat; a write of its probes that fails is said, and it beats on
   const beats = keepHeartbeats({
     also,
+    refused: memory.refused,
     owner: controllerId(resolve(ledgerDir, ".controller-id")),
     cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
     ports,
-    probes: (host, list) => { try { keepProbes(host, list, false); } catch (e) { say("lead-mcp: accounts: heartbeat probes were not kept: " + (e instanceof Error ? e.message : String(e)) + "\n"); } },
+    probes: (host, list) => { try { probes.put(host, list, false); } catch (e) { say("lead-mcp: accounts: heartbeat probes were not kept: " + (e instanceof Error ? e.message : String(e)) + "\n"); } },
     say: (l) => say("lead-mcp: " + l + "\n"),
   });
   // the compaction keeper (server/compact.ts): "/compact" to an idle Claude agent before its prompt cache expires, on the
@@ -437,7 +432,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   });
   // the first doer of a new mission (server/first-doer.ts): started once and its lead told once, on the same daemons;
   // nothing while no request is open
-  const firstDoers = keepFirstDoers({ cfg: () => ({ ...loadConfig(process.env, configFile), ledgerDir, cacheDir: "" }), ports, say: (l) => say("lead-mcp: " + l + "\n") });
+  const firstDoers = keepFirstDoers({ cfg: () => ({ ...loadConfig(process.env, configFile), ledgerDir, cacheDir: "" }), ports, models: memory.models, say: (l) => say("lead-mcp: " + l + "\n") });
   // the mediator (server/mediator.ts): held notes go as one block per receiver a window; the config is read each look,
   // so "mediator": "off" sends what is held at the next look (the kill switch). It finds a lead as mission send does, on
   // the port the mission command gives (server/mission-port.ts); with none given, no mediator
@@ -459,7 +454,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     },
     ports,
     memory,
-    probes: (host) => shownProbes(probed[host] ?? { read: null, beats: [] }),
+    probes: probes.shown,
     probeFile: roomFile(process.env),
     config: { read: () => readFileSync(configFile, "utf8"), write: (text) => put(configFile, text), keep: (name, text) => put(resolve(ledgerDir, ".codex-watch-" + name + ".json"), text) },
     state: {

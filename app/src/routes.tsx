@@ -12,6 +12,7 @@ import { z } from "zod/mini";
 import { baseVersion } from "~/components/health";
 
 import { paseo } from "@/paseo";
+import { chatOnHost } from "@/paseo/far-homes";
 import { readPush } from "@/push/device";
 import { shell } from "@/shell";
 import { Frame } from "@/shell/frame";
@@ -487,7 +488,7 @@ const hostChat = createRoute({
           context.scope.run(m.loadHosts, { input: {} }),
           context.scope.run(m.readHost, { input: { server: params.server } }),
         ]).catch(() => undefined);
-        return context.scope.run(m.chatOnHost, { input: params });
+        return context.scope.run(chatOnHost, { input: params });
       })
       .then(() => HostChat.preload?.())
       .catch(() => undefined),

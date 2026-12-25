@@ -1,12 +1,13 @@
 import { exits } from "@tinkered/cli/test";
-import { preset } from "@tinkered/core/testing";
+import { makeTestClock, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { find, finds, toggleFind } from "@/paseo/find";
-import { loadArchived, shelf } from "@/paseo/resume";
+import { againArchived, loadArchived, shelf } from "@/paseo/resume";
 import { offer, offerCommands, unoffer } from "@/paseo/suggest";
+import { chooseModel, picks } from "@/paseo/tune";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
@@ -46,7 +47,7 @@ function archived(args: readonly unknown[]) {
   return { entries: [{ agent, project: null }], pageInfo: { hasMore: false } };
 }
 
-async function tab() {
+async function tab(clock?: ReturnType<typeof makeTestClock>) {
   let line: Promise<unknown> = Promise.resolve();
   const fake = fakeLink([], false, {
     call: (method, args) => {
@@ -66,6 +67,7 @@ async function tab() {
   });
   return joined(fake.link, {
     first: () => exits({ file: process.env.TINKER_EXITS }),
+    clock,
     capsules: [backend],
     presets: [preset(backend.daemon, async () => daemon)],
   });
@@ -75,7 +77,7 @@ const agent = "a1";
 
 test("a new search wins over an older one that still reads its pages", async () => {
   const live = await tab();
-  await live.run(toggleFind, { input: { agent } });
+  expect(await live.run(toggleFind, { input: { agent } })).toEqual({ kind: "opened" });
 
   const older = live.run(find, { input: { agent, query: "the" } });
   const newer = live.run(find, { input: { agent, query: "theory" } });
@@ -91,7 +93,7 @@ test("a find bar that closes while the search reads stays closed", async () => {
   await live.run(toggleFind, { input: { agent } });
 
   const search = live.run(find, { input: { agent, query: "the" } });
-  await live.run(toggleFind, { input: { agent } });
+  expect(await live.run(toggleFind, { input: { agent } })).toEqual({ kind: "closed" });
 
   expect(await search).toEqual({ kind: "stale" });
   expect(live.resolve(finds)).toEqual([]);
@@ -118,5 +120,36 @@ test("a new search of the archived agents wins over an older one that answers la
   expect(await newer).toEqual({ kind: "listed", count: 1 });
   expect(await older).toEqual({ kind: "stale" });
   expect(live.resolve(shelf)).toMatchObject({ state: "done", entries: [{ title: "theory" }] });
+  await live.close();
+});
+
+test("Paseo is back and the list reads again, while the human types a new search: the new search wins", async () => {
+  const live = await tab();
+  await live.run(loadArchived, { input: { search: "the" } });
+
+  const again = live.run(againArchived, { input: {} });
+  const newer = live.run(loadArchived, { input: { search: "theory" } });
+
+  expect(await newer).toEqual({ kind: "listed", count: 1 });
+  expect(await again).toEqual({ kind: "stale" });
+  expect(live.resolve(shelf)).toMatchObject({ state: "done", entries: [{ title: "theory" }] });
+  await live.close();
+});
+
+test("a model Paseo took: the pick shows a short while more, then the agent's own model does", async () => {
+  const clock = makeTestClock({ now: 0 });
+  const live = await tab(clock);
+
+  const chosen = live.run(chooseModel, { input: { agent, provider: "claude", model: "m2" } });
+  expect(live.resolve(picks)[agent]).toMatchObject({ model: { value: "m2", done: false } });
+  await expect.poll(() => live.resolve(picks)[agent]?.model?.done).toBe(true);
+
+  clock.advance(1499);
+  await new Promise((done) => setTimeout(done, 5));
+  expect(live.resolve(picks)[agent]?.model?.value).toBe("m2");
+
+  clock.advance(1);
+  expect(await chosen).toEqual({ kind: "chosen" });
+  expect(live.resolve(picks)[agent]?.model).toBeUndefined();
   await live.close();
 });

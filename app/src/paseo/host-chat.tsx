@@ -32,7 +32,7 @@ export function HostChat({ server, agent }: { server: string; agent: string }) {
           <span className="truncate">{title || "Agent"}</span>
         </Heading>
       </TopBar>
-      <ChatBody agent={agent} />
+      <ChatBody agent={agent} server={server} />
     </>
   );
 }

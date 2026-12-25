@@ -1,5 +1,6 @@
+import { crewBook, placeSays } from "../../shared/crew.ts";
 import { mark, noDone } from "../../shared/review.ts";
-import { pageIds } from "../../shared/doer-slots.ts";
+import { pageIds, remoteSlots } from "../../shared/doer-slots.ts";
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md): the caller's role in a mission, by
 // birth, not by a label it can set on itself. mission start tags its lead (Paseo metadata mission.key, lead-cmds.ts
 // mtag); the page's Doer: line names a doer, or mission doer start tags one (metadata mission.role doer), or the lead
@@ -257,7 +258,7 @@ export const doerSays = operation({
 /** The level gate of a write to mission m: refuses with one line, else gives who calls. */
 export const gate = operation({
   label: "who.gate",
-  depends: { caller, doerGate, whoCalls, levelSays, needOf, doerSays, readLedger, lfile, actor },
+  depends: { caller, cfg, host: host.required, doerGate, whoCalls, levelSays, needOf, doerSays, readLedger, lfile, actor },
   run: (d, { input: { m, a } }: Operation.Ctx<{ m: { p: string; s: string; hd?: string }; a: Act }>): Who => {
     const key = `${m.p}/${m.s}`, w = d.whoCalls.run({ input: m }), says = d.levelSays.run({ input: { w, key, a } });
     if (says !== "") throw new Die(says);
@@ -270,6 +271,11 @@ export const gate = operation({
     if (!c.remote) {
       const cap = d.doerGate.run({ input: { m, key, me: c.agentId } });
       if (cap) throw new Die(cap);
+    } else {
+      // its record is on its host: the places Mission gave are what home knows of it, or a token of its own (server/remote-doer.ts)
+      const h = d.host.get(), own = remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true), key).some((x) => x.id === c.agentId);
+      const no = own ? "" : placeSays(crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }).look(), c.agentId, key);
+      if (no) throw new Die(no);
     }
     const own = d.doerSays.run({ input: { key, a, lines: d.readLedger.run({ input: d.lfile.run({ input: { p: m.p, s: m.s } }) }), me: d.actor.run() } });
     if (own !== "") throw new Die(own);

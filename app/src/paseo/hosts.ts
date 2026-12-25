@@ -4,7 +4,6 @@ import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
 import type { Agent, HostSeen, Workspace } from "./contract";
-import { routeChats } from "./far-homes";
 import { readFault } from "./read-fault";
 
 // Paseo's hosts, as Paseo's app has them (the human, 12-13: "connect to be host from mission. Make use of what's
@@ -166,16 +165,6 @@ export const readHost = operation({
       [server]: { ...now, state: "done", read: true, workspaces, agents, error: "" },
     });
     return { kind: "read", workspaces: workspaces.length, agents: agents.length } as const;
-  },
-});
-
-/** A chat with an agent on a host opens: its reads and sends go to that host, routed through the daemon. */
-export const chatOnHost = operation({
-  label: "paseo.hosts.chat",
-  input: z.object({ server: z.string(), agent: z.string() }),
-  depends: { routeChats },
-  run: ({ routeChats }, { input: { server, agent } }) => {
-    routeChats.run({ input: { [agent]: server } });
   },
 });
 

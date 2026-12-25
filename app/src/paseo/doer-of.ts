@@ -38,8 +38,14 @@ const doerRows = operation({
       agent.labels.mission === slug;
     const local = agents.filter(ours).map((agent) => ({ agent, server: "", stale: false }));
     const all = [...local, ...[...far].filter((one) => ours(one.agent))];
-    // An agent listed locally and through a link is still one chat. Prefer the local row.
-    return all.filter((one, at) => all.findIndex((each) => each.agent.id === one.agent.id) === at);
+    // An agent listed locally and through a link is still one chat: the open row, else the newest; the local one first.
+    // A closed local row can be the copy a move left (far-homes.ts).
+    const shown = (id: string) => {
+      const rows = all.filter((one) => one.agent.id === id);
+      const newest = rows.toSorted((a, b) => b.agent.updatedAt.localeCompare(a.agent.updatedAt));
+      return rows.find((one) => one.agent.status !== "closed") ?? newest[0];
+    };
+    return all.filter((one) => one === shown(one.agent.id));
   },
 });
 

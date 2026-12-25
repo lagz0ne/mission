@@ -5,9 +5,9 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import type { Link } from "@/paseo/bridge.server";
+import { chatOnHost } from "@/paseo/far-homes";
 import type { Line } from "@/paseo/feed";
 import { homes } from "@/paseo/homes";
-import { chatOnHost } from "@/paseo/hosts";
 import { SubagentList } from "@/paseo/subagent-list";
 import { SubagentPanel } from "@/paseo/subagent-panel";
 import { subagentPanel, subagents, watchSubagents } from "@/paseo/subagents";

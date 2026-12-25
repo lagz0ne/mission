@@ -2,6 +2,7 @@ import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { chatPlace } from "./chat-place";
 import { FILE_MAX, FILE_MAX_MB, type SentFile } from "./file-contract";
 import { homes } from "./homes";
 
@@ -243,15 +244,15 @@ export const sweepFiles = operation({
 export const filesUp = operation({
   label: "paseo.chat.files.up",
   input: z.object({ agent: z.string(), message: z.string(), server: z.optional(z.string()) }),
-  depends: { files: messageFiles.controller, held: heldFiles, upload },
-  run: async ({ files, held, upload }, { input: { agent, message, server }, signal }) => {
+  depends: { files: messageFiles.controller, held: heldFiles, upload, place: chatPlace },
+  run: async ({ files, held, upload, place }, { input: { agent, message, server }, signal }) => {
     const cell = files.where({ agent });
     const mine = () =>
       cell
         .get()
         .filter((one) => one.message === message)
         .toSorted((a, b) => a.at - b.at);
-    const good = (one: MessageFile) => one.stand !== "failed" && one.server === server;
+    const good = (one: MessageFile) => one.stand !== "failed" && place(one) === place({ agent, server });
     for (const one of mine()) {
       if (!good(one) && held.get(one.id)) upload.run({ input: { agent, id: one.id, server } });
     }

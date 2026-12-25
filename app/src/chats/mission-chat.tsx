@@ -37,6 +37,8 @@ import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
 import { doerOf, type DoerCard } from "@/paseo/doer-of";
+import { chatPlace } from "@/paseo/chat-place";
+import { chatPlaces } from "@/paseo/far-homes";
 import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
 import { leadOf } from "@/paseo/lead-of";
@@ -524,16 +526,26 @@ function ChatDoers({
     roster.sameList,
   );
   const routed = useData(homes);
+  const places = useResource(chatPlaces);
+  const place = useResource(chatPlace);
   const selected = useData(doerShown, (shown) => shown[`${project}/${slug}`]?.id);
 
   // Number before filtering: a linked chat must wait for its route without renumbering its siblings.
-  const cards = all.filter(({ agent, server }) => !server || routed[agent.id] === server);
+  const goes = ({ agent: { id }, server }: DoerCard) => (routed[id] ?? "") === place({ agent: id, server });
+  const cards = all.filter(goes);
   const active = selected
     ? cards.find(({ agent }) => agent.id === selected)
     : (cards.findLast((one) => !one.stale) ?? cards.at(-1));
   const title = active && all.length > 1 ? `Doer ${active.slot}` : "Doer";
   const known = reach === "on" && cards.length === all.length;
-  return <>{children({ active, cards, known, title })}</>;
+  const held = places.of(all.map(({ agent, server }) => ({ agent: agent.id, server })));
+  return (
+    <>
+      {/* its doers here, not another server's agents of the same ids */}
+      <span hidden ref={held} />
+      {children({ active, cards, known, title })}
+    </>
+  );
 }
 
 /**
@@ -1704,11 +1716,12 @@ function MissionPage({ project, slug }: Key) {
   // a retire that runs keeps its lead's chat: `mission retire` archives the lead first (retiring, board/admin.ts)
   const held = useData(retiring, (now) => now[`${project}/${slug}`]?.lead ?? "");
   const retireHold = useResource(retiringHold);
-  const lead = leads.heldOver(pick, held)
-    ? held
-    : one && (one.server === "" || routed[one.agent.id] === one.server)
-      ? one.agent.id
-      : "";
+  const places = useResource(chatPlaces);
+  const place = useResource(chatPlace);
+  const own = () => (one ? [{ agent: one.agent.id, server: one.server }] : []);
+  // shown once its id goes to its server (chatPlaces)
+  const ready = () => own().find((it) => (routed[it.agent] ?? "") === place(it))?.agent;
+  const lead = leads.heldOver(pick, held) ? held : (ready() ?? "");
   const swiper = useResource(swipe);
   const shown = useData(chat);
   const brief = useRun(setChat);
@@ -1718,6 +1731,8 @@ function MissionPage({ project, slug }: Key) {
       <Paged lead={lead}>
         {/* a retire's lead, held while the page shows: put away as the page goes */}
         <span hidden ref={retireHold.of(`${project}/${slug}`)} />
+        {/* its lead, not another server's agent of the same id */}
+        <span hidden ref={places.of(own())} />
         <TopBar
           desktopOnly
           back={false}

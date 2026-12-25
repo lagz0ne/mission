@@ -200,6 +200,7 @@ export function StopAsk({ project, slug }: { project: string; slug: string }) {
     leads.same,
   );
   const lead = leads.agentOf(pick)?.id ?? "";
+  const server = leads.farOf(pick)?.server ?? "";
   const ask = useRun(askStop);
   const halt = useRun(stopFromMenu);
 
@@ -209,7 +210,7 @@ export function StopAsk({ project, slug }: { project: string; slug: string }) {
         project={project}
         slug={slug}
         agent={lead}
-        onYes={() => halt.run({ input: { mission: key, agent: lead } })}
+        onYes={() => halt.run({ input: { mission: key, agent: lead, server } })}
       />
     </AlertDialog>
   );
@@ -955,7 +956,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
         slug={slug}
         agent={lead?.id ?? ""}
         working={working}
-        onStop={() => halt.run({ input: { agent: lead?.id ?? "" } })}
+        onStop={() => halt.run({ input: { agent: lead?.id ?? "", server: far?.server ?? "" } })}
         onRetire={() => retire.run({ input: { project, slug } })}
       />
     </div>

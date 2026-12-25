@@ -8,7 +8,6 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { ChatActions, ChatBody } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
-import { homes } from "@/paseo/homes";
 import { TopBar } from "@/shell/top-bar";
 
 type Picked = Agent | "pending" | "missing" | "ambiguous" | "unverified" | "offline";
@@ -27,10 +26,9 @@ const reporters = resource({
   depends: {
     agents: agents.controller,
     reach: bridge.live.reach,
-    homes: homes.controller,
     spaces: bridge.live.workspaces.where({}),
   },
-  factory: ({ agents, reach, homes, spaces }) => ({
+  factory: ({ agents, reach, spaces }) => ({
     pick: (project: string): Picked => {
       if (reach.get() !== "on") return "offline";
       const rows = agents
@@ -49,7 +47,6 @@ const reporters = resource({
       if (spaces.get().some((space) => space.id === one.workspaceId && space.archiving)) {
         return "unverified";
       }
-      if (Object.hasOwn(homes.get(), one.id)) return "unverified";
       if (one.reporter === "pending") return "pending";
       return one.reporter === "verified" ? one : "unverified";
     },
@@ -64,7 +61,6 @@ const current = resource({
   depends: {
     agents,
     reach: bridge.live.reach,
-    homes,
     reporters,
     spaces: bridge.live.workspaces.where({}),
   },
@@ -99,7 +95,6 @@ export const projectChatState = resource({
   depends: {
     agents,
     reach: bridge.live.reach,
-    homes,
     faults: bridge.live.faults,
     chatStates,
     spaces: bridge.live.workspaces.where({}),
@@ -188,7 +183,7 @@ export function ProjectChat({ project, menu }: { project: string; menu: React.Re
         </h1>
       </TopBar>
       {typeof picked !== "string" ? (
-        <ChatBody key={picked.id} agent={picked.id} />
+        <ChatBody key={picked.id} agent={picked.id} server="" />
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm">
           <p role="status">{message(picked)}</p>

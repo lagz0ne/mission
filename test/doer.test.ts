@@ -27,7 +27,7 @@ describe("the rules of a mission name one doer", () => {
     for (const mail of [undefined, 15]) {
       const core = rulesLead({ ...v, mail }), app = await appRules({ ...v, mail });
       expect(app).toBe(core);
-      expect(core).toContain("\nYour lead on another host: mission_doer starts your doer on this host, as at home. One doer: no second one here yet.\nWrite its id on the page: Doer: <id> (<date>).\n");
+      expect(core).toContain("\nYour lead on another host: mission_doer starts your doers on this host, as at home: up to five, each after the first in its own worktree there.\nWrite its id on the page: Doer: <id> (<date>).\n");
       expect(core).toContain("Only registered Mission doers own implementation, validation, fixes and shipping.");
       expect(core).not.toMatch(/solo|switch when|both modes/i);
       expect(core).not.toContain("Do a change yourself");

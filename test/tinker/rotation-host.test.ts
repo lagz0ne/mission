@@ -38,7 +38,7 @@ test("start --host picks the account with room on that host: its accounts, its u
     spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
     spawnSync("git", ["clone", "-q", origin, proj]);
     mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
-    for (const s of ["tokenpick", "pick", "beat", "allout", "noread", "nolist"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
+    for (const s of ["tokenpick", "pick", "beat", "allout", "noread", "nolist", "mhome", "mthere"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
     git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
     spawnSync("git", ["clone", "-q", origin, bRepo]);
     const cfgFile = join(dir, "config.json");
@@ -105,6 +105,16 @@ test("start --host picks the account with room on that host: its accounts, its u
     expect(sb.code, sb.out).toBe(0);
     expect(sb.out).toContain(`every account is out; claude-b is back first, at ${new Date(NOW + 9 * 60_000).toISOString()}`);
     rmSync(probes);
+
+    // the lead's model is at its limit on claude-b there (the controller's memory, by B's serverId); on another host it counts not
+    const memory = join(led, ".account-memory.json"), limited = (on: string): string => JSON.stringify({ version: 1, models: ["opus", "sonnet", "fable"].map((model) => ({ host: on, id: "claude-b", model, until: Date.parse(at(1)), at: NOW })) });
+    for (const [on, slug, out] of [["home", "mhome", false], ["srv-b", "mthere", true]] as const) {
+      writeFileSync(memory, limited(on));
+      const sm = await run("start", `gamma/${slug}`, "--host", "hostb");
+      expect(sm.code, sm.out).toBe(0);
+      expect([on, sm.code, sm.out.includes(`every account is out; claude-b is back first, at ${at(1)}`)]).toEqual([on, 0, out]);
+    }
+    rmSync(memory);
 
     // claude-b full on B too: every account there is out; claude is back first (at +2 h, before claude-c's 13:00)
     bUsage = [used("claude", 99, at(2)), used("claude-b", 100, at(4))];
