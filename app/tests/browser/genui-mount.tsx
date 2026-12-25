@@ -17,7 +17,7 @@ import { Row } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
 import { lines, type Line } from "@/paseo/feed";
 
-import genui from "./genui/client.bundle.txt?raw";
+import type { Genui } from "./genui/bundles";
 import { fakeLink, joined } from "./paseo-side";
 
 export const daemon: Daemon = {
@@ -32,13 +32,13 @@ export const daemon: Daemon = {
 };
 
 /** The daemon has the plugin, with its client code: this browser may let it run. */
-export const offered: Daemon = {
+export const offered = (genui: Genui): Daemon => ({
   ...daemon,
-  catalog: async () => [{ id: "genui", clientBundle: genui, clientBundleHash: "0acb71c6" }],
+  catalog: async () => [{ id: "genui", ...genui }],
   plugins: async () => [
     { id: "genui", name: "Generative UI", path: "/p/genui", enabled: true, status: "running" },
   ],
-};
+});
 
 export const fence = "```";
 
@@ -58,8 +58,9 @@ export const reply = (
     }),
   );
 
+/** Mission's chat of agent a1, with this release of the plugin running, or with none (null). */
 export const open = async (
-  launch: boolean,
+  genui: Genui | null,
   answers = daemon,
   wire?: ReturnType<typeof fakeLink>["link"],
 ) => {
@@ -69,9 +70,9 @@ export const open = async (
     capsules: [backend],
     presets: wire ? [] : [preset(backend.daemon, async () => answers)],
   });
-  if (launch) {
+  if (genui) {
     const started = await live.run(backend.launch, {
-      input: [{ id: "genui", clientBundle: genui, clientBundleHash: "0acb71c6" }],
+      input: [{ id: "genui", ...genui }],
     });
     expect(started).toEqual({ kind: "launched", running: 1, failed: 0 });
   }
@@ -108,6 +109,10 @@ export const open = async (
       await act(async () => page.unmount());
       host.remove();
       await live.close();
+      // the plugin keeps a block's answer by its message: the next test's block has the same one
+      for (const key of Object.keys(localStorage)) {
+        if (key.includes("genui:")) localStorage.removeItem(key);
+      }
     },
   };
 };
