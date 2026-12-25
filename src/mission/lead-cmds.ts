@@ -1462,7 +1462,7 @@ export const cmdRetire = operation({
       && !ids.some((i) => i.startsWith(x.id7)) && (Number.isNaN(lastRet) || Number.isNaN(Date.parse(x.created)) || Date.parse(x.created) > lastRet)).map((x) => x.id7);
     // a lead on another host has no agent record here, and its edits are in its own checkout there
     const dirty = d.dirtyOf.run({ input: { m, ids: [...ids.filter((i) => !aways.some((x) => x.agentId === i)), ...new Set(gone)] } });
-    const held = d.hasData.run({ input: f }) ? (d.activeClaims.run({ input: d.readLedger.run({ input: f }) }) ?? []).join(" ") : "";
+    const heldPaths = d.hasData.run({ input: f }) ? d.activeClaims.run({ input: d.readLedger.run({ input: f }) }) ?? [] : [], held = heldPaths.join(" ");
     for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id) }));
     for (const id of ids) {
       let at = "";
@@ -1496,7 +1496,7 @@ export const cmdRetire = operation({
     // the ledger only after every lead is archived (the bash CLI wrote it first, so a failed archive left a mission the
     // ledger called retired with a lead still on it; road-loop lifecycle, the human's yes 12-08). A retire run again
     // archives the rest and writes it then.
-    if (held !== "") d.append.run({ input: { file: f, line: { t: now, by, kind: "free", files: held.split(/[ \t\n]+/).filter((x) => x !== "") } } });
+    if (held !== "") d.append.run({ input: { file: f, line: { t: now, by, kind: "free", files: heldPaths } } });
     let n = 0;
     for (const x of d.lstate.run({ input: d.readLedger.run({ input: f }) }).filter((x) => x.open)) {
       const [st = "", last = ""] = t.tsvRead([x.stream, t.cps(t.S(x.last).replace(/[\t\n]/g, " ")).slice(0, 160).join("")], 2);

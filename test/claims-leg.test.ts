@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli, type Result } from "../server/core/cli.ts";
@@ -102,6 +102,15 @@ for (const [name, run] of Object.entries(runners)) describe(name + " leg claims"
     const held = ledger();
     expect((await run(["free", key, "a"])).stdout).toBe("freed for gamma/bgm: a\n");
     expect(ledger()).toBe(held + '{"t":"2026-12-01T04:00:00Z","by":"human","kind":"free","files":["a"]}\n');
+  });
+
+  test("retire frees a path with a space as one path", async () => {
+    appendFileSync(file, JSON.stringify({ kind: "claim", files: ["docs/my page.md", "src"] }) + "\n");
+    mkdirSync(dirname(STATE), { recursive: true });
+    writeFileSync(STATE, JSON.stringify({ agents: [], schedules: [], workspaces: [] }));
+    expect(await run(["retire", key])).toMatchObject({ code: 0 });
+    const freed = ledger().trimEnd().split("\n").map((line) => JSON.parse(line)).find((line) => line.kind === "free");
+    expect(freed.files.sort()).toEqual(["docs/my page.md", "src"]);
   });
 
   test("a retire-style free line clears every listed path across live legs", async () => {
