@@ -3,6 +3,7 @@ account.clean-turns value writes{}
 account.heartbeatOuts value writes{}
 account.limit-reset value writes{}
 account.limits value writes{}
+account.modelOuts value writes{}
 account.moves value writes{}
 account.pick value writes{}
 account.resumes value writes{}

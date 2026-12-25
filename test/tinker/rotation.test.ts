@@ -267,6 +267,10 @@ test("usage limit: when Claude's limit text resets", async () => {
     // the agent changed days after the weekly reset: that reset has passed, not next year's
     ["You've hit your weekly limit · resets Dec 21, 12am (UTC)", z("2026-12-24T10:00:00Z"), z("2026-12-21T00:00:00Z")],
     ["You've hit your weekly limit · resets Dec 28, 12am (UTC)", z("2027-01-03T10:00:00Z"), z("2026-12-28T00:00:00Z")],
+    // one of the week or of a model may be a day ahead with no day said; read a little after the reset, it has passed
+    ["You've hit your weekly limit · resets 3pm (UTC)", z("2026-12-16T07:00:00Z"), z("2026-12-16T15:00:00Z")],
+    ["You've hit your Opus limit · resets 3pm (UTC)", z("2026-12-16T16:00:00Z"), z("2026-12-17T15:00:00Z")],
+    ["You've hit your Opus limit · resets 3pm (UTC)", z("2026-12-16T15:02:00Z"), z("2026-12-16T15:00:00Z")],
     // the older text with an epoch; a limit with no reset: 5 h; a zone no one knows: UTC
     ["Claude AI usage limit reached|1766000000", NOW, 1766000000_000],
     ["You've hit your limit", NOW, NOW + 5 * 3_600_000],

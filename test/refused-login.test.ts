@@ -1,7 +1,7 @@
 // A refused login over hours and days, with the keepers together as the controller has them (server/lead-mcp.ts): the
 // rotation, the heartbeat, their shared memory and the probes between them, on a made-up daemon with a made-up clock.
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,6 +10,7 @@ import { portOn } from "../server/daemon-port.ts";
 import { keepHeartbeats } from "../server/heartbeat.ts";
 import { probeBook } from "../server/probe.ts";
 import { keepAccounts } from "../server/rotation.ts";
+import { limitModel, sameModel } from "../shared/model-window.ts";
 import { type Limit, LIMIT, MODEL_LIMIT, REFUSED } from "../src/mission/accounts.ts";
 import type { Config, PaseoPort, PortAgent, PortTimelineItem, PortUsage } from "../src/mission/types.ts";
 
@@ -304,29 +305,106 @@ test("each sentence of the installed Claude Code on a refused login puts its acc
 });
 
 test("each sentence on a limit is the account's, one model's, or none", () => {
-  const lines = readFileSync(join(import.meta.dir, "fixtures", "limit-words.txt"), "utf8").split("\n").filter((l) => l !== "" && !l.startsWith("#")).map((l) => l.split("\t"));
+  const lines = readFileSync(join(import.meta.dir, "fixtures", "limit-words.txt"), "utf8").split("\n").filter((l) => l !== "" && !l.startsWith("#")).map((l) => l.split("\t").slice(0, 2));
   expect(lines.length).toBeGreaterThan(30);
   expect(lines.map(([, text]) => [[LIMIT.test(text!) ? "account" : "", MODEL_LIMIT.test(text!) ? "model" : ""].join("") || "other", text])).toEqual(lines);
 });
 
 const FABLE = "You've reached your Fable limit for this week. Switch models?", OPUS = "claude-opus-5-6";
 
-test("the limit of one model puts no account out: nobody moves, new agents may come, and who has it is said once until its error goes", async () => {
-  for (const role of ["lead", "doer"]) {
-    const t = box(99), one = t.add("one", "claude", "error", { model: "claude-fable-5-2", labels: { role, project: "p", mission: "one" } });
-    t.add("two", "claude", "running", { model: OPUS, lastUserMessageAt: iso(NOW), activeTurnId: "t1" });
-    // its own account is full: it comes to claude, which is not out
-    t.add("full", "claude-b", "running", { model: OPUS, lastUserMessageAt: iso(NOW), activeTurnId: "t2" });
-    t.fail(one, NOW, FABLE);
-    await t.run(30 * MIN);
-    const line = `accounts: ${role} one (p/one) on home stopped on the limit of its model (claude-fable-5-2), not of claude: it stays there until somebody gives it another model or writes to it after the reset`;
-    expect([role, [...new Set(t.w.did)], t.w.said.filter((l) => /limit/.test(l))]).toEqual([role, ["switch full to claude"], [line]]);
-    // it worked, and stops on it again: said again
-    t.answer(one);
+test("two token accounts, no usage read: who hits its model's limit moves on the error, the agents of its model go too, and the other models notice nothing", async () => {
+  const t = box();
+  t.w.usage = [];
+  const one = t.add("one", "claude", "error", { model: "claude-fable-5-2" });
+  t.add("two", "claude", "running", { model: "claude-fable-5-2", lastUserMessageAt: iso(NOW), activeTurnId: "t1" });
+  t.add("opus", "claude", "running", { model: OPUS, lastUserMessageAt: iso(NOW), activeTurnId: "t2" });
+  t.fail(one, NOW, FABLE);
+  await t.run(30 * MIN);
+  expect([...new Set(t.w.did)]).toEqual(["switch one to claude-b", "switch two to claude-b"]);
+  // no reset in the words: the same guess as for an account, 5 h
+  expect(t.w.said.filter((l) => l.includes(" limit: "))).toEqual([`accounts: claude on home hit its fable limit: out for agents on that model until ${iso(NOW + 2000 + 5 * HOUR)}`]);
+  // an Opus agent on an account with a refused login goes to claude all the same
+  t.fail(t.add("other", "claude-b", "error", { model: OPUS }), t.w.now);
+  await t.look();
+  expect(t.w.did.at(-1)).toBe("switch other to claude");
+});
+
+test("with no account to go to, who hit its model's limit waits for the reset its error stated and is told once to go on, over a restart", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "model-limit-")), file = join(dir, "memory.json");
+  try {
+    let t = box(10, file);
+    t.w.usage = [];
+    // 09:00 now. claude is out for Fable for days; claude-b until 3pm. The one that found out claude moved, and its error went
+    const gone = t.add("gone", "claude", "error", { model: "claude-fable-5-2" });
+    t.fail(gone, NOW, "You've hit your Fable limit · resets Dec 20, 12am (UTC)");
     await t.look();
-    t.fail(one, t.w.now, FABLE);
+    expect(t.w.did).toEqual(["switch gone to claude-b"]);
+    t.fail(gone, t.w.now + MIN, "You've hit your Fable limit · resets 3pm (UTC)");
+    const next = box(10, file);
+    Object.assign(next.w, { now: NOW + 2 * MIN, agents: t.w.agents, items: t.w.items, usage: [] });
+    t = next;
+    const opus = t.add("opus", "claude-b", "error", { model: OPUS });
+    // it works on that account all the time
+    t.answer(opus);
+    await t.run(5 * HOUR);
+    expect(t.w.did).toEqual([]);
+    await t.run(2 * HOUR);
+    expect(t.w.did).toEqual(["go on gone"]);
+    expect(t.memory.models("home")).toEqual([{ id: "claude", model: "fable", until: Date.parse("2026-12-20T00:00:00Z") }]);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("the memory's file keeps a model's limit apart from the account's: a file without them reads, and an older command's write drops only them", () => {
+  const dir = mkdtempSync(join(tmpdir(), "model-file-")), file = join(dir, "memory.json"), open = () => accountMemory(() => NOW, memoryFile(file)), ids = ["claude", "claude-b"];
+  try {
+    const heard: string[] = [], hear = (l: Limit): void => { heard.push([l.id, l.model].join(" ")); };
+    const both: Limit[] = [{ id: "claude", model: "fable", until: NOW + HOUR, stated: true }, { id: "claude-b", until: NOW + 2 * HOUR }];
+    open().limits("home", both, ids, hear);
+    const kept = JSON.parse(readFileSync(file, "utf8"));
+    expect([kept.version, kept.outs.map(([h, l]: [string, [string, unknown][]]) => [h, l.map(([id]) => id)]), kept.models]).toEqual([1, [["home", ["claude-b"]]], [{ host: "home", id: "claude", model: "fable", until: NOW + HOUR, at: NOW, stated: NOW + HOUR }]]);
+    // a reading of the account with room says nothing of the model
+    expect(open().limits("home", [], ids, hear, [{ id: "claude", at: NOW + HOUR }]).map((l) => [l.id, l.model])).toEqual([["claude-b", undefined], ["claude", "fable"]]);
+    expect(heard).toEqual(["claude fable", "claude-b "]);
+    // as 3cf5327c writes it: what it knows, and the words it read
+    const { models: _, ...older } = kept;
+    writeFileSync(file, JSON.stringify(older));
+    expect(open().models("home")).toEqual([]);
+    expect(open().limits("home", both, ids, hear)).toHaveLength(2);
+    expect(heard).toEqual(["claude fable", "claude-b ", "claude fable"]);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("the model whose limit an error says, and the agents it holds for", () => {
+  expect([FABLE, "You've hit your weekly limit for Opus · resets 3pm", "Claude Opus 4 usage limit reached", "You’ve hit your usage limit for GPT-5.3-Codex-Spark. Switch to another model now, or try again later.", "You've hit your weekly limit", ""].map(limitModel))
+    .toEqual(["fable", "opus", "opus", "gpt-5.3-codex-spark", "", ""]);
+  expect([sameModel("fable", "claude-fable-5-2"), sameModel("fable", OPUS), sameModel("gpt-5.3-codex-spark", "gpt-5.3-codex-spark"), sameModel("gpt-5.3-codex-spark", "gpt-5.3"), sameModel("fable", null)]).toEqual([true, false, true, false, false]);
+});
+
+test("an agent whose model is not known counts every model's limit and full window; a window of a family we do not know counts for everybody", async () => {
+  const run = { lastUserMessageAt: iso(NOW), activeTurnId: "t1" }, room = { id: "weekly", usedPct: 10, resetsAt: "" };
+  const read = (id: string, more: object[] = []) => ({ id, status: "available", error: "", windows: [room, ...more] }) as PortUsage;
+  for (const model of [null, "", "default", OPUS, "claude-fable-5-2"]) {
+    const loose = !["claude-fable-5-2"].includes(model ?? "");
+    // the window, with nobody's error
+    const t = box();
+    t.port.usage = async () => [read("claude", [{ id: "weekly_model_opus", usedPct: 100, resetsAt: iso(NOW + DAY) }]), read("claude-b")];
+    t.add("runs", "claude", "running", { model, ...run });
     await t.look();
-    expect(t.w.said.filter((l) => l === line)).toHaveLength(2);
+    expect([model, t.w.did]).toEqual([model, loose ? ["switch runs to claude-b"] : []]);
+    // an agent's error, with nothing read
+    const u = box();
+    u.w.usage = [];
+    u.fail(u.add("hit", "claude", "error", { model: OPUS }), NOW, "You've hit your Opus limit");
+    u.add("runs", "claude", "running", { model, ...run });
+    await u.look();
+    expect([model, u.w.did.toSorted()]).toEqual([model, ["switch hit to claude-b", ...(loose ? ["switch runs to claude-b"] : [])]]);
+  }
+  for (const [id, moves] of [["weekly_model_omelette", 1], ["weekly_surface_cowork", 0]] as const) for (const model of [null, OPUS]) {
+    const t = box();
+    t.port.usage = async () => [read("claude", [{ id, usedPct: 100, resetsAt: iso(NOW + DAY) }]), read("claude-b")];
+    t.add("runs", "claude", "running", { model, ...run });
+    await t.look();
+    expect([id, model, t.w.did.length]).toEqual([id, model, moves]);
   }
 });
 
@@ -335,12 +413,11 @@ test("a full weekly window of one model takes the account out for agents on that
   for (const [id, moved] of [["weekly_model_fable", ["fable"]], ["weekly_model_claude-opus-5-6", ["opus"]], ["weekly_surface_cowork", []], ["weekly", ["fable", "opus"]]] as [string, string[]][]) {
     const t = box();
     t.port.usage = async () => [{ id: "claude", status: "available", error: "", windows: windows(id) }, { id: "claude-b", status: "available", error: "", windows: [{ id: "weekly", usedPct: 10, resetsAt: "" }] }];
-    t.fail(t.add("fable", "claude", "error", { model: "claude-fable-5-2" }), NOW, FABLE);
+    // its error names no limit: only the window tells
+    t.fail(t.add("fable", "claude", "error", { model: "claude-fable-5-2" }), NOW, "API Error: 529 overloaded");
     t.add("opus", "claude", "running", { model: OPUS, lastUserMessageAt: iso(NOW), activeTurnId: "t1" });
     await t.look();
     expect([id, t.w.did.map((d) => d.split(" ")[1])]).toEqual([id, moved]);
-    // who moves is not said to stand
-    expect([id, t.w.said.some((l) => l.includes("limit of its model"))]).toEqual([id, !moved.includes("fable")]);
   }
 });
 

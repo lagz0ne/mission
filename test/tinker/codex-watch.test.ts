@@ -428,6 +428,18 @@ test("an agent on the target that stopped on the limit puts that account out, wh
   expect(t.moves().map((m) => m.to.provider)).toEqual(["claude", "claude", "claude", "claude"]);
 });
 
+test("a model's limit on the target counts when it is the model the agents move to, by an error or by its weekly window", async () => {
+  for (const [name, id, taken] of [["Opus", "weekly_model_opus", false], ["Fable", "weekly_model_fable", true]] as const) {
+    const hit = twoAccounts([used("claude-longterm", 10), used("claude", 20)]);
+    hit.h.agents.push(agent("other", { provider: "claude-longterm", status: "error", lastError: `You've hit your ${name} limit · resets Dec 26, 12am (UTC)`, updatedAt: at(-60_000) }));
+    const full = used("claude-longterm", 10), read = twoAccounts([{ ...full, windows: [...full.windows, { id, usedPct: 100, resetsAt: at(DAY) }] }, used("claude", 20)]);
+    for (const t of [hit, read]) {
+      await t.w.look();
+      expect([name, t.moves().length, t.moves().some((m) => m.to.provider === "claude-longterm")]).toEqual([name, 4, taken]);
+    }
+  }
+});
+
 test("a refused sign-in puts the account out, over any reading and however old, until a turn that came later worked there", async () => {
   const refused = (ago: number) => agent("refused", { provider: "claude-longterm", status: "error", lastError: "Failed to authenticate. API Error: 401 OAuth access token is invalid.", updatedAt: at(-ago) });
   const now = twoAccounts([used("claude-longterm", 0), used("claude", 50)]);
@@ -646,7 +658,7 @@ test("a lead that one keeper moved and whose turn then failed there may be moved
 function keptMemory(now: () => number) {
   const file = join(mkdtempSync(join(tmpdir(), "account-memory-")), "memory.json"), open = () => accountMemory(now, memoryFile(file));
   const box = { m: open() };
-  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), news: (...a) => box.m.news(...a), refused: (...a) => box.m.refused(...a), worked: (...a) => box.m.worked(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a), fine: (...a) => box.m.fine(...a) };
+  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), news: (...a) => box.m.news(...a), refused: (...a) => box.m.refused(...a), models: (...a) => box.m.models(...a), worked: (...a) => box.m.worked(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a), fine: (...a) => box.m.fine(...a) };
   return { file, memory, restart: () => { box.m = open(); } };
 }
 

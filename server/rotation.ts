@@ -13,6 +13,7 @@ import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts"
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most. One whose login was refused
 // is told once, when a turn or a heartbeat was answered there.
 import { beatOutMs, PROBE_OUT_MS } from "../shared/beat-pace.ts";
+import { modelNow } from "../shared/model-window.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
 import { createHash } from "node:crypto";
 import { capsule, createScope, operation } from "@tinkered/core";
@@ -116,7 +117,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   const left = new Map<string, string>();
   // the accounts a turn found out, until their reset, as the memory keeps them
   const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: Good[], agents: PortAgent[]): Limit[] =>
-    memory.limits(key, found, accounts, (l) => o.say?.(l.refused === undefined ? `accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`
+    memory.limits(key, found, accounts, (l) => o.say?.(l.model !== undefined ? `accounts: ${l.id} on ${name} hit its ${l.model} limit: out for agents on that model until ${new Date(l.until).toISOString()}` : l.refused === undefined ? `accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`
       : `accounts: ${l.id} on ${name}: its login is refused: out until a turn works there again`),
       good, (id, refused) => o.say?.(refused ? `accounts: ${id} on ${name} works again after its login was refused` : `accounts: ${id} on ${name} has room: the limit kept from before this controller started is dropped`),
       (id) => o.say?.(`accounts: ${weekLine(id, name, agents, now())}`));
@@ -222,7 +223,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         // with a strategy that allows its own harness only, a lead waits for those accounts
         const only = !unsure && c.rotationStrategy?.fallback === "same-family-only";
         for (const a of leads) {
-          const all = await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c), model: a.model } });
+          const all = await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c), model: modelNow(a) } });
           if (only || (all.length && all.every(r => r.out))) {
             const rooms = only ? all.filter(r => providerFamily(r.id, bases) === providerFamily(a.provider ?? "", bases)) : all;
             if (!rooms.length || !rooms.every(r => r.out)) continue;
@@ -238,16 +239,6 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       planned = unsure ? [] : (await Promise.all(sides(leads, out, not).map((s) => live.run(p.moves, { input: { usage, now: now(), bases, modes, ...s } })))).flat();
       goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out, worked: memory.worked(key) } });
     } finally { await live.close(); }
-    // the limit of one model puts no account out: who has it, with no account to go to, stands there, said once until its error goes
-    const stops = (a: PortAgent): void => {
-      const mark = "model\n" + key + "\n" + a.id;
-      if (running(a) || a.status === "closed") return;
-      if (!MODEL_LIMIT.test(a.lastError ?? "")) { left.delete(mark); return; }
-      if (left.get(mark) === a.lastError) return;
-      left.set(mark, a.lastError ?? "");
-      o.say?.(`accounts: ${a.labels.role} ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) on ${name} stopped on the limit of its model${a.model ? ` (${a.model})` : ""}, not of ${a.provider ?? "its account"}: it stays there until somebody gives it another model or writes to it after the reset`);
-    };
-    for (const a of leads) if (!planned.some((m) => m.id === a.id)) stops(a);
     const done: Move[] = [];
     // one at rest whose login was refused, with no account to go to: it stands until that login works, said once
     const stands = (a: PortAgent): boolean => {
@@ -313,8 +304,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       if (candidate(a) && ours(a) && ids.includes(a.provider!)) doers.push(a);
     }
     for (const a of agents) if (a.labels.role === "doer" && !doers.includes(a)) left.delete(key + "\n" + a.id);
-    const stopped = (goes: (id: string) => boolean): void => { for (const a of agents) if (a.labels.role === "doer" && ours(a) && !mid.includes(a.id) && !goes(a.id)) stops(a); };
-    if (!routes.length || !doers.length || !have || !usage || profiles === null) { stopped(() => false); return done; }
+    if (!routes.length || !doers.length || !have || !usage || profiles === null) return done;
     const check = await createScope({ capsules: [p] }).ready;
     try {
       const propose = async (rows: PortAgent[], reports: PortUsage[], limits: Limit[], families: Record<string,string>, listed: Record<string,string[]> | null) => {
@@ -324,7 +314,6 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       };
       const proposals = (await propose(doers, usage, known, bases, modes)).filter((x) => !unsure || !("to" in x));
       for (const a of doers) if (!unsure && !proposals.some((x) => x.id === a.id)) stands(a);
-      stopped((id) => proposals.some((x) => x.id === id));
       for (const proposal of proposals) {
         const a = doers.find(r => r.id === proposal.id)!;
         const current = () => {

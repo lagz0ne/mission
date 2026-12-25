@@ -562,6 +562,19 @@ test("the places of the doers at home (crew-far): both cores keep the file, refu
   expect([places("one"), places("two")]).toEqual([[], []]);
 });
 
+test("a model at its limit on the account: no doer starts on it there before the reset, one on another model does", async () => {
+  const file = join(ledgers, ".account-memory.json"), until = Date.parse("2099-01-01T00:00:00Z"), at = log.length;
+  writeFileSync(file, JSON.stringify({ version: 1, outs: [], known: [], asks: [], told: [], models: [{ host: "home", id: "claude", model: "fable", until, at: 0 }, { host: "srv", id: "claude", model: "opus", until, at: 0 }] }));
+  try {
+    const no = await both("one-lead", ["doer", "start", "proj/one", "work", "--model", "claude/claude-fable-5-2"]);
+    expect([no.code, no.err]).toEqual([1, "mission: the account claude is at its fable limit until 2099-01-01T00:00:00Z: no doer of proj/one starts on that model there. Name another with --model <provider/model>, or start it then\n"]);
+    expect(log.length).toBe(at);
+    const yes = await both("one-lead", ["doer", "start", "proj/one", "work", "--model", "claude/claude-opus-5-6"]);
+    expect([yes.code, yes.err]).toEqual([0, ""]);
+    expect((await both("one-lead", ["doer", "stop", "proj/one"])).code).toBe(0);
+  } finally { rmSync(file, { force: true }); }
+});
+
 test("doer host: a far mission (doer-far): the mission command starts its doer on the lead's host, in its workspace there, as a child of that lead, on its provider; set and stop find it", async () => {
   const day = new Date().toISOString().slice(0, 10);
   // the far lead as its host lists it: on that host's account, in the workspace hostStart made there

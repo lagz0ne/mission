@@ -25,11 +25,12 @@ beforeAll(() => { buildWorld(); }, 600_000);
 const at = (h: number): string => new Date(NOW + h * 3_600_000).toISOString();
 const used = (id: string, usedPct: number, resetsAt: string): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "five_hour", usedPct, resetsAt }] });
 
-async function start(rotation: object | null, usage: PortUsage[], slug: string, probes?: object, lead = "claude/claude-opus-5-5") {
+async function start(rotation: object | null, usage: PortUsage[], slug: string, probes?: object, lead = "claude/claude-opus-5-5", memory?: object) {
   buildWorld();
   const probeFile = join(worldConfig({}).ledgerDir, ".account-probes.json");
   if (probes) writeFileSync(probeFile, JSON.stringify(probes));
   else rmSync(probeFile, { force: true });
+  if (memory) writeFileSync(join(worldConfig({}).ledgerDir, ".account-memory.json"), JSON.stringify(memory));
   const cfg = JSON.parse(readFileSync(join(ROOT, "config.json"), "utf8"));
   writeFileSync(join(ROOT, "config-rot.json"), JSON.stringify({ ...cfg, ...(rotation ? { rotation } : {}) }));
   const env = { MISSION_CONFIG: join(ROOT, "config-rot.json"), MISSION_LEAD: lead };
@@ -152,4 +153,13 @@ test("a single Home daemon skips a full folder login and an account only install
     if (before === undefined) delete process.env.APP_STATE_DIR;
     else process.env.APP_STATE_DIR = before;
   }
+});
+
+test("a model that hit its limit on an account: a new lead on that model starts on another, one on another model stays", async () => {
+  const usage = [used("claude", 10, at(1)), used("claude-b", 40, at(1))];
+  const memory = { version: 1, models: [{ host: "home", id: "claude", model: "fable", until: NOW + 3_600_000, at: NOW }, { host: "home", id: "claude-b", model: "fable", until: NOW - 1, at: NOW - 9 }] };
+  expect((await start(rotation, usage, "mfable", undefined, "claude/claude-fable-5-2", memory)).provider).toBe("claude-b/claude-fable-5-2");
+  expect((await start(rotation, usage, "mopus", undefined, undefined, memory)).provider).toBe("claude/claude-opus-5-5");
+  // a lead that names an account only: which model it will be is not known
+  expect((await start(rotation, usage, "mnone", undefined, "claude", memory)).provider).toBe("claude-b");
 });

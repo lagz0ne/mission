@@ -432,7 +432,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   });
   // the first doer of a new mission (server/first-doer.ts): started once and its lead told once, on the same daemons;
   // nothing while no request is open
-  const firstDoers = keepFirstDoers({ cfg: () => ({ ...loadConfig(process.env, configFile), ledgerDir, cacheDir: "" }), ports, say: (l) => say("lead-mcp: " + l + "\n") });
+  const firstDoers = keepFirstDoers({ cfg: () => ({ ...loadConfig(process.env, configFile), ledgerDir, cacheDir: "" }), ports, models: memory.models, say: (l) => say("lead-mcp: " + l + "\n") });
   // the mediator (server/mediator.ts): held notes go as one block per receiver a window; the config is read each look,
   // so "mediator": "off" sends what is held at the next look (the kill switch). It finds a lead as mission send does, on
   // the port the mission command gives (server/mission-port.ts); with none given, no mediator

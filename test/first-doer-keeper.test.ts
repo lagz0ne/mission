@@ -20,6 +20,7 @@ import { keepFirstDoers } from "../server/first-doer.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { firstDoer } from "../shared/first-doer.ts";
 import { BeforeCreate, OldHost } from "../shared/home-launch.ts";
+import type { Limit } from "../src/mission/accounts.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission as missionApp } from "../src/mission/index.ts";
 import type { Host } from "../src/mission/types.ts";
@@ -42,17 +43,17 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
   const seen = new Set<string>(), creations: Record<string, any> = {}, said: string[] = [];
   const w = {
     dir, proj, ledgers, cfg, files, said, seen, creations, now: Date.parse("2026-12-24T09:00:00Z"), listed: true, down: "", opened: 0, version: 1 as number | undefined,
-    providers: ["claude", "codex"], full: "", over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
+    providers: ["claude", "codex"], full: "", scoped: "", models: [] as Limit[], over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
     port: (at: Place): PaseoPort => ({
       ...fakePort(files[at], w.now), serverId: async () => (at === "home" ? "srv-home" : "srv"), providers: async () => w.providers, providerBases: async () => ({}),
-      usage: async () => w.providers.map((id) => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct: id === w.full ? 100 : 10, resetsAt: "" }] })),
+      usage: async () => w.providers.map((id) => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct: id === w.full ? 100 : 10, resetsAt: "" }, ...(w.scoped ? [{ id: w.scoped, usedPct: 100, resetsAt: "" }] : [])] })),
       creation: async (key) => creations[key] ?? null,
       messageSeen: async (_, id) => seen.has(id),
       ...w.over[at],
     }),
     ports: async () => { w.opened++; return { listed: w.listed, close: async () => {}, ports: [
       { name: "home", id: "home", port: w.port("home") }, w.down ? { name: "srv", error: w.down } : { name: "srv", id: "srv", port: w.port("srv") }] }; },
-    keeper: (more: { everyMs?: number; launchMs?: number } = {}) => keepFirstDoers({ cfg: () => cfg, ports: w.ports, say: (l) => said.push(l), now: () => w.now, everyMs: 0, ...more }),
+    keeper: (more: { everyMs?: number; launchMs?: number } = {}) => keepFirstDoers({ cfg: () => cfg, ports: w.ports, models: (host) => (host === "home" ? w.models : []), say: (l) => said.push(l), now: () => w.now, everyMs: 0, ...more }),
     /** a look of a controller that has just started */
     look: () => w.keeper().look(),
     file: join(ledgers, "proj", ".one.first-doer"),
@@ -224,6 +225,12 @@ test("what cannot start is blocked with its reason and no doer; it waits for the
     ["permission_refused", ["--doer-mode", "acceptEdits"], (w) => { w.cfg.doerModes = ["auto"]; }],
     ["account_out", ["--doer-model", "gone/model"], () => {}],
     ["account_out", [], (w) => { w.full = "claude"; }],
+    // its model is at its limit there, by the weekly window or by the controller's memory
+    ["account_out", ["--doer-model", "claude/claude-fable-5-2"], (w) => { w.scoped = "weekly_model_fable"; }],
+    // which model it will be is not known: any full window of a model counts, and one of a family we do not know for all
+    ["account_out", ["--doer-model", "claude"], (w) => { w.scoped = "weekly_model_opus"; }],
+    ["account_out", ["--doer-model", "claude/claude-opus-5-6"], (w) => { w.scoped = "weekly_model_omelette"; }],
+    ["account_out", ["--doer-model", "claude/claude-fable-5-2"], (w) => { w.models = [{ id: "claude", model: "fable", until: w.now + 3_600_000 }]; }],
     ["place_unsupported", [], (w) => { w.over.home = { run: async () => { throw new OldHost("this host's Paseo cannot start a doer once"); } }; }],
     ["launch_refused", [], (w) => { w.over.home = { run: async () => { throw new BeforeCreate("no such workspace"); } }; }],
     // the daemon's own final word that it made none
@@ -805,4 +812,14 @@ test("the daemon port sends the doer's own id, key and tag, refuses an old host 
   features.entityMetadata = false;
   await expect(P.run(run)).rejects.toBeInstanceOf(OldHost);
   expect(asked).toEqual([]);
+});
+
+test("a limit of another model, or on another account or host, does not hold the first doer back", async () => {
+  for (const [scoped, model] of [["weekly_model_fable", { id: "claude", model: "fable" }], ["", { id: "codex", model: "opus" }]] as const) {
+    const w = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] });
+    w.scoped = scoped;
+    w.models = [{ ...model, until: w.now + 3_600_000 }];
+    await w.look();
+    expect([scoped, (await w.status()).state, w.runs().length]).toEqual([scoped, "confirmed", 1]);
+  }
 });

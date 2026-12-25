@@ -3,7 +3,7 @@
 // that neither moves an agent the other just moved, and neither sends one to an account the other saw run out.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
-import { LIMIT, type Limit, REFUSED, REFUSED_MS, REFUSED_NEW_MS } from "mission-core/accounts.ts";
+import { LIMIT, type Limit, MODEL_LIMIT, REFUSED, REFUSED_MS, REFUSED_NEW_MS } from "mission-core/accounts.ts";
 import type { PaseoPort, PortAgent } from "mission-core/types.ts";
 
 import { BEAT_DAY_MS } from "../shared/beat-pace.ts";
@@ -27,6 +27,10 @@ export const LONGEST_MS = 7 * 24 * 3_600_000;
 
 /** What marks the word on a refused login in the names already said. */
 const REFUSAL = "\nrefused";
+/** What marks a limit of one model, after its account's name: such a limit is kept beside the account's own. */
+const ONE = "\nlimit ";
+const slotOf = (l: Pick<Limit, "id" | "model">): string => (l.model === undefined ? l.id : l.id + ONE + l.model);
+const partsOf = (slot: string): { id: string; model?: string } => { const [id = "", model] = slot.split(ONE); return { id, ...(model === undefined ? {} : { model }) }; };
 
 export type Keeper = "rotation" | "Codex watch";
 /** Why a move is not sent that needs no word: it is on its way. */
@@ -47,6 +51,8 @@ export interface AccountMemory {
    *  reset its error stated holds until then, whatever a reading shows. A refused login holds until a turn (turn) that
    *  came later worked there: no reading and no time tells that. week: hears once that one was refused for REFUSED_MS. */
   limits(host: string, found: Limit[], ids: string[], fresh?: (l: Limit) => void, good?: Good[], back?: (id: string, refused: boolean) => void, week?: (id: string) => void): Limit[];
+  /** The limits of one model that hold on a host now, as the memory knows them. */
+  models(host: string): Limit[];
   /** What the agents' errors say that the memory does not know yet: a refusal that is known, or over, is left out (its
    *  agent stands with the error all the same). One that is new gets the time of the error in its agent's timeline: the
    *  agent's last change may be a later one (a title, a label). One that does not read keeps the last change, and is left
@@ -92,6 +98,8 @@ interface Went { of: number; at: number; n: number }
 
 /** What the memory keeps over a restart of the controller: no text of an agent, no secret. */
 interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[]; asks: [string, Ask[]][]; told: [string, { by: Keeper; at: number }][];
+  /** the limits of one model, apart from outs: a command that does not know them passes over them, and drops them when it writes */
+  models?: { host: string; id: string; model: string; until: number; at: number; stated?: number }[];
   /** the refused logins, and the last turn that worked on an account that was refused, by host and account */
   refused?: [string, Told][]; worked?: [string, Told][];
   /** the agents told to go on after a refused login */
@@ -166,8 +174,15 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       const of = get(w, "of"), at = get(w, "at"), n = get(w, "n");
       if (typeof of === "number" && past(at)) went.set(key, { of, at, n: typeof n === "number" ? n : 1 });
     }
+    const models = get(kept, "models");
+    for (const o of Array.isArray(models) ? models : []) {
+      const host = get(o, "host"), id = get(o, "id"), model = get(o, "model"), until = get(o, "until"), at = get(o, "at"), stated = get(o, "stated");
+      if (typeof host !== "string" || typeof id !== "string" || typeof model !== "string" || typeof until !== "number" || !past(at)) continue;
+      outs.set(host, (outs.get(host) ?? new Map<string, Out>()).set(slotOf({ id, model }), { until: Math.min(until, at + LONGEST_MS), at, ...(typeof stated === "number" ? { stated } : {}) }));
+    }
     const names = get(kept, "known");
-    for (const k of Array.isArray(names) ? names : []) if (typeof k === "string") known.add(k);
+    // the word on a model's limit goes with it: an older command keeps the word and drops the limit
+    for (const k of Array.isArray(names) ? names : []) if (typeof k === "string" && (!k.includes(ONE) || [...outs].some(([h, m]) => [...m.keys()].some((slot) => keyOf(h, slot) === k)))) known.add(k);
     for (const [key, list] of pairs(get(kept, "asks"))) asks.set(key, (Array.isArray(list) ? list : []).flatMap(askOf).filter((x) => past(x.at)));
     for (const [key, word] of pairs(get(kept, "told"))) {
       const by = keeperOf(get(word, "by")), at = get(word, "at");
@@ -180,8 +195,9 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     for (const key of [...asks.keys()]) asked(key);
     for (const [key, word] of told) if (now() - word.at >= TOLD_MS) told.delete(key);
     for (const [key, w] of went) if (w.n < GO_ONS && w.at + REFUSED_MS <= now()) went.delete(key);
-    const all: Kept = { version: 1, outs: [...outs].filter(([, m]) => m.size > 0).map(([h, m]) => [h, [...m]]), known: [...known], asks: [...asks], told: [...told],
-      ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}) };
+    const models = [...outs].flatMap(([host, m]) => [...m].flatMap(([slot, x]) => { const { id, model } = partsOf(slot); return model === undefined ? [] : [{ host, id, model, ...x }]; }));
+    const all: Kept = { version: 1, outs: [...outs].map(([h, m]): [string, [string, Out][]] => [h, [...m].filter(([slot]) => !slot.includes(ONE))]).filter(([, m]) => m.length > 0), known: [...known], asks: [...asks], told: [...told],
+      ...(models.length > 0 ? { models } : {}), ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}) };
     const text = JSON.stringify(all);
     if (text === wrote) return;
     try { store.write(all); wrote = text; unsaid = true; }
@@ -209,7 +225,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     // a turn that failed there since says the account does not carry it: it may go on to another. Both times are the
     // agent's own, by its host's clock: this controller's may be ahead of it or behind
     const at = Date.parse(a.updatedAt ?? "");
-    const failed = (a.status === "error" || LIMIT.test(a.lastError ?? "") || REFUSED.test(a.lastError ?? "")) && Number.isFinite(at) && !(at <= Date.parse(put.seen));
+    const failed = (a.status === "error" || [LIMIT, MODEL_LIMIT, REFUSED].some((re) => re.test(a.lastError ?? ""))) && Number.isFinite(at) && !(at <= Date.parse(put.seen));
     return { why: failed ? "" : `the ${put.by} moved it to ${here} at ${minute(put.at)}: it stays there for ${ASKED_MS / 3_600_000} h`, not };
   };
   const ofHost = (map: Map<string, Told>, host: string): { id: string; at: number }[] => [...map].flatMap(([key, { at }]) => (key.startsWith(host + "\n") ? [{ id: key.slice(host.length + 1), at }] : []));
@@ -240,13 +256,14 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       return heard(host, dated) ? [] : [dated];
     }))).flat(),
     refused,
+    models: (host) => [...outs.get(host) ?? []].map(([slot, x]) => ({ ...partsOf(slot), until: x.until })).filter((l) => l.model !== undefined && l.until > now()),
     worked: (host) => ofHost(worked, host).filter((w) => !refusals.has(keyOf(host, w.id))),
     limits: (host, found, ids, fresh, good, back, week) => {
       const have = outs.get(host) ?? new Map<string, Out>();
       outs.set(host, have);
       for (const l of found) {
         if (!ids.includes(l.id) || l.until <= now()) continue;
-        const key = keyOf(host, l.id);
+        const slot = slotOf(l), key = keyOf(host, slot);
         // an agent that stands keeps its error, also when the account works again
         if (l.refused !== undefined) {
           if (heard(host, l)) continue;
@@ -256,9 +273,9 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
           continue;
         }
         old.delete(key);
-        const was = have.get(l.id), stated = l.stated ? Math.max(was?.stated ?? 0, l.until) : was?.stated;
-        if (!was || l.until > was.until) have.set(l.id, { until: l.until, at: now(), ...(stated ? { stated } : {}) });
-        else if (stated !== was.stated) have.set(l.id, { ...was, stated });
+        const was = have.get(slot), stated = l.stated ? Math.max(was?.stated ?? 0, l.until) : was?.stated;
+        if (!was || l.until > was.until) have.set(slot, { until: l.until, at: now(), ...(stated ? { stated } : {}) });
+        else if (stated !== was.stated) have.set(slot, { ...was, stated });
       }
       for (const g of good ?? []) {
         const key = keyOf(host, g.id);
@@ -283,10 +300,10 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
           else { drop(id); back?.(id, false); }
         }
       }
-      const live: Limit[] = [...have].filter(([id]) => ids.includes(id)).map(([id, x]) => ({ id, until: x.until }));
+      const live: Limit[] = [...have].map(([slot, x]) => ({ ...partsOf(slot), until: x.until })).filter((l) => ids.includes(l.id));
       for (const r of refused(host)) if (ids.includes(r.id)) live.push({ id: r.id, until: Math.max(r.at + REFUSED_MS, now() + BEAT_DAY_MS), why: "login refused", refused: r.at });
       if (fresh) for (const l of live) {
-        const key = keyOf(host, l.id) + (l.refused === undefined ? "" : REFUSAL);
+        const key = keyOf(host, slotOf(l)) + (l.refused === undefined ? "" : REFUSAL);
         if (!known.has(key)) { known.add(key); fresh(l); }
       }
       keep();

@@ -19,7 +19,7 @@ import { roomReadAt, withTokenRoom } from "./token-room.ts";
 type WeekIn = { reports: UsageReport[]; now: number; word: CodexWatchWord };
 type StepIn = { previous: WatchState | null; resetsAt: string; usedPct: number; switchAt: number };
 type SwitchIn = { agents: PortAgent[]; bases: Record<string, string>; pending: Record<string, number>; to: string[]; from: string[]; now: number };
-type RoomsIn = { usage: PortUsage[] | null; now: number; limits: Limit[]; ids: string[]; switchAt: number };
+type RoomsIn = { usage: PortUsage[] | null; now: number; limits: Limit[]; ids: string[]; switchAt: number; model: string };
 type ProveIn = { rooms: AccountRoom[]; beats: Probe[]; busy: Record<string, number>; switchAt: number; now: number };
 type ConfigIn = { text: string; word: CodexWatchWord; bases: Record<string, string> };
 const week = operation({ label: "codex-watch.keeper.week", depends: { codexWeek }, run: ({ codexWeek }, { input }: { input: WeekIn }) => codexWeek.run({ input }) });
@@ -122,7 +122,7 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
   };
   // the accounts of one daemon, proved now: its usage read, the token accounts' readings, the heartbeats, and the turns
   // that stopped on a limit. A read that fails proves nothing: its accounts are unproved, not free
-  const proofsOf = async (live: Awaited<ReturnType<typeof openWatch>>, p: ReturnType<typeof watcher>, key: string, port: CodexWatchPort, ids: string[], agents: PortAgent[], switchAt: number): Promise<Proof[]> => {
+  const proofsOf = async (live: Awaited<ReturnType<typeof openWatch>>, p: ReturnType<typeof watcher>, key: string, port: CodexWatchPort, ids: string[], agents: PortAgent[], switchAt: number, model: string): Promise<Proof[]> => {
     const file = o.probeFile ?? "", at = now();
     const [reported, profiles] = await Promise.all([
       port.usage ? within(port.usage(), callMs, "the usage of its accounts").catch(() => null) : null,
@@ -137,7 +137,7 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
     const found = memory.limits(key, await memory.news(key, port, live.run(p.limits, { input: { agents, now: at } })), ids, undefined, [...roomy, ...beats.filter((b) => b.ok === true).map((b) => ({ ...b, turn: true }))],
       (id, refused) => o.say?.(`codex watch: ${id} on ${key} ${refused ? "works again after its login was refused" : "has room: the limit kept from before this controller started is dropped"}`),
       (id) => o.say?.(`codex watch: ${weekLine(id, key, agents, at)}`));
-    const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed], ids, switchAt } });
+    const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed], ids, switchAt, model } });
     const busy: Record<string, number> = {};
     for (const a of agents) {
       const id = (a.provider ?? "").split("/")[0] ?? "";
@@ -179,7 +179,7 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
         // the accounts the config will name are proved too: no agent moves there by that
         const names = first?.kind === "write" ? first.accounts : [];
         const plan = live.run(p.switches, { input: { agents, bases, pending: state.pending, to: list, from: word.from, now: now() } });
-        const proved = await proofsOf(live, p, key, port, [...new Set([...ids, ...names.filter((id) => on.includes(id))])], agents, word.switchAt);
+        const proved = await proofsOf(live, p, key, port, [...new Set([...ids, ...names.filter((id) => on.includes(id))])], agents, word.switchAt, word.model);
         const proofs = proved.filter((x) => ids.includes(x.id));
         tell(`codex watch${dry}: ${name}: probe: ${proved.map((x) => `${x.id} ${x.state === "room" || x.state === "works" ? "" : x.state + ", "}${x.why}`).join("; ")}`);
         // asked already: not again until RETRY_MS has passed, the agent is still on Codex, and nothing waits in its queue

@@ -77,11 +77,9 @@ or later and npm.
    account in Paseo and send it one message. Its answer ends the wait. An agent that is refused again is
    told to go on once an hour at most, and three times in all; then it waits for a message of yours.
 
-   A limit of one model ("You've reached your Fable limit for this week") is no limit of the account. A model's weekly window
-   in Paseo's usage reading counts only for agents on that model: they move when it is `switchAt` percent full, and the others
-   stay. The error alone moves nobody and puts nothing out: on an account whose reading has no such window (a sign-in by token),
-   or with no other account to go to, the agent stands, and the log says so once. Give it another model, or write to it after
-   the reset.
+   A limit of one model ("You've reached your Fable limit for this week") holds only for agents on that model. They move to
+   another account, or wait and are told to go on after the reset; agents on other models stay and notice nothing. No new agent
+   of Mission starts on that model there before the reset. A model's weekly window in Paseo's usage reading counts the same way.
 3. **Check.** The doctor and the status must run (there is no mission yet). The doctor checks the dependencies first:
    each one missing (a tool, the config file, a project folder, the daemon) is one `MISSING` line with its fix, and it
    exits 2.
