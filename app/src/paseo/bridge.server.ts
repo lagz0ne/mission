@@ -25,12 +25,14 @@ import {
   workspaces,
 } from "./contract";
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
+import { sentFile } from "./file-contract";
 import { hostRefusal } from "./host-rule";
 import { farDoers, farLeads, farReach, type FarLead, type FarReach } from "./far";
 import { hostEntries, hostNames } from "./far-names.server";
 import { daemonEnv, otherDaemon, ownDaemon, textOf } from "./own.server";
 import { peerOf } from "./peer";
 import { paseoApiModule } from "./paseo-api";
+import { sentFiles } from "./sent-files.server";
 
 // The server's one link to the Paseo daemon. It mirrors the daemon's agents into the live cells the
 // tabs read, and makes the calls the tabs ask for.
@@ -66,6 +68,12 @@ export type SpaceTold =
 type Size = { rows: number; cols: number };
 type PreferredSize = () => Size | undefined;
 
+/** A file's bytes for a daemon, with its name and type. */
+export type UploadFile = { fileName: string; mimeType: string; bytes: Uint8Array };
+
+/** A daemon's answer to one: where the file is on its machine, or why not. */
+type Uploaded = Awaited<ReturnType<DaemonClient["uploadFile"]>>;
+
 /** What the server asks of the daemon. A test fakes this shape, not the client. */
 export type Link = {
   /** Server-only access to a linked host's daemon. */
@@ -79,6 +87,8 @@ export type Link = {
    * (humanMessageId), checked by the call's input.
    */
   send(agent: string, text: string, server?: string, id?: string): Promise<unknown>;
+  /** Writes a file on the machine of the agent's daemon: this one, or with `server` that host, through its route. */
+  upload(agent: string, file: UploadFile, server?: string): Promise<Uploaded>;
   /**
    * The newest items of an agent's timeline, or with `after` the items past that cursor (a reset page if it is lost),
    * or with `before` the items before it.
@@ -908,6 +918,12 @@ export const daemonLinks = resource({
           },
           send: async (agent: string, text: string, server?: string, id?: string) =>
             (await self.via(server)).sendAgentMessage(agent, text, humanSend.id(text, id)),
+          upload: async (_agent: string, file: UploadFile, server?: string) => {
+            const on = await self.via(server);
+            // the client waits for a lost link with no end: the human hears it now, and can try again
+            if (!on.isConnected) throw new Error("Paseo is not connected");
+            return on.uploadFile(file);
+          },
           timeline: async (
             agent: string,
             limit: number,
@@ -1161,6 +1177,8 @@ export const link = resource({
       },
       send: (agent: string, text: string, server?: string, id?: string) =>
         self.of(agent, server).send(agent, text, server, id),
+      upload: (agent: string, file: UploadFile, server?: string) =>
+        self.of(agent, server).upload(agent, file, server),
       timeline: (
         agent: string,
         limit: number,
@@ -1669,9 +1687,38 @@ export const sendOf = operation({
 export const timelineOf = operation({
   label: "paseo.server.timeline",
   input: paseoApi["agent.timeline"].input,
+  depends: { link, sentFiles },
+  run: async ({ link, sentFiles }, { input }) =>
+    sentFiles.page(
+      await link.timeline(input.agent, input.limit, input.after, input.before, input.server),
+    ),
+});
+
+/** A file of the human's to the Paseo that holds the agent; its answer says where the file is there. */
+export const fileSendOf = operation({
+  label: "paseo.server.file.send",
+  input: paseoApi["file.send"].input,
   depends: { link },
-  run: ({ link }, { input }) =>
-    link.timeline(input.agent, input.limit, input.after, input.before, input.server),
+  run: async ({ link }, { input: { agent, server, name, mimeType, file } }) => {
+    try {
+      const bytes = await file.bytes();
+      // a file the browser knows no type for: Paseo takes none without one
+      const given = {
+        fileName: decodeURIComponent(name),
+        mimeType: mimeType || "application/octet-stream",
+        bytes,
+      };
+      const put = await link.upload(agent, given, server);
+      return put.file
+        ? ({ kind: "taken", file: sentFile.parse(put.file) } as const)
+        : ({ kind: "failed", error: put.error ?? "" } as const);
+    } catch (failed) {
+      return {
+        kind: "failed",
+        error: failed instanceof Error ? failed.message : String(failed),
+      } as const;
+    }
+  },
 });
 
 /**
@@ -1681,10 +1728,15 @@ export const timelineOf = operation({
 export const followOf = operation({
   label: "paseo.server.follow",
   input: paseoApi["agent.follow"].input,
-  depends: { link, channel },
-  run: async ({ link, channel }, { input }) => {
+  depends: { link, channel, sentFiles },
+  run: async ({ link, channel, sentFiles }, { input }) => {
     const lost = new AbortController();
-    const stop = link.follow(input.agent, (message) => channel.send(message), input.server, () => lost.abort());
+    const stop = link.follow(
+      input.agent,
+      (message) => channel.send(sentFiles.message(message)),
+      input.server,
+      () => lost.abort(),
+    );
     const end = AbortSignal.any([channel.closed, lost.signal]);
     if (!end.aborted) {
       await new Promise((done) => end.addEventListener("abort", done, { once: true }));
@@ -2224,9 +2276,9 @@ const visibleTerminals = resource({
 export const callOf = operation({
   label: "paseo.server.call",
   input: paseoApi["daemon.call"].input,
-  depends: { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals },
+  depends: { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals, sentFiles },
   run: async (
-    { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals },
+    { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals, sentFiles },
     { input: { method, args, server } },
   ) => {
     if (!calls.has(method)) {
@@ -2243,6 +2295,7 @@ export const callOf = operation({
           : await dirRefusal.run({ input: { method, args, server } });
     if (refused !== "") return { kind: "failed", error: refused } as const;
 
+    sentFiles.keep(method, args);
     const reply =
       method === "listTerminals" ? visibleTerminals(args, server) : link.call(method, args, server);
     return reply.then(
@@ -2295,6 +2348,7 @@ export const paseoServer = capsule({
     termInput: termInputOf,
     hostRead: hostReadOf,
     hostAgents: hostAgentsOf,
+    fileSend: fileSendOf,
     fileRead: fileReadOf,
     mirror,
     spaceMirror,
