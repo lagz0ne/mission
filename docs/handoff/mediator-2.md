@@ -128,6 +128,14 @@ human is counted, not hidden; the reviewer's default comes from the config; only
 a time limit). No other command and no other output changes by it. adopt, close and the lines are slice crew-see; the reviewer and the
 verdict are crew-review.
 
+Slice crew-see (12-25, not installed; docs/research/mediator-2/crew.md "An agent with no place" has the rules and what it cannot see). The
+controller looks each minute for agents that work for a mission and hold no place, on every linked host. New output: `mission status` and
+`mission road` get lines `doers N of 5: …`, `not registered: …`, one with the two commands, `chats for the human: …` and one when the
+controller has not looked for 5 minutes; a mission with one doer or none and no such agent has none of them. The lead gets one message
+per agent. The mission_doer tool takes `adopt` and `close`. To free a place on a host that is lost: "A host that never comes back" there.
+A way back to an older command: it does not read `.<slug>.strays`; an adopted doer is to it a doer by its label and birth tag, but it
+counts it from its birth: when that is before the first doer's, the page's Doer: line has to be put in the order of birth.
+
 ## First doer with a new mission (doer-reconcile, v1)
 
 Commands agreed with the app on the leg's notes (12-24 07:48 to 07:51) and in first-doer-contract. Without `--first-doer` nothing changes: the app server of release 7 starts the doer itself after `mission new`.

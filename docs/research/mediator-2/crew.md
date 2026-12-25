@@ -38,11 +38,45 @@ The mission tool of a lead and the `mission` command run the same start and stop
 ## An older command in between
 
 An older command writes no places. A doer it starts has the doer's labels and a birth tag that names the mission, its lead and no
-place. The next start or stop of the new command takes it in, while there is room under five. A birth tag that says "place" and is not
+place. The next start, stop or adopt of the new command, or the controller's next look, takes it in, while there is room under five. A birth tag that says "place" and is not
 in the file is never taken in: its place was given back. An agent with no doer's labels, or not made by a lead of the mission, is not taken in.
 
 A mission from before the file is another case: its first start takes in every doer there, also one that only its labels or the page's
 Doer: line name.
+
+## An agent with no place (crew-see)
+
+The controller looks each minute at Mission's daemon and each linked host (server/crew-see.ts). An agent works for a mission without a
+place when its own labels or birth tag name the mission, or when one of the agents that made it (up to eight steps up) holds a place or
+names it, and it holds none. Leads, heartbeats, retired and archived agents are not such agents, nor is a chat for the human: label
+`for: human` and no mission of its own. Those chats are counted and shown with their ids, so that the label hides no worker.
+
+What it saw is in `.<slug>.strays` beside the ledger. `mission status` and `mission road` read that file and the places, and wait for no
+daemon. The lead hears of each such agent once: the message's id is on disk before it goes, so a restart sends no second one. The
+controller never stops one by itself. The lead has two commands, each a decided: note:
+
+- `mission doer adopt <key> "<why>" --id <id> [--second "<why>" …]`: it takes the next free place and keeps its session, folder and
+  work. The place is on disk first, then the tag and the labels of a doer. An adopt that was cut between them is run again; when a start or
+  another adopt comes first, that one frees the place. Refused with the reason: all places taken, another host than the lead's, the same
+  git checkout as another doer, a mode above the doer cap or not known, an unfinished start, a places file that was lost. Mission
+  tells the agent nothing: the lead gives it its leg and the doer rules. A stop of it leaves its folder. It is a doer from its adoption
+  on, so it comes after the doers of that time, also when it is older than they are.
+- `mission doer close <key> "<why>" --id <id>`: its turn ends and it is archived; no file and no worktree is touched. Agents that it
+  started stay, and show as agents with no place of their own. When its host does not answer, the wish is in the file and the
+  controller does it when the host is back.
+
+What this cannot see:
+
+- An agent on a host that is not linked, or outside Paseo (a `claude` or `codex` in a terminal), and the subagents inside a session: they
+  are no Paseo agents.
+- An agent that a script started with no parent and no mission label: Paseo knows no one who made it. Codex leads have no hook that
+  could stop such a start, and a script can hide one from the hook that Claude leads get in slice crew-door. When Paseo knows the
+  parent, the next look finds it.
+- One that starts and ends between two looks.
+- An agent of a mission whose ledger is not on this machine: that is the work of the controller there.
+
+An adopted doer whose folder the ledger does not name as a doer's worktree is not moved to another account when its own is at its limit
+(server/doer-heal.ts knows the mission's folder and the worktrees Mission made): the lead does that.
 
 ## A host that never comes back
 
@@ -67,4 +101,5 @@ the labels, the page's Doer: line and the worktrees the ledger names. A file tha
   a doer that was archived. That doer is not taken in again by itself. It comes back by a rebuild of the file: move
   `.<slug>.crew` away by hand, and the next start writes it anew with every doer that lives.
 - A start that was cut and then lost with the file is no longer known. When its doer comes after all, it has no place.
-- At home, the write check still goes by the label and the page's Doer: line, not by the place. That is slice crew-door.
+- At home, the write check still goes by the label and the page's Doer: line, not by the place. That is slice crew-door. Until then an
+  agent with a doer's label and no place counts in the order of the doers, so an adopt or a start beside it asks for the flag after it.
