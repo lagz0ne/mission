@@ -139,6 +139,74 @@ test("a copy is drawn at the view's size and scale, with the app's own styles, a
   await at.close();
 }, 60_000);
 
+test("a picture ask to every tab draws each of them, also with more tabs than a few", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "draw-")), "app", "inspect.sock");
+  const at = await server({ ...real, APP_INSPECT_SOCKET: path, APP_LEAD_PICTURES: "1" });
+  const asks = at.tab.resolve(inspect.live.inspectAsks.where({}));
+  const tabs = ["t1", "t2", "t3", "t4", "t5", "t6"];
+  const lines = pageOf([box(10, "background:rgb(200,0,0)")]);
+  const seen = new Set<string>();
+  // the tabs write at the same time: their pieces come in turn
+  const all = async (id: string) => {
+    for (const [part, piece] of [lines.slice(0, 2), lines.slice(2)].entries()) {
+      for (const tab of tabs) {
+        const input = { copy: "copy-of-" + tab, at: part, lines: piece };
+        await at.tab.run(inspect.api["inspect.piece"], { input });
+      }
+    }
+    for (const tab of tabs) {
+      const input = { tab, id, body: { copy: "copy-of-" + tab, pieces: 2, view } };
+      await at.tab.run(inspect.api["inspect.answer"], { input });
+    }
+  };
+  const stop = asks.watch(() => {
+    for (const { id } of asks.get()) {
+      if (!seen.has(id)) void all(id);
+      seen.add(id);
+    }
+  });
+
+  const said = await fetch("http://inspect/ask", {
+    unix: path,
+    method: "POST",
+    body: JSON.stringify({ what: "picture", wait: 1_000 }),
+  });
+  const { answers } = JSON.parse(await said.text());
+  expect(answers).toEqual(
+    tabs.map((tab) => ({ tab, body: { view, file: expect.stringMatching(tab + "\\.png$") } })),
+  );
+  stop();
+  await at.close();
+}, 60_000);
+
+test("the copies that wait are held to a size together: past it the oldest goes", async () => {
+  const at = await server({ HOME: mkdtempSync(join(tmpdir(), "none-")), PATH: "" });
+  const text = "x".repeat(5_000_000);
+  const copies = ["copy-one", "copy-two", "copy-three", "copy-four", "copy-five"];
+  for (const copy of copies) {
+    for (const piece of [0, 1]) {
+      const lines = [{ op: "text" as const, id: piece + 1, in: 0, text }];
+      const input = { copy, at: piece, lines };
+      expect(await at.tab.run(inspect.api["inspect.piece"], { input })).toEqual({ kind: "taken" });
+    }
+  }
+
+  const said = [];
+  for (const copy of copies) {
+    const input = { copy, pieces: 2, view };
+    said.push(await at.tab.run(inspect.api["inspect.draw"], { input }));
+  }
+  const whole = "There is no Chrome on the server to draw it.";
+  expect(said.map((one) => one.kind === "none" && one.why)).toEqual([
+    "The copy of the page did not arrive whole.",
+    whole,
+    whole,
+    whole,
+    whole,
+  ]);
+  await at.close();
+}, 60_000);
+
 test("the copy is not trusted: no script runs, nothing is asked for but the app's files", async () => {
   const at = await server(real);
   const hits: string[] = [];

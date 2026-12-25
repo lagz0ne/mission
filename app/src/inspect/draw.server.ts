@@ -27,9 +27,17 @@ export const files = tag<Readonly<Record<string, string>>>({ label: "inspect.fil
 /** How long one picture may take, Chrome's start with it. */
 export const drawWait = tag<number>({ label: "inspect.draw.wait", default: 15_000 });
 
-const most = { copies: 4, kept: 60_000, waiting: 3, pixels: 24_000_000, scale: 3 };
+/** A copy waits `kept` ms at most; all that wait are held to a count (an ask to every tab) and to a size together. */
+const most = {
+  copies: 64,
+  size: copyMost.size * 8,
+  kept: 60_000,
+  waiting: 3,
+  pixels: 24_000_000,
+  scale: 3,
+};
 
-/** The copies that came in pieces and wait to be drawn: a few, for a minute. */
+/** The copies that came in pieces and wait to be drawn, for a minute; the oldest go when there is too much. */
 export const copies = resource({
   label: "inspect.copies",
   factory: (_, { defer }) => {
@@ -44,10 +52,15 @@ export const copies = resource({
       clearTimeout(open.get(copy)?.timer);
       open.delete(copy);
     };
+    /** makes room beside this copy: the oldest others go while there are too many, or too much of them */
+    const room = (copy: string) => {
+      for (const other of open.keys()) {
+        const size = open.values().reduce((sum, one) => sum + one.size, 0);
+        if (open.size <= most.copies && size <= most.size) return;
+        if (other !== copy) drop(other);
+      }
+    };
     const fresh = (copy: string) => {
-      const old = Math.max(0, open.size + 1 - most.copies);
-      [...open.keys()].slice(0, old).forEach(drop);
-
       const timer = setTimeout(() => drop(copy), most.kept);
       const kept: Kept = { pieces: new Map(), lines: 0, size: 0, timer };
       open.set(copy, kept);
@@ -66,6 +79,7 @@ export const copies = resource({
         // written as JSON a copy is about twice its texts
         const fits = kept.lines <= copyMost.lines && kept.size <= copyMost.size * 2;
         if (!fits) drop(copy);
+        room(copy);
         return fits;
       },
       /** The whole copy, in order, once: it is not kept after. Null when a piece is missing. */
