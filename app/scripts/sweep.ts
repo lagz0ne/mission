@@ -132,9 +132,10 @@ const reads = new Set([
   // its socket every 20 s, which is not what a human's tab sees
   "link.ping",
   // Accounts as logins and the harness list (account-book.server.ts, harness.server.ts; mission/horrible-account, live
-  // 12-22 0543): no token spend, no account change. accounts.book writes only the seen-logins cache (hashed keys, the
-  // same on repeat); accounts.probe, add, retire, move and harness.set stay out
+  // 12-22 0543): no token spend, no account change. accounts.book and accounts.follow write only the caches of the list
+  // (the logins seen, with hashed keys, and the last list); accounts.probe, add, retire, move and harness.set stay out
   "accounts.book",
+  "accounts.follow",
   "harness.read",
 ]);
 
