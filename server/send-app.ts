@@ -36,6 +36,7 @@ export async function runOnApp(argv: string[], deps: Deps, o: { tool: boolean; s
       append(path: string, text: string) { o.doer!.guard(); disk.append(path, text); },
       check: async () => { throw new Error("a remote doer cannot execute checks at home"); },
     } : {}),
+    ...(deps.controllerVersion ? { controllerVersion: deps.controllerVersion } : {}),
     out: (t) => { said.out += t; deps.onOut?.(t); },
     say: (l) => { said.out += `${l}\n`; deps.onOut?.(`${l}\n`); },
     err: (t) => { said.err += t; deps.onErr?.(t); } }) });
