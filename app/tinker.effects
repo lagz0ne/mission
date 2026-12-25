@@ -283,6 +283,7 @@ inspect.piece.take taken writes{}
 ledgers.answer noted writes{}
 ledgers.answer refused writes{}
 ledgers.answered value writes{}
+ledgers.card value writes{}
 ledgers.detail found writes{}
 ledgers.detail missing writes{}
 ledgers.focus value writes{}
@@ -292,10 +293,14 @@ ledgers.leadState value writes{}
 ledgers.lines value writes{}
 ledgers.mission value writes{}
 ledgers.open value writes{}
+ledgers.pins value writes{}
 ledgers.project value writes{}
 ledgers.read value writes{}
 ledgers.retired value writes{}
 ledgers.stateOf value writes{}
+ledgers.unpin changed writes{}
+ledgers.unpin off writes{}
+ledgers.unpin refused writes{}
 lifecycle.argv failed writes{}
 lifecycle.argv ran writes{}
 lifecycle.commandDoer failed writes{}

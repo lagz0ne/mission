@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { disk } from "@repo/server/disk.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
-import { createScope, operation } from "@tinkered/core";
+import { createScope, operation, resource } from "@tinkered/core";
 import { memory } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
@@ -1167,6 +1167,35 @@ test("the human takes a pin off: one line, as mission unpin writes it; one that 
   }
 });
 
+test("while another command holds the ledger, a pin is not taken off, and says why", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
+  mkdirSync(`${dir}/p`);
+  const first = jsonl(pinLine(1, "logo", "Which logo?"));
+  writeFileSync(`${dir}/p/one.jsonl`, first);
+  const held = resource({
+    label: "test.heldDisk",
+    depends: { disk },
+    factory: ({ disk }) => ({ ...disk, flock: async () => "busy" as const }),
+  });
+  const scope = await createScope({
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      ledgers({ dir, host: hostOf({ backend: held }) }),
+    ],
+  }).ready;
+
+  try {
+    const off = await scope.run(ledgers.unpin, {
+      input: { project: "p", slug: "one", pin: "logo", at: at(1) },
+    });
+    expect(off).toEqual({ kind: "refused", why: "the ledger is busy. Try again." });
+    expect(readFileSync(`${dir}/p/one.jsonl`, "utf8")).toBe(first);
+  } finally {
+    await scope.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a card is read only from its file beside the ledger; one that is gone, too big or elsewhere is said to be gone", async () => {
   const { dir, add, card, tab, pinsIn, close } = await pinned(legLine("now"));
 
@@ -1181,6 +1210,7 @@ test("a card is read only from its file beside the ledger; one that is gone, too
       pinLine(5, "none", "five"),
     );
     await expect.poll(pins, { timeout: 3000 }).toHaveLength(5);
+
     const got = tab.resolve(board.live.pins.of({ project: "p", slug: "one" })).get();
     expect(got?.pins.map((one) => [one.pin, one.card, one.gone])).toEqual([
       ["none", "", undefined],
