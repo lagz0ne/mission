@@ -38,11 +38,11 @@ export const retireMission = operation({
   },
   run: async ({ agents, far, pick, halt, held, holds, run, go }, { input }) => {
     const key = `${input.project}/${input.slug}`;
-    const now = () =>
-      pick.agentOf(pick.of({ ...input, agents: agents.get(), far: far.get(), reach: "on" }));
+    const picked = () => pick.of({ ...input, agents: agents.get(), far: far.get(), reach: "on" });
+    const now = () => pick.agentOf(picked());
+    const serverOf = () => pick.farOf(picked())?.server ?? "";
     // a lead on a host out of reach cannot be stopped now: its row is the last seen (mission retire says what it can)
-    const reached = () =>
-      !pick.farOf(pick.of({ ...input, agents: agents.get(), far: far.get(), reach: "on" }))?.stale;
+    const reached = () => !pick.farOf(picked())?.stale;
     const lead = now()?.id ?? "";
     const working = () =>
       lead !== "" && now()?.id === lead && now()?.status === "running" && reached();
@@ -53,7 +53,7 @@ export const retireMission = operation({
 
     const retire = async () => {
       // as the chat's stop (src/paseo/feed.ts): Paseo cancels the lead's turn, through its host for a far lead
-      if (working()) await halt.run({ input: { agent: lead } });
+      if (working()) await halt.run({ input: { agent: lead, server: serverOf() } });
 
       for (let waited = 0; waited < settle.ms && working(); waited += settle.every) {
         await new Promise((done) => setTimeout(done, settle.every));
