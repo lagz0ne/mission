@@ -5,7 +5,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import type { Config, FarLeadInfo, Host, HostLeadPlan } from "mission-core/types.ts";
-import { daemonClient, hostLink } from "./daemon-port.ts";
+import { daemonClient, HomeSilent, hostLink } from "./daemon-port.ts";
 import { readLeadState } from "./lead-mcp.ts";
 import { leadInfo, leadTokensFile, tokenStore } from "./lead-tokens.ts";
 import { installShimVia, removeLeadFilesVia, SHIM_PATH } from "./lead-shim.ts";
@@ -223,7 +223,7 @@ const OFFLINE_MS = 60_000;
 /** The hosts that did not answer lately, beside the ledgers (serverId: until when, ms; "slow <serverId>": when a link to a host that is
  *  up last took too long). */
 const offlineFile = (ledgerDir: string): string => `${ledgerDir}/.hosts-offline.json`;
-function offlineMarks(ledgerDir: string): { down: (sid: string) => boolean; mark: (sid: string) => void; slow: (sid: string) => void; clear: (sid: string) => void } {
+function offlineMarks(ledgerDir: string): { down: (sid: string) => boolean; mark: (sid: string) => void; slow: (sid: string, began: number) => void; clear: (sid: string) => void } {
   const read = (): Record<string, number> => {
     try { const v: unknown = JSON.parse(readFileSync(offlineFile(ledgerDir), "utf8")); return v !== null && typeof v === "object" ? (v as Record<string, number>) : {}; } catch { return {}; }
   };
@@ -233,8 +233,13 @@ function offlineMarks(ledgerDir: string): { down: (sid: string) => boolean; mark
   return {
     down: (sid) => (read()[sid] ?? 0) > Date.now(),
     mark: (sid) => { const x = read(); x[sid] = Date.now() + OFFLINE_MS; save(x); },
-    // once is slow; a second time within a minute, with no answer between, is a host that did not answer
-    slow: (sid) => { const x = read(), k = `slow ${sid}`; if (Date.now() - (x[k] ?? 0) < OFFLINE_MS) { x[sid] = Date.now() + OFFLINE_MS; delete x[k]; } else x[k] = Date.now(); save(x); },
+    // once is slow; a second time within a minute, with no answer between, is a host that did not answer. An open that began before the
+    // first one was written is of the same slow moment (commands side by side): it does not count
+    slow: (sid, began) => {
+      const x = read(), k = `slow ${sid}`, first = x[k] ?? 0;
+      if (Date.now() - first >= OFFLINE_MS) x[k] = Date.now(); else if (began >= first) { x[sid] = Date.now() + OFFLINE_MS; delete x[k]; } else return;
+      save(x);
+    },
     clear: (sid) => { const x = read(); if (sid in x || `slow ${sid}` in x) { delete x[sid]; delete x[`slow ${sid}`]; save(x); } },
   };
 }
@@ -248,24 +253,31 @@ function tunnelUp(ledgerDir: string, sid: string): boolean {
 
 /** What a caller of linkWithin says of its hosts. fresh: ask it also when it did not answer lately, as a start to that host and a retire
  *  do: the human said it is back. alone: the command is about this one host (a send to its lead, a start there), not a read over all: when
- *  the controller's tunnel to it is up, it is asked in any case and may take ALONE_MS. open: hostLink, or a test's. */
-export interface LinkWords { fresh?: (serverId: string) => boolean; alone?: (serverId: string) => boolean; open?: typeof hostLink }
+ *  the controller's tunnel to it is up, it is asked in any case and may take ALONE_MS. missed: the hosts that did not open for this command
+ *  already, each to fail at once; one that does not open now goes in. open: hostLink, or a test's. */
+export interface LinkWords { fresh?: (serverId: string) => boolean; alone?: (serverId: string) => boolean; missed?: Set<string>; open?: typeof hostLink }
 
 /** A link to a host's daemon through the home's (hostLink) that opens within LINK_MS, else fails, and a host that did not
  *  answer lately fails at once. A slow open is not a host that is down: while the controller's tunnel to it is up, one that took too long
- *  marks it only when the one before it, in the same minute, did too. */
+ *  marks it only when the one before it, in the same minute, did too. Paseo ends an open itself after 15 s, so a no that comes after
+ *  LINK_MS is a slow open, not a refusal. When Mission's own daemon did not answer, nothing is known of the host: no mark. */
 export function linkWithin(cfg: Config, env: Record<string, string | undefined>, ledgerDir: string, o: LinkWords = {}): (serverId: string) => Promise<Awaited<ReturnType<typeof hostLink>>> {
   const marks = offlineMarks(ledgerDir);
   return async (sid) => {
-    const alone = (o.alone?.(sid) ?? false) && tunnelUp(ledgerDir, sid);
+    if (o.missed?.has(sid)) throw new Error(`host ${sid} does not answer`);
+    const alone = (o.alone?.(sid) ?? false) && tunnelUp(ledgerDir, sid), began = Date.now();
     if (!alone && !(o.fresh?.(sid) ?? false) && marks.down(sid)) throw new Error(`host ${sid} did not answer in the last minute`);
     const link = (o.open ?? hostLink)({ ...cfg, socket: "" }, sid, env);
-    let timer: ReturnType<typeof setTimeout> | undefined, slow = false;
-    const late = new Promise<null>((done) => { timer = setTimeout(() => { slow = true; done(null); }, alone ? ALONE_MS : LINK_MS); });
-    const l = await Promise.race([link, late]).catch(() => null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"slow">((done) => { timer = setTimeout(() => done("slow"), alone ? ALONE_MS : LINK_MS); });
+    // when it said no, taken as it says it
+    let after = 0;
+    link.catch(() => { after = Date.now() - began; });
+    const l = await Promise.race([link, late]).catch((err: unknown) => (err instanceof HomeSilent ? "home" : after < LINK_MS ? "refused" : "slow"));
     clearTimeout(timer);
-    if (l === null) {
-      if (slow && tunnelUp(ledgerDir, sid)) marks.slow(sid); else marks.mark(sid);
+    if (typeof l === "string") {
+      if (l === "slow" && tunnelUp(ledgerDir, sid)) marks.slow(sid, began); else if (l !== "home") marks.mark(sid);
+      o.missed?.add(sid);
       // one that opens after this is closed, unused
       void link.then((x) => x.close(), () => {});
       throw new Error(`host ${sid} does not answer`);
@@ -275,9 +287,10 @@ export function linkWithin(cfg: Config, env: Record<string, string | undefined>,
   };
 }
 
-/** linkWithin for what is about one host: a check there, or whether it answers. */
-export function linkAlone(cfg: Config, env: Record<string, string | undefined>, ledgerDir: string): ReturnType<typeof linkWithin> {
-  return linkWithin(cfg, env, ledgerDir, { alone: () => true });
+/** linkWithin for what is about one host: a check there, or whether it answers. missed (LinkWords): checks one after another on a host
+ *  that hangs wait for it once. */
+export function linkAlone(cfg: Config, env: Record<string, string | undefined>, ledgerDir: string, missed: Set<string>): ReturnType<typeof linkWithin> {
+  return linkWithin(cfg, env, ledgerDir, { alone: () => true, missed });
 }
 
 /** linkWithin for a check asked again after its route was cut (server/remote-check.ts): it asks a host marked down too. */
@@ -291,9 +304,10 @@ export const reachOf = (open: ReturnType<typeof linkWithin>, missed: ReadonlySet
   missed.has(sid) ? Promise.resolve(false) : open(sid).then(async (l) => { await l.close(); return true; }, () => false);
 
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
- *  hosts of the config file. */
-export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, term?: TermOpen, hostTerm?: HostTerm, verify?: Verify): Host {
+ *  hosts of the config file. missed: the hosts that did not open for this command: no wait for a terminal there. */
+export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, term?: TermOpen, hostTerm?: HostTerm, verify?: Verify, missed: ReadonlySet<string> = new Set()): Host {
   const store = (): ReturnType<typeof tokenStore> => tokenStore(leadTokensFile(ledgerDir));
+  const silent = (sid: string): boolean => missed.has(sid) || offlineMarks(ledgerDir).down(sid);
   return {
     ...base,
     farLeadOf: (mission): FarLeadInfo | null => {
@@ -309,7 +323,7 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
     dropHeld: async (mission, far) => {
       const ids = store().held((x) => x.mission === mission).map((x) => x.agentId);
       const n = store().drop((x) => x.mission === mission);
-      if (hostTerm && !offlineMarks(ledgerDir).down(far.serverId)) await removeVia(hostTerm, far.serverId, [...new Set([far.agentId, ...ids])]);
+      if (hostTerm && !silent(far.serverId)) await removeVia(hostTerm, far.serverId, [...new Set([far.agentId, ...ids])]);
       return n;
     },
     park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name }); },
@@ -320,11 +334,11 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
       const gone: Lead[] = [];
       store().has((x) => { if (x.mission === mission) gone.push(x); return false; });
       const n = store().revoke((x) => x.mission === mission);
-      const marks = offlineMarks(ledgerDir), byTerm: [string, string[]][] = [];
+      const byTerm: [string, string[]][] = [];
       for (const sid of new Set(gone.map((x) => x.serverId))) {
         const ids = gone.filter((x) => x.serverId === sid).map((x) => x.agentId);
         // a host whose daemon did not answer lately: no wait; its file gets 401 later
-        if (marks.down(sid)) continue;
+        if (silent(sid)) continue;
         if (hostTerm) byTerm.push([sid, ids]);
       }
       return byTerm.length === 0 ? n : Promise.all(byTerm.map(([sid, ids]) => removeVia(hostTerm!, sid, ids))).then(() => n);
@@ -369,7 +383,8 @@ function hostOfLedger(ledgerDir: string, key: string): string {
 /** How long a host's link may take to open before the command goes on without it. */
 const LINK_MS = 8000;
 /** The same for a command about that one host, while the controller's tunnel to it is up: there is nothing to go on with, and under load an
- *  open took up to 15 s. */
+ *  open took up to 15 s. Nothing comes good after it: 5 s to get into Mission's own daemon (hostLink), then the 15 s after which Paseo
+ *  ends a route's handshake itself (the first word over an open route takes little). */
 const ALONE_MS = 20_000;
 /** The commands about one mission, whose host they need: every other one reads over all hosts. */
 const ONE_HOST = ["send", "start", "new", "migrate", "retire", "doer"];

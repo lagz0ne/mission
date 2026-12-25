@@ -221,7 +221,7 @@ if (env.MISSION_SHIP === "1") {
   process.exit(0);
 }
 
-// the hosts whose link did not open for this command's reads
+// the hosts whose link did not open for this command, in its reads or a check
 const missed = new Set<string>();
 // The daemon, reached as the paseo CLI reaches it; the link opens it on the first call that needs Paseo. daemon-port.ts
 // is small: the Paseo client it uses loads only when it opens.
@@ -263,8 +263,9 @@ else {
   const remote = env.MISSION_FAR_MISSION && env.MISSION_FAR_HOST ? (await import("../server/lead-mcp.ts")).remoteCaller(cfg.ledgerDir, env) : undefined;
   // the checks of a mission whose lead is on another host run there, whoever asks (ledger.checkRoute says where, from
   // the tokens file; server/remote-check.ts runs them); a host's link opens in time or not at all, and one that did not
-  // answer lately is not asked again for a minute, unless the controller's tunnel to it is up (server/host-start.ts linkAlone)
-  const within = linkAlone(cfg, env, cfg.ledgerDir);
+  // answer lately is not asked again for a minute, unless the controller's tunnel to it is up (server/host-start.ts linkAlone); one that
+  // missed in this command is not asked again by it
+  const within = linkAlone(cfg, env, cfg.ledgerDir, missed);
   // a check's route cut mid-run is asked again on a new route, even for a host just marked down (b-cut)
   const withinAgain = linkAgain(cfg, env, cfg.ledgerDir);
   const backend = resource({
@@ -273,7 +274,7 @@ else {
     factory: ({ b }) => hostLeads(remoteChecks(b, within, remote ? env : {},
       { ms: 90_000, pauseMs: 1000, open: withinAgain }), cfg.ledgerDir, cfg.configFile ?? "", reachOf(within, missed), termOpener(cfg, env),
       // a retire's token files on a host go by a terminal there (server/host-sender.ts senderTerm)
-      senderTerm(cfg, env), managedVerifier(cfg, env)),
+      senderTerm(cfg, env), managedVerifier(cfg, env), missed),
   });
   // f-place: a start with no pin picks the least-loaded host (src/mission/place.ts), read as server/host-load.ts does
   const placed = resource({

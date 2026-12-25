@@ -94,10 +94,13 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
   return { port: portOn(c, !env.PASEO_HOST), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
 }
 
+/** Mission's own daemon did not let hostLink in: that says nothing of the host behind it. */
+export class HomeSilent extends Error {}
+
 /** A host that Mission's daemon is connected to (Settings > Hosts), through a client of that daemon: closing the link
  *  closes both. */
 export async function hostLink(cfg: Config, serverId: string, env: Record<string, string | undefined> = process.env): Promise<Awaited<ReturnType<typeof hostPort>>> {
-  const c = await daemonClient(cfg, env, 5000);
+  const c = await daemonClient(cfg, env, 5000).catch((err: unknown) => { throw new HomeSilent(err instanceof Error ? err.message : String(err)); });
   try {
     const l = await hostPort(c, serverId);
     return { ...l, close: async () => { await l.close(); await c.close().catch(() => {}); } };
