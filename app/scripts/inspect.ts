@@ -13,7 +13,8 @@
 // scroll <selector> or --text x,y, go <path>, reload.
 // filter: a key (storage), a cell's label (scope), a component's name (react), text (screen, errors), a CSS selector
 // (look, picture, the acts), a path (go); none for all.
-// --tab: one tab's id from `where`; by default every tab answers.
+// --tab: one tab's id from `where`: the answer comes as soon as that tab gave it. By default every tab answers, and the
+// ask waits its whole time for the slowest (2 s; a picture 10 s): name the tab for a quick picture.
 // The socket: APP_INSPECT_SOCKET, else mission-app/inspect.sock in XDG_RUNTIME_DIR.
 
 export {};

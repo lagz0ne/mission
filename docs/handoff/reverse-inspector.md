@@ -86,7 +86,8 @@ None here. The human retires the mission: `mission retire mission/reverse-inspec
 - Codex review while plain `codex` is logged out: `CODEX_HOME=$HOME/.local/share/mission/profiles/codex-mission codex exec
   --sandbox read-only "<prompt>"` (mission/app does the same).
 - Panel: the same POST to `$XDG_RUNTIME_DIR/mission-plugin/inspect.sock` (what: where|state|screen, panel: id|*).
-- Ask (`bun scripts/inspect.ts <what> [filter] [--tab id] [--text t]` in app/ does the same; a picture waits 10 s):
+- Ask (`bun scripts/inspect.ts <what> [filter] [--tab id] [--text t]` in app/ does the same; a picture waits 10 s,
+  or with --tab only until that tab's picture is drawn):
   `curl -s --unix-socket $XDG_RUNTIME_DIR/mission-app/inspect.sock -H 'content-type: application/json'
   -d '{"what":"<ask>","filter":"<f>","tab":"<id>"}' http://inspect/ask`
 
