@@ -134,6 +134,36 @@ test("an id goes to the page on screen, else to this daemon when it has it open,
   }
 });
 
+test("a closed agent here is its own, but for one that moved: its row on a host is open, or newer", async () => {
+  const ids = ["sleeps", "moved", "both-sleep", "moved-sleeps"];
+  const { live, at } = await open(
+    ids.map((id) => agent(id, "closed")),
+    {
+      entries: [
+        ofMission("sleeps", "lead", "closed"),
+        ofMission("moved", "lead"),
+        ofMission("both-sleep", "doer", "closed", "2026-12-11T11:00:00Z"),
+        ofMission("moved-sleeps", "doer", "closed", "2026-12-12T12:00:00Z"),
+      ],
+    },
+  );
+  try {
+    await expect.poll(at).toEqual({ moved: "srv-a", "moved-sleeps": "srv-a" });
+
+    // its page comes and goes: its server stays the same, so nothing it sends or keeps is dropped
+    const seen: unknown[] = [];
+    const stop = live.controller(homes).watch(() => seen.push(at()));
+    const leave = live.resolve(chatPlaces).of([{ agent: "sleeps", server: "" }])(
+      Object.create(null),
+    );
+    leave();
+    stop();
+    expect(seen).toEqual([]);
+  } finally {
+    await live.close();
+  }
+});
+
 test("the daemon beside home, linked as a host too: its agents are the ones here, open or closed", async () => {
   // the host tells of a change before the direct link does: asleep here, awake there, one agent all the same
   const { live, at } = await open([agent("both"), agent("sleeps", "closed")], {

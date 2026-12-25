@@ -87,7 +87,8 @@ export const chatOnHost = operation({
 /**
  * Each lead and doer on a linked host (far.ts) in `homes`, so its chat reads, follows and sends through that host wherever it
  * shows: on its mission's page as a lead here does (the human, 12-17: "i should not care where it is, i just want to
- * always talk to the chat lead"). An id this daemon has open too is its own agent's, but for the page of the other one.
+ * always talk to the chat lead"). An id this daemon has too is its own agent's, but for the page of the other one. A
+ * closed one here can be the copy a move left: it is the host's while that one is open or newer, as leadOf picks.
  */
 export const farHomes = resource({
   label: "paseo.chat.farHomes",
@@ -113,8 +114,17 @@ export const farHomes = resource({
         ),
       );
 
+      const theirs = new Map(rows.map(([id]) => [id, far.filter((one) => one.agent.id === id)]));
       const here = new Set(
-        agents.get().flatMap((one) => (one.status === "closed" ? [] : [one.id])),
+        agents.get().flatMap((one) => {
+          const others = theirs.get(one.id) ?? [];
+          const old = others.some(
+            ({ agent }) => agent.status !== "closed" || agent.updatedAt > one.updatedAt,
+          );
+          // closed, and only opened from its host's page: that one's
+          const moved = one.status === "closed" && (old || others.length === 0);
+          return moved ? [] : [one.id];
+        }),
       );
 
       const input = Object.fromEntries([

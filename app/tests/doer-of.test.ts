@@ -157,3 +157,21 @@ test("chat slots follow creation time then id, independent of reach, status and 
   ).toEqual(["eb9d32da", "gym", "tools"]);
   await scope.close();
 });
+
+test("a doer that moved to a linked host is the one there: its closed copy here is not its chat", async () => {
+  const scope = await createScope({ capsules: [] }).ready;
+  const roster = scope.resolve(doerOf);
+  const at = "2026-12-11T10:00:00Z";
+  const far = (status: string, updatedAt = at) => [
+    { agent: { ...agent("d1", status, at), updatedAt }, server: "srv-a", host: "a", stale: false },
+  ];
+  const servers = (here: string, there: ReturnType<typeof far>) =>
+    roster.list({ ...base, agents: [agent("d1", here, at)], far: there }).map((one) => one.server);
+
+  expect(servers("closed", far("idle"))).toEqual(["srv-a"]);
+  expect(servers("closed", far("closed", "2026-12-11T11:00:00Z"))).toEqual(["srv-a"]);
+  // the same agent listed twice: the one here
+  expect(servers("closed", far("closed"))).toEqual([""]);
+  expect(servers("idle", far("running", "2026-12-11T11:00:00Z"))).toEqual([""]);
+  await scope.close();
+});
