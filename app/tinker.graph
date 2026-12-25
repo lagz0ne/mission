@@ -86,7 +86,7 @@ accounts.migrate exits{value} faults{} reads{} writes{} calls{accounts.eligible,
 accounts.move exits{failed,moved,refused} faults{} reads{} writes{} calls{accounts.inventory,accounts.move.one} uses{accounts.busy} needs{await} tables{} tree{if accounts.inventory if .find if for(accounts.move.one .catch ??) catch} own{5} depth{5} reach{16} weight{170}
 accounts.move.can exits{value} faults{} reads{} writes{} calls{accounts.eligible} uses{} needs{await} tables{} tree{if accounts.eligible} own{1} depth{4} reach{7} weight{67}
 accounts.move.first exits{value} faults{} reads{accounts.logins.get} writes{} calls{accounts.rolling.use} uses{} needs{await} tables{} tree{if .find ??(.filter) ??(.find) if accounts.rolling.use ?:} own{3} depth{2} reach{6} weight{18}
-accounts.move.follow exits{followed,none,stale} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.move.draft.get} writes{accounts.move.draft.set} calls{accounts.move.follow.one,paseo.bridge.api/accounts.work} uses{} needs{await} tables{} tree{.filter if .map for(??(.find) paseo.bridge.api/accounts.work .catch) if .map(?:(accounts.move.follow.one ??)) .filter} own{5} depth{4} reach{3} weight{33}
+accounts.move.follow exits{followed,none,stale} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.move.draft.get} writes{accounts.move.draft.set} calls{accounts.move.follow.one,paseo.bridge.api/accounts.work} uses{accounts.read.turns} needs{await,state} tables{} tree{.filter || if .map for(??(.find) paseo.bridge.api/accounts.work .catch) if .map(?:(accounts.move.follow.one ??)) .filter} own{6} depth{4} reach{3} weight{34}
 accounts.move.follow.one exits{value} faults{} reads{} writes{} calls{accounts.move.follow.row} uses{} needs{} tables{} tree{|| if if .find ?:(accounts.move.follow.row)} own{4} depth{2} reach{1} weight{11}
 accounts.move.follow.row exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if if ?? ?:} own{3} depth{1} reach{0} weight{3}
 accounts.move.lines exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{switch(case(.map(.find ?:)) case(.map) case(.map))} own{4} depth{3} reach{0} weight{4}
@@ -1219,4 +1219,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3629}
-outside tests files{262} lines{62599}
+outside tests files{262} lines{62601}

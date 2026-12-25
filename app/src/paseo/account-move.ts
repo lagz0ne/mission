@@ -6,6 +6,7 @@ import type { Login, LoginBook, LoginStatus } from "./account-contract";
 import { loginBook, readLogins } from "./account-logins";
 import type { AccountMoved, MoveLine, Work, WorkRead } from "./account-move-contract";
 import { bridge } from "./bridge";
+import { readTurns } from "./read-turns";
 
 // Accounts > Move work here (docs/research/horrible-account/ux.md 5.2): pick leads and chats on other accounts of the
 // same harness, on the servers of this account; confirm; each moves after its turn ends and shows verified when it is
@@ -374,22 +375,29 @@ export const followWord = operation({
 
 /**
  * Reads again each line that waits for its turn, one read for each server: followWord says its word. none: nothing
- * waits; stale: another dialog opened meanwhile.
+ * waits, or one still reads (read-turns.ts); stale: another dialog opened meanwhile.
  */
 export const followMove = operation({
   label: "accounts.move.follow",
   input: z.object({}),
-  depends: { draft: moveDraft.controller, work: bridge.api["accounts.work"], followWord },
-  run: async ({ draft, work, followWord }) => {
+  depends: {
+    draft: moveDraft.controller,
+    work: bridge.api["accounts.work"],
+    followWord,
+    turns: readTurns,
+  },
+  run: async ({ draft, work, followWord, turns }) => {
     const was = draft.get();
     const waits = was.lines.filter((line) => line.state === "waits");
-    if (!waits.length) return { kind: "none" } as const;
+    if (!waits.length || turns.running("moves")) return { kind: "none" } as const;
 
+    const mine = turns.start("moves");
     const reads = new Map<string, WorkRead | null>();
     for (const server of [...new Set(waits.map((line) => line.server))]) {
       const to = waits.find((line) => line.server === server)?.to ?? "";
       reads.set(server, await work.run({ input: { server, to } }).catch(() => null));
     }
+    mine.end();
 
     if (draft.get().gen !== was.gen) return { kind: "stale" } as const;
     const lines = draft

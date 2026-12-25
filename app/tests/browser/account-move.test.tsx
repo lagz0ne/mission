@@ -403,8 +403,11 @@ test("the dialog's own steps: missing, closed, busy, stale; a server that refuse
     state.hold = new Promise<void>((done) => (release = done));
     const late = live.run(followMove, { input: {} });
     await expect.poll(() => state.held).toBe(1);
+    // that read is slower than the 5 s between two: no second one starts beside it
+    const beside = await live.run(followMove, { input: {} });
     await live.run(openMove, { input: { key: "sub-max" } });
     release();
+    expect(beside).toEqual({ kind: "none" });
     expect(await late).toEqual({ kind: "stale" });
 
     // first in rolling for an account that is not on this server: refused, the moves still done
