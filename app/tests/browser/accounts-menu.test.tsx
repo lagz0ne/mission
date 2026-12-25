@@ -56,9 +56,9 @@ const shut = async () => {
 /** each row, and what its menu offers: what its account's page does */
 const offered = [
   ["83% left", ["Open", "Move work here", "Pause", "Remove"]],
-  ["12% left", ["Open", "Pause"]],
+  ["12% left", ["Open", "Pause", "Remove"]],
   ["Sign in again", ["Open", "Pause", "Remove"]],
-  ["40% left", ["Open", "Pause"]],
+  ["40% left", ["Open", "Pause", "Remove"]],
 ] as const;
 
 /** whether the open dialog is past its first step, or shows a change */
@@ -160,20 +160,61 @@ test("Shift+F10 on a row shows its options; Escape gives the row its focus back,
     const row = one.rowOf("12% left");
     row.focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await expect.poll(words).toEqual(["Open", "Pause"]);
+    await expect.poll(words).toEqual(["Open", "Pause", "Remove"]);
     await shut();
     await expect.poll(() => document.activeElement === one.rowOf("12% left")).toBe(true);
 
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await expect.poll(words).toEqual(["Open", "Pause"]);
-    // the first option takes the arrow, the second is Pause
-    await userEvent.keyboard("{End}{Enter}");
+    await expect.poll(words).toEqual(["Open", "Pause", "Remove"]);
+    // the arrow goes to the last, then one up is Pause
+    await userEvent.keyboard("{End}{ArrowUp}{Enter}");
     await expect.poll(() => one.dialog()?.textContent).toContain("Pause ann@example.com");
     await one.shut();
 
     one.rowOf("12% left").focus();
     await userEvent.keyboard("{Enter}");
     await expect.poll(one.at).toBe("/accounts/claude-ann");
+  } finally {
+    await one.close();
+  }
+});
+
+test("a server's own sign-in: Remove says why it cannot, with Pause beside it, from the menu and its page", async () => {
+  await page.viewport(390, 844);
+  const one = await openList();
+  const said = () => one.dialog()?.querySelector("[data-own-login]")?.textContent;
+
+  try {
+    await one.atList();
+    await rightClick(one, "40% left");
+    await expect.poll(words).toContain("Remove");
+    await item("Remove").click();
+    await expect
+      .poll(said)
+      .toBe("This is Loft’s own Codex sign-in. Pause it here, or sign out on Loft.");
+    await one.shut();
+
+    await one.tap(one.rowOf("12% left"), "left");
+    await expect.poll(one.at).toBe("/accounts/claude-ann");
+    await expect.poll(() => one.main().textContent).toContain("Remove");
+    await one.tap(one.rowOf("Remove"), "top");
+    await expect
+      .poll(said)
+      .toBe("This is Loft’s own Claude sign-in. Pause it here, or sign out on Loft.");
+    if (import.meta.env.VITE_SHOT) {
+      await Promise.all(
+        one
+          .dialog()
+          ?.getAnimations()
+          .map((it) => it.finished) ?? [],
+      );
+      await page.screenshot({ path: "../../.shots/own-login-390.png" });
+    }
+
+    await press(one, "data-pause-own");
+    await expect.poll(() => one.dialog()?.textContent).toContain("Pause ann@example.com");
+    expect(said()).toBeUndefined();
+    await one.shut();
   } finally {
     await one.close();
   }

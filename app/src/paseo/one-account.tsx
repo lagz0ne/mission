@@ -398,12 +398,11 @@ function Defaults({ login, books }: { login: Login; books: Books }) {
   );
 }
 
-/** Pause while it is on, Remove unless it is the harness's own login. */
+/** Pause while it is on, and Remove. */
 function RetireCard({ login }: { login: Login }) {
   const rows = useResource(accountRows)
     .offers(login)
     .flatMap(({ word, mode }) => (mode ? [{ word, mode }] : []));
-  if (!rows.length) return null;
 
   return (
     <Card>

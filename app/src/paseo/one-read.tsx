@@ -292,15 +292,14 @@ export const accountRows = resource({
       },
       /** the login of the management book a list row opens */
       opened: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
-      /** what its page and its row's menu offer besides: move work to it, pause it, remove it (not the harness's own) */
+      /** what its page and its row's menu offer besides: move work to it, pause it, remove it (its dialog says why a server's own cannot) */
       offers: (login: Login) => {
         const move = login.status === "ready" || login.status === "low";
         const on = login.places.some((one) => one.enabled);
-        const own = login.places.some((one) => one.provider === login.harness);
         return [
           ...(move ? [{ word: "Move work here" } as const] : []),
           ...(on ? [{ word: "Pause", mode: "pause" } as const] : []),
-          ...(own ? [] : [{ word: "Remove", mode: "remove" } as const]),
+          { word: "Remove", mode: "remove" } as const,
         ];
       },
       /** the essential accounts by service; Claude has a card also when only a kept reading is left of it */
