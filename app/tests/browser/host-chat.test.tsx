@@ -16,10 +16,11 @@ import { userEvent } from "vite-plus/test/browser/context";
 import { paseo } from "@/paseo";
 import type { Told } from "@/paseo/bridge.server";
 import type { Daemon } from "@/paseo/daemon";
+import { chatOnHost } from "@/paseo/far-homes";
 import { attach, say } from "@/paseo/feed";
 import { HostChat } from "@/paseo/host-chat";
 import { HostScreen } from "@/paseo/host-screen";
-import { chatOnHost, loadHosts, readHost } from "@/paseo/hosts";
+import { loadHosts, readHost } from "@/paseo/hosts";
 
 import { fakeLink, joined } from "./paseo-side";
 

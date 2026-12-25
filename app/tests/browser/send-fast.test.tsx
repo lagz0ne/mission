@@ -10,8 +10,8 @@ import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
+import { chatPlaces } from "@/paseo/far-homes";
 import { deliver } from "@/paseo/feed";
-import { homes } from "@/paseo/homes";
 import { outbox } from "@/paseo/outbox";
 import { editBack, sendAgain, takeBack } from "@/paseo/sending";
 import { running } from "@/paseo/state";
@@ -889,13 +889,16 @@ test("a message stays put if its route changes during a model pick", async () =>
   const routes: string[] = [];
   const ui = await open({ model: gate.promise, routes });
   try {
-    ui.live.controller(homes).set({ a1: "srv-first" });
+    // home lists the id too: the page on screen says whose it is
+    const goes = (server: string) =>
+      ui.live.resolve(chatPlaces).of([{ agent: "a1", server }])(null);
+    goes("srv-first");
     const picked = ui.live.run(pick, {
       input: { agent: "a1", provider: "claude", sets: [{ control: "model", value: "m1" }] },
     });
     await ui.send("private");
     await expect.poll(() => ui.live.controller(outbox).get()[0]?.stand).toBe("sending");
-    ui.live.controller(homes).set({ a1: "srv-other" });
+    goes("srv-other");
     gate.resolve();
     await picked;
 

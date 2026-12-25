@@ -116,17 +116,20 @@ not the default yet: without the config word below, the command line and the app
 as above. `mission daemon` starts it as a child process in a home of its own, with a socket in that home, no web UI,
 and Paseo's skill sync off. A home `mission daemon` did not make, or Paseo's own `~/.paseo`, is refused.
 
-When `paseoHome` (the config word, not `PASEO_HOME`) has a `config.json`, each start carries it over, so the two
-daemons are on par: everything in it (providers and their logins, plugins, Paseo's own tools in each agent, the relay,
+When `paseoHome` (the config word, not `PASEO_HOME`) has a `config.json`, each start with Mission's daemon down carries it over, so the
+two daemons are on par: everything in it (providers and their logins, plugins, Paseo's own tools in each agent, the relay,
 cors and app address the Paseo app uses ...) and the plugins' settings. Mission keeps its own version, socket, host
 names, password (none: its clients reach it on its socket with no token; one set on Mission's daemon stays), web UI (off), skill
 sync (off), log and worktrees (two daemons would share their folder and ports). Agents, chats, hosts and plugin data are not copied; the plugins run from
-where the live config names them. Change these on the live daemon: the next start writes Mission's config whole (it
+where the live config names them. Change these on the live daemon: the next start writes them into Mission's config (it
 holds logins, so only you can read it), after the pinned server has read it: one it would refuse (a live Paseo of
-another version) is not written, and the start says which keys. A start while it runs says when the config changed:
+another version) is not written, and the start says which keys. The accounts (`agents.providers`) have two sides: one that
+you added, retired or changed in Mission's app stays so, and what changes on the live daemon still comes. When a start cannot
+tell which is which, it drops none and names them. A start while it runs writes nothing of the config and says when it changed:
 stop, then start. With the relay on, pair the Paseo app with Mission's daemon once. `bun scripts/parity.ts` shows the two side by side: each setting
 (a text or a list only by its hash) and each provider. With no such file, the config is Mission's own (no relay), and
-your edits to it stay; when that file goes, the next start puts Mission's own back.
+your edits to it stay; when that file goes, the next start puts Mission's own back, with the
+accounts that were added there.
 
 1. **Install the server**, pinned to the version of the client the command line is built with. It needs Node 22.16
    or later (Paseo's floor).

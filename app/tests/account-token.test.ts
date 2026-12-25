@@ -57,6 +57,8 @@ async function servers(version: keyof typeof versions = "0.22.4") {
     /** the config stops reading after a patch */
     fade: false,
     down: false,
+    /** Lab's config stops reading after this many reads */
+    reads: Infinity,
     /** Lab's status in the list of the servers; Shed is online only while this is offline */
     lab: "online",
     /** what a guard on the server writes back, right after a patch */
@@ -89,7 +91,7 @@ async function servers(version: keyof typeof versions = "0.22.4") {
       })),
     }),
     getDaemonConfig: (at) => {
-      if (at === "lab" && state.down) throw new Error("lab is down");
+      if (at === "lab" && (state.down || state.reads-- <= 0)) throw new Error("lab is down");
       return structuredClone({
         requestId: "r1",
         config: { ...versions[version].config, providers: memory[at] },
@@ -219,6 +221,21 @@ test("a write that fails keeps the old token and says so, without the token; no 
     lab.state.refuse = "";
     lab.state.late = true;
     expect(await lab.save(NEW)).toEqual({ kind: "saved" });
+  } finally {
+    await lab.close();
+  }
+});
+
+test("a server that goes away between the check and the write keeps the old token, and says so", async () => {
+  const lab = await servers();
+  try {
+    lab.state.reads = 1;
+    expect(await lab.save(NEW)).toEqual({
+      kind: "failed",
+      error: "lab is down. The old token stays on Lab.",
+    });
+    expect(lab.patched).toEqual([]);
+    expect(lab.memory.lab?.claude?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(OLD);
   } finally {
     await lab.close();
   }

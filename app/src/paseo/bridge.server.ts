@@ -118,6 +118,8 @@ export type Link = {
   ): () => void;
   /** Explicit links and implicit local links share a terminal owner. */
   localId?: () => string | undefined;
+  /** The server id of the daemon beside home, while both run and once it has told it: its agents are in `watch` too. */
+  besideId?: () => string | undefined;
   /**
    * Follows a terminal: the replay of its screen, then its output, then its end; with `server`, of that host's, through
    * its route. The call it gives stops it.
@@ -1216,6 +1218,7 @@ export const link = resource({
           ? self.at(args).observe(method, args, listener)
           : home.observe(method, args, listener, server),
       localId: () => home.localId?.(),
+      besideId: () => other.localId?.(),
       // a host's through home
       term: (
         terminal: string,
@@ -1536,7 +1539,8 @@ export const farMirror = resource({
             .filter((one, at) => names.findIndex((other) => other.name === one.name) === at)
             .map(({ name, serverId, listed }) => {
               const before = was.find((one) => one.server === serverId)?.reach ?? "unread";
-              return [name, { server: serverId, listed, reach: listed ? before : "out" }];
+              const beside = serverId !== "" && serverId === link.besideId?.() ? { beside: true } : {};
+              return [name, { server: serverId, listed, reach: listed ? before : "out", ...beside }];
             }),
         );
       },

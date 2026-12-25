@@ -29,8 +29,11 @@ export const farDoers = data({
 /** A linked host's reach: unread (listed and on, its leads not told yet), on (its leads told), out (off or lost). */
 export type FarReach = "unread" | "on" | "out";
 
-/** A linked host as the board needs it: its server id, whether Paseo lists it now, and its reach (out when not). */
-export type FarHost = { server: string; listed: boolean; reach: FarReach };
+/**
+ * A linked host as the board needs it: its server id, whether Paseo lists it now, and its reach (out when not).
+ * `beside`: it is the daemon the server runs beside home (both.test.ts), so the agents here hold its agents too.
+ */
+export type FarHost = { server: string; listed: boolean; reach: FarReach; beside?: boolean };
 
 /**
  * Each linked host by its name as `mission start --host` takes it (joinHosts, in its order): whether its leads are

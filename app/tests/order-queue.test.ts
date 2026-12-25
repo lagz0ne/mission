@@ -51,10 +51,12 @@ test("two orders at once: the file keeps the newest one, whole", async () => {
     [short, long],
     [long, short],
   ]) {
-    await Promise.all([
+    const answers = await Promise.all([
       server.run(kept.set, { input: first }),
       server.run(kept.set, { input: last }),
     ]);
+    // each tab gets the order it asked for
+    expect(answers).toEqual([first, last]);
     expect(JSON.parse(disk.files.get("/state/menu-order.json") ?? "")).toEqual(last);
   }
 
