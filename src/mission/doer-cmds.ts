@@ -543,8 +543,9 @@ export const strayClose = operation({
         if (born !== "") throw new Die(`${id} is of ${born} by its birth, whatever its labels say: only that mission may take or end it`);
         if (is === "doer" && !labelled && holds(held.places ?? [], full)?.how === "adopt") throw new Die(cutAdopt(key, id));
         if (is === "doer") throw new Die(`${id} is a doer of ${key}: mission doer stop ${key} --id ${id}`);
-        // where a stop finds it, the stop does it: that one knows its legs and streams
-        if (is === "stray" && labelled && on === P && (far !== null || !P.localAgent || await P.localAgent(full))) throw new Die(`${id} is labelled as a doer of ${key}: mission doer stop ${key} "<why>" --id ${id} also ends its streams`);
+        // where a stop finds it, the stop does it: that one knows its legs and streams. A stop reads the lead's own host, no other
+        const found = async (): Promise<boolean> => (far === null ? !P.localAgent || await P.localAgent(full) : (await P.host?.(far.serverId).then((y) => y.agents("all")).catch(() => []) ?? []).some((a) => a.id === full));
+        if (is === "stray" && labelled && on === P && await found()) throw new Die(`${id} is labelled as a doer of ${key}: mission doer stop ${key} "<why>" --id ${id} also ends its streams`);
         if (is === "chat") throw new Die(`${id} is a chat for the human, or one that it started: the human closes it in Paseo`);
         if (is === "other") throw new Die(`${id} does not work for ${key}: not by its labels, and not by the agents that made it`);
         if (x.status !== "closed") {

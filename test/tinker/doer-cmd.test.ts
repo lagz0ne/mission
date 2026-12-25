@@ -1036,6 +1036,28 @@ test("adopt and close leave another mission's agents alone, and an agent with no
   }
 });
 
+test("a far mission: close ends a labelled agent that a stop does not find, as its far lead and as the human; one on the lead's host is the stop's", async () => {
+  const from = agents.length;
+  agents.push({ ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1", workspaceId: "ws-far" });
+  onHost.set("far-lead", "far"); onHost.set("srv-lead", "srv");
+  try {
+    for (const [who, extra, at] of [["far-lead", { remote: true }, "far"], ["", { far: true, tty: true }, "srv"]] as const) {
+      writeFileSync(join(ledgers, "proj", ".one.crew"), JSON.stringify({ version: 1, mission: "proj/one", places: [] }) + "\n");
+      const labelled = (id: string): void => { agents.push({ ...ag(id, { project: "proj", mission: "one", role: "doer", "paseo.parent-agent-id": "one-lead" }, { mission: { key: "proj/one", role: "doer", by: "one-lead", place: true } }), workspaceId: "ws-" + id }); };
+      const close = (id: string) => app(["doer", "close", "proj/one", "left from before", "--id", id], who, extra);
+      // left at home, or on a third host, when the lead went to that one
+      labelled(at + "-home"); labelled(at + "-third"); labelled(at + "-there");
+      onHost.set(at + "-third", at === "far" ? "srv" : "far"); onHost.set(at + "-there", at);
+      expect(await close(at + "-there")).toEqual({ code: 1, out: "", err: `mission: ${at}-the is labelled as a doer of proj/one: mission doer stop proj/one "<why>" --id ${at}-the also ends its streams\n` });
+      for (const id of [at + "-home", at + "-third"]) {
+        expect((await app(["doer", "stop", "proj/one", "left from before", "--id", id], who, extra)).err).toContain("proj/one has no live doer");
+        expect(await close(id)).toMatchObject({ code: 0, err: "", out: expect.stringContaining(`agent ${id} of proj/one closed`) });
+        expect(agents.find((a) => a.id === id)?.status).toBe("archived");
+      }
+    }
+  } finally { agents.splice(from); for (const id of [...onHost.keys()].filter((x) => /^(far|srv)-/.test(x))) onHost.delete(id); for (const f of [".one.crew", ".one.strays"]) rmSync(join(ledgers, "proj", f), { force: true }); }
+});
+
 test("an adopt that was cut: close and stop both say to run it again, and then a stop ends it", async () => {
   const from = agents.length;
   for (const s of ["one", "two"]) made[s] = 64;
