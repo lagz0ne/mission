@@ -12,6 +12,9 @@ import { openTunnel, routedClient, type Tunnel } from "./tunnel-client.ts";
 
 /** sh on the host: node 18 or later, else bun, runs the code given as $1 with the two ports */
 export const LAUNCH = 'if command -v node >/dev/null 2>&1; then exec node -e "$1" -- "$2" "$3"; fi; if command -v bun >/dev/null 2>&1; then exec bun -e "$1" -- "$2" "$3"; fi; echo "' + BROKER_FAILED + ' node or bun is needed on this host"; exit 127';
+/** The name of the broker's terminal and the title of its workspace. A name that only holds it, such as "tail mission broker log", is a person's. */
+const NAME = "mission broker";
+const isBroker = (t: any): boolean => String(t.name ?? t.title ?? "") === NAME;
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[()][0-9A-Za-z]/g;
 
 export interface HostBroker { leadPort: number; poolPort: number; workspaceId: string; ended: Promise<string>; stop(): Promise<void> }
@@ -19,7 +22,7 @@ export interface HostBroker { leadPort: number; poolPort: number; workspaceId: s
 /** The workspace the broker's terminal lives in (Paseo makes no terminal without one): a background workspace on dir,
  *  a folder that is there anyway (a project's clone on that host). The same key each time gives the same workspace. */
 export async function brokerWorkspace(rc: any, dir: string, fresh = ""): Promise<string> {
-  const r = await rc.createWorkspace({ source: { kind: "directory", path: dir }, title: "mission broker", background: true, idempotencyKey: "mission-broker:" + dir + (fresh ? ":" + fresh : "") });
+  const r = await rc.createWorkspace({ source: { kind: "directory", path: dir }, title: NAME, background: true, idempotencyKey: "mission-broker:" + dir + (fresh ? ":" + fresh : "") });
   if (!r?.workspace?.id) throw new Error("no workspace for the broker on " + dir + ": " + String(r?.error ?? "no reason"));
   // Keep the create request identical for Paseo's idempotency key. Tag reused workspaces too.
   const ws = r.workspace;
@@ -39,8 +42,8 @@ async function all(fetch: (page: object) => Promise<any>): Promise<any[]> {
 }
 /** The workspaces on the folder that Mission made for its brokers and nobody archived, the oldest first. */
 async function brokerSpaces(rc: any, cwd: string): Promise<string[]> {
-  const rows = await all((page) => rc.fetchWorkspaces({ filter: { includeBackground: true, query: "mission broker" }, page }));
-  return rows.filter((w) => w.background === true && !w.archivingAt && w.workspaceDirectory === cwd && (w.title ?? w.name) === "mission broker")
+  const rows = await all((page) => rc.fetchWorkspaces({ filter: { includeBackground: true, query: NAME }, page }));
+  return rows.filter((w) => w.background === true && !w.archivingAt && w.workspaceDirectory === cwd && (w.title ?? w.name) === NAME)
     .sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")) || String(a.id).localeCompare(String(b.id))).map((w) => String(w.id));
 }
 
@@ -66,7 +69,7 @@ export async function tidyBrokerSpaces(rc: any, o: { cwd: string; keep: string; 
     const old = (await brokerSpaces(rc, o.cwd)).filter((id) => id !== o.keep);
     if (old.length === 0 || !o.on()) return;
     const terms = (await rc.listTerminals())?.terminals ?? [], agents = await all((page) => rc.fetchAgents({ filter: { includeBackground: true, cwd: o.cwd }, page }));
-    const used = new Set([...terms.filter((t: any) => !String(t.name ?? t.title ?? "").includes("mission broker")).map((t: any) => t.workspaceId), ...agents.map((e) => (e.agent ?? e).workspaceId)]);
+    const used = new Set([...terms.filter((t: any) => !isBroker(t)).map((t: any) => t.workspaceId), ...agents.map((e) => (e.agent ?? e).workspaceId)]);
     let n = 0, bad = 0, last = "";
     for (const id of old.filter((x) => !used.has(x))) {
       if (!o.on()) break;
@@ -84,7 +87,7 @@ export async function killOldBrokers(rc: any, cwd: string, say: (l: string) => v
   const list = await Promise.resolve().then(() => rc.listTerminals()).catch((e: unknown) => { say("cannot list the old brokers: " + why(e)); return null; });
   let n = 0;
   for (const t of list?.terminals ?? []) {
-    if (t.cwd !== cwd || !String(t.name ?? t.title ?? "").includes("mission broker")) continue;
+    if (t.cwd !== cwd || !isBroker(t)) continue;
     // Paseo answers when the process ended, or says that it could not
     try { if ((await rc.killTerminal(t.id))?.success === false) throw new Error("the host could not end it"); n++; }
     catch (e) { say("cannot end the old broker " + String(t.id).slice(0, 8) + ": " + why(e)); }
@@ -97,7 +100,7 @@ export async function startBroker(rc: any, o: { cwd: string; leadPort: number; s
   const ms = o.ms ?? 20_000;
   const args = { command: "sh", args: ["-c", LAUNCH, "mission-broker", BROKER, String(o.leadPort), "0"] };
   await killOldBrokers(rc, o.cwd, o.say);
-  const { workspaceId, made } = await inBrokerWorkspace(rc, o.cwd, (workspaceId) => rc.createTerminal(o.cwd, "mission broker", undefined, { workspaceId, ...args }));
+  const { workspaceId, made } = await inBrokerWorkspace(rc, o.cwd, (workspaceId) => rc.createTerminal(o.cwd, NAME, undefined, { workspaceId, ...args }));
   if (!made?.terminal) throw new Error("the host made no terminal: " + String(made?.error ?? "no reason"));
   const id = String(made.terminal.id);
   let text = "", asked = false, endWith: (why: string) => void = () => {};
