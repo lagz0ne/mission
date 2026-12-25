@@ -624,11 +624,16 @@ async function following(dir: string) {
       exits({ file: process.env.TINKER_EXITS }),
       store,
       board.live({ serve: true }),
-      memory.server({ services: [board.live] }),
+      board.pins({ implement: { "pin.off": store.unpin } }),
+      memory.server({ services: [board.live, board.pins] }),
     ],
   }).ready;
   const tab = await createScope({
-    capsules: [memory.client({ peer: server }), board.live({ read: memory.client })],
+    capsules: [
+      memory.client({ peer: server }),
+      board.live({ read: memory.client }),
+      board.pins({ remote: memory.client }),
+    ],
   }).ready;
   return { server, tab };
 }
@@ -999,4 +1004,212 @@ test("the host a mission's lead runs on, as its ledger's last host step names it
   await tab.close();
   await server.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+/** A line of a scratch ledger at a minute of 12-02. */
+const at = (minute: number) => `2026-12-02T00:${String(minute).padStart(2, "0")}:00Z`;
+
+const jsonl = (...lines: object[]) => lines.map((line) => `${JSON.stringify(line)}\n`).join("");
+
+const pinLine = (minute: number, pin: string, text: string, more: object = {}, by = "paseo-a") => ({
+  t: at(minute),
+  by,
+  kind: "pin",
+  pin,
+  text,
+  ...more,
+});
+
+/** A followed scratch folder with p/one, and the pins of a chat as a tab hears them. */
+async function pinned(first: string) {
+  const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
+  mkdirSync(`${dir}/p`);
+  const file = `${dir}/p/one.jsonl`;
+  writeFileSync(file, first);
+  const { server, tab } = await following(dir);
+  const stops: (() => void)[] = [];
+  const pinsIn = (slug: string) => {
+    const row = tab.resolve(board.live.pins.of({ project: "p", slug }));
+    stops.push(row.watch(() => undefined));
+    return () => row.get()?.pins.map((one) => `${one.pin}: ${one.text}`) ?? [];
+  };
+
+  return {
+    dir,
+    file,
+    tab,
+    pinsIn,
+    add: (...lines: object[]) => appendFileSync(file, jsonl(...lines)),
+    /** Card files of the chat, beside its ledger. */
+    card: (name: string, text: string) => {
+      mkdirSync(`${dir}/p/one.pins`, { recursive: true });
+      writeFileSync(`${dir}/p/one.pins/${name}`, text);
+      return name;
+    },
+    written: () =>
+      readFileSync(file, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    close: async () => {
+      for (const stop of stops) stop();
+      await tab.close();
+      await server.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+test("the pins of a chat come live, the newest first: two agents pin at once, one changes, one goes with its leg", async () => {
+  const { pinsIn, add, card, tab, close } = await pinned(
+    jsonl({ t: at(0), by: "paseo-a", kind: "leg", leg: "logo", state: "ask", text: "Which logo?" }),
+  );
+
+  try {
+    const pins = pinsIn("one");
+    expect(pins()).toEqual([]);
+    // two agents in the same second: both stand
+    card("logo-0123456789ab.md", "# Two logos");
+    add(
+      pinLine(1, "logo", "Which logo?", { ask: "logo", card: "logo-0123456789ab.md" }),
+      pinLine(1, "down", "The server is down", {}, "paseo-b"),
+    );
+    await expect
+      .poll(pins, { timeout: 3000 })
+      .toEqual(["down: The server is down", "logo: Which logo?"]);
+    expect(tab.resolve(board.live.pins.of({ project: "p", slug: "one" })).get()?.pins[1]).toEqual({
+      pin: "logo",
+      text: "Which logo?",
+      card: "# Two logos",
+      leg: "logo",
+      by: "paseo-a",
+      at: at(1),
+    });
+
+    // changed: its new line, and the newest now
+    add(pinLine(2, "logo", "Round or square?"));
+    await expect
+      .poll(pins, { timeout: 3000 })
+      .toEqual(["logo: Round or square?", "down: The server is down"]);
+    // its leg leaves the state ask: no line says so, the pin goes
+    add({ t: at(3), by: "paseo-a", kind: "leg", leg: "logo", state: "done", text: "round" });
+    await expect.poll(pins, { timeout: 3000 }).toEqual(["down: The server is down"]);
+    add({ t: at(4), by: "paseo-b", kind: "unpin", pin: "down", who: "agent" });
+    await expect.poll(pins, { timeout: 3000 }).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+test("the Project chat has pins too, from the reporter's ledger, which is still no mission", async () => {
+  const { dir, tab, pinsIn, close } = await pinned(legLine("now"));
+
+  try {
+    await shows(tab, ["p/one now"]);
+    const pins = pinsIn("reporter");
+    writeFileSync(`${dir}/p/reporter.jsonl`, jsonl(pinLine(1, "plan", "Pick the next mission")));
+    await expect.poll(pins, { timeout: 3000 }).toEqual(["plan: Pick the next mission"]);
+    await shows(tab, ["p/one now"]);
+
+    const off = await tab.run(board.pins["pin.off"], {
+      input: { project: "p", slug: "reporter", pin: "plan", at: at(1) },
+    });
+    expect(off).toEqual({ kind: "off" });
+    await expect.poll(pins, { timeout: 3000 }).toEqual([]);
+
+    writeFileSync(`${dir}/p/reporter.jsonl`, jsonl(pinLine(2, "plan", "Pick again")));
+    await expect.poll(pins, { timeout: 3000 }).toEqual(["plan: Pick again"]);
+    rmSync(`${dir}/p/reporter.jsonl`);
+    await expect.poll(pins, { timeout: 3000 }).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+test("the human takes a pin off: one line, as mission unpin writes it; one that changed meanwhile stays", async () => {
+  const { dir, add, written, tab, pinsIn, close } = await pinned(
+    jsonl(pinLine(1, "logo", "Which logo?")),
+  );
+  const off = (input: object) =>
+    tab.run(board.pins["pin.off"], {
+      input: { project: "p", slug: "one", pin: "logo", at: at(1), ...input },
+    });
+
+  try {
+    const pins = pinsIn("one");
+    await expect.poll(pins, { timeout: 3000 }).toEqual(["logo: Which logo?"]);
+    // the agent changes it while the human takes the old one off: the new line stays, and nothing is written
+    add(pinLine(2, "logo", "Round or square?"));
+    expect(await off({})).toEqual({ kind: "changed" });
+    expect(written()).toHaveLength(2);
+    await expect.poll(pins, { timeout: 3000 }).toEqual(["logo: Round or square?"]);
+
+    expect(await off({ at: at(2) })).toEqual({ kind: "off" });
+    expect(written().at(-1)).toEqual({
+      t: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/),
+      by: "human",
+      kind: "unpin",
+      pin: "logo",
+      who: "human",
+    });
+    await expect.poll(pins, { timeout: 3000 }).toEqual([]);
+
+    // off already (an agent was first), or no such pin, or no such chat: nothing more is written
+    expect(await off({ at: at(2) })).toEqual({ kind: "off" });
+    expect(await off({ pin: "other" })).toEqual({ kind: "off" });
+    expect(await off({ slug: "gone" })).toEqual({ kind: "off" });
+    expect(written()).toHaveLength(3);
+    expect(() => readFileSync(`${dir}/p/gone.jsonl`)).toThrow();
+    // a name cannot leave the folder of the ledgers
+    await expect(off({ project: "../p" })).rejects.toThrow();
+  } finally {
+    await close();
+  }
+});
+
+test("a card is read only from its file beside the ledger; one that is gone, too big or elsewhere is said to be gone", async () => {
+  const { dir, add, card, tab, pinsIn, close } = await pinned(legLine("now"));
+
+  try {
+    writeFileSync(`${dir}/p/two.jsonl`, legLine("now"));
+    const pins = pinsIn("one");
+    add(
+      pinLine(1, "fine", "one", { card: card("fine-0123456789ab.md", "# Card") }),
+      pinLine(2, "gone", "two", { card: "gone-0123456789ab.md" }),
+      pinLine(3, "out", "three", { card: "../two.jsonl" }),
+      pinLine(4, "big", "four", { card: card("big-0123456789ab.md", "x".repeat(32 * 1024 + 1)) }),
+      pinLine(5, "none", "five"),
+    );
+    await expect.poll(pins, { timeout: 3000 }).toHaveLength(5);
+    const got = tab.resolve(board.live.pins.of({ project: "p", slug: "one" })).get();
+    expect(got?.pins.map((one) => [one.pin, one.card, one.gone])).toEqual([
+      ["none", "", undefined],
+      ["big", "", true],
+      ["out", "", true],
+      ["gone", "", true],
+      ["fine", "# Card", undefined],
+    ]);
+  } finally {
+    await close();
+  }
+});
+
+test("a pin is not what the row of its mission says, and a cut line in the ledger loses no pin", async () => {
+  const { file, tab, pinsIn, close } = await pinned(
+    jsonl(
+      { t: at(0), by: "paseo-a", kind: "leg", leg: "a", state: "now", text: "Make the menu" },
+      pinLine(1, "ask-a", "Left or right?", { ask: "a" }),
+    ),
+  );
+
+  try {
+    appendFileSync(file, `{"t":"2026-12\n${jsonl(pinLine(2, "down", "The server is down"))}`);
+    const pins = pinsIn("one");
+    await expect
+      .poll(pins, { timeout: 3000 })
+      .toEqual(["down: The server is down", "ask-a: Left or right?"]);
+    expect((await shows(tab, ["p/one now"]))[0]?.focus.text).toBe("Make the menu");
+  } finally {
+    await close();
+  }
 });

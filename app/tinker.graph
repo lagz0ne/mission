@@ -389,6 +389,7 @@ inspect.where exits{value} faults{} reads{} writes{} calls{} uses{} needs{Date.n
 inspect.worker exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,page,state} tables{} tree{?: ?: ?: ?: .map(?: ?? ??) .map} own{6} depth{2} reach{0} weight{6}
 ledgers.answer exits{noted,refused} faults{} reads{?} writes{} calls{ledger.append,ledger.legs,ledger.read,ledgers.retired} uses{?,mission.text} needs{await,clock,given} tables{} tree{|| if if ledger.read ledger.legs .some(&&) if ledgers.retired ?:(transition transition) ledger.append} own{6} depth{2} reach{4} weight{10}
 ledgers.answered exits{value} faults{} reads{} writes{} calls{} uses{mission.text} needs{} tables{} tree{.findLast(&&) ?:} own{2} depth{1} reach{0} weight{2}
+ledgers.card exits{value} faults{} reads{?} writes{} calls{} uses{?} needs{given} tables{} tree{|| ?:} own{2} depth{1} reach{0} weight{2}
 ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledgers.host,ledgers.lines,ledgers.stateOf} uses{?,mission.text} needs{given} tables{} tree{?? || if ledgers.lines ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? ?: ?: .map .filter(ledger.legOf) .map) ledgers.host ?:} own{7} depth{2} reach{7} weight{19}
 ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter .find .findLast if if(||) ?? ??} own{3} depth{1} reach{0} weight{3}
 ledgers.host exits{value} faults{} reads{} writes{} calls{} uses{mission.text} needs{} tables{} tree{.findLast(&&) ??(?:)} own{2} depth{1} reach{0} weight{2}
@@ -397,10 +398,12 @@ ledgers.leadState exits{value} faults{} reads{} writes{} calls{} uses{} needs{} 
 ledgers.lines exits{value} faults{} reads{?} writes{} calls{} uses{?} needs{given} tables{} tree{?? .flatMap(&& && ?: catch)} own{6} depth{2} reach{0} weight{6}
 ledgers.mission exits{value} faults{} reads{?} writes{} calls{account.wait,ledger.legs,ledgers.answered,ledgers.focus,ledgers.host,ledgers.landed,ledgers.leadState,ledgers.lines,ledgers.open,ledgers.retired,ledgers.stateOf} uses{?,mission.text} needs{given} tables{} tree{ledgers.lines ledger.legs .map(ledgers.stateOf ?: ?:(ledgers.answered) ?: ?:) .filter(&&) .map .reduce(?:) .find .filter(&& ||) .map .findLast .filter(&&) .map .findLast(||) ledgers.host ledgers.open .filter .map account.wait ledgers.leadState ledgers.focus ?? ledgers.landed ledgers.retired ?: ?: ?: ?:} own{19} depth{3} reach{13} weight{55}
 ledgers.open exits{value} faults{} reads{} writes{} calls{ledger.legOf,ledger.lstate} uses{mission.text} needs{} tables{} tree{ledger.lstate .filter .map(||(.find .find(ledger.legOf) .find(ledger.legOf)) .findLast(&&))} own{2} depth{2} reach{2} weight{4}
+ledgers.pins exits{value} faults{} reads{?} writes{} calls{ledgers.card,ledgers.lines} uses{?} needs{given} tables{} tree{?? if ledgers.lines .map(if ledgers.card ?:)} own{5} depth{2} reach{2} weight{15}
 ledgers.project exits{value} faults{} reads{?} writes{} calls{ledgers.mission} uses{?} needs{given} tables{} tree{?? .filter(&&) .map .map(ledgers.mission)} own{1} depth{4} reach{14} weight{90}
 ledgers.read exits{value} faults{} reads{?} writes{} calls{ledgers.project} uses{?} needs{given} tables{} tree{?? .filter(&&) .map(ledgers.project) .flatMap(.filter .flatMap(.filter .map(?:)))} own{5} depth{5} reach{15} weight{130}
 ledgers.retired exits{value} faults{} reads{} writes{} calls{} uses{mission.text} needs{} tables{} tree{.findLast(&&) if .some(&&) ?:} own{4} depth{1} reach{0} weight{4}
 ledgers.stateOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{??(.find)} own{0} depth{1} reach{0} weight{0}
+ledgers.unpin exits{changed,off,refused} faults{} reads{?} writes{} calls{ledger.append,ledgers.pins} uses{?,mission.text} needs{await,clock,given} tables{} tree{if if ledgers.pins .find if if ledger.append} own{4} depth{2} reach{4} weight{19}
 lifecycle.argv exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.watch} uses{} needs{await,bun,clock,given,page} tables{} tree{?: .map(?: for(||) catch) lifecycle.watch .catch .map if catch(.forEach if .forEach .map ?:)} own{14} depth{3} reach{2} weight{34}
 lifecycle.commandDoer exits{failed,ran} faults{} reads{} writes{} calls{lifecycle.argv,lifecycle.firstRecord,lifecycle.program,lifecycle.remoteMission} uses{} needs{await} tables{} tree{&&(lifecycle.firstRecord) if &&(lifecycle.remoteMission) if .flatMap(?:) ?? lifecycle.program lifecycle.argv} own{6} depth{3} reach{10} weight{61}
 lifecycle.doer exits{failed,ran} faults{} reads{board.firstStarts.of} writes{} calls{lifecycle.commandDoer} uses{} needs{} tables{} tree{&& if lifecycle.commandDoer} own{2} depth{3} reach{11} weight{63}
@@ -1159,11 +1162,12 @@ view src/terms/terms-screen.tsx#OwnerOptions reads{board.missions.where,board.pr
 view src/terms/terms-screen.tsx#TakeBack reads{} runs{terms.api/terms.hand}
 view src/terms/terms-screen.tsx#TermList reads{terms.list.get,terms.owners.where} runs{}
 view src/terms/terms-screen.tsx#TermRow reads{paseo.agents.get,paseo.hosts.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
-capsule board exports{api=board.api,live=board.live} governs{} config{} hooks{}
+capsule board exports{api=board.api,live=board.live,pins=board.pins} governs{} config{} hooks{}
 capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,doer.run=board.api/doer.run,first.move=board.api/first.move,first.read=board.api/first.read,mission.page=board.api/mission.page,mission.read=board.api/mission.read,mission.run=board.api/mission.run,plainRuns=rpc.plainRuns,project.add=board.api/project.add,projects.read=board.api/projects.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
-capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,firstStarts=board.firstStarts,invalidate=remoteData.invalidate,missions=board.missions,states=remoteData.states} governs{firstStarts,missions} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
-capsule board.live.wire exports{answer=remoteData.answer,firstStarts.ask=board.live.wire/firstStarts.ask,firstStarts=board.live.wire/firstStarts,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,plainRuns=remoteData.plainRuns,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,firstStarts=board.firstStarts,invalidate=remoteData.invalidate,missions=board.missions,pins=board.pins,states=remoteData.states} governs{firstStarts,missions,pins} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
+capsule board.live.wire exports{answer=remoteData.answer,firstStarts.ask=board.live.wire/firstStarts.ask,firstStarts=board.live.wire/firstStarts,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,pins.ask=board.live.wire/pins.ask,pins=board.live.wire/pins,plainRuns=remoteData.plainRuns,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.order.server exports{follow=board.order.follow,kept=board.order.kept,set=board.order.set} governs{} config{env} hooks{start}
+capsule board.pins exports{answer=rpc.answer,pin.off=board.pins/pin.off,plainRuns=rpc.plainRuns,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule browser.offlineSocket exports{} governs{call,watch} config{link} hooks{run,start}
 capsule build exports{live=build.live} governs{} config{} hooks{}
 capsule build.live exports{build=shell.build,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states} governs{build} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
@@ -1181,7 +1185,7 @@ capsule inspect.errors exports{errorKeeper=inspect.errors.keeper} governs{} conf
 capsule inspect.live exports{drop=remoteData.drop,faults=remoteData.faults,inspectAsks=inspect.asks,invalidate=remoteData.invalidate,states=remoteData.states} governs{inspectAsks} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule inspect.live.wire exports{answer=remoteData.answer,inspectAsks.ask=inspect.live.wire/inspectAsks.ask,inspectAsks=inspect.live.wire/inspectAsks,plainRuns=remoteData.plainRuns,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule inspect.server exports{answer=inspect.answer.take,ask=inspect.ask,draw=inspect.draw,listener=inspect.listener,piece=inspect.piece.take} governs{} config{env,files,wait} hooks{start}
-capsule ledgers exports{answer=ledgers.answer,detail=ledgers.detail,follow=ledgers.follow,read=ledgers.read} governs{} config{dir,host} hooks{start}
+capsule ledgers exports{answer=ledgers.answer,detail=ledgers.detail,follow=ledgers.follow,read=ledgers.read,unpin=ledgers.unpin} governs{} config{dir,host} hooks{start}
 capsule lifecycle exports{doer=lifecycle.doer,first=lifecycle.readFirst,move=lifecycle.moveFirst,run=lifecycle.run} governs{} config{cli,env,host} hooks{}
 capsule link exports{api=link.api} governs{} config{} hooks{}
 capsule link.api exports{answer=rpc.answer,link.ping=link.api/link.ping,plainRuns=rpc.plainRuns,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
@@ -1265,6 +1269,7 @@ serve cmds/server.ts#mission.read runs{ledgers.detail} onStart{gate.guard} onSuc
 serve cmds/server.ts#mission.run runs{lifecycle.run} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#missions.uses runs{missions.uses} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#order.set runs{board.order.set} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/server.ts#pin.off runs{ledgers.unpin} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#profiles.change runs{accounts.change} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#profiles.pair runs{accounts.pair} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#profiles.read runs{paseo.profiles.read} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
@@ -1289,4 +1294,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{19} lines{3657}
-outside tests files{281} lines{65966}
+outside tests files{281} lines{66144}

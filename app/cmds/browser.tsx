@@ -111,6 +111,7 @@ const app = createScope({
         : {},
     }),
     board.api({ remote: ws.client }),
+    board.pins({ remote: ws.client }),
     // The missions menu's order, live from the server, which keeps it; a move sets it there (src/board/order.ts). From
     // the first data too, so the menu draws its rows in their places before the socket opens, also from the worker's
     // shell offline: else they drew newest first and moved when the order came in (the sweep, run 28: 0.018).
