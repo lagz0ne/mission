@@ -154,6 +154,19 @@ test("install refuses, with nothing changed: a script in the command's place, a 
   }
 }, 60_000);
 
+test("a kit whose plugin the Paseo server does not build is refused, with nothing changed", () => {
+  const h = host(), at = join(h.d, "server/node_modules/@getpaseo/server"), plugins = join(at, "dist/server/server/plugins"); mkdirSync(plugins, { recursive: true }); mkdirSync(join(h.kit, "plugin"));
+  writeFileSync(join(at, "package.json"), JSON.stringify({ type: "module", version: PIN }));
+  const builder = (does: string) => { writeFileSync(join(plugins, "compiler-build.js"), `export async function compileDirectoryPlugin(...of) { ${does} }\n`); };
+  builder(`if (of.join() !== ${JSON.stringify([join(h.kit, "plugin"), PIN].join())}) throw new Error("asked for " + of);`);
+  const good = h.run("look"); expect([good.code, good.out]).toEqual([0, expect.stringContaining("ok   that server builds the kit's plugin")]);
+  builder('throw new Error("Build failed with 1 error:\\nerror: Node module cannot be imported into the plugin shared bundle: node:crypto");');
+  for (const step of ["look", "install"]) {
+    const was = h.all(), r = h.run(step); expect([step, r.code, h.all()]).toEqual([step, 1, was]);
+    expect(r.out).toContain("that server does not build the kit's plugin, and would run without it: Build failed with 1 error: error: Node module cannot be imported into the plugin shared bundle: node:crypto"); expect(r.out).toContain("not ready");
+  }
+}, 60_000);
+
 test("a settings line that is not known, a path that is not full and one with shell signs are refused; undo and keep need an install", () => {
   for (const [more, why] of [[{ HOME: "/x" }, "a line that is not known: HOME"], [{ BIN: "bin/mission" }, "BIN is not a full path"], [{ BIN: "/x/$(id)" }, "BIN has a character this script does not take"]] as const) {
     const r = host(more as unknown as Record<string, string>).run("look"); expect([r.code, r.out]).toEqual([1, expect.stringContaining(why)]);
