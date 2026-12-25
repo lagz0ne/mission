@@ -246,6 +246,46 @@ test("undo-stopped puts a standing container's files back from its machine, with
   expect(undo(inside + "=" + c.d).out).toContain("taken back already");
 }, 60_000);
 
+/** In a shim of a command: ends linked-host.sh, which called it, and not the start script. */
+const KILL_STEP = "p=$PPID; l=; while tr '\\0' ' ' < /proc/$p/cmdline | grep -q '^sh .*linked-host.sh'; do l=\"$l $p\"; p=$(sed -n 's/^PPid:[^0-9]*//p' /proc/$p/status); done; kill -9 $l; exit 1";
+/** One more install on the same container, on top of what stands there, up to the wait for keep. */
+function second(c: ReturnType<typeof container>, n: number | string) {
+  const S = (f: string) => join(c.d, f), two = S("backup-" + n), state = () => readFileSync(join(two, "state"), "utf8").trim();
+  const run = (step: string) => { const r = spawnSync("sh", [SCRIPT, step, S("settings-2")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: c.d } }); return { status: r.status, stdout: r.stdout }; };
+  writeFileSync(S("settings-2"), readFileSync(S("settings"), "utf8").replace(/^BACKUP=.*$/m, "BACKUP=" + two).replace(/^PLUGIN=.*$/m, "PLUGIN=" + S("plugin-" + n)));
+  mkdirSync(two); copyFileSync(c.worker, join(two, "start-worker")); copyFileSync(SCRIPT, join(two, "linked-host.sh")); copyFileSync(S("settings-2"), join(two, "settings"));
+  writeFileSync(join(two, "state"), "ready\n"); writeFileSync(c.worker, run("worker").stdout); copyFileSync(c.worker, join(two, "start-worker.linked"));
+  expect(run("boot").status).toBe(0); expect(state()).toBe("waiting");
+  return { two, run, state };
+}
+const upTo = async (f: () => boolean) => { for (const end = Date.now() + 60_000; Date.now() < end; await Bun.sleep(30)) if (f()) return true; return false; };
+
+test("undo of an install that a newer one stands on is refused and changes nothing; after the newer one's undo it goes", async () => {
+  const c = container(); expect(c.run("boot").code).toBe(0); expect(c.run("keep").out).toContain("kept"); const first = c.read();
+  const b = second(c, "b"); expect(b.run("keep").stdout).toContain("kept"); const newer = c.read(); expect(newer).not.toEqual(first);
+  const no = c.run("undo"); expect(no.code).toBe(1); expect(no.out).toContain(`a newer install stands on this one (${b.two}): take that one back first`);
+  expect([c.state(), b.state(), c.read()]).toEqual(["kept", "kept", newer]);
+  expect(b.run("undo").status).toBe(0); const box = spawn("bash", [c.worker], { detached: true, stdio: "ignore", env: { PATH: process.env.PATH ?? "", HOME: c.d } });
+  try { expect(await upTo(() => b.state() === "back" && alive(c.home))).toBe(true); } finally { try { process.kill(-(box.pid ?? 0), "SIGKILL"); } catch { /* it ended */ } }
+  expect([c.state(), c.read()]).toEqual(["kept", first]);
+  expect(c.run("undo").code).toBe(0); expect(c.start()).toEqual({ code: 0, out: "the old start script its words\n" }); expect([c.state(), c.read()]).toEqual(["back", c.was]);
+}, 120_000);
+
+test("a way back that is stuck with the old start script back already: undo wakes the container that waits, and the old one runs", async () => {
+  const c = container(), shim = join(c.d, "shim"), S = join(c.backup, "state"); mkdirSync(shim); expect(c.run("boot").code).toBe(0);
+  // two tries failed; the third is killed (linked-host.sh alone) between the start script's rename and the word "back"
+  c.set("undoing"); writeFileSync(join(c.backup, "tries"), "2\n"); writeFileSync(join(c.d, "armed"), "");
+  writeFileSync(join(shim, "mv"), `#!/bin/sh
+[ ! -e ${c.d}/armed ] || [ "$2" != ${S} ] || [ -e ${c.backup}/start-worker ] || { rm ${c.d}/armed; ${KILL_STEP}; }
+exec ${Bun.which("mv")} "$@"\n`, { mode: 0o755 });
+  const box = spawn("bash", [c.worker, "its", "words"], { detached: true, env: { PATH: shim + ":" + (process.env.PATH ?? ""), HOME: c.d } }); let out = ""; box.stdout.on("data", (x) => { out += x; });
+  try {
+    expect(await upTo(() => c.state() === "stuck")).toBe(true); expect([existsSync(join(c.d, "armed")), existsSync(join(c.backup, "start-worker")), box.exitCode]).toEqual([false, false, null]);
+    const u = c.run("undo"); expect([u.code, u.out]).toEqual([0, "it was taken back already\n"]);
+    expect(await upTo(() => box.exitCode !== null)).toBe(true); expect(out).toContain("the old start script its words"); expect([box.exitCode, c.state(), c.read()]).toEqual([0, "back", c.was]);
+  } finally { try { process.kill(-(box.pid ?? 0), "SIGKILL"); } catch { /* it ended */ } }
+}, 120_000);
+
 test("undo by hand, two at once, while the container takes itself back: each undo ends well, and all is back", async () => {
   const c = container(), shim = join(c.d, "shim"); mkdirSync(shim); expect(c.run("boot").code).toBe(0); writeFileSync(join(c.backup, "until"), "1\n");
   // a slow disk: what one of them writes stands half done while the other one writes
@@ -262,34 +302,29 @@ test("undo by hand, two at once, while the container takes itself back: each und
 }, 60_000);
 
 test.each(["container", "step"])("a second install of the same container: its %s killed at any copy or rename of its way back, undo ends with the first install's files, and that one can still be taken back", async (what) => {
-  const c = container(), d = c.d, one = readFileSync(join(d, "settings"), "utf8"), shim = join(d, "shim"), S = (f: string) => join(d, f); mkdirSync(shim);
+  const c = container(), d = c.d, shim = join(d, "shim"), S = (f: string) => join(d, f); mkdirSync(shim);
   expect(c.run("boot").code).toBe(0); expect(c.run("keep").out).toContain("kept"); const first = c.read(); expect(first).not.toEqual(c.was);
   // ends the whole container (its process group), or linked-host.sh alone, right before the copy or rename with the number in "armed"
-  const kill = what === "container" ? "kill -9 0" : "p=$PPID; l=; while tr '\\0' ' ' < /proc/$p/cmdline | grep -q '^sh .*linked-host.sh'; do l=\"$l $p\"; p=$(sed -n 's/^PPid:[^0-9]*//p' /proc/$p/status); done; kill -9 $l; exit 1";
+  const kill = what === "container" ? "kill -9 0" : KILL_STEP;
   for (const x of ["cp", "mv"]) writeFileSync(join(shim, x), `#!/bin/sh
 if [ -e ${d}/armed ]; then n=$(($(cat ${d}/n) + 1)); echo $n > ${d}/n; [ $n != $(cat ${d}/armed) ] || { echo "$*" > ${d}/killed; ${kill}; }; fi
 exec ${Bun.which(x)} "$@"\n`, { mode: 0o755 });
   const start = () => { const p = spawn("bash", [c.worker], { detached: true, stdio: "ignore", env: { PATH: shim + ":" + (process.env.PATH ?? ""), HOME: d } }); return { end: () => { try { process.kill(-(p.pid ?? 0), "SIGKILL"); } catch { /* it ended */ } }, ended: () => p.exitCode !== null || p.signalCode !== null }; };
-  const until = async (f: () => boolean) => { for (const end = Date.now() + 60_000; Date.now() < end; await Bun.sleep(30)) if (f()) return true; return false; };
   // the first round is not killed: it says how many there are. The step alone: only at the last ones (the very last is the old
   // start script's own), where the old start script is back
   const killed: string[] = []; let all = 0;
   for (let n = 0; n <= all; n = n === 0 && what === "step" ? all - 2 : n + 1) {
-    const two = S("backup-" + n), settings = one.replace(/^BACKUP=.*$/m, "BACKUP=" + two).replace(/^PLUGIN=.*$/m, "PLUGIN=" + S("plugin-" + n)), state = () => readFileSync(join(two, "state"), "utf8").trim();
-    const run = (step: string) => spawnSync("sh", [SCRIPT, step, S("settings-2")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: d } });
-    writeFileSync(S("settings-2"), settings); mkdirSync(two); copyFileSync(c.worker, join(two, "start-worker")); copyFileSync(SCRIPT, join(two, "linked-host.sh")); copyFileSync(S("settings-2"), join(two, "settings"));
-    writeFileSync(join(two, "state"), "ready\n"); writeFileSync(c.worker, run("worker").stdout); copyFileSync(c.worker, join(two, "start-worker.linked"));
-    expect(run("boot").status).toBe(0); expect(state()).toBe("waiting"); expect(c.read()).not.toEqual(first);
+    const { two, run, state } = second(c, n); expect(c.read()).not.toEqual(first);
     // no keep in time
     writeFileSync(join(two, "until"), "1\n"); rmSync(S("killed"), { force: true }); writeFileSync(S("n"), "0"); writeFileSync(S("armed"), String(n));
     const over = () => state() === "stuck" || (state() === "back" && alive(c.home)), cut = start();
-    expect([n, await until(() => cut.ended() || existsSync(S("killed")) || over())]).toEqual([n, true]); rmSync(S("armed"));
+    expect([n, await upTo(() => cut.ended() || existsSync(S("killed")) || over())]).toEqual([n, true]); rmSync(S("armed"));
     const at = existsSync(S("killed")) ? readFileSync(S("killed"), "utf8").trim().replaceAll(two, "BACKUP").replaceAll(d, "").replace(/\.\d+\.new/, ".new") : "";
     if (at !== "") {
       killed.push(at); if (what === "container") cut.end();
       expect([at, run("undo").status]).toEqual([at, 0]);
       // a container is started again; one of which only the step was killed goes on by itself
-      const again = what === "container" ? start() : cut; await until(over); again.end();
+      const again = what === "container" ? start() : cut; await upTo(over); again.end();
       expect([at, run("undo").stdout]).toEqual([at, "it was taken back already\n"]);
     }
     expect([at, state(), c.read()]).toEqual([at, "back", first]);
