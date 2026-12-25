@@ -28,6 +28,7 @@ import { menuKey } from "@/shell/state";
 
 import "@/style.css";
 
+import { noFirst } from "./first-doer";
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 // The human, 12-15: "if I'm in the main chat box and I go with shortcut like ctrl - B, I expect it to work". A key with
@@ -93,6 +94,7 @@ const api = board.api({
       input: boardApi["ask.answer"].input,
       run: () => ({ kind: "noted" }) as const,
     }),
+    ...noFirst,
     "doer.run": operation({
       label: "test.keystyping.doer",
       input: boardApi["doer.run"].input,

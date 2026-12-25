@@ -1,4 +1,5 @@
 import { farLeadIdOf } from "@repo/server/lead-tokens.ts";
+import { firstDoer } from "@repo/shared/first-doer.ts";
 import { host } from "@repo/src/mission/deps.ts";
 import { readLedger } from "@repo/src/mission/ledger.ts";
 import { capsule, operation, type Operation, resource, tag } from "@tinkered/core";
@@ -7,7 +8,17 @@ import { z } from "zod/mini";
 import { agents } from "@/paseo/contract";
 import { farLeads } from "@/paseo/far";
 
-import { boardApi, firstStarts, firstWords, type Ran } from "./contract";
+import {
+  boardApi,
+  firstHeld,
+  firstStarts,
+  firstStatus,
+  firstWords,
+  missionRun,
+  ownerUnknown,
+  type FirstView,
+  type Ran,
+} from "./contract";
 import { hostOf } from "./ledgers.server";
 import { configOf, env } from "./page.server";
 
@@ -256,26 +267,140 @@ const reporters = resource({
   },
 });
 
+/** The folders of the ledgers: the command line's own, then the one the app reads. */
+const ledgerDirs = operation({
+  label: "lifecycle.ledgerDirs",
+  depends: { cli, configOf },
+  run: ({ cli, configOf }) => {
+    const { home, raw } = configOf.run();
+    const configured =
+      typeof raw?.ledgerDir === "string" ? raw.ledgerDir : "~/.local/share/mission";
+    const own = (cli.env.MISSION_LEDGER_DIR || configured).replace(/^~(?=\/|$)/, home);
+    return { own, all: [...new Set([own, cli.env.APP_LEDGER_DIR || own])] };
+  },
+});
+
 // Do not trust a host supplied by the tab. The CLI consults its active remote lead
 // before the board necessarily has the host step. Refuse Home-only actions on either source.
 const remoteMission = operation({
   label: "lifecycle.remoteMission",
   input: z.object({ project: z.string(), slug: z.string() }),
-  depends: { cli, configOf, readLedger, hostOf },
-  run: ({ cli, configOf, readLedger, hostOf }, { input }) => {
-    const { home, raw } = configOf.run();
-    const configured =
-      typeof raw?.ledgerDir === "string" ? raw.ledgerDir : "~/.local/share/mission";
-    const dir = (cli.env.MISSION_LEDGER_DIR || configured).replace(/^~(?=\/|$)/, home);
+  depends: { ledgerDirs, readLedger, hostOf },
+  run: ({ ledgerDirs, readLedger, hostOf }, { input }) => {
+    const { own, all } = ledgerDirs.run();
     const key = input.project + "/" + input.slug;
 
-    if (farLeadIdOf(dir)(key)) return true;
-    const dirs = new Set([dir, cli.env.APP_LEDGER_DIR]);
-    return [...dirs].some((folder) => {
-      if (!folder) return false;
+    if (farLeadIdOf(own)(key)) return true;
+    return all.some((folder) => {
       const lines = readLedger.run({ input: folder + "/" + key + ".jsonl" });
       return hostOf.run({ input: lines }) !== "here";
     });
+  },
+});
+
+/**
+ * Mission's own request for the first doer, read from its file beside the ledger. The file, not the pinned command, says
+ * that Mission owns the launch: so a timeout, a restart or an older command never brings the app's own launch back.
+ * open: it may still make a doer, so no other doer starts. A file that does not read counts as open.
+ */
+const firstRecord = operation({
+  label: "lifecycle.firstRecord",
+  input: z.object({ project: z.string(), slug: z.string() }),
+  depends: { ledgerDirs, host: host.required },
+  run: ({ ledgerDirs, host }, { input }) => {
+    const found = ledgerDirs.run().all.map((dir) => {
+      try {
+        const refuse = (line: string): never => {
+          throw new Error(line);
+        };
+        const mission = { p: input.project, s: input.slug };
+        const first = firstDoer(host.get().launchStore, dir, mission, refuse);
+        if (first.hold(undefined) !== "") return "open";
+        return first.there() ? "over" : "none";
+      } catch {
+        return "open";
+      }
+    });
+    return found.find((one) => one === "open") ?? found.find((one) => one === "over") ?? "none";
+  },
+});
+
+const versions = z.object({ commandVersion: z.number(), controllerVersion: z.number() });
+
+/** What a command printed as JSON; undefined for anything else. */
+const jsonOf = operation({
+  label: "lifecycle.json",
+  input: z.string(),
+  run: (_, { input }): unknown => {
+    try {
+      return JSON.parse(input);
+    } catch {
+      return undefined;
+    }
+  },
+});
+
+/**
+ * Who starts the first doer of a new mission, asked of the pinned command once, before `mission new`: Mission itself, when
+ * the command and its controller both have contract v1; else this server, as before. "" when the command does not say.
+ */
+const firstOwner = operation({
+  label: "lifecycle.firstOwner",
+  depends: { programOf, runArgv, jsonOf },
+  run: async ({ programOf, runArgv, jsonOf }): Promise<"mission" | "app" | ""> => {
+    const argv = [...programOf.run(), "doer", "capabilities", "--json"];
+    const told = await runArgv.run({ input: { argv, command: "doer capabilities" } });
+    if (told.kind === "failed") return "";
+    // a command from before v1 does not know the word: it prints its usage
+    if (told.code !== 0) return told.err.startsWith("mission: usage: mission doer ") ? "app" : "";
+
+    const said = versions.safeParse(jsonOf.run({ input: told.out }));
+    if (!said.success) return "";
+    return said.data.commandVersion === 1 && said.data.controllerVersion === 1 ? "mission" : "app";
+  },
+});
+
+/** How far Mission's own first doer is: none with no request of Mission's own, and then no command runs. */
+export const readFirst = operation({
+  label: "lifecycle.readFirst",
+  input: boardApi["first.read"].input,
+  depends: { firstRecord, programOf, runArgv, jsonOf },
+  run: async (
+    { firstRecord, programOf, runArgv, jsonOf },
+    { input: { project, slug } },
+  ): Promise<FirstView> => {
+    const record = firstRecord.run({ input: { project, slug } });
+    if (record === "none") return { kind: "none" };
+
+    const argv = [...programOf.run(), "doer", "status", `${project}/${slug}`, "--json"];
+    const told = await runArgv.run({ input: { argv, command: "doer status" } });
+    const status = firstStatus.safeParse(
+      told.kind === "ran" && told.code === 0 ? jsonOf.run({ input: told.out }) : undefined,
+    );
+    if (status.success) return { kind: "read", status: status.data };
+
+    const why = told.kind === "failed" ? told.why : "The command here cannot show how far it is.";
+    return { kind: "unread", open: record === "open", why };
+  },
+});
+
+/** The human's move on Mission's own first doer. The command checks it again: a request that changed since is refused. */
+export const moveFirst = operation({
+  label: "lifecycle.moveFirst",
+  input: boardApi["first.move"].input,
+  depends: { programOf, runArgv },
+  run: async ({ programOf, runArgv }, { input }) => {
+    const { project, slug, move, request, revision } = input;
+    const seen = ["--request", request, "--revision", String(revision)];
+    // the tab asked with the risk in words before it sent this
+    const risk = move === "release" ? ["--accept-late-risk"] : [];
+    const words = [move, `${project}/${slug}`, ...seen, ...risk, "--json"];
+    const argv = [...programOf.run(), "doer", ...words];
+
+    const told = await runArgv.run({ input: { argv, command: `doer ${move}` } });
+    if (told.kind === "failed") return { why: told.why };
+    if (told.code === 0) return { why: "" };
+    return { why: told.err.trim().replace(/^mission: /, "") || `mission doer ${move} did not run.` };
   },
 });
 
@@ -288,7 +413,8 @@ const remoteMission = operation({
  */
 const runLead = operation({
   label: "lifecycle.lead",
-  input: boardApi["mission.run"].input,
+  // first: Mission starts the first doer itself, with the picks of the request (contract v1)
+  input: z.extend(missionRun, { first: z.optional(z.boolean()) }),
   depends: { programOf, runArgv, reporters, cli, remoteMission },
   run: async ({ programOf, runArgv, reporters, cli, remoteMission }, { input }): Promise<Ran> => {
     const farDisabled = () =>
@@ -324,7 +450,21 @@ const runLead = operation({
       .map(([flag]) => flag);
     // Only the explicit least-busy choice leaves placement to the CLI. Home stays pinned.
     const pin = () => (input.least ? [] : ["--host", input.host || "here"]);
-    const words = input.command === "new" ? [input.goal, ...flags, ...pin()] : [];
+    const doer = () => {
+      if (!input.first) return [];
+      const picks = input.doer || {};
+      const given = [
+        ["--doer-model", picks.model],
+        ["--doer-effort", picks.effort],
+        ["--doer-mode", picks.mode],
+      ] as const;
+      return [
+        "--first-doer",
+        "v1",
+        ...given.flatMap(([flag, value]) => (value === undefined ? [] : [flag, value])),
+      ];
+    };
+    const words = input.command === "new" ? [input.goal, ...flags, ...pin(), ...doer()] : [];
     const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
 
     return runArgv.run({ input: { argv, command: input.command } });
@@ -342,8 +482,15 @@ export const doerWhy = "by the human, in the app";
 const commandDoer = operation({
   label: "lifecycle.commandDoer",
   input: boardApi["doer.run"].input,
-  depends: { programOf, runArgv, remoteMission, cli },
-  run: async ({ programOf, runArgv, remoteMission, cli }, { input }): Promise<Ran> => {
+  depends: { programOf, runArgv, remoteMission, firstRecord, cli },
+  run: async (
+    { programOf, runArgv, remoteMission, firstRecord, cli },
+    { input },
+  ): Promise<Ran> => {
+    // a command from before v1 knows nothing of the request, so it is checked here too
+    if (input.command === "start" && firstRecord.run({ input }) === "open") {
+      return { kind: "failed", why: firstHeld };
+    }
     if (cli.env.APP_FAR_DOER !== "1" && remoteMission.run({ input })) {
       return {
         kind: "failed",
@@ -439,13 +586,22 @@ const firstNotice = operation({
   },
 });
 
-// Remove this adapter when mission new owns the first assignment. Legacy tabs omit doer and own it themselves.
+// Who starts the first doer is asked once, before `mission new`, and stays so for the whole request: Mission itself
+// (contract v1), or this server with a command from before v1. Older tabs omit doer and start it themselves.
 export const runMission = operation({
   label: "lifecycle.run",
   input: boardApi["mission.run"].input,
-  depends: { firstWords, runLead, commandDoer, firstNotice, starts: firstStarts.controller },
+  depends: {
+    firstWords,
+    firstOwner,
+    firstRecord,
+    runLead,
+    commandDoer,
+    firstNotice,
+    starts: firstStarts.controller,
+  },
   run: async (
-    { firstWords, runLead, commandDoer, firstNotice, starts },
+    { firstWords, firstOwner, firstRecord, runLead, commandDoer, firstNotice, starts },
     { input },
   ): Promise<Ran> => {
     if (input.command !== "new" || input.doer === undefined) return runLead.run({ input });
@@ -455,8 +611,15 @@ export const runMission = operation({
 
     starts.set(key);
     try {
-      const made = await runLead.run({ input });
+      const owner = await firstOwner.run();
+      if (owner === "") return { kind: "failed", why: ownerUnknown };
+
+      const made = await runLead.run({ input: { ...input, first: owner === "mission" } });
       if (made.kind !== "ran" || made.code !== 0) return made;
+      // or an open request from before, with an older command pinned since: its controller starts that one
+      const owned = () => owner === "mission" || firstRecord.run({ input: key }) === "open";
+      if (owned()) return { ...made, owner: "mission" };
+
       const name = project + "/" + slug;
       const brief = firstWords.brief(name, goal);
 
@@ -486,5 +649,5 @@ export const runMission = operation({
 export const missionLife = capsule({
   label: "lifecycle",
   config: { cli: cli.required, host: host.required, env: env.required },
-  exports: { run: runMission, doer: runDoer },
+  exports: { run: runMission, doer: runDoer, first: readFirst, move: moveFirst },
 });

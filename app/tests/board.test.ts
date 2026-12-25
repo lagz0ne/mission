@@ -23,6 +23,8 @@ import { board } from "@/board";
 import { boardApi } from "@/board/contract";
 import { ledgers } from "@/board/ledgers.server";
 
+import { noFirst } from "./browser/first-doer";
+
 // The board reads the scrubbed fixture ledgers of the repo (never a real ledger folder).
 const fixtures = new URL("../../test/fixtures/ledgers", import.meta.url).pathname;
 
@@ -53,6 +55,7 @@ async function joined(dir: string) {
             input: boardApi["mission.page"].input,
             run: () => ({ page: "", path: "", worktree: "off", branch: "" }) as const,
           }),
+          ...noFirst,
           "doer.run": operation({
             label: "test.board.doer",
             input: boardApi["doer.run"].input,

@@ -277,6 +277,8 @@ export const firstWords = resource({
 
 export const ran = z.union([
   z.extend(completed, {
+    /** Mission itself starts the first doer and tells the lead (contract v1): the app starts none for this request. */
+    owner: z.optional(z.literal("mission")),
     notice: z.optional(notice),
     first: z.optional(z.union([completed, failure])),
   }),
@@ -284,6 +286,48 @@ export const ran = z.union([
 ]);
 
 export type Ran = z.infer<typeof ran>;
+
+/** A new mission the server did not make, as the command could not say who starts its doer. */
+export const ownerUnknown =
+  "Mission could not say who starts the doer. Nothing was made. Start again.";
+
+/** A start the server did not run: Mission's own request for the first doer may still make one. */
+export const firstHeld =
+  "Mission starts the first doer of this mission itself. No second start was sent.";
+
+/** The first doer that Mission starts itself, as `mission doer status --json` says it (contract v1). */
+export const firstStatus = z.object({
+  /** pending, blocked, confirmed or cancelled; a later command may say another */
+  state: z.string(),
+  reason: z.nullable(z.object({ code: z.string(), message: z.string() })),
+  requestId: z.nullable(z.string()),
+  revision: z.nullable(z.number()),
+  canRetry: z.boolean(),
+  canCancel: z.boolean(),
+  canRelease: z.boolean(),
+  since: z.nullable(z.string()),
+  /** the last that is known: its controller or a server does not answer now */
+  stale: z.boolean(),
+});
+
+export type FirstStatus = z.infer<typeof firstStatus>;
+
+/** What the human may do with it: each only when the status allows it. */
+export const firstMoves = ["retry", "cancel", "release"] as const;
+
+export type FirstMove = (typeof firstMoves)[number];
+
+/**
+ * A mission's first doer: no request of Mission's own; its status; or a request that the command here cannot show (an
+ * older one is pinned). open: it may still make a doer.
+ */
+export const firstView = z.union([
+  z.object({ kind: z.literal("none") }),
+  z.object({ kind: z.literal("read"), status: firstStatus }),
+  z.object({ kind: z.literal("unread"), open: z.boolean(), why: z.string() }),
+]);
+
+export type FirstView = z.infer<typeof firstView>;
 
 /**
  * Where a mission works, for the worktree row of its brief: its project has no worktrees in the config ("off"), it
@@ -353,6 +397,19 @@ export const boardApi = rpc({
   "doer.run": {
     input: doerRun,
     output: ran,
+  },
+  /** The first doer that Mission starts itself: how far it is (mission doer status). */
+  "first.read": { input: z.object({ project: word, slug: word }), output: firstView },
+  /** The human's move on it, for the request and the revision they saw: "" when it is done, else why not. */
+  "first.move": {
+    input: z.object({
+      project: word,
+      slug: word,
+      move: z.enum(firstMoves),
+      request: agentWord,
+      revision: z.number().check(z.int(), z.nonnegative()),
+    }),
+    output: z.object({ why: z.string() }),
   },
   "mission.page": { input: z.object({ project: word, slug: word }), output: page },
   "projects.read": { input: z.object({}), output: projectList },

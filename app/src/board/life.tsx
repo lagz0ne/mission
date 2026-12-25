@@ -1236,12 +1236,18 @@ const stepLooks: Readonly<Record<StepState, { mark: ReactNode; words: string }>>
 };
 
 /** One step of a new mission: its mark, its words, and its time (so far, while it is waited on). */
-function StepLine(props: { step: MakeStep; state: StepState; since: number; took?: number }) {
-  const { step, state, took } = props;
+function StepLine(props: {
+  step: MakeStep;
+  name: string;
+  state: StepState;
+  since: number;
+  took?: number;
+}) {
+  const { step, name, state, took } = props;
   return (
     <li data-step={step} data-state={state} className="flex items-center gap-2">
       {stepLooks[state].mark}
-      <span className={cn("min-w-0 flex-1", stepLooks[state].words)}>{stepWords[step].name}</span>
+      <span className={cn("min-w-0 flex-1", stepLooks[state].words)}>{name}</span>
       {state === "waiting" ? <Elapsed since={props.since} /> : null}
       {state === "done" && took !== undefined ? (
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -1293,6 +1299,12 @@ function StepList({ now }: { now: Making }) {
         <StepLine
           key={step}
           step={step}
+          // contract v1: the mission's page shows how far that doer is
+          name={
+            step === "doer" && now.owner === "mission"
+              ? "Mission starts its doer, and tells its lead"
+              : stepWords[step].name
+          }
           state={at < here ? "done" : at > here ? "later" : stuck}
           since={now.since}
           took={now.took[at]}

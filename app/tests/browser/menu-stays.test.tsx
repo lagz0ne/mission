@@ -27,6 +27,7 @@ import { briefKey, menuKey } from "@/shell/state";
 
 import "@/style.css";
 
+import { noFirst } from "./first-doer";
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
 // The human (12-15): "when the sidebar is opened, selecting the entry on the mission list should not collapse it".
@@ -92,6 +93,7 @@ const api = board.api({
       input: boardApi["ask.answer"].input,
       run: () => ({ kind: "noted" }) as const,
     }),
+    ...noFirst,
     "doer.run": operation({
       label: "test.menustays.doer",
       input: boardApi["doer.run"].input,
