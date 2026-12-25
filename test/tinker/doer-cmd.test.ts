@@ -581,7 +581,7 @@ test("stop: Paseo says it has no such agent. Its list says what is so: closed or
     for (const how of ["cancel", "archive"]) {
       placed(["17b"]);
       onCancel = how === "cancel" ? (id) => { drop(id); other(id); } : undefined;
-      onArchive = (id) => { drop(id); none(id); };
+      onArchive = how === "archive" ? (id) => { drop(id); none(id); } : undefined;
       const gone = await stop("one-17b");
       expect({ how, err: gone.err, first: gone.out.split("\n")[0], calls: gone.calls }).toEqual({ how, err: "", first: "the place of doer one-17b-aaaa of proj/one is free: Paseo lists it no more; 1 open stream logged", calls: how === "cancel" ? [] : ["cancel one-17b-aaaa"] });
       expect(heldIn("one")).toEqual([]);
