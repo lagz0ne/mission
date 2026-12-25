@@ -164,7 +164,7 @@ const members = async (argv: string[], waits: number[]) => {
 test("only the host of the command's own mission gets the long wait; a read over all hosts gives none", async () => {
   for (const [mission, serverId] of [["p/far", HOST], ["p/two", OTHER]] as const) tokenStore(leadTokensFile(dir)).mint({ mission, agentId: "lead-" + serverId, serverId, name: serverId.slice(4) });
   const both = [12_000, 12_000], one = { ms: 12_000, in: [HOST], offline: ["two"], missed: [OTHER], asked: [HOST, OTHER] };
-  for (const argv of [["send", "p/far", "x"], ["start", "p/far"], ["migrate", "p/far"], ["retire", "p/far"], ["doer", "start", "p/far", "x"]]) expect({ argv, ...(await members(argv, both)) }).toEqual({ argv, ...one });
+  for (const argv of [["send", "p/far", "x"], ["start", "p/far"], ["migrate", "p/far"], ["retire", "p/far"], ["doer", "start", "p/far", "x"], ["verdict", "p/far", "leg", "pass", "77aa012", "why"]]) expect({ argv, ...(await members(argv, both)) }).toEqual({ argv, ...one });
   for (const argv of [[], ["status"], ["status", "p/far"], ["road", "p/far"], ["board"], ["send", "p/home", "x"], ["doer", "p/far"]]) expect({ argv, ...(await members(argv, both)) }).toEqual({ argv, ms: 8000, in: [], offline: ["far", "two"], missed: [HOST, OTHER], asked: [HOST, OTHER] });
   // a start on a named host, for a mission with no lead yet
   expect(await members(["start", "p/new", "--host", "two"], both)).toMatchObject({ ms: 12_000, in: [OTHER] });
