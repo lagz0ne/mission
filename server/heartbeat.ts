@@ -8,9 +8,10 @@
 // a new one. A chat a day old is archived and a new one starts, so its history stays short.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
-import { LIMIT } from "mission-core/accounts.ts";
+import { LIMIT, MODEL_LIMIT, REFUSED } from "mission-core/accounts.ts";
 import type { Config, PaseoPort, PortAgent } from "mission-core/types.ts";
 
+import { beatEvery } from "../shared/beat-pace.ts";
 import type { KeepAccounts } from "./rotation.ts";
 import type { Probe } from "./probe.ts";
 
@@ -35,7 +36,7 @@ export function beatOf(chat: PortAgent, host: string, at: number): Probe | null 
   if (pending(chat)) return null;
 
   const id = chat.labels.account ?? "";
-  if (chat.status === "error" || LIMIT.test(chat.lastError ?? "")) return { id, host, by: "heartbeat", ok: false, why: chat.lastError || "its turn failed", at };
+  if (chat.status === "error" || LIMIT.test(chat.lastError ?? "") || REFUSED.test(chat.lastError ?? "")) return { id, host, by: "heartbeat", ok: false, why: chat.lastError || "its turn failed", at };
   return { id, host, by: "heartbeat", ok: true, why: "", at };
 }
 
@@ -46,6 +47,10 @@ export interface KeepBeats {
   probes?: (host: string, list: Probe[]) => void;
   /** more accounts to beat, by the host's name, beside the rotation's (the Codex watch's "to"); none: only the rotation's */
   also?: () => Record<string, string[]>;
+  /** the accounts of a host whose login was refused: they beat too when their usage reads, as only a turn shows that the
+   *  login works again; and at: when. The longer it is refused the fewer beats (shared/beat-pace.ts beatEvery): a person
+   *  has to sign in, which no beat brings */
+  refused?: (host: string) => { id: string; at: number }[];
   say?: (line: string) => void;
   now?: () => number;
   /** what this controller is, on the chats it keeps: another controller's chats on the same daemon are not touched */
@@ -73,6 +78,12 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     // no prompt on record: no turn to judge yet (an agent's update is no turn)
     const mark = chat.lastUserMessageAt;
     if (!mark || told.get(chat.id) === mark) return null;
+    // the limit of its own model says nothing of the account
+    if (!pending(chat) && MODEL_LIMIT.test(chat.lastError ?? "")) {
+      told.set(chat.id, mark);
+      sayOnce(`accounts: ${chat.labels.account ?? "?"} on ${name}: its heartbeat's model is at its own limit, which says nothing of the account: name another one in "probe"`);
+      return null;
+    }
 
     // the probe's time is its turn's (when its prompt went), so a restart that reads an old turn, or an edit of the
     // chat, does not make it look new
@@ -88,12 +99,12 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
   // proof); a timeline that does not read proves nothing either
   const answered = async (port: PaseoPort, chat: string, at: number): Promise<boolean> => {
     const items = await port.timeline?.(chat, 8).catch(() => null);
-    return (items ?? []).some((i) => i.type === "assistant_message" && Date.parse(i.at) >= at);
+    return (items ?? []).some((i) => i.type === "assistant_message" && !i.error && Date.parse(i.at) >= at);
   };
 
   // one account on one host: start its chat, or read its last turn and beat again; a chat with work in hand waits; a
   // closed one (Paseo closes an idle runtime) wakes on the prompt, so it stays the account's chat
-  const one = async (port: PaseoPort, name: string, account: string, chats: PortAgent[], w: ReturnType<typeof probeWord>, cheap: { model: string; thinking: string }, tell: (p: Probe) => void, live: () => boolean): Promise<void> => {
+  const one = async (port: PaseoPort, name: string, account: string, chats: PortAgent[], w: ReturnType<typeof probeWord>, cheap: { model: string; thinking: string }, tell: (p: Probe) => void, live: () => boolean, refused?: number): Promise<void> => {
     const chat = chats.find((a) => a.labels.role === "heartbeat" && a.labels.account === account && a.labels.owner === o.owner);
     if (!chat) { await start(port, name, account, w, cheap); return; }
 
@@ -109,6 +120,8 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     if (probe) tell(probe);
     // a beat past its host's bound acts on nothing more (a later beat may have read newer)
     if (!live()) return;
+    // by the chat's own last prompt, so a restart keeps the pace
+    if (refused !== undefined && Math.abs(now() - Date.parse(chat.lastUserMessageAt ?? "")) < beatEvery(now() - refused)) return;
     // a day-old chat makes way, and so does one on another model, thinking or folder than "probe" says now; once it is
     // archived. A day-old one that is not archived stays the account's chat; one that no longer matches gets no prompt
     // (it would beat on the wrong account or model)
@@ -132,7 +145,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     const [usage, have, bases, chats] = await Promise.all([port.usage(), port.providers?.() ?? null, port.providerBases?.() ?? Promise.resolve<Record<string, string>>({}), port.agents("all")]);
     const w = probeWord(c);
     const ids = [...new Set([...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? []), ...(o.also?.()[name] ?? [])])]
-      .filter((id) => !usage.some((u) => u.id === id) && (!have || have.includes(id)));
+      .filter((id) => (!usage.some((u) => u.id === id) || o.refused?.(key).some((r) => r.id === id)) && (!have || have.includes(id)));
     // reads that came after the beat's bound are old: a later beat may have acted on newer ones
     if (!live()) return;
 
@@ -146,7 +159,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
       const at = key + " " + id;
       if (inFlight.has(at)) { o.say?.(`accounts: ${id} on ${name}: its last heartbeat still runs; this one passes`); return; }
       inFlight.add(at);
-      try { await one(port, name, id, chats, w, cheap, (p) => o.probes?.(key, [p]), live); } finally { inFlight.delete(at); }
+      try { await one(port, name, id, chats, w, cheap, (p) => o.probes?.(key, [p]), live, o.refused?.(key).find((r) => r.id === id)?.at); } finally { inFlight.delete(at); }
     }));
   };
 

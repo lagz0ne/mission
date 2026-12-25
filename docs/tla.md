@@ -15,6 +15,21 @@ Leaves out: other missions, live leads and worktrees; a second leg or file; the 
 
 Last run: 2801 states, 2801 steps, no rule broken; 2 planted bugs caught.
 
+## crew
+
+The places of a mission's doers (shared/crew.ts): a start writes its place before the daemon is asked, and a next start goes on with it. A start may be cut at any step, its request may come late or never, and the daemon may refuse it.
+
+- **neverMoreThanPlaces**: no more agents than places may write, while the file was never lost.
+- **eachHasItsPlace**: an agent that lives has its place, unless the lead gave that place back: none was started beside another start's.
+- **noneOnItsWayForgotten**: a request on its way has its place, so no other start takes it, unless the lead gave it back.
+- **noPlaceNoWrite**: an agent with no place writes nothing, but while the file is lost: then the doers go on.
+
+Bounds: 2 places and 3 creations in all; the file is lost once.
+
+Leaves out: the count of places after the file was lost (every doer there is goes on), worktrees, the move of a lead to another host, a doer of an older command (it only adds a place, while there is room), and a daemon that forgets a key it was given.
+
+Last run: 6412 states, 22206 steps, no rule broken; 4 planted bugs caught.
+
 ## doer-cap-parity
 
 The two cores give one answer on who may write: src/mission/doer-cap.ts (the command) and server/core/pair.ts (the plugin).

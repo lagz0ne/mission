@@ -13,6 +13,7 @@ import { capsule, createScope, operation } from "@tinkered/core";
 import { type Limit, pickAccount, planMoves, planResumes, turnLimits } from "../../src/mission/accounts.ts";
 import { cfg } from "../../src/mission/deps.ts";
 import { rotationOf } from "../../server/core/config.ts";
+import { accountMemory, memoryFile } from "../../server/account-memory.ts";
 import { keepAccounts } from "../../server/rotation.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/types.ts";
 
@@ -61,6 +62,12 @@ test("no rotation in the config: the lead runs where it did", async () => {
 test("the account with the most room, by its fullest window; the model stays", async () => {
   const usage = [used("claude", [56, at(1)], [54, at(90)]), used("claude-b", [10, at(2)], [70, at(50)]), used("claude-c", [30, at(3)])];
   expect(await picked(rot, usage)).toEqual({ provider: "claude-c/claude-opus-5-5", why: "" });
+});
+
+test("a new lead counts the weekly window of its own model, and no other model's", async () => {
+  const usage = [{ ...used("claude"), windows: [{ id: "weekly", usedPct: 10, resetsAt: at(50) }, { id: "weekly_model_opus", usedPct: 100, resetsAt: at(50) }] },
+    { ...used("claude-b"), windows: [{ id: "weekly", usedPct: 40, resetsAt: at(50) }, { id: "weekly_model_fable", usedPct: 100, resetsAt: at(50) }] }];
+  expect(await picked({ accounts: ["claude", "claude-b"], switchAt: 95 }, usage)).toEqual({ provider: "claude-b/claude-opus-5-5", why: "" });
 });
 
 test("an out account is skipped: a window at switchAt, or a sign-in the daemon refuses; one the daemon says nothing of comes after those with room", async () => {
@@ -245,6 +252,7 @@ const limitsOf = operation({
   depends: { turnLimits },
   run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input }),
 });
+const limitProbe = capsule({ label: "probe-limits", exports: { limitsOf } });
 test("usage limit: when Claude's limit text resets", async () => {
   const cases: [text: string, at: number, until: number][] = [
     // a session limit: the first such time after the error, in the zone it names
@@ -259,6 +267,18 @@ test("usage limit: when Claude's limit text resets", async () => {
     // the agent changed days after the weekly reset: that reset has passed, not next year's
     ["You've hit your weekly limit · resets Dec 21, 12am (UTC)", z("2026-12-24T10:00:00Z"), z("2026-12-21T00:00:00Z")],
     ["You've hit your weekly limit · resets Dec 28, 12am (UTC)", z("2027-01-03T10:00:00Z"), z("2026-12-28T00:00:00Z")],
+    // from a week before the new year the day is in the coming one, said without a year or with it; a year that is said is taken
+    ["You've hit your weekly limit · resets Jan 1, 12am (UTC)", z("2026-12-28T10:00:00Z"), z("2027-01-01T00:00:00Z")],
+    ["You've hit your weekly limit · resets Jan 1, 2027, 12am (UTC)", z("2026-12-28T10:00:00Z"), z("2027-01-01T00:00:00Z")],
+    ["You've hit your weekly limit · resets Jan 1, 2027, 5:30am (Asia/Saigon)", z("2027-01-02T10:00:00Z"), z("2026-12-31T22:30:00Z")],
+    ["You've hit your weekly limit · resets Dec 30, 2026, 5pm (UTC)", z("2027-12-27T00:00:00Z"), z("2026-12-30T17:00:00Z")],
+    // one of the week or of a model may be a day ahead with no day said; read a little after the reset, it has passed
+    ["You've hit your weekly limit · resets 3pm (UTC)", z("2026-12-16T07:00:00Z"), z("2026-12-16T15:00:00Z")],
+    ["You've hit your Opus limit · resets 3pm (UTC)", z("2026-12-16T16:00:00Z"), z("2026-12-17T15:00:00Z")],
+    ["You've hit your Opus limit · resets 3pm (UTC)", z("2026-12-16T15:02:00Z"), z("2026-12-16T15:00:00Z")],
+    ["Claude weekly usage limit reached · resets 3pm (UTC)", z("2026-12-16T16:00:00Z"), z("2026-12-17T15:00:00Z")],
+    // the limit's own name says of what it is, not a word on the week after it
+    ["You've hit your session limit · resets 3pm (UTC) · 80% of your weekly limit used", z("2026-12-16T16:00:00Z"), z("2026-12-16T15:00:00Z")],
     // the older text with an epoch; a limit with no reset: 5 h; a zone no one knows: UTC
     ["Claude AI usage limit reached|1766000000", NOW, 1766000000_000],
     ["You've hit your limit", NOW, NOW + 5 * 3_600_000],
@@ -267,11 +287,13 @@ test("usage limit: when Claude's limit text resets", async () => {
   const agents = cases.map(([text, at], i) => ({ ...lead(`a${i}`, `claude-${i}`, "idle"), lastError: text, updatedAt: new Date(at).toISOString() }));
   // not a limit, and no provider: nothing
   agents.push({ ...lead("x", "claude-x", "error"), lastError: "API Error: 529 overloaded", updatedAt: at(0) });
-  const p = capsule({ label: "probe-limits", exports: { limitsOf } })({});
+  const p = limitProbe({});
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
   const got = await live.run(p.limitsOf, { input: { agents, now: NOW } });
   await live.close();
   expect(got.map((l) => [l.id, new Date(l.until).toISOString()])).toEqual(cases.map(([, , until], i) => [`claude-${i}`, new Date(until).toISOString()]));
+  // each says its reset, but the one with no reset in it
+  expect(cases.filter((_, i) => !got[i]?.stated).map(([text]) => text)).toEqual(["You've hit your limit"]);
 });
 
 const hit = (id: string, provider: string, status: string, h = 0): PortAgent =>
@@ -338,6 +360,99 @@ test("usage limit: a lead that stopped on it goes on where it is once its accoun
   await live.close();
   expect(out.map((r) => `${r.id} ${r.account}`)).toEqual(["back claude"]);
   expect(out[0]?.text).toBe("Mission: account claude is back (its usage limit reset). Your last turn stopped on that limit: read your road and the ledger, check where you stopped, then go on with your work.");
+});
+
+const NO_LOGIN = "Claude Code can't use your Claude subscription, usually because your plan has ended (oauth_org_not_allowed)";
+const refusedAt = (id: string, provider: string, status = "error", h = 0, lastError = NO_LOGIN): PortAgent => ({ ...lead(id, provider, status), lastError, updatedAt: at(h), lastUserMessageAt: at(h - 0.01) });
+
+test("a refused login: the errors that say so, not a tool's 403, nor an answer that speaks of one; a clean turn there later takes it back", async () => {
+  const p = limitProbe({});
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const of = async (agents: PortAgent[]) => (await live.run(p.limitsOf, { input: { agents, now: NOW } })).map((l) => [l.id, l.why, l.refused]);
+  const yes = [NO_LOGIN, "Claude Code cannot use your Claude subscription", "Failed to authenticate. API Error: 401 OAuth access token is invalid.", "API Error: 403 Your account does not have access to Claude Code. Please run /login.", "OAuth token revoked · Please run /login", "Login expired · Please run /login", "Invalid API key · Fix external API key"];
+  for (const text of yes) expect([text, await of([refusedAt("a", "claude", "error", 0, text)])]).toEqual([text, [["claude", "login refused", NOW]]]);
+  for (const text of ["API Error: 529 overloaded", "The deploy tool answered: API Error: 403 on /v1/items", "MCP server x: 401 Unauthorized", "API Error: 403 {\"error\":\"forbidden\"}", "The last answer was: " + NO_LOGIN]) expect([text, await of([refusedAt("a", "claude", "error", 0, text)])]).toEqual([text, []]);
+  const later = (h: number, more: Partial<PortAgent> = {}): PortAgent => ({ ...lead("b", "claude", "idle"), lastUserMessageAt: at(h), updatedAt: at(h + 0.1), ...more });
+  expect(await of([refusedAt("a", "claude"), later(1)])).toEqual([]);
+  for (const b of [later(-1), later(1, { provider: "claude-b" }), later(1, { status: "running" }), later(1, { lastError: "x" })]) expect(await of([refusedAt("a", "claude"), b])).toHaveLength(1);
+  await live.close();
+});
+
+test("a refused login: the lead moves with that word and no time; with no other account it waits, and is never told to go on at a reset", async () => {
+  for (const other of [10, 99]) {
+    let clock = NOW;
+    const agents = [refusedAt("aaaaaaa-1", "claude")], said: string[] = [], told: string[] = [], waits: Record<string, number | "unknown">[] = [];
+    // its reading shows room all the while: a reading tells nothing of the login
+    const port = { agents: async () => structuredClone(agents), usage: async () => [used("claude", [5, ""]), used("claude-b", [other, ""])], send: async () => { told.push("go on"); return {}; },
+      switchProvider: async (_id: string, to: { provider: string }, text: string) => { told.push(to.provider + ": " + text); } } as unknown as PaseoPort;
+    const k = keepAccounts({ cfg: { ...base, rotation: { accounts: ["claude", "claude-b"], switchAt: 95 } }, ports: async () => ({ ports: [{ name: "box", port }], close: async () => {} }), say: (l) => said.push(l), now: () => clock, everyMs: 0, waits: (w) => { waits.push(w); } });
+    for (const h of [0, 0.1, 5.5, 30]) { clock = NOW + h * 3_600_000; await k.look(); }
+    k.close();
+    expect(said.filter((l) => l.includes("claude on box"))).toEqual(["accounts: claude on box: its login is refused: out until a turn works there again"]);
+    expect(said.some((l) => l.includes("limit"))).toBe(false);
+    if (other === 99) { expect([told, waits.at(-1)]).toEqual([[], { "p/m": "unknown" }]); continue; }
+    expect(told[0]).toStartWith("claude-b: Mission moved you from account claude (out: login refused) to claude-b.");
+  }
+});
+
+test("a refused login ends when a turn that came later was answered there, not when one was stopped; the agent that stands with the old error does not start it again", async () => {
+  let clock = NOW;
+  const said: string[] = [], old = refusedAt("aaaaaaa-1", "claude"), agents: PortAgent[] = [old], items: Record<string, { type: string; at: string }[]> = {};
+  const port = { agents: async () => structuredClone(agents), usage: async () => [used("claude", [5, ""]), used("claude-b", [99, ""])], timeline: async (id: string) => items[id] ?? [], send: async () => ({}), switchProvider: async () => {} } as unknown as PaseoPort;
+  const k = keepAccounts({ cfg: { ...base, rotation: { accounts: ["claude", "claude-b"], switchAt: 95 } }, ports: async () => ({ ports: [{ name: "box", port }], close: async () => {} }), say: (l) => said.push(l), now: () => clock, everyMs: 0 });
+  const word = () => said.filter((l) => l.includes("claude on box")).map((l) => (l.includes("works again") ? "works" : l.includes("refused") ? "refused" : l));
+  await k.look();
+  agents.push({ ...lead("bbbbbbb-1", "claude", "idle"), lastUserMessageAt: at(1), updatedAt: at(1.1) });
+  items["bbbbbbb-1"] = [{ type: "user_message", at: at(1) }];
+  clock = NOW + 2 * 3_600_000;
+  await k.look();
+  expect(word()).toEqual(["refused"]);
+  items["bbbbbbb-1"].push({ type: "assistant_message", at: at(1.05) });
+  await k.look();
+  expect(word()).toEqual(["refused", "works"]);
+  // somebody opened the old agent: its last change moves on, its turn does not
+  old.updatedAt = at(1.9);
+  await k.look();
+  expect(word()).toEqual(["refused", "works"]);
+  // a new turn, refused again
+  Object.assign(old, { lastUserMessageAt: at(1.95), updatedAt: at(1.96) });
+  await k.look();
+  k.close();
+  expect(word()).toEqual(["refused", "works", "refused"]);
+});
+
+test("a lead that waits on a refused login is said once by each controller, and told to go on once when a turn is answered there: over a restart, and again only after a new refusal", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "worked-")), file = join(dir, "memory.json");
+  try {
+    let clock = NOW, fails = 1;
+    const said: string[] = [], told: { id: string; text: string; messageId?: string }[] = [], one = refusedAt("aaaaaaa-1", "claude"), other: PortAgent = { ...lead("bbbbbbb-1", "claude", "idle"), lastUserMessageAt: at(-1), updatedAt: at(-0.9) };
+    const items: { type: string; at: string }[] = [];
+    const port = { agents: async () => structuredClone([one, other]), usage: async () => [used("claude", [5, ""]), used("claude-b", [99, ""])], timeline: async (id: string) => (id === other.id ? items : []), switchProvider: async () => { throw new Error("not to be moved"); },
+      send: async (id: string, text: string, o: { messageId?: string }) => { told.push({ id, text, messageId: o.messageId }); if (fails-- > 0) throw new Error("no answer"); return {}; } } as unknown as PaseoPort;
+    // each look by a controller that has only the file
+    const look = async (h: number) => { clock = NOW + h * 3_600_000; const k = keepAccounts({ cfg: { ...base, rotation: { accounts: ["claude", "claude-b"], switchAt: 95 } }, ports: async () => ({ ports: [{ name: "box", port }], close: async () => {} }), say: (l) => said.push(l), now: () => clock, everyMs: 0, memory: accountMemory(() => clock, memoryFile(file)) }); await k.look(); const again = k.look; return { again, close: k.close }; };
+    const first = await look(0);
+    await first.again(); first.close();
+    expect(said.filter((l) => l.includes("aaaaaaa"))).toEqual(["accounts: lead aaaaaaa (p/m) on box stays on claude: its login is refused, and no account it may go to has room: it waits, and is told to go on when that login works again"]);
+    (await look(6)).close();
+    expect(said.filter((l) => l.includes("aaaaaaa"))).toHaveLength(2);
+    expect(told).toEqual([]);
+    Object.assign(other, { lastUserMessageAt: at(7), updatedAt: at(7.1) }); items.push({ type: "assistant_message", at: at(7.05) });
+    // the first call fails: it is sent again ten minutes later, under the same id
+    for (const h of [7.2, 7.3, 7.5, 7.8, 9, 30]) (await look(h)).close();
+    expect(told.map((t) => t.id)).toEqual([one.id, one.id]);
+    expect(new Set(told.map((t) => t.messageId)).size).toBe(1);
+    expect(told[0]?.messageId).toHaveLength(64);
+    expect(told[0]?.text).toBe("Mission: account claude works again (its login was refused). Your last turn stopped on that: read your road and the ledger, check where you stopped, then go on with your work.");
+    // it went on, and is refused again: it waits, then is told once more
+    Object.assign(one, { lastUserMessageAt: at(31), updatedAt: at(31.1) });
+    (await look(31.2)).close();
+    expect(told).toHaveLength(2);
+    Object.assign(other, { lastUserMessageAt: at(32), updatedAt: at(32.1) }); items.push({ type: "assistant_message", at: at(32.05) });
+    for (const h of [32.2, 32.5, 33]) (await look(h)).close();
+    expect(told).toHaveLength(3);
+    expect(told[2]?.messageId).not.toBe(told[0]?.messageId);
+  } finally { rmSync(dir, { recursive: true }); }
 });
 
 test("usage limit: the keeper keeps what it saw by host id, so two hosts with one name do not share it", async () => {

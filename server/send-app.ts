@@ -11,6 +11,7 @@ import type { Config, Host, PaseoLink, PaseoPort } from "mission-core/types.ts";
 
 import type { Deps, Result } from "./core/cli.ts";
 import { disk } from "./disk.ts";
+import { leadInfo, leadTokensFile, tokenStore } from "./lead-tokens.ts";
 
 /** Each call to Paseo that fails comes out as the app's PaseoFail: the app says it as "Error: ...", as the core does. */
 function failing(p: PaseoPort): PaseoPort {
@@ -36,6 +37,9 @@ export async function runOnApp(argv: string[], deps: Deps, o: { tool: boolean; s
       append(path: string, text: string) { o.doer!.guard(); disk.append(path, text); },
       check: async () => { throw new Error("a remote doer cannot execute checks at home"); },
     } : {}),
+    // a doer's start reads it again under the lock: the mission can move to another host after the core's look
+    ...(argv[0] === "doer" ? { farLeadOf: (k: string) => { const l = tokenStore(leadTokensFile(deps.cfg.ledgerDir)).has((x) => x.mission === k); return l ? leadInfo(l) : null; } } : {}),
+    ...(deps.controllerVersion ? { controllerVersion: deps.controllerVersion } : {}),
     out: (t) => { said.out += t; deps.onOut?.(t); },
     say: (l) => { said.out += `${l}\n`; deps.onOut?.(`${l}\n`); },
     err: (t) => { said.err += t; deps.onErr?.(t); } }) });

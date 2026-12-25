@@ -202,6 +202,7 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
       const s = r.snapshot;
       return s ? { phase: String(s.phase), agentId: s.agentId ?? null, error: s.error ?? null, failedStage: s.failedStage ?? null, outcomeUnknown: s.outcomeUnknown === true } : null;
     }),
+    startsOnce: async () => { const f = c.getLastServerInfoMessage?.()?.features; return f?.creationLifecycle === true && f?.entityMetadata === true; },
     serverId: async () => c.getLastServerInfoMessage?.()?.serverId ?? null,
     updateAgent: (id, change) => as("Failed to update agent", async () => { await c.updateAgent(id, change); }),
     setAgentMetadata: async (id, metadata) => { await c.setAgentMetadata(id, metadata); },
@@ -356,7 +357,8 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     // the tail of an agent's timeline, each item's kind and time (idle compaction: when the model last answered)
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () =>
       ((await c.fetchAgentTimeline(id, { direction: "tail", limit, projection: "projected" })).entries ?? [])
-        .map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? "") }))),
+        .map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? ""),
+          ...(e.item?.type === "assistant_message" && /^\s*\[System Error\]/.test(String(e.item.text ?? "")) ? { error: true as const } : {}) }))),
     // a move to another harness keeps the lead's mode only where the target has it (src/mission/accounts.ts planMoves)
     providerModes: (providers) => as("Failed to list provider modes", async () => Object.fromEntries(await Promise.all(providers.map(async (p) => {
       const r: any = await c.listProviderModes(p).catch(() => null);

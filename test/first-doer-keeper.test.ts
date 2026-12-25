@@ -1,20 +1,29 @@
 // The controller starts the first doer the human asked for with its mission (mission/mediator-2 doer-reconcile, slice 2):
 // once, whatever is lost on the way, and it tells the lead once. No app and no browser take part.
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+
+import { type Opener, paseoLink } from "../cmds/link.ts";
 import { runCli } from "../server/core/cli.ts";
 import { loadConfig } from "../server/core/config.ts";
 import { launchStore } from "../server/core/launch-store.ts";
 import { flock } from "../server/core/lock.ts";
 import type { PaseoPort } from "../server/core/port.ts";
 import { portOn } from "../server/daemon-port.ts";
+import { disk } from "../server/disk.ts";
 import { keepFirstDoers } from "../server/first-doer.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { firstDoer } from "../shared/first-doer.ts";
 import { BeforeCreate, OldHost } from "../shared/home-launch.ts";
+import type { Limit } from "../src/mission/accounts.ts";
+import { hostOf } from "../src/mission/deps.ts";
+import { mission as missionApp } from "../src/mission/index.ts";
+import type { Host } from "../src/mission/types.ts";
 import { fakePort, type FakeState, loadState } from "./fake-paseo.ts";
 
 const roots: string[] = [];
@@ -34,17 +43,17 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
   const seen = new Set<string>(), creations: Record<string, any> = {}, said: string[] = [];
   const w = {
     dir, proj, ledgers, cfg, files, said, seen, creations, now: Date.parse("2026-12-24T09:00:00Z"), listed: true, down: "", opened: 0, version: 1 as number | undefined,
-    providers: ["claude", "codex"], full: "", over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
+    providers: ["claude", "codex"], full: "", scoped: "", models: [] as Limit[], over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
     port: (at: Place): PaseoPort => ({
       ...fakePort(files[at], w.now), serverId: async () => (at === "home" ? "srv-home" : "srv"), providers: async () => w.providers, providerBases: async () => ({}),
-      usage: async () => w.providers.map((id) => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct: id === w.full ? 100 : 10, resetsAt: "" }] })),
+      usage: async () => w.providers.map((id) => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct: id === w.full ? 100 : 10, resetsAt: "" }, ...(w.scoped ? [{ id: w.scoped, usedPct: 100, resetsAt: "" }] : [])] })),
       creation: async (key) => creations[key] ?? null,
       messageSeen: async (_, id) => seen.has(id),
       ...w.over[at],
     }),
     ports: async () => { w.opened++; return { listed: w.listed, close: async () => {}, ports: [
       { name: "home", id: "home", port: w.port("home") }, w.down ? { name: "srv", error: w.down } : { name: "srv", id: "srv", port: w.port("srv") }] }; },
-    keeper: (more: { everyMs?: number; launchMs?: number } = {}) => keepFirstDoers({ cfg: () => cfg, ports: w.ports, say: (l) => said.push(l), now: () => w.now, everyMs: 0, ...more }),
+    keeper: (more: { everyMs?: number; launchMs?: number } = {}) => keepFirstDoers({ cfg: () => cfg, ports: w.ports, models: (host) => (host === "home" ? w.models : []), say: (l) => said.push(l), now: () => w.now, everyMs: 0, ...more }),
     /** a look of a controller that has just started */
     look: () => w.keeper().look(),
     file: join(ledgers, "proj", ".one.first-doer"),
@@ -95,7 +104,7 @@ for (const place of BOTH) {
     await k.look();
     const [run] = w.runs(), s = await w.status(), id = s.doerId;
     expect(before).toMatchObject({ state: "pending", attempts: [{ agentId: run!.birth.agentId, serverId: place === "home" ? "srv-home" : "srv", workspaceId: boss.workspaceId, end: null }] });
-    expect(run!.birth).toEqual({ agentId: id, key: before.attempts[0].id, metadata: { mission: { key: KEY, project: "proj", slug: "one", role: "doer", by: boss.id, workspace: boss.workspaceId } } });
+    expect(run!.birth).toEqual({ agentId: id, key: before.attempts[0].id, metadata: { mission: { key: KEY, project: "proj", slug: "one", role: "doer", by: boss.id, workspace: boss.workspaceId, place: true } } });
     expect(run).toMatchObject({ workspace: boss.workspaceId, title: "d: proj/one", thinking: "high", ...(place === "home" ? { provider: "claude/opus", mode: "auto" } : { provider: "codex/gpt", mode: "auto-review" }),
       labels: { project: "proj", mission: "one", role: "doer", ...(place === "srv" ? { "paseo.parent-agent-id": LEAD } : {}) } });
     expect(run!.prompt).toStartWith("You are the doer.");
@@ -125,6 +134,41 @@ for (const place of BOTH) {
     expect([sent, w.runs().length, w.notes().length]).toEqual([1, 1, 1]);
   });
 }
+
+for (const place of BOTH)
+  test(`${place}: the place the controller writes for its doer is the one the command writes: the command keeps it, finds it and frees it`, async () => {
+    const w = await world(place), boss = lead(w, place), book = join(w.ledgers, "proj", ".one.crew");
+    const places = () => (existsSync(book) ? JSON.parse(readFileSync(book, "utf8")).places : []);
+    // a lead at home is known by its record in Paseo's home
+    if (place === "home") writeFileSync(join(w.dir, "ph", "agents", "w", boss.id + ".json"), JSON.stringify({ id: boss.id, labels: boss.labels, metadata: boss.metadata, createdAt: boss.createdAt, archivedAt: null }));
+    /** the mission command as this lead's mission tool calls it */
+    const command = async (argv: string[]): Promise<{ code: number; text: string }> => {
+      let text = "";
+      const said = (t: string): void => { text += t + "\n"; }, tokens = tokenStore(leadTokensFile(w.ledgers));
+      const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, farLeadOf: (k: string) => { const b = tokens.has((x) => x.mission === k); return b ? { agentId: b.agentId, serverId: b.serverId, name: b.name ?? b.serverId } : null; }, out: said, say: said, err: said }) });
+      const on = (x: Place): PaseoPort => ({ ...w.port(x), startsOnce: async () => true, cancelAgent: async () => {} }), port: PaseoPort = { ...on("home"), host: async () => on("srv") };
+      const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
+      const a = missionApp({ cfg: { ...w.cfg, cacheDir: join(w.dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
+      const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
+      try { return { code: Number(await live.run(a.main, { input: { argv, agentId: boss.id, taskActor: "", cwd: w.proj, tty: false, tool: true, ...(place === "srv" ? { remote: { mission: KEY, host: "srv", name: "srv" } } : {}) } })), text }; } finally { await live.close(); }
+    };
+    await w.look();
+    const [by] = places();
+    expect([places().length, by.agentId, by.state]).toEqual([1, (await w.status()).doerId, "live"]);
+    // the command looks at each place first; one that is written for another daemon it would give free here
+    const no = await command(["doer", "start", KEY, "more"]);
+    expect(no.code).not.toBe(0);
+    expect(no.text).toContain(by.agentId.slice(0, 7));
+    expect(places()).toEqual([by]);
+    expect(await command(["doer", "stop", KEY, "done"])).toMatchObject({ code: 0 });
+    expect(places()).toEqual([]);
+    expect((await command(["doer", "start", KEY, "more"])).code).toBe(0);
+    const [own] = places();
+    expect(own.agentId).not.toBe(by.agentId);
+    const of = (p: any) => [p.serverId, p.dir, p.branch, p.state, p.how];
+    expect(of(own)).toEqual(of(by));
+    expect(own.serverId).toBe(place === "home" ? "" : "srv");
+  });
 
 test("a reply lost after the daemon made the doer is confirmed from the listing in the same look", async () => {
   const w = await world(), real = w.port("home").run;
@@ -181,6 +225,12 @@ test("what cannot start is blocked with its reason and no doer; it waits for the
     ["permission_refused", ["--doer-mode", "acceptEdits"], (w) => { w.cfg.doerModes = ["auto"]; }],
     ["account_out", ["--doer-model", "gone/model"], () => {}],
     ["account_out", [], (w) => { w.full = "claude"; }],
+    // its model is at its limit there, by the weekly window or by the controller's memory
+    ["account_out", ["--doer-model", "claude/claude-fable-5-2"], (w) => { w.scoped = "weekly_model_fable"; }],
+    // which model it will be is not known: any full window of a model counts, and one of a family we do not know for all
+    ["account_out", ["--doer-model", "claude"], (w) => { w.scoped = "weekly_model_opus"; }],
+    ["account_out", ["--doer-model", "claude/claude-opus-5-6"], (w) => { w.scoped = "weekly_model_omelette"; }],
+    ["account_out", ["--doer-model", "claude/claude-fable-5-2"], (w) => { w.models = [{ id: "claude", model: "fable", until: w.now + 3_600_000 }]; }],
     ["place_unsupported", [], (w) => { w.over.home = { run: async () => { throw new OldHost("this host's Paseo cannot start a doer once"); } }; }],
     ["launch_refused", [], (w) => { w.over.home = { run: async () => { throw new BeforeCreate("no such workspace"); } }; }],
     // the daemon's own final word that it made none
@@ -762,4 +812,14 @@ test("the daemon port sends the doer's own id, key and tag, refuses an old host 
   features.entityMetadata = false;
   await expect(P.run(run)).rejects.toBeInstanceOf(OldHost);
   expect(asked).toEqual([]);
+});
+
+test("a limit of another model, or on another account or host, does not hold the first doer back", async () => {
+  for (const [scoped, model] of [["weekly_model_fable", { id: "claude", model: "fable" }], ["", { id: "codex", model: "opus" }]] as const) {
+    const w = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] });
+    w.scoped = scoped;
+    w.models = [{ ...model, until: w.now + 3_600_000 }];
+    await w.look();
+    expect([scoped, (await w.status()).state, w.runs().length]).toEqual([scoped, "confirmed", 1]);
+  }
 });
