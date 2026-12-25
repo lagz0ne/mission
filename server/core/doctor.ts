@@ -1,5 +1,5 @@
 // doctor [--fix]: each mission has one lead and one workspace; a conflict names the thing to use.
-import { lineFor, MAX_DOERS } from "../../shared/doer-slots.ts";
+import { doerSince, lineFor, MAX_DOERS } from "../../shared/doer-slots.ts";
 import { type Ctx, type Mission, die, split } from "./ctx.ts";
 import { tsvRead } from "./jq.ts";
 import { keyOf, lsRows, nameOf, short } from "./lead-cmds.ts";
@@ -98,7 +98,7 @@ export function doerRows(o: { agents: readonly PortAgent[]; known: Readonly<Reco
     if (state === undefined || state === "known" || state === "far") continue;
     if (state === "no record") { rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: who.ts finds no record of it in the Paseo homes here`, use: "check paseoHome in the mission config" }); continue; }
     const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record" && o.known[b.id] !== "far")
-      .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+      .sort((x, y) => (Date.parse(doerSince(x)) || 0) - (Date.parse(doerSince(y)) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
     const i = all.findIndex((b) => b.id === a.id), pid = l["paseo.parent-agent-id"] ?? "";
     const why = pid === "" ? "no parent" : `its parent ${pid.slice(0, 7)} is not the tagged lead of ${k}`;
     const handoff = `docs/handoff/${l.mission}.md`;

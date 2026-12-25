@@ -1,12 +1,12 @@
 import { doersIn } from "../../shared/crew.ts";
-import { managementRefusal, PLACE_FLAGS, PLACE_USE } from "../../shared/doer-slots.ts";
+import { ADOPT_USE, managementRefusal, PLACE_FLAGS, PLACE_USE } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); up to MAX_DOERS, each further one with its flag (--second to --fifth). stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
 // role retired) and archives it. set changes its model, effort or mode. answer allows or denies its open permission
 // prompt (roles.md: the lead answers routine prompts; a mode change is the human's). Each writes one decided: line.
-// A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. start and
-// stop run there: src/mission/doer-cmds.ts has them, and set and answer as here.
+// A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. start, stop, adopt
+// and close run there: src/mission/doer-cmds.ts has them, and set and answer as here.
 import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { leadReviewsTool } from "../../shared/provider-mode.ts";
 import { canon } from "./claims.ts";
@@ -20,8 +20,8 @@ import { lock, short } from "./lead-cmds.ts";
 import type { PortAgent } from "./port.ts";
 import { gate, whoIs } from "./who.ts";
 
-export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | " + STATUS_USE + " | " + MOVES_USE + " | " + CAPABILITIES_USE;
-const FLAGS: Record<string, string[]> = { start: ["--model", "--effort", "--mode", ...PLACE_FLAGS, "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
+export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | " + ADOPT_USE + " | " + STATUS_USE + " | " + MOVES_USE + " | " + CAPABILITIES_USE;
+const FLAGS: Record<string, string[]> = { start: ["--model", "--effort", "--mode", ...PLACE_FLAGS, "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"], adopt: ["--id", ...PLACE_FLAGS], close: ["--id"] };
 
 /** The words of a doer command: its sub command, the mission, its one text (the brief of start, the why of stop, the
  *  verdict of answer), the next (the why of answer) and its flags. */
@@ -140,7 +140,7 @@ export async function cmdDoer(c: Ctx, a: string[]): Promise<void | number> {
   const why = f.why ?? (sub === "stop" && text !== "" ? text : "by the lead");
   if (f.mode !== undefined) { const says = capSays(f.mode, cap, key); if (says !== "") die(says); }
   // one code starts and stops a doer, for the tools as for the command line: its place (shared/crew.ts) has one history
-  if (sub === "start" || sub === "stop") return c.app ? c.app(["doer", ...a]) : die("this program cannot start or stop a doer: use the mission command");
+  if (["start", "stop", "adopt", "close"].includes(sub)) return c.app ? c.app(["doer", ...a]) : die(`this program cannot ${sub} a doer: use the mission command`);
   if (sub === "answer") return doerAnswer(c, m, text, more, f);
   return doerSet(c, m, f, why);
 }

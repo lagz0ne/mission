@@ -3,7 +3,7 @@
 // and the key the daemon keeps that one creation by. So a second start, a lost reply or a crash goes on with the same place and
 // makes no second agent. No file: a mission from before it, and the rules of that time hold.
 import type { Creation, LaunchStore } from "./home-launch.ts";
-import { MAX_DOERS, uniqueDoers } from "./doer-slots.ts";
+import { bornAs, doerSince, MAX_DOERS, uniqueDoers } from "./doer-slots.ts";
 import { noneMade } from "./home-launch.ts";
 
 /** taken: nothing is made yet. making: its worktree may be there. placed: its worktree is there. starting: its agent may be
@@ -18,9 +18,6 @@ export type Places = readonly Place[];
 export const PLACED = { place: true } as const;
 /** An agent as a daemon lists it. */
 export interface Listed { id: string; workspaceId: string | null; createdAt: string; labels?: Record<string, string>; metadata?: Record<string, unknown> }
-export const bornAs = (a: Listed): Record<string, unknown> => { const t = a.metadata?.mission; return t !== null && typeof t === "object" ? t as Record<string, unknown> : {}; };
-/** When an agent became a doer: its birth, or its adoption (the tag's since). The places are in this order. */
-export const doerSince = (a: Listed): string => { const s = bornAs(a).since; return typeof s === "string" && Number.isFinite(Date.parse(s)) ? s : a.createdAt; };
 const byAge = (x: Listed, y: Listed): number => (Date.parse(doerSince(x)) || 0) - (Date.parse(doerSince(y)) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
 /** The doers of a mission by their labels, the oldest first. */
 export const doersIn = <A extends Listed>(all: readonly A[], key: string): A[] => uniqueDoers(all.filter((a) => labelled(a, "doer", key) && (bornAs(a).key ?? key) === key)).sort(byAge);

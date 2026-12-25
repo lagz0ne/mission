@@ -2,8 +2,8 @@
 // daemon (server/crew-see.ts) and writes what it saw to one file beside the ledger, .<slug>.strays, changed only under the
 // mission lock. mission status and mission road read that file and the places (shared/crew.ts), so they wait for no daemon.
 // Nothing here stops an agent: the lead adopts a stray or closes it.
-import { bornAs, crewBook, doersIn, holders, type Listed, older, type Places } from "./crew.ts";
-import { MAX_DOERS } from "./doer-slots.ts";
+import { crewBook, doersIn, holders, type Listed, older, type Places } from "./crew.ts";
+import { bornAs, MAX_DOERS } from "./doer-slots.ts";
 import type { LaunchStore } from "./home-launch.ts";
 
 /** The label Paseo gives an agent that another one started. */
@@ -60,6 +60,13 @@ export function sightOf(rows: readonly Row[], held: ReadonlyMap<string, Held>, b
     else if (a.status !== "closed" || before.has(a.id)) to.strays.push({ row: a, by: parentOf(a) });
   }
   return out;
+}
+
+/** What one agent is to a mission, for the lead's word on it: a doer, with no place yet, a chat for the human, or nothing of this
+ *  mission. It counts as if it works now, so also one at rest can be judged. known: the strays the controller saw. */
+export function judged(all: readonly Omit<Row, "host">[], key: string, held: Held, id: string, known: readonly string[]): "doer" | "stray" | "chat" | "other" {
+  const rows = all.map((a) => ({ ...a, host: "", ...(a.id === id ? { status: "idle" } : {}) })), s = sightOf(rows, new Map([[key, held]]), new Map(known.map((i) => [i, key]))).get(key);
+  return s?.doers.some((a) => a.id === id) ? "doer" : s?.strays.some((x) => x.row.id === id) ? "stray" : s?.chats.some((a) => a.id === id) ? "chat" : "other";
 }
 
 /** told: the lead heard of it. end: the lead closed it while its host did not answer; the controller does it when it does. */
@@ -119,7 +126,7 @@ const verbs = (key: string, id: string): string => `adopt it: mission doer adopt
 /** The one message to the lead on strays it did not hear of. */
 export function strayNotice(key: string, x: Seen, ids: readonly string[]): string {
   const all = x.strays.filter((s) => ids.includes(s.id)), one = all.length === 1;
-  return `${one ? "An agent works" : `${all.length} agents work`} for ${key} without a place: ${all.map((s) => named(x, s)).join("; ")}. Each agent of a mission needs a place that Mission gave it. For ${one ? "it" : "each"}, ${verbs(key, one ? id7(all[0]!.id) : "<id>")}. You hear of ${one ? "it" : "them"} once; mission status ${key} shows ${one ? "it" : "them"} until then`;
+  return `${one ? "An agent works" : `${all.length} agents work`} for ${key} without a place: ${all.slice(0, MOST).map((s) => named(x, s)).join("; ")}${all.length > MOST ? ` and ${all.length - MOST} more` : ""}. Each agent of a mission needs a place that Mission gave it. For ${one ? "it" : "each"}, ${verbs(key, one ? id7(all[0]!.id) : "<id>")}. You hear of ${one ? "it" : "them"} once; mission status ${key} shows ${one ? "it" : "them"} until then`;
 }
 
 /** crewLines of a mission as its two files say now: for status and road, in both cores. */
