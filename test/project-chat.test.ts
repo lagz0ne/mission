@@ -99,7 +99,8 @@ for (const core of [true, false]) {
       expect(prompt).toContain("verified result");
       expect(prompt).not.toContain("welcome or update");
       expect(prompt).not.toContain("report to the human has 5 parts");
-      expect(prompt.length).toBeLessThan(2450);
+      expect(prompt).toContain("Do not ask again what a lead has pinned (mission pin p/<slug>): name the mission. What the human took off stays off.");
+      expect(prompt.length).toBeLessThan(2600);
       if (resumed) {
         expect(prompt).toContain("Resume");
         expect(prompt.indexOf("mission board p")).toBeLessThan(prompt.indexOf(page));

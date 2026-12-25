@@ -41,7 +41,7 @@ describe("the rules of a mission name one doer", () => {
       // round 3 (the human 12-21 13:15, from Claude Code Projects): the five-part brief, corrections on the page, reports only on ship or block
       expect(core).toContain("\nBrief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n");
       expect(core).toContain("\nWrite each correction from the human on the page too, so a later doer starts with it.\n");
-      expect(core).toContain("\nReport to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n");
+      expect(core).toContain("\nReport only when a leg ships, a thing is blocked or the human must decide. Outside the block say only what is new since the last report: what shipped, what broke, what changed. Nothing new: only the end line.\n");
       expect(core).not.toContain("Batch routine news into one report per turn.");
       expect(core).toContain("\nOn resume read the Doer: line and mission ledger gamma/busy. Treat past workflow choices as history. Match the doer id to a live agent before you brief it.\n");
       expect(core).toContain("\nEnsure verified work ships. On retirement stop each live doer, then log each open stream the stops did not log.\n");

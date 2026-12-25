@@ -14,8 +14,9 @@ import { fakePort } from "../fake-paseo.ts";
 import type { Ran } from "../golden-run.ts";
 import { ROOT, STATE, worldConfig } from "../world.ts";
 
-/** opts.tty: the terminal as cmds/mission.ts gives it (false: no terminal and no MISSION_HUMAN); left out, none is given. */
-export async function runApp(st: Step, now: number, opts: { tty?: boolean } = {}): Promise<Ran> {
+/** opts.tty: the terminal as cmds/mission.ts gives it (false: no terminal and no MISSION_HUMAN); left out, none is given.
+ *  opts.far: the mission of the token that a call from another host came with; doer: the call is a doer's there. */
+export async function runApp(st: Step, now: number, opts: { tty?: boolean; far?: { mission: string; doer?: boolean } } = {}): Promise<Ran> {
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
   const port: PaseoPort = fakePort(STATE, now);
@@ -29,7 +30,7 @@ export async function runApp(st: Step, now: number, opts: { tty?: boolean } = {}
   const live = await createScope({ clock: makeTestClock({ now }), capsules: [exits({ file: process.env.TINKER_EXITS }), app], presets: [preset(ids, () => ({ next: step }))] }).ready;
   // tool: a step runs as the plugin's mission tool runs it (server/send-app.ts), as the bash CLI had no shell gate; the
   // gate of an agent's shell has its own test (test/tinker/levels.test.ts)
-  const code = await live.run(app.main, { input: { argv: st.argv, agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", cwd: st.cwd ?? ROOT, tool: true, ...(opts.tty !== undefined ? { tty: opts.tty } : {}) } });
+  const code = await live.run(app.main, { input: { argv: st.argv, agentId: st.agent ?? "", taskActor: st.env?.TASK_ACTOR ?? "", cwd: st.cwd ?? ROOT, tool: true, ...(opts.tty !== undefined ? { tty: opts.tty } : {}), ...(opts.far ? { remote: { mission: opts.far.mission, host: "far", name: "far" }, ...(opts.far.doer ? { farDoer: true } : {}) } : {}) } });
   await live.close();
   return { stdout: said.out, stderr: said.err, code };
 }

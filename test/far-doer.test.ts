@@ -64,7 +64,7 @@ test("far: a doer writes and reads its mission through its lead's token, as itse
   const words: string[][] = [
     ["leg", "proj/perf", "build", "now", "the build"], ["open", "proj/perf", "s1", "the work", "--check", "false"],
     ["log", "proj/perf", "s1", "started next: x"], ["close", "proj/perf", "s1", "done"], ["note", "proj/perf", "build", "found: x"],
-    ["ledger", "proj/perf"], ["road", "proj/perf"], ["rules", "proj/perf"],
+    ["ledger", "proj/perf"], ["road", "proj/perf"], ["rules", "proj/perf"], ["pin", "proj/perf"],
   ];
   for (const w of words) {
     ran.length = 0;
@@ -77,7 +77,7 @@ test("far: a doer writes and reads its mission through its lead's token, as itse
 
 test("far: a doer does not send, term or terms; nothing runs", async () => {
   ran.length = 0;
-  for (const w of [["send", "proj/other", "hi"], ["term", "proj/perf", "x", "--", "ls"], ["terms"]]) {
+  for (const w of [["send", "proj/other", "hi"], ["term", "proj/perf", "x", "--", "ls"], ["terms"], ["pin", "proj/perf", "a", "x"], ["unpin", "proj/perf", "a"]]) {
     const r = await shim(w, { PASEO_AGENT_ID: "doer-perf" });
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("a doer does not");

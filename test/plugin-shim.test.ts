@@ -48,6 +48,11 @@ test("lead PATH uses the socket, preserves both streams and exit code, then clea
     expect(calls[1]).toMatchObject({ tool: "mission_log", input: { text: "two words" } });
     await run(["ledger", "ops/test"], "");
     expect(calls[2]).toMatchObject({ tool: "mission_ledger" });
+    // the list of the pins is a read, a pin is not
+    await run(["pin", "ops/test"], "", "1");
+    expect(calls[3]).toMatchObject({ tool: "mission_pin", input: { mission: "ops/test" } });
+    expect((await run(["pin", "ops/test", "a", "x"], "lead", "1")).exit).toBe(1);
+    expect(calls.length).toBe(4);
     expect(shim.workspace("ws")).toBe(dir);
     expect(shim.workspace("elsewhere")).toBeUndefined();
     await shim.open("another", "ws");

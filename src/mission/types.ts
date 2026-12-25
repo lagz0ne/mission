@@ -102,6 +102,11 @@ export interface Host {
   controllerVersion?(): number | undefined | Promise<number | undefined>;
   /** the text of a file, or null when it cannot be read */
   read(path: string, strict?: boolean): string | null;
+  /** the start of a regular file, or of the input (/dev/stdin), at most max bytes; more: it goes on; bytes: the size it
+   *  says it has, or what was read. null when it is neither, or cannot be read. A pipe or a device never holds it up */
+  readUpTo(path: string, max: number): { text: string; bytes: number; more: boolean } | null;
+  /** takes a file away; none there is no fault */
+  unlink(path: string): void;
   /** the size of a file in bytes, or -1 when there is none */
   size(path: string): number;
   /** the time of the last change, in ms, or null */

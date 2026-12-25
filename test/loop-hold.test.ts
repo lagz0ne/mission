@@ -4,15 +4,15 @@
 // This file has a world of its own (a temp dir), so it never waits on the fixed world of the golden tests.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type Config, loadConfig } from "../server/core/config.ts";
-import { stopHook } from "../server/core/hooks.ts";
+import { roadNudge, sessionStartHook, stopHook } from "../server/core/hooks.ts";
 import { holdSays } from "./hook-cases.ts";
 
 const ROOT = mkdtempSync(join(tmpdir(), "loop-hold-")), HOME = join(ROOT, "home"), LIVE = join(HOME, ".paseo"), OWN = join(ROOT, "own");
-const NOW = Date.parse("2026-12-21T09:00:00Z"), ROAD = "mission road\n· road · 12-21 09:00 UTC\n  a leg\n";
+const NOW = Date.parse("2026-12-21T09:00:00Z"), ROAD = "mission road\n<key> · road · 12-21 09:00 UTC\n  a leg\n  ◎  end    Done when\n";
 const HOLD_LOG = join(HOME, ".cache", "lead-budget", "loop-hold.log"), NUDGE_LOG = join(HOME, ".cache", "lead-budget", "road-nudge.log");
 const put = (f: string, text: string): void => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
 put(join(ROOT, "config.json"), JSON.stringify({ projects: { alpha: join(ROOT, "proj", "alpha") }, ledgerDir: join(ROOT, "ledgers") }));
@@ -23,10 +23,13 @@ afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
 
 type LegLine = [leg: string, state: string, waits?: string];
 let n = 0;
+/** the mission of each agent here, for the header of its road: a text says <key> for it */
+const keys = new Map<string, string>(), keyed = (id: string, last: string | undefined): string | undefined => last?.replaceAll("<key>", keys.get(id) ?? "");
 /** an agent as Paseo keeps it on disk; gives its id */
 const agent = (labels: Record<string, string>, lastStatus = "idle", home = LIVE, more: Record<string, unknown> = {}): string => {
   const id = `${String(++n).padStart(8, "0")}-0000-4000-8000-000000000000`;
   put(join(home, "agents", "d1", id + ".json"), JSON.stringify({ id, labels, lastStatus, ...more }));
+  keys.set(id, `${labels.project}/${labels.mission}`);
   return id;
 };
 /** a mission with a road, and its lead; gives the id of the lead */
@@ -38,7 +41,7 @@ const mission = (slug: string, road: LegLine[], home = LIVE): string => {
 const worker = (slug: string, lastStatus = "running", home = LIVE, more: Record<string, unknown> = {}): string =>
   agent({ project: "alpha", mission: slug, role: "worker", leg: "a", stream: "a.1" }, lastStatus, home, more);
 const event = (last: string | undefined, more: Record<string, unknown> = {}): string => JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: last, ...more });
-const stop = (lead: string, last: string | undefined, more: Record<string, unknown> = {}, homes?: string[]): string => stopHook(cfg, lead, event(last, more), () => NOW, homes ? { homes } : {});
+const stop = (lead: string, last: string | undefined, more: Record<string, unknown> = {}, homes?: string[], now = NOW): string => stopHook(cfg, lead, event(keyed(lead, last), more), () => now, homes ? { homes } : {});
 /** the reason of a block; "" when the turn may end */
 const why = (out: string): string => { if (out === "") return ""; const j = JSON.parse(out); expect(j.decision).toBe("block"); return j.reason; };
 const says = (slug: string, legs: string): string => holdSays("alpha/" + slug, legs);
@@ -47,7 +50,7 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
   test("a leg is next, no worker runs: each end of a turn gets one go on", () => {
     const lead = mission("ready", [["a", "done"], ["b", "next"]]);
     // the words, once in full: the other tests take them from holdSays
-    expect(why(stop(lead, "I fixed the test."))).toBe('Go on. Ready on your road: b. No doer of alpha/ready runs. Review returned work or assign the next build to a registered Mission doer. If no doer is available or dispatch fails, record the blocker and ask for access. Never implement it yourself or substitute a session subagent. A turn ends only when nothing can move: a leg is ask (WAITING: human - <question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). A leg that waits on another leg: mission leg alpha/ready <leg> next "<what>" --waits <leg>.');
+    expect(why(stop(lead, "I fixed the test."))).toBe('Go on. Ready on your road: b. No doer of alpha/ready runs. Review returned work or assign the next build to a registered Mission doer. If no doer is available or dispatch fails, record the blocker and ask for access. Never implement it yourself or substitute a session subagent. A turn ends only when nothing can move: a leg is ask (WAITING: human - <the pin of the question, or its ask leg when no pin stands, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). A leg that waits on another leg: mission leg alpha/ready <leg> next "<what>" --waits <leg>.');
     for (const last of ["I fixed the test. Next I run the build.", ROAD + "WAITING: human - retire", ROAD + "WAITING: human - which one? my pick: A", "WAITING: human - with no road", "", undefined])
       expect({ last, why: why(stop(lead, last)) }).toEqual({ last, why: says("ready", "b") });
   });
@@ -63,7 +66,7 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
     // the same ready road, with no such word: held
     expect(why(stop(lead, ROAD + "WAITING: human - which one? my pick: A"))).toBe(says("trust", "c, b"));
     // past the hold, the road nudge still speaks: a report with no road, an ask that the end line hides
-    expect(why(stop(lead, "WAITING: jobs - with no road"))).toContain("Your report to the human has no road. Run: mission road alpha/trust.");
+    expect(why(stop(agent({ project: "alpha", mission: "trust", role: "lead" }), "WAITING: jobs - with no road"))).toContain("Your report to the human has no road. Run: mission road alpha/trust.");
     const asks = mission("trust-asks", [["q", "ask"], ["a", "next"]]);
     expect(why(stop(asks, ROAD + "WAITING: workers - one runs"))).toContain("Legs on your road wait on the human: q. Your end line says WAITING: workers");
     expect(why(stop(asks, ROAD + "WAITING: jobs - the build runs"))).toContain("Legs on your road wait on the human: q. Your end line says WAITING: jobs");
@@ -191,7 +194,7 @@ describe("review: what the cross-review found in the hold", () => {
   test("review 6: a worker record that says running in the home of a daemon that stopped is no running worker", () => {
     const lead = mission("rv-dead", [["a", "now"]]), last = ROAD + "The worker of a runs.";
     worker("rv-dead", "running", OWN);
-    const ask = (live: (home: string) => boolean): string => stopHook(cfg, lead, event(last), () => NOW, { homes: [LIVE, OWN], live });
+    const ask = (live: (home: string) => boolean): string => stopHook(cfg, lead, event(keyed(lead, last)), () => NOW, { homes: [LIVE, OWN], live });
     expect(ask(() => true)).toBe("");
     expect(why(ask((home) => home !== OWN))).toBe(says("rv-dead", "a"));
     // the home of the lead itself is read for its record, whatever is said of its daemon
@@ -202,7 +205,7 @@ describe("review: what the cross-review found in the hold", () => {
   });
   test("review 6: the hook bin asks each home for its daemon (paseo.pid): a daemon that stopped, or a home that never had one, gives no worker", () => {
     const BIN = join(import.meta.dir, "..", "bin", "mission-hook");
-    const run = (id: string, last: string) => spawnSync(BIN, ["stop"], { input: event(last), encoding: "utf8", cwd: ROOT,
+    const run = (id: string, last: string) => spawnSync(BIN, ["stop"], { input: event(keyed(id, last)), encoding: "utf8", cwd: ROOT,
       env: { PATH: process.env.PATH ?? "", HOME, MISSION_CONFIG: join(ROOT, "config.json"), MISSION_SOCKET: "off", MISSION_DAEMON_HOME: OWN, PASEO_AGENT_ID: id } });
     const lead = mission("rv-bin", [["a", "now"]]), last = ROAD + "The worker of a runs.", pidFile = join(OWN, "paseo.pid"), before = readFileSync(pidFile, "utf8");
     worker("rv-bin", "running", OWN);
@@ -234,18 +237,185 @@ describe("review: what the cross-review found in the hold", () => {
   });
 });
 
+// "Nothing new: only the end line" (the human's rules on pins, 12-25): a report with no road passes while the road this
+// chat showed last is still true. What a chat showed last is one small file for each lead, written at the end of a turn.
+describe("a WAITING turn with no road passes only when no leg changed since the last road this chat showed", () => {
+  const S1 = { session_id: "s1" }, QUIET = "WAITING: human - the pin q, my pick: A", noRoad = (slug: string): string => `Your report to the human has no road. Run: mission road alpha/${slug}.`;
+  const add = (slug: string, ...more: Record<string, unknown>[]): void => { const f = join(ROOT, "ledgers", "alpha", slug + ".jsonl"); writeFileSync(f, readFileSync(f, "utf8") + more.map((l) => JSON.stringify({ t: "2026-12-21T09:01:00Z", by: "human", ...l }) + "\n").join("")); };
+  /** the road as mission road prints it at a time (minutes after NOW), and a stop at that time */
+  const iso = (min: number): string => new Date(NOW + min * 60_000).toISOString(), road = (min: number, key = "<key>"): string => `${key} · road · ${iso(min).slice(5, 16).replace("T", " ")} UTC\n██░  1 of 3 legs done\n\n  ?  q  ◀ waits on you\n  ◎  end    Done when, in docs/x.md\n`;
+  const at = (min: number, lead: string, last: string, more: Record<string, unknown> = S1): string => stop(lead, last, more, undefined, NOW + min * 60_000);
+  const asks = (slug: string): string => mission(slug, [["q", "ask"], ["a", "next", "q"]]);
+
+  test("nothing shown yet: asked for the road; shown and nothing changed: the end line alone passes, again and again", () => {
+    const lead = asks("quiet");
+    expect(why(stop(lead, QUIET, S1))).toStartWith(noRoad("quiet"));
+    expect(stop(lead, ROAD + QUIET, S1)).toBe("");
+    for (let i = 0; i < 3; i++) expect(stop(lead, QUIET, S1)).toBe("");
+    // another lead of the mission showed nothing in its chat
+    expect(why(stop(agent({ project: "alpha", mission: "quiet", role: "lead" }), QUIET, S1))).toStartWith(noRoad("quiet"));
+  });
+  test("a leg changed: its state, its text, a new leg, a new ask, an ask answered: the road is asked for, and once shown it is quiet again", () => {
+    const lead = asks("moves");
+    expect(stop(lead, ROAD + QUIET, S1)).toBe("");
+    const moves: [string, Record<string, unknown>[]][] = [
+      ["its state", [{ kind: "leg", leg: "a", state: "done", text: "what a" }]],
+      ["its text", [{ kind: "leg", leg: "q", state: "ask", text: "another question" }]],
+      ["a new leg", [{ kind: "leg", leg: "b", state: "next", text: "b", waits: "q" }]],
+      ["a new ask", [{ kind: "leg", leg: "r", state: "ask", text: "r?" }]],
+      ["an ask answered", [{ kind: "note", leg: "q", text: "human: A" }]],
+      ["what a leg waits on", [{ kind: "leg", leg: "b", state: "next", text: "b", waits: "r" }]],
+      ["its place on the road", [{ kind: "leg", leg: "r", state: "ask", text: "r?", after: "q" }]],
+      ["the leg it is under", [{ kind: "leg", leg: "b", state: "next", text: "b", under: "a" }]],
+      ["asked again with the same words", [{ kind: "leg", leg: "r", state: "next", text: "r?", waits: "q" }, { kind: "leg", leg: "r", state: "ask", text: "r?" }]],
+    ];
+    let min = 0;
+    for (const [what, lines] of moves) {
+      min += 2;
+      add("moves", ...lines.map((l) => ({ ...l, t: iso(min) })));
+      expect({ what, why: why(at(min, lead, QUIET)).slice(0, noRoad("moves").length) }).toEqual({ what, why: noRoad("moves") });
+      expect({ what, out: at(min + 1, lead, road(min + 1) + QUIET) }).toEqual({ what, out: "" });
+      expect({ what, out: at(min + 1, lead, QUIET) }).toEqual({ what, out: "" });
+    }
+    // no leg changed: a stream, a note of the lead, a pin, the same leg line again
+    add("moves", { kind: "open", stream: "q.1", text: "x" }, { kind: "note", leg: "q", text: "found: x" }, { kind: "pin", pin: "q", text: "Which?", ask: "q" }, { kind: "leg", leg: "b", state: "next", text: "" });
+    expect(at(min + 2, lead, QUIET)).toBe("");
+  });
+  test("a leg that changed after the road was printed, or in the same minute, was not shown: the next quiet turn is asked for the road", () => {
+    // a doer's line comes between the print and the stop
+    const lead = asks("late");
+    add("late", { kind: "leg", leg: "a", state: "now", text: "ready for check abc1234", waits: "q", t: iso(2) });
+    expect(at(3, lead, road(1) + QUIET)).toBe("");
+    expect(why(at(4, lead, QUIET))).toStartWith(noRoad("late"));
+    // the same minute: the header has no seconds, so it is not known
+    expect(at(4, lead, road(2) + QUIET)).toBe("");
+    expect(why(at(4, lead, QUIET))).toStartWith(noRoad("late"));
+    expect(at(5, lead, road(3) + QUIET)).toBe("");
+    expect(at(5, lead, QUIET)).toBe("");
+    // an old print again after a change takes the record away; the human's answer counts too
+    add("late", { kind: "note", leg: "q", text: "human: A", t: iso(6) });
+    expect(at(7, lead, road(3) + QUIET)).toBe("");
+    expect(why(at(7, lead, QUIET))).toStartWith(noRoad("late"));
+    // a line with a time that does not read, or that lies ahead, is never older than the print
+    for (const t of ["", iso(60)]) {
+      const odd = asks("late-odd");
+      add("late-odd", { kind: "leg", leg: "z", state: "done", text: "z", t });
+      expect(at(8, odd, road(8) + QUIET)).toBe("");
+      expect(why(at(8, odd, QUIET))).toStartWith(noRoad("late-odd"));
+    }
+  });
+  test("the header has no year: a road of last December counts in January; a time ahead of the clock, or no time at all, does not", () => {
+    const lead = asks("year"), jan = Date.parse("2027-01-01T00:05:00Z"), then = (last: string, now = jan): string => stop(lead, last, S1, undefined, now);
+    const print = (time: string): string => road(0).replace("12-21 09:00", time);
+    expect(then(print("12-31 23:58") + QUIET)).toBe("");
+    expect(then(QUIET)).toBe("");
+    for (const time of ["01-01 00:06", "02-30 10:00", "13-01 10:00"]) {
+      expect(then(print(time) + QUIET)).toBe("");
+      expect({ time, why: why(then(QUIET)).slice(0, noRoad("year").length) }).toEqual({ time, why: noRoad("year") });
+    }
+  });
+  test("only the whole road of this mission counts as shown: not its words in prose, another mission's, a cut one", () => {
+    const lead = asks("own"), later = iso(1);
+    expect(stop(lead, ROAD + QUIET, S1)).toBe("");
+    add("own", { kind: "leg", leg: "a", state: "now", text: "a moved", t: later });
+    // the header alone, as a cut pipe leaves it: the report has a road, but the chat did not show it whole
+    const cut = road(3).split("\n").slice(0, 2).join("\n") + "\n";
+    expect(at(3, lead, cut + QUIET)).toBe("");
+    expect(why(at(3, lead, QUIET))).toStartWith(noRoad("own"));
+    // its header, then the end of another road
+    expect(at(3, lead, cut + road(3, "alpha/other") + QUIET)).toBe("");
+    expect(why(at(3, lead, QUIET))).toStartWith(noRoad("own"));
+    // no road of this mission at all: the report itself is sent back
+    for (const text of ["I sent the · road · to you.\n", road(3, "alpha/other"), road(3, "alpha/own2"), "see <key> · road · 12-21 09:03 UTC\n", "<key> · road ·\n  ◎  end\n"]) {
+      expect({ text, why: why(at(3, lead, text + QUIET)).slice(0, noRoad("own").length) }).toEqual({ text, why: noRoad("own") });
+      expect(why(at(3, lead, QUIET))).toStartWith(noRoad("own"));
+    }
+    // a mission with a name people see has its key after it; a quote mark before it does not matter
+    expect(at(3, lead, road(3, "> alpha/shown name (<key>)") + QUIET)).toBe("");
+    expect(at(3, lead, QUIET)).toBe("");
+  });
+  test("only the end line alone goes with no road: a report with news shows it, also when no leg changed", () => {
+    const lead = asks("news");
+    expect(stop(lead, ROAD + QUIET, S1)).toBe("");
+    expect(why(stop(lead, "The build is quicker now.\n\n" + QUIET, S1))).toStartWith(noRoad("news"));
+    for (const last of [QUIET, "\n  \n**" + QUIET + "**\n\n"]) expect({ last, out: stop(lead, last, S1) }).toEqual({ last, out: "" });
+  });
+  test("the other rules stay: an ask that the end line hides, a leg that is ready, a mission with no road, a reporter", () => {
+    const lead = asks("stay");
+    stop(lead, ROAD + QUIET, S1);
+    const hidden = why(stop(lead, "WAITING: jobs - the build runs", S1));
+    expect(hidden).toStartWith("Legs on your road wait on the human: q.");
+    expect(hidden).toEndWith("Then send only the end line. Do not send the report again: the human has read the news.");
+    const ready = mission("stay-ready", [["a", "next"]]);
+    stop(ready, ROAD + QUIET, S1);
+    expect(why(stop(ready, QUIET, S1))).toBe(says("stay-ready", "a"));
+    const none = mission("stay-none", []);
+    stop(none, ROAD + QUIET, S1);
+    expect(why(stop(none, QUIET, S1))).toContain("Your mission has no road yet.");
+    const rep = agent({ project: "alpha", mission: "reporter", role: "lead" });
+    expect(stop(rep, "x\n· board ·\n" + QUIET, S1)).toBe("");
+    expect(why(stop(rep, QUIET, S1))).toStartWith("Your report to the human has no board.");
+  });
+  test("a road counts as shown in each turn that shows it: one that was held, and the one a block sent back", () => {
+    const lead = mission("shown", [["a", "next"]]);
+    expect(why(stop(lead, ROAD + QUIET, S1))).toBe(says("shown", "a"));
+    const w = worker("shown");
+    expect(stop(lead, QUIET, S1)).toBe("");
+    rmSync(join(LIVE, "agents", "d1", w + ".json"));
+    const back = asks("back");
+    expect(why(stop(back, QUIET, S1))).toStartWith(noRoad("back"));
+    expect(stop(back, ROAD + QUIET, { ...S1, stop_hook_active: true })).toBe("");
+    expect(stop(back, QUIET, S1)).toBe("");
+    // a helper inside the session shows the human nothing
+    const helper = asks("helper");
+    expect(stop(helper, ROAD + QUIET, { ...S1, agent_id: "h1" })).toBe("");
+    expect(why(stop(helper, QUIET, S1))).toStartWith(noRoad("helper"));
+  });
+  test("a compaction keeps the session: the chat still shows that road; a new session showed none", async () => {
+    const lead = asks("session");
+    stop(lead, ROAD + QUIET, S1);
+    expect(await sessionStartHook(cfg, lead, async (argv) => ({ code: 0, stdout: argv.join(" ") + "\n" }))).toContain("Your context was just compacted.");
+    expect(stop(lead, QUIET, S1)).toBe("");
+    expect(why(stop(lead, QUIET, { session_id: "s2" }))).toStartWith(noRoad("session"));
+    // the first session's road is forgotten, not kept for a way back
+    expect(why(stop(lead, QUIET, S1))).toStartWith(noRoad("session"));
+  });
+  test("with the plugin: the hook alone keeps the record, and the plugin's nudge reads it", () => {
+    const lead = asks("plug"), L = { project: "alpha", mission: "plug" }, hold = (last: string, s = S1): string => stopHook(cfg, lead, event(keyed(lead, last), s), () => NOW, { holdOnly: true });
+    expect(roadNudge(cfg, L, QUIET, lead, () => NOW)).toStartWith(noRoad("plug"));
+    hold(ROAD + QUIET);
+    expect(roadNudge(cfg, L, road(0, "alpha/plug") + QUIET, lead, () => NOW)).toBeNull();
+    hold(QUIET);
+    expect(roadNudge(cfg, L, QUIET, lead, () => NOW)).toBeNull();
+    hold(QUIET, { session_id: "s2" });
+    expect(roadNudge(cfg, L, QUIET, lead, () => NOW)).toStartWith(noRoad("plug"));
+    // an agent of another provider has no Stop hook: the plugin keeps the record itself
+    const codex = asks("plug-codex"), C = { project: "alpha", mission: "plug-codex" };
+    expect(roadNudge(cfg, C, road(0, "alpha/plug-codex") + QUIET, codex, () => NOW)).toBeNull();
+    expect(roadNudge(cfg, C, QUIET, codex, () => NOW)).toBeNull();
+  });
+  test("a record that does not read, or cannot be written, counts as nothing shown", () => {
+    const lead = asks("broken"), dir = join(HOME, ".cache", "lead-budget", "road-shown");
+    stop(lead, ROAD + QUIET, S1);
+    // written whole by a rename: nothing else is left there
+    expect(readdirSync(dir).filter((f) => f.startsWith(lead))).toEqual([lead + ".json"]);
+    writeFileSync(join(dir, lead + ".json"), "{");
+    expect(why(stop(lead, QUIET, S1))).toStartWith(noRoad("broken"));
+  });
+});
+
 // Where Paseo loads the mission plugin, the plugin sends the road nudge after the turn. So the setup writes the hook as
 // "mission-hook stop --hold-only": the hook holds the turn (only it can), and a lead is not told twice about its road.
 describe("plugin loaded: the Stop hook holds the turn and leaves the road nudge to the plugin (--hold-only)", () => {
   const NO_ROAD = "All is done.\n\nWAITING: human - retire";
   test("plugin loaded: the hold stays; the road nudge says nothing and writes no line", () => {
-    const holdOnly = (lead: string, last: string): string => stopHook(cfg, lead, event(last), () => NOW, { holdOnly: true });
+    const holdOnly = (lead: string, last: string): string => stopHook(cfg, lead, event(keyed(lead, last)), () => NOW, { holdOnly: true });
     const ready = mission("po-ready", [["a", "next"]]), met = mission("po-met", [["a", "done"]]), asks = mission("po-asks", [["q", "ask"], ["a", "next", "q"]]), none = mission("po-none", []);
     rmSync(NUDGE_LOG, { force: true });
     expect(why(holdOnly(ready, "WAITING: human - no road and no worker"))).toBe(says("po-ready", "a"));
     expect(why(holdOnly(ready, "done"))).toBe(says("po-ready", "a"));
     // each of these the hook alone sends back: no road in the report, no road at all, an ask that the end line hides
-    for (const [lead, last] of [[met, NO_ROAD], [none, "WAITING: human - where to start?"], [asks, ROAD + "WAITING: jobs - the build runs"], [asks, "WAITING: human - q?"]] as const) {
+    for (const [lead, last] of [[met, NO_ROAD], [none, "WAITING: human - where to start?"], [asks, "WAITING: human - q?"], [asks, ROAD + "WAITING: jobs - the build runs"]] as const) {
       expect({ last, out: holdOnly(lead, last) }).toEqual({ last, out: "" });
       expect({ last, nudge: why(stop(lead, last)) === "" }).toEqual({ last, nudge: false });
     }
@@ -257,7 +427,7 @@ describe("plugin loaded: the Stop hook holds the turn and leaves the road nudge 
   });
   test("plugin loaded: the hook bin with --hold-only holds, and says nothing of a road; with no such word it nudges", () => {
     const BIN = join(import.meta.dir, "..", "bin", "mission-hook");
-    const run = (id: string, last: string, ...words: string[]) => spawnSync(BIN, ["stop", ...words], { input: event(last), encoding: "utf8", cwd: ROOT,
+    const run = (id: string, last: string, ...words: string[]) => spawnSync(BIN, ["stop", ...words], { input: event(keyed(id, last)), encoding: "utf8", cwd: ROOT,
       env: { PATH: process.env.PATH ?? "", HOME, MISSION_CONFIG: join(ROOT, "config.json"), MISSION_SOCKET: "off", MISSION_DAEMON_HOME: OWN, PASEO_AGENT_ID: id } });
     const ready = mission("pb-ready", [["a", "now"]]), met = mission("pb-met", [["a", "done"]]);
     expect(why(run(ready, "WAITING: human - no road", "--hold-only").stdout)).toBe(says("pb-ready", "a"));
@@ -283,7 +453,7 @@ describe("a lead of Mission's own daemon: its record, and those of its workers, 
   });
   test("the hook bin, as Claude Code starts it, reads the live home and Mission's daemon's home", () => {
     const BIN = join(import.meta.dir, "..", "bin", "mission-hook");
-    const run = (id: string, last: string, more: Record<string, string> = {}) => spawnSync(BIN, ["stop"], { input: event(last), encoding: "utf8", cwd: ROOT,
+    const run = (id: string, last: string, more: Record<string, string> = {}) => spawnSync(BIN, ["stop"], { input: event(keyed(id, last)), encoding: "utf8", cwd: ROOT,
       env: { PATH: process.env.PATH ?? "", HOME, MISSION_CONFIG: join(ROOT, "config.json"), MISSION_SOCKET: "off", MISSION_DAEMON_HOME: OWN, PASEO_AGENT_ID: id, ...more } });
     const lead = mission("bin-far", [["a", "done"], ["b", "next"]], OWN), r = run(lead, ROAD + "WAITING: human - which one? my pick: A");
     expect({ why: why(r.stdout), code: r.status }).toEqual({ why: says("bin-far", "b"), code: 0 });
