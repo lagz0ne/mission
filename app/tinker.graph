@@ -407,6 +407,7 @@ ledgers.answered exits{value} faults{} reads{} writes{} calls{} uses{mission.tex
 ledgers.card exits{value} faults{} reads{?} writes{} calls{} uses{?} needs{given} tables{} tree{|| ?:} own{2} depth{1} reach{0} weight{2}
 ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledgers.host,ledgers.lines,ledgers.stateOf} uses{?,mission.text} needs{given} tables{} tree{?? || if ledgers.lines ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? ?: ?: .map .filter(ledger.legOf) .map) ledgers.host ?:} own{7} depth{2} reach{7} weight{19}
 ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter .find .findLast if if(||) ?? ??} own{3} depth{1} reach{0} weight{3}
+ledgers.formerNames exits{value} faults{} reads{?} writes{} calls{} uses{?} needs{given} tables{} tree{.map catch} own{1} depth{1} reach{0} weight{1}
 ledgers.host exits{value} faults{} reads{} writes{} calls{} uses{mission.text} needs{} tables{} tree{.findLast(&&) ??(?:)} own{2} depth{1} reach{0} weight{2}
 ledgers.landed exits{value} faults{} reads{} writes{} calls{ledger.lstate} uses{mission.text} needs{} tables{} tree{ledger.lstate .filter(&&) .map(|| .findLast(&&) ||) .filter(&&) .map .map .filter(&&) .map .sort(?:)} own{8} depth{2} reach{1} weight{8}
 ledgers.leadState exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter .find(.some) if ?:} own{2} depth{2} reach{0} weight{2}
@@ -941,6 +942,8 @@ view src/chats/mission-chat.tsx#DoerScreen reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerWords reads{paseo.live.farReach.get,paseo.live.reach.get} runs{}
 view src/chats/mission-chat.tsx#Head reads{board.making.get,board.missions.of} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{chats.openReporter}
+view src/chats/mission-chat.tsx#MergedInto reads{board.formerNames.of} runs{}
+view src/chats/mission-chat.tsx#MissionChat reads{board.formerNames.of} runs{}
 view src/chats/mission-chat.tsx#MissionPage reads{board.missions.of,board.retiring.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#OlderRow reads{?,shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
@@ -1232,8 +1235,8 @@ view src/terms/terms-screen.tsx#TermList reads{terms.list.get,terms.owners.where
 view src/terms/terms-screen.tsx#TermRow reads{paseo.agents.get,paseo.hosts.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
 capsule board exports{api=board.api,live=board.live,pins=board.pins} governs{} config{} hooks{}
 capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,doer.run=board.api/doer.run,first.move=board.api/first.move,first.read=board.api/first.read,mission.page=board.api/mission.page,mission.read=board.api/mission.read,mission.run=board.api/mission.run,plainRuns=rpc.plainRuns,project.add=board.api/project.add,projects.read=board.api/projects.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
-capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,firstStarts=board.firstStarts,invalidate=remoteData.invalidate,missions=board.missions,pins=board.pins,states=remoteData.states} governs{firstStarts,missions,pins} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
-capsule board.live.wire exports{answer=remoteData.answer,firstStarts.ask=board.live.wire/firstStarts.ask,firstStarts=board.live.wire/firstStarts,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,pins.ask=board.live.wire/pins.ask,pins=board.live.wire/pins,plainRuns=remoteData.plainRuns,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,firstStarts=board.firstStarts,formerNames=board.formerNames,invalidate=remoteData.invalidate,missions=board.missions,pins=board.pins,states=remoteData.states} governs{firstStarts,formerNames,missions,pins} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
+capsule board.live.wire exports{answer=remoteData.answer,firstStarts.ask=board.live.wire/firstStarts.ask,firstStarts=board.live.wire/firstStarts,formerNames.ask=board.live.wire/formerNames.ask,formerNames=board.live.wire/formerNames,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,pins.ask=board.live.wire/pins.ask,pins=board.live.wire/pins,plainRuns=remoteData.plainRuns,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.order.server exports{follow=board.order.follow,kept=board.order.kept,set=board.order.set} governs{} config{env} hooks{start}
 capsule board.pins exports{answer=rpc.answer,pin.off=board.pins/pin.off,plainRuns=rpc.plainRuns,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule browser.offlineSocket exports{} governs{call,watch} config{link} hooks{run,start}
@@ -1363,4 +1366,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{290} lines{69384}
+outside tests files{291} lines{69478}

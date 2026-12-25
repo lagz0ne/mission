@@ -1,4 +1,4 @@
-import { useRouterState } from "@tanstack/react-router";
+import { Link, Navigate, useRouterState } from "@tanstack/react-router";
 import { data, operation } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
@@ -35,10 +35,10 @@ import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
+import { chatPlace } from "@/paseo/chat-place";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
 import { doerOf, type DoerCard } from "@/paseo/doer-of";
-import { chatPlace } from "@/paseo/chat-place";
 import { chatPlaces } from "@/paseo/far-homes";
 import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
@@ -570,7 +570,8 @@ function ChatDoers({
   const selected = useData(doerShown, (shown) => shown[`${project}/${slug}`]?.id);
 
   // Number before filtering: a linked chat must wait for its route without renumbering its siblings.
-  const goes = ({ agent: { id }, server }: DoerCard) => (routed[id] ?? "") === place({ agent: id, server });
+  const goes = ({ agent: { id }, server }: DoerCard) =>
+    (routed[id] ?? "") === place({ agent: id, server });
   const cards = all.filter(goes);
   const active = selected
     ? cards.find(({ agent }) => agent.id === selected)
@@ -1515,6 +1516,7 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
       <Head project={project} slug={slug} lead={lead} />
       <div data-brief className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl pb-6">
+          <MergedInto project={project} slug={slug} />
           <MissionSpace project={project} slug={slug}>
             <HowItRuns project={project} slug={slug} />
           </MissionSpace>
@@ -1701,8 +1703,33 @@ function Paged({ lead, children }: { lead: string; children: ReactNode }) {
  * (far-homes.ts), so the chat never reads here first (the human, 12-17: "i just want to always talk to the chat lead").
  */
 export function MissionChat({ project, slug }: Key) {
+  const former = useData(board.live.formerNames.of({ project, slug }));
   if (slug === "reporter") return <ProjectPage key={project} project={project} />;
+
+  // an old name with no ledger of its own: a link, a tab left open or a kept chat goes on to the mission it leads to
+  if (former && !former.own) {
+    return <Navigate to="/m/$project/$slug" params={former.to} hash={true} replace />;
+  }
   return <MissionPage project={project} slug={slug} />;
+}
+
+/** A mission merged into another keeps its old road here; this line leads to the mission it is now. */
+function MergedInto({ project, slug }: Key) {
+  const former = useData(board.live.formerNames.of({ project, slug }));
+  if (!former) return null;
+
+  return (
+    <p data-merged className="px-6 pt-5 text-sm text-muted-foreground max-sm:px-4">
+      Merged into{" "}
+      <Link
+        to="/m/$project/$slug"
+        params={former.to}
+        className="text-foreground underline underline-offset-4"
+      >
+        {former.to.project}/{former.to.slug}
+      </Link>
+    </p>
+  );
 }
 
 function ProjectPage({ project }: { project: string }) {

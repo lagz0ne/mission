@@ -780,6 +780,60 @@ async function counted() {
   };
 }
 
+test("old names go to the tab as names.json has them; a file that is bad, or gone, means none", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
+  mkdirSync(`${dir}/p`);
+  for (const slug of ["now", "merged"]) writeFileSync(`${dir}/p/${slug}.jsonl`, legLine("now"));
+  const { server, tab } = await following(dir);
+  const all = tab.resolve(board.live.formerNames.where({}));
+  const stop = all.watch(() => undefined);
+  const seen = () =>
+    all
+      .get()
+      .map(
+        (one) =>
+          `${one.project}/${one.slug} > ${one.to.project}/${one.to.slug}${one.own ? " own" : ""}`,
+      )
+      .sort();
+  const put = (text: string) => writeFileSync(`${dir}/names.json`, text);
+  const good = JSON.stringify({
+    "p/before": { key: "p/now", show: true },
+    "p/merged": { key: "p/now" },
+  });
+
+  try {
+    await shows(tab, ["p/merged now", "p/now now"]);
+    expect(seen()).toEqual([]);
+
+    // written while the board runs; the merged mission has its own old ledger
+    put(good);
+    await expect
+      .poll(seen, { timeout: 3000 })
+      .toEqual(["p/before > p/now", "p/merged > p/now own"]);
+
+    // the old ledger goes: its name only leads on
+    rmSync(`${dir}/p/merged.jsonl`);
+    await expect.poll(seen, { timeout: 3000 }).toEqual(["p/before > p/now", "p/merged > p/now"]);
+
+    // no JSON; a chain, which the mission command refuses too: no names, and the missions stay
+    for (const bad of ["{", JSON.stringify({ "p/a": { key: "p/b" }, "p/b": { key: "p/now" } })]) {
+      put(bad);
+      await expect.poll(seen, { timeout: 3000 }).toEqual([]);
+      await shows(tab, ["p/now now"]);
+      put(good);
+      await expect.poll(seen, { timeout: 3000 }).toHaveLength(2);
+    }
+
+    rmSync(`${dir}/names.json`);
+    await expect.poll(seen, { timeout: 3000 }).toEqual([]);
+  } finally {
+    stop();
+    await tab.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a file the board does not read starts no read: profiles, evidence, state files, locks", async () => {
   const { dir, reads, close } = await counted();
 
