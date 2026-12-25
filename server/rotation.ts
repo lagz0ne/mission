@@ -145,6 +145,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         const who = `accounts: ${x.role} ${x.id.slice(0, 7)} (${x.key}) on ${name}`, mark = "move\n" + key + "\n" + x.id;
         if (s.kind === "wait") { if (s.why && left.get(mark) !== s.why) { left.set(mark, s.why); o.say?.(`${who} waits in its move to ${x.to}: ${s.why}`); } return; }
         left.delete(mark);
+        if (s.kind === "sent" && s.why) o.say?.(`${who} moves to ${x.to} after its turn: ${s.why}`);
         if (s.kind === "moved") o.say?.(`${who} is on ${x.to}: its move is done`);
         if (s.kind === "left") o.say?.(`${who} is left: ${s.why}`);
         if (s.kind === "stayed") o.say?.(`${who} goes on on ${x.from}: ${s.why}`);

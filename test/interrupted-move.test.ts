@@ -265,6 +265,29 @@ test("a stop that fails at every look for the same reason is said once, and afte
   }
 });
 
+test("a stop that the daemon refuses at every look is said when it is given up, and the move then waits for the turn's end", async () => {
+  const w = world(), k = w.controller({ ...w.daemon, cancelAgent: async () => { throw new Error("no answer"); } });
+  for (let i = 0; i < 2 * LOOKS; i++) { await k.look(); w.clock.now += 60_000; }
+  expect(w.said.filter((l) => l.includes("moves to work after its turn"))).toEqual([`accounts: lead lead (p/m) on home moves to work after its turn: its stop came to nothing at ${LOOKS} looks`]);
+  expect([w.calls, w.told]).toEqual([["switch"], []]);
+});
+
+test("the count of failed stops is of looks in a row in one turn: a look that did not fail, and another turn, start it again", async () => {
+  const w = world(), move = { from: "claude", to: "work", model: null, mode: null, thinking: null };
+  let bad = true;
+  const port = { ...w.daemon, queued: async () => { if (bad) throw new Error("no answer"); return true; } } as unknown as PaseoPort;
+  const k = interrupter(moveFiles(w.dir), () => w.clock.now, async () => {});
+  const stop = async (n: number) => { const got: string[] = []; for (let i = 0; i < n; i++) got.push(await k.stop(port, "home", structuredClone(w.a), move).catch(() => "again")); return got; };
+  const row = Array<string>(LOOKS - 1).fill("again");
+  expect(await stop(LOOKS - 1)).toEqual(row);
+  bad = false;
+  expect(await stop(1)).toEqual(["a message waits in its queue"]);
+  bad = true;
+  expect(await stop(LOOKS)).toEqual([...row, `its stop failed at ${LOOKS} looks: no answer`]);
+  w.a.activeTurnId = "t9";
+  expect(await stop(LOOKS - 1)).toEqual(row);
+});
+
 test("a turn that goes on after it was asked to stop is asked at LOOKS looks at most; the move then waits for its end, is said, and the agent hears that", async () => {
   for (const again of [false, true]) {
     const w = world();
@@ -282,6 +305,7 @@ test("a turn that goes on after it was asked to stop is asked at LOOKS looks at 
     }
     expect([again, asked]).toEqual([again, 1 + LOOKS + (again ? 2 : 0)]);
     expect([again, w.calls, w.told]).toEqual([again, ["switch"], []]);
+    expect(stands.filter((s) => s.startsWith("sent"))).toEqual([`sent its stop came to nothing at ${LOOKS} looks`]);
     expect(stands.at(-1)).toBe("wait ");
     w.end(); w.drain();
     expect(w.told[0]).toStartWith("work: Mission moved you from account claude (out) to work after your turn, which it had asked to stop before.");

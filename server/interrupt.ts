@@ -125,6 +125,8 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
   const stayed = new Map<string, number>();
   // at how many looks in a row a stop, or a step of a move under way, came to nothing: by agent, or by the move's event
   const fails = new Map<string, number>();
+  // the turn each agent's count is of: another turn starts at none
+  const ofTurn = new Map<string, string>();
   const tired = (k: string): boolean => (fails.get(k) ?? 0) >= LOOKS;
   const again = (k: string): number => { const n = (fails.get(k) ?? 0) + 1; fails.set(k, n); return n; };
   // a disk that takes no write at LOOKS looks does not hold the move: the daemon takes its message id once
@@ -164,7 +166,7 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
       sending?.();
       try {
         await port.switchProvider?.(x.id, { provider: x.to, model: x.model, mode: x.mode, thinking: x.thinking }, moveText(x), x.event);
-        return { kind: "sent", why: "" };
+        return { kind: "sent", why: x.late ? `its stop came to nothing at ${LOOKS} looks` : "" };
       } catch (e) { if (!(e instanceof RecoveryRefused)) throw e; }
     }
     // the daemon does not take it: an agent this program stopped is never left stopped
@@ -182,15 +184,18 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
       if (a.status !== "running" || !a.activeTurnId) return "no turn of it is named";
       if (a.asks?.length) return "a question of it is open";
       const mark = host + "\n" + a.id;
+      if (ofTurn.get(mark) !== a.activeTurnId) { ofTurn.set(mark, a.activeTurnId); fails.delete(mark); }
+      // a look at which nothing failed ends the row too
+      const no = (why: string): string => { fails.delete(mark); return why; };
       // nothing was sent. The same at LOOKS looks: the move goes after the turn, as with no strategy
       const failed = (e: unknown): string => {
         if (again(mark) < LOOKS || store.list().some((i) => i.host === host && i.id === a.id)) throw notSent(e);
         return `its stop failed at ${LOOKS} looks: ${e instanceof Error ? e.message : String(e)}`;
       };
-      try { if (await port.queued(a.id)) return "a message waits in its queue"; } catch (e) { return failed(e); }
+      try { if (await port.queued(a.id)) return no("a message waits in its queue"); } catch (e) { return failed(e); }
       let before: GitState | null;
-      try { before = await settledGit(a.cwd, wait); } catch (e) { return e instanceof Error ? e.message : String(e); }
-      if (before?.locked) return "a Git command runs in its checkout";
+      try { before = await settledGit(a.cwd, wait); } catch (e) { return no(e instanceof Error ? e.message : String(e)); }
+      if (before?.locked) return no("a Git command runs in its checkout");
       const at = new Date(now()).toISOString(), key = `${a.labels.project ?? ""}/${a.labels.mission ?? ""}`;
       const x: MoveIntent = { version: 1, host, id: a.id, role: a.labels.role === "doer" ? "doer" : "lead", key, cwd: a.cwd, at,
         event: event ?? createHash("sha256").update(JSON.stringify([host, a.id, a.activeTurnId, move.from, move.to, at])).digest("hex"),
