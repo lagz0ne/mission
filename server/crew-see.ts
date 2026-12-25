@@ -6,7 +6,7 @@
 import { existsSync, readdirSync } from "node:fs";
 
 import type { PaseoPort } from "mission-core/types.ts";
-import { crewBook, leadsIn, older } from "../shared/crew.ts";
+import { crewBook, leadsIn, older, placeOf } from "../shared/crew.ts";
 import { type Held, holdersOf, nothingSeen, ownKey, type Row, type Seen, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
 import { pageIds } from "../shared/doer-slots.ts";
 import { firstDoer } from "../shared/first-doer.ts";
@@ -162,7 +162,9 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
       const sight = sightOf(net.rows, held, before);
       for (const w of works) {
         const mine = held.get(w.key), at = sight.get(w.key), book = seenOf(c, w);
-        if (!mine || !at || (nothingSeen(seenNow(null, at, {}, (mine.places ?? []).map((p) => p.serverId).filter((h) => !net.at.has(h)), iso()), mine.places) && launchStore.read(book.file) === null)) continue;
+        // a doer of an older command, beside the file, still has to get its place
+        const all = mine?.places ?? null, unplaced = all !== null && at?.doers.some((a) => !placeOf(all, a.id) && !mine?.also.includes(a.id));
+        if (!mine || !at || (!unplaced && nothingSeen(seenNow(null, at, {}, (mine.places ?? []).map((p) => p.serverId).filter((h) => !net.at.has(h)), iso()), mine.places) && launchStore.read(book.file) === null)) continue;
         try { await step(c, w, net, held, before); } catch (e) { say(w.key, `${w.key}: ${words(e)}`); }
       }
     } finally { await close().catch(() => {}); }
