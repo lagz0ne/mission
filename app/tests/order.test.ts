@@ -7,6 +7,7 @@ import { memory } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
+import { answerSays } from "@/board/answered";
 import { type Mission, missions } from "@/board/contract";
 import { groupsOf, menus, moveMission, moveProject } from "@/board/order";
 import { orderServer } from "@/board/order.server";
@@ -143,4 +144,26 @@ test("a move: the server keeps the new order in its file, every tab follows, and
     .toEqual(["alpha", "gamma"]);
   await broken.close();
   rmSync(dir, { recursive: true });
+});
+
+test("a retired mission does not wait on the human: no group counts its ask; an agent of it that waits on a permission still does", async () => {
+  const { tab, groups, write, close } = await joined({});
+  const asking = (slug: string): Mission => ({
+    ...mission("alpha", slug, "2026-12-14T07:00:00Z"),
+    state: "ask",
+    legs: [{ leg: "logo", state: "ask", text: "Which logo?", since: "2026-12-14T07:00:00Z" }],
+  });
+  const old = { ...asking("a"), retired: "2026-12-14T08:00:00Z" };
+  write.set(old);
+  write.set(asking("b"));
+
+  await expect
+    .poll(() => groups.get().active.find((one) => one.project === "alpha"))
+    .toEqual({ project: "alpha", missions: ["b"], asks: ["b"] });
+  const says = tab.resolve(answerSays);
+  expect(says.stateOf(old, [])).toBe("next");
+  expect(says.stateOf(asking("b"), [])).toBe("ask");
+  expect(says.stateOf(old, [], true)).toBe("ask");
+
+  await close();
 });

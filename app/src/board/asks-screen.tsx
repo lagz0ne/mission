@@ -18,12 +18,12 @@ import { answerSays, unsent } from "./answered";
 import { AnswerSaid, AskText } from "./ask-view";
 import { answerMax, type Leg } from "./contract";
 import { board } from "./index";
-import { askKey, asksOf, order } from "./list";
+import { askKey, order, waitsOf } from "./list";
 import { Age } from "./mission-row";
 import { LegIcon } from "./road";
 
 // Asks: what waits on the human, one block per ask leg. An answer goes on its leg, as `mission note`
-// would, and to the mission's lead, as `mission send` would; the lead moves the leg on and it leaves.
+// would, and to the mission's lead, as `mission send` would; then it leaves. One that was not sent stays, with why.
 
 /** What an answer came to: on the leg, sent too, or why not. */
 type Done =
@@ -238,8 +238,6 @@ function Ask({
   lead: string;
 }) {
   const ask = { project, slug, leg: leg.leg, since: leg.since, answered: leg.answered };
-  const says = useResource(answerSays);
-  const done = says.shown(ask, useData(unsent));
   return (
     <li
       data-ask={`${project}/${slug} ${leg.leg}`}
@@ -254,9 +252,8 @@ function Ask({
           <span className="text-muted-foreground">{project}/</span>
           <span className="font-medium">{slug}</span>
         </Link>
-        <AskLeg name={leg.leg} done={done} className="gap-1.5 text-xs" icon="size-4" />
-        <span className="ml-auto flex shrink-0 items-baseline gap-2">
-          <AnsweredMark ask={ask} />
+        <AskLeg name={leg.leg} done={false} className="gap-1.5 text-xs" icon="size-4" />
+        <span className="ml-auto flex shrink-0 items-baseline">
           <Age at={leg.since} />
         </span>
       </span>
@@ -268,22 +265,35 @@ function Ask({
 
 /**
  * An ask's leg on its row: red with the ask's mark while it waits on the human; answered, a quiet check and a muted name
- * (red means it waits on the human, b-answered). Asked again, it is red again.
+ * (red means it waits on the human, b-answered). Asked again, it is red again. `quiet`: a retired mission's, which waits
+ * for its next lead: its own mark, not in red.
  */
-export function AskLeg(props: { name: string; done: boolean; className: string; icon: string }) {
+export function AskLeg(props: {
+  name: string;
+  done: boolean;
+  quiet?: boolean;
+  className: string;
+  icon: string;
+}) {
   return (
     <span
       data-ask-leg={props.done ? "answered" : "open"}
       className={cn(
         "flex min-w-0 items-center font-mono",
-        props.done ? "text-muted-foreground" : "text-signal-text",
+        props.done || props.quiet ? "text-muted-foreground" : "text-signal-text",
         props.className,
       )}
     >
       {props.done ? (
         <Check aria-hidden="true" className={cn("shrink-0", props.icon)} />
       ) : (
-        <LegIcon state="ask" className={props.icon} />
+        <LegIcon
+          state="ask"
+          className={cn(
+            props.icon,
+            props.quiet && "[--hue:var(--muted-foreground)] [--tint:transparent]",
+          )}
+        />
       )}
       <span className="min-w-0 truncate">{props.name}</span>
     </span>
@@ -300,7 +310,7 @@ export function AnsweredMark({ ask }: { ask: AskOf }) {
   ) : null;
 }
 
-/** A mission's asks, in road order. It reads its own mission, so it draws again only when that changes. */
+/** A mission's asks that wait on the human, in road order. It reads its own mission, so it draws again only when that changes. */
 const MissionAsks = memo(function MissionAsks({
   project,
   slug,
@@ -320,10 +330,10 @@ const MissionAsks = memo(function MissionAsks({
     leads.same,
   );
   const lead = pick.kind === "one" ? pick.lead.agent.id : "";
-  const asks = useResource(asksOf);
+  const waits = useResource(waitsOf);
   const open = useData(unsent);
 
-  return (mission ? asks(mission, open) : []).map((leg) => (
+  return (mission ? waits(mission, open) : []).map((leg) => (
     <Ask key={leg.leg} project={project} slug={slug} leg={leg} lead={lead} />
   ));
 });

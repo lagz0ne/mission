@@ -762,7 +762,6 @@ terms.write exits{value} faults{} reads{} writes{} calls{ledger.append,terms.fil
 view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get,paseo.live.farDoers.of,paseo.live.farLeads.of} runs{}
 view src/board/asks-screen.tsx#AnswerTo reads{board.answerDrafts.get,board.answerSending.get,board.kept.of,board.unsent.get} runs{board.answer.draft,board.answer.fromDraft}
 view src/board/asks-screen.tsx#AnsweredMark reads{board.unsent.get} runs{}
-view src/board/asks-screen.tsx#Ask reads{board.unsent.get} runs{}
 view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
 view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,board.unsent.get,paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{}
 view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
@@ -1219,4 +1218,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3629}
-outside tests files{262} lines{62628}
+outside tests files{263} lines{62735}

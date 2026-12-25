@@ -44,9 +44,12 @@ export const answerSays = resource({
     /**
      * A mission's state as the menu shows it (red means it waits on the human): `ask` while one of its asks is open,
      * or one this tab could not send, though its leg is with its doer again (list.ts); every ask answered, `now`
-     * unless an agent still waits on a permission. A mission whose state is ask with no ask leg to read keeps it.
+     * unless an agent still waits on a permission. A mission whose state is ask with no ask leg to read keeps it. A
+     * retired mission's asks wait for its next lead, not on the human: `next`.
      */
     stateOf: (mission: Mission, open: readonly Unsent[], permission = false): Mission["state"] => {
+      if (mission.retired && !permission) return mission.state === "ask" ? "next" : mission.state;
+
       const asks = mission.legs.filter((leg) => leg.state === "ask");
       const waits = mission.legs.some((leg) => {
         // the same rule as shown on an ask leg; on one with its doer, any ask of it

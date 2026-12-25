@@ -22,7 +22,7 @@ import { AskText } from "@/board/ask-view";
 import { Answer, AnsweredMark, AskLeg, type AskOf } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
 import { AdminFailed, NewMission } from "@/board/life";
-import { asksOf } from "@/board/list";
+import { asksOf, waitsOf } from "@/board/list";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
 import { making } from "@/board/new-draft";
 import { groupsOf } from "@/board/order";
@@ -118,14 +118,14 @@ function Head({ project, slug, lead }: Key & { lead: string }) {
 }
 
 /** A blocker's name: red while it waits on the human; answered, a quiet check mark and a muted name (b-answered). */
-function WaitLeg({ project, slug, leg }: Key & { leg: Leg }) {
+function WaitLeg({ project, slug, leg, quiet }: Key & { leg: Leg; quiet: boolean }) {
   const says = useResource(answerSays);
   const open = useData(unsent);
   const done = says.shown(
     { project, slug, leg: leg.leg, since: leg.since, answered: leg.answered },
     open,
   );
-  return <AskLeg name={leg.leg} done={done} className="gap-2" icon="size-4" />;
+  return <AskLeg name={leg.leg} done={done} quiet={quiet} className="gap-2" icon="size-4" />;
 }
 
 /**
@@ -151,7 +151,7 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
             className="flex flex-col gap-2.5 px-6 py-3 max-sm:px-4"
           >
             <span className="flex items-center gap-3 text-xs">
-              <WaitLeg project={project} slug={slug} leg={leg} />
+              <WaitLeg project={project} slug={slug} leg={leg} quiet={!!mission?.retired} />
               <span className="ml-auto flex shrink-0 items-baseline gap-1 text-muted-foreground">
                 asked <Age at={leg.since} />
               </span>
@@ -417,7 +417,13 @@ function AskBar({
         {panels.length ? (
           <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1">
             {panels.map(({ ask, id }) => (
-              <AskLine key={id} ask={ask} id={id} expanded={id === active} />
+              <AskLine
+                key={id}
+                ask={ask}
+                id={id}
+                expanded={id === active}
+                quiet={!!mission?.retired}
+              />
             ))}
           </ol>
         ) : null}
@@ -441,11 +447,14 @@ function AskBar({
   );
 }
 
-/** The leg stays available to answer again after its first answer. */
-function AskLine({ ask, id, expanded }: { ask: AskOf; id: string; expanded: boolean }) {
+/** The leg stays available to answer again after its first answer. quiet: the mission is retired, no ask waits on you. */
+function AskLine(props: { ask: AskOf; id: string; expanded: boolean; quiet: boolean }) {
+  const { ask, id, expanded, quiet } = props;
+
   const says = useResource(answerSays);
   const done = says.shown(ask, useData(unsent));
   const panel = useController(openQuestion);
+  const waits = quiet ? " waits for its next lead · " : " waits on you · ";
   return (
     <li data-ask={ask.leg}>
       <button
@@ -455,8 +464,8 @@ function AskLine({ ask, id, expanded }: { ask: AskOf; id: string; expanded: bool
         onClick={() => panel.set(expanded ? "" : id)}
         className={cn(chatChip, "group/ask text-muted-foreground aria-expanded:bg-muted")}
       >
-        <AskLeg name={ask.leg} done={done} className="gap-1" icon="size-3.5" />
-        <span className="sr-only">{done ? " waits on the lead" : " waits on you · "}</span>
+        <AskLeg name={ask.leg} done={done} quiet={quiet} className="gap-1" icon="size-3.5" />
+        <span className="sr-only">{done ? " waits on the lead" : waits}</span>
         {done ? <AnsweredMark ask={ask} /> : <span className="text-foreground">Answer</span>}
         <ChevronRight aria-hidden className="size-3.5 shrink-0 group-aria-expanded/ask:rotate-90" />
       </button>
@@ -1363,17 +1372,14 @@ function BriefStrip({ project, slug, lead }: Key & { lead: string }) {
   const open = useData(briefOpen);
   const unfold = useRun(setBrief);
   const mission = useData(board.live.missions.of({ project, slug }));
-  const says = useResource(answerSays);
-  const asksIn = useResource(asksOf);
+  const waitsIn = useResource(waitsOf);
   const unsentAsks = useData(unsent);
   if (open || !lead || !mission) return null;
 
   const total = mission.legs.filter((leg) => leg.state !== "cut").length;
   const done = mission.legs.filter((leg) => leg.state === "done").length;
-  // an answered ask leaves the red count (it stays in the bar and on Asks, b-answered)
-  const asks = asksIn(mission, unsentAsks).filter(
-    (leg) => !says.shown({ project, slug, ...leg }, unsentAsks),
-  ).length;
+  // an answered ask leaves the red count (it stays in the bar, b-answered)
+  const asks = waitsIn(mission, unsentAsks).length;
   return (
     <Tip label="Open the brief" keys="brief" side="left">
       <button

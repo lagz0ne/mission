@@ -233,8 +233,7 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
   await expect.poll(() => ask(0).textContent).toContain("Sent");
   // the answer stays in sight under the question and its pick, labelled
   expect(ask(0).querySelector("[data-answer-said] dd")?.textContent).toBe("yes, keep it");
-  // the ledger has it (the board's leg.answered): it stays on Asks, Answered at its row's right end, its box there to
-  // answer again (b-answered)
+  // the ledger has it (the board's leg.answered): it waits on the lead now, so it leaves; the open ask stays, in red
   await act(async () =>
     write.set(
       mission(
@@ -249,30 +248,26 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
     ),
   );
   await expect
-    .poll(() => ask(0).querySelector("[data-answered-mark]"))
-    .toHaveProperty("textContent", "Answered");
-  expect(ask(0).querySelector("textarea")).toHaveProperty("placeholder", "Answer again");
-  // not red: a quiet check and a muted name; the open ask beside it stays red
-  expect(ask(0).querySelector("[data-ask-leg='answered'] svg.lucide-check")).not.toBeNull();
-  expect(ask(1).querySelector("[data-ask-leg='open']")).not.toBeNull();
+    .poll(() => asks().map((one) => one.getAttribute("data-ask")))
+    .toEqual(["mission/app build", "mission/alone scope"]);
+  expect(ask(0).querySelector("[data-ask-leg='open']")).not.toBeNull();
   expect(noted).toEqual([["mission/app", "logo", "yes, keep it"]]);
   expect(lead.sent).toEqual([
     "lead-1: Answer to ask logo (on the leg as a human: note): yes, keep it",
   ]);
 
   // No lead: it stays on the leg for the next one; nothing is sent.
-  await reply(2, "the narrow one");
-  await expect.poll(() => ask(2).textContent).toContain("On the leg, for its next lead");
+  await reply(1, "the narrow one");
+  await expect.poll(() => ask(1).textContent).toContain("On the leg, for its next lead");
   expect(lead.sent).toHaveLength(1);
 
   // On the leg, but Paseo did not take it; and a leg the server refuses.
-  await reply(1, "unsent");
+  await reply(0, "unsent");
   await expect
-    .poll(() => ask(1).textContent)
+    .poll(() => ask(0).textContent)
     .toContain("On the leg; not sent: Error: Paseo is down");
-  expect(ask(1).querySelector("[data-answered-mark]")).toBeNull();
-  await reply(1, "too late");
-  await expect.poll(() => ask(1).textContent).toContain("no leg build on the road of mission/app");
+  await reply(0, "too late");
+  await expect.poll(() => ask(0).textContent).toContain("no leg build on the road of mission/app");
   expect(noted).toHaveLength(3);
 
   // The lead moves the leg on: it leaves the list.
@@ -280,14 +275,14 @@ test("Asks: every ask leg, answered on its leg and to its mission's lead", async
     write.set(
       mission(
         "app",
-        [leg("plan", "done"), leg("logo", "done"), leg("build", "ask")],
+        [leg("plan", "done"), leg("logo", "ask", "And its color?"), leg("build", "done")],
         "2026-12-11T12:10:00Z",
       ),
     ),
   );
   await expect
     .poll(() => asks().map((one) => one.getAttribute("data-ask")))
-    .toEqual(["mission/app build", "mission/alone scope"]);
+    .toEqual(["mission/app logo", "mission/alone scope"]);
 
   // An answer is the answer to its ask: the same leg asked again (a new since) shows no answer and no outcome yet.
   const scope = () => element.querySelector('[data-ask="mission/alone scope"]') ?? document.body;

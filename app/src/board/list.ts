@@ -1,6 +1,6 @@
 import { resource, tag } from "@tinkered/core";
 
-import { type AskOf, type Unsent, unsent } from "./answered";
+import { answerSays, type AskOf, type Unsent, unsent } from "./answered";
 import type { Mission } from "./contract";
 import { board } from "./index";
 
@@ -30,8 +30,32 @@ export const asksOf = resource({
     }),
 });
 
-/** The band a mission sits in: what waits on the human, what moves, and what is quiet. */
-const bandOf = { ask: "asks", now: "moving", next: "quiet", done: "quiet", cut: "quiet" } as const;
+/**
+ * The asks of a mission that wait on the human (the human, 12-25: Asks "has a lot of redundants"): no answered one,
+ * which waits on the lead, and none of a retired mission, whose asks wait for its next lead. asksOf has them all, for
+ * the mission's own page.
+ */
+export const waitsOf = resource({
+  label: "board.waitsOf",
+  depends: { asks: asksOf, says: answerSays },
+  factory:
+    ({ asks, says }) =>
+    (mission: Mission, open: readonly Unsent[]) => {
+      if (mission.retired) return [];
+
+      const { project, slug } = mission;
+      return asks(mission, open).filter((leg) => !says.shown({ project, slug, ...leg }, open));
+    },
+});
+
+/** The band a mission sits in, when none of its asks waits on the human: what moves, and what is quiet. */
+const bandOf = {
+  ask: "moving",
+  now: "moving",
+  next: "quiet",
+  done: "quiet",
+  cut: "quiet",
+} as const;
 
 const bands = ["asks", "moving", "quiet"] as const;
 
@@ -46,8 +70,8 @@ const shown = tag<string>({ label: "board.shown" });
 export const order = resource({
   label: "board.order",
   config: { project: shown.required },
-  depends: { rows: all, state: board.live.status(all), open: unsent, asks: asksOf },
-  factory: ({ rows, state, open, asks }, { config }) => {
+  depends: { rows: all, state: board.live.status(all), open: unsent, waits: waitsOf },
+  factory: ({ rows, state, open, waits }, { config }) => {
     const now = state.get()?.status;
     if (now === "fault") return "fault";
     if (now !== "ready") return "loading";
@@ -59,7 +83,7 @@ export const order = resource({
     const lines = bands.flatMap((band) =>
       sorted
         // an ask this tab could not send still waits here, though its leg moved on
-        .filter((one) => (asks(one, open).length > 0 ? "asks" : bandOf[one.state]) === band)
+        .filter((one) => (waits(one, open).length > 0 ? "asks" : bandOf[one.state]) === band)
         .filter((one) => config.project === "all" || one.project === config.project)
         .map((one) => `${band} ${one.project} ${one.slug}`),
     );
