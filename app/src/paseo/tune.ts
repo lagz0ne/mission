@@ -7,6 +7,7 @@ import { agents } from "./chat";
 import type { Agent } from "./contract";
 import { agentCall, homes } from "./homes";
 import { hostViews } from "./hosts";
+import { readFault } from "./read-fault";
 
 // An agent's mode, model and thinking, set as Paseo's composer sets them. A provider's models are read when the human
 // first opens the controls, once a tab.
@@ -494,13 +495,15 @@ export const sendPicks = operation({
 
 /**
  * Picks controls of the agent: shown at once (picks), then set on the daemon. Taken, the pick stays a short while and
- * until the agent says its new value (pickSaid), then the agent's own value shows; refused, the old value comes back and the answer says why. A newer pick of the
- * same control is not touched by an older one's answer.
+ * until the agent says its new value (pickSaid), then the agent's own value shows; refused, or with the tab's link broken
+ * (readFault), the old value comes back and the answer says why. A newer pick of the same control is not touched by an
+ * older one's answer.
  */
 export const pick = operation({
   label: "paseo.chat.pick",
   input: z.object({ agent: z.string(), provider: z.string(), sets: z.array(control) }),
   depends: {
+    readFault,
     send: sendPicks,
     settle: settlePicks,
     picks: picks.controller,
@@ -509,7 +512,10 @@ export const pick = operation({
     ownValues,
     pickSaid,
   },
-  run: async ({ send, settle, picks, turn, waits, ownValues, pickSaid }, { input, clock }) => {
+  run: async (
+    { readFault, send, settle, picks, turn, waits, ownValues, pickSaid },
+    { input, clock },
+  ) => {
     const { agent, sets } = input;
     const was = ownValues.run({ input: { agent, sets } });
     const mine = turn.get() + 1;
@@ -532,7 +538,7 @@ export const pick = operation({
     const before = waits.wait(agent);
     const answer = await waits.track(
       agent,
-      before.then(() => send.run({ input: { ...input, turn: mine } })),
+      before.then(() => send.run({ input: { ...input, turn: mine } })).catch(readFault),
     );
     if (answer.kind === "failed") {
       settle.run({ input: { agent, turn: mine, done: false } });

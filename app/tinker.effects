@@ -468,11 +468,13 @@ paseo.chat.find.toggle closed writes{paseo.chat.finds}
 paseo.chat.find.toggle opened writes{paseo.chat.finds}
 paseo.chat.mark value writes{}
 paseo.chat.model.choose chosen writes{paseo.chat.pickTurn,paseo.chat.picks}
+paseo.chat.model.choose failed writes{paseo.chat.pickTurn,paseo.chat.picks}
 paseo.chat.models.key value writes{}
 paseo.chat.models.load failed writes{paseo.chat.unlisted}
 paseo.chat.models.load failed writes{}
 paseo.chat.parseSlash value writes{}
 paseo.chat.pick chosen writes{paseo.chat.pickTurn,paseo.chat.picks}
+paseo.chat.pick failed writes{paseo.chat.pickTurn,paseo.chat.picks}
 paseo.chat.picks.listed value writes{}
 paseo.chat.picks.own value writes{}
 paseo.chat.picks.said value writes{}

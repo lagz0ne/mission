@@ -6,11 +6,12 @@ import { paseo } from "@/paseo";
 import { agents } from "@/paseo/chat";
 import type { Daemon } from "@/paseo/daemon";
 import { find, finds, toggleFind } from "@/paseo/find";
+import { homes } from "@/paseo/homes";
 import { againArchived, loadArchived, shelf } from "@/paseo/resume";
 import { offer, offerCommands, unoffer } from "@/paseo/suggest";
 import { chooseModel, picks } from "@/paseo/tune";
 
-import { fakeLink, joined } from "./browser/paseo-side";
+import { fakeLink, joined, joining } from "./browser/paseo-side";
 
 // The human goes on while the daemon still answers: a newer search, a closed bar, or a / taken away. The daemon here
 // answers one call after the other, in the order asked.
@@ -65,18 +66,22 @@ function side(entries: Parameters<typeof fakeLink>[0] = []) {
   });
 }
 
-async function tab(clock?: ReturnType<typeof makeTestClock>, fake = side()) {
+/** How a tab joins its server here, on its clock when it has one. */
+function tabWith(clock?: ReturnType<typeof makeTestClock>) {
   const backend = paseo({
     store: { getItem: () => null, setItem: () => undefined },
     go: () => undefined,
   });
-  return joined(fake.link, {
+  return {
     first: () => exits({ file: process.env.TINKER_EXITS }),
     clock,
     capsules: [backend],
     presets: [preset(backend.daemon, async () => daemon)],
-  });
+  };
 }
+
+const tab = (clock?: ReturnType<typeof makeTestClock>, fake = side()) =>
+  joined(fake.link, tabWith(clock));
 
 const agent = "a1";
 
@@ -234,3 +239,31 @@ test("a model Paseo took and never says: after 30 s the agent's own model shows 
   expect(shown()).toBeUndefined();
   await live.close();
 });
+
+test.each([
+  ["this server", ""],
+  ["a linked server", "srv-far"],
+])(
+  "a pick while the tab's link is broken: the old model is back and the answer says why, and it holds up no other: an agent on %s",
+  async (_, server) => {
+    const { live, server: mission } = await joining(side().link, tabWith());
+    live.controller(homes).set({ [agent]: server });
+    await mission.close();
+
+    const sets = [
+      { model: "m2", thinking: "low" },
+      { model: "m3", thinking: "high" },
+    ];
+    for (const { model, thinking } of sets) {
+      const choice = { agent, provider: "claude", model, thinking };
+      const lost = live.run(chooseModel, { input: choice });
+      expect(live.resolve(picks)[agent]).toMatchObject({
+        model: { value: model, done: false },
+        thinking: { value: thinking, done: false },
+      });
+      expect(await lost).toEqual({ kind: "failed", error: "Paseo is out of reach" });
+      expect(live.resolve(picks)[agent]).toEqual({});
+    }
+    await live.close();
+  },
+);

@@ -578,7 +578,7 @@ paseo.chat.models.load exits{failed,kept,read} faults{decode,encode,failed,inval
 paseo.chat.models.pins exits{value} faults{} reads{} writes{} calls{} uses{} needs{@getpaseo/protocol} tables{} tree{.flatMap(.filter) .filter} own{0} depth{2} reach{0} weight{0}
 paseo.chat.models.pinsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?? ??(??) ??} own{0} depth{0} reach{0} weight{0}
 paseo.chat.parseSlash exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
-paseo.chat.pick exits{chosen,failed} faults{} reads{paseo.chat.pickTurn.get} writes{paseo.chat.pickTurn.set,paseo.chat.picks.update} calls{paseo.chat.picks.own,paseo.chat.picks.said,paseo.chat.picks.send,paseo.chat.picks.settle} uses{paseo.chat.pickWaits} needs{await,clock,state} tables{} tree{paseo.chat.picks.own .update(.map(?:)) .then(paseo.chat.picks.send) if(paseo.chat.picks.settle) paseo.chat.picks.settle paseo.chat.picks.said paseo.chat.picks.settle} own{4} depth{4} reach{10} weight{55}
+paseo.chat.pick exits{chosen,failed} faults{} reads{paseo.chat.pickTurn.get} writes{paseo.chat.pickTurn.set,paseo.chat.picks.update} calls{paseo.chat.picks.own,paseo.chat.picks.said,paseo.chat.picks.send,paseo.chat.picks.settle} uses{paseo.chat.pickWaits,paseo.fault} needs{await,clock,given,state} tables{} tree{paseo.chat.picks.own .update(.map(?:)) .then(paseo.chat.picks.send) if(paseo.chat.picks.settle) paseo.chat.picks.settle paseo.chat.picks.said paseo.chat.picks.settle} own{4} depth{4} reach{10} weight{55}
 paseo.chat.picker.close exits{value} faults{} reads{} writes{paseo.chat.picker.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.chat.picker.open exits{failed,kept,read} faults{} reads{} writes{paseo.chat.picker.set} calls{paseo.chat.models.load} uses{} needs{} tables{} tree{paseo.chat.models.load} own{0} depth{3} reach{5} weight{9}
 paseo.chat.picker.search exits{value} faults{} reads{paseo.chat.picker.get} writes{paseo.chat.picker.set} calls{} uses{} needs{} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
@@ -1360,4 +1360,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{288} lines{68947}
+outside tests files{288} lines{68976}
