@@ -225,6 +225,7 @@ pictures). Now, file by file:
 - An older version's start still puts the live settings over all of them. Before a way back, copy `plugin-settings` away.
 - What cannot be cleaned up stays, and stops no start: a folder with no write right, an old copy. A settings file here that does not read is
   the human's own. A link at `carried-plugins`, or in it, is not followed when old copies go.
+- The copy that another start makes at the same time stays; one of a start that is over goes.
 
 The folder a plugin runs from: an install by the live Paseo is in `<live home>/plugins/<id>/<uuid>`, and its next update of that plugin removes
 the folder (Paseo 0.22.3, plugins/index.js updateSource, managed-source.js removeVersion; shown with that code in made-up homes). Mission's
