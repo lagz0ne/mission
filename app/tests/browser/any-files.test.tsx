@@ -80,6 +80,7 @@ async function open(
   const sends: Sent[] = [];
   const listeners = new Set<(message: TimelineMessage) => void>();
   const plain: string[] = [];
+  const stops: string[] = [];
   const took = (method: string, args: readonly unknown[], server?: string) => {
     const options = JSON.parse(JSON.stringify(args.at(-1)));
     const text = method === "sendAgentMessage" ? String(args[1]) : String(options.text);
@@ -118,6 +119,7 @@ async function open(
     call: async (method, args, server) => {
       const isSend = method === "sendAgentMessage" || method === "switchAgentProvider";
       if (isSend) took(method, args, server);
+      if (method === "cancelAgent") stops.push(String(args[0]));
 
       return method === "listProviderSubagents" ? { subagents: [] } : [];
     },
@@ -180,6 +182,7 @@ async function open(
     ups,
     sends,
     plain,
+    stops,
     live,
     key,
     write,
@@ -638,6 +641,36 @@ test("a plugin's command takes no file: it runs, and the file is in the box for 
     await expect.poll(ui.chips).toEqual(["ready: plan.pdf 20 B"]);
     expect(ui.host.querySelector("[data-outgoing]")).toBeNull();
     expect([ui.sends, ui.plain]).toEqual([[], []]);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("a file that can never go holds Send, never Stop", async () => {
+  const ui = await open({ status: "running" });
+  try {
+    await expect.poll(() => ui.host.querySelector('[aria-label="Stop"]')).not.toBeNull();
+    await act(async () => {
+      const carried = ui.carrying([]);
+      const items = [{ kind: "file", webkitGetAsEntry: () => ({ isDirectory: true, name: "photos" }) }];
+      Object.defineProperty(carried, "items", { value: items });
+      ui.field.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: carried, bubbles: true, cancelable: true }),
+      );
+    });
+    expect(ui.chips()).toEqual(["failed: photos A folder can’t go. Add its files, or a zip."]);
+
+    const button = (name: string) =>
+      ui.host.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`);
+    expect(button("Stop")?.checkVisibility()).toBe(true);
+    expect(button("Send")?.checkVisibility()).toBe(false);
+
+    await act(async () => ui.write("Read them"));
+    const off = ["Send", "Send after this turn"].map((name) => button(name)?.disabled);
+    expect(off).toEqual([true, true]);
+    await act(async () => ui.write(""));
+    await ui.press("Stop");
+    await expect.poll(() => ui.stops).toEqual(["a1"]);
   } finally {
     await ui.close();
   }

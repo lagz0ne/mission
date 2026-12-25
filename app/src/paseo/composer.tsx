@@ -508,10 +508,13 @@ function Offered({
   );
 }
 
-/** While the agent works: a spinner, then stop while the box is empty, send (and send after the turn) once it is not. */
+/**
+ * While the agent works: a spinner, then stop while the box is empty, send (and send after the turn) once it is not.
+ * stuck: a file in the box that can never go holds the send, but never the stop.
+ */
 function Act({ agent, busy, stuck }: { agent: string; busy: boolean; stuck: boolean }) {
-  // a picture still being read holds the send: the message and its pictures go as one; so does a file that cannot go
-  const locked = useData(drafts, (all) => stuck || !!all.get(agent)?.().reading);
+  // a picture still being read holds the send: the message and its pictures go as one
+  const locked = useData(drafts, (all) => !!all.get(agent)?.().reading);
 
   const recent = useData(justSent, (all) => Object.hasOwn(all, agent));
   const held = locked || recent;
@@ -527,7 +530,7 @@ function Act({ agent, busy, stuck }: { agent: string; busy: boolean; stuck: bool
             <button
               type="submit"
               name="queue"
-              disabled={locked}
+              disabled={locked || stuck}
               aria-label="Send after this turn"
               // the box keeps the focus, so a phone's keyboard stays up
               onMouseDown={(event) => event.preventDefault()}
@@ -554,7 +557,7 @@ function Act({ agent, busy, stuck }: { agent: string; busy: boolean; stuck: bool
         <button
           type="submit"
           aria-label="Send"
-          disabled={locked}
+          disabled={locked || stuck}
           // the box keeps the focus, so a phone's keyboard stays up for the next message
           onMouseDown={(event) => event.preventDefault()}
           className={`${round} bg-primary text-primary-foreground disabled:opacity-50 ${busy && !held ? "group-has-[textarea:placeholder-shown]/box:hidden" : ""}`}
