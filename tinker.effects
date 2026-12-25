@@ -246,6 +246,7 @@ pair.pageText value writes{}
 rules.takeover value writes{}
 rules.text value writes{}
 site.here value writes{}
+site.madeCommits value writes{}
 site.on value writes{}
 site.ownCommits value writes{}
 telemetry.batch value writes{}
@@ -263,6 +264,7 @@ terms.unhand value writes{}
 texts.cardFrame value writes{}
 texts.rulesLead value writes{}
 texts.rulesReporter value writes{}
+verdict.by value writes{}
 verdict.tree value writes{}
 who.calls value writes{}
 who.doerBorn value writes{}
