@@ -108,17 +108,16 @@ async function mount() {
   return scroller;
 }
 
-/** The chat's line in the middle of the view. */
+/** The chat's line in the middle of the view; a middle in the gap between two lines: the nearest one. */
 function middleLine(scroller: HTMLElement) {
   const box = scroller.getBoundingClientRect();
   const middle = box.top + box.height / 2;
+  const far = (line: Element) => {
+    const at = line.getBoundingClientRect();
+    return Math.max(at.top - middle, middle - at.bottom, 0);
+  };
   const lines = [...scroller.querySelectorAll("[data-at]")];
-  return (
-    lines.find((one) => {
-      const at = one.getBoundingClientRect();
-      return at.top <= middle && at.bottom >= middle;
-    }) ?? null
-  );
+  return lines.sort((a, b) => far(a) - far(b))[0] ?? null;
 }
 
 test("scrolled up, a line in the middle drawn 130 px taller than it was held moves no line under it", async () => {
