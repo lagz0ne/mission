@@ -1,14 +1,15 @@
 // The lead hooks: what a lead is told when its turn ends while a leg of its road is ready (the hold of the goal loop),
 // when it ends with a report that has no road while its road changed, and when its context was compacted. The plugin and the hooks of Claude
 // Code both use the road nudge, so both say the same; the hold is the Stop hook's alone (Paseo cannot hold a turn back).
-import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
+import { markOf, marksAt, minuteOf, newRoad, printsFile, type Road, takeLine } from "../../shared/road-mark.ts";
 import type { Config } from "./config.ts";
 import { agentFiles, agentRecords } from "./ctx.ts";
 import { S } from "./jq.ts";
 import { type Leg, type Line, legs, lstate, namedFor, readLedger, wordFor } from "./ledger.ts";
+import { putWhole, textAt } from "./road-print.ts";
 import { leadOf as bornLead, ownerOf, soleLead } from "./who.ts";
 
 export interface Lead { project: string; mission: string }
@@ -64,39 +65,17 @@ export function factsOf(x: unknown): TurnFacts {
 }
 const sessionOf = (x: unknown): string => (typeof x === "string" && /^[\w.-]{1,80}$/.test(x) ? x : "");
 
-/** text: what the leg says. under: the leg it is a step of. asked: how many times it became ask; answered: the human's
- *  words on it while it was ask. */
-interface LegNow { state: string; waits: string[]; text: string; under: string; asked: number; answered: number }
-/** legs: each leg as its last lines leave it. lines: the leg lines. last: when the newest leg line or word of the human
- *  was written, in ms; Infinity when one of them has no time that reads. */
-interface Road { legs: Record<string, LegNow>; lines: Line[]; last: number }
-/** The legs of a mission as the last lines of its ledger leave them: the state of each, and the legs it waits on (the
- *  last --waits wins, "" clears it, a cut ends it: as src/mission/ledger.ts reads them). A leg line of the bash CLI has
- *  no waits: such a leg waits on nothing. No ledger: no legs. words: the human's words on the legs too. */
+/** The legs of a mission as the last lines of its ledger leave them (shared/road-mark.ts takeLine). A leg line of the bash
+ *  CLI has no waits: such a leg waits on nothing. No ledger: no legs. words: the human's words on the legs too. */
 const LEG_LINE = /"kind"\s*:\s*"leg"/, HUMAN_NOTE = /"text"\s*:\s*"human:/i;
 function roadOf(cfg: Config, L: Lead, words: boolean): Road {
-  const road: Road = { legs: Object.create(null), lines: [], last: -Infinity }, all = road.legs;
-  try {
-    for (const x of readFileSync(join(cfg.ledgerDir, L.project, L.mission + ".jsonl"), "utf8").split("\n")) {
-      // most lines are neither a leg line nor the human's word: only a line that may be one is parsed (with or without
-      // spaces after its colons)
-      if (!LEG_LINE.test(x) && !(words && HUMAN_NOTE.test(x))) continue;
-      try {
-        const j = JSON.parse(x), said = j.kind === "note" && /^human:/i.test(j.text), at = Date.parse(j.t);
-        if (said || j.kind === "leg") road.last = Math.max(road.last, Number.isNaN(at) ? Infinity : at);
-        if (said && all[j.leg]?.state === "ask") all[j.leg].answered++;
-        if (j.kind !== "leg" || !j.leg) continue;
-        road.lines.push(j);
-        const g = all[j.leg] ?? (all[j.leg] = { state: "", waits: [], text: "", under: "", asked: 0, answered: 0 });
-        if (j.state === "ask" && g.state !== "ask") g.asked++;
-        g.state = j.state;
-        if (typeof j.text === "string" && j.text !== "") g.text = j.text;
-        if (typeof j.under === "string") g.under = j.under;
-        if (j.state === "cut") g.waits = [];
-        else if (typeof j.waits === "string") g.waits = j.waits.split(",").map((w: string) => w.trim()).filter((w: string) => w !== "");
-      } catch { /* a line that is not JSON */ }
-    }
-  } catch { /* no ledger: no road */ }
+  const road = newRoad();
+  for (const x of (textAt(join(cfg.ledgerDir, L.project, L.mission + ".jsonl")) ?? "").split("\n")) {
+    // most lines are neither a leg line nor the human's word: only a line that may be one is parsed (with or without
+    // spaces after its colons)
+    if (!LEG_LINE.test(x) && !(words && HUMAN_NOTE.test(x))) continue;
+    try { takeLine(road, JSON.parse(x)); } catch { /* a line that is not JSON */ }
+  }
   return road;
 }
 
@@ -107,36 +86,28 @@ const shownFile = (cfg: Config, agentId: string): string => (/^[A-Za-z0-9-]{1,80
 function lastShown(cfg: Config, agentId: string): Shown | null {
   try { const x = JSON.parse(readFileSync(shownFile(cfg, agentId), "utf8")); return typeof x?.key === "string" && typeof x.road === "string" ? { key: x.key, road: x.road, session: sessionOf(x.session) } : null; } catch { return null; }
 }
-/** What the human reads of the legs on the road: their order, and each one's state, text, the legs it waits on and the leg
- *  it is under, each ask, each answer. */
-const roadMark = (road: Road): string =>
-  createHash("sha256").update(JSON.stringify(legs(road.lines).map(({ leg }) => [leg, road.legs[leg]]))).digest("hex");
-/** The start of the minute that a road's header names, in ms: the last such minute that is not after now, as the header
- *  has no year. null for a time that no clock shows, or that lies ahead. */
-function minuteOf(shown: string, now: number): number | null {
-  const year = new Date(now).getUTCFullYear();
-  for (const y of [year, year - 1]) {
-    const t = Date.parse(`${y}-${shown.replace(" ", "T")}:00Z`);
-    if (t <= now && new Date(t).toISOString().slice(5, 16) === shown.replace(" ", "T")) return t;
-  }
-  return null;
+/** The mark of the road a turn showed, as the ledger was when it was printed; null when that is not known. The print
+ *  itself kept it (road-print.ts): its header names the minute. Two prints of one minute that differ: not known which one.
+ *  No print kept (another agent printed it, or a build from before this did): the ledger as it is now, unless a leg line or
+ *  a word of the human came in that minute or later. */
+function markShown(cfg: Config, key: string, shown: string, agentId: string, now: number, road: () => Road): string | null {
+  const at = minuteOf(shown, now);
+  if (at === null) return null;
+  const marks = marksAt(textAt(printsFile(cfg.home, agentId)), key, at);
+  return marks.length > 0 ? (marks.length === 1 ? marks[0] ?? null : null) : road().last >= at ? null : markOf(road());
 }
-/** Keeps the road a turn showed, by what the ledger held when it was printed: a leg line or a word of the human in that
- *  minute or later may not be on it, so such a print leaves no record. A new session of the agent showed none yet: the
- *  record of the one before it goes. A compaction keeps the session, so its record stays. The plugin knows no session: it
- *  keeps the one of the Stop hook. A reporter shows a board, and has no record. */
+/** Keeps the road a turn showed; one whose words are not known leaves no record. A new session of the agent showed none
+ *  yet: the record of the one before it goes. A compaction keeps the session, so its record stays. The plugin knows no
+ *  session: it keeps the one of the Stop hook. A reporter shows a board, and has no record. */
 function keepShown(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: () => number, road: () => Road): void {
-  const file = shownFile(cfg, agentId);
+  const file = shownFile(cfg, agentId), key = `${L.project}/${L.mission}`;
   if (L.mission === "reporter" || file === "") return;
   const was = lastShown(cfg, agentId), session = facts.session ?? was?.session ?? "";
   try {
     if (facts.shown !== undefined) {
-      const at = minuteOf(facts.shown, now());
-      if (at === null || road().last >= at) { rmSync(file, { force: true }); return; }
-      mkdirSync(dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ key: `${L.project}/${L.mission}`, road: roadMark(road()), session }));
-      renameSync(tmp, file);
+      const mark = markShown(cfg, key, facts.shown, agentId, now(), road);
+      if (mark === null) rmSync(file, { force: true });
+      else putWhole(file, JSON.stringify({ key, road: mark, session }));
     } else if (was !== null && was.session !== session) rmSync(file, { force: true });
   } catch { /* no record: the next report is asked for its road */ }
 }
@@ -222,7 +193,7 @@ function nudgeOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: (
   const kind = word.toLowerCase(), ps = `${L.project}/${L.mission}`, road = of().legs;
   const hasRoad = Object.keys(road).length > 0, asks = Object.keys(road).filter((k) => road[k].state === "ask");
   // A reporter shows the board of its project, not a road, and has no questions of its own.
-  const rep = L.mission === "reporter", was = facts.alone !== true || rep || !hasRoad ? null : lastShown(cfg, agentId), same = was !== null && was.key === ps && was.road === roadMark(of());
+  const rep = L.mission === "reporter", was = facts.alone !== true || rep || !hasRoad ? null : lastShown(cfg, agentId), same = was !== null && was.key === ps && was.road === markOf(of());
   const noRoad = !facts.road && !(rep && facts.board) && !same, hidden = !rep && kind !== "human" && asks.length > 0;
   if (!noRoad && !hidden) return null;
   try {

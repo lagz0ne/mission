@@ -26,7 +26,8 @@ The command words stay the ones home has: `mission-hook stop`, `mission-hook ses
 
 **stop**, in this order (each step can end it; any error prints nothing and exits 0, so the turn ends):
 1. No `PASEO_AGENT_ID`, or `agent_id` (a helper): exit. `stop_hook_active`: exit too, but a road it shows whole is told
-   to home first (`"again": true`), as home keeps the last road each chat showed (12-25).
+   to home first (`"again": true`), as home keeps the last road each chat showed (12-25). A
+   road that home prints for the lead keeps what it said too, under its header's time, so home knows which road that was.
 2. No token file `~/.local/state/mission/leads/<PASEO_AGENT_ID>.json`: not a lead, exit (as isLeadAgent, hooks.ts:133-137).
 3. End word is human or none: read this host's doers and workers (section 3). None and one runs: exit, no call.
 4. Call home once: JSON-RPC `mission/hold` with facts only, never the turn text:

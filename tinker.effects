@@ -249,6 +249,7 @@ pins.lines value writes{}
 pins.tidy value writes{}
 pins.why value writes{}
 pins.words value writes{}
+road.keepPrint value writes{}
 rules.takeover value writes{}
 rules.text value writes{}
 site.here value writes{}

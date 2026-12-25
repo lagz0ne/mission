@@ -12,6 +12,7 @@ import { appendLines } from "./append.ts";
 import { flock } from "./lock.ts";
 import { memoryText } from "./memory.ts";
 import { shownOf } from "../../shared/names.ts";
+import { keepPrint } from "./road-print.ts";
 import { gate } from "./who.ts";
 
 const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
@@ -247,8 +248,8 @@ const word = (g: Leg): boolean => /^ask([-.]|$)/.test(g.leg) || WORD.test(txt(g.
 export const crewOut = (c: Ctx, m: { p: string; s: string }): string[] => crewSays(launchStore, c.cfg.ledgerDir, m, c.now());
 /** The road as text: the legs from the start to Done when, and the open streams on each leg.
  *  Without all, only the 3 last done legs show (and done legs with open streams). */
-export function roadLines(c: Ctx, m: Mission, all = false): string[] {
-  const lines = readLedger(lfile(c, m)), every = legs(lines), R = every.filter((l) => l.state !== "cut");
+export function roadLines(c: Ctx, m: Mission, all = false, lines = readLedger(lfile(c, m))): string[] {
+  const every = legs(lines), R = every.filter((l) => l.state !== "cut");
   if (every.length === 0) return [`no road for ${m.p}/${m.s} yet. Write it, from the start to the end: mission leg ${m.p}/${m.s} <leg> done|now|next|ask "<what>"`];
   const st = lstate(lines), O = st.filter((x) => x.open), cur = R.find((l) => l.state === "now")?.leg ?? "";
   const home = (x: StreamState): string => {
@@ -303,7 +304,9 @@ export async function cmdRoad(c: Ctx, a: string[]): Promise<void> {
   // --memory (the lead's yes 12-22 16:0x): the recall of the mission alone (server/core/memory.ts), --all with it: every
   // note, no budget; plain road as it was
   if (a.slice(1).includes("--memory")) { const m = split(c, a[0]); for (const l of memoryText(`${m.p}/${m.s}`, readLedger(lfile(c, m)), c.now(), a.slice(1).includes("--all"))) c.w(l); return; }
-  for (const l of roadLines(c, split(c, a[0]), a[1] === "--all")) c.w(l);
+  const m = split(c, a[0]), lines = readLedger(lfile(c, m)), out = roadLines(c, m, a[1] === "--all", lines);
+  keepPrint(c, { key: `${m.p}/${m.s}`, head: out[0] ?? "", lines });
+  for (const l of out) c.w(l);
 }
 
 /** "7/12 ▶p3,p4": the road in one word, for status. */
