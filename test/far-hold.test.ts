@@ -233,7 +233,7 @@ describe("mission/hold at home", () => {
       expect(await hold(far3, { end: "jobs", road: false, board: false, session: "s2" })).toContain("no road");
       expect(await hold(far3, { ...quiet, ...SHOWN })).toBeNull();
       expect(await hold(far3, quiet)).toBeNull();
-      put(join(root, "ledgers", "alpha", "far.jsonl"), JSON.stringify({ t: "2026-12-21T08:00:00Z", by: "human", kind: "leg", leg: "a", state: "next", text: "a, and b" }) + "\n");
+      put(join(root, "ledgers", "alpha", "far.jsonl"), JSON.stringify({ t: "2026-12-21T08:00:00Z", by: "human", kind: "leg", leg: "a", state: "now", text: "a, and b" }) + "\n");
       expect(await hold(far3, quiet)).toContain("no road");
     } finally { rmSync(root, { recursive: true, force: true }); }
   });

@@ -246,6 +246,22 @@ export const reports: { name: string; world: World; argv: string[] }[] = [
     argv: ["road", "acme/zero-issues", "--all"],
   },
   {
+    name: "a long run in short: flat legs, more streams than it shows, counts with open streams",
+    world: {
+      ledgers: {
+        "acme/zero-issues": [
+          ...longRun,
+          ...["a", "b", "c", "d"].map((name, at) => ({
+            ...{ kind: "open", min: 500 - at, stream: `write.${name}`, text: "one more" },
+            leg: "tx-root-write-path",
+          })),
+          { kind: "open", min: 400, stream: "crew.1", leg: "crew", text: "the first look" },
+        ],
+      },
+    },
+    argv: ["road", "acme/zero-issues"],
+  },
+  {
     name: "a branch with an ask",
     world: { ledgers: { "acme/brief": branch } },
     argv: ["road", "acme/brief"],

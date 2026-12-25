@@ -212,6 +212,30 @@ path is the old one. An older version's start names the live folder again; it le
 A linked host: a start there touches no plugin setting and no plugin path (its home machine writes them), and forgets what was copied before
 the machine was one. A path that points into another Paseo's home on that machine stays such a path.
 
+## mission road is short (12-25, leg short-road; not installed)
+
+The human's yes to the shorter output of `mission road`: 12-25, through mission/reporter, "make it short": what waits on the human, what is in
+work now, the last 3 done and a count for the rest; the full list with `--all`. For all missions. Its install asks again. Both cores print it from
+`shared/road-short.ts`:
+
+- The head line, the crew lines, the account wait, the end line (◎), the legend and `open, on no leg:` are as they were.
+- The bar has 40 signs at most: full only when all legs are done, one sign as soon as one is. `now:` and `waits on you:` name 5 legs, then
+  "and N more". The whole road has the same line.
+- Then the asks in full, the legs that are now (each with what it blocks and its 3 newest open streams, more as "· … N more open streams"), the
+  last 3 done by time, newest last, and one count for the other done legs and one for the next legs, with the open streams on them.
+- No lanes: a leg of a branch stands flat. A long run keeps its round in the bar and the count.
+- The Stop hook's mark (shared/road-mark.ts `markOf`) is made from the short road's own lines, uncut: a change of an ask, a leg in work, one of the last
+  3 done or a count asks for a new road; new words on a next leg do not. After its install each lead is asked for its road once more, as the old
+  marks say something else.
+- `--all`, anywhere after the key, prints every leg as before. The `road` tool of a lead or doer has `all` too, in both forms of it.
+
+What still needs the whole road gets it: the first message of a lead that takes a mission over, and the texts that send a reader to the next legs
+(a doer that sets no next leg, one that holds no leg, the leg card's streams, the lead rules) name `--all`. The lead rules, agreed word for
+word on 12-21 (docs/research/mediator-2/prompt-next.md), got one sentence for it: "The road counts the next legs; see them all with mission road
+<p>/<s> --all." After a compaction a lead gets the
+short one. test/golden-new/short-road.json holds the short form of each road that the bash CLI's cases print, made by
+`scripts/golden-record-short.ts`.
+
 ## A slow link is not a host that is down (12-25, leg host-open; not installed)
 
 A command opens a link to each host it reads, 8 seconds at most, and one that took longer hid that host from every command for a minute.

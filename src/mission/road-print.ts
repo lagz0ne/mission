@@ -37,7 +37,7 @@ export const cmdRoad = operation({
     const m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, lines = d.readLedger.run({ input: d.lfile.run({ input: m }) }), memory = a.slice(1).includes("--memory");
     const out = memory
       ? d.memoryText.run({ input: { key, lines, now: clock.currentTimeMillis(), all: a.slice(1).includes("--all") } })
-      : d.roadLines.run({ input: { m, all: a[1] === "--all", lines } });
+      : d.roadLines.run({ input: { m, all: a.slice(1).includes("--all"), lines } });
     if (!memory) d.keepPrint.run({ input: { key, head: out[0] ?? "", lines } });
     for (const l of out) d.host.get().out(l + "\n");
   },

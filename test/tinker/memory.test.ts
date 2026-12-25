@@ -1,7 +1,7 @@
 // Memory and decay (docs/research/mediator-2/memory.md): what a lead or a doer recalls on wake. human: and decided: notes
 // never decay; found:, how: and evidence: stay while their leg is open and 24 h after it is done; dead end: stays 7 days;
 // mail is never memory. Both cores print the same block (mission road <key> --memory, the lead's yes 12-22 16:0x), and
-// plain mission road stays byte for byte as it was (the bash-CLI output rule).
+// plain mission road says nothing of it.
 import { describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -102,7 +102,7 @@ describe("mission road --memory: the memory of a mission, in both cores", () => 
     expect((await core(["road", K, "--memory"])).stdout).toBe(r.stdout);
   });
 
-  test("plain mission road is byte for byte as before, in both cores", async () => {
+  test("plain mission road has no memory in it, in both cores", async () => {
     fixture();
     const r = await app(["road", K]), c = await core(["road", K]);
     expect(r.stdout).toBe(PLAIN_ROAD);
@@ -148,7 +148,7 @@ describe("the SessionStart hook recalls the memory", () => {
     const other = "cccccccc-0000-4000-8000-00000000me03";
     record(other, "doer");
     const none = await sessionStartHook(worldConfig(), other, run(other));
-    expect(none).toContain(`No leg of ${K} is yours now: check your assignment against mission road ${K}. If none, ask your lead.\n`);
+    expect(none).toContain(`No leg of ${K} is yours now: check your assignment against mission road ${K} --all. If none, ask your lead.\n`);
     expect(none).toContain("Your open streams:\n  none\n");
   });
   test("codex round 2: a stream with no --leg is the work of one doer, the leg the road gives it", async () => {
@@ -203,7 +203,7 @@ describe("codex round 3 (memory-build)", () => {
       { ...leg("api", "now", 0.5 * H), by: by(A) }, { ...leg("api.v2", "now", 0.5 * H), by: by(B) },
       { t: iso(0.1 * H), by: "x", stream: "api.v2.tests", kind: "open", text: "the v2 tests" });
     // the road (--under): parent, then api.v2 under it, then api
-    expect((await app(["road", K])).stdout).toMatch(/parent[\s\S]*api\.v2[\s\S]*\n {2}\S+ +api /);
+    expect((await app(["road", K, "--all"])).stdout).toMatch(/parent[\s\S]*api\.v2[\s\S]*\n {2}\S+ +api /);
     expect(await hook(B)).toContain("Your open streams:\n  · api.v2.tests: the v2 tests\n");
     expect(await hook(A)).toContain("Your open streams:\n  none\n");
   });
@@ -366,5 +366,5 @@ describe("codex round 1 (memory-build)", () => {
   });
 });
 
-/** mission road gamma/solo of the fixture, as the code before memory-build printed it (both cores) */
-const PLAIN_ROAD = "gamma/solo · road · 12-01 04:00 UTC\n███░  3 of 4 legs done · 0 proven by a run · now: cur\n\n  ✔? old    old\n  ✔? d2     d2\n  ▶  cur    cur                                                    ◀ now\n  ✔? d2h    d2h\n  ◎  end    Done when, in docs/missions/solo.md\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n";
+/** mission road gamma/solo of the fixture (both cores) */
+const PLAIN_ROAD = "gamma/solo · road · 12-01 04:00 UTC\n███░  3 of 4 legs done · 0 proven by a run · now: cur\n\n  ▶  cur    cur                                                    ◀ now\n  ✔? old    old\n  ✔? d2     d2\n  ✔? d2h    d2h\n  ◎  end    Done when, in docs/missions/solo.md\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n";

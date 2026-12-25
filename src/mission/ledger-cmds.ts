@@ -14,6 +14,7 @@ import { text } from "./text.ts";
 import type { CheckRun, FarLeadInfo, Line } from "./types.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
 import { shownOf } from "../../shared/names.ts";
+import { countLine, shortRoad } from "../../shared/road-short.ts";
 import { gate } from "./who.ts";
 
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as a six-sign escape), added to the file. */
@@ -510,8 +511,8 @@ export const homeOf = operation({
   },
 });
 
-/** The road as text: the legs from the start to Done when, and the open streams on each leg.
- *  Without all, only the 3 last done legs show (and done legs with open streams). */
+/** The road as text. all: the legs from the start to Done when, and the open streams on each leg. Else the short road (the human, 12-25):
+ *  the asks, what is now, the last 3 done, and a count for the rest (shared/road-short.ts). */
 export const roadLines = operation({
   label: "ledger.road",
   depends: { cfg, accountWait, crewOut, host: host.required, text, lfile, readLedger, legs, lstate, homeOf, proven, humanWord, names },
@@ -523,30 +524,15 @@ export const roadLines = operation({
     const homes = new Map(O.map((x) => [x.stream, d.homeOf.run({ input: { x, R, cur } })]));
     const pv = new Set(R.filter((l) => l.state === "done" && d.proven.run({ input: { st, leg: l.leg } })).map((l) => l.leg));
     const hw = new Set(R.filter((l) => l.state === "done" && !pv.has(l.leg) && d.humanWord.run({ input: l })).map((l) => l.leg));
-    const done = R.filter((l) => l.state === "done");
-    const asks = R.filter((l) => l.state === "ask").map((l) => l.leg);
     // depth (12-14): the leg each leg is under on this road (a leg on the trunk, as in legs), and the legs under each
     const par = new Map(R.filter((g) => g.under != null && R.some((p) => p.leg === g.under && (p.under == null || !R.some((q) => q.leg === p.under)))).map((g) => [g.leg, t.S(g.under)]));
     const kids = new Map<string, Leg[]>();
     for (const g of R) { const p = par.get(g.leg); if (p !== undefined) kids.set(p, [...(kids.get(p) ?? []), g]); }
-    // a long run (new-new): its ledger says "run: long". Its bar counts the round it is on, not legs of all time: a leg
-    // with legs under it that is now or ask, or holds one; else the first not done; else the last. Its road ends in its
-    // rounds, not Done when
+    // a long run (new-new): its ledger says "run: long". Its road ends in its rounds, not Done when
     const long = lines.some((l) => l.kind === "step" && l.stream === "-" && l.text === "run: long");
-    const rounds = long ? R.filter((g) => (kids.get(g.leg) ?? []).length > 0) : [];
-    const round = rounds.find((g) => g.state === "now" || g.state === "ask" || (kids.get(g.leg) ?? []).some((k) => k.state === "now" || k.state === "ask")) ?? rounds.find((g) => g.state !== "done") ?? rounds[rounds.length - 1];
-    const bar = round ? (kids.get(round.leg) ?? []) : R, bd = bar.filter((l) => l.state === "done").length, inBar = (x: string): boolean => bar.some((l) => l.leg === x);
     const w = Math.min(20, Math.max(6, ...R.map((l) => t.clen(l.leg) + (par.has(l.leg) ? 2 : 0)))), ind = " ".repeat(6 + w), indK = "  │" + " ".repeat(3 + w);
-    const busy = [...homes.values()];
-    const old = t.sortBy(done.filter((l) => !busy.includes(l.leg)), (l) => l.at).slice(0, -3).map((l) => l.leg);
-    const hide = all || old.length < 2 ? [] : [...old];
-    // a branch with a leg that shows shows whole, its parent too; a branch all old and done folds into its parent
-    for (const p of R) {
-      const ks = (kids.get(p.leg) ?? []).map((k) => k.leg);
-      if (ks.length === 0 || ks.every((k) => hide.includes(k))) continue;
-      for (const k of [p.leg, ...ks]) if (hide.includes(k)) hide.splice(hide.indexOf(k), 1);
-    }
-    if (hide.length < 2) hide.length = 0;
+    const plain = every.map((l) => ({ ...l, text: t.txt(l.text) }));
+    const step = (x: StreamState): string => `· ${t.pad(x.stream, 12)} ${t.pad(t.cut(t.txt(x.last), 40), 41)} [${x.check === "" ? "no check" : x.proof === "todo" ? "todo" : x.res !== "" ? `${x.res} ${x.proof}` : `${x.proof}, not run`}]`;
     const ps = `${m.p}/${m.s}`;
     // the name people see (names.json as main checked it, rename), with the key after it
     const shown = shownOf(d.names, ps);
@@ -557,18 +543,16 @@ export const roadLines = operation({
     const mp = INLINE.test(ho) ? `docs/handoff/${m.s}.md` : hit?.[1] ? hit[1] : "the mission page";
     const out: string[] = [
       `${shownHead} · road · ${t.mdhm(clock.currentTimeMillis())} UTC`,
-      `${t.rep("█", bd)}${t.rep("░", bar.length - bd)}  ${round ? `${round.leg}: ` : ""}${bd} of ${bar.length} legs done · ${[...pv].filter(inBar).length} proven by a run`
-        + ([...hw].filter(inBar).length > 0 ? ` · ${[...hw].filter(inBar).length} your word` : "")
-        + (cur !== "" ? ` · now: ${R.filter((l) => l.state === "now").map((l) => l.leg).join(", ")}` : "")
-        + (asks.length > 0 ? ` · waits on you: ${asks.join(", ")}` : ""),
+      countLine(plain, { long, proven: pv, word: hw }),
       ...d.crewOut.run({ input: m }),
       "",
     ];
     const wait = d.accountWait.run({ input: { raw: d.host.get().read(`${d.cfg.ledgerDir}/.account-waits.json`), key: ps } });
     if (wait) out.push(wait, "");
-    if (hide.length > 0) out.push(`  ✔  … ${hide.length} more done legs (mission road ${ps} --all)`);
-    for (const g of R) {
-      if (hide.includes(g.leg)) continue;
+    const short = all ? null : shortRoad(plain, O.map((x) => ({ stream: x.stream, home: homes.get(x.stream) ?? "", line: step(x) })),
+      { key: ps, proven: pv, word: hw, asked: (since) => { const a = t.askedAgo(since, clock.currentTimeMillis()); return a === "" ? "" : ` · asked ${a} ago`; } }, { clen: t.clen, cut: t.cut, pad: t.pad, wrap: t.wrapWords });
+    if (short !== null) out.push(...short.lines);
+    for (const g of short === null ? R : []) {
       const mark = g.state === "done" ? (pv.has(g.leg) ? "✔ " : d.humanWord.run({ input: g }) ? "✔☺" : "✔?") : t.S(MARK[g.state] ?? null);
       // a leg under a leg runs on the rail (│), its name 2 signs shorter so its text stays in the column
       const up = par.get(g.leg), ks = kids.get(g.leg) ?? [], at = up === undefined ? ind : indK, nw = up === undefined ? w : w - 2;
@@ -595,17 +579,16 @@ export const roadLines = operation({
       const hb = g.state === "now" || g.state === "next" ? R.filter((l) => l.waits.includes(g.leg) && l.state !== "done") : [];
       if (hb.length > 0) for (const l of t.wrapWords(`blocks: ${hb.map((x) => `${x.leg} (${x.state})`).join(", ")}`, 78 - w)) out.push(at + l);
       for (const x of O) {
-        if (homes.get(x.stream) !== g.leg) continue;
-        const tag = x.check === "" ? "no check" : x.proof === "todo" ? "todo" : x.res !== "" ? `${x.res} ${x.proof}` : `${x.proof}, not run`;
-        out.push(`${at}· ${t.pad(x.stream, 12)} ${t.pad(t.cut(t.txt(x.last), 40), 41)} [${tag}]`);
+        if (homes.get(x.stream) === g.leg) out.push(at + step(x));
       }
-      // the branch forks under its parent and merges after its last leg that shows (git log --graph, as tig draws it)
-      if (ks.some((k) => !hide.includes(k.leg))) out.push("  ├─╮");
-      const sib = up === undefined ? [] : (kids.get(up) ?? []).filter((k) => !hide.includes(k.leg));
+      // the branch forks under its parent and merges after its last leg (git log --graph, as tig draws it)
+      if (ks.length > 0) out.push("  ├─╮");
+      const sib = up === undefined ? [] : kids.get(up) ?? [];
       if (sib.length > 0 && sib[sib.length - 1]?.leg === g.leg) out.push("  ├─╯");
     }
-    out.push(long ? `  ◎  ${t.pad("rounds", w)} Long run: round after round, in ${mp}` : `  ◎  ${t.pad("end", w)} Done when, in ${mp}`);
-    if (done.length > 0) out.push("  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word");
+    const we = short?.width ?? w;
+    out.push(long ? `  ◎  ${t.pad("rounds", we)} Long run: round after round, in ${mp}` : `  ◎  ${t.pad("end", we)} Done when, in ${mp}`);
+    if (R.some((l) => l.state === "done")) out.push("  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word");
     const lost = O.filter((x) => homes.get(x.stream) === "").map((x) => x.stream);
     if (lost.length > 0) out.push("", `open, on no leg: ${lost.join(", ")}`);
     return out;
@@ -673,7 +656,7 @@ export const cmdLegShow = operation({
     ];
     const notes = [...span.notes].reverse();
     // the heads of the notes and the streams, measured in their longest form
-    const heads = [`Notes (${notes.length}, newest first; the newest ${notes.length} fit the card, all: mission leg show ${ps} ${id} --all):`, `Streams (${mine.length}, ${mine.length} shown; all open ones: mission road ${ps}):`];
+    const heads = [`Notes (${notes.length}, newest first; the newest ${notes.length} fit the card, all: mission leg show ${ps} ${id} --all):`, `Streams (${mine.length}, ${mine.length} shown; all open ones: mission road ${ps} --all):`];
     // the streams give way when the card is too big: they leave the notes room for up to 1000 tokens
     const keep = Math.min(1000, t.tokens(notes.map((l) => `  12-01 04:00 ${t.txt(l.text)}`).join("\n")));
     let su = units;
@@ -688,7 +671,7 @@ export const cmdLegShow = operation({
       room -= size; shown++; nl.push(...rows);
     }
     const out = [...head, `Notes (${notes.length}, newest first${shown < notes.length ? `; the newest ${shown} fit the card, all: mission leg show ${ps} ${id} --all` : ""}):`, ...(nl.length > 0 ? nl : ["  none"]),
-      `Streams (${mine.length}${mine.length > su.length ? `, ${su.length} shown; all open ones: mission road ${ps}` : ""}):`, ...(su.length > 0 ? su.flat() : ["  none"]), ...foot];
+      `Streams (${mine.length}${mine.length > su.length ? `, ${su.length} shown; all open ones: mission road ${ps} --all` : ""}):`, ...(su.length > 0 ? su.flat() : ["  none"]), ...foot];
     d.host.get().out(out.join("\n") + "\n");
   },
 });

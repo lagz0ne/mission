@@ -27,7 +27,7 @@ Pass the repo's build, test and ship instructions and these checkout limits to y
 Work and test only in <worktree> on <branch>. Before each ship run git fetch then git rebase origin/main.
 
 Goal
-Assign the next ready build leg without a nudge. If the road ends short of the goal, add the missing leg.
+Assign the next ready build leg without a nudge. If the road ends short of the goal, add the missing leg. The road counts the next legs; see them all with mission road <p>/<s> --all.
 Stop when all "Done when" checks pass or the human retires the mission.
 On long runs report each finished round and start the next until retired.
 Pause for the human only if an ask blocks every remaining leg. Resume on the answer.
