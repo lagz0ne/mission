@@ -199,7 +199,7 @@ test("a verdict is a note on the leg with its commit; the leg stays, the lead he
   expect([w.lines().length, w.sent.length, new Set(w.sent.map((s) => s.how.messageId)).size]).toEqual([n + 3, 4, 4]);
   // a reader of before it reads notes, and the leg goes on as it was
   expect((await w.app(LEAD, ["leg", "show", KEY, "build"])).out).toContain("verdict: pass " + sha.slice(0, 12) + ": x is fixed by the config");
-  expect((await w.core(LEAD, ["road", KEY])).out).toMatch(/build +the work/);
+  expect((await w.core(LEAD, ["road", KEY, "--all"])).out).toMatch(/build +the work/);
   well(await w.app(LEAD, ["leg", KEY, "build", "now", "the work"]));
 });
 
