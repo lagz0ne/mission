@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { accountMemory, memoryFile } from "../server/account-memory.ts";
 import { portOn } from "../server/daemon-port.ts";
-import { moveFiles, type MoveStore } from "../server/interrupt.ts";
+import { interrupter, LOOKS, moveFiles, type MoveStore } from "../server/interrupt.ts";
 import { RecoveryRefused } from "../server/recovery-receipt.ts";
 import { keepAccounts } from "../server/rotation.ts";
 import type { RotationStrategy } from "../shared/rotation-strategy.ts";
@@ -246,6 +246,47 @@ test("a stop that fails before anything was sent leaves no move under way, and t
     expect([what, w.said.at(-1)]).toEqual([what, expect.stringContaining("did not move to work: nothing was sent: no answer")]);
     await k.look();
     expect([what, w.calls, w.told.length]).toEqual([what, ["stop t1", "switch"], 1]);
+  }
+});
+
+test("a stop that fails at every look for the same reason is said once, and after LOOKS looks the move goes after the turn, as with no strategy", async () => {
+  for (const what of ["queue", "file"]) {
+    const w = world(), real = moveFiles(w.dir), no = (): never => { throw new Error("no answer"); };
+    const k = w.controller({ ...w.daemon, queued: async () => (what === "queue" ? no() : w.daemon.queued()) }, { ...real, put: (x) => (what === "file" ? no() : real.put(x)) });
+    for (let i = 1; i < LOOKS; i++) { await k.look(); w.clock.now += 60_000; }
+    expect([what, w.calls, w.files()]).toEqual([what, [], []]);
+    expect([what, w.said.filter((l) => l.includes("did not move to work: nothing was sent: no answer")).length]).toEqual([what, 1]);
+    for (let i = 0; i < 4; i++) { await k.look(); w.clock.now += 60_000; }
+    // one switch, that waits behind its turn; nothing was stopped, and nothing more is said
+    expect([what, w.calls, w.told, w.queue.length]).toEqual([what, ["switch"], [], 1]);
+    expect([what, w.said.length, w.said.at(-1)]).toEqual([what, 2, `accounts: lead lead (p/m) on home moves from claude to work, after its turn (its stop failed at ${LOOKS} looks: no answer)`]);
+    w.end(); w.drain();
+    expect(w.told[0]).toStartWith("work: Mission moved you from account claude (out: ");
+  }
+});
+
+test("a turn that goes on after it was asked to stop is asked at LOOKS looks at most; the move then waits for its end, is said, and the agent hears that", async () => {
+  for (const again of [false, true]) {
+    const w = world();
+    let asked = 0;
+    // the daemon takes the cancel, and the turn runs on: the wait for it is cut short by the test's clock
+    const port = { ...w.daemon, cancelAgent: async () => { asked++; } };
+    let k = interrupter(moveFiles(w.dir), () => w.clock.now, async () => {});
+    const move = { from: "claude", to: "work", model: null, mode: null, thinking: null }, stands: string[] = [];
+    const look = async () => { await k.settle(port as unknown as PaseoPort, "home", (_x, s) => stands.push(s.kind + " " + s.why)); w.clock.now += 60_000; };
+    await expect(k.stop(port as unknown as PaseoPort, "home", structuredClone(w.a), move)).rejects.toThrow("was asked to stop and still runs");
+    for (let i = 0; i < 4 * LOOKS; i++) {
+      // a new controller counts from the start: bounded for each
+      if (again && i === 2) k = interrupter(moveFiles(w.dir), () => w.clock.now, async () => {});
+      await look();
+    }
+    expect([again, asked]).toEqual([again, 1 + LOOKS + (again ? 2 : 0)]);
+    expect([again, w.calls, w.told]).toEqual([again, ["switch"], []]);
+    expect(stands.at(-1)).toBe("wait ");
+    w.end(); w.drain();
+    expect(w.told[0]).toStartWith("work: Mission moved you from account claude (out) to work after your turn, which it had asked to stop before.");
+    await look();
+    expect([stands.at(-1), w.files()]).toEqual(["moved ", []]);
   }
 });
 

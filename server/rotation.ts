@@ -224,7 +224,12 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         left.delete(key + "\n" + m.id);
         done.push(m);
         o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} moves from ${m.from} to ${m.to}${how}`);
-      } catch (e) { o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} did not move to ${m.to}: ${e instanceof Error ? e.message : String(e)}`); }
+      } catch (e) {
+        const line = `accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} did not move to ${m.to}: ${e instanceof Error ? e.message : String(e)}`;
+        // a stop that fails the same way at each look is said once
+        if (c.rotationStrategy?.running === "interrupt") { if (left.get(key + "\n" + m.id) === line) continue; left.set(key + "\n" + m.id, line); }
+        o.say?.(line);
+      }
     }
     for (const r of goOn) {
       try {

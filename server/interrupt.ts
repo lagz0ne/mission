@@ -20,12 +20,16 @@ export interface MoveIntent {
   version: 1; host: string; id: string; role: "lead" | "doer"; key: string; cwd: string; at: string; event: string; turn: string;
   from: string; to: string; model: string | null; mode: string | null; thinking: string | null;
   step: "stop" | "switch" | "stay"; tries: number; before: GitState | null; after: GitState | null;
+  /** its turn was asked to stop and went on: the move waits for its end */
+  late?: true;
 }
 /** How a move under way stands. wait: at a later look; left: it is over with no move (the agent went, or moved otherwise);
  *  stayed: the daemon did not take the move, and the agent was told to go on where it is. */
 export interface Stand { kind: "moved" | "sent" | "wait" | "left" | "stayed"; why: string }
 
 const STOP_MS = 10_000, LOCK_MS = 3000, TRIES = 5, SHOWN = 12;
+/** How many looks a stop may fail at before the move goes after the turn, as with no strategy. */
+export const LOOKS = 5;
 const running = (a: Pick<PortAgent, "status">): boolean => a.status === "running" || a.status === "initializing";
 const pause = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
 const account = (provider: string | undefined): string => (provider ?? "").split("/")[0] ?? "";
@@ -86,8 +90,10 @@ const where = (s: GitState): string => `${s.head.slice(0, 12) || "no commit"} on
 export function moveText(x: MoveIntent): string {
   const said: string[] = [x.step === "stay"
     ? `Mission stopped your turn to move you from account ${x.from} to ${x.to}, and the move did not go: you are still on ${x.from}.`
+    : x.late ? `Mission moved you from account ${x.from} (out) to ${x.to} after your turn, which it had asked to stop before. Your context is a handoff of your last turns.`
     : `Mission stopped your turn and moved you from account ${x.from} (out) to ${x.to}. Your context is a handoff of your last turns.`];
-  if (x.before) {
+  if (x.before && x.late) said.push(`Your checkout when it asked: ${where(x.before)}. Read its state now.`);
+  else if (x.before) {
     said.push(`Your checkout just before the stop: ${where(x.before)}.`);
     if (!x.after) said.push("Its state after the stop could not be read: read it first.");
     else if (x.after.head !== x.before.head) said.push(`After it: ${where(x.after)}. HEAD moved at the stop: a commit or a checkout may have finished, so look at git log before you commit again.`);
@@ -117,18 +123,25 @@ export interface Interrupter {
 export function interrupter(store: MoveStore, now: () => number = Date.now, wait: (ms: number) => Promise<void> = pause): Interrupter {
   // the agents whose stop came to nothing, and when: their next move waits for the turn's end, or each look would stop them
   const stayed = new Map<string, number>();
+  // at how many looks in a row a stop, or a step of a move under way, came to nothing: by agent, or by the move's event
+  const fails = new Map<string, number>();
+  const tired = (k: string): boolean => (fails.get(k) ?? 0) >= LOOKS;
+  const again = (k: string): number => { const n = (fails.get(k) ?? 0) + 1; fails.set(k, n); return n; };
+  // a disk that takes no write at LOOKS looks does not hold the move: the daemon takes its message id once
+  const put = (x: MoveIntent): void => { try { store.put(x); } catch (e) { if (!tired(x.event)) throw e; } };
   const find = async (port: PaseoPort, id: string): Promise<PortAgent | undefined> => (await port.agents("all")).find((a) => a.id === id);
   // sending: hears that a call that changes the agent is about to go; until then nothing has reached the daemon
   const advance = async (port: PaseoPort, x: MoveIntent, first: boolean, sending?: () => void): Promise<Stand> => {
     let a = await find(port, x.id);
-    const over = (kind: Stand["kind"], why: string): Stand => { store.drop(x); return { kind, why }; };
+    const over = (kind: Stand["kind"], why: string): Stand => { store.drop(x); fails.delete(x.event); return { kind, why }; };
     if (!a || a.status === "closed" || a.status === "archived") return over("left", "it is gone");
     if (account(a.provider) === x.to) return over("moved", "");
     if (account(a.provider) !== x.from) return over("left", `it is on ${account(a.provider) || "no provider"} now`);
     if (x.step === "stop") {
       // before the first stop: a turn that just ended by itself is not started again for a move
       if (first && a.activeTurnId !== x.turn) return over("left", "its turn ended");
-      if (running(a) && a.activeTurnId === x.turn) {
+      if (running(a) && a.activeTurnId === x.turn && tired(x.event)) x.late = true;
+      else if (running(a) && a.activeTurnId === x.turn) {
         sending?.();
         await port.cancelAgent?.(x.id);
         for (let i = 0; i <= STOP_MS / 250; i++) {
@@ -140,14 +153,14 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
         if (running(a) && a.activeTurnId === x.turn) return { kind: "wait", why: "its turn was asked to stop and still runs" };
       }
       // stopped. Another turn may run (a message came): the switch waits behind it then
-      x.after = x.before ? await settledGit(x.cwd, wait).catch(() => null) : null;
+      x.after = x.before && !x.late ? await settledGit(x.cwd, wait).catch(() => null) : null;
       x.step = "switch";
-      store.put(x);
+      put(x);
     }
     if (await port.switching?.(x.id)) return { kind: "wait", why: running(a) || now() - Date.parse(x.at) < START_MS ? "" : "a switch waits in its queue and no turn runs" };
     if (x.step === "switch" && x.tries < TRIES) {
       x.tries++;
-      store.put(x);
+      put(x);
       sending?.();
       try {
         await port.switchProvider?.(x.id, { provider: x.to, model: x.model, mode: x.mode, thinking: x.thinking }, moveText(x), x.event);
@@ -156,7 +169,7 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
     }
     // the daemon does not take it: an agent this program stopped is never left stopped
     x.step = "stay";
-    store.put(x);
+    put(x);
     if (!running(a)) await port.send(x.id, moveText(x), { steer: false, from: "", messageId: x.event + "-stay" });
     stayed.set(x.host + "\n" + x.id, now());
     return over("stayed", `the daemon did not take the move to ${x.to}`);
@@ -168,7 +181,13 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
       if (now() - (stayed.get(host + "\n" + a.id) ?? -Infinity) < ASKED_MS) return "its daemon did not take the last move at once";
       if (a.status !== "running" || !a.activeTurnId) return "no turn of it is named";
       if (a.asks?.length) return "a question of it is open";
-      try { if (await port.queued(a.id)) return "a message waits in its queue"; } catch (e) { throw notSent(e); }
+      const mark = host + "\n" + a.id;
+      // nothing was sent. The same at LOOKS looks: the move goes after the turn, as with no strategy
+      const failed = (e: unknown): string => {
+        if (again(mark) < LOOKS || store.list().some((i) => i.host === host && i.id === a.id)) throw notSent(e);
+        return `its stop failed at ${LOOKS} looks: ${e instanceof Error ? e.message : String(e)}`;
+      };
+      try { if (await port.queued(a.id)) return "a message waits in its queue"; } catch (e) { return failed(e); }
       let before: GitState | null;
       try { before = await settledGit(a.cwd, wait); } catch (e) { return e instanceof Error ? e.message : String(e); }
       if (before?.locked) return "a Git command runs in its checkout";
@@ -179,12 +198,12 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
       let asked = false, s: Stand;
       try {
         store.put(x);
-        s = await advance(port, x, true, () => { asked = true; });
+        s = await advance(port, x, true, () => { asked = true; fails.delete(mark); });
       } catch (e) {
         if (asked) throw e;
         // nothing was sent: no move is under way, and the agent is planned again
         try { store.drop(x); } catch { /* still on disk: settle takes it on from there, once */ }
-        throw notSent(e);
+        return failed(e);
       }
       if (s.kind === "sent" || s.kind === "moved") return "";
       throw s.kind === "stayed" || s.kind === "left" ? new RecoveryRefused(s.why) : new Error(s.why || "its move is under way");
@@ -193,6 +212,7 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
       for (const x of store.list().filter((i) => i.host === host)) {
         let s: Stand;
         try { s = await advance(port, x, false); } catch (e) { s = { kind: "wait", why: e instanceof Error ? e.message : String(e) }; }
+        if (s.kind === "wait" && s.why) again(x.event);
         hear(x, s);
       }
     },
