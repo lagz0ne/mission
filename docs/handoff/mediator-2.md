@@ -11,6 +11,7 @@ Ready to install, not installed: branch `next` (12-25), one version of three par
 - `strategy-ready` `50189367`: a refused login puts its account out, moves that stop a running turn have an end, and the limit of one model is no limit of the account; on `next` itself that limit is kept by account and model.
 - `crew` `ea8656f3` (slice crew-far): up to five doers on a linked host, a place for each doer, one start and stop code. Not in it: strays shown and adopted (crew-see), the reviewer's place, the refusal of an agent's own starts.
 Install it with `sh dist/mediator-2/golive-next.sh <sha> --check` (looks only), then the same without `--check`: from `3cf5327c` only, with the records that `goback-7.sh` reads, and it goes back by itself when its check fails.
+Each install, and each way back: compare the account names in the daemon home's config.json before and after (names only, never a value): `jq -r '.agents.providers | keys[]' config.json`. The `mission daemon start` of `087b5c89` and older drops the accounts that were added in the running daemon.
 Way back from it to `3cf5327c`. 1. With the new command still live, `mission doer stop <key> --id <id>` for each of doers 2 to 5 on a linked host: `3cf5327c` knows one doer there, refuses to start a second, and would leave the others with nobody to stop them. 2. `sh dist/mediator-2/goback-7.sh <the sha that was installed>`: the script takes the version to undo and puts back the one before it. (`goback-7.sh 3cf5327c` would go one further, to `ec108f7b`.) 3. `sh dist/mediator-2/check-up.sh 3cf5327c`.
 What `3cf5327c` does with the new files. `.<slug>.crew`: nothing, it neither reads nor removes it; its own starts and stops are not in it, and the new command sets that right when it is back ("Places of the doers"). `.account-memory.json`: it reads the file (the moves, the go-ons, the limits of whole accounts) and passes over the fields it does not know: `models`, `refused`, `worked` and `went`. At its first change it writes the file without them, so the limits of one model, the refused logins and the count of go-ons are forgotten; when the new command is back, it finds a refusal again from an error under a day old, and a limit from an agent that still shows it. The limits of one model in the file take no account out there, for anybody. Tried with both versions on one file: `sh dist/mediator-2/next/old-reads-memory.sh` (in the worktree, not in git). It reads each limit in an agent's error as one of the whole account, so a new "You've hit your Opus limit" takes the account out for everybody again, and the new command, when it is back, keeps such an entry until its reset. A move under way with `rotationStrategy.running: "interrupt"` is finished by `3cf5327c` too: it has the same file. An account whose login is refused is not out for it, and nobody is moved off it. A first doer that is asked for and not there yet: `3cf5327c` goes on with the request (the same file and form). Its birth tag names no place, so the new command, when it is back, takes that doer in at the next `doer start` or `doer stop` of its mission.
 At the first look after the install (by the review's run on made-up daemons): a lead that stands on a refused login under a day old is moved to another account with a prompt, and the leads that run on that account are queued to move after their turn; if an answer came there since, that lead gets one message to go on. `3cf5327c` did nothing in either case.
@@ -120,6 +121,34 @@ lost places file, and a write by an agent with no place.
 Left on purpose, both low (review of 65710e2e): `mission` from an agent's shell with `PASEO_AGENT_ID` set reaches `doer start` and
 `stop` as if it were the mission tool (server/core/cli.ts `tool:`), as it did before this slice; and the terminal of a host gives a line
 with a bare carriage return in it ("a\rb") back as its first part (server/term-run.ts), with the line count unchanged.
+
+## Accounts in the daemon's config (12-25, leg keep-accounts; not installed)
+
+Until now each `mission daemon start`, also one with the daemon running, wrote the home's config.json anew from the live Paseo's. The
+install of `087b5c89` so dropped two accounts that the app had added in the running daemon. Now:
+
+- `.carried-accounts` (0600) keeps the names of the live accounts (agents.providers) at the last carry and a hash of each part, no
+  value. So a start knows: only here and never carried: added here, stays. Only here and carried once: removed there, goes. Only there
+  and carried once: retired here, stays away. Only there and never carried: new, comes.
+- Both have it: the side that changed a part since the last carry has the word, part by part (a pause here and a new login there both
+  hold). Both changed the same part: this home's stays, because the human set it in Mission's app and the running agents use it.
+- A start while the daemon runs writes nothing in the home, no plugin settings either. The daemon writes that file itself at each change
+  of a setting and reads a carry only when it starts, so nobody needs the write; a reload would have taken accounts from running agents.
+  The next start with the daemon down carries. The line "its config changed since it started" also says that a carry waits.
+- The live config is gone: its accounts go as before, those added here stay (when no carry was kept yet, all go, as before).
+
+What a start cannot tell: at the first start of this version nothing is known of the last carry, so no account goes, one that only the
+live config has comes, and one that is not the same stays as here; one line names them all, once. An account that was retired here and
+later added again on the live side under the same name stays away (add it in Accounts). An account that was removed and made again
+under the same name between two starts reads as changed.
+
+What a carry still takes from the live config, so that a change made in this home is lost at the next start: agentProfiles (the
+defaults the app keeps for each account), terminalProfiles, plugins and pluginsEnabled, the plugins' settings, metadataGeneration,
+appendSystemPrompt, the tools, usage and git settings, relay, mcpServer, cors, autoArchiveAfterMerge, resume and idle cleanup, app,
+dictation and voice. None takes a login from a running agent. Mission's own parts (OWN in cmds/daemon.ts) stay.
+
+Known and left: the line "its config changed since it started" also comes after a change that the running daemon made and uses
+already (an account added in the app). No restart is needed for those.
 
 ## First doer with a new mission (doer-reconcile, v1)
 
