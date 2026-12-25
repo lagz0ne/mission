@@ -19,6 +19,12 @@ is made for it:
 A start finds an unfinished place and goes on with it: same worktree, same id, same key. So two starts at once, a lost reply, a
 broken link or a restart give one doer and one tree. `tla/crew.tla.ts` checks this on the shipped functions.
 
+A place is given back only when it is sure that nothing runs for it: the daemon says the creation made none, or it says that the
+creation is over and a list of agents that was read after that does not hold the agent. A list that does not come frees nothing. A place
+that comes free names its worktree in the ledger, so a next doer can take that tree or a stop can end it.
+
+The mission tool of a lead and the `mission` command run the same start and stop (src/mission/doer-cmds.ts).
+
 ## On a linked host
 
 - Git and folders are read by a terminal in the lead's workspace there (src/mission/site.ts); a host that does not answer is never
@@ -26,7 +32,14 @@ broken link or a restart give one doer and one tree. `tla/crew.tla.ts` checks th
 - A stop there keeps uncommitted or unmerged work, as at home. When the host goes away in the middle of a stop, the doer is
   stopped and its tree stays.
 - An agent that calls as a doer of the mission from there and has no place writes nothing.
+- The terminal says how many lines a script printed. When one is lost on the way, the read is an error: a lost line of `git status`
+  would look like a clean tree.
 
+## An older command in between
+
+An older command writes no places. A doer it starts carries a birth tag that names the mission and no place. The next start or stop of
+the new command takes it in, while there is room under five. A birth tag that says "place" and is not in the file is never taken in: its
+place was given back.
 ## A host that never comes back
 
 The places of its doers stay taken: no time limit frees them. They come free only by an explicit act of the lead or the human:
@@ -46,5 +59,7 @@ the labels, the page's Doer: line and the worktrees the ledger names. A file tha
 
 - A Paseo at home that cannot start an agent once for a key starts it as before: when the command dies in that moment, a doer
   can be there that no place names.
+- A list of agents that comes whole but leaves out a doer that lives frees that doer's place for good: a list is the only word there is on
+  a doer that was archived.
 - A start that was cut and then lost with the file is no longer known. When its doer comes after all, it has no place.
 - At home, the write check still goes by the label and the page's Doer: line, not by the place. That is slice crew-door.
