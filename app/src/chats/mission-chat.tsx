@@ -25,7 +25,7 @@ import { AdminFailed, NewMission } from "@/board/life";
 import { asksOf, waitsOf } from "@/board/list";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
 import { making } from "@/board/new-draft";
-import { groupsOf } from "@/board/order";
+import { type Group, groupsOf, groupWaits, permissionWaits } from "@/board/order";
 import { LegIcon } from "@/board/road";
 import { chatChip } from "@/components/chat-chip";
 import { numberBox } from "@/components/number-box";
@@ -67,6 +67,7 @@ import { PlaceFrame, PlaceMenu } from "./place-panes";
 import { openReporter, ProjectChat } from "./project-chat";
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
+import { WaitCount } from "./wait-count";
 
 // A mission (`/m/<project>/<slug>`), as the human picked it (12-13, "Mission screen: H", doop page Mission · needs
 // first): its brief, built to skim. How far; what waits on you, each ask with its box; the road, one line a leg as `mission road` prints it; what to do with it (start or stop its lead, retire) docked at the foot (Admin). The chat has its own pane, so the brief holds none of
@@ -1580,7 +1581,7 @@ function Menu({ lead }: { lead: string }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <MenuGroups groups={groups.active} all={groups.all} row={row} open={open} />
         <ul>
-          <OlderRow hidden={groups.hidden} />
+          <OlderRow hidden={groups.hidden} quiet={groups.quiet} />
         </ul>
         <MenuGroups groups={groups.older} all={groups.all} row={row} open={open} />
       </div>
@@ -1593,20 +1594,28 @@ function Menu({ lead }: { lead: string }) {
 /**
  * At the end of the active missions: how many older ones there are; a tap shows them under it, another folds them
  * again (the human, 12-13: "the more mission (only show active by default) to be expandable by the end of the mission
- * list"). None older: no row.
+ * list"). None older: no row. Folded, it counts what waits on the human under it, so nothing waits unseen.
  */
-function OlderRow({ hidden }: { hidden: number }) {
+function OlderRow({ hidden, quiet }: { hidden: number; quiet: readonly Group[] }) {
+  const waiting = useData(permissionWaits({}));
+  const waits = useResource(groupWaits);
   const days = useData(activeDays);
   const shown = useData(older);
   const flip = useRun(setOlder);
   if (hidden === 0) return null;
+
+  const chats = quiet.filter((one) => waits.chat(one, waiting));
+  const under = quiet.reduce((sum, one) => sum + waits.missions(one, waiting), chats.length);
+  // shown, the heads under it count their own
+  const asks = shown ? 0 : under;
+  const said = shown ? "Hide older missions" : "Older missions";
 
   return (
     <li className="border-b">
       <button
         type="button"
         aria-expanded={shown}
-        aria-label={shown ? "Hide older missions" : "Older missions"}
+        aria-label={asks ? `${said}, ${asks} ${asks === 1 ? "waits" : "wait"} on you` : said}
         onClick={() => flip.run({ input: !shown })}
         className="flex h-10 w-full items-center gap-2 px-4 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
       >
@@ -1614,6 +1623,7 @@ function OlderRow({ hidden }: { hidden: number }) {
         <span className="flex-1">
           {hidden} older mission{hidden === 1 ? "" : "s"}
         </span>
+        <WaitCount n={asks} />
         <span className="font-mono">quiet {days}d+</span>
       </button>
     </li>

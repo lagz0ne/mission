@@ -90,7 +90,7 @@ test("the menu: a group a project, by name until the human moves one; a quiet mi
   await tab.run(frame.setOlder, { input: true });
   await expect
     .poll(() => groups.get().older)
-    .toEqual([{ project: "beta", missions: ["x"], asks: [] }]);
+    .toEqual([{ project: "beta", missions: ["x"], asks: [], again: false }]);
 
   // a mission made after that goes first in its project, a new project first among them: the human opens it next
   write.set(mission("alpha", "c", "2026-12-14T07:00:00Z"));

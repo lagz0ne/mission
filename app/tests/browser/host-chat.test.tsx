@@ -336,6 +336,17 @@ test("a host's agent's permits show in its chat as the host's watch tells them, 
   );
   await expect.poll(() => calls).toContain('permit ra1 srv-h1 p1 {"behavior":"allow"}');
 
+  // on the host's page its row says so while it waits
+  await router.navigate({ to: "/hosts/$server", params: { server: "srv-h1" } });
+  const listed = () => element.querySelector("[data-host-agents] li")?.textContent;
+  await expect.poll(listed).toBe("deploy checkwaits on you");
+  tell({ kind: "upsert", entry: agentWith("running", []) });
+  await expect.poll(listed).toBe("deploy checkrunning");
+  await router.navigate({
+    to: "/hosts/$server/a/$agent",
+    params: { server: "srv-h1", agent: "ra1" },
+  });
+
   // answered: it waits on nothing; then it goes; out of reach, the page says so and keeps what it had
   tell({ kind: "upsert", entry: agentWith("running", []) });
   await expect.poll(() => element.querySelector("[data-permit='p1']")).toBeNull();

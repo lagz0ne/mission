@@ -14,16 +14,15 @@ const states: Record<string, { tone: string; said: string } | undefined> = {
   error: { tone: "text-signal-text", said: "failed" },
 };
 
+/** What a name says of its agent: its title and its state. */
+type Named = { title: string; status: string; attention: boolean; asks?: readonly unknown[] };
+
 /** An agent's name in a list (the chats menu, the agents screen), in its state's tone. */
-export function AgentName({
-  agent,
-  className,
-}: {
-  agent: { title: string; status: string; attention: boolean };
-  className?: string;
-}) {
-  /** The state it is in, for its tone: waiting on you comes first. */
-  const stateOf = () => (agent.attention ? "attention" : agent.status === "" ? "idle" : agent.status);
+export function AgentName({ agent, className }: { agent: Named; className?: string }) {
+  // waiting on you comes first in its tone. A permission it waits on counts by itself: Paseo sets its attention for a
+  // turn that ended or failed, not for a permission
+  const waits = () => agent.attention || (!!agent.asks?.length && agent.status !== "closed");
+  const stateOf = () => (waits() ? "attention" : agent.status || "idle");
   const state = stateOf();
   const known = states[state];
   return (

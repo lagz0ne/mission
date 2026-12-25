@@ -132,7 +132,13 @@ function AgentRows({ server, agents }: { server: string; agents: readonly Agent[
             >
               <Bot className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate text-sm">{one.title || one.id}</span>
-              <span className="font-mono text-xs text-muted-foreground">{one.status}</span>
+              {one.asks?.length ? (
+                <span data-waits className="font-mono text-xs text-signal-text">
+                  waits on you
+                </span>
+              ) : (
+                <span className="font-mono text-xs text-muted-foreground">{one.status}</span>
+              )}
             </Link>
           </li>
         ))}

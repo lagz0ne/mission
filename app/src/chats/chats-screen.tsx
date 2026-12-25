@@ -9,7 +9,8 @@ import { NewAgent } from "@/paseo/new-agent";
 
 import { NewScratch } from "./new-scratch";
 import { PlacePanes, placeRow } from "./place-panes";
-import { chatGroups, chatsView, scratchChats } from "./threads";
+import { chatGroups, chatsView, scratchChats, strays } from "./threads";
+import { WaitCount } from "./wait-count";
 
 // The chats on no mission, their own place (the human, 12-15: "there should be a new item on the sidebar, that'll be
 // for those chats, still be able to group by projects. The rest, render and everything, I guess they are the same"):
@@ -30,15 +31,20 @@ const head =
 const scratchHead =
   "flex h-8 items-center gap-2 border-b border-dashed max-sm:h-11 bg-muted/60 pr-2 pl-4 pt-1 font-mono text-xs font-medium text-muted-foreground shadow-[inset_2px_0_0_var(--color-muted-foreground)] select-none";
 
-/** One chat: its name in its state's tone (AgentName, no dot), what it is for. A tap opens it; the one on screen is marked. */
-function ChatRow({ chat }: { chat: Agent }) {
+/**
+ * One chat: its name in its state's tone (AgentName, no dot), what it is for. A tap opens it, on its host (`server`) when
+ * it is on a linked one; the one on screen is marked.
+ */
+function ChatRow({ chat, server = "" }: { chat: Agent; server?: string }) {
   const view = useResource(chatsView);
   const purpose = view.purposeOf(chat);
+  const to = server
+    ? ({ to: "/hosts/$server/a/$agent", params: { server, agent: chat.id } } as const)
+    : ({ to: "/chats/$agent", params: { agent: chat.id } } as const);
   return (
     <li className={placeRow}>
       <Link
-        to="/chats/$agent"
-        params={{ agent: chat.id }}
+        {...to}
         data-chat={chat.id}
         className="flex min-w-0 flex-1 flex-col gap-1 px-4 py-2.5 text-sm"
       >
@@ -64,10 +70,12 @@ function ChatRow({ chat }: { chat: Agent }) {
 /** The scratch chats, always the menu's first group, even with none: its head starts one. */
 function ScratchGroup() {
   const chats = useData(scratchChats({}));
+  const view = useResource(chatsView);
   return (
     <section aria-label="Scratch" data-scratch="" className="bg-muted/20">
       <div className={scratchHead}>
         <h3>Scratch</h3>
+        <WaitCount n={view.waits(chats)} />
         <NewScratch />
       </div>
       {chats.length === 0 ? (
@@ -85,11 +93,31 @@ function ScratchGroup() {
   );
 }
 
+/** The agents that wait on a permission and have a row in no menu (strays), while they wait; none: no group. */
+function Strays() {
+  const waiting = useData(strays({}));
+  return waiting.length === 0 ? null : (
+    <section aria-label="Waits on you" data-strays="">
+      <h3 className={head}>
+        <span className="truncate">Other agents</span>
+        <WaitCount n={waiting.length} />
+      </h3>
+      <ul>
+        {waiting.map(({ agent, server }) => (
+          <ChatRow key={agent.id} chat={agent} server={server} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function ChatList() {
   const groups = useData(chatGroups({}));
+  const view = useResource(chatsView);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <ScratchGroup />
+      <Strays />
       {groups.length === 0 ? (
         <p className="px-4 py-6 text-sm text-muted-foreground">No chats in a project yet.</p>
       ) : (
@@ -97,6 +125,7 @@ function ChatList() {
           <section key={group.project} aria-label={group.project || "No project"}>
             <h3 className={head}>
               <span className="truncate">{group.project || "No project"}</span>
+              <WaitCount n={view.waits(group.chats)} />
             </h3>
             <ul>
               {group.chats.map((chat) => (

@@ -8,7 +8,14 @@ import { Plus } from "lucide-react";
 import { Fragment, useId, useRef, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 
 import { freshNew } from "@/board/new-draft";
-import { atWork, type Group, moveMission, moveProject, permissionWaits } from "@/board/order";
+import {
+  atWork,
+  type Group,
+  groupWaits,
+  moveMission,
+  moveProject,
+  permissionWaits,
+} from "@/board/order";
 import { numberBox } from "@/components/number-box";
 import { Tip } from "@/components/tip";
 import { menuRowTall } from "@/shell/menu-row";
@@ -251,6 +258,18 @@ function Counts({ missions, running, asks }: { missions: number; running: number
   );
 }
 
+/** A project's name on its head: in the red, as a mission's, while its Project chat waits on a permission. */
+function ProjectLabel({ project, waits }: { project: string; waits: boolean }) {
+  return (
+    <span
+      data-chat-waits={waits ? "" : undefined}
+      className={cn("min-w-0 truncate", waits && "text-signal-text")}
+    >
+      {project}
+    </span>
+  );
+}
+
 /** Only a fresh pointer press or Enter may activate the link after a hold or drag. */
 function ProjectName({
   project,
@@ -260,6 +279,7 @@ function ProjectName({
   count,
   running,
   asks,
+  chatWaits,
   open,
 }: {
   project: string;
@@ -269,6 +289,8 @@ function ProjectName({
   count: number;
   running: number;
   asks: number;
+  /** its Project chat waits on a permission (counted in asks) */
+  chatWaits: boolean;
   open: (project: string) => void;
 }) {
   const fold = useRun(foldGroup);
@@ -281,7 +303,7 @@ function ProjectName({
   // its name first, then its chat's state and its counts; a zero of running or waiting is not said, as it is faded
   const said = [
     `Project chat for ${project}`,
-    chatSaid[chat],
+    chatWaits ? "Project chat waits on you" : chatSaid[chat],
     `${count} ${count === 1 ? "mission" : "missions"}`,
     running > 0 ? `${running} running` : "",
     asks > 0 ? `${asks} ${asks === 1 ? "waits" : "wait"} on you` : "",
@@ -340,7 +362,7 @@ function ProjectName({
         >
           {/* its name and its chat's dot; under them its counts, open or folded (so a folded head says them once) */}
           <span className="flex min-w-0 items-center gap-[7px]">
-            <span className="min-w-0 truncate">{project}</span>
+            <ProjectLabel project={project} waits={chatWaits} />
             <ChatMark project={project} state={chat} />
           </span>
           <Counts missions={count} running={running} asks={asks} />
@@ -390,9 +412,9 @@ function ProjectGroup({
   // its missions that wait on you, from the group the menu already has: no read of every mission here, which drew
   // every group again on each change (rows left and came back as a tab reloaded offline turned ready, menu-back test)
   const waiting = useData(permissionWaits({}));
-  const asks = group.missions.filter(
-    (slug) => group.asks.includes(slug) || waiting.has(`${group.project}/${slug}`),
-  ).length;
+  const waits = useResource(groupWaits);
+  const chatWaits = waits.chat(group, waiting);
+  const asks = waits.missions(group, waiting) + (chatWaits ? 1 : 0);
   // its missions whose lead or a doer is at work, each once (atWork), from the live lists the tab holds
   const busy = useData(atWork({}));
   const running = group.missions.filter((slug) => busy.has(`${group.project}/${slug}`)).length;
@@ -453,6 +475,7 @@ function ProjectGroup({
           count={group.missions.length}
           running={running}
           asks={asks}
+          chatWaits={chatWaits}
         />
         <NewIn project={group.project} />
       </h3>

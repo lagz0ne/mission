@@ -1,5 +1,7 @@
 import { resource } from "@tinkered/core";
 
+import { board } from "@/board";
+import { waitingAgents } from "@/board/order";
 import { agents } from "@/paseo/chat";
 import type { Agent } from "@/paseo/contract";
 
@@ -33,6 +35,11 @@ export const chatsView = resource({
       b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
     return {
       isChat,
+      /** The order of a menu's rows: the newest made first, so none jumps as a chat talks. */
+      byNewest,
+      /** How many of these wait on a permission, for their group's head. */
+      waits: (list: readonly Agent[]) =>
+        list.filter((one) => one.asks?.length && one.status !== "closed").length,
       /** What a chat is for: its label `purpose`, trimmed; "" when it has none. */
       purposeOf: (agent: Agent) => (agent.labels.purpose ?? "").trim(),
       /** The scratch chats (purpose scratch), the newest made first: in no project's group, the menu's top. */
@@ -65,4 +72,37 @@ export const scratchChats = resource({
   config: {},
   depends: { list: agents, view: chatsView },
   factory: ({ list, view }) => view.scratch(list),
+});
+
+const missions = board.live.missions.where({});
+
+/**
+ * The agents that wait on a permission and have no row in a menu: a sub-agent, and a lead or a doer whose mission is
+ * retired or not on this board, here or on a linked host. While each waits, the chats menu has a row that leads to it.
+ * A mission's row marks its own lead and doers, and a project's head its Project chat (board/order.ts).
+ */
+export const strays = resource({
+  label: "chats.threads.strays",
+  config: {},
+  depends: {
+    waiting: waitingAgents({}),
+    view: chatsView,
+    rows: missions,
+    state: board.live.status(missions),
+  },
+  factory: ({ waiting, view, rows, state }) => {
+    // the board not read yet: each mission would look as if it had no row
+    if (!["ready", "fault"].includes(state.get()?.status ?? "")) return [];
+
+    const shown = [...rows.get()].filter((one) => !one.retired && one.slug !== "reporter");
+    const marks = new Set(
+      shown.flatMap((one) => [`${one.project}/${one.slug}`, `${one.project}/reporter`]),
+    );
+    const lost = waiting.get().filter(({ agent, server }) => {
+      const { role, project, mission } = agent.labels;
+      const marked = (role === "lead" || role === "doer") && marks.has(`${project}/${mission}`);
+      return !marked && !(server === "" && view.isChat(agent));
+    });
+    return lost.sort((a, b) => view.byNewest(a.agent, b.agent));
+  },
 });

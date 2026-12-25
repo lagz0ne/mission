@@ -814,6 +814,7 @@ view src/chats/brief-more.tsx#WorktreeRow reads{?,board.missions.of,paseo.agents
 view src/chats/chat-mark.tsx#ChatMark reads{chats.runMarks.get} runs{}
 view src/chats/chats-screen.tsx#ChatList reads{?} runs{}
 view src/chats/chats-screen.tsx#ScratchGroup reads{?} runs{}
+view src/chats/chats-screen.tsx#Strays reads{?} runs{}
 view src/chats/menu-groups.tsx#NewIn reads{} runs{board.freshNew}
 view src/chats/menu-groups.tsx#ProjectGroup reads{?,shell.folded.get} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
@@ -832,7 +833,7 @@ view src/chats/mission-chat.tsx#DoerWords reads{paseo.live.farReach.get,paseo.li
 view src/chats/mission-chat.tsx#Head reads{board.making.get,board.missions.of} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{chats.openReporter}
 view src/chats/mission-chat.tsx#MissionPage reads{board.missions.of,board.retiring.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
-view src/chats/mission-chat.tsx#OlderRow reads{shell.activeDays.get,shell.older.get} runs{shell.setOlder}
+view src/chats/mission-chat.tsx#OlderRow reads{?,shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#TermWait reads{paseo.live.workspaces.where,paseo.terminals.get} runs{}
@@ -1218,4 +1219,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3629}
-outside tests files{263} lines{62735}
+outside tests files{263} lines{62744}
