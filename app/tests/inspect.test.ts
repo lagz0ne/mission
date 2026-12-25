@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -20,7 +20,13 @@ async function server(env: Record<string, string>) {
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       inspected,
-      inspect.api({ implement: { "inspect.answer": inspected.answer } }),
+      inspect.api({
+        implement: {
+          "inspect.answer": inspected.answer,
+          "inspect.piece": inspected.piece,
+          "inspect.draw": inspected.draw,
+        },
+      }),
       inspect.live({ serve: true }),
       memory.server({ services: [inspect.api, inspect.live] }),
     ],
@@ -115,7 +121,7 @@ test("the operator asks through a socket only this user can open; none without a
     answers: [{ tab: "t9", body: { ok: "worker" } }],
   });
 
-  // a picture's bytes are kept as a file of this user, its path in the answer
+  // a picture is asked for as a copy of the view; an answer with none stays as it is (tests/draw.test.ts draws one)
   const picture = await fetch("http://inspect/ask", {
     unix: path,
     method: "POST",
@@ -123,7 +129,7 @@ test("the operator asks through a socket only this user can open; none without a
   });
   expect(await picture.json()).toEqual({
     kind: "answered",
-    answers: [{ tab: "t9", body: { ok: "picture" } }],
+    answers: [{ tab: "t9", body: { ok: "copy" } }],
   });
 
   // an act goes to one tab only
@@ -152,26 +158,8 @@ test("the operator asks through a socket only this user can open; none without a
   await none.close();
 });
 
-test("a picture's PNG becomes a file of this user; another answer stays as it is", async () => {
+test("every tab is refused an act", async () => {
   const { live, inspected, close } = await server({});
-  const dir = join(mkdtempSync(join(tmpdir(), "inspect-")), "pictures");
-  const png = "data:image/png;base64," + Buffer.from("not really a png").toString("base64");
-  const kept = await live.run(inspected.keepPictures, {
-    input: {
-      dir,
-      answers: [
-        { tab: "t1abcdefgh", body: { png, view: [1, 2] } },
-        { tab: "t2", body: { url: "/" } },
-      ],
-    },
-  });
-  expect(kept[1]).toEqual({ tab: "t2", body: { url: "/" } });
-  const file = String(Reflect.get(Object(kept[0]?.body), "file"));
-  expect(kept[0]).toEqual({ tab: "t1abcdefgh", body: { view: [1, 2], file } });
-  expect(file).toMatch(/-t1abcdef\.png$/);
-  expect(readFileSync(file, "utf8")).toBe("not really a png");
-  expect(statSync(file).mode & 0o777).toBe(0o600);
-
   expect(await live.run(inspected.ask, { rawInput: { what: "reload" } })).toEqual({
     kind: "refused",
     reason: "an act goes to one tab: give its id (from where)",

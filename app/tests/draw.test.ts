@@ -1,0 +1,273 @@
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { memory } from "@tinkered/core/testing";
+import { expect, test } from "vite-plus/test";
+
+import { inspect } from "@/inspect";
+import type { CopyLine } from "@/inspect/copy-contract";
+import { inspectServer } from "@/inspect/inspect.server";
+
+// The server draws the copy a tab wrote of its view, in a real Chrome with no window: Playwright's own, which the
+// browser tests use too. What it draws is compared with other drawings: the same bytes are the same picture.
+
+const real = {
+  HOME: process.env.HOME,
+  PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
+};
+
+const view = { width: 300, height: 200, scale: 2, touch: false, dark: false };
+
+const add = (id: number, into: number, tag: string, attrs: Record<string, string> = {}) => ({
+  op: "add" as const,
+  id,
+  in: into,
+  tag,
+  attrs,
+});
+
+/** A page with these lines in its body (from id 10), and these in its head (from id 4). */
+const pageOf = (body: CopyLine[], head: CopyLine[] = []): CopyLine[] => [
+  add(1, 0, "html"),
+  add(2, 1, "head"),
+  ...head,
+  add(3, 1, "body", { style: "margin:0" }),
+  ...body,
+];
+
+const box = (id: number, style: string, more: Record<string, string> = {}) =>
+  add(id, 3, "div", { style: "height:100px;" + style, ...more });
+
+/** A server that draws, with these files of the app; a tab joined to it. */
+async function server(
+  env: Record<string, string | undefined>,
+  files: Record<string, string> = {},
+  wait?: number,
+) {
+  const inspected = inspectServer({ env, files, ...(wait ? { wait } : {}) });
+  const live = await createScope({
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      inspected,
+      inspect.api({
+        implement: {
+          "inspect.answer": inspected.answer,
+          "inspect.piece": inspected.piece,
+          "inspect.draw": inspected.draw,
+        },
+      }),
+      inspect.live({ serve: true }),
+      memory.server({ services: [inspect.api, inspect.live] }),
+    ],
+  }).ready;
+  const tab = await createScope({
+    capsules: [
+      memory.client({ peer: live }),
+      inspect.live({ read: memory.client }),
+      inspect.api({ remote: memory.client }),
+    ],
+  }).ready;
+
+  let last = 0;
+  /** Sends the lines in pieces of three, the last one first, and asks for the picture. */
+  const draw = async (lines: CopyLine[], more: Partial<typeof view> = {}) => {
+    const copy = "copy-" + String(++last).padStart(8, "0");
+    const pieces: CopyLine[][] = [];
+    for (let from = 0; from < lines.length; from += 3) pieces.push(lines.slice(from, from + 3));
+
+    for (const at of pieces.keys().toArray().toReversed()) {
+      await tab.run(inspect.api["inspect.piece"], { input: { copy, at, lines: pieces[at] ?? [] } });
+    }
+    const input = { copy, pieces: pieces.length, view: { ...view, ...more } };
+    return { copy, said: await tab.run(inspect.api["inspect.draw"], { input }) };
+  };
+  const png = async (lines: CopyLine[], more: Partial<typeof view> = {}) => {
+    const { said } = await draw(lines, more);
+
+    if (said.kind !== "drawn") throw new Error(said.why);
+    return said.png;
+  };
+  const close = async () => {
+    await tab.close();
+    await live.close();
+  };
+  return { live, tab, inspected, draw, png, close };
+}
+
+/** A PNG's width and height, from its header. */
+const sizeOf = (png: string) => {
+  const bytes = Buffer.from(png, "base64");
+  return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+};
+
+test("a copy is drawn at the view's size and scale, with the app's own styles, at its scroll places", async () => {
+  const css =
+    ".mark { background: rgb(200, 0, 0) } @media (prefers-color-scheme: dark) { .mark { background: rgb(0, 0, 200) } } @media (pointer: coarse) { .mark { background: rgb(0, 200, 0) } }";
+  const sheet = join(mkdtempSync(join(tmpdir(), "draw-")), "app.css");
+  writeFileSync(sheet, css);
+  const at = await server(real, { "/assets/app.css": sheet });
+  const link = add(4, 2, "link", { rel: "stylesheet", href: "/assets/app.css" });
+  const styled = pageOf([box(10, "", { class: "mark" })], [link]);
+
+  const red = await at.png(styled);
+  expect(sizeOf(red)).toEqual([600, 400]);
+  expect(red).toBe(await at.png(pageOf([box(10, "background:rgb(200,0,0)")])));
+  expect(await at.png(styled, { dark: true })).toBe(
+    await at.png(pageOf([box(10, "background:rgb(0,0,200)")])),
+  );
+  expect(await at.png(styled, { touch: true })).toBe(
+    await at.png(pageOf([box(10, "background:rgb(0,200,0)")]), { touch: true }),
+  );
+
+  // a scrolled box shows its second part; a part of the view alone is the part's size
+  const scroller: CopyLine = {
+    ...add(10, 3, "div", { style: "height:100px;overflow:auto" }),
+    scroll: [0, 100],
+  };
+  const scrolled = pageOf([
+    scroller,
+    add(11, 10, "div", { style: "height:100px;background:rgb(0,0,200)" }),
+    add(12, 10, "div", { style: "height:100px;background:rgb(200,0,0)" }),
+  ]);
+  expect(await at.png(scrolled)).toBe(red);
+  const { said } = await at.draw(styled, { clip: { x: 0, y: 0, width: 50, height: 20 } } as object);
+  expect(said.kind === "drawn" && sizeOf(said.png)).toEqual([100, 40]);
+
+  await at.close();
+}, 60_000);
+
+test("the copy is not trusted: no script runs, nothing is asked for but the app's files", async () => {
+  const at = await server(real);
+  const hits: string[] = [];
+  const outside = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) => (hits.push(request.url), new Response("")),
+  });
+  const url = "http://127.0.0.1:" + outside.port;
+  const blue = "document.body.style.background='blue'";
+
+  const plain = await at.png(pageOf([box(10, "background:rgb(200,0,0)")]));
+  const evil = await at.png(
+    pageOf([
+      box(10, "background:rgb(200,0,0)", { onclick: blue, onanimationstart: blue }),
+      add(11, 3, "script", { src: url + "/a.js", style: "display:none" }),
+      { op: "text", id: 12, in: 11, text: blue },
+      add(13, 3, "iframe", {
+        src: "file:///etc/passwd",
+        srcdoc: "<script>" + blue + "</script>",
+        style: "border:0",
+      }),
+      add(14, 3, "img", { src: url + "/a.png", onerror: blue, alt: "" }),
+      add(15, 3, "div", { style: "background-image:url(" + url + "/b.png)" }),
+      add(16, 3, "object", { data: url + "/c" }),
+      add(17, 2, "link", { rel: "stylesheet", href: url + "/d.css" }),
+      add(18, 2, "meta", { "http-equiv": "refresh", content: "0;url=" + url }),
+    ]),
+  );
+  expect(evil).toBe(plain);
+  expect(hits).toEqual([]);
+
+  await outside.stop(true);
+  await at.close();
+}, 60_000);
+
+test("no picture is said in plain words: no Chrome, a piece missing, an older build, too slow, too large", async () => {
+  const body = pageOf([box(10, "background:rgb(200,0,0)")]);
+  const none = await server({ HOME: mkdtempSync(join(tmpdir(), "none-")), PATH: "" });
+  expect((await none.draw(body)).said).toEqual({
+    kind: "none",
+    why: "There is no Chrome on the server to draw it.",
+  });
+  await none.close();
+  const named = await server({ ...real, APP_CHROME: "/no/such/chrome" });
+  expect((await named.draw(body)).said.kind).toBe("none");
+  const missing = { copy: "copy-missing", pieces: 2, view };
+  await named.tab.run(inspect.api["inspect.piece"], {
+    input: { copy: missing.copy, at: 0, lines: body },
+  });
+  expect(await named.tab.run(inspect.api["inspect.draw"], { input: missing })).toEqual({
+    kind: "none",
+    why: "The copy of the page did not arrive whole.",
+  });
+  const text = "x".repeat(5_000_000);
+  const large = (at: number) => ({
+    input: {
+      copy: "copy-too-large",
+      at,
+      lines: [{ op: "text" as const, id: at + 1, in: 0, text }],
+    },
+  });
+  expect(await named.tab.run(inspect.api["inspect.piece"], large(0))).toEqual({ kind: "taken" });
+  expect(await named.tab.run(inspect.api["inspect.piece"], large(1))).toEqual({ kind: "taken" });
+  expect(await named.tab.run(inspect.api["inspect.piece"], large(2))).toEqual({ kind: "full" });
+  await named.close();
+
+  const older = await server(real);
+  const link = add(4, 2, "link", { rel: "stylesheet", href: "/assets/old.css" });
+  expect((await older.draw(pageOf([box(10, "")], [link]))).said).toEqual({
+    kind: "none",
+    why: "This tab runs an older build. Update it, then try again.",
+  });
+  await older.close();
+
+  // a Chrome that never ends is killed, and its profile goes
+  const profiles = () => readdirSync(tmpdir()).filter((name) => name.startsWith("mission-draw-"));
+  const slow = await server(real, {}, 30);
+  expect((await slow.draw(pageOf([box(10, "")], [link]))).said).toEqual({
+    kind: "none",
+    why: "The picture took too long to draw.",
+  });
+  expect(profiles()).toEqual([]);
+  await slow.close();
+}, 60_000);
+
+test("the operator's picture ask: the tab is asked for a copy, and the drawing is a file of this user", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "draw-")), "app", "inspect.sock");
+  const at = await server({ ...real, APP_INSPECT_SOCKET: path });
+  const asks = at.tab.resolve(inspect.live.inspectAsks.where({}));
+  const seen: string[] = [];
+  const lines = pageOf([box(10, "background:rgb(200,0,0)")]);
+  const answer = async (tab: string, id: string) => {
+    if (tab === "t2") {
+      const input = { tab, id, body: { error: "no" } };
+      return at.tab.run(inspect.api["inspect.answer"], { input });
+    }
+
+    const copy = "copy-operator";
+    await at.tab.run(inspect.api["inspect.piece"], { input: { copy, at: 0, lines } });
+    const body = { copy, pieces: 1, view, facts: { path: "/m/a" } };
+    return at.tab.run(inspect.api["inspect.answer"], { input: { tab, id, body } });
+  };
+  const stop = asks.watch(() => {
+    for (const one of asks.get()) {
+      if (seen.push(one.what) > 0) void answer(one.tab, one.id);
+    }
+  });
+  const ask = async (tab: string) => {
+    const said = await fetch("http://inspect/ask", {
+      unix: path,
+      method: "POST",
+      body: JSON.stringify({ what: "picture", tab, wait: 10_000 }),
+    });
+    const { answers } = JSON.parse(await said.text());
+    return answers[0].body;
+  };
+
+  const body = await ask("t1");
+  expect(seen[0]).toBe("copy");
+  expect(body).toEqual({
+    view,
+    facts: { path: "/m/a" },
+    file: expect.stringMatching(/pictures\/.*-t1\.png$/),
+  });
+  expect(sizeOf(readFileSync(body.file).toString("base64"))).toEqual([600, 400]);
+  expect(statSync(body.file).mode & 0o777).toBe(0o600);
+  expect(await ask("t2")).toEqual({ error: "no" });
+
+  stop();
+  await at.close();
+}, 60_000);

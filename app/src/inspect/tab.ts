@@ -2,8 +2,11 @@ import { operation, resource } from "@tinkered/core";
 import { Fragment, Suspense } from "react";
 import { z } from "zod/mini";
 
+import { ownBuild } from "@/shell/build";
+
 import { book } from "./book";
 import { acts } from "./contract";
+import { writeCopy } from "./copy";
 import { errorKeeper } from "./errors";
 import { inspect } from "./index";
 
@@ -573,56 +576,46 @@ export const targetOf = operation({
   },
 });
 
-/** modern-screenshot, which draws the page into a PNG: loaded at the first picture, not before. */
-export const screenshotModule = resource({
-  label: "module:modern-screenshot",
-  factory: async () => {
-    const { domToPng } = await import("modern-screenshot");
-    return { domToPng };
-  },
+/**
+ * What a picture does not show, in short: when, where, the build, the view's size, and the last errors, five at most,
+ * each cut. An error's text can hold an address or a name: the person sees it before it goes to a chat.
+ */
+export const factsOf = operation({
+  label: "inspect.facts",
+  depends: { errorKeeper, ownBuild, cut },
+  run: async ({ errorKeeper, ownBuild, cut }) => ({
+    at: new Date().toISOString(),
+    path: location.pathname + location.search,
+    build: ownBuild,
+    size: `${innerWidth}x${innerHeight}@${Math.round(devicePixelRatio * 100) / 100}`,
+    errors: await Promise.all(
+      errorKeeper.kept.slice(-5).map(async ({ at, kind, message }) => ({
+        at,
+        kind,
+        message: await cut.run({ input: { text: message, most: 300 } }),
+      })),
+    ),
+  }),
 });
 
-/** How long a picture may take: less than the wait the operator gives it (10 s in scripts/inspect.ts). */
-const pictureWait = 8000;
-
 /**
- * A picture of the tab as it shows now (or of one element, by its selector), a PNG drawn from the page (modern-
- * screenshot, loaded only for this): the server keeps it as a file. Not pixel-exact: the browser's own paint is not
- * read. A bad selector, or no picture in time, is said.
+ * A copy of the tab's view as it is now (or of one element in it, by its selector), written down and sent in pieces:
+ * the server draws it (draw.server.ts). The tab draws nothing. A bad selector, or one out of the view, is said.
  */
 export const pictureOf = operation({
   label: "inspect.picture",
   input: narrow,
-  depends: { targetOf, screenshotModule },
-  run: async ({ targetOf, screenshotModule: { domToPng } }, { input }) => {
-    const element = input.filter === "" ? document.body : await targetOf.run({ input });
-    if (!element) return { error: "no element for " + input.filter };
+  depends: { targetOf, writeCopy, factsOf },
+  run: async ({ targetOf, writeCopy, factsOf }, { input }) => {
+    const clip = input.filter === "" ? undefined : await targetOf.run({ input });
+    if (clip === null) return { error: "no element for " + input.filter };
 
-    const whole = element === document.body;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"late">((done) => {
-      timer = setTimeout(() => done("late"), pictureWait);
-    });
-    const png = await Promise.race([
-      domToPng(element, {
-        scale: 1,
-        ...(whole
-          ? {
-              width: innerWidth,
-              height: innerHeight,
-              style: { transform: `translate(${-scrollX}px, ${-scrollY}px)` },
-            }
-          : {}),
-      }),
-      late,
-    ]).catch((error: unknown) => ({
-      error: error instanceof Error ? error.message : String(error),
-    }));
-    clearTimeout(timer);
+    const facts = await factsOf.run();
+    const written = await writeCopy.run({ input: { clip } });
+    if (written.kind === "failed") return { error: written.why, facts };
 
-    if (png === "late") return { error: "no picture in " + pictureWait + " ms" };
-    if (typeof png !== "string") return png;
-    return { png, view: [innerWidth, innerHeight], of: whole ? "view" : input.filter };
+    const { kind: _kind, ...copy } = written;
+    return { ...copy, of: input.filter || "view", facts };
   },
 });
 
@@ -769,7 +762,7 @@ export const answerer = resource({
     screen: screenOf,
     look: lookOf,
     errors: errorsOf,
-    picture: pictureOf,
+    copy: pictureOf,
     click: clickOn,
     type: typeIn,
     key: keyOn,

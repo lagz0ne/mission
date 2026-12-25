@@ -1,10 +1,11 @@
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import { capsule, operation, resource, tag } from "@tinkered/core";
+import { capsule, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { acts, asks, inspectApi, what } from "./contract";
+import { acts, asks, copyAsk, inspectApi, what } from "./contract";
+import { draw, drawWait, env, files, piece } from "./draw.server";
 
 /**
  * Inspection on the server. An ask goes in the served cell `asks`; the tab it names, or every tab, answers with
@@ -13,11 +14,8 @@ import { acts, asks, inspectApi, what } from "./contract";
  * The cmd gives its env:
  * - APP_INSPECT_SOCKET: the socket's path; by default mission-app/inspect.sock in XDG_RUNTIME_DIR, the user's own
  *   runtime folder; neither: no socket.
+ * - APP_CHROME: the Chrome that draws a picture (draw.server.ts); by default one is looked for.
  */
-export const env = tag<Readonly<Record<string, string | undefined>>>({
-  label: "inspect.env",
-  default: {},
-});
 
 /** One tab's answer. */
 type Answer = { tab: string; body: unknown };
@@ -60,11 +58,11 @@ const pending = resource({
 });
 
 /**
- * What the operator asks: what, of which tab ("*": every tab), narrowed by `filter`, with `text` for an act, waiting
- * `wait` ms at most.
+ * What the operator asks: what (a picture: a copy of the view, drawn here), of which tab ("*": every tab), narrowed by
+ * `filter`, with `text` for an act, waiting `wait` ms at most.
  */
 export const askInput = z.object({
-  what,
+  what: z.enum([...what.options, "picture"]),
   tab: z._default(z.string().check(z.minLength(1)), "*"),
   filter: z._default(z.string(), ""),
   text: z._default(z.string(), ""),
@@ -85,7 +83,10 @@ export const ask = operation({
     }
     const id = crypto.randomUUID();
     const got = pending.wait(id, input.tab !== "*", input.wait);
-    asks.set({ tab: input.tab, id, what: input.what, filter: input.filter, text: input.text });
+    // a picture starts with a copy the tab writes. A tab of an older build drew it itself and hung for that long: it
+    // does not know this name, so it draws nothing
+    const what = input.what === "picture" ? "copy" : input.what;
+    asks.set({ tab: input.tab, id, what, filter: input.filter, text: input.text });
 
     const answers = await got;
     asks.delete({ tab: input.tab, id });
@@ -105,43 +106,44 @@ export const answer = operation({
       : ({ kind: "late" } as const),
 });
 
-/** A data URL of a PNG: its bytes. */
-const pngOf = z.looseObject({ png: z.string().check(z.startsWith("data:image/png;base64,")) });
-
-/** Each answer with a picture: the PNG kept in `dir` as a file, its path in the answer in place of the bytes. */
-export const keepPictures = operation({
+/** Each answer with a copy of its view: drawn, one by one; the PNG is kept in `dir` as a file, its path in the answer. */
+export const drawPictures = operation({
   label: "inspect.pictures",
   input: z.object({
     dir: z.string(),
     answers: z.array(z.object({ tab: z.string(), body: z.unknown() })),
   }),
-  run: async (_, { input }) => {
+  depends: { draw },
+  run: async ({ draw }, { input }) => {
     await mkdir(input.dir, { recursive: true, mode: 0o700 });
-    return Promise.all(
-      input.answers.map(async (one) => {
-        const picture = pngOf.safeParse(one.body);
-        if (!picture.success) return one;
+    const answers: Answer[] = [];
+    for (const { tab, body } of input.answers) {
+      const asked = z.looseObject(copyAsk.shape).safeParse(body);
+      if (!asked.success) {
+        answers.push({ tab, body });
+        continue;
+      }
 
-        const path = `${input.dir}/${new Date().toISOString().replaceAll(":", "-")}-${one.tab.slice(0, 8)}.png`;
-        await writeFile(
-          path,
-          Buffer.from(picture.data.png.slice(picture.data.png.indexOf(",") + 1), "base64"),
-          {
-            mode: 0o600,
-          },
-        );
-        const { png: _bytes, ...rest } = picture.data;
-        return { tab: one.tab, body: { ...rest, file: path } };
-      }),
-    );
+      const { copy, pieces, ...rest } = asked.data;
+      const drawn = await draw.run({ input: { copy, pieces, view: rest.view } });
+      if (drawn.kind === "none") {
+        answers.push({ tab, body: { ...rest, error: drawn.why } });
+        continue;
+      }
+
+      const path = `${input.dir}/${new Date().toISOString().replaceAll(":", "-")}-${tab.slice(0, 8)}.png`;
+      await writeFile(path, Buffer.from(drawn.png, "base64"), { mode: 0o600 });
+      answers.push({ tab, body: { ...rest, file: path } });
+    }
+    return answers;
   },
 });
 
 /** The operator's socket: POST an ask as JSON, get its answers. Null when no path is set. */
 export const listener = resource({
   label: "inspect.listener",
-  depends: { env, ask, keepPictures },
-  factory: async ({ env, ask, keepPictures }, { defer }) => {
+  depends: { env, ask, drawPictures },
+  factory: async ({ env, ask, drawPictures }, { defer }) => {
     const path =
       env.APP_INSPECT_SOCKET ||
       (env.XDG_RUNTIME_DIR ? `${env.XDG_RUNTIME_DIR}/mission-app/inspect.sock` : "");
@@ -151,6 +153,8 @@ export const listener = resource({
     await rm(path, { force: true });
     const server = Bun.serve({
       unix: path,
+      // the wait for a tab, then the drawing: longer than Bun's 10 s of silence
+      idleTimeout: 120,
       fetch: async (request) => {
         const read = askInput.safeParse(await request.json().catch(() => null));
         if (!read.success) {
@@ -163,10 +167,10 @@ export const listener = resource({
         }
         if (read.data.what !== "picture") return Response.json(said);
 
-        // only a picture ask's answers become files
+        // only a picture ask's answers are drawn and become files
         return Response.json({
           ...said,
-          answers: await keepPictures.run({
+          answers: await drawPictures.run({
             input: { dir: `${dirname(path)}/pictures`, answers: said.answers },
           }),
         });
@@ -179,13 +183,13 @@ export const listener = resource({
 });
 
 /**
- * Inspection on the server: the asks, the answers, the operator's socket. The cmd fills the call:
- * `inspect.api({ implement: { "inspect.answer": inspected.answer } })`, and serves `inspect.live`.
+ * Inspection on the server: the asks, the answers, the operator's socket, the pictures. The cmd fills the calls:
+ * `inspect.api({ implement: { "inspect.answer": inspected.answer, … } })`, and serves `inspect.live`.
  */
 export const inspectServer = capsule({
   label: "inspect.server",
-  config: { env },
-  exports: { ask, answer, listener, keepPictures },
+  config: { env, files, wait: drawWait },
+  exports: { ask, answer, piece, draw, listener },
   hooks: {
     async start({ next, load }) {
       const done = await next();

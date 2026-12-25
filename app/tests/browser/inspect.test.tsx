@@ -8,6 +8,7 @@ import { expect, test } from "vite-plus/test";
 import { inspect } from "@/inspect";
 import { inspectBook } from "@/inspect/book";
 import { asks } from "@/inspect/contract";
+import type { CopyLine } from "@/inspect/copy-contract";
 import { errorKeeper, inspectErrors } from "@/inspect/errors";
 import {
   answerer,
@@ -18,7 +19,6 @@ import {
   lookOf,
   measureOf,
   memoryOf,
-  pictureOf,
   reactOf,
   reloader,
   reloadTab,
@@ -59,6 +59,24 @@ const keep = operation({
     took.push(input);
     return { kind: "taken" as const };
   },
+});
+
+/** The pieces of a copy the test's server took. */
+const pieces: CopyLine[][] = [];
+
+const keepPiece = operation({
+  label: "test.inspect.piece",
+  input: inspect.api["inspect.piece"].input,
+  run: (_, { input }) => {
+    pieces[input.at] = input.lines;
+    return { kind: "taken" as const };
+  },
+});
+
+const drawNone = operation({
+  label: "test.inspect.draw",
+  input: inspect.api["inspect.draw"].input,
+  run: () => ({ kind: "none" as const, why: "the test draws nothing" }),
 });
 
 test("each collector reads the tab: storage, worker, scope, React, where, memory; a value is summed up to a depth", async () => {
@@ -154,7 +172,9 @@ test("the memory measure: only in an isolated tab with the API, in time, and a f
 test("the answerer answers each ask for this tab or every tab once, and leaves the others", async () => {
   const server = await createScope({
     capsules: [
-      inspect.api({ implement: { "inspect.answer": keep } }),
+      inspect.api({
+        implement: { "inspect.answer": keep, "inspect.piece": keepPiece, "inspect.draw": drawNone },
+      }),
       inspect.live({ serve: true }),
       memory.server({ services: [inspect.api, inspect.live] }),
     ],
@@ -228,7 +248,7 @@ function Page() {
   );
 }
 
-test("screen, look, errors and a picture read what the tab shows", async () => {
+test("screen, look and errors read what the tab shows", async () => {
   const tab = await createScope({ capsules: [exits({ store: localStorage }), inspectErrors] })
     .ready;
   const host = document.createElement("div");
@@ -305,17 +325,6 @@ test("screen, look, errors and a picture read what the tab shows", async () => {
   for (let one = 0; one < 60; one++) keeper.keep("console.error", ["n " + one]);
   expect(keeper.kept).toHaveLength(50);
   expect(keeper.kept.at(-1)).toMatchObject({ message: "n 59" });
-
-  const whole = await tab.run(pictureOf, { input: { filter: "" } });
-  expect(whole).toMatchObject({
-    png: expect.stringMatching(/^data:image\/png;base64,/),
-    of: "view",
-  });
-  const one = await tab.run(pictureOf, { input: { filter: "h1" } });
-  expect(one).toMatchObject({ png: expect.stringMatching(/^data:image\/png;base64,/), of: "h1" });
-  expect(await tab.run(pictureOf, { input: { filter: "#none" } })).toEqual({
-    error: "no element for #none",
-  });
 
   root.unmount();
   host.remove();

@@ -3,7 +3,7 @@
  * build's `define`, not the runtime env: only the built server loads them. Dev and tests have none (Vite serves the
  * page).
  */
-const files: Record<string, string> =
+export const files: Record<string, string> =
   process.env.NODE_ENV === "production" ? (await import("./client-files.gen")).default : {};
 
 /** Hashed assets never change; the page itself is read fresh, so a deploy reaches the next load. */

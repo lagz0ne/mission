@@ -18,7 +18,7 @@ A lead asks a live Mission tab what is on its screen now, over the socket the ta
 - `cd app && bun run check:plain` says `tinker check: OK`, with a test that reaches each new ask's exits.
 
 ## Not in
-- An exact paint of the screen: the picture is the page drawn again (modern-screenshot), not the browser's pixels.
+- An exact paint of the screen: the picture is a copy of the view, drawn by a Chrome on the server, not the browser's pixels.
   Back when a bug needs real pixels (then: getDisplayMedia, with the human's yes in the tab).
 - Code sent to the tab. See Must not.
 
@@ -28,8 +28,9 @@ A lead asks a live Mission tab what is on its screen now, over the socket the ta
 - A password field's value never leaves the tab (screen shows dots).
 - The ask stays on this machine: the 0600 unix socket only, nothing on the public origin.
 - The start budget stays: the new collectors load with tab.ts, 2 s after the start. The error keeper is the one
-  exception: a small capsule at start (src/inspect/errors.ts), so early errors are kept. modern-screenshot loads at the
-  first picture only.
+  exception: a small capsule at start (src/inspect/errors.ts), so early errors are kept.
+- The tab never draws a picture (12-25, the human: "the current 8s hang the whole browser"). It writes down its view in
+  small pieces (src/inspect/copy.ts), and the server draws that (src/inspect/draw.server.ts).
 - The old asks (where, storage, worker, scope, react, memory) answer as now.
 
 ## Verify
