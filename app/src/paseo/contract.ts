@@ -22,7 +22,12 @@ import {
 } from "./account-contract";
 import { moveAsk, workAsk, type AccountMoved, type WorkRead } from "./account-move-contract";
 import { reloadAsk, type OldRead, type Reloaded } from "./account-reload-contract";
-import { retireAsk, type AccountRetired } from "./account-retire-contract";
+import {
+  archiveAsk,
+  retireAsk,
+  type AccountArchived,
+  type AccountRetired,
+} from "./account-retire-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farDoers, farLeads, farReach } from "./far";
 
@@ -439,6 +444,7 @@ export const paseoApi = rpc({
     output: z.custom<MissionUses>(),
   },
   "accounts.move": { input: moveAsk, output: z.custom<AccountMoved>() },
+  "accounts.archive": { input: archiveAsk, output: z.custom<AccountArchived>() },
   "accounts.retire": { input: retireAsk, output: z.custom<AccountRetired>() },
   "accounts.old": { input: z.object({}), output: z.custom<OldRead>() },
   "accounts.reload": { input: reloadAsk, output: z.custom<Reloaded>() },

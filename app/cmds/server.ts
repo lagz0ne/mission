@@ -22,6 +22,7 @@ import { gate, gateRoutes, guard } from "@/gate.server";
 import { inspect } from "@/inspect";
 import { inspectServer } from "@/inspect/inspect.server";
 import { accountAdd } from "@/paseo/account-add.server";
+import { accountArchive } from "@/paseo/account-archive.server";
 import { accountBook } from "@/paseo/account-book.server";
 import { accountMove, accountWork } from "@/paseo/account-move.server";
 import { accountProbe, accountProbes } from "@/paseo/account-probe.server";
@@ -258,6 +259,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "accounts.add": accountAdd,
           "accounts.work": accountWork,
           "accounts.move": accountMove,
+          "accounts.archive": accountArchive,
           "missions.uses": missionUses,
           "accounts.retire": accountRetire,
           "accounts.old": oldChats,

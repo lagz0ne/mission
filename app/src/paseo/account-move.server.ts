@@ -49,12 +49,93 @@ export const workFrom = operation({
   },
 });
 
+/** The chats each one started, and the ones those started, by Paseo's label. */
+const startedBy = operation({
+  label: "accounts.work.started",
+  run: (_, { input: agents }: { input: readonly Lead[] }) => {
+    const under = Map.groupBy(agents, (one) => one.labels?.["paseo.parent-agent-id"] ?? "");
+    return (id: string) => {
+      const found = new Map<string, Lead>();
+      const next = [...(under.get(id) ?? [])];
+      for (const one of next) {
+        if (one.id === id || found.has(one.id)) continue;
+        found.set(one.id, one);
+        next.push(...(under.get(one.id) ?? []));
+      }
+      return [...found.values()];
+    };
+  },
+});
+
+/** The mission a lead or a doer has now; undefined for a closed one that a newer one replaced. */
+const missionNow = operation({
+  label: "accounts.work.mission",
+  run: (_, { input: { agents, one } }: { input: { agents: readonly Lead[]; one: Lead } }) => {
+    const { role, project, mission } = one.labels ?? {};
+    if ((role !== "lead" && role !== "doer") || !project || !mission) return undefined;
+
+    const same = (other: Lead) =>
+      other.labels?.role === role &&
+      other.labels.project === project &&
+      other.labels.mission === mission;
+    const newer = agents.some(
+      (other) => same(other) && (other.createdAt ?? "") > (one.createdAt ?? "~"),
+    );
+    if (one.status === "closed" && newer) return undefined;
+
+    return { role, key: project + "/" + mission } as const;
+  },
+});
+
+/** What one chat does now, on its own. */
+const doesNow = operation({
+  label: "accounts.work.does",
+  run: (_, { input: one }: { input: Lead }): Work["state"] => {
+    const work = { count: 0, ...one.backgroundWork };
+    if (one.pendingPermissions?.length) return "asks";
+    if (work.runningCount ?? work.count) return "works";
+    if (one.status === "closed") return "closed";
+    return one.status === "idle" || one.status === "error" ? "rest" : "works";
+  },
+});
+
+/** What a chat does, when it was used and the missions it has, with the chats it started: an archive takes those too. */
+export const workFacts = operation({
+  label: "accounts.work.facts",
+  depends: { startedBy, missionNow, doesNow },
+  run: ({ startedBy, missionNow, doesNow }, { input: agents }: { input: readonly Lead[] }) => {
+    const under = startedBy.run({ input: agents });
+    return (agent: Lead): Pick<Work, "state" | "at" | "missions" | "under" | "heartbeat"> => {
+      const started = under(agent.id);
+      const own = missionNow.run({ input: { agents, one: agent } });
+      const theirs = started.flatMap((one) => {
+        const found = missionNow.run({ input: { agents, one } });
+        return found ? [{ role: "started", key: found.key } as const] : [];
+      });
+
+      const does = [agent, ...started].map((one) => doesNow.run({ input: one }));
+      const busy = does.find((one) => one === "works") ?? does.find((one) => one === "asks");
+      const times = [agent, ...started].flatMap((one) => [one.updatedAt, one.lastUserMessageAt]);
+      return {
+        state: busy ?? doesNow.run({ input: agent }),
+        at: times.reduce<string>((last, one) => (one && one > last ? one : last), ""),
+        missions: [...(own ? [own] : []), ...theirs],
+        under: started.map((one) => one.id),
+        heartbeat: agent.labels?.role === "heartbeat",
+      };
+    };
+  },
+});
+
 /** The leads and chats on one server that could move onto its profile `to`, and the ones already on it. */
 export const accountWork = operation({
   label: "accounts.work",
   input: paseoApi["accounts.work"].input,
-  depends: { accountInventory, workName, workFrom },
-  run: async ({ accountInventory, workName, workFrom }, { input }): Promise<WorkRead> => {
+  depends: { accountInventory, workName, workFrom, workFacts },
+  run: async (
+    { accountInventory, workName, workFrom, workFacts },
+    { input },
+  ): Promise<WorkRead> => {
     const { server, to } = input;
     try {
       const { book, agents } = await accountInventory.run({ input: { server } });
@@ -65,6 +146,7 @@ export const accountWork = operation({
       const from = workFrom.run({ input: { entries: book.entries, to: target } });
       const label = (provider: string) =>
         book.entries.find((one) => one.id === provider)?.label ?? provider;
+      const facts = workFacts.run({ input: agents });
       const work: Work[] = agents
         .filter((one) => one.provider === to || from.some((entry) => entry.id === one.provider))
         .map((one) => ({
@@ -74,6 +156,7 @@ export const accountWork = operation({
           on: one.provider,
           onName: label(one.provider),
           running: one.status === "running",
+          ...facts(one),
         }));
       return { kind: "read", server, to, work };
     } catch {

@@ -3,6 +3,7 @@ import { memory, preset } from "@tinkered/core/testing";
 import { z } from "zod/mini";
 
 import { menuOrder, menus, order } from "@/board/order";
+import { accountArchive } from "@/paseo/account-archive.server";
 import type {
   AccountAdd,
   AccountAdded,
@@ -418,6 +419,7 @@ export function serverSide(fake: Link) {
           "accounts.add": addSaid,
           "accounts.work": accountWork,
           "accounts.move": accountMove,
+          "accounts.archive": accountArchive,
           "missions.uses": noAssignments,
           "accounts.retire": accountRetire,
           "accounts.old": oldSaid,

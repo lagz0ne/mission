@@ -29,6 +29,16 @@ export type Work = {
   onName: string;
   /** a turn runs now: a move waits for its turn to end */
   running: boolean;
+  /** what it or a chat it started does now: works (a turn, a background job), asks (an open question), or neither */
+  state: "works" | "asks" | "rest" | "closed";
+  /** when it or a chat it started was last used; "" when Paseo does not say */
+  at: string;
+  /** the missions ("<project>/<slug>") it is the lead or the doer of now, or a chat it started is */
+  missions: { role: "lead" | "doer" | "started"; key: string }[];
+  /** the chats it started, by id, and theirs: Paseo archives them with it */
+  under: string[];
+  /** a chat Mission keeps only to look at the account's room */
+  heartbeat: boolean;
 };
 
 /** The work a move may pick, or why none: the account is not on that server, or the server did not answer. */

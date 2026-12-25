@@ -27,6 +27,9 @@ const agent = z.object({
   thinkingOptionId: z.nullish(z.string()),
   title: z.nullish(z.string()),
   status: z.optional(z.string()),
+  createdAt: z.nullish(z.string()),
+  updatedAt: z.nullish(z.string()),
+  lastUserMessageAt: z.nullish(z.string()),
   /** "<session>:<model>" while it is loaded; a reload gives a new session */
   usageScopeKey: z.nullish(z.string()),
   pendingPermissions: z.nullish(z.array(z.unknown())),

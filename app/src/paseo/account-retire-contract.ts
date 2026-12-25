@@ -28,3 +28,25 @@ export type AccountRetired =
   | { kind: "refused"; why: string }
   | { kind: "failed"; error: string }
   | { kind: "unknown"; why: string };
+
+/**
+ * Archive these chats of one profile on one server (Paseo's own archive: Unarchive brings one back). keep: its chats
+ * that stay or move, so a chat that is in neither list came since the human saw them.
+ */
+export const archiveAsk = z.object({
+  server,
+  from: id,
+  agents: z.array(z.string().check(z.minLength(1))).check(z.minLength(1), z.maxLength(200)),
+  keep: z.array(z.string()),
+});
+
+export type ArchiveAsk = z.infer<typeof archiveAsk>;
+
+/** One chat's archive: archived, or failed (why: it began to work, it left the account, Paseo refused). */
+export type ArchiveLine = { id: string; name: string; state: "archived" | "failed"; why: string };
+
+/** Each chat's line, or why none was archived: refused (busy, a new chat came), or failed (the server). */
+export type AccountArchived =
+  | { kind: "archived"; lines: ArchiveLine[] }
+  | { kind: "refused"; why: string }
+  | { kind: "failed"; error: string };

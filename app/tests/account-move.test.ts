@@ -168,7 +168,7 @@ const entry = (id: string, base: string, shared: string[] = []): AccountEntry =>
 test("the work list: the same harness on that server, not the same login, with the account it is on", async () => {
   const { scope, work } = await fixture();
   const read = await work("b");
-  expect(read).toEqual({
+  expect(read).toMatchObject({
     kind: "read",
     server: "far",
     to: "b",
