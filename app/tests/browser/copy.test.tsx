@@ -122,6 +122,30 @@ test("the copy holds what the view shows: fields as they are, a password as dots
   await close();
 });
 
+test("a wrapper with no box of its own (display: contents) shows what is in it; in a hidden part it stays out", async () => {
+  await page.viewport(800, 600);
+  const { write, attrs, textOf, close } = await tabWith(`
+    <div id="wrap" style="display:contents">
+      <div id="inner" style="display:contents"><p id="deep">deep</p></div>
+      <p id="off" style="display:none">off</p>
+    </div>
+    <div id="hidden" style="display:none">
+      <div id="lost" style="display:contents"><p id="never">never</p></div>
+    </div>
+    <details id="shut"><summary>more</summary>
+      <div id="folded" style="display:contents"><p id="under">under</p></div>
+    </details>`);
+  await write();
+
+  expect(attrs("inner")).toEqual({ id: "inner", style: "display:contents" });
+  expect(textOf("deep")).toEqual(["deep"]);
+  expect(textOf("off")).toEqual([]);
+  expect(attrs("hidden").id).toBe("hidden");
+  for (const id of ["lost", "never", "under"]) expect(textOf(id)).toEqual([]);
+
+  await close();
+});
+
 test("rows out of the view are left out but keep their height; a part of the view is cut to its box", async () => {
   await page.viewport(800, 600);
   const rows = Array.from(
