@@ -1,6 +1,7 @@
 // The lead hooks: what a lead is told when its turn ends while a leg of its road is ready (the hold of the goal loop),
 // when it ends with a report that has no road while its road changed, and when its context was compacted. The plugin and the hooks of Claude
 // Code both use the road nudge, so both say the same; the hold is the Stop hook's alone (Paseo cannot hold a turn back).
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
@@ -98,7 +99,7 @@ function markShown(cfg: Config, key: string, shown: string, agentId: string, now
   const at = minuteOf(shown, now);
   if (at === null) return null;
   const prints = printsAt(textAt(printsFile(cfg.home, agentId)), key, at);
-  return prints.length > 0 ? (prints.length === 1 ? prints[0]?.mark ?? null : null) : road().last >= at - LOCK_WAIT ? null : markOf(road());
+  return prints.length > 0 ? (prints.length === 1 ? prints[0]?.mark ?? null : null) : road().last >= at - LOCK_WAIT ? null : markOf(road(), createHash);
 }
 /** When the turn before this one ended, in ms, as the one that sends the nudge saw it; null when it saw none, or one that
  *  lies ahead (the clock went back). It keeps the end of this one. The Stop hook that only holds (--hold-only) does not: it
@@ -119,7 +120,7 @@ function oldRoad(cfg: Config, key: string, facts: TurnFacts, agentId: string, be
   const at = facts.shown === undefined || before === null ? null : minuteOf(facts.shown, now());
   if (at === null || before === null) return false;
   const [p, ...more] = printsAt(textAt(printsFile(cfg.home, agentId)), key, at);
-  return p !== undefined && more.length === 0 && p.t < before - END_LATE && p.mark !== markOf(road());
+  return p !== undefined && more.length === 0 && p.t < before - END_LATE && p.mark !== markOf(road(), createHash);
 }
 /** Keeps the road a turn showed; one whose words are not known leaves no record. A new session of the agent showed none
  *  yet: the record of the one before it goes. A compaction keeps the session, so its record stays. The plugin knows no
@@ -220,7 +221,7 @@ function nudgeOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: (
   const kind = word.toLowerCase(), ps = `${L.project}/${L.mission}`, road = of().legs;
   const hasRoad = Object.keys(road).length > 0, asks = Object.keys(road).filter((k) => road[k].state === "ask");
   // A reporter shows the board of its project, not a road, and has no questions of its own.
-  const rep = L.mission === "reporter", was = facts.alone !== true || rep || !hasRoad ? null : lastShown(cfg, agentId), same = was !== null && was.key === ps && was.road === markOf(of());
+  const rep = L.mission === "reporter", was = facts.alone !== true || rep || !hasRoad ? null : lastShown(cfg, agentId), same = was !== null && was.key === ps && was.road === markOf(of(), createHash);
   const old = !rep && oldRoad(cfg, ps, facts, agentId, before, now, of), noRoad = old || (!facts.road && !(rep && facts.board) && !same), hidden = !rep && kind !== "human" && asks.length > 0;
   if (!noRoad && !hidden) return null;
   try {

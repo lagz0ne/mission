@@ -80,7 +80,10 @@ const open = async (listed: object[], linked?: Linked) => {
   const calls: string[] = [];
   const host = { serverId: "srv-a", label: "a", targetDescription: "ssh://a", status: "online" };
   const fake = fakeLink(JSON.parse(JSON.stringify(listed)), false, {
-    call: async (method, _args, server) => void calls.push(`${method} ${server ?? "home"}`),
+    call: async (method, _args, server) => {
+      calls.push(`${method} ${server ?? "home"}`);
+      return `of ${server ?? "home"}`;
+    },
     hosts: async () => ({
       self: { label: "home" },
       hosts: linked ? [{ ...host, enabled: true }] : [],
@@ -212,9 +215,16 @@ test("a call that names its server goes there, whichever server the id goes to n
   try {
     live.controller(homes).set({ both: "srv-a" });
     const call = { agent: "both", method: "cancelAgent", args: ["both"] };
-    await live.run(agentCall, { input: call });
-    await live.run(agentCall, { input: { ...call, server: "" } });
-    await live.run(agentCall, { input: { ...call, server: "srv-b" } });
+    // each server's own answer comes back
+    expect(await live.run(agentCall, { input: call })).toEqual({ kind: "done", value: "of srv-a" });
+    expect(await live.run(agentCall, { input: { ...call, server: "" } })).toEqual({
+      kind: "done",
+      value: "of home",
+    });
+    expect(await live.run(agentCall, { input: { ...call, server: "srv-b" } })).toEqual({
+      kind: "done",
+      value: "of srv-b",
+    });
 
     expect(calls).toEqual(["cancelAgent srv-a", "cancelAgent home", "cancelAgent srv-b"]);
   } finally {

@@ -161,6 +161,13 @@ first() {
     [ "$(plain "$y")" != "$WORKER" ] || { printf '%s\n' "$x"; break; }
   done
 }
+# Paseo builds a plugin when it loads it. One that does not build is left out, and the daemon runs on with no Mission in it:
+# the server's own builder is asked before anything is changed. It says why not
+builds() {
+  "$NODE" --input-type=module -e 'const [server, plugin, version] = process.argv.slice(1);
+    try { await (await import(server + "/node_modules/@getpaseo/server/dist/server/server/plugins/compiler-build.js")).compileDirectoryPlugin(plugin, version); process.exit(0); }
+    catch (e) { console.log(String(e?.message ?? e).split("\n").filter(Boolean).slice(0, 3).join(" ")); process.exit(1); }' "$SERVER" "$KIT/plugin" "$PIN" 2>&1
+}
 look() {
   bad=0
   no() { say "NO   $*"; bad=1; }
@@ -195,7 +202,8 @@ look() {
   else kind=; no "$DAEMON_HOME is there and is not Mission's"; fi
   if [ -e "$SERVER" ]; then
     [ "$(js 'try { console.log(require(process.argv[1] + "/node_modules/@getpaseo/server/package.json").version) } catch {}' "$SERVER")" = "$PIN" ] && say "ok   the Paseo server $PIN is in $SERVER" || no "$SERVER is there with another server: give a new folder"
-  else say "info the Paseo server $PIN is installed in $SERVER"; fi
+    b=$(builds) && say "ok   that server builds the kit's plugin" || no "that server does not build the kit's plugin, and would run without it: $b"
+  else say "info the Paseo server $PIN is installed in $SERVER; then it is asked to build the kit's plugin"; fi
   [ ! -e "$PLUGIN" ] || no "$PLUGIN is there already: give a new folder"
   [ ! -e "$BACKUP" ] || no "$BACKUP is there already (an earlier install): give a new folder"
   for x in $ALSO; do [ -e "$x" ] || no "ALSO names $x, which is not there"; done
@@ -258,8 +266,9 @@ now() { date -u +%H:%M:%S; }
 # through to the disk: a file or a folder; and all of the disk of a path
 sure() { sync "$1" 2>/dev/null || sync; }
 disk() { for x in "$@"; do while [ ! -e "$x" ]; do x=$(dirname "$x"); done; sync -f "$x" 2>/dev/null || sync; done; }
-# a small file, whole or as it was, also after a power cut. By root for another (podman unshare): it stays readable for that one
-put() { printf '%s\n' "$2" > "$1.new" && { [ "$(id -u)" != 0 ] || chown --reference="$BACKUP" "$1.new"; } && sure "$1.new" && mv "$1.new" "$1" && sure "$(dirname "$1")"; }
+# a small file, whole or as it was, also after a power cut. Its new text has a name of this process: an undo by hand and the
+# container's own way back may write at once. By root for another (podman unshare): it stays readable for that one
+put() { new=$1.$$.new; printf '%s\n' "$2" > "$new" && { [ "$(id -u)" != 0 ] || chown --reference="$BACKUP" "$new"; } && sure "$new" && mv "$new" "$1" && sure "$(dirname "$1")"; }
 at() { put "$state" "$1"; }
 gone() { for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do alive "$1" || return 0; sleep 1; done; return 1; }
 # ends the daemon that is there with the command that is there, and every controller of that command
@@ -282,8 +291,9 @@ restore() {
   done
   disk "$DAEMON_HOME" "$BIN" "$CONFIG"
 }
-# room for the way back: what was kept free for it, and what a step left half done
-room() { rm -rf "$BACKUP/room" "$BACKUP"/*.part "$BACKUP"/*.new "$BIN.new" "$CONFIG.new" "$DAEMON_HOME/config.json.new"; [ -z "$WORKER" ] || rm -f "$WORKER.new"; }
+# room for the way back: what was kept free for it, and what a step left half done. Not the small files of put: one may be
+# another process's, about to take its place
+room() { rm -rf "$BACKUP/room" "$BACKUP"/*.part "$BIN.new" "$CONFIG.new" "$DAEMON_HOME/config.json.new"; [ -z "$WORKER" ] || rm -f "$WORKER.new"; }
 
 TRIES=3; k=0
 # one more try of this step; false: too many. k counts too, as a full disk may keep the file from being written
@@ -469,10 +479,12 @@ END
 }
 # puts the new start script in place whole; the running one keeps its old file
 place() { cp "$1" "$WORKER.new" && chmod --reference="$BACKUP/start-worker" "$WORKER.new" && sure "$WORKER.new" && mv "$WORKER.new" "$WORKER" && sure "$(dirname "$WORKER")"; }
-# and the old one again. It is back already when it is no more in BACKUP and the new one is not there
+# and the old one again. It is back already when it is no more in BACKUP and what is there is not the one this install put
+# there. The old one may be a linked host's too, from an install before this one, so its words do not tell. (No cmp: this
+# also runs on the container's machine, with the few commands that undo-stopped looks for)
 unplace() {
   if [ -e "$BACKUP/start-worker" ]; then sure "$BACKUP/start-worker" && mv "$BACKUP/start-worker" "$WORKER" && sure "$(dirname "$WORKER")"
-  else [ -e "$WORKER" ] && ! grep -q '^# The start script of a container that is a linked host of Mission' "$WORKER"; fi
+  else ours=$(cat "$BACKUP/start-worker.linked") && [ -n "$ours" ] && is=$(cat "$WORKER") && [ -n "$is" ] && [ "$is" != "$ours" ]; fi
 }
 
 case $step in
@@ -484,6 +496,7 @@ case $step in
     if [ ! -e "$SERVER" ]; then
       say "installing the Paseo server $PIN (some minutes)"
       mkdir -p "$SERVER.part" && (cd "$SERVER.part" && PATH="$(dirname "$NODE"):$PATH" "$npm" install --prefix "$SERVER.part" --no-audit --no-fund "@getpaseo/server@$PIN" >/dev/null) && mv "$SERVER.part" "$SERVER" || stop "npm cannot install @getpaseo/server@$PIN: nothing changed"
+      b=$(builds) || stop "the new server does not build the kit's plugin, and would run without it: $b. Nothing changed"
     fi
     # the new parts, tried together with a daemon of their own, its relay off; the old daemon still runs
     T=$(mktemp -d /tmp/mlh.XXXXXX) || stop "no temporary folder"; mkdir "$T/h"; : > "$T/h/.mission-daemon"
@@ -536,9 +549,21 @@ case $step in
     s=$(cat "$state")
     case $s in
       back) say "it was taken back already"; exit 0 ;;
+      # the old start script is back, which is the last of it: only the word is not written. Some seconds for the step that may
+      # be at it; when that one was cut off, nobody else writes it, as the old start script has no eye on this install.
+      # At stuck the container may still wait for a human, with no daemon: the word undoing wakes it (it looks each 10 s,
+      # so 15 here; also when the word is an undo's of a moment ago)
+      undoing|stuck) if [ -n "$WORKER" ] && [ ! -e "$BACKUP/start-worker" ] && unplace; then
+        i=15; [ "$s" != stuck ] || { put "$BACKUP/tries" 0; at undoing || stop "cannot write in $BACKUP"; }
+        while [ $i -gt 0 ] && [ "$(cat "$state")" != back ]; do sleep 1; i=$((i - 1)); done
+        [ "$(cat "$state")" = back ] || at back || stop "cannot write in $BACKUP"; say "it was taken back already"; exit 0; fi ;;
       ready) [ -z "$WORKER" ] || { unplace && at back && say "nothing was changed yet: the old start script is back" || stop "cannot put $WORKER back"; exit 0; } ;;
     esac
     case $s in ready|copying|changing|starting) [ -z "$WORKER" ] && ! held go || stop "the install is at work: wait until it waits for keep, or goes back by itself" ;; esac
+    # the start script in place says whose it is. A newer install's does not look at this one: the word would stand here unseen,
+    # and take this one back too when the newer one goes back
+    top=; [ -z "$WORKER" ] || top=$(sed -n 's/^state() { cat \(.*\)\/state 2>.*/\1/p' "$WORKER" 2>/dev/null)
+    [ -z "$top" ] || [ "$(plain "$top")" = "$BACKUP" ] || stop "a newer install stands on this one ($top): take that one back first. Nothing changed"
     put "$BACKUP/tries" 0; at undoing || stop "cannot write in $BACKUP"
     if [ -n "$WORKER" ]; then say "the start script takes it back within some seconds, and the link ends with the daemon. What ran since the install goes to $BACKUP/failed. Its lines: $log"; exit 0; fi
     say "this puts the daemon home back as it was at the install: what ran on it since is moved to $BACKUP/failed"
