@@ -3,6 +3,7 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
@@ -14,7 +15,6 @@ import { createRoot } from "react-dom/client";
 import { expect } from "vite-plus/test";
 
 import { board } from "@/board";
-import { AsksScreen } from "@/board/asks-screen";
 import { boardApi, missions, type Leg, type Mission } from "@/board/contract";
 import { menus } from "@/board/order";
 import { MissionChat } from "@/chats/mission-chat";
@@ -430,6 +430,8 @@ export async function openMission(
           for (const one of write.get().filter((m) => m.slug === input.slug)) {
             write.set({
               ...one,
+              // no other leg of these tests asks: its mission moves again
+              ...(given.answerMoves ? { state: "now" as const } : {}),
               legs: one.legs.map((l) =>
                 l.leg !== input.leg || l.state !== "ask"
                   ? l
@@ -564,8 +566,9 @@ export async function openMission(
           createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
           createRoute({
             getParentRoute: () => root,
-            path: "/asks",
-            component: () => <AsksScreen />,
+            path: "/chats",
+            // loaded as the app does, with the route: a test file may hold this module back (mobile-dock)
+            component: lazyRouteComponent(() => import("@/chats/chats-screen"), "ChatsScreen"),
           }),
           screen,
         ]),

@@ -52,7 +52,7 @@ const open = async (entries: string[]) => {
 
   const paths = [
     "/",
-    "/asks",
+    "/accounts",
     "/terminals",
     "/terminals/example",
     "/settings",
@@ -110,7 +110,7 @@ const swipe = (host: HTMLElement, selector: string, end = "touchend") => {
 };
 
 test("back by touch and back by tap unwind the same stack without looping between tabs", async () => {
-  const { host, router, close } = await open(["/chats", "/terminals", "/asks"]);
+  const { host, router, close } = await open(["/chats", "/terminals", "/accounts"]);
   try {
     host.querySelector<HTMLAnchorElement>("header a")?.click();
     await expect.poll(() => router.state.location.pathname).toBe("/terminals");
@@ -143,7 +143,7 @@ test("a plugin opened from a direct URL falls back one level", async () => {
 });
 
 test("cancelled gestures restore the page, and controls, dialogs and scrollable children keep their touches", async () => {
-  const { host, router, close } = await open(["/asks"]);
+  const { host, router, close } = await open(["/accounts"]);
   try {
     swipe(host, "article", "touchcancel");
     const surface = host.querySelector<HTMLElement>("[data-back-swipe]");
@@ -154,7 +154,7 @@ test("cancelled gestures restore the page, and controls, dialogs and scrollable 
       swipe(host, selector);
       expect(surface?.style.transform).toBe("");
     }
-    expect(router.state.location.pathname).toBe("/asks");
+    expect(router.state.location.pathname).toBe("/accounts");
   } finally {
     await close();
   }

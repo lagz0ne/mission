@@ -47,7 +47,6 @@ const daemon: Daemon = {
 const paths = [
   "/",
   "/chats",
-  "/asks",
   "/terminals",
   "/accounts",
   "/harnesses",
@@ -167,7 +166,7 @@ test("short mission lists and chats resist vertical bounce and long ones still s
   }
 });
 
-test("one phone dock survives screen changes, shows the current place and fits seven icon-only tap targets at 320px", async () => {
+test("one phone dock survives screen changes, shows the current place and fits six icon-only tap targets at 320px", async () => {
   const { host, router, close } = await open();
   try {
     const dock = footer(host);
@@ -176,7 +175,6 @@ test("one phone dock survives screen changes, shows the current place and fits s
     expect(links.map((a) => a.getAttribute("aria-label"))).toEqual([
       "Missions",
       "Chats",
-      "Asks",
       "Terminals",
       "Accounts",
       "Harnesses",
@@ -184,7 +182,7 @@ test("one phone dock survives screen changes, shows the current place and fits s
     ]);
     expect(dock.innerText.trim()).toBe("");
     const icons = [...dock.querySelectorAll('svg[aria-hidden="true"]')];
-    expect(new Set(icons.map((icon) => icon.innerHTML)).size).toBe(7);
+    expect(new Set(icons.map((icon) => icon.innerHTML)).size).toBe(6);
 
     for (const icon of icons) {
       expect(icon.getBoundingClientRect().width).toBe(20);
@@ -248,7 +246,7 @@ test("the composer stays put until the keyboard covers the dock and then tracks 
 test("the desktop rail and the phone dock draw the same icon for each place", async () => {
   const { host, close } = await open();
   try {
-    const labels = ["Missions", "Chats", "Asks", "Terminals", "Accounts", "Harnesses", "Settings"];
+    const labels = ["Missions", "Chats", "Terminals", "Accounts", "Harnesses", "Settings"];
     const drawn = (scope: Element, label: string) =>
       scope.querySelector("[aria-label='" + label + "'] svg")?.innerHTML ?? "";
     const phone = labels.map((label) => drawn(footer(host), label));

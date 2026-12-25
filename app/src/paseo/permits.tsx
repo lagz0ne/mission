@@ -14,7 +14,7 @@ import { homes } from "./homes";
 import { hostViews } from "./hosts";
 import { listKit, terminalList } from "./terminals";
 
-// What an agent waits on the human for, answered here: in its chat, and on /asks. A tool shows what it
+// What an agent waits on the human for, answered here: in its chat. A tool shows what it
 // will run, a plan shows the plan, a question shows its choices. The answer goes to the daemon through
 // Mission's server; the ask leaves when the daemon says the agent no longer waits on it.
 

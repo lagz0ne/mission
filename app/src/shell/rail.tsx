@@ -1,7 +1,7 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { Cpu, Hand, KeyRound, MessageCircleMore, Rocket, Settings, Terminal } from "lucide-react";
+import { Cpu, KeyRound, MessageCircleMore, Rocket, Settings, Terminal } from "lucide-react";
 import type { MouseEvent } from "react";
 
 import { Logo } from "@/brand/logo";
@@ -16,7 +16,6 @@ import { setMenu } from "./state";
  *  Settings stays at the foot of the desktop rail. */
 const places = [
   { to: "/chats", label: "Chats", Icon: MessageCircleMore },
-  { to: "/asks", label: "Asks", Icon: Hand },
   { to: "/terminals", label: "Terminals", Icon: Terminal },
   { to: "/accounts", label: "Accounts", Icon: KeyRound },
   ...(onePlace ? [] : ([{ to: "/harnesses", label: "Harnesses", Icon: Cpu }] as const)),
@@ -37,7 +36,6 @@ const settings = {
 const owners = [
   [/^\/$/, "/"],
   [/^\/m(\/|$)/, "/"],
-  [/^\/asks(\/|$)/, "/asks"],
   [/^\/(chats|agents)(\/|$)/, "/chats"],
   [/^\/hosts\/[^/]+\/a(\/|$)/, "/chats"],
   [/^\/workspaces\/[^/]+\/terminals(\/|$)/, "/terminals"],
@@ -112,7 +110,7 @@ export function PhonePlaces() {
       data-phone-dock
       className="shrink-0 overflow-clip bg-card sm:hidden"
     >
-      <div className={cn("grid h-14 border-t", onePlace ? "grid-cols-6" : "grid-cols-7")}>
+      <div className={cn("grid h-14 border-t", onePlace ? "grid-cols-5" : "grid-cols-6")}>
         {destinations.map(({ to, label, Icon }) => (
           <Link
             key={to}

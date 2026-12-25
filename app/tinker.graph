@@ -759,12 +759,8 @@ terms.scratch.open exits{value} faults{decode,encode,failed,invalid,link,missing
 terms.scratch.place exits{value} faults{} reads{terms.scratch.get} writes{terms.scratch.set} calls{terms.scratch.folder,terms.scratch.open} uses{} needs{await} tables{} tree{?? if terms.scratch.folder if terms.scratch.open if} own{3} depth{1} reach{3} weight{11}
 terms.sync exits{value} faults{} reads{terms.owners.get} writes{terms.owners.delete,terms.owners.set} calls{terms.read} uses{} needs{} tables{} tree{terms.read .map for(if) for} own{4} depth{3} reach{5} weight{32}
 terms.write exits{value} faults{} reads{} writes{} calls{ledger.append,terms.file,terms.sync} uses{} needs{clock} tables{} tree{ledger.append terms.file terms.sync} own{0} depth{3} reach{7} weight{32}
-view src/board/asks-screen.tsx#AgentAsks reads{paseo.agents.get,paseo.live.farDoers.of,paseo.live.farLeads.of} runs{}
-view src/board/asks-screen.tsx#AnswerTo reads{board.answerDrafts.get,board.answerSending.get,board.kept.of,board.unsent.get} runs{board.answer.draft,board.answer.fromDraft}
-view src/board/asks-screen.tsx#AnsweredMark reads{board.unsent.get} runs{}
-view src/board/asks-screen.tsx#AsksScreen reads{?} runs{}
-view src/board/asks-screen.tsx#MissionAsks reads{board.missions.of,board.unsent.get,paseo.agents.get,paseo.live.farLeads.where,paseo.live.reach.get} runs{}
-view src/board/asks-screen.tsx#Permissions reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
+view src/board/answer-box.tsx#AnswerTo reads{board.answerDrafts.get,board.answerSending.get,board.kept.of,board.unsent.get} runs{board.answer.draft,board.answer.fromDraft}
+view src/board/answer-box.tsx#AnsweredMark reads{board.unsent.get} runs{}
 view src/board/doer-admin.tsx#DoerAsks reads{board.footAsked.get} runs{board.askFoot}
 view src/board/doer-admin.tsx#DoerFields reads{board.doerStartModel.get,paseo.chat.homes.get,paseo.chat.models.get} runs{board.pickDoerStartModel,engines.defaults.read,paseo.chat.models.load}
 view src/board/doer-admin.tsx#DoerHeld reads{} runs{chats.showDoer,shell.setChat}
@@ -1219,4 +1215,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3629}
-outside tests files{263} lines{62744}
+outside tests files{264} lines{62745}

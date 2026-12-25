@@ -223,14 +223,16 @@ test("an answer moves the leg back to its doer, then its send fails: the ask sta
   );
   expect(row()?.className).toContain("text-signal-text");
 
-  // on Asks, a screen opened after the send failed: the same ask, and why
-  await act(async () => router.navigate({ to: "/asks" }));
-  const ask = () => element.querySelector("[data-ask='mission/app logo']");
-  await expect.poll(() => ask()?.textContent).toContain("On the leg; not sent");
+  // left and opened again after the send failed: the same ask, and why
+  await act(async () => router.navigate({ to: "/" }));
+  await expect.poll(blocker).toBeNull();
+  await act(async () => router.history.push("/m/mission/app"));
+  await expect.poll(() => blocker()?.textContent).toContain("On the leg; not sent");
 
   // the second try goes: the ask leaves
-  await send(ask() ?? element, "The round one");
-  await expect.poll(ask).toBeNull();
+  await send(blocker() ?? element, "The round one");
+  await expect.poll(blocker).toBeNull();
+  await expect.poll(() => row()?.className).not.toContain("text-signal-text");
   expect(answers).toEqual(["logo: The round one, unsent", "logo: The round one"]);
 
   await close();

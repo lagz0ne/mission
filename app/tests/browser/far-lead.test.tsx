@@ -110,8 +110,8 @@ const runBuild = {
   detail: { type: "shell", command: "bun run build" },
 };
 
-test("a far lead's permission shows live on its mission page and on /asks; /asks sends a road answer to the far lead, through its host", async () => {
-  // bugee xr2 items 2 and 3: the page read a one-shot view of the host, /asks read this daemon's agents only, and an
+test("a far lead's permission shows live on its mission page; the box over the chat sends a road answer to the far lead, through its host", async () => {
+  // bugee xr2 items 2 and 3: the page read a one-shot view of the host, and an
   // answer to a far mission's ask went to no lead
   const messages: string[] = [];
   const screen = await openMission("/m/mission/zero-issues", {
@@ -129,14 +129,7 @@ test("a far lead's permission shows live on its mission page and on /asks; /asks
   const pane = () => document.querySelector("[data-chat-pane]")?.textContent ?? "";
   await expect.poll(pane).toContain("Run a command");
 
-  await act(() => screen.router.navigate({ to: "/asks" }));
-  const permit = () => document.querySelector("[data-agent-ask='far-zero-issues']");
-  await expect.poll(() => permit()?.textContent ?? "").toContain("Run a command");
-  expect(permit()?.querySelector("a")?.getAttribute("href")).toBe(
-    "/hosts/srv-far/a/far-zero-issues",
-  );
-
-  const ask = () => document.querySelector("[data-ask='mission/zero-issues build']");
+  const ask = () => document.querySelector("[data-ask-panel='build']");
   await expect.poll(() => ask()?.querySelector("textarea")).not.toBeNull();
   const form = ask()?.querySelector("form");
   const field = ask()?.querySelector("textarea");

@@ -2,7 +2,7 @@ import { Navigate, useLocation } from "@tanstack/react-router";
 import { useData } from "@tinkered/react";
 
 import { NewMission } from "@/board/life";
-import { order } from "@/board/list";
+import { listed } from "@/board/list";
 import { lastChatKey } from "@/shell/state";
 
 import { pagesOf } from "./pages";
@@ -15,7 +15,7 @@ import { pagesOf } from "./pages";
 export function Start() {
   const menu = useLocation({ select: (location) => location.hash === "missions" });
   const pages = useData(pagesOf({}));
-  const lines = useData(order({ project: "all" }));
+  const lines = useData(listed({}));
   const kept = /^\/m\/([^/]+)\/([^/]+)$/.exec(
     String(globalThis.localStorage?.getItem(lastChatKey)),
   );

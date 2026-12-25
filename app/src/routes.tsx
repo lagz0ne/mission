@@ -102,10 +102,6 @@ const ArchivedScreen = lazy(() =>
   import("@/paseo/resume-screen").then((m) => ({ default: m.ArchivedScreen })),
 );
 
-const AsksScreen = lazy(() =>
-  import("@/board/asks-screen").then((m) => ({ default: m.AsksScreen })),
-);
-
 const PluginScreen = lazy(() =>
   import("@/paseo/screens").then((m) => ({ default: m.PluginScreen })),
 );
@@ -180,20 +176,23 @@ export const missionChat = createRoute({
   component: () => <MissionChat {...useHeld(missionChat.useParams({ shouldThrow: false }))} />,
 });
 
-// Old bookmarks include request IDs and HQ fragments which Asks does not use.
+// The queue and Asks are gone (the human, 12-25: "remove the screen, keep the numbers on the projects"): an old bookmark,
+// or a link in a chat or a notification, opens the missions, whose rows show what waits. Its request IDs and HQ
+// fragments go.
 const queue = createRoute({
   getParentRoute: () => root,
   path: "/queue",
   beforeLoad: () => {
-    throw redirect({ to: "/asks", replace: true });
+    throw redirect({ to: "/", hash: "missions", replace: true });
   },
 });
 
-// Asks: what waits on the human, from the live board; each answer goes to the mission's lead.
 const asks = createRoute({
   getParentRoute: () => root,
   path: "/asks",
-  component: () => <AsksScreen />,
+  beforeLoad: () => {
+    throw redirect({ to: "/", hash: "missions", replace: true });
+  },
 });
 
 // Agents: the daemon's list, live from Mission's server.

@@ -206,7 +206,7 @@ async function setUp(
     }),
     component: () => <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />,
   });
-  // an agent's asks, as its chat and /asks show them
+  // an agent's asks, as its chat shows them
   const asks = createRoute({
     getParentRoute: () => root,
     path: "/a/$agent",

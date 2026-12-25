@@ -652,7 +652,6 @@ test("the missions menu: a new mission at its foot, the dock outside; the Missio
   expect(foot).toEqual([
     "/",
     "/chats",
-    "/asks",
     "/terminals",
     "/accounts",
     "/harnesses",
@@ -943,7 +942,6 @@ test("wide, the Rail folds the missions: a lead's chat and brief side by side fo
     "Mission",
     "Missions",
     "Chats",
-    "Asks",
     "Terminals",
     "Accounts",
     "Harnesses",

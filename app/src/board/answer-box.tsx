@@ -1,29 +1,22 @@
-import { Link } from "@tanstack/react-router";
 import { data, operation } from "@tinkered/core";
 import { useData, useRun, useResource } from "@tinkered/react";
 import { cn } from "cn";
 import { Check, SendHorizontal } from "lucide-react";
-import { memo } from "react";
 import { z } from "zod/mini";
 
 import { Button } from "@/components/ui/button";
-import { bridge } from "@/paseo/bridge";
-import { agents } from "@/paseo/chat";
-import { leadOf } from "@/paseo/lead-of";
-import { Permits } from "@/paseo/permits";
-import { TopBar } from "@/shell/top-bar";
 
 import { answerAndKeep, keptAnswers } from "./answer-kept";
 import { answerSays, unsent } from "./answered";
 import { AnswerSaid, AskText } from "./ask-view";
-import { answerMax, type Leg } from "./contract";
+import { answerMax } from "./contract";
 import { board } from "./index";
-import { askKey, order, waitsOf } from "./list";
-import { Age } from "./mission-row";
+import { askKey } from "./list";
 import { LegIcon } from "./road";
 
-// Asks: what waits on the human, one block per ask leg. An answer goes on its leg, as `mission note`
-// would, and to the mission's lead, as `mission send` would; then it leaves. One that was not sent stays, with why.
+// The box an ask is answered in, where its mission's chat and brief show it (the human, 12-25, took the Asks screen off:
+// "remove the screen, keep the numbers on the projects"). An answer goes on its leg, as `mission note` would, and to the
+// mission's lead, as `mission send` would.
 
 /** What an answer came to: on the leg, sent too, or why not. */
 type Done =
@@ -60,7 +53,7 @@ export type AskOf = AskKey & { answered?: string };
 
 /**
  * The answers typed and not taken yet, by ask (its mission, leg and when it was asked, joined by new lines): every place that shows
- * the ask (over the box, Blockers in the brief, Asks) shows the same draft, so a switch or a move loses no word; a new
+ * the ask (over the box, Blockers in the brief) shows the same draft, so a switch or a move loses no word; a new
  * question on the same leg starts empty.
  */
 const answerDrafts = data<Readonly<Record<string, string>>>({
@@ -225,44 +218,6 @@ function AnswerBox(props: {
   );
 }
 
-/** One ask: its mission and leg, how long it waits, the question in full, and the answer box. */
-function Ask({
-  project,
-  slug,
-  leg,
-  lead,
-}: {
-  project: string;
-  slug: string;
-  leg: Leg;
-  lead: string;
-}) {
-  const ask = { project, slug, leg: leg.leg, since: leg.since, answered: leg.answered };
-  return (
-    <li
-      data-ask={`${project}/${slug} ${leg.leg}`}
-      className="flex flex-col gap-2 border-b px-6 py-3 max-sm:px-4"
-    >
-      <span className="flex items-center gap-3 text-sm">
-        <Link
-          to="/m/$project/$slug"
-          params={{ project, slug }}
-          className="truncate hover:underline"
-        >
-          <span className="text-muted-foreground">{project}/</span>
-          <span className="font-medium">{slug}</span>
-        </Link>
-        <AskLeg name={leg.leg} done={false} className="gap-1.5 text-xs" icon="size-4" />
-        <span className="ml-auto flex shrink-0 items-baseline">
-          <Age at={leg.since} />
-        </span>
-      </span>
-      <AskText text={leg.text} />
-      <Answer ask={ask} agent={lead} />
-    </li>
-  );
-}
-
 /**
  * An ask's leg on its row: red with the ask's mark while it waits on the human; answered, a quiet check and a muted name
  * (red means it waits on the human, b-answered). Asked again, it is red again. `quiet`: a retired mission's, which waits
@@ -308,129 +263,4 @@ export function AnsweredMark({ ask }: { ask: AskOf }) {
       Answered
     </span>
   ) : null;
-}
-
-/** A mission's asks that wait on the human, in road order. It reads its own mission, so it draws again only when that changes. */
-const MissionAsks = memo(function MissionAsks({
-  project,
-  slug,
-}: {
-  project: string;
-  slug: string;
-}) {
-  const mission = useData(board.live.missions.of({ project, slug }));
-  // its lead in Paseo: the agent labelled as this mission's lead, the newest one, awake or asleep; here, else on a
-  // linked host (its answer goes there, through homes)
-  const leads = useResource(leadOf);
-  const farLeads = useData(bridge.live.farLeads.where({}));
-  const reach = useData(bridge.live.reach);
-  const pick = useData(
-    agents,
-    (list) => leads.of({ project, slug, agents: list, far: farLeads, reach }),
-    leads.same,
-  );
-  const lead = pick.kind === "one" ? pick.lead.agent.id : "";
-  const waits = useResource(waitsOf);
-  const open = useData(unsent);
-
-  return (mission ? waits(mission, open) : []).map((leg) => (
-    <Ask key={leg.leg} project={project} slug={slug} leg={leg} lead={lead} />
-  ));
-});
-
-/** An agent that waits on a permission: its name, to its chat, and each permission with its answers. */
-const AgentAsks = memo(function AgentAsks({ agent }: { agent: string }) {
-  const here = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
-  // a far lead or doer: its chat is through its host
-  const farLead = useData(bridge.live.farLeads.of({ id: agent }));
-  const farDoer = useData(bridge.live.farDoers.of({ id: agent }));
-  const far = farLead ?? farDoer;
-
-  const title = here || far?.agent.title || agent;
-  const link = "truncate text-sm font-medium hover:underline";
-  return (
-    <li data-agent-ask={agent} className="flex flex-col gap-2 border-b px-6 py-3 max-sm:px-4">
-      {far ? (
-        <Link to="/hosts/$server/a/$agent" params={{ server: far.server, agent }} className={link}>
-          {title}
-        </Link>
-      ) : (
-        <Link to="/agents/$agent" params={{ agent }} className={link}>
-          {title}
-        </Link>
-      )}
-      <Permits agent={agent} />
-    </li>
-  );
-});
-
-/** The agents that wait on a permission, the newest first; nothing when none waits. */
-function Permissions() {
-  const here = useData(agents, (list) =>
-    list
-      .filter((one) => one.asks?.length)
-      .map((one) => one.id)
-      .join(" "),
-  );
-
-  // the far leads and doers that wait, as their hosts' watches keep them
-  const farDoers = useData(bridge.live.farDoers.where({}));
-  const far = [...useData(bridge.live.farLeads.where({})), ...farDoers]
-    .filter((one) => one.agent.asks?.length)
-    .map((one) => one.agent.id)
-    .join(" ");
-  const waiting = [here, far].filter(Boolean).join(" ");
-  return waiting ? (
-    <ul aria-label="Permissions">
-      {waiting.split(" ").map((agent) => (
-        <AgentAsks key={agent} agent={agent} />
-      ))}
-    </ul>
-  ) : null;
-}
-
-/** Every ask: the agents that wait on a permission, then every road that waits, the newest ledger first. */
-export function AsksScreen() {
-  const lines = useData(order({ project: "all" }));
-  const [state = "loading", , ...rows] = lines.split("\n");
-  const waiting = rows.flatMap((line) => {
-    const [band = "", project = "", slug = ""] = line.split(" ");
-    return band === "asks" ? [{ project, slug }] : [];
-  });
-
-  return (
-    <>
-      <TopBar>
-        <span className="flex items-center border-b border-foreground text-sm font-medium">
-          Asks
-        </span>
-      </TopBar>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <Permissions />
-        {state === "fault" ? (
-          <p className="px-6 py-3 text-sm text-destructive max-sm:px-4">
-            The ledgers did not load.
-          </p>
-        ) : state === "loading" ? (
-          <p aria-busy="true" className="px-6 py-3 text-sm text-muted-foreground max-sm:px-4">
-            Loading…
-          </p>
-        ) : waiting.length === 0 ? (
-          <p className="px-6 py-3 text-sm text-muted-foreground max-sm:px-4">
-            No road waits on you.
-          </p>
-        ) : (
-          <ul aria-label="Asks">
-            {waiting.map((one) => (
-              <MissionAsks
-                key={`${one.project}/${one.slug}`}
-                project={one.project}
-                slug={one.slug}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
-    </>
-  );
 }

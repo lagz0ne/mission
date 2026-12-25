@@ -19,7 +19,6 @@ import { palette, setKeySheet, setPalette, toggleTheme } from "./state";
 
 const places = [
   { to: "/", label: "Missions" },
-  { to: "/asks", label: "Asks" },
   { to: "/agents", label: "Agents" },
   { to: "/workspaces", label: "Workspaces" },
   { to: "/accounts", label: "Accounts" },

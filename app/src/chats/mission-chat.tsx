@@ -17,9 +17,9 @@ import { z } from "zod/mini";
 
 import { board } from "@/board";
 import { retiring, retiringHold } from "@/board/admin";
+import { Answer, AnsweredMark, AskLeg, type AskOf } from "@/board/answer-box";
 import { answerSays, unsent } from "@/board/answered";
 import { AskText } from "@/board/ask-view";
-import { Answer, AnsweredMark, AskLeg, type AskOf } from "@/board/asks-screen";
 import type { Leg } from "@/board/contract";
 import { AdminFailed, NewMission } from "@/board/life";
 import { asksOf, waitsOf } from "@/board/list";

@@ -47,7 +47,6 @@ export type Place =
 const missionRoots = new Set([
   "",
   "m",
-  "asks",
   "agents",
   "workspaces",
   "terminals",
@@ -376,7 +375,8 @@ export const paseoLinks = resource({
       if (url.pathname.startsWith("//")) return { kind: "web" };
 
       const top = url.pathname.split("/")[1] ?? "";
-      if (/^\/queue\/?$/.test(url.pathname)) return { kind: "route", to: "/asks" };
+      // the queue and Asks are gone: the missions show what waits (routes.tsx)
+      if (/^\/(queue|asks)\/?$/.test(url.pathname)) return { kind: "route", to: "/#missions" };
       if (missionRoots.has(top)) return missionPlace(top, url, from);
 
       return paseoPlace(url.pathname, url.search) ?? filePlace(raw, from, folder);

@@ -48,7 +48,7 @@ const daemon: Daemon = {
 // does the open mission's row in the menu; every other place of the rail shows selected the same way on its pages.
 
 const pages = [
-  "/", "/m/$project/$slug", "/asks", "/chats", "/agents", "/agents/$agent", "/terminals", "/accounts", "/accounts/$login", "/harnesses", "/harnesses/$id", "/settings",
+  "/", "/m/$project/$slug", "/chats", "/agents", "/agents/$agent", "/terminals", "/accounts", "/accounts/$login", "/harnesses", "/harnesses/$id", "/settings",
   "/settings/plugins/$plugin/$screen", "/hosts/$server", "/hosts/$server/a/$agent", "/workspaces/$space/file", "/workspaces/$space/terminals",
 ] as const;
 
@@ -104,7 +104,7 @@ function accent() {
   return color;
 }
 
-const places = ["Missions", "Chats", "Asks", "Terminals", "Accounts", "Harnesses", "Settings"];
+const places = ["Missions", "Chats", "Terminals", "Accounts", "Harnesses", "Settings"];
 
 test("the rail shows the place of the page selected, one at a time, in the theme's accent: a mission's page is Missions", async () => {
   const { host, router, close } = await open("/m/mission/app");
@@ -131,7 +131,7 @@ test("the rail shows the place of the page selected, one at a time, in the theme
     for (const [path, place] of [
       // the human, 12-22 06:1x: "If I'm on the mission view (wherever I'm), I'll want the mission icon to be selected":
       // a mission's page with a panel open (its brief, a file, the doer's chat) is the same route, so the same place
-      ["/m/mission/app", "Missions"], ["/m/mission/web#brief", "Missions"], ["/m/create/gym?file=README.md", "Missions"], ["/", "Missions"], ["/asks", "Asks"], ["/chats", "Chats"], ["/agents", "Chats"],
+      ["/m/mission/app", "Missions"], ["/m/mission/web#brief", "Missions"], ["/m/create/gym?file=README.md", "Missions"], ["/", "Missions"], ["/chats", "Chats"], ["/agents", "Chats"],
       ["/terminals", "Terminals"], ["/accounts", "Accounts"], ["/accounts/k1", "Accounts"], ["/harnesses", "Harnesses"], ["/harnesses/claude", "Harnesses"], ["/settings", "Settings"], ["/hosts/s1", "Settings"],
       // under a place: its place; an agent's chat on a host is Chats; a workspace's terminals are Terminals, a file
       // opened full from a mission's chat is Missions

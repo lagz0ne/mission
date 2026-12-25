@@ -236,7 +236,7 @@ test("the Doer block and the Doer row share one read of the doer's line for each
   expect(doerReads()).toHaveLength(2);
 
   // neither shows (another page): the doer moves, and nothing reads its line
-  await router.navigate({ to: "/asks" });
+  await router.navigate({ to: "/" });
   await expect
     .poll(() => element.querySelector("[data-doer-line]"), { timeout: 10_000 })
     .toBeNull();
@@ -306,7 +306,7 @@ test("a doer line whose read failed is read again when it shows again", async ()
   const failed = doerReads().length;
 
   timelineFails.delete("doer-pair");
-  await router.navigate({ to: "/asks" });
+  await router.navigate({ to: "/" });
   await expect
     .poll(() => element.querySelector("[data-doer-line]"), { timeout: 10_000 })
     .toBeNull();

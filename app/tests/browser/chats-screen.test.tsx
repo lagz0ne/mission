@@ -141,7 +141,7 @@ const open = async (path: string, daemonLink = link.link, navigate = false) => {
     routeTree: root.addChildren([
       createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
       createRoute({ getParentRoute: () => root, path: "/chats", component: () => <ChatsScreen /> }),
-      createRoute({ getParentRoute: () => root, path: "/asks", component: () => null }),
+      createRoute({ getParentRoute: () => root, path: "/accounts", component: () => null }),
       one,
     ]),
     history,
@@ -299,12 +299,12 @@ test("on a phone the chats' menu is the page, and a chat a page over it with its
 
 test("a right swipe on the chats list itself returns to the page before it", async () => {
   await browser.viewport(414, 896);
-  const { element, router, close } = await open("/asks");
+  const { element, router, close } = await open("/accounts");
   try {
     await router.navigate({ to: "/chats" });
     await expect.poll(() => count(element), { timeout: 10_000 }).toBe(3);
     await sweep(rowIn(element, "a1"), 40, 300);
-    await expect.poll(() => router.state.location.pathname).toBe("/asks");
+    await expect.poll(() => router.state.location.pathname).toBe("/accounts");
   } finally {
     await close();
   }

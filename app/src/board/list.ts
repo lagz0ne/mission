@@ -1,11 +1,10 @@
-import { resource, tag } from "@tinkered/core";
+import { resource } from "@tinkered/core";
 
-import { answerSays, type AskOf, type Unsent, unsent } from "./answered";
+import { answerSays, type AskOf, type Unsent } from "./answered";
 import type { Mission } from "./contract";
 import { board } from "./index";
 
-// What the Missions list reads: the keys of the missions in their bands, as one string. A row reads
-// its own mission, so a change to one mission draws that row again and not the list.
+// What a mission asks the human, and which projects have a mission.
 
 const all = board.live.missions.where({});
 
@@ -31,7 +30,7 @@ export const asksOf = resource({
 });
 
 /**
- * The asks of a mission that wait on the human (the human, 12-25: Asks "has a lot of redundants"): no answered one,
+ * The asks of a mission that wait on the human (the human, 12-25: the asks had "a lot of redundants"): no answered one,
  * which waits on the lead, and none of a retired mission, whose asks wait for its next lead. asksOf has them all, for
  * the mission's own page.
  */
@@ -48,45 +47,20 @@ export const waitsOf = resource({
     },
 });
 
-/** The band a mission sits in, when none of its asks waits on the human: what moves, and what is quiet. */
-const bandOf = {
-  ask: "moving",
-  now: "moving",
-  next: "quiet",
-  done: "quiet",
-  cut: "quiet",
-} as const;
-
-const bands = ["asks", "moving", "quiet"] as const;
-
-/** The project the list shows, or `all`. */
-const shown = tag<string>({ label: "board.shown" });
-
 /**
- * `loading` until the server answers, `fault` when it cannot, else `ready`, then a line of every
- * project's name, then one line per mission shown: `<band> <project> <slug>`, the bands in order and
- * the newest ledger first in each.
+ * `loading` until the server answers, `fault` when it cannot, else `ready`, then a line of the name of every project
+ * with a mission.
  */
-export const order = resource({
-  label: "board.order",
-  config: { project: shown.required },
-  depends: { rows: all, state: board.live.status(all), open: unsent, waits: waitsOf },
-  factory: ({ rows, state, open, waits }, { config }) => {
+export const listed = resource({
+  label: "board.listed",
+  config: {},
+  depends: { rows: all, state: board.live.status(all) },
+  factory: ({ rows, state }) => {
     const now = state.get()?.status;
     if (now === "fault") return "fault";
     if (now !== "ready") return "loading";
 
-    const sorted = [...rows.get()]
-      .filter((one) => one.slug !== "reporter")
-      .sort((a, b) => (a.last < b.last ? 1 : -1));
-    const projects = [...new Set(sorted.map((one) => one.project))].sort();
-    const lines = bands.flatMap((band) =>
-      sorted
-        // an ask this tab could not send still waits here, though its leg moved on
-        .filter((one) => (waits(one, open).length > 0 ? "asks" : bandOf[one.state]) === band)
-        .filter((one) => config.project === "all" || one.project === config.project)
-        .map((one) => `${band} ${one.project} ${one.slug}`),
-    );
-    return ["ready", projects.join(" "), ...lines].join("\n");
+    const missions = [...rows.get()].filter((one) => one.slug !== "reporter");
+    return `ready\n${[...new Set(missions.map((one) => one.project))].sort().join(" ")}`;
   },
 });

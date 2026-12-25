@@ -163,7 +163,7 @@ async function setUp(
     path: "/workspaces/$space/terminals",
     component: () => <TerminalsScreen {...list.useParams()} />,
   });
-  // an agent's asks, as its chat and /asks show them
+  // an agent's asks, as its chat shows them
   const asks = createRoute({
     getParentRoute: () => root,
     path: "/a/$agent",

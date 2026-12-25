@@ -53,7 +53,7 @@ import {
 import { goalMax, type Page, type Ran } from "./contract";
 import { DoerAsks, DoerFields, DoerItems, type DoerAsk } from "./doer-admin";
 import { board } from "./index";
-import { order } from "./list";
+import { listed } from "./list";
 import { making, editDraft, newDraft, freshNew } from "./new-draft";
 import {
   makeSteps,
@@ -1001,7 +1001,7 @@ const NewProject = lazy(() => import("./new-project").then((m) => ({ default: m.
  * the dialog is picked. The draft keeps a selection even before the board lists it.
  */
 function ProjectField() {
-  const lines = useData(order({ project: "all" }));
+  const lines = useData(listed({}));
   const list = useData(projectList);
   const picked = useData(newDraft, (d) => d.project);
   const open = useData(newOpen);

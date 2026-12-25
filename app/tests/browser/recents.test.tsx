@@ -252,7 +252,7 @@ test("a mission entered or shown again after the tab's scope closed leaves no un
   const frame = shell({ store: localStorage });
   const starting = createScope({ capsules: [exits({ store: localStorage }), frame] });
   const tab = await starting.ready;
-  const history = createMemoryHistory({ initialEntries: ["/asks"] });
+  const history = createMemoryHistory({ initialEntries: ["/settings"] });
   const router = createRouter({ routeTree, history, context: { scope: starting } });
   await router.load();
   await tab.close();
