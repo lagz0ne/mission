@@ -8,7 +8,7 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import { agents } from "@/paseo/chat";
 import type { Agent } from "@/paseo/contract";
-import { homes } from "@/paseo/homes";
+import { chatPlaces } from "@/paseo/far-homes";
 import { hostViews } from "@/paseo/hosts";
 import { ChatPanels } from "@/paseo/panels";
 
@@ -89,7 +89,7 @@ test("a plugin's useAgent gives the chat's agent, here and on a linked server, a
     await expect.poll(said).toBe("local w1 /srv/here running");
 
     // an agent on a linked server: that server's, not one with the same id here
-    live.controller(homes).set({ a2: "far" });
+    live.resolve(chatPlaces).of([{ agent: "a2", server: "far" }])(element);
     live.controller(agents).set([agent("a2", "/srv/wrong")]);
     const theirs = [agent("a2", "/srv/there")];
     live.controller(hostViews).set({

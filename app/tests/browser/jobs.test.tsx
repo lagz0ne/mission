@@ -8,8 +8,8 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import type { Told } from "@/paseo/bridge.server";
 import type { Daemon } from "@/paseo/daemon";
+import { chatOnHost, chatPlaces } from "@/paseo/far-homes";
 import { homes } from "@/paseo/homes";
-import { chatOnHost } from "@/paseo/hosts";
 import { jobs, loadJobs, reads as marks, stopJob } from "@/paseo/jobs";
 import { Working } from "@/paseo/working";
 
@@ -173,6 +173,8 @@ async function mount(
     },
   });
 
+  // home lists the id too: the page on screen is the far one's
+  if (far && listed.length) live.resolve(chatPlaces).of([{ agent: "a1", server: "srv-far" }])(null);
   if (far) await expect.poll(() => live.controller(homes).get().a1).toBe("srv-far");
   const host = document.createElement("div");
   document.body.append(host);

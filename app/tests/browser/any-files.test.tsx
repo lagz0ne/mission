@@ -11,7 +11,6 @@ import type { UploadFile } from "@/paseo/bridge.server";
 import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
-import { homes } from "@/paseo/homes";
 import { hostSaw } from "@/paseo/hosts";
 import { running } from "@/paseo/state";
 
@@ -130,7 +129,6 @@ async function open(
     capsules: [backend],
     presets: [preset(backend.daemon, async () => daemon)],
   });
-  if (o.server) live.controller(homes).set({ a1: o.server });
 
   const host = document.createElement("div");
   host.style.cssText = `display:flex;flex-direction:column;height:700px;width:${o.width ?? 390}px`;
@@ -139,7 +137,7 @@ async function open(
   await act(async () =>
     root.render(
       <ScopeProvider scope={live}>
-        <ChatBody agent="a1" />
+        <ChatBody agent="a1" server={o.server} />
       </ScopeProvider>,
     ),
   );
