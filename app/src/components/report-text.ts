@@ -12,7 +12,8 @@ import type { LegState } from "@/board/contract";
 /** A line under a leg for each open stream: its name, its last word, its check. */
 export type Step = { stream: string; last: string; tag: string };
 
-/** One leg as printed. holds: what it blocks, or what the answer to an ask shapes; loose: lines of no known form. */
+/** One leg as printed. holds: what it blocks, or what the answer to an ask shapes; more: how many open streams are not
+ *  among its steps, as said; loose: lines of no known form. */
 export type RoadLeg = {
   name: string;
   state: LegState | "end";
@@ -24,6 +25,7 @@ export type RoadLeg = {
   asked: string;
   holds: string;
   steps: Step[];
+  more: string;
   loose: string[];
   kids: RoadLeg[];
 };
@@ -131,6 +133,11 @@ const stepLine = /^· (?<stream>\S+)\s(?<last>.*)\[(?<tag>no check|todo|\w+ \w+|
 
 const stepParts = z.object({ stream: z.string(), last: z.string(), tag: z.string() });
 
+/** The streams a short road only counts: it stands last, after the newest ones. */
+const moreLine = /^· … (?<more>\d+ more open streams?)$/;
+
+const moreParts = z.object({ more: some });
+
 /** What a leg holds, its wrapped lines joined. */
 const holdsLine = /^(?:blocks|shapes): \S+ \(\w+\)(?:, \S+ \(\w+\))*$/;
 
@@ -181,9 +188,33 @@ const readLeg = operation({
       asked: "",
       holds: "",
       steps: [],
+      more: "",
       loose: [],
       kids: [],
     };
+  },
+});
+
+/** The streams under a leg, how many more it has, and the lines that are neither. */
+const readStreams = operation({
+  label: "report.road.streams",
+  input: z.array(z.string()),
+  depends: { partsOf },
+  run: ({ partsOf }, { input }): Pick<RoadLeg, "steps" | "more"> & { words: string[] } => {
+    const steps: Step[] = [];
+    const more: string[] = [];
+    const words: string[] = [];
+    for (const line of input) {
+      const said = line.replace(/^ {2}│/, "").trim();
+      const parts = partsOf.run({ input: { form: stepLine, line: said } });
+      const { data: step } = stepParts.safeParse(parts);
+      const counted = partsOf.run({ input: { form: moreLine, line: said } });
+
+      if (step) steps.push({ ...step, last: step.last.trim() });
+      else if (counted) more.push(moreParts.parse(counted).more);
+      else words.push(said);
+    }
+    return { steps, more: more.join(" · "), words };
   },
 });
 
@@ -191,17 +222,12 @@ const readLeg = operation({
 const readUnder = operation({
   label: "report.road.under",
   input: z.object({ lines: z.array(z.string()), ask: z.boolean() }),
-  depends: { partsOf },
-  run: ({ partsOf }, { input }): Pick<RoadLeg, "asked" | "holds" | "steps" | "loose"> => {
-    const steps: Step[] = [];
-    const words: string[] = [];
-    for (const line of input.lines) {
-      const said = line.replace(/^ {2}│/, "").trim();
-      const parts = partsOf.run({ input: { form: stepLine, line: said } });
-      const { data: step } = stepParts.safeParse(parts);
-      if (step) steps.push({ ...step, last: step.last.trim() });
-      else words.push(said);
-    }
+  depends: { readStreams },
+  run: (
+    { readStreams },
+    { input },
+  ): Pick<RoadLeg, "asked" | "holds" | "steps" | "more" | "loose"> => {
+    const { words, ...streams } = readStreams.run({ input: input.lines });
 
     // what it holds stands last, from the last line that starts so
     const from = words.findLastIndex((one) => /^(?:blocks|shapes): /.test(one));
@@ -209,7 +235,7 @@ const readUnder = operation({
     const held = holdsLine.test(holds);
     const rest = held ? words.slice(0, from) : words;
     return {
-      steps,
+      ...streams,
       holds: held ? holds : "",
       asked: input.ask ? rest.join(" ") : "",
       loose: input.ask ? [] : rest,

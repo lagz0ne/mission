@@ -688,6 +688,7 @@ report.road.hand value writes{}
 report.road.leg value writes{}
 report.road.legs value writes{}
 report.road.said value writes{}
+report.road.streams value writes{}
 report.road.under value writes{}
 serverHealth.check value writes{}
 shell.flipPalette value writes{shell.palette}

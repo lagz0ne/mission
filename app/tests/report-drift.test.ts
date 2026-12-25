@@ -9,8 +9,10 @@ import { Fence } from "@/components/fence";
 import { reportText, type Board, type Road } from "@/components/report-text";
 
 import { crewRoads } from "./browser/crew-road";
+import { shortRoads } from "./browser/short-road";
 import { printed, type World } from "./report-print.mjs";
 import { crews, reports } from "./report-worlds";
+import { shorts } from "./short-worlds";
 
 // The printers of a report and its drawing in a chat are two programs: a change of one leaves the other behind without a
 // word (the human, 12-25: "the render for mission hasn't got updated to the latest"). So this runs the real `mission
@@ -90,10 +92,15 @@ test.each(reports)("the chat draws all that mission prints: $name", async ({ wor
   expect(lost(text, said)).toEqual([]);
 });
 
-test.each(crews)(
-  "the chat draws all that mission road prints of its agents: $name",
-  async ({ world, argv }) => {
-    const sample = crewRoads[crews.findIndex((one) => one.world === world)] ?? "";
+/** The worlds whose lines this command does not print yet, each with a copy of what the command that does printed. */
+const sampled = [
+  ...crews.map((one, at) => ({ ...one, sample: crewRoads[at] ?? "" })),
+  ...shorts.map((one, at) => ({ ...one, sample: shortRoads[at] ?? "" })),
+];
+
+test.each(sampled)(
+  "the chat draws all that mission road prints of its agents, and in short: $name",
+  async ({ world, argv, sample }) => {
     // the sample now; and what this command prints, which has the lines too once they are in it
     for (const text of [sample, await printed(world, ...argv)]) {
       const { said, html, read } = await drawn(text);
@@ -161,6 +168,44 @@ test("a mission's agents: how many doers, each with its place; who is not regist
   });
 });
 
+test("a short road: its count, what a leg blocks, its newest streams and how many more, the counts, its end", async () => {
+  const { read } = await drawn("");
+  const [blocks, long, asks, next] = shortRoads.map((one) => read.road(one));
+
+  const newest = ["build.5", "build.4", "build.3"].map((stream) => ({ stream }));
+  const done = "3 more done legs, 1 open stream on them (mission road acme/site --all)";
+  expect(blocks).toMatchObject({
+    count: { round: "", done: 6, all: 9, said: "0 proven by a run · now: build, copy" },
+    legs: [
+      { name: "build", holds: "blocks: ship (next)", steps: newest, more: "2 more open streams" },
+      { name: "copy", holds: "", more: "1 more open stream" },
+      ...["old-3", "old-4", "old-5"].map((name) => ({ name, state: "done", more: "" })),
+      { name: "…", state: "done", text: done },
+      { name: "…", state: "next", text: "1 more next leg (mission road acme/site --all)" },
+      { name: "end", state: "end", text: "Done when, in the mission page" },
+    ],
+  });
+
+  const wrapped =
+    "blocks: crew (next), ship-round-two (next), docs-round-two (next), bench-round-two (next)";
+  const rounds = "Long run: round after round, in the mission page";
+  expect(long).toMatchObject({ count: { round: "tx-root", done: 1, all: 3 } });
+  expect(long).toHaveProperty("legs.1.holds", wrapped);
+  expect(long).toHaveProperty("legs.1.more", "2 more open streams");
+  expect(long?.legs.at(-1)).toMatchObject({ name: "rounds", state: "end", text: rounds });
+
+  // an ask shows each of its streams
+  const every = [5, 4, 3, 2, 1].map((at) => ({ stream: `ask-1.${at}` }));
+  const asked = "Which logo for page 1? Pick: the round one.";
+  expect(asks).toMatchObject({ shown: "acme/new-site", count: { round: "", done: 44, all: 51 } });
+  expect(asks).toHaveProperty("count.said", expect.stringMatching(/ask-5 and 1 more$/));
+  expect(asks?.legs[0]).toMatchObject({
+    ...{ asked, holds: "shapes: ship (next)" },
+    ...{ steps: every, more: "" },
+  });
+  expect(next).toMatchObject({ count: { done: 0, all: 2 }, legs: [{ name: "…" }, {}] });
+});
+
 test("the made-up missions print every form: a round, a branch, an ask's shapes, wrapped blocks, a new name, a wait, no row", async () => {
   const all = await Promise.all(reports.map(({ world, argv }) => printed(world, ...argv)));
   const text = all.join("\n");
@@ -213,6 +258,8 @@ test("a line made to be slow to read is read at once: a long one is text, a shor
     return [
       `    · x${gap}y`,
       `    · x${gap}[`,
+      `    · …${gap}2 more open stream${gap}`,
+      `    · … ${"2".repeat(signs)} more open`,
       `  ▶  x${gap}y\r`,
       `doers 1 of 5: a${gap}\r`,
       "doers 1 of 5: " + "a b · ".repeat(signs / 6) + "·",
