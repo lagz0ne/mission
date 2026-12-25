@@ -166,7 +166,7 @@ test("the same screen lists project and mission dependencies and blocks a missin
   }
 });
 
-test("the read-only list dates the last number, separates failure from unknown and has no actions", async () => {
+test("the read-only list dates the last number, separates failure from unknown and has no actions but Add", async () => {
   // each account row is a link to its page: the list needs a router, as the app's
   const router = createRouter({
     routeTree: createRootRoute(),
@@ -223,12 +223,15 @@ test("the read-only list dates the last number, separates failure from unknown a
     expect(host.textContent).toContain("Studio");
     expect(host.textContent).toContain("Configured");
 
-    expect(host.querySelector("button, input")).toBeNull();
+    // the only action is to add another account
+    expect([...host.querySelectorAll("button, input")].map((one) => one.textContent)).toEqual([
+      "Add an account for Claude",
+    ]);
     // the only target is the account's row, to its page; GitHub has no page
     expect([...host.querySelectorAll("a")].map((one) => one.getAttribute("href"))).toEqual([
       "/accounts/fixture",
     ]);
-    expect(host.textContent).not.toMatch(/Move|Remove|Add|Check now|hidden|Sample|Works/);
+    expect(host.textContent).not.toMatch(/Move|Remove|Check now|hidden|Sample|Works/);
     await render({ ...account.room, failed: { at, why: "request failed: status 401" } });
     expect(host.textContent).toContain("Sign in again");
     expect(host.textContent).toContain("63% left");

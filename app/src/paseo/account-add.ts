@@ -76,10 +76,13 @@ const addedSome = operation({
     added?.kind === "added" && added.servers.some((one) => one.state === "added"),
 });
 
-/** Opens the dialog at its first step (a new draft), with nothing picked but this server; or closes it, not while an add runs. */
+/**
+ * Opens the dialog on a new draft, with nothing picked but this server: at its first step, or at the next one when the
+ * service is known (harness). Or closes it, not while an add runs.
+ */
 export const openAdd = operation({
   label: "accounts.add.open",
-  input: z.object({ open: z.boolean() }),
+  input: z.object({ open: z.boolean(), harness: z.optional(z.enum(["claude", "codex"])) }),
   depends: { draft: addDraft.controller, book: loginBook.controller },
   run: ({ draft, book }, { input }) => {
     const was = draft.get();
@@ -91,7 +94,8 @@ export const openAdd = operation({
 
     const got = book.get();
     const home = got.kind === "read" ? got.servers.at(0)?.server : undefined;
-    draft.set({ ...closed, open: true, gen: was.gen + 1, servers: home ? [home] : [] });
+    const known = input.harness ? { harness: input.harness, step: 1 } : {};
+    draft.set({ ...closed, ...known, open: true, gen: was.gen + 1, servers: home ? [home] : [] });
     return { kind: "open" } as const;
   },
 });

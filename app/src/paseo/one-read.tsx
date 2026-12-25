@@ -2,14 +2,16 @@ import { ContextMenu } from "@base-ui/react/context-menu";
 import { useNavigate } from "@tanstack/react-router";
 import { operation, type Operation, resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
+import { Plus } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 
+import { openAdd } from "./account-add";
 import type { Login, LoginRoom, LoginBook } from "./account-contract";
 import { loginBook } from "./account-logins";
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
 import { readEngines } from "./engines";
-import { Row, RowEnd, RowText, type RowLink } from "./one-row";
+import { Row, RowButton, RowEnd, RowText, type RowLink } from "./one-row";
 import { Service } from "./one-service";
 import { readProfiles } from "./profiles";
 
@@ -347,6 +349,32 @@ export const accountRows = resource({
   },
 });
 
+/** A service with its rows; add: the harness its last row adds an account to, when Mission can. */
+type ServiceCard = { vendor: string; add?: "claude" | "codex" | undefined; accounts: Line[] };
+
+/** The last row of a service: opens the add dialog for it; the sign-in places are read first, as Add at the top does. */
+function AddRow({ harness }: { harness: "claude" | "codex" }) {
+  const open = useRun(openAdd);
+  const profiles = useRun(readProfiles);
+  return (
+    <RowButton
+      mark={<Plus aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />}
+      onClick={() => {
+        profiles.run({ input: { automatic: true } });
+        open.run({ input: { open: true, harness } });
+      }}
+    >
+      <RowText
+        name={
+          <>
+            Add an account<span className="sr-only"> for {vendors[harness]}</span>
+          </>
+        }
+      />
+    </RowButton>
+  );
+}
+
 export function ReadAccounts({ book }: { book: LoginBook }) {
   const { cards, nameOf } = useResource(accountRows);
   // a token login that went from every server's answer stays in Claude's card: it has no page, so it is no target
@@ -354,7 +382,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
     key: one.key,
     content: <Reading room={one.room} name={one.name} />,
   }));
-  const services = [...cards(book)].map(([harness, logins]) => {
+  const services = [...cards(book)].map(([harness, logins]): ServiceCard => {
     const vendor = vendors[harness] ?? harness;
     const named = logins
       .sort((a, b) => (b.room.left ?? -1) - (a.room.left ?? -1))
@@ -363,6 +391,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
     const seen = new Map<string, number>();
     return {
       vendor,
+      add: harness === "claude" || harness === "codex" ? harness : undefined,
       accounts: named
         .map(({ one, name }): Line => {
           const count = (seen.get(name) ?? 0) + 1;
@@ -406,7 +435,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
     <>
       {services.length > 0 && (
         <div className="divide-y overflow-hidden rounded-xl border bg-card">
-          {services.map(({ vendor, accounts }) => (
+          {services.map(({ vendor, add, accounts }) => (
             <section key={vendor}>
               <h2 className="px-4 pt-3 pb-1">
                 <Service name={vendor} />
@@ -430,6 +459,11 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
                     </li>
                   );
                 })}
+                {add ? (
+                  <li>
+                    <AddRow harness={add} />
+                  </li>
+                ) : null}
               </ul>
             </section>
           ))}

@@ -2,6 +2,8 @@ import { Outlet, type AnyRoute } from "@tanstack/react-router";
 import { expect, test } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 
+import { addDraft } from "@/paseo/account-add";
+
 import { fakeBook, openAccounts, sizes, type Accounts } from "./accounts-place";
 
 import "@/style.css";
@@ -471,6 +473,53 @@ test("on a low screen, Back finds the list where it was though it is short while
   try {
     await one.atList();
     await checkBack(one, 390);
+  } finally {
+    await one.close();
+  }
+});
+
+test("each service one can add to ends in Add an account, which opens the add for that service, at 390 and 1400", async () => {
+  const one = await openAccounts();
+  const step = () => one.dialog()?.dataset.step;
+  const picked = () => one.tab.resolve(addDraft).harness;
+
+  try {
+    for (const [width, height] of sizes) {
+      await page.viewport(width, height);
+      await one.atList();
+
+      const last = [...one.main().querySelectorAll("section:has(h2) ul")].map(
+        (list) => list.querySelector("li:last-child")?.textContent,
+      );
+      expect(last.slice(0, 3)).toEqual([
+        "Add an account for Claude",
+        "Add an account for Codex",
+        "@orchardConfigured",
+      ]);
+      if (import.meta.env.VITE_SHOT) {
+        await page.screenshot({ path: `../../.shots/add-row-${width}.png` });
+      }
+
+      for (const [name, harness] of [
+        ["Codex", "codex"],
+        ["Claude", "claude"],
+      ] as const) {
+        const row = one.rowOf("Add an account for " + name);
+        expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(56);
+        await one.tap(row, "left");
+
+        // the service is known: it opens at the next step
+        await expect.poll(step).toBe("1");
+        expect(picked()).toBe(harness);
+        await one.shut();
+      }
+
+      // the "+" stays: it asks for the service first
+      await page.elementLocator(one.main().querySelector("[data-add-account]")!).click();
+      await expect.poll(step).toBe("0");
+      await one.shut();
+      expect(one.at()).toBe("/accounts");
+    }
   } finally {
     await one.close();
   }

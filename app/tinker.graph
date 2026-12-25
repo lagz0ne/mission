@@ -29,7 +29,7 @@ accounts.add.move.off exits{failed,refused,value} faults{} reads{} writes{} call
 accounts.add.next exits{done,step,stopped} faults{} reads{accounts.add.draft.get} writes{} calls{accounts.add.check,accounts.add.finish,accounts.add.some,accounts.add.step,accounts.add.tab} uses{} needs{await} tables{} tree{if(accounts.add.finish) &&(accounts.add.some) &&(accounts.add.tab) if accounts.add.step if(accounts.add.check)} own{5} depth{6} reach{25} weight{179}
 accounts.add.off.patch exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?? ?: ?: ?:} own{3} depth{1} reach{0} weight{3}
 accounts.add.one exits{value} faults{} reads{} writes{} calls{accounts.add.config,accounts.add.mkdir,accounts.add.place,accounts.add.scrub,accounts.add.verdict} uses{} needs{await} tables{} tree{fn(accounts.add.scrub) accounts.add.config if ?? accounts.add.mkdir accounts.add.place if ?: accounts.add.verdict catch(?:)} own{6} depth{2} reach{23} weight{100}
-accounts.add.open exits{busy,closed,open} faults{} reads{accounts.add.draft.get,accounts.logins.get} writes{accounts.add.draft.set} calls{} uses{} needs{} tables{} tree{&& if if ?: ?:} own{5} depth{1} reach{0} weight{5}
+accounts.add.open exits{busy,closed,open} faults{} reads{accounts.add.draft.get,accounts.logins.get} writes{accounts.add.draft.set} calls{} uses{} needs{} tables{} tree{&& if if ?: ?: ?:} own{6} depth{1} reach{0} weight{6}
 accounts.add.picked exits{picked,refused} faults{} reads{} writes{} calls{accounts.add.far} uses{} needs{} tables{} tree{.find(.some) if .filter accounts.add.far ?:} own{2} depth{2} reach{1} weight{6}
 accounts.add.place exits{failed,sent,written} faults{} reads{} writes{} calls{accounts.add.keep,accounts.add.write} uses{module:node:fs/promises} needs{await,given} tables{} tree{accounts.add.keep if(if) accounts.add.write ?:} own{4} depth{3} reach{6} weight{33}
 accounts.add.placed exits{value} faults{} reads{} writes{} calls{paseo.accounts.book.seenFile,paseo.accounts.book.seenWrite} uses{paseo.accounts.book.seenTick} needs{clock,given,state} tables{} tree{.map(?:) paseo.accounts.book.seenWrite paseo.accounts.book.seenFile} own{2} depth{4} reach{6} weight{51}
@@ -1014,6 +1014,7 @@ view src/paseo/one-move.tsx#Move reads{} runs{accounts.preview.selection}
 view src/paseo/one-place.tsx#OnePlace reads{} runs{accounts.preview.missions,accounts.preview.strategy}
 view src/paseo/one-read.tsx#AccountActions reads{accounts.logins.get} runs{accounts.move.open,accounts.retire.open}
 view src/paseo/one-read.tsx#AccountMenu reads{} runs{engines.defaults.read,paseo.profiles.load}
+view src/paseo/one-read.tsx#AddRow reads{} runs{accounts.add.open,paseo.profiles.load}
 view src/paseo/outgoing.tsx#Mend reads{paseo.chat.drafts.get,paseo.chat.pictures.get} runs{paseo.chat.editBack,paseo.chat.sendAgain,paseo.chat.takeBack}
 view src/paseo/outgoing.tsx#Mine reads{paseo.chat.outbox.of} runs{}
 view src/paseo/outgoing.tsx#OutgoingRows reads{paseo.chat.outbox.where} runs{}
@@ -1218,4 +1219,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3629}
-outside tests files{262} lines{62557}
+outside tests files{262} lines{62599}
