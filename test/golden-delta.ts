@@ -3,9 +3,10 @@ import { projectChatPrompt, projectChatRules, REPORTER_README } from "../shared/
 // The changes of output the human said yes to (docs/handoff/road-loop.md, "Decisions"), applied to what the bash CLI
 // printed when its golden files were recorded. The golden files stay as bash wrote them.
 import { decisionFrame } from "../shared/questions.ts";
+import { barOf, someOf } from "../shared/road-short.ts";
 import { DONE_HINT, AGENT_USAGE, FENCE } from "../src/mission/texts.ts";
 import { rulesLead } from "../server/core/texts.ts";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Gold } from "./golden-run.ts";
@@ -219,7 +220,8 @@ const padBytes = (x: string, n: number): string => x + " ".repeat(Math.max(0, n 
 const padChars = (x: string, n: number): string => x + " ".repeat(Math.max(0, n - [...x].length));
 const STATUS_W = [7, 24, 8, 8, 20, 4, 10, 6];
 const statusRow = (v: string[]): string => v.map((x, i) => (i < STATUS_W.length ? padBytes(x, STATUS_W[i] ?? 0) : x)).join(" ");
-export const paired = (s: string, _argv: readonly string[] = []): string => {
+export const paired = (s: string, argv: readonly string[] = []): string => shortened(tabled(s), argv);
+const tabled = (s: string): string => {
   // a table starts at its header (in status and board, and in what a hook or a step prints with one) and ends at a blank line
   let table: "" | "status" | "board" = "";
   return s.split("\n").map((l) => {
@@ -238,5 +240,19 @@ export const paired = (s: string, _argv: readonly string[] = []): string => {
     }
     return l;
   }).join("\n");
+};
+/** mission road is short, and --all prints it whole (the human, 12-25: "make it short"; docs/handoff/mediator-2.md). The bash CLI folded only old
+ *  done legs, so its text does not say all that the short one needs (the time of a leg): golden-new/short-road.json has the short text of
+ *  each road that the cases print (scripts/golden-record-short.ts, read by hand). A whole road (--all, a prompt that hands a mission over) changes only in
+ *  its second line: the bar has 40 signs at most, and the names of what is now or waits stop at 5. */
+export const ROAD_BLOCK = /^.* · road · \d\d-\d\d \d\d:\d\d UTC\n[\s\S]*?^ {2}◎ .*$(?:\n {2}✔ = a run passed.*)?(?:\n\nopen, on no leg: .*)?/gm;
+export const SHORT_ROADS = join(import.meta.dir, "golden-new", "short-road.json");
+let shorts: Map<string, string> | null = null;
+export const isShort = (s: string, argv: readonly string[]): boolean => (argv[0] === "road" ? !argv.includes("--all") : s.startsWith("Your context was just compacted"));
+const shortened = (s: string, argv: readonly string[]): string => {
+  shorts ??= new Map((existsSync(SHORT_ROADS) ? readGold(SHORT_ROADS) : []).map((x: { bash: string; short: string }) => [x.bash, x.short]));
+  const short = isShort(s, argv);
+  return s.replace(ROAD_BLOCK, (block) => (short ? shorts?.get(block) ?? block : block.replace(/^([█░]+)(  .*legs done.*)$/m, (_, bar: string, said: string) =>
+    barOf([...bar].filter((x) => x === "█").length, [...bar].length) + said.replace(/( · (?:now|waits on you): )([^·]+?)(?= · |$)/g, (_all, head: string, names: string) => head + someOf(names.split(", "))))));
 };
 export const delta = (s: string, argv: readonly string[] = []): string => asWritten(questioned(smokeWord(hinted(fenced(visual(s.split(BASH_USAGE).join(AGENT_USAGE))), argv), argv), argv));

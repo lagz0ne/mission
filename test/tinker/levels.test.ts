@@ -86,7 +86,7 @@ test("a doer: a note on any leg; never the road's shape", async () => {
 
 test("a doer's now: only a next leg on the road, ready, as it is", async () => {
   await said("one-doer", ["leg", "proj/one", "new1", "now", "a leg of my own"], "a doer cannot add a leg of proj/one. Put it in your report to the lead.");
-  await said("one-doer", ["leg", "proj/one", "c", "now"], "c is now: a doer takes only a next leg. See the next legs: mission road proj/one");
+  await said("one-doer", ["leg", "proj/one", "c", "now"], "c is now: a doer takes only a next leg. See the next legs: mission road proj/one --all");
   await said("one-doer", ["leg", "proj/one", "b", "now"], "b waits on ask1 (ask): not ready. Take another next leg, or tell the lead.");
   await said("one-doer", ["leg", "proj/one", "a", "now", "a better text"], "a doer takes a leg as it is: give no text. Put a change in your report to the lead.");
   await said("one-doer", ["open", "proj/one", "s1", "the work"], "a doer may open a stream only on a leg it took: add --leg <leg>. Take a next leg first: mission leg proj/one <leg> now");

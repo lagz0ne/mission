@@ -243,7 +243,7 @@ export const doerTakes = operation({
   run: (d, { input: { key, a, lines } }: Operation.Ctx<{ key: string; a: Act; lines: readonly Line[] }>): string => {
     const id = a.leg ?? "", L = d.legs.run({ input: lines }), g = L.find((l) => l.leg === id);
     if (!g) return `${id} is not on the road of ${key}: a doer takes only a leg that is there. Put it in your report to the lead.`;
-    if (g.state !== "next") return `${id} is ${g.state}: a doer takes only a next leg. See the next legs: mission road ${key}`;
+    if (g.state !== "next") return `${id} is ${g.state}: a doer takes only a next leg. See the next legs: mission road ${key} --all`;
     const w = L.find((l) => g.waits.includes(l.leg) && l.state !== "done" && l.state !== "cut");
     if (w) return `${id} waits on ${w.leg} (${w.state}): not ready. Take another next leg, or tell the lead.`;
     return a.text && a.text !== d.text.S(g.text) ? "a doer takes a leg as it is: give no text. Put a change in your report to the lead." : "";

@@ -90,11 +90,11 @@ export function loopCases(fx: Fx): LoopCase[] {
   const D = "gamma/depth";
   cases.push({ name: "depth under", steps: [
     s("leg", D, "a", "next", "the parent"), s("leg", D, "b", "next", "on the trunk"),
-    s("leg", D, "c", "next", "under a", "--under", "a"), s("leg", D, "d", "next", "also under a", "--under", "a"), s("road", D),
+    s("leg", D, "c", "next", "under a", "--under", "a"), s("leg", D, "d", "next", "also under a", "--under", "a"), s("road", D, "--all"),
     s("leg", D, "e", "next", "under c", "--under", "c"), s("leg", D, "a", "now", "the parent", "--under", "b"),
     s("leg", D, "f", "next", "under itself", "--under", "f"), s("leg", D, "f", "next", "no parent", "--under", "nope"), s("leg", D, "f", "next", "x", "--under"),
-    s("leg", D, "c", "now"), s("leg", D, "d", "next", "also under a", "--under", ""), s("road", D),
-    s("leg", D, "c", "next", "back on the trunk", "--under", ""), s("leg", D, "a", "now", "the parent", "--under", "b"), s("road", D),
+    s("leg", D, "c", "now"), s("leg", D, "d", "next", "also under a", "--under", ""), s("road", D, "--all"),
+    s("leg", D, "c", "next", "back on the trunk", "--under", ""), s("leg", D, "a", "now", "the parent", "--under", "b"), s("road", D, "--all"),
     b("ledger", D), b("ledger", D, "--all"),
   ] });
   // depth and cuts (the cross-review, 12-14): a parent with legs under it is not cut; a leg used again after a cut starts
@@ -102,12 +102,12 @@ export function loopCases(fx: Fx): LoopCase[] {
   const C = "gamma/depth-cut";
   cases.push({ name: "depth cuts", steps: [
     s("leg", C, "a", "next", "the parent"), s("leg", C, "b", "next", "on the trunk"), s("leg", C, "c", "next", "under a", "--under", "a"),
-    s("leg", C, "a", "cut"), s("leg", C, "c", "cut"), s("road", C), s("leg", C, "a", "next", "the parent", "--under", "b"),
-    s("leg", C, "c", "next", "back, on the trunk"), s("road", C),
+    s("leg", C, "a", "cut"), s("leg", C, "c", "cut"), s("road", C, "--all"), s("leg", C, "a", "next", "the parent", "--under", "b"),
+    s("leg", C, "c", "next", "back, on the trunk"), s("road", C, "--all"),
     s("leg", C, "d", "next", "under b", "--under", "b"), s("leg", C, "e", "next", "x", "--under", "b", "--after", "c"), s("leg", C, "e", "next", "x", "--after", "d"),
-    s("leg", C, "e", "next", "under b, after a", "--under", "b", "--after", "a"), s("road", C),
+    s("leg", C, "e", "next", "under b, after a", "--under", "b", "--after", "a"), s("road", C, "--all"),
   ] });
-  // depth: the road as a git tree: the fork, the rail, the merge, the parent's tally; a branch all old and done folds
+  // depth: the road as a git tree: the fork, the rail, the merge, the parent's tally (--all); the short road has no lanes
   const T = "gamma/depth-road";
   cases.push({ name: "depth road", steps: [
     s("leg", T, "ledger", "done", "a1b2c3d: mission leg takes --under"), s("leg", T, "cli", "done", "b2c3d4e: road draws the rails"),
@@ -117,13 +117,13 @@ export function loopCases(fx: Fx): LoopCase[] {
     s("leg", T, "a-long-leg-name", "next", "the last three done, the rest folded", "--under", "brief"),
     s("leg", T, "look", "ask", "rails or an indented tree? pick: rails, as git log --graph draws them; the answer moves fence", "--under", "brief"),
     s("leg", T, "fence", "next", "the chat road block draws the rails", "--waits", "look"),
-    s("open", T, "tint.1", "the chats test fails before", "--check", "exit 1"), s("road", T),
+    s("open", T, "tint.1", "the chats test fails before", "--check", "exit 1"), s("road", T, "--all"), s("road", T),
     s("leg", T, "look", "done", "the human: rails"), s("leg", T, "tint", "done", "d4e5f6a"), s("leg", T, "a-long-leg-name", "done", "e5f6a7b"),
-    s("leg", T, "brief", "done", "f6a7b8c"), s("road", T),
+    s("leg", T, "brief", "done", "f6a7b8c"), s("road", T, "--all"),
     s("leg", T, "fence", "now"), s("leg", T, "x1", "done", "x1"), s("leg", T, "x2", "done", "x2"), s("leg", T, "x3", "done", "x3"), s("leg", T, "x4", "done", "x4"),
     s("road", T), s("road", T, "--all"), s("leg", "show", T, "brief"),
   ] });
-  // a branch whose legs are all old and done folds into its parent's line, which keeps the tally
+  // the short road counts old done legs, of a branch too; a parent that shows keeps the tally
   const F = "gamma/depth-fold", at = (min: number, ...argv: string[]): LoopStep => ({ argv, env: { FAKE_EPOCH: String(NOW / 1000 + min * 60) } });
   cases.push({ name: "depth fold", steps: [
     at(0, "leg", F, "a", "done", "a"), at(0, "leg", F, "b", "done", "b"), at(0, "leg", F, "p", "next", "the parent"),
@@ -138,18 +138,18 @@ export function loopCases(fx: Fx): LoopCase[] {
   const W = "gamma/depth-waits";
   cases.push({ name: "depth waits", steps: [
     s("leg", W, "api", "now", "the api"), s("leg", W, "db", "next", "the schema"), s("leg", W, "look", "ask", "which look? pick: rails"),
-    s("leg", W, "ui", "next", "the screens", "--waits", "api,db"), s("leg", W, "docs", "next", "the docs", "--waits", "ui,look"), s("road", W),
+    s("leg", W, "ui", "next", "the screens", "--waits", "api,db"), s("leg", W, "docs", "next", "the docs", "--waits", "ui,look"), s("road", W, "--all"),
     s("leg", W, "api", "next", "the api", "--waits", "docs"), s("leg", W, "db", "next", "the schema", "--waits", "db"), s("leg", W, "db", "next", "x", "--waits", "api,nope"),
     s("leg", W, "db", "next", "x", "--waits"), s("leg", W, "ui", "now"), s("leg", W, "docs", "now"),
-    s("leg", W, "api", "done", "a1b2c3d"), s("leg", W, "db", "done", "b2c3d4e"), s("road", W),
-    s("leg", W, "docs", "next", "the docs", "--waits", ""), s("road", W), s("leg", "show", W, "ui"),
+    s("leg", W, "api", "done", "a1b2c3d"), s("leg", W, "db", "done", "b2c3d4e"), s("road", W, "--all"),
+    s("leg", W, "docs", "next", "the docs", "--waits", ""), s("road", W, "--all"), s("leg", "show", W, "ui"),
     // the cross-review (12-14): names trimmed and once; a cut leg waits on nothing when it comes back and is out of the
     // cycle check; more than two show as +N
     s("leg", W, "docs", "next", "the docs", "--waits", "ui, ui"), s("leg", W, "x1", "next", "x1", "--waits", "docs"), s("leg", W, "x1", "cut"),
     s("leg", W, "docs", "next", "the docs", "--waits", "ui"), s("leg", W, "x1", "next", "back, waits on nothing"),
     s("leg", W, "a-leg-with-a-long-name", "next", "one"), s("leg", W, "another-long-leg-name", "next", "two"),
     s("leg", W, "z", "now", "a leg that waits on three legs with long names and a text long enough to be cut", "--waits", "a-leg-with-a-long-name,another-long-leg-name,docs"),
-    s("road", W),
+    s("road", W, "--all"), s("road", W),
     // the card names the parent, the legs under it, what it waits on and what it holds; a parent done early hints
     s("leg", "show", W, "docs"), s("leg", W, "p", "next", "a parent"), s("leg", W, "k1", "now", "under p", "--under", "p"), s("leg", W, "k2", "done", "under p", "--under", "p"),
     s("leg", "show", W, "p"), s("leg", "show", W, "k1"), s("leg", W, "p", "done", "the parent, early"),

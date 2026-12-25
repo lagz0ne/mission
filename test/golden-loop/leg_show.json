@@ -519,7 +519,7 @@
     "gamma/show"
    ],
    "bash": true,
-   "stdout": "gamma/show · road · 12-01 04:00 UTC\n█░  1 of 2 legs done · 0 proven by a run\n\n  ✔? a      the first leg is done (abc1234)\n            · a.4          no check                                  [no check]\n            · a.3          a todo                                    [todo]\n            · a.1          a step with a very long text: word word…  [behavior, not run]\n  ○  b      the second leg\n            · b.1          on leg b                                  [proxy, not run]\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stdout": "gamma/show · road · 12-01 04:00 UTC\n█░  1 of 2 legs done · 0 proven by a run\n\n  ✔? a      the first leg is done (abc1234)\n            · a.4          no check                                  [no check]\n            · a.3          a todo                                    [todo]\n            · a.1          a step with a very long text: word word…  [behavior, not run]\n  ○  … 1 more next leg, 1 open stream on it (mission road gamma/show --all)\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
    "code": 0
   },

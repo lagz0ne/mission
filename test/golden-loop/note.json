@@ -206,7 +206,7 @@
     "gamma/loop"
    ],
    "bash": true,
-   "stdout": "gamma/loop · road · 12-01 04:00 UTC\n░░  0 of 2 legs done · 0 proven by a run · now: a\n\n  ▶  a      the first leg                                          ◀ now\n  ○  b      the second leg\n  ◎  end    Done when, in the mission page\n",
+   "stdout": "gamma/loop · road · 12-01 04:00 UTC\n░░  0 of 2 legs done · 0 proven by a run · now: a\n\n  ▶  a      the first leg                                          ◀ now\n  ○  … 1 more next leg (mission road gamma/loop --all)\n  ◎  end    Done when, in the mission page\n",
    "stderr": "",
    "code": 0
   },
@@ -283,7 +283,7 @@
     "gamma/loop"
    ],
    "bash": true,
-   "stdout": "gamma/loop · road · 12-01 04:00 UTC\n░░  0 of 2 legs done · 0 proven by a run · now: a\n\n  ▶  a      the first leg                                          ◀ now\n            · s1           a step                                    [proxy, not run]\n  ○  b      the second leg\n  ◎  end    Done when, in the mission page\n",
+   "stdout": "gamma/loop · road · 12-01 04:00 UTC\n░░  0 of 2 legs done · 0 proven by a run · now: a\n\n  ▶  a      the first leg                                          ◀ now\n            · s1           a step                                    [proxy, not run]\n  ○  … 1 more next leg (mission road gamma/loop --all)\n  ◎  end    Done when, in the mission page\n",
    "stderr": "",
    "code": 0
   },

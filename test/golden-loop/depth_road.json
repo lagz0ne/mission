@@ -123,9 +123,19 @@
   {
    "argv": [
     "road",
-    "gamma/depth-road"
+    "gamma/depth-road",
+    "--all"
    ],
    "stdout": "gamma/depth-road · road · 12-01 04:00 UTC\n███░░░░░  3 of 8 legs done · 0 proven by a run · now: brief, tint · waits on you: look\n\n  ✔? ledger            a1b2c3d: mission leg takes --under\n  ✔? cli               b2c3d4e: road draws the rails\n  ▶  brief             the brief as a git tree · 1 of 4            ◀ now\n  ├─╮\n  │ ✔? groups          c3d4e5f: Blockers, In progress, Finished\n  │ ▶  tint            each icon tinted in its own hue, with a te… ◀ now\n  │                    · tint.1       the chats test fails before               [proxy, not run]\n  │ ○  a-long-leg-name the last three done, the rest folded\n  │ ?  look            ◀ waits on you\n  │                    rails or an indented tree? pick: rails, as git log --graph\n  │                    draws them; the answer moves fence\n  │                    shapes: fence (next)\n  ├─╯\n  ○  fence             the chat road block draws the rails\n  ◎  end               Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-road"
+   ],
+   "stdout": "gamma/depth-road · road · 12-01 04:00 UTC\n███░░░░░  3 of 8 legs done · 0 proven by a run · now: brief, tint · waits on you: look\n\n  ?  look   ◀ waits on you\n            rails or an indented tree? pick: rails, as git log --graph draws them;\n            the answer moves fence\n            shapes: fence (next)\n  ▶  brief  the brief as a git tree · 1 of 4                       ◀ now\n  ▶  tint   each icon tinted in its own hue, with a text long eno… ◀ now\n            · tint.1       the chats test fails before               [proxy, not run]\n  ✔? ledger a1b2c3d: mission leg takes --under\n  ✔? cli    b2c3d4e: road draws the rails\n  ✔? groups c3d4e5f: Blockers, In progress, Finished\n  ○  … 2 more next legs (mission road gamma/depth-road --all)\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
    "code": 0
   },
@@ -180,9 +190,10 @@
   {
    "argv": [
     "road",
-    "gamma/depth-road"
+    "gamma/depth-road",
+    "--all"
    ],
-   "stdout": "gamma/depth-road · road · 12-01 04:00 UTC\n███████░  7 of 8 legs done · 0 proven by a run · 1 your word\n\n  ✔  … 2 more done legs (mission road gamma/depth-road --all)\n  ✔? brief             f6a7b8c · 4 of 4\n  ├─╮\n  │ ✔? groups          c3d4e5f: Blockers, In progress, Finished\n  │ ✔? tint            d4e5f6a\n  │                    · tint.1       the chats test fails before               [proxy, not run]\n  │ ✔? a-long-leg-name e5f6a7b\n  │ ✔☺ look            the human: rails\n  ├─╯\n  ○  fence             the chat road block draws the rails\n  ◎  end               Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stdout": "gamma/depth-road · road · 12-01 04:00 UTC\n███████░  7 of 8 legs done · 0 proven by a run · 1 your word\n\n  ✔? ledger            a1b2c3d: mission leg takes --under\n  ✔? cli               b2c3d4e: road draws the rails\n  ✔? brief             f6a7b8c · 4 of 4\n  ├─╮\n  │ ✔? groups          c3d4e5f: Blockers, In progress, Finished\n  │ ✔? tint            d4e5f6a\n  │                    · tint.1       the chats test fails before               [proxy, not run]\n  │ ✔? a-long-leg-name e5f6a7b\n  │ ✔☺ look            the human: rails\n  ├─╯\n  ○  fence             the chat road block draws the rails\n  ◎  end               Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
    "code": 0
   },
@@ -250,7 +261,7 @@
     "road",
     "gamma/depth-road"
    ],
-   "stdout": "gamma/depth-road · road · 12-01 04:00 UTC\n███████████░  11 of 12 legs done · 0 proven by a run · 1 your word · now: fence\n\n  ✔  … 3 more done legs (mission road gamma/depth-road --all)\n  ✔? brief             f6a7b8c · 4 of 4\n  ├─╮\n  │ ✔? groups          c3d4e5f: Blockers, In progress, Finished\n  │ ✔? tint            d4e5f6a\n  │                    · tint.1       the chats test fails before               [proxy, not run]\n  │ ✔? a-long-leg-name e5f6a7b\n  │ ✔☺ look            the human: rails\n  ├─╯\n  ▶  fence             the chat road block draws the rails         ◀ now\n  ✔? x2                x2\n  ✔? x3                x3\n  ✔? x4                x4\n  ◎  end               Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stdout": "gamma/depth-road · road · 12-01 04:00 UTC\n███████████░  11 of 12 legs done · 0 proven by a run · 1 your word · now: fence\n\n  ▶  fence  the chat road block draws the rails                    ◀ now\n  ✔? x2     x2\n  ✔? x3     x3\n  ✔? x4     x4\n  ✔  … 8 more done legs, 1 open stream on them (mission road gamma/depth-road --all)\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
    "code": 0
   },
