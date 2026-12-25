@@ -19,9 +19,9 @@
         "@getpaseo/protocol": "0.22.3",
         "@tanstack/react-query": "^5",
         "@tanstack/react-router": "1.170.41",
-        "@tinkered/bun": "0.54.2",
-        "@tinkered/core": "0.54.2",
-        "@tinkered/react": "0.54.2",
+        "@tinkered/bun": "0.58.1",
+        "@tinkered/core": "0.58.1",
+        "@tinkered/react": "0.58.1",
         "@xterm/addon-fit": "0.11.0",
         "@xterm/xterm": "6.0.0",
         "class-variance-authority": "^0.7.1",
@@ -50,7 +50,7 @@
       "devDependencies": {
         "@tailwindcss/vite": "^4.3.5",
         "@tanstack/intent": "0.5.6",
-        "@tinkered/cli": "0.54.2",
+        "@tinkered/cli": "0.58.1",
         "@types/bun": "^1.5.0",
         "@types/react": "^19",
         "@types/react-dom": "^19",
@@ -390,13 +390,13 @@
 
     "@testing-library/user-event": ["@testing-library/user-event@14.6.8", "", { "peerDependencies": { "@testing-library/dom": ">=7.21.4" } }, "sha512-vgSSqnANMnkcYR/vUNDbwS7aM3OErRLNUG8vCVVlj4oc6cKffUrccX7UAS5AmJQQNZTSibi9z5GvvRZ0aYgUCQ=="],
 
-    "@tinkered/bun": ["@tinkered/bun@0.54.2", "", { "dependencies": { "@tinkered/core": "^0.54.2" }, "peerDependencies": { "drizzle-orm": "^1.0.0-rc.4" }, "optionalPeers": ["drizzle-orm"] }, "sha512-Ynrb+Gp94dxaBgwP0pi5AE4sHf7QhhdRp5bBuMHYGicFSkmt7SbtLTmDtsnQN4XBZhA8eD4ioxrbDWXwC7IwPQ=="],
+    "@tinkered/bun": ["@tinkered/bun@0.58.1", "", { "dependencies": { "@tinkered/core": "^0.58.1" }, "peerDependencies": { "drizzle-orm": "^1.0.0-rc.4" }, "optionalPeers": ["drizzle-orm"] }, "sha512-2uVoVurAUoIi2NqfJK/LnQ2ALMxJrUf45ese1QU8zu6NeD59k6zcYqGOOxIOj2jQ1xQNRlPXnx/nuQdvUG2JZA=="],
 
-    "@tinkered/cli": ["@tinkered/cli@0.54.2", "", { "dependencies": { "@tanstack/intent": "0.5.6", "typescript-api": "npm:typescript@7.1.2" }, "peerDependencies": { "@tinkered/core": "^0.54.2", "vite-plus": "^1.0.0" }, "optionalPeers": ["@tinkered/core", "vite-plus"], "bin": { "tinker": "dist/cli.mjs" } }, "sha512-5eOm9cqZioJE8oVYOI9D3fNG60ZgK8D1b8zyImt7YlR1ngfJiPz2y/bu6xVfvv2Rf4GgpOhUsWexeNSgQaBanQ=="],
+    "@tinkered/cli": ["@tinkered/cli@0.58.1", "", { "dependencies": { "@tanstack/intent": "0.5.6", "typescript-api": "npm:typescript@7.1.2" }, "peerDependencies": { "@tinkered/core": "^0.58.1", "fast-check": "^5.0.0", "vite-plus": "^1.0.0" }, "optionalPeers": ["@tinkered/core", "fast-check", "vite-plus"], "bin": { "tinker": "dist/cli.mjs" } }, "sha512-XMKLmpP73zabiYQi7nc/opeQEAgbDYajCZrj/ijONVPnowToeyIYtF74QhX45viLrSjzMPy7y8uMfDS4Za+SMQ=="],
 
-    "@tinkered/core": ["@tinkered/core@0.54.2", "", {}, "sha512-nQvcuKstVdZov5gbnPfgR+7tqkJA1zbpM+d1vGdzEGjH/WGNyVRcMBUhVpNjLWQPm1UjYbljR4EvFjnP+C+ZSQ=="],
+    "@tinkered/core": ["@tinkered/core@0.58.1", "", {}, "sha512-KWDLMrY/jrc53u73M9khk7rycwJWDiF3naofYE3bDysbLfxP/G8cBhYEz9RCX6ISykRlDpRwTpolwLXRcAOn4A=="],
 
-    "@tinkered/react": ["@tinkered/react@0.54.2", "", { "dependencies": { "@tinkered/core": "^0.54.2" }, "peerDependencies": { "react": ">=19" } }, "sha512-8dW4knB+gZp5Z/WBksSMDs+J8VvJ2e0gBClVJiE9uledq1IIvy3JFVrlW1gOYX3McyeCRh1A3C5Cmmiv9vT3Pw=="],
+    "@tinkered/react": ["@tinkered/react@0.58.1", "", { "dependencies": { "@tinkered/core": "^0.58.1" }, "peerDependencies": { "react": ">=19" } }, "sha512-UwqH61gt/Y9gk0K3q+SFh7scMFJw9yikl8LGJLkr/L0Y+t1embwUNu6PZhZko1SITZjZ1ZjRop4XytRCm/DROw=="],
 
     "@ts-morph/common": ["@ts-morph/common@0.29.1", "", { "dependencies": { "minimatch": "^11.0.1", "path-browserify": "^1.0.1", "tinyglobby": "^0.2.14" } }, "sha512-P6hGYQ+taPsxmoY4svs0uFNiaLdOPDE+F5FqTBwoA76x8HmEggQXbEhSo78ZsyrGzUxbQfdr/5P7lHYUHF0r2Q=="],
 
@@ -1011,7 +1011,6 @@
     "minimatch": ["minimatch@11.0.12", "", { "dependencies": { "@isaacs/nonrecursive-glob-match": "^1.1.0", "brace-expansion": "^5.0.12" } }, "sha512-dGyog28vhmnAFXZovYZ1g2HRZoWBXiVSkNSttBGkPU/1u33JN7ZX/iY+xsXbrDcTkkFfeG9kLrJ89IuHZvoxRg=="],
 
     "minimist": ["minimist@1.2.8", "", {}, "sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA=="],
-
 
     "mrmime": ["mrmime@2.0.1", "", {}, "sha512-Y3wQdFg2Va6etvQ5I82yUhGdsKrcYox6p7FfL1LbK2J4V01F9TGlepTIhnK24t7koZibmg82KGglhA1XK5IsLQ=="],
 
