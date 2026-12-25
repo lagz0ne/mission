@@ -116,6 +116,13 @@ Left on purpose, both low (review of 65710e2e): `mission` from an agent's shell 
 `stop` as if it were the mission tool (server/core/cli.ts `tool:`), as it did before this slice; and the terminal of a host gives a line
 with a bare carriage return in it ("a\rb") back as its first part (server/term-run.ts), with the line count unchanged.
 
+The human's yes to new commands (12-25, leg ask-crew-verbs, through the lead): four commands, `mission doer adopt`, `mission doer close`,
+`mission doer start … --reviewer` and `mission verdict`, and the new crew lines in `mission status` and `mission road`. Their words and
+forms are in sections 4 and 5 of the crew design, with the lead's four changes (a lost places file is never read as empty; a chat for the
+human is counted, not hidden; the reviewer's default comes from the config; only a person or the lead frees a place on a lost host, never
+a time limit). No other command and no other output changes by it. adopt, close and the lines are slice crew-see; the reviewer and the
+verdict are crew-review.
+
 ## First doer with a new mission (doer-reconcile, v1)
 
 Commands agreed with the app on the leg's notes (12-24 07:48 to 07:51) and in first-doer-contract. Without `--first-doer` nothing changes: the app server of release 7 starts the doer itself after `mission new`.
