@@ -7,8 +7,8 @@ import { createScope } from "@tinkered/core";
 import { makeTestClock, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
-import { tokenSave } from "@/paseo/account-add.server";
 import { noteChange, oldChats, reloadChats } from "@/paseo/account-reload.server";
+import { tokenSave } from "@/paseo/account-token.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { daemonEnv } from "@/paseo/own.server";
 import { loginProcess, pairAccount } from "@/paseo/pairing.server";

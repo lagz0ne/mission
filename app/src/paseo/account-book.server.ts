@@ -764,6 +764,10 @@ const seenSaid = z.object({
   at: z.string(),
   /** the read's place in this server's order, for two reads in the same millisecond; 0 in a file from before */
   seq: z.catch(z.number(), 0),
+  /** the login Replace token put on this linked server, and when; a read that shows another one says so */
+  set: z.optional(
+    z.object({ key: z.string().check(z.regex(/^tok:[0-9a-f]{12}$/)), at: z.string() }),
+  ),
 });
 
 type Seen = z.infer<typeof seenSaid>;
@@ -819,18 +823,33 @@ export const seenLoad = operation({
 });
 
 /**
+ * One profile's row after a read, or a change Mission made: the newer of the two. A read says nothing of the login that
+ * was set there, so that stays; a change says it, or that there is none now.
+ */
+const seenOne = operation({
+  label: "paseo.accounts.book.seenOne",
+  run: (_, { input: { was, one } }: { input: { was: Seen | undefined; one: Seen } }): Seen => {
+    if (!was) return one;
+    const newer = was.at < one.at || (was.at === one.at && was.seq <= one.seq);
+    if (!newer) return was;
+
+    return "set" in one || !was.set ? one : { ...one, set: was.set };
+  },
+});
+
+/**
  * The logins seen next: for each profile, the newest of what the file has and what reads saw (an older read that ends
  * late never undoes a newer one); null when nothing changes.
  */
 export const seenNext = operation({
   label: "paseo.accounts.book.seenNext",
-  run: (_, { input }: { input: { before: Seen[]; now: Seen[] } }) => {
+  depends: { seenOne },
+  run: ({ seenOne }, { input }: { input: { before: Seen[]; now: Seen[] } }) => {
     const { before, now } = input;
     const next = new Map(before.map((one) => [`${one.server}/${one.provider}`, one]));
     for (const one of now) {
-      const was = next.get(`${one.server}/${one.provider}`);
-      const newer = !was || was.at < one.at || (was.at === one.at && was.seq <= one.seq);
-      if (newer) next.set(`${one.server}/${one.provider}`, one);
+      const key = `${one.server}/${one.provider}`;
+      next.set(key, seenOne.run({ input: { was: next.get(key), one } }));
     }
 
     const seen = [...next.values()];
@@ -1028,6 +1047,27 @@ export const keptLogins = operation({
       }),
 });
 
+/**
+ * The places read now, each marked when its server shows another login than the one Replace token put there (something
+ * on that server wrote it back). Said for as long as a login's longest window.
+ */
+const withOther = operation({
+  label: "paseo.accounts.book.other",
+  run: (
+    _,
+    {
+      input: { placed, seen, now },
+    }: { input: { placed: Placed[]; seen: readonly Seen[]; now: number } },
+  ): Placed[] =>
+    placed.map((one) => {
+      const { server, provider } = one.place;
+      const set = seen.find((was) => was.server === server && was.provider === provider)?.set;
+      if (!set || set.key === one.seenKey || now - Date.parse(set.at) > KEPT_MS) return one;
+
+      return { ...one, place: { ...one.place, other: true } };
+    }),
+});
+
 /** Token logins the servers show, though the last pass of the probes could not read any of their servers: it says so. */
 const withMissed = operation({
   label: "paseo.accounts.book.unread",
@@ -1069,6 +1109,7 @@ export const accountScan = operation({
     serversOf,
     keptLogins,
     withMissed,
+    withOther,
     accountChecks,
     withChecks,
     githubLogins,
@@ -1090,6 +1131,7 @@ export const accountScan = operation({
       serversOf,
       keptLogins,
       withMissed,
+      withOther,
       accountChecks,
       withChecks,
       githubLogins,
@@ -1113,7 +1155,10 @@ export const accountScan = operation({
         timedLogins.run({ input: { ...target, saved, management: input.management } }),
       ),
     );
-    const placed = read.flatMap((one) => one.placed);
+    const at = clock.currentTimeMillis();
+    const placed = withOther.run({
+      input: { placed: read.flatMap((one) => one.placed), seen: before, now: at },
+    });
 
     // each with the time its server was read; a token or a key is kept by its fingerprint, so the token guard knows
     // where it runs while that server is offline (account-add.server.ts)
@@ -1129,7 +1174,6 @@ export const accountScan = operation({
 
     // each token login's last probe (account-probe.server.ts), as its room
     const probed = await probesRead.run({ input: probesFile.run() });
-    const at = clock.currentTimeMillis();
     const probes = Object.fromEntries(
       probed.map((probe) => [probe.key, probeRoom.run({ input: { probe, now: at, measured } })]),
     );

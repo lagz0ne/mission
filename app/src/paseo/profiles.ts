@@ -130,10 +130,13 @@ export const signInProfile = operation({
   },
 });
 
-/** Keeps a profile's long-term token in its folder, then reads the profiles again: it shows signed in. */
+/**
+ * Keeps a profile's long-term token, in its folder here or in its server's Paseo config, then reads the profiles again:
+ * it shows signed in.
+ */
 export const saveToken = operation({
   label: "paseo.profiles.token.tab",
-  input: z.object({ id: z.string(), token: z.string() }),
+  input: z.object({ id: z.string(), token: z.string(), server: z.optional(z.string()) }),
   depends: { save: bridge.api["profiles.token"], readProfiles },
   run: async ({ save, readProfiles }, { input }) => {
     const answer = await save.run({ input });

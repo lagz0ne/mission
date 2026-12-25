@@ -259,6 +259,8 @@ export type LoginPlace = {
   check?: AccountCheck;
   /** "none": Paseo on that server gives no usage report of this harness at all, so its room cannot read there */
   usage?: "none";
+  /** Replace token put another login there than the one that server shows now */
+  other?: boolean;
 };
 
 /**

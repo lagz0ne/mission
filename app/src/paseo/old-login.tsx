@@ -20,7 +20,10 @@ export function OldLogin({
   className?: string;
 }) {
   const old = useData(oldLogins, (book) => book.places).filter((one) =>
-    places.some((place) => place.server === one.server && place.provider === one.provider),
+    // a reload would not bring the login that was set where the server uses another one now
+    places.some(
+      (place) => place.server === one.server && place.provider === one.provider && !place.other,
+    ),
   );
   return (
     <>

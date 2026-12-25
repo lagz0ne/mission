@@ -11,7 +11,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { page, userEvent } from "vite-plus/test/browser/context";
 
 import {
   filterLogins,
@@ -31,7 +31,15 @@ import { readProfiles } from "@/paseo/profiles";
 
 import "@/style.css";
 
-import { enginesChanges, enginesDown, fakeLink, joined, loginsNow, probeNow } from "./paseo-side";
+import {
+  enginesChanges,
+  enginesDown,
+  fakeLink,
+  joined,
+  loginsNow,
+  probeNow,
+  tokenNow,
+} from "./paseo-side";
 
 // Engines > Accounts in a page: each login once with its servers, "Needs you" with each fix, a probe by hand, the
 // filter chips, and the layout: side by side on a desktop, list then detail on a phone. Every name here is made up.
@@ -358,13 +366,13 @@ test("one row per login, however many servers share it; Needs you lists each fix
     expect(text(host, "[data-use-for]")).toBe("In rolling, place 1");
     expect(host.textContent).not.toMatch(/sub-max|tok-|@/);
 
-    // the signed-out token on a linked server offers its sign-in there
+    // the signed-out token on a linked server takes a new one there, as on this server
     await follow(host.querySelector("[data-needs='tok-out'] [data-fix]"));
     await expect
       .poll(() => host.querySelector("[data-login-detail='tok-out'] [data-fix-for='lab'] button"))
       .not.toBeNull();
     expect(text(host, "[data-login-detail='tok-out'] [data-fix-for='lab']")).toContain(
-      "Sign in on host",
+      "Paste it here; it stays in",
     );
 
     // the line opens the rolling and the new-lead defaults in a sheet
@@ -816,6 +824,41 @@ test("a Needs you fix opens its login at its own address; Needs you rows sit on 
       kind: "cleared",
     });
   } finally {
+    await close();
+  }
+});
+
+test("a new token for a signed-out login of a linked server: its page stays open under its new key", async () => {
+  await page.viewport(1440, 900);
+  const { host, close, router } = await mount();
+  const answer = tokenNow.answer;
+
+  try {
+    await expect.poll(() => host.querySelector("[data-needs='tok-out'] [data-fix]")).not.toBeNull();
+    await follow(host.querySelector("[data-needs='tok-out'] [data-fix]"));
+    const form = () => host.querySelector("[data-fix-for='lab'] form");
+    await expect.poll(form).not.toBeNull();
+
+    tokenNow.answer = () => {
+      const fresh = { status: "notchecked", places: [place("lab", "outlook")] } as const;
+      loginsNow.book = {
+        ...book(),
+        logins: logins().map((one) =>
+          one.key === "tok-out"
+            ? { ...one, ...fresh, places: [...fresh.places], key: "tok-in" }
+            : one,
+        ),
+      };
+      return { kind: "saved" };
+    };
+    await userEvent.fill(form()!.querySelector("input")!, "fake-token-1");
+    await click(form()!.querySelector("button[type=submit]"));
+    await expect.poll(() => host.querySelector("[data-login-detail='tok-in']")).not.toBeNull();
+    expect(router.state.location.pathname).toBe("/accounts/lab%2Foutlook");
+    expect(tokenNow.asked.at(-1)).toEqual({ server: "lab", id: "outlook", length: 12 });
+  } finally {
+    tokenNow.answer = answer;
+    tokenNow.asked.length = 0;
     await close();
   }
 });

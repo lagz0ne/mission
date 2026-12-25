@@ -18,7 +18,7 @@ import { accountRetire } from "@/paseo/account-retire.server";
 import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
-import { paseoApi } from "@/paseo/contract";
+import { paseoApi, type ProfileTokenSaved } from "@/paseo/contract";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
@@ -339,6 +339,31 @@ const reloadSaid = operation({
   },
 });
 
+/**
+ * Replace token on a linked server, as a test server answers it: refused, unless a test sets its own answer
+ * (account-token.server.ts hashes with node:crypto). Each ask is kept, its token replaced by its length.
+ */
+export const tokenNow: {
+  answer: () => ProfileTokenSaved | Promise<ProfileTokenSaved>;
+  asked: { server: string; id: string; length: number }[];
+} = {
+  answer: () => ({ kind: "refused", why: "no token in this test" }),
+  asked: [],
+};
+
+const tokenSaid = operation({
+  label: "test.side.token",
+  input: paseoApi["profiles.token"].input,
+  depends: { profileToken },
+  run: async ({ profileToken }, { input }): Promise<ProfileTokenSaved> => {
+    const { server, id, token } = input;
+    if (server === undefined) return profileToken.run({ input });
+
+    tokenNow.asked.push({ server, id, length: token.length });
+    return tokenNow.answer();
+  },
+});
+
 export const assignmentsNow: {
   answer: (input: { project: string; mission?: string }) => import("@/paseo/contract").MissionUses;
 } = {
@@ -389,7 +414,7 @@ export function serverSide(fake: Link) {
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.signin": profileSignIn,
-          "profiles.token": profileToken,
+          "profiles.token": tokenSaid,
           "scratch.make": madeScratch,
         },
       }),

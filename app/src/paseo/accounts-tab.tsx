@@ -40,7 +40,7 @@ import { natures } from "./harnesses";
 import { OldLogin } from "./old-login";
 import { GuidedLogin } from "./pairing";
 import { profileList, readProfiles } from "./profiles";
-import { SignIn, TokenFields } from "./sign-in";
+import { FarToken, SignIn, TokenFields } from "./sign-in";
 
 // Engines > Accounts (docs/research/horrible-account/ux.md 5.0 and 5.8): each login once, however many servers it is
 // on, with one status word, its room, when it resets and its servers. "Needs you" sits on top with each fix in its
@@ -98,7 +98,7 @@ export function AccountsSection() {
   return (
     <div ref={kit.shows} data-accounts-tab className="contents">
       <PlacePanes title="Accounts" action={<AccountsAction />} list={<AccountsRead />}>
-        {key ? <LoginPage key={key} login={key} /> : null}
+        {key ? <LoginPage login={key} /> : null}
       </PlacePanes>
       <RollingSheet />
       <AddAccountDialog />
@@ -198,11 +198,16 @@ function LoginMenu({ book }: { book: LoginBook }) {
 /** The login in the address; one not (or not yet) read says so. */
 function LoginPage({ login }: { login: string }) {
   const got = useData(loginBook);
-  const found = got.kind === "read" ? got.logins.find((one) => one.key === login) : undefined;
+  const logins = got.kind === "read" ? got.logins : [];
+  const found =
+    logins.find((one) => one.key === login) ??
+    logins.find((one) => one.places.some((at) => at.server + "/" + at.provider === login));
+  const first = found?.places[0];
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       {found ? (
-        <LoginDetail login={found} />
+        // by its place: the address and the login's key change with a new token, the form in it stays
+        <LoginDetail key={first ? first.server + "/" + first.provider : login} login={found} />
       ) : (
         <Empty>
           <EmptyHeader>
@@ -918,10 +923,13 @@ function PlaceActions({
   action: PlaceAction;
 }) {
   const local = useData(profileList, (list) => list.book?.server === place.server);
-  const found = useData(profileList, (list) =>
-    list.profiles.find((one) => one.id === place.provider),
+  const profile = useData(profileList, (list) =>
+    list.book?.server === place.server
+      ? list.profiles.find((one) => one.id === place.provider)
+      : undefined,
   );
-  const custom = useData(profileList, (list) => {
+  const base = useData(profileList, (list) => {
+    if (list.book?.server !== place.server) return null;
     const one = list.profiles.find((profile) => profile.id === place.provider);
     return one?.custom && (one.base === "claude" || one.base === "codex") ? one.base : null;
   });
@@ -929,8 +937,6 @@ function PlaceActions({
     [list.book, ...list.hosts.map((host) => host.book)].find((one) => one?.server === place.server),
   );
 
-  const profile = local ? found : undefined;
-  const base = local ? custom : null;
   const entry = book?.entries.find((one) => one.id === place.provider);
   const target = { login, place, sheet, action };
   return (
@@ -939,14 +945,51 @@ function PlaceActions({
         {...target}
         name={name}
         signs={!local || Boolean(profile)}
+        local={local}
         tokens={Boolean(base)}
         power={entry ? (entry.enabled ? "Turn off" : "Turn on") : ""}
       />
+      <OtherLogin place={place} />
       <TakeOffButton login={login} place={place} />
-      <PlaceForm {...target} profile={profile} base={base} book={book} entry={entry} />
+      <PlaceForm {...target} token={{ local, profile, base }} book={book} entry={entry} />
       <OldLogin places={[place]} />
     </div>
   );
+}
+
+/** Said when that server shows another login than the one Replace token put there. */
+function OtherLogin({ place }: { place: LoginPlace }) {
+  return place.other ? (
+    <p role="status" className="text-xs text-signal-text">
+      This server uses another login now.
+    </p>
+  ) : null;
+}
+
+/** Where a place's token is kept: on this server (local), its profile there, and the CLI it is for. */
+type TokenAt = {
+  local: boolean;
+  profile: Profile | undefined;
+  base: "claude" | "codex" | null;
+};
+
+/** The token's form of a server row: in the profile's folder here, or in a linked server's Paseo config. */
+function PlaceToken({
+  login,
+  place,
+  at: { local, profile, base },
+}: {
+  login: Login;
+  place: LoginPlace;
+  at: TokenAt;
+}) {
+  if (!local) return <FarToken login={login} place={place} />;
+
+  return profile && base ? (
+    <div data-token={profile.id} className="text-xs">
+      <TokenFields profile={profile} base={base} />
+    </div>
+  ) : null;
 }
 
 /** The form of the action picked on a server row: sign in, a token or key, or turn on or off. */
@@ -954,16 +997,14 @@ function PlaceForm({
   login,
   place,
   action,
-  profile,
-  base,
+  token,
   book,
   entry,
 }: {
   login: Login;
   place: LoginPlace;
   action: PlaceAction;
-  profile: Profile | undefined;
-  base: "claude" | "codex" | null;
+  token: TokenAt;
   book: AccountBook | undefined;
   entry: AccountEntry | undefined;
 }) {
@@ -971,13 +1012,7 @@ function PlaceForm({
     return <PlaceSignIn login={{ ...login, kind: "subscription" }} place={place} />;
   }
 
-  if (action === "token" && profile && base) {
-    return (
-      <div data-token={profile.id} className="text-xs">
-        <TokenFields profile={profile} base={base} />
-      </div>
-    );
-  }
+  if (action === "token") return <PlaceToken login={login} place={place} at={token} />;
 
   return action === "power" && book && entry ? (
     <div className="text-xs">
@@ -993,6 +1028,7 @@ function PlaceChoices({
   sheet,
   action,
   name,
+  local,
   signs,
   tokens,
   power,
@@ -1002,15 +1038,19 @@ function PlaceChoices({
   name: string;
   sheet: boolean;
   action: PlaceAction;
+  local: boolean;
   signs: boolean;
+  /** this server keeps a token or a key in the profile's folder */
   tokens: boolean;
   /** the word of the turn on or off; "" when the server's book has no entry for it */
   power: string;
 }) {
   const menu = useRun(openPlace);
+  // on a linked server Mission can write only a Claude token: it sits in the profile's env there
+  const far = !local && login.harness === "claude" && login.kind === "token";
   const choices = [
     { action: "signin" as const, text: "Sign in again", shown: signs },
-    { action: "token" as const, text: tokenWords[login.kind], shown: tokens },
+    { action: "token" as const, text: tokenWords[login.kind], shown: tokens || far },
     { action: "power" as const, text: power, shown: Boolean(power) },
   ].filter((one) => one.shown);
   return (
@@ -1045,11 +1085,15 @@ const tokenWords: Record<Login["kind"], string> = {
 /** The sign-in of one signed-out place: a new token or the login here, the login in a terminal on a linked server. */
 function PlaceSignIn({ login, place }: { login: Login; place: LoginPlace }) {
   const home = useData(profileList, (list) => list.book?.server ?? "");
-  return place.server === home ? (
-    <HomeSignIn login={login} place={place} />
-  ) : (
+  if (place.server === home) return <HomeSignIn login={login} place={place} />;
+
+  return (
     <div data-fix-for={place.server} className="flex flex-col gap-2 text-xs">
-      <RemoteLogin server={place.server} id={place.provider} />
+      {login.harness === "claude" && login.kind === "token" ? (
+        <FarToken inline login={login} place={place} />
+      ) : (
+        <RemoteLogin server={place.server} id={place.provider} />
+      )}
     </div>
   );
 }

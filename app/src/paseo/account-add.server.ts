@@ -15,7 +15,6 @@ import {
 } from "./account-book.server";
 import type { AccountAdd, AccountAdded, AccountAddedOn } from "./account-contract";
 import { forgetLogin } from "./account-probes.server";
-import { noteChange } from "./account-reload.server";
 import { liveAgents, type Provider, type Settings } from "./accounts.server";
 import { link } from "./bridge.server";
 import { configTurn } from "./config-turn.server";
@@ -777,12 +776,18 @@ export const placedKeep = operation({
       input,
       clock,
     }: {
-      input: readonly { server: string; provider: string; key: string }[];
+      /** set: Replace token put this login there; else what one set before is no longer waited for */
+      input: readonly { server: string; provider: string; key: string; set?: boolean }[];
       clock: { currentTimeMillis: () => number };
     },
   ) => {
     const at = new Date(clock.currentTimeMillis()).toISOString();
-    const now = input.map((one) => ({ ...one, at, seq: seenTick.next() }));
+    const now = input.map(({ set, ...one }) => ({
+      ...one,
+      at,
+      seq: seenTick.next(),
+      set: set ? { key: one.key, at } : undefined,
+    }));
     return seenWrite.run({ input: { path: seenFile.run(), now } });
   },
 });
@@ -998,7 +1003,7 @@ const unguarded = operation({
 });
 
 /** What a replace says when the token guard stops it: why, never the token. */
-const replaceWhy = operation({
+export const replaceWhy = operation({
   label: "accounts.add.replace.why",
   run: (
     _,
@@ -1083,19 +1088,5 @@ export const tokenReplace = operation({
       }
       return saved;
     });
-  },
-});
-
-/** Replace token as a tab asks it: once saved, the chats loaded now are kept as on the old login. */
-export const tokenSave = operation({
-  label: "accounts.add.replace.save",
-  input: paseoApi["profiles.token"].input,
-  depends: { tokenReplace, noteChange },
-  run: async ({ tokenReplace, noteChange }, { input }): Promise<ProfileTokenSaved> => {
-    const saved = await tokenReplace.run({ input });
-    if (saved.kind === "saved") {
-      await noteChange.run({ input: { server: undefined, provider: input.id } });
-    }
-    return saved;
   },
 });

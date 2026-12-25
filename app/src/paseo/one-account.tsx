@@ -159,7 +159,7 @@ const accountPage = resource({
             ?.entries.find((entry) => entry.id === place.provider)?.leads ?? []
         ).map((lead) => ({ ...lead, place })),
       ),
-    /** a server row's second line: signed out, a failed check, off, then its work */
+    /** a server row's second line: another login there, signed out, a failed check, off, then its work */
     wordsOf: (place: LoginPlace, entry: AccountEntry | undefined) => {
       const work = (
         [
@@ -170,14 +170,18 @@ const accountPage = resource({
         .filter(([n]) => n > 0)
         .map(([n, word]) => n + " " + word + (n === 1 ? "" : "s"));
 
-      return [
-        place.signedIn === false ? "Signed out" : "",
-        place.check?.ok === false ? "Check failed: " + place.check.why : "",
-        place.enabled ? "" : "Off",
-        work.join(" · ") || "No work",
-      ]
-        .filter(Boolean)
-        .join(" · ");
+      const state = (
+        [
+          [place.other === true, "This server uses another login now"],
+          [place.signedIn === false, "Signed out"],
+          [place.check?.ok === false, "Check failed: " + place.check?.why],
+          [!place.enabled, "Off"],
+        ] as const
+      )
+        .filter(([holds]) => holds)
+        .map(([, words]) => words);
+
+      return [...state, work.join(" · ") || "No work"].join(" · ");
     },
     /** a server's name, and its profile's when the login is there twice */
     nameOf: (login: Login, place: LoginPlace, entry: AccountEntry | undefined) =>

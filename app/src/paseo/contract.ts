@@ -453,7 +453,8 @@ export const paseoApi = rpc({
     output: z.custom<ProfileSigning>(),
   },
   "profiles.token": {
-    input: z.object({ id: z.string(), token: z.string() }),
+    /** server: the linked server the profile is on; none: this one */
+    input: z.object({ id: z.string(), token: z.string(), server: z.optional(z.string()) }),
     output: z.custom<ProfileTokenSaved>(),
   },
   "daemon.observe": { input: daemonCall, output: z.custom<Observed>(), mode: "stream" as const },

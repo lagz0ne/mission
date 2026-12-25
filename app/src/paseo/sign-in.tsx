@@ -1,12 +1,15 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { useRun } from "@tinkered/react";
 import { KeyRound, LogIn } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
+import type { Login, LoginPlace } from "./account-contract";
+import { readLogins } from "./account-logins";
 import type { Profile, ProfileTokenSaved } from "./contract";
 import { saveToken, signInProfile } from "./profiles";
 
@@ -64,57 +67,154 @@ const tokenWords = {
   },
 } as const;
 
-/** The token's field: saved on submit, then cleared from the page; Claude's can be made in a terminal first. */
+/** The token's field for a profile of this server; Claude's can be made in a terminal first. */
 export function TokenFields({ profile, base }: { profile: Profile; base: "claude" | "codex" }) {
+  const { hint, holder } = tokenWords[base];
+  return (
+    <TokenForm
+      id={profile.id}
+      label={profile.label}
+      hint={hint}
+      holder={holder}
+      done="Saved. It stays in this profile's folder."
+    >
+      {base === "claude" ? <MakeToken profile={profile} /> : null}
+    </TokenForm>
+  );
+}
+
+/**
+ * The same field for a token on a linked server, by the server's name. A new token gives the login a new key, so the
+ * page moves to the address of the profile, which stays: as the form opens (a page starts anew at a new address), or
+ * as it is sent where the form is always there (inline). Once saved it reads the logins every 5 s: when that server
+ * goes back to another login, "Saved" goes, and the server's row says it.
+ */
+export function FarToken({
+  login,
+  place,
+  inline = false,
+}: {
+  login: Login;
+  place: LoginPlace;
+  inline?: boolean;
+}) {
+  const { server, provider, serverName, other } = place;
+  const at = useParams({ strict: false }).login;
+  const navigate = useNavigate();
+
+  const steady = `${server}/${provider}`;
+  const move = () => {
+    if (at !== login.key || at === steady) return;
+
+    void navigate({ to: "/accounts/$login", params: { login: steady }, replace: true });
+  };
+  return (
+    <div
+      data-token={provider}
+      className="text-xs"
+      ref={(box) => {
+        if (box && !inline) move();
+      }}
+      onSubmitCapture={move}
+    >
+      <TokenForm
+        id={provider}
+        server={server}
+        label={`${login.name} on ${serverName}`}
+        hint={`A long-term token from claude setup-token. Paste it here; it stays in ${serverName}'s Paseo config.`}
+        holder={tokenWords.claude.holder}
+        done={other ? "" : `Saved on ${serverName}.`}
+      />
+    </div>
+  );
+}
+
+/** Reads the logins every 5 s while it shows. */
+function Watch() {
+  const read = useRun(readLogins);
+  return (
+    <span
+      hidden
+      ref={(node) => {
+        if (!node) return;
+        const timer = setInterval(() => {
+          if (!document.hidden) read.run({ input: {} });
+        }, 5000);
+        return () => clearInterval(timer);
+      }}
+    />
+  );
+}
+
+/** A token's field and its button: saved on submit, then cleared from the page. */
+function TokenForm({
+  id,
+  server,
+  label,
+  hint,
+  holder,
+  done,
+  children,
+}: {
+  id: string;
+  server?: string;
+  label: string;
+  hint: string;
+  holder: string;
+  /** what it says once saved; "" says nothing */
+  done: string;
+  children?: ReactNode;
+}) {
   const save = useRun(saveToken);
   return (
     <form
-      aria-label={`Token for ${profile.label}`}
+      aria-label={`Token for ${label}`}
       className="flex flex-col gap-2 pt-2"
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
         const token = new FormData(form).get("token");
         void save
-          .runAsync({ input: { id: profile.id, token: typeof token === "string" ? token : "" } })
-          .then((done) => done.kind === "saved" && form.reset());
+          .runAsync({ input: { id, server, token: typeof token === "string" ? token : "" } })
+          .then((said) => said.kind === "saved" && form.reset());
       }}
     >
-      <p className="text-muted-foreground">{tokenWords[base].hint}</p>
+      <p className="text-muted-foreground">{hint}</p>
       <div className="flex gap-2 max-sm:flex-col">
         <Input
           name="token"
           type="password"
           required
           aria-label="Token"
-          placeholder={tokenWords[base].holder}
+          placeholder={holder}
           autoComplete="off"
           spellCheck={false}
           className="sm:flex-1"
         />
         <span className="flex flex-wrap justify-end gap-2">
-          {base === "claude" ? <MakeToken profile={profile} /> : null}
+          {children}
           <Button type="submit" variant="primary" disabled={save.status === "pending"}>
             {save.status === "pending" ? <Spinner /> : null}
             Save token
           </Button>
         </span>
       </div>
-      <TokenSaid said={save.data} />
+      <TokenSaid said={save.data} done={done} />
+      {server !== undefined && save.data?.kind === "saved" ? <Watch /> : null}
     </form>
   );
 }
 
 /** What saving said: kept, or why not. */
-function TokenSaid({ said }: { said: ProfileTokenSaved | undefined }) {
+function TokenSaid({ said, done }: { said: ProfileTokenSaved | undefined; done: string }) {
   if (said === undefined) return null;
 
   if (said.kind === "saved") {
-    return (
+    return done ? (
       <p role="status" className="text-muted-foreground">
-        Saved. It stays in this profile's folder.
+        {done}
       </p>
-    );
+    ) : null;
   }
 
   return (
