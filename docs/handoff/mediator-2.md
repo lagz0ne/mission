@@ -227,7 +227,9 @@ work now, the last 3 done and a count for the rest; the full list with `--all`. 
 - `--all`, anywhere after the key, prints every leg as before. The `road` tool of a lead or doer has `all` too, in both forms of it.
 
 What still needs the whole road gets it: the first message of a lead that takes a mission over, and the texts that send a reader to the next legs
-(a doer that sets no next leg, one that holds no leg, the leg card's streams, the lead rules) name `--all`. After a compaction a lead gets the
+(a doer that sets no next leg, one that holds no leg, the leg card's streams, the lead rules) name `--all`. The lead rules, agreed word for
+word on 12-21 (docs/research/mediator-2/prompt-next.md), got one sentence for it: "The road counts the next legs; see them all with mission road
+<p>/<s> --all." After a compaction a lead gets the
 short one. test/golden-new/short-road.json holds the short form of each road that the bash CLI's cases print, made by
 `scripts/golden-record-short.ts`.
 
