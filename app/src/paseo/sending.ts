@@ -35,14 +35,15 @@ const turnFor = operation({
     const mine = outbox.where({ agent: input.agent });
     // done: it goes now (me) or never (none)
     const look = (): { done: boolean; me?: Outgoing } => {
-      const all = mine.get();
-      const me = all.find((one) => one.id === input.id);
+      const me = mine.get().find((one) => one.id === input.id);
       if (!me || me.stand !== "waiting" || signal.aborted) return { done: true };
       // a plugin's command goes to the plugin at once: it is not a message in the agent's order
       if (me.command) return { done: true, me };
 
-      const went = all
-        .filter((one) => one.at < me.at && !one.command)
+      // another server's agent of the same id has an order of its own
+      const went = mine
+        .get()
+        .filter((one) => one.server === me.server && one.at < me.at && !one.command)
         .every(
           (one) =>
             one.stand === "sent" ||

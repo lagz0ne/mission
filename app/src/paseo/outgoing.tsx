@@ -1,12 +1,14 @@
-import { useData, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { Clock, Image, ListEnd, Paperclip } from "lucide-react";
 
 import { CopyButton } from "@/components/copy";
 import { Button } from "@/components/ui/button";
 
 import { Rewind } from "./agent-menu";
+import { chatListed } from "./chat-listed";
 import { humanMessagePrefix } from "./contract";
 import { pictures } from "./feed";
+import { homes } from "./homes";
 import { LinkedText } from "./links";
 import { drafts, outbox, type Outgoing } from "./outbox";
 import { messageFiles } from "./send-files";
@@ -325,7 +327,12 @@ const stuck = new Set(["unsent", "unclear"]);
  * files are on their way: no plugin may take it then, and it goes as a message.
  */
 export function OutgoingRows({ agent }: { agent: string }) {
-  const mine = useData(outbox.where({ agent }));
+  const server = useData(homes)[agent];
+  const listed = useResource(chatListed);
+  // one for another server's agent of this id stands in that one's chat; one for an agent that moved stays with it
+  const mine = useData(outbox.where({ agent })).filter(
+    (one) => one.server === server || !listed({ agent, server: one.server ?? "" }),
+  );
   const all = mine.toSorted((a, b) => a.at - b.at);
   const firstStuck = all.find((one) => stuck.has(one.stand))?.at ?? Number.POSITIVE_INFINITY;
 
