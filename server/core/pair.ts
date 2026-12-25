@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 
+import { type Listed, reviewersIn } from "../../shared/crew.ts";
 import { contextTokens } from "./budget.ts";
 import { agentRecord } from "./ctx.ts";
 import type { Config } from "./config.ts";
@@ -48,11 +49,11 @@ export const only = <T extends { id: string }>(A: readonly T[], id: string): T |
   return hits.length === 1 ? hits[0] : undefined;
 };
 
-/** The doers a retire archives: each agent labelled role=doer of the mission, and the one the page names when Paseo here
+/** The doers a retire archives, and the reviewer: each agent labelled role=doer of the mission, and the one the page names when Paseo here
  *  has it and it is of this mission: its labels name it, or it names no mission and its parent is one of the mission's
  *  leads (ours: a lead now, or a record of this mission, so a retire run again after a half one still finds it). */
-export function doersToRetire<T extends { id: string; labels: Record<string, string> }>(A: readonly T[], m: { p: string; s: string }, page: string, leads: readonly string[], ours: (parent: string) => boolean = () => false): T[] {
-  const out = A.filter((x) => x.labels.role === "doer" && x.labels.project === m.p && x.labels.mission === m.s);
+export function doersToRetire<T extends Listed & { labels: Record<string, string> }>(A: readonly T[], m: { p: string; s: string }, page: string, leads: readonly string[], ours: (parent: string) => boolean = () => false): T[] {
+  const out = [...A.filter((x) => x.labels.role === "doer" && x.labels.project === m.p && x.labels.mission === m.s), ...reviewersIn(A, `${m.p}/${m.s}`)];
   const id = pageDoer(page), named = id === "" ? undefined : only(A, id);
   const l = named?.labels ?? {}, parent = l["paseo.parent-agent-id"] ?? "";
   const labelled = l.project === m.p && l.mission === m.s, unlabelled = !l.project && !l.mission;

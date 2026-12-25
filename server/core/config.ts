@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { CodexWatchWord } from "mission-core/codex-watch.ts";
-import { DOER_MODES, startAccounts } from "../../shared/provider-mode.ts";
+import { DOER_MODES, reviewerOf, type ReviewerWord, startAccounts } from "../../shared/provider-mode.ts";
 import { type RotationStrategy, rotationStrategyOf } from "../../shared/rotation-strategy.ts";
 
 /** The doer cap when the config file names none: claude's auto and codex's auto-review are one level (the lead, 12-22 09:0x). */
@@ -21,6 +21,8 @@ export interface Config {
   doer?: string;
   /** the modes a lead may give its doer (roles.md Grants: the mode cap); a mode above it is the human's; none: DOER_MODES */
   doerModes?: string[];
+  /** what a new reviewer runs on (mission doer start --reviewer); none: the start asks for --model */
+  reviewer?: ReviewerWord;
   mode: string;
   thinking: string;
   reporterThinking: string;
@@ -249,6 +251,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     lead: env.MISSION_LEAD || str("lead", "claude/claude-opus-5-5"),
     ...(typeof raw.doer === "string" && raw.doer !== "" ? { doer: raw.doer } : {}),
     doerModes: Array.isArray(raw.doerModes) && raw.doerModes.length > 0 && raw.doerModes.every((x: unknown) => typeof x === "string" && x !== "") ? raw.doerModes.map(String) : [...DOER_MODES],
+    ...reviewerOf(raw.reviewer),
     mode: env.MISSION_MODE || str("mode", "auto"),
     thinking: env.MISSION_THINKING || str("thinking", "high"),
     reporterThinking: env.MISSION_REPORTER_THINKING || str("reporterThinking", "high"),

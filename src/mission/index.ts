@@ -17,6 +17,7 @@ import { cmdRules } from "./rules.ts";
 import { cmdTerm } from "./term.ts";
 import { cmdTerms } from "./terms.ts";
 import { AGENT_USAGE, USAGE } from "./texts.ts";
+import { cmdVerdict } from "./verdict.ts";
 import { missionCheck, type Names, nameStep, parseNames } from "../../shared/names.ts";
 
 /** keysOnly: a call of the stdio mission tools (MISSION_VIA=mcp), which gives keys as an agent does, with no more
@@ -28,10 +29,10 @@ const main = operation({
   label: "mission.main",
   depends: {
     caller: caller.controller, names: namesData.controller, host: host.required, cfg, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
-    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead, cmdPin, cmdUnpin,
+    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead, cmdPin, cmdUnpin, cmdVerdict,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
-    d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}), ...(input.tool ? { tool: true } : {}) });
+    d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}), ...(input.farReviewer ? { farReviewer: true } : {}), ...(input.tool ? { tool: true } : {}) });
     try {
       // names.json (rename): a shown name runs as its key; a merged one follows, reads its old ledger or is refused
       const h = d.host.get(), dir = d.cfg.ledgerDir;
@@ -59,6 +60,7 @@ const main = operation({
         case "ledger": await d.cmdLedger.run({ input: a }); break;
         case "leg": if (a[0] === "show") d.cmdLegShow.run({ input: a.slice(1) }); else await d.cmdLeg.run({ input: a }); break;
         case "note": await d.cmdNote.run({ input: a }); break;
+        case "verdict": await d.cmdVerdict.run({ input: a }); break;
         case "pin": await d.cmdPin.run({ input: a }); break;
         case "unpin": await d.cmdUnpin.run({ input: a }); break;
         case "road": d.cmdRoad.run({ input: a }); break;

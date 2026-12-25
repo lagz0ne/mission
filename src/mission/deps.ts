@@ -18,9 +18,10 @@ export const paseo = tag<Data.Built<PaseoLink>>({ label: "mission.paseo" });
 /** remote: a lead on another host, as its token at the lead MCP names it (server/lead-mcp.ts); it has no agent file here */
 /** sender: the name of a sender (a plain process on a host, server/lead-mcp.ts asSender, MISSION_FAR_SENDER): no agent, not the human */
 /** tty: stdin is a real terminal (cmds/mission.ts): with no agent id, only that is the human (roles.md). farDoer: the
- *  agent id is MISSION_FAR_DOER, a doer on its lead's token (x-mission-doer): a doer, not the lead. tool: the plugin runs
+ *  agent id is MISSION_FAR_DOER, a doer on its lead's token (x-mission-doer): a doer, not the lead. farReviewer: its host
+ *  says that one is the reviewer (x-mission-role): it only narrows it to the reviewer's rules. tool: the plugin runs
  *  it for the mission tool, with the id the daemon gives (server/send-app.ts): steer and gate may run. */
-export interface Caller { agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string; checkout?: RemoteCheckout }; sender?: string; tty?: boolean; farDoer?: boolean; tool?: boolean }
+export interface Caller { agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string; checkout?: RemoteCheckout }; sender?: string; tty?: boolean; farDoer?: boolean; farReviewer?: boolean; tool?: boolean }
 /** The ids of a note's lines (mission send, mediator shadow and on): random; a golden test presets them, so its ledgers
  *  are the same each run (test/tinker/run-app.ts). */
 export const ids = resource({ label: "mission.ids", factory: () => ({ next: (): string => crypto.randomUUID() }) });

@@ -6,7 +6,7 @@
 import { existsSync, readdirSync } from "node:fs";
 
 import type { PaseoPort } from "mission-core/types.ts";
-import { crewBook, leadsIn, older, ownKey, placeOf } from "../shared/crew.ts";
+import { crewBook, leadsIn, older, ownKey, placeOf, reviewerPlace } from "../shared/crew.ts";
 import { AGAIN_MS, type Held, holdersOf, nothingSeen, type Row, sameSeen, type Seen, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
 import { pageIds } from "../shared/doer-slots.ts";
 import { firstDoer } from "../shared/first-doer.ts";
@@ -64,7 +64,7 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
     const m = /^([A-Za-z0-9_][\w.-]*)\/([A-Za-z0-9_][\w.-]*)$/.exec(key), p = m?.[1] ?? "", s = m?.[2] ?? "";
     return m && s !== "reporter" && Object.hasOwn(c.projects, p) && existsSync(`${c.ledgerDir}/${p}/${s}.jsonl`) ? { key, p, s } : undefined;
   };
-  const files = (c: Config): string[] => Object.keys(c.projects).flatMap((p) => { try { return readdirSync(`${c.ledgerDir}/${p}`).flatMap((f) => { const s = /^\.(.+)\.(?:crew|strays)$/.exec(f)?.[1]; return s ? [`${p}/${s}`] : []; }); } catch { return []; } });
+  const files = (c: Config): string[] => Object.keys(c.projects).flatMap((p) => { try { return readdirSync(`${c.ledgerDir}/${p}`).flatMap((f) => { const s = /^\.(.+)\.(?:crew|reviewer|strays)$/.exec(f)?.[1]; return s ? [`${p}/${s}`] : []; }); } catch { return []; } });
   const refuse = (line: string): never => { throw new Error(line); };
   const seenOf = (c: Config, w: Work) => seenBook(launchStore, c.ledgerDir, w);
 
@@ -72,7 +72,8 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
   function heldOf(c: Config, w: Work, rows: readonly Row[]): Held {
     const places = crewBook(launchStore, c.ledgerDir, w, refuse).look(), hd = worktreeOf({ cfg: c }, w).dir || c.projects[w.p]!;
     const making = (firstDoer(launchStore, c.ledgerDir, w, refuse).read()?.attempts ?? []).filter((a) => a.end === null).map((a) => a.agentId);
-    return { places: typeof places === "string" ? null : places, named: pageIds(pageText({ hd, s: w.s })), also: [...doerCredentials(c.ledgerDir).assignments(w.key).map((b) => b.agentId), ...making], leads: [...new Set([...leadsIn(rows, w.key), ...farLeads(c, w).map((b) => b.agentId)])] };
+    const reviewer = reviewerPlace(crewBook(launchStore, c.ledgerDir, w, refuse, "reviewer").look(), rows, w.key);
+    return { places: typeof places === "string" ? null : places, reviewer, named: pageIds(pageText({ hd, s: w.s })), also: [...doerCredentials(c.ledgerDir).assignments(w.key).map((b) => b.agentId), ...making], leads: [...new Set([...leadsIn(rows, w.key), ...farLeads(c, w).map((b) => b.agentId)])] };
   }
   function farLeads(c: Config, w: Work): { agentId: string; serverId: string }[] {
     const far: { agentId: string; serverId: string }[] = [];
@@ -147,11 +148,11 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
         const all = older(mine.places, lead.host, holdersOf(net.rows.filter((a) => a.host === lead.host), w.key, mine), w.key, mine.leads);
         if (all !== mine.places) mine = { ...mine, places: places.save(all) };
       }
-      const lost = [...new Set([...(mine.places ?? []).map((p) => p.serverId), ...[...was?.strays ?? [], ...was?.doers ?? [], ...was?.chats ?? []].map((x) => x.host)])].filter((h) => !net.at.has(h));
-      let x = await ends(w, seenNow(was, sight, Object.fromEntries(Object.entries(net.names).filter(([h]) => lost.includes(h) || [...sight.doers, ...sight.strays.map((s) => s.row), ...sight.chats].some((a) => a.host === h))), lost, iso()), net);
+      const lost = [...new Set([...[...mine.places ?? [], ...mine.reviewer].map((p) => p.serverId), ...[...was?.strays ?? [], ...was?.doers ?? [], ...was?.reviewer ?? [], ...was?.chats ?? []].map((x) => x.host)])].filter((h) => !net.at.has(h));
+      let x = await ends(w, seenNow(was, sight, Object.fromEntries(Object.entries(net.names).filter(([h]) => lost.includes(h) || [...sight.doers, ...sight.reviewer, ...sight.strays.map((s) => s.row), ...sight.chats].some((a) => a.host === h))), lost, iso()), net);
       // a word on agents that are all gone since is of no use
       if (!x.strays.some((s) => x.note?.ids.includes(s.id))) x = { ...x, note: null };
-      if (nothingSeen(x, mine.places)) return book.drop();
+      if (nothingSeen(x, mine.places, mine.reviewer)) return book.drop();
       if (!was || !sameSeen(was, x) || !(now() - Date.parse(was.at) < AGAIN_MS)) book.save(x);
       await tell(c, w, x, net);
     } finally { await free(); }
@@ -182,7 +183,7 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
         const mine = held.get(w.key), at = sight.get(w.key), book = seenOf(c, w);
         // a doer of an older command, beside the file, still has to get its place
         const all = mine?.places ?? null, unplaced = all !== null && at?.doers.some((a) => !placeOf(all, a.id) && !mine?.also.includes(a.id));
-        if (!mine || !at || (!unplaced && nothingSeen(seenNow(null, at, {}, (mine.places ?? []).map((p) => p.serverId).filter((h) => !net.at.has(h)), iso()), mine.places) && launchStore.read(book.file) === null)) continue;
+        if (!mine || !at || (!unplaced && nothingSeen(seenNow(null, at, {}, [...mine.places ?? [], ...mine.reviewer].map((p) => p.serverId).filter((h) => !net.at.has(h)), iso()), mine.places, mine.reviewer) && launchStore.read(book.file) === null)) continue;
         try { await step(c, w, net, held, before); say("step " + w.key, ""); } catch (e) { say("step " + w.key, `${w.key}: ${words(e)}`); }
       }
     } finally { await close().catch(() => {}); }

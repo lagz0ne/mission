@@ -33,6 +33,8 @@ export interface Ctx {
   tty?: boolean;
   /** a far doer's call on its lead's token (x-mission-doer): a doer, not the lead */
   farDoer?: boolean;
+  /** its host says that far agent is the reviewer (x-mission-role): it only narrows it to the reviewer's rules */
+  farReviewer?: boolean;
   /** the id of the mission's lead when it runs on another host (its token is in the lead tokens file here), else null;
    *  unset: none */
   farLeadOf?(mission: string): string | null;

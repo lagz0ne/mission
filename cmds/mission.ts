@@ -21,6 +21,7 @@ import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
 import { namesFileAt, portArgvOf } from "../server/names-file.ts";
+import { reviewerOf } from "../shared/provider-mode.ts";
 import { rotationStrategyOf } from "../shared/rotation-strategy.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
@@ -51,7 +52,7 @@ const projects: Record<string, string> = {};
 if (raw.projects !== null && typeof raw.projects === "object") for (const [k, v] of Object.entries(raw.projects)) if (typeof v === "string") projects[k] = v.replace(tilde, home);
 const ctxMax = Number(env.MISSION_CTX_MAX ?? raw.ctxMax ?? 400000);
 // "doer": the doer's provider/model (left out: lead); "doerModes": the doer cap, the modes a lead may give a doer (left
-// out: auto, acceptEdits, auto-review), as server/core/config.ts reads them
+// out: auto, acceptEdits, auto-review), as server/core/config.ts reads them; "reviewer": what a reviewer runs on (shared/provider-mode.ts)
 let doerModes: string[] | null = Array.isArray(raw.doerModes) && raw.doerModes.length > 0 ? [] : null;
 if (Array.isArray(raw.doerModes)) for (const x of raw.doerModes) if (doerModes !== null) doerModes = typeof x === "string" && x !== "" ? [...doerModes, x] : null;
 // "worktrees": a list of project names, or { <project>: { "setup": "<command>" } } (as server/core/config.ts reads it)
@@ -101,6 +102,7 @@ const base: Config = {
   thinking: env.MISSION_THINKING || (words.thinking ?? "high"),
   ...(words.doer !== undefined ? { doer: words.doer } : {}),
   ...(doerModes !== null ? { doerModes } : {}),
+  ...reviewerOf(raw.reviewer),
   reporterThinking: env.MISSION_REPORTER_THINKING || (words.reporterThinking ?? "high"),
   ctxMax: Number.isFinite(ctxMax) ? ctxMax : 400000,
   checkTimeout: String(env.MISSION_CHECK_TIMEOUT || raw.checkTimeout || 30),
@@ -298,7 +300,7 @@ else {
   const keysOnly = env.MISSION_VIA === "mcp", keysCaller = Boolean((farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "") || remote !== undefined || farDoer || viaTool || Boolean(env.MISSION_FAR_SENDER);
   portArgv = portArgvOf(argv, namesFile, cfg.ledgerDir, cfg.projects, { agent: keysCaller, keysOnly });
   try {
-    code = await live.run(app.main, { input: { argv, namesFile, ...(keysOnly ? { keysOnly: true } : {}), agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(viaTool ? { tool: true } : {}),
+    code = await live.run(app.main, { input: { argv, namesFile, ...(keysOnly ? { keysOnly: true } : {}), agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(farDoer && env.MISSION_FAR_ROLE === "reviewer" ? { farReviewer: true } : {}), ...(viaTool ? { tool: true } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues
       ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}),
       // only a real terminal is the human when no agent id is set (roles.md); a script, a pipe or a hook is not, unless

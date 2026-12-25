@@ -1,12 +1,18 @@
 // The review states are marks on ordinary leg lines. Older readers still see now/next/ask/done/cut.
 type Line = Record<string, unknown>;
-type Role = "human" | "lead" | "doer" | "other";
+type Role = "human" | "lead" | "doer" | "reviewer" | "other";
 type Road = readonly { leg: string; state: string; text: unknown; waits: string[] | string | null }[];
 
 export const noMail = "a doer sends no mail to another mission. Put it in your report to the lead.";
+export const noReviewerMail = "a reviewer sends no mail: its verdict goes to the lead. Put a question in your last message.";
 export const noDone = (key: string, id: string) =>
   `a doer does not set a leg done. Say it is ready: mission leg ${key} ${id} now "ready for check <sha>"`;
 export const mark = (text: unknown) => /^(shipping|ready for check) ([a-f0-9]{7,64})$/i.exec(String(text));
+/** The commit of a leg's last "ready for check", on the leg or in a note on it (a branch that is not shipped); "" for none. */
+export const readySha = (lines: readonly Line[], leg: string): string =>
+  lines.reduce((had, l) => ((l.kind === "leg" || l.kind === "note") && l.leg === leg ? /^ready for check ([a-f0-9]{7,64})\b/i.exec(String(l.text))?.[1]?.toLowerCase() : undefined) ?? had, "");
+/** A reason as one line of plain text: no control signs, and no format signs, which turn or hide the text around them. */
+export const oneLine = (s: string): string => s.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").replace(/\p{Cf}/gu, "").trim();
 export const dependencies = (w: string[] | string | null) =>
   Array.isArray(w) ? w : (w ?? "").split(",").map(x => x.trim()).filter(Boolean);
 

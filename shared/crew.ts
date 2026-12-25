@@ -13,6 +13,9 @@ export type PlaceState = "taken" | "making" | "placed" | "starting" | "live";
  *  machine. branch, dir, workspaceId: its own worktree, "" for the mission's. how: "old" was there before the file; "adopt" worked without a place until then. */
 export interface Place { request: string; agentId: string; state: PlaceState; serverId: string; workspaceId: string; dir: string; branch: string; reason: string; how: "start" | "old" | "adopt"; by: string; at: string }
 export type Places = readonly Place[];
+/** Whose places a file holds. The reviewer has a file of its own, .<slug>.reviewer, in the same form with one place at most: it
+ *  counts as no doer, and an unfinished start of one never stands in the way of the other. */
+export type Hand = "doer" | "reviewer";
 
 /** What the birth tag of a doer with a place says besides its mission: when its file is gone, this tells that there was one. */
 export const PLACED = { place: true } as const;
@@ -43,11 +46,14 @@ export const bornLead = (a: Listed): boolean => { const t = bornAs(a); return ty
 const byAge = (x: Listed, y: Listed): number => (Date.parse(doerSince(x)) || 0) - (Date.parse(doerSince(y)) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
 /** The doers of a mission by their labels, the oldest first. */
 export const doersIn = <A extends Listed>(all: readonly A[], key: string): A[] => uniqueDoers(all.filter((a) => labelled(a, "doer", key) && (bornAs(a).key ?? key) === key)).sort(byAge);
+/** The reviewers of a mission, the oldest first: by the birth tag, which only Mission gives. A label alone makes none. */
+export const reviewersIn = <A extends Listed>(all: readonly A[], key: string): A[] =>
+  uniqueDoers(all.filter((a) => bornAs(a).key === key && bornAs(a).role === "reviewer" && a.labels?.role !== "retired")).sort(byAge);
 /** The agents that hold a doer's place of the mission: its live doers, and one that only its birth tag or the page's Doer: line
  *  still names (who.ts lets both write). The oldest first. */
 export const holders = <A extends Listed>(all: readonly A[], live: readonly A[], key: string, named: readonly string[]): A[] =>
   all.filter((a) => {
-    const l = a.labels ?? {}, other = (l.project !== undefined && l.mission !== undefined && `${l.project}/${l.mission}` !== key) || l.role === "lead" || l.role === "retired";
+    const l = a.labels ?? {}, other = (l.project !== undefined && l.mission !== undefined && `${l.project}/${l.mission}` !== key) || l.role === "lead" || l.role === "retired" || bornAs(a).role === "reviewer";
     return live.some((x) => x.id === a.id) || (!other && ((bornAs(a).key === key && bornAs(a).role === "doer") || named.some((n) => n.length >= 7 && a.id.startsWith(n))));
   })
     .sort(byAge);
@@ -82,14 +88,42 @@ export function seen(p: Place, listed: boolean, word: Word): "live" | "free" | "
 export const placeSays = (all: Places | "gone" | "bad", agentId: string, key: string): string => (typeof all === "string" || placeOf(all, agentId) ? ""
   : `${key} gave agent ${agentId.slice(0, 7)} no place: it writes nothing here. Its doers: ${all.map((p) => p.agentId.slice(0, 7)).join(", ") || "none"}. Ask the lead`);
 
+export const VERDICT_USE = "mission verdict <project>/<slug> <leg> pass|return <sha> \"<why>\"";
+/** "" when a mission may get a reviewer: it has none. places: its file; one that is tagged as a reviewer and has no place there gives no verdict. */
+export const reviewerRefusal = (key: string, live: readonly Listed[], places: Places): string => {
+  const has = live.find((a) => placeOf(places, a.id)), id = (has ?? live[0])?.id.slice(0, 7);
+  return id === undefined ? "" : has ? `${key} has a reviewer (${id}): one at most. Give that one the work, or stop it first: mission doer stop ${key} --id ${id}`
+    : `${id} was made as the reviewer of ${key} and has no place: it gives no verdict. ${key} has one at most: stop it first: mission doer stop ${key} --id ${id}`;
+};
+/** The one line for a reviewer that does anything but read and give its verdict. */
+export const onlyVerdict = (key: string): string => `the reviewer of ${key} writes only its verdict: the mission tool mission_verdict, or on a linked host mission verdict ${key} <leg> pass|return <sha> "<why>"`;
+/** Who may give a verdict, for all but the reviewer. */
+export const noVerdict = (key: string, who: string): string => `only the reviewer of ${key} gives a verdict; ${who}`;
+/** Is an agent that calls from a linked host, by its lead's token, the reviewer? Its record is there, so its place here says it, and
+ *  only one that reads: a torn file makes no reviewer, and takes no right from a doer. said: its host's command read the reviewer's
+ *  label there (x-mission-role). That gives no right: it only takes a doer's writes from it when its place is lost. */
+export const farReviewer = (reviewer: Places | "gone" | "bad", agentId: string, said = false): boolean => said || (typeof reviewer !== "string" && placeOf(reviewer, agentId) !== undefined);
+/** The file of the reviewer's place is lost: no verdict, for no one, and what the lead runs. */
+export const reviewerLost = (key: string, how: "gone" | "bad"): string =>
+  `the reviewer's place of ${key} ${how === "bad" ? "does not read" : "is gone"}: no verdict until the lead runs mission doer start ${key} "<brief>" --reviewer, which writes it anew from its live reviewer and starts none`;
+/** "" when an agent may give the reviewer's verdict: it has the place, in a file that reads. */
+export const verdictPlace = (places: Places | "gone" | "bad", agentId: string, key: string): string => (typeof places === "string" ? reviewerLost(key, places) : placeOf(places, agentId) ? ""
+  : `${key} gave agent ${agentId.slice(0, 7)} no place as its reviewer: it writes nothing here. The lead gives it one, when there is no other: mission doer adopt ${key} "<why>" --id ${agentId.slice(0, 7)} --reviewer. Or it ends it: mission doer stop ${key} --id ${agentId.slice(0, 7)}`);
+/** The reviewers of a mission, the one that keeps the place first when its file is written anew: the last that the ledger says was started or
+ *  adopted (one that came after its place was given back is not in there), else the oldest. */
+export const reviewersBy = <A extends Listed>(all: readonly A[], lines: readonly { text?: unknown }[]): A[] => {
+  const said = (a: A): number => lines.findLastIndex((l) => typeof l.text === "string" && ["start", "adopt"].some((verb) => String(l.text).startsWith(`decided: reviewer ${a.id} ${verb}: `)));
+  return [...all].sort((x, y) => said(y) - said(x));
+};
+
 const text = (x: unknown): x is string => typeof x === "string";
 const STATES: readonly string[] = ["taken", "making", "placed", "starting", "live"];
 const isPlace = (x: Place | null): boolean => x !== null && typeof x === "object" && [x.request, x.agentId].every((v) => text(v) && v !== "")
   && STATES.includes(x.state) && [x.serverId, x.workspaceId, x.dir, x.branch, x.reason, x.how, x.by, x.at].every(text);
 
 /** The file of one mission. refuse: how a file that does not read ends the command. */
-export function crewBook(store: Pick<LaunchStore, "read" | "replace" | "remove">, dir: string, m: { p: string; s: string }, refuse: (line: string) => never) {
-  const key = `${m.p}/${m.s}`, file = `${dir}/${m.p}/.${m.s}.crew`;
+export function crewBook(store: Pick<LaunchStore, "read" | "replace" | "remove">, dir: string, m: { p: string; s: string }, refuse: (line: string) => never, hand: Hand = "doer") {
+  const key = `${m.p}/${m.s}`, file = `${dir}/${m.p}/.${m.s}.${hand === "doer" ? "crew" : hand}`;
   /** gone: no file; bad: one that does not read. Neither says that no doer is there */
   const look = (): Places | "gone" | "bad" => {
     const raw = store.read(file);
@@ -100,11 +134,11 @@ export function crewBook(store: Pick<LaunchStore, "read" | "replace" | "remove">
   };
   const read = (): Places => {
     const all = look();
-    return all === "gone" ? [] : all === "bad" ? refuse(`the places of ${key} do not read (${file}): nothing starts now`) : all;
+    return all === "gone" ? [] : all === "bad" ? refuse(`${hand === "doer" ? `the places of ${key} do` : `the reviewer's place of ${key} does`} not read (${file}): nothing starts now`) : all;
   };
   const save = (all: Places): Places => { store.replace(file, JSON.stringify({ version: 1, mission: key, places: all }) + "\n"); return all; };
   return {
-    look, read, save, key, file,
+    look, read, save, key, file, hand,
     /** a file that does not read, kept beside the new one */
     aside: (): void => { const raw = store.read(file); if (raw !== null) store.replace(file + ".bad", raw); },
     there: (): boolean => store.read(file) !== null,
@@ -133,18 +167,19 @@ export const older = (all: Places, at: string, has: readonly Listed[], key: stri
 /** The file is lost (it does not read, or it is gone and a live doer's birth tag says it had a place): written anew from the
  *  holders the daemon lists and the worktrees the ledger names. The line that says so, for a start to refuse with; "" when
  *  nothing is wrong. A start that was not finished is not in the new file: its doer, when it comes after all, has no
- *  place. */
+ *  place. A reviewer's file gets the first one of has (reviewersBy) and never two: the line names the others. */
 export function mend(book: CrewBook, at: string, has: readonly Listed[], trees: ReadonlyMap<string, { br: string; id: string }>, leads: readonly string[] = []): string {
   const now = book.look();
-  if (typeof now !== "string") { const all = older(now, at, has, book.key, leads); if (all !== now) book.save(all); return ""; }
+  if (typeof now !== "string") { const all = book.hand === "reviewer" ? now : older(now, at, has, book.key, leads); if (all !== now) book.save(all); return ""; }
   if (now !== "bad" && !has.some((a) => bornAs(a).place === true)) return "";
   if (now === "bad") book.aside();
-  book.save(has.map((a) => {
+  const one = book.hand === "reviewer", kept = one ? has.slice(0, 1) : has, rest = has.slice(kept.length);
+  book.save(kept.map((a) => {
     const t = [...trees].find(([, x]) => x.id === a.id);
     return { ...old(a, at), dir: t?.[0] ?? "", branch: t?.[1].br ?? "" };
   }));
-  const who = has.map((a) => a.id.slice(0, 7)).join(", ");
-  return `the places of ${book.key} ${now === "bad" ? `did not read (kept as ${book.file}.bad)` : `were gone (${book.file})`}: written anew from its live doers (${who || "none"}), which go on. A start that was not finished is no longer known`;
+  const who = kept.map((a) => a.id.slice(0, 7)).join(", "), more = rest.map((a) => ` ${a.id.slice(0, 7)} was made as its reviewer too and gets no place: mission doer stop ${book.key} --id ${a.id.slice(0, 7)}.`).join("");
+  return `${one ? `the reviewer's place of ${book.key}` : `the places of ${book.key}`} ${now === "bad" ? `did not read (kept as ${book.file}.bad)` : `${one ? "was" : "were"} gone (${book.file})`}: written anew from its live ${book.hand}${one ? "" : "s"} (${who || "none"}), which ${one ? "goes" : "go"} on.${more} A start that was not finished is no longer known`;
 }
 
 /** The places after a look at their daemon. at: the host the mission's doers are on; a place on another host is from before the
@@ -171,12 +206,15 @@ export async function settle(book: CrewBook, at: string, has: readonly Listed[],
   for (const p of before) if (p.state === "starting" && p.serverId === at && !has.some((a) => a.id === p.agentId)) words.set(p.request, wordOf(await ask(p)));
   const list = words.size > 0 ? await relist() : has, { all: left, came, gone, busy } = looked(before, at, list, (p) => words.get(p.request) ?? "unknown", () => crypto.randomUUID());
   // no file: a mission from before it. Its first start takes in all its doers (base), also those with no birth tag
-  const all = book.there() ? older(left, at, list, book.key, leads) : left;
+  const all = book.there() && book.hand !== "reviewer" ? older(left, at, list, book.key, leads) : left;
   if (JSON.stringify(all) !== JSON.stringify(before)) book.save(all);
   return { open: openPlace(all), came, gone, busy };
 }
 /** The places a first start of a mission from before the file begins with: its doers of that time; later the file's own. */
 export const base = (now: Places | "gone" | "bad", at: string, has: readonly Listed[]): Places => (typeof now === "string" ? has.map((a) => old(a, at)) : now);
+/** The place of the reviewer: its file's word, else the reviewers a daemon lists. */
+export const reviewerPlace = (now: Places | "gone" | "bad", all: readonly Listed[], key: string): Places =>
+  (typeof now === "string" ? reviewersIn(all, key).map((a) => old(a, "host" in a && typeof a.host === "string" ? a.host : "")) : now);
 /** The place of a doer that was there before the file. */
 export const old = (a: { id: string; workspaceId: string | null; createdAt: string }, at: string): Place =>
   ({ request: a.id, agentId: a.id, state: "live", serverId: at, workspaceId: a.workspaceId ?? "", dir: "", branch: "", reason: "", how: "old", by: "", at: a.createdAt });

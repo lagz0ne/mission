@@ -22,7 +22,7 @@ The human agreed to this page as written, 2026-12-14 (--under, --waits widened t
 1. `mission leg <p/s> <leg> <state> "<what>" --under <parent>` puts a leg under another (`--under ""` takes it out).
    Depth is 1: under a leg that is itself under one, or a leg that has legs under it: refused, with the fix.
    The ledger line gets one field, `under`. Old ledgers (bash and Tinker) read as before.
-2. `mission road`: a leg with legs under it forks a branch (`├─╮`), its legs run on the rail (`│`), and the branch
+2. `mission road --all` (`mission road` alone prints the short road, with no lanes): a leg with legs under it forks a branch (`├─╮`), its legs run on the rail (`│`), and the branch
    merges back (`├─╯`). The parent shows its tally (`2 of 3`). A branch that is all done and old folds into its
    parent's line. A road with no nesting prints byte for byte as today (live compare on all ledgers: 0 differences).
 3. Waits, as beads' `blocks`: `--waits` takes any leg on the road, and more than one (`--waits a,b`). A leg whose

@@ -34,6 +34,17 @@ export async function startMode(port: ProviderPort, workspace: string, provider:
   return fallback ? undefined : mode;
 }
 
+/** What a new reviewer runs on: "reviewer" in the config, { "model": "<provider>/<model>", "effort": "<effort>", "mode": "<mode>" }. Mission has no default
+ *  for it: which model reviews is the human's rule. */
+export interface ReviewerWord { model: string; effort?: string; mode?: string }
+export const REVIEWER_WORD = '"reviewer": { "model": "<provider>/<model>", "effort": "<effort>", "mode": "<mode>" }';
+/** The config's word, or none when it names no model that way: a start of a reviewer says so then. */
+export function reviewerOf(raw: unknown): { reviewer?: ReviewerWord } {
+  const at = (k: string): string => { const v: unknown = raw !== null && typeof raw === "object" ? Reflect.get(raw, k) : undefined; return typeof v === "string" ? v : ""; };
+  const [model, effort, mode] = ["model", "effort", "mode"].map(at) as [string, string, string];
+  return /^[^/\s]+\/\S+$/.test(model) ? { reviewer: { model, ...(effort === "" ? {} : { effort }), ...(mode === "" ? {} : { mode }) } } : {};
+}
+
 /** The modes a lead may give its doer when the config names none (doerModes). */
 export const DOER_MODES: readonly string[] = ["auto", "acceptEdits", "auto-review"];
 
