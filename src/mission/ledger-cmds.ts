@@ -10,9 +10,8 @@ import { caller, cfg, host, names } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
 import { landed } from "./landed.ts";
-import { memoryText } from "./memory.ts";
 import { text } from "./text.ts";
-import type { CheckRun, FarLeadInfo } from "./types.ts";
+import type { CheckRun, FarLeadInfo, Line } from "./types.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
 import { shownOf } from "../../shared/names.ts";
 import { gate } from "./who.ts";
@@ -516,9 +515,9 @@ export const homeOf = operation({
 export const roadLines = operation({
   label: "ledger.road",
   depends: { cfg, accountWait, crewOut, host: host.required, text, lfile, readLedger, legs, lstate, homeOf, proven, humanWord, names },
-  run: (d, { input, clock }: Operation.Ctx<{ m: Mission; all: boolean }>): string[] => {
+  run: (d, { input, clock }: Operation.Ctx<{ m: Mission; all: boolean; lines?: Line[] }>): string[] => {
     const t = d.text, { m, all } = input;
-    const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) }), every = d.legs.run({ input: lines }), R = every.filter((l) => l.state !== "cut");
+    const lines = input.lines ?? d.readLedger.run({ input: d.lfile.run({ input: m }) }), every = d.legs.run({ input: lines }), R = every.filter((l) => l.state !== "cut");
     if (every.length === 0) return [`no road for ${m.p}/${m.s} yet. Write it, from the start to the end: mission leg ${m.p}/${m.s} <leg> done|now|next|ask "<what>"`];
     const st = d.lstate.run({ input: lines }), O = st.filter((x) => x.open), cur = R.find((l) => l.state === "now")?.leg ?? "";
     const homes = new Map(O.map((x) => [x.stream, d.homeOf.run({ input: { x, R, cur } })]));
@@ -610,20 +609,6 @@ export const roadLines = operation({
     const lost = O.filter((x) => homes.get(x.stream) === "").map((x) => x.stream);
     if (lost.length > 0) out.push("", `open, on no leg: ${lost.join(", ")}`);
     return out;
-  },
-});
-
-/** road <project/slug> [--all] [--memory]. --memory (the lead's yes 12-22 16:0x): the recall of the mission alone
- *  (src/mission/memory.ts), --all with it: every note, no budget; plain road as it was. */
-export const cmdRoad = operation({
-  label: "cmd.road",
-  depends: { host: host.required, split, roadLines, lfile, readLedger, memoryText },
-  run: (d, { input: a, clock }: Operation.Ctx<string[]>): void => {
-    const m = d.split.run({ input: a[0] });
-    const out = a.slice(1).includes("--memory")
-      ? d.memoryText.run({ input: { key: `${m.p}/${m.s}`, lines: d.readLedger.run({ input: d.lfile.run({ input: m }) }), now: clock.currentTimeMillis(), all: a.slice(1).includes("--all") } })
-      : d.roadLines.run({ input: { m, all: a[1] === "--all" } });
-    for (const l of out) d.host.get().out(l + "\n");
   },
 });
 

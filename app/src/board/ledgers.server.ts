@@ -1,6 +1,7 @@
 import { watch } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
+import { cardPath, PIN_CARD, pinsOf, standing } from "@repo/shared/pins.ts";
 import { transition } from "@repo/shared/review.ts";
 import { accountWait } from "@repo/src/mission/account-wait.ts";
 import { host } from "@repo/src/mission/deps.ts";
@@ -13,6 +14,7 @@ import { z } from "zod/mini";
 
 import {
   boardApi,
+  type ChatPins,
   landedMax,
   leg,
   type Leg,
@@ -20,10 +22,14 @@ import {
   legStates,
   type Mission,
   missions,
+  type Pin,
+  pins,
+  pinsApi,
 } from "./contract";
 
 // The ledgers, read through the mission tools of the repo (`../src/mission`): the same reader and
-// the same road as the command line. One write: the human's answer to an ask, as `mission note`.
+// the same road as the command line. Two writes: the human's answer to an ask, as `mission note`, and a pin the human
+// takes off, as `mission unpin`.
 
 /** The folder of the ledgers: one folder per project, one `<slug>.jsonl` per mission. */
 const ledgerDir = tag<string>({ label: "ledgers.dir" });
@@ -271,7 +277,10 @@ export const missionOf = operation({
     const now = road.find((l) => l.state === "now")?.leg;
     const said = lines
       .filter(
-        (l) => l.by !== "mission" && (l.leg === now || String(l.stream).split(".")[0] === now),
+        (l) =>
+          l.by !== "mission" &&
+          l.kind !== "pin" &&
+          (l.leg === now || String(l.stream).split(".")[0] === now),
       )
       .map((l) => d.text.txt(l.text))
       .findLast((t) => t !== "");
@@ -484,11 +493,72 @@ export const answerOf = operation({
   },
 });
 
+/** A line of a pin in a ledger. Most ledgers have none: their lines are not parsed for it. */
+const hasPin = /"kind":\s*"pin"/;
+
+/** The text of a pin's card, from its file beside the ledger; null when it is gone, too big, or no card file at all. */
+const cardOf = operation({
+  label: "ledgers.card",
+  input: z.object({ file: z.string(), card: z.string() }),
+  depends: { host: host.required },
+  run: ({ host }, { input }) => {
+    const path = cardPath(input.file, input.card);
+    return path === null || host.get().size(path) > PIN_CARD ? null : host.get().read(path);
+  },
+});
+
+/** The pins that stand in one chat, the newest first, as the mission command reads them (shared/pins.ts). */
+export const pinsIn = operation({
+  label: "ledgers.pins",
+  input: z.string(),
+  depends: { host: host.required, boardLines, cardOf },
+  run: ({ host, boardLines, cardOf }, { input: file }): Pin[] => {
+    if (!hasPin.test(host.get().read(file) ?? "")) return [];
+
+    return standing(pinsOf(boardLines.run({ input: file }))).map(({ off: _, card, ...one }) => {
+      if (card === "") return { ...one, card };
+      const text = cardOf.run({ input: { file, card } });
+      return text === null ? { ...one, card: "", gone: true } : { ...one, card: text };
+    });
+  },
+});
+
+/**
+ * The human takes a pin off: the same line as `mission unpin`, by human. The pin goes as they saw it (`at`): one an agent
+ * changed since stays, as they have not read it. One that is off already, or is not there, is off: nothing is written.
+ */
+export const unpinOf = operation({
+  label: "ledgers.unpin",
+  input: pinsApi["pin.off"].input,
+  depends: { dir: ledgerDir, host: host.required, pinsIn, append, text },
+  run: async (d, { input, clock }) => {
+    const file = `${d.dir}/${input.project}/${input.slug}.jsonl`;
+    if (!d.host.get().exists(file)) return { kind: "off" } as const;
+
+    // the lock `mission pin` takes: the pin read here is the one the line takes off
+    const free = await d.host.get().flock(`${file}.road.lock`, 20);
+    if (free === "busy") return { kind: "refused", why: "the ledger is busy. Try again." } as const;
+
+    try {
+      const pin = d.pinsIn.run({ input: file }).find((one) => one.pin === input.pin);
+      if (!pin) return { kind: "off" } as const;
+      if (pin.at !== input.at) return { kind: "changed" } as const;
+
+      const t = d.text.iso(clock.currentTimeMillis());
+      const line: Line = { t, by: "human", kind: "unpin", pin: input.pin, who: "human" };
+      d.append.run({ input: { file, line } });
+      return { kind: "off" } as const;
+    } finally {
+      await free();
+    }
+  },
+});
+
 /** A lead writes lines in bursts: a ledger is read again this long after its last change. */
 const settle = 150;
 
 /**
- * Keeps the live board's `missions` as the ledgers are: all of them once the server starts, then
+ * Keeps the live board's `missions` and `pins` as the ledgers are: all of them once the server starts, then
  * each ledger a moment after it changes. A folder that comes or goes reads them all again.
  */
 export const follow = resource({
@@ -498,9 +568,11 @@ export const follow = resource({
     host: host.required,
     readBoard,
     missionOf,
+    pinsIn,
     missions: missions.controller,
+    pins: pins.controller,
   },
-  factory: ({ dir, host, readBoard, missions, missionOf }, { defer, closing }) => {
+  factory: ({ dir, host, readBoard, missions, missionOf, pinsIn, pins }, { defer, closing }) => {
     const waiting = new Map<string, ReturnType<typeof setTimeout>>();
     const self = {
       /** Setting an identical row would make every tab request the whole board again. */
@@ -508,9 +580,22 @@ export const follow = resource({
         const before = missions.of({ project: one.project, slug: one.slug }).get();
         if (!isDeepStrictEqual(before, one)) missions.set(one);
       },
+      /** The pins of one chat; with none, it has no member. */
+      pin: (project: string, slug: string) => {
+        const now = pinsIn.run({ input: `${dir}/${project}/${slug}.jsonl` });
+        const before = pins.of({ project, slug }).get();
+        if (now.length === 0) {
+          if (before) pins.delete({ project, slug });
+          return;
+        }
+
+        const one: ChatPins = { project, slug, pins: now };
+        if (!isDeepStrictEqual(before, one)) pins.set(one);
+      },
       /** Every mission of the folder; one that left it leaves the board. */
       all: () => {
-        const found = readBoard.run({ input: {} }).projects.flatMap((p) => p.missions);
+        const projects = readBoard.run({ input: {} }).projects;
+        const found = projects.flatMap((p) => p.missions);
         const kept = new Set(found.map((m) => `${m.project}/${m.slug}`));
 
         for (const gone of missions.get()) {
@@ -519,9 +604,20 @@ export const follow = resource({
           }
         }
         for (const one of found) self.put(one);
+
+        // each chat with a ledger, a Project chat too; and one whose ledger went
+        const chats = [
+          ...found,
+          ...projects.map((one) => ({ project: one.name, slug: "reporter" })),
+          ...pins.get(),
+        ];
+        for (const { project, slug } of chats) self.pin(project, slug);
       },
-      /** One ledger, or its mission gone with its file. */
+      /** One ledger, or its mission gone with its file. The reporter's holds pins, and no mission. */
       one: (project: string, slug: string) => {
+        self.pin(project, slug);
+        if (slug === "reporter") return;
+
         const there = host.get().list(`${dir}/${project}`)?.includes(`${slug}.jsonl`) ?? false;
         if (!there) return missions.delete({ project, slug });
 
@@ -530,14 +626,14 @@ export const follow = resource({
         );
       },
       /**
-       * Whether a change can change the board. A ledger's (it has a slug) can, but not the reporter's. The folder also
+       * Whether a change can change the board. A ledger's (it has a slug) can. The folder also
        * holds agent profiles, evidence and state files, and those change all the time: a read of every ledger for each
        * kept the server busy. The board (readBoard) reads the project folders, their ledgers and the account waits, so
        * of the rest only a folder that comes, a project that goes and the waits count. No name can be any of them:
        * Bun gives undefined, not null, for a change of the ledger folder itself.
        */
       counts: (name: string | null | undefined, slug: string) => {
-        if (slug !== "") return slug !== "reporter";
+        if (slug !== "") return true;
         if (name === null || name === undefined || name === ".account-waits.json") return true;
         if (name.includes("/") || name.startsWith("_")) return false;
         return (
@@ -587,7 +683,7 @@ export const follow = resource({
 export const ledgers = capsule({
   label: "ledgers",
   config: { dir: ledgerDir.required, host: host.required },
-  exports: { read: readBoard, detail: detailOf, answer: answerOf, follow },
+  exports: { read: readBoard, detail: detailOf, answer: answerOf, unpin: unpinOf, follow },
   hooks: {
     async start({ next, load }) {
       const done = await next();

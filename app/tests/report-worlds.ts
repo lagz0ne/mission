@@ -152,6 +152,92 @@ const team: World["ledgers"] = {
   ],
 };
 
+/** An agent's id from one sign. */
+const idOf = (sign: string) =>
+  `${sign.repeat(8)}-${sign.repeat(4)}-4${sign.repeat(3)}-8${sign.repeat(3)}-${sign.repeat(12)}`;
+
+/** A doer's place, as Mission writes it. */
+const place = (sign: string, serverId = "", branch = "", state = "live") => ({
+  ...{ request: "r" + sign, agentId: idOf(sign), state, serverId, workspaceId: "w", dir: "/w" },
+  ...{ branch, reason: "", how: "start", by: "lead", at: "2026-12-25T04:00:00.000Z" },
+});
+
+/** An agent with no place, as the controller saw it. */
+const stray = (id: string, host = "", more: object = {}) => ({
+  ...{ id, host, state: "running", title: "", by: idOf("a"), told: true },
+  ...more,
+});
+
+/** What the controller saw last: `hosta` answers, `hostb` does not. */
+const seen = (at: string, more: object) => ({
+  ...{ at, hosts: { "srv-a": "hosta", "srv-b": "hostb" }, lost: ["srv-b"] },
+  ...{ doers: [], strays: [], chats: [], note: null },
+  ...more,
+});
+
+const crewDoers = [
+  { id: idOf("b"), host: "", state: "running" },
+  { id: idOf("c"), host: "srv-a", state: "closed" },
+];
+
+/**
+ * A road with every line on the mission's agents: more than one doer, agents with no place, the commands for them, the
+ * human's chats, an old look. This branch's command does not print them yet (branch crew-see does): once it does, the
+ * drift test reads its own words here, beside the sample of tests/browser/crew-road.ts.
+ */
+export const crews: { name: string; world: World; argv: string[] }[] = [
+  {
+    name: "three doers, two agents with no place, a chat for the human, seen a while ago",
+    world: {
+      ledgers: { "acme/site": plain },
+      crews: {
+        "acme/site": {
+          places: [
+            place("b"),
+            place("c", "srv-a", "site-d2"),
+            place("f", "srv-b", "site-d3"),
+            place("e", "", "", "making"),
+          ],
+          seen: seen("2026-12-25T04:50:00.000Z", {
+            doers: crewDoers,
+            strays: [
+              stray(idOf("d"), "srv-a", {
+                title: "builder tests, the second · half",
+                by: idOf("c"),
+              }),
+              stray(idOf("9"), "srv-b", { end: { by: "human", why: "done", at: "" } }),
+            ],
+            chats: [
+              { id: idOf("7"), host: "" },
+              { id: idOf("8"), host: "srv-a" },
+            ],
+          }),
+        },
+      },
+      waits: { "acme/site": Date.parse("2026-12-25T11:30:00Z") },
+    },
+    argv: ["road", "acme/site"],
+  },
+  {
+    name: "one doer, more agents with no place than the command lists",
+    world: {
+      ledgers: { "acme/site": plain },
+      crews: {
+        "acme/site": {
+          places: [place("b")],
+          seen: seen("2026-12-25T04:59:00.000Z", {
+            doers: crewDoers.slice(0, 1),
+            strays: Array.from({ length: 12 }, (_, at) =>
+              stray("abcdef" + "ghijklmnopqr".charAt(at)),
+            ),
+          }),
+        },
+      },
+    },
+    argv: ["road", "acme/site"],
+  },
+];
+
 /** Each report a chat can hold: a name, the world, and the command. */
 export const reports: { name: string; world: World; argv: string[] }[] = [
   {

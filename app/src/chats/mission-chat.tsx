@@ -1,6 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
 import { data, operation } from "@tinkered/core";
-import { useController, useData, useResource, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import {
   ChevronLeft,
@@ -21,12 +21,13 @@ import { Answer, AnsweredMark, AskLeg, type AskOf } from "@/board/answer-box";
 import { answerSays, unsent } from "@/board/answered";
 import { AskText } from "@/board/ask-view";
 import type { Leg } from "@/board/contract";
-import { AdminFailed, NewMission } from "@/board/life";
 import { FirstDoer } from "@/board/first-doer-bar";
+import { AdminFailed, NewMission } from "@/board/life";
 import { asksOf, waitsOf } from "@/board/list";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
 import { making } from "@/board/new-draft";
 import { type Group, groupsOf, groupWaits, permissionWaits } from "@/board/order";
+import { pinsShown, type PinShown } from "@/board/pins";
 import { LegIcon } from "@/board/road";
 import { chatChip } from "@/components/chat-chip";
 import { numberBox } from "@/components/number-box";
@@ -66,6 +67,7 @@ import { Bar } from "./bar";
 import { BriefMore, HowItRuns } from "./brief-more";
 import { MenuGroups } from "./menu-groups";
 import { doerShown, plainLine, showDoer } from "./pair";
+import { PinChip, PinOpen, PinPanel, PinUndo, panelShown, ShutPanel, showPanel } from "./pin-bar";
 import { PlaceFrame, PlaceMenu } from "./place-panes";
 import { openReporter, ProjectChat } from "./project-chat";
 import { Splitter } from "./splitter";
@@ -388,10 +390,11 @@ function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }
   );
 }
 
-/** One question open at a time. The lead and main doer have separate panel ids. */
-const openQuestion = data({ label: "chat.openQuestion", initial: "" });
-
-/** The controls scroll together. The answer stays the width of the chat, outside that scroll. */
+/**
+ * The controls scroll together. The answer stays the width of the chat, outside that scroll. One panel open at a time, a
+ * question's or the pins' (pin-bar.tsx); the lead's chat and the main doer's have ids of their own. A pin about a leg
+ * that asks shows in its question, not as a pin of its own.
+ */
 function AskBar({
   project,
   slug,
@@ -405,12 +408,15 @@ function AskBar({
   const open = useData(unsent);
   const asks = mission ? asksIn(mission, open) : [];
   const prefix = useId();
-  const active = useData(openQuestion);
+  const { pins } = useData(pinsShown({ project, slug }));
+  const active = useData(panelShown({ lead }));
   const panels = asks.map(({ leg, since, answered, text }) => ({
     ask: { project, slug, leg, since, answered },
     id: prefix + encodeURIComponent(JSON.stringify([project, slug, leg])),
     text,
+    pins: pins.filter((one) => one.leg === leg),
   }));
+  const loose = pins.filter((one) => !asks.some(({ leg }) => leg === one.leg));
 
   return (
     <div
@@ -419,6 +425,8 @@ function AskBar({
     >
       <FirstDoer project={project} slug={slug} />
       <Working {...work} start={start}>
+        <PinChip project={project} slug={slug} pins={loose} panel={`${prefix}pins`} lead={lead} />
+        <PinUndo project={project} slug={slug} />
         {panels.length ? (
           <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1">
             {panels.map(({ ask, id }) => (
@@ -427,6 +435,7 @@ function AskBar({
                 ask={ask}
                 id={id}
                 expanded={id === active}
+                lead={lead}
                 quiet={!!mission?.retired}
               />
             ))}
@@ -435,7 +444,8 @@ function AskBar({
         {children}
       </Working>
       <div className="mx-auto max-w-[30rem] md:max-w-3xl">
-        {panels.map(({ ask, id, text }) => (
+        <PinPanel project={project} slug={slug} pins={loose} panel={`${prefix}pins`} lead={lead} />
+        {panels.map(({ ask, id, text, pins }) => (
           <div
             key={id}
             id={id}
@@ -443,7 +453,14 @@ function AskBar({
             hidden={id !== active}
             className="flex max-h-[50dvh] flex-col gap-2.5 overflow-y-auto px-6 pt-1 pb-3 max-sm:px-3"
           >
-            <AskText text={text} small />
+            <AskPins
+              open={id === active}
+              pins={pins}
+              text={text}
+              project={project}
+              slug={slug}
+              lead={lead}
+            />
             <Answer ask={ask} agent={lead} />
           </div>
         ))}
@@ -452,13 +469,35 @@ function AskBar({
   );
 }
 
+/** An ask's words; with a pin about its leg that has a card, that card says them. Under it, how to take the pin off. */
+function AskPins(
+  props: Key & { open: boolean; pins: readonly PinShown[]; text: string; lead: string },
+) {
+  const { open, pins, text, ...at } = props;
+  return (
+    <>
+      {pins.some((one) => one.card !== "") ? null : <AskText text={text} small />}
+      {open && pins.length > 0 ? <ShutPanel lead={at.lead} /> : null}
+      {open
+        ? pins.map((pin) => <PinOpen key={pin.pin} {...at} pin={pin} line={pin.card !== ""} />)
+        : null}
+    </>
+  );
+}
+
 /** The leg stays available to answer again after its first answer. quiet: the mission is retired, no ask waits on you. */
-function AskLine(props: { ask: AskOf; id: string; expanded: boolean; quiet: boolean }) {
-  const { ask, id, expanded, quiet } = props;
+function AskLine(props: {
+  ask: AskOf;
+  id: string;
+  expanded: boolean;
+  lead: string;
+  quiet: boolean;
+}) {
+  const { ask, id, expanded, lead, quiet } = props;
 
   const says = useResource(answerSays);
   const done = says.shown(ask, useData(unsent));
-  const panel = useController(openQuestion);
+  const show = useRun(showPanel);
   const waits = quiet ? " waits for its next lead · " : " waits on you · ";
   return (
     <li data-ask={ask.leg}>
@@ -466,7 +505,7 @@ function AskLine(props: { ask: AskOf; id: string; expanded: boolean; quiet: bool
         type="button"
         aria-expanded={expanded}
         aria-controls={id}
-        onClick={() => panel.set(expanded ? "" : id)}
+        onClick={() => show.run({ input: { id: expanded ? "" : id, lead } })}
         className={cn(chatChip, "group/ask text-muted-foreground aria-expanded:bg-muted")}
       >
         <AskLeg name={ask.leg} done={done} quiet={quiet} className="gap-1" icon="size-3.5" />

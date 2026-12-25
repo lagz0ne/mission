@@ -129,6 +129,8 @@ human is counted, not hidden; the reviewer's default comes from the config; only
 a time limit). No other command and no other output changes by it. adopt, close and the lines are slice crew-see; the reviewer and the
 verdict are crew-review.
 
+The human's yes to the names `mission pin` and `mission unpin` (12-25 15:43 UTC, Project chat): "looks right, but I can also unpin myself, right?". They can: with the same command in a terminal, and with Unpin in the app.
+
 Slice crew-see (12-25, not installed; docs/research/mediator-2/crew.md "An agent with no place" has the rules and what it cannot see). The
 controller looks each minute for agents that work for a mission and hold no place, on every linked host. New output: `mission status` and
 `mission road` get lines `doers N of 5: …`, `not registered: …`, one with the two commands, `chats for the human: …` and one when the
@@ -164,7 +166,7 @@ install of `087b5c89` so dropped two accounts that the app had added in the runn
   and carried once: retired here, stays away. Only there and never carried: new, comes.
 - Both have it: the side that changed a part since the last carry has the word, part by part (a pause here and a new login there both
   hold). Both changed the same part: this home's stays, because the human set it in Mission's app and the running agents use it.
-- A start while the daemon runs writes nothing of the config in the home, no plugin settings either; only `.accounts-said`, the hash of a
+- A start while the daemon runs writes nothing of the config in the home, no plugin settings and no plugin either; only `.accounts-said`, the hash of a
   line it said, so that it says it once. The daemon writes config.json itself at each change
   of a setting and reads a carry only when it starts, so nobody needs the write; a reload would have taken accounts from running agents.
   The next start with the daemon down carries. The line "its config changed since it started" also says that a carry waits.
@@ -188,7 +190,7 @@ later added again on the live side under the same name stays away (add it in Acc
 under the same name between two starts reads as changed.
 
 What a carry still takes from the live config, so that a change made in this home is lost at the next start: agentProfiles (the
-defaults the app keeps for each account), terminalProfiles, plugins and pluginsEnabled, the plugins' settings, metadataGeneration,
+defaults the app keeps for each account), terminalProfiles, plugins and pluginsEnabled (not the plugins' settings: next part), metadataGeneration,
 appendSystemPrompt, the tools, usage and git settings, relay, mcpServer, cors, autoArchiveAfterMerge, resume and idle cleanup, app,
 dictation and voice. None takes a login from a running agent. Mission's own parts (OWN in cmds/daemon.ts) stay.
 
@@ -198,6 +200,34 @@ already (an account added in the app). No restart is needed for those. A carry t
 `.carried-accounts`, with a live change before the next one, keeps the middle login for good. Two starts at the same moment write the same
 files, but the second may still replace config.json after the first one's daemon is up. A pid that another process got in the same boot
 reads as a running daemon. An account retired here that the live `agents.metadataGeneration` names stays named there.
+
+## The plugins' settings and folders at a daemon start (12-25, leg keep-plugins; not installed)
+
+Each `mission daemon start` with the daemon down put the live home's `plugin-settings` over the ones of Mission's home, and removed them when
+the live home had none. A setting made in the app on Mission's daemon went that way (found by mission/app: genui's extra folders, empty
+pictures). Now, file by file:
+
+- None here: the live one comes, as a file (never a link). One here that no start copied, or that was changed here since: it stays, whatever
+  the live home has. One here that is still what a start copied: a live change of it comes. The live home has none: nothing here changes.
+- `.carried-plugin-settings` (0600) keeps, for each file a start copied, a salted hash of it, no value. It is written before the files, with the
+  hash before and after, so a start that is cut between them still knows its own copies. A file that is seen changed here leaves the record,
+  and is this home's from then on.
+- The first start of this version knows no copies: all that is here stays, also what an older start copied, and a live change of those files
+  does not come any more. To take the live one: with the daemon stopped, remove the file here, then start.
+- The live config is gone: the files that a start copied and nobody changed go; with no record none goes.
+- A plugin whose new version rewrites its settings (Paseo's migrate) changed them here: they stay this home's.
+- An older version's start still puts the live settings over all of them. Before a way back, copy `plugin-settings` away.
+
+The folder a plugin runs from: an install by the live Paseo is in `<live home>/plugins/<id>/<uuid>`, and its next update of that plugin removes
+the folder (Paseo 0.22.3, plugins/index.js updateSource, managed-source.js removeVersion; shown with that code in made-up homes). Mission's
+config named that folder, so its daemon lost the plugin at the next load. Now a start copies the folder to `carried-plugins/<id>/<uuid>` in
+Mission's home, once for each install, and the config names the copy; a new install there comes with the next start with the daemon down, and
+the copy before goes. A disabled plugin is copied too, so that it can be turned on. A path outside such a folder stays as it is. A copy that
+fails does not stop the start: the plugin runs from the live home as before, and a line says so. Until the first start of this version the
+path is the old one. An older version's start names the live folder again; it leaves the copies.
+
+A linked host: a start there touches no plugin setting and no plugin path (its home machine writes them), and forgets what was copied before
+the machine was one. A path that points into another Paseo's home on that machine stays such a path.
 
 ## A slow link is not a host that is down (12-25, leg host-open; not installed)
 

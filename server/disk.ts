@@ -3,7 +3,7 @@ import { launchStore } from "./core/launch-store.ts";
 // The host of the mission tools on this machine: the disk, processes and the terminal. The bin gives it to the app
 // (cmds/mission.ts), and so does the plugin for the commands it runs on the app (server/send-app.ts).
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 
@@ -23,6 +23,20 @@ export const disk = resource({
       try { return readFileSync(p, "utf8"); }
       catch (e) { if (strict && !(e instanceof Error && "code" in e && e.code === "ENOENT")) throw e; return null; }
     },
+    readUpTo: (p, max) => {
+      const input = p === "/dev/stdin", buf = Buffer.alloc(max + 1);
+      let fd = -1, n = 0;
+      try {
+        // O_NONBLOCK: the open of a named pipe with no writer would wait
+        fd = openSync(p, constants.O_RDONLY | (input ? 0 : constants.O_NONBLOCK));
+        const s = fstatSync(fd);
+        if (!input && !s.isFile()) return null;
+        for (let got = -1; got !== 0 && n < buf.length; n += got) got = readSync(fd, buf, n, buf.length - n, null);
+        const end = Math.min(n, max);
+        return { text: buf.toString("utf8", 0, end), bytes: s.isFile() ? Math.max(s.size, end) : end, more: n > max };
+      } catch { return null; } finally { if (fd !== -1) closeSync(fd); }
+    },
+    unlink: (p) => { try { unlinkSync(p); } catch { /* none there */ } },
     size: (p) => { try { return statSync(p).size; } catch { return -1; } },
     mtime: (p) => { try { return statSync(p).mtimeMs; } catch { return null; } },
     exists: (p) => existsSync(p),

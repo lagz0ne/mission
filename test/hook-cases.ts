@@ -11,34 +11,34 @@ export interface HookCase {
   stdin: string;
 }
 
-const ROAD = "mission road\n· road · 12-01 04:00 UTC\n  a leg\n";
+const road = (a: { labels: Record<string, string> }): string => `mission road\n${a.labels.project}/${a.labels.mission} · road · 12-01 04:00 UTC\n  a leg\n  ◎  end    Done when\n`;
 /** What the hold of the goal loop says (the human, 12-21; loopHold in server/core/hooks.ts), word for word: the tests
  *  of the hold and of the hooks both expect this text. key: <project>/<slug>; legs: the ready legs as it names them. */
 export const holdSays = (key: string, legs: string): string => `Go on. Ready on your road: ${legs}. No doer of ${key} runs. Review returned work or assign the next build to a registered Mission doer. If no doer is available or dispatch fails, record the blocker and ask for access. Never implement it yourself or substitute a session subagent. `
-  + "A turn ends only when nothing can move: a leg is ask (WAITING: human - <question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). "
+  + "A turn ends only when nothing can move: a leg is ask (WAITING: human - <the pin of the question, or its ask leg when no pin stands, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). "
   + `A leg that waits on another leg: mission leg ${key} <leg> next "<what>" --waits <leg>.`;
 export function hookCases(fx: Fx): HookCase[] {
   const A = agents(fx), out: HookCase[] = [];
   const stop = (name: string, agent: string | undefined, last: string, more: Record<string, unknown> = {}) => out.push({ name: "stop: " + name, hook: "stop", agent, stdin: JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: last, ...more }) });
-  stop("a report with its road, to the human", A.l0.id, ROAD + "news\nWAITING: human - which one? my pick: A");
+  stop("a report with its road, to the human", A.l0.id, road(A.l0) + "news\nWAITING: human - which one? my pick: A");
   stop("a report with no road", A.l0.id, "All is done.\n\nWAITING: human - which one? my pick: A");
   // the third mission of alpha has two legs that wait on the human
-  stop("jobs, while legs wait on the human", A.l2.id, ROAD + "WAITING: jobs - the build runs");
+  stop("jobs, while legs wait on the human", A.l2.id, road(A.l2) + "WAITING: jobs - the build runs");
   stop("jobs and no road, while legs wait on the human", A.l2.id, "WAITING: jobs - the build runs");
-  stop("to the human, while legs wait on the human", A.l2.id, ROAD + "WAITING: human - which one?");
-  stop("jobs, with a road and no leg that waits", A.l0.id, ROAD + "WAITING: jobs - the build runs");
-  stop("jobs, with a road", A.lb.id, ROAD + "WAITING: jobs - the build runs");
+  stop("to the human, while legs wait on the human", A.l2.id, road(A.l2) + "WAITING: human - which one?");
+  stop("jobs, with a road and no leg that waits", A.l0.id, road(A.l0) + "WAITING: jobs - the build runs");
+  stop("jobs, with a road", A.lb.id, road(A.lb) + "WAITING: jobs - the build runs");
   stop("a turn that is no report", A.l0.id, "I fixed the test. Next I run the build.");
   stop("WAITING in the middle is no report", A.l0.id, "WAITING: human - a question\nand more text after it");
   stop("signs before WAITING, small letters, empty lines after it", A.l0.id, "the news\n**waiting: Human** - which one?\n\n  \n");
-  stop("the old word workers", A.l2.id, ROAD + "> WAITING: workers - two run");
+  stop("the old word workers", A.l2.id, road(A.l2) + "> WAITING: workers - two run");
   stop("a turn that was sent back once already", A.l0.id, "WAITING: human - again", { stop_hook_active: true });
   stop("a helper inside the session", A.l0.id, "WAITING: human - a helper", { agent_id: "helper-1" });
   stop("a reporter with its board", A.rep.id, "· board ·\nWAITING: human - 2 cards");
   stop("a reporter with no board", A.rep.id, "2 cards wait.\nWAITING: human - 2 cards");
   stop("a reporter that waits on jobs", A.rep.id, "· board ·\nWAITING: jobs - the leads work");
   stop("a lead of a mission with no ledger", A.bg.id, "WAITING: human - where to start?");
-  stop("a lead of a mission with no ledger, with a road in the text", A.bg.id, ROAD + "WAITING: human - where to start?");
+  stop("a lead of a mission with no ledger, with a road in the text", A.bg.id, road(A.bg) + "WAITING: human - where to start?");
   stop("a chat that is no lead", A.chat.id, "WAITING: human - a chat");
   stop("an agent with two records", TWIN, "WAITING: human - a twin");
   stop("an agent Paseo does not know", "99999999-0000-4000-8000-000000000000", "WAITING: human - nobody");

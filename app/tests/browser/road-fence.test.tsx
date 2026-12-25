@@ -3,10 +3,12 @@ import { createScope } from "@tinkered/core";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 
 import { Markdown } from "@/components/markdown";
+
+import { crewRoads } from "./crew-road";
 
 import "@/style.css";
 
@@ -56,6 +58,47 @@ const draw = async (text: string) => {
     },
   };
 };
+
+test("a road says its mission's agents: the doers counted, the ones not registered marked, each command whole to copy", async () => {
+  const { host, close } = await draw(`${fence}\n${crewRoads[0]}\n${fence}`);
+  const crew = host.querySelector("[data-crew]") ?? expect.fail("no agents");
+  const all = (selector: string) => [...crew.querySelectorAll<HTMLElement>(selector)];
+
+  for (const width of [390, 1280]) {
+    await page.viewport(width, 844);
+    expect(all("[data-doers]").map((one) => one.textContent)).toEqual(["4 of 5"]);
+    expect(all("[data-hand]").map((one) => one.textContent)).toEqual([
+      "bbbbbbbrunning, home",
+      "cccccccat rest, hosta on site-d2",
+      "fffffffhost hostb lost, on site-d3",
+      "eeeeeeestarting, home",
+      'dddddddrunning, hosta, "builder tests, the second · half", made by ccccccc',
+      "9999999host hostb lost, made by aaaaaaa, to be closed when its host answers",
+    ]);
+    expect(all("[data-stray]").length).toBe(2);
+
+    // all of it is in the fence, no word cut
+    for (const one of all("[data-hand] span, code, button")) {
+      expect(one.scrollWidth - one.offsetWidth).toBeLessThanOrEqual(0);
+      expect(one.getBoundingClientRect().right).toBeLessThanOrEqual(
+        crew.getBoundingClientRect().right,
+      );
+    }
+  }
+
+  // a command goes to the clipboard as it is run, without the word before it
+  const copied: string[] = [];
+  vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => {
+    copied.push(text);
+  });
+  for (const one of all("button")) await act(async () => one.click());
+  vi.restoreAllMocks();
+  expect(copied).toEqual([
+    'mission doer adopt acme/site "<why>" --id ddddddd',
+    'mission doer close acme/site "<why>" --id ddddddd',
+  ]);
+  await close();
+});
 
 test("a mission road fence draws as Mission's road: the key and when, the bar, a line a leg with its state; no legend", async () => {
   const { host, close } = await draw(
@@ -208,7 +251,8 @@ const drawLong = async (width: number) => {
   return {
     host,
     close,
-    at: (selector: string) => host.querySelector(`figure[data-road-fence] ${selector}`)?.textContent,
+    at: (selector: string) =>
+      host.querySelector(`figure[data-road-fence] ${selector}`)?.textContent,
   };
 };
 
@@ -225,9 +269,7 @@ test("a long run counts the round it is on, and says what is now and what waits"
   expect(bar?.getAttribute("aria-valuenow")).toBe("1");
   expect(bar?.getAttribute("aria-valuemax")).toBe("3");
   expect(at("[data-round]")).toBe("tx-root");
-  expect(at("[data-tally]")).toBe(
-    "0 proven by a run · now: tx-root · waits on you: ask-top-bar",
-  );
+  expect(at("[data-tally]")).toBe("0 proven by a run · now: tx-root · waits on you: ask-top-bar");
   await close();
 });
 
@@ -253,27 +295,30 @@ test("the lines around the legs show: accounts that are out, streams on no leg; 
   await close();
 });
 
-test.each([390, 1280])("a long name shows whole, and the texts stand in one column: %i", async (width) => {
-  const { host, close } = await drawLong(width);
-  const names = [...host.querySelectorAll<HTMLElement>("[data-fence-leg] [title]")].filter((one) =>
-    one.classList.contains("font-mono"),
-  );
-  expect(names.map((one) => one.textContent)).toContain("tx-root-write-path");
-  expect(names.filter((one) => one.scrollWidth > one.clientWidth)).toEqual([]);
+test.each([390, 1280])(
+  "a long name shows whole, and the texts stand in one column: %i",
+  async (width) => {
+    const { host, close } = await drawLong(width);
+    const names = [...host.querySelectorAll<HTMLElement>("[data-fence-leg] [title]")].filter(
+      (one) => one.classList.contains("font-mono"),
+    );
+    expect(names.map((one) => one.textContent)).toContain("tx-root-write-path");
+    expect(names.filter((one) => one.scrollWidth > one.clientWidth)).toEqual([]);
 
-  const lefts = (selector: string) => [
-    ...new Set(
-      [...host.querySelectorAll(selector + " > div [data-said]")].map((one) =>
-        Math.round(one.getBoundingClientRect().left),
+    const lefts = (selector: string) => [
+      ...new Set(
+        [...host.querySelectorAll(selector + " > div [data-said]")].map((one) =>
+          Math.round(one.getBoundingClientRect().left),
+        ),
       ),
-    ),
-  ];
-  // on a phone a name has its own line, so a branch's texts stand 20px in, as its names do
-  const [text = 0] = lefts("[role='list'] > [data-fence-leg]");
-  expect(lefts("[role='list'] > [data-fence-leg]")).toEqual([text]);
-  expect(lefts("[data-branch] > [data-fence-leg]")).toEqual([width < 640 ? text + 20 : text]);
-  await close();
-});
+    ];
+    // on a phone a name has its own line, so a branch's texts stand 20px in, as its names do
+    const [text = 0] = lefts("[role='list'] > [data-fence-leg]");
+    expect(lefts("[role='list'] > [data-fence-leg]")).toEqual([text]);
+    expect(lefts("[data-branch] > [data-fence-leg]")).toEqual([width < 640 ? text + 20 : text]);
+    await close();
+  },
+);
 
 test("any other fence stays code: a plain one, one with a language, one that only looks like a road", async () => {
   const { host, close } = await draw(

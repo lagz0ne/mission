@@ -30,7 +30,7 @@ import { oldChats, reloadChats } from "@/paseo/account-reload.server";
 import { accountRetire } from "@/paseo/account-retire.server";
 import { tokenSave } from "@/paseo/account-token.server";
 import { accountChange } from "@/paseo/accounts.server";
-import { attachment } from "@/paseo/attachment.server";
+import { attachment, attachmentPicture } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
@@ -123,6 +123,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     services: [
       board.api,
       board.live,
+      board.pins,
       menus.api,
       menus.live,
       bridge.api,
@@ -189,7 +190,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   const pushed = pushServer({ env });
   // The missions menu's order: the same on every device, kept in a file of the user's config (APP_STATE_DIR).
   const ordered = orderServer({ env });
-  const inspected = inspectServer({ env, files });
+  const inspected = inspectServer({ env, files, picture: attachmentPicture });
   // Who owns each terminal: `terminals.jsonl` at the root of the ledgers, as the command line keeps it (src/terms).
   const owners = termsServer({
     dir: { ...defaults, ...env }.APP_LEDGER_DIR,
@@ -230,7 +231,9 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         },
         onStart,
       }),
-      // The live board: the missions, written as the ledgers change, read by each tab.
+      // The human takes a pin off: a line in the ledger of its chat.
+      board.pins({ implement: { "pin.off": store.unpin }, onStart }),
+      // The live board: the missions and the pins, written as the ledgers change, read by each tab.
       board.live({ serve: true, onStart }),
       // The menu's order: live in each tab, set by a move in any of them.
       ordered,

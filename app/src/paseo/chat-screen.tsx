@@ -31,10 +31,21 @@ import { AgentMenu, Fork } from "./agent-menu";
 import { agentsGlide, agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
-import { Composer } from "./composer";
 import { chatPlace } from "./chat-place";
+import { Composer } from "./composer";
 import { chatPlaces } from "./far-homes";
-import { feeds, follow, keyedRuns, shown, stepsOf, type Block, type Feed, type Line } from "./feed";
+import { FarOut, farServer, FarWaiting } from "./far-wait";
+import {
+  cardShown,
+  feeds,
+  follow,
+  keyedRuns,
+  shown,
+  stepsOf,
+  type Block,
+  type Feed,
+  type Line,
+} from "./feed";
 import { filePanel, fileHold } from "./files";
 import { find, finds, marks, step, toggleFind } from "./find";
 import { homes } from "./homes";
@@ -432,18 +443,15 @@ const reading = resource({
 function ChatFailure({ feed }: { feed: Feed }) {
   const here = useData(bridge.live.reach);
   const linkDown = useData(bridge.live.faults, (faults) => faults.reach?.fault === "link");
-  const server = useData(homes, (routes) => routes[feed.agent]);
-  const far = useData(
-    bridge.live.farReach,
-    (hosts) => Object.values(hosts).find((one) => one.server === server)?.reach,
-  );
-  const lost = useData(hostViews, (hosts) => server && hosts[server]?.out);
+  const far = useData(farServer({ agent: feed.agent }));
+  const down = linkDown || here === "out";
 
-  if (linkDown || here === "out" || far === "out" || (far !== "on" && lost)) {
+  if (down || far.out) {
     return (
       <Alert>
         <AlertDescription>
-          This chat can’t load right now. It will load when the connection is back.
+          {down ? null : `${far.name} does not answer. `}This chat can’t load right now. It will
+          load when the connection is back.
         </AlertDescription>
       </Alert>
     );
@@ -457,9 +465,26 @@ function ChatFailure({ feed }: { feed: Feed }) {
   );
 }
 
+/** Over the lines a chat keeps: why its last read failed. A linked server that is away has its own words (FarOut). */
+function FeedError({ feed }: { feed: Feed }) {
+  const far = useData(farServer({ agent: feed.agent }));
+  return feed.state === "out" && !far.out ? (
+    <Alert>
+      <AlertDescription>{feed.error}</AlertDescription>
+    </Alert>
+  ) : null;
+}
+
 /** A chat without rows is only known to be empty after a successful read; a first message on its way fills it. */
-function ChatStart({ feed }: { feed: Feed | undefined }) {
-  if (!feed) return <Spinner className="mx-auto" />;
+function ChatStart({ agent, feed }: { agent: string; feed: Feed | undefined }) {
+  if (!feed) {
+    return (
+      <>
+        <Spinner className="mx-auto" />
+        <FarWaiting agent={agent} />
+      </>
+    );
+  }
   if (feed.state === "out") return <ChatFailure feed={feed} />;
 
   return <ChatEmpty agent={feed.agent} />;
@@ -548,18 +573,15 @@ function ChatLines({ agent, dock, phoneAction, to, focus }: Body) {
           >
             {ids ? (
               <>
-                {feed?.state === "out" ? (
-                  <Alert>
-                    <AlertDescription>{feed.error}</AlertDescription>
-                  </Alert>
-                ) : null}
+                {feed ? <FeedError feed={feed} /> : null}
                 <ChatRows key={agent} agent={agent} ids={ids} away={away} />
               </>
             ) : (
-              <ChatStart feed={feed} />
+              <ChatStart agent={agent} feed={feed} />
             )}
             {/* what the human sent and its line has not brought yet, in its place at the newest end */}
             <OutgoingRows agent={agent} />
+            {ids && feed ? <FarOut feed={feed} /> : null}
             <Permits agent={agent} />
             <Newest agent={agent} away={away} />
           </div>
@@ -998,6 +1020,43 @@ function Reply({ line }: { line: Line }) {
   ) : null;
 }
 
+/**
+ * Text an agent wrote outside its chat (a pin's card), drawn as its reply is: the same markdown, the same plugin blocks,
+ * the same links; with nothing to do under it, as no line of the chat has it. `id` names it, so a block keeps its own
+ * answer; a new text takes a new id.
+ */
+export const CardText = memo(function CardText(props: {
+  agent: string;
+  id: string;
+  time: string;
+  text: string;
+}) {
+  const { agent, id, time, text } = props;
+  const view = useData(cardShown({ agent, id, time, text }));
+
+  const plain = (
+    <div className="flex flex-col gap-1 wrap-anywhere [&_table]:block [&_table]:overflow-x-auto [&_table]:wrap-normal">
+      <Markdown>{text}</Markdown>
+      {generative.test(text) ? <GenuiOff /> : null}
+    </div>
+  );
+  return (
+    <LinkFrom value={agent}>
+      {view.kind === "plugin"
+        ? view.blocks.map((block) => (
+            <PluginBlock
+              key={block.key}
+              agent={agent}
+              line={view.line}
+              block={block}
+              plain={plain}
+            />
+          ))
+        : plain}
+    </LinkFrom>
+  );
+});
+
 /** The agent's thinking, folded. */
 function Thinking({ line }: { line: Line }) {
   const item = line.item;
@@ -1050,7 +1109,18 @@ function Plain({ line }: { line: Line }) {
 }
 
 /** A plugin item, drawn by the renderer that names its kind and version and takes its data; else the line itself. */
-function PluginBlock({ agent, line, block }: { agent: string; line: Line; block: Block }) {
+function PluginBlock({
+  agent,
+  line,
+  block,
+  plain,
+}: {
+  agent: string;
+  line: Line;
+  block: Block;
+  /** what shows when no renderer takes it; none: the line in Mission's own look */
+  plain?: ReactNode;
+}) {
   const all = useData(running);
   const found = Object.values(all)
     .flatMap((one) => one.items.map((item) => ({ one, item })))
@@ -1061,7 +1131,7 @@ function PluginBlock({ agent, line, block }: { agent: string; line: Line; block:
         each.item.version === block.version &&
         each.item.schema.safeParse(block.data).success,
     );
-  if (!found) return <Plain line={line} />;
+  if (!found) return plain ?? <Plain line={line} />;
   const { one, item } = found;
   // the plugin's own Frame, loaded with it: the block draws at once, never blank behind a Suspense
   const rendered = (

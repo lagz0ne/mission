@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { operation, resource, tag } from "@tinkered/core";
+import { operation, resource, tag, type Operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { childModule } from "@/paseo/profile-cli.server";
@@ -12,7 +12,8 @@ import { copyMost, type CopyLine, type CopyView } from "./copy-contract";
 
 // The server draws the copy a tab wrote of its view (copy.ts): a Chrome with no window opens an empty page, builds the
 // copy in it with this build's own styles and fonts, and takes the picture. The copy came from outside, so it is
-// treated so: no script of it runs, the page asks for nothing but the app's own files, Chrome keeps its sandbox, and
+// treated so: no script of it runs, the page gets nothing but the app's own files and the pictures of its chat that this
+// server read before, Chrome keeps its sandbox, and
 // each one gets a profile of its own, a time limit, and is closed after its one picture.
 
 /** The server's env. APP_CHROME: the Chrome that draws; else one is looked for. */
@@ -23,6 +24,26 @@ export const env = tag<Readonly<Record<string, string | undefined>>>({
 
 /** The files of the app's own page, by their paths (/assets/…): all that a drawing may load. */
 export const files = tag<Readonly<Record<string, string>>>({ label: "inspect.files", default: {} });
+
+/** A file as Chrome gets it. */
+type Served = { type: string; body: Uint8Array };
+
+/**
+ * The slot that reads a picture a chat shows, by the path in its address (paseo/attachment.server.ts): null for one it
+ * may not read, that is no picture, or is larger than `most` bytes. A server without it draws an empty box.
+ */
+export const chatPicture = tag<
+  Operation.Handle<Promise<Served | null>, { path: string; host?: string; most: number }>
+>({ label: "inspect.picture.read" });
+
+/** The pictures of a chat in one drawing: how many, how large one is and all are (bytes), how long one and all may take (ms). */
+const pictureMost = {
+  count: 40,
+  one: 10 * 1024 * 1024,
+  all: 25 * 1024 * 1024,
+  wait: 3_000,
+  waits: 6_000,
+};
 
 /** How long one picture may take, Chrome's start with it. */
 export const drawWait = tag<number>({ label: "inspect.draw.wait", default: 15_000 });
@@ -137,6 +158,61 @@ export const findChrome = operation({
 /** Where the copy is built: no server is there, each file it asks for is answered here. */
 const origin = "http://copy.invalid";
 
+/** The address of a chat's picture in a line of a copy, as the tab wrote it; "" for any other line. */
+const addressIn = operation({
+  label: "inspect.draw.address",
+  input: z.custom<CopyLine>((line) => line instanceof Object),
+  run: (_, { input: line }) => {
+    const src = line.op === "add" && line.tag === "img" ? (line.attrs.src ?? "") : "";
+    return src.startsWith("/api/attachment?") ? src : "";
+  },
+});
+
+/**
+ * Reads the pictures of a copy's chat, before Chrome starts: Chrome asks no one for them. By their address; one that is
+ * not there was not read, is no picture, came too late, or is one too many: its box stays empty.
+ */
+export const readPictures = operation({
+  label: "inspect.draw.pictures",
+  input: z.object({ lines: z.custom<CopyLine[]>(Array.isArray) }),
+  depends: { read: chatPicture.optional, addressIn },
+  run: async ({ read, addressIn }, { input, clock }) => {
+    const got = new Map<string, Served>();
+    if (!read.present) return got;
+
+    const wanted = [...new Set(input.lines.map((line) => addressIn.run({ input: line })))].filter(
+      (address) => address !== "",
+    );
+    const end = clock.currentTimeMillis() + pictureMost.waits;
+    let left = pictureMost.all;
+    for (const address of wanted.slice(0, pictureMost.count)) {
+      const wait = Math.min(pictureMost.wait, end - clock.currentTimeMillis());
+      // Paseo takes a limit of 0 for none
+      if (wait <= 0 || left <= 0) break;
+
+      const asked = new URL(address, origin).searchParams;
+      const host = asked.get("host") ?? undefined;
+      const most = Math.min(pictureMost.one, left);
+      const timer = new AbortController();
+      const file = await Promise.race([
+        read.value
+          .run({ input: { path: asked.get("path") ?? "", host, most }, signal: timer.signal })
+          .catch(() => null),
+        clock.sleep(wait, timer.signal).then(
+          () => null,
+          () => null,
+        ),
+      ]);
+      timer.abort();
+      if (!file) continue;
+
+      left -= file.body.length;
+      got.set(address, file);
+    }
+    return got;
+  },
+});
+
 /** The empty page: it may show the app's styles, fonts and pictures, and those written in it; nothing else. */
 const blank = {
   type: "text/html; charset=utf-8",
@@ -154,7 +230,7 @@ const policy =
 const builder = String.raw`((lines, touch) => {
   const spaces = { svg: "http://www.w3.org/2000/svg", math: "http://www.w3.org/1998/Math/MathML" };
   const box = /^(script|meta|iframe|frame|frameset|object|embed|base|portal|applet)$/i;
-  const drop = /^(on.*|srcset|srcdoc|action|formaction|ping|background)$/i;
+  const drop = /^(on.*|srcset|srcdoc|action|formaction|ping|background|loading)$/i;
   const made = new Map([[0, document]]);
   const scrolled = [];
   document.documentElement.remove();
@@ -184,7 +260,14 @@ const builder = String.raw`((lines, touch) => {
   }
   window.placed = () => {
     for (const [element, [left, top]] of scrolled) { element.scrollLeft = left; element.scrollTop = top; }
-    return document.fonts.ready.then(() => true);
+    const pictures = [...document.images].filter((one) => one.hasAttribute("src"));
+    // one that cannot be drawn goes for a new one with no address: its mark of a broken picture stays on the old one
+    const shown = pictures.map((one) => one.decode().catch(() => {
+      const empty = document.createElement("img");
+      for (const { name, value } of one.attributes) if (name !== "src") empty.setAttribute(name, value);
+      one.replaceWith(empty);
+    }));
+    return Promise.all([document.fonts.ready, ...shown]).then(() => true);
   };
   return true;
 })`;
@@ -303,16 +386,17 @@ export const chrome = resource({
 
 const value = z.looseObject({ result: z.looseObject({ value: z.unknown() }) });
 
-/** Draws a copy in an open Chrome: the PNG in base64. missing: the app's files it asked for that this build has not. */
+/** Draws a copy in an open Chrome: the PNG in base64. pictures: those of its chat, by their address (readPictures). */
 export const drawIn = operation({
   label: "inspect.draw.in",
   input: z.object({
     path: z.string(),
     lines: z.custom<CopyLine[]>(Array.isArray),
+    pictures: z.instanceof(Map<string, Served>),
     view: copyAsk.shape.view,
   }),
-  depends: { chrome, files, wait: drawWait },
-  run: async ({ chrome, files, wait }, { input }): Promise<Drawn> => {
+  depends: { chrome, files, wait: drawWait, addressIn },
+  run: async ({ chrome, files, wait, addressIn }, { input }): Promise<Drawn> => {
     const { width, height, touch, dark, clip } = input.view satisfies CopyView;
     // the picture is as large as the part when one is asked for, and that can be larger than the view
     const points = Math.max(width * height, clip ? clip.width * clip.height : 0);
@@ -326,6 +410,15 @@ export const drawIn = operation({
       );
     });
 
+    // a picture that was not read is an empty box, as any other the copy has no address for
+    const { pictures } = input;
+    const lines = input.lines.map((line) => {
+      const address = addressIn.run({ input: line });
+      if (line.op !== "add" || !address || pictures.has(address)) return line;
+
+      const { src: _, ...attrs } = line.attrs;
+      return { ...line, attrs };
+    });
     const missing: string[] = [];
     const draw = async (): Promise<Drawn> => {
       const { targetId } = await at.call("Target.createTarget", { url: "about:blank" });
@@ -337,15 +430,21 @@ export const drawIn = operation({
         return value.parse(await page("Runtime.evaluate", asked)).result.value;
       };
 
-      const fileOf = async (path: string) => {
+      const fileOf = async (path: string, address: string): Promise<Served | null> => {
+        const picture = pictures.get(address);
+        if (picture) return picture;
+
         const file = Object.hasOwn(files, path) ? files[path] : undefined;
         return file ? { type: Bun.file(path).type, body: await Bun.file(file).bytes() } : null;
       };
       // each thing the page asks for: the empty page, a file of the app, or nothing
       const answer = async (params: unknown) => {
         const { requestId, request } = paused.parse(params);
-        const path = request.url.startsWith(origin + "/") ? new URL(request.url).pathname : "";
-        const file = path === "/" ? blank : await fileOf(path);
+        const own = request.url.startsWith(origin + "/");
+        const { pathname: path, search } = own
+          ? new URL(request.url)
+          : { pathname: "", search: "" };
+        const file = path === "/" ? blank : await fileOf(path, path + search);
         if (!file) {
           if (path) missing.push(path);
           return page("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
@@ -383,7 +482,7 @@ export const drawIn = operation({
         while (!(await run(expression))) await Bun.sleep(20);
       };
       await until('location.origin === "' + origin + '" && document.readyState === "complete"');
-      await run(builder + "(" + JSON.stringify(input.lines) + "," + touch + ")");
+      await run(builder + "(" + JSON.stringify(lines) + "," + touch + ")");
       await until(
         "[...document.querySelectorAll('link')].every((one) => one.sheet) || " +
           "performance.now() > 4000",
@@ -448,15 +547,19 @@ export const piece = operation({
 export const draw = operation({
   label: "inspect.draw",
   input: copyAsk,
-  depends: { copies, findChrome, drawIn, turns },
-  run: async ({ copies, findChrome, drawIn, turns }, { input }): Promise<Drawn> => {
+  depends: { copies, findChrome, readPictures, drawIn, turns },
+  run: async ({ copies, findChrome, readPictures, drawIn, turns }, { input }): Promise<Drawn> => {
     const lines = copies.take(input.copy, input.pieces);
     if (!lines) return { kind: "none", why: "The copy of the page did not arrive whole." };
 
     const path = await findChrome.run();
     if (!path) return { kind: "none", why: "There is no Chrome on the server to draw it." };
 
-    const drawn = await turns(() => drawIn.run({ input: { path, lines, view: input.view } }));
+    const { view } = input;
+    const drawn = await turns(async () => {
+      const pictures = await readPictures.run({ input: { lines } });
+      return drawIn.run({ input: { path, lines, pictures, view } });
+    });
     return drawn ?? { kind: "none", why: "The server draws other pictures now. Try again." };
   },
 });

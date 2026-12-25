@@ -190,7 +190,7 @@ export const waitStep = operation({
   run: ({ agents, far, rows, making }, { input, clock }) => {
     const { project, slug } = input;
     const late = new AbortController();
-    return new Promise<{ kind: "seen"; lead?: Agent } | { kind: "let go" }>((done) => {
+    return new Promise<{ kind: "seen"; lead?: Agent } | { kind: "dropped" }>((done) => {
       const stops: (() => void)[] = [];
       const candidates = () =>
         input.host
@@ -219,7 +219,7 @@ export const waitStep = operation({
                 .some((one) => one.project === project && one.slug === slug && !one.retired);
         const seenLead = () => (typeof seen === "object" ? seen : undefined);
         const out = !mine
-          ? ({ kind: "let go" } as const)
+          ? ({ kind: "dropped" } as const)
           : seen
             ? ({ kind: "seen", lead: seenLead() } as const)
             : null;
@@ -847,7 +847,7 @@ const waitReady = operation({
     let finish = saved();
     if (!finish) {
       const out = await wait("lead");
-      if (out.kind === "let go" || !out.lead) return;
+      if (out.kind === "dropped" || !out.lead) return;
       finish = prepare(out.lead);
     }
 
@@ -883,7 +883,7 @@ const waitReady = operation({
       return true;
     };
     if (!(await deliver(finish))) return;
-    if (listed.kind === "let go") return;
+    if (listed.kind === "dropped") return;
 
     stepTo.run({ input: { project, slug, step: "ready", failed: false } });
     if (open.get()) {

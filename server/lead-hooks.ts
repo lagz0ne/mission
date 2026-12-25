@@ -5,7 +5,7 @@
 // ledger after a compaction and the lead guard are hooks of Claude Code (bin/mission-hook).
 import { join } from "node:path";
 import type { Config } from "./core/config.ts";
-import { type Lead, leadOf, roadNudge } from "./core/hooks.ts";
+import { type Lead, leadOf, roadNudge, roadSeen } from "./core/hooks.ts";
 import { rules } from "./core/rules.ts";
 import { projectOf } from "./scope.ts";
 
@@ -53,13 +53,15 @@ export function roadNudgeHook(cfg: () => Config, warn: (text: string) => void): 
   return async (end, io) => {
     const id = end.agent.id;
     try {
-      if (nudged.delete(id)) return;
+      const again = nudged.delete(id);
       if (end.outcome.kind !== "completed" || end.turnId === null || end.agent.background) return;
       const c = cfg();
       // most agents end here, with no question to Paseo: they work in no project of the config file
       if (projectOf(c, end.agent.cwd) === null) return;
       const { labels, text } = await io.turn(id, end.turnId), L = leadHere(c, labels, end.agent.cwd);
       if (!L || text === null) return;
+      // the turn of a nudge shows the road it asked for: kept, so the next quiet turn needs none
+      if (again) { roadSeen(c, L, text, id); return; }
       const say = roadNudge(c, L, text, id);
       if (say === null) return;
       nudged.add(id);

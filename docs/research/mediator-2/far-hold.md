@@ -25,11 +25,17 @@ One far program does both hooks: `mission-hook`, a new launcher file beside the 
 The command words stay the ones home has: `mission-hook stop`, `mission-hook session-start`. No new command name.
 
 **stop**, in this order (each step can end it; any error prints nothing and exits 0, so the turn ends):
-1. No `PASEO_AGENT_ID`, `stop_hook_active`, or `agent_id` (a helper): exit. Same as hooks.ts:152.
+1. No `PASEO_AGENT_ID`, or `agent_id` (a helper): exit. `stop_hook_active`: exit too, but a road it shows whole is told
+   to home first (`"again": true`), as home keeps the last road each chat showed (12-25). A
+   road that home prints for the lead keeps what it said too, under its header's time, so home knows which road that was.
+   A print of an earlier turn that is old now does not count as a road; one printed in the same turn does, also when a leg
+   changed after it. Home keeps the end of each turn that calls it, and so knows which turn a print is of.
 2. No token file `~/.local/state/mission/leads/<PASEO_AGENT_ID>.json`: not a lead, exit (as isLeadAgent, hooks.ts:133-137).
 3. End word is human or none: read this host's doers and workers (section 3). None and one runs: exit, no call.
 4. Call home once: JSON-RPC `mission/hold` with facts only, never the turn text:
-   `{"end": "human"|"jobs"|"workers"|null, "road": <"· road ·" in text>, "board": <"· board ·" in text>, "worker": <bool>}`.
+   `{"end": "human"|"jobs"|"workers"|null, "road": <a header line of this mission's road>, "board": <"· board ·" in text>, "worker": <bool>}`.
+   Since 12-25 also `shown` (the time in the header of a road that is there whole), `alone` (the text is the end line and
+   nothing else) and `session`. A shim from before that sends none of them: its quiet turn is asked for the road, as then.
    Home takes the mission from the token, not from the call. It answers `{"reason": "<text>"}` or `{"reason": null}`.
    A jobs/workers end still calls home: the road nudge can speak then (built so, 12-21; the first draft skipped it).
 5. A reason: print `{"decision":"block","reason":"<text>"}`. Same bytes as smith gives.

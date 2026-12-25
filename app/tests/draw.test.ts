@@ -4,12 +4,16 @@ import { join } from "node:path";
 
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
-import { memory } from "@tinkered/core/testing";
+import { memory, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { inspect } from "@/inspect";
 import type { CopyLine } from "@/inspect/copy-contract";
 import { inspectServer } from "@/inspect/inspect.server";
+import { attachmentPicture } from "@/paseo/attachment.server";
+import { link, paseoServer } from "@/paseo/bridge.server";
+
+import { fakeLink } from "./browser/paseo-side";
 
 // The server draws the copy a tab wrote of its view, in a real Chrome with no window: Playwright's own, which the
 // browser tests use too. What it draws is compared with other drawings: the same bytes are the same picture.
@@ -41,17 +45,29 @@ const pageOf = (body: CopyLine[], head: CopyLine[] = []): CopyLine[] => [
 const box = (id: number, style: string, more: Record<string, string> = {}) =>
   add(id, 3, "div", { style: "height:100px;" + style, ...more });
 
-/** A server that draws, with these files of the app; a tab joined to it. */
+/** A daemon's file, as its link gives it. */
+type File = ReturnType<typeof fakeLink>["link"]["file"];
+
+/** A server that draws, with these files of the app; `file` is the daemon that keeps its chats' pictures; a tab joined to it. */
 async function server(
   env: Record<string, string | undefined>,
   files: Record<string, string> = {},
   wait?: number,
+  file?: File,
 ) {
-  const inspected = inspectServer({ env, files, ...(wait ? { wait } : {}) });
+  const fake = fakeLink([], false, file ? { file } : {});
+  const inspected = inspectServer({
+    env,
+    files,
+    picture: attachmentPicture,
+    ...(wait ? { wait } : {}),
+  });
   const live = await createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       inspected,
+      // whose link reads a chat's picture, as in the app (cmds/server.ts)
+      paseoServer({ url: "ws://test/ws", env: {} }),
       inspect.api({
         implement: {
           "inspect.answer": inspected.answer,
@@ -62,6 +78,7 @@ async function server(
       inspect.live({ serve: true }),
       memory.server({ services: [inspect.api, inspect.live] }),
     ],
+    presets: [preset(link, async () => fake.link)],
   }).ready;
   const tab = await createScope({
     capsules: [
@@ -142,7 +159,10 @@ test("a copy is drawn at the view's size and scale, with the app's own styles, a
 test("a picture has 24 million points at most: also a large part of a small view", async () => {
   const at = await server(real);
   const clip = { x: 0, y: 0, width: 4000, height: 3000 };
-  for (const size of [{ width: 1, height: 1, clip }, { width: 4000, height: 3000 }]) {
+  for (const size of [
+    { width: 1, height: 1, clip },
+    { width: 4000, height: 3000 },
+  ]) {
     const [width = 0, height = 0] = sizeOf(await at.png(pageOf([]), { ...size, scale: 2 }));
     expect(width * height).toBeGreaterThan(23_900_000);
     expect(width * height).toBeLessThan(24_100_000);
@@ -348,5 +368,178 @@ test("the operator's picture ask: the tab is asked for a copy, and the drawing i
   expect(await ask("t2")).toEqual({ error: "no" });
 
   stop();
+  await at.close();
+}, 60_000);
+
+/** Where Paseo keeps the pictures of its chats, and one's name and address on Mission's server. */
+const kept = "/srv/paseo/paseo-attachments";
+const nameOf = (letter: string) => letter.repeat(64) + ".png";
+
+const addressOf = (path: string, host = "") =>
+  "/api/attachment?path=" + encodeURIComponent(path) + (host && "&host=" + host);
+
+/** A chat's picture in the page, 100 points high, at this address; "": an empty box. */
+const shot = (id: number, src: string) =>
+  add(id, 3, "img", {
+    style: "display:block;width:300px;height:100px",
+    ...(src ? { src } : {}),
+  });
+
+/** What the daemon says of a file with these bytes: no more of them than `most`, and how many there are. */
+const fileOf = (bytes: Uint8Array, most: number) => ({
+  kind: "image" as const,
+  mime: "image/png",
+  size: bytes.length,
+  path: "",
+  bytes: bytes.slice(0, most),
+});
+
+test("a chat's picture is drawn: the daemon of its chat gives it, and Chrome asks no one", async () => {
+  const read: unknown[][] = [];
+  const plain = await server(real);
+  const red = Buffer.from(
+    await plain.png(pageOf([box(10, "height:200px;background:rgb(200,0,0)")])),
+    "base64",
+  );
+  await plain.close();
+  const at = await server(real, {}, undefined, async (dir, path, most, host) => {
+    read.push([dir, path, host]);
+    return fileOf(red, most);
+  });
+
+  const inPage = "data:image/png;base64," + red.toString("base64");
+  const own = await at.png(pageOf([shot(10, inPage), shot(11, inPage)]));
+  expect(own).not.toBe(await at.png(pageOf([shot(10, ""), shot(11, "")])));
+
+  const here = addressOf(kept + "/" + nameOf("a"));
+  const far = addressOf(kept + "/" + nameOf("b"), "srv-far");
+  // lazy, as a browser may load it later: it is there all the same; one picture twice is read once
+  const lazy = { ...shot(11, far), attrs: { ...shot(11, far).attrs, loading: "lazy" } };
+  expect(await at.png(pageOf([shot(10, here), lazy, shot(12, here)]))).toBe(own);
+  expect(read).toEqual([
+    [kept, nameOf("a"), undefined],
+    [kept, nameOf("b"), "srv-far"],
+  ]);
+  await at.close();
+}, 60_000);
+
+test("a path outside Paseo's pictures is never read, and stays an empty box", async () => {
+  const read: string[] = [];
+  const at = await server(real, {}, undefined, async (dir, path, most) => {
+    read.push(dir + "/" + path);
+    return fileOf(new Uint8Array(8), most);
+  });
+
+  const empty = await at.png(pageOf([shot(10, "")]));
+  for (const src of [
+    addressOf("/etc/passwd"),
+    addressOf("/home/me/" + nameOf("a")),
+    addressOf("/srv/../paseo-attachments/" + nameOf("a")),
+    addressOf(kept + "/photo.png"),
+    addressOf(kept + "/" + "a".repeat(64) + ".svg"),
+    "/api/attachment?host=srv-far",
+    "/api/health?path=" + encodeURIComponent(kept + "/" + nameOf("a")),
+    "//copy.invalid" + addressOf(kept + "/" + nameOf("a")),
+  ]) {
+    expect(await at.png(pageOf([shot(10, src)])), src).toBe(empty);
+  }
+  expect(read).toEqual([]);
+  await at.close();
+}, 90_000);
+
+test("a file that is no picture, a broken one, one the daemon has not, and too large ones stay empty boxes", async () => {
+  const plain = await server(real);
+  const red = Buffer.from(
+    await plain.png(pageOf([box(10, "height:200px;background:rgb(200,0,0)")])),
+    "base64",
+  );
+  await plain.close();
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9" /></svg>';
+  const large = (size: number) => Buffer.concat([red, Buffer.alloc(size - red.length)]);
+  const megabyte = 1024 * 1024;
+  const has = new Map<string, Uint8Array>([
+    ["1", Buffer.from("root:x:0:0:root")],
+    ["2", Buffer.from(svg)],
+    ["3", Buffer.from("<!doctype html><p>hello</p>")],
+    ["4", red.subarray(0, 40)],
+    ["6", large(10 * megabyte + 1)],
+    ["a", large(9 * megabyte)],
+    ["b", large(9 * megabyte)],
+    ["c", large(9 * megabyte)],
+  ]);
+  const at = await server(real, {}, undefined, async (_dir, path, most) => {
+    const bytes = has.get(path.slice(0, 1));
+    if (!bytes) throw new Error("no such file");
+    return fileOf(bytes, most);
+  });
+  const src = (letter: string) => addressOf(kept + "/" + nameOf(letter));
+
+  const empty = await at.png(pageOf([shot(10, "")]));
+  for (const letter of ["1", "2", "3", "4", "5", "6"]) {
+    expect(await at.png(pageOf([shot(10, src(letter))])), letter).toBe(empty);
+  }
+
+  // together they are held to a size too: the third of 9 MB stays empty
+  const small = (id: number, from: string) => {
+    const style = "display:block;width:300px;height:50px";
+    return add(id, 3, "img", { style, ...(from ? { src: from } : {}) });
+  };
+  const inPage = "data:image/png;base64," + red.toString("base64");
+  const two = await at.png(pageOf([small(10, inPage), small(11, inPage), small(12, "")]));
+  expect(
+    await at.png(pageOf([small(10, src("a")), small(11, src("b")), small(12, src("c"))])),
+  ).toBe(two);
+  await at.close();
+}, 90_000);
+
+test("pictures that use up all the room end the reads: none is asked for with no room left", async () => {
+  const plain = await server(real);
+  const red = Buffer.from(
+    await plain.png(pageOf([box(10, "height:200px;background:rgb(200,0,0)")])),
+    "base64",
+  );
+  await plain.close();
+
+  // 10, 10 and 5 MB: all the room there is, to the byte; then a small one
+  const megabyte = 1024 * 1024;
+  const sized = (size: number) => Buffer.concat([red, Buffer.alloc(size - red.length)]);
+  const has = new Map<string, Uint8Array>([
+    ["a", sized(10 * megabyte)],
+    ["b", sized(10 * megabyte)],
+    ["c", sized(5 * megabyte)],
+  ]);
+  const asked: [string, number][] = [];
+  const at = await server(real, {}, undefined, async (_dir, path, most) => {
+    asked.push([path.slice(0, 1), most]);
+    return fileOf(has.get(path.slice(0, 1)) ?? red, most);
+  });
+
+  const src = (letter: string) => addressOf(kept + "/" + nameOf(letter));
+  const letters = ["a", "b", "c", "d"];
+  await at.png(pageOf(letters.map((letter, at) => shot(10 + at, src(letter)))));
+  expect(asked).toEqual([
+    ["a", 10 * megabyte],
+    ["b", 10 * megabyte],
+    ["c", 5 * megabyte],
+  ]);
+  await at.close();
+}, 60_000);
+
+test("a daemon that does not answer holds no drawing up: its picture stays an empty box, the next one is there", async () => {
+  const plain = await server(real);
+  const red = Buffer.from(
+    await plain.png(pageOf([box(10, "height:200px;background:rgb(200,0,0)")])),
+    "base64",
+  );
+  await plain.close();
+  const at = await server(real, {}, undefined, (_dir, path, most) =>
+    path === nameOf("a") ? new Promise(() => undefined) : Promise.resolve(fileOf(red, most)),
+  );
+
+  const inPage = "data:image/png;base64," + red.toString("base64");
+  const src = (letter: string) => addressOf(kept + "/" + nameOf(letter));
+  expect(await at.png(pageOf([shot(10, src("a")), shot(11, src("b"))]))).toBe(
+    await at.png(pageOf([shot(10, ""), shot(11, inPage)])),
+  );
   await at.close();
 }, 60_000);

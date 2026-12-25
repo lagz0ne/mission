@@ -146,6 +146,43 @@ test("a wrapper with no box of its own (display: contents) shows what is in it; 
   await close();
 });
 
+test("a chat's picture keeps its address only when it is in the view, on the screen, and Mission's server has it", async () => {
+  await page.viewport(800, 600);
+  const src = (name: string) => "/api/attachment?path=" + encodeURIComponent("/x/" + name + ".png");
+  const size = 'style="width:40px;height:30px"';
+  const { host, write, lines, close } = await tabWith(`
+    <img id="shown" src="${src("shown")}&host=srv-far" ${size} />
+    <img id="whole" src="${location.origin + src("whole")}" ${size} />
+    <img id="broken" src="${src("broken")}" ${size} />
+    <img id="outside" src="https://example.com${src("outside")}" ${size} />
+    <img id="other" src="/api/health?path=other" ${size} />
+    <div style="display:none"><img id="other-chat" src="${src("other-chat")}" ${size} /></div>
+    <img id="unseen" src="${src("unseen")}" style="width:40px;height:30px;visibility:hidden" />
+    <div style="height:2000px"></div>
+    <img id="below" src="${src("below")}" ${size} />`);
+  // no server is here: each but the broken one stands as loaded
+  for (const image of host.querySelectorAll("img")) {
+    if (image.id === "broken") continue;
+    Object.defineProperties(image, { complete: { value: true }, naturalWidth: { value: 80 } });
+  }
+
+  await write();
+  await close();
+  // each address in the copy; the one in the hidden part (another chat) is not in it at all
+  const kept = lines().flatMap((one) =>
+    one.op === "add" && one.tag === "img" ? [[one.attrs.id, one.attrs.src ?? "empty"]] : [],
+  );
+  expect(Object.fromEntries(kept)).toEqual({
+    shown: src("shown") + "&host=srv-far",
+    whole: src("whole"),
+    broken: "empty",
+    outside: "empty",
+    other: "empty",
+    unseen: "empty",
+    below: "empty",
+  });
+});
+
 test("rows out of the view are left out but keep their height; a part of the view is cut to its box", async () => {
   await page.viewport(800, 600);
   const rows = Array.from(

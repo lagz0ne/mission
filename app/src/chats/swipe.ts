@@ -34,6 +34,9 @@ type Touch = {
   pane: HTMLElement | null;
 };
 
+/** A finger that may shut the panel over the message box (away): where it began, and how far it went aside (0: not yet). */
+type Away = { x: number; y: number; t: number; dx: number };
+
 /** A swipe counts past this share of the screen's width, or this fast (px a ms). */
 const far = 0.3;
 const quick = 0.45;
@@ -48,10 +51,28 @@ const peek = 56;
 const own =
   "pre, table, input, textarea, select, [contenteditable=true], [role=slider], [data-no-swipe], [role=dialog], [role=menu], [aria-modal=true]";
 
+/**
+ * A part between the finger and the surface that scrolls sideways (a carousel of pictures, a wide table) keeps the move,
+ * as a pager leaves a child that can scroll that way (Android's ViewPager.canScroll).
+ */
+const scrollsAside = resource({
+  label: "chats.scrollsAside",
+  factory: () => (path: readonly EventTarget[]) =>
+    path.some(
+      (one) =>
+        one instanceof Element &&
+        one.scrollWidth > one.clientWidth &&
+        /auto|scroll/.test(getComputedStyle(one).overflowX),
+    ),
+});
+
 export const swipe = resource({
   label: "chats.swipe",
-  factory: () => {
+  depends: { scrollsAside },
+  factory: ({ scrollsAside }) => {
     let touch: Touch | null = null;
+    // it lives here: the panel draws again while a finger is on it, as its chat streams
+    let away: Away | null = null;
     // the chat came back after a short swipe: the list under it hides once it covers it again
     let settling: ReturnType<typeof setTimeout> | undefined;
     // A phone set to reduce motion: style.css holds [data-swipe] still, and back goes at once.
@@ -124,6 +145,65 @@ export const swipe = resource({
     };
 
     return {
+      /**
+       * While a panel shows over the message box, a swipe right anywhere on the screen shuts it, and moves nothing else:
+       * the screen under it hears nothing of the move. Not with the missions menu open, and not from a part that scrolls
+       * or takes text sideways. Gives what ends it.
+       */
+      away: (screen: HTMLElement, shut: () => void) => {
+        const left = new AbortController();
+        const how = { capture: true, passive: true, signal: left.signal } as const;
+
+        const begin = (event: globalThis.TouchEvent) => {
+          const [finger] = event.touches;
+          const path = event.composedPath();
+          const inner = event.target instanceof Element ? event.target.closest(own) : null;
+          const free =
+            event.touches.length === 1 &&
+            !screen.hasAttribute("data-menu") &&
+            !(inner && screen.contains(inner)) &&
+            !scrollsAside(path.slice(0, path.indexOf(screen)));
+
+          away =
+            finger && free
+              ? { x: finger.clientX, y: finger.clientY, t: event.timeStamp, dx: 0 }
+              : null;
+        };
+
+        const move = (event: globalThis.TouchEvent) => {
+          const [finger] = event.touches;
+          if (!away || !finger) return;
+
+          const dx = finger.clientX - away.x;
+          const dy = finger.clientY - away.y;
+          if (away.dx === 0) {
+            if (Math.hypot(dx, dy) < 10) return;
+            if (dx <= Math.abs(dy) * 1.5) {
+              away = null;
+              return;
+            }
+          }
+
+          event.stopPropagation();
+          // dragged back past where it began, it counts for nothing
+          away.dx = Math.max(dx, 1);
+        };
+
+        const end = (event: globalThis.TouchEvent) => {
+          const done = away;
+          away = null;
+          if (!done || event.type === "touchcancel") return;
+
+          const speed = done.dx / Math.max(event.timeStamp - done.t, 1);
+          if (done.dx > screen.clientWidth * far || speed > quick) shut();
+        };
+
+        screen.addEventListener("touchstart", begin, how);
+        screen.addEventListener("touchmove", move, how);
+        screen.addEventListener("touchend", end, how);
+        screen.addEventListener("touchcancel", end, how);
+        return () => left.abort();
+      },
       target(path: string, server?: string, home: "missions" | "chats" = "missions") {
         if (server && path.startsWith("/hosts/") && path.includes("/a/")) {
           return { to: "/hosts/$server", params: { server }, name: "host" } as const;
@@ -139,17 +219,8 @@ export const swipe = resource({
         if (event.touches.length !== 1) return cancel(event.currentTarget);
         const inner = event.target instanceof Element ? event.target.closest(own) : null;
 
-        // a part between the finger and the surface that scrolls sideways (a carousel of pictures, a wide table) keeps
-        // the move, as a pager leaves a child that can scroll that way (Android's ViewPager.canScroll)
         const path = event.nativeEvent.composedPath();
-        const slides = path
-          .slice(0, path.indexOf(event.currentTarget))
-          .some(
-            (one) =>
-              one instanceof Element &&
-              one.scrollWidth > one.clientWidth &&
-              /auto|scroll/.test(getComputedStyle(one).overflowX),
-          );
+        const slides = scrollsAside(path.slice(0, path.indexOf(event.currentTarget)));
 
         // a part inside the surface that scrolls or takes text is not a swipe; a dialog the surface is itself is
         const mine =
