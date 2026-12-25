@@ -2,6 +2,9 @@
 // lock and points to a lead that holds the mission. A lead made by hand with the paseo CLI is refused. And a lead types
 // into a terminal only through mission terms --keys, which checks the hand-over (the human 12-16): Paseo's own
 // send_terminal_keys, as a tool or as the paseo CLI, checks nothing, so a lead's is refused (mission/terminal paseo-keys).
+// And an agent that works for a mission gets its place from Mission (mission/mediator-2 crew-door): a lead's, a doer's or a
+// reviewer's own start of an agent (Paseo's create_agent, paseo run, paseo agent run) is refused, but for a chat for the human.
+// It reads what a command says: a script, bash -c or a program that starts an agent is not seen here (the controller sees it).
 // This file stands alone and loads nothing: Claude runs the guard before each shell command.
 
 /** All of the guard in one function that names nothing outside it, so its source also runs alone: Mission writes it
@@ -17,13 +20,18 @@ function guardKit() {
     // before its own (paseo agent --host h update); paseo agent run is run too. Read in shell words, in one pass.
     // role=lead may be quoted (role="lead"): then a word of that command holds it.
     // A line joined by a backslash stays two lines, as the bash guard read it (golden: paseo and run on two lines).
-    return command.split("\n").some(line => optionsBeforeRun(line, lead, 0));
+    return command.split("\n").some(line => optionsBeforeRun(line, lead));
   }
 
-  /** One line in shell words, quotes taken off; a shell control character ends a command. Then, from the end, the
-   *  first word after each one that is no option: an option that takes a value skips that value too. */
-  function optionsBeforeRun(line: string, lead: boolean, depth: number): boolean {
-    let inner = false;
+  const option = (w: string) => w.length > 1 && w.startsWith("-");
+  /** The options of paseo that take a value. */
+  const takes = (w: string) => w === "--host" || w === "--home" || w === "--format" || /^-[A-Za-z]*o$/.test(w);
+  const is = (w: string | undefined, name: string) => w !== undefined && new RegExp("^" + name + "(?![\\p{L}\\p{N}_])", "u").test(w);
+
+  /** The commands of a text in shell words, quotes taken off; a shell control character ends a command. script: the text is
+   *  a whole command of the shell tool, so a line end ends a command too, a line joined by a backslash is one, and a comment is none. */
+  function commandsOf(line: string, script: boolean, depth = 0): string[][] {
+    const inner: string[][] = [];
     // A command substitution at j ($(...) or a backquote) runs: read it on its own, up to 8 deep, so the cost stays
     // linear. Gives the index of its end.
     const substitution = (j: number): number => {
@@ -31,7 +39,7 @@ function guardKit() {
       let k = j + (tick ? 1 : 2), open = 1;
       if (tick) { k = line.indexOf("`", k); if (k < 0) k = line.length; }
       else for (; k < line.length; k++) { if (line[k] === "(") open++; else if (line[k] === ")" && --open === 0) break; }
-      if (depth < 8 && optionsBeforeRun(line.slice(j + (tick ? 1 : 2), k), lead, depth + 1)) inner = true;
+      if (depth < 8) inner.push(...commandsOf(line.slice(j + (tick ? 1 : 2), k), script, depth + 1));
       return k;
     };
     const commands: string[][] = [[]];
@@ -40,7 +48,10 @@ function guardKit() {
     const end = () => { if (word !== null) { if (skip) skip = false; else commands[commands.length - 1]!.push(word); } word = null; };
     for (let i = 0; i < line.length; i++) {
       const c = line[i]!;
-      if (c === "'") { const j = line.indexOf("'", i + 1); word = (word ?? "") + line.slice(i + 1, j < 0 ? line.length : j); i = j < 0 ? line.length : j; }
+      if (script && c === "\n") { end(); commands.push([]); }
+      else if (script && c === "\\" && line[i + 1] === "\n") i++;
+      else if (script && c === "#" && word === null) { const j = line.indexOf("\n", i); i = j < 0 ? line.length : j - 1; }
+      else if (c === "'") { const j = line.indexOf("'", i + 1); word = (word ?? "") + line.slice(i + 1, j < 0 ? line.length : j); i = j < 0 ? line.length : j; }
       else if (c === '"') {
         let j = i + 1, text = "";
         // A command inside the quotes ($(...) or a backquote) runs: read it on its own, then go on in the quotes.
@@ -64,11 +75,13 @@ function guardKit() {
       else word = (word ?? "") + c;
     }
     end();
-    const option = (w: string) => w.length > 1 && w.startsWith("-");
-    const takes = (w: string) => w === "--host" || w === "--home" || w === "--format" || /^-[A-Za-z]*o$/.test(w);
-    const is = (w: string | undefined, name: string) => w !== undefined && new RegExp("^" + name + "(?![\\p{L}\\p{N}_])", "u").test(w);
-    if (inner) return true;
-    for (const words of commands) {
+    return [...inner, ...commands];
+  }
+
+  /** For each word of a line, from the end, the first word after it that is no option: an option that takes a value skips
+   *  that value too. */
+  function optionsBeforeRun(line: string, lead: boolean): boolean {
+    for (const words of commandsOf(line, false)) {
       if (!lead && !words.some(w => w.includes("role=lead"))) continue;
       const next: number[] = new Array(words.length + 2).fill(words.length);
       for (let i = words.length - 1; i >= 0; i--) {
@@ -112,6 +125,52 @@ function guardKit() {
   /** The answer that refuses a lead's keys. */
   const keysDeny = (): string => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: KEYS_REASON } }) + "\n";
 
+  /** Paseo's MCP tool that makes an agent. */
+  const DOOR_TOOL = "mcp__paseo__create_agent";
+  const DOOR_REASON = "An agent that works for a mission gets its place from Mission, not from Paseo's create_agent or paseo run. A lead starts a doer with the mission_doer tool: mission doer start <project>/<slug> \"<brief>\", and its one reviewer with --reviewer. A doer or a reviewer asks its lead. A chat for the human that does no mission work may start with the label for=human and no project, mission or role label.";
+
+  /** Labels of a chat for the human: for=human, and nothing that names a mission. It holds no place, so it writes nothing. */
+  const forHuman = (labels: readonly string[]): boolean => labels.includes("for=human") && !labels.some(l => /^(?:project|mission|role)=/.test(l));
+
+  /** Does this shell command make an agent with the paseo CLI: paseo [options] run, or paseo [options] agent [options] run?
+   *  paseo must be the command, maybe behind VAR=x or a word that runs one (sudo, env, timeout 60, xargs, do, if ...). Text in
+   *  quotes, in a comment or in a here-document only names the words, so it passes. */
+  function startsAgent(command: string): boolean {
+    if (!command.includes("paseo") || !command.includes("run")) return false;
+    const text = command.replace(/(?<!<)<<-?[^\S\n]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[^\S\n]*\2(?=[^\S\n]*(?:\n|$))/g, "$3");
+    const runs = /^(?:sudo|env|exec|command|builtin|time|nohup|nice|ionice|setsid|stdbuf|timeout|xargs|if|then|elif|else|while|until|do|!|\{)$/;
+    return commandsOf(text, true).some(words => {
+      let i = 0;
+      for (let behind = false; i < words.length && !/^(?:.*\/)?paseo$/.test(words[i]!); i++) {
+        if (runs.test(words[i]!)) behind = true;
+        // behind such a word stand its options, their values and a count or a time
+        else if (!/^[A-Za-z_]\w*=/.test(words[i]!) && !(behind && (option(words[i]!) || option(words[i - 1]!) || /^\d+(?:\.\d+)?[smhd]?$/.test(words[i]!)))) return false;
+      }
+      const after = (): string | undefined => { for (i++; i < words.length && option(words[i]!); i++) if (takes(words[i]!)) i++; return words[i]; };
+      const first = i < words.length ? after() : undefined, cmd = first === "agent" ? after() : first;
+      if (cmd !== "run" || words[i + 1] === "--help" || words[i + 1] === "-h") return false;
+      return !forHuman(words.flatMap((w, j) => (j > i && words[j - 1] === "--label" ? [w] : j > i && w.startsWith("--label=") ? [w.slice(8)] : [])));
+    });
+  }
+
+  /** Does this PreToolUse event make an agent past Mission, by Paseo's tool or its CLI? Then the hook asks whether the session
+   *  works for a mission (bin/mission-hook.ts). An event it cannot read: no. */
+  function doorAsked(input: string): boolean {
+    let ev: any;
+    try { ev = JSON.parse(input); } catch { return false; }
+    if (ev?.tool_name === DOOR_TOOL) {
+      // labels go as an object; a client may write one as its JSON text
+      let labels: any = ev.tool_input?.labels;
+      if (typeof labels === "string") { try { labels = JSON.parse(labels); } catch { labels = null; } }
+      return !(labels && typeof labels === "object" && forHuman(Object.entries(labels).map(([k, v]) => k + "=" + v)));
+    }
+    const cmd = ev?.tool_input?.command;
+    return typeof cmd === "string" && startsAgent(cmd);
+  }
+
+  /** The answer that refuses it. */
+  const doorDeny = (): string => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: DOOR_REASON } }) + "\n";
+
   /** The PreToolUse hook of Claude Code for Bash: gets the event as JSON, gives the answer to print ("" lets the command pass). An event it cannot read passes. */
   function guardHook(input: string): string {
     let cmd: unknown;
@@ -121,18 +180,18 @@ function guardKit() {
     return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: GUARD_REASON } }) + "\n";
   }
 
-  return { makesLead, GUARD_REASON, KEYS_TOOL, KEYS_REASON, sendsKeys, keysAsked, keysDeny, guardHook };
+  return { makesLead, GUARD_REASON, KEYS_TOOL, KEYS_REASON, sendsKeys, keysAsked, keysDeny, DOOR_TOOL, DOOR_REASON, startsAgent, doorAsked, doorDeny, guardHook };
 }
 
-export const { makesLead, GUARD_REASON, KEYS_TOOL, KEYS_REASON, sendsKeys, keysAsked, keysDeny, guardHook } = guardKit();
+export const { makesLead, GUARD_REASON, KEYS_TOOL, KEYS_REASON, sendsKeys, keysAsked, keysDeny, DOOR_TOOL, DOOR_REASON, startsAgent, doorAsked, doorDeny, guardHook } = guardKit();
 
 /** The guard of a lead in a private home, as a script that loads nothing: Claude runs it before each shell command and
- *  each Paseo send_terminal_keys. It is a lead by its launch, so keys are refused with no config read. An event it
+ *  each Paseo send_terminal_keys and create_agent. It is a lead by its launch, so these are refused with no config read. An event it
  *  cannot read passes, as in mission-hook. */
 export const leadGuardScript = (): string => `"use strict";
 const g = (${guardKit.toString()})();
 let input = "", out = "";
 try { input = require("node:fs").readFileSync(0, "utf8"); } catch {}
-try { out = g.guardHook(input) || (g.keysAsked(input) ? g.keysDeny() : ""); } catch {}
+try { out = g.guardHook(input) || (g.keysAsked(input) ? g.keysDeny() : g.doorAsked(input) ? g.doorDeny() : ""); } catch {}
 if (out !== "") process.stdout.write(out);
 `;

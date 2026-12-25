@@ -48,7 +48,7 @@ const EVENTS: Record<string, string> = { PreToolUse: "guard", SessionStart: "ses
  */
 export const wantedHooks = (hookBin: string, stop = true, holdOnly = false): HookSpec[] => [
   // Bash, and Paseo's tool that types into a terminal (server/core/guard.ts KEYS_TOOL)
-  { event: "PreToolUse", matcher: "Bash|mcp__paseo__send_terminal_keys", command: `${q(hookBin)} guard`, timeout: 10 },
+  { event: "PreToolUse", matcher: "Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent", command: `${q(hookBin)} guard`, timeout: 10 },
   { event: "SessionStart", matcher: "compact", command: `${q(hookBin)} session-start`, timeout: 90 },
   ...(stop ? [{ event: "Stop", command: `${q(hookBin)} stop${holdOnly ? " --hold-only" : ""}`, timeout: 30 }] : []),
   // a lead's held mail goes with its next turn, whatever started it (quiet-mail: the human, 12-23); Paseo's turn hook

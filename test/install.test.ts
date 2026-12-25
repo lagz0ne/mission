@@ -37,7 +37,7 @@ describe("the hooks in the settings of Claude Code", () => {
     expect(commands(settings)).toEqual([GATE, GUARD_SH, "'/b/mission-hook' guard", BUDGET, OTHER, EFFORT, "'/b/mission-hook' stop", LEDGER_SH, "'/b/mission-hook' session-start", NOTIFY, "'/b/mission-hook' prompt"]);
     // a lead's held mail goes with its next turn (quiet-mail)
     expect(settings.hooks.UserPromptSubmit).toEqual([{ hooks: [{ type: "command", command: "'/b/mission-hook' prompt", timeout: 10 }] }]);
-    expect(settings.hooks.PreToolUse.at(-1)).toEqual({ matcher: "Bash|mcp__paseo__send_terminal_keys", hooks: [{ type: "command", command: "'/b/mission-hook' guard", timeout: 10 }] });
+    expect(settings.hooks.PreToolUse.at(-1)).toEqual({ matcher: "Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent", hooks: [{ type: "command", command: "'/b/mission-hook' guard", timeout: 10 }] });
     expect(settings.hooks.SessionStart.at(-1)).toEqual({ matcher: "compact", hooks: [{ type: "command", command: "'/b/mission-hook' session-start", timeout: 90 }] });
     // the Stop hook goes in after the Stop hooks of other tools, in a group of its own (the goal loop: mission/mediator-2 12-21)
     expect(settings.hooks.Stop).toEqual([...OLD.hooks.Stop, { hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 30 }] }]);

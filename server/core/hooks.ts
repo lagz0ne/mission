@@ -270,6 +270,21 @@ export function isLeadAgent(cfg: Config, agentId: string, home: string): boolean
   try { return leadByRecord(cfg, agentId) !== null; } catch { return false; }
 }
 
+/** Does this agent work for a mission, so that an agent it starts needs a place from Mission (the crew door): its lead, a doer or
+ *  a reviewer, by the birth tag that Mission writes, else by the labels. The project's chat (mission "reporter") is the
+ *  human's, and so is what it starts. */
+export function crewAgent(cfg: Config, agentId: string, home: string): boolean {
+  if (!/^[A-Za-z0-9-]{1,80}$/.test(agentId)) return false;
+  if (home !== "" && existsSync(join(home, ".local", "state", "mission", "leads", agentId + ".json"))) return true;
+  try {
+    return agentRecords(cfg, agentId).some((r) => {
+      const tag = r?.metadata?.mission, l = r?.labels ?? {}, key = typeof tag?.key === "string" ? tag.key : `${l.project ?? ""}/${l.mission ?? ""}`;
+      const role = typeof tag?.key === "string" ? tag.role ?? "lead" : l.role;
+      return /^[^/]+\/[^/]+$/.test(key) && !key.endsWith("/reporter") && ["lead", "doer", "reviewer"].includes(role);
+    });
+  } catch { return false; }
+}
+
 /**
  * The Stop hook of Claude Code: gets the event as JSON, gives the answer to print. "" lets the turn end.
  * more.homes: the homes of Paseo that hold the records of the lead and of its workers. The agents Mission starts in its

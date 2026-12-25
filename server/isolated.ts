@@ -192,16 +192,17 @@ function checkInputs(home: string) {
 
 // The lead hooks of Claude Code, as the personal settings give an ordinary lead (bin/setup-lib.ts wantedHooks): the
 // lead guard (bin/mission-hook.ts guard-lead: no lead made by hand, no keys to a terminal but through mission terms
-// --keys), and the context after a compaction (mission-hook session-start: road, ledger, rules). A private home has no
+// --keys, no agent started past Mission), and the context after a compaction (mission-hook session-start: road, ledger, rules). A private home has no
 // personal settings, so Mission writes these hooks there itself.
-const GUARD_MATCHER = "Bash|mcp__paseo__send_terminal_keys";
-export const guardHookSettings = (command: string) =>
-  ({ PreToolUse: [{ matcher: GUARD_MATCHER, hooks: [{ type: "command", command, timeout: 10 }] }] });
+// The last matcher is of a lead from before the crew door: its next open gets the new one.
+const GUARD_MATCHER = "Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent", OLD_MATCHER = "Bash|mcp__paseo__send_terminal_keys";
+export const guardHookSettings = (command: string, matcher = GUARD_MATCHER) =>
+  ({ PreToolUse: [{ matcher, hooks: [{ type: "command", command, timeout: 10 }] }] });
 // The scripts beside the settings, each run by a runtime (the plugin's, which an upgrade may move).
 const GUARD_SCRIPT = "mission-guard.cjs", COMPACT_SCRIPT = "mission-compact.cjs";
 const scriptCommand = (runtime: string, home: string, script: string) => runtime + " " + quoteArg(join(home, ".claude", script));
-export const leadHookSettings = (runtime: string, home: string) => ({
-  ...guardHookSettings(scriptCommand(runtime, home, GUARD_SCRIPT)),
+export const leadHookSettings = (runtime: string, home: string, matcher = GUARD_MATCHER) => ({
+  ...guardHookSettings(scriptCommand(runtime, home, GUARD_SCRIPT), matcher),
   SessionStart: [{ matcher: "compact", hooks: [{ type: "command", command: scriptCommand(runtime, home, COMPACT_SCRIPT), timeout: 90 }] }],
 });
 // Anything else in hooks is refused. The runtime is exactly one quoted path, then Bun's --no-env-file if any.
@@ -212,7 +213,7 @@ function guardHooks(value: unknown, home: string): boolean {
   if (typeof command !== "string" || !command.endsWith(tail)) return false;
   const runtime = command.slice(0, -tail.length), have = JSON.stringify(value);
   return new RegExp("^" + QUOTED + "(?: '--no-env-file')?$").test(runtime) &&
-    (have === JSON.stringify(guardHookSettings(command)) || have === JSON.stringify(leadHookSettings(runtime, home)));
+    [GUARD_MATCHER, OLD_MATCHER].some((m) => have === JSON.stringify(guardHookSettings(command, m)) || have === JSON.stringify(leadHookSettings(runtime, home, m)));
 }
 // Write through a temp file of a unique name, removed when the write or the rename fails.
 function replaceFile(dir: string, name: string, text: string) {
