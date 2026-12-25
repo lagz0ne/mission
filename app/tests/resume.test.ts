@@ -4,7 +4,15 @@ import { expect, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
-import { findSessions, importSession, loadArchived, resume, sessions, shelf } from "@/paseo/resume";
+import {
+  againArchived,
+  findSessions,
+  importSession,
+  loadArchived,
+  resume,
+  sessions,
+  shelf,
+} from "@/paseo/resume";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
@@ -167,6 +175,14 @@ test("archived agents are read and one resumes; a provider's session is found an
     error: "Paseo is down",
     search: "",
   });
+
+  // back, and down again before the list is read again: it keeps its search and says why
+  await live.run(loadArchived, { input: { search: "road" } });
+  expect(await live.run(againArchived, { input: {} })).toEqual({
+    kind: "failed",
+    error: "Paseo is down",
+  });
+  expect(live.resolve(shelf)).toMatchObject({ state: "failed", search: "road" });
 
   expect(await live.run(resume, { input: { agent: "x2" } })).toEqual({
     kind: "failed",

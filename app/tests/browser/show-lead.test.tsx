@@ -10,6 +10,7 @@ import { errorKeeper } from "@/inspect/errors";
 import { paseo } from "@/paseo";
 import { ChatActions, ChatBody } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
+import { shown } from "@/paseo/show";
 
 import { click, leg, memoryStore, mission, named, openMission } from "./mission-screen";
 import { drawNow, fakeLink, joined } from "./paseo-side";
@@ -134,6 +135,39 @@ test("no picture: it says why, and the facts still go in; shut, nothing goes in"
     .poll(() => box()?.value)
     .toMatch(/^What I see: .*\nNo picture: The server did not answer\.$/);
   expect(pictures().length).toBe(0);
+});
+
+test("shut while the server draws: the late picture opens nothing; two quick presses add it once", async () => {
+  await page.viewport(1280, 800);
+  const drawing = Promise.withResolvers<void>();
+  draws(async () => {
+    await drawing.promise;
+    return { kind: "drawn", png: point };
+  });
+  const { tab, box, show, pictures } = await openLead("late");
+
+  await show();
+  await click(named(dialog() ?? document.body, "Close"));
+  await expect.poll(dialog).toBeNull();
+  drawing.resolve();
+  // the picture came: what it answers says the human had shut it
+  const exit = () => JSON.parse(localStorage.getItem("tinker.exits") ?? "{}");
+  await expect.poll(() => exit()["paseo.show.take\tdropped"]).toBeGreaterThan(0);
+  expect(tab.resolve(shown)).toBeNull();
+  expect(dialog()).toBeNull();
+  expect(box()?.value).toBe("");
+
+  await show();
+  const add = () => named(dialog() ?? document.body, "Add to the message");
+  await expect.poll(() => add()).toHaveProperty("disabled", false);
+  const button = add();
+  await act(async () => {
+    button?.click();
+    button?.click();
+  });
+  await expect.poll(dialog).toBeNull();
+  await expect.poll(() => pictures().length).toBe(1);
+  expect(box()?.value.split("What I see: ")).toHaveLength(2);
 });
 
 test("a chat on no mission shows its agent the same way, from its own menu", async () => {

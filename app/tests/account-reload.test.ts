@@ -10,7 +10,7 @@ import { expect, test } from "vite-plus/test";
 import { noteChange, oldChats, reloadChats } from "@/paseo/account-reload.server";
 import { tokenSave } from "@/paseo/account-token.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
-import { daemonEnv } from "@/paseo/own.server";
+import { daemonEnv, textOf } from "@/paseo/own.server";
 import { loginProcess, pairAccount } from "@/paseo/pairing.server";
 import { cli } from "@/paseo/profile-cli.server";
 import { profileSignIn } from "@/paseo/profiles.server";
@@ -257,7 +257,7 @@ test("a chat that starts to work after the press is not stopped; a job in the ba
   agents.lab = [late, jobs, asks];
 
   try {
-    await made.note("lab", "claude-work");
+    expect(await made.note("lab", "claude-work")).toEqual({ kind: "noted" });
     expect(await made.old()).toEqual([
       "lab/claude-work: Chat late, Chat jobs (works), Chat asks (works)",
     ]);
@@ -324,7 +324,7 @@ test("a chat Paseo has not loaded has no old login: it is not named, and no pres
     expect(state.reloads).toEqual(["lab/a"]);
 
     agents.lab = [still];
-    await made.note("lab", "claude-work");
+    expect(await made.note("lab", "claude-work")).toEqual({ kind: "none" });
     expect(await made.old()).toEqual([]);
   } finally {
     await made.close();
@@ -401,4 +401,23 @@ test("a guided sign-in here counts as it is verified", async () => {
   } finally {
     await made.close();
   }
+});
+
+test("a read of the old chats that breaks says why; the page never waits for an answer that does not come", async () => {
+  const scope = await createScope({
+    tags: [daemonEnv({ HOME: "/home/test", APP_STATE_DIR: "/state" })],
+    capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
+    presets: [
+      preset(link, async () => fakeLink([], false).link),
+      preset(textOf, async () => {
+        throw new Error("the disk is gone");
+      }),
+    ],
+  }).ready;
+
+  expect(await scope.run(oldChats, { input: {} })).toEqual({
+    kind: "failed",
+    error: "the disk is gone",
+  });
+  await scope.close();
 });
