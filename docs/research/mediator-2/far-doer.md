@@ -1,5 +1,8 @@
 # doer-far: a doer for a lead on another host (design, doer-far.1)
 
+> Since 12-25 (crew-far) a mission on another host has up to five doers: see crew.md. Below, "one doer" and "a second waits on a
+> later leg" say how it was before.
+
 Since fed0da8b (f-place), a new lead with no pin can start on another host. `mission doer start|stop|set|answer` refuse
 such a mission (src/mission/doer-cmds.ts:434, server/core/doer-cmds.ts:116 `farSays`). So a far mission gets no doer.
 mission/app waits on this for the Doer part of New mission on far servers. Round 1 was a design only. Built on the branch (doer-far S1-S5), not on main until the human says yes to the new lines

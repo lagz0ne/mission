@@ -84,6 +84,17 @@ Start with one. Add a doer only for an independent ready leg, with the flag of t
 
 A sixth cannot write. Doers here and on other hosts count together. The first can still work from a legacy page. Each other one requires a reason on that line that no earlier one has. Each works on a separate branch. A stop frees its place without moving another doer, and prints the line for those left. The sibling trees use -d2 to -d5 with the same ownership, cleanliness and merge checks. A lead on another host still starts only one doer there. This supersedes the earlier two-doer limit.
 
+## Places of the doers (12-25, leg crew, slice crew-far; not installed)
+
+Each doer holds a place that Mission gave it (docs/research/mediator-2/crew.md; model tla/crew.tla.ts). A mission whose lead runs on a
+linked host now has doers two to five there, each in a worktree of its own on that host. The first start of the new command writes
+`.<slug>.crew` beside the ledger; an older command does not read it, so after a way back its starts work as before and the file is old.
+Then remove the file, or the next new start counts places of doers that are gone until it looks at the daemon.
+
+Output that is new, none of the old lines changed: `doer start --second` to `--fifth` work on a linked host (they were refused); `doer stop
+--id` of a start that was not finished says the place is free; new refusals name an unfinished start, a host that did not answer, a
+lost places file, and a write by an agent with no place.
+
 ## First doer with a new mission (doer-reconcile, v1)
 
 Commands agreed with the app on the leg's notes (12-24 07:48 to 07:51) and in first-doer-contract. Without `--first-doer` nothing changes: the app server of release 7 starts the doer itself after `mission new`.
