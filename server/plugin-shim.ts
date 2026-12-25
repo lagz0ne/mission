@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LAUNCHER, SHIM_PARSE } from "./lead-shim.ts";
 import type { missionLink } from "./mission-link.ts";
-import { LINK_TOOLS } from "../shared/lead-tools.ts";
+import { changes, LINK_TOOLS } from "../shared/lead-tools.ts";
 
 const CLIENT = String.raw`"use strict";
 const { connect } = require("node:net");
-const { readFileSync, writeFileSync } = require("node:fs");
+const { closeSync, constants, fstatSync, openSync, readFileSync, readSync, writeFileSync } = require("node:fs");
 ${SHIM_PARSE}
 function main(words) {
   let [cmd, ...args] = words;
@@ -83,7 +83,7 @@ export function pluginShim(call: Link["call"], connected: Link["connected"], iso
         try { q = JSON.parse(line); } catch { return socket.destroy(); }
         const spec = LINK_TOOLS.find(t => t.name === q?.cmd);
         if (!spec || !q.input || typeof q.input !== "object" || Array.isArray(q.input)) return socket.destroy();
-        if (spec.writes && (q.check || !agent || q.agent !== agent)) {
+        if (changes(spec, q.input) && (q.check || !agent || q.agent !== agent)) {
           socket.end(JSON.stringify({ exit: 1, out: "", err: "mission: only the lead can write, outside a check\n" }));
           return;
         }

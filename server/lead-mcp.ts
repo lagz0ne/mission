@@ -23,7 +23,7 @@ import { watchLinkedLeads } from "./linked-leads.ts";
 import { callStore } from "./link-calls.ts";
 import { linkedMcp, type Deliver } from "./linked-mcp.ts";
 import type { Call } from "./mission-link.ts";
-import { LINK_TOOLS, TOOLS } from "../shared/lead-tools.ts";
+import { changes, LINK_TOOLS, TOOLS } from "../shared/lead-tools.ts";
 import { COMMAND_VERSION } from "../shared/first-doer.ts";
 import { keepHost } from "./host-broker.ts";
 
@@ -591,7 +591,8 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
     const no = await scope.run(mcpTool.refusal, { input: { lead, m: x } });
     if (no.kind !== "ok") return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: no.text }], isError: true } };
     // a doer of this lead (its shim says so, server/lead-shim.ts childOf): the ledger of the token's mission, no more
-    if (doer !== "" && x.method === "tools/call" && !DOER_TOOLS.includes(String(x.params?.name))) return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: `mission: a doer does not ${String(x.params?.name)}: its lead does. A doer of ${lead.mission} runs ${DOER_TOOLS.join(", ")}` }], isError: true } };
+    const t = x.method === "tools/call" ? TOOLS.find((y) => y.name === x.params?.name) : undefined;
+    if (doer !== "" && x.method === "tools/call" && !DOER_TOOLS.includes(String(x.params?.name)) && (t === undefined || changes(t, x.params?.arguments))) return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: `mission: a doer does not ${String(x.params?.name)}: its lead does. A doer of ${lead.mission} runs ${DOER_TOOLS.join(", ")}` }], isError: true } };
     // a sender sees only send; its send runs as asSender says
     if (lead.kind === "sender" && x.method === "tools/list") return { jsonrpc: "2.0", id: x.id, result: { tools: toolList.filter((y) => y.name === "send") } };
     const run = lead.kind === "sender" ? asSender(lead, x) : { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_FAR_MISSION: lead.mission, MISSION_FAR_HOST: lead.serverId, MISSION_FAR_DOER: doer,
@@ -610,8 +611,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       };
       // the writes of a lead one at a time, in order; a read waits for none: a check of that lead's close that reads the
       // road (the mission command on its host) would else wait for the close that waits for it
-      const t = x.method === "tools/call" ? TOOLS.find((y) => y.name === x.params?.name) : undefined;
-      if (t?.writes !== true) return await reading(who, go);
+      if (t === undefined || !changes(t, x.params?.arguments)) return await reading(who, go);
       // a term waits for the human, for minutes: it takes a lane of its own (one term of a lead at a time), so the
       // lead's other writes, and its doers', do not wait behind it till the far host gives up (b-home-hang). terms
       // waits in that lane: no keys to, nor a read of, a terminal while the human is asked there

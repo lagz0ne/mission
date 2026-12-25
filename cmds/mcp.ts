@@ -26,7 +26,7 @@ export const INSTRUCTIONS = "The mission tools: the road and ledger of a mission
   + "Use git rebase to surface conflicts before shipping from a worktree. Keep the ledger current: open a stream with a check, log its state, close it with the sha. "
   + "A fact you learn goes on its leg with note. Coordinate through the project manager with send. The lead rules of a mission: rules.";
 
-import { HTTP_TOOLS, LINK_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
+import { changes, HTTP_TOOLS, LINK_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
 
 /** The tools as tools/list gives them. A loop, not TOOLS.map: a function at the top of a cmds file is a plain function
  *  to tinker check. */
@@ -81,7 +81,7 @@ const argv = operation({
       case "log": return ["log", str(a.mission), str(a.stream), str(a.text)];
       case "close": return ["close", str(a.mission), str(a.stream), str(a.text)];
       case "note": return ["note", str(a.mission), str(a.leg), str(a.text)];
-      case "pin": return a.off === true ? ["unpin", str(a.mission), str(a.pin)] : str(a.pin) === "" ? ["pin", str(a.mission)] : ["pin", str(a.mission), str(a.pin), str(a.text), ...opt("--card-text", a.card), ...opt("--leg", a.leg)];
+      case "pin": return a.off === true ? ["unpin", str(a.mission), str(a.pin)] : str(a.pin) === "" ? ["pin", str(a.mission)] : ["pin", str(a.mission), str(a.pin), str(a.text), ...opt("--card-text", a.card), ...given(a, "leg", "--leg", str(a.leg))];
       case "rules": return ["rules", str(a.mission)];
       // answer: its verdict and why go as words (mission doer answer <key> allow|deny "<why>")
       case "doer": if (str(a.action) === "answer") return ["doer", "answer", str(a.mission), str(a.answer), str(a.why), ...opt("--id", a.id), ...opt("--ask", a.ask)];
@@ -113,7 +113,7 @@ const wrong = operation({
       // the command reads this word as its flag
       case "send": return ["--ask", "--fyi", "--now"].includes(str(a.text)) ? `the text cannot be ${str(a.text)}` : a.fyi === true && a.now === true ? "give fyi or now, not both" : "";
       // the card goes to the command as a word of its line, which has a limit of its own
-      case "pin": return str(a.pin) === "" ? (a.off === true || ["text", "card", "leg"].some((k) => k in a) ? "give the pin" : "") : a.off !== true && str(a.text) === "" ? "give the text of the pin, or off" : Buffer.byteLength(str(a.card), "utf8") > PIN_CARD ? `the card is at most ${PIN_CARD} bytes (32 KB)` : "";
+      case "pin": return str(a.pin) === "" ? (a.off === true || ["text", "card", "leg"].some((k) => k in a) ? "give the pin" : "") : a.off !== true && str(a.text) === "" ? "give the text of the pin, or off" : Buffer.byteLength(str(a.card), "utf8") > PIN_CARD ? `the card is at most ${PIN_CARD} bytes (32 KB)` : str(a.card).includes("\0") ? "the card is no text" : "";
       case "term": return a.wait !== undefined && !(Number(a.wait) > 0 && Number(a.wait) <= 9) ? "wait: minutes, more than 0 and at most 9" : "";
       case "terms": return str(a.read) !== "" && str(a.keys) !== "" ? "give read or keys, not both" : str(a.keys) !== "" && a.text === undefined ? "keys needs text" : "";
       default: return "";
@@ -212,7 +212,7 @@ const handle = operation({
         // the command takes a caller with no agent id for the human: here the caller is always an agent, so a tool that
         // writes needs the harness to pass who it is (Claude Code passes its environment; others take an env list)
         // a sender's send (server/lead-mcp.ts, MISSION_FAR_SENDER) goes with no agent id: never as a lead
-        if (t.writes && !env.PASEO_AGENT_ID && !(t.name === "send" && env.MISSION_FAR_SENDER)) return reply(m.id, said("mission mcp: no PASEO_AGENT_ID in this server's environment, so it cannot tell whose mission this is. The harness must pass it to the MCP server (its env). Read with road and rules.", true));
+        if (changes(t, a) && !env.PASEO_AGENT_ID && !(t.name === "send" && env.MISSION_FAR_SENDER)) return reply(m.id, said("mission mcp: no PASEO_AGENT_ID in this server's environment, so it cannot tell whose mission this is. The harness must pass it to the MCP server (its env). Read with road and rules.", true));
         const r = await (input.run ?? d.runner)(d.argv.run({ input: { name: t.name, a } }), signal, env);
         const text = [r.out.replace(/\n+$/, ""), r.err.replace(/\n+$/, "")].filter((x) => x !== "").join("\n");
         // a lead on another host (server/lead-mcp.ts) gets the run as it was too: the mission command there prints both

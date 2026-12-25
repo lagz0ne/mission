@@ -107,6 +107,7 @@ describe("mission mcp: the messages", () => {
     expect(await say({ off: true })).toBe("give the pin");
     expect(await say({ text: "x" })).toBe("give the pin");
     expect(await say({ pin: "a" })).toBe("give the text of the pin, or off");
+    expect(await say({ pin: "a", text: "x", card: "a\0b" })).toBe("the card is no text");
     expect(await say({ pin: "a", text: "x", card: "é".repeat(16 * 1024) + "!" })).toBe("the card is at most 32768 bytes (32 KB)");
     expect(f.calls).toEqual([]);
   });
@@ -150,7 +151,9 @@ describe("mission mcp: the messages", () => {
     for (const [n, a] of [["send", { mission: "p/t", text: "hi" }], ["doer", { mission: "p/s", action: "stop" }]] as const) expect(((await handle(call(n, a), f.run, {})) as any).result.isError).toBe(true);
     await handle(call("road", { mission: "p/s" }), f.run, {});
     await handle(call("rules", { mission: "p/s" }), f.run, {});
-    expect(f.calls).toEqual([["road", "p/s"], ["rules", "p/s"]]);
+    // the list of the pins is a read
+    await handle(call("pin", { mission: "p/s" }), f.run, {});
+    expect(f.calls).toEqual([["road", "p/s"], ["rules", "p/s"], ["pin", "p/s"]]);
   });
   test("the tools are the ones in TOOLS, no more", () => { expect(TOOLS.length).toBe(12); });
 });

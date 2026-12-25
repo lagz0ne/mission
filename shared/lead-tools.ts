@@ -3,6 +3,8 @@ type Prop = { type: "string" | "boolean" | "array"; description: string; enum?: 
 /** A tool: its name, what it does and its arguments, as MCP lists them; writes: it changes a mission. Its words for the
  *  command line are in mcp.argv, its own checks in mcp.wrong. */
 export interface Tool { name: string; description: string; props: Record<string, Prop>; required: string[]; writes: boolean }
+/** Whether this call of a tool changes a mission: the list of the pins (pin with no name) is a read. */
+export const changes = (t: Pick<Tool, "name" | "writes">, a: unknown): boolean => t.writes && !(t.name === "pin" && a !== null && typeof a === "object" && (!("pin" in a) || a.pin === ""));
 
 const mission: Prop = { type: "string", description: "the mission, <project>/<slug>" };
 

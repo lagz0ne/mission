@@ -281,6 +281,41 @@ const notRun = (msg) => {
   return stop(msg + ", not run", 75);
 };
 
+/** The text of a card, from a file here or the input (-): as home reads it (server/disk.ts readUpTo), at most 32 KB. */
+function cardText(from) {
+  const max = 32768, buf = Buffer.alloc(max + 1);
+  let fd = -1, n = 0, size = 0;
+  try {
+    fd = from === "-" ? 0 : openSync(from, constants.O_RDONLY | constants.O_NONBLOCK);
+    const s = fstatSync(fd);
+    if (from !== "-" && !s.isFile()) throw new Error("no file");
+    if (s.isFile()) size = s.size;
+    for (let got = -1; got !== 0 && n < buf.length; n += got) got = readSync(fd, buf, n, buf.length - n, null);
+  } catch { stop("the card cannot be read: " + from, 1); } finally { if (fd > 0) closeSync(fd); }
+  if (size > max) stop("the card is " + size + " bytes: at most " + max + " (32 KB)", 1);
+  if (n > max) stop("the card is over " + max + " bytes (32 KB)", 1);
+  const text = buf.toString("utf8", 0, n);
+  if (text.trim() === "") stop("the card is empty", 1);
+  return text;
+}
+/** pin: its name and its line by their place, as home takes them (src/mission/pins.ts pinWords): a line may start with --. */
+function parsePin(rest) {
+  const use = "usage: mission pin <project>/<slug> [<pin> \"<one line>\" [--card <file>|-] [--leg <leg>]] (quote a text with spaces)";
+  const [mission, pin, text, ...flags] = rest;
+  if (mission === undefined || mission.startsWith("--") || rest.length === 2 || /^--(card|leg)$/.test(text || "")) stop(use, 2);
+  if (pin === undefined) return { mission };
+  const a = { mission, pin, text };
+  for (let i = 0; i < flags.length; i += 2) {
+    const k = flags[i], v = flags[i + 1];
+    if (k !== "--card" && k !== "--leg") stop(k.startsWith("--") ? "pin has no " + k + " on this host" : use, 2);
+    if (v === undefined) stop(k + " needs a value", 2);
+    if (k === "--card") a.card = cardText(v); else a.leg = v;
+  }
+  return a;
+}
+/** Whether these words write: the list of the pins is a read (shared/lead-tools.ts changes). */
+const writing = (cmd, args) => WRITES.includes(cmd) && !(cmd === "pin" && args.pin === undefined);
+
 /** The tool's arguments for these words, as cmds/mcp.ts mcp.argv makes the words from them. */
 function parse(argv) {
   const [cmd = "", ...rest] = argv;
@@ -292,7 +327,8 @@ function parse(argv) {
     if (v === "--keys" && (rest.length === 3 || (rest.length === 4 && e === "--enter"))) return { keys: id, text, ...(e ? { enter: true } : {}) };
     stop("usage: mission terms [--read <terminal> | --keys <terminal> \"<text>\" [--enter]] (quote a text with spaces)", 2);
   }
-  const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"], term: ["--name", "--wait"], pin: ["--card", "--leg"] }[cmd] || [];
+  if (cmd === "pin") return parsePin(rest);
+  const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"], term: ["--name", "--wait"] }[cmd] || [];
   const bools = { road: ["--all", "--memory"], ledger: ["--all"], send: ["--ask", "--fyi", "--now"] }[cmd] || [];
   const f = {}, p = [];
   let words = false;
@@ -327,18 +363,7 @@ function parse(argv) {
     }
     case "log": case "close": n(3, 3, "<project>/<slug> <stream> \"<text>\""); return { mission: p[0], stream: p[1], text: p[2] };
     case "note": n(3, 3, "<project>/<slug> <leg> \"<kind>: <fact>\""); return { mission: p[0], leg: p[1], text: p[2] };
-    // the pins of the chat: one tool for the list, a pin and an unpin; a card's file is read here, home sees its text
-    case "pin": {
-      const use = "<project>/<slug> [<pin> \"<one line>\" [--card <file>|-] [--leg <leg>]]";
-      n(1, 3, use);
-      if (p.length === 2) stop("usage: mission pin " + use + " (quote a text with spaces)", 2);
-      const a = { mission: p[0] };
-      if (p.length === 3) { a.pin = p[1]; a.text = p[2]; }
-      if ("--card" in f) { try { a.card = readFileSync(f["--card"] === "-" ? 0 : f["--card"], "utf8"); } catch { stop("the card cannot be read: " + f["--card"], 1); } }
-      if (a.card !== undefined && a.card.trim() === "") stop("the card is empty", 1);
-      if ("--leg" in f) a.leg = f["--leg"];
-      return a;
-    }
+    // the pins of the chat: one tool for the list, a pin and an unpin
     case "unpin": n(2, 2, "<project>/<slug> <pin>"); return { mission: p[0], pin: p[1], off: true };
     case "rules": n(1, 1, "<project>/<slug>"); return { mission: p[0] };
     // a terminal on this host for the human (home opens it in the lead's workspace here, through Paseo's link)
@@ -361,7 +386,7 @@ export const SHIM = String.raw`// The mission command on another host (mission/h
 // runs here, sent to the mission tools at home through the tunnel, with that lead's token; home keeps the one ledger.
 // CommonJS (.cjs), so node runs it so under any package.json; no dependencies: node 18 or bun (the sh launcher beside it).
 "use strict";
-const { readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } = require("node:fs");
+const { closeSync, constants, fstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } = require("node:fs");
 const { homedir } = require("node:os");
 const { join } = require("node:path");
 
@@ -496,13 +521,14 @@ async function main(argv) {
   const cmd = argv[0] || "";
   const args = parse(argv);
   const { lead, byId, sender, doer } = callerOf(cmd);
-  if (WRITES.includes(cmd) && process.env.MISSION_IN_CHECK === "1") stop("a check only reads: " + cmd + " writes the ledger", 1);
+  const writes = writing(cmd, args);
+  if (writes && process.env.MISSION_IN_CHECK === "1") stop("a check only reads: " + cmd + " writes the ledger", 1);
   // a doer works its lead's road: the ledger, yes; send, term and terms are the lead's
-  if (doer && !READS.concat(DOER_WRITES).includes(cmd)) stop("a doer does not " + cmd + ": its lead does. A doer runs " + READS.concat(DOER_WRITES).join(", "), 1);
-  if (WRITES.includes(cmd) && !byId && !sender && !doer) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: " + READS.join(", ") + ", or run it at home", 1);
+  if (doer && writes && !DOER_WRITES.includes(cmd)) stop("a doer does not " + cmd + ": its lead does. A doer runs " + READS.concat(DOER_WRITES).join(", "), 1);
+  if (writes && !byId && !sender && !doer) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: " + READS.join(", ") + ", or run it at home", 1);
   const body = JSON.stringify({ jsonrpc: "2.0", id: "shim-" + process.pid + "-" + Date.now(), method: "tools/call", params: { name: cmd === "unpin" ? "pin" : cmd, arguments: args } });
   if (typeof fetch !== "function") stop("this host's node has no fetch: the mission command needs node 18 or later, or bun", 127);
-  const read = READS.includes(cmd), ms = read ? READ_MS : 900000;
+  const read = !writes, ms = read ? READ_MS : 900000;
   let res;
   for (let tries = 0; ; tries++) {
     try {

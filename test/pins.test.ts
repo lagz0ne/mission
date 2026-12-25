@@ -66,15 +66,30 @@ describe("pin and unpin", () => {
     await ok(run(["pin", key, "color", "Which color?"], LEAD, 4 * MIN), `pin ${key}: color (no card), 2 of 5 stand`);
   });
 
+  test("a card file goes when no pin names it: at once for an older card, 3 days after its pin went off", async () => {
+    const folder = file.replace(/\.jsonl$/, ".pins"), there = () => readdirSync(folder).sort();
+    await run(["pin", key, "a", "one", "--card-text", "first"]);
+    await run(["pin", key, "b", "two", "--card-text", "of b"]);
+    writeFileSync(join(folder, "notes.md"), "a person's own");
+    await run(["pin", key, "a", "one", "--card-text", "second"], LEAD, MIN);
+    expect(there()).toEqual([cardOf("a", "second"), cardOf("b", "of b"), "notes.md"]);
+    await human(["unpin", key, "a"], 2 * MIN);
+    await run(["pin", key, "c", "three"], LEAD, 3 * DAY);
+    expect(there()).toHaveLength(3);
+    await run(["unpin", key, "c"], LEAD, 3 * DAY + 3 * MIN);
+    expect(there()).toEqual([cardOf("b", "of b"), "notes.md"]);
+  });
+
   test("a card is a file beside the ledger, written before its line; a changed card is a new file, and one that is gone says so", async () => {
     const folder = file.replace(/\.jsonl$/, ".pins");
     await run(["pin", key, "a", "one", "--card-text", "first"]);
     await run(["pin", key, "a", "one", "--card-text", "second"], LEAD, MIN);
-    expect(pinned().map((l) => kept(l.card))).toEqual(["first", "second"]);
-    expect(readdirSync(folder).sort()).toEqual([cardOf("a", "first"), cardOf("a", "second")].sort());
+    expect(pinned().map((l) => l.card)).toEqual([cardOf("a", "first"), cardOf("a", "second")]);
+    expect(kept(pinned()[1]?.card)).toBe("second");
+    expect(readdirSync(folder)).toEqual([cardOf("a", "second")]);
     // refused: no line, and no file that no line names
     await run(["pin", key, "a", "one", "--card-text", "third", "--leg", "gone"]);
-    expect(readdirSync(folder)).toHaveLength(2);
+    expect(readdirSync(folder)).toHaveLength(1);
     rmSync(join(folder, cardOf("a", "second")));
     expect((await run(["pin", key])).stdout).toContain("  a · 12-01 04:01 by paseo-bbbbbbb · its card is gone\n    one\n");
     // the folder cannot be made: nothing is pinned
@@ -100,6 +115,7 @@ describe("pin and unpin", () => {
     await says(run(["pin", key, "a", "é".repeat(121)]), "the line of a pin is at most 120 signs (this one: 121): put the rest in its card (--card <file>|-)");
     await says(run(["pin", key, "a", "one\ntwo"]), "a pin is one line: put the rest in its card (--card <file>|-)");
     for (const argv of [["a"], ["a", " "], ["a", "--card", "card.md"]]) expect((await run(["pin", key, ...argv])).stderr).toStartWith("mission: give the one line of the pin. usage: mission pin");
+    for (const bad of ["a\tb", "a\x1b[31mred", "a\u{202e}b", "a\u{2066}b", "a\x7f"]) await says(run(["pin", key, "a", bad]), "the line of a pin holds a sign that does not show (a control sign, or one that turns the text): take it out");
     await says(run(["pin", key, "Bad Name", "x"]), "bad pin name (use a-z 0-9 . _ -, at most 24 signs)");
     await says(run(["pin", key, "a", "x", "--color", "red"]), "unknown: --color");
     await says(run(["pin", "gamma/none", "a", "x"], ""), "no ledger for gamma/none");
@@ -117,6 +133,10 @@ describe("pin and unpin", () => {
     await says(run(["pin", key, "a", "x", "--card", "none.md"]), "the card is empty. Leave --card out to keep the old card; unpin the pin to drop it");
     await says(run(["pin", key, "a", "x", "--card", "bin.md"]), "the card is no text");
     await says(run(["pin", key, "a", "x", "--card", "gone.md"]), "the card cannot be read: gone.md");
+    // only a file, and no more of it than a card may hold: a device or a pipe would not end
+    for (const odd of ["/dev/zero", cwd]) await says(run(["pin", key, "a", "x", "--card", odd]), `the card cannot be read: ${odd}`);
+    spawnSync("mkfifo", [join(cwd, "fifo")]);
+    await says(run(["pin", key, "a", "x", "--card", "fifo"]), "the card cannot be read: fifo");
     await says(run(["pin", key, "a", "x", "--card"]), "give a file, or - for the input, after --card");
     expect(pinned()).toEqual([]);
     await ok(run(["pin", key, "a", "x", "--card", "full.md"]), `pin ${key}: a, 1 of 5 stand`);
@@ -128,6 +148,9 @@ describe("pin and unpin", () => {
     expect([r.status, r.stderr, r.stdout]).toEqual([0, "", `pin ${key}: a, 1 of 5 stand\n`]);
     expect(pinned()[0]).toMatchObject({ by: "human", kind: "pin", pin: "a", card: cardOf("a", "**a card** é\n") });
     expect(kept(pinned()[0]?.card)).toBe("**a card** é\n");
+    // the input has no size: it is read to one byte over the limit, no more
+    const big = spawnSync("sh", ["-c", 'yes | "$0" "$@"', process.execPath, join(import.meta.dir, "..", "cmds", "mission.ts"), "pin", key, "b", "x", "--card", "-"], { cwd, env: at, encoding: "utf8", timeout: 30_000 });
+    expect([big.status, big.stderr]).toEqual([1, "mission: the card is over 32768 bytes (32 KB)\n"]);
   });
 
   test("the 6th pin is refused with the names of the five; a change of one of them is not", async () => {
@@ -144,10 +167,21 @@ describe("pin and unpin", () => {
     expect(pinned().at(-1)).toMatchObject({ by: "human", kind: "unpin", pin: "color", who: "human" });
     const no = "The human took this off at 12-01 04:01 UTC. Pin it again only with a new fact.";
     await says(run(["pin", key, "color", "Which  color? ", "--card-text", "new"]), no);
-    await ok(run(["pin", key, "color", "Which color? Red is sold out"], LEAD, 2 * MIN), `pin ${key}: color (no card), 1 of 5 stand`);
+    // the same words under another name, or with other signs and letters
+    await says(run(["pin", key, "paint", "Which color?"]), no);
+    await says(run(["pin", key, "color", "which color!!"]), no);
+    await ok(run(["pin", key, "color", "Which color? Red is sold out"], LEAD, 2 * MIN), `pin ${key}: color (no card), 1 of 5 stand\nThe human took the last one off at 12-01 04:01 UTC.`);
     // back to the old line: still what the human took off
     await says(run(["pin", key, "color", "Which color?"], LEAD, 3 * MIN), no);
     await ok(human(["pin", key, "color", "Which color?"], 4 * MIN), `pin ${key}: color changed (no card), 1 of 5 stand`);
+    // the human wants it again: the agent may give it a card, and pin it again after its own unpin
+    await ok(run(["pin", key, "color", "Which color?", "--card-text", "new"], LEAD, 5 * MIN), `pin ${key}: color changed, 1 of 5 stand`);
+    await run(["unpin", key, "color"], LEAD, 6 * MIN);
+    await ok(run(["pin", key, "color", "Which color?"], LEAD, 7 * MIN), `pin ${key}: color (no card), 1 of 5 stand`);
+  });
+
+  test("a pin may have the name of a word that JavaScript knows", async () => {
+    await ok(run(["pin", key, "constructor", "Who builds it?"]), `pin ${key}: constructor (no card), 1 of 5 stand`);
   });
 
   test("a pin with a leg ends when the leg leaves ask, with no line of its own", async () => {
@@ -191,6 +225,11 @@ Off in the last 3 days:
     expect((await run(["pin", key], LEAD, 6 * MIN)).stdout).toContain("  color · 12-01 04:05 ended: the leg color is done\n    Which color?");
   });
 
+  test("the list names at most 5 pins that went off, the newest first", async () => {
+    for (const [i, p] of ["a", "b", "c", "d", "e", "f"].entries()) { await run(["pin", key, p, "line " + p], LEAD, i * MIN); await run(["unpin", key, p], LEAD, i * MIN); }
+    expect((await run(["pin", key], LEAD, DAY)).stdout.match(/line ./g)).toEqual(["line f", "line e", "line d", "line c", "line b"]);
+  });
+
   test("who may: the lead and the human; a doer and an agent of another mission may not, but all read", async () => {
     await says(run(["pin", key, "a", "x"], DOER), `a doer cannot pin a line in the chat of ${key}. Put it in your report to the lead.`);
     expect((await run(["pin", key, "a", "x"], BOSS)).code).toBe(1);
@@ -230,7 +269,7 @@ describe("two at once", () => {
     write({ kind: "pin", pin: "a", text: "old", card: "a-0123456789ab.md" });
     const off = { kind: "unpin", pin: "a", who: "human" };
     expect((await after([off], ["pin", key, "a", "old", "--card-text", "new card"])).stderr).toStartWith("mission: The human took this off at");
-    expect((await after([], ["pin", key, "a", "a new fact"])).stdout).toBe(`pin ${key}: a (no card), 1 of 5 stand\n`);
+    expect((await after([], ["pin", key, "a", "a new fact"])).stdout).toBe(`pin ${key}: a (no card), 1 of 5 stand\nThe human took the last one off at 11-01 03:00 UTC.\n`);
   });
 });
 

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
 
-import { cardPath, type Pin, PIN_CARD, PIN_NAME, PIN_OFF_MS, PIN_TEXT, type PinOff, PINS_MAX, pinsOf, sameLine, standing } from "../../shared/pins.ts";
+import { cardFolder, cardPath, cardsInUse, type Pin, PIN_CARD, PIN_NAME, PIN_OFF_MS, PIN_TEXT, type PinOff, PINS_MAX, pinsOf, sameLine, standing } from "../../shared/pins.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, host } from "./deps.ts";
 import { Die } from "./fail.ts";
@@ -13,7 +13,10 @@ import { legs, readLedger } from "./ledger.ts";
 import { text } from "./text.ts";
 import { gate } from "./who.ts";
 
-const PIN_USE = "usage: mission pin <project>/<slug> <pin> \"<one line>\" [--card <file>|-] [--leg <leg>] | mission pin <project>/<slug> | mission unpin <project>/<slug> <pin>";
+const PIN_USE = "usage: mission pin <project>/<slug> <pin> \"<one line>\" [--card <file>|-] [--leg <leg>] | mission pin <project>/<slug> | mission unpin <project>/<slug> <pin> (a person who pipes a card: MISSION_HUMAN=1)";
+
+/** The most pins that are off in the list: the start texts of a lead hold it too. */
+const OFF_ROWS = 5;
 
 /** The words of a pin command after its mission: the pin, its line, and its flags. The first two are taken by their
  *  place, so a text of a tool call that looks like a flag is none. --card-text gives the card itself: the mission tool
@@ -25,6 +28,7 @@ export const pinWords = operation({
     if (!PIN_NAME.test(pin)) throw new Die("bad pin name (use a-z 0-9 . _ -, at most 24 signs)");
     if (line === undefined || line.replace(/[\s\p{Cf}]/gu, "") === "" || /^--(card|leg)(-text)?$/.test(line)) throw new Die(`give the one line of the pin. ${PIN_USE}`);
     if (/[\r\n]/.test(line)) throw new Die("a pin is one line: put the rest in its card (--card <file>|-)");
+    if (/[\p{Cc}\p{Bidi_Control}]/u.test(line)) throw new Die("the line of a pin holds a sign that does not show (a control sign, or one that turns the text): take it out");
     const n = [...line].length;
     if (n > PIN_TEXT) throw new Die(`the line of a pin is at most ${PIN_TEXT} signs (this one: ${n}): put the rest in its card (--card <file>|-)`);
     for (let i = 0; i < rest.length; i += 2) {
@@ -48,12 +52,12 @@ export const pinCard = operation({
     if (from === undefined && input.cardText === undefined) return undefined;
     // a lead on another host names no file here: it would read this machine's
     if (from !== undefined && d.caller.remote) throw new Die("a lead on another host gives the card as text (--card-text)");
-    const path = from === "-" ? "/dev/stdin" : posix.resolve(d.caller.cwd, from ?? "");
-    // a big file is not read; the input has no size before it is read
-    const size = from !== undefined && from !== "-" ? h.size(path) : 0, card = from === undefined ? input.cardText ?? "" : size > PIN_CARD ? "" : h.read(path);
-    const bytes = Math.max(size, Buffer.byteLength(card ?? "", "utf8"));
+    // no more than a card is read, of a file or of the input: some give no size, or have no end
+    const got = from === undefined ? null : h.readUpTo(from === "-" ? "/dev/stdin" : posix.resolve(d.caller.cwd, from), PIN_CARD);
+    if (from !== undefined && got === null) throw new Die(`the card cannot be read: ${from}`);
+    const card = got?.text ?? input.cardText ?? "", bytes = got?.bytes ?? Buffer.byteLength(card, "utf8");
+    if (got?.more && bytes <= PIN_CARD) throw new Die(`the card is over ${PIN_CARD} bytes (32 KB)`);
     if (bytes > PIN_CARD) throw new Die(`the card is ${bytes} bytes: at most ${PIN_CARD} (32 KB)`);
-    if (card === null) throw new Die(`the card cannot be read: ${from ?? ""}`);
     if (card.trim() === "") throw new Die("the card is empty. Leave --card out to keep the old card; unpin the pin to drop it");
     if (card.includes("\x00")) throw new Die("the card is no text");
     return card;
@@ -73,6 +77,19 @@ export const pinKeep = operation({
   },
 });
 
+/** Takes away the card files that no pin needs: not of a pin that stands, nor of one that went off in the last 3 days.
+ *  Only after a line is written, under the lock of the ledger. */
+export const pinTidy = operation({
+  label: "pins.tidy",
+  depends: { host: host.required, readLedger },
+  run: (d, { input: file, clock }: Operation.Ctx<string>): void => {
+    const h = d.host.get(), names = h.list(cardFolder(file)) ?? [];
+    if (names.length === 0) return;
+    const inUse = cardsInUse(pinsOf(d.readLedger.run({ input: file })), clock.currentTimeMillis());
+    for (const name of names) { const path = cardPath(file, name); if (path !== null && !inUse.has(name)) h.unlink(path); }
+  },
+});
+
 /** Why a pin is off, as the list says it. */
 export const pinWhy = operation({
   label: "pins.why",
@@ -87,7 +104,7 @@ export const pinLines = operation({
   depends: { host: host.required, lfile, readLedger, text, pinWhy },
   run: (d, { input: m, clock }: Operation.Ctx<Mission>): string[] => {
     const h = d.host.get(), t = d.text, now = clock.currentTimeMillis(), file = d.lfile.run({ input: m }), all = pinsOf(d.readLedger.run({ input: file })), on = standing(all), key = `${m.p}/${m.s}`;
-    const off = all.pins.filter((p): p is Pin & { off: PinOff } => p.off !== null && now - Date.parse(p.off.at) <= PIN_OFF_MS).reverse();
+    const off = all.pins.filter((p): p is Pin & { off: PinOff } => p.off !== null && now - Date.parse(p.off.at) <= PIN_OFF_MS).reverse().slice(0, OFF_ROWS);
     if (on.length === 0 && off.length === 0) return [`Pins of ${key}: none.`];
     const row = (p: Pin): string[] => [`  ${p.pin} · ${t.stamp(p.at)} by ${p.by}${p.leg === "" ? "" : ` · leg ${p.leg}`}${p.card === "" ? "" : h.exists(cardPath(file, p.card) ?? "") ? " · has a card" : " · its card is gone"}`, `    ${p.text}`];
     return [
@@ -116,7 +133,7 @@ export const holdPins = operation({
  *  with the mission alone, the list */
 export const cmdPin = operation({
   label: "cmd.pin",
-  depends: { host: host.required, text, split, readLedger, legs, gate, append, actor, pinWords, pinCard, pinKeep, pinLines, holdPins },
+  depends: { host: host.required, text, split, readLedger, legs, gate, append, actor, pinWords, pinCard, pinKeep, pinTidy, pinLines, holdPins },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`;
     if (a.length === 1) { h.out(d.pinLines.run({ input: m }).join("\n") + "\n"); return; }
@@ -125,18 +142,19 @@ export const cmdPin = operation({
     try {
       await h.refreshDoer?.();
       const who = d.gate.run({ input: { m, a: { cmd: "pin" } } }).role;
-      const lines = d.readLedger.run({ input: file }), all = pinsOf(lines), on = standing(all), was = on.find((p) => p.pin === w.pin), took = all.taken[w.pin];
+      const lines = d.readLedger.run({ input: file }), all = pinsOf(lines), on = standing(all), was = on.find((p) => p.pin === w.pin), took = all.taken.find((x) => sameLine(x.text, w.line)), last = all.pins.find((p) => p.pin === w.pin)?.off;
       if (w.leg) {
         const g = d.legs.run({ input: lines }).find((l) => l.leg === w.leg);
         if (!g) throw new Die(`no leg ${w.leg} on the road`);
         if (g.state === "done" || g.state === "cut") throw new Die(`leg ${w.leg} is ${g.state}: a pin on it would end at once`);
       }
-      if (who !== "human" && took && sameLine(took.text, w.line)) throw new Die(`The human took this off at ${d.text.stamp(took.at)} UTC. Pin it again only with a new fact.`);
+      if (who !== "human" && took) throw new Die(`The human took this off at ${d.text.stamp(took.at)} UTC. Pin it again only with a new fact.`);
       if (!was && on.length >= PINS_MAX) throw new Die(`${on.length} pins stand: ${on.map((p) => p.pin).join(", ")}. Take one off first: mission unpin ${key} <pin>`);
       const kept = card === undefined ? undefined : d.pinKeep.run({ input: { file, pin: w.pin, card } });
       if (was && was.text === w.line && (kept === undefined || kept === was.card) && (w.leg === undefined || w.leg === was.leg)) { h.out(`pin ${key}: ${w.pin} stands as it is\n`); return; }
       d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "pin", pin: w.pin, text: w.line, ...(w.leg !== undefined ? { ask: w.leg } : {}), ...(kept !== undefined ? { card: kept } : {}) } } });
-      h.out(`pin ${key}: ${w.pin}${was ? " changed" : ""}${(kept ?? was?.card ?? "") === "" ? " (no card)" : ""}, ${on.length + (was ? 0 : 1)} of ${PINS_MAX} stand\n`);
+      h.out(`pin ${key}: ${w.pin}${was ? " changed" : ""}${(kept ?? was?.card ?? "") === "" ? " (no card)" : ""}, ${on.length + (was ? 0 : 1)} of ${PINS_MAX} stand\n${who !== "human" && last?.how === "human" ? `The human took the last one off at ${d.text.stamp(last.at)} UTC.\n` : ""}`);
+      d.pinTidy.run({ input: file });
     } finally { await free(); }
   },
 });
@@ -144,7 +162,7 @@ export const cmdPin = operation({
 /** unpin <project>/<slug> <pin>: takes a pin off; the line says if the human or an agent did */
 export const cmdUnpin = operation({
   label: "cmd.unpin",
-  depends: { host: host.required, text, split, readLedger, gate, append, actor, holdPins },
+  depends: { host: host.required, text, split, readLedger, gate, append, actor, pinTidy, holdPins },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, pin = a[1] ?? "";
     if (!PIN_NAME.test(pin)) throw new Die(`give the pin. ${PIN_USE}`);
@@ -158,6 +176,7 @@ export const cmdUnpin = operation({
       if (old.off !== null) throw new Die(`the pin ${pin} is off already, since ${d.text.stamp(old.off.at)} UTC`);
       d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "unpin", pin, who: who === "human" ? "human" : "agent" } } });
       h.out(`unpin ${key}: ${pin}\n`);
+      d.pinTidy.run({ input: file });
     } finally { await free(); }
   },
 });
