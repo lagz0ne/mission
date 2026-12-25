@@ -108,6 +108,8 @@ if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding("utf8");
 // home sends the secret only after this line, so no echo can show it
 say("${BROKER_ASK}");
+// home went away before it gave the secret: nothing else ends this terminal
+setTimeout(() => { if (secret === "") fail("no secret came"); }, Number(process.env.MISSION_BROKER_ASK_MS) || 60000).unref();
 process.stdin.on("data", (d) => {
   if (secret !== "") return;
   line += d;

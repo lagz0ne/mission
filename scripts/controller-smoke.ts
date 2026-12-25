@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { createServer as netServer } from "node:net";
 
-import { keepHost, type HostState } from "../server/host-broker.ts";
+import { brokerWorkspace, keepHost, type HostState } from "../server/host-broker.ts";
 import { routedClient } from "../server/tunnel-client.ts";
 import { homeReach } from "../server/daemon-port.ts";
 
@@ -65,16 +65,20 @@ try {
   const free = netServer(); await new Promise<void>((ok) => free.listen(0, "127.0.0.1", ok));
   const leadPort = (free.address() as any).port; await new Promise<void>((ok) => free.close(() => ok()));
 
-  const states: HostState[] = [];
+  // what starts before 12-25 left on B: the first workspace archived, and one more for each start
+  await b.c.archiveWorkspace(await brokerWorkspace(b.c, base));
+  for (const n of ["1", "2", "3"]) await brokerWorkspace(b.c, base, "smoke-" + n);
+  const said: string[] = [], states: HostState[] = [];
   let upCount = 0;
   const k = keepHost({
     origin: async () => { const o = await open(homes.a); return { c: o.c, close: async () => { await o.c.close().catch(() => {}); } }; },
     serverId: selfB.serverId, leadPort, leadMcpPort: () => svcPort, cwd: base, backoff: [1000],
-    onState: (s) => { states.push(s); if (s.up) upCount++; }, say: (l) => console.log("     " + l.split(base).join("<smoke>")),
+    onState: (s) => { states.push(s); if (s.up) upCount++; }, say: (l) => { said.push(l); console.log("     " + l.split(base).join("<smoke>")); },
   });
   cleanup.unshift(() => k.close());
   const until = async (f: () => boolean, ms: number) => { const end = Date.now() + ms; while (!f() && Date.now() < end) await Bun.sleep(100); return f(); };
   line(await until(() => upCount >= 1, 40_000), "keepHost: broker up on B through a Paseo terminal" + (states.at(-1)?.error ? " (" + states.at(-1)!.error + ")" : ""));
+  line(await until(() => said.some((l) => l.endsWith("old broker workspaces: 2 archived")), 20_000), "the workspaces that earlier starts left are archived, but the one in use");
   const call = (body: string) => new Promise<{ status: number; text: string }>((ok, no) => {
     const r = request({ host: "127.0.0.1", port: leadPort, path: "/mcp", method: "POST", agent: false }, (res) => { let t = ""; res.on("data", (d) => { t += d; }); res.on("end", () => ok({ status: res.statusCode ?? 0, text: t })); });
     r.on("error", no); r.end(body);

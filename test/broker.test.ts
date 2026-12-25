@@ -176,6 +176,14 @@ describe("broker and pool", () => {
     expect(Date.now() - at).toBeGreaterThan(600);
   });
 
+  test("a broker that gets no secret ends", async () => {
+    const p = spawn(process.execPath, [file, "0", "0"], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, MISSION_BROKER_ASK_MS: "300" } });
+    let out = "";
+    p.stdout!.on("data", (d) => { out += d; });
+    expect(await new Promise((ok) => p.once("exit", ok))).toBe(1);
+    expect(out).toContain(BROKER_FAILED + " no secret came");
+  });
+
   test("a short secret is refused", async () => {
     const r = await broker(["0", "0"], "short");
     expect(r.line.startsWith(BROKER_FAILED)).toBe(true);
