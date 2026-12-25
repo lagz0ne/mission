@@ -145,8 +145,12 @@ export const readLogins = operation({
     answered.abort();
     mine?.end();
     if (mine?.newest()) {
-      keepLogins.run({ input: answer });
-      wait.set("none");
+      // also when the keeping fails: the menu does not wait for a read that has ended
+      try {
+        keepLogins.run({ input: answer });
+      } finally {
+        wait.set("none");
+      }
     }
 
     if (input.overview) overview.set(answer);
