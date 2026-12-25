@@ -646,7 +646,7 @@ test("a lead that one keeper moved and whose turn then failed there may be moved
 function keptMemory(now: () => number) {
   const file = join(mkdtempSync(join(tmpdir(), "account-memory-")), "memory.json"), open = () => accountMemory(now, memoryFile(file));
   const box = { m: open() };
-  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), refused: (...a) => box.m.refused(...a), worked: (...a) => box.m.worked(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a) };
+  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), news: (...a) => box.m.news(...a), refused: (...a) => box.m.refused(...a), worked: (...a) => box.m.worked(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a) };
   return { file, memory, restart: () => { box.m = open(); } };
 }
 

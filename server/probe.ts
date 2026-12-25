@@ -45,10 +45,11 @@ export function probesRead(v: unknown): Probe[] {
 export interface HostProbes { read: Probe[] | null; beats: Probe[] }
 
 /** A host's probes to show: the usage read's word on each account, a wait taking the heartbeat's word when it has one;
- *  before the first read, the heartbeats' alone. An account the read left out is not shown. */
-export function shownProbes(h: HostProbes): Probe[] {
+ *  before the first read, the heartbeats' alone. An account the read left out is not shown. refused: the accounts whose
+ *  login is refused: one that reads its usage all the same shows its heartbeat, as only a turn tells of the login. */
+export function shownProbes(h: HostProbes, refused: readonly string[] = []): Probe[] {
   if (!h.read) return h.beats;
-  return h.read.map((p) => (p.ok === null && p.by === "heartbeat" ? h.beats.find((b) => b.id === p.id) ?? p : p));
+  return h.read.map((p) => ((p.ok === null && p.by === "heartbeat") || (p.ok === true && refused.includes(p.id)) ? h.beats.find((b) => b.id === p.id) ?? p : p));
 }
 
 /** A host after its heartbeats: each account's newest turn stays (a restart that reads an older turn changes nothing). */
@@ -71,8 +72,28 @@ export function hostRead(v: unknown): HostProbes {
 }
 
 /** A host after a usage read: the read is its word now, and only the heartbeats of the accounts it says wait stay (one
- *  that left, or reads its usage now, takes no old heartbeat with it if it comes back). */
-export function withRead(h: HostProbes, read: Probe[]): HostProbes {
+ *  that left, or reads its usage now, takes no old heartbeat with it if it comes back), and of those that are refused. */
+export function withRead(h: HostProbes, read: Probe[], refused: readonly string[] = []): HostProbes {
   const waits = new Set(read.filter((p) => p.ok === null && p.by === "heartbeat").map((p) => p.id));
-  return { read, beats: h.beats.filter((b) => waits.has(b.id)) };
+  return { read, beats: h.beats.filter((b) => waits.has(b.id) || refused.includes(b.id)) };
+}
+
+/** The probes of each host, by its id, as the keepers read and write them. kept: as they were at the last write; refused:
+ *  the accounts of a host whose login is refused now (server/account-memory.ts). */
+export function probeBook(kept: Record<string, HostProbes>, refused: (host: string) => readonly string[], write: (all: Record<string, HostProbes & { shown: Probe[] }>) => void) {
+  const all = { ...kept };
+  const shown = (host: string): Probe[] => shownProbes(all[host] ?? { read: null, beats: [] }, refused(host));
+  const beats = (host: string, ok: boolean): Probe[] => shown(host).filter((p) => p.by === "heartbeat" && p.ok === ok);
+  return {
+    shown,
+    /** a usage read names every account of the host (whole); a heartbeat only its own */
+    put: (host: string, list: Probe[], whole: boolean): void => {
+      const was = all[host] ?? { read: null, beats: [] };
+      all[host] = whole ? withRead(was, list, refused(host)) : withBeats(was, list);
+      write(Object.fromEntries(Object.entries(all).map(([h, p]) => [h, { ...p, shown: shown(h) }])));
+    },
+    /** the accounts whose heartbeat failed, and those whose heartbeat was answered */
+    outs: (host: string): { id: string; at: number; why: string }[] => beats(host, false).map((p) => ({ id: p.id, at: p.at, why: p.why })),
+    beats: (host: string): { id: string; at: number }[] => beats(host, true).map((p) => ({ id: p.id, at: p.at })),
+  };
 }

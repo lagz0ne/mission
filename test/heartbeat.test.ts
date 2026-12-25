@@ -85,7 +85,7 @@ test("a day-old chat is archived and a new one starts; its last word still count
 test("an account whose login was refused beats too while its usage reads, as only a turn shows that it works again; a chat that was refused is not ok, also when it stands idle", async () => {
   const { port, did } = world([chat("claude", "idle", "Failed to authenticate. API Error: 401 OAuth access token is invalid.")]), got: Probe[] = [];
   const k = keepHeartbeats({ cfg: { ...base, rotation: { accounts: ["claude"], switchAt: 95 } }, owner: "me", now: () => AT, everyMs: 0, probes: (_h, l) => got.push(...l),
-    refused: (host) => (host === "srv-s" ? ["claude", "gone"] : []), ports: async () => ({ ports: [{ name: "smith", id: "srv-s", port }], close: async () => {} }) });
+    refused: (host) => (host === "srv-s" ? ["claude", "gone"].map((id) => ({ id, at: AT })) : []), ports: async () => ({ ports: [{ name: "smith", id: "srv-s", port }], close: async () => {} }) });
   await k.beat();
   k.close();
   expect(did).toEqual(["send hb-claude true"]);

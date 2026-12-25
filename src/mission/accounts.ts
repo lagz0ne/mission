@@ -7,6 +7,7 @@
 // (the human, 12-17: "with that type of account, don't worry about it. Just make sure we observe the out of token and
 // progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
+import { beatOutMs } from "../../shared/beat-pace.ts";
 import { providerFamily } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -16,8 +17,8 @@ import type { PortAgent, PortUsage } from "./types.ts";
 /** An account a turn found out: it stopped on the usage limit, which resets at until (ms). why: another reason (a failed
  *  heartbeat). stated: the error said that time; else it is a guess. refused: not a limit, its login was refused, then
  *  (ms): it is out until a later turn on it works, and until is only how long that is believed. asked: when the prompt of
- *  that turn came. */
-export interface Limit { id: string; until: number; why?: string; stated?: true; refused?: number; asked?: number }
+ *  that turn came. agent: whose turn it was; beat: a heartbeat's. */
+export interface Limit { id: string; until: number; why?: string; stated?: true; refused?: number; asked?: number; agent?: string; beat?: true }
 
 /** A usage limit, as the text of a turn's error starts: Claude's ("You've hit your weekly limit · resets …", "Claude AI usage
  *  limit reached|…") and Codex's ("You've hit your usage limit. …"). Not the API's "(not your usage limit)", nor another
@@ -40,6 +41,8 @@ export const REFUSED = new RegExp("^\\s*(?:" + [
 const STATED = /\|\d{9,11}\b|resets (?:[A-Z][a-z]{2} \d{1,2}, )?\d{1,2}(?::\d{2})?\s*(?:am|pm)/;
 /** How long a refused login is believed with no turn there that works. */
 export const REFUSED_MS = 7 * 24 * 3600_000;
+/** An error whose prompt is older than this starts no refusal: its agent only stands there, and the login may work since. */
+export const REFUSED_NEW_MS = 24 * 3600_000;
 const SESSION_MS = 5 * 3600_000;
 const DAY_MS = 24 * 3600_000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -104,45 +107,51 @@ export const limitReset = operation({
   },
 });
 
-/** The agents whose last turn ended with no error, with their account and when that turn's prompt came. */
+/** The agents whose last turn ended with no error, with their account, when that turn's prompt came, and their last change. runs: its turn still
+ *  runs, with no error so far: only an answer in it shows that the account works. */
 export const cleanTurns = operation({
   label: "account.clean-turns",
   depends: {},
-  run: (_d, { input }: Operation.Ctx<{ agents: PortAgent[] }>): { agent: string; id: string; at: number }[] =>
+  run: (_d, { input }: Operation.Ctx<{ agents: PortAgent[] }>): { agent: string; id: string; at: number; last: number; runs?: true }[] =>
     input.agents.flatMap((a) => {
-      const at = Date.parse(a.lastUserMessageAt ?? "");
-      return a.provider && a.status === "idle" && !a.busy && !a.lastError && Date.parse(a.updatedAt ?? "") > at ? [{ agent: a.id, id: a.provider, at }] : [];
+      const at = Date.parse(a.lastUserMessageAt ?? ""), last = Date.parse(a.updatedAt ?? "");
+      if (!a.provider || a.lastError || !(last > at)) return [];
+      if (a.status === "running") return [{ agent: a.id, id: a.provider, at, last, runs: true as const }];
+      return a.status === "idle" && !a.busy ? [{ agent: a.id, id: a.provider, at, last }] : [];
     }),
 });
 
 /**
  * The accounts the agents' last turns found out: an agent whose last turn stopped on Claude's usage limit, with the
  * reset its text says (limitReset; it may have passed), or whose login was refused, with no clean turn there since (all:
- * also with one, for a caller that reads itself whether that turn worked). at: the agent's last change; none: now.
+ * also with one, for a caller that reads itself whether that turn worked). A refusal whose prompt is older than
+ * REFUSED_NEW_MS is none. at: the agent's last change; none: now.
  */
 export const turnLimits = operation({
   label: "account.limits",
   depends: { limitReset, cleanTurns },
   run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; now: number; all?: boolean }>): Limit[] => {
-    const clean = input.all ? [] : d.cleanTurns.run({ input: { agents: input.agents } });
+    const clean = input.all ? [] : d.cleanTurns.run({ input: { agents: input.agents } }).filter((c) => !c.runs);
     return input.agents.flatMap((a): Limit[] => {
       const id = a.provider, text = a.lastError ?? "", at = Date.parse(a.updatedAt ?? "") || input.now;
       if (!id) return [];
-      if (REFUSED.test(text)) return clean.some((c) => c.id === id && c.at > at) ? [] : [{ id, until: at + REFUSED_MS, why: "login refused", refused: at, ...(a.lastUserMessageAt ? { asked: Date.parse(a.lastUserMessageAt) || 0 } : {}) }];
+      if (REFUSED.test(text)) {
+        const asked = Date.parse(a.lastUserMessageAt ?? "") || 0;
+        if ((asked || at) + REFUSED_NEW_MS <= input.now || clean.some((c) => c.id === id && c.at > at)) return [];
+        return [{ id, until: at + REFUSED_MS, why: "login refused", refused: at, ...(a.lastUserMessageAt ? { asked } : {}), ...(input.all ? { agent: a.id, ...(a.labels.role === "heartbeat" ? { beat: true as const } : {}) } : {}) }];
+      }
       if (!LIMIT.test(text)) return [];
       return [{ id, until: d.limitReset.run({ input: { text, at } }), ...(STATED.test(text) ? { stated: true as const } : {}) }];
     });
   },
 });
 
-/** How long a heartbeat that failed puts its account out, from that beat (server/heartbeat.ts: its next beats may say otherwise). */
-export const PROBE_OUT_MS = 10 * 60_000;
 /** The controller's file of account checks, in the ledger folder (server/probe.ts, server/lead-mcp.ts). */
 export const PROBE_FILE = ".account-probes.json";
 
 /**
  * The accounts the controller's heartbeats found out on one host ("home": Mission's daemon; else the host's serverId),
- * each out for PROBE_OUT_MS from that beat, as the rotation keeper judges them. No file, or one that does not read: none.
+ * each out for a while from that beat (shared/beat-pace.ts), as the rotation keeper judges them. No file, or one that does not read: none.
  */
 export const heartbeatOuts = operation({
   label: "account.heartbeatOuts",
@@ -159,7 +168,8 @@ export const heartbeatOuts = operation({
       const o: Record<string, unknown> = { ...p };
       if (o.by !== "heartbeat" || o.ok !== false || typeof o.id !== "string" || typeof o.at !== "number") return [];
       const why = typeof o.why === "string" ? o.why : "";
-      return o.at + PROBE_OUT_MS > input.now ? [{ id: o.id, until: o.at + PROBE_OUT_MS, why: `heartbeat failed: ${why}` }] : [];
+      const until = o.at + beatOutMs(REFUSED.test(why));
+      return until > input.now ? [{ id: o.id, until, why: `heartbeat failed: ${why}` }] : [];
     });
   },
 });

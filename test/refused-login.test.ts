@@ -1,0 +1,266 @@
+// A refused login over hours and days, with the keepers together as the controller has them (server/lead-mcp.ts): the
+// rotation, the heartbeat, their shared memory and the probes between them, on a made-up daemon with a made-up clock.
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { accountMemory, memoryFile } from "../server/account-memory.ts";
+import { portOn } from "../server/daemon-port.ts";
+import { keepHeartbeats } from "../server/heartbeat.ts";
+import { probeBook } from "../server/probe.ts";
+import { keepAccounts } from "../server/rotation.ts";
+import { type Limit, LIMIT, REFUSED } from "../src/mission/accounts.ts";
+import type { Config, PaseoPort, PortAgent, PortTimelineItem, PortUsage } from "../src/mission/types.ts";
+
+const NOW = Date.parse("2026-12-16T09:00:00Z"), MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+const iso = (ms: number): string => new Date(ms).toISOString();
+const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
+  checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {}, rotation: { accounts: ["claude", "claude-b"], switchAt: 95 } };
+const NO_LOGIN = "Claude Code can't use your Claude subscription, usually because your plan has ended";
+
+/** One daemon with two accounts, both of which read their usage: claude with room, claude-b as full as b says. */
+function box(b = 10, file?: string) {
+  const w = { now: NOW, agents: [] as PortAgent[], items: {} as Record<string, PortTimelineItem[]>, usage: ["claude", "claude-b"], said: [] as string[], did: [] as string[],
+    /** the accounts whose login is refused now */
+    dead: new Set<string>(), beats: 0 };
+  const line = (l: string): void => { w.said.push(l); };
+  const add = (id: string, provider: string, status: string, more: Partial<PortAgent> = {}): PortAgent => {
+    const a: PortAgent = { id, title: null, status, metadata: {}, workspaceId: "w", cwd: "/w", createdAt: iso(w.now), background: false, provider, model: "claude-opus-5-5", mode: "auto", thinking: "high",
+      labels: { role: "lead", project: "p", mission: id }, ...more };
+    w.agents.push(a);
+    return a;
+  };
+  const item = (a: PortAgent, i: PortTimelineItem): void => { (w.items[a.id] ??= []).push(i); };
+  /** a turn that its login ended, as the daemon keeps it: the error on the agent, and as a message of the model */
+  const fail = (a: PortAgent, asked = w.now, text = NO_LOGIN): void => {
+    Object.assign(a, { status: "error", lastError: text, lastUserMessageAt: iso(asked), updatedAt: iso(asked + 2000) });
+    item(a, { type: "user_message", at: iso(asked) });
+    item(a, { type: "assistant_message", at: iso(asked + 2000), error: true });
+  };
+  const answer = (a: PortAgent, asked = w.now): void => {
+    Object.assign(a, { status: "idle", lastError: undefined, lastUserMessageAt: iso(asked), updatedAt: iso(asked + 3000) });
+    item(a, { type: "user_message", at: iso(asked) });
+    item(a, { type: "assistant_message", at: iso(asked + 2000) });
+  };
+  const turn = (a: PortAgent): void => (w.dead.has(a.provider ?? "") ? fail(a) : answer(a));
+  const read = (id: string, usedPct: number): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "w", usedPct, resetsAt: "" }] });
+  const port = {
+    agents: async () => structuredClone(w.agents), usage: async () => [read("claude", 5), read("claude-b", b)].filter((u) => w.usage.includes(u.id)),
+    providers: async () => ["claude", "claude-b"], providerBases: async () => ({ "claude-b": "claude" }), queued: async () => false,
+    timeline: async (id: string, limit: number) => (w.items[id] ?? []).slice(-limit),
+    heartbeat: async (h: { account: string }) => { w.beats++; turn(add("hb-" + h.account + "-" + w.beats, h.account, "idle", { cwd: "/tmp", model: "claude-haiku-5-5", mode: null, thinking: null, labels: { role: "heartbeat", account: h.account, owner: "me" } })); return "new"; },
+    send: async (id: string) => {
+      const a = w.agents.find((x) => x.id === id)!;
+      if (a.labels.role === "heartbeat") { w.beats++; turn(a); return {}; }
+      w.did.push("go on " + id);
+      port.on(a);
+      return {};
+    },
+    archiveAgent: async (id: string) => { w.agents = w.agents.filter((x) => x.id !== id); return ""; },
+    switchProvider: async (id: string, to: { provider: string }) => {
+      const a = w.agents.find((x) => x.id === id)!;
+      w.did.push("switch " + id + " to " + to.provider);
+      if (a.status === "running") return;
+      a.provider = to.provider;
+      port.on(a);
+    },
+    /** what an agent does that was moved, or told to go on */
+    on: (a: PortAgent): void => turn(a),
+  };
+  const memory = accountMemory(() => w.now, file ? memoryFile(file) : undefined);
+  const book = probeBook({}, (host) => memory.refused(host).map((r) => r.id), () => {});
+  const ports = async () => ({ ports: [{ name: "home", id: "home", port: port as unknown as PaseoPort }], close: async () => {} });
+  const accounts = keepAccounts({ cfg: base, ports, memory, everyMs: 0, now: () => w.now, say: line, probes: (h, l) => book.put(h, l, true), outs: book.outs, beats: book.beats });
+  const beats = keepHeartbeats({ cfg: base, ports, owner: "me", everyMs: 0, now: () => w.now, refused: memory.refused, say: line, probes: (h, l) => book.put(h, l, false) });
+  /** the controller for so long: a look each minute, a beat each fourth */
+  const run = async (ms: number, each?: (minute: number) => void): Promise<void> => {
+    const from = w.now;
+    for (let m = 0; m * MIN < ms; m++) {
+      w.now = from + m * MIN;
+      each?.(m);
+      if (m % 4 === 1) await beats.beat();
+      await accounts.look();
+    }
+    w.now = from + ms;
+  };
+  return { w, port, add, item, fail, answer, memory, book, look: accounts.look, run };
+}
+
+test("a running agent's answer after the refusal shows that the login works: an old error takes no account out, also when its agent was touched since", async () => {
+  for (const type of ["assistant_message", "tool_call", "reasoning"]) for (const touched of [false, true]) {
+    const t = box(), old = t.add("old", "claude", "error", { labels: { role: "reporter" } }), run = t.add("runs", "claude", "running", { lastUserMessageAt: iso(NOW - 8 * HOUR), updatedAt: iso(NOW - 5000), activeTurnId: "t1" });
+    t.fail(old, NOW - 5 * HOUR);
+    if (touched) old.updatedAt = iso(NOW - 1000);
+    t.item(run, { type, at: iso(NOW - 10_000) });
+    await t.run(5 * MIN);
+    expect([type, touched, t.w.did, t.memory.refused("home"), t.w.said]).toEqual([type, touched, [], [], []]);
+  }
+});
+
+test("what is no answer after the refusal shows nothing: the prompt, the daemon's word on a failed turn, an answer from before it", async () => {
+  for (const [i, last] of ([{ type: "user_message", at: iso(NOW - 10_000) }, { type: "assistant_message", at: iso(NOW - 10_000), error: true }, { type: "assistant_message", at: iso(NOW - 6 * HOUR) }] as PortTimelineItem[]).entries()) {
+    const t = box(), run = t.add("runs", "claude", "running", { lastUserMessageAt: iso(NOW - 8 * HOUR), updatedAt: iso(NOW - 5000), activeTurnId: "t1" });
+    t.fail(t.add("old", "claude", "error", { labels: { role: "reporter" } }), NOW - 5 * HOUR);
+    t.item(run, last);
+    await t.look();
+    expect([i, t.w.did]).toEqual([i, ["switch runs to claude-b"]]);
+  }
+});
+
+test("the daemon's word on a failed turn, which it keeps as a message of the model, is marked in the timeline", async () => {
+  const entries = [{ type: "user_message", text: "go" }, { type: "assistant_message", text: "[System Error] " + NO_LOGIN }, { type: "assistant_message", text: "It said [System Error] before" }].map((item) => ({ item, timestamp: iso(NOW) }));
+  const port = portOn({ fetchAgentTimeline: async () => ({ entries }) });
+  expect(await port.timeline?.("a", 8)).toEqual([{ type: "user_message", at: iso(NOW) }, { type: "assistant_message", at: iso(NOW), error: true }, { type: "assistant_message", at: iso(NOW) }]);
+});
+
+test("an error whose prompt is older than a day starts no refusal, with nothing else known of the account", async () => {
+  for (const [ago, out] of [[23, 1], [25, 0], [48, 0]] as const) {
+    const t = box(), old = t.add("old", "claude", "error", { labels: { role: "reporter" } });
+    t.fail(old, NOW - ago * HOUR);
+    old.updatedAt = iso(NOW - 1000);
+    t.add("runs", "claude", "running", { lastUserMessageAt: iso(NOW - MIN), updatedAt: iso(NOW), activeTurnId: "t1" });
+    await t.look();
+    expect([ago, t.w.did.length, t.memory.refused("home").length]).toEqual([ago, out, out]);
+  }
+});
+
+test("a refusal that ended does not come back when another agent that failed in it is touched", async () => {
+  const t = box(99), x = t.add("x", "claude", "error", { labels: { role: "reporter" } }), y = t.add("y", "claude", "error", { labels: { role: "reporter" } });
+  // x failed last, and y was asked last
+  t.fail(x, NOW - 10 * MIN); x.updatedAt = iso(NOW - 5 * MIN); t.w.items.x![1]!.at = iso(NOW - 5 * MIN);
+  t.fail(y, NOW - 7 * MIN);
+  await t.look();
+  expect(t.memory.refused("home")).toHaveLength(1);
+  t.w.now += MIN; t.answer(t.add("good", "claude", "idle"), NOW - 2 * MIN);
+  await t.look();
+  expect([t.memory.refused("home"), t.memory.worked("home")]).toEqual([[], [{ id: "claude", at: NOW - 2 * MIN + 2000 }]]);
+  for (const a of [x, y]) { t.w.now += 30 * MIN; a.updatedAt = iso(t.w.now); await t.look(); }
+  expect(t.memory.refused("home")).toEqual([]);
+  expect(t.w.said.filter((l) => l.includes("refused: out"))).toHaveLength(1);
+});
+
+test("a lead that is refused wherever it runs is moved to each account once and then told to go on once an hour at most; the others are left alone", async () => {
+  const t = box(), own = t.add("own", "claude", "error"), run = t.add("runs", "claude", "running", { activeTurnId: "t0" });
+  t.port.on = (a) => (a === own ? t.fail(a) : t.answer(a));
+  t.fail(own);
+  await t.run(6 * HOUR, (m) => {
+    // its turns are 20 minutes long, with an answer each minute
+    if (m % 20 === 0) { run.lastUserMessageAt = iso(t.w.now); run.activeTurnId = "t" + m; }
+    run.updatedAt = iso(t.w.now); t.item(run, { type: "tool_call", at: iso(t.w.now) });
+  });
+  const count = (d: string): number => t.w.did.filter((x) => x.startsWith(d)).length;
+  expect([count("switch own"), count("switch runs")]).toEqual([1, 0]);
+  expect(count("go on own")).toBeGreaterThan(0);
+  expect(count("go on own")).toBeLessThanOrEqual(6);
+  expect(t.w.said.some((l) => l.includes("lead own on home waits: its login was refused again after it was told to go on: no word before "))).toBe(true);
+});
+
+test("a turn that runs is not moved for a refusal alone in its first ten minutes, nor is a lead moved to that account; one that failed moves at once", async () => {
+  const t = box(), failed = t.add("failed", "claude", "error");
+  t.add("runs", "claude", "running", { lastUserMessageAt: iso(NOW - MIN), updatedAt: iso(NOW), activeTurnId: "t1" });
+  t.w.dead.add("claude"); t.w.usage = ["claude-b"];
+  t.fail(failed);
+  await t.look();
+  expect(t.w.did).toEqual(["switch failed to claude-b"]);
+  // it holds: no turn worked there
+  t.w.now += 11 * MIN;
+  await t.look();
+  expect(t.w.did).toEqual(["switch failed to claude-b", "switch runs to claude-b"]);
+  // a full account's lead goes to neither: the other's login was refused just now
+  const f = box(99), full = f.add("full", "claude-b", "running", { lastUserMessageAt: iso(NOW - MIN), updatedAt: iso(NOW), activeTurnId: "t1" });
+  f.fail(f.add("other", "claude", "error", { labels: { role: "reporter" } }));
+  await f.look();
+  expect([full.provider, f.w.did]).toEqual(["claude-b", []]);
+});
+
+test("two accounts that refuse one after the other: the second move waits ten minutes, as a doer's does", async () => {
+  const at = { now: NOW }, m = accountMemory(() => at.now), sent: string[] = [];
+  const a: PortAgent = { ...box().add("lead", "claude", "error"), lastError: NO_LOGIN, updatedAt: iso(NOW) }, port = { agents: async () => [structuredClone(a)] };
+  const move = (to: string) => m.move("rotation", "home", port, structuredClone(a), to, async () => { sent.push(to); a.provider = to; a.updatedAt = iso(at.now + 1000); });
+  expect(await move("claude-b")).toBe("");
+  at.now += MIN;
+  expect(await move("claude-c")).toBe("it moved to claude-b at 2026-12-16T09:00Z: no second move before 2026-12-16T09:10Z");
+  at.now += 10 * MIN;
+  expect(await move("claude")).toBe("its login was refused on claude less than 6 h ago");
+  expect(await move("claude-c")).toBe("");
+  expect(sent).toEqual(["claude-b", "claude-c"]);
+});
+
+test("a heartbeat that is answered ends the refusal of an account whose usage reads, and its lead goes on", async () => {
+  const t = box(99);
+  t.w.dead.add("claude");
+  t.fail(t.add("lead", "claude", "error"));
+  await t.run(30 * MIN);
+  expect([t.w.did, t.memory.refused("home").map((r) => r.id)]).toEqual([[], ["claude"]]);
+  // what the app and mission start read: its heartbeat, not the usage that reads all the same
+  expect(t.book.shown("home").map((p) => [p.id, p.by, p.ok])).toEqual([["claude", "heartbeat", false], ["claude-b", "usage", true]]);
+  // somebody signs in
+  t.w.dead.clear();
+  await t.run(70 * MIN);
+  expect(t.w.did).toEqual(["go on lead"]);
+  expect(t.memory.refused("home")).toEqual([]);
+  expect(t.w.said.filter((l) => l.includes("works again after its login was refused"))).toHaveLength(1);
+  await t.run(DAY);
+  expect(t.w.did).toEqual(["go on lead"]);
+});
+
+test("a turn that worked takes back a failed heartbeat of an account that reads no usage: nobody is moved off it until the next beat", async () => {
+  const t = box();
+  t.w.usage = ["claude-b"]; t.w.dead.add("claude");
+  await t.run(40 * MIN);
+  expect(t.memory.refused("home").map((r) => r.id)).toEqual(["claude"]);
+  t.w.dead.clear();
+  t.answer(t.add("human", "claude", "idle", { labels: {} }));
+  t.add("runs", "claude", "running", { lastUserMessageAt: iso(t.w.now), updatedAt: iso(t.w.now + 1000), activeTurnId: "t1" });
+  t.w.now += MIN;
+  await t.look();
+  expect([t.memory.refused("home"), t.w.did]).toEqual([[], []]);
+});
+
+test("a dead account is beaten each hour, over a restart too, and its own failed beats do not make the week longer", async () => {
+  const t = box(99), days: number[] = [];
+  t.w.dead.add("claude");
+  t.fail(t.add("lead", "claude", "error"));
+  for (let d = 0; d < 10; d++) { const was = t.w.beats; await t.run(DAY); days.push(t.w.beats - was); if (d === 6) expect(t.memory.refused("home")).toHaveLength(1); }
+  // quick for a quarter of an hour, then hourly; after the week the account is tried by work, not by beats
+  expect(days[0]).toBeLessThanOrEqual(28);
+  expect(days.slice(1, 7).every((n) => n >= 22 && n <= 24)).toBe(true);
+  expect(days.slice(7)).toEqual([expect.any(Number), 0, 0]);
+  expect(t.memory.refused("home")).toEqual([]);
+});
+
+// what the installed Claude Code (2.1.358) says to a refused request, and what other programs say of their own
+test("only the login's own words, at the start of the error, are a refused login; only the account's own limit is one", () => {
+  for (const text of [NO_LOGIN, "Failed to authenticate. API Error: 401 OAuth access token is invalid.", "Failed to authenticate: OAuth token revoked. Please run /login", "Not logged in · Please run /login",
+    "Invalid API key · Fix external API key", "API Error: 401 {\"type\":\"error\"}", "API Error: 403 Your account does not have access to Claude Code. Please run /login.", "API Error: 400 This organization has been disabled.",
+    "Your organization has disabled Claude subscription access · Use an API key", "Your ANTHROPIC_API_KEY belongs to a disabled organization · Unset it"]) expect([text, REFUSED.test(text)]).toEqual([text, true]);
+  for (const text of ["Tool Bash failed: grep -rn oauth_org_not_allowed docs/ exited with 2", "Turn failed: MCP server mission returned: the README says oauth_org_not_allowed puts an account out",
+    'API Error: 403 {"type":"error","error":{"type":"permission_error","message":"This model is not available on your plan"}}', "API Error: 403 <html><title>403 Forbidden</title> cloudflare",
+    "API Error: 403 Your API key does not have permission to use the specified resource.", "Not logged in to the GitHub CLI: gh auth login", "Invalid API key for the search tool", "The deploy tool answered: API Error: 403 on /v1/items",
+    "Failed to authenticate through the broker"]) expect([text, REFUSED.test(text)]).toEqual([text, false]);
+  for (const text of ["You've hit your weekly limit · resets Dec 26, 12am (UTC)", "You've hit your limit · resets 3pm", "You’ve hit your session limit", "Claude AI usage limit reached|1766700000", "You've hit your usage limit. Upgrade to Pro"]) expect([text, LIMIT.test(text)]).toEqual([text, true]);
+  for (const text of ["Tool Bash failed: the doc says a usage limit holds until its reset", "error: you have hit your rate limit on api.github.com", "You've hit your rate limit on api.github.com",
+    "API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited"]) expect([text, LIMIT.test(text)]).toEqual([text, false]);
+});
+
+test("a refusal on a host whose clock is ahead lives through a restart; the word on it is not said again when an older end runs out", () => {
+  const dir = mkdtempSync(join(tmpdir(), "refused-")), file = join(dir, "memory.json"), skew = 3 * MIN;
+  try {
+    let clock = NOW;
+    const heard: string[] = [], open = () => accountMemory(() => clock, memoryFile(file));
+    const found = (at: number): Limit => ({ id: "claude", until: at + 7 * DAY, why: "login refused", refused: at, asked: at - 1000 });
+    const hear = (m: ReturnType<typeof open>, l: Limit[], good: { id: string; at: number; turn: boolean }[] = []) => m.limits("srv", l, ["claude"], (x) => heard.push("out " + x.id), good, (id) => heard.push("back " + id)).length;
+    expect(hear(open(), [found(NOW + skew)])).toBe(1);
+    clock += 30_000;
+    expect(hear(open(), [])).toBe(1);
+    // it works on the first day, and is refused again on the fifth: that end is a week old on the eighth
+    clock = NOW + DAY;
+    expect(hear(open(), [], [{ id: "claude", at: clock, turn: true }])).toBe(0);
+    clock = NOW + 5 * DAY;
+    expect(hear(open(), [found(clock)])).toBe(1);
+    clock = NOW + 8 * DAY + HOUR;
+    expect(hear(open(), [])).toBe(1);
+    expect(heard).toEqual(["out claude", "back claude", "out claude"]);
+  } finally { rmSync(dir, { recursive: true }); }
+});
