@@ -343,15 +343,15 @@ inspect.chrome.playwright exits{value} faults{} reads{} writes{} calls{} uses{} 
 inspect.click exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.target} uses{} needs{await,page} tables{} tree{inspect.target if inspect.describe} own{1} depth{1} reach{4} weight{8}
 inspect.copy exits{failed,written} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{inspect.api/inspect.piece} uses{inspect.copy.page,inspect.copy.sheet} needs{await,given,page,state} tables{} tree{if fn(if(inspect.api/inspect.piece)) && while(if) if} own{8} depth{2} reach{1} weight{10}
 inspect.copy.attrs exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{for(if || && ?:)} own{7} depth{2} reach{0} weight{7}
-inspect.copy.body exits{value} faults{} reads{} writes{} calls{inspect.copy.attrs,inspect.copy.empty,inspect.copy.field,inspect.copy.out,inspect.copy.shows} uses{} needs{page} tables{} tree{inspect.copy.attrs inspect.copy.field ?: inspect.copy.shows if ||(inspect.copy.out) if(inspect.copy.empty) || ?: ?:} own{7} depth{3} reach{7} weight{43}
-inspect.copy.empty exits{value} faults{} reads{} writes{} calls{inspect.copy.source} uses{} needs{page} tables{} tree{?? inspect.copy.source} own{0} depth{2} reach{3} weight{17}
+inspect.copy.body exits{value} faults{} reads{} writes{} calls{inspect.copy.attrs,inspect.copy.empty,inspect.copy.field,inspect.copy.out,inspect.copy.shows} uses{} needs{page} tables{} tree{inspect.copy.attrs inspect.copy.field ?: inspect.copy.shows if ||(inspect.copy.out) if(inspect.copy.empty) || ?: ?:} own{7} depth{3} reach{7} weight{44}
+inspect.copy.empty exits{value} faults{} reads{} writes{} calls{inspect.copy.source} uses{} needs{page} tables{} tree{?? inspect.copy.source} own{0} depth{2} reach{2} weight{12}
 inspect.copy.field exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{if if ?? ?:} own{3} depth{1} reach{0} weight{3}
 inspect.copy.head exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{if || if} own{3} depth{1} reach{0} weight{3}
 inspect.copy.out exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{&& || if &&} own{4} depth{1} reach{0} weight{4}
-inspect.copy.row exits{value} faults{} reads{} writes{} calls{inspect.copy.body,inspect.copy.head,inspect.copy.style} uses{} needs{page} tables{} tree{if(inspect.copy.style) if(inspect.copy.head) || ?:(inspect.copy.body)} own{4} depth{4} reach{10} weight{83}
-inspect.copy.seen exits{value} faults{} reads{} writes{} calls{inspect.copy.out} uses{} needs{page} tables{} tree{&& &&(inspect.copy.out)} own{2} depth{1} reach{1} weight{6}
+inspect.copy.row exits{value} faults{} reads{} writes{} calls{inspect.copy.body,inspect.copy.head,inspect.copy.style} uses{} needs{page} tables{} tree{if(inspect.copy.style) if(inspect.copy.head) || ?:(inspect.copy.body)} own{4} depth{4} reach{10} weight{84}
+inspect.copy.seen exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{&& && &&} own{3} depth{0} reach{0} weight{3}
 inspect.copy.shows exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{&& while &&} own{3} depth{1} reach{0} weight{3}
-inspect.copy.source exits{value} faults{} reads{} writes{} calls{inspect.copy.seen} uses{} needs{page} tables{} tree{if || if if(inspect.copy.seen ?:) && ?:} own{8} depth{2} reach{2} weight{17}
+inspect.copy.source exits{value} faults{} reads{} writes{} calls{inspect.copy.seen} uses{} needs{page} tables{} tree{if || if if(inspect.copy.seen ?:) && ?:} own{8} depth{2} reach{1} weight{12}
 inspect.copy.style exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{?:(??) ||(.map)} own{2} depth{1} reach{0} weight{2}
 inspect.cut exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 inspect.describe exits{value} faults{} reads{} writes{} calls{inspect.at,inspect.cut} uses{} needs{await,page} tables{} tree{if ??(.map .find) ?? inspect.cut inspect.at} own{1} depth{1} reach{2} weight{5}
@@ -1294,4 +1294,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{19} lines{3657}
-outside tests files{281} lines{66130}
+outside tests files{281} lines{66136}
