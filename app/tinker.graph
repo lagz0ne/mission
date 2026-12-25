@@ -698,6 +698,13 @@ push.scan.leads exits{told} faults{} reads{paseo.live.agents.get,paseo.live.farL
 push.subscribe exits{kept,off} faults{} reads{} writes{} calls{} uses{push.devices} needs{await,bun,node,state} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
 push.test exits{off,sent} faults{} reads{} writes{} calls{push.notify} uses{} needs{} tables{} tree{push.notify} own{0} depth{2} reach{1} weight{3}
 push.unsubscribe exits{dropped,off} faults{} reads{} writes{} calls{} uses{push.devices} needs{await,bun,node,state} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+report.board exits{value} faults{} reads{} writes{} calls{report.board.parts,report.board.row} uses{} needs{} tables{} tree{if .findIndex ?: .filter .map(report.board.row) .flatMap(?:) .flatMap(?:) report.board.parts ?:} own{7} depth{3} reach{2} weight{22}
+report.board.parts exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter for(|| if(.some) && if else)} own{8} depth{3} reach{0} weight{8}
+report.board.row exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if if ?:} own{3} depth{1} reach{0} weight{3}
+report.road exits{value} faults{} reads{} writes{} calls{report.road.legs} uses{} needs{} tables{} tree{if report.road.legs ?:} own{2} depth{3} reach{3} weight{29}
+report.road.leg exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+report.road.legs exits{value} faults{} reads{} writes{} calls{report.road.leg,report.road.under} uses{} needs{} tables{} tree{.filter(&&) for(report.road.leg if else else else) for(report.road.under && if else)} own{12} depth{3} reach{2} weight{27}
+report.road.under exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map .flatMap(?? ?:) .filter .findIndex ?: ?: ?: ?:} own{6} depth{2} reach{0} weight{6}
 serverHealth.check exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,page} tables{} tree{?: catch} own{2} depth{1} reach{0} weight{2}
 shell.build.stamp exits{value} faults{} reads{shell.build.get} writes{shell.build.set} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
 shell.flipPalette exits{value} faults{} reads{shell.palette.get} writes{shell.palette.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -1217,4 +1224,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3629}
-outside tests files{267} lines{63159}
+outside tests files{271} lines{63729}
