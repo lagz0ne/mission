@@ -48,8 +48,14 @@ Doer: line name.
 
 The controller looks each minute at Mission's daemon and each linked host (server/crew-see.ts). An agent works for a mission without a
 place when its own labels or birth tag name the mission, or when one of the agents that made it (up to eight steps up) holds a place or
-names it, and it holds none. Leads, heartbeats, retired and archived agents are not such agents, nor is a chat for the human: label
-`for: human` and no mission of its own. Those chats are counted and shown with their ids, so that the label hides no worker.
+names it, and it holds none. The birth tag, that only Mission writes, goes before the labels. Leads, retired and archived agents are not
+such agents. A label alone does not make one: an agent that says it is a lead or retired counts as one only when its birth tag is a
+lead's or a retired one's, or when no agent of the same mission made it. When two leads are listed nobody is told, and the controller's
+log says so. (A heartbeat of Mission names no mission and has no parent. A helper with that label is seen as any other.)
+
+A chat for the human is not such an agent either: label `for: human` and no mission of its own. What it starts is the human's too (the
+lead, 12-25), but for an agent that says itself that it is of the mission: that one is seen. These chats and their children are counted
+and shown with their ids, so that the label hides no worker; the lead cannot adopt or close them.
 
 What it saw is in `.<slug>.strays` beside the ledger. `mission status` and `mission road` read that file and the places, and wait for no
 daemon. The lead hears of each such agent once: the message's id is on disk before it goes, so a restart sends no second one. The
@@ -57,13 +63,21 @@ controller never stops one by itself. The lead has two commands, each a decided:
 
 - `mission doer adopt <key> "<why>" --id <id> [--second "<why>" …]`: it takes the next free place and keeps its session, folder and
   work. The place is on disk first, then the tag and the labels of a doer. An adopt that was cut between them is run again; when a start or
-  another adopt comes first, that one frees the place. Refused with the reason: all places taken, another host than the lead's, the same
-  git checkout as another doer, a mode above the doer cap or not known, an unfinished start, a places file that was lost. Mission
+  another adopt comes first, that one frees the place. Close and stop of such an agent say to run the adopt again. Refused with the reason: all places taken, another host than the lead's, the same
+  git checkout as another doer, a workspace of another mission or none, a birth tag of another mission, a mode above the doer cap or not known, an unfinished start, a places file that was lost. Mission
   tells the agent nothing: the lead gives it its leg and the doer rules. A stop of it leaves its folder. It is a doer from its adoption
   on, so it comes after the doers of that time, also when it is older than they are.
-- `mission doer close <key> "<why>" --id <id>`: its turn ends and it is archived; no file and no worktree is touched. Agents that it
+- `mission doer close <key> "<why>" --id <id>`: its turn ends and it is archived; no file and no worktree is touched. Not for one with a
+  birth tag of another mission, nor for one with a doer's labels where `mission doer stop` finds it: a stop ends its streams too. Agents that it
   started stay, and show as agents with no place of their own. When its host does not answer, the wish is in the file and the
   controller does it when the host is back.
+
+The file is written when a look saw something new, and else only when the last time in it is three and a half minutes old, because
+status and road show that time once it is five minutes old. A daemon that lets one call wait for 20 seconds is asked nothing more in
+that look, so it holds a mission's lock for one wait.
+
+Paseo keeps the labels and the metadata that a change does not name; its own key `mission` it puts whole (seen on test daemons
+0.22.3 and 0.22.4, 12-25). So an adopt drops nothing of an agent but an older `mission` tag.
 
 What this cannot see:
 

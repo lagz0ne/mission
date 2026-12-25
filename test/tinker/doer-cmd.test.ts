@@ -878,7 +878,7 @@ test("adopt: an agent with no place takes the next free one; it keeps its sessio
     joins("a6nomode", child, { mode: null }, true);
     await no("Paseo lists no agent nobody1", "nobody1");
     await no("6 agents have an id that starts with one-a: give more of it", "one-a");
-    await no("one-a3c is a chat for the human: it does no work of proj/one, so it gets no place", "one-a3c");
+    await no("one-a3c is a chat for the human, or one that it started: it does no work of proj/one, so it gets no place", "one-a3c");
     await no("one-a4o does not work for proj/one: not by its labels, and not by the agents that made it", "one-a4o");
     await no("one-lea does not work for proj/one: not by its labels, and not by the agents that made it", "one-lead");
     await no("one-a5b runs in mode bypassPermissions, above the doer cap (auto, acceptEdits, auto-review): set it to one of these in Paseo first, or close it", "one-a5b");
@@ -968,7 +968,7 @@ test("close: only an agent with no place; its turn ends and it is archived, its 
     joins("c3chat", (s) => ({ ...child(s), for: "human" }));
     joins("c4other", () => ({}));
     await no("one-55d is a doer of proj/one: mission doer stop proj/one --id one-55d", "one-55d");
-    await no("one-c3c is a chat for the human: the human closes it in Paseo", "one-c3c");
+    await no("one-c3c is a chat for the human, or one that it started: the human closes it in Paseo", "one-c3c");
     await no("one-c4o does not work for proj/one: not by its labels, and not by the agents that made it", "one-c4o");
     await no("one-lea does not work for proj/one: not by its labels, and not by the agents that made it", "one-lead");
     await no("Paseo lists no agent nobody1", "nobody1");
@@ -992,4 +992,61 @@ test("close: only an agent with no place; its turn ends and it is archived, its 
     expect(decided("one").filter((l) => l.includes("one-d1far"))).toEqual(["decided: agent one-d1far close: not needed"]);
     expect((await both("one-lead", ["doer", "adopt", "proj/one", "it is good", "--id", "one-d1f"])).err).toBe('mission: one-d1f runs on another host than the lead of proj/one. A doer runs where its lead runs: let it end its work, close it (mission doer close proj/one "<why>" --id one-d1f), and start a doer\n');
   } finally { for (const s of ["one", "two"]) { await app(["doer", "stop", `proj/${s}`], `${s}-lead`); rmSync(join(ledgers, "proj", `.${s}.strays`), { force: true }); } agents.splice(from); }
+});
+
+test("adopt and close leave another mission's agents alone, and an agent with no workspace; what they cannot end they point to", async () => {
+  const from = agents.length, space = spaces.length;
+  const no = (verb: string, line: string, id: string, ...more: string[]) => said("one-lead", ["doer", verb, "proj/one", "it is good", "--id", id, ...more], line);
+  for (const s of ["one", "two"]) made[s] = 60;
+  try {
+    expect((await both("one-lead", ["doer", "start", "proj/one", "build"])).code).toBe(0);
+    // a doer of the other mission by its birth, that says it is of this one
+    joins("e1other", (s) => ({ ...child(s), project: "proj", mission: s, role: "doer" }), {}, true);
+    for (const s of ["one", "two"]) agents.find((a) => a.id === `${s}-e1other`)!.metadata = { mission: { key: "proj/three", role: "doer", place: true } };
+    sees(["e1other"]);
+    for (const verb of ["adopt", "close"]) await no(verb, "one-e1o is of proj/three by its birth, whatever its labels say: only that mission may take or end it", "one-e1o");
+    // its folder is another mission's: the workspace of the mission, or of a doer of it
+    joins("e2guest", child, {}, true);
+    joins("e3guest", child, {}, true);
+    joins("e4mine", child, {}, true);
+    for (const s of ["one", "two"]) {
+      spaces.push({ id: `ws-${s}-e2guest`, name: "x", dir: join(dir, `${s}-e2guest`), createdAt: "", metadata: { mission: { key: "proj/three", project: "proj", slug: "three" } }, background: false });
+      spaces.push({ id: `ws-${s}-e3guest`, name: "x", dir: join(dir, `${s}-e3guest`), createdAt: "", metadata: { doerTree: { key: "proj/three", branch: "b-d2" } }, background: false });
+      spaces.push({ id: `ws-${s}-e4mine`, name: "x", dir: join(dir, `${s}-e4mine`), createdAt: "", metadata: { mission: { key: `proj/${s}`, project: "proj", slug: s } }, background: false });
+    }
+    for (const g of ["one-e2g", "one-e3g"]) await no("adopt", `${g} works in a workspace of proj/three: a doer of proj/one works in one of its own. Close ${g} and start a doer`, g, "--second", "tests are apart");
+    joins("e5nows", child, { cwd: dir });
+    await no("adopt", "one-e5n has no workspace in Paseo, so its account could not be changed. Close one-e5n and start a doer", "one-e5n", "--second", "tests are apart");
+    expect(placesOf("one")).toHaveLength(1);
+    expect((await both("one-lead", ["doer", "adopt", "proj/one", "it is good", "--id", "one-e4m", "--second", "tests are apart"])).err).toBe("");
+    // a doer by its labels, with no place: stop knows its legs and streams
+    joins("e6label", (s) => ({ ...child(s), project: "proj", mission: s, role: "doer" }), {}, true);
+    await no("close", 'one-e6l is labelled as a doer of proj/one: mission doer stop proj/one "<why>" --id one-e6l also ends its streams', "one-e6l");
+    // what a chat for the human started
+    joins("e7chat", (s) => ({ ...child(s), for: "human" }));
+    joins("e8kid", (s) => ({ "paseo.parent-agent-id": `${s}-e7chat` }), {}, true);
+    await no("close", "one-e8k is a chat for the human, or one that it started: the human closes it in Paseo", "one-e8k");
+    await no("adopt", "one-e8k is a chat for the human, or one that it started: it does no work of proj/one, so it gets no place", "one-e8k");
+    expect((await both("one-lead", ["doer", "stop", "proj/one", "done", "--id", "one-e6l"])).code).toBe(0);
+  } finally {
+    for (const s of ["one", "two"]) for (const d of [`${s}-e4m`, ""]) await app(["doer", "stop", `proj/${s}`, "done", ...(d === "" ? [] : ["--id", d])], `${s}-lead`);
+    for (const s of ["one", "two"]) rmSync(join(ledgers, "proj", `.${s}.strays`), { force: true });
+    spaces.splice(space);
+    agents.splice(from);
+  }
+});
+
+test("an adopt that was cut: close and stop both say to run it again, and then a stop ends it", async () => {
+  const from = agents.length;
+  for (const s of ["one", "two"]) made[s] = 64;
+  try {
+    joins("f1cut", child, { status: "running" }, true);
+    for (const what of ["tag", "labels"]) {
+      for (const run of [() => app(["doer", "adopt", "proj/one", "it is good", "--id", "one-f1c"], "one-lead"), () => core(["doer", "adopt", "proj/two", "it is good", "--id", "two-f1c"], "two-lead")]) { failOn.add(what); expect((await run()).code).toBe(1); }
+      for (const verb of ["close", "stop"]) await said("one-lead", ["doer", verb, "proj/one", "not needed", "--id", "one-f1c"], 'the adopt of one-f1c as a doer of proj/one was cut before Paseo had its labels: run it again: mission doer adopt proj/one "<why>" --id one-f1c. Then mission doer stop proj/one --id one-f1c can end it');
+    }
+    expect((await both("one-lead", ["doer", "adopt", "proj/one", "it is good", "--id", "one-f1c"])).err).toBe("");
+    expect((await both("one-lead", ["doer", "stop", "proj/one", "not needed", "--id", "one-f1c"])).code).toBe(0);
+    expect(placesOf("one")).toEqual([]);
+  } finally { failOn.clear(); agents.splice(from); for (const s of ["one", "two"]) rmSync(join(ledgers, "proj", `.${s}.crew`), { force: true }); }
 });
