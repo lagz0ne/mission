@@ -21,7 +21,7 @@ let root: string, cwd: string, file: string, cache: string, env: Record<string, 
 const iso = (sec: number): string => new Date(NOW + sec * 1000).toISOString().slice(0, 19) + "Z";
 /** a ledger line, sec seconds after NOW */
 const add = (sec: number, line: Record<string, unknown>): void => appendFileSync(file, JSON.stringify({ t: iso(sec), by: "human", ...line }) + "\n");
-const change = (sec: number, text: string): void => add(sec, { kind: "leg", leg: "a", state: "next", text, waits: "q" });
+const change = (sec: number, text: string): void => add(sec, { kind: "leg", leg: "a", state: "now", text, waits: "q" });
 const agent = (id: string, role: string, mission = "bgm"): void => writeFileSync(join(root, ".paseo", "agents", "d1", id + ".json"), JSON.stringify({ id, labels: { project: "gamma", mission, role }, archivedAt: null }));
 const printed = (id: string): string => join(cache, id + ".json");
 
@@ -136,6 +136,51 @@ for (const [name, print, end] of [
     expect(end(200, road + QUIET)).toBe("");
     expect(end(205, QUIET)).toBe("");
   });
+});
+
+// the short road counts the next legs and the older done ones: a change there that it does not show asks for no road
+const LONG = "the first look at each file, then the words, then the tests, then the docs of both of them";
+for (const [name, print] of [["the command", app], ["the plugin", core]] as [string, Print][]) describe(`what the short road shows, printed by ${name}`, () => {
+  const leg = (id: string, state: string, more: Record<string, unknown> = {}) => (sec: number): void => add(sec, { kind: "leg", leg: id, state, text: `the text of ${id}`, ...more });
+  const setUp = (): void => {
+    for (let i = 0; i < 5; i++) leg("d" + i, "done")(-7000 + i);
+    leg("n1", "next")(-6900); leg("n2", "next")(-6900); leg("w1", "now", { text: LONG })(-6900);
+  };
+  // the road nudge alone: the hold would send the lead on to its next legs
+  const nudge = (sec: number, last: string): string => roadNudge(cfg, { project: "gamma", mission: "bgm" }, last, LEAD, () => NOW + sec * 1000) ?? "";
+  /** the road before and after a change, with no time in it, and what a quiet turn hears then */
+  const tell = async (change: (sec: number) => void): Promise<{ same: boolean; asks: boolean }> => {
+    setUp();
+    const bare = (s: string): string => s.replace(/ · road · .* UTC/, "").replace(/asked \S+ ago/, ""), road = await print(10);
+    expect(nudge(15, road + QUIET)).toBe("");
+    expect(nudge(20, QUIET)).toBe("");
+    change(25);
+    const asks = nudge(30, QUIET).startsWith(NUDGE);
+    return { same: bare(await print(90)) === bare(road), asks };
+  };
+  for (const [what, change] of [
+    ["the question of an ask", leg("q", "ask", { text: "A, B or C?" })],
+    ["an ask that is answered and goes on", leg("q", "now")],
+    ["a new ask", leg("n1", "ask")],
+    ["the text of a leg in work", leg("w1", "now")],
+    ["a leg in work that stops", leg("w1", "next")],
+    ["what waits on a leg in work", leg("n1", "next", { waits: "w1" })],
+    ["the text of one of the last 3 done", leg("d3", "done", { text: "other words" })],
+    ["an older done leg that is written again: it is one of the last 3", leg("d0", "done")],
+    ["a leg that is done", leg("n1", "done")],
+    ["a leg more", leg("n3", "next")],
+    ["a leg that is cut", leg("n2", "cut")],
+  ] as const) test("asks for the road: " + what, async () => { expect(await tell(change)).toEqual({ same: false, asks: true }); });
+  // the line of the road is cut, or does not say it: the change is still one the human was not told
+  for (const [what, change] of [
+    ["the end of a text, past the end of its line", leg("w1", "now", { text: LONG + ", and ship" })],
+    ["the human's word on an ask", (sec: number): void => add(sec, { kind: "note", leg: "q", text: "human: A" })],
+  ] as const) test("asks for the road: " + what, async () => { expect(await tell(change)).toEqual({ same: true, asks: true }); });
+  for (const [what, change] of [
+    ["the text of a next leg", leg("n1", "next", { text: "other words" })],
+    ["a next leg that waits on another one", leg("n1", "next", { waits: "n2" })],
+    ["a note on a next leg", (sec: number): void => add(sec, { kind: "note", leg: "n1", text: "found: more of it" })],
+  ] as const) test("asks for nothing: " + what, async () => { expect(await tell(change)).toEqual({ same: true, asks: false }); });
 });
 
 test("with the plugin, the hook and the plugin both see one turn end: a road of that turn is not old for the plugin", async () => {

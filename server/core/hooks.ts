@@ -197,7 +197,7 @@ function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: 
  * human. Gives what to tell the lead, or null when the report is good or the turn is no report.
  * A print of an earlier turn that says something else than the road now does not count as a road (oldRoad).
  * With nothing new the end line alone is enough (the rules, "Nothing new: only the end line."): that line, with no other
- * word, is good while no leg changed since the road this chat showed last. No record of a shown road counts as changed.
+ * word, is good while nothing changed that the short road shows (road-mark.ts markOf) since the road this chat showed last. No record of a shown road counts as changed.
  * Each nudge is one line in ~/.cache/lead-budget/road-nudge.log, the file the bash hook wrote, so one count goes on.
  */
 export function roadNudge(cfg: Config, L: Lead, lastMessage: string, agentId: string, now: () => number = Date.now): string | null {

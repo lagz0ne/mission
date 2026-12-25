@@ -224,6 +224,9 @@ work now, the last 3 done and a count for the rest; the full list with `--all`. 
 - Then the asks in full, the legs that are now (each with what it blocks and its 3 newest open streams, more as "· … N more open streams"), the
   last 3 done by time, newest last, and one count for the other done legs and one for the next legs, with the open streams on them.
 - No lanes: a leg of a branch stands flat. A long run keeps its round in the bar and the count.
+- The Stop hook's mark (shared/road-mark.ts `markOf`) is made from the short road's own lines, uncut: a change of an ask, a leg in work, one of the last
+  3 done or a count asks for a new road; new words on a next leg do not. After its install each lead is asked for its road once more, as the old
+  marks say something else.
 - `--all`, anywhere after the key, prints every leg as before. The `road` tool of a lead or doer has `all` too, in both forms of it.
 
 What still needs the whole road gets it: the first message of a lead that takes a mission over, and the texts that send a reader to the next legs
