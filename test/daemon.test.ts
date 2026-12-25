@@ -699,9 +699,9 @@ describe("mission daemon", () => {
     const put = (dir: string, text: string) => { mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true }); writeFileSync(join(dir, "node_modules", "run.js"), text); chmodSync(join(dir, "node_modules", "run.js"), 0o755); symlinkSync("../run.js", join(dir, "node_modules", ".bin", "run")); return join(dir, "node_modules"); };
     const dev = put(join(p.w.home, "..", "dev"), "dev"), byHand = put(under("by-hand"), "by hand"), lost = under("lost", two, "node_modules");
     const runs = (id: string) => readFileSync(join(p.plugins()[id].path, "run.js"), "utf8");
-    p.config({ plugins: { genui: entry(put(under("genui", one), "one")), off: entry(put(under("off", old), "off"), false), dev: entry(dev), hand: entry(byHand), lost: entry(lost) } });
+    p.config({ plugins: { genui: entry(put(under("genui", one), "one")), off: entry(put(under("off", old), "off"), false), dev: entry(dev), hand: entry(byHand), lost: entry(lost), twice: entry(join(under("genui", one), "node_modules")) } });
     expect(await p.start()).toBe("daemon: started · pid 1 · /s\n");
-    expect(p.plugins()).toEqual({ genui: entry(join(copies, "genui", one, "node_modules")), off: entry(join(copies, "off", old, "node_modules"), false), dev: entry(dev), hand: entry(byHand), lost: entry(lost) });
+    expect(p.plugins()).toEqual({ genui: entry(join(copies, "genui", one, "node_modules")), off: entry(join(copies, "off", old, "node_modules"), false), dev: entry(dev), hand: entry(byHand), lost: entry(lost), twice: entry(join(copies, "genui", one, "node_modules")) });
     expect(lstatSync(join(copies, "genui", one, "node_modules", ".bin", "run")).isSymbolicLink()).toBe(true);
     expect(statSync(join(copies, "genui", one, "node_modules", "run.js")).mode & 0o777).toBe(0o755);
     // the folder there goes: nothing changes here, also over a start

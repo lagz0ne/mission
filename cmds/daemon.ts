@@ -472,7 +472,9 @@ const prepare = operation({
       }
       // before the config that names them, and whole: a copy is made beside, then renamed
       const beside = join(home, `.${COPIES}.${process.pid}`);
-      for (const r of ran.filter((x) => !existsSync(x.copy))) {
+      for (const r of ran) {
+        // there from an earlier start, or two names of one install
+        if (existsSync(r.copy)) continue;
         try {
           // a link in it stays one: npm's are inside the folder
           cpSync(r.install, beside, { recursive: true, verbatimSymlinks: true });
