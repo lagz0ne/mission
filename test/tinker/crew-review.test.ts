@@ -1,0 +1,425 @@
+// The reviewer of a mission (mission/mediator-2, slice crew-review): its place, its worktree, what it may do, and its verdict. One made-up
+// Paseo that writes the records who.ts reads, and a real git repo with the mission's worktree.
+import { afterAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+
+import { type Opener, paseoLink } from "../../cmds/link.ts";
+import { runCli } from "../../server/core/cli.ts";
+import { loadConfig } from "../../server/core/config.ts";
+import type { PaseoPort, PortAgent } from "../../server/core/port.ts";
+import { disk } from "../../server/disk.ts";
+import { runTool, TOOLS } from "../../server/tools.ts";
+import type { Creation } from "../../shared/home-launch.ts";
+import type { Place } from "../../shared/crew.ts";
+import { REVIEWER_ROLE } from "../../shared/doer-brief.ts";
+import { hostOf } from "../../src/mission/deps.ts";
+import { mission as missionApp } from "../../src/mission/index.ts";
+import type { Host } from "../../src/mission/types.ts";
+
+const roots: string[] = [];
+afterAll(() => { for (const d of roots) rmSync(d, { recursive: true, force: true }); });
+const KEY = "proj/one", LEAD = "1ead0000-0000-4000-8000-000000000000", T = "2026-12-25T00:00:00Z";
+const git = (cwd: string, ...args: string[]): string => {
+  const g = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" });
+  if (g.status !== 0) throw new Error("git " + args.join(" ") + ": " + g.stderr);
+  return g.stdout.trim();
+};
+interface Said { code: number; out: string; err: string }
+
+function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode: "auto" }) {
+  const dir = mkdtempSync(join(tmpdir(), "crew-review-")), proj = join(dir, "proj"), wt = join(dir, "one-wt"), ledgers = join(dir, "ledgers"), ph = join(dir, "ph"), ledger = join(ledgers, "proj", "one.jsonl");
+  roots.push(dir);
+  for (const d of [join(proj, "docs", "handoff"), join(ph, "agents", "w"), join(ledgers, "proj")]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, ledgerDir: ledgers, paseoHome: ph, lead: "claude/opus", ...(reviewer === null ? {} : { reviewer }) }));
+  writeFileSync(join(proj, "docs", "handoff", "one.md"), "# one\n");
+  writeFileSync(join(proj, "code.ts"), "one\n");
+  git(proj, "init", "-q", "-b", "main"); git(proj, "add", "-A"); git(proj, "commit", "-q", "-m", "base");
+  git(proj, "worktree", "add", "-q", "-b", "one-br", wt);
+  writeFileSync(ledger, [{ t: T, by: "human", stream: "-", kind: "step", text: `worktree: ${wt} on one-br` }, { t: T, by: "human", kind: "leg", leg: "build", text: "the work", state: "next" }, { t: T, by: "human", kind: "leg", leg: "old", text: "not now", state: "cut" }].map((l) => JSON.stringify(l) + "\n").join(""));
+  const agents: PortAgent[] = [], creations = new Map<string, Creation>(), spaces: any[] = [{ id: "ws-one", name: "m: proj/one", dir: wt, createdAt: T, metadata: { mission: { key: KEY, project: "proj", slug: "one" } }, background: false }];
+  const record = (a: PortAgent): void => writeFileSync(join(ph, "agents", "w", a.id + ".json"), JSON.stringify({ id: a.id, labels: a.labels, metadata: a.metadata, createdAt: a.createdAt, archivedAt: a.status === "archived" ? T : null, lastStatus: a.status }));
+  const add = (id: string, labels: Record<string, string>, metadata: Record<string, unknown>, workspaceId: string, cwd: string): PortAgent => {
+    const a = { id, title: null, status: "idle", labels, metadata, workspaceId, cwd, createdAt: new Date(Date.parse(T) + agents.length * 1000).toISOString(), background: false, provider: "claude", model: "m0", mode: "auto", thinking: "high" } as PortAgent;
+    agents.push(a); record(a);
+    return a;
+  };
+  add(LEAD, { project: "proj", mission: "one", role: "lead" }, { mission: { key: KEY, project: "proj", slug: "one" } }, "ws-one", wt);
+  const w = {
+    dir, proj, wt, agents, spaces, ledgers, ledger, runs: [] as any[], sent: [] as { to: string; text: string; how: any }[], seen: new Set<string>(),
+    cut: undefined as "after" | "send" | "tag" | undefined,
+    file: join(ledgers, "proj", ".one.reviewer"),
+    places: (hand = "reviewer"): Place[] => { const f = join(ledgers, "proj", `.one.${hand}`); return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")).places : []; },
+    lines: (): Record<string, any>[] => readFileSync(ledger, "utf8").trim().split("\n").map((l) => JSON.parse(l)),
+    texts: (): string[] => w.lines().map((l) => String(l.text)),
+    reviewers: (): PortAgent[] => agents.filter((a) => a.labels.role === "reviewer" && a.status !== "archived"),
+    add, record, tree: join(dir, "one-br-r"),
+  };
+  const port: PaseoPort = {
+    providerBases: async () => ({}), schedules: async () => [], pauseSchedule: async () => ({ id: "", name: null, cadence: "", target: "", status: "", nextRunAt: null }),
+    agents: async () => agents.filter((a) => a.status !== "archived"), workspaces: async () => spaces.filter((x) => x.gone !== true), startsOnce: async () => true, creation: async (key: string) => creations.get(key) ?? null,
+    run: async (r: any) => {
+      w.runs.push(r);
+      if (!creations.has(r.birth.key)) {
+        add(r.birth.agentId, r.labels, r.birth.metadata, r.workspace, spaces.find((x) => x.id === r.workspace).dir);
+        creations.set(r.birth.key, { phase: "completed", agentId: r.birth.agentId, error: null, failedStage: null, outcomeUnknown: false });
+      }
+      if (w.cut === "after") { w.cut = undefined; port.agents = async () => { port.agents = list; throw new Error("no link"); }; throw new Error("the answer was lost"); }
+      return r.birth.agentId;
+    },
+    send: async (to: string, text: string, how: any) => { if (w.cut === "send") throw new Error("the daemon is away"); w.sent.push({ to, text, how }); w.seen.add(how.messageId); return {}; },
+    messageSeen: async (_: string, id: string) => w.seen.has(id),
+    updateAgent: async (id: string, ch: any) => { for (const a of agents) if (a.id === id) { Object.assign(a.labels, ch.labels); record(a); } },
+    setAgentMetadata: async (id: string, md: any) => { if (w.cut === "tag") throw new Error("the daemon is away"); for (const a of agents) if (a.id === id) { a.metadata = md; record(a); } },
+    setAgent: async () => {}, answerAgent: async () => {}, cancelAgent: async () => {},
+    archiveAgent: async (id: string) => { for (const a of agents) if (a.id === id) { a.status = "archived"; record(a); } return T; },
+    createWorkspace: async () => { throw new Error("not asked for"); }, setWorkspaceTitle: async () => {},
+    setWorkspaceMetadata: async (id: string, md: any) => { for (const x of spaces) if (x.id === id) x.metadata = { ...x.metadata, ...md }; },
+    archiveWorkspace: async (id: string) => { for (const x of spaces) if (x.id === id) x.gone = true; return T; },
+    createWorktree: async (r: any) => {
+      const to = join(dir, r.branch), id = "ws-" + r.branch;
+      git(r.repo, "worktree", "add", "-q", ...(r.fresh ? ["-b", r.branch, to, r.base] : [to, r.branch]));
+      spaces.push({ id, name: r.branch, dir: to, createdAt: T, metadata: {}, background: false });
+      return { id, dir: to };
+    },
+  } as unknown as PaseoPort;
+  const list = port.agents;
+  const cfg = () => loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
+  /** The mission command. tool: as the lead's mission tool runs it. */
+  const app = async (id: string, argv: string[], more: { tty?: boolean; tool?: boolean } = {}): Promise<Said> => {
+    const said = { out: "", err: "" };
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; } }) });
+    const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
+    const a = missionApp({ cfg: { ...cfg(), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
+    const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
+    try { const code = await live.run(a.main, { input: { argv, agentId: id, taskActor: "", cwd: wt, tty: more.tty ?? false, tool: more.tool ?? id === LEAD } }); return { code: code === 0 ? 0 : 1, ...said }; } finally { await live.close(); }
+  };
+  /** The same words in the plugin's core. */
+  const deps = () => ({ cfg: cfg(), tty: false, cwd: wt, now: () => Date.now(), paseo: async () => port, check: async () => ({ rc: 0, out: "" }) });
+  const core = async (id: string, argv: string[]): Promise<Said> => {
+    const r = await runCli(argv, { ...deps(), agentId: id });
+    return { code: r.code === 0 ? 0 : 1, out: r.stdout, err: r.stderr };
+  };
+  /** The mission tool that the plugin gives an agent. */
+  const tool = async (id: string, name: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }> => runTool(TOOLS.find((t) => t.command === name)!, { mission: KEY, ...input }, id, deps());
+  const start = (...more: string[]) => app(LEAD, ["doer", "start", KEY, "review leg build", "--reviewer", ...more]);
+  /** A commit of the doer on the mission's branch. */
+  const work = (text: string): string => { writeFileSync(join(wt, "code.ts"), text); git(wt, "commit", "-q", "-am", text); return git(wt, "rev-parse", "HEAD"); };
+  const verdict = (id: string, word: string, sha: string, why = "the test of x fails in y.ts:3", leg = "build") => app(id, ["verdict", KEY, leg, word, sha, why]);
+  return Object.assign(w, { app, core, tool, start, work, verdict, port });
+}
+const well = (r: Said): Said => { expect({ code: r.code, err: r.err }).toEqual({ code: 0, err: "" }); return r; };
+const no = (r: Said, line: string): void => { expect({ code: r.code, err: r.err }).toEqual({ code: 1, err: `mission: ${line}\n` }); };
+/** A world with its reviewer on the last commit of the work. */
+const reviewed = async () => {
+  const w = world(), sha = w.work("two");
+  well(await w.start());
+  const r = w.reviewers()[0]!;
+  return { w, sha, r, id: r.id.slice(0, 7) };
+};
+
+test("start --reviewer: a place and a worktree of its own, on the config's model; it counts as no doer, and there is one", async () => {
+  const w = world();
+  const said = well(await w.start()), r = w.reviewers()[0]!, id = r.id.slice(0, 7);
+  expect(said.out).toBe([`reviewer ${r.id} of proj/one: model claude/fable, effort high, mode auto; its worktree: ${w.tree} on one-br-r (new, from one-br)`,
+    `Mission tells you its verdict, once. To hear a turn that ends with none too: subscribe with Paseo's subscribe_agent (agentId ${r.id}).`, ""].join("\n"));
+  expect(w.runs[0]).toMatchObject({ workspace: "ws-one-br-r", provider: "claude/fable", thinking: "high", mode: "auto", title: "r: proj/one", labels: { project: "proj", mission: "one", role: "reviewer" }, prompt: REVIEWER_ROLE + "review leg build" });
+  expect(r.metadata).toEqual({ mission: { key: KEY, project: "proj", slug: "one", role: "reviewer", by: LEAD, workspace: "ws-one-br-r", place: true } });
+  expect(w.places()).toMatchObject([{ agentId: r.id, state: "live", how: "start", dir: w.tree, branch: "one-br-r" }]);
+  expect(w.places("crew")).toEqual([]);
+  expect(w.texts().slice(-2)).toEqual([`doer worktree: ${w.tree} on one-br-r for ${r.id}`, `decided: reviewer ${r.id} start: model claude/fable, effort high, mode auto: by the lead`]);
+  no(await w.start(), `proj/one has a reviewer (${id}): one at most. Give that one the work, or stop it first: mission doer stop proj/one --id ${id}`);
+  // a doer beside it is the first doer, and a second one has its own branch
+  expect(well(await w.app(LEAD, ["doer", "start", KEY, "build it"])).out).toContain(`Put on the page: Doer: `);
+  expect(well(await w.app(LEAD, ["doer", "start", KEY, "build it", "--second", "docs too"])).out).toContain("on one-br-d2 (new, from one-br)");
+  expect([w.places("crew").length, w.places().length]).toEqual([2, 1]);
+  const d1 = w.agents[2]!.id.slice(0, 7), d2 = w.agents[3]!.id.slice(0, 7);
+  for (const cmd of ["status", "road"]) for (const of of [w.app, w.core]) expect((await of(LEAD, [cmd, KEY])).out.split("\n").map((l) => l.trim()).filter((l) => /^(doers|reviewer) /.test(l) || l.startsWith("reviewer:"))).toEqual([`doers 2 of 5: ${d1}, home · ${d2}, home on one-br-d2`, `reviewer: ${id}, home`]);
+});
+
+test("start --reviewer: the words it refuses, and the model it runs on", async () => {
+  const w = world(null);
+  no(await w.start(), 'the config names no model for a reviewer ("reviewer": { "model": "<provider>/<model>", "effort": "<effort>", "mode": "<mode>" }): add it, or give --model <provider/model>');
+  no(await w.start("--second", "two of them"), "the reviewer has a place of its own: give --reviewer without --second");
+  no(await w.app(LEAD, ["doer", "start", KEY, "", "--reviewer"]), 'give the brief: mission doer start proj/one "<brief>"');
+  no(await w.start("--mode", "bypassPermissions", "--model", "claude/x"), 'mode bypassPermissions is above the doer cap (auto, acceptEdits, auto-review): it is the human\'s. Add an ask leg: mission leg proj/one ask-mode ask "doer mode bypassPermissions: <why>"');
+  no(await w.app(LEAD, ["doer", "start", KEY, "review", "--reviewer"], { tool: false }), "an agent's shell cannot start a doer of proj/one: use the mission tool mission_doer.");
+  expect([w.runs.length, w.places().length, existsSync(w.tree)]).toEqual([0, 0, false]);
+  expect(well(await w.start("--model", "claude/other", "--effort", "low")).out).toContain("model claude/other, effort low, mode auto;");
+  for (const bad of ["claude/fable", { model: "fable" }, { effort: "high" }, 5]) expect((await world(bad).start()).err).toContain("the config names no model for a reviewer");
+  expect(well(await world({ model: "claude/fable" }).start()).out).toContain("model claude/fable, effort high, mode auto;");
+});
+
+test("a mission with no worktree of its own gets no reviewer, and nothing is left behind", async () => {
+  const w = world();
+  writeFileSync(w.ledger, w.lines().slice(1).map((l) => JSON.stringify(l) + "\n").join(""));
+  expect((await w.start()).err).toContain("has no worktree of its own: the reviewer works on a branch beside the mission's branch (roles.md Worktrees). It gets no reviewer");
+  expect([w.runs.length, w.places().length]).toEqual([0, 0]);
+});
+
+test("it reads, and every write but its verdict is refused in both cores; a new label gives it no other role", async () => {
+  const { w, r } = await reviewed(), only = 'the reviewer of proj/one writes only its verdict: mission verdict proj/one <leg> pass|return <sha> "<why>"', n = w.lines().length;
+  const roles: Record<string, string>[] = [{ role: "reviewer" }, { role: "lead" }, { role: "doer", "paseo.parent-agent-id": LEAD }];
+  for (const labels of roles) {
+    Object.assign(r.labels, labels); w.record(r);
+    for (const argv of [["leg", KEY, "build", "now"], ["leg", KEY, "build", "done", "abc1234"], ["leg", KEY, "more", "next", "x"], ["open", KEY, "s", "work", "--leg", "build"], ["log", KEY, "-", "hello"], ["claim", KEY, "code.ts"], ["free", KEY, "code.ts"]]) {
+      no(await w.app(r.id, argv), only);
+      expect((await w.core(r.id, argv)).err).toBe(`mission: ${only}\n`);
+    }
+    for (const argv of [["note", KEY, "build", "found: x"], ["inbox", KEY], ["doer", "start", KEY, "b"], ["doer", "stop", KEY]]) no(await w.app(r.id, argv), only);
+    for (const of of [w.app, w.core]) expect((await of(r.id, ["send", "proj/two", "hello"])).err).toMatch(/^mission: a (reviewer|doer) sends no mail/);
+    for (const argv of [["road", KEY], ["ledger", KEY]]) well(await w.app(r.id, argv));
+  }
+  expect(w.lines().length).toBe(n);
+});
+
+test("a verdict is a note on the leg with its commit; the leg stays, the lead hears it once, scratch files may be there", async () => {
+  const { w, sha, r, id } = await reviewed();
+  writeFileSync(join(w.tree, "scratch.test.ts"), "x\n");
+  const said = well(await w.verdict(r.id, "return", sha.slice(0, 8)));
+  expect(said.out).toBe(`verdict proj/one: build return ${sha.slice(0, 12)}\nthe lead knows: end your turn with the full report\n`);
+  const line = w.lines().at(-1)!;
+  expect(line).toMatchObject({ by: `paseo-${id}`, kind: "note", leg: "build", text: `verdict: return ${sha.slice(0, 12)}: the test of x fails in y.ts:3`, verdict: "return", sha });
+  expect(w.sent).toEqual([{ to: LEAD, how: { steer: false, from: "", messageId: line.msg }, text: `Verdict on build of proj/one: return ${sha.slice(0, 12)}, by the reviewer ${id}: the test of x fails in y.ts:3\nIt is a note on the leg. The leg stays as it is until you move it. The full report is the reviewer's last message.` }]);
+  // given again: no second line, no second message
+  const n = w.lines().length;
+  expect(well(await w.verdict(r.id, "return", sha)).out).toContain("(given before)");
+  expect([w.lines().length, w.sent.length]).toEqual([n, 1]);
+  // another word is a new one, and so is another reason
+  well(await w.verdict(r.id, "return", sha, "and z.ts:9 leaks"));
+  expect([w.lines().at(-1)!.text, w.sent.length]).toEqual([`verdict: return ${sha.slice(0, 12)}: and z.ts:9 leaks`, 2]);
+  well(await w.verdict(r.id, "pass", sha, "x is fixed by the config"));
+  well(await w.verdict(r.id, "return", sha, "and now it is not"));
+  expect([w.lines().length, w.sent.length, new Set(w.sent.map((s) => s.how.messageId)).size]).toEqual([n + 3, 4, 4]);
+  // a reader of before it reads notes, and the leg goes on as it was
+  expect((await w.app(LEAD, ["leg", "show", KEY, "build"])).out).toContain("verdict: pass " + sha.slice(0, 12) + ": x is fixed by the config");
+  expect((await w.core(LEAD, ["road", KEY])).out).toMatch(/build +the work/);
+  well(await w.app(LEAD, ["leg", KEY, "build", "now", "the work"]));
+});
+
+test("the lead's daemon is away: the verdict is kept, and the same one again sends the message with the same id", async () => {
+  const { w, sha, r } = await reviewed();
+  w.cut = "send";
+  no(await w.verdict(r.id, "pass", sha), "the verdict is in the ledger, but the lead did not get the word (the daemon is away). Give the same verdict again: it writes no second line");
+  const n = w.lines().length, id = w.lines().at(-1)!.msg;
+  w.cut = undefined;
+  well(await w.verdict(r.id, "pass", sha));
+  expect([w.lines().length, w.sent.map((s) => s.how.messageId)]).toEqual([n, [id]]);
+});
+
+test("a verdict is refused when its folder is not the commit as the work has it", async () => {
+  const { w, sha, r } = await reviewed(), n = w.lines().length, short = sha.slice(0, 12), go = `git -C ${w.tree} switch -C one-br-r ${short}`;
+  // a sha that git does not know; one more on the branch, that it did not look at
+  no(await w.verdict(r.id, "pass", "abcdef0123"), `abcdef0123 is no commit that ${w.tree} knows: git fetch there, or give the right sha`);
+  const next = w.work("three"), to = `git -C ${w.tree} switch -C one-br-r ${next.slice(0, 12)}`;
+  no(await w.verdict(r.id, "pass", next), `${w.tree} stands on ${short}, not on ${next.slice(0, 12)}: ${to}, test that, and give the verdict again`);
+  // a file that git tracks, changed or staged
+  writeFileSync(join(w.tree, "code.ts"), "mine\n");
+  no(await w.verdict(r.id, "pass", sha), `${w.tree} has 1 changed file that git tracks (code.ts): a reviewer changes no code. Put them back, test the commit as it is, and give the verdict again`);
+  git(w.tree, "add", "code.ts");
+  expect((await w.verdict(r.id, "pass", sha)).err).toContain("1 changed file that git tracks");
+  // a commit of its own: not to pass, and not to stand on; on a remote as its own branch too
+  git(w.tree, "commit", "-q", "-m", "mine");
+  const mine = git(w.tree, "rev-parse", "HEAD");
+  git(w.proj, "update-ref", "refs/remotes/origin/one-br-r", mine);
+  no(await w.verdict(r.id, "pass", mine), `${mine.slice(0, 12)} is on no branch but the reviewer's: a verdict is on a commit of the mission's work. git fetch in ${w.tree} when it is new; when the work moved on, review the new commit`);
+  no(await w.verdict(r.id, "pass", sha), `${w.tree} has 1 commit that no other branch has: a reviewer commits nothing. Put it on the commit (${go}), test that, and give the verdict again`);
+  expect([w.lines().length, w.sent.length]).toEqual([n, 0]);
+  // what the lines say to do is enough; with no branch too
+  git(w.tree, "switch", "-q", "-C", "one-br-r", next);
+  well(await w.verdict(r.id, "pass", next));
+  git(w.tree, "switch", "-q", "--detach", sha);
+  well(await w.verdict(r.id, "return", sha));
+});
+
+test("the words and the leg of a verdict, and who gives one", async () => {
+  const { w, sha, r } = await reviewed(), use = 'mission verdict <project>/<slug> <leg> pass|return <sha> "<why>"', n = w.lines().length;
+  for (const argv of [[], [KEY], [KEY, "build"], [KEY, "build", "ok", sha, "why so"], [KEY, "build", "pass", "main", "why so"], [KEY, "build", "pass", "--all", "why so"]]) no(await w.app(r.id, ["verdict", ...argv]), "usage: " + use);
+  for (const why of [[], ["<why>"], ["x"]]) no(await w.app(r.id, ["verdict", KEY, "build", "pass", sha, ...why]), "give the reason: " + use);
+  no(await w.app(r.id, ["verdict", KEY, "build", "pass", sha, "why so", "--now"]), "unknown: --now");
+  no(await w.verdict(r.id, "pass", sha, "é".repeat(1000)), "a verdict is at most 1000 signs with its commit: the worst findings here, the full report in your last message");
+  no(await w.verdict(r.id, "pass", sha, "why so", "nope"), "no leg nope on the road");
+  no(await w.verdict(r.id, "pass", sha, "why so", "old"), "leg old is cut: it takes no verdict");
+  well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+  const doer = w.agents.at(-1)!, other = w.add("0ther000-0000-4000-8000-000000000000", { project: "proj", mission: "one", role: "reviewer" }, {}, "ws-one", w.wt);
+  no(await w.verdict(LEAD, "pass", sha), "only the reviewer of proj/one gives a verdict; the lead of proj/one");
+  no(await w.verdict(doer.id, "pass", sha), "only the reviewer of proj/one gives a verdict; a doer of proj/one");
+  expect((await w.verdict(other.id, "pass", sha)).err).toContain("only the reviewer of proj/one gives a verdict; agent 0ther00 is not the lead or a doer of proj/one: read only.");
+  const lines = w.lines().length;
+  expect(lines).toBe(n + 1);
+  // its place is gone, though its tag is there
+  writeFileSync(w.file, JSON.stringify({ version: 1, mission: KEY, places: [] }));
+  no(await w.verdict(r.id, "pass", sha), `proj/one gave agent ${r.id.slice(0, 7)} no place as its reviewer: it writes nothing here. Ask the lead`);
+  // the human may, from any folder
+  well(await w.app("", ["verdict", KEY, "build", "pass", sha, "looks right"], { tty: true }));
+  expect(w.lines().length).toBe(lines + 1);
+  expect(w.sent.at(-1)!.text).toContain(", by the human: looks right");
+});
+
+test("stop: by its id; its worktree goes when nothing of its own is in it, stays with its files, and the next one takes it", async () => {
+  const { w, sha, r, id } = await reviewed();
+  no(await w.app(LEAD, ["doer", "stop", KEY]), `proj/one has no live doer. For its reviewer give --id ${id}`);
+  well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+  const doer = w.agents.at(-1)!;
+  // left on a commit with no branch, and a scratch file
+  git(w.tree, "switch", "-q", "--detach", w.work("three"));
+  writeFileSync(join(w.tree, "scratch.test.ts"), "x\n");
+  expect(well(await w.app(LEAD, ["doer", "stop", KEY, "read enough", "--id", id])).out).toBe(`reviewer ${r.id} of proj/one stopped: revoked, archived\nreviewer worktree kept: ${w.tree} on one-br-r (1 uncommitted change): a next reviewer goes on there\n`);
+  expect(w.texts()).toContain(`decided: reviewer ${r.id} stop: read enough`);
+  expect([r.status, w.places().length, w.places("crew").length]).toEqual(["archived", 0, 1]);
+  expect((await w.verdict(r.id, "pass", sha)).err).toContain("only the reviewer of proj/one gives a verdict");
+  // the next one goes on in that folder
+  expect(well(await w.start()).out).toContain(`its worktree: ${w.tree} on one-br-r (there already)`);
+  rmSync(join(w.tree, "scratch.test.ts"));
+  const next = w.reviewers()[0]!;
+  expect(well(await w.app(LEAD, ["doer", "stop", KEY, "--id", next.id])).out).toBe(`reviewer ${next.id} of proj/one stopped: revoked, archived\nreviewer worktree removed: ${w.tree} and its branch one-br-r\n`);
+  // with a commit of its own it stays
+  well(await w.start());
+  const last = w.reviewers()[0]!;
+  writeFileSync(join(w.tree, "code.ts"), "mine\n"); git(w.tree, "commit", "-q", "-am", "mine"); git(w.tree, "switch", "-q", "--detach", sha);
+  expect(well(await w.app(LEAD, ["doer", "stop", KEY, "--id", last.id])).out).toContain(`reviewer worktree kept: ${w.tree} on one-br-r (its HEAD is not on one-br-r)`);
+  // a stop with no id is still the doer's
+  expect(well(await w.app(LEAD, ["doer", "stop", KEY])).out).toContain(`doer ${doer.id} of proj/one stopped`);
+});
+
+test("set and answer reach it by its id", async () => {
+  const { w, r, id } = await reviewed();
+  expect(well(await w.app(LEAD, ["doer", "set", KEY, "--effort", "max", "--id", id])).out).toBe(`reviewer ${r.id} of proj/one: model m0, effort max, mode auto\n`);
+  r.asks = [{ id: "p1", name: "Bash", kind: "tool" }] as any;
+  expect(well(await w.app(LEAD, ["doer", "answer", KEY, "allow", "it is a test", "--id", id])).out).toBe(`reviewer ${r.id} of proj/one: allow Bash (p1)\n`);
+  expect(w.texts().slice(-2)).toEqual([`decided: reviewer ${r.id} set: model m0, effort max, mode auto: by the lead`, `decided: reviewer ${r.id} answer allow Bash: it is a test`]);
+});
+
+test("a lost answer keeps its place, and the same start goes on with it; two starts at once give one", async () => {
+  const w = world();
+  w.cut = "after";
+  expect((await w.start()).err).toContain("did not say whether the reviewer of proj/one started: its place is kept (");
+  expect(w.places().map((p) => p.state)).toEqual(["starting"]);
+  // it stands in no doer's way
+  well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+  expect(well(await w.start()).out).toContain("(an earlier start made it)");
+  expect([w.reviewers().length, w.places().map((p) => p.state), w.runs.length]).toEqual([1, ["live"], 2]);
+  expect(w.texts().filter((t) => t.startsWith("decided: reviewer ")).length).toBe(1);
+  const v = world(), both = await Promise.all([v.start(), v.start()]);
+  expect([both.map((x) => x.code).sort(), v.reviewers().length, v.places().length]).toEqual([[0, 1], 1, 1]);
+});
+
+test("its file does not read: the next start says so once, and it keeps its place and its rights", async () => {
+  const { w, sha, r, id } = await reviewed();
+  writeFileSync(w.file, "not json");
+  well(await w.verdict(r.id, "pass", sha));
+  expect((await w.start()).err).toBe(`mission: the reviewer's place of proj/one did not read (kept as ${w.file}.bad): written anew from its live reviewers (${id}), which go on. A start that was not finished is no longer known. Nothing was started. Look first: mission status proj/one. Then run the same start again\n`);
+  expect(w.places()).toMatchObject([{ agentId: r.id, state: "live", dir: w.tree, branch: "one-br-r" }]);
+  expect((await w.start()).err).toContain("has a reviewer");
+});
+
+test("adopt --reviewer: an agent in a folder of its own; not one that works beside the lead or a doer", async () => {
+  const w = world(), sha = w.work("two"), far = join(w.dir, "own"), labels = () => ({ project: "proj", mission: "one", role: "reviewer" });
+  git(w.proj, "worktree", "add", "-q", "--detach", far, sha);
+  const near = w.add("aaaa0000-0000-4000-8000-000000000000", labels(), {}, "ws-one", w.wt), x = w.add("bbbb0000-0000-4000-8000-000000000000", labels(), {}, "ws-own", far);
+  const adopt = (id: string, ...more: string[]) => w.app(LEAD, ["doer", "adopt", KEY, "it reviews already", "--id", id, ...more]);
+  no(await adopt("aaaa000", "--reviewer"), `aaaa000 works in the same folder as the lead 1ead000 (${w.wt}): the reviewer needs one of its own. Close aaaa000 and start a reviewer`);
+  no(await adopt("bbbb000", "--reviewer", "--second", "why so"), "the reviewer has a place of its own: give --reviewer without --second");
+  // its label alone gave it nothing
+  expect((await w.verdict(x.id, "pass", sha)).err).toContain("only the reviewer of proj/one gives a verdict");
+  const said = well(await adopt("bbbb000", "--reviewer"));
+  expect(said.out).toBe([`reviewer ${x.id} of proj/one: model claude/m0, effort high, mode auto (adopted: it keeps its session, its work and its folder ${far})`,
+    'Mission told it nothing: give it the leg, the commit and its rules yourself. mission verdict <project>/<slug> <leg> pass|return <sha> "<why>"',
+    `Mission tells you its verdict, once. To hear a turn that ends with none too: subscribe with Paseo's subscribe_agent (agentId ${x.id}).`, ""].join("\n"));
+  expect([w.places(), w.places("crew")]).toMatchObject([[{ agentId: x.id, how: "adopt", dir: "" }], []]);
+  expect(x.metadata).toMatchObject({ mission: { key: KEY, role: "reviewer", place: true } });
+  const n = w.lines().length;
+  well(await adopt("bbbb000", "--reviewer"));
+  expect(w.lines().length).toBe(n);
+  no(await adopt("bbbb000"), "bbbb000 is the reviewer of proj/one already");
+  no(await w.app(LEAD, ["doer", "close", KEY, "not needed", "--id", "bbbb000"]), "bbbb000 is the reviewer of proj/one: mission doer stop proj/one --id bbbb000");
+  no(await w.start(), "proj/one has a reviewer (bbbb000): one at most. Give that one the work, or stop it first: mission doer stop proj/one --id bbbb000");
+  well(await w.verdict(x.id, "pass", sha));
+  // it made a branch there: its own commits do not count as the work, and one that the remote has does
+  git(far, "switch", "-q", "-c", "look"); writeFileSync(join(far, "code.ts"), "mine\n"); git(far, "commit", "-q", "-am", "mine");
+  const mine = git(far, "rev-parse", "HEAD");
+  expect((await w.verdict(x.id, "return", mine)).err).toContain("is on no branch but the reviewer's");
+  git(w.proj, "update-ref", "refs/remotes/origin/look", mine);
+  well(await w.verdict(x.id, "return", mine));
+  // a doer is not made a reviewer, and one that works in the reviewer's folder is not made a doer
+  const beside = w.add("cccc0000-0000-4000-8000-000000000000", { project: "proj", mission: "one", role: "worker" }, {}, "ws-c", far);
+  no(await adopt(beside.id.slice(0, 7)), `cccc000 works in the same folder as the reviewer bbbb000 (${far}): each doer needs one of its own. Stop one of the two, or close cccc000 and start a doer`);
+  expect(well(await w.app(LEAD, ["doer", "stop", KEY, "--id", "bbbb000"])).out).toBe(`reviewer ${x.id} of proj/one stopped: revoked, archived\n`);
+  expect([existsSync(far), near.status]).toEqual([true, "idle"]);
+});
+
+test("an adopt --reviewer that was cut: close and stop say to run it again, with --reviewer; then a stop ends it", async () => {
+  const w = world(), sha = w.work("two"), far = join(w.dir, "own"), x = w.add("bbbb0000-0000-4000-8000-000000000000", { project: "proj", mission: "one", role: "worker" }, {}, "ws-own", far);
+  git(w.proj, "worktree", "add", "-q", "--detach", far, sha);
+  const run = (sub: string, ...more: string[]) => w.app(LEAD, ["doer", sub, KEY, "it reviews already", "--id", "bbbb000", ...more]);
+  w.cut = "tag";
+  expect((await run("adopt", "--reviewer")).err).toContain("did not take the tag and labels of bbbb000 as the reviewer of proj/one: its place is kept. Run the same adopt again");
+  w.cut = undefined;
+  expect(w.places()).toMatchObject([{ agentId: x.id, how: "adopt" }]);
+  for (const sub of ["close", "stop"]) expect((await run(sub)).err).toContain('mission doer adopt proj/one "<why>" --id bbbb000 --reviewer');
+  well(await run("adopt", "--reviewer"));
+  expect(w.places()).toMatchObject([{ agentId: x.id, how: "adopt" }]);
+  well(await w.verdict(x.id, "pass", sha));
+  well(await run("stop"));
+  expect([x.status, w.places()]).toEqual(["archived", []]);
+});
+
+test("the same word on a new commit is a new verdict, with its own message", async () => {
+  const { w, sha, r } = await reviewed();
+  well(await w.verdict(r.id, "return", sha));
+  const next = w.work("three"), n = w.lines().length;
+  git(w.tree, "switch", "-q", "-C", "one-br-r", next);
+  well(await w.verdict(r.id, "return", next));
+  expect([w.lines().slice(n).map((l) => [l.kind, l.sha]), w.sent.length]).toEqual([[["note", next]], 2]);
+});
+
+test("a stop whose archive fails leaves it as it was, and the same stop again ends it; one that is labelled retired is no reviewer", async () => {
+  const { w, sha, r, id } = await reviewed(), archive = w.port.archiveAgent, stop = () => w.app(LEAD, ["doer", "stop", KEY, "--id", id]), n = w.lines().length;
+  w.port.archiveAgent = async () => { throw new Error("busy"); };
+  expect((await stop()).code).toBe(1);
+  w.port.archiveAgent = archive;
+  expect([w.lines().length, w.places().length]).toEqual([n, 1]);
+  well(await w.verdict(r.id, "pass", sha));
+  well(await stop());
+  well(await w.start());
+  const next = w.reviewers()[0]!;
+  next.labels.role = "retired"; w.record(next);
+  rmSync(w.file);
+  // it still works in the folder, so the next one waits for its end, but not because it is a reviewer
+  expect((await w.start()).err).toContain(`agent ${next.id.slice(0, 7)} works in ${w.tree} on one-br-r: the reviewer goes there only after it ends`);
+  next.status = "archived"; w.record(next);
+  well(await w.start());
+  expect(w.places().map((p) => p.agentId)).toEqual([w.reviewers()[0]!.id]);
+});
+
+test("a retire takes the reviewer with the lead", async () => {
+  for (const of of ["app", "core"] as const) {
+    const { w, r } = await reviewed();
+    const said = of === "app" ? await w.app("", ["retire", KEY], { tty: true }) : await runCli(["retire", KEY], { cfg: loadConfig({ HOME: w.dir, MISSION_CONFIG: join(w.dir, "config.json") }), agentId: "", tty: true, cwd: w.wt, now: () => Date.now(), paseo: async () => w.port, check: async () => ({ rc: 0, out: "" }) });
+    expect([said.code, r.status, existsSync(w.file)]).toEqual([0, "archived", false]);
+  }
+});
+
+test("the plugin's tools do the same for the lead and the reviewer", async () => {
+  const w = world(), sha = w.work("two"), ok = (r: { text: string; isError: boolean }): string => { expect(r).toMatchObject({ isError: false }); return r.text; };
+  expect(ok(await w.tool(LEAD, "doer", { action: "start", brief: "review leg build", reviewer: true }))).toContain("model claude/fable, effort high, mode auto; its worktree: " + w.tree);
+  const r = w.reviewers()[0]!, id = r.id.slice(0, 7);
+  expect(ok(await w.tool(LEAD, "doer", { action: "set", effort: "max", id }))).toBe(`reviewer ${r.id} of proj/one: model m0, effort max, mode auto\n`);
+  r.asks = [{ id: "p1", name: "Bash", kind: "tool" }] as any;
+  expect(ok(await w.tool(LEAD, "doer", { action: "answer", answer: "allow", why: "it is a test", id }))).toBe(`reviewer ${r.id} of proj/one: allow Bash (p1)\n`);
+  const v = { leg: "build", verdict: "return", sha, why: "x is wrong in y.ts:3" };
+  expect(await w.tool(LEAD, "verdict", v)).toMatchObject({ isError: true });
+  expect(ok(await w.tool(r.id, "verdict", v))).toBe(`verdict proj/one: build return ${sha.slice(0, 12)}\nthe lead knows: end your turn with the full report\n`);
+  expect((await w.tool(r.id, "note", { leg: "build", text: "hello" })).text).toContain("the reviewer of proj/one writes only its verdict");
+  expect((await w.tool(r.id, "doer", { action: "stop", id })).isError).toBe(true);
+  expect(ok(await w.tool(LEAD, "doer", { action: "stop", id, why: "read enough" }))).toContain(`reviewer ${r.id} of proj/one stopped`);
+  const x = w.add("bbbb0000-0000-4000-8000-000000000000", { project: "proj", mission: "one", role: "reviewer" }, {}, "ws-own", join(w.dir, "own"));
+  git(w.proj, "worktree", "add", "-q", "--detach", join(w.dir, "own"), sha);
+  expect(ok(await w.tool(LEAD, "doer", { action: "adopt", why: "it reviews already", id: "bbbb000", reviewer: true }))).toContain(`reviewer ${x.id} of proj/one`);
+  expect(w.places()).toMatchObject([{ agentId: x.id, how: "adopt" }]);
+});

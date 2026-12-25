@@ -48,6 +48,7 @@ beforeAll(async () => {
   // a doer that says another mission than its lead's token
   agent("doer-othr", { project: "proj", mission: "creative", role: "doer", "paseo.parent-agent-id": "lead-perf" });
   agent("doer-arch", { project: "proj", mission: "perf", role: "doer", "paseo.parent-agent-id": "lead-perf" }, { archivedAt: "2026-12-01T00:00:00Z", lastStatus: "closed" });
+  agent("revw-perf", { project: "proj", mission: "perf", role: "reviewer", "paseo.parent-agent-id": "lead-perf" });
   agent("work-perf", { project: "proj", mission: "perf", role: "worker", "paseo.parent-agent-id": "lead-perf" });
 });
 afterAll(async () => { await srv.close(); await (await scope).close(); rmSync(dir, { recursive: true, force: true }); });
@@ -82,6 +83,19 @@ test("far: a doer does not send, term or terms; nothing runs", async () => {
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("a doer does not");
   }
+  expect(ran).toEqual([]);
+});
+
+test("far: the reviewer goes to home as itself, with its verdict and its reads; home knows it by its place", async () => {
+  for (const [who, w] of [["revw-perf", ["verdict", "proj/perf", "build", "pass", "abc1234", "the tests hold"]], ["revw-perf", ["road", "proj/perf"]], ["doer-perf", ["verdict", "proj/perf", "build", "pass", "abc1234", "the tests hold"]]] as const) {
+    ran.length = 0;
+    const r = await shim([...w], { PASEO_AGENT_ID: who });
+    expect({ w, code: r.code, err: r.err }).toEqual({ w, code: 0, err: "" });
+    expect(ran).toMatchObject([{ argv: w, env: { PASEO_AGENT_ID: "lead-perf", MISSION_FAR_DOER: who } }]);
+  }
+  ran.length = 0;
+  expect((await shim(["verdict", "proj/perf", "build", "pass"], { PASEO_AGENT_ID: "revw-perf" })).code).not.toBe(0);
+  expect((await shim(["send", "proj/other", "hi"], { PASEO_AGENT_ID: "revw-perf" })).err).toContain("a doer does not");
   expect(ran).toEqual([]);
 });
 

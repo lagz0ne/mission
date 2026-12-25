@@ -86,6 +86,14 @@ describe("the Stop hook holds the turn of a lead while a leg is ready and nothin
     worker("works");
     for (const last of [ROAD + "WAITING: human - which one? my pick: A", ROAD + "The worker of a runs.", "I started the worker."]) expect({ last, out: stop(lead, last) }).toEqual({ last, out: "" });
   });
+  test("so does a doer, or the reviewer, of the mission that runs", () => {
+    for (const role of ["doer", "reviewer"]) {
+      const lead = mission("by-" + role, [["a", "next"]]);
+      expect(why(stop(lead, ROAD + "It reads a."))).toBe(says("by-" + role, "a"));
+      agent({ project: "alpha", mission: "by-" + role, role }, "running");
+      expect(stop(lead, ROAD + "It reads a.")).toBe("");
+    }
+  });
   test("only a worker of this mission that runs now counts", () => {
     const lead = mission("alone", [["a", "now"]]);
     worker("other-mission");

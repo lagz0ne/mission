@@ -34,7 +34,7 @@ let worlds = 0;
 function world(o: { ownTree?: boolean } = {}) {
   const dir = join(top, "w" + ++worlds), proj = join(dir, "proj"), ledgers = join(dir, "ledgers"), clone = join(dir, "far", "clone"), wt = join(dir, "far", "one-wt");
   for (const x of [join(proj, "docs", "handoff"), join(dir, "ph", "agents", "w"), join(ledgers, "proj"), clone]) mkdirSync(x, { recursive: true });
-  writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, ledgerDir: ledgers, paseoHome: join(dir, "ph") }));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, ledgerDir: ledgers, paseoHome: join(dir, "ph"), reviewer: { model: "claude/fable", effort: "high", mode: "auto" } }));
   writeFileSync(join(proj, "docs", "handoff", "one.md"), "# one\n");
   git(clone, "init", "-q", "-b", "main");
   writeFileSync(join(clone, "a.txt"), "a\n");
@@ -58,7 +58,9 @@ function world(o: { ownTree?: boolean } = {}) {
     trees: () => git(clone, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("branch ")).map((l) => l.slice("branch refs/heads/".length)).filter((b) => /-d\d$/.test(b)),
     dirOf: (n: number) => join(dir, "far", "one-br-d" + n),
     places: (): Place[] => (existsSync(book) ? JSON.parse(readFileSync(book, "utf8")).places : []),
-    book, ledger,
+    book, ledger, reader: (): Place[] => (existsSync(book.replace(/crew$/, "reviewer")) ? JSON.parse(readFileSync(book.replace(/crew$/, "reviewer"), "utf8")).places : []),
+    /** home lists the agents of its linked hosts too, as the controller does; what went to an agent */
+    merged: false, sent: [] as { to: string; text: string }[],
     lines: (): string[] => readFileSync(ledger, "utf8").trim().split("\n").map((l) => String(JSON.parse(l).text)),
   };
   const lost = (what: string): never => { throw new Error("the connection to the daemon went away before its answer (" + what + ")"); };
@@ -88,7 +90,7 @@ function world(o: { ownTree?: boolean } = {}) {
       if (w.cut.run !== undefined) return lost("create");
       return id;
     },
-    send: async () => ({}), updateAgent: async (id, ch) => { const a = agents.find((x) => x.id === id); if (a) Object.assign(a.labels, ch.labels); },
+    send: async (to, text) => { w.sent.push({ to, text }); return {}; }, updateAgent: async (id, ch) => { const a = agents.find((x) => x.id === id); if (a) Object.assign(a.labels, ch.labels); },
     setAgentMetadata: async (id, md) => { const a = agents.find((x) => x.id === id); if (a) a.metadata = md; }, cancelAgent: async () => {},
     archiveAgent: async (id) => { const a = agents.find((x) => x.id === id); if (a) a.status = "archived"; return "2026-12-23T01:00:00Z"; },
     createWorkspace: async () => { throw new Error("not asked for"); },
@@ -105,7 +107,7 @@ function world(o: { ownTree?: boolean } = {}) {
     },
   } as PaseoPort;
   port.workspacePort = async () => port;
-  const home: PaseoPort = { ...port, agents: async () => [], workspaces: async () => [], host: async (sid: string) => { if (sid !== "far" || w.away) throw new Error("no host " + sid); return port; } };
+  const home: PaseoPort = { ...port, agents: async () => (w.merged ? port.agents("all") : []), workspaces: async () => [], host: async (sid: string) => { if (sid !== "far" || w.away) throw new Error("no host " + sid); return port; } };
   const termOn: Host["termOn"] = async () => ({
     run: async (script, args) => {
       if (w.termLeft-- <= 0) throw new Error("the terminal went away");
@@ -555,4 +557,44 @@ test("an agent that the lead there started by itself: adopted it is a doer by it
   expect(w.agents.find((a) => a.id === MATE)).toMatchObject({ status: "archived", labels: { role: "retired" } });
   expect(JSON.parse(readFileSync(strays, "utf8")).strays).toEqual([]);
   expect(w.lines().filter((l) => l.startsWith("decided: agent " + MATE + " close: "))).toHaveLength(1);
+});
+
+test("a reviewer on a linked host: its worktree is made there, it writes only its verdict, from that folder, and home tells the lead there", async () => {
+  const w = world();
+  w.merged = true;
+  well(await w.app(["leg", KEY, "road", "now", "the work"]));
+  writeFileSync(join(w.wt, "a.txt"), "b\n");
+  git(w.wt, "commit", "-q", "-am", "the work");
+  const sha = git(w.wt, "rev-parse", "HEAD").trim(), tree = join(w.dir, "far", "one-br-r");
+  const start = () => w.app(["doer", "start", KEY, "review leg road", "--reviewer"]);
+  // the link breaks after the daemon there made it: the same start finds it
+  w.cut.run = "after";
+  expect((await start()).err).toContain("its place is kept");
+  w.mend();
+  expect(well(await start()).out).toContain("its worktree: " + tree + " on one-br-r");
+  const r = w.agents.find((a) => a.labels.role === "reviewer")!, id = r.id.slice(0, 7);
+  expect([w.agents.filter((a) => a.labels.role === "reviewer").length, w.reader().map((p) => [p.agentId, p.state, p.serverId, p.dir, p.branch]), w.places()]).toEqual([1, [[r.id, "live", "far", tree, "one-br-r"]], []]);
+  expect((await start()).err).toContain("has a reviewer (" + id + "): one at most");
+  // a doer beside it is the first one
+  well(await w.start(1));
+  const doer = w.doers()[0]!, verdict = (who = r.id, word = "pass") => w.app(["verdict", KEY, "road", word, sha, "the tests hold"], who);
+  const n = w.lines().length;
+  for (const argv of [["note", KEY, "road", "hello"], ["leg", KEY, "road", "done"], ["open", KEY, "s1", "x", "--check", "true"]]) expect((await w.app(argv, r.id)).err).toContain("the reviewer of " + KEY + " writes only its verdict");
+  expect((await verdict(doer.id)).err).toContain("only the reviewer of " + KEY + " gives a verdict");
+  // its folder is looked at there
+  writeFileSync(join(tree, "a.txt"), "mine\n");
+  expect((await verdict()).err).toContain(tree + " has 1 changed file that git tracks (a.txt)");
+  git(tree, "checkout", "-q", "a.txt");
+  w.away = true;
+  expect((await verdict()).err).toContain("far");
+  w.mend(); w.away = false; w.termLeft = 0;
+  expect((await verdict()).code).toBe(1);
+  w.mend();
+  expect([w.lines().length, w.sent.length]).toEqual([n, 0]);
+  writeFileSync(join(tree, "scratch.test.ts"), "x\n");
+  expect(well(await verdict()).out).toBe("verdict " + KEY + ": road pass " + sha.slice(0, 12) + "\nthe lead knows: end your turn with the full report\n");
+  expect([w.lines().slice(n), w.sent.map((x) => x.to)]).toEqual([["verdict: pass " + sha.slice(0, 12) + ": the tests hold"], [LEAD]]);
+  rmSync(join(tree, "scratch.test.ts"));
+  expect(well(await w.stop(id)).out).toContain("reviewer worktree removed: " + tree + " and its branch one-br-r");
+  expect([existsSync(tree), w.reader(), w.places().length, (await verdict()).code]).toEqual([false, [], 1, 1]);
 });
