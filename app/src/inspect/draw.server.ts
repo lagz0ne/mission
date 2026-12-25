@@ -187,7 +187,8 @@ export const readPictures = operation({
     let left = pictureMost.all;
     for (const address of wanted.slice(0, pictureMost.count)) {
       const wait = Math.min(pictureMost.wait, end - clock.currentTimeMillis());
-      if (wait <= 0) break;
+      // Paseo takes a limit of 0 for none
+      if (wait <= 0 || left <= 0) break;
 
       const asked = new URL(address, origin).searchParams;
       const host = asked.get("host") ?? undefined;

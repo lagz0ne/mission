@@ -358,10 +358,10 @@ inspect.copy.source exits{value} faults{} reads{} writes{} calls{inspect.copy.se
 inspect.copy.style exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{?:(??) ||(.map)} own{2} depth{1} reach{0} weight{2}
 inspect.cut exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 inspect.describe exits{value} faults{} reads{} writes{} calls{inspect.at,inspect.cut} uses{} needs{await,page} tables{} tree{if ??(.map .find) ?? inspect.cut inspect.at} own{1} depth{1} reach{2} weight{5}
-inspect.draw exits{drawn,none} faults{} reads{} writes{} calls{inspect.chrome.find,inspect.draw.in,inspect.draw.pictures} uses{inspect.copies,inspect.draw.turns} needs{await,given,page,state} tables{} tree{if inspect.chrome.find if turns(inspect.draw.pictures inspect.draw.in) ??} own{2} depth{5} reach{5} weight{81}
+inspect.draw exits{drawn,none} faults{} reads{} writes{} calls{inspect.chrome.find,inspect.draw.in,inspect.draw.pictures} uses{inspect.copies,inspect.draw.turns} needs{await,given,page,state} tables{} tree{if inspect.chrome.find if turns(inspect.draw.pictures inspect.draw.in) ??} own{2} depth{5} reach{5} weight{82}
 inspect.draw.address exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& ?:(??) ?:} own{3} depth{1} reach{0} weight{3}
 inspect.draw.in exits{drawn,none} faults{} reads{} writes{} calls{inspect.draw.address} uses{inspect.chrome} needs{await,bun,given,node,page,state} tables{} tree{?: Promise(setTimeout) .map(inspect.draw.address || if) fn(fn fn fn(if ?: ?:) fn(?: ?: if(if)) .on(if(.catch)) ?: fn(while) .some if ?:) fn} own{38} depth{4} reach{1} weight{44}
-inspect.draw.pictures exits{value} faults{?} reads{} writes{} calls{inspect.draw.address,slot:inspect.picture.read} uses{} needs{await,clock} tables{} tree{if .map(inspect.draw.address) .filter for(if ?? ?? .catch .then .then if)} own{6} depth{2} reach{1} weight{12}
+inspect.draw.pictures exits{value} faults{?} reads{} writes{} calls{inspect.draw.address,slot:inspect.picture.read} uses{} needs{await,clock} tables{} tree{if .map(inspect.draw.address) .filter for(|| if ?? ?? .catch .then .then if)} own{7} depth{2} reach{1} weight{13}
 inspect.errors exits{value} faults{} reads{} writes{} calls{} uses{inspect.errors.keeper} needs{} tables{} tree{.filter} own{0} depth{1} reach{0} weight{0}
 inspect.facts exits{value} faults{} reads{} writes{} calls{} uses{inspect.errors.keeper,shell.build.own} needs{Date.now,page} tables{} tree{.map(?:)} own{2} depth{2} reach{0} weight{2}
 inspect.facts.alone exits{value} faults{} reads{} writes{} calls{inspect.facts} uses{} needs{} tables{} tree{inspect.facts} own{0} depth{2} reach{1} weight{2}
@@ -373,7 +373,7 @@ inspect.memory exits{value} faults{} reads{} writes{} calls{inspect.memory.measu
 inspect.memory.measure exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,page} tables{} tree{if if Promise(setTimeout) .then .then(?:) if if} own{6} depth{2} reach{0} weight{6}
 inspect.own-text exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{.filter .map(??) || || if && ?:} own{5} depth{1} reach{0} weight{5}
 inspect.picture exits{value} faults{} reads{} writes{} calls{inspect.copy,inspect.facts,inspect.target} uses{inspect.leadNote.say} needs{await,given} tables{} tree{?:(inspect.target) if inspect.facts inspect.copy if ||} own{4} depth{2} reach{4} weight{21}
-inspect.pictures exits{value} faults{} reads{} writes{} calls{inspect.draw} uses{} needs{Date.now,await,node} tables{} tree{for(if inspect.draw if)} own{5} depth{6} reach{6} weight{118}
+inspect.pictures exits{value} faults{} reads{} writes{} calls{inspect.draw} uses{} needs{Date.now,await,node} tables{} tree{for(if inspect.draw if)} own{5} depth{6} reach{6} weight{119}
 inspect.piece.take exits{full,taken} faults{} reads{} writes{} calls{} uses{inspect.copies} needs{page,state} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 inspect.react exits{value} faults{} reads{} writes{} calls{inspect.react.fiber,inspect.react.first,inspect.react.next,inspect.summary} uses{} needs{await} tables{} tree{inspect.react.first && while(?? if inspect.react.fiber if inspect.react.next) inspect.summary ?:} own{7} depth{4} reach{6} weight{58}
 inspect.react.fiber exits{value} faults{} reads{} writes{} calls{inspect.react.name,inspect.react.preactHooks} uses{} needs{await,react} tables{} tree{|| ?:(inspect.react.name) || if if inspect.react.preactHooks} own{5} depth{2} reach{2} weight{15}
@@ -1319,4 +1319,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{20} lines{4057}
-outside tests files{286} lines{67904}
+outside tests files{286} lines{67933}

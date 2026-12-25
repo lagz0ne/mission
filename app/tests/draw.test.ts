@@ -492,6 +492,39 @@ test("a file that is no picture, a broken one, one the daemon has not, and too l
   await at.close();
 }, 90_000);
 
+test("pictures that use up all the room end the reads: none is asked for with no room left", async () => {
+  const plain = await server(real);
+  const red = Buffer.from(
+    await plain.png(pageOf([box(10, "height:200px;background:rgb(200,0,0)")])),
+    "base64",
+  );
+  await plain.close();
+
+  // 10, 10 and 5 MB: all the room there is, to the byte; then a small one
+  const megabyte = 1024 * 1024;
+  const sized = (size: number) => Buffer.concat([red, Buffer.alloc(size - red.length)]);
+  const has = new Map<string, Uint8Array>([
+    ["a", sized(10 * megabyte)],
+    ["b", sized(10 * megabyte)],
+    ["c", sized(5 * megabyte)],
+  ]);
+  const asked: [string, number][] = [];
+  const at = await server(real, {}, undefined, async (_dir, path, most) => {
+    asked.push([path.slice(0, 1), most]);
+    return fileOf(has.get(path.slice(0, 1)) ?? red, most);
+  });
+
+  const src = (letter: string) => addressOf(kept + "/" + nameOf(letter));
+  const letters = ["a", "b", "c", "d"];
+  await at.png(pageOf(letters.map((letter, at) => shot(10 + at, src(letter)))));
+  expect(asked).toEqual([
+    ["a", 10 * megabyte],
+    ["b", 10 * megabyte],
+    ["c", 5 * megabyte],
+  ]);
+  await at.close();
+}, 60_000);
+
 test("a daemon that does not answer holds no drawing up: its picture stays an empty box, the next one is there", async () => {
   const plain = await server(real);
   const red = Buffer.from(
