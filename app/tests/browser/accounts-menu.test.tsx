@@ -61,6 +61,12 @@ const offered = [
   ["40% left", ["Open", "Pause"]],
 ] as const;
 
+/** whether the open dialog is past its first step, or shows a change */
+const begun = (one: Accounts) => {
+  const { step = "0" } = one.dialog()?.dataset ?? {};
+  return step !== "0" || Boolean(one.dialog()?.querySelector("[data-change]"));
+};
+
 test("a right click on an account row shows what works on it, each action with its dialog, at 390 and 1400", async () => {
   const one = await openList();
 
@@ -94,7 +100,7 @@ test("a right click on an account row shows what works on it, each action with i
 
         await item(word).click();
         await expect.poll(() => one.dialog()?.textContent).toContain(title);
-        expect(one.dialog()?.dataset.step).toBe("0");
+        expect(begun(one)).toBe(false);
         await one.shut();
         expect(one.at()).toBe("/accounts");
       }
@@ -180,7 +186,7 @@ const removed = operation({
   run: ({ draft }) => {
     const server = "home";
     const change = { server, serverName: "Loft", provider: "claude-work", state: "done" as const };
-    draft.set({ ...draft.get(), step: 3, changes: [{ ...change, said: "Removed." }] });
+    draft.set({ ...draft.get(), began: true, changes: [{ ...change, said: "Removed." }] });
   },
 });
 
@@ -205,7 +211,7 @@ test("an account removed from its row's menu leaves the list, and the dialog kee
     await one.tab.run(removed);
     await expect.poll(() => one.main().textContent).not.toContain("work@example.com");
     expect(one.loginsNow.reads).toBe(reads + 1);
-    expect(one.dialog()?.dataset.step).toBe("3");
+    expect(one.dialog()?.querySelector("[data-change-state='done']")).not.toBeNull();
     await one.shut();
   } finally {
     await one.close();
@@ -275,7 +281,7 @@ const pauseWork = async (one: Accounts) => {
   await expect.poll(words).toContain("Pause");
   await item("Pause").click();
 
-  for (const mark of ["data-next", "data-next", "data-hand-over"]) await press(one, mark);
+  await press(one, "data-hand-over");
   await expect.poll(() => one.dialog()?.querySelector("[data-change-state='done']")).not.toBeNull();
 };
 

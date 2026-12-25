@@ -36,7 +36,7 @@ import "@/style.css";
 import { loginWorkspace } from "./login-workspace";
 import { enginesChanges, fakeLink, joined, loginsNow } from "./paseo-side";
 
-// Accounts > Hand-over in a page: what runs on it, where it goes, confirm, hand over. Four Claude Code subscriptions:
+// Accounts > Pause and Remove in a page: the work on it in two groups, one button, then what was done. Four Claude Code subscriptions:
 // Max (to retire) and Team on this server ("home") and a linked one ("lab"); Solo on home only; Pro is out. Every
 // name is made up.
 
@@ -45,6 +45,8 @@ type Agent = {
   provider: string;
   status: string;
   title?: string;
+  updatedAt?: string;
+  pendingPermissions?: unknown[];
   labels: Record<string, string>;
 };
 
@@ -132,16 +134,17 @@ async function mount() {
       },
     ],
   };
-  // hold: one agents read held until the test lets it go; slow: one switch held; broken: a switch Paseo refuses;
-  // blind: no config read after a write
+  // hold: one agents read held until the test lets it go; slow: one switch held; broken: a switch or an archive Paseo
+  // refuses; archived: the chats archived, in order; blind: no config read after a write
   const state: {
     held: number;
     hold?: Promise<void>;
     slow?: Promise<void>;
     broken: string;
+    archived: unknown[];
     blind: boolean;
     wrote: boolean;
-  } = { held: 0, broken: "", blind: false, wrote: false };
+  } = { held: 0, broken: "", archived: [], blind: false, wrote: false };
   loginsNow.book = {
     kind: "read",
     logins: [
@@ -201,6 +204,12 @@ async function mount() {
         entries: (agents[at] ?? []).map((agent) => ({ agent: { ...agent } })),
         pageInfo: { nextCursor: null },
       };
+    },
+    archiveAgent: (at, [id]) => {
+      if (id === state.broken) throw new Error("Paseo refused");
+      state.archived.push(id);
+      agents[at] = (agents[at] ?? []).filter((one) => one.id !== id);
+      return {};
     },
     createTerminal: () => ({ terminal: { id: "check" } }),
     captureTerminal: () => ({ lines: ["LOGIN_YES"] }),
@@ -294,6 +303,17 @@ const dialog = () => document.querySelector("[data-retire-dialog]");
 const inDialog = (selector: string) => dialog()?.querySelector(selector) ?? null;
 const words = (selector: string) => inDialog(selector)?.textContent ?? "";
 
+/** The rows of a group: "<server>/<id> <its state in words>". */
+const group = (pick: "move" | "archive") =>
+  [...(inDialog("[data-group='" + pick + "']")?.querySelectorAll("[data-run-row]") ?? [])].map(
+    (row) =>
+      row.getAttribute("data-run-row") + " " + row.querySelector("[data-row-state]")?.textContent,
+  );
+
+/** The accounts all moves can go to. */
+const offered = () =>
+  [...(inDialog("[data-one]")?.querySelectorAll("option") ?? [])].map((one) => one.textContent);
+
 const states = (kind: "move-line" | "change") =>
   [...(dialog()?.querySelectorAll("[data-" + kind + "]") ?? [])].map(
     (line) =>
@@ -302,7 +322,6 @@ const states = (kind: "move-line" | "change") =>
       line.getAttribute(kind === "change" ? "data-change-state" : "data-line-state"),
   );
 
-/** A picture for the human, only when VITE_SHOT is set: app/.shots/<name>.png. */
 /** A tap on a login's row in the menu: its page opens at /accounts/<key>. */
 const openLogin = async (host: HTMLElement, key: string) => {
   await expect.poll(() => host.querySelector(`[data-login='${key}']`)).not.toBeNull();
@@ -311,6 +330,7 @@ const openLogin = async (host: HTMLElement, key: string) => {
   await act(async () => link.click());
 };
 
+/** A picture for the human, only when VITE_SHOT is set: app/.shots/<name>.png. */
 const shot = async (name: string) => {
   if (import.meta.env.VITE_SHOT) await page.screenshot({ path: `../../.shots/${name}.png` });
 };
@@ -323,43 +343,28 @@ test("desktop: Remove moves its work to the account with most room on each serve
     await openLogin(host, "sub-max");
     await expect.poll(() => host.querySelector("[data-retire='remove']")).not.toBeNull();
 
-    // What runs on it: two leads and a chat; the chat is in a turn
+    // What is on it: two leads and a chat in a turn; all of it is alive, so all of it moves
     await click(host.querySelector("[data-retire='remove']"));
-    await expect.poll(() => dialog()?.querySelectorAll("[data-run-row]").length).toBe(3);
-    expect(words("[data-runs-count]")).toContain("2 leads and 1 chat run on it");
-    expect(words("[data-run-row='home/chat-a']")).toContain("working · moves after this turn");
-    await shot("account-retire-runs-1440");
+    await expect
+      .poll(() => group("move"))
+      .toEqual([
+        "home/lead-a Lead of web/fix · This server",
+        "home/chat-a Working now · This server",
+        "lab/lead-b Lead of api/speed · lab",
+      ]);
+    expect(group("archive")).toEqual([]);
+    expect(words("[data-hand-over]")).toBe("Move 3 and remove");
 
-    // Where it goes: rolling picks Team (most room); Pro is out, not offered; little room said first
-    await click(inDialog("[data-next]"));
-    await expect.poll(() => words("[data-goes='home/lead-a']")).toContain("Team");
-    expect(words("[data-goes='lab/lead-b']")).toContain("Team");
-    expect(words("[data-not-offered]")).toContain("Pro (out)");
-    expect(words("[data-little-room]")).toContain("Little room: Team has 25 %, Solo has 10 %");
+    // one account for all: Solo is not on lab and Pro is out, so only Team can take them
+    expect(offered()).toEqual(["Team · 25% left"]);
+    expect(live.resolve(retireDraft).rows?.map((row) => row.to)).toEqual(
+      Array(3).fill("claude-team"),
+    );
+    await shot("account-retire-1440");
 
-    // One account for all: Solo is not on lab, so lab's lead has nowhere to go and Next waits
-    await click(inDialog("[data-how='one']"));
-    await pick(inDialog("[data-one]"), "sub-solo");
-    expect(words("[data-goes='home/lead-a']")).toContain("Solo");
-    expect(words("[data-goes='lab/lead-b']")).toContain("no account on lab");
-    expect(inDialog("[data-next]")?.hasAttribute("disabled")).toBe(true);
-
-    // Each its own: each keeps its pick (lab's lead, with none, gets rolling's); the chat goes to Solo
-    await click(inDialog("[data-how='each']"));
-    await pick(inDialog("[data-goes-to='home/chat-a']"), "claude-solo");
-    expect(live.resolve(retireDraft).rows?.map((row) => row.id + ">" + row.to)).toEqual([
-      "lead-a>claude-solo",
-      "chat-a>claude-solo",
-      "lead-b>claude-team",
-    ]);
-    await shot("account-retire-where-1440");
-
-    // Confirm: the tick to delete its folder is there (this server is one of its servers)
-    await click(inDialog("[data-next]"));
-    expect(words("[data-retire-what]")).toContain("it is removed from every server");
+    // the tick to delete its folder is there (this server is one of its servers)
     await click(inDialog("[data-wipe]"));
     expect(live.resolve(retireDraft).wipe).toBe(true);
-    await shot("account-retire-confirm-1440");
 
     // Hand over: lab changes at once; this server waits for the chat's turn
     await click(inDialog("[data-hand-over]"));
@@ -381,7 +386,7 @@ test("desktop: Remove moves its work to the account with most room on each serve
 
     // the turn ends and the chat moves: read again, verified, then this server changes, and its folder
     const chat = agents.home?.find((one) => one.id === "chat-a");
-    Object.assign(chat ?? {}, { provider: "claude-solo", status: "idle" });
+    Object.assign(chat ?? {}, { provider: "claude-team", status: "idle" });
     expect(await live.run(followRetire, { input: {} })).toMatchObject({
       kind: "followed",
       waiting: 0,
@@ -444,15 +449,13 @@ test("phone: Pause with nothing on it only confirms; it is off on every server, 
       rows: 0,
     });
     await expect.poll(() => dialog()?.getBoundingClientRect().width).toBe(390);
-    expect(words("[data-step-bar]")).toContain("Pause Max · step 1 of 4");
-    expect(words("[data-retire-empty]")).toContain("Nothing runs on it");
-    await shot("account-retire-runs-390");
-
-    await live.run(setRetire, { input: { step: 2 } });
-    // pause keeps the login: no tick to delete it
-    await expect.poll(() => words("[data-retire-what]")).toContain("turned off on every server");
+    expect(words("h2")).toBe("Pause Max");
+    expect(words("[data-retire-empty]")).toBe("Nothing runs on it.");
+    // nothing to move: no account is asked; pause keeps the login: no tick to delete it
+    expect(inDialog("[data-one]")).toBeNull();
     expect(inDialog("[data-wipe]")).toBeNull();
-    await shot("account-retire-confirm-390");
+    expect(words("[data-hand-over]")).toBe("Pause");
+    await shot("account-retire-empty-390");
 
     expect(await live.run(runRetire, { input: {} })).toMatchObject({
       kind: "handed",
@@ -510,7 +513,6 @@ test("a paused account that is only a fallback leaves the fallback list too", as
       kind: "open",
       rows: 0,
     });
-    await live.run(setRetire, { input: { step: 2 } });
     expect(await live.run(runRetire, { input: {} })).toMatchObject({ kind: "handed" });
 
     // the rolling and the lead stay; only the fallback loses it
@@ -542,10 +544,7 @@ test("take off a server: only that server's work moves, and only there it change
     await expect.poll(() => dialog()?.querySelectorAll("[data-run-row]").length).toBe(1);
     expect(words("[data-run-row='lab/lead-b']")).toContain("api/speed");
 
-    await live.run(setRetire, { input: { step: 2 } });
-    expect(words("[data-retire-what]")).toContain(
-      "removed from lab. It stays on its other servers",
-    );
+    expect(words("[data-hand-over]")).toBe("Move 1 and take off");
     // lab is not this server: no tick to delete a folder there
     expect(inDialog("[data-wipe]")).toBeNull();
     expect(await live.run(runRetire, { input: {} })).toMatchObject({
@@ -572,10 +571,11 @@ test("a move that fails holds its server's change; a change refused or not sure 
     let release = () => {};
     state.slow = new Promise<void>((done) => (release = done));
     const handing = live.run(runRetire, { input: {} });
-    await expect.poll(() => live.resolve(retireDraft).busy).toBe(true);
+    await expect.poll(() => live.resolve(retireDraft).lines.at(0)?.state).toBe("moving");
     // while it runs, nothing else in the dialog changes
-    expect(await live.run(setRetire, { input: { step: 0 } })).toEqual({ kind: "busy" });
-    expect(await live.run(routeRetire, { input: { how: "one" } })).toEqual({ kind: "busy" });
+    await live.run(setRetire, { input: { wipe: true } });
+    expect(live.resolve(retireDraft).wipe).toBe(false);
+    expect(await live.run(routeRetire, { input: { one: "sub-team" } })).toEqual({ kind: "busy" });
     expect(await live.run(openRetire, { input: { key: null } })).toEqual({ kind: "busy" });
     expect(await live.run(runRetire, { input: {} })).toEqual({ kind: "none" });
     expect(await live.run(followRetire, { input: {} })).toEqual({ kind: "none" });
@@ -591,7 +591,11 @@ test("a move that fails holds its server's change; a change refused or not sure 
           state: "failed",
           said: "1 lead or chat still runs on it here. Move them first.",
         },
-        { server: "lab", state: "held", said: "A move from it failed, so it does not change." },
+        {
+          server: "lab",
+          state: "held",
+          said: "Not all of its work is done, so it does not change.",
+        },
       ],
     });
     expect(providers.lab?.["claude-max"]).toBeDefined();
@@ -624,13 +628,13 @@ test("a move that fails holds its server's change; a change refused or not sure 
   }
 });
 
-test("the dialog's own steps: missing, refused, closed, stale, pending; where a row goes", async () => {
+test("the dialog: missing, a server's own, closed, stale, pending; where a row goes", async () => {
   await page.viewport(1440, 900);
   const { live, close, state, agents } = await mount();
 
   try {
     expect(await live.run(openRetire, { input: { key: "gone" } })).toEqual({ kind: "missing" });
-    // the harness's own login: only a pause; a remove is refused before any work moves
+    // the server's own sign-in: a remove says so before any work is read
     loginsNow.book = {
       ...loginsNow.book,
       logins: [
@@ -640,46 +644,36 @@ test("the dialog's own steps: missing, refused, closed, stale, pending; where a 
     };
     await live.run(readLogins, { input: {} });
     expect(await live.run(openRetire, { input: { key: "sub-own", mode: "remove" } })).toEqual({
-      kind: "refused",
-      why: "This is the harness's own login. Pause it instead.",
+      kind: "own",
     });
+    expect(live.resolve(retireDraft)).toMatchObject({ own: ["This server"], rows: null });
+    expect(await live.run(runRetire, { input: {} })).toEqual({ kind: "none" });
     expect(
       await live.run(openRetire, { input: { key: "sub-solo", mode: "takeoff", server: "lab" } }),
     ).toEqual({ kind: "missing" });
-    // nothing open yet: no rows to route
-    expect(await live.run(routeRetire, { input: { how: "roll" } })).toEqual({ kind: "busy" });
+    // no rows yet: none to route
+    expect(await live.run(routeRetire, { input: { one: "sub-team" } })).toEqual({ kind: "busy" });
 
     const first = live.run(openRetire, { input: { key: "sub-max", mode: "remove" } });
     const second = live.run(openRetire, { input: { key: "sub-max", mode: "remove" } });
     expect(await first).toEqual({ kind: "stale" });
     expect(await second).toEqual({ kind: "open", rows: 3 });
-    expect(await live.run(setRetire, { input: { step: 9 } })).toEqual({ kind: "set", step: 2 });
-    expect(
-      await live.run(routeRetire, { input: { row: "home/lead-a", to: "claude-solo" } }),
-    ).toEqual({
-      kind: "routed",
-      nowhere: 0,
-    });
-    // a pick that is not an account on that server: rolling's pick instead
-    expect(
-      await live.run(routeRetire, { input: { row: "lab/lead-b", to: "claude-solo" } }),
-    ).toEqual({
-      kind: "routed",
-      nowhere: 0,
-    });
-    expect(live.resolve(retireDraft).rows?.map((row) => row.id + ">" + row.to)).toEqual([
-      "lead-a>claude-solo",
-      "chat-a>claude-team",
-      "lead-b>claude-team",
-    ]);
-    expect(await live.run(routeRetire, { input: { how: "one", one: "sub-solo" } })).toEqual({
-      kind: "routed",
-      nowhere: 1,
-    });
-    expect(await live.run(runRetire, { input: {} })).toEqual({ kind: "none" });
+    const goes = () =>
+      live.resolve(retireDraft).rows?.map((row) => row.id + ">" + (row.to || row.pick));
+    const route = (input: { one?: string; row?: string }) => live.run(routeRetire, { input });
+
+    // Solo is not on lab: it can take them only once lab's lead does not move
+    await route({ one: "sub-solo" });
+    expect(goes()).toEqual(["lead-a>claude-team", "chat-a>claude-team", "lead-b>claude-team"]);
+    await route({ row: "lab/lead-b" });
+    expect(goes()).toEqual(["lead-a>claude-solo", "chat-a>claude-solo", "lead-b>archive"]);
+    // a chat that works only moves
+    await route({ row: "home/chat-a" });
+    expect(goes()).toEqual(["lead-a>claude-solo", "chat-a>claude-solo", "lead-b>archive"]);
+    await route({ row: "lab/lead-b" });
+    expect(goes()).toEqual(["lead-a>claude-team", "chat-a>claude-team", "lead-b>claude-team"]);
 
     // the chat waits: a hand-over that waits opens again, not a new one; it cannot run twice
-    await live.run(routeRetire, { input: { how: "roll" } });
     expect(await live.run(runRetire, { input: {} })).toMatchObject({ kind: "handed" });
     expect(await live.run(openRetire, { input: { key: null } })).toEqual({ kind: "closed" });
     expect(await live.run(openRetire, { input: { key: "sub-solo", mode: "pause" } })).toEqual({
@@ -741,7 +735,176 @@ test("an account signed out on a server is not offered there, even when it is re
     expect(
       live.resolve(retireDraft).rows?.map((row) => row.server + "/" + row.id + ">" + row.to),
     ).toEqual(["home/lead-a>claude-team", "home/chat-a>claude-team", "lab/lead-b>"]);
+    expect(words("[data-nowhere]")).toBe("No other account on lab can take it.");
+    expect(inDialog("[data-hand-over]")?.hasAttribute("disabled")).toBe(true);
     expect(await live.run(runRetire, { input: {} })).toEqual({ kind: "none" });
+
+    // archived instead, it needs none
+    await click(inDialog("[data-run-row='lab/lead-b']"));
+    expect(group("archive")).toEqual(["lab/lead-b Lead of api/speed · lab"]);
+    expect(words("[data-hand-over]")).toBe("Move 2, archive 1 and remove");
+    expect(inDialog("[data-hand-over]")?.hasAttribute("disabled")).toBe(false);
+  } finally {
+    await close();
+  }
+});
+
+/** The dialog fades in: until it has, a picture shows the page through it. */
+const faded = () => Promise.all((dialog()?.getAnimations() ?? []).map((one) => one.finished));
+
+const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+const chat = (id: string, title: string, hours: number, more: Partial<Agent> = {}): Agent => ({
+  id,
+  provider: "claude-max",
+  status: "idle",
+  title,
+  updatedAt: ago(hours),
+  labels: {},
+  ...more,
+});
+
+/** Max's work on this server alone: a lead, one that works, one that asks, one used today, and three that need not stay. */
+const mixed = (): Agent[] => [
+  chat("lead-a", "Lead", 72, { labels: { role: "lead", project: "web", mission: "fix" } }),
+  chat("chat-a", "Notes", 0, { status: "running" }),
+  chat("chat-q", "Which port?", 30, { pendingPermissions: [{}] }),
+  chat("chat-t", "Release text", 2),
+  chat("old-1", "Colour of the menu", 73),
+  chat("old-2", "Try the new font", 121, { status: "closed" }),
+  chat("old-3", "Port list", 49, { status: "closed" }),
+];
+
+test("phone: what is alive moves, the rest is archived; each says its state, and a tap changes its group", async () => {
+  await page.viewport(390, 844);
+  const { live, close, providers, agents, state } = await mount();
+
+  try {
+    agents.home = mixed();
+    agents.lab = [];
+    await live.run(openRetire, { input: { key: "sub-max", mode: "remove" } });
+    await expect
+      .poll(() => group("move"))
+      .toEqual([
+        "home/lead-a Lead of web/fix",
+        "home/chat-a Working now",
+        "home/chat-q Waits for you",
+        "home/chat-t At rest · 2 h",
+      ]);
+    expect(group("archive")).toEqual([
+      "home/old-1 At rest · 3 d",
+      "home/old-2 Closed · 5 d",
+      "home/old-3 Closed · 2 d",
+    ]);
+    expect(words("[data-group='archive']")).toContain("Archived chats can be brought back.");
+    expect(words("[data-hand-over]")).toBe("Move 4, archive 3 and remove");
+    // only moves are on this server: Solo can take them too, after Team, which has more room
+    expect(offered()).toEqual(["Team · 25% left", "Solo · 10% left"]);
+    for (const row of dialog()?.querySelectorAll("[data-run-row]") ?? []) {
+      expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    }
+    await faded();
+    await shot("account-retire-390");
+
+    // what works or waits for the human only moves; the rest changes with a tap, and back
+    const taps = [...(dialog()?.querySelectorAll("button[data-run-row]") ?? [])];
+    expect(taps.map((row) => row.getAttribute("data-run-row"))).toEqual([
+      "home/lead-a",
+      "home/chat-t",
+      "home/old-1",
+      "home/old-2",
+      "home/old-3",
+    ]);
+    await click(inDialog("[data-run-row='home/chat-t']"));
+    await click(inDialog("[data-run-row='home/old-1']"));
+    await click(inDialog("[data-run-row='home/old-2']"));
+    await click(inDialog("[data-run-row='home/old-2']"));
+    expect(words("[data-hand-over]")).toBe("Move 4, archive 3 and remove");
+    await pick(inDialog("[data-one]"), "sub-solo");
+    await shot("account-retire-picked-390");
+
+    await click(inDialog("[data-hand-over]"));
+    await expect.poll(() => words("[data-archived]")).toContain("Archived 3 of 3");
+    expect(state.archived.toSorted()).toEqual(["chat-t", "old-2", "old-3"]);
+    const on = (id: string) => agents.home?.find((one) => one.id === id)?.provider;
+    expect([on("lead-a"), on("old-1")]).toEqual(["claude-solo", "claude-solo"]);
+    // the chat in a turn moves after it: this server waits, and nothing of it was stopped
+    await expect.poll(() => states("change")).toContain("home/claude-max waits");
+    expect(providers.home?.["claude-max"]).toBeDefined();
+    await shot("account-retire-hand-390");
+  } finally {
+    await close();
+  }
+});
+
+test("only chats that need not stay: no account is asked, they are archived and the account goes", async () => {
+  await page.viewport(390, 844);
+  const { live, close, providers, agents, state } = await mount();
+
+  try {
+    agents.home = mixed().filter((one) => one.id.startsWith("old"));
+    agents.lab = [];
+    await live.run(openRetire, { input: { key: "sub-max", mode: "remove" } });
+    await expect.poll(() => words("[data-hand-over]")).toBe("Archive 3 and remove");
+    expect(inDialog("[data-one]")).toBeNull();
+    expect(inDialog("[data-group='move']")).toBeNull();
+
+    await click(inDialog("[data-hand-over]"));
+    await expect
+      .poll(() => states("change"))
+      .toEqual(["home/claude-max done", "lab/claude-max done"]);
+    expect(state.archived).toEqual(["old-1", "old-2", "old-3"]);
+    expect(providers.home?.["claude-max"]).toBeUndefined();
+  } finally {
+    await close();
+  }
+});
+
+test("a chat that began to work, or a new one: nothing is done, and it is named", async () => {
+  await page.viewport(390, 844);
+  const { live, close, providers, agents, state } = await mount();
+
+  try {
+    agents.home = mixed().filter((one) => one.id.startsWith("old"));
+    agents.lab = [];
+    await live.run(openRetire, { input: { key: "sub-max", mode: "remove" } });
+    Object.assign(agents.home.at(0) ?? {}, { status: "running" });
+    agents.home.push(chat("new", "Just asked", 0));
+
+    await click(inDialog("[data-hand-over]"));
+    await expect
+      .poll(() => words("[data-changed]"))
+      .toBe("Changed just now: Colour of the menu, Just asked. Look again.");
+    expect(state.archived).toEqual([]);
+    expect(providers.lab?.["claude-max"]).toBeDefined();
+    expect(words("[data-run-row='home/old-1']")).toContain("Working now");
+    expect(words("[data-hand-over]")).toBe("Move 2, archive 2 and remove");
+    await shot("account-retire-changed-390");
+  } finally {
+    await close();
+  }
+});
+
+test("an archive that fails is named and holds the change; the page says what was done", async () => {
+  await page.viewport(390, 844);
+  const { live, close, providers, agents, state } = await mount();
+
+  try {
+    agents.home = mixed().filter((one) => one.id.startsWith("old") || one.id === "lead-a");
+    agents.lab = [];
+    state.broken = "old-2";
+    await live.run(openRetire, { input: { key: "sub-max", mode: "remove" } });
+    await expect.poll(() => words("[data-hand-over]")).toBe("Move 1, archive 3 and remove");
+
+    await click(inDialog("[data-hand-over]"));
+    await expect.poll(() => words("[data-archived]")).toContain("Archived 2 of 3");
+    expect(states("move-line")).toEqual(["home/lead-a moved", "home/old-2 failed"]);
+    expect(words("[data-move-line='home/old-2']")).toContain(
+      "Paseo did not archive it. Try again.",
+    );
+    await expect.poll(() => states("change")).toContain("home/claude-max held");
+    expect(providers.home?.["claude-max"]).toBeDefined();
+    await shot("account-retire-failed-390");
   } finally {
     await close();
   }

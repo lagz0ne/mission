@@ -1,27 +1,25 @@
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { board } from "@/board";
+
 import { useInRolling } from "./account-book";
-import type { EnginesRead, Login, LoginBook, LoginStatus } from "./account-contract";
+import type { EnginesRead, Login, LoginBook, LoginsRead } from "./account-contract";
 import { loginBook, readLogins } from "./account-logins";
 import { followWord, type MoveView, serverMove } from "./account-move";
 import type { Work, WorkRead } from "./account-move-contract";
-import type { AccountRetired, RetireAsk } from "./account-retire-contract";
+import { movesOf, picksOf, planWords, type Seen, targetsOf, wordOf } from "./account-plan";
+import type { AccountArchived, AccountRetired, RetireAsk } from "./account-retire-contract";
 import { bridge } from "./bridge";
 import { knownEngines } from "./engines";
 
-// Accounts > Hand-over (docs/research/horrible-account/ux.md 5.5): pause, remove, or take an account off a server. Its
-// leads and chats move first, each to an account on its own server (a lead cannot change server), each verified. The
-// account changes on a server only when every move from it there is verified (account-retire.server.ts).
-
-/** The steps of the dialog, in order. */
-export const RETIRE_STEPS = ["What runs on it", "Where it goes", "Confirm", "Hand over"] as const;
+// Accounts > Hand-over (docs/research/horrible-account/ux.md 5.5): pause, remove, or take an account off a server. What
+// is alive on it moves first, to one account on its own server (a lead cannot change server), each verified; the rest is
+// archived (account-plan.ts). The account changes on a server only when all of that is done there
+// (account-retire.server.ts).
 
 /** pause: off on every server; remove: off every server; takeoff: off one server, the rest stay. */
 export type RetireMode = "pause" | "remove" | "takeoff";
-
-/** Where the work goes: rolling picks (the account with most room on its server), one account for all, each its own. */
-export type RetireHow = "roll" | "one" | "each";
 
 /** An account work may go to on one server: another login of the same harness, ready or low, on there and on. */
 export type Taker = {
@@ -32,8 +30,28 @@ export type Taker = {
   room: number | null;
 };
 
-/** One lead or chat on the account: its server, and the profile it goes to ("" when no account there can take it). */
-export type RetireRow = Work & { server: string; serverName: string; to: string };
+/**
+ * One lead or chat on the account: its server; whether it moves or is archived (pick), the human's own pick (want), and
+ * only: it can only move; the profile it moves to ("" when no account there can take it, or it is archived).
+ */
+export type RetireRow = Work & {
+  server: string;
+  serverName: string;
+  want?: "move" | "archive" | undefined;
+  pick: "move" | "archive";
+  only: boolean;
+  to: string;
+};
+
+/** One archive: queued, archived, failed (why), or stopped (something failed before it, so it was not tried). */
+export type ArchiveView = {
+  server: string;
+  from: string;
+  id: string;
+  name: string;
+  state: "queued" | "archived" | "failed" | "stopped";
+  why: string;
+};
 
 /**
  * One profile's change on one server: waits (a move from it waits for its turn), held (a move from it failed: it
@@ -48,10 +66,11 @@ export type RetireChange = {
 };
 
 /**
- * The dialog: the login (key), how it retires (mode; takeoff: from server), its step; the work on it (null while
- * read), why a server shows none; the accounts that may take the work and the ones that may not (with their word);
- * where the work goes; the tick to delete its login folder; each move's line and each change's line. gen counts the
- * dialogs; busy: the hand-over runs.
+ * The dialog: the login (key), how it retires (mode; takeoff: from server); own: the servers whose own sign-in it is, so
+ * it cannot be removed; done: the hand-over began; the work on it (null while read), why a server shows none, the rows
+ * that changed since the human saw them; the accounts that may take the work and the one picked ("": the one with most
+ * room); the tick to delete its login folder; each move's, archive's and change's line. gen counts the dialogs; busy:
+ * the hand-over runs.
  */
 export type RetireDraft = {
   open: boolean;
@@ -61,15 +80,16 @@ export type RetireDraft = {
   harness: string;
   mode: RetireMode;
   server: string;
-  step: number;
+  own: string[];
+  began: boolean;
   rows: RetireRow[] | null;
   notes: { server: string; name: string; why: string }[];
+  changed: string[];
   takers: Taker[];
-  blocked: { key: string; name: string; word: LoginStatus }[];
-  how: RetireHow;
   one: string;
   wipe: boolean;
   lines: MoveView[];
+  archives: ArchiveView[];
   changes: RetireChange[];
   /** why the profiles could not leave the rolling ("" when they did, or none was in it) */
   rolled: string;
@@ -83,15 +103,16 @@ const closed: RetireDraft = {
   harness: "",
   mode: "pause",
   server: "",
-  step: 0,
+  own: [],
+  began: false,
   rows: null,
   notes: [],
+  changed: [],
   takers: [],
-  blocked: [],
-  how: "roll",
   one: "",
   wipe: false,
   lines: [],
+  archives: [],
   changes: [],
   rolled: "",
   busy: false,
@@ -109,8 +130,8 @@ export const placesOf = operation({
 });
 
 /**
- * The login a hand-over opens on, and the places it changes. missing: it is not in the list, or not there; own: a
- * remove or take off of the harness's own login (only a pause is offered for it).
+ * The login a hand-over opens on, and the places it changes. missing: it is not in the list, or not there; own: the
+ * servers whose own sign-in it is, for a remove or a take off (only a pause is offered for it).
  */
 export const retireTarget = operation({
   label: "accounts.retire.target",
@@ -134,75 +155,79 @@ export const retireTarget = operation({
     const places = login ? placesOf.run({ input: { login, mode, server } }) : [];
     if (!login || !places.length) return { kind: "missing" } as const;
 
-    // the harness's own login cannot be removed: say so before any work moves
-    const own = mode !== "pause" && places.some((one) => one.provider === login.harness);
-    return own
-      ? ({ kind: "own" } as const)
-      : ({ kind: "found", login, mode, server, places } as const);
+    // a server's own sign-in cannot be removed: say so before any work moves
+    const own = places.filter((one) => mode !== "pause" && one.provider === login.harness);
+    return {
+      kind: "found",
+      login,
+      mode,
+      server,
+      places,
+      own: own.map((one) => one.serverName),
+    } as const;
   },
+});
+
+/** The accounts that may take the work on these servers: other logins of the harness, ready or low, on there and on. */
+export const takersOf = operation({
+  label: "accounts.retire.takers",
+  run: (
+    _,
+    { input }: { input: { book: LoginBook; login: Login; servers: readonly string[] } },
+  ): Taker[] => {
+    const { book, login, servers } = input;
+    return book.logins
+      .filter((one) => one.key !== login.key && one.harness === login.harness)
+      .filter((one) => one.status === "ready" || one.status === "low")
+      .flatMap((one) =>
+        one.places
+          .filter((at) => at.enabled && at.signedIn !== false && servers.includes(at.server))
+          .map((at) => ({
+            server: at.server,
+            provider: at.provider,
+            key: one.key,
+            name: one.name,
+            room: one.room.left,
+          })),
+      );
+  },
+});
+
+/** What the picks are read against now: the retired missions on the board, and the time. */
+const seenNow = operation({
+  label: "accounts.retire.seen",
+  depends: { missions: board.live.missions.where({}) },
+  run: ({ missions }, { clock }: { clock: { currentTimeMillis: () => number } }): Seen => ({
+    retired: missions
+      .get()
+      .filter((one) => one.retired)
+      .map((one) => one.project + "/" + one.slug),
+    now: clock.currentTimeMillis(),
+  }),
 });
 
 /**
- * The accounts that may take the work on these servers: the other logins of the harness, ready or low, with a place
- * there that is on. blocked: the rest of the harness's logins on these servers, with their word.
+ * What each row does (picksOf), and where the ones that move go: the account picked for all when it can take them all,
+ * else the one with most room; when no one account is on all their servers, each to the one with most room on its own.
  */
-export const takersOf = operation({
-  label: "accounts.retire.takers",
-  run: (_, { input }: { input: { book: LoginBook; login: Login; servers: readonly string[] } }) => {
-    const { book, login, servers } = input;
-    const others = book.logins.filter(
-      (one) =>
-        one.key !== login.key &&
-        one.harness === login.harness &&
-        one.places.some((at) => servers.includes(at.server)),
-    );
-
-    const fit = (one: Login) => one.status === "ready" || one.status === "low";
-    const takers: Taker[] = others.filter(fit).flatMap((one) =>
-      one.places
-        .filter((at) => at.enabled && at.signedIn !== false && servers.includes(at.server))
-        .map((at) => ({
-          server: at.server,
-          provider: at.provider,
-          key: one.key,
-          name: one.name,
-          room: one.room.left,
-        })),
-    );
-    const blocked = others
-      .filter((one) => !takers.some((taker) => taker.key === one.key))
-      .map((one) => ({ key: one.key, name: one.name, word: one.status }));
-    return { takers, blocked };
-  },
-});
-
-/** Where each row goes, by how: the account with most room on its server, the one picked for all, or its own pick. */
 export const routeRows = operation({
   label: "accounts.retire.route",
+  depends: { seenNow, picksOf, targetsOf },
   run: (
-    _,
-    {
-      input,
-    }: {
-      input: { rows: readonly RetireRow[]; takers: readonly Taker[]; how: RetireHow; one: string };
-    },
-  ) => {
-    const { rows, takers, how, one } = input;
-    const most = (server: string) =>
-      takers
-        .filter((taker) => taker.server === server)
-        .reduce<Taker | undefined>(
-          (best, taker) => (best && (best.room ?? -1) >= (taker.room ?? -1) ? best : taker),
-          undefined,
-        )?.provider ?? "";
-    const there = (row: RetireRow, key: string) =>
-      takers.find((taker) => taker.server === row.server && taker.key === key)?.provider ?? "";
-    const valid = (row: RetireRow) =>
-      takers.some((taker) => taker.server === row.server && taker.provider === row.to);
+    { seenNow, picksOf, targetsOf },
+    { input }: { input: { rows: readonly RetireRow[]; takers: readonly Taker[]; one: string } },
+  ): RetireRow[] => {
+    const { takers, one } = input;
+    const rows = picksOf.run({ input: { rows: input.rows, seen: seenNow.run() } });
+    const moves = rows.filter((row) => row.pick === "move");
+    const fit = targetsOf.run({ input: { rows: moves, takers } });
+    const key = fit.find((to) => to.key === one)?.key ?? fit[0]?.key;
 
     return rows.map((row) => {
-      if (how === "one") return { ...row, to: there(row, one) };
-      return how === "each" && valid(row) ? row : { ...row, to: most(row.server) };
+      if (row.pick === "archive") return { ...row, to: "" };
+      const [most] = targetsOf.run({ input: { rows: [row], takers } });
+      const goes = takers.find((to) => to.server === row.server && to.key === (key ?? most?.key));
+      return { ...row, to: goes?.provider ?? "" };
     });
   },
 });
@@ -231,6 +256,8 @@ const readRetire = operation({
           ...one,
           server: place.server,
           serverName: place.serverName,
+          pick: "move" as const,
+          only: false,
           to: "",
         })),
       );
@@ -288,17 +315,11 @@ export const openRetire = operation({
     const ask = { key: input.key, mode: input.mode, server: input.server };
     const target = retireTarget.run({ input: { book: got, ...ask } });
     if (target.kind === "missing") return target;
-    if (target.kind === "own") {
-      return {
-        kind: "refused",
-        why: "This is the harness's own login. Pause it instead.",
-      } as const;
-    }
 
-    const { login, mode, server, places } = target;
+    const { login, mode, server, places, own } = target;
     const gen = was.gen + 1;
     const servers = places.map((one) => one.server);
-    const { takers, blocked } = takersOf.run({ input: { book: got, login, servers } });
+    const takers = takersOf.run({ input: { book: got, login, servers } });
     draft.set({
       ...closed,
       open: true,
@@ -307,55 +328,48 @@ export const openRetire = operation({
       harness: login.harness,
       mode,
       server,
+      own,
       takers,
-      blocked,
     });
+    if (own.length) return { kind: "own" } as const;
 
     const found = await readRetire.run({ input: places });
     if (draft.get().gen !== gen) return { kind: "stale" } as const;
-    const rows = routeRows.run({ input: { rows: found.rows, takers, how: "roll", one: "" } });
+    const rows = routeRows.run({ input: { rows: found.rows, takers, one: "" } });
     draft.set({ ...draft.get(), rows, notes: found.notes });
     return { kind: "open", rows: rows.length } as const;
   },
 });
 
-/** Where the work goes: how, the one account for all (a login key), or one row's own ("<server>/<id>" to a profile). */
+/** The human's picks: the one account for all moves (a login key), or a row ("<server>/<id>") to the other group. */
 export const routeRetire = operation({
   label: "accounts.retire.where",
-  input: z.object({
-    how: z.optional(z.enum(["roll", "one", "each"])),
-    one: z.optional(z.string()),
-    row: z.optional(z.string()),
-    to: z.optional(z.string()),
-  }),
+  input: z.object({ one: z.optional(z.string()), row: z.optional(z.string()) }),
   depends: { draft: retireDraft.controller, routeRows },
   run: ({ draft, routeRows }, { input }) => {
     const was = draft.get();
-    if (was.busy || was.rows === null) return { kind: "busy" } as const;
+    if (was.busy || was.began || was.rows === null) return { kind: "busy" } as const;
 
-    const how = input.row ? "each" : (input.how ?? was.how);
     const one = input.one ?? was.one;
-    const picked = was.rows.map((row) =>
-      row.server + "/" + row.id === input.row ? { ...row, to: input.to ?? "" } : row,
+    const picked = was.rows.map((row): RetireRow =>
+      row.server + "/" + row.id === input.row && !row.only
+        ? { ...row, want: row.pick === "move" ? "archive" : "move" }
+        : row,
     );
-    const rows = routeRows.run({ input: { rows: picked, takers: was.takers, how, one } });
-    draft.set({ ...was, how, one, rows });
-    return { kind: "routed", nowhere: rows.filter((row) => !row.to).length } as const;
+    const rows = routeRows.run({ input: { rows: picked, takers: was.takers, one } });
+    draft.set({ ...was, one, rows });
+    return { kind: "routed" } as const;
   },
 });
 
-/** Goes to a step (0 to 2; the hand-over's step comes from runRetire), and the tick to delete its login folder. */
+/** The tick to delete its login folder. */
 export const setRetire = operation({
   label: "accounts.retire.set",
-  input: z.object({ step: z.optional(z.number()), wipe: z.optional(z.boolean()) }),
+  input: z.object({ wipe: z.boolean() }),
   depends: { draft: retireDraft.controller },
   run: ({ draft }, { input }) => {
     const was = draft.get();
-    if (was.busy) return { kind: "busy" } as const;
-
-    const step = Math.max(0, Math.min(2, Math.round(input.step ?? was.step)));
-    draft.set({ ...was, step, wipe: input.wipe ?? was.wipe });
-    return { kind: "set", step } as const;
+    if (!was.busy) draft.set({ ...was, wipe: input.wipe });
   },
 });
 
@@ -379,20 +393,26 @@ export const changeWord = operation({
   },
 });
 
-/** One change by its moves: kept when done; held when a move from it failed; waits while one waits; else sent. */
+type LineState = MoveView["state"] | ArchiveView["state"];
+
+/** One change by its lines (moves, archives): kept when done; held when one failed; waits while one waits; else sent. */
 export const oneChange = operation({
   label: "accounts.retire.one",
   depends: { retire: bridge.api["accounts.retire"], changeWord },
   run: async (
     { retire, changeWord },
-    { input }: { input: { change: RetireChange; lines: readonly MoveView[]; ask: RetireAsk } },
+    { input }: { input: { change: RetireChange; lines: readonly LineState[]; ask: RetireAsk } },
   ): Promise<RetireChange> => {
     const { change, lines, ask } = input;
     if (change.state === "done") return change;
-    if (lines.some((line) => line.state === "failed")) {
-      return { ...change, state: "held", said: "A move from it failed, so it does not change." };
+    if (lines.includes("failed") || lines.includes("stopped")) {
+      return {
+        ...change,
+        state: "held",
+        said: "Not all of its work is done, so it does not change.",
+      };
     }
-    if (lines.some((line) => line.state !== "moved")) {
+    if (!lines.every((line) => line === "moved" || line === "archived")) {
       return { ...change, state: "waits", said: "" };
     }
 
@@ -469,27 +489,30 @@ export const leaveRolling = operation({
 });
 
 /**
- * One change's moves (the lines from its profile on its server) and its ask: pause or remove; its folder deleted only
- * on the tick, and only on this server.
+ * One change's lines (the moves and archives from its profile on its server) and its ask: pause or remove; its folder
+ * deleted only on the tick, and only on this server.
  */
 const changeAsk = operation({
   label: "accounts.retire.ask",
   run: (_, { input }: { input: { was: RetireDraft; change: RetireChange; home: string } }) => {
     const { was, change, home } = input;
     const mode = was.mode === "pause" ? ("pause" as const) : ("remove" as const);
-    const fromOf = (line: MoveView) =>
-      was.rows?.find((row) => row.server === line.server && row.id === line.id)?.on;
-
-    const lines = was.lines.filter(
-      (line) => line.server === change.server && fromOf(line) === change.provider,
+    const from = new Set(
+      (was.rows ?? [])
+        .filter((row) => row.server === change.server && row.on === change.provider)
+        .map((row) => row.id),
     );
+
+    const lines = [...was.lines, ...was.archives]
+      .filter((line) => line.server === change.server && from.has(line.id))
+      .map((line) => line.state);
     const wipe = was.wipe && mode === "remove" && change.server === home;
     return { lines, ask: { server: change.server, id: change.provider, mode, wipe } };
   },
 });
 
 /**
- * Each change that is not done, by the moves from its profile (oneChange): its folder deleted only on the tick and
+ * Each change that is not done, by the lines from its profile (oneChange): its folder deleted only on the tick and
  * only on this server. Then a profile that left this server leaves the rolling.
  */
 const runChanges = operation({
@@ -543,24 +566,139 @@ const moveRows = operation({
   },
 });
 
-/**
- * The rows a hand-over may run with now; null while it runs or a move waits, before the work is read, or when a row
- * has nowhere to go.
- */
-const handRows = operation({
-  label: "accounts.retire.rows",
-  run: (_, { input: was }: { input: RetireDraft }) => {
-    const waits = was.lines.some((line) => line.state === "waits");
-    if (was.busy || waits || !was.rows) return null;
+/** What an archive's answer says of each line asked. */
+const archivedWord = operation({
+  label: "accounts.retire.archived",
+  run: (
+    _,
+    { input: { lines, said } }: { input: { lines: ArchiveView[]; said: AccountArchived } },
+  ): ArchiveView[] =>
+    lines.map((line) => {
+      if (said.kind !== "archived") {
+        const why = said.kind === "refused" ? said.why : said.error;
+        return { ...line, state: "failed", why };
+      }
+      const one = said.lines.find((found) => found.id === line.id);
+      return one
+        ? { ...line, state: one.state, why: one.why }
+        : { ...line, state: "failed", why: "Paseo said nothing of it." };
+    }),
+});
 
-    return was.rows.every((row) => row.to) ? was.rows : null;
+/** The archives, one profile on one server at a time; once a move or an archive failed, the rest are not tried. */
+const archiveRows = operation({
+  label: "accounts.retire.archives",
+  depends: { draft: retireDraft.controller, archive: bridge.api["accounts.archive"], archivedWord },
+  run: async ({ draft, archive, archivedWord }) => {
+    const { rows, lines, archives } = draft.get();
+    let failed = lines.some((line) => line.state === "failed");
+    for (const mine of Map.groupBy(archives, (one) => one.server + "\n" + one.from).values()) {
+      const [first] = mine;
+      if (!first) continue;
+
+      const { server, from } = first;
+      const ids = mine.map((one) => one.id);
+      const keep = (rows ?? [])
+        .filter((row) => row.server === server && !ids.includes(row.id))
+        .map((row) => row.id);
+      const lost = (): AccountArchived => ({
+        kind: "failed",
+        error: "Connection lost. Open it again to check.",
+      });
+      const said = failed
+        ? mine.map((one): ArchiveView => ({ ...one, state: "stopped" }))
+        : archivedWord.run({
+            input: {
+              lines: mine,
+              said: await archive.run({ input: { server, from, agents: ids, keep } }).catch(lost),
+            },
+          });
+      failed ||= said.some((one) => one.state === "failed");
+
+      const now = draft.get();
+      const next = now.archives.map((one) =>
+        one.server === server && one.from === from
+          ? (said.find((done) => done.id === one.id) ?? one)
+          : one,
+      );
+      draft.set({ ...now, archives: next });
+    }
   },
 });
 
 /**
- * "Hand over": each row moves to where it goes (one server and account at a time, in parts), each line Queued, then
- * Moving, then its word; then each change (runChanges), and the logins are read again. none: nothing to hand over
- * yet, or a row has nowhere to go.
+ * The work read again right before a hand-over: the rows by what is on the account now, the human's picks kept, and the
+ * names of those that differ from what the human saw (new, or it began to work, so it moves).
+ */
+const readAgain = operation({
+  label: "accounts.retire.again",
+  depends: { readRetire, routeRows },
+  run: async (
+    { readRetire, routeRows },
+    { input: { was, places } }: { input: { was: RetireDraft; places: Login["places"] } },
+  ) => {
+    const old = new Map((was.rows ?? []).map((row) => [row.server + "/" + row.id, row]));
+    const found = await readRetire.run({ input: places });
+    const wanted = found.rows.map((row) => {
+      const before = old.get(row.server + "/" + row.id);
+      // what the button said stays, though a day passed meanwhile
+      return { ...row, want: before?.want ?? before?.pick };
+    });
+
+    const { takers, one } = was;
+    const rows = routeRows.run({ input: { rows: wanted, takers, one } });
+    const changed = rows
+      .filter((row) => old.get(row.server + "/" + row.id)?.pick !== row.pick)
+      .map((row) => row.name);
+    return { rows, notes: found.notes, changed };
+  },
+});
+
+/** What a hand-over starts with: a line for each move and each archive, and a change for each place. */
+const startOf = operation({
+  label: "accounts.retire.start",
+  run: (
+    _,
+    { input: { rows, places } }: { input: { rows: RetireRow[]; places: Login["places"] } },
+  ): Pick<RetireDraft, "lines" | "archives" | "changes"> => ({
+    lines: rows
+      .filter((row) => row.pick === "move")
+      .map(({ server, id, name, to }) => ({ server, id, name, to, state: "queued", why: "" })),
+    archives: rows
+      .filter((row) => row.pick === "archive")
+      .map(({ server, id, name, on }) => ({
+        server,
+        from: on,
+        id,
+        name,
+        state: "queued",
+        why: "",
+      })),
+    changes: places.map(({ server, serverName, provider }) => ({
+      server,
+      serverName,
+      provider,
+      state: "waits",
+      said: "",
+    })),
+  }),
+});
+
+/** Whether the button may run: the work is read, nothing of a hand-over is on, and each move has an account. */
+export const mayRun = operation({
+  label: "accounts.retire.may",
+  depends: { handOn },
+  run: ({ handOn }, { input: was }: { input: RetireDraft }) =>
+    !handOn.run({ input: was }) &&
+    !was.own.length &&
+    was.rows !== null &&
+    was.rows.every((row) => row.pick === "archive" || row.to),
+});
+
+/**
+ * The one button: the work is read again (changed: it differs from what the human saw, so nothing is done yet); then the
+ * moves, each verified; then the archives, when no move failed; then each change (runChanges), and the logins are read
+ * again. none: nothing to do yet, or a move has no account to go to.
  */
 export const runRetire = operation({
   label: "accounts.retire.run",
@@ -569,41 +707,39 @@ export const runRetire = operation({
     draft: retireDraft.controller,
     book: loginBook.controller,
     placesOf,
-    handRows,
+    mayRun,
+    readAgain,
+    startOf,
     moveRows,
+    archiveRows,
     runChanges,
     readLogins,
   },
-  run: async ({ draft, book, placesOf, handRows, moveRows, runChanges, readLogins }) => {
-    const was = draft.get();
-    const got = book.get();
+  run: async (d) => {
+    const was = d.draft.get();
+    const got = d.book.get();
     const login = got.kind === "read" ? got.logins.find((one) => one.key === was.key) : undefined;
-    const rows = handRows.run({ input: was });
-    if (!rows || !login) return { kind: "none" } as const;
+    if (!login || !d.mayRun.run({ input: was })) return { kind: "none" } as const;
 
-    const places = placesOf.run({ input: { login, mode: was.mode, server: was.server } });
-    const changes = places.map((place): RetireChange => ({
-      server: place.server,
-      serverName: place.serverName,
-      provider: place.provider,
-      state: "waits",
-      said: "",
-    }));
-    const lines = rows.map((row): MoveView => ({
-      server: row.server,
-      id: row.id,
-      name: row.name,
-      to: row.to,
-      state: "queued",
-      why: "",
-    }));
-    draft.set({ ...was, step: 3, busy: true, lines, changes, rolled: "" });
+    const places = d.placesOf.run({ input: { login, mode: was.mode, server: was.server } });
+    d.draft.set({ ...was, busy: true, changed: [] });
+    const { rows, notes, changed } = await d.readAgain.run({ input: { was, places } });
+    const silent = notes.some((one) => !was.notes.some((old) => old.server === one.server));
+    if (changed.length || silent) {
+      d.draft.set({ ...was, rows, notes, changed });
+      return { kind: "changed", changed } as const;
+    }
 
-    const moved = await moveRows.run({ input: lines });
-    const done = await runChanges.run({ input: ["waits"] });
-    draft.set({ ...draft.get(), busy: false });
-    await readLogins.run({ input: {} });
-    return { kind: "handed", lines: moved, changes: done } as const;
+    const start = d.startOf.run({ input: { rows, places } });
+    d.draft.set({ ...was, ...start, rows, notes, changed, began: true, busy: true, rolled: "" });
+    await d.moveRows.run({ input: start.lines });
+    await d.archiveRows.run();
+    const changes = await d.runChanges.run({ input: ["waits"] });
+
+    const now = { ...d.draft.get(), busy: false };
+    d.draft.set(now);
+    await d.readLogins.run({ input: {} });
+    return { kind: "handed", lines: now.lines, archives: now.archives, changes } as const;
   },
 });
 
@@ -675,5 +811,58 @@ export const checkRetire = operation({
     draft.set({ ...draft.get(), busy: false });
     await readLogins.run({ input: {} });
     return { kind: "checked", changes } as const;
+  },
+});
+
+/** The words and choices the dialog shows for a draft. */
+export const retireWords = resource({
+  label: "accounts.retire.words",
+  depends: {
+    seenNow,
+    wordOf,
+    planWords,
+    movesOf,
+    targetsOf,
+    mayRun,
+    draft: retireDraft.controller,
+  },
+  factory: ({ seenNow, wordOf, planWords, movesOf, targetsOf, mayRun, draft }) => {
+    const ends = { pause: "pause", remove: "remove", takeoff: "take off" };
+    const targets = (was: RetireDraft) =>
+      targetsOf.run({
+        input: { rows: movesOf.run({ input: was.rows ?? [] }), takers: was.takers },
+      });
+    return {
+      word: (row: RetireRow) => wordOf.run({ input: { row, seen: seenNow.run() } }),
+      button: (was: RetireDraft) =>
+        planWords.run({ input: { rows: was.rows ?? [], end: ends[was.mode] } }),
+      may: (was: RetireDraft) => mayRun.run({ input: was }),
+      /** the rows are on more than one server */
+      many: (rows: readonly RetireRow[]) => new Set(rows.map((row) => row.server)).size > 1,
+      targets,
+      picked: (was: RetireDraft) => {
+        const fit = targets(was);
+        return fit.find((one) => one.key === was.one)?.key ?? fit[0]?.key ?? "";
+      },
+      /** the server where no account can take a row; "" when each has one */
+      nowhere: (was: RetireDraft) =>
+        movesOf.run({ input: was.rows ?? [] }).find((row) => !row.to)?.serverName ?? "",
+      /** the login folder may be deleted: a remove, on this server too */
+      here: (was: RetireDraft, book: LoginsRead | { kind: "loading" }) => {
+        if (was.mode === "pause" || book.kind !== "read") return false;
+        const home = book.servers.at(0)?.server;
+        const login = book.logins.find((one) => one.key === was.key);
+        return was.mode === "takeoff"
+          ? was.server === home
+          : Boolean(login?.places.some((one) => one.server === home));
+      },
+      /** the login of the dialog is on somewhere, so it can pause */
+      on: (book: LoginsRead | { kind: "loading" }) =>
+        book.kind === "read" &&
+        book.logins.some(
+          (one) => one.key === draft.get().key && one.places.some((place) => place.enabled),
+        ),
+      vendor: (harness: string) => ({ claude: "Claude", codex: "Codex" })[harness] ?? harness,
+    };
   },
 });

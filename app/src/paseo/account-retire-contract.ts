@@ -36,7 +36,7 @@ export type AccountRetired =
 export const archiveAsk = z.object({
   server,
   from: id,
-  agents: z.array(z.string().check(z.minLength(1))).check(z.minLength(1), z.maxLength(200)),
+  agents: z.array(z.string().check(z.minLength(1))).check(z.minLength(1), z.maxLength(1000)),
   keep: z.array(z.string()),
 });
 

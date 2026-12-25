@@ -1,5 +1,15 @@
-import { useData, useRun } from "@tinkered/react";
-import { Check, CircleAlert, Clock, MessageSquare, Pause, Rocket, Trash2 } from "lucide-react";
+import { useData, useResource, useRun } from "@tinkered/react";
+import {
+  Archive,
+  ArrowRight,
+  Check,
+  CircleAlert,
+  Clock,
+  MessageSquare,
+  Pause,
+  Rocket,
+  Trash2,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -13,19 +23,18 @@ import {
   checkRetire,
   followRetire,
   openRetire,
-  RETIRE_STEPS,
   type RetireChange,
-  type RetireHow,
   type RetireMode,
   type RetireRow,
   retireDraft,
+  retireWords,
   routeRetire,
   runRetire,
   setRetire,
 } from "./account-retire";
 
-// Accounts > Hand-over (docs/research/horrible-account/ux.md 5.5): four steps in a dialog, laid out as Move work here
-// is: the steps on the left on a desktop; on a phone the dialog fills the screen, with a bar for the step.
+// Accounts > Hand-over (docs/research/horrible-account/ux.md 5.5): one screen with what moves and what is archived, each
+// with its state, and one button that says what it does; then what was done. On a phone the dialog fills the screen.
 
 const why = "text-xs text-muted-foreground";
 
@@ -44,36 +53,21 @@ const lineWords: Record<MoveView["state"], string> = {
 };
 
 const changeWords: Record<RetireChange["state"], string> = {
-  waits: "Waits for its moves",
+  waits: "Waits",
   held: "Not changed",
   done: "Done",
   failed: "Failed",
   unknown: "Not sure",
 };
 
-const hows: { how: RetireHow; title: string; detail: string }[] = [
-  {
-    how: "roll",
-    title: "Rolling picks",
-    detail: "Each goes to the account on its server with the most room.",
-  },
-  { how: "one", title: "One account for all", detail: "You pick one account." },
-  { how: "each", title: "Each its own", detail: "You pick for each one." },
-];
-
 /** Retire: pause the account on every server, or remove it from every server. */
 export function RetireButtons({ login }: { login: Login }) {
   const open = useRun(openRetire);
 
   const on = login.places.some((one) => one.enabled);
-  // the harness's own login can only pause
-  const own = login.places.some((one) => one.provider === login.harness);
   return (
     <section data-retire-section className="flex flex-col pt-5">
       <h3 className="px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4">Retire</h3>
-      <p className="px-6 pb-2 text-xs text-muted-foreground max-sm:px-4">
-        Its leads and chats move first, each to an account on its own server.
-      </p>
       <span className="flex flex-wrap gap-2 px-6 max-sm:px-4">
         {on ? (
           <Button
@@ -86,17 +80,15 @@ export function RetireButtons({ login }: { login: Login }) {
             Pause
           </Button>
         ) : null}
-        {own ? null : (
-          <Button
-            size="sm"
-            variant="plain"
-            data-retire="remove"
-            onClick={() => open.run({ input: { key: login.key, mode: "remove" } })}
-          >
-            <Trash2 aria-hidden="true" />
-            Remove
-          </Button>
-        )}
+        <Button
+          size="sm"
+          variant="plain"
+          data-retire="remove"
+          onClick={() => open.run({ input: { key: login.key, mode: "remove" } })}
+        >
+          <Trash2 aria-hidden="true" />
+          Remove
+        </Button>
       </span>
     </section>
   );
@@ -154,12 +146,10 @@ export function RetireDialog() {
   );
 
   const title = titles[draft.mode] + name;
-  const steps = [
-    <RunsStep key={0} />,
-    <WhereStep key={1} />,
-    <SureStep key={2} />,
-    <HandStep key={3} />,
-  ];
+  const body = () => {
+    if (draft.own.length) return <OwnSignIn />;
+    return draft.began ? <Handed /> : <Plan />;
+  };
   return (
     <>
       <RetireFollow />
@@ -169,70 +159,40 @@ export function RetireDialog() {
       >
         <DialogContent
           data-retire-dialog
-          data-step={draft.step}
-          className="grid gap-0 overflow-hidden p-0 sm:max-w-none lg:h-[min(600px,calc(100vh-3rem))] lg:w-[min(860px,calc(100vw-3rem))] lg:grid-cols-[200px_minmax(0,1fr)] max-lg:inset-0 max-lg:h-dvh max-lg:max-w-none max-lg:translate-x-0 max-lg:translate-y-0 max-lg:grid-rows-[auto_minmax(0,1fr)_auto] max-lg:rounded-none"
+          className="flex max-h-[min(720px,calc(100vh-3rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg max-sm:inset-0 max-sm:h-dvh max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none"
         >
-          <nav aria-label="Steps" className="border-r bg-card px-4 py-5 max-lg:hidden">
-            <p className="mb-4 truncate text-sm font-medium">{title}</p>
-            <ol className="flex flex-col gap-1">
-              {RETIRE_STEPS.map((step, index) => (
-                <li
-                  key={step}
-                  data-step-of={index}
-                  aria-current={index === draft.step ? "step" : undefined}
-                  className={
-                    "flex min-h-9 items-center gap-2 rounded-md px-2 text-sm " +
-                    (index === draft.step
-                      ? "bg-accent font-medium"
-                      : index < draft.step
-                        ? "text-foreground"
-                        : "text-muted-foreground")
-                  }
-                >
-                  <span className="flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px]">
-                    {index < draft.step ? <Check className="size-3" /> : index + 1}
-                  </span>
-                  {step}
-                </li>
-              ))}
-            </ol>
-          </nav>
-          <div className="flex min-h-0 min-w-0 flex-col max-lg:contents">
-            <div className="flex flex-col gap-2 px-6 pt-5 max-lg:px-4 max-lg:pt-4">
-              <p data-step-bar className={why + " lg:hidden"}>
-                {title} · step {draft.step + 1} of {RETIRE_STEPS.length}
-              </p>
-              <div
-                className="h-1 overflow-hidden rounded-full bg-muted lg:hidden"
-                aria-hidden="true"
-              >
-                <span
-                  className="block h-full bg-foreground"
-                  style={{
-                    width: Math.round(((draft.step + 1) / RETIRE_STEPS.length) * 100) + "%",
-                  }}
-                />
-              </div>
-              <DialogTitle className="pr-8 text-lg">{RETIRE_STEPS[draft.step]}</DialogTitle>
-              <DialogDescription className="sr-only">
-                {title}: step {draft.step + 1} of {RETIRE_STEPS.length}
-              </DialogDescription>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 max-lg:px-4">
-              {steps[draft.step]}
-            </div>
-            <RetireFooter step={draft.step} />
+          <div className="px-6 pt-5 max-sm:px-4 max-sm:pt-4">
+            <DialogTitle className="truncate pr-8 text-lg">{title}</DialogTitle>
+            <DialogDescription className="sr-only">
+              What moves to another account, and what is archived
+            </DialogDescription>
           </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4 max-sm:px-4">{body()}</div>
+          <RetireFooter />
         </DialogContent>
       </Dialog>
     </>
   );
 }
 
-/** Step 1: the leads and chats on it, on the servers it changes; each says if a turn runs. */
-function RunsStep() {
+/** A server's own sign-in cannot be removed by the app: whose it is, and the way out (its Pause is in the footer). */
+function OwnSignIn() {
+  const own = useData(retireDraft, (draft) => draft.own.join(" and "));
+  const said = useResource(retireWords);
+  const harness = useData(retireDraft, (draft) => said.vendor(draft.harness));
+  const on = useData(loginBook, (book) => said.on(book));
+  return (
+    <p data-own-login className="text-sm">
+      This is {own}’s own {harness} sign-in. {on ? "Pause it here, or sign" : "Sign"} out on {own}.
+    </p>
+  );
+}
+
+/** Its work in two groups, the account the first one goes to, and the tick to delete its folder. */
+function Plan() {
   const rows = useData(retireDraft, (draft) => draft.rows);
   const notes = useData(retireDraft, (draft) => draft.notes);
+  const changed = useData(retireDraft, (draft) => draft.changed.join(", "));
   if (rows === null) {
     return (
       <p className={why + " flex items-center gap-2"}>
@@ -241,35 +201,30 @@ function RunsStep() {
     );
   }
 
-  const leads = rows.filter((row) => row.lead).length;
+  const moves = rows.filter((row) => row.pick === "move");
+  const rest = rows.filter((row) => row.pick === "archive");
   return (
-    <div className="flex max-w-xl flex-col gap-3">
-      <p data-runs-count className="text-sm text-muted-foreground">
-        {leads} lead{leads === 1 ? "" : "s"} and {rows.length - leads} chat
-        {rows.length - leads === 1 ? "" : "s"} run on it. They move first.
-      </p>
-      <div className="divide-y rounded-md border bg-card">
-        {rows.map((row) => (
-          <div
-            key={row.server + "/" + row.id}
-            data-run-row={row.server + "/" + row.id}
-            className="flex min-h-11 items-center gap-3 px-3 py-2 text-sm"
-          >
-            <WorkIcon lead={row.lead} />
-            <span className="min-w-0 flex-1 truncate">
-              {row.name} <span className={why}>on {row.serverName}</span>
-            </span>
-            <span className={row.running ? "text-xs text-signal-text" : why}>
-              {row.running ? "working · moves after this turn" : "idle"}
-            </span>
-          </div>
-        ))}
-        {rows.length ? null : (
-          <p data-retire-empty className="px-3 py-6 text-center text-sm text-muted-foreground">
-            Nothing runs on it. The next step only confirms.
-          </p>
-        )}
-      </div>
+    <div className="flex flex-col gap-5">
+      {changed ? (
+        <p role="alert" data-changed className="text-sm text-signal-text">
+          Changed just now: {changed}. Look again.
+        </p>
+      ) : null}
+      {moves.length ? (
+        <Group name="Move to another account" pick="move" rows={moves}>
+          <Target />
+        </Group>
+      ) : null}
+      {rest.length ? (
+        <Group name="Archive" pick="archive" rows={rest}>
+          <p className={why}>Archived chats can be brought back.</p>
+        </Group>
+      ) : null}
+      {rows.length || notes.length ? null : (
+        <p data-retire-empty className="text-sm text-muted-foreground">
+          Nothing runs on it.
+        </p>
+      )}
       {notes.map((note) => (
         <p
           key={note.server}
@@ -280,7 +235,88 @@ function RunsStep() {
           {note.name}: {note.why}
         </p>
       ))}
+      <Wipe />
     </div>
+  );
+}
+
+/** One group: its rows, a tap on one puts it in the other group. */
+function Group({
+  name,
+  pick,
+  rows,
+  children,
+}: {
+  name: string;
+  pick: "move" | "archive";
+  rows: readonly RetireRow[];
+  children: ReactNode;
+}) {
+  return (
+    <section data-group={pick} className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">{name}</h3>
+      <div className="divide-y overflow-hidden rounded-md border bg-card">
+        {rows.map((row) => (
+          <PlanRow key={row.server + "/" + row.id} row={row} />
+        ))}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** One lead or chat with its state; a tap puts it in the other group, unless it can only move. */
+function PlanRow({ row }: { row: RetireRow }) {
+  const route = useRun(routeRetire);
+  const said = useResource(retireWords);
+  const many = useData(retireDraft, (draft) => said.many(draft.rows ?? []));
+
+  const id = row.server + "/" + row.id;
+  const other = row.pick === "move" ? "Archive" : "Move";
+  const text = (
+    <>
+      <WorkIcon lead={row.lead} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{row.name}</span>
+        <span
+          data-row-state
+          className={"block truncate " + (row.state === "works" ? "text-xs text-working" : why)}
+        >
+          {said.word(row)}
+          {many ? " · " + row.serverName : ""}
+        </span>
+      </span>
+    </>
+  );
+  const box = "flex min-h-12 w-full items-center gap-3 px-3 py-1.5 text-left text-sm";
+  if (row.only) {
+    return (
+      <div data-run-row={id} className={box}>
+        {text}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      data-run-row={id}
+      aria-label={`${row.name}, ${said.word(row)}. ${other} it instead`}
+      className={
+        box +
+        " outline-none hover:bg-muted/60 active:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-primary"
+      }
+      onClick={() => route.run({ input: { row: id } })}
+    >
+      {text}
+      <span className={why + " flex shrink-0 items-center gap-1"}>
+        {row.pick === "move" ? (
+          <Archive aria-hidden="true" className="size-3.5" />
+        ) : (
+          <ArrowRight aria-hidden="true" className="size-3.5" />
+        )}
+        {other}
+      </span>
+    </button>
   );
 }
 
@@ -293,201 +329,63 @@ function WorkIcon({ lead }: { lead: boolean }) {
   );
 }
 
-/** Step 2: how the work is placed, little room said first, where each goes, and the accounts not offered. */
-function WhereStep() {
-  const how = useData(retireDraft, (draft) => draft.how);
-  const rows = useData(retireDraft, (draft) => draft.rows ?? []);
+/** The one account all moves go to, the one with most room first; or that no account there can take one. */
+function Target() {
+  const said = useResource(retireWords);
+  const draft = useData(retireDraft);
   const route = useRun(routeRetire);
-  return (
-    <div className="flex flex-col gap-4">
-      <div role="radiogroup" aria-label="Where it goes" className="grid gap-2 lg:grid-cols-3">
-        {hows.map((one) => (
-          <button
-            key={one.how}
-            type="button"
-            role="radio"
-            aria-checked={how === one.how}
-            data-how={one.how}
-            onClick={() => route.run({ input: { how: one.how } })}
-            className={
-              "flex min-h-16 flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left text-sm " +
-              (how === one.how ? "border-foreground bg-accent" : "bg-card")
-            }
-          >
-            <span className="font-medium">{one.title}</span>
-            <span className={why}>{one.detail}</span>
-          </button>
-        ))}
-      </div>
-      {how === "one" ? <OnePick /> : null}
-      <LittleRoom />
-      {rows.length ? (
-        <div className="divide-y rounded-md border bg-card">
-          {rows.map((row) => (
-            <GoesRow key={row.server + "/" + row.id} row={row} each={how === "each"} />
-          ))}
-        </div>
-      ) : null}
-      <NotOffered />
-    </div>
-  );
-}
+  const fit = said.targets(draft);
+  const nowhere = said.nowhere(draft);
+  if (nowhere) {
+    return (
+      <p role="alert" data-nowhere className="text-xs text-destructive">
+        No other account on {nowhere} can take it.
+      </p>
+    );
+  }
 
-/** One account for all: the logins that can take work, to pick from. */
-function OnePick() {
-  const one = useData(retireDraft, (draft) => draft.one);
-  const takers = useData(retireDraft, (draft) => draft.takers);
-  const route = useRun(routeRetire);
-  const keys = [...new Map(takers.map((taker) => [taker.key, taker.name])).entries()];
-  return (
-    <label className="flex flex-col gap-1 text-sm">
-      Account for all
+  return fit.length ? (
+    <label className="flex items-center gap-3 text-sm">
+      To
       <select
         data-one
-        className="h-10 rounded-md border bg-background px-2"
-        value={one}
-        onChange={(event) => route.run({ input: { how: "one", one: event.currentTarget.value } })}
+        aria-label="Account for all moves"
+        className="h-11 min-w-0 flex-1 rounded-md border bg-background px-2"
+        value={said.picked(draft)}
+        onChange={(event) => route.run({ input: { one: event.currentTarget.value } })}
       >
-        <option value="">Pick an account</option>
-        {keys.map(([key, name]) => (
-          <option key={key} value={key}>
-            {name}
+        {fit.map((one) => (
+          <option key={one.key} value={one.key}>
+            {one.name + (one.room === null ? "" : " · " + Math.round(one.room) + "% left")}
           </option>
         ))}
       </select>
     </label>
-  );
-}
-
-/** A red note before the table when the accounts that can take the work have little room (under 40 % in all). */
-function LittleRoom() {
-  const takers = useData(retireDraft, (draft) => draft.takers);
-  const leads = useData(
-    retireDraft,
-    (draft) => (draft.rows ?? []).filter((row) => row.lead).length,
-  );
-  const rooms = [...new Map(takers.map((taker) => [taker.key, taker])).values()];
-  const room = rooms.reduce((sum, taker) => sum + (taker.room ?? 0), 0);
-  if (!leads || room >= 40) return null;
-
-  const said = rooms
-    .map((taker) => taker.name + " has " + Math.round(taker.room ?? 0) + " %")
-    .join(", ");
-  return (
-    <p role="alert" data-little-room className="flex items-start gap-2 text-xs text-signal-text">
-      <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-      Little room: {said || "no other account has room"}. {leads} lead{leads === 1 ? "" : "s"} may
-      run it out. Add an account first, or go on: rolling moves them again when it is out.
-    </p>
-  );
-}
-
-/** One lead or chat, and where it goes: a pick (Each its own), the account, or no account on its server. */
-function GoesRow({ row, each }: { row: RetireRow; each: boolean }) {
-  const takers = useData(retireDraft, (draft) =>
-    draft.takers.filter((one) => one.server === row.server),
-  );
-  const route = useRun(routeRetire);
-
-  const id = row.server + "/" + row.id;
-  const to = takers.find((one) => one.provider === row.to);
-  const goes = to ? (
-    <span>
-      {to.name}{" "}
-      <span className={why}>{to.room === null ? "" : Math.round(to.room) + " % room"}</span>
-    </span>
   ) : (
-    <span data-nowhere className="text-destructive">
-      no account on {row.serverName}
-    </span>
-  );
-  return (
-    <div
-      data-goes={id}
-      className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm"
-    >
-      <WorkIcon lead={row.lead} />
-      <span className="min-w-0 flex-1 truncate">{row.name}</span>
-      {each && takers.length ? (
-        <select
-          data-goes-to={id}
-          aria-label={"Where " + row.name + " goes"}
-          className="h-9 rounded-md border bg-background px-2"
-          value={row.to}
-          onChange={(event) => route.run({ input: { row: id, to: event.currentTarget.value } })}
-        >
-          {takers.map((one) => (
-            <option key={one.provider} value={one.provider}>
-              {one.name}
-            </option>
-          ))}
-        </select>
-      ) : (
-        goes
-      )}
-    </div>
-  );
-}
-
-/** The accounts of the harness on these servers that cannot take work, with their word. */
-function NotOffered() {
-  const blocked = useData(retireDraft, (draft) => draft.blocked);
-  if (!blocked.length) return null;
-
-  return (
-    <p data-not-offered className={why}>
-      Not offered: {blocked.map((one) => one.name + " (" + one.word + ")").join(", ")}. A lead
-      cannot move to another server.
+    <p data-each className={why}>
+      Each to the account with most room on its server.
     </p>
   );
 }
 
-/** Step 3: each moves after its turn, what changes when all are verified, and the tick to delete its folder. */
-function SureStep() {
+/** The tick to delete its login folder: a remove, and only on this server. */
+function Wipe() {
+  const said = useResource(retireWords);
   const draft = useData(retireDraft);
+  const here = useData(loginBook, (book) => said.here(draft, book));
   const set = useRun(setRetire);
-  const here = useData(loginBook, (book) => {
-    const login =
-      book.kind === "read" ? book.logins.find((one) => one.key === draft.key) : undefined;
-    const home = book.kind === "read" ? book.servers.at(0)?.server : undefined;
-    const servers =
-      draft.mode === "takeoff" ? [draft.server] : (login?.places ?? []).map((one) => one.server);
-    return servers.includes(home ?? "");
-  });
-
-  const where = useData(retireDraft, (one) =>
-    one.mode === "takeoff" ? (one.rows?.[0]?.serverName ?? "that server") : "every server",
-  );
-  const what: Record<RetireMode, string> = {
-    pause: "it is turned off on every server. Its login stays.",
-    remove: "it is removed from every server.",
-    takeoff: "it is removed from " + where + ". It stays on its other servers.",
-  };
-  return (
-    <div className="flex max-w-xl flex-col gap-3 text-sm">
-      <p className="flex items-start gap-2 text-muted-foreground">
-        <Clock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        Each lead moves after its turn ends. The new account starts cold: its first turn reads the
-        whole context again.
-      </p>
-      <p data-retire-what className="flex items-start gap-2">
-        <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        When every move from a server is verified, {what[draft.mode]}
-      </p>
-      {draft.mode !== "pause" && here ? (
-        <label className="flex min-h-11 items-center gap-3 rounded-md border px-3">
-          <input
-            type="checkbox"
-            data-wipe
-            className="size-4"
-            checked={draft.wipe}
-            onChange={(event) => set.run({ input: { wipe: event.currentTarget.checked } })}
-          />
-          Also delete its login folder on this server. This cannot be undone.
-        </label>
-      ) : null}
-    </div>
-  );
+  return here ? (
+    <label className="flex min-h-11 items-center gap-3 rounded-md border px-3 text-sm">
+      <input
+        type="checkbox"
+        data-wipe
+        className="size-4 shrink-0"
+        checked={draft.wipe}
+        onChange={(event) => set.run({ input: { wipe: event.currentTarget.checked } })}
+      />
+      Also delete its login folder on this server. This cannot be undone.
+    </label>
+  ) : null;
 }
 
 const lineIcons: Record<MoveView["state"], ReactNode> = {
@@ -498,39 +396,74 @@ const lineIcons: Record<MoveView["state"], ReactNode> = {
   failed: <CircleAlert aria-hidden="true" className="size-4 text-destructive" />,
 };
 
-/** Step 4: each move's line, then each server's change; a move that waits is read again every 5 s. */
-function HandStep() {
+/** What was done: each move's line, the archives with each one that failed, then each server's change. */
+function Handed() {
   const lines = useData(retireDraft, (draft) => draft.lines);
-  const waiting = lines.some((line) => line.state === "waits");
+  const archives = useData(retireDraft, (draft) => draft.archives);
+  const done = archives.filter((one) => one.state === "archived").length;
+  const failed = archives.filter((one) => one.state === "failed");
   return (
-    <div className="flex max-w-xl flex-col gap-3">
+    <div className="flex flex-col gap-3">
       {lines.length ? (
         <div className="divide-y rounded-md border bg-card">
           {lines.map((line) => (
-            <div
+            <DoneLine
               key={line.server + "/" + line.id}
-              data-move-line={line.server + "/" + line.id}
-              data-line-state={line.state}
-              className="flex min-h-11 flex-col justify-center gap-0.5 px-3 py-2 text-sm"
-            >
-              <span className="flex items-center gap-2">
-                {lineIcons[line.state]}
-                <span className="min-w-0 flex-1 truncate">{line.name}</span>
-                <span className={why}>{lineWords[line.state]}</span>
-              </span>
-              {line.state === "failed" && line.why ? (
-                <span className="text-xs text-destructive">{line.why}</span>
-              ) : null}
-            </div>
+              id={line.server + "/" + line.id}
+              state={line.state}
+              name={line.name}
+              word={lineWords[line.state]}
+              why={line.state === "failed" ? line.why : ""}
+            />
+          ))}
+        </div>
+      ) : null}
+      {archives.length ? (
+        <div className="divide-y rounded-md border bg-card">
+          <p data-archived className="flex min-h-11 items-center gap-2 px-3 text-sm">
+            <Archive aria-hidden="true" className="size-4 text-muted-foreground" />
+            Archived {done} of {archives.length}
+          </p>
+          {failed.map((one) => (
+            <DoneLine
+              key={one.server + "/" + one.id}
+              id={one.server + "/" + one.id}
+              state="failed"
+              name={one.name}
+              word="Not archived"
+              why={one.why}
+            />
           ))}
         </div>
       ) : null}
       <Changes />
-      {waiting ? (
-        <span className={why}>
-          You can close this. The moves go on, and the account changes when they are verified.
-        </span>
+      {lines.some((line) => line.state === "waits") ? (
+        <span className={why}>You can close this. It goes on by itself.</span>
       ) : null}
+    </div>
+  );
+}
+
+/** One line of what was done: its mark, its word, and why it failed. */
+function DoneLine(line: {
+  id: string;
+  state: MoveView["state"];
+  name: string;
+  word: string;
+  why: string;
+}) {
+  return (
+    <div
+      data-move-line={line.id}
+      data-line-state={line.state}
+      className="flex min-h-11 flex-col justify-center gap-0.5 px-3 py-2 text-sm"
+    >
+      <span className="flex items-center gap-2">
+        {lineIcons[line.state]}
+        <span className="min-w-0 flex-1 truncate">{line.name}</span>
+        <span className={why}>{line.word}</span>
+      </span>
+      {line.why ? <span className="text-xs text-destructive">{line.why}</span> : null}
     </div>
   );
 }
@@ -586,65 +519,56 @@ function Changes() {
   );
 }
 
-/** Back and Next; Hand over on the confirm; Close at the end (not while it runs). */
-function RetireFooter({ step }: { step: number }) {
-  const set = useRun(setRetire);
+/** The one button, that says what it does; Pause for a server's own sign-in; Close at the end (not while it runs). */
+function RetireFooter() {
+  const draft = useData(retireDraft);
+  const said = useResource(retireWords);
   const run = useRun(runRetire);
   const open = useRun(openRetire);
-  const busy = useData(retireDraft, (draft) => draft.busy);
-  const reading = useData(retireDraft, (draft) => draft.rows === null);
-  const stuck = useData(retireDraft, (draft) => (draft.rows ?? []).some((row) => !row.to));
+  const on = useData(loginBook, (book) => said.on(book));
 
-  const wide = "max-lg:h-11 max-lg:flex-[2] max-lg:text-base";
-  const next: Record<number, ReactNode> = {
-    0: (
-      <Button
-        variant="primary"
-        data-next
-        className={wide}
-        disabled={reading || (step === 1 && stuck)}
-        onClick={() => set.run({ input: { step: step + 1 } })}
-      >
-        Next
-      </Button>
-    ),
-    2: (
+  const wide = "max-sm:h-11 max-sm:w-full max-sm:text-base";
+  const button = () => {
+    if (draft.own.length && on) {
+      return (
+        <Button
+          variant="primary"
+          data-pause-own
+          className={wide}
+          onClick={() => open.run({ input: { key: draft.key, mode: "pause" } })}
+        >
+          Pause
+        </Button>
+      );
+    }
+    if (draft.own.length || draft.began) {
+      return (
+        <Button
+          variant="primary"
+          data-close
+          className={wide}
+          disabled={draft.busy}
+          onClick={() => open.run({ input: { key: null } })}
+        >
+          Close
+        </Button>
+      );
+    }
+    return (
       <Button
         variant="primary"
         data-hand-over
         className={wide}
-        disabled={busy || reading || stuck}
+        disabled={!said.may(draft)}
         onClick={() => run.run({ input: {} })}
       >
-        Hand over
+        {said.button(draft)}
       </Button>
-    ),
-    3: (
-      <Button
-        variant="primary"
-        data-close
-        className={wide}
-        disabled={busy}
-        onClick={() => open.run({ input: { key: null } })}
-      >
-        Close
-      </Button>
-    ),
+    );
   };
   return (
-    <div className="flex items-center gap-2 border-t px-6 py-3 max-lg:px-4 max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      {step === 1 || step === 2 ? (
-        <Button
-          variant="ghost"
-          data-back
-          className="max-lg:h-11 max-lg:flex-1"
-          onClick={() => set.run({ input: { step: step - 1 } })}
-        >
-          Back
-        </Button>
-      ) : null}
-      <span className="flex-1 max-lg:hidden" />
-      {next[step] ?? next[0]}
+    <div className="flex justify-end border-t px-6 py-3 max-sm:px-4 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      {button()}
     </div>
   );
 }
