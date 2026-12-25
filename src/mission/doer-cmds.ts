@@ -248,7 +248,7 @@ export const secondTree = operation({
 export const treeWhose = operation({
   label: "doer.treeWhose",
   depends: { treeUsers, treeKey },
-  run: async (d, { input: { on, m, dir, br, w, doer } }: Operation.Ctx<{ on: Site; m: Mission; dir: string; br: string; w: { id: string; metadata: Record<string, unknown> } | undefined; doer: PortAgent }>): Promise<string> => {
+  run: async (d, { input: { on, m, dir, br, w, doer } }: Operation.Ctx<{ on: Site; m: Mission; dir: string; br: string; w: { id: string; metadata: Record<string, unknown> } | undefined; doer: Pick<PortAgent, "id" | "workspaceId"> }>): Promise<string> => {
     if (dir === m.dir || dir === m.wt) return "(it is the mission's own worktree)";
     if (w === undefined || d.treeKey.run({ input: w }) !== `${m.p}/${m.s} on ${br}`) return `(no workspace of ${treeOf(br).who} of the mission holds it)`;
     if (doer.workspaceId !== w.id) return "(the doer did not work in its workspace)";
@@ -285,7 +285,7 @@ export const treeKeep = operation({
 export const treeEnd = operation({
   label: "doer.treeEnd",
   depends: { host: host.required, text, lfile, readLedger, doerTrees, treeWhose, treeKeep, ownCommits, append, actor },
-  run: async (d, { input: { on, m, doer }, clock }: Operation.Ctx<{ on: Site; m: Mission; doer: PortAgent }>): Promise<void> => {
+  run: async (d, { input: { on, m, doer }, clock }: Operation.Ctx<{ on: Site; m: Mission; doer: Pick<PortAgent, "id" | "workspaceId"> }>): Promise<void> => {
     const h = d.host.get(), f = d.lfile.run({ input: m }), hit = [...d.doerTrees.run({ input: d.readLedger.run({ input: f }) })].find(([, x]) => x.id === doer.id);
     if (hit === undefined) return;
     const [dir, { br }] = hit, gone = (): void => d.append.run({ input: { file: f, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `doer worktree gone: ${dir}` } } });
@@ -764,6 +764,16 @@ export const doerStop = operation({
     if (await d.placeEnd.run({ input: { m, hand, on: site, id, at: far?.serverId ?? "", A, relist: async () => (A = await list()), P } })) return;
     const now = book.look(), cut = typeof now === "string" ? [] : now.filter((p) => p.how === "adopt" && p.agentId.startsWith(id) && A.some((a) => a.id === p.agentId));
     if (cut[0] !== undefined && !(hand === "doer" ? live : readers).some((a) => a.id.startsWith(id))) throw new Die(cutAdopt(key, cut[0].agentId.slice(0, 7), hand));
+    // a reviewer that another hand archived: its place and its worktree are all that is left of it
+    const left = hand === "doer" || typeof now === "string" ? [] : now.filter((p) => p.agentId.startsWith(id) && p.serverId === (far?.serverId ?? "") && !A.some((a) => a.id === p.agentId));
+    if (left[0] !== undefined && left.length === 1) {
+      const p = left[0];
+      d.decided.run({ input: { m, said: `reviewer ${p.agentId} stop: ${why}` } });
+      d.placeBack.run({ input: { m, hand, p, came: true } });
+      h.say(`the place of reviewer ${p.agentId} of ${key} is free: Paseo lists it no more`);
+      if (p.dir !== "") await site().then((s) => d.treeEnd.run({ input: { ...s, doer: { id: p.agentId, workspaceId: p.workspaceId } } })).catch((e: unknown) => { h.say(`reviewer worktree kept: ${p.dir} on ${p.branch} (${e instanceof Error ? e.message : String(e)})`); });
+      return;
+    }
     const { x: doer } = d.pickHand.run({ input: { A, m, id } });
     if (!far && P.localAgent && !await P.localAgent(doer.id)) throw new Die(`manage a remote ${hand} on its own host`);
     if (P.cancelAgent === undefined) throw new Die("this link to Paseo cannot end a doer's turn");
