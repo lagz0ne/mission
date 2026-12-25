@@ -129,7 +129,7 @@ own; the human picks; then plan the build.
 
 - b-docs (5720011): README section "Mission's own daemon"; test/readme.test.ts ties it to the seam.
 - **The human, 2026-12-14 (ask-parity): "carry over all, relay included".** b-parity (418a2d7): each `mission daemon
-  start` carries the paseoHome word's config.json whole but OWN (cmds/daemon.ts), checked by the pinned server's
+  start` carries the paseoHome word's config.json whole but OWN (cmds/daemon.ts) and, since 12-25, the accounts (mediator-2.md "Accounts in the daemon's config"), checked by the pinned server's
   loadConfig first, plus plugin-settings. `bun scripts/parity.ts`: ON PAR (config and providers). Not covered:
   plugins loaded, Paseo's tools in a live agent, the relay connected: a trial mission proves those.
 - b-hosts-app part 1 (ef1df3a, mission/app): addHost only ssh, pairing link, unix/pipe. Part 2 (hosts.client) to come.
