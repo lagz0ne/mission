@@ -59,6 +59,72 @@ test("a linked chat uses the reach of its own host when the local daemon is up",
   expect(chat()?.textContent).not.toContain("No messages yet");
 });
 
+test("a linked chat keeps its lines while its server is away, says so at the newest end, and goes on by itself", async () => {
+  const line = (seqStart: number, text: string) => ({
+    ...{ seqStart, timestamp: "2026-12-25T00:00:00Z" },
+    item: { type: "assistant_message", text },
+  });
+  const lines = { "far-pair": [line(1, "Before the drop.")] };
+  const { element, farOut, dropRoute, timelineFails, close } = await openMission(
+    "/m/mission/pair",
+    {
+      missions: [mission("pair", [])],
+      farLeads: { pair: "idle" },
+      timelines: lines,
+      store: memoryStore(),
+      fill: true,
+    },
+  );
+  onTestFinished(close);
+
+  const chat = () => element.querySelector("[data-chat-agent='far-pair'] [data-chat-column]");
+  const text = () => chat()?.textContent ?? "";
+  await expect.poll(text).toContain("Before the drop.");
+  expect(chat()?.querySelector("[data-far-out]")).toBeNull();
+
+  timelineFails.add("far-pair");
+  farOut();
+  dropRoute("far-pair");
+  const out = () => chat()?.querySelector("[data-far-out]");
+  await expect
+    .poll(() => out()?.textContent)
+    .toBe("far does not answer. New messages show when it is back.");
+  expect(text()).toContain("Before the drop.");
+  expect(text()).not.toContain("Error:");
+  // under the newest line, where the human looks
+  const newest = [...(chat()?.querySelectorAll("[data-item]") ?? [])].at(-1);
+  expect(newest?.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    out()?.getBoundingClientRect().top ?? 0,
+  );
+
+  lines["far-pair"].push(line(2, "Written while it was away."));
+  timelineFails.delete("far-pair");
+  await expect.poll(text, { timeout: 8_000 }).toContain("Written while it was away.");
+  await expect.poll(out).toBeFalsy();
+  for (const each of ["Before the drop.", "Written while it was away."]) {
+    expect(text().split(each).length).toBe(2);
+  }
+});
+
+test("a linked chat whose first read takes over a second says which server it waits for", async () => {
+  const { element, close } = await openMission("/m/mission/pair", {
+    missions: [mission("pair", [])],
+    farLeads: { pair: "idle" },
+    timelines: { "far-pair": [] },
+    timelineLate: 4_000,
+    store: memoryStore(),
+    fill: true,
+  });
+  onTestFinished(close);
+
+  const waiting = () => element.querySelector("[data-far-waiting]");
+  await expect.poll(() => waiting()?.textContent).toBe("Waiting for far…");
+  const seen = () => Number(getComputedStyle(waiting() ?? element).opacity);
+  expect(seen()).toBeLessThan(1);
+  await expect.poll(seen, { timeout: 3_000 }).toBe(1);
+  await expect.poll(waiting, { timeout: 8_000 }).toBeNull();
+});
+
 test("a lost browser link overrides stale daemon reach on a failed chat", async () => {
   const { element, server, close } = await openMission("/m/mission/pair", {
     missions: [mission("pair", [])],
