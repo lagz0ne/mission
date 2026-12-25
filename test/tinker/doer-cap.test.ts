@@ -266,3 +266,32 @@ test("one limit and one list of places: local and remote doers count together up
   const trees = new Map(all.slice(1, 5).map((a, i) => [`/d${i + 2}`, { br: `b-d${i + 2}`, id: a.id }]));
   expect(all.slice(0, 5).map((gone) => siblingSlot(all.slice(0, 5).filter((a) => a !== gone), trees, "b"))).toEqual([1, 2, 3, 4, 5]);
 });
+
+test("an adopted doer comes after the doers of its time, also when it was made before them: in both cores its place is the one of its adoption", async () => {
+  const cfg = loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
+  const ctx = (agentId: string): Ctx => ({ cfg, cwd: proj, agentId, taskActor: "", now: () => 0, w: () => {}, e: () => {}, check: async () => ({ rc: 0, out: "" }), paseo: async () => { throw new Error("no Paseo here"); } });
+  const m = { p: "proj", s: "one", dir: proj, hd: proj };
+  const tag = (since?: string) => ({ metadata: { mission: { key: "proj/one", role: "doer", ...(since ? { since } : {}) } } });
+  handoff("Doer: doer-one1 (2026-12-22); second: doer-one2 (2026-12-22) the app leg; third: doer-one3 (2026-12-22) CLI; fourth: doer-adopted (2026-12-22) tests");
+  agent("doer-adopted", doer, "2026-12-01T00:00:00Z", tag("2026-12-22T09:00:00.000Z"));
+  try {
+    for (const id of ["doer-one1", "doer-adopted"]) {
+      expect(() => scope(ctx(id), m)).not.toThrow();
+      expect((await mission(["note", "proj/one", "build", "found: a"], id)).stderr).toBe("");
+    }
+    // with no time of adoption, or one that is none, its birth counts
+    for (const since of [undefined, "soon"]) {
+      agent("doer-adopted", doer, "2026-12-01T00:00:00Z", tag(since));
+      expect(() => scope(ctx("doer-one1"), m)).toThrow("needs a reason on the page's Doer line");
+      expect((await mission(["note", "proj/one", "build", "found: a"], "doer-one1")).stderr).toContain("needs a reason on the page's Doer line");
+    }
+  } finally { rmSync(join(lph, "agents", "w", "doer-adopted.json"), { force: true }); }
+});
+
+test("the words for an adopted doer: its reason, its day on the line, and a refusal that names adopt", () => {
+  const a = { id: "aaaaaaa1", createdAt: "2026-12-20" }, b = { id: "bbbbbbb2", createdAt: "2026-12-01", metadata: { mission: { since: "2026-12-22T01:00:00.000Z" } } };
+  const record = { kind: "step", stream: "-", text: "decided: doer bbbbbbb2 adopt: mode auto; second: build UI: ship: ready now" };
+  for (const r of [record, { ...record, slotReason: "build UI" }]) expect(survivorLine([a, b], "2026-12-23", "", [r])).toBe("Put on the page: Doer: aaaaaaa1 (2026-12-20); second: bbbbbbb2 (2026-12-22) build UI");
+  expect(startRefusal("p/m", [a, b], {}, [], "ccccccc")).toBe('p/m has two doers: adopt a third with --third "<why>"');
+  expect(stopLine([a, b], [{ id: b.id, created: "2026-12-22T01:00:00.000Z" }], "2026-12-23", "", [])).toContain("Put on the page");
+});

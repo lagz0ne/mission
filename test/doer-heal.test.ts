@@ -145,6 +145,17 @@ test("a fifth doer recovers when the page names all five, and not when it leaves
   expect(w.events).toHaveLength(1);
 });
 
+test("a doer recovers beside one that was adopted after it, though that one was made before it", async () => {
+  const w = world(), other = "11111111-dddd-4ddd-8ddd-dddddddddddd";
+  w.home.push({ ...structuredClone(w.a), id: other, createdAt: new Date(now - 900_000).toISOString(), status: "closed", workspaceId: "w1", metadata: { mission: { key: "p/m", role: "doer", workspace: "w1", by: boss, since: new Date(now + 1000).toISOString() } } });
+  w.page("Doer: " + other + "; second: " + id + " tests");
+  await w.keeper().look();
+  expect(w.events).toEqual([]);
+  w.page("Doer: " + id + "; second: " + other + " tests");
+  await w.keeper().look();
+  expect(w.events).toHaveLength(1);
+});
+
 test("a second doer retains its own tree and same-harness settings, without falling back to the lead workspace", async () => {
   const w = world(), first = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
   w.home.push({ ...structuredClone(w.a), id: first, createdAt: new Date(now - 120000).toISOString(), status: "closed" });

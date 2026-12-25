@@ -6,6 +6,8 @@ import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.t
 import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, sl, sortBy } from "./jq.ts";
 import { notLanded, notLandedLine } from "./landed.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
+import { crewSays } from "../../shared/crew-see.ts";
+import { launchStore } from "./launch-store.ts";
 import { appendLines } from "./append.ts";
 import { flock } from "./lock.ts";
 import { memoryText } from "./memory.ts";
@@ -241,6 +243,8 @@ const WORD = /(?<![\p{L}\p{N}_])(by|from) the (human|person)(,|:|(?=\n?$)| [0-9(
 /** A done leg that is the human's word: an ask leg, or a text that says the human decided. */
 const word = (g: Leg): boolean => /^ask([-.]|$)/.test(g.leg) || WORD.test(txt(g.text));
 
+/** What status and road say of a mission's agents: its doers beyond the first, and those that hold no place (shared/crew-see.ts). */
+export const crewOut = (c: Ctx, m: { p: string; s: string }): string[] => crewSays(launchStore, c.cfg.ledgerDir, m, c.now());
 /** The road as text: the legs from the start to Done when, and the open streams on each leg.
  *  Without all, only the 3 last done legs show (and done legs with open streams). */
 export function roadLines(c: Ctx, m: Mission, all = false): string[] {
@@ -269,6 +273,7 @@ export function roadLines(c: Ctx, m: Mission, all = false): string[] {
     `${rep("█", d)}${rep("░", n - d)}  ${d} of ${n} legs done · ${pv} proven by a run` + (hw > 0 ? ` · ${hw} your word` : "")
       + (cur !== "" ? ` · now: ${R.filter((l) => l.state === "now").map((l) => l.leg).join(", ")}` : "")
       + (asks.length > 0 ? ` · waits on you: ${asks.join(", ")}` : ""),
+    ...crewOut(c, m),
     "",
   ];
   if (hide.length > 0) out.push(`  ✔  … ${hide.length} more done legs (mission road ${ps} --all)`);

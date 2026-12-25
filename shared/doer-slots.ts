@@ -7,17 +7,27 @@ export type Ordinal = (typeof ORDINALS)[number];
 /** The words for a count of live doers. */
 const COUNTS = ["no", "one", "two", "three", "four"];
 /** What the tools say of each place's field. */
-export const PLACES = ORDINALS.map((label, i) => ({ label, says: `start: a ${label} doer while ${COUNTS[i + 1]} ${i === 0 ? "runs" : "run"}, and why` }));
+export const PLACES = ORDINALS.map((label, i) => ({ label, says: `start, adopt: a ${label} doer while ${COUNTS[i + 1]} ${i === 0 ? "runs" : "run"}, and why` }));
 /** The start flag of each place, and how the usage line shows them. */
 export const PLACE_FLAGS: readonly string[] = ORDINALS.map((o) => `--${o}`);
 export const PLACE_USE = `[${PLACE_FLAGS.map((x) => `${x} "<why>"`).join(" | ")}]`;
+/** The usage of the two commands for an agent that works without a place (shared/crew-see.ts). */
+export const ADOPT_USE = `mission doer adopt <project>/<slug> "<why>" --id <id> ${PLACE_USE} | mission doer close <project>/<slug> "<why>" --id <id>`;
+/** What the ledger says of the model a doer runs on. */
+export const modelSays = (a: { provider?: string; model?: string | null; thinking?: string | null; mode?: string | null }): string =>
+  `model ${a.provider ?? "?"}${a.model ? "/" + a.model : ""}, effort ${a.thinking ?? "?"}, mode ${a.mode ?? "?"}`;
 const ANY = ORDINALS.join("|");
 const SPLIT = new RegExp("(?:[;,]\\s*|\\s+)(?=(?:" + ANY + "):)", "i");
 const LABEL = new RegExp("(?:^|[;,]|\\s)\\s*(?:" + ANY + "):", "i");
 const MARKS = new RegExp("(?:^Doer|\\b(?:" + ANY + ")):", "gi");
 const SAVED = new RegExp("; (?:" + ANY + "): (.+?): ");
 
-type Agent = { id: string; createdAt: string };
+/** An agent's birth: when, and the tag it got. */
+export interface Born { createdAt: string; metadata?: Record<string, unknown> }
+export const bornAs = (a: Pick<Born, "metadata">): Record<string, unknown> => { const t = a.metadata?.mission; return t !== null && typeof t === "object" ? t as Record<string, unknown> : {}; };
+/** When an agent became a doer: its birth, or its adoption (the tag's since). The places are in this order. */
+export const doerSince = (a: Born): string => { const s = bornAs(a).since; return typeof s === "string" && Number.isFinite(Date.parse(s)) ? s : a.createdAt; };
+type Agent = Born & { id: string };
 type Entry = { id: string; created: string };
 export function uniqueDoers<T extends { id: string }>(agents: readonly T[]): T[] {
   return [...new Map(agents.map(a => [a.id, a])).values()];
@@ -81,20 +91,21 @@ export function asked(f: Readonly<Record<string, string | undefined>>): { label:
   return label === undefined ? undefined : { label, why: f[label] ?? "" };
 }
 
-/** "" when a start may go, else the line that refuses it. f: the reasons given, by place; prior: the reasons of the live extra doers. */
-export function startRefusal(key: string, live: readonly Agent[], f: Readonly<Record<string, string | undefined>> = {}, prior: readonly string[] = []): string {
-  const n = live.length, given = ORDINALS.filter(o => f[o] !== undefined), one = given[0], next = ORDINALS[n - 1];
-  if (n >= MAX_DOERS) return `${key} has ${n} doers (${live.map(a => a.id.slice(0, 7)).join(", ")}): at most ${MAX_DOERS}. Stop one first: mission doer stop ${key} --id <id>`;
+/** "" when a start may go, else the line that refuses it. f: the reasons given, by place; prior: the reasons of the live extra
+ *  doers. adopt: the agent to adopt, for the words of that command. */
+export function startRefusal(key: string, live: readonly Agent[], f: Readonly<Record<string, string | undefined>> = {}, prior: readonly string[] = [], adopt = ""): string {
+  const n = live.length, given = ORDINALS.filter(o => f[o] !== undefined), one = given[0], next = ORDINALS[n - 1], go = adopt === "" ? "start" : "adopt", cmd = `mission doer ${go} ${key} ${adopt === "" ? '"<brief>"' : `"<why>" --id ${adopt}`}`;
+  if (n >= MAX_DOERS) return `${key} has ${n} doers (${live.map(a => a.id.slice(0, 7)).join(", ")}): at most ${MAX_DOERS}. ${adopt === "" ? "" : `${adopt} is not adopted. `}Stop one first: mission doer stop ${key} --id <id>`;
   if (given.length > 1) return `give only one of ${given.map(o => "--" + o).join(" and ")}`;
-  if (one === "second" && n === 0) return `${key} has no doer: start the first without --second`;
+  if (one === "second" && n === 0) return `${key} has no doer: ${go} the first without --second`;
   const wants = one === undefined ? n : ORDINALS.indexOf(one) + 1;
   if (wants > n) return `${key} needs ${COUNTS[wants]} active doers before --${one}`;
   if (next === undefined) return "";
   if (one !== next) return n === 1
-    ? `${key} has a doer (${live[0]!.id.slice(0, 7)}): stop it first: mission doer stop ${key}, or start a second with --second "<why>"`
-    : `${key} has ${COUNTS[n]} doers: start a ${next} with --${next} "<why>"`;
+    ? `${key} has a doer (${live[0]!.id.slice(0, 7)}): stop it first: mission doer stop ${key}, or ${go} a second with --second "<why>"`
+    : `${key} has ${COUNTS[n]} doers: ${go} a ${next} with --${next} "<why>"`;
   const why = f[next] ?? "";
-  if (!reason(why)) return `give the reason of the ${next}: mission doer start ${key} "<brief>" --${next} "<why>"`;
+  if (!reason(why)) return `give the reason of the ${next}: ${cmd} --${next} "<why>"`;
   return prior.some(p => p !== "" && normalized(p) === normalized(why)) ? `give a distinct reason for the ${next} doer` : "";
 }
 
@@ -114,7 +125,7 @@ export function doerLine(live: readonly Agent[], id: string, day: string, why: s
 export function priorReason(a: Agent | undefined, page: string, ledger: readonly Record<string, unknown>[]) {
   if (!a) return "";
   const onPage = slots(page).find(x => x.id && a.id.startsWith(x.id) && reason(x.reason));
-  const previous = ledger.findLast(l => l.kind === "step" && l.stream === "-" && typeof l.text === "string" && l.text.startsWith(`decided: doer ${a.id} start:`));
+  const previous = ledger.findLast(l => l.kind === "step" && l.stream === "-" && typeof l.text === "string" && ["start", "adopt"].some((v) => String(l.text).startsWith(`decided: doer ${a.id} ${v}:`)));
   const saved = typeof previous?.slotReason === "string" ? previous.slotReason : SAVED.exec(String(previous?.text ?? ""))?.[1];
   return onPage?.reason ?? saved ?? "";
 }
@@ -127,7 +138,7 @@ export function priorReasons(live: readonly Agent[], page: string, ledger: reado
 export function survivorLine(live: readonly Agent[], day: string, page: string, ledger: readonly Record<string, unknown>[]) {
   // a doer past the limit has no place on the line
   const prior = live.slice(0, MAX_DOERS).map((a, i) => {
-    const date = new Date(Date.parse(a.createdAt) || Date.parse(day)).toISOString().slice(0, 10);
+    const date = new Date(Date.parse(doerSince(a)) || Date.parse(day)).toISOString().slice(0, 10);
     const why = priorReason(a, page, ledger);
     return `${labelAt(i)}${a.id} (${date})${why ? " " + why : i ? " <why>" : ""}`;
   });
@@ -184,7 +195,7 @@ export function managementRefusal(remote: Entry[], sub: string, id = "") {
 
 
 export function stopLine(live: readonly Agent[], remote: Entry[], day: string, page: string, ledger: readonly Record<string, unknown>[]) {
-  if (remote.some(r => !live.some(a => a.id === r.id && Date.parse(a.createdAt) === Date.parse(r.created)))) {
+  if (remote.some(r => !live.some(a => a.id === r.id && Date.parse(doerSince(a)) === Date.parse(r.created)))) {
     return "Remote roster unavailable. Verify all remaining doers before replacing the Doer line.";
   }
   return survivorLine(live, day, page, ledger);

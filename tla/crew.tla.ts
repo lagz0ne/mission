@@ -1,6 +1,7 @@
 // The places of a mission's doers (shared/crew.ts): a start writes its place before the daemon is asked, and a next start goes
 // on with it. A start may be cut at any step, its request may come late or never, and the daemon may refuse it.
-// Bounds: 2 places and 3 creations in all; the file is lost once.
+// An agent that works without a place (the stray) can be adopted, and that may be cut between its place and its tag.
+// Bounds: 2 places, 3 creations and 1 stray in all; the file is lost once.
 // Leaves out: the count of places after the file was lost (every doer there is goes on), worktrees, the move of a lead to another host, a doer of an older command (it only adds a place, while there is room), and a daemon that forgets a key it was given.
 import { type CrewBook, type Listed, looked, mend, openPlace, type Place, placeOf, type Places, placeSays, take, type Word } from "../shared/crew.ts";
 
@@ -20,9 +21,14 @@ let refused: string[] = [];
 let live: string[] = [];
 let back: string[] = [];
 let lost = false;
+/** The agent that works without a place. works: no place was given to it; tagged: it has the tag of a doer; gone: it was stopped or closed. */
+let stray: "works" | "tagged" | "gone" = "works";
+const STRAY = "agent-stray";
 
 const idOf = (key: string): string => "agent-" + key;
-const has = (): Listed[] => live.map((k) => ({ id: idOf(k), workspaceId: null, createdAt: "", metadata: { mission: { place: true } } }));
+const row = (id: string): Listed => ({ id, workspaceId: null, createdAt: "", metadata: { mission: { place: true } } });
+/** The doers the daemon lists, by their tags. */
+const has = (): Listed[] => [...live.map((k) => row(idOf(k))), ...(stray === "tagged" ? [row(STRAY)] : [])];
 const word = (p: Place): Word => (made.includes(p.request) ? "over" : refused.includes(p.request) ? "none" : "unknown");
 const fresh = (): string => { given += 1; return "k" + given; };
 const place = (key: string): Place => ({ request: key, agentId: idOf(key), state: "taken", serverId: "", workspaceId: "", dir: "", branch: "", reason: "", how: "start", by: "", at: "" });
@@ -31,7 +37,7 @@ const book = { look: () => file ?? "gone", save: (all: Places) => { file = all; 
 
 /** The file is gone. A request on its way is then known to nobody. */
 export const lose = (): void => {
-  if (lost || file === null || runs !== "" || live.length === 0) return;
+  if (lost || file === null || runs !== "" || has().length === 0) return;
   lost = true;
   file = null;
   back = [...back, ...sent.filter((k) => !made.includes(k) && !refused.includes(k))];
@@ -53,9 +59,25 @@ export const start = (): void => {
   file = all;
   runs = open?.request ?? "";
 };
+/** An adopt takes the lock, looks at the places as a start does, and writes the stray's place. An unfinished start goes first. */
+export const adopt = (): void => {
+  if (runs !== "" || stray !== "works" || file === null) return;
+  const all = looked(file, "", has(), word, () => "").all, next = take(all, { ...place(""), agentId: STRAY, state: "live", how: "adopt" }, MOST);
+  if (openPlace(all) !== undefined || next === all) return;
+  file = next;
+  runs = STRAY;
+};
+/** Then the stray gets its tag, and the adopt ends. */
+export const tag = (): void => { if (runs === STRAY) { stray = "tagged"; runs = ""; } };
+/** The adopted one is stopped, or the stray is closed. */
+export const strayEnds = (): void => {
+  if (runs !== "" || file === null || stray === "gone") return;
+  stray = "gone";
+  file = file.filter((p) => p.agentId !== STRAY);
+};
 /** It writes that it asks, then asks. */
 export const ask = (): void => {
-  if (runs === "" || file === null) return;
+  if (runs === STRAY || runs === "" || file === null) return;
   file = file.map((p) => (p.request === runs ? { ...p, state: "starting" as const } : p));
   if (!sent.includes(runs)) sent = [...sent, runs];
 };
@@ -90,12 +112,13 @@ export const giveBack = (): void => {
   file = (file ?? []).filter((x) => x.request !== p.request);
 };
 
+const strayWrites = (): boolean => placeSays(file ?? "gone", STRAY, KEY) === "";
 const writes = (key: string): boolean => placeSays(file ?? "gone", idOf(key), KEY) === "";
 
 /** Rule: no more agents than places may write, while the file was never lost. */
-export const neverMoreThanPlaces = (): boolean => lost || (file ?? []).length <= MOST && live.filter(writes).length <= MOST;
-/** Rule: an agent that lives has its place, unless the lead gave that place back: none was started beside another start's. */
-export const eachHasItsPlace = (): boolean => file === null || live.every((k) => back.includes(k) || placeOf(file ?? [], idOf(k)) !== undefined);
+export const neverMoreThanPlaces = (): boolean => lost || (file ?? []).length <= MOST && live.filter(writes).length + (stray === "tagged" && strayWrites() ? 1 : 0) <= MOST;
+/** Rule: an agent that lives has its place, unless the lead gave that place back: none was started beside another start's. An adopted one too. */
+export const eachHasItsPlace = (): boolean => file === null || live.every((k) => back.includes(k) || placeOf(file ?? [], idOf(k)) !== undefined) && (stray !== "tagged" || placeOf(file, STRAY) !== undefined);
 /** Rule: a request on its way has its place, so no other start takes it, unless the lead gave it back. */
 export const noneOnItsWayForgotten = (): boolean => file === null || sent.every((k) => made.includes(k) || refused.includes(k) || back.includes(k) || placeOf(file ?? [], idOf(k)) !== undefined);
 /** Rule: an agent with no place writes nothing, but while the file is lost: then the doers go on. */

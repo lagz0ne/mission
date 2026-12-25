@@ -42,8 +42,11 @@ test("doctor: each live doer who.ts would not know, with its place on the Doer: 
     // Paseo has it, but no record of it is in the home who.ts reads: a Doer: line cannot help, and the cap does not count it
     doer("doer-0009-iiii", "four", "lead-0001-aaaa", "proj", "2026-12-20T00:00:00Z"),
     doer("doer-0010-jjjj", "four"),
+    // proj/five: the older one was adopted after the newer one came, so it is the second
+    { ...doer("doer-0011-kkkk", "five", undefined, "proj", "2026-12-01T00:00:00Z"), metadata: { mission: { since: "2026-12-23T00:00:00.000Z" } } },
+    doer("doer-0012-llll", "five"),
   ];
-  const known = { "doer-0001-aaaa": "unknown", "doer-0002-bbbb": "known", "doer-0003-cccc": "unknown", "doer-0004-dddd": "unknown", "doer-0005-eeee": "unknown", "doer-0006-ffff": "unknown", "doer-0007-gggg": "known", "doer-0009-iiii": "no record", "doer-0010-jjjj": "unknown" } as const;
+  const known = { "doer-0001-aaaa": "unknown", "doer-0002-bbbb": "known", "doer-0003-cccc": "unknown", "doer-0004-dddd": "unknown", "doer-0005-eeee": "unknown", "doer-0006-ffff": "unknown", "doer-0007-gggg": "known", "doer-0009-iiii": "no record", "doer-0010-jjjj": "unknown", "doer-0011-kkkk": "unknown", "doer-0012-llll": "unknown" } as const;
   const row = (key: string, id: string, why: string, use: string) => ({ level: "warn", key, what: `doer ${id.slice(0, 7)} would read only: no tag, no Doer: line, and ${why}`, use });
   const want = [
     row("proj/one", "doer-0001-aaaa", "no parent", "write the Doer: line in docs/handoff/one.md: \"Doer: doer-0007-gggg (<date>); second: doer-0001-aaaa (<date>) <why>\""),
@@ -53,6 +56,8 @@ test("doctor: each live doer who.ts would not know, with its place on the Doer: 
     row("proj/three", "doer-0004-dddd", "its parent lead-00 is not the tagged lead of proj/three", "start the Doer: line in docs/handoff/three.md with \"Doer: doer-0004-dddd (<date>)\""),
     { level: "warn", key: "proj/four", what: "doer doer-00 would read only: who.ts finds no record of it in the Paseo homes here", use: "check paseoHome in the mission config" },
     row("proj/four", "doer-0010-jjjj", "no parent", "start the Doer: line in docs/handoff/four.md with \"Doer: doer-0010-jjjj (<date>)\""),
+    row("proj/five", "doer-0011-kkkk", "no parent", "write the Doer: line in docs/handoff/five.md: \"Doer: doer-0012-llll (<date>); second: doer-0011-kkkk (<date>) <why>\""),
+    row("proj/five", "doer-0012-llll", "no parent", "start the Doer: line in docs/handoff/five.md with \"Doer: doer-0012-llll (<date>)\""),
   ];
   expect(coreDoerRows({ agents, known })).toEqual(want);
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;

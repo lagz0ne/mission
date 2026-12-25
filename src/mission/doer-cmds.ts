@@ -1,5 +1,5 @@
 import { pageText } from "./doer-cap.ts";
-import { asked, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, stopLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
+import { ADOPT_USE, asked, doerSince, modelSays, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, stopLine, siblingSlot, startRefusal } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); up to MAX_DOERS, each further one with its flag (--second to --fifth). stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
@@ -8,7 +8,8 @@ import { asked, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, OR
 // A mission whose lead runs on another host (doer-far; docs/research/mediator-2/far-doer.md): its doer starts there, in the
 // mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); the second to the
 // fifth in worktrees of their own there (site.ts). Each start holds a place on disk first (shared/crew.ts). The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
-import { base, type CrewBook, crewBook, holders, leadsIn, mend, type Place, placeOf as holds, PLACED, settle, take, wordOf } from "../../shared/crew.ts";
+import { bornElsewhere, cutAdopt, judged, type Held, seenBook } from "../../shared/crew-see.ts";
+import { base, type CrewBook, crewBook, doersIn, holders, leadsIn, mend, PARENT, type Place, placeOf as holds, PLACED, settle, take, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
@@ -32,8 +33,8 @@ import { text } from "./text.ts";
 import type { Line, PaseoPort, PortAgent } from "./types.ts";
 import { gate, levelSays, ownerOf, whoIs } from "./who.ts";
 
-export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | " + STATUS_USE + " | " + MOVES_USE + " | " + CAPABILITIES_USE;
-const FLAGS: Readonly<Record<string, readonly string[]>> = { start: ["--model", "--effort", "--mode", ...PLACE_FLAGS, "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"] };
+export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | " + ADOPT_USE + " | " + STATUS_USE + " | " + MOVES_USE + " | " + CAPABILITIES_USE;
+const FLAGS: Readonly<Record<string, readonly string[]>> = { start: ["--model", "--effort", "--mode", ...PLACE_FLAGS, "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"], adopt: ["--id", ...PLACE_FLAGS], close: ["--id"] };
 interface DoerArgs { sub: string; key: string; text: string; more: string; f: Record<string, string> }
 type Ask = { id: string; provider?: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean };
 
@@ -65,10 +66,7 @@ export const doerArgs = operation({
  *  archived agent); a doer at rest is there too (Paseo says closed when its turn ended; doer stop archives). */
 export const liveDoers = operation({
   label: "doer.live",
-  depends: { text },
-  run: (d, { input: { A, m } }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string } }>): PortAgent[] =>
-    uniqueDoers(A.filter((a) => a.labels?.role === "doer" && a.labels?.project === m.p && a.labels?.mission === m.s && (d.text.get(d.text.get(a.metadata, "mission"), "key") ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}`))
-    .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)),
+  run: (_, { input: { A, m } }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string } }>): PortAgent[] => doersIn(A, `${m.p}/${m.s}`),
 });
 
 /** The doer a stop or a set is for: the one named by --id (a start of its id), or the only one. */
@@ -335,10 +333,10 @@ export const farMission = operation({
 export const doerCame = operation({
   label: "doer.came",
   depends: { host: host.required, text, lfile, readLedger, append, actor, decided },
-  run: (d, { input: { m, id, dir, br, extra, label, what, why, again }, clock }: Operation.Ctx<{ m: Mission; again: boolean; id: string; dir: string; br: string; extra: string; label: string; what: string; why: string }>): void => {
+  run: (d, { input: { m, id, dir, br, extra, label, what, why, again, verb = "start" }, clock }: Operation.Ctx<{ m: Mission; again: boolean; verb?: "start" | "adopt"; id: string; dir: string; br: string; extra: string; label: string; what: string; why: string }>): void => {
     const f = d.lfile.run({ input: m }), had = d.readLedger.run({ input: f }), says = (x: string): boolean => again && had.some((l) => typeof l.text === "string" && l.text.startsWith(x)), tree = `doer worktree: ${dir} on ${br} for ${id}`;
     if (dir !== "" && !says(tree)) d.append.run({ input: { file: f, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: tree } } });
-    if (!says(`decided: doer ${id} start: `)) d.decided.run({ input: { m, slotReason: extra, said: `doer ${id} start: ${what}${extra ? `; ${label}: ${extra}` : ""}: ${why}` } });
+    if (!says(`decided: doer ${id} ${verb}: `)) d.decided.run({ input: { m, slotReason: extra, said: `doer ${id} ${verb}: ${what}${extra ? `; ${label}: ${extra}` : ""}: ${why}` } });
   },
 });
 
@@ -364,19 +362,14 @@ export const placeBack = operation({
   },
 });
 
-/** doer start: a doer for the mission; a second only with --second "<why>". On a far mission: on that host, labelled as a
- *  child of the far lead (the far shim's childOf), on the far lead's provider; the first in the lead's workspace, each other
- *  one in a worktree of its own there. */
-export const doerStart = operation({
-  label: "doer.start",
-  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, liveDoers, startSays, ws, meta, secondTree, pageText, readLedger, doerTrees, lfile, lock, farGone, farPlace, farMission, hostNote, first, crewOf, doerCame, treeNamed, placeBack, siteHere, siteOn, modelOuts, wsFind },
-  run: async (d, { input: { m, brief, f, why, firstMode, far, port }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; firstMode: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
-    const key = `${m.p}/${m.s}`, h = d.host.get(), day = (ms: number): string => d.text.iso(ms).slice(0, 10), now = clock.currentTimeMillis();
-    if (brief.trim() === "") d.startSays.run({ input: { key, brief, live: [] } });
-    // one start of a mission at a time (the lock of mission start): the doer count is read and the doer made under it
-    const free = await d.lock.run({ input: m });
-    let on: Site | undefined;
-    try {
+/** What a start or an adopt of a doer finds, under the mission's lock: the live doers, the places set right by what their daemon
+ *  lists, and the doers that came though the start that made them did not say so (the ledger names them now). It refuses while
+ *  the places are not known, and while the human's first doer is on its way. verb: what the caller does. */
+export const placesNow = operation({
+  label: "doer.placesNow",
+  depends: { cfg, host: host.required, paseo: paseo.required, text, liveDoers, pageText, readLedger, doerTrees, lfile, farGone, hostNote, first, crewOf, doerCame, treeNamed },
+  run: async (d, { input: { m, far, port, why, verb } }: Operation.Ctx<{ m: Mission; far: Far | null; port?: PaseoPort; why: string; verb: "start" | "adopt" }>) => {
+    const key = `${m.p}/${m.s}`, h = d.host.get(), again = `Run the same ${verb} again`;
     // the first doer the human asked for with the mission is the controller's to start, never a second launcher's
     const held = d.first.run({ input: m }).hold(await h.controllerVersion?.());
     if (held !== "") throw new Die(held);
@@ -407,17 +400,192 @@ export const doerStart = operation({
     const book = d.crewOf.run({ input: m }), at = far?.serverId ?? "";
     const leads = far ? [far.lead] : leadsIn(A, key);
     const theirs = (): PortAgent[] => holders(A, listed(), key, pageIds(page)), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }), leads);
-    if (lost !== "") throw new Die(`${lost}. Nothing was started. Look first: mission status ${key}. Then run the same start again`);
-    const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of doer ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. Run the same start again`); }), async () => { A = await list(); return theirs(); }, leads);
-    if (left.busy) throw new Die(`doer ${left.open?.agentId.slice(0, 7)} of ${key} is starting now. Run the same start again in a minute: it makes no second one`);
+    if (lost !== "") throw new Die(`${lost}. Nothing was ${verb}ed. Look first: mission status ${key}. Then run the same ${verb} again`);
+    const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of doer ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. ${again}`); }), async () => { A = await list(); return theirs(); }, leads);
+    if (left.busy) throw new Die(`doer ${left.open?.agentId.slice(0, 7)} of ${key} is starting now. ${again} in a minute${verb === "start" ? ": it makes no second one" : ""}`);
     for (const p of left.gone) d.treeNamed.run({ input: { m, p, came: false } });
     if (left.gone.length > 0) lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
-    const all = listed(), place = asked(f), extra = place?.why ?? "";
+    const came: { x: PortAgent; p: Place; i: number; label: string; said: string }[] = [], all = listed();
     for (const p of left.came) {
       const x = all.find((a) => a.id === p.agentId), i = all.findIndex((a) => a.id === p.agentId);
       if (x === undefined) continue;
-      const said = `model ${x.provider ?? "?"}${x.model ? "/" + x.model : ""}, effort ${x.thinking ?? "?"}, mode ${x.mode ?? "?"}`, label = i > 0 ? ORDINALS[i - 1] ?? "" : "";
+      const said = modelSays(x), label = i > 0 ? ORDINALS[i - 1] ?? "" : "";
       d.doerCame.run({ input: { m, again: true, id: x.id, dir: p.dir, br: p.branch, extra: p.reason, label, what: said, why } });
+      came.push({ x, p, i, label, said });
+    }
+    return { P, A, all, lines, page, book, at, leads, came, open: left.open, checkRegistration, theirs };
+  },
+});
+
+/** What the mission's own records say of its places now, as the controller reads them (server/crew-see.ts). */
+export const heldNow = operation({
+  label: "doer.heldNow",
+  depends: { cfg, host: host.required, crewOf, first, pageText },
+  run: (d, { input: { m, A, far } }: Operation.Ctx<{ m: Mission; A: readonly PortAgent[]; far: Far | null }>): Held => {
+    const key = `${m.p}/${m.s}`, places = d.crewOf.run({ input: m }).look(), making = (d.first.run({ input: m }).read()?.attempts ?? []).filter((a) => a.end === null).map((a) => a.agentId);
+    const granted = remoteSlots(d.host.get().read(d.cfg.ledgerDir + "/.doer-tokens.json", true), key).map((x) => x.id);
+    return { places: typeof places === "string" ? null : places, named: pageIds(d.pageText.run({ input: m })), also: [...granted, ...making], leads: [...leadsIn(A, key), ...(far ? [far.lead] : [])] };
+  },
+});
+
+/** The words of an adopt or a close: the agent by its id and the reason, as each is a decided: note. */
+export const strayAsked = operation({
+  label: "doer.strayAsked",
+  run: (_, { input: { key, verb, id, why } }: Operation.Ctx<{ key: string; verb: "adopt" | "close"; id: string; why: string }>): void => {
+    if (id === "") throw new Die(`name the agent: mission doer ${verb} ${key} "<why>" --id <id>. mission status ${key} shows each one that has no place`);
+    if ((why.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length < 2) throw new Die(`give the reason: mission doer ${verb} ${key} "<why>" --id ${id}`);
+  },
+});
+
+/** Two agents work on the same files: the same workspace, or folders in one git checkout, or the same folder. */
+export const sharesTree = operation({
+  label: "doer.sharesTree",
+  run: async (_, { input: { on, x, others } }: Operation.Ctx<{ on: Site; x: PortAgent; others: readonly PortAgent[] }>): Promise<PortAgent | undefined> => {
+    const near = others.find((a) => (a.workspaceId !== null && a.workspaceId === x.workspaceId) || a.cwd === x.cwd);
+    if (near !== undefined || others.length === 0) return near;
+    const real = await on.dirs([x, ...others].map((a) => a.cwd));
+    const top = async (dir: string | null): Promise<string> => (dir === null ? "" : ((await on.git(dir, ["rev-parse", "--show-toplevel"])) ?? "").trim() || dir), mine = await top(real[0] ?? null);
+    for (const [i, a] of others.entries()) if (mine !== "" && await top(real[i + 1] ?? null) === mine) return a;
+    return undefined;
+  },
+});
+
+/** doer adopt: a place for an agent that works for the mission without one. It keeps its session, its folder and its work; it is
+ *  told nothing. The place is written first, then the tag and the labels of a doer: an adopt that was cut goes on when it is
+ *  run again. */
+export const doerAdopt = operation({
+  label: "doer.adopt",
+  depends: { caller, cfg, host: host.required, text, strayAsked, placesNow, heldNow, lock, farPlace, doerCame, meta, siteHere, siteOn, sharesTree, keyOf },
+  run: async (d, { input: { m, f, why, far, port }, clock }: Operation.Ctx<{ m: Mission; f: Record<string, string>; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
+    const key = `${m.p}/${m.s}`, h = d.host.get(), given = f.id ?? "", now = clock.currentTimeMillis();
+    d.strayAsked.run({ input: { key, verb: "adopt", id: given, why } });
+    const free = await d.lock.run({ input: m });
+    let on: Site | undefined;
+    try {
+      const { P, A, all, lines, page, book, at, open, checkRegistration, theirs } = await d.placesNow.run({ input: { m, far, why, verb: "adopt", ...(port !== undefined ? { port } : {}) } });
+      const seen = seenBook(h.launchStore, d.cfg.ledgerDir, m), known = (seen.read()?.strays ?? []).map((s) => s.id), hit = A.filter((a) => a.id.startsWith(given)), x = hit[0];
+      const away = `runs on another host than the lead of ${key}. A doer runs where its lead runs: let it end its work, close it (mission doer close ${key} "<why>" --id ${given}), and start a doer`;
+      if (hit.length > 1) throw new Die(`${hit.length} agents have an id that starts with ${given}: give more of it`);
+      if (x === undefined) throw new Die(known.some((i) => i.startsWith(given)) ? `${given} ${away}` : `Paseo lists no agent ${given}`);
+      const id = x.id.slice(0, 7);
+      if (!far && P.localAgent && !await P.localAgent(x.id)) throw new Die(`${id} ${away}`);
+      const born = bornElsewhere(x, key);
+      if (born !== "") throw new Die(`${id} is of ${born} by its birth, whatever its labels say: only that mission may take or end it`);
+      const is = judged(A, key, d.heldNow.run({ input: { m, A, far } }), x.id, known), had = holds(book.read(), x.id);
+      if (is === "chat") throw new Die(`${id} is a chat for the human, or one that it started: it does no work of ${key}, so it gets no place`);
+      if (is === "other") throw new Die(`${id} does not work for ${key}: not by its labels, and not by the agents that made it`);
+      if (is === "doer" && had?.how !== "adopt") throw new Die(`${id} is a doer of ${key} already`);
+      const others = all.filter((a) => a.id !== x.id), place = asked(f), extra = had?.reason ?? place?.why ?? "";
+      let p = had;
+      if (p === undefined) {
+        const refusal = startRefusal(key, others, f, priorReasons(others, page, lines), id);
+        if (refusal !== "") throw new Die(refusal);
+        if (open) throw new Die(`an earlier start of a doer of ${key} is not finished (${open.agentId.slice(0, 7)}${open.branch ? `, on ${open.branch}` : ""}): run that start again, or give its place back: mission doer stop ${key} --id ${open.agentId.slice(0, 7)}`);
+        const cap = d.cfg.doerModes ?? DOER_MODES;
+        if (!cap.includes(x.mode ?? "")) throw new Die(`${id} runs in ${x.mode ? `mode ${x.mode}, above` : "a mode that Paseo does not say, so not known to be inside"} the doer cap (${cap.join(", ")}): set it to one of these in Paseo first, or close it`);
+        const there = far === null ? undefined : await d.farPlace.run({ input: { key, far, P, A } });
+        on = there && far ? d.siteOn.run({ input: { P, serverId: far.serverId, name: far.name, cwd: there.dir, workspaceId: there.id } }) : await d.siteHere.run({ input: { P } });
+        const same = await d.sharesTree.run({ input: { on, x, others } });
+        if (same !== undefined) throw new Die(`${id} works in the same folder as doer ${same.id.slice(0, 7)} (${x.cwd}): each doer needs one of its own. Stop one of the two, or close ${id} and start a doer`);
+        // an account change moves an agent in its workspace; one it shares with another mission is that mission's
+        if (x.workspaceId === null) throw new Die(`${id} has no workspace in Paseo, so its account could not be changed. Close ${id} and start a doer`);
+        const space = (await P.workspaces("all")).find((w) => w.id === x.workspaceId)?.metadata;
+        const its = [d.keyOf.run({ input: space?.mission }), d.text.get(d.text.get(space, "doerTree"), "key"), d.text.get(space, ON_HOST)].find((k) => typeof k === "string" && k !== "" && k !== key);
+        if (its !== undefined) throw new Die(`${id} works in a workspace of ${d.text.S(its)}: a doer of ${key} works in one of its own. Close ${id} and start a doer`);
+        checkRegistration();
+        // after each doer there is: the places are in the order the doers came
+        const last = Math.max(now, ...others.map((a) => (Date.parse(doerSince(a)) || 0) + 1));
+        p = { request: crypto.randomUUID(), agentId: x.id, state: "live", serverId: at, workspaceId: x.workspaceId ?? "", dir: "", branch: "", reason: extra, how: "adopt", by: d.caller.agentId, at: new Date(last).toISOString() };
+        const places = base(book.look(), at, theirs()), next = take(places, p, MAX_DOERS);
+        if (next === places) throw new Die(`${key} has no free place for a doer`);
+        book.save(next);
+      }
+      const labels: Record<string, string> = { project: m.p, mission: m.s, role: "doer", ...(far !== null ? { [PARENT]: far.lead } : {}) };
+      const { ok } = await d.meta.run({ input: { kind: "tagAgent", id: x.id, metadata: { mission: { key, project: m.p, slug: m.s, role: "doer", by: p.by, workspace: x.workspaceId ?? "", since: p.at, ...PLACED } }, port: P } });
+      if (!ok || !await P.updateAgent(x.id, { labels }).then(() => true, (e: unknown) => { h.err(`mission: ${e instanceof Error ? e.message : String(e)}\n`); return false; })) throw new Die(`Paseo did not take the tag and labels of ${id} as a doer of ${key}: its place is kept. Run the same adopt again`);
+      seen.out(x.id);
+      const before = others.filter((a) => (Date.parse(doerSince(a)) || 0) < Date.parse(p.at)), what = modelSays(x), label = before.length > 0 ? ORDINALS[before.length - 1] ?? "" : "";
+      d.doerCame.run({ input: { m, again: true, verb: "adopt", id: x.id, dir: "", br: "", extra, label, what, why } });
+      h.say(`doer ${x.id} of ${key}: ${what} (adopted: it keeps its session, its work and its folder ${x.cwd})`);
+      h.say(doerLine(before, x.id, p.at.slice(0, 10), extra, page, lines));
+      h.say("Mission told it nothing: give it its leg and the doer rules yourself.");
+      h.say(`Hear each turn end: subscribe with Paseo's subscribe_agent (agentId ${x.id}).`);
+    } finally { await free().finally(() => on?.close()); }
+  },
+});
+
+/** doer close: the end of an agent that works for the mission without a place: its turn ends and it is archived. It touches no file
+ *  and no worktree. On a host that does not answer, the controller does it when that host is back (server/crew-see.ts). */
+export const strayClose = operation({
+  label: "doer.close",
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, strayAsked, heldNow, liveDoers, lock, lfile, readLedger, decided },
+  run: async (d, { input: { m, id: given, why, far }, clock }: Operation.Ctx<{ m: Mission; id: string; why: string; far: Far | null }>): Promise<void> => {
+    const key = `${m.p}/${m.s}`, h = d.host.get();
+    d.strayAsked.run({ input: { key, verb: "close", id: given, why } });
+    const free = await d.lock.run({ input: m });
+    try {
+      const P = await d.paseo.get().open(), A = await P.agents("all"), seen = seenBook(h.launchStore, d.cfg.ledgerDir, m), was = seen.read(), known = was?.strays ?? [];
+      const ids = [...new Set([...A, ...known].map((a) => a.id))].filter((i) => i.startsWith(given)), full = ids[0];
+      if (ids.length > 1) throw new Die(`${ids.length} agents have an id that starts with ${given}: give more of it`);
+      if (full === undefined) throw new Die(`Paseo lists no agent ${given}`);
+      const id = full.slice(0, 7), s = known.find((y) => y.id === full), at = s?.host ?? "";
+      let on: PaseoPort | undefined = P, x = A.find((a) => a.id === full);
+      if (x === undefined && at !== "") {
+        on = await P.host?.(at).catch(() => undefined);
+        const rows = await on?.agents("all").catch(() => undefined);
+        if (rows === undefined) on = undefined;
+        x = rows?.find((a) => a.id === full);
+      }
+      // the ledger reads before Paseo changes: one it cannot read stops here
+      const said = `agent ${full} close: `, told = d.readLedger.run({ input: d.lfile.run({ input: m }) }).some((l) => typeof l.text === "string" && l.text.startsWith(`decided: ${said}`));
+      if (x !== undefined && on !== undefined) {
+        const all = [...A.filter((a) => a.id !== full), x], held = d.heldNow.run({ input: { m, A, far } }), is = judged(all, key, held, full, known.map((y) => y.id)), labelled = d.liveDoers.run({ input: { A: [x], m } }).length > 0, born = bornElsewhere(x, key);
+        if (born !== "") throw new Die(`${id} is of ${born} by its birth, whatever its labels say: only that mission may take or end it`);
+        if (is === "doer" && !labelled && holds(held.places ?? [], full)?.how === "adopt") throw new Die(cutAdopt(key, id));
+        if (is === "doer") throw new Die(`${id} is a doer of ${key}: mission doer stop ${key} --id ${id}`);
+        // where a stop finds it, the stop does it: that one knows its legs and streams. A stop reads the lead's own host, no other
+        const found = async (): Promise<boolean> => {
+          if (far === null) return !P.localAgent || await P.localAgent(full);
+          const rows = await P.host?.(far.serverId).then((y) => y.agents("all")).catch(() => undefined);
+          // no list is not "not there": a close would leave out what a stop does
+          if (rows === undefined) throw new Die(`${id} is labelled as a doer of ${key}, and the lead's host ${far.name} does not answer, so a stop may be the one to end it. Nothing is changed: run it again when that host answers`);
+          return rows.some((a) => a.id === full);
+        };
+        if (is === "stray" && labelled && on === P && await found()) throw new Die(`${id} is labelled as a doer of ${key}: mission doer stop ${key} "<why>" --id ${id} also ends its streams`);
+        if (is === "chat") throw new Die(`${id} is a chat for the human, or one that it started: the human closes it in Paseo`);
+        if (is === "other") throw new Die(`${id} does not work for ${key}: not by its labels, and not by the agents that made it`);
+        if (x.status !== "closed") {
+          if (on.cancelAgent === undefined) throw new Die("this link to Paseo cannot end an agent's turn");
+          await on.cancelAgent(full).catch((e: unknown) => { throw new PaseoFail(e); });
+        }
+        await on.archiveAgent(full).catch((e: unknown) => { throw new PaseoFail(e); });
+        await on.updateAgent(full, { labels: { role: "retired" } }).catch(() => undefined);
+      }
+      if (on === undefined && was && s) seen.save({ ...was, strays: known.map((y) => (y.id === full ? { ...y, end: { by: d.caller.agentId, why, at: d.text.iso(clock.currentTimeMillis()) } } : y)) });
+      else seen.out(full);
+      if (!told) d.decided.run({ input: { m, said: said + why } });
+      if (on === undefined) h.say(`agent ${full} of ${key}: its host ${was?.hosts[at] ?? at} does not answer. The controller closes it when that host is back`);
+      else h.say(x === undefined ? `agent ${full} of ${key} had ended already` : `agent ${full} of ${key} closed: its turn ended, archived. Its files stay as they are: ${x.cwd}`);
+    } finally { await free(); }
+  },
+});
+
+/** doer start: a doer for the mission; a second only with --second "<why>". On a far mission: on that host, labelled as a
+ *  child of the far lead (the far shim's childOf), on the far lead's provider; the first in the lead's workspace, each other
+ *  one in a worktree of its own there. */
+export const doerStart = operation({
+  label: "doer.start",
+  depends: { caller, cfg, host: host.required, text, placesNow, startSays, ws, meta, secondTree, doerTrees, lock, farPlace, farMission, doerCame, placeBack, siteHere, siteOn, modelOuts, wsFind },
+  run: async (d, { input: { m, brief, f, why, firstMode, far, port }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; firstMode: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
+    const key = `${m.p}/${m.s}`, h = d.host.get(), day = (ms: number): string => d.text.iso(ms).slice(0, 10), now = clock.currentTimeMillis();
+    if (brief.trim() === "") d.startSays.run({ input: { key, brief, live: [] } });
+    // one start of a mission at a time (the lock of mission start): the doer count is read and the doer made under it
+    const free = await d.lock.run({ input: m });
+    let on: Site | undefined;
+    try {
+    const { P, A, all, lines, page, book, at, came, open, checkRegistration, theirs } = await d.placesNow.run({ input: { m, far, why, verb: "start", ...(port !== undefined ? { port } : {}) } });
+    const place = asked(f), extra = place?.why ?? "";
+    for (const { x, p, i, label, said } of came) {
       // the same start again: its doer is there
       if (i !== all.length - 1 || (place?.label ?? "") !== label) continue;
       h.say(`doer ${x.id} of ${key}: ${said}${p.dir !== "" ? `; its worktree: ${p.dir} on ${p.branch}` : ""} (an earlier start made it)`);
@@ -437,12 +605,12 @@ export const doerStart = operation({
       try { const w = d.wsFind.run({ input: { W: await P.workspaces("all"), m } }); return w === "" ? "home" : await P.workspaceHost(w); } catch { return ""; }
     };
     // a model that is at its limit on that account: it would stop at its first turn
-    const hit = left.open ? undefined : d.modelOuts.run({ input: { host: await onDaemon(), now } }).find((l) => l.id === provider.split("/")[0] && sameModel(l.model ?? "", provider.split("/").slice(1).join("/")));
+    const hit = open ? undefined : d.modelOuts.run({ input: { host: await onDaemon(), now } }).find((l) => l.id === provider.split("/")[0] && sameModel(l.model ?? "", provider.split("/").slice(1).join("/")));
     if (hit) throw new Die(`the account ${hit.id} is at its ${hit.model} limit until ${d.text.iso(hit.until)}: no doer of ${key} starts on that model there. Name another with --model <provider/model>, or start it then`);
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
     const request: DoerMode = { provider, firstMode, explicit: f.mode, cap: d.cfg.doerModes ?? DOER_MODES, key };
     on = there && far ? d.siteOn.run({ input: { P, serverId: far.serverId, name: far.name, cwd: there.dir, workspaceId: there.id } }) : await d.siteHere.run({ input: { P } });
-    const mm = there && extra ? await d.farMission.run({ input: { on, m, dir: there.dir } }) : m, open = left.open;
+    const mm = there && extra ? await d.farMission.run({ input: { on, m, dir: there.dir } }) : m;
     if (open && (open.branch === "") !== (extra === "")) throw new Die(`an earlier start of a doer of ${key} is not finished (${open.agentId.slice(0, 7)}${open.branch ? `, on ${open.branch}` : ""}): run that start again, or give its place back: mission doer stop ${key} --id ${open.agentId.slice(0, 7)}`);
     const slot = open?.branch ? Number(/-d(\d)$/.exec(open.branch)?.[1] ?? 0) : extra ? siblingSlot(live, d.doerTrees.run({ input: lines }), mm.br ?? "") : 1;
     // asked before a thing is made or written: one at home that cannot starts it as before
@@ -549,7 +717,10 @@ export const doerStop = operation({
     const lost = mend(d.crewOf.run({ input: m }), far?.serverId ?? "", holders(A, d.liveDoers.run({ input: { A, m } }), key, pageIds(d.pageText.run({ input: m }))), d.doerTrees.run({ input: d.readLedger.run({ input: d.lfile.run({ input: m }) }) }), far ? [far.lead] : leadsIn(A, key));
     if (lost !== "") h.err(`mission: ${lost}\n`);
     if (await d.placeEnd.run({ input: { m, on: site, id, at: far?.serverId ?? "", A, relist: async () => (A = await list()), P } })) return;
-    const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A, m } }), id, key } });
+    const live = d.liveDoers.run({ input: { A, m } }), now = d.crewOf.run({ input: m }).look();
+    const cut = typeof now === "string" ? [] : now.filter((p) => p.how === "adopt" && p.agentId.startsWith(id) && A.some((a) => a.id === p.agentId));
+    if (cut[0] !== undefined && !live.some((a) => a.id.startsWith(id))) throw new Die(cutAdopt(key, cut[0].agentId.slice(0, 7)));
+    const doer = d.pickDoer.run({ input: { live, id, key } });
     if (!far && P.localAgent && !await P.localAgent(doer.id)) throw new Die("manage a remote doer on its own host");
     if (P.cancelAgent === undefined) throw new Die("this link to Paseo cannot end a doer's turn");
     // the ledger reads before Paseo changes: one it cannot read stops here, with the doer still live
@@ -715,10 +886,10 @@ export const firstMove = operation({
   },
 });
 
-/** doer start|stop|set|answer <project>/<slug> ... */
+/** doer start|stop|set|answer|adopt|close <project>/<slug> ... */
 export const cmdDoer = operation({
   label: "cmd.doer",
-  depends: { caller, cfg, host: host.required, paseo: paseo.required, doerReads, firstMove, doerArgs, split, scope, gate, levelSays, farGone, doerStart, doerStop, doerSet, doerAnswer },
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, doerReads, firstMove, doerArgs, split, scope, gate, levelSays, farGone, doerStart, doerStop, doerSet, doerAnswer, doerAdopt, strayClose },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
     if (await d.doerReads.run({ input: a })) return;
     if (MOVES.some((x) => x === a[0])) return d.firstMove.run({ input: a });
@@ -733,7 +904,8 @@ export const cmdDoer = operation({
     if (f.mode !== undefined && !cap.includes(f.mode)) throw new Die(`mode ${f.mode} is above the doer cap (${cap.join(", ")}): it is the human's. Add an ask leg: mission leg ${key} ask-mode ask "doer mode ${f.mode}: <why>"`);
     // a far mission: its host's own daemon in this command's port (server/many-port.ts host); a host not in it is offline
     let port: PaseoPort | undefined;
-    if (far !== null) {
+    // a close goes to the host the agent is on, which can be another one
+    if (far !== null && sub !== "close") {
       const P = await d.paseo.get().open();
       port = await P.host?.(far.serverId).catch(() => undefined);
       if (port === undefined) throw new Die(d.farGone.run({ input: { key, name: far.name } }));
@@ -743,6 +915,8 @@ export const cmdDoer = operation({
     const why = f.why ?? (sub === "stop" && said !== "" ? said : "by the lead"), on = port !== undefined ? { port } : {};
     if (sub === "start") await d.doerStart.run({ input: { m, brief: said, f, why, firstMode: cap[0] ?? "auto", far, ...on } });
     else if (sub === "stop") await d.doerStop.run({ input: { m, id: f.id ?? "", why, far, ...on } });
+    else if (sub === "adopt") await d.doerAdopt.run({ input: { m, f, why: said, far, ...on } });
+    else if (sub === "close") await d.strayClose.run({ input: { m, id: f.id ?? "", why: said, far } });
     else if (sub === "answer") await d.doerAnswer.run({ input: { m, verdict: said, why: more, f, far, ...on } });
     else await d.doerSet.run({ input: { m, f, why, far, ...on } });
   },

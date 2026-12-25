@@ -67,6 +67,12 @@ test("a remote doer under a home lead writes only while its separate grant and l
     expect(await post("close", { mission, stream:"build.1", text:"docs" })).toBe(true);
     expect(await post("leg", { mission, leg: "build", state: "done" })).toBe(false);
     expect(await post("send", { mission: "p/other", text: "please reply" })).toBe(false);
+    // An adopted one counts from its adoption: made first, it is still the second, here and for its own grant.
+    const adopted = (a: typeof me, born: string) => ({ ...a, createdAt: born, metadata: { mission: { ...a.metadata.mission, since: a.createdAt } } });
+    roster = [home[0]!, home[1]!, adopted(home[2]!, "2026-11-01T00:00:00Z"), me];
+    expect(await post("note", note)).toBe(true);
+    roster = [...home, adopted(me, "2026-11-01T00:00:00Z")];
+    expect(await post("note", note)).toBe(true);
     // The home daemon returns unarchived doers at rest. They still occupy their slots.
     for (const host of ["home", "beside"]) {
       roster = [home[0]!, { ...home[1]!, host, status: "closed" }, home[2]!, me];
