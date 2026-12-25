@@ -1,6 +1,6 @@
 // The print of a road keeps what it showed, when the lead of that mission printed it: as src/mission/road-print.ts, for the
 // roads this core prints.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { leads, printsFile, withPrint } from "../../shared/road-mark.ts";
@@ -13,7 +13,8 @@ export const textAt = (file: string): string | null => { try { return readFileSy
 export function putWhole(file: string, text: string): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
+  rmSync(tmp, { force: true }); // what lies there, a link too, is not written through
+  writeFileSync(tmp, text, { flag: "wx" });
   renameSync(tmp, file);
 }
 /** key: the mission. head: the first line of the print. lines: the ledger as the print read it. */

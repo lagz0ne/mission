@@ -4,7 +4,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
-import { markOf, marksAt, minuteOf, newRoad, printsFile, type Road, takeLine } from "../../shared/road-mark.ts";
+import { markOf, minuteOf, newRoad, printsAt, printsFile, type Road, takeLine } from "../../shared/road-mark.ts";
 import type { Config } from "./config.ts";
 import { agentFiles, agentRecords } from "./ctx.ts";
 import { S } from "./jq.ts";
@@ -79,22 +79,44 @@ function roadOf(cfg: Config, L: Lead, words: boolean): Road {
   return road;
 }
 
+/** A small file for each agent under ~/.cache/lead-budget; "" for an id that is no agent id. */
+const leadFile = (cfg: Config, dir: string, agentId: string): string => (/^[A-Za-z0-9-]{1,80}$/.test(agentId) ? join(cfg.home, ".cache", "lead-budget", dir, agentId + ".json") : "");
 /** What the chat of a lead showed last of its road: one small file for each agent, written at the end of a turn that
  *  shows the road. It holds a hash of what each leg said then. */
 interface Shown { key: string; road: string; session: string }
-const shownFile = (cfg: Config, agentId: string): string => (/^[A-Za-z0-9-]{1,80}$/.test(agentId) ? join(cfg.home, ".cache", "lead-budget", "road-shown", agentId + ".json") : "");
+const shownFile = (cfg: Config, agentId: string): string => leadFile(cfg, "road-shown", agentId);
 function lastShown(cfg: Config, agentId: string): Shown | null {
   try { const x = JSON.parse(readFileSync(shownFile(cfg, agentId), "utf8")); return typeof x?.key === "string" && typeof x.road === "string" ? { key: x.key, road: x.road, session: sessionOf(x.session) } : null; } catch { return null; }
 }
+/** How long a leg line can wait for the lock of the road after it took its time, in ms (ledger-cmds.ts). */
+const LOCK_WAIT = 20_000;
 /** The mark of the road a turn showed, as the ledger was when it was printed; null when that is not known. The print
  *  itself kept it (road-print.ts): its header names the minute. Two prints of one minute that differ: not known which one.
  *  No print kept (another agent printed it, or a build from before this did): the ledger as it is now, unless a leg line or
- *  a word of the human came in that minute or later. */
+ *  a word of the human came in that minute or later, or so short before it that it could still wait for the road's lock. */
 function markShown(cfg: Config, key: string, shown: string, agentId: string, now: number, road: () => Road): string | null {
   const at = minuteOf(shown, now);
   if (at === null) return null;
-  const marks = marksAt(textAt(printsFile(cfg.home, agentId)), key, at);
-  return marks.length > 0 ? (marks.length === 1 ? marks[0] ?? null : null) : road().last >= at ? null : markOf(road());
+  const prints = printsAt(textAt(printsFile(cfg.home, agentId)), key, at);
+  return prints.length > 0 ? (prints.length === 1 ? prints[0]?.mark ?? null : null) : road().last >= at - LOCK_WAIT ? null : markOf(road());
+}
+/** When the turn before this one ended, in ms, as the one that sends the nudge saw it; null when it saw none. It keeps the
+ *  end of this one. The Stop hook that only holds (--hold-only) does not: it sees the same end as the plugin, just before. */
+function endBefore(cfg: Config, L: Lead, agentId: string, now: () => number): number | null {
+  const file = leadFile(cfg, "turn-ended", agentId);
+  if (L.mission === "reporter" || file === "") return null;
+  const was = Number.parseInt(textAt(file) ?? "", 10);
+  try { putWhole(file, `${now()}\n`); } catch { /* no end known: a road counts as one of its own turn */ }
+  return Number.isNaN(was) ? null : was;
+}
+/** Does a turn show an old road: a print of an earlier turn, and the road says something else now. Only a print that is
+ *  known tells it. A road printed in this turn is good, also when a leg changed after it, by whoever: the lead cannot
+ *  know that, each new print could be late again, and the next quiet turn is asked for the road. */
+function oldRoad(cfg: Config, key: string, facts: TurnFacts, agentId: string, before: number | null, now: () => number, road: () => Road): boolean {
+  const at = facts.shown === undefined || before === null ? null : minuteOf(facts.shown, now());
+  if (at === null || before === null) return false;
+  const [p, ...more] = printsAt(textAt(printsFile(cfg.home, agentId)), key, at);
+  return p !== undefined && more.length === 0 && p.t < before && p.mark !== markOf(road());
 }
 /** Keeps the road a turn showed; one whose words are not known leaves no record. A new session of the agent showed none
  *  yet: the record of the one before it goes. A compaction keeps the session, so its record stays. The plugin knows no
@@ -173,6 +195,7 @@ function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: 
  * The road nudge. A turn of a lead that ends with "WAITING: human|jobs" is a report to the human. It must show the
  * road (the output of "mission road", or the board for a reporter), and it must not say "jobs" while a leg waits on the
  * human. Gives what to tell the lead, or null when the report is good or the turn is no report.
+ * A print of an earlier turn that says something else than the road now does not count as a road (oldRoad).
  * With nothing new the end line alone is enough (the rules, "Nothing new: only the end line."): that line, with no other
  * word, is good while no leg changed since the road this chat showed last. No record of a shown road counts as changed.
  * Each nudge is one line in ~/.cache/lead-budget/road-nudge.log, the file the bash hook wrote, so one count goes on.
@@ -180,29 +203,31 @@ function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: 
 export function roadNudge(cfg: Config, L: Lead, lastMessage: string, agentId: string, now: () => number = Date.now): string | null {
   const facts = turnFacts(lastMessage, `${L.project}/${L.mission}`), road = roadOnce(cfg, L, facts);
   keepShown(cfg, L, facts, agentId, now, road);
-  return nudgeOn(cfg, L, facts, agentId, now, road);
+  return nudgeOn(cfg, L, facts, agentId, now, road, endBefore(cfg, L, agentId, now));
 }
 /** A turn that a nudge started: it is not judged, but the road it shows counts as shown. */
 export function roadSeen(cfg: Config, L: Lead, lastMessage: string, agentId: string, now: () => number = Date.now): void {
   const facts = turnFacts(lastMessage, `${L.project}/${L.mission}`);
   keepShown(cfg, L, facts, agentId, now, roadOnce(cfg, L, facts));
+  endBefore(cfg, L, agentId, now);
 }
-function nudgeOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: () => number, of: () => Road): string | null {
+function nudgeOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: () => number, of: () => Road, before: number | null): string | null {
   const word = facts.end;
   if (word === null) return null;
   const kind = word.toLowerCase(), ps = `${L.project}/${L.mission}`, road = of().legs;
   const hasRoad = Object.keys(road).length > 0, asks = Object.keys(road).filter((k) => road[k].state === "ask");
   // A reporter shows the board of its project, not a road, and has no questions of its own.
   const rep = L.mission === "reporter", was = facts.alone !== true || rep || !hasRoad ? null : lastShown(cfg, agentId), same = was !== null && was.key === ps && was.road === markOf(of());
-  const noRoad = !facts.road && !(rep && facts.board) && !same, hidden = !rep && kind !== "human" && asks.length > 0;
+  const old = !rep && oldRoad(cfg, ps, facts, agentId, before, now, of), noRoad = old || (!facts.road && !(rep && facts.board) && !same), hidden = !rep && kind !== "human" && asks.length > 0;
   if (!noRoad && !hidden) return null;
   try {
     const dir = join(cfg.home, ".cache", "lead-budget");
     mkdirSync(dir, { recursive: true });
-    appendFileSync(join(dir, "road-nudge.log"), `${new Date(now()).toISOString()} ${String(agentId).slice(0, 7)} ${ps} ${kind} ${!hasRoad ? "no-road" : noRoad ? "no-road-in-report" : "ok-road"}${hidden ? " ask-hidden:" + asks.join(",") : ""}\n`);
+    appendFileSync(join(dir, "road-nudge.log"), `${new Date(now()).toISOString()} ${String(agentId).slice(0, 7)} ${ps} ${kind} ${!hasRoad ? "no-road" : old ? "old-road-in-report" : noRoad ? "no-road-in-report" : "ok-road"}${hidden ? " ask-hidden:" + asks.join(",") : ""}\n`);
   } catch { /* the log is not worth a failure */ }
   const parts: string[] = [];
   if (!hasRoad) parts.push(`Your mission has no road yet. Write it from the mission page and plan, from the start to the end, in order: mission leg ${ps} <leg> done|now|next|ask "<what>".`);
+  else if (old) parts.push(`Your report to the human shows an old print of the road: the road changed after it. Run: mission road ${ps}.`);
   else if (noRoad) parts.push(rep ? `Your report to the human has no board. Run: mission board ${L.project}.` : `Your report to the human has no road. Run: mission road ${ps}.`);
   if (hidden) parts.push(`Legs on your road wait on the human: ${asks.join(", ")}. Your end line says WAITING: ${word}, so the human does not see it. End with: WAITING: human - <the pin of the question, or its ask leg when no pin stands, your pick>, even while jobs run. A leg that does not wait on the human now: mission leg ${ps} <leg> next "<what>" [--after <leg>].`);
   // not the whole report again: the human has read its news; a second copy made each miss a doubled report (leg six,
@@ -267,10 +292,10 @@ export function stopHook(cfg: Config, agentId: string, input: string, now: () =>
  *  not mend a report that it should not send yet), then the road nudge unless holdOnly. null: the turn may end. Home
  *  answers a lead on another host with this too (server/lead-mcp.ts mission/hold). */
 export function holdReason(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, o: { homes?: readonly string[]; live?: (home: string) => boolean; holdOnly?: boolean; now?: () => number } = {}): string | null {
-  const now = o.now ?? Date.now, road = roadOnce(cfg, L, facts);
+  const now = o.now ?? Date.now, road = roadOnce(cfg, L, facts), before = o.holdOnly ? null : endBefore(cfg, L, agentId, now);
   keepShown(cfg, L, facts, agentId, now, road);
   if (facts.again === true) return null;
-  return holdOn(cfg, L, facts, agentId, o.homes ?? [cfg.paseoHome], now, o.live ?? (() => true), road) ?? (o.holdOnly ? null : nudgeOn(cfg, L, facts, agentId, now, road));
+  return holdOn(cfg, L, facts, agentId, o.homes ?? [cfg.paseoHome], now, o.live ?? (() => true), road) ?? (o.holdOnly ? null : nudgeOn(cfg, L, facts, agentId, now, road, before));
 }
 
 /** Runs a mission command and gives what it printed. */
