@@ -310,6 +310,14 @@ test("a pending image read blocks both immediate send and editing an unconfirmed
     files.items.add(new File(["image"], "pic.png", { type: "image/png" }));
     ui.field().dispatchEvent(new ClipboardEvent("paste", { clipboardData: files, bubbles: true }));
   };
+  // it does not vanish: it stands in the box as a file that is not up, until it is taken off
+  const takeOff = async () => {
+    const off = () =>
+      ui.host.querySelector<HTMLButtonElement>('[data-box-file=failed] [aria-label="Take pic.png off"]');
+    await expect.poll(off).not.toBeNull();
+    await act(async () => off()?.click());
+  };
+
   try {
     await ui.type("first");
     await act(async () => {
@@ -325,6 +333,7 @@ test("a pending image read blocks both immediate send and editing an unconfirmed
     await expect.poll(() => held.length).toBe(1);
     held[0]?.dispatchEvent(new Event("error"));
     await expect.poll(() => ui.locked()).toBe(false);
+    await takeOff();
     await act(async () => ui.send());
     await expect.poll(() => ui.calls).toEqual(["first"]);
     ui.reply.reject(new Error("Unavailable"));
@@ -342,6 +351,7 @@ test("a pending image read blocks both immediate send and editing an unconfirmed
     expect(restore()?.disabled).toBe(true);
     await expect.poll(() => held.length).toBe(2);
     held[1]?.dispatchEvent(new Event("error"));
+    await takeOff();
     await expect.poll(() => restore()?.disabled).toBe(false);
   } finally {
     for (const one of held) one.dispatchEvent(new Event("error"));

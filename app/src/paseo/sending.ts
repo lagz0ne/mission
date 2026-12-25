@@ -7,6 +7,7 @@ import { isCommand, pictures, say, turnOf, type Picture } from "./feed";
 import { homes } from "./homes";
 import { drafts, justSent, outbox, type Outgoing } from "./outbox";
 import { screen } from "./screen";
+import { filesUp, messageFiles, moveFiles, sweepFiles } from "./send-files";
 import { nextProfiles } from "./tune";
 
 // Sending what the human wrote (composer.tsx): the message stands in the chat at once (outbox.ts), and goes to its
@@ -84,13 +85,14 @@ const took = operation({
   },
 });
 
-/** A plugin took the command: it leaves the chat, and its pictures go back on the next message. */
+/** A plugin took the command: it leaves the chat, and its pictures and files go back on the next message. */
 const commanded = operation({
   label: "paseo.chat.commanded",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller, pictures: pictures.controller },
-  run: ({ outbox, pictures }, { input }) => {
+  depends: { outbox: outbox.controller, pictures: pictures.controller, moveFiles },
+  run: ({ outbox, pictures, moveFiles }, { input }) => {
     const images = outbox.of(input).get()?.body().images ?? [];
+    moveFiles.run({ input: { agent: input.agent, from: input.id, to: "" } });
     outbox.delete(input);
     if (!images.length) return;
 
@@ -171,17 +173,45 @@ const failure = operation({
 });
 
 /**
- * Sends one message once its turn comes (turnFor): steer or not, as fixed at its first try, so a retry asks the daemon
+ * The message once its turn came (turnFor) and its files are up, with them. None (`ended`) once it is gone: the human
+ * took it back while it waited; or when a file is not up: then it says so, and is not sent.
+ */
+const loaded = operation({
+  label: "paseo.chat.loaded",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: { outbox: outbox.controller, turnFor, filesUp, answered },
+  run: async ({ outbox, turnFor, filesUp, answered }, { input }) => {
+    const gone = { kind: "gone" } as const;
+    const me = await turnFor.run({ input });
+    // a plugin's command takes no file: they stay for the next message
+    if (!me || me.command) return { me, ended: gone };
+
+    const { agent, id, server } = me;
+    const up = await filesUp.run({ input: { agent, message: id, server } });
+    const now = outbox.of(input).get();
+    if (now?.stand !== "waiting") return { ended: gone };
+    if (up.kind === "ready") {
+      return { me: now, files: up.files.length ? up.files : undefined, ended: gone };
+    }
+
+    const { error, plain } = up;
+    const answer = { kind: "failed", error, unsent: true, plain } as const;
+    return { ended: answered.run({ input: { ...input, answer } }) };
+  },
+});
+
+/**
+ * Sends one message once its turn comes and its files are up (loaded): steer or not, as fixed at its first try, so a retry asks the daemon
  * the same and the daemon takes it once (its receipt of the id). A throw is a failure: one that never left the tab
  * (a refused input, a link that sent nothing) surely did not go.
  */
 export const carry = operation({
   label: "paseo.chat.carry",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller, turnFor, turnOf, say, answered, failure },
-  run: async ({ outbox, turnFor, turnOf, say, answered, failure }, { input }) => {
-    const me = await turnFor.run({ input });
-    if (!me) return { kind: "gone" } as const;
+  depends: { outbox: outbox.controller, loaded, turnOf, say, answered, failure },
+  run: async ({ outbox, loaded, turnOf, say, answered, failure }, { input }) => {
+    const { me, files, ended } = await loaded.run({ input });
+    if (!me) return ended;
 
     const turn = turnOf.run({ input: { agent: me.agent } });
     if (turn.server !== me.server) {
@@ -202,6 +232,7 @@ export const carry = operation({
           agent: me.agent,
           text,
           images: [...images],
+          attachments: files,
           composer: true,
           expectedServer: me.server ?? "",
           messageId: me.id,
@@ -241,9 +272,10 @@ export const post = operation({
     homes: homes.controller,
     next: nextProfiles.controller,
     guard: justSent.controller,
+    moveFiles,
   },
   run: async (
-    { outbox, isCommand, carry, screen, homes, next, guard },
+    { outbox, isCommand, carry, screen, homes, next, guard, moveFiles },
     { input, clock, random },
   ) => {
     const id = humanMessagePrefix + random.uuid();
@@ -263,6 +295,8 @@ export const post = operation({
     if (profile) next.set(others);
     const last = Math.max(0, ...outbox.get().map((one) => one.at));
     const body = { text: input.text, images: input.images };
+    // the box's files go with this message, up or still on their way
+    moveFiles.run({ input: { agent, from: "", to: id } });
     outbox.set({
       agent: input.agent,
       id,
@@ -310,19 +344,21 @@ export const sendAgain = operation({
   },
 });
 
-/** Takes a failed or waiting message out of the chat, with its words and pictures: Edit puts them back in the box. */
+/** Takes a failed or waiting message out of the chat, with its words and pictures: Edit puts them back in the box, its files too. */
 export const takeBack = operation({
   label: "paseo.chat.takeBack",
-  input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller },
-  run: ({ outbox }, { input }) => {
+  input: z.object({ agent: z.string(), id: z.string(), edit: z.optional(z.boolean()) }),
+  depends: { outbox: outbox.controller, moveFiles, sweepFiles },
+  run: ({ outbox, moveFiles, sweepFiles }, { input: { edit, ...input } }) => {
     const now = outbox.of(input).get();
     if (!now || now.stand === "sending" || now.stand === "sent" || now.stand === "queued") {
       return { kind: "kept" } as const;
     }
+    if (edit) moveFiles.run({ input: { agent: input.agent, from: input.id, to: "" } });
 
     // Remove drops its profile pick with it; Edit gives it back to the box (editBack)
     outbox.delete(input);
+    sweepFiles.run({ input: { left: new Set(outbox.get().map((one) => one.id)) } });
     const body: { text: string; images: readonly Picture[] } = now.body();
     return { kind: "taken", text: body.text, images: body.images, profile: now.profile } as const;
   },
@@ -335,16 +371,18 @@ export const editBack = operation({
   depends: {
     drafts: drafts.controller,
     pictures: pictures.controller,
+    files: messageFiles.controller,
     next: nextProfiles.controller,
     takeBack,
   },
-  run: ({ drafts, pictures, next, takeBack }, { input }) => {
-    // the box holds words, a picture, or one being read: the human clears it first
+  run: ({ drafts, pictures, files, next, takeBack }, { input }) => {
+    // the box holds words, a picture, one being read, or a file: the human clears it first
     const draft = drafts.get().get(input.agent)?.() ?? { text: "" };
-    const held = [draft.text, draft.reading, pictures.get()[input.agent]?.length];
+    const attached = files.where({ agent: input.agent }).get().some((one) => !one.message);
+    const held = [draft.text, draft.reading, pictures.get()[input.agent]?.length, attached];
     if (held.some(Boolean)) return { kind: "occupied" } as const;
 
-    const taken = takeBack.run({ input });
+    const taken = takeBack.run({ input: { ...input, edit: true } });
     if (taken.kind !== "taken") return taken;
 
     const text = taken.text;

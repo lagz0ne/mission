@@ -6,6 +6,8 @@ import { sendsHeld } from "@/shell/update";
 
 import { humanMessageId } from "./contract";
 import type { Picture } from "./feed";
+import { sentFile } from "./file-contract";
+import { messageFiles, sweepFiles } from "./send-files";
 import { selection } from "./tune";
 
 // The messages the human sent that are not yet lines of their chat, in the tab's scope: the chat shows each at once,
@@ -84,6 +86,19 @@ const saved = z.object({
   profile: z.optional(selection),
   text: z.string(),
   images: z.array(z.object({ mimeType: z.string(), data: z.string() })),
+  /** its files, by name: one that was up, with where its Paseo has it; a file's content is never kept here */
+  files: z.optional(
+    z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        size: z.number(),
+        mimeType: z.string(),
+        server: z.optional(z.string()),
+        file: z.optional(sentFile),
+      }),
+    ),
+  ),
   uncertain: z.boolean(),
   /** its pictures did not fit in the store: only its words were kept */
   dropped: z.optional(z.boolean()),
@@ -104,8 +119,10 @@ export const protectSends = resource({
     outbox: outbox.controller,
     held: sendsHeld.controller,
     leaving: leaving.controller,
+    files: messageFiles.controller,
+    sweepFiles,
   },
-  factory: ({ outbox, held, leaving }, { defer }) => {
+  factory: ({ outbox, held, leaving, files, sweepFiles }, { defer }) => {
     if (typeof window === "undefined") return;
 
     const key = "mission.pending-sends";
@@ -119,6 +136,16 @@ export const protectSends = resource({
       const asks = kept().some((one) => going.has(one.stand) || one.stand === "unsent");
       if (asks) event.preventDefault();
     };
+    const filesOf = (one: Outgoing) =>
+      files
+        .where({ agent: one.agent })
+        .get()
+        .filter((file) => file.message === one.id)
+        .toSorted((a, b) => a.at - b.at)
+        .map(({ id, name, size, mimeType, server, file }) => ({
+          ...{ id, name, size, mimeType, server },
+          file,
+        }));
     // with its pictures if the store takes them, else its words alone; a store that takes neither: the question only
     const write = (withPictures: boolean) => {
       const items = kept().map((one) => {
@@ -134,6 +161,7 @@ export const protectSends = resource({
           profile: one.profile,
           text,
           images: withPictures ? images : [],
+          files: filesOf(one),
           uncertain: !!one.priorUnclear || one.stand === "sending" || one.stand === "unclear",
           ...(!withPictures && images.length ? { dropped: true } : {}),
         };
@@ -159,7 +187,20 @@ export const protectSends = resource({
         const read = saved.safeParse(one);
         if (!read.success) continue;
 
-        const { text, images, uncertain, dropped, ...item } = read.data;
+        const { text, images, uncertain, dropped, files: carried = [], ...item } = read.data;
+        carried.forEach((file, at) => {
+          const why = file.file ? "" : "It was not up before the reload. Add it again.";
+          files.set({
+            ...file,
+            agent: item.agent,
+            at: at + 1,
+            message: item.id,
+            stand: file.file ? "ready" : "failed",
+            why,
+            reason: "",
+            again: false,
+          });
+        });
         const said = dropped
           ? "Page reloaded. Its pictures were too big to keep."
           : "Page reloaded.";
@@ -183,11 +224,14 @@ export const protectSends = resource({
 
     const busy = () => held.set([...outbox.get()].some((one) => going.has(one.stand)));
     busy();
-    const stop = outbox.watch(busy);
+    // the files of a message that is done go with it
+    const sweep = () =>
+      sweepFiles.run({ input: { left: new Set([...outbox.get()].map((one) => one.id)) } });
+    const stops = [outbox.watch(busy), outbox.watch(sweep)];
     window.addEventListener("beforeunload", warn);
     window.addEventListener("pagehide", save);
     defer(() => {
-      stop();
+      stops.forEach((stop) => stop());
       window.removeEventListener("beforeunload", warn);
       window.removeEventListener("pagehide", save);
     });
