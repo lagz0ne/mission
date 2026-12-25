@@ -13,11 +13,21 @@ import { type Operation, operation } from "@tinkered/core";
 import { cfg, host } from "./deps.ts";
 import type { PortAgent, PortUsage } from "./types.ts";
 
-/** An account a turn found out: it stopped on the usage limit, which resets at until (ms). why: another reason (a failed heartbeat). */
-export interface Limit { id: string; until: number; why?: string }
+/** An account a turn found out: it stopped on the usage limit, which resets at until (ms). why: another reason (a failed
+ *  heartbeat). stated: the error said that time; else it is a guess. refused: not a limit, its login was refused, then
+ *  (ms): it is out until a later turn on it works, and until is only how long that is believed. asked: when the prompt of
+ *  that turn came. */
+export interface Limit { id: string; until: number; why?: string; stated?: true; refused?: number; asked?: number }
 
 /** Claude's usage limit, in an error text. */
 export const LIMIT = /hit your .*limit|usage limit/i;
+/** A login that Claude Code or its API refused, as the text of a turn's error starts (or its code): not a tool's 403, nor
+ *  an answer that speaks of one. */
+export const REFUSED = /^\s*(?:Claude Code can(?:no|['’])t use your Claude subscription|Failed to authenticate\b|API Error: 40[13]\b|(?:OAuth token revoked|Login expired|Login reached its time limit|Not logged in|Invalid API key)\b|Your organization has disabled\b)|\boauth_org_not_allowed\b/i;
+/** A limit error that says when it resets (limitReset reads the time). */
+const STATED = /\|\d{9,11}\b|resets (?:[A-Z][a-z]{2} \d{1,2}, )?\d{1,2}(?::\d{2})?\s*(?:am|pm)/;
+/** How long a refused login is believed with no turn there that works. */
+export const REFUSED_MS = 7 * 24 * 3600_000;
 const SESSION_MS = 5 * 3600_000;
 const DAY_MS = 24 * 3600_000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -82,16 +92,35 @@ export const limitReset = operation({
   },
 });
 
+/** The agents whose last turn ended with no error, with their account and when that turn's prompt came. */
+export const cleanTurns = operation({
+  label: "account.clean-turns",
+  depends: {},
+  run: (_d, { input }: Operation.Ctx<{ agents: PortAgent[] }>): { agent: string; id: string; at: number }[] =>
+    input.agents.flatMap((a) => {
+      const at = Date.parse(a.lastUserMessageAt ?? "");
+      return a.provider && a.status === "idle" && !a.busy && !a.lastError && Date.parse(a.updatedAt ?? "") > at ? [{ agent: a.id, id: a.provider, at }] : [];
+    }),
+});
+
 /**
  * The accounts the agents' last turns found out: an agent whose last turn stopped on Claude's usage limit, with the
- * reset its text says (limitReset; it may have passed). at: the agent's last change; none: now.
+ * reset its text says (limitReset; it may have passed), or whose login was refused, with no clean turn there since (all:
+ * also with one, for a caller that reads itself whether that turn worked). at: the agent's last change; none: now.
  */
 export const turnLimits = operation({
   label: "account.limits",
-  depends: { limitReset },
-  run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; now: number }>): Limit[] =>
-    input.agents.flatMap((a) => (!a.provider || !LIMIT.test(a.lastError ?? "") ? []
-      : [{ id: a.provider, until: d.limitReset.run({ input: { text: a.lastError ?? "", at: Date.parse(a.updatedAt ?? "") || input.now } }) }])),
+  depends: { limitReset, cleanTurns },
+  run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; now: number; all?: boolean }>): Limit[] => {
+    const clean = input.all ? [] : d.cleanTurns.run({ input: { agents: input.agents } });
+    return input.agents.flatMap((a): Limit[] => {
+      const id = a.provider, text = a.lastError ?? "", at = Date.parse(a.updatedAt ?? "") || input.now;
+      if (!id) return [];
+      if (REFUSED.test(text)) return clean.some((c) => c.id === id && c.at > at) ? [] : [{ id, until: at + REFUSED_MS, why: "login refused", refused: at, ...(a.lastUserMessageAt ? { asked: Date.parse(a.lastUserMessageAt) || 0 } : {}) }];
+      if (!LIMIT.test(text)) return [];
+      return [{ id, until: d.limitReset.run({ input: { text, at } }), ...(STATED.test(text) ? { stated: true as const } : {}) }];
+    });
+  },
 });
 
 /** How long a heartbeat that failed puts its account out, from that beat (server/heartbeat.ts: its next beats may say otherwise). */
@@ -153,6 +182,8 @@ export const roomsAt = operation({
       const mine = (input.limits ?? []).filter((l) => l.id === id && l.until > input.now);
       const hit = Math.max(0, ...mine.map((l) => l.until));
       if (hit === 0) return r;
+      // a refused login comes back with a sign-in, not at a time
+      if (mine.some((l) => l.refused !== undefined)) return { id, out: true, room: 0, back: "", why: r.out && r.why ? `${r.why}, login refused` : "login refused" };
       const back = r.out && r.back && Date.parse(r.back) > hit ? r.back : new Date(hit).toISOString();
       const said = mine.find((l) => l.until === hit)?.why || "usage limit";
       return { id, out: true, room: 0, back, why: r.out && r.why ? `${r.why}, ${said}` : said };
@@ -270,7 +301,7 @@ export const planMoves = operation({
 
     return input.leads.flatMap((lead) => {
       const from = out.get(lead.provider ?? "");
-      if (!from || (lead.status !== "running" && lead.status !== "error" && !LIMIT.test(lead.lastError ?? ""))) return [];
+      if (!from || (lead.status !== "running" && lead.status !== "error" && !LIMIT.test(lead.lastError ?? "") && !REFUSED.test(lead.lastError ?? ""))) return [];
 
       const not = input.not?.[lead.id] ?? [];
       const picked = d.pickAccount.run({ input: { lead: lead.provider ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, ...(not.length > 0 ? { have: ids.filter((id) => !not.includes(id)) } : {}) } });
@@ -297,23 +328,33 @@ export const planMoves = operation({
 });
 
 
-/** A lead to tell to go on: it stopped on the usage limit of its account, and that limit has reset. */
-export interface Resume { id: string; account: string; text: string }
+/** A lead to tell to go on: it stopped on the usage limit of its account, and that limit has reset; or its login was
+ *  refused, and works again. */
+export interface Resume { id: string; account: string; text: string; /** after a refused login: when the turn that worked there came */ worked?: number }
 
 /**
  * The leads to tell to go on where they are: a lead that is not running, whose last turn stopped on the usage limit,
  * on an account of the rotation or its fallback that is not out now (the reset passed). A lead whose account is still
- * out waits, or planMoves moves it.
+ * out waits, or planMoves moves it. worked: the accounts whose login was refused and where a turn was answered since, by
+ * when that turn came: a lead that was refused before it goes on too; with none it waits, as no time ends a refusal.
  */
 export const planResumes = operation({
   label: "account.resumes",
   depends: { accountRooms, cfg },
-  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[] }>): Resume[] => {
+  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; worked?: { id: string; at: number }[] }>): Resume[] => {
     const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
     const rooms = d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, ids } });
     return input.leads.flatMap((lead) => {
       const r = rooms.find((x) => x.id === lead.provider);
-      if (!r || r.out || lead.status === "running" || !LIMIT.test(lead.lastError ?? "")) return [];
+      if (!r || r.out || lead.status === "running") return [];
+      if (REFUSED.test(lead.lastError ?? "")) {
+        const worked = input.worked?.find((w) => w.id === r.id)?.at;
+        if (worked === undefined || !(Date.parse(lead.lastUserMessageAt ?? lead.updatedAt ?? "") < worked)) return [];
+        const text = `Mission: account ${r.id} works again (its login was refused). Your last turn stopped on that: `
+          + "read your road and the ledger, check where you stopped, then go on with your work.";
+        return [{ id: lead.id, account: r.id, text, worked }];
+      }
+      if (!LIMIT.test(lead.lastError ?? "")) return [];
       const text = `Mission: account ${r.id} is back (its usage limit reset). Your last turn stopped on that limit: `
         + "read your road and the ledger, check where you stopped, then go on with your work.";
       return [{ id: lead.id, account: r.id, text }];

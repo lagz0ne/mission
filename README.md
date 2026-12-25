@@ -62,6 +62,13 @@ or later and npm.
    }
    ```
    A project is a name and the folder of its repo. Missions live in these folders (or in a git worktree of one).
+
+   With more than one account, `"rotation": { "accounts": ["claude", "claude-b"], "switchAt": 95 }` moves a lead or a doer
+   off an account that is out, after its turn. An account is out when a window is `switchAt` percent full, when a turn stopped
+   on its usage limit (until the reset), and **since 12-25 also when a turn failed because its login was refused** (the plan
+   ended, the organization is not allowed, a 401 or 403 of the login). Such an agent did nothing before; now it moves when
+   another account has room. If none has, it waits, the controller's log says so once, and it is told to go on once when a turn
+   or a heartbeat is answered on that account again. No reset time and no usage reading ends a refused login.
 3. **Check.** The doctor and the status must run (there is no mission yet). The doctor checks the dependencies first:
    each one missing (a tool, the config file, a project folder, the daemon) is one `MISSING` line with its fix, and it
    exits 2.

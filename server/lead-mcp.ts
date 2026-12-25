@@ -412,6 +412,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // token), one short prompt each beat; a write of its probes that fails is said, and it beats on
   const beats = keepHeartbeats({
     also,
+    refused: (host) => memory.refused(host).map((r) => r.id),
     owner: controllerId(resolve(ledgerDir, ".controller-id")),
     cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
     ports,

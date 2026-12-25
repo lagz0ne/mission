@@ -6,7 +6,7 @@ import { dirname } from "node:path";
 import { launchStore } from "./core/launch-store.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import type { Config, Line, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
-import { LIMIT, type Move, type Resume } from "mission-core/accounts.ts";
+import { LIMIT, REFUSED, type Move, type Resume } from "mission-core/accounts.ts";
 import { exactRoster, MAX_DOERS, ordered } from "../shared/doer-slots.ts";
 import { dependencies, latest } from "../shared/review.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
@@ -31,7 +31,7 @@ export function candidate(a: PortAgent) {
     && tag.key === keyOf(a) && tag.role === "doer" && !a.asks?.length && !!a.mode && !!a.provider
     && (a.status === "running" || ((a.status === "error" || a.status === "idle") && a.busy === false
       && !/\b(?:cancelled|canceled|interrupted|stopped by|aborted)\b/i.test(a.lastError ?? "")
-      && LIMIT.test(a.lastError ?? "") && Number.isFinite(Date.parse(a.updatedAt ?? ""))));
+      && (LIMIT.test(a.lastError ?? "") || REFUSED.test(a.lastError ?? "")) && Number.isFinite(Date.parse(a.updatedAt ?? ""))));
 }
 
 function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]) {

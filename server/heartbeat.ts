@@ -8,7 +8,7 @@
 // a new one. A chat a day old is archived and a new one starts, so its history stays short.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
-import { LIMIT } from "mission-core/accounts.ts";
+import { LIMIT, REFUSED } from "mission-core/accounts.ts";
 import type { Config, PaseoPort, PortAgent } from "mission-core/types.ts";
 
 import type { KeepAccounts } from "./rotation.ts";
@@ -35,7 +35,7 @@ export function beatOf(chat: PortAgent, host: string, at: number): Probe | null 
   if (pending(chat)) return null;
 
   const id = chat.labels.account ?? "";
-  if (chat.status === "error" || LIMIT.test(chat.lastError ?? "")) return { id, host, by: "heartbeat", ok: false, why: chat.lastError || "its turn failed", at };
+  if (chat.status === "error" || LIMIT.test(chat.lastError ?? "") || REFUSED.test(chat.lastError ?? "")) return { id, host, by: "heartbeat", ok: false, why: chat.lastError || "its turn failed", at };
   return { id, host, by: "heartbeat", ok: true, why: "", at };
 }
 
@@ -46,6 +46,9 @@ export interface KeepBeats {
   probes?: (host: string, list: Probe[]) => void;
   /** more accounts to beat, by the host's name, beside the rotation's (the Codex watch's "to"); none: only the rotation's */
   also?: () => Record<string, string[]>;
+  /** the accounts of a host whose login was refused: they beat too when their usage reads, as only a turn shows that the
+   *  login works again */
+  refused?: (host: string) => string[];
   say?: (line: string) => void;
   now?: () => number;
   /** what this controller is, on the chats it keeps: another controller's chats on the same daemon are not touched */
@@ -132,7 +135,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     const [usage, have, bases, chats] = await Promise.all([port.usage(), port.providers?.() ?? null, port.providerBases?.() ?? Promise.resolve<Record<string, string>>({}), port.agents("all")]);
     const w = probeWord(c);
     const ids = [...new Set([...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? []), ...(o.also?.()[name] ?? [])])]
-      .filter((id) => !usage.some((u) => u.id === id) && (!have || have.includes(id)));
+      .filter((id) => (!usage.some((u) => u.id === id) || o.refused?.(key).includes(id)) && (!have || have.includes(id)));
     // reads that came after the beat's bound are old: a later beat may have acted on newer ones
     if (!live()) return;
 

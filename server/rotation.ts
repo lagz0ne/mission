@@ -10,16 +10,19 @@ import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts"
 // switch that Paseo dropped is asked again then. The lead is read again right before its move, and what was asked is
 // shared with the Codex watch (server/account-memory.ts): two keepers never move one lead twice, nor to and fro. A turn that stopped on Claude's usage limit puts its account out until
 // the reset its text says (kept in the memory: the lead moves away and its error goes); when that reset passes, a lead that still
-// waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most.
+// waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most. One whose login was refused
+// is told once, when a turn or a heartbeat was answered there.
 import { providerFamily } from "../shared/provider-mode.ts";
+import { createHash } from "node:crypto";
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { accountRooms, LIMIT, type Limit, type Move, planMoves, planResumes, PROBE_OUT_MS, type Resume, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
+import { accountRooms, cleanTurns, LIMIT, type Limit, type Move, planMoves, planResumes, PROBE_OUT_MS, REFUSED, type Resume, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
-import { type AccountMemory, accountMemory, ON_ITS_WAY, TOLD_MS } from "./account-memory.ts";
+import { type AccountMemory, accountMemory, type Good, ON_ITS_WAY, TOLD_MS } from "./account-memory.ts";
 import { type Probe, probesOf } from "./probe.ts";
+import { RecoveryRefused } from "./recovery-receipt.ts";
 
 const moves = operation({
   label: "rotation.moves",
@@ -29,12 +32,12 @@ const moves = operation({
 const resumes = operation({
   label: "rotation.resumes",
   depends: { planResumes },
-  run: ({ planResumes }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[] } }) => planResumes.run({ input }),
+  run: ({ planResumes }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[]; worked: { id: string; at: number }[] } }) => planResumes.run({ input }),
 });
 const limits = operation({
   label: "rotation.limits",
   depends: { turnLimits },
-  run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input }),
+  run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input: { ...input, all: true } }),
 });
 const roomList = operation({
   label: "rotation.rooms",
@@ -46,7 +49,12 @@ const roomy = operation({
   depends: { roomyAccounts },
   run: ({ roomyAccounts }, { input }: { input: { usage: PortUsage[] | null; now: number; switchAt: number } }) => roomyAccounts.run({ input }),
 });
-const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves, resumes, limits, roomList, roomy } });
+const clean = operation({
+  label: "rotation.clean",
+  depends: { cleanTurns },
+  run: ({ cleanTurns }, { input }: { input: { agents: PortAgent[] } }) => cleanTurns.run({ input }),
+});
+const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves, resumes, limits, roomList, roomy, clean } });
 
 export const ROTATION_MS = 60_000;
 /** how long a failed heartbeat keeps its account out (src/mission/accounts.ts) */
@@ -106,9 +114,22 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // why a planned move was not sent, as last said: said once, until it changes or the lead has no move planned
   const left = new Map<string, string>();
   // the accounts a turn found out, until their reset, as the memory keeps them
-  const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: { id: string; at: number }[]): Limit[] =>
-    memory.limits(key, found, accounts, (l) => o.say?.(`accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`),
-      good, (id) => o.say?.(`accounts: ${id} on ${name} has room: the limit kept from before this controller started is dropped`));
+  const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: Good[]): Limit[] =>
+    memory.limits(key, found, accounts, (l) => o.say?.(l.refused === undefined ? `accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`
+      : `accounts: ${l.id} on ${name}: its login is refused: out until a turn works there again`),
+      good, (id, refused) => o.say?.(refused ? `accounts: ${id} on ${name} works again after its login was refused` : `accounts: ${id} on ${name} has room: the limit kept from before this controller started is dropped`));
+  // the turns that worked on an account whose login was refused before them: the model answered after the prompt (a turn
+  // that was stopped, or whose runtime closed, ends with no error too)
+  const works = async (key: string, port: PaseoPort, turns: { agent: string; id: string; at: number }[], seen: Limit[]): Promise<Good[]> => {
+    const was = new Map<string, number>(), found: Good[] = [];
+    for (const r of [...memory.refused(key), ...seen.flatMap((l) => (l.refused === undefined ? [] : [{ id: l.id, at: l.refused }]))]) was.set(r.id, Math.max(r.at, was.get(r.id) ?? 0));
+    for (const t of turns) {
+      if (!(t.at > (was.get(t.id) ?? Infinity)) || found.some((g) => g.id === t.id)) continue;
+      const items = await port.timeline?.(t.agent, 8).catch(() => null);
+      if (items?.some((i) => i.type === "assistant_message" && Date.parse(i.at) >= t.at)) found.push({ id: t.id, at: t.at, turn: true });
+    }
+    return found;
+  };
   // the hosts whose accounts' bases did not read at the last look, while the strategy needs them
   const blind = new Set<string>();
   // the fields of the strategy that do not read, as last said
@@ -167,14 +188,15 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const partial = profiles === null || (reported === null && profiles?.keys.size);
     const p = rotation({ cfg: c });
     const live = await createScope({ capsules: [p] }).ready;
-    let planned: Move[], goOn: Resume[], known: Limit[];
+    let planned: Move[], goOn: Resume[], known: Limit[], seen: Limit[];
     try {
       // a heartbeat that failed puts its account out too, for PROBE_OUT_MS from that beat (its next beats may say otherwise)
       const failed = (o.outs?.(key) ?? [])
         .filter((f) => every(c).includes(f.id) && f.at + PROBE_OUT_MS > now())
         .map((f) => ({ id: f.id, until: f.at + PROBE_OUT_MS, why: `heartbeat failed: ${f.why}` }));
-      const out = [...outOn(name, key, await live.run(p.limits, { input: { agents, now: now() } }), every(c),
-        [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? [])]), ...failed];
+      seen = await live.run(p.limits, { input: { agents, now: now() } });
+      const out = [...outOn(name, key, seen, every(c),
+        [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? []).map((b) => ({ ...b, turn: true })), ...await works(key, port, await live.run(p.clean, { input: { agents } }), seen)]), ...failed];
       known = out;
       if (o.waits) {
         // a fallback with room: no lead waits
@@ -188,17 +210,27 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             const first = Math.min(...rooms.map(r => Date.parse(r.back)).filter(Number.isFinite));
             const { project, mission } = a.labels;
             if (!project || !mission || a.status === "closed" || a.status === "running") continue;
-            if (!rooms.some(r => r.id === a.provider) || (a.status !== "error" && !LIMIT.test(a.lastError ?? ""))) continue;
+            if (!rooms.some(r => r.id === a.provider) || (a.status !== "error" && !LIMIT.test(a.lastError ?? "") && !REFUSED.test(a.lastError ?? ""))) continue;
             waits[`${project}/${mission}`] = Number.isFinite(first) ? first : "unknown";
           }
         }
       }
       const not = Object.fromEntries(leads.map((a) => [a.id, memory.held("rotation", key, a).not]));
       planned = unsure ? [] : await live.run(p.moves, { input: { leads, usage, now: now(), limits: out, bases, modes, not } });
-      goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out } });
+      goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out, worked: memory.worked(key) } });
     } finally { await live.close(); }
     const done: Move[] = [];
-    for (const a of leads) if (!planned.some((m) => m.id === a.id)) left.delete(key + "\n" + a.id);
+    // one at rest whose login was refused, with no account to go to: it stands until that login works, said once
+    const stands = (a: PortAgent): boolean => {
+      if (running(a) || a.status === "closed" || !REFUSED.test(a.lastError ?? "") || !known.some((l) => l.id === a.provider && l.refused !== undefined)) return false;
+      const why = "its login is refused, and no account it may go to has room: it waits, and is told to go on when that login works again";
+      if (left.get(key + "\n" + a.id) !== why) {
+        left.set(key + "\n" + a.id, why);
+        o.say?.(`accounts: ${a.labels.role ?? "agent"} ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) on ${name} stays on ${a.provider}: ${why}`);
+      }
+      return true;
+    };
+    for (const a of leads) if (!planned.some((m) => m.id === a.id) && !stands(a)) left.delete(key + "\n" + a.id);
     for (const m of planned) {
       if (partial && !usage?.some(u => u.id === m.to && u.status === "available" && u.windows.some(w => w.usedPct !== null))) continue;
       const who = leads.find((l) => l.id === m.id);
@@ -233,8 +265,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     }
     for (const r of goOn) {
       try {
-        if (!await memory.tell("rotation", key, r.id, () => port.send(r.id, r.text, { steer: false, from: "" }))) continue;
-        o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} goes on: ${r.account} is back`);
+        if (!await memory.tell("rotation", key, r.id, () => port.send(r.id, r.text, { steer: false, from: "", ...(r.worked === undefined ? {} : { messageId: createHash("sha256").update(JSON.stringify([key, r.id, r.worked])).digest("hex") }) }), r.worked)) continue;
+        o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} goes on: ${r.account} ${r.worked === undefined ? "is back" : "works again"}`);
       } catch (e) { o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} was not told to go on: ${e instanceof Error ? e.message : String(e)}`); }
     }
     // Doers need more evidence than a lead. Use the same planners and host limits,
@@ -250,10 +282,11 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const check = await createScope({ capsules: [p] }).ready;
     try {
       const propose = async (rows: PortAgent[], reports: PortUsage[], limits: Limit[], families: Record<string,string>, listed: Record<string,string[]> | null) => {
-        const input = { leads: rows, usage: reports, now: now(), limits, bases: families, modes: listed };
+        const input = { leads: rows, usage: reports, now: now(), limits, bases: families, modes: listed, worked: memory.worked(key) };
         return [...await check.run(p.moves, { input }), ...await check.run(p.resumes, { input })];
       };
       const proposals = (await propose(doers, usage, known, bases, modes)).filter((x) => !unsure || !("to" in x));
+      for (const a of doers) if (!unsure && !proposals.some((x) => x.id === a.id)) stands(a);
       for (const proposal of proposals) {
         const a = doers.find(r => r.id === proposal.id)!;
         const current = () => {
@@ -272,7 +305,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             const readings = o.probeFile ? await withTokenRoom(o.probeFile, auth.keys, reports, now()) : reports;
             if (!readings || JSON.stringify(auth.bases) !== JSON.stringify(bases) ||
               (profiles && ids.some(id => profiles.keys.get(id) !== auth.keys.get(id)))) return;
-            const latest = await check.run(p.limits, { input: { agents: rows, now: now() } });
+            // a refusal this look read already is in known, or over: its agent stands with the error all the same
+            const latest = (await check.run(p.limits, { input: { agents: rows, now: now() } }))
+              .filter((l) => l.refused === undefined || !seen.some((s) => s.id === l.id && s.refused !== undefined && s.refused >= l.refused!));
             const beats = (o.outs?.(key) ?? []).map(f => ({ id: f.id, until: f.at + PROBE_OUT_MS }));
             const [fresh] = await propose([a], readings, [...known, ...latest, ...beats], auth.bases, listed);
             if (fresh && safePlan(a, fresh, c, auth.bases, listed, readings)) return fresh;
@@ -283,9 +318,15 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
           }, c.rotationStrategy?.running === "interrupt" && mover ? (row, plan, event) => mover.stop(port, key, row, plan, event) : undefined);
           if (result && "to" in result) done.push(result);
           if (result) o.say?.("accounts: recovered doer " + a.id.slice(0,7) + " on " + name);
-        } catch {
-          if (!await observeRecovery(c, key, port, a, line => o.say?.(line)))
-            o.say?.("accounts: doer " + a.id.slice(0,7) + " on " + name + " waits for verified recovery");
+        } catch (e) {
+          if (await observeRecovery(c, key, port, a, line => o.say?.(line))) continue;
+          let line = "accounts: doer " + a.id.slice(0,7) + " on " + name + " waits for verified recovery";
+          if (c.rotationStrategy?.running === "interrupt") {
+            if (e instanceof RecoveryRefused) line += ": " + e.message;
+            if (left.get(key + "\n" + a.id) === line) continue;
+            left.set(key + "\n" + a.id, line);
+          }
+          o.say?.(line);
         }
       }
     } finally { await check.close(); }

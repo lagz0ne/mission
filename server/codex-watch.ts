@@ -25,7 +25,7 @@ const week = operation({ label: "codex-watch.keeper.week", depends: { codexWeek 
 const step = operation({ label: "codex-watch.keeper.step", depends: { codexWeekStep }, run: ({ codexWeekStep }, { input }: { input: StepIn }) => codexWeekStep.run({ input }) });
 const switches = operation({ label: "codex-watch.keeper.switches", depends: { codexSwitches }, run: ({ codexSwitches }, { input }: { input: SwitchIn }) => codexSwitches.run({ input }) });
 const after = operation({ label: "codex-watch.keeper.config", depends: { codexConfigAfter }, run: ({ codexConfigAfter }, { input }: { input: ConfigIn }) => codexConfigAfter.run({ input }) });
-const limits = operation({ label: "codex-watch.keeper.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input }) });
+const limits = operation({ label: "codex-watch.keeper.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input: { ...input, all: true } }) });
 const rooms = operation({ label: "codex-watch.keeper.rooms", depends: { roomsAt }, run: ({ roomsAt }, { input }: { input: RoomsIn }) => roomsAt.run({ input }) });
 const roomy = operation({ label: "codex-watch.keeper.roomy", depends: { roomyAccounts }, run: ({ roomyAccounts }, { input }: { input: { usage: PortUsage[] | null; now: number; switchAt: number } }) => roomyAccounts.run({ input }) });
 const prove = operation({ label: "codex-watch.keeper.prove", depends: { proveTargets }, run: ({ proveTargets }, { input }: { input: ProveIn }) => proveTargets.run({ input }) });
@@ -135,8 +135,8 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
     const failed = beats.filter((b) => b.ok === false && b.at + PROBE_OUT_MS > at).map((b) => ({ id: b.id, until: b.at + PROBE_OUT_MS, why: `heartbeat failed: ${b.why}` }));
     // kept until the reset, with those the rotation saw: the agent that hit one moves away and its error goes
     const roomy = roomReadAt(live.run(p.roomy, { input: { usage, now: at, switchAt } }), usage, reported, at);
-    const found = memory.limits(key, live.run(p.limits, { input: { agents, now: at } }), ids, undefined, [...roomy, ...beats.filter((b) => b.ok === true)],
-      (id) => o.say?.(`codex watch: ${id} on ${key} has room: the limit kept from before this controller started is dropped`));
+    const found = memory.limits(key, live.run(p.limits, { input: { agents, now: at } }), ids, undefined, [...roomy, ...beats.filter((b) => b.ok === true).map((b) => ({ ...b, turn: true }))],
+      (id, refused) => o.say?.(`codex watch: ${id} on ${key} ${refused ? "works again after its login was refused" : "has room: the limit kept from before this controller started is dropped"}`));
     // a sign-in refused a moment ago: a reading can be older than that (the app's are up to 35 minutes). It lasts as a
     // failed heartbeat does, so an old error does not keep an account out after a new sign-in
     const refused = agents.filter((a) => a.status === "error" && REFUSED.test(a.lastError ?? "") && Date.parse(a.updatedAt ?? "") + PROBE_OUT_MS > at)
