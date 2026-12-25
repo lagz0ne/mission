@@ -24,14 +24,16 @@ import { lazy, Suspense, useCallback, type ReactNode } from "react";
 import { ShutDetails } from "@/components/shut-outside";
 import { Tip } from "@/components/tip";
 
+import { BoxFiles } from "./box-files";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { Agent, Feature } from "./contract";
-import { attach, pictures, stop, unattach, type Picture } from "./feed";
+import { attach, pictures, pictureTypes, stop, unattach, type Picture } from "./feed";
 import { homes } from "./homes";
 import { hostViews } from "./hosts";
 import { ModelPicker } from "./model-picker";
 import { drafts, justSent, type Draft } from "./outbox";
+import { addFiles, messageFiles } from "./send-files";
 import { post } from "./sending";
 import { running } from "./state";
 import { offer, offerCommands, offerFiles, stepOffer, unoffer } from "./suggest";
@@ -147,8 +149,8 @@ type Box = {
 };
 
 /**
- * The message box. Enter sends, Shift+Enter breaks the line, Ctrl+Enter sends after the running turn, a pasted image
- * goes on the message. A message that starts with a plugin's slash command goes to that plugin, as in Paseo.
+ * The message box. Enter sends, Shift+Enter breaks the line, Ctrl+Enter sends after the running turn, a pasted file,
+ * or one dropped on the chat, goes on the message. A message that starts with a plugin's slash command goes to that plugin, as in Paseo.
  */
 function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) {
   // the scope, not useRun: a run's state would draw the whole box again on each send
@@ -165,11 +167,14 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
 
   const edit = (text: string) => save({ ...read(), text });
   // The box is empty and free at once: the message stands in the chat (outgoing.tsx) and goes in its turn
-  // (sending.ts), the next one can be written now. A picture still being read holds the send, so the two stay one.
+  // (sending.ts), the next one can be written now. A picture still being read holds the send, so the two stay one; a
+  // file still going up does not (its message waits in the chat), but one that can never go does: it says why.
+  const filed = useData(messageFiles.where({ agent }));
+  const stuck = filed.some((one) => !one.message && one.stand === "failed" && !one.again);
   const submit = (original: string, queue: boolean) => {
     const text = original.trim();
     const now = read();
-    if (!text || now?.reading) return false;
+    if (!text || now?.reading || stuck) return false;
 
     const images = [...(photos.get()[agent] ?? [])];
     save({ ...now, text: "" });
@@ -180,18 +185,77 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
     return true;
   };
 
-  const add = useRun(attach);
   // Count before starting each read, so a paste and Enter in the same tick cannot separate a message from its images.
   const reading = (by: number) => {
     const now = read() ?? { text: "" };
     save({ ...now, reading: (now.reading ?? 0) + by });
   };
-  const prepare = (files: File[]) => {
+  const put = (files: File[], folders: string[] = []) =>
+    void Promise.resolve(scope.run(addFiles, { input: { agent, files, folders } })).catch(
+      () => undefined,
+    );
+  // what an agent sees as a picture goes inside the message; any other file goes up (send-files.ts)
+  const prepare = (files: File[], folders?: string[]) => {
+    put(
+      files.filter((one) => !pictureTypes.has(one.type)),
+      folders,
+    );
+    const seen = files.filter((one) => pictureTypes.has(one.type));
+    if (!seen.length) return;
+
     reading(1);
-    void add
-      .runAsync({ input: { agent, files } })
+    void Promise.resolve(scope.run(attach, { input: { agent, files: seen } }))
+      // a picture that does not read goes up as it is, and says why if that fails too
+      .then(({ failed }) => put(failed))
       .catch(() => undefined)
       .finally(() => reading(-1));
+  };
+  /** What a paste or a drop carries, read at once: the browser empties it after the event. */
+  const given = (carried: DataTransfer) => {
+    const folders = [...carried.items].flatMap((item) => {
+      const one = item.kind === "file" ? item.webkitGetAsEntry() : null;
+      return one?.isDirectory ? [one.name] : [];
+    });
+    const files = [...carried.files].filter((one) => one.type || !folders.includes(one.name));
+    if (!files.length && !folders.length) return false;
+
+    prepare(files, folders);
+    return true;
+  };
+
+  /**
+   * Files dragged from the desktop drop anywhere on the chat (the form's parent, as `shown` reads it). One let go
+   * beside a chat does nothing: a browser would leave the page to show it.
+   */
+  const dropped = (form: HTMLFormElement | null) => {
+    const chat = form?.parentElement;
+    if (!form || !chat) return;
+
+    const over = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      const inside = event.target instanceof Node && chat.contains(event.target);
+      form.toggleAttribute("data-dropping", inside);
+      if (inside) event.dataTransfer.dropEffect = "copy";
+    };
+    const left = (event: DragEvent) => {
+      // out of the window: over no element
+      if (!event.relatedTarget) form.removeAttribute("data-dropping");
+    };
+    const drop = (event: DragEvent) => {
+      form.removeAttribute("data-dropping");
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      if (event.target instanceof Node && chat.contains(event.target)) given(event.dataTransfer);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", left);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", left);
+      window.removeEventListener("drop", drop);
+    };
   };
 
   const hide = useRun(unoffer);
@@ -214,7 +278,8 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
   return (
     <form
       data-composer
-      className="shrink-0 px-6 pt-1 pb-3 max-sm:px-2 max-sm:pb-2"
+      ref={dropped}
+      className="group/drop shrink-0 px-6 pt-1 pb-3 max-sm:px-2 max-sm:pb-2"
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -235,6 +300,7 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
         className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl"
       >
         <Pictures agent={agent} />
+        <BoxFiles agent={agent} />
         <div
           className="group/box relative rounded-3xl border bg-card px-4 pt-3 pb-1.5 focus-within:border-ring/50 max-sm:px-3 max-sm:pt-2.5"
           onKeyDownCapture={(event) => {
@@ -263,6 +329,12 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
             act();
           }}
         >
+          <p
+            aria-hidden
+            className="pointer-events-none absolute inset-0 z-10 hidden place-items-center rounded-3xl border-2 border-dashed border-primary bg-card text-sm group-data-dropping/drop:grid"
+          >
+            Drop to add
+          </p>
           <Offered agent={agent} server={server} edit={edit} />
           <Field
             agent={agent}
@@ -271,10 +343,10 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
             to={to}
             focus={focus}
             edit={edit}
-            prepare={prepare}
+            given={given}
           />
           <div className="flex items-center gap-1 pt-1">
-            <AddPicture prepare={prepare} />
+            <AddFile prepare={prepare} />
             {row ? <ChatSettings key={agent} current={row} server={server} /> : null}
             {pills ? (
               <Suspense fallback={null}>
@@ -284,7 +356,7 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
             <span className="flex-1" />
             {phoneAction}
             {row ? <ContextRing row={row} server={server} /> : null}
-            <Act agent={agent} busy={since !== null} />
+            <Act agent={agent} busy={since !== null} stuck={stuck} />
           </div>
         </div>
       </div>
@@ -295,7 +367,7 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
 /**
  * The words of the message: the one part that draws again as a key is typed. Enter sends, Shift+Enter breaks the line,
  * Ctrl+Enter sends after the running turn; on a phone Enter breaks the line and the send button sends. / at the start
- * and @ in a word list commands and files over the box. A pasted image goes on the message.
+ * and @ in a word list commands and files over the box. A pasted file goes on the message.
  */
 function Field({
   agent,
@@ -304,7 +376,7 @@ function Field({
   to,
   focus,
   edit,
-  prepare,
+  given,
 }: {
   agent: string;
   cwd: string;
@@ -312,7 +384,8 @@ function Field({
   to?: string;
   focus?: boolean;
   edit: (text: string) => void;
-  prepare: (files: File[]) => void;
+  /** takes the files of a paste; false: it has none */
+  given: (carried: DataTransfer) => boolean;
 }) {
   const text = useData(drafts, (all) => all.get(agent)?.().text ?? "");
   const commands = useRun(offerCommands);
@@ -376,10 +449,7 @@ function Field({
         form.requestSubmit(later instanceof HTMLButtonElement ? later : null);
       }}
       onPaste={(event) => {
-        const pasted = [...event.clipboardData.files];
-        if (!pasted.some((one) => one.type.startsWith("image/"))) return;
-        event.preventDefault();
-        prepare(pasted);
+        if (given(event.clipboardData)) event.preventDefault();
       }}
     />
   );
@@ -439,9 +509,10 @@ function Offered({
 }
 
 /** While the agent works: a spinner, then stop while the box is empty, send (and send after the turn) once it is not. */
-function Act({ agent, busy }: { agent: string; busy: boolean }) {
-  // a picture still being read holds the send: the message and its pictures go as one
-  const locked = useData(drafts, (all) => !!all.get(agent)?.().reading);
+function Act({ agent, busy, stuck }: { agent: string; busy: boolean; stuck: boolean }) {
+  // a picture still being read holds the send: the message and its pictures go as one; so does a file that cannot go
+  const locked = useData(drafts, (all) => stuck || !!all.get(agent)?.().reading);
+
   const recent = useData(justSent, (all) => Object.hasOwn(all, agent));
   const held = locked || recent;
   const halt = useRun(stop);
@@ -522,14 +593,13 @@ function Pictures({ agent }: { agent: string }) {
   ) : null;
 }
 
-/** An image from a file: + opens the picker; what is picked goes on the next message. */
-function AddPicture({ prepare }: { prepare: (files: File[]) => void }) {
+/** Any file: + opens the picker; what is picked goes on the next message. */
+function AddFile({ prepare }: { prepare: (files: File[]) => void }) {
   return (
     <>
       <input
         type="file"
-        name="images"
-        accept="image/*"
+        name="files"
         multiple
         hidden
         onChange={(event) => {
@@ -537,13 +607,13 @@ function AddPicture({ prepare }: { prepare: (files: File[]) => void }) {
           event.currentTarget.value = "";
         }}
       />
-      <Tip label="Add an image" side="top">
+      <Tip label="Add a file" side="top">
         <button
           type="button"
-          aria-label="Add an image"
+          aria-label="Add a file"
           className={`${round} -ml-1.5 text-foreground hover:bg-muted`}
           onClick={(event) => {
-            const field = event.currentTarget.form?.elements.namedItem("images");
+            const field = event.currentTarget.form?.elements.namedItem("files");
             if (field instanceof HTMLInputElement) field.click();
           }}
         >

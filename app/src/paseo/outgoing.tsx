@@ -9,6 +9,7 @@ import { humanMessagePrefix } from "./contract";
 import { pictures } from "./feed";
 import { LinkedText } from "./links";
 import { drafts, outbox, type Outgoing } from "./outbox";
+import { messageFiles } from "./send-files";
 import { editBack, sendAgain, sendNow, takeBack } from "./sending";
 
 // The human's own messages in the chat: a line of the timeline (chat-screen.tsx, You), and one still on its way
@@ -167,8 +168,25 @@ function Where({ one, blocked }: { one: Outgoing; blocked: boolean }) {
     );
   }
 
+  if (one.stand === "waiting") return <WaitsForFiles one={one} />;
+
   const queued = one.queue && !one.landed && one.stand !== "sent";
   return queued ? <Queued one={one} /> : null;
+}
+
+/** A message whose files are still going up goes once they are; till then the human can edit or remove it. */
+function WaitsForFiles({ one }: { one: Outgoing }) {
+  const files = useData(messageFiles.where({ agent: one.agent }));
+  if (!files.some((file) => file.message === one.id && file.stand === "going")) {
+    return one.queue ? <Queued one={one} /> : null;
+  }
+
+  return (
+    <div className="ml-auto flex max-w-[94%] flex-col items-end gap-1">
+      <Waits kind="files" said="Sends when its files are up" />
+      <Mend one={one} />
+    </div>
+  );
 }
 
 const queueWords = {
@@ -204,7 +222,7 @@ function Queued({ one }: { one: Outgoing }) {
 }
 
 /** Why a message waits, in small words under it. */
-function Waits({ kind, said }: { kind: "blocked" | "queued"; said: string }) {
+function Waits({ kind, said }: { kind: "blocked" | "queued" | "files"; said: string }) {
   return (
     <p data-waits={kind} className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
       {kind === "queued" ? <ListEnd className="size-3.5" aria-hidden /> : null}
@@ -250,7 +268,8 @@ function Mend({ one, again = false }: { one: Outgoing; again?: boolean }) {
     return !!draft?.text || !!draft?.reading;
   });
   const attached = useData(pictures, (all) => !!all[one.agent]?.length);
-  const occupied = busy || attached;
+  const filed = useData(messageFiles.where({ agent: one.agent })).some((file) => !file.message);
+  const occupied = busy || attached || filed;
   const key = { agent: one.agent, id: one.id };
 
   return (
@@ -326,7 +345,15 @@ export function OutgoingRows({ agent }: { agent: string }) {
 /** One message on its way, as its line will draw it. */
 function OutgoingRow({ one, blocked }: { one: Outgoing; blocked: boolean }) {
   const { text, images } = one.body();
-  const files = images.map((image) => ({ fileName: "", mimeType: image.mimeType }));
+  const sent = useData(messageFiles.where({ agent: one.agent }));
+  // as its line will have them (sent-files.server.ts): the pictures, then the files
+  const files = [
+    ...images.map((image) => ({ fileName: "", mimeType: image.mimeType })),
+    ...sent
+      .filter((file) => file.message === one.id)
+      .toSorted((a, b) => a.at - b.at)
+      .map((file) => ({ fileName: file.name, mimeType: file.mimeType })),
+  ];
   return (
     // No content-visibility: at the newest end it is always seen, and a first frame at the guessed size would move rows.
     // No rewind yet: the daemon has no such message until its line comes.
