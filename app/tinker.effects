@@ -275,8 +275,10 @@ inspect.chrome.find value writes{}
 inspect.chrome.playwright value writes{}
 inspect.draw drawn writes{}
 inspect.draw none writes{}
+inspect.draw.address value writes{}
 inspect.draw.in drawn writes{}
 inspect.draw.in none writes{}
+inspect.draw.pictures value writes{}
 inspect.pictures value writes{}
 inspect.piece.take full writes{}
 inspect.piece.take taken writes{}
@@ -419,6 +421,8 @@ paseo.archived.load failed writes{paseo.archived}
 paseo.archived.load listed writes{paseo.archived}
 paseo.archived.load stale writes{paseo.archived}
 paseo.attachment value writes{}
+paseo.attachment.picture value writes{}
+paseo.attachment.type value writes{}
 paseo.chat.agentCall done writes{}
 paseo.chat.agentCall failed writes{}
 paseo.chat.deliver failed writes{}
