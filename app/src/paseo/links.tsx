@@ -403,6 +403,12 @@ export const paseoLinks = resource({
     };
 
     return {
+      /** An agent by its id, and the host it lives on ("" for this daemon); none when Mission does not have it yet. */
+      agent: (id: string) => {
+        const host = hostOf(id);
+        const agent = agentOf(id, host);
+        return agent && { agent, host };
+      },
       filePlace,
       place: (href: string, from: string, origin: string, folder = ""): Place => {
         const kind = kinds.find(([pattern]) => pattern.test(href))?.[1] ?? "name";

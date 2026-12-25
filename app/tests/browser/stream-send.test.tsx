@@ -4,7 +4,7 @@ import { expect, test } from "vite-plus/test";
 import { lines, type Line } from "@/paseo/feed";
 import { launch } from "@/paseo/plugins";
 
-import genui from "./genui/client.bundle.txt?raw";
+import { genuis } from "./genui/bundles";
 import { leg, mission, openMission } from "./mission-screen";
 
 const agent = "far-build";
@@ -42,9 +42,17 @@ async function restoreOriginal(alert: HTMLElement | null, field: HTMLTextAreaEle
   await expect.poll(() => field.value).toBe(draft);
 }
 
-test.each(["acknowledged", "unconfirmed"])(
-  "a linked GenUI reply keeps streaming through one %s steering send",
-  async (delivery) => {
+test.each(
+  genuis.flatMap((genui) =>
+    ["acknowledged", "unconfirmed"].map((delivery) => ({
+      genui,
+      version: genui.version,
+      delivery,
+    })),
+  ),
+)(
+  "$version: a linked GenUI reply keeps streaming through one $delivery steering send",
+  async ({ genui, delivery }) => {
     const ack = Promise.withResolvers<void>();
     const attempts: unknown[] = [];
     const screen = await openMission("/m/mission/build", {
@@ -64,7 +72,7 @@ test.each(["acknowledged", "unconfirmed"])(
     });
     try {
       await screen.tab.run(launch, {
-        input: [{ id: "genui", clientBundle: genui, clientBundleHash: "0acb71c6" }],
+        input: [{ id: "genui", ...genui }],
       });
       const pane = screen.element;
       await expect.poll(() => pane.textContent).toContain("Starting");

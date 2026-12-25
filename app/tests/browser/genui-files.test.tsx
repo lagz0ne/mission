@@ -19,7 +19,7 @@ import { lines } from "@/paseo/feed";
 import { filePanel } from "@/paseo/files";
 import { homes } from "@/paseo/homes";
 
-import genui from "./genui/client.bundle.txt?raw";
+import { genuis, type Genui } from "./genui/bundles";
 import { fakeLink, joined } from "./paseo-side";
 
 // The real GenUI bundle, relay and file panel. Only the daemon link is fake.
@@ -59,7 +59,7 @@ const space = JSON.parse(
 const pixel =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
-async function open(body: string, server = "far") {
+async function open(genui: Genui, body: string, server = "far") {
   const calls: string[] = [];
   const fake = fakeLink(
     [],
@@ -128,7 +128,7 @@ async function open(body: string, server = "far") {
   } else live.controller(agents).set([agent]);
 
   const started = await live.run(backend.launch, {
-    input: [{ id: "genui", clientBundle: genui, clientBundleHash: "0acb71c6" }],
+    input: [{ id: "genui", ...genui }],
   });
   expect(started).toEqual({ kind: "launched", running: 1, failed: 0 });
 
@@ -185,66 +185,73 @@ async function open(body: string, server = "far") {
 }
 
 for (const target of ["link", "chip"]) {
-  test(`GenUI File ${target} stays in the linked workspace and marks the requested line`, async () => {
-    const chat = await open('File("../escape"), File("src/app.ts", 2)');
-    try {
-      await expect.poll(() => chat.host.innerText).toContain("src/app.ts");
-      const links = chat.host.querySelectorAll("a");
-      expect(links).toHaveLength(2);
-      const click = (link: HTMLAnchorElement) => {
-        if (target === "link") return link.click();
-        const chip = link.querySelector<HTMLElement>('[role="button"]');
-        expect(chip).toBeTruthy();
-        chip?.click();
-      };
-      click(links.item(0));
-      expect(chat.panel()).toBeNull();
+  test.each(genuis)(
+    `$version: GenUI File ${target} stays in the linked workspace and marks the requested line`,
+    async (genui) => {
+      const chat = await open(genui, 'File("../escape"), File("src/app.ts", 2)');
+      try {
+        await expect.poll(() => chat.host.innerText).toContain("src/app.ts");
+        const links = chat.host.querySelectorAll("a");
+        expect(links).toHaveLength(2);
+        const click = (link: HTMLAnchorElement) => {
+          if (target === "link") return link.click();
+          const chip = link.querySelector<HTMLElement>('[role="button"]');
+          expect(chip).toBeTruthy();
+          chip?.click();
+        };
+        click(links.item(0));
+        expect(chat.panel()).toBeNull();
 
-      click(links.item(1));
-      await expect
-        .poll(chat.panel)
-        .toMatchObject({ host: "far", space: "w1", path: "src/app.ts", line: 2 });
+        click(links.item(1));
+        await expect
+          .poll(chat.panel)
+          .toMatchObject({ host: "far", space: "w1", path: "src/app.ts", line: 2 });
 
-      await expect
-        .poll(() => document.querySelector("[data-file-panel] [data-line='2']")?.textContent)
-        .toBe("second");
-      expect(chat.calls).toEqual(["far file /srv/site src/app.ts"]);
-    } finally {
-      await chat.close();
-    }
-  });
+        await expect
+          .poll(() => document.querySelector("[data-file-panel] [data-line='2']")?.textContent)
+          .toBe("second");
+        expect(chat.calls).toEqual(["far file /srv/site src/app.ts"]);
+      } finally {
+        await chat.close();
+      }
+    },
+  );
 }
 
 for (const server of ["far", ""]) {
-  test(`GenUI reads Snippet, Image and Changes from ${server || "home"} and opens the snippet`, async () => {
-    const chat = await open(
-      'Snippet("/srv/site/src/app.ts", 2, 3), Image("icon.png"), Changes()',
-      server,
-    );
-    try {
-      await expect.poll(() => chat.host.innerText).toContain("second");
-      await expect.poll(() => chat.host.innerText).toContain("changes.ts");
-      await expect.poll(() => chat.host.querySelector("img")?.src).toBe(pixel);
-
-      const button = (label: string) =>
-        [...chat.host.querySelectorAll<HTMLElement>("[tabindex],button")].find((one) =>
-          one.textContent?.includes(label),
-        );
-      button("changes.ts")?.click();
-      await expect.poll(() => chat.host.innerText).toContain(`from-${server || "home"}`);
-
-      expect(chat.calls.sort()).toEqual(
-        ["load_data", "load_image", "project_changes"].map(
-          (name) => `${server || "home"} genui.${name}`,
-        ),
+  test.each(genuis)(
+    `$version: GenUI reads Snippet, Image and Changes from ${server || "home"} and opens the snippet`,
+    async (genui) => {
+      const chat = await open(
+        genui,
+        'Snippet("/srv/site/src/app.ts", 2, 3), Image("icon.png"), Changes()',
+        server,
       );
+      try {
+        await expect.poll(() => chat.host.innerText).toContain("second");
+        await expect.poll(() => chat.host.innerText).toContain("changes.ts");
+        await expect.poll(() => chat.host.querySelector("img")?.src).toBe(pixel);
 
-      button("src/app.ts")?.click();
-      await expect
-        .poll(chat.panel)
-        .toMatchObject({ host: server, space: "w1", path: "src/app.ts", line: 2 });
-    } finally {
-      await chat.close();
-    }
-  });
+        const button = (label: string) =>
+          [...chat.host.querySelectorAll<HTMLElement>("[tabindex],button")].find((one) =>
+            one.textContent?.includes(label),
+          );
+        button("changes.ts")?.click();
+        await expect.poll(() => chat.host.innerText).toContain(`from-${server || "home"}`);
+
+        expect(chat.calls.sort()).toEqual(
+          ["load_data", "load_image", "project_changes"].map(
+            (name) => `${server || "home"} genui.${name}`,
+          ),
+        );
+
+        button("src/app.ts")?.click();
+        await expect
+          .poll(chat.panel)
+          .toMatchObject({ host: server, space: "w1", path: "src/app.ts", line: 2 });
+      } finally {
+        await chat.close();
+      }
+    },
+  );
 }

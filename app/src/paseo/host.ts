@@ -130,9 +130,6 @@ export const host = resource({
       return contract.name === "genui.project_changes" ? changes : invoke;
     }
 
-    // One snapshot object, so a plugin's selector sees no change and draws nothing again.
-    const empty = { workspaces: [], agents: [], projects: [], terminals: [] };
-
     // react-native for a plugin: react-native-web, copied by property, less `default` and `PushNotificationIOS`;
     // the parts it draws with are in Mission's look (runtime.tsx `dressed`).
     const native = Object.defineProperties(
@@ -262,14 +259,6 @@ export const host = resource({
           paseo: rt.libs.sdkHost.createPluginReferenceApi(references),
           invoke: (method, input) => daemon.invoke(plugin, method, input),
           subscribe: daemon.subscribe(plugin, lifetime.signal),
-          state: {
-            subscribe: () => () => undefined,
-            getWorkspace: () => null,
-            getAgent: () => null,
-            getProject: () => null,
-            getTerminal: () => null,
-            getSnapshot: () => empty,
-          },
         };
       },
       /** Paseo's evaluation (APP/uncaught-errors.ts, APP/evaluate.ts): the bundle is a function expression. */
