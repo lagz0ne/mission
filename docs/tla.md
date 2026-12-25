@@ -26,7 +26,7 @@ The places of a mission's doers (shared/crew.ts): a start writes its place befor
 
 Bounds: 2 places and 3 creations in all; the file is lost once.
 
-Leaves out: the count of places after the file was lost (every doer there is goes on), worktrees, the move of a lead to another host, and a daemon that forgets a key it was given.
+Leaves out: the count of places after the file was lost (every doer there is goes on), worktrees, the move of a lead to another host, a doer of an older command (it only adds a place, while there is room), and a daemon that forgets a key it was given.
 
 Last run: 6412 states, 22206 steps, no rule broken; 4 planted bugs caught.
 

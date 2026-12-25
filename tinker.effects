@@ -143,6 +143,7 @@ doer.treeEnd value writes{}
 doer.treeFind value writes{}
 doer.treeKeep value writes{}
 doer.treeKey value writes{}
+doer.treeNamed value writes{}
 doer.treeUsers value writes{}
 doer.treeWhose value writes{}
 doer.trees value writes{}

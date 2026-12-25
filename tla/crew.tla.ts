@@ -1,7 +1,7 @@
 // The places of a mission's doers (shared/crew.ts): a start writes its place before the daemon is asked, and a next start goes
 // on with it. A start may be cut at any step, its request may come late or never, and the daemon may refuse it.
 // Bounds: 2 places and 3 creations in all; the file is lost once.
-// Leaves out: the count of places after the file was lost (every doer there is goes on), worktrees, the move of a lead to another host, and a daemon that forgets a key it was given.
+// Leaves out: the count of places after the file was lost (every doer there is goes on), worktrees, the move of a lead to another host, a doer of an older command (it only adds a place, while there is room), and a daemon that forgets a key it was given.
 import { type CrewBook, type Listed, looked, mend, openPlace, type Place, placeOf, type Places, placeSays, take, type Word } from "../shared/crew.ts";
 
 const MOST = 2, KEYS = 3, KEY = "p/m";
