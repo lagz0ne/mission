@@ -287,6 +287,8 @@ export type Login = {
 /** Accounts as one list of logins; `servers` has each server read, with why it shows none ("" when read). */
 export type LoginBook = {
   kind: "read";
+  /** this server's own id: the servers have no set order; "" while no read has said it */
+  home: string;
   logins: Login[];
   /** The token logins that went from every server's answer, each with why; left out when there is none. */
   kept?: KeptLogin[];

@@ -6,13 +6,13 @@ import { board } from "@/board";
 import { useInRolling } from "./account-book";
 import type { EnginesRead, Login, LoginBook, LoginsRead } from "./account-contract";
 import { loginBook, readLogins } from "./account-logins";
-import { readTurns } from "./read-turns";
 import { followWord, type MoveView, serverMove } from "./account-move";
 import type { Work, WorkRead } from "./account-move-contract";
 import { movesOf, picksOf, planWords, type Seen, targetsOf, wordOf } from "./account-plan";
 import type { AccountArchived, AccountRetired, RetireAsk } from "./account-retire-contract";
 import { bridge } from "./bridge";
 import { knownEngines } from "./engines";
+import { readTurns } from "./read-turns";
 
 // Accounts > Hand-over (docs/research/horrible-account/ux.md 5.5): pause, remove, or take an account off a server. What
 // is alive on it moves first, to one account on its own server (a lead cannot change server), each verified; the rest is
@@ -324,10 +324,7 @@ const beginRetire = operation({
 const beginWhole = operation({
   label: "accounts.retire.begin.whole",
   depends: { draft: retireDraft.controller, turns: readTurns, beginRetire },
-  run: async (
-    { draft, turns, beginRetire },
-    { input }: { input: RetireBegin },
-  ) => {
+  run: async ({ draft, turns, beginRetire }, { input }: { input: RetireBegin }) => {
     const target = beginRetire.run({ input });
     if (!turns.running("logins")) return target;
 
@@ -578,7 +575,7 @@ const runChanges = operation({
   ) => {
     const was = draft.get();
     const got = book.get();
-    const home = (got.kind === "read" ? got.servers.at(0)?.server : undefined) ?? "";
+    const home = got.kind === "read" ? got.home : "";
 
     const changes = [...was.changes];
     for (const [at, change] of was.changes.entries()) {
@@ -898,11 +895,10 @@ export const retireWords = resource({
       /** the login folder may be deleted: a remove, on this server too */
       here: (was: RetireDraft, book: LoginsRead | { kind: "loading" }) => {
         if (was.mode === "pause" || book.kind !== "read") return false;
-        const home = book.servers.at(0)?.server;
         const login = book.logins.find((one) => one.key === was.key);
         return was.mode === "takeoff"
-          ? was.server === home
-          : Boolean(login?.places.some((one) => one.server === home));
+          ? was.server === book.home
+          : Boolean(login?.places.some((one) => one.server === book.home));
       },
       /** the login of the dialog is on somewhere, so it can pause */
       on: (book: LoginsRead | { kind: "loading" }) =>

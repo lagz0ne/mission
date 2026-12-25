@@ -1263,6 +1263,8 @@ export type ServerRows = {
 /** What a book is made from. */
 export type BookFrom = {
   management: boolean;
+  /** this server's own id; "" while it is not known */
+  home: string;
   servers: ServerRows[];
   /** the logins seen before this read */
   before: Seen[];
@@ -1299,7 +1301,7 @@ export const bookOf = operation({
     d,
     { input: from, clock }: { input: BookFrom; clock: { currentTimeMillis: () => number } },
   ): Promise<LoginBook> => {
-    const { management, servers } = from;
+    const { management, home, servers } = from;
     const measured = d.env.APP_ONE_PLACE === "1" && !management;
     const [probed, checks, github] = await Promise.all([
       d.probesRead.run({ input: d.probesFile.run() }),
@@ -1319,7 +1321,6 @@ export const bookOf = operation({
       input: { placed, switchAt: d.switchAtOf.run(), probes, measured },
     });
 
-    const home = servers.at(0)?.server ?? "";
     const silent = new Map(servers.filter((one) => one.note).map((one) => [one.server, one.name]));
     const checked = d.withMissed.run({
       input: d.withChecks.run({ input: { logins: merged, home, checks } }),
@@ -1330,6 +1331,7 @@ export const bookOf = operation({
     const reading = servers.filter((one) => one.reading).map((one) => one.server);
     return {
       kind: "read",
+      home,
       logins: d.signedIn.run({ input: { logins, measured } }),
       ...(gone.length ? { kept: [...gone] } : {}),
       ...(github ? { github } : {}),

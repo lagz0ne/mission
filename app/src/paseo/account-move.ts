@@ -314,7 +314,7 @@ export const serverMove = operation({
 });
 
 /**
- * Puts the login first in rolling, by its profile on this server (the first server read). "" when saved, else why not:
+ * Puts the login first in rolling, by its profile on this server (the book's home). "" when saved, else why not:
  * it is not on this server, or the defaults were not saved.
  */
 const firstInRolling = operation({
@@ -324,10 +324,9 @@ const firstInRolling = operation({
     const got = book.get();
     if (got.kind !== "read") return "It is not on this server, so not in rolling.";
 
-    const home = got.servers.at(0)?.server;
     const login = got.logins.find((one) => one.key === key);
     // the same profile the moves went to: the first one on there that is on
-    const there = login?.places.filter((one) => one.server === home) ?? [];
+    const there = login?.places.filter((one) => one.server === got.home) ?? [];
     const place = there.find((one) => one.enabled) ?? there[0];
     if (!place) return "It is not on this server, so not in rolling.";
 

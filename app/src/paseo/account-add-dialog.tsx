@@ -251,13 +251,13 @@ function ServersStep() {
 
   const servers = book.kind === "read" ? book.servers : [];
   const one = draft.kind === "token";
-  // a subscription and a Codex key are added on this server only (the first the book reads)
+  // a subscription and a Codex key are added on this server only
   const here =
     draft.kind === "subscription" || (draft.harness === "codex" && draft.kind === "apikey");
-  const noteOf = (server: { server: string; note: string }, index: number) =>
+  const noteOf = (server: { server: string; note: string }) =>
     server.note
       ? "offline: add it later"
-      : here && index > 0
+      : here && book.kind === "read" && server.server !== book.home
         ? draft.kind === "subscription"
           ? "a subscription is added on this server for now"
           : "Codex keeps its key on this server only"
@@ -275,7 +275,7 @@ function ServersStep() {
           {one ? "Server (a token runs on one)" : "Servers (the same login can sit on many)"}
         </legend>
         <div className="divide-y rounded-md border bg-card">
-          {servers.map((server, index) => (
+          {servers.map((server) => (
             <label
               key={server.server}
               data-server-pick={server.server}
@@ -285,7 +285,7 @@ function ServersStep() {
                 type={one ? "radio" : "checkbox"}
                 name="servers"
                 className="size-4"
-                disabled={noteOf(server, index) !== "online"}
+                disabled={noteOf(server) !== "online"}
                 checked={draft.servers.includes(server.server)}
                 onChange={(event) =>
                   set.run({
@@ -301,7 +301,7 @@ function ServersStep() {
               />
               <span className="flex flex-col">
                 <span className="text-sm">{server.name}</span>
-                <span className={why}>{noteOf(server, index)}</span>
+                <span className={why}>{noteOf(server)}</span>
               </span>
             </label>
           ))}

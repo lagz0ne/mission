@@ -93,7 +93,7 @@ export const openAdd = operation({
     }
 
     const got = book.get();
-    const home = got.kind === "read" ? got.servers.at(0)?.server : undefined;
+    const home = got.kind === "read" ? got.home : "";
     const known = input.harness ? { harness: input.harness, step: 1 } : {};
     draft.set({ ...closed, ...known, open: true, gen: was.gen + 1, servers: home ? [home] : [] });
     return { kind: "open" } as const;
@@ -170,7 +170,7 @@ export const setAdd = operation({
   run: ({ draft, book, choiceOf }, { input }) => {
     const was = draft.get();
     const got = book.get();
-    const home = (got.kind === "read" ? got.servers.at(0)?.server : undefined) ?? "";
+    const home = got.kind === "read" ? got.home : "";
     const {
       harness,
       asked,

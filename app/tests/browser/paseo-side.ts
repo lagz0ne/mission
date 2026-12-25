@@ -1,4 +1,11 @@
-import { type Capsule, channel, type Clock, createScope, operation, type Scope } from "@tinkered/core";
+import {
+  type Capsule,
+  channel,
+  type Clock,
+  createScope,
+  operation,
+  type Scope,
+} from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 import { z } from "zod/mini";
 
@@ -271,7 +278,7 @@ export const loginsNow: {
   /** a read waits on this before it answers, with the book as it was when asked */
   wait: () => Promise<void>;
 } = {
-  book: { kind: "read", logins: [], servers: [], note: "" },
+  book: { kind: "read", home: "home", logins: [], servers: [], note: "" },
   reads: 0,
   asked: [],
   wait: async () => undefined,
@@ -297,7 +304,9 @@ const loginsCome = operation({
   run: async ({ loginsSaid, channel }, { input }) => {
     const { management } = input;
     loginsNow.asked.push(input);
-    if (loginsNow.follow) return loginsNow.follow((frame) => channel.send(frame), management === true);
+    if (loginsNow.follow) {
+      return loginsNow.follow((frame) => channel.send(frame), management === true);
+    }
 
     const book = await loginsSaid.run({ input: management ? { management } : {} });
     channel.send({ book, done: true });

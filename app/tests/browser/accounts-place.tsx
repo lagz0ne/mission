@@ -48,6 +48,7 @@ export function fakeBook(): LoginBook {
   const old = fakeLogin("claude", "old@example.com", null, 0, true);
   return {
     kind: "read",
+    home: "home",
     logins: [
       fakeLogin("claude", "ann@example.com", 12, 8),
       { ...work, status: "ready", places: [{ ...work.places[0]!, provider: "claude-work" }] },

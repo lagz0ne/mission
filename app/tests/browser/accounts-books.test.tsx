@@ -48,6 +48,7 @@ const servers = [
 function overview(signedIn: boolean | null = null): LoginBook {
   return {
     kind: "read",
+    home: "home",
     logins: [
       login("home/claude", "ann@example.com", [
         place("home", "claude", { signedIn, chats: 1, signInLabel: "ann@example.com" }),
@@ -63,6 +64,7 @@ function overview(signedIn: boolean | null = null): LoginBook {
 function management(work: Partial<LoginPlace> = {}): LoginBook {
   return {
     kind: "read",
+    home: "home",
     logins: [
       {
         ...login("sub:e5841e736e85", "Claude", [

@@ -106,9 +106,14 @@ async function side(
 
   const calls: string[] = [];
   const asks: string[] = [];
+  /** what the list of servers waits for */
+  const listed: { gate?: Promise<void> } = {};
   const call = async (method: string, args: readonly unknown[] = [], server?: string) => {
     calls.push(`${server ?? "home"} ${method}`);
-    if (method === "listHosts") return { self: { serverId: "home", label: "Home" }, hosts };
+    if (method === "listHosts") {
+      await listed.gate;
+      return { self: { serverId: "home", label: "Home" }, hosts };
+    }
     const id = server ?? "home";
     const one = world[id];
     if (!one) throw new Error(`no server ${id}`);
@@ -168,6 +173,7 @@ async function side(
     root,
     /** each call the daemon got: "<server> <method>" */
     calls,
+    listed,
     /** each usage read: "<server> <agent id>", "undefined" for the whole list */
     asks,
     /** how many calls hang now */
@@ -523,7 +529,7 @@ test("a tab reads the logins through the server, and says so when the connection
   await gone.close();
 
   try {
-    const read = { kind: "read", logins: [], servers: [], note: "" };
+    const read = { kind: "read", home: "home", logins: [], servers: [], note: "" };
     expect(await live.run(readLogins, { input: {} })).toEqual(read);
     expect(live.resolve(loginBook)).toEqual(read);
 
@@ -986,8 +992,8 @@ test("a file that is there but does not read is never replaced; a failed write l
 test("a login read that ends after a newer one is not kept: the newest read wins", async () => {
   const first = () => exits({ file: process.env.TINKER_EXITS });
   const live = await joined(fakeLink([]).link, { first, capsules: [] });
-  const old: LoginBook = { kind: "read", logins: [], servers: [], note: "old" };
-  const fresh: LoginBook = { kind: "read", logins: [], servers: [], note: "" };
+  const old: LoginBook = { kind: "read", home: "home", logins: [], servers: [], note: "old" };
+  const fresh: LoginBook = { kind: "read", home: "home", logins: [], servers: [], note: "" };
 
   let release: () => void = () => undefined;
   try {
@@ -1025,7 +1031,7 @@ test("a login read whose keeping fails does not leave the menu waiting", async (
     },
   });
   const live = await joined(fakeLink([]).link, { first, capsules: [breaker] });
-  const book: LoginBook = { kind: "read", logins: [], servers: [], note: "kept" };
+  const book: LoginBook = { kind: "read", home: "home", logins: [], servers: [], note: "kept" };
 
   try {
     loginsNow.book = book;
@@ -1044,7 +1050,7 @@ test("a login read whose keeping fails does not leave the menu waiting", async (
 test("opening the overview can neither cancel nor replace an in-flight management read", async () => {
   const first = () => exits({ file: process.env.TINKER_EXITS });
   const live = await joined(fakeLink([]).link, { first, capsules: [] });
-  const setup: LoginBook = { kind: "read", logins: [], servers: [], note: "setup" };
+  const setup: LoginBook = { kind: "read", home: "home", logins: [], servers: [], note: "setup" };
   const overview: LoginBook = { ...setup, note: "overview" };
   const waiting = Promise.withResolvers<void>();
 
@@ -1082,7 +1088,7 @@ test("one refresh reads the logins once: a profile read reads them, a fresh one 
   };
   const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
   const live = await joined(fake.link, { first, capsules: [] });
-  loginsNow.book = { kind: "read", logins: [], servers: [], note: "" };
+  loginsNow.book = { kind: "read", home: "home", logins: [], servers: [], note: "" };
   loginsNow.reads = 0;
 
   try {
@@ -1126,7 +1132,7 @@ test("a short answer is asked for again while the profiles still read; a read th
   };
   const live = await joined(fakeLink([], false, { call }).link, { first, capsules: [] });
 
-  const book: LoginBook = { kind: "read", logins: [], servers: [], note: "" };
+  const book: LoginBook = { kind: "read", home: "home", logins: [], servers: [], note: "" };
   // one server did not answer in time: its logins are not in this one
   const short = { ...book, servers: [{ server: "lab", name: "Lab", note: "no answer in 5 s" }] };
   const ask = () => live.run(readProfiles, { input: { automatic: true } });
@@ -1441,7 +1447,8 @@ function apart() {
   onTestFinished(() => rmSync(state, { recursive: true, force: true }));
 
   /** a start of the app server, on the folder it keeps its files in */
-  const start = () => side(() => servers, hosts, false, { APP_STATE_DIR: state });
+  const start = () =>
+    side(() => servers, hosts, false, { APP_STATE_DIR: state, APP_LEDGER_DIR: state });
   return { one, servers, hosts, state, start };
 }
 
@@ -1543,6 +1550,45 @@ test("a second look shows the whole list at once; a silent server's rows stay, w
       { server: "srv_b", name: "Box B", note: "offline" },
     ]);
   } finally {
+    await made.close();
+  }
+});
+
+test("this server is known by its id, also when a linked server answered first and nothing was kept", async () => {
+  const { servers, state, start } = apart();
+  const gate = gated();
+  servers.home.gate = gate.promise;
+  const check = { id: "claude", host: "home", by: "usage", ok: true, why: "", at: 1 };
+  writeFileSync(state + "/.account-probes.json", JSON.stringify({ home: { shown: [check] } }));
+
+  const made = await start();
+  /** the servers with a check of this server's file on their row */
+  const checked = (book: LoginBook) =>
+    book.logins.flatMap(({ places }) => places.flatMap((one) => (one.check ? [one.server] : [])));
+  try {
+    // the linked ones answer first
+    const first = follow(made);
+    while (first.rows()?.length !== 2) await turn();
+    expect(checked(first.book())).toEqual([]);
+    gate.resolve();
+    await first.end;
+
+    // and the next look shows the list before Paseo said which servers there are
+    const list = gated();
+    made.listed.gate = list.promise;
+    const next = follow(made);
+    while (!next.frames.length) await turn();
+    list.resolve();
+    await next.end;
+    const books = [...first.frames.slice(-1), ...next.frames].map((one) => one.book);
+    expect(books.length).toBeGreaterThan(2);
+    expect(books.map(checked)).toEqual(books.map(() => ["home"]));
+    expect(books.map((book) => book.home)).toEqual(books.map(() => "home"));
+    for (const { servers: said } of books) {
+      expect(said.map((one) => one.server)).toEqual(["home", "srv_a", "srv_b"]);
+    }
+  } finally {
+    gate.resolve();
     await made.close();
   }
 });

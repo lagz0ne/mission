@@ -238,9 +238,7 @@ function ConfirmStep() {
   const home = useData(loginBook, (book) =>
     book.kind === "read"
       ? book.logins.some(
-          (one) =>
-            one.key === draft.key &&
-            one.places.some((at) => at.server === book.servers.at(0)?.server),
+          (one) => one.key === draft.key && one.places.some((at) => at.server === book.home),
         )
       : false,
   );

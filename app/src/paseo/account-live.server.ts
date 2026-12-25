@@ -78,7 +78,8 @@ const readKept = z.object({
 });
 
 const bookFile = z.object({
-  /** this server's own id first */
+  /** this server's own id */
+  home: z.string(),
   servers: z.array(readKept),
   gone: z.array(
     z.object({
@@ -89,8 +90,7 @@ const bookFile = z.object({
   ),
 });
 
-/** this server first */
-type Kept = { servers: ServerRead[]; gone: KeptLogin[] };
+type Kept = { home: string; servers: ServerRead[]; gone: KeptLogin[] };
 
 /** Where the last list is kept: beside the logins seen (account-logins.json); "" with no place for it. */
 const keptFile = operation({
@@ -107,7 +107,7 @@ const keptLoad = operation({
     const path = keptFile.run();
     const text = path ? await textOf.run({ input: path }) : "";
     const read = bookFile.safeParse(jsonOf.run({ input: text }));
-    if (!read.success) return { servers: [], gone: [] };
+    if (!read.success) return { home: "", servers: [], gone: [] };
 
     const servers = read.data.servers.map((one) => ({
       ...one,
@@ -117,7 +117,7 @@ const keptLoad = operation({
       list: one.list.map((row) => ({ ...row, agents: [] })),
       managed: one.managed.map((row) => ({ ...row, agents: [] })),
     }));
-    return { servers, gone: read.data.gone };
+    return { home: read.data.home, servers, gone: read.data.gone };
   },
 });
 
@@ -127,13 +127,13 @@ const keptWrite = operation({
   depends: { fs: fsModule, keptFile },
   run: async (
     { fs, keptFile },
-    { input: { servers, gone }, random }: { input: Kept; random: { uuid: () => string } },
+    { input, random }: { input: Kept; random: { uuid: () => string } },
   ) => {
     const path = keptFile.run();
     if (!path) return;
 
     // only what the schema names is written
-    const text = JSON.stringify(bookFile.parse({ servers, gone })) + "\n";
+    const text = JSON.stringify(bookFile.parse(input)) + "\n";
     const temp = `${path}.${random.uuid()}.tmp`;
     try {
       await fs.mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true, mode: 0o700 });
@@ -190,7 +190,7 @@ const rowsOf = operation({
         read: had(server),
       };
     });
-    // the linked servers this read does not ask (not online, or the list of them did not come): as they were before;
+    // the servers this read does not ask, or not yet: this one, and the linked ones (not online, or the list of them did not come): as they were before;
     // a server that was taken off, or turned off, is not one
     const on = new Set(
       (directory?.hosts ?? []).filter((one) => one.enabled).map((one) => one.serverId),
@@ -198,7 +198,11 @@ const rowsOf = operation({
     const there = new Set(asked.map((one) => one.server));
     const reading = !targets.length;
     const note = reading ? "" : directory ? "offline" : "not read";
-    const rest = [...kept.values()].flatMap(({ server, name }): ServerRows[] => {
+    // they are kept as they answered: this server first here too
+    const all = [...kept.values()].toSorted(
+      (a, b) => Number(b.server === home) - Number(a.server === home),
+    );
+    const rest = all.flatMap(({ server, name }): ServerRows[] => {
       const read = there.has(server) || (directory && !on.has(server)) ? undefined : had(server);
       return read ? [{ server, name, note, reading, old: true, read }] : [];
     });
@@ -273,9 +277,19 @@ const keptOnce = operation({
   run: ({ live, keptLoad }) =>
     (live.loading.now ??= keptLoad.run().then((read) => {
       live.gone = read.gone;
-      live.home = read.servers[0]?.server ?? "";
+      live.home = read.home;
       read.servers.forEach(live.keep);
     })),
+});
+
+/** This server's id as it says it, as Paseo's list of servers has it, or as an earlier read had it; "" when none did. */
+const homeOf = operation({
+  label: "paseo.accounts.live.home",
+  depends: { live: accountsLive },
+  run: ({ live }, { input: { targets, said } }: { input: Scan }) => {
+    const own = targets.find((one) => one.server === undefined);
+    return (own && said.get(own.id)?.server) || own?.id || live.home;
+  },
 });
 
 /**
@@ -284,9 +298,9 @@ const keptOnce = operation({
  */
 const bookNow = operation({
   label: "paseo.accounts.live.book",
-  depends: { live: accountsLive, rowsOf, bookOf },
+  depends: { live: accountsLive, homeOf, rowsOf, bookOf },
   run: (
-    { live, rowsOf, bookOf },
+    { live, homeOf, rowsOf, bookOf },
     {
       input: { scan, management, strict, whole = false },
       clock,
@@ -300,15 +314,16 @@ const bookNow = operation({
       const server = read?.server ?? id;
       return { server, name, note: read?.note ?? "", reading: false, old: false, read };
     });
+    const home = homeOf.run({ input: scan });
     const servers = strict
       ? said
       : rowsOf.run({
-          input: { scan, kept: live.kept, home: live.home, now: clock.currentTimeMillis() },
+          input: { scan, kept: live.kept, home, now: clock.currentTimeMillis() },
         });
 
     const { before, directory, note } = scan;
     const kept = strict || whole || scan.done ? null : live.gone;
-    return bookOf.run({ input: { management, servers, before, directory, kept, note } });
+    return bookOf.run({ input: { management, home, servers, before, directory, kept, note } });
   },
 });
 
@@ -391,7 +406,10 @@ const runScan = operation({
       const order = scan.targets.map(({ id }) => scan.said.get(id)?.server ?? id);
       const rank = (server: string) => order.indexOf(server) >>> 0;
       const servers = [...live.kept.values()].toSorted((a, b) => rank(a.server) - rank(b.server));
-      await keptWrite.run({ input: { servers, gone: kept } });
+      // the next look has them in this order from its first moment
+      live.kept.clear();
+      for (const one of servers) live.kept.set(one.server, one);
+      await keptWrite.run({ input: { home: live.home, servers, gone: kept } });
     } catch (failed) {
       scan.error = failed;
     }

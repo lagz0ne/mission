@@ -16,6 +16,7 @@ function bookOf(places: Partial<LoginPlace>[], login: Partial<Login> = {}): Logi
   const [first] = one.places;
   return {
     kind: "read",
+    home: "home",
     logins: [
       { ...one, places: places.map((place) => ({ ...first!, leads: 0, ...place })), ...login },
     ],

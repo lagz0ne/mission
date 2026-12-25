@@ -201,6 +201,7 @@ test("the read-only list dates the last number, separates failure from unknown a
   const render = async (room: Login["room"]) => {
     const book = {
       kind: "read" as const,
+      home: "home",
       logins: [{ ...account, room }],
       servers: [],
       note: "",

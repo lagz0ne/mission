@@ -36,6 +36,7 @@ const bookOf = (
   { reading = [], note = "" }: { reading?: Server[]; note?: string } = {},
 ): LoginBook => ({
   kind: "read",
+  home: "home",
   logins,
   servers: Object.entries(SERVERS).map(([server, name]) => ({
     server,
@@ -125,7 +126,8 @@ async function checkKept(one: Accounts, read: ReturnType<typeof frames>, shot: s
 
 for (const [width, height] of sizes) {
   test(
-    "the list from before shows at once, and each server's answer changes its rows in their places, at " + width,
+    "the list from before shows at once, and each server's answer changes its rows in their places, at " +
+      width,
     async () => {
       await page.viewport(width, height);
       const read = frames(before());
@@ -155,10 +157,7 @@ test("the first look ever shows this server's accounts when it answers, then eac
 
     const [first] = rowsOf(one);
 
-    read.say(
-      bookOf([ann, on("srv_b", "cat@example.com", 20)], { note: "no answer in 5 s" }),
-      true,
-    );
+    read.say(bookOf([ann, on("srv_b", "cat@example.com", 20)], { note: "no answer in 5 s" }), true);
     await expect.poll(() => names(one)).toEqual(["ann", "cat"]);
     expect(rowsOf(one)[0]).toEqual(first);
     // box A has no row from before: one line says that some are missing
