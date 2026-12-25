@@ -86,6 +86,15 @@ const moves = resource({
  */
 export const projectHead = `box-content flex ${menuRowTall} cursor-grab items-stretch border-b bg-primary/5 font-mono text-xs font-medium text-primary outline-none select-none active:cursor-grabbing`;
 
+/**
+ * A head's short red line (the human, 12-25: "more concrete simple line, just not taking the whole line"; of two
+ * drafts, the short thick one): it lies on the head's grey bottom line, from the first letter of the name (px-4),
+ * inside the head, so no head grows. Its length (w-10) and thickness (h-0.5) are here only. A name the keyboard is
+ * on has its ring there instead.
+ */
+const headEdge =
+  "relative after:pointer-events-none after:absolute after:bottom-0 after:left-4 after:h-0.5 after:w-10 after:bg-[color-mix(in_oklab,var(--signal)_70%,var(--border))] has-[a:focus-visible]:after:hidden";
+
 /** Where a drop lands on a line, by the pointer's half: a line over it, or under it; the one carried, faded. */
 const drops =
   "[&_[data-drop=before]]:shadow-[inset_0_2px_0_var(--color-primary)] [&_[data-drop=after]]:shadow-[inset_0_-2px_0_var(--color-primary)] [&_[data-dragging]]:opacity-40";
@@ -446,7 +455,7 @@ function ProjectGroup({
       <h3
         data-project-head
         draggable
-        className={`${projectHead} ${selectedRow}`}
+        className={`${projectHead} ${headEdge} ${selectedRow}`}
         onDragStart={(event) => {
           event.currentTarget.setAttribute("data-block-chat", "");
           event.dataTransfer.effectAllowed = "move";
