@@ -1217,7 +1217,7 @@ const rowsIn = operation({
 
 /** The logins a list shows: all in Harnesses' list; in the measured one each but a subscription that no server signs in with, and that says no usage. */
 const signedIn = operation({
-  label: "paseo.accounts.book.signed",
+  label: "paseo.accounts.book.listed",
   run: (_, { input: { logins, measured } }: { input: { logins: Login[]; measured: boolean } }) =>
     logins.filter(
       (one) =>

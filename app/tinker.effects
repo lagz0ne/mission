@@ -354,6 +354,7 @@ paseo.accounts.book.kept.claude value writes{}
 paseo.accounts.book.kept.codex value writes{}
 paseo.accounts.book.kept.name value writes{}
 paseo.accounts.book.kept.room value writes{}
+paseo.accounts.book.listed value writes{}
 paseo.accounts.book.make read writes{}
 paseo.accounts.book.merge value writes{}
 paseo.accounts.book.missed nowhere writes{}
