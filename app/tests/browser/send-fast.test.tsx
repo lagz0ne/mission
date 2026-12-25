@@ -93,6 +93,7 @@ async function open(
     promote?: (args: readonly unknown[], server?: string) => Promise<unknown>;
     model?: Promise<void>;
     routes?: string[];
+    width?: number;
   } = {},
 ) {
   const listeners = new Set<(message: TimelineMessage) => void>();
@@ -166,7 +167,7 @@ async function open(
     ],
   });
   const host = document.createElement("div");
-  host.style.cssText = "display:flex;flex-direction:column;height:700px;width:390px";
+  host.style.cssText = `display:flex;flex-direction:column;height:700px;width:${o.width ?? 390}px`;
   document.body.append(host);
   const root = createRoot(host);
   await act(async () =>
@@ -763,6 +764,55 @@ test("a read of the whole chat again brings the line: it takes the message's pla
     await expect.poll(() => ui.row("comes back on a reload")?.matches("[data-at]")).toBe(true);
     expect(ui.said("comes back on a reload")).toHaveLength(1);
     expect(ui.host.querySelector("[data-outgoing]")).toBeNull();
+  } finally {
+    await ui.close();
+  }
+});
+
+for (const width of [390, 1280]) {
+  test(`a long message keeps its box and its copy button in place at ${width}: on its way, as its line, and done`, async () => {
+    await browser.viewport(width, 844);
+    const ui = await open({ width });
+    const text =
+      "Do the same for the page of one mission: first the road, then the chat, and keep the place where I was reading when I come back to it from another page.";
+    const boxes = () =>
+      ["[data-said]", "[aria-label='Copy message']"].map((part) => {
+        const box = ui.must(text).querySelector(part)?.getBoundingClientRect();
+        return [box?.left, box?.top, box?.width, box?.height];
+      });
+    try {
+      await ui.send(text);
+      await expect.poll(() => ui.held.length).toBe(1);
+      const going = boxes();
+      expect(ui.must(text).querySelector("[data-sending]")).not.toBeNull();
+      expect(going[0]?.[2]).toBeGreaterThan(0.93 * ui.must(text).getBoundingClientRect().width);
+
+      await ui.line(0);
+      await expect.poll(() => ui.row(text)?.matches("[data-at]")).toBe(true);
+      expect(ui.must(text).querySelector("[aria-label^=Rewind]")).not.toBeNull();
+      expect(boxes()).toEqual(going);
+
+      await ui.answer(0);
+      await expect.poll(() => ui.must(text).querySelector("[data-sending]")).toBeNull();
+      expect(boxes()).toEqual(going);
+    } finally {
+      await ui.close();
+    }
+  });
+}
+
+test("a message that was not sent keeps the width it had on its way", async () => {
+  const ui = await open({ unsentFirst: true });
+  const text =
+    "Do the same for the page of one mission: first the road, then the chat, and keep the place where I was reading.";
+  try {
+    await ui.send(text);
+    await expect.poll(() => ui.host.querySelector("[data-trouble=unsent]")).not.toBeNull();
+
+    const row = ui.must(text).getBoundingClientRect();
+    const said = ui.said(text)[0]?.getBoundingClientRect();
+    expect(said?.right).toBeCloseTo(row.right, 0);
+    expect(said?.width).toBeCloseTo(0.94 * row.width, 0);
   } finally {
     await ui.close();
   }

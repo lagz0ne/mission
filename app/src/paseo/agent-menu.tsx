@@ -30,8 +30,8 @@ const modes = [
 
 /**
  * Rewind to before the human's message: it opens to say what goes back, the conversation, the files, or both. A
- * popover that keeps inside the screen (Base UI's collision avoidance): on a phone the button sits far left of a long
- * message, and a menu hung from it went off the edge (the human, 12-13: "the dialog is misplaced on mobile view").
+ * popover that keeps inside the screen (Base UI's collision avoidance): on a phone a menu
+ * hung from the button went off the edge (the human, 12-13: "the dialog is misplaced on mobile view").
  */
 export function Rewind({ agent, message }: { agent: string; message: string }) {
   const back = useRun(rewind);
@@ -39,7 +39,7 @@ export function Rewind({ agent, message }: { agent: string; message: string }) {
     <Popover>
       <PopoverTrigger
         aria-label="Rewind to before this message"
-        className="grid size-6 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground data-popup-open:bg-muted data-popup-open:text-foreground"
+        className="grid size-6 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground max-sm:size-11 pointer-coarse:size-11 data-popup-open:bg-muted data-popup-open:text-foreground"
       >
         <History className="size-3.5" />
       </PopoverTrigger>
@@ -156,7 +156,9 @@ function MoveScratch({ agent }: { agent: string }) {
     list.some((one) => one.id === agent && view.isChat(one) && view.purposeOf(one) === "scratch"),
   );
   const folders = useData(agents, (list) =>
-    [...new Set(list.filter((one) => view.purposeOf(one) !== "scratch").map((one) => one.cwd))].sort().join("\n"),
+    [...new Set(list.filter((one) => view.purposeOf(one) !== "scratch").map((one) => one.cwd))]
+      .sort()
+      .join("\n"),
   );
   const moved = useRun(moveToProject);
   const toMission = useRun(moveToMission);
@@ -194,7 +196,12 @@ function MoveScratch({ agent }: { agent: string }) {
         </Button>
       </form>
       <Failed answer={moved.data} />
-      <Button type="button" size="sm" variant="plain" onClick={() => toMission.run({ input: { agent } })}>
+      <Button
+        type="button"
+        size="sm"
+        variant="plain"
+        onClick={() => toMission.run({ input: { agent } })}
+      >
         Move to a mission
       </Button>
     </div>

@@ -196,7 +196,7 @@ for (const width of [320, 390, 1024]) {
       if (!item) throw new Error("Missing user bubble");
 
       fits(chat.host, item);
-      expect(item.clientWidth).toBeLessThanOrEqual(Math.ceil(width * 0.85));
+      expect(item.clientWidth).toBeLessThanOrEqual(Math.ceil(width * 0.94));
     } finally {
       await chat.close();
     }

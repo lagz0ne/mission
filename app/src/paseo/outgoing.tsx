@@ -18,7 +18,7 @@ import { editBack, sendAgain, sendNow, takeBack } from "./sending";
 /** The chat a fork began with, folded: Paseo sends it in the first message, before what the fork does. */
 function History({ text }: { text: string }) {
   return text ? (
-    <details data-history className="ml-auto max-w-[85%] text-xs text-muted-foreground">
+    <details data-history className="ml-auto max-w-[94%] text-xs text-muted-foreground">
       <summary className="cursor-pointer text-right select-none">
         Forked with the chat so far · {text.split("\n").length} lines
       </summary>
@@ -36,7 +36,7 @@ type Sent = { fileName: string; mimeType: string };
 /** Under the human's message, one chip for each file it carried: its kind's icon and its name. */
 function SentFiles({ files = [] }: { files?: readonly Sent[] }) {
   return files.length ? (
-    <ul className="ml-auto flex max-w-[85%] flex-wrap justify-end gap-1">
+    <ul className="ml-auto flex max-w-[94%] flex-wrap justify-end gap-1">
       {files.map((one, at) => {
         const kind = one.mimeType.startsWith("image/") ? "image" : "file";
         const name = one.fileName || kind;
@@ -59,9 +59,10 @@ function SentFiles({ files = [] }: { files?: readonly Sent[] }) {
 }
 
 /**
- * A message from the human, as written, its links live (links.tsx); beside it on hover, copy, and rewind to before it.
- * A fork's first message folds its history. Under it, a chip for each file it carried, then where it stands while it is
- * on its way (`state`).
+ * A message from the human, as written, its links live (links.tsx). A long one takes nearly the whole column, with a
+ * small step on the left (the human, 12-25: "slightly bigger, ... a little bit more space in the left"). A fork's first
+ * message folds its history. Under it, a chip for each file it carried, then where it stands while it is on its way
+ * (`state`), then on hover its actions.
  */
 export function Said({
   agent,
@@ -78,27 +79,28 @@ export function Said({
 }) {
   const [, history = "", said = text] = forked.exec(text) ?? [];
   return (
-    <div data-you className="flex flex-col gap-1">
+    <div data-you className="group flex flex-col gap-1">
       <History text={history} />
-      <div className="group ml-auto flex w-fit max-w-[85%] items-start gap-1">
-        <SaidActions agent={agent} said={said} message={message} going={!!state} />
-        <div className="relative min-w-0">
-          <div
-            data-said
-            className="rounded-lg bg-card px-3 py-2 text-sm whitespace-pre-wrap wrap-anywhere sm:text-base [&_a]:underline [&_a]:underline-offset-2"
-          >
-            <LinkedText text={said} />
-          </div>
-          {state ? <OnItsWay one={state.one} blocked={state.blocked} /> : null}
+      <div className="relative ml-auto w-fit max-w-[94%]">
+        <div
+          data-said
+          className="rounded-lg bg-card px-3 py-2 text-sm whitespace-pre-wrap wrap-anywhere sm:text-base [&_a]:underline [&_a]:underline-offset-2"
+        >
+          <LinkedText text={said} />
         </div>
+        {state ? <OnItsWay one={state.one} blocked={state.blocked} /> : null}
       </div>
       <SentFiles files={files} />
       {state ? <Where one={state.one} blocked={state.blocked} /> : null}
+      <SaidActions agent={agent} said={said} message={message} going={!!state} />
     </div>
   );
 }
 
-/** Beside the human's message on hover: copy, and rewind to before it once the daemon has it. */
+/**
+ * Under the human's message on hover, always on a touch screen: copy, and rewind to before it once the daemon has it.
+ * They take none of its width, and little height: the row reaches into the gap to the next line.
+ */
 function SaidActions({
   agent,
   said,
@@ -111,10 +113,10 @@ function SaidActions({
   going: boolean;
 }) {
   return (
-    <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
+    <div className="-mt-1 -mb-2.5 ml-auto flex h-6 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:h-11 max-sm:opacity-100 pointer-coarse:h-11 pointer-coarse:opacity-100">
       {said ? (
         // Feedback grows to the left, without changing the width of the message.
-        <div className="relative size-6 max-sm:size-9 pointer-coarse:size-9">
+        <div className="relative size-6 max-sm:size-11 pointer-coarse:size-11">
           <CopyButton
             label="Copy message"
             text={() => said}
@@ -123,8 +125,10 @@ function SaidActions({
         </div>
       ) : null}
       {message ? <Rewind agent={agent} message={message} /> : null}
-      {/* on its way: no rewind yet, but its room, so the words wrap as they will on its line */}
-      {going && !message ? <span aria-hidden className="size-6" /> : null}
+      {/* on its way: no rewind yet, but its room, so copy stays in its place when it comes */}
+      {going && !message ? (
+        <span aria-hidden className="size-6 max-sm:size-11 pointer-coarse:size-11" />
+      ) : null}
     </div>
   );
 }
@@ -155,7 +159,7 @@ function Where({ one, blocked }: { one: Outgoing; blocked: boolean }) {
   if (one.stand === "unsent" || one.stand === "unclear") return <Trouble one={one} />;
   if (blocked) {
     return (
-      <div className="ml-auto flex max-w-[85%] flex-col items-end gap-1">
+      <div className="ml-auto flex max-w-[94%] flex-col items-end gap-1">
         <Waits kind="blocked" said="Waits for the message above" />
         <Mend one={one} />
       </div>
@@ -219,7 +223,7 @@ function Trouble({ one }: { one: Outgoing }) {
     <div
       role="alert"
       data-trouble={one.stand}
-      className="ml-auto flex max-w-[85%] flex-col items-end gap-1 text-right text-xs"
+      className="ml-auto flex max-w-[94%] flex-col items-end gap-1 text-right text-xs"
     >
       <p className="text-destructive" title={one.reason || undefined}>
         {unsent
