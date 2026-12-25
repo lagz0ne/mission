@@ -3,6 +3,7 @@ import { makeTestClock, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
+import { agents } from "@/paseo/chat";
 import type { Daemon } from "@/paseo/daemon";
 import { find, finds, toggleFind } from "@/paseo/find";
 import { againArchived, loadArchived, shelf } from "@/paseo/resume";
@@ -47,9 +48,10 @@ function archived(args: readonly unknown[]) {
   return { entries: [{ agent, project: null }], pageInfo: { hasMore: false } };
 }
 
-async function tab(clock?: ReturnType<typeof makeTestClock>) {
+/** The daemon's side, with these agents; its test tells what changes. */
+function side(entries: Parameters<typeof fakeLink>[0] = []) {
   let line: Promise<unknown> = Promise.resolve();
-  const fake = fakeLink([], false, {
+  return fakeLink(entries, false, {
     call: (method, args) => {
       // every session on the host is read for a word: the longer the word, the shorter the read
       if (method === "fetchAgentHistory") {
@@ -61,6 +63,9 @@ async function tab(clock?: ReturnType<typeof makeTestClock>) {
       return line;
     },
   });
+}
+
+async function tab(clock?: ReturnType<typeof makeTestClock>, fake = side()) {
   const backend = paseo({
     store: { getItem: () => null, setItem: () => undefined },
     go: () => undefined,
@@ -151,5 +156,81 @@ test("a model Paseo took: the pick shows a short while more, then the agent's ow
   clock.advance(1);
   expect(await chosen).toEqual({ kind: "chosen" });
   expect(live.resolve(picks)[agent]?.model).toBeUndefined();
+  await live.close();
+});
+
+/** The agent as the daemon lists it, on this model. */
+const listedOn = (model: string) =>
+  JSON.parse(
+    JSON.stringify({
+      agent: {
+        id: agent,
+        title: "m: mission/app",
+        status: "idle",
+        provider: "claude",
+        workspaceId: "w1",
+        cwd: "/repo",
+        model,
+        currentModeId: "default",
+        createdAt: "2026-12-11T10:00:00Z",
+        updatedAt: "2026-12-11T12:00:00Z",
+        requiresAttention: false,
+        labels: {},
+        pendingPermissions: [],
+      },
+      project: { projectName: "mission" },
+    }),
+  );
+
+/** A model picked and taken by the daemon, whose word on the agent is still held back; its clock is past the short while. */
+async function takenLate() {
+  const clock = makeTestClock({ now: 0 });
+  const fake = side([listedOn("m1")]);
+  const live = await tab(clock, fake);
+  await expect.poll(() => live.resolve(agents).length).toBe(1);
+
+  const chosen = live.run(chooseModel, { input: { agent, provider: "claude", model: "m2" } });
+  const shown = () => live.resolve(picks)[agent]?.model?.value;
+  await expect.poll(() => live.resolve(picks)[agent]?.model?.done).toBe(true);
+  /** time that passes, look by look */
+  const pass = async (ms: number) => {
+    for (let left = ms; left > 0; left -= 250) {
+      clock.advance(Math.min(left, 250));
+      await new Promise((done) => setTimeout(done, 1));
+    }
+  };
+  await pass(5_000);
+  return { live, fake, chosen, shown, pass };
+}
+
+test("a model Paseo took, and its word on the agent comes late: the pick shows until it does, never the old model", async () => {
+  const { live, fake, chosen, shown, pass } = await takenLate();
+  expect(shown()).toBe("m2");
+
+  // word of something else on the agent changes nothing
+  const renamed = listedOn("m1");
+  renamed.agent.title = "Renamed";
+  fake.tell({ kind: "upsert", entry: renamed });
+  await expect.poll(() => live.resolve(agents)[0]?.title).toBe("Renamed");
+  await pass(1_000);
+  expect(shown()).toBe("m2");
+
+  // its own model comes, here another than the one picked: that one shows
+  fake.tell({ kind: "upsert", entry: listedOn("m3") });
+  await expect.poll(() => live.resolve(agents)[0]?.model).toBe("m3");
+  await pass(250);
+  expect(await chosen).toEqual({ kind: "chosen" });
+  expect(shown()).toBeUndefined();
+  await live.close();
+});
+
+test("a model Paseo took and never says: after 30 s the agent's own model shows again", async () => {
+  const { live, chosen, shown, pass } = await takenLate();
+  await pass(24_000);
+  expect(shown()).toBe("m2");
+
+  await pass(1_500);
+  expect(await chosen).toEqual({ kind: "chosen" });
+  expect(shown()).toBeUndefined();
   await live.close();
 });

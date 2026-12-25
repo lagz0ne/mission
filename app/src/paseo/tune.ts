@@ -3,8 +3,10 @@ import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { agents } from "./chat";
 import type { Agent } from "./contract";
-import { agentCall } from "./homes";
+import { agentCall, homes } from "./homes";
+import { hostViews } from "./hosts";
 
 // An agent's mode, model and thinking, set as Paseo's composer sets them. A provider's models are read when the human
 // first opens the controls, once a tab.
@@ -379,6 +381,83 @@ export const settlePicks = operation({
 /** How long a pick the daemon took is still shown, so the agent's update that follows does not flash the old value. */
 const pickGrace = 1500;
 
+/** The longest it is shown when that update is late, and how often the agent's own value is looked at meanwhile. */
+const pickLate = 30_000;
+const pickLook = 250;
+
+/** The agent as its own server lists it now, its picks aside; none when Mission does not have it. */
+const listedNow = operation({
+  label: "paseo.chat.picks.listed",
+  depends: {
+    agents: agents.controller,
+    homes: homes.controller,
+    leads: bridge.live.farLeads.where({}),
+    doers: bridge.live.farDoers.where({}),
+    views: hostViews.controller,
+  },
+  run: ({ agents, homes, leads, doers, views }, { input: id }: { input: string }) => {
+    const all = homes.get();
+    const host = Object.hasOwn(all, id) ? all[id] : "";
+    if (!host) return agents.get().find((one) => one.id === id);
+
+    const far = [...leads.get(), ...doers.get()].filter((one) => one.server === host);
+    const seen = [...far.map((one) => one.agent), ...(views.get()[host]?.agents ?? [])];
+    return seen.find((one) => one.id === id);
+  },
+});
+
+/** What the agent itself says of these controls now; none when Mission does not have the agent. */
+const ownValues = operation({
+  label: "paseo.chat.picks.own",
+  depends: { listedNow },
+  run: (
+    { listedNow },
+    {
+      input: { agent, sets },
+    }: { input: { agent: string; sets: readonly z.infer<typeof control>[] } },
+  ) => {
+    const row = listedNow.run({ input: agent });
+    return row
+      ? sets.map((one) =>
+          one.control === "feature"
+            ? row.features?.find((each) => each.id === one.id)?.value
+            : row[one.control],
+        )
+      : undefined;
+  },
+});
+
+/**
+ * Waits while the agent still says the value from before the pick (`was`): its update comes after the daemon's answer,
+ * and on a slow link or a busy server later than the short while. Any new value ends the wait, also another than picked.
+ */
+const pickSaid = operation({
+  label: "paseo.chat.picks.said",
+  depends: { ownValues },
+  run: async (
+    { ownValues },
+    {
+      input: { agent, sets, was },
+      clock,
+    }: {
+      input: {
+        agent: string;
+        sets: readonly z.infer<typeof control>[];
+        was: ReturnType<typeof ownValues.run>;
+      };
+      clock: { sleep: (ms: number) => Promise<void> };
+    },
+  ) => {
+    const late = () => {
+      const now = ownValues.run({ input: { agent, sets } });
+      return now && was && sets.some((one, at) => now[at] === was[at] && now[at] !== one.value);
+    };
+    for (let left = pickLate - pickGrace; left > 0 && late(); left -= pickLook) {
+      await clock.sleep(pickLook);
+    }
+  },
+});
+
 /** Sets one control of pick `turn`; one a newer pick has taken since is not sent (that pick sends its own). */
 export const sendPick = operation({
   label: "paseo.chat.picks.sendOne",
@@ -414,8 +493,8 @@ export const sendPicks = operation({
 });
 
 /**
- * Picks controls of the agent: shown at once (picks), then set on the daemon. Taken, the pick stays a short while,
- * then the agent's own value shows; refused, the old value comes back and the answer says why. A newer pick of the
+ * Picks controls of the agent: shown at once (picks), then set on the daemon. Taken, the pick stays a short while and
+ * until the agent says its new value (pickSaid), then the agent's own value shows; refused, the old value comes back and the answer says why. A newer pick of the
  * same control is not touched by an older one's answer.
  */
 export const pick = operation({
@@ -427,9 +506,12 @@ export const pick = operation({
     picks: picks.controller,
     turn: pickTurn.controller,
     waits: pickWaits,
+    ownValues,
+    pickSaid,
   },
-  run: async ({ send, settle, picks, turn, waits }, { input, clock }) => {
+  run: async ({ send, settle, picks, turn, waits, ownValues, pickSaid }, { input, clock }) => {
     const { agent, sets } = input;
+    const was = ownValues.run({ input: { agent, sets } });
     const mine = turn.get() + 1;
     turn.set(mine);
     picks.update((all) => ({
@@ -459,6 +541,7 @@ export const pick = operation({
 
     settle.run({ input: { agent, turn: mine, done: true } });
     await clock.sleep(pickGrace);
+    await pickSaid.run({ input: { agent, sets, was } });
     settle.run({ input: { agent, turn: mine, done: false } });
     return { kind: "chosen" } as const;
   },

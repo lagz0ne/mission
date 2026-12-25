@@ -473,6 +473,9 @@ paseo.chat.models.load failed writes{paseo.chat.unlisted}
 paseo.chat.models.load failed writes{}
 paseo.chat.parseSlash value writes{}
 paseo.chat.pick chosen writes{paseo.chat.pickTurn,paseo.chat.picks}
+paseo.chat.picks.listed value writes{}
+paseo.chat.picks.own value writes{}
+paseo.chat.picks.said value writes{}
 paseo.chat.picks.send sent writes{}
 paseo.chat.picks.sendOne done writes{}
 paseo.chat.picks.settle value writes{paseo.chat.picks}
