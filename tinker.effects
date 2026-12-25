@@ -123,6 +123,7 @@ doctor.lines value writes{}
 doctor.loadRows value writes{}
 doctor.wsName value writes{}
 doer.adopt value writes{}
+doer.agentEnd value writes{}
 doer.allowSays value writes{}
 doer.answer value writes{}
 doer.answerSays value writes{}
@@ -140,6 +141,7 @@ doer.gitTrees value writes{}
 doer.heldNow value writes{}
 doer.inside value writes{}
 doer.live value writes{}
+doer.nowhere value writes{}
 doer.pick value writes{}
 doer.pickAsk value writes{}
 doer.pickHand value writes{}
