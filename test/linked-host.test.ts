@@ -124,7 +124,7 @@ function host(more: Record<string, string> = {}) {
   writeFileSync(join(kit, "SHA256SUMS"), Object.entries(files).map(([n, t]) => sum(t) + "  " + n + "\n").join(""));
   writeFileSync(join(home, ".mission-daemon"), "");
   writeFileSync(join(home, "config.json"), JSON.stringify({ version: 1, daemon: { relay: { enabled: true } }, agents: { providers: { work: { env: { CLAUDE_CODE_OAUTH_TOKEN: "made-up-kept" } } } } }));
-  const settings: Record<string, string> = { KIT: kit, BIN: join(d, "bin/mission"), CONFIG: join(d, "config.json"), DAEMON_HOME: home, SERVER: join(d, "server"), PLUGIN: join(d, "plugin"), LEDGERS: join(d, "led"), BACKUP: join(d, "backup"), NODE: Bun.which("node") ?? "", UNIT: "", ...more };
+  const settings: Record<string, string> = { KIT: kit, BIN: join(d, "bin/mission"), CONFIG: join(d, "config.json"), DAEMON_HOME: home, SERVER: join(d, "server"), PLUGIN: join(d, "plugin"), LEDGERS: join(d, "led"), BACKUP: join(d, "backup"), NODE: Bun.which("node") ?? "", UNIT: "", ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k, v.replaceAll("@", d)])) };
   writeFileSync(join(d, "settings"), Object.entries(settings).map(([k, v]) => k + "=" + v + "\n").join(""));
   const all = (at = d): string[] => readdirSync(at, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(join(at, e.name)) : [join(at, e.name) + " " + sum(readFileSync(join(at, e.name), "utf8"))])).sort();
   return { d, kit, home, all, run: (step: string, ...a: string[]) => { const r = spawnSync("sh", [SCRIPT, step, join(d, "settings"), ...a], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: d, CLAUDE_CODE_OAUTH_TOKEN: "made-up-shell" } }); return { code: r.status, out: r.stdout + r.stderr }; } };
@@ -164,31 +164,34 @@ test("a settings line that is not known, a path that is not full and one with sh
 
 /** A container for the script: made-up commands whose daemon is a `sleep`, an old daemon home, and an install that stands
  *  at "ready", as right before the container ends. broken: the new command's daemon does not start. */
+const command = (name: string, o: { start?: string; status?: string; lead?: string } = {}) => `#!/bin/sh
+# ${name}
+h=$(sed -n 's/.*"daemonHome": *"\\([^"]*\\)".*/\\1/p' "$MISSION_CONFIG")
+case "$1 $2" in
+  "daemon start") ${o.start ?? ""} [ -f $h/config.json ] || echo '{"version":1,"daemon":{"relay":{"enabled":true}}}' > $h/config.json
+    env -i PASEO_HOME=$h sleep 60 > /dev/null 2>&1 & echo '{"pid":'$!'}' > $h/paseo.pid ;;
+  "daemon stop") kill $(sed 's/[^0-9]//g' $h/paseo.pid) ;;
+  "daemon status") echo "${o.status ?? "controller: on the home machine"}" ;;
+  "lead-mcp ") ${o.lead ?? "exit 3"} ;;
+  "road try/one") echo "it runs here" ;;
+esac
+`;
+const alive = (home: string) => { try { process.kill(JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).pid, 0); return true; } catch { return false; } };
 function container(broken = false, more: Record<string, string> = {}) {
   const w = join(tmpdir(), "x"), h = host({ WORKER: w, ...more }), d = h.d, worker = join(d, "start-worker"), backup = join(d, "backup"), settings = join(d, "settings");
   writeFileSync(settings, readFileSync(settings, "utf8").replace("WORKER=" + w, "WORKER=" + worker));
-  const command = (name: string, start: string) => `#!/bin/sh
-# ${name}
-h=${h.home}
-case "$1 \$2" in
-  "daemon start") ${start} env -i PASEO_HOME=$h sleep 60 > /dev/null 2>&1 & echo '{"pid":'$!'}' > $h/paseo.pid ;;
-  "daemon stop") kill $(sed 's/[^0-9]//g' $h/paseo.pid) ;;
-  "daemon status") echo "controller: on the home machine" ;;
-  "lead-mcp ") exit 3 ;;
-esac
-`;
-  writeFileSync(join(h.kit, "mission"), command("new", broken ? "exit 1;" : ""), { mode: 0o755 });
-  writeFileSync(join(d, "bin/mission"), command("old", ""), { mode: 0o755 });
-  writeFileSync(join(d, "config.json"), JSON.stringify({ projects: {}, daemon: "own" }));
+  writeFileSync(join(h.kit, "mission"), command("new", broken ? { start: "exit 1;" } : {}), { mode: 0o755 });
+  writeFileSync(join(d, "bin/mission"), command("old"), { mode: 0o755 });
+  writeFileSync(join(d, "config.json"), JSON.stringify({ projects: {}, daemon: "own", daemonHome: h.home }));
   writeFileSync(join(h.home, "server-id"), "srv_made-up");
-  writeFileSync(worker, `#!/usr/bin/env bash\necho "the old start script"\n`, { mode: 0o755 });
+  writeFileSync(worker, `#!/usr/bin/env bash\necho "the old start script $*"\nenv > ${d}/its-env\n`, { mode: 0o755 });
   const files = [join(d, "bin/mission"), join(d, "config.json"), worker, join(h.home, "config.json"), join(h.home, "server-id")], read = () => files.map((f) => readFileSync(f, "utf8")), was = read();
   mkdirSync(backup);
   copyFileSync(worker, join(backup, "start-worker")); copyFileSync(SCRIPT, join(backup, "linked-host.sh")); copyFileSync(settings, join(backup, "settings"));
   writeFileSync(join(backup, "state"), "ready\n");
   writeFileSync(worker, h.run("worker").out);
   stops.push(() => { spawnSync("sh", ["-c", 'kill $(sed "s/[^0-9]//g" "$1")', "sh", join(h.home, "paseo.pid")]); });
-  const start = () => { const r = spawnSync("bash", [worker], { encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH ?? "", HOME: d, CLAUDE_CODE_OAUTH_TOKEN: "made-up-shell" } }); return { code: r.status, out: r.stdout + r.stderr }; };
+  const start = (more: Record<string, string> = {}) => { const r = spawnSync("bash", [worker, "its", "words"], { encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH ?? "", HOME: d, CLAUDE_CODE_OAUTH_TOKEN: "made-up-shell", ...more } }); return { code: r.status, out: r.stdout + r.stderr }; };
   return { ...h, worker, backup, read, was, start, state: () => readFileSync(join(backup, "state"), "utf8").trim(), set: (s: string) => { writeFileSync(join(backup, "state"), s + "\n"); }, log: () => readFileSync(backup + ".log", "utf8") };
 }
 
@@ -199,21 +202,26 @@ test("a container: look refuses one whose first process is not the start script,
 }, 30_000);
 
 test("a container start makes the change and checks it; with no keep the old files and the old start script are back, in the same start", () => {
-  const c = container(false, { KEEP_MIN: "0" }), r = c.start();
+  const c = container(); expect(c.run("boot").code).toBe(0); expect(c.state()).toBe("waiting");
+  writeFileSync(join(c.backup, "until"), "1\n");
+  const r = c.start({ MISSION_LOOKS: "7", PASEO_LISTEN: "of the container", MISSION_CONFIG: join(c.d, "config.json") });
   expect(c.log()).toContain("it runs. See it from home, then: keep");
-  expect(r).toEqual({ code: 0, out: "the old start script\n" });
+  expect(r).toEqual({ code: 0, out: "the old start script its words\n" });
   expect([c.state(), c.read()]).toEqual(["back", c.was]);
+  // it gets the words that the container gave, which Mission's own commands go without
+  const its = readFileSync(join(c.d, "its-env"), "utf8").split("\n").filter((l) => /^(MISSION|PASEO|CLAUDE)_/.test(l)).sort();
+  expect(its).toEqual(["CLAUDE_CODE_OAUTH_TOKEN=made-up-shell", "MISSION_CONFIG=" + join(c.d, "config.json"), "MISSION_LOOKS=7", "PASEO_LISTEN=of the container"]);
   // what the new daemon left stays to be read
   expect(JSON.parse(readFileSync(join(c.backup, "failed/config.json"), "utf8")).linkedHost).toBe(true);
 }, 60_000);
 
 test("a new daemon that does not start, and a change that containers starts did not come through, go back; a way back that cannot work ends", () => {
   const b = container(true), r = b.start();
-  expect(r).toEqual({ code: 0, out: "the old start script\n" });
+  expect(r).toEqual({ code: 0, out: "the old start script its words\n" });
   expect(b.log()).toContain("FAIL the new daemon does not start");
   expect([b.state(), b.read()]).toEqual(["back", b.was]);
   const n = container(); n.set("changing"); writeFileSync(join(n.backup, "tries"), "3\n");
-  expect(n.start().out).toBe("the old start script\n");
+  expect(n.start().out).toBe("the old start script its words\n");
   expect(n.log()).toContain("3 container starts did not come through it");
   expect([n.state(), n.read()]).toEqual(["back", n.was]);
   const s = container(true); rmSync(join(s.backup, "start-worker"));
@@ -227,13 +235,99 @@ test("undo-stopped puts a standing container's files back from its machine, with
   const runs = (w: string) => { const p = Bun.spawn(["sh", "-c", "sleep 60; :", "x", w, "y"], { stdout: "ignore" }); stops.push(() => { p.kill(); }); };
   runs(c.worker); expect(c.run("undo-stopped", c.d + "=" + c.d).out).toContain("the container still runs"); expect(c.state()).toBe("waiting");
   // the paths inside are other ones than here
-  const inside = "/made-up/inside", settings = join(c.d, "settings"); runs(inside + "/start-worker"); writeFileSync(settings, readFileSync(settings, "utf8").replaceAll("=" + c.d, "=" + inside));
+  const inside = "/made-up/inside", settings = join(c.d, "settings"); runs(inside + "/start-worker"); for (const f of [settings, join(c.backup, "settings")]) writeFileSync(f, readFileSync(settings, "utf8").replaceAll("=" + c.d, "=" + inside));
   const tools = join(c.d, "tools"); mkdirSync(tools);
-  for (const t of ["sh", "cp", "mv", "mkdir", "cat", "chmod", "chown", "stat", "grep", "id", "date", "sed", "env", "tr", "dirname", "basename"]) symlinkSync(Bun.which(t) ?? "", join(tools, t));
-  const undo = (map: string) => { const r = spawnSync(join(tools, "sh"), [SCRIPT, "undo-stopped", settings, map], { encoding: "utf8", env: { PATH: tools, HOME: c.d } }); return { code: r.status, out: r.stdout + r.stderr }; };
+  for (const t of ["sh", "cp", "mv", "rm", "mkdir", "cat", "chown", "stat", "grep", "id", "date", "sed", "env", "tr", "head", "sync", "realpath", "dirname", "basename"]) symlinkSync(Bun.which(t) ?? "", join(tools, t));
+  const undo = (map: string) => { const r = spawnSync(join(tools, "sh"), [SCRIPT, "undo-stopped", settings, map], { encoding: "utf8", env: { PATH: tools } }); return { code: r.status, out: r.stdout + r.stderr }; };
   expect(undo("/other=" + c.d).out).toContain("is not under /other");
   expect(c.state()).toBe("waiting");
   expect(undo(inside + "=" + c.d)).toEqual({ code: 0, out: "back as before, the start script too. Start the container by its unit\n" });
   expect([c.state(), c.read()]).toEqual(["back", c.was]);
   expect(undo(inside + "=" + c.d).out).toContain("taken back already");
 }, 60_000);
+
+/** A machine with no container: an old daemon that runs, and an install that stands at "ready" with made-up commands
+ *  (install itself takes no script for a command). PATH has a cp that stands still while the file "hold" is there. */
+function plain(more: Record<string, string> = {}) {
+  const h = host(more), d = h.d, bin = join(d, "bin/mission"), config = join(d, "config.json"), backup = join(d, "backup"), shim = join(d, "shim");
+  mkdirSync(shim); mkdirSync(backup);
+  writeFileSync(join(shim, "cp"), `#!/bin/sh\necho "$*" >> ${d}/copies\nwhile [ -e ${d}/hold ]; do sleep 0.1; done\nexec ${Bun.which("cp")} "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(h.kit, "mission"), command("new"), { mode: 0o755 });
+  writeFileSync(bin, command("old", { status: "controller: running", lead: `touch ${d}/a-controller; sleep 5` }), { mode: 0o755 });
+  writeFileSync(config, JSON.stringify({ projects: {}, daemon: "own", daemonHome: h.home })); writeFileSync(join(h.home, "server-id"), "srv_made-up");
+  const env = { PATH: shim + ":" + (process.env.PATH ?? ""), HOME: d }, files = [bin, config, join(h.home, "config.json"), join(h.home, "server-id")], read = () => files.map((f) => readFileSync(f, "utf8")), was = read();
+  copyFileSync(SCRIPT, join(backup, "linked-host.sh")); copyFileSync(join(d, "settings"), join(backup, "settings")); writeFileSync(join(backup, "path"), env.PATH + "\n"); writeFileSync(join(backup, "state"), "ready\n");
+  spawnSync(bin, ["daemon", "start"], { env: { ...env, MISSION_CONFIG: config } });
+  const state = () => { try { return readFileSync(join(backup, "state"), "utf8").trim(); } catch { return ""; } };
+  const run = (step: string) => { const r = spawnSync("sh", [SCRIPT, step, join(d, "settings")], { encoding: "utf8", env, timeout: 60_000 }); return { code: r.status, out: r.stdout + r.stderr }; };
+  /** the processes of a step of this install, by their own words */
+  const pids = (step: string) => readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((p) => { try { return readFileSync(join("/proc", p, "cmdline"), "utf8").split("\0").slice(1, 4).join(" ").endsWith(`linked-host.sh ${step} ${join(backup, "settings")}`) || readFileSync(join("/proc", p, "cmdline"), "utf8").includes(`linked-host.sh\0${step}\0${join(d, "settings")}`); } catch { return false; } }).map(Number);
+  const kill = (step: string) => { const l = pids(step); for (const p of l) { try { process.kill(p, "SIGKILL"); } catch { /* it ended */ } } return l.length; };
+  const until = async (f: () => boolean, s = 40) => { for (const end = Date.now() + s * 1000; Date.now() < end; await Bun.sleep(50)) if (f()) return true; return f(); };
+  stops.push(() => { rmSync(join(d, "hold"), { force: true }); for (let i = 0; i < 3; i++) { kill("watch"); kill("go"); } spawnSync("sh", ["-c", 'kill $(sed "s/[^0-9]//g" "$1")', "sh", join(h.home, "paseo.pid")]); });
+  return { ...h, bin, backup, read, was, run, state, pids, kill, until, runs: () => alive(h.home), log: () => readFileSync(backup + ".log", "utf8") };
+}
+
+test("no container: an install that is killed in the middle goes on by itself, and one that is killed on its way back too", async () => {
+  const p = plain(); writeFileSync(join(p.d, "hold"), ""); expect(p.run("resume").code).toBe(0);
+  expect(await p.until(() => p.state() === "copying" && !p.runs() && p.pids("go").length > 0)).toBe(true);
+  expect(p.kill("go")).toBeGreaterThan(0); rmSync(join(p.d, "hold"));
+  expect(await p.until(() => p.state() === "waiting")).toBe(true);
+  expect([p.runs(), readFileSync(p.bin, "utf8")]).toEqual([true, command("new")]);
+  // the watcher itself is started again by the install
+  expect(p.kill("watch")).toBeGreaterThan(0); expect(await p.until(() => p.pids("watch").length > 0)).toBe(true);
+  expect(p.run("undo").code).toBe(0);
+  expect(await p.until(() => p.state() === "back")).toBe(true);
+  expect([p.runs(), p.read()]).toEqual([true, p.was]);
+  expect(await p.until(() => p.pids("go").length + p.pids("watch").length === 0)).toBe(true);
+  expect(p.run("undo").out).toContain("taken back already");
+}, 120_000);
+
+test("no container: an install that both processes were killed of goes on with resume, or back with undo", async () => {
+  for (const [step, end] of [["resume", "waiting"], ["undo", "back"]] as const) {
+    const p = plain(); writeFileSync(join(p.d, "hold"), ""); expect(p.run("resume").code).toBe(0);
+    expect(await p.until(() => p.state() === "copying" && !p.runs())).toBe(true);
+    for (let i = 0; i < 3; i++) { p.kill("watch"); p.kill("go"); }
+    rmSync(join(p.d, "hold")); await Bun.sleep(300);
+    expect(p.run(step).code).toBe(0);
+    expect([step, await p.until(() => p.state() === end), p.runs()]).toEqual([step, true, true]);
+  }
+}, 120_000);
+
+test("a path with a slash at its end, with two in it, or through a link is the same path: the running daemon is seen, and is back after an undo", async () => {
+  const p = plain({ DAEMON_HOME: "@/link//home/", BIN: "@//bin/mission", BACKUP: "@/backup/" }); symlinkSync(p.d, join(p.d, "link"));
+  // (the made-up daemon has the plain path, as its own config says it)
+  expect(p.run("look").out).toMatch(/Mission's daemon home is there, pid \d+ runs/);
+  expect(p.run("resume").code).toBe(0);
+  expect(await p.until(() => p.state() === "waiting")).toBe(true);
+  expect(JSON.parse(readFileSync(join(p.d, "config.json"), "utf8")).daemonHome).toBe(p.home);
+  expect(p.run("undo").code).toBe(0);
+  expect(await p.until(() => p.state() === "back")).toBe(true);
+  expect([p.runs(), p.read()]).toEqual([true, p.was]);
+}, 120_000);
+
+test("check starts nothing on a machine that is no linked host, and ends", () => {
+  const p = plain(), at = Date.now(), r = p.run("check");
+  expect(r.code).toBe(1); expect(r.out).toContain("status does not say that the controller is on the home machine");
+  expect([existsSync(join(p.d, "a-controller")), Date.now() - at < 4000]).toEqual([false, true]);
+}, 30_000);
+
+test("KEEP_MIN is a decimal number of 1 to 999", () => {
+  for (const [v, good] of [["08", true], ["09", true], ["015", true], ["999", true], ["0", false], ["000", false], ["1000", false], ["1.5", false], ["", false]] as const) {
+    const h = host({ KEEP_MIN: v }), r = h.run("undo");
+    expect([v, r.out.includes("KEEP_MIN is minutes, 1 to 999"), r.out.includes("no install in")]).toEqual([v, !good, good]);
+  }
+  const c = container(false, { KEEP_MIN: "08" }); expect(c.run("boot").code).toBe(0);
+  const left = Number(readFileSync(join(c.backup, "until"), "utf8")) - Date.now() / 1000; expect([c.state(), left > 400 && left <= 480]).toEqual(["waiting", true]);
+}, 60_000);
+
+test("each state is through to the disk before it counts, and so are the files that it speaks for", () => {
+  const c = container(), shim = join(c.d, "shim"), calls = join(c.d, "calls"); mkdirSync(shim);
+  for (const x of ["sync", "mv"]) writeFileSync(join(shim, x), `#!/bin/sh\necho "${x} $* $(cat ${c.backup}/state.new 2>/dev/null)" >> ${calls}\nexec ${Bun.which(x)} "$@"\n`, { mode: 0o755 });
+  const r = spawnSync("sh", [SCRIPT, "boot", join(c.d, "settings")], { env: { PATH: shim + ":" + (process.env.PATH ?? ""), HOME: c.d } }); expect(r.status).toBe(0);
+  const did = readFileSync(calls, "utf8").trim().split("\n"), S = join(c.backup, "state");
+  const at = (s: string) => did.indexOf(`mv ${S}.new ${S} ${s}`);
+  for (const s of ["copying", "changing", "starting", "waiting"]) { expect([s, did[at(s) - 1], did[at(s) + 1]?.trim()]).toEqual([s, `sync ${S}.new ${s}`, `sync ${c.backup}`]); }
+  const whole = did.findIndex((l) => l.trim() === "sync -f " + c.backup); expect(whole > at("copying") && whole < at("changing")).toBe(true);
+  for (const x of [c.home, join(c.d, "bin/mission"), join(c.d, "config.json")]) { const i = did.findIndex((l) => l.trim() === "sync -f " + x); expect([x, i > at("changing") && i < at("starting")]).toEqual([x, true]); }
+}, 30_000);
