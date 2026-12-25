@@ -1,4 +1,4 @@
-import { cameHome, farLines, HERE, notedHost } from "../../shared/far-lead.ts";
+import { cameHome, farLines, farSpace, HERE, notedHost } from "../../shared/far-lead.ts";
 import { homeLaunch, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { farLeads } from "../lead-tokens.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
@@ -49,19 +49,19 @@ async function lead(c: Ctx, m: Mission): Promise<string> {
   if (l.length !== 1) die(`more than one lead for ${m.p}/${m.s}: ${l.join("\n")}`);
   return l[0];
 }
-/** The workspace whose metadata holds this mission. "" when there is none. */
+/** The workspace here whose metadata holds this mission. "" when there is none. */
 export async function wsFind(P: PaseoPort, m: Mission): Promise<string> {
-  const j = (await P.workspaces("all")).filter((w) => keyOf(w.metadata?.mission) === `${m.p}/${m.s}`);
+  const j = (await P.workspaces("all")).filter((w) => !farSpace(w) && keyOf(w.metadata?.mission) === `${m.p}/${m.s}`);
   if (j.length > 1) die(`${m.p}/${m.s} has ${j.length} workspaces: ${j.map((w) => `${S(w.name)} (${S(w.id)})`).join(", ")}. Run: mission doctor`);
   return j[0]?.id ?? "";
 }
 /** A workspace from before metadata: named for this mission, or the lead's own when no other open agent shares it. */
 async function wsOld(c: Ctx, P: PaseoPort, m: Mission): Promise<string> {
-  const named = (await P.workspaces("ls")).find((w) => w.dir === m.dir
+  const W = await P.workspaces("ls"), named = W.find((w) => !farSpace(w) && w.dir === m.dir
     && (w.name === title(m) || (m.s !== "reporter" && w.name === `m: ${m.s}`) || (m.s === "reporter" && w.name === `m: ${m.p} reporter`)));
   if (named) return named.id;
   const own = (await leadsOf(P, m)).find((a) => a.status !== "closed" && a.cwd.replace(/^~/, c.cfg.home) === m.dir)?.workspaceId ?? "";
-  if (own === "") return "";
+  if (own === "" || W.some((w) => w.id === own && farSpace(w))) return "";
   const others = (await P.agents("ls")).filter((a) => a.workspaceId === own && a.status !== "closed" && (a.labels.project !== m.p || a.labels.mission !== m.s));
   return others.length === 0 ? own : "";
 }
@@ -218,7 +218,7 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission, given?: { setup: strin
   const w = given ?? worktreeSetup(c, m);
   if (!w || m.s === "reporter" || m.wt) return m;
   gitOut(m.dir, ["worktree", "prune"]);
-  const W = await P.workspaces("all"), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
+  const W = (await P.workspaces("all")).filter((w) => !farSpace(w)), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
   // a workspace with the mission's tag: its own worktree (on m-<slug>, or m-<slug>-<n> that Paseo made), taken again;
   // anything else would make a second one, and every later lookup fail (Fable 12-11)
   const held = await wsFind(P, m), heldDir = W.find((y) => y.id === held)?.dir, all = gitWorktrees(m.dir);
@@ -322,7 +322,7 @@ export async function cmdWorktree(c: Ctx, a: string[]): Promise<number> {
     gitOut(m.dir, ["worktree", "prune"]);
     const made = worktreeMade(c, m), all = gitWorktrees(m.dir), P = await c.paseo();
     const known = all.find((x) => x.branch === branch0 && existsSync(x.dir)) ?? (made !== "" ? all.find((x) => x.dir === made && existsSync(x.dir)) : undefined);
-    const tag = known ? keyOf((await P.workspaces("all")).find((y) => y.dir === known.dir)?.metadata?.mission) : "";
+    const tag = known ? keyOf((await P.workspaces("all")).find((y) => !farSpace(y) && y.dir === known.dir)?.metadata?.mission) : "";
     if (known && tag !== "" && tag !== key) die(`the worktree ${known.dir} on ${known.branch} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
     let dir = known?.dir ?? "", how = " (there already)";
     if (!known) {

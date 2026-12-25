@@ -1,4 +1,4 @@
-import { cameHome, farLines, HERE } from "../../shared/far-lead.ts";
+import { cameHome, farLines, farSpace, HERE } from "../../shared/far-lead.ts";
 import { homeLaunch, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { crewBook } from "../../shared/crew.ts";
@@ -60,17 +60,18 @@ export const leadOf = operation({
   },
 });
 
-/** A workspace from before metadata: named for this mission, or the lead's own when no other open agent shares it. */
+/** A workspace from before metadata: named for this mission, or the lead's own when no other open agent shares it. Never
+ *  one on another host. */
 export const wsOld = operation({
   label: "lead.wsOld",
   depends: { cfg, paseo: paseo.required, leadsOf },
   run: async (d, { input: m }: Operation.Ctx<Mission>): Promise<string> => {
     const P = await d.paseo.get().open(), title = `m: ${m.p}/${m.s}`;
-    const named = (await P.workspaces("ls")).find((w) => w.dir === m.dir
+    const W = await P.workspaces("ls"), named = W.find((w) => !farSpace(w) && w.dir === m.dir
       && (w.name === title || (m.s !== "reporter" && w.name === `m: ${m.s}`) || (m.s === "reporter" && w.name === `m: ${m.p} reporter`)));
     if (named) return named.id;
     const own = (await d.leadsOf.run({ input: m })).find((a) => a.status !== "closed" && a.cwd.replace(/^~/, d.cfg.home) === m.dir)?.workspaceId ?? "";
-    if (own === "") return "";
+    if (own === "" || W.some((w) => w.id === own && farSpace(w))) return "";
     const others = (await P.agents("ls")).filter((a) => a.workspaceId === own && a.status !== "closed" && (a.labels.project !== m.p || a.labels.mission !== m.s));
     return others.length === 0 ? own : "";
   },
@@ -421,7 +422,7 @@ export const worktree = operation({
     if (!w || m.s === "reporter" || m.wt) return m;
     const P = await d.paseo.get().open(), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
     await d.git.run(m.dir, ["worktree", "prune"]);
-    const W = await P.workspaces("all");
+    const W = (await P.workspaces("all")).filter((w) => !farSpace(w));
     // the worktrees git knows; not the repo's own folder (git lists it first)
     const all = ((await d.git.run(m.dir, ["worktree", "list", "--porcelain"])) ?? "").split("\n\n")
       .map((b) => ({ dir: /^worktree (.+)$/m.exec(b)?.[1] ?? "", branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" })).filter((x) => x.dir !== "").slice(1);
@@ -1147,7 +1148,7 @@ export const cmdWorktree = operation({
         .map((b) => ({ dir: /^worktree (.+)$/m.exec(b)?.[1] ?? "", branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" })).slice(1).filter((x) => x.dir !== "");
       const made = d.worktreeMade.run({ input: m }), P = await d.paseo.get().open();
       const known = all.find((x) => x.branch === branch0 && h.exists(x.dir)) ?? (made !== "" ? all.find((x) => x.dir === made && h.exists(x.dir)) : undefined);
-      const there = known ? (await P.workspaces("all")).find((y) => y.dir === known.dir) : undefined, tag = there ? d.keyOf.run({ input: there.metadata.mission }) : "";
+      const there = known ? (await P.workspaces("all")).find((y) => !farSpace(y) && y.dir === known.dir) : undefined, tag = there ? d.keyOf.run({ input: there.metadata.mission }) : "";
       if (known && tag !== "" && tag !== key) throw new Die(`the worktree ${known.dir} on ${known.branch} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
       let dir = known?.dir ?? "", how = " (there already)";
       if (!known) {

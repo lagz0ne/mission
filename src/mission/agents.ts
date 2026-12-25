@@ -3,6 +3,7 @@
 import { type Operation, operation } from "@tinkered/core";
 
 import { cfg, host } from "./deps.ts";
+import { farSpace } from "../../shared/far-lead.ts";
 import { Die } from "./fail.ts";
 import { agentRecords, type Mission } from "./ctx.ts";
 import { text } from "./text.ts";
@@ -29,12 +30,12 @@ export const keyOf = operation({
   },
 });
 
-/** The workspace whose metadata holds this mission. "" when there is none; two or more: the tool stops. */
+/** The workspace here whose metadata holds this mission. "" when there is none; two or more: the tool stops. */
 export const wsFind = operation({
   label: "agents.wsFind",
   depends: { text, keyOf },
   run: ({ text: t, keyOf }, { input }: Operation.Ctx<{ W: readonly PortWorkspace[]; m: Mission }>): string => {
-    const m = input.m, j = input.W.filter((w) => keyOf.run({ input: w.metadata.mission }) === `${m.p}/${m.s}`);
+    const m = input.m, j = input.W.filter((w) => !farSpace(w) && keyOf.run({ input: w.metadata.mission }) === `${m.p}/${m.s}`);
     if (j.length > 1) throw new Die(`${m.p}/${m.s} has ${j.length} workspaces: ${j.map((w) => `${t.S(w.name)} (${t.S(w.id)})`).join(", ")}. Run: mission doctor`);
     return j[0]?.id ?? "";
   },

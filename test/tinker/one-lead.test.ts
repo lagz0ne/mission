@@ -20,6 +20,8 @@ import { hostLeads, hostMembers, type HostTerm, linkWithin, type LinkWords, reac
 import { leadStateFile } from "../../server/lead-mcp.ts";
 import { leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
 import { manyPort } from "../../server/many-port.ts";
+import { runCheckProcess } from "../../server/core/check.ts";
+import { runTool, TOOLS } from "../../server/tools.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
 import type { Host } from "../../src/mission/types.ts";
@@ -233,4 +235,63 @@ test("retire: B did not list the lead at first and lists it at the second look: 
   expect(r.code).toBe(1);
   expect(r.out).toContain(`the lead on host hostb (${id.slice(0, 7)}) was not archived: that host listed it only when it was asked again`);
   expect(w.tokens().parked).toEqual([id]);
+}));
+
+// a workspace on a host is never one of the home's: not by its folder (one path on two machines), not by a tag that an old
+// doctor --fix gave it. Its worktree there holds the work of the lead there
+const FAR_WS = { "mission.host": "srv-b", "mission.onHost": KEY }, TAG = { key: KEY, project: "gamma", slug: "far" };
+
+test("start --host here: a workspace on B with this machine's path is not taken, and no second lead can come", inWorld(async (w) => {
+  await w.startB();
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  // another mission has a lead on B, so B is in the reads
+  expect((await w.run("start", "gamma/other", "--host", "hostb")).code).toBe(0);
+  w.edit(w.bState, (st) => { for (const x of st.workspaces) if (x.name === `m: ${KEY}`) x.dir = w.proj; });
+  expect((await w.run(...HERE)).code).toBe(0);
+  expect(w.leads()).toEqual({ home: 1, b: 0 });
+  expect(loadState(w.bState).workspaces.find((x) => x.name === `m: ${KEY}`)?.metadata).toEqual(FAR_WS);
+  w.k.bDown = true;
+  expect((await w.run(...HERE)).code).toBe(1);
+  expect(w.leads()).toEqual({ home: 1, b: 0 });
+}));
+
+test("start --host here in a worktree: a workspace on B with the path of the worktree here is not taken", inWorld(async (w) => {
+  await w.startB();
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  expect((await w.run("start", "gamma/other", "--host", "hostb")).code).toBe(0);
+  const tree = join(w.dir, "proj.worktrees", "m-far");
+  w.git(w.proj, "worktree", "add", "-q", "-b", "m-far", tree, "origin/main");
+  w.edit(w.bState, (st) => { for (const x of st.workspaces) if (x.name === `m: ${KEY}`) x.dir = tree; });
+  const s = await w.run(...HERE);
+  expect(s.code).toBe(0);
+  expect(s.out).toContain(`Made worktree ${tree} on m-far (there already)`);
+  expect(w.leads()).toEqual({ home: 1, b: 0 });
+  expect(loadState(w.bState).workspaces.find((x) => x.name === `m: ${KEY}`)?.metadata).toEqual(FAR_WS);
+}, true));
+
+test("retire: a workspace on B that has the mission's tag too is not archived, and its worktree stays", inWorld(async (w) => {
+  await w.startB();
+  w.edit(w.bState, (st) => { for (const x of st.workspaces) x.metadata.mission = TAG; });
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  expect(w.calls(w.bState, "ws-archive")).toEqual([]);
+  expect(existsSync(loadState(w.bState).workspaces[0]?.dir ?? "")).toBe(true);
+}));
+
+// the old core (server/core: the plugin's tools and bin/run.ts) has the same lookups. Its list can hold a workspace of a
+// "host" when that host is the other Paseo of this machine
+test("the old core: start and retire do not take or archive a workspace on a host", inWorld(async (w) => {
+  const cfg = loadConfig({ HOME: join(w.dir, "home"), MISSION_CONFIG: join(w.dir, "config.json") }), port = fakePort(w.homeState, NOW);
+  const tool = async (command: string): Promise<{ text: string; isError: boolean }> => {
+    const spec = TOOLS.find((x) => x.command === command);
+    if (!spec) throw new Error(`no tool ${command}`);
+    return runTool(spec, { mission: KEY }, "", { cfg, cwd: w.dir, now: () => NOW, check: runCheckProcess, paseo: async () => port });
+  };
+  for (const metadata of [{ ...FAR_WS, mission: TAG }, FAR_WS]) {
+    w.edit(w.homeState, (st) => { st.agents = []; st.calls = []; st.workspaces = [{ id: "wks_far", name: `m: ${KEY}`, dir: w.proj, createdAt: "2026-12-15T09:00:00Z", background: false, archivedAt: null, metadata: { ...metadata } }]; });
+    await tool("retire");
+    expect(w.calls(w.homeState, "ws-archive")).toEqual([]);
+    await tool("start");
+    expect(w.calls(w.homeState, "run").map((c) => c.workspace === "wks_far")).toEqual([false]);
+    expect(loadState(w.homeState).workspaces[0]?.metadata).toEqual(metadata);
+  }
 }));
