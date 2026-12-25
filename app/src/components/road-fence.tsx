@@ -111,9 +111,10 @@ function RoadHead({ road: { key, shown, when, count } }: { road: Road }) {
   );
 }
 
-/** The mission's agents: how many doers of how many, each with how it is and where; the ones Mission gave no place,
- *  marked, with the commands to adopt or end them; then the human's chats, and how old the look is. */
-function RoadCrew({ crew: { doers, strays, ways, said } }: { crew: Crew }) {
+/** The mission's agents: how many doers of how many, each with how it is and where; its reviewer, and when its place is
+ *  lost what the lead runs; the ones Mission gave no place, marked, with the commands to adopt or end them; then the
+ *  human's chats, and how old the look is. */
+function RoadCrew({ crew: { doers, reviewers, torn, strays, ways, said } }: { crew: Crew }) {
   return (
     <div data-crew className="flex flex-col gap-1 border-t px-3 py-2 text-xs text-muted-foreground">
       {doers ? (
@@ -128,6 +129,19 @@ function RoadCrew({ crew: { doers, strays, ways, said } }: { crew: Crew }) {
             <CrewHand key={at} hand={one} />
           ))}
         </>
+      ) : null}
+      {reviewers.length > 0 ? (
+        <div className="mt-1 font-mono text-foreground first:mt-0">
+          <span className="inline-block first-letter:uppercase">reviewer</span>
+        </div>
+      ) : null}
+      {reviewers.map((one, at) => (
+        <CrewHand key={at} hand={one} />
+      ))}
+      {torn ? (
+        <div data-torn className="break-words text-signal-text">
+          {torn}
+        </div>
       ) : null}
       {strays.length > 0 ? (
         <div className="mt-1 flex items-center gap-1.5 font-mono font-medium text-signal-text first:mt-0">

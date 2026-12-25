@@ -8,10 +8,10 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 import { Fence } from "@/components/fence";
 import { reportText, type Board, type Road } from "@/components/report-text";
 
-import { crewRoads } from "./browser/crew-road";
+import { crewRoads, reviewerRoad } from "./browser/crew-road";
 import { shortRoads } from "./browser/short-road";
 import { printed, type World } from "./report-print.mjs";
-import { crews, reports } from "./report-worlds";
+import { crews, reports, reviewers } from "./report-worlds";
 import { shorts } from "./short-worlds";
 
 // The printers of a report and its drawing in a chat are two programs: a change of one leaves the other behind without a
@@ -29,10 +29,12 @@ const sign = /^[█░▶✔☺?○◎│·⊘◀…-]+$/;
 /** A label's colon and a check's brackets are drawn as a column of their own: they part words, and are none. */
 const plain = (text: string) => text.replace(/[:[\]]/g, " ");
 
-/** The words of a printed line, as the drawing says them: a count `3/12` as "3 of 12", two contexts apart. */
+/** The words of a printed line, as the drawing says them: a count `3/12` as "3 of 12", two contexts apart, an agent's id
+ *  without the comma of one whose state is not known. */
 const wordsOf = (line: string) =>
   plain(line)
     .replace(/ legs done\b/, "")
+    .replace(/^(doers .* \w{7}), home$/, "$1 home")
     .replace(/(\dk!?)\//, "$1 ")
     .replace(/(\d+)\/(\d+)(?= )/g, "$1 of $2")
     .replace(/▶(\S)/, (_, first) => first)
@@ -81,16 +83,19 @@ const strangeBoard = ({ loose, parts }: Board) => [
   ...parts.filter((one) => one.title.startsWith("Waits on you")).flatMap((one) => one.lines),
 ];
 
-test.each(reports)("the chat draws all that mission prints: $name", async ({ world, argv }) => {
-  const text = await printed(world, ...argv);
-  const { said, html, read } = await drawn(text);
+test.each([...reports, ...reviewers])(
+  "the chat draws all that mission prints: $name",
+  async ({ world, argv }) => {
+    const text = await printed(world, ...argv);
+    const { said, html, read } = await drawn(text);
 
-  const road = read.road(text.trimEnd());
-  const board = read.board(text.trimEnd());
-  expect(html).toContain(road ? "data-road-fence" : "data-board-fence");
-  expect(road ? strangeRoad(road) : board && strangeBoard(board)).toEqual([]);
-  expect(lost(text, said)).toEqual([]);
-});
+    const road = read.road(text.trimEnd());
+    const board = read.board(text.trimEnd());
+    expect(html).toContain(road ? "data-road-fence" : "data-board-fence");
+    expect(road ? strangeRoad(road) : board && strangeBoard(board)).toEqual([]);
+    expect(lost(text, said)).toEqual([]);
+  },
+);
 
 /** The worlds with a copy of what the command printed for them: the browser tests draw it, where no command runs. */
 const sampled = [
@@ -112,6 +117,34 @@ test.each(sampled)(
   },
 );
 
+test("a mission's reviewer: how it is and where, its host lost, its place lost; a form of a later day stays a line", async () => {
+  const texts = await Promise.all(reviewers.map(({ world, argv }) => printed(world, ...argv)));
+  const { read } = await drawn("");
+  const roads = texts.map((text) => read.road(text) ?? expect.fail("no road"));
+
+  const hand = (said: string, lost = false) => [{ id: "2222222", said, lost }];
+  expect(roads.map((one) => one.crew?.reviewers)).toEqual([
+    hand("running, hosta"),
+    hand("starting, home"),
+    hand("host hostb lost", true),
+    hand("running, hosta"),
+    [],
+  ]);
+  expect(roads.map((one) => one.crew?.torn.slice(0, 52))).toEqual([
+    ...["", "", ""],
+    "the reviewer's place of acme/site is gone: no verdic",
+    "the reviewer's place of acme/site does not read: no ",
+  ]);
+  expect(roads.flatMap((one) => one.notes)).toEqual([]);
+
+  // the copy the browser draws is what the command prints
+  expect(texts[3]?.trimEnd()).toBe(reviewerRoad);
+
+  const later = "reviewer: none until the lead starts one\nreviewer 2 of 3: 2222222";
+  const road = read.road(reviewerRoad.replace(/^reviewer: .*$/m, later));
+  expect(road?.notes).toEqual(["reviewer 2 of 3: 2222222"]);
+});
+
 test("a mission's agents: how many doers, each with its place; who is not registered; a command as it is run", async () => {
   const { read } = await drawn("");
   const [many, crowd] = crewRoads.map((one) => read.road(one) ?? expect.fail("no road"));
@@ -126,6 +159,7 @@ test("a mission's agents: how many doers, each with its place; who is not regist
         { id: "eeeeeee", said: "starting, home", lost: false },
       ],
     },
+    ...{ reviewers: [], torn: "" },
     strays: [
       {
         id: "ddddddd",
@@ -266,6 +300,8 @@ test("a line made to be slow to read is read at once: a long one is text, a shor
       `doers 1 of 5: a${gap}\r`,
       "doers 1 of 5: " + "a b · ".repeat(signs / 6) + "·",
       `not registered: a${gap}\r`,
+      `reviewer: a${gap}\r`,
+      "reviewer: " + "a b · ".repeat(signs / 6) + "·",
       "adopt it: mission doer adopt " + " · or end it: ".repeat(signs / 14),
       "chats for the human: 1 (" + "a, ".repeat(signs / 3),
       "  ▶  x " + " · ⊘ waits on ".repeat(signs / 14) + "\r",

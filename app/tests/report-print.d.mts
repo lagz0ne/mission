@@ -14,8 +14,9 @@ export type World = {
   /** names.json, and .account-waits.json */
   names?: Record<string, { key: string; show: boolean }>;
   waits?: Record<string, number | string>;
-  /** each mission's agents, as Mission keeps them beside its ledger: `.<slug>.crew` and `.<slug>.strays` */
-  crews?: Record<string, { places: object[]; seen: object }>;
+  /** each mission's agents, as Mission keeps them beside its ledger: `.<slug>.crew`, `.<slug>.reviewer` and
+   *  `.<slug>.strays`; a reviewer that is no list is a file that does not read */
+  crews?: Record<string, { places: object[]; reviewer?: object[] | string; seen: object }>;
   /** the decision cards, `<project>/<slug>.<leg>`: how many minutes ago each was written */
   cards?: Record<string, number>;
 };

@@ -8,7 +8,7 @@ import { page } from "vite-plus/test/browser/context";
 
 import { Markdown } from "@/components/markdown";
 
-import { crewRoads } from "./crew-road";
+import { crewRoads, reviewerRoad } from "./crew-road";
 import { shortRoads } from "./short-road";
 
 import "@/style.css";
@@ -100,6 +100,33 @@ test("a road says its mission's agents: the doers counted, the ones not register
   ]);
   await close();
 });
+
+test.each([390, 1280])(
+  "a road says the mission's reviewer under its doers, and what the lead runs when its place is lost: %i",
+  async (width) => {
+    await page.viewport(width, 844);
+    const { host, close } = await draw(`${fence}\n${reviewerRoad}\n${fence}`);
+    const crew = host.querySelector("[data-crew]") ?? expect.fail("no agents");
+
+    expect(host.querySelector("[data-note]")).toBeNull();
+    expect([...crew.children].slice(0, 4).map((one) => one.textContent)).toEqual([
+      "doers1 of 5",
+      "bbbbbbbrunning, home",
+      "reviewer",
+      "2222222running, hosta",
+    ]);
+    const torn = crew.querySelector<HTMLElement>("[data-torn]") ?? expect.fail("not said");
+    expect(torn.textContent).toContain('mission doer start acme/site "<brief>" --reviewer');
+    expect(torn.scrollWidth).toBeLessThanOrEqual(torn.clientWidth);
+
+    if (import.meta.env.VITE_SHOT) {
+      const figure = host.querySelector("figure");
+      const path = `__shots__/reviewer-${width}.png`;
+      if (figure) await page.screenshot({ path, element: figure });
+    }
+    await close();
+  },
+);
 
 test("a mission road fence draws as Mission's road: the key and when, the bar, a line a leg with its state; no legend", async () => {
   const { host, close } = await draw(

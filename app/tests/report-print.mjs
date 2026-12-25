@@ -45,14 +45,15 @@ const put = (home, path, text, min = 0) => {
   utimesSync(join(home, path), at, at);
 };
 
-/** A mission's two files on its agents: who has a place, and what the controller saw last. */
+/** A mission's files on its agents: who has a place, its reviewer's place, and what the controller saw last. */
 const crewFiles = ({ crews = {} }) =>
-  Object.entries(crews).map(([key, { places, seen }]) => {
+  Object.entries(crews).map(([key, { places, reviewer, seen }]) => {
     const [project, slug] = key.split("/");
     const text = (more) => JSON.stringify({ version: 1, mission: key, ...more }) + "\n";
     return {
       [`ledgers/${project}/.${slug}.crew`]: text({ places }),
       [`ledgers/${project}/.${slug}.strays`]: text(seen),
+      ...(reviewer && { [`ledgers/${project}/.${slug}.reviewer`]: text({ places: reviewer }) }),
     };
   });
 

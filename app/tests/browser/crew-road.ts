@@ -1,6 +1,6 @@
 // What `mission road` prints of a mission's agents, printed by branch crew-see (79a0e897) over the worlds `crews` of
-// report-worlds.ts: made-up data. This branch's command does not print these lines yet. Once it does, the drift test
-// reads the command itself for them, and this copy can go.
+// report-worlds.ts: made-up data. The browser tests draw it, as no command runs there; the drift test reads this copy and the
+// command itself.
 export const crewRoads = [
   `acme/site · road · 12-25 05:00 UTC
 ██████░░  6 of 8 legs done · 0 proven by a run · now: build
@@ -46,3 +46,19 @@ adopt it: mission doer adopt acme/site "<why>" --id <id> · or end it: mission d
   ◎  end    Done when, in the mission page
   ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word`,
 ];
+
+/** The same road with a reviewer whose place is lost, as `mission road` prints it now (the drift test compares them). */
+export const reviewerRoad = `acme/site · road · 12-25 05:00 UTC
+██████░░  6 of 8 legs done · 0 proven by a run · now: build
+doers 1 of 5: bbbbbbb running, home
+reviewer: 2222222 running, hosta
+the reviewer's place of acme/site is gone: no verdict until the lead runs mission doer start acme/site "<brief>" --reviewer, which writes it anew from its live reviewer and starts none
+
+  ▶  build  Build the pages from the new data                      ◀ now
+  ✔? step-d Step d is in
+  ✔? step-e Step e is in
+  ✔? step-f Step f is in
+  ✔  … 3 more done legs (mission road acme/site --all)
+  ○  … 1 more next leg (mission road acme/site --all)
+  ◎  end    Done when, in the mission page
+  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word`;

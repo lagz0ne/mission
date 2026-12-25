@@ -690,8 +690,10 @@ report.road.crew value writes{}
 report.road.crew.line value writes{}
 report.road.doers value writes{}
 report.road.hand value writes{}
+report.road.hands value writes{}
 report.road.leg value writes{}
 report.road.legs value writes{}
+report.road.reviewer value writes{}
 report.road.said value writes{}
 report.road.streams value writes{}
 report.road.under value writes{}
