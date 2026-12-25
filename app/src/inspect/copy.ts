@@ -104,12 +104,14 @@ const outOf = operation({
 const seenOf = operation({
   label: "inspect.copy.seen",
   input: z.object({ element: z.instanceof(HTMLImageElement) }),
-  depends: { outOf },
-  run: ({ outOf }, { input }) => {
+  run: (_, { input }) => {
     const { element } = input;
     const loaded = element.complete && element.naturalWidth > 0;
     const shows = element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    return loaded && shows && !outOf.run({ input });
+    // its own box, as outOf lets an inline one pass
+    const { top, bottom, left, right } = element.getBoundingClientRect();
+    const inside = right > 0 && left < innerWidth && bottom > 0 && top < innerHeight;
+    return loaded && shows && inside;
   },
 });
 

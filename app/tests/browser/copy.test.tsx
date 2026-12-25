@@ -150,7 +150,7 @@ test("a chat's picture keeps its address only when it is in the view, on the scr
   await page.viewport(800, 600);
   const src = (name: string) => "/api/attachment?path=" + encodeURIComponent("/x/" + name + ".png");
   const size = 'style="width:40px;height:30px"';
-  const { host, write, attrs, close } = await tabWith(`
+  const { host, write, lines, close } = await tabWith(`
     <img id="shown" src="${src("shown")}&host=srv-far" ${size} />
     <img id="whole" src="${location.origin + src("whole")}" ${size} />
     <img id="broken" src="${src("broken")}" ${size} />
@@ -166,15 +166,21 @@ test("a chat's picture keeps its address only when it is in the view, on the scr
     Object.defineProperties(image, { complete: { value: true }, naturalWidth: { value: 80 } });
   }
 
-  // example.com, the other call and the broken one, the hidden two and the one below: empty boxes
-  expect(await write()).toMatchObject({ left: { img: 6 } });
-  expect(attrs("shown").src).toBe(src("shown") + "&host=srv-far");
-  expect(attrs("whole").src).toBe(src("whole"));
-  for (const id of ["broken", "outside", "other", "other-chat", "unseen", "below"]) {
-    expect(attrs(id).id).toBe(id);
-    expect(attrs(id).src, id).toBeUndefined();
-  }
+  await write();
   await close();
+  // each address in the copy; the one in the hidden part (another chat) is not in it at all
+  const kept = lines().flatMap((one) =>
+    one.op === "add" && one.tag === "img" ? [[one.attrs.id, one.attrs.src ?? "empty"]] : [],
+  );
+  expect(Object.fromEntries(kept)).toEqual({
+    shown: src("shown") + "&host=srv-far",
+    whole: src("whole"),
+    broken: "empty",
+    outside: "empty",
+    other: "empty",
+    unseen: "empty",
+    below: "empty",
+  });
 });
 
 test("rows out of the view are left out but keep their height; a part of the view is cut to its box", async () => {
