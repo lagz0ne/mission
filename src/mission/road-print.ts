@@ -2,6 +2,7 @@
 // then knows which road the chat showed, to the line. The words of the print do not change, and a fault here is no fault
 // of the print. The road command is here too, not in ledger-cmds.ts: the claims model of tla loads that file, and tla
 // loads no node:crypto.
+import { createHash } from "node:crypto";
 import { type Operation, operation } from "@tinkered/core";
 
 import { leads, printsFile, withPrint } from "../../shared/road-mark.ts";
@@ -23,7 +24,7 @@ export const keepPrint = operation({
     // a call from another host is a lead's by its token, unless it is a doer's or a sender's on it
     if (file === "" || me.farDoer === true || me.sender !== undefined) return;
     if (me.remote ? me.remote.mission !== p.key : !leads(d.text.get(d.recordOf.run({ input: me.agentId }), "labels"), p.key)) return;
-    const next = withPrint(h.read(file), { ...p, now: clock.currentTimeMillis() });
+    const next = withPrint(h.read(file), { ...p, now: clock.currentTimeMillis(), createHash });
     if (next !== null) h.replace(file, next);
   },
 });

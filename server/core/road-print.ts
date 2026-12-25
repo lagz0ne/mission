@@ -1,5 +1,6 @@
 // The print of a road keeps what it showed, when the lead of that mission printed it: as src/mission/road-print.ts, for the
 // roads this core prints.
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -23,7 +24,7 @@ export function keepPrint(c: Ctx, p: { key: string; head: string; lines: readonl
   if (file === "" || c.farDoer === true) return;
   try {
     if (c.linkedMission !== undefined ? c.linkedMission !== p.key : !leads(agentRecord(c.cfg, c.agentId)?.labels, p.key)) return;
-    const next = withPrint(textAt(file), { ...p, now: c.now() });
+    const next = withPrint(textAt(file), { ...p, now: c.now(), createHash });
     if (next !== null) putWhole(file, next);
   } catch { /* the print goes on: the hook then takes its minute, as for a road that another agent printed */ }
 }
