@@ -267,6 +267,53 @@ test("a call that gets no answer holds the lock for one wait: the rest of that h
   expect(w.seen()).toBeNull();
 });
 
+for (const first of [false, true]) test("a lead whose daemon never answers a send keeps no other mission of that daemon waiting: the other one is listed " + (first ? "before" : "after") + " it", async () => {
+  const w = world([child(X, LEAD)]), L2 = id("7"), two = { project: "proj", mission: "two" }, book = join(w.ledgers, "proj", ".two.strays");
+  writeFileSync(join(w.ledgers, "proj", "two.jsonl"), JSON.stringify({ t: T, by: "human", stream: "-", kind: "step", text: "start" }) + "\n");
+  w.set("home", (s) => { const l2 = agent(L2, { status: "idle", labels: { ...two, role: "lead" }, metadata: { mission: { key: "proj/two", role: "lead" } } }); s.agents = first ? [l2, ...s.agents, child(Y, L2)] : [...s.agents, l2, child(Y, L2)]; });
+  const real = w.port("home").send;
+  w.over.home = { send: (to, ...rest) => (to === LEAD ? new Promise(() => {}) : real(to, ...rest)) };
+  const k = w.keeper(), told = () => (JSON.parse(readFileSync(book, "utf8")) as Seen).strays.map((s) => [s.id, s.told]);
+  w.now += 60_000; await k.look();
+  expect(told()).toEqual([[Y, true]]);
+  w.set("home", (s) => { s.agents.push(child(Z, L2)); });
+  w.now += 60_000; await k.look();
+  expect([told(), w.notes().map((n) => n.to)]).toEqual([[[Y, true], [Z, true]], [L2, L2]]);
+  // the log names the mission whose lead did not answer, no other
+  expect(w.said.filter((l) => l.includes("no answer in time"))).toEqual(["crew: proj/one: no answer in time"]);
+});
+
+test("how long a look can take: one wait for the lists, and one for each mission whose lead does not answer; no lock is held after it", async () => {
+  // readMs is 50 here and 20 s in the controller: with three such leads a look ends within 4 waits, there 80 s
+  const w = world([child(X, LEAD)]), more = ["two", "three"];
+  for (const [i, s] of more.entries()) {
+    writeFileSync(join(w.ledgers, "proj", s + ".jsonl"), JSON.stringify({ t: T, by: "human", stream: "-", kind: "step", text: "start" }) + "\n");
+    w.set("home", (x) => { x.agents.push(agent(id(String(i + 1)), { status: "idle", labels: { project: "proj", mission: s, role: "lead" }, metadata: { mission: { key: "proj/" + s, role: "lead" } } }), child(id(String(i + 3)), id(String(i + 1)))); });
+  }
+  let calls = 0;
+  const never = () => { calls++; return new Promise<never>(() => {}); };
+  w.over.home = { send: never };
+  // a host whose list never answers is the first wait
+  w.over.srv = { agents: never };
+  const at = performance.now();
+  await w.look();
+  const took = performance.now() - at;
+  expect(calls).toBe(4);
+  expect(took).toBeGreaterThan(4 * 45);
+  expect(took).toBeLessThan(4 * 50 + 400);
+  for (const s of ["one", ...more]) { const free = await tryFlock(join(w.ledgers, "proj", `.${s}.lock`), 0); expect(free).not.toBe("busy"); if (free !== "busy") await free(); }
+});
+
+test("a list that waits under the lock leaves that daemon alone for the rest of the look", async () => {
+  const w = world([child(X, LEAD)]), real = w.port("home").agents;
+  writeFileSync(join(w.ledgers, "proj", "two.jsonl"), JSON.stringify({ t: T, by: "human", stream: "-", kind: "step", text: "start" }) + "\n");
+  w.set("home", (s) => { s.agents.push(agent(id("7"), { status: "idle", labels: { project: "proj", mission: "two", role: "lead" }, metadata: { mission: { key: "proj/two", role: "lead" } } }), child(Y, id("7"))); });
+  let n = 0;
+  w.over.home = { agents: (v) => (++n === 1 ? real(v) : new Promise(() => {})) };
+  await w.look();
+  expect([n, w.notes()]).toEqual([2, []]);
+});
+
 test("a look that saw the same writes nothing, but that the time of the look does not get old; a word that nobody needs any more goes", async () => {
   const w = world([], [child(X, LEAD)]);
   await w.look();

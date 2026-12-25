@@ -35,9 +35,11 @@ export interface KeepCrew {
 export const CREW_MS = 60_000;
 const READ_MS = 20_000, CLOSE_MS = 3_000;
 interface Work { key: string; p: string; s: string }
-/** The daemons that answered, by host ("" for Mission's own), and what they list. mute: those that let a call of this look wait to
- *  its end: they are asked nothing more in it, so that a host holds a mission's lock for one wait, not for one with each call. */
-interface Net { at: Map<string, PaseoPort>; rows: Row[]; names: Record<string, string>; mute: Set<string> }
+/** The daemons that answered, by host ("" for Mission's own), and what they list. mute: those that let a list wait to its end: they
+ *  are asked nothing more in this look. slow: those that let a call about one agent wait (a send, say). That says nothing of the daemon,
+ *  so they are left alone for the rest of this mission only. So a host holds a mission's lock for one wait, not for one with each call,
+ *  and a look takes at most one wait for the lists and one for each mission and host that hangs in it. */
+interface Net { at: Map<string, PaseoPort>; rows: Row[]; names: Record<string, string>; mute: Set<string>; slow: Set<string> }
 class Late extends Error { constructor() { super("no answer in time"); } }
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 300);
 const inTime = async <T>(work: Promise<T>, ms: number): Promise<T> => {
@@ -51,11 +53,11 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
   // the same line about the same thing is said once
   const say = (of: string, line: string): void => { if (said.get(of) !== line) { said.set(of, line); if (line !== "") o.say?.("crew: " + line); } };
   let busy: Promise<void> | null = null, closed = false;
-  const ask = async <T>(net: Net, host: string, call: () => Promise<T>): Promise<T> => {
-    if (net.mute.has(host)) throw new Late();
-    try { return await inTime(call(), o.readMs ?? READ_MS); } catch (e) { if (e instanceof Late) net.mute.add(host); throw e; }
+  const ask = async <T>(net: Net, host: string, call: () => Promise<T>, after = net.slow): Promise<T> => {
+    if (net.mute.has(host) || net.slow.has(host)) throw new Late();
+    try { return await inTime(call(), o.readMs ?? READ_MS); } catch (e) { if (e instanceof Late) after.add(host); throw e; }
   };
-  const read = (net: Net, port: PaseoPort, host: string): Promise<Row[]> => ask(net, host, () => port.agents("all")).then((all) => all.map((a) => ({ ...a, host })));
+  const read = (net: Net, port: PaseoPort, host: string): Promise<Row[]> => ask(net, host, () => port.agents("all"), net.mute).then((all) => all.map((a) => ({ ...a, host })));
 
   /** A mission with a ledger here. A label is an agent's own word: it names no other file. */
   const workOf = (c: Config, key: string): Work | undefined => {
@@ -125,6 +127,7 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
     const free = await tryFlock(`${c.ledgerDir}/${w.p}/.${w.s}.lock`, 0);
     // a command works on the mission now: the next look sees what it left
     if (free === "busy") return;
+    net.slow.clear();
     try {
       const book = seenOf(c, w), was = book.read(), places = crewBook(launchStore, c.ledgerDir, w, refuse);
       let mine = heldOf(c, w, net.rows);
@@ -161,7 +164,7 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
     try {
       // with no list of the hosts, one that is not here now would read as lost
       if (listed === false) return say("net", "the list of linked hosts did not come: no look now");
-      const net: Net = { at: new Map(), rows: [], names: { ...names }, mute: new Set() };
+      const net: Net = { at: new Map(), rows: [], names: { ...names }, mute: new Set(), slow: new Set() };
       await Promise.all(ports.map(async (r) => {
         if (!("port" in r) || !r.id) return;
         const host = r.id === "home" ? "" : r.id;
@@ -180,7 +183,7 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
         // a doer of an older command, beside the file, still has to get its place
         const all = mine?.places ?? null, unplaced = all !== null && at?.doers.some((a) => !placeOf(all, a.id) && !mine?.also.includes(a.id));
         if (!mine || !at || (!unplaced && nothingSeen(seenNow(null, at, {}, (mine.places ?? []).map((p) => p.serverId).filter((h) => !net.at.has(h)), iso()), mine.places) && launchStore.read(book.file) === null)) continue;
-        try { await step(c, w, net, held, before); } catch (e) { say(w.key, `${w.key}: ${words(e)}`); }
+        try { await step(c, w, net, held, before); say("step " + w.key, ""); } catch (e) { say("step " + w.key, `${w.key}: ${words(e)}`); }
       }
     } finally { await close().catch(() => {}); }
   }
