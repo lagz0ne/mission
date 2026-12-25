@@ -140,7 +140,7 @@ accounts.reload.signed exits{value} faults{} reads{} writes{} calls{} uses{paseo
 accounts.reload.write exits{value} faults{} reads{} writes{} calls{accounts.reload.file,accounts.reload.kept} uses{accounts.reload.queue,module:node:fs/promises} needs{await,given,random,state} tables{} tree{.run(accounts.reload.file if accounts.reload.kept if catch(.catch))} own{6} depth{3} reach{4} weight{25}
 accounts.remote.status exits{value} faults{} reads{} writes{} calls{} uses{paseo.login.terminal,paseo.server.link} needs{await,clock,given} tables{} tree{?: ?: ?: for(.map .find if(?:(?:))) .catch} own{13} depth{4} reach{0} weight{13}
 accounts.retire exits{done,failed,refused,unknown} faults{} reads{} writes{} calls{accounts.inventory,accounts.retire.folders,accounts.retire.gone,accounts.retire.said,accounts.retire.why,accounts.retire.write} uses{accounts.busy} needs{await} tables{} tree{if accounts.inventory if .find if(accounts.retire.gone) accounts.retire.why if accounts.retire.folders accounts.retire.write accounts.retire.said catch} own{5} depth{6} reach{24} weight{213}
-accounts.retire.again exits{value} faults{} reads{} writes{} calls{accounts.retire.read,accounts.retire.route} uses{} needs{await} tables{} tree{?? .map accounts.retire.read .map(??) accounts.retire.route .filter .map} own{0} depth{3} reach{8} weight{37}
+accounts.retire.again exits{value} faults{} reads{} writes{} calls{accounts.retire.read,accounts.retire.route} uses{} needs{await} tables{} tree{?? .map accounts.retire.read .map accounts.retire.route .filter .map} own{0} depth{3} reach{8} weight{37}
 accounts.retire.archived exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map(if(?:) .find ?:)} own{7} depth{3} reach{0} weight{7}
 accounts.retire.archives exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.retire.draft.get} writes{accounts.retire.draft.set} calls{accounts.retire.archived,paseo.bridge.api/accounts.archive} uses{} needs{await} tables{} tree{.some .groupBy for(if .map ?? .filter(&&) .map fn ?:(.map accounts.retire.archived paseo.bridge.api/accounts.archive) .some .map(&& ?:(??(.find))))} own{10} depth{5} reach{2} weight{27}
 accounts.retire.ask exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: ?? .filter(&&) .map .filter(&&) .map &&} own{4} depth{1} reach{0} weight{4}
@@ -1219,4 +1219,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3629}
-outside tests files{262} lines{62628}
+outside tests files{262} lines{62650}
