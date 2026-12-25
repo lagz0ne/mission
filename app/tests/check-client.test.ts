@@ -25,11 +25,11 @@ async function checkInputs(paths: string[]) {
   return { code: run.exitCode, out: run.stdout.toString(), err: run.stderr.toString() };
 }
 
-test("a client build that holds tinker/base/main-host.ts fails", async () => {
-  const result = await checkInputs(["cmds/browser.tsx", "tinker/base/main-host.ts"]);
+test("a client build that holds tinker/base/panics.server.ts fails", async () => {
+  const result = await checkInputs(["cmds/browser.tsx", "tinker/base/panics.server.ts"]);
 
   expect(result.code).toBe(1);
-  expect(result.err.trim()).toBe("server code in client: tinker/base/main-host.ts");
+  expect(result.err.trim()).toBe("server code in client: tinker/base/panics.server.ts");
 });
 
 test("a client build of client modules passes", async () => {

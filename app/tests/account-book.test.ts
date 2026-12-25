@@ -14,14 +14,14 @@ import { tmpdir } from "node:os";
 import { disk } from "@repo/server/disk.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
+import { capsule, createScope, isEventFor } from "@tinkered/core";
 import { makeTestClock, memory, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
 import { accountBook, seenWrite } from "@/paseo/account-book.server";
 import type { Login, LoginBook } from "@/paseo/account-contract";
-import { loginBook, readLogins } from "@/paseo/account-logins";
+import { keepLogins, loginBook, loginsWait, readLogins } from "@/paseo/account-logins";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { readUses } from "@/paseo/mission-uses";
 import { missionUses } from "@/paseo/mission-uses.server";
@@ -996,6 +996,36 @@ test("a login read that ends after a newer one is not kept: the newest read wins
     expect(live.resolve(loginBook)).toEqual(fresh);
   } finally {
     loginsNow.wait = async () => undefined;
+    loginsNow.reads = 0;
+    await live.close();
+  }
+});
+
+test("a login read whose keeping fails does not leave the menu waiting", async () => {
+  const first = () => exits({ file: process.env.TINKER_EXITS });
+  const breaks = { now: true };
+  const breaker = capsule({
+    label: "test.keep.breaks",
+    govern: { keep: keepLogins },
+    hooks: {
+      run: (event) => {
+        if (breaks.now && isEventFor(event, keepLogins)) throw new Error("cannot keep");
+        return event.next();
+      },
+    },
+  });
+  const live = await joined(fakeLink([]).link, { first, capsules: [breaker] });
+  const book: LoginBook = { kind: "read", logins: [], servers: [], note: "kept" };
+
+  try {
+    loginsNow.book = book;
+    await expect(live.run(readLogins, { input: {} })).rejects.toThrow("cannot keep");
+    expect(live.resolve(loginsWait)).toBe("none");
+
+    breaks.now = false;
+    expect(await live.run(readLogins, { input: {} })).toEqual(book);
+    expect(live.resolve(loginBook)).toEqual(book);
+  } finally {
     loginsNow.reads = 0;
     await live.close();
   }

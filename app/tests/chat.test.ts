@@ -12,13 +12,12 @@ import {
   switchChat,
   follow,
   lines,
-  order,
   outline,
   pictures,
+  runs,
   say,
   shown,
   stepsOf,
-  helpersOf,
 } from "@/paseo/feed";
 import { finds } from "@/paseo/find";
 import type { Host } from "@/paseo/host";
@@ -30,6 +29,7 @@ import { warmChat } from "@/paseo/warm";
 import { linkRounds } from "@/shell/connection";
 import { pongRounds } from "@/shell/wake";
 
+import { inOrder } from "./browser/in-order";
 import { fakeLink, joined } from "./browser/paseo-side";
 
 // The daemon's shapes, as JSON: a test gives the fields a chat reads, not all the daemon sends.
@@ -246,7 +246,7 @@ async function says<T>(
 function openChat(live: Awaited<ReturnType<typeof start>>["live"]) {
   const held = live.resolve(follow({ agent: "a1" }));
   const release = held.watch(() => undefined);
-  const ids = () => live.resolve(order({ agent: "a1" })).get();
+  const ids = () => inOrder(live.resolve(runs({ agent: "a1" })).get());
   const line = (id: string) => live.resolve(shown({ agent: "a1", id })).get();
   return { release, order: ids, line };
 }
@@ -1049,9 +1049,8 @@ test("over the box, the sub-agents that run since the agent's last words", async
   const chat = openChat(live);
   await tab.draw();
 
-  // the one before the words is an old run's; of the three after, two still run; each launch stays out of the fold
+  // each launch stays out of the fold
   await expect.poll(() => chat.order()).toBe("40 41 42 43 44");
-  expect(live.resolve(helpersOf({ agent: "a1" })).get()).toBe(2);
 
   chat.release();
   await live.close();

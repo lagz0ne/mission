@@ -1,7 +1,7 @@
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { loginFilter, openLogin, placeOpen, probeLogin } from "./account-book";
+import { placeOpen, probeLogin } from "./account-book";
 import type {
   AccountAdd,
   AccountAdded,
@@ -388,11 +388,9 @@ export const leadsFirst = operation({
   depends: {
     draft: addDraft.controller,
     book: loginBook.controller,
-    open: openLogin.controller,
-    filter: loginFilter.controller,
     place: placeOpen.controller,
   },
-  run: ({ draft, book, open, filter, place }, { input }) => {
+  run: ({ draft, book, place }, { input }) => {
     draft.set({ ...draft.get(), open: false });
 
     const got = book.get();
@@ -404,8 +402,6 @@ export const leadsFirst = operation({
         : undefined;
     if (!login) return { kind: "missing" } as const;
 
-    filter.set("all");
-    open.set(login.key);
     place.set({ key: input.server + "/" + input.provider, sheet: input.sheet, action: "power" });
     return { kind: "opened", key: login.key } as const;
   },
@@ -645,10 +641,8 @@ export const finishAdd = operation({
   depends: {
     draft: addDraft.controller,
     book: loginBook.controller,
-    open: openLogin.controller,
-    filter: loginFilter.controller,
   },
-  run: ({ draft, book, open, filter }) => {
+  run: ({ draft, book }) => {
     const was = draft.get();
     draft.set({ ...was, open: false });
 
@@ -667,8 +661,6 @@ export const finishAdd = operation({
         : undefined;
     if (!login) return { kind: "closed" } as const;
 
-    filter.set("all");
-    open.set(login.key);
     return { kind: "opened", key: login.key } as const;
   },
 });

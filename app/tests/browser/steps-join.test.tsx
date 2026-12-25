@@ -9,8 +9,9 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
-import { keyedRuns, lines, order, type Line } from "@/paseo/feed";
+import { keyedRuns, lines, runs, type Line } from "@/paseo/feed";
 
+import { inOrder } from "./in-order";
 import { fakeLink, joined } from "./paseo-side";
 
 // b-agents-move (the live sweep, agents-list on a busy codex agent: a line the reader saw moved 674-864 px while
@@ -93,7 +94,7 @@ test("an open run of steps at the chat's top stays open, the same line, when the
       </ScopeProvider>,
     ),
   );
-  const ids = () => live.resolve(order({ agent: "a1" })).get();
+  const ids = () => inOrder(live.resolve(runs({ agent: "a1" })).get());
 
   await expect.poll(ids).toBe("20,21 22");
   const fold = host.querySelector("details[data-steps]");

@@ -20,17 +20,3 @@ export const pagesOf = resource({
   depends: { rows: all, kept: orderLive.order, days: activeDays, wide: older, menu: menuOf },
   factory: ({ rows, kept, days, wide, menu }) => menu.of([...rows.get()], kept.get(), days, wide).pages,
 });
-
-/** How many missions not retired are older than the active days: the menu's older row. */
-export const olderOf = resource({
-  label: "chats.older",
-  config: {},
-  depends: { rows: all, days: activeDays },
-  factory: ({ rows, days }) => {
-    const missions = [...rows.get()].filter((one) => !one.retired);
-    const newest =
-      Date.parse(missions.reduce((last, one) => (one.last > last ? one.last : last), "")) || 0;
-    const since = new Date(newest - days * 86_400_000).toISOString();
-    return missions.filter((one) => one.last < since).length;
-  },
-});

@@ -8,8 +8,9 @@ import { expect, test } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import { Older } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
-import { order } from "@/paseo/feed";
+import { runs } from "@/paseo/feed";
 
+import { inOrder } from "./in-order";
 import { fakeLink, joined } from "./paseo-side";
 
 // A chat whose newest page is all steps reads back to the agent's words; "Show older" at the top reads the page
@@ -88,7 +89,7 @@ test("Show older in sight reads the page before the first line by itself, and go
       </ScopeProvider>,
     ),
   );
-  const ids = () => live.resolve(order({ agent: "a1" })).get();
+  const ids = () => inOrder(live.resolve(runs({ agent: "a1" })).get());
 
   // the newest page is all steps: the chat reads back to the agent's words; then, Show older in sight, the page
   // before that, with no tap

@@ -992,17 +992,6 @@ export const keyedRuns = resource({
   },
 });
 
-/**
- * A chat's line ids in order, as one text: the list draws again only when a line comes or goes. Spaces part the
- * lines; the ids of a run of steps are joined by commas.
- */
-export const order = resource({
-  label: "paseo.chat.order",
-  config: { agent: agentId.required },
-  depends: (c) => ({ all: runs({ agent: c.agent }) }),
-  factory: ({ all }) => all.get().replaceAll("~", ""),
-});
-
 const runIds = tag<string>({ label: "paseo.chat.run" });
 
 /** The sequence number of a chat's newest line; none: -Infinity. A page of older items leaves it the same. */
@@ -1081,47 +1070,6 @@ export const stepsOf = resource({
 
     const count = `${ids.size} step${ids.size === 1 ? "" : "s"}`;
     return [count, tools, busy].filter(Boolean).join(" · ");
-  },
-});
-
-/**
- * How many sub-agents the agent runs now: those the daemon says still run, also those sent to the background (their
- * Agent call ended at once). A daemon that lists none: its sub-agent calls still running since its last words or yours.
- * Reading the count follows the lead's sub-agents.
- */
-export const helpersOf = resource({
-  label: "paseo.chat.helpers",
-  config: { agent: agentId.required },
-  depends: (c) => ({
-    marks: marksOf({ agent: c.agent }),
-    helpers: subagents.where({ agent: c.agent }),
-    watch: watchSubagents({ agent: c.agent }),
-  }),
-  factory: ({ marks, helpers }) => {
-    const listed = [...helpers.get()];
-    const known = new Set(listed.map((one) => one.callId).filter(Boolean));
-    // one the daemon ties to no call may be any running call's: it stands for one of those calls; a sub-agent's own
-    // sub-agent was launched by no call of the lead's
-    const untied = listed.filter(
-      (one) => one.status === "running" && !one.callId && one.parent === "",
-    ).length;
-
-    const all = marks.get();
-    const said = all.filter(
-      (mark) => mark.type === "assistant_message" || mark.type === "user_message",
-    );
-    const since = Math.max(-1, ...said.map((mark) => mark.at));
-    const unlisted = all.filter(
-      (mark) =>
-        mark.at > since &&
-        mark.type === "tool_call" &&
-        mark.status === "running" &&
-        mark.sub &&
-        !known.has(mark.call),
-    );
-
-    const running = listed.filter((one) => one.status === "running").length;
-    return running + Math.max(0, unlisted.length - untied);
   },
 });
 

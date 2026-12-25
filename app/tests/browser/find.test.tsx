@@ -9,9 +9,10 @@ import { userEvent } from "vite-plus/test/browser/context";
 import { paseo } from "@/paseo";
 import { ChatActions, FindBar, Newest, Row } from "@/paseo/chat-screen";
 import type { Daemon } from "@/paseo/daemon";
-import { feeds, order } from "@/paseo/feed";
+import { feeds, runs } from "@/paseo/feed";
 import { finds, step } from "@/paseo/find";
 
+import { inOrder } from "./in-order";
 import { fakeLink, joined } from "./paseo-side";
 
 // Find in a chat, as Paseo's find does: the daemon says where the matches are (a page at a time), and the chat goes to
@@ -60,7 +61,7 @@ const old = pageOf(
 /** The chat's lines as its body draws them (in a box that names its agent, as ChatBody's), with the find bar over them and
  * "Back to newest" below. */
 function Chat() {
-  const ids = useData(order({ agent: "a1" }));
+  const ids = inOrder(useData(runs({ agent: "a1" })));
   const away = useData(feeds.of({ agent: "a1" }))?.away ?? false;
   return (
     <div data-chat-agent="a1">
@@ -117,7 +118,7 @@ test("find goes to the newest match, then older ones; an old one reads its items
       </ScopeProvider>,
     ),
   );
-  const ids = () => live.resolve(order({ agent: "a1" })).get();
+  const ids = () => inOrder(live.resolve(runs({ agent: "a1" })).get());
   const count = () => host.querySelector("[data-count]")?.textContent;
   const lit = () => CSS.highlights.get("find")?.size ?? 0;
   const query = () => {

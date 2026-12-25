@@ -23,7 +23,7 @@ const server = [
   /\.server\.tsx?$/,
   /^cmds\/(server|host|dev|telemetry-worker)\.ts$/,
   /^src\/backend\//,
-  /^tinker\/base\/(main-host|panics\.server|telemetry-worker)\.ts$/,
+  /^tinker\/base\/(panics\.server|telemetry-worker)\.ts$/,
   // @tinkered/bun's main entry is the server's (serve, ws.server); the page takes `/client` only.
   /@tinkered\/bun\/dist\/index\.mjs$/,
 ];
