@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli, type Result } from "../server/core/cli.ts";
+import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { fakePort } from "./fake-paseo.ts";
 import { runApp } from "./tinker/run-app.ts";
 import { NOW, STATE, worldConfig } from "./world.ts";
@@ -185,6 +186,32 @@ for (const [name, run] of Object.entries(runners)) describe(name + " leg claims"
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain("gamma/other claims shared");
     expect(ledger()).toBe(before);
+  });
+
+  test("a claim for a mission with no live lead is refused: it would hold nothing, and hold again at the next start", async () => {
+    agent(lead, { role: "lead" }, "2026-12-01T04:00:00Z");
+    const before = ledger();
+    for (const more of [[], ["--leg", "build"]])
+      expect(await run(["claim", key, "src", ...more])).toEqual({ code: 1, stdout: "", stderr: "mission: gamma/bgm has no live lead, so a claim would hold nothing. Start it first: mission start gamma/bgm\n" });
+    expect(ledger()).toBe(before);
+  });
+
+  test("a claim of a mission that lost its lead is free for another one", async () => {
+    writeFileSync(join(root, "ledgers", "gamma", "other.jsonl"), '{"kind":"claim","by":"human","files":["shared"]}\n');
+    expect((await run(["who"])).stdout).toMatch(/^shared +gamma\/other no lead: free\n$/);
+    expect(await who("shared")).toContain("shared: free (gamma/other claims shared, but has no lead). Claim it:");
+    expect(await run(["claim", key, "shared"])).toEqual({ code: 0, stdout: "claimed for gamma/bgm: shared\nfree before, now yours: shared (inside shared of gamma/other, which has no lead)\n", stderr: "" });
+  });
+
+  test("a lead on another host is live by its token: its mission may claim", async () => {
+    agent(lead, { role: "lead" }, "2026-12-01T04:00:00Z");
+    tokenStore(leadTokensFile(join(root, "ledgers"))).mint({ mission: key, agentId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", serverId: "srv", name: "far" });
+    expect(await run(["claim", key, "src"])).toMatchObject({ code: 0, stdout: "claimed for gamma/bgm: src\n" });
+  });
+
+  test("an agent file that cannot be read says nothing about the lead: the claim goes on", async () => {
+    writeFileSync(join(root, ".paseo", "agents", "d1", "bad.json"), "{");
+    expect(await run(["claim", key, "src"])).toMatchObject({ code: 0, stdout: "claimed for gamma/bgm: src\n" });
   });
 
   test("competing claims have a single winner", async () => {

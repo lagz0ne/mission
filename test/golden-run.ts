@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { USAGE, AGENT_USAGE } from "../server/core/texts.ts";
 import type { Case, Step } from "./cases.ts";
 import { loadState } from "./fake-paseo.ts";
-import { listed, managerSends, noAge, questioned } from "./golden-delta.ts";
+import { listed, managerSends, noAge, questioned, refusedClaim } from "./golden-delta.ts";
 import { buildWorld, changes, GOLDEN, NOW, ROOT, readGold, settle, snapshot, STATE, toGold } from "./world.ts";
 
 export interface Ran { stdout: string; stderr: string; code: number }
@@ -18,7 +18,7 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
   const delta = o.delta ?? ((s: string) => s), dir = o.dir ?? GOLDEN;
   const file = join(dir, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json");
   expect(existsSync(file), `no golden file for "${c.name}": run bun scripts/golden-record.ts`).toBe(true);
-  const read: Gold = readGold(file), gold = o.fix ? o.fix(c.name, read) : read;
+  const read: Gold = refusedClaim(c.name, readGold(file)), gold = o.fix ? o.fix(c.name, read) : read;
   buildWorld();
   c.prep?.();
   if (c.setup) { const st = loadState(STATE); c.setup(st); writeFileSync(STATE, JSON.stringify(st, null, 1)); }

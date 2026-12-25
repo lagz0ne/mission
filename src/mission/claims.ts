@@ -349,7 +349,7 @@ export const holdClaims = operation({
 /** claim <project/slug> <file or folder>... [--leg <leg>]: this mission changes these files now */
 export const cmdClaim = operation({
   label: "cmd.claim",
-  depends: { cfg, host: host.required, text, split, scope, gate, reservations, liveLeads, cpath, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, lfile, append, actor, holdClaims },
+  depends: { cfg, host: host.required, text, split, scope, gate, reservations, liveLeads, cpath, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, lfile, append, actor, agentIndex, holdClaims },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), { args, leg } = d.reservations.claimArgs(a);
     if (args.length === 0) throw new Die("give a file or a folder");
@@ -359,7 +359,11 @@ export const cmdClaim = operation({
     const L0 = d.liveLeads.run(), git = await d.changedIn.run({ input: { p: m.p, live: L0 } }), cf = await d.conflictsOf.run({ input: { p: m.p, s: m.s, got: git, live: L0 } });
     const free = await d.holdClaims.run({ input: m.p });
     try {
-      const L = d.liveLeads.run(), files: string[] = [], bad: string[] = [], took: string[] = [], told: string[] = [];
+      const L = d.liveLeads.run();
+      // a claim with no live lead holds nothing now, and holds again at the next start, also on a path that another
+      // mission took in between (the human's yes 12-25). An agent file that cannot be read says nothing about the lead
+      if (!L.has(`${m.p}/${m.s}`) && !d.agentIndex.run().some((x) => x.bad)) throw new Die(`${m.p}/${m.s} has no live lead, so a claim would hold nothing. Start it first: mission start ${m.p}/${m.s}`);
+      const files: string[] = [], bad: string[] = [], took: string[] = [], told: string[] = [];
       // the checkout another mission works in: the same as this one's, and a claim there locks
       const where = (k: string): string => { try { return d.split.run({ input: k }).dir; } catch { return m.dir; } };
       // lookback under each conflict with a mission, for the first 5 only (docs/research/lookback.md)

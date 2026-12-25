@@ -105,6 +105,20 @@ export const lifecycleFix = (name: string, gold: Gold): Gold => {
   return { ...gold, wrote, paseo, steps };
 };
 
+/** A claim for a mission with no live lead is refused (the human's yes 12-25, docs/handoff/road-loop.md "Claims and locks"). The bash
+ *  CLI took it, so the lines it printed later about that claim go too. In both cores. */
+export const refusedClaim = (name: string, gold: Gold): Gold => {
+  if (name !== "claim free who") return gold;
+  const key = "alpha/nolead";
+  return {
+    ...gold,
+    steps: gold.steps.map((st) => (st.argv[0] === "claim" && st.argv[1] === key
+      ? { ...st, stdout: "", stderr: `mission: ${key} has no live lead, so a claim would hold nothing. Start it first: mission start ${key}\n`, code: 1 }
+      : { ...st, stdout: st.stdout.split("\n").filter((l) => !l.includes(key)).join("\n") })),
+    wrote: Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => f !== `${key}.jsonl`)),
+  };
+};
+
 /** What the binary prints where the bash CLI printed `s` (on stdout, for the step `argv`). */
 // smoke and e2e count as behavior only as the command that runs (Fable 12-08); the bash CLI took the bare word, so
 // its "echo smoke; exit 1" was behavior, and is a proxy now

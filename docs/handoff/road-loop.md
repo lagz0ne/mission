@@ -214,6 +214,11 @@ Shapes:
   Before, two at once could both say done: a stream opened twice, or opened again by a late log. A lock that stays busy
   for 20 s is said: "another command writes in the ledger of <key> now. Try again." The check of a stream runs with no
   lock, as it can take minutes. Cost: about 6 ms a command (one `flock` process; median of 24, rough).
+  Claims: `claim` is refused for a mission with no live lead: "<key> has no live lead, so a claim would hold nothing.
+  Start it first: mission start <key>". Before, it was taken, held nothing, and held again when that mission started,
+  also on a path that another mission had claimed since. A lead on another host counts by its token. When an agent file
+  here cannot be read, nobody knows which leads live, so the claim goes on as before. Limit: a lead archived in Paseo
+  with no `mission retire` still leaves its claims in the ledger, and they hold again at the next start.
 - 2026-12-08 ~07:5x, via create/policy-service: the six parts (State, Transitions, Preconditions, Postconditions,
   Invariants, Liveness) are the questions that shape a road, each asked again at its own moment. Leg six (ask).
 
