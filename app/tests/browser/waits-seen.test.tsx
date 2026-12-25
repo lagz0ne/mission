@@ -1,5 +1,6 @@
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
+import { page } from "vite-plus/test/browser/context";
 
 import { answeredAt, leg, mission, openMission } from "./mission-screen";
 
@@ -158,6 +159,78 @@ test("a waiting agent with no row of its own has one in Chats while it waits: a 
   await expect.poll(() => element.querySelector("[data-strays]")).toBeNull();
 
   await close();
+});
+
+test("before Chats is open, its icon on the rail and on the phone's dock says how many wait there, and stays in its place", async () => {
+  const far = { slug: "gone", id: "far-doer", status: "running", created: "2026-12-10T00:00:00Z" };
+  const doer = { role: "doer", project: "mission", "paseo.parent-agent-id": "lead-app" };
+  // one in each kind of group in Chats: a project's, Scratch, Other agents
+  const rows = (waits: boolean) => [
+    agent("plain", {}, waits),
+    agent("throwaway", { purpose: "scratch" }, waits),
+    agent("child", { "paseo.parent-agent-id": "plain" }, waits),
+    // not in Chats: the missions menu marks these
+    agent("app-doer", { ...doer, mission: "app" }, true),
+    agent("reporter", { role: "lead", project: "mission", mission: "reporter" }, true),
+  ];
+  const { element, router, reportersNow, farAssignedNow, close } = await openMission("/", {
+    missions: [mission("app", [leg("build", "now")])],
+    reporters: rows(true),
+    farAssigned: [{ ...far, waits: true }],
+    fill: true,
+    places: true,
+  });
+
+  const rail = "nav[aria-label='Places']";
+  const dock = "[data-phone-dock]";
+  const chats = (at: string) => element.querySelector(`${at} a[href='/chats']`);
+  const icon = (at: string) =>
+    JSON.stringify(chats(at)?.querySelector("svg")?.getBoundingClientRect());
+  const said = () => [rail, dock].map((at) => chats(at)?.getAttribute("aria-label"));
+  const marks = () =>
+    [...element.querySelectorAll("[data-place-waits]")].map((one) => one.closest("a")?.pathname);
+
+  try {
+    await expect.poll(said, { timeout: 10_000 }).toEqual(["Chats, 4 waiting", "Chats, 4 waiting"]);
+    expect(marks()).toEqual(["/chats", "/chats"]);
+
+    const seen = async (at: string, width: number) => {
+      await page.viewport(width, 800);
+
+      const mark = chats(at)?.querySelector("[data-place-waits]")?.getBoundingClientRect();
+      expect(mark?.width).toBe(6);
+      return icon(at);
+    };
+    const onRail = await seen(rail, 1280);
+    const onDock = await seen(dock, 390);
+
+    // answered: the marks go, and the icons have not moved
+    await act(async () => {
+      reportersNow(rows(false));
+      farAssignedNow([far]);
+    });
+    await expect.poll(said).toEqual(["Chats", "Chats"]);
+    expect(marks()).toEqual([]);
+    expect(icon(dock)).toBe(onDock);
+    await page.viewport(1280, 800);
+    expect(icon(rail)).toBe(onRail);
+
+    // the number is that of the groups in Chats
+    await act(async () => {
+      reportersNow(rows(true));
+      farAssignedNow([{ ...far, waits: true }]);
+    });
+    await act(async () => router.history.push("/chats"));
+    const counts = () =>
+      [...element.querySelectorAll("[data-wait-count] > span")].map((one) =>
+        Number(one.textContent),
+      );
+    await expect.poll(counts, { timeout: 10_000 }).toEqual([1, 2, 1]);
+    expect(said()).toEqual(["Chats, 4 waiting", "Chats, 4 waiting"]);
+  } finally {
+    await close();
+    await page.viewport(1024, 768);
+  }
 });
 
 const reporter = (waits: boolean) => [

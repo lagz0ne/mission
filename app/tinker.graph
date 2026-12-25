@@ -1073,6 +1073,8 @@ view src/shell/keys.tsx#TipLayer reads{shell.tip.get} runs{}
 view src/shell/keys.tsx#TipWatch reads{} runs{shell.setTip}
 view src/shell/palette.tsx#Palette reads{shell.palette.get} runs{shell.setKeySheet,shell.setPalette,shell.toggleTheme}
 view src/shell/rail.tsx#MissionsToggle reads{} runs{shell.setMenu}
+view src/shell/rail.tsx#PhonePlaces reads{?} runs{}
+view src/shell/rail.tsx#Rail reads{?} runs{}
 view src/shell/rail.tsx#RailLink reads{} runs{shell.setMenu}
 view src/shell/stale-error.tsx#AppError reads{shell.stale.reloading.get} runs{}
 view src/shell/update-banner.tsx#UpdateBanner reads{?,shell.build.get} runs{shell.update}
@@ -1215,4 +1217,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{18} lines{3629}
-outside tests files{267} lines{63081}
+outside tests files{267} lines{63159}

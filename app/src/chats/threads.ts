@@ -106,3 +106,20 @@ export const strays = resource({
     return lost.sort((a, b) => view.byNewest(a.agent, b.agent));
   },
 });
+
+/** How many wait on a permission in the chats menu: the sum of the numbers on its groups, for the places' Chats icon. */
+export const chatsWaiting = resource({
+  label: "chats.threads.waiting",
+  config: {},
+  depends: {
+    scratch: scratchChats({}),
+    groups: chatGroups({}),
+    strays: strays({}),
+    view: chatsView,
+  },
+  factory: ({ scratch, groups, strays, view }) =>
+    [scratch.get(), ...groups.get().map((one) => one.chats)].reduce(
+      (sum, chats) => sum + view.waits(chats),
+      strays.get().length,
+    ),
+});

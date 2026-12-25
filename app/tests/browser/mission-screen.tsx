@@ -4,6 +4,7 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
@@ -26,6 +27,7 @@ import type { Daemon } from "@/paseo/daemon";
 import { farLeads, farReach } from "@/paseo/far";
 import { missionChat, routeTree } from "@/routes";
 import { shell } from "@/shell";
+import { PhonePlaces, Rail } from "@/shell/rail";
 import { briefKey } from "@/shell/state";
 import { terms } from "@/terms/contract";
 
@@ -277,6 +279,8 @@ export async function openMission(
     brief?: "first";
     /** The screen fills the view, as the app's does (fixed, a column): its foot stays at the bottom as it draws. */
     fill?: boolean;
+    /** Draws the frame's places around the screen: the rail, and the phone's dock. */
+    places?: boolean;
     /**
      * The tab starts from the page's first data, as the app's (cmds/browser.tsx, src/first.server.ts): the missions,
      * the agents and the workspaces the server has, each part ready at its first reader before the socket answers.
@@ -547,7 +551,20 @@ export async function openMission(
   });
   const tab = await starting.ready;
 
-  const root = createRootRouteWithContext<{ scope: Scope.Starting }>()();
+  const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({
+    component: () =>
+      given.places ? (
+        <div className="flex h-full flex-col">
+          <div className="flex min-h-0 flex-1">
+            <Rail />
+            <Outlet />
+          </div>
+          <PhonePlaces />
+        </div>
+      ) : (
+        <Outlet />
+      ),
+  });
   const screen = createRoute({
     getParentRoute: () => root,
     path: "/m/$project/$slug",
