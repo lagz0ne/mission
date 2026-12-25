@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -78,6 +78,16 @@ describe("pin and unpin", () => {
     expect(there()).toHaveLength(3);
     await run(["unpin", key, "c"], LEAD, 3 * DAY + 3 * MIN);
     expect(there()).toEqual([cardOf("b", "of b"), "notes.md"]);
+  });
+
+  test("the tidy does not follow a folder of cards that is a link: the files there stay", async () => {
+    const folder = file.replace(/\.jsonl$/, ".pins"), other = join(root, "other");
+    mkdirSync(other);
+    writeFileSync(join(other, cardOf("z", "theirs")), "theirs");
+    symlinkSync(other, folder);
+    await run(["pin", key, "a", "one"]);
+    await run(["unpin", key, "a"], LEAD, MIN);
+    expect(readdirSync(other)).toEqual([cardOf("z", "theirs")]);
   });
 
   test("a card is a file beside the ledger, written before its line; a changed card is a new file, and one that is gone says so", async () => {

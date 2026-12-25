@@ -83,8 +83,9 @@ export const pinTidy = operation({
   label: "pins.tidy",
   depends: { host: host.required, readLedger },
   run: (d, { input: file, clock }: Operation.Ctx<string>): void => {
-    const h = d.host.get(), names = h.list(cardFolder(file)) ?? [];
-    if (names.length === 0) return;
+    const h = d.host.get(), folder = cardFolder(file), home = h.realpath(posix.dirname(folder)), names = h.list(folder) ?? [];
+    // a folder that is a link holds files of some other place: they stay
+    if (names.length === 0 || home === null || h.realpath(folder) !== posix.join(home, posix.basename(folder))) return;
     const inUse = cardsInUse(pinsOf(d.readLedger.run({ input: file })), clock.currentTimeMillis());
     for (const name of names) { const path = cardPath(file, name); if (path !== null && !inUse.has(name)) h.unlink(path); }
   },
