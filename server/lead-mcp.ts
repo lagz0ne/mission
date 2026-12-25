@@ -330,7 +330,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
-  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig, watchedAccounts }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, probeBook }, { keepFirstDoers }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts")]);
+  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig, watchedAccounts }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, probeBook }, { keepFirstDoers }, { keepCrew }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts"), import("./crew-see.ts")]);
   const ports = async () => {
     const d = await daemon();
     let listed = true;
@@ -355,6 +355,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     return {
       // Missing host inventory must not look like a single-daemon doer roster.
       listed,
+      // also of one that is offline
+      names: Object.fromEntries(rows.map((h) => [h.serverId, h.label || h.serverId])),
       ports: [{ name: "home", id: "home", port: portOn(d.c, true) }, ...far.map((l) => ("port" in l ? { name: l.name, id: l.id, port: l.port } : l))],
       close: async () => { await Promise.all(linked.map((l) => l.close().catch(() => {}))); await d.close(); },
     };
@@ -433,6 +435,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // the first doer of a new mission (server/first-doer.ts): started once and its lead told once, on the same daemons;
   // nothing while no request is open
   const firstDoers = keepFirstDoers({ cfg: () => ({ ...loadConfig(process.env, configFile), ledgerDir, cacheDir: "" }), ports, models: memory.models, say: (l) => say("lead-mcp: " + l + "\n") });
+  // the agents of each mission that hold no place (server/crew-see.ts): a file for status and road, and one word to the lead
+  const crew = keepCrew({ cfg: () => ({ ...loadConfig(process.env, configFile), ledgerDir, cacheDir: "" }), ports, say: (l) => say("lead-mcp: " + l + "\n") });
   // the mediator (server/mediator.ts): held notes go as one block per receiver a window; the config is read each look,
   // so "mediator": "off" sends what is held at the next look (the kill switch). It finds a lead as mission send does, on
   // the port the mission command gives (server/mission-port.ts); with none given, no mediator
@@ -480,6 +484,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   beats.close();
   await compacts.close();
   await firstDoers.close();
+  await crew.close();
   await codexWatch.close();
   mailer?.close();
   await s.close();

@@ -321,7 +321,7 @@ describe("mission daemon", () => {
     c.here((a) => { a["claude-mine"] = acc("m1"); delete a["claude-b"]; a["claude-a"].enabled = false; });
     expect(await c.start()).toEqual(["claude-a", "claude-b", "claude-mine"]);
     expect(c.accounts()["claude-a"]).toEqual(acc("a1", { enabled: false }));
-    expect(c.lines.out).toBe(`daemon: which accounts came from ${c.from} at the last carry is not known, so none goes. Only here, kept: claude-mine. Only there, they come with a start from stopped: claude-b. Remove what should not be here in Accounts. Not the same, this home's stays: claude-a. To take one from there, do not remove it in Accounts (it would stay away): mission daemon stop, take it out of agents.providers in ${c.w.home}/config.json, delete ${c.w.home}/.carried-accounts, then start.\ndaemon: started · pid 1 · /s\n`);
+    expect(c.lines.out).toBe(`daemon: which accounts came from ${c.from} at the last carry is not known, so none goes. Only here, kept: claude-mine. Only there, they come with a start from stopped: claude-b. Remove what should not be here in Accounts. Not the same, this home's stays: claude-a. To take one from there, do not remove it in Accounts (it would stay away): mission daemon stop, take it out of agents.providers in ${c.w.home}/config.json and, when that file is there, out of accounts in ${c.w.home}/.carried-accounts, then start.\ndaemon: started · pid 1 · /s\n`);
     expect(await c.start()).toEqual(["claude-a", "claude-b", "claude-mine"]);
     expect(c.lines.out).toBe("daemon: started · pid 1 · /s\n");
     // a file that does not read, or is of another live home, is as none
@@ -331,17 +331,22 @@ describe("mission daemon", () => {
       expect(c.lines.out).toContain("Only here, kept: claude-mine.");
     }
   });
-  test("one that is not the same is taken from the live config the way that line says, whether a carry was kept since or not", async () => {
+  test("one that is not the same is taken from the live config the way that line says, whether a carry was kept since or not; one retired here stays away", async () => {
     for (const kept of [false, true]) {
-      const c = carry({ "claude-a": acc("a1"), "claude-b": acc("b1") });
+      const c = carry({ "claude-a": acc("a1"), "claude-b": acc("b1") }), record = join(c.w.home, ".carried-accounts");
       await c.start();
-      rmSync(join(c.w.home, ".carried-accounts"));
+      rmSync(record);
       c.there((a) => { a["claude-a"].env.CLAUDE_CODE_OAUTH_TOKEN = "a2"; });
-      if (kept) { await c.start(); expect(c.accounts()["claude-a"]).toEqual(acc("a1")); }
+      if (kept) {
+        await c.start();
+        expect(c.accounts()["claude-a"]).toEqual(acc("a1"));
+        c.here((a) => { delete a["claude-b"]; });
+      }
       c.here((a) => { delete a["claude-a"]; });
-      rmSync(join(c.w.home, ".carried-accounts"), { force: true });
+      if (kept) { const r = JSON.parse(readFileSync(record, "utf8")); delete r.accounts["claude-a"]; writeFileSync(record, JSON.stringify(r)); }
       await c.start();
-      expect(c.accounts()).toEqual({ "claude-a": acc("a2"), "claude-b": acc("b1") });
+      expect(c.accounts()).toEqual(kept ? { "claude-a": acc("a2") } : { "claude-a": acc("a2"), "claude-b": acc("b1") });
+      expect(c.lines.out.includes("not known")).toBe(!kept);
     }
   });
   test("an older version started the daemon in between, or its way back removed the file: the last carry is not known, and none goes", async () => {

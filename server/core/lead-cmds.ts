@@ -19,7 +19,7 @@ import { agentRecordsLike, activeClaims, holdClaims } from "./claims.ts";
 import { callerMission, actor, agentRecord, agentRecords, type Ctx, Die, die, lfile, type Mission, quit, split, title, checkoutOf, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { collate, cps, iso, padBytes, S, tsvRead } from "./jq.ts";
 import { hasData, legs, lstate, readLedger } from "./ledger.ts";
-import { append, holdLedger, roadShort } from "./ledger-cmds.ts";
+import { append, crewOut, holdLedger, roadShort } from "./ledger-cmds.ts";
 import { flock } from "./lock.ts";
 import { gate, whoCalls } from "./who.ts";
 import { PaseoFail, type PaseoPort, type PortAgent } from "./port.ts";
@@ -471,6 +471,7 @@ export async function cmdStatus(c: Ctx, a: string[]): Promise<void> {
     let wl = "";
     try { wl = worktreeStatus(c.cfg.home, split(c, `${pr}/${mi}`)); } catch (err) { if (!(err instanceof Die)) throw err; }
     if (wl !== "") c.w(wl);
+    for (const l of crewOut(c, { p: pr, s: mi })) c.w("        " + l);
   }
 }
 

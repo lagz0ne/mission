@@ -1,7 +1,7 @@
 // doctor [--fix]: each mission has one lead and one workspace; a conflict names the thing to use.
 import { type Operation, operation } from "@tinkered/core";
 
-import { lineFor, MAX_DOERS } from "../../shared/doer-slots.ts";
+import { doerSince, lineFor, MAX_DOERS } from "../../shared/doer-slots.ts";
 
 import { keyOf, lsRows } from "./agents.ts";
 import { type Mission, split } from "./ctx.ts";
@@ -201,7 +201,7 @@ export const doerRows = operation({
       if (state === undefined || state === "known" || state === "far") continue;
       if (state === "no record") { rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: who.ts finds no record of it in the Paseo homes here`, use: "check paseoHome in the mission config" }); continue; }
       const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record" && o.known[b.id] !== "far")
-        .sort((x, y) => (Date.parse(x.createdAt) || 0) - (Date.parse(y.createdAt) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+        .sort((x, y) => (Date.parse(doerSince(x)) || 0) - (Date.parse(doerSince(y)) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
       const at = all.findIndex((b) => b.id === a.id);
       rows.push(d.doerFix.run({ input: { key: k, id: a.id, parent: l["paseo.parent-agent-id"] ?? "", at, ids: all.slice(0, at + 1).map((b) => b.id) } }));
     }

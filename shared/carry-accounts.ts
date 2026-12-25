@@ -72,7 +72,7 @@ export function carried({ live, mine, last }: { live: Obj; mine: Obj; last: Last
 export function unsureSays(from: string, home: string, x: { only: string[]; there: string[]; other: string[] }): string {
   const parts = [x.only.length > 0 ? `Only here, kept: ${x.only.join(", ")}.` : "", x.there.length > 0 ? `Only there, they come with a start from stopped: ${x.there.join(", ")}.` : "",
     x.only.length + x.there.length > 0 ? "Remove what should not be here in Accounts." : "",
-    x.other.length > 0 ? `Not the same, this home's stays: ${x.other.join(", ")}. To take one from there, do not remove it in Accounts (it would stay away): mission daemon stop, take it out of agents.providers in ${home}/config.json, delete ${home}/.carried-accounts, then start.` : ""].filter((s) => s !== "");
+    x.other.length > 0 ? `Not the same, this home's stays: ${x.other.join(", ")}. To take one from there, do not remove it in Accounts (it would stay away): mission daemon stop, take it out of agents.providers in ${home}/config.json and, when that file is there, out of accounts in ${home}/.carried-accounts, then start.` : ""].filter((s) => s !== "");
   return parts.length === 0 ? "" : `which accounts came from ${from} at the last carry is not known, so none goes. ${parts.join(" ")}`;
 }
 /** What a start says when the live config is gone. known: the last carry is known, so what came with it goes; else all stay. */

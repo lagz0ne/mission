@@ -122,6 +122,21 @@ Left on purpose, both low (review of 65710e2e): `mission` from an agent's shell 
 `stop` as if it were the mission tool (server/core/cli.ts `tool:`), as it did before this slice; and the terminal of a host gives a line
 with a bare carriage return in it ("a\rb") back as its first part (server/term-run.ts), with the line count unchanged.
 
+The human's yes to new commands (12-25, leg ask-crew-verbs, through the lead): four commands, `mission doer adopt`, `mission doer close`,
+`mission doer start … --reviewer` and `mission verdict`, and the new crew lines in `mission status` and `mission road`. Their words and
+forms are in sections 4 and 5 of the crew design, with the lead's four changes (a lost places file is never read as empty; a chat for the
+human is counted, not hidden; the reviewer's default comes from the config; only a person or the lead frees a place on a lost host, never
+a time limit). No other command and no other output changes by it. adopt, close and the lines are slice crew-see; the reviewer and the
+verdict are crew-review.
+
+Slice crew-see (12-25, not installed; docs/research/mediator-2/crew.md "An agent with no place" has the rules and what it cannot see). The
+controller looks each minute for agents that work for a mission and hold no place, on every linked host. New output: `mission status` and
+`mission road` get lines `doers N of 5: …`, `not registered: …`, one with the two commands, `chats for the human: …` and one when the
+controller has not looked for 5 minutes; a mission with one doer or none and no such agent has none of them. The lead gets one message
+per agent. The mission_doer tool takes `adopt` and `close`. To free a place on a host that is lost: "A host that never comes back" there.
+A way back to an older command: it does not read `.<slug>.strays`; an adopted doer is to it a doer by its label and birth tag, but it
+counts it from its birth: when that is before the first doer's, the page's Doer: line has to be put in the order of birth.
+
 ## Accounts in the daemon's config (12-25, leg keep-accounts; not installed)
 
 Until now each `mission daemon start`, also one with the daemon running, wrote the home's config.json anew from the live Paseo's. The
@@ -132,7 +147,8 @@ install of `087b5c89` so dropped two accounts that the app had added in the runn
   and carried once: retired here, stays away. Only there and never carried: new, comes.
 - Both have it: the side that changed a part since the last carry has the word, part by part (a pause here and a new login there both
   hold). Both changed the same part: this home's stays, because the human set it in Mission's app and the running agents use it.
-- A start while the daemon runs writes nothing in the home, no plugin settings either. The daemon writes that file itself at each change
+- A start while the daemon runs writes nothing of the config in the home, no plugin settings either; only `.accounts-said`, the hash of a
+  line it said, so that it says it once. The daemon writes config.json itself at each change
   of a setting and reads a carry only when it starts, so nobody needs the write; a reload would have taken accounts from running agents.
   The next start with the daemon down carries. The line "its config changed since it started" also says that a carry waits.
 - The live config is gone: its accounts go as before and are named, those added here stay. When the last carry is not known all stay,
@@ -148,8 +164,9 @@ install of `087b5c89` so dropped two accounts that the app had added in the runn
 
 What a start cannot tell: at the first start of this version nothing is known of the last carry, so no account goes, one that only the
 live config has comes, and one that is not the same stays as here; one line names them all, at a start while the daemon runs too (once, `.accounts-said` keeps its
-hash), so an install shows them. The line gives the way to take one from the live config: not by a removal in Accounts, which means
-"retired here". An account that was retired here and
+hash), so an install shows them. The line gives the way to take one from the live config: with the daemon stopped, its name out of
+agents.providers in config.json and out of accounts in `.carried-accounts`; not by a removal in Accounts, which means "retired here", and
+not by a removal of that file, which brings back every account that was retired here. An account that was retired here and
 later added again on the live side under the same name stays away (add it in Accounts). An account that was removed and made again
 under the same name between two starts reads as changed.
 

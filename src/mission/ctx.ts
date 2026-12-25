@@ -1,4 +1,4 @@
-import { pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
+import { doerSince, pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
 // What each command needs to know: which mission a key names, who calls, which agent records Paseo keeps.
 import { type Operation, operation } from "@tinkered/core";
 
@@ -296,7 +296,7 @@ export const missionDoers = operation({
       for (const f of liveAgentFiles.run({ input: { start: x.id7, end: ".json" } })) {
         let r: unknown = null;
         try { r = JSON.parse(host.get().read(f) ?? ""); } catch { /* no doer */ }
-        if (ours(r)) out.set(t.str(t.get(r, "id")), t.str(t.get(r, "createdAt")));
+        if (ours(r)) out.set(t.str(t.get(r, "id")), doerSince({ createdAt: t.str(t.get(r, "createdAt")), metadata: { mission: t.get(t.get(r, "metadata"), "mission") } }));
       }
     }
     return [...out].map(([id, created]) => ({ id, created }));

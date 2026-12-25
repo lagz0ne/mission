@@ -7,7 +7,7 @@ import { launchStore } from "./core/launch-store.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import type { Config, Line, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 import { LIMIT, MODEL_LIMIT, REFUSED, type Move, type Resume } from "mission-core/accounts.ts";
-import { exactRoster, MAX_DOERS, ordered } from "../shared/doer-slots.ts";
+import { doerSince, exactRoster, MAX_DOERS, ordered } from "../shared/doer-slots.ts";
 import { dependencies, latest } from "../shared/review.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
 import { DOER_MODES } from "./core/config.ts";
@@ -50,11 +50,11 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]) {
     (remote ? (remote.agentId !== lead.id || remote.serverId !== lead.host || lead.host === "home") : lead.host !== "home")) return;
   const grants = doerCredentials(c.ledgerDir).assignments(key);
   const team = ours.filter(r => r.labels.role === "doer" && (r.host === "home" || r.status !== "closed"));
-  const slots = ordered(team.map(r => ({ id: r.id, created: r.createdAt })));
+  const slots = ordered(team.map(r => ({ id: r.id, created: doerSince(r) })));
   if (!team.includes(a) || slots.length !== team.length || team.length > MAX_DOERS ||
     new Set(team.map(r => r.host + "/" + r.workspaceId)).size !== team.length) return;
   const matches = (r: Seen, b: typeof grants[number]) => b.agentId === r.id && b.serverId === r.host
-    && Date.parse(b.at) === Date.parse(r.createdAt);
+    && Date.parse(b.at) === Date.parse(doerSince(r));
   if (grants.some(b => !team.some(r => matches(r,b)))) return;
   for (const r of team) {
     const m = tagOf(r);
