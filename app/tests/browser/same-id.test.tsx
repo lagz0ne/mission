@@ -269,3 +269,94 @@ test("an old link to a far agent without its server opens it on its host", async
   const screen = await open("/agents/far-far-one");
   await expect.poll(() => document.body.textContent).toContain("The far lead.");
 });
+
+// The daemon beside home, linked as a host too: the same agents, here and far.
+
+/** The tab's store as a build before kept it (release 17): a message not sent, for the agent on that host. */
+const storeSend = (text: string, server?: string, files: object[] = []) =>
+  sessionStorage.setItem(
+    "mission.pending-sends",
+    JSON.stringify([
+      {
+        ...{ id: "mission-human-0b6c3f0e-5a1d-4c55-9f3a-2d8e7b1c4a91", agent: same, server, at: 1 },
+        ...{ queue: false, command: false, text, images: [], files, uncertain: false },
+      },
+    ]),
+  );
+
+const press = async (name: string) => {
+  const row = document.querySelector("[data-outgoing]");
+  const button = [...(row?.querySelectorAll("button") ?? [])].find((one) =>
+    `${one.textContent} ${one.ariaLabel}`.includes(name),
+  );
+  if (!button) throw new Error(`no ${name} on the message`);
+  await act(async () => button.click());
+};
+
+test("a message kept for this machine's agent by its link shows after an update, and goes to that agent once", async () => {
+  storeSend("Kept words", "srv-far");
+  const screen = await open("/m/mission/home-one", { beside: true });
+  await expect.poll(screen.chat).toContain("From home.");
+  await expect.poll(screen.chat).toContain("Kept words");
+
+  await press("Send again");
+  await expect.poll(() => screen.sends).toEqual([`${same} home: Kept words`]);
+  expect(screen.messages).toEqual([]);
+  expect(screen.chat()).not.toContain("Its server is not");
+});
+
+test("a kept message whose server is another machine shows after an update, is not sent here, and can be edited", async () => {
+  storeSend("Kept words", "srv-far");
+  const screen = await open("/m/mission/home-one");
+  await expect.poll(screen.chat).toContain("From home.");
+  await expect.poll(screen.chat).toContain("Kept words");
+
+  await press("Send again");
+  await expect.poll(screen.chat).toContain("Its server is not the one it was written for.");
+  expect([...screen.sends, ...screen.messages]).toEqual([]);
+
+  await press("Edit");
+  await expect.poll(() => screen.box().value).toBe("Kept words");
+});
+
+test("this machine's agent has one chat by its page here and by its link: one follow, one box, one server", async () => {
+  const screen = await open(home, { beside: true });
+  await expect.poll(screen.chat).toContain("From home.");
+  await userEvent.fill(screen.box(), "Half a thought");
+  const follows = () => screen.follows.filter((one) => one.startsWith(same));
+  const before = follows().length;
+
+  await screen.go(far);
+  await expect.poll(screen.chat).toContain("From home.");
+  expect(screen.box().value).toBe("Half a thought");
+  await screen.say("One agent");
+  await expect.poll(() => screen.sends).toEqual([`${same} home: One agent`]);
+  expect(follows().slice(before)).not.toContain(`${same} srv-far`);
+  expect(screen.tab.controller(homes).get()[same]).toBeUndefined();
+});
+
+test("a kept message's file, up by the link, goes with it from the box after Edit", async () => {
+  const file = {
+    type: "uploaded_file",
+    id: "f1",
+    fileName: "a.txt",
+    mimeType: "text/plain",
+    size: 3,
+    path: "/up/a.txt",
+  };
+  storeSend("With a file", "srv-far", [
+    { id: "f1", name: "a.txt", size: 3, mimeType: "text/plain", server: "srv-far", file },
+  ]);
+  const took: unknown[] = [];
+  const screen = await open(home, {
+    beside: true,
+    calls: { sendAgentMessage: (args) => void took.push(args) },
+  });
+  await expect.poll(screen.chat).toContain("With a file");
+
+  await press("Edit");
+  await expect.poll(() => screen.box().value).toBe("With a file");
+  await userEvent.type(screen.box(), "{Enter}");
+  await expect.poll(() => JSON.stringify(took)).toContain("/up/a.txt");
+  expect(screen.routed).toContain("sendAgentMessage home");
+});

@@ -2,6 +2,7 @@ import { data, operation, type Operation, resource } from "@tinkered/core";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
+import { chatPlace } from "./chat-place";
 import { homes } from "./homes";
 import { dropSubagent, subagents } from "./subagents";
 
@@ -12,17 +13,22 @@ export type ChatPlace = { agent: string; server: string };
 const shownChats = data<readonly ChatPlace[]>({ label: "paseo.chat.shownChats", initial: [] });
 
 /**
- * Sets the server each of these agents is on ("" for this daemon). A cached helper belongs to the old server, even when
- * the next server uses the same agent id.
+ * Sets the server each of these agents is on ("" for this daemon, as chatPlace says it). A cached helper belongs to the
+ * old server, even when the next server uses the same agent id.
  */
 export const routeChats = operation({
   label: "paseo.chat.routeChats",
-  depends: { homes: homes.controller, helpers: subagents.controller, drop: dropSubagent },
-  run: ({ homes, helpers, drop }, { input }: Operation.Ctx<Record<string, string>>) => {
+  depends: {
+    homes: homes.controller,
+    helpers: subagents.controller,
+    drop: dropSubagent,
+    place: chatPlace,
+  },
+  run: ({ homes, helpers, drop, place }, { input }: Operation.Ctx<Record<string, string>>) => {
     const now = new Map(Object.entries(homes.get()));
-    const moved = Object.entries(input).filter(
-      ([agent, server]) => (now.get(agent) ?? "") !== server,
-    );
+    const moved = Object.entries(input)
+      .map(([agent, server]) => [agent, place({ agent, server })] as const)
+      .filter(([agent, server]) => (now.get(agent) ?? "") !== server);
     if (moved.length === 0) return;
 
     for (const [agent, server] of moved) {
@@ -88,16 +94,16 @@ export const farHomes = resource({
   depends: {
     live: bridge.live.farLeads.where({}),
     doers: bridge.live.farDoers.where({}),
+    hosts: bridge.live.farReach,
     agents: agents.controller,
     shown: shownChats.controller,
     homes: homes.controller,
     routeChats,
   },
-  factory: ({ live, doers, agents, shown, homes, routeChats }, { defer }) => {
+  factory: ({ live, doers, hosts, agents, shown, homes, routeChats }, { defer }) => {
     const settle = () => {
-      const rows = [...live.get(), ...doers.get()].map(
-        (one) => [one.agent.id, one.server] as const,
-      );
+      const far = [...live.get(), ...doers.get()];
+      const rows = far.map((one) => [one.agent.id, one.server] as const);
       const now = Object.entries(homes.get());
 
       // one id on two hosts: the one it goes to now stays, while it is there
@@ -112,6 +118,7 @@ export const farHomes = resource({
       );
 
       const input = Object.fromEntries([
+        ...now,
         ...rows.filter(([id]) => !kept.has(id)),
         ...[...now, ...rows].flatMap(([id]) => (here.has(id) ? [[id, ""] as const] : [])),
         ...shown.get().map((one) => [one.agent, one.server] as const),
@@ -122,6 +129,7 @@ export const farHomes = resource({
 
     defer(live.watch(settle));
     defer(doers.watch(settle));
+    defer(hosts.watch(settle));
     defer(agents.watch(settle));
     defer(shown.watch(settle));
   },

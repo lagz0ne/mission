@@ -2,6 +2,7 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { chatPlace } from "./chat-place";
 import { humanMessagePrefix } from "./contract";
 import { isCommand, pictures, say, turnOf, type Picture } from "./feed";
 import { homes } from "./homes";
@@ -30,8 +31,8 @@ type Answer =
 const turnFor = operation({
   label: "paseo.chat.turnFor",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller },
-  run: ({ outbox }, { input, signal }) => {
+  depends: { outbox: outbox.controller, place: chatPlace },
+  run: ({ outbox, place }, { input, signal }) => {
     const mine = outbox.where({ agent: input.agent });
     // done: it goes now (me) or never (none)
     const look = (): { done: boolean; me?: Outgoing } => {
@@ -43,7 +44,7 @@ const turnFor = operation({
       // another server's agent of the same id has an order of its own
       const went = mine
         .get()
-        .filter((one) => one.server === me.server && one.at < me.at && !one.command)
+        .filter((one) => place(one) === place(me) && one.at < me.at && !one.command)
         .every(
           (one) =>
             one.stand === "sent" ||
@@ -209,13 +210,15 @@ const loaded = operation({
 export const carry = operation({
   label: "paseo.chat.carry",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller, loaded, turnOf, say, answered, failure },
-  run: async ({ outbox, loaded, turnOf, say, answered, failure }, { input }) => {
+  depends: { outbox: outbox.controller, loaded, turnOf, place: chatPlace, say, answered, failure },
+  run: async ({ outbox, loaded, turnOf, place, say, answered, failure }, { input }) => {
     const { me, files, ended } = await loaded.run({ input });
     if (!me) return ended;
 
     const turn = turnOf.run({ input: { agent: me.agent } });
-    if (turn.server !== me.server) {
+    // the daemon beside home, by its link before and by home now: the same agent
+    const server = turn.server ?? "";
+    if (server !== place(me)) {
       const answer = {
         kind: "failed",
         error: `server ${me.server ?? "home"}, now ${turn.server ?? "home"}`,
@@ -235,7 +238,7 @@ export const carry = operation({
           images: [...images],
           attachments: files,
           composer: true,
-          expectedServer: me.server ?? "",
+          expectedServer: server,
           messageId: me.id,
           profile: me.profile,
           steer,
@@ -405,14 +408,14 @@ const promotion = z.object({
 export const sendNow = operation({
   label: "paseo.chat.sendNow",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller, call: bridge.api["daemon.call"], turnOf },
-  run: async ({ outbox, call, turnOf }, { input }) => {
+  depends: { outbox: outbox.controller, call: bridge.api["daemon.call"], turnOf, place: chatPlace },
+  run: async ({ outbox, call, turnOf, place }, { input }) => {
     const row = outbox.of(input);
     const one = row.get();
     const queued = () => one?.stand === "queued" && !one.promotion && !one.landed;
     if (!one || !queued()) return;
 
-    if (turnOf.run({ input: { agent: one.agent } }).server !== one.server) {
+    if ((turnOf.run({ input: { agent: one.agent } }).server ?? "") !== place(one)) {
       outbox.set({ ...one, promotion: "moved" });
       return;
     }

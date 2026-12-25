@@ -209,3 +209,18 @@ test("each call goes to the daemon that holds what it names; a host's and a new 
   stops.forEach((stop) => stop());
   await close();
 });
+
+test("the joined link names the daemon beside home by its server id; one daemon alone has none beside it", async () => {
+  const home = daemon("home", ["a1"], []);
+  const other = daemon("other", ["b1"], []);
+  const { merged, close } = await both(
+    { ...home.link, localId: () => "srv-home" },
+    { ...other.link, localId: () => "srv-other" },
+  );
+  expect([merged.localId?.(), merged.besideId?.()]).toEqual(["srv-home", "srv-other"]);
+  await close();
+
+  const alone = await both(home.link, null);
+  expect(alone.merged.besideId).toBeUndefined();
+  await alone.close();
+});

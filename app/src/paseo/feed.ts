@@ -6,6 +6,7 @@ import { pongRounds } from "@/shell/wake";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
+import { chatPlace } from "./chat-place";
 import { firstItems, humanMessageId } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { sentFile } from "./file-contract";
@@ -800,11 +801,13 @@ const handOver = 5_000;
 export const leadOf = operation({
   label: "paseo.chat.leadOf",
   input: z.object({ project: z.string(), slug: z.string() }),
-  depends: { agents, far: bridge.live.farLeads.where({}), homes, pick: leadPick },
-  run: ({ agents, far, homes, pick }, { input: { project, slug } }) => {
+  depends: { agents, far: bridge.live.farLeads.where({}), homes, pick: leadPick, place: chatPlace },
+  run: ({ agents, far, homes, pick, place }, { input: { project, slug } }) => {
     const found = pick.of({ project, slug, agents, far: far.get(), reach: "on" });
     const one = found.kind === "one" ? found.lead : undefined;
-    return one && (homes[one.agent.id] ?? "") === one.server ? one.agent.id : "";
+    if (!one) return "";
+    const { id } = one.agent;
+    return (homes[id] ?? "") === place({ agent: id, server: one.server }) ? id : "";
   },
 });
 

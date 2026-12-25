@@ -37,6 +37,7 @@ import { agents } from "@/paseo/chat";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
 import { doerOf, type DoerCard } from "@/paseo/doer-of";
+import { chatPlace } from "@/paseo/chat-place";
 import { chatPlaces } from "@/paseo/far-homes";
 import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
@@ -526,10 +527,12 @@ function ChatDoers({
   );
   const routed = useData(homes);
   const places = useResource(chatPlaces);
+  const place = useResource(chatPlace);
   const selected = useData(doerShown, (shown) => shown[`${project}/${slug}`]?.id);
 
   // Number before filtering: a linked chat must wait for its route without renumbering its siblings.
-  const cards = all.filter(({ agent, server }) => (routed[agent.id] ?? "") === server);
+  const goes = ({ agent: { id }, server }: DoerCard) => (routed[id] ?? "") === place({ agent: id, server });
+  const cards = all.filter(goes);
   const active = selected
     ? cards.find(({ agent }) => agent.id === selected)
     : (cards.findLast((one) => !one.stale) ?? cards.at(-1));
@@ -1714,9 +1717,10 @@ function MissionPage({ project, slug }: Key) {
   const held = useData(retiring, (now) => now[`${project}/${slug}`]?.lead ?? "");
   const retireHold = useResource(retiringHold);
   const places = useResource(chatPlaces);
+  const place = useResource(chatPlace);
   const own = () => (one ? [{ agent: one.agent.id, server: one.server }] : []);
   // shown once its id goes to its server (chatPlaces)
-  const ready = () => own().find(({ agent, server }) => (routed[agent] ?? "") === server)?.agent;
+  const ready = () => own().find((it) => (routed[it.agent] ?? "") === place(it))?.agent;
   const lead = leads.heldOver(pick, held) ? held : (ready() ?? "");
   const swiper = useResource(swipe);
   const shown = useData(chat);

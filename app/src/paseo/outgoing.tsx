@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 
 import { Rewind } from "./agent-menu";
 import { chatListed } from "./chat-listed";
+import { chatPlace } from "./chat-place";
 import { humanMessagePrefix } from "./contract";
 import { pictures } from "./feed";
 import { homes } from "./homes";
@@ -327,12 +328,15 @@ const stuck = new Set(["unsent", "unclear"]);
  * files are on their way: no plugin may take it then, and it goes as a message.
  */
 export function OutgoingRows({ agent }: { agent: string }) {
-  const server = useData(homes)[agent];
+  const server = useData(homes)[agent] ?? "";
   const listed = useResource(chatListed);
-  // one for another server's agent of this id stands in that one's chat; one for an agent that moved stays with it
-  const mine = useData(outbox.where({ agent })).filter(
-    (one) => one.server === server || !listed({ agent, server: one.server ?? "" }),
-  );
+  const place = useResource(chatPlace);
+  // one for another server's agent of this id stands in that one's chat; one for an agent that moved stays with it. One
+  // a reload brought back always shows: its server may go by another way now, and the human must find their words
+  const mine = useData(outbox.where({ agent })).filter((one) => {
+    const theirs = place(one);
+    return one.restored || theirs === server || !listed({ agent, server: theirs });
+  });
   const all = mine.toSorted((a, b) => a.at - b.at);
   const firstStuck = all.find((one) => stuck.has(one.stand))?.at ?? Number.POSITIVE_INFINITY;
 

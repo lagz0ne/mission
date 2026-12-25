@@ -32,6 +32,7 @@ import { agentsGlide, agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { Composer } from "./composer";
+import { chatPlace } from "./chat-place";
 import { chatPlaces } from "./far-homes";
 import { feeds, follow, keyedRuns, shown, stepsOf, type Block, type Feed, type Line } from "./feed";
 import { filePanel, fileHold } from "./files";
@@ -499,13 +500,15 @@ type Body = {
 export function ChatBody({ server, ...body }: Body & { server?: string }) {
   const { agent } = body;
   const places = useResource(chatPlaces);
+  const place = useResource(chatPlace);
   const now = useData(homes, (all) => (Object.hasOwn(all, agent) ? all[agent] : ""));
+
   // one shape for both: an old link's chat stays as its agent is found to be here
   const held = server === undefined ? [] : [{ agent, server }];
   return (
     <>
       <span hidden ref={places.of(held)} />
-      {server === undefined || now === server ? <ChatLines {...body} /> : null}
+      {server === undefined || now === place({ agent, server }) ? <ChatLines {...body} /> : null}
     </>
   );
 }

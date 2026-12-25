@@ -6,7 +6,7 @@ import { agents } from "@/paseo/chat";
 import { chatBoxes } from "@/paseo/chat-box";
 import { chatListed } from "@/paseo/chat-listed";
 import type { Agent } from "@/paseo/contract";
-import { farDoers, farLeads } from "@/paseo/far";
+import { farDoers, farLeads, farReach } from "@/paseo/far";
 import { chatOnHost, chatPlaces } from "@/paseo/far-homes";
 import { say } from "@/paseo/feed";
 import { agentCall, homes } from "@/paseo/homes";
@@ -32,6 +32,18 @@ const agent = (id: string, status = "idle") => ({
   },
   project: { projectName: "mission" },
 });
+
+/** An agent of a mission, as its daemon lists it: its role, and when it last changed. */
+const ofMission = (
+  id: string,
+  role: string,
+  status = "idle",
+  updatedAt = "2026-12-11T12:00:00Z",
+) => {
+  const one = agent(id, status);
+  const labels = { role, project: "mission", mission: id };
+  return { ...one, agent: { ...one.agent, updatedAt, labels } };
+};
 
 const row = (id: string): Agent => ({
   id,
@@ -61,10 +73,24 @@ const far = (id: string, server = "srv-a") => ({
   stale: false,
 });
 
-const open = async (listed: object[]) => {
+/** A linked host "srv-a" with these agents, as its daemon tells them; `beside`: the daemon the server runs beside home. */
+type Linked = { entries: object[]; beside?: boolean };
+
+const open = async (listed: object[], linked?: Linked) => {
   const calls: string[] = [];
+  const host = { serverId: "srv-a", label: "a", targetDescription: "ssh://a", status: "online" };
   const fake = fakeLink(JSON.parse(JSON.stringify(listed)), false, {
     call: async (method, _args, server) => void calls.push(`${method} ${server ?? "home"}`),
+    hosts: async () => ({
+      self: { label: "home" },
+      hosts: linked ? [{ ...host, enabled: true }] : [],
+    }),
+    besideId: () => (linked?.beside ? "srv-a" : undefined),
+    watchHost: (_server, listener) => {
+      const told = JSON.parse(JSON.stringify(linked?.entries ?? []));
+      const first = setTimeout(() => listener({ kind: "all", entries: told }), 0);
+      return () => clearTimeout(first);
+    },
   });
   const { live, server } = await joining(fake.link, {
     first: () => exits({ file: process.env.TINKER_EXITS }),
@@ -103,6 +129,49 @@ test("an id goes to the page on screen, else to this daemon when it has it open,
     expect(at().old).toBeUndefined();
     stay();
     expect(at().old).toBe("srv-a");
+  } finally {
+    await live.close();
+  }
+});
+
+test("the daemon beside home, linked as a host too: its agents are the ones here, open or closed", async () => {
+  // the host tells of a change before the direct link does: asleep here, awake there, one agent all the same
+  const { live, at } = await open([agent("both"), agent("sleeps", "closed")], {
+    beside: true,
+    entries: [ofMission("both", "lead"), ofMission("away", "lead"), ofMission("sleeps", "doer")],
+  });
+  try {
+    await expect.poll(at).toEqual({ away: "srv-a" });
+
+    // by its link too: one agent, one server
+    const leave = live.resolve(chatPlaces).of([{ agent: "both", server: "srv-a" }])(
+      Object.create(null),
+    );
+    expect(at()).toEqual({ away: "srv-a" });
+    live.run(chatOnHost, { input: { agent: "both", server: "srv-a" } });
+    expect(at()).toEqual({ away: "srv-a" });
+    leave();
+  } finally {
+    await live.close();
+  }
+});
+
+test("the proof comes late, after a server start: the route turns to home, and the words in the box stay", async () => {
+  const { live, server, at } = await open([agent("sleeps", "closed")], {
+    entries: [ofMission("sleeps", "lead")],
+  });
+  try {
+    await expect.poll(at).toEqual({ sleeps: "srv-a" });
+    await expect.poll(() => live.controller(agents).get().length).toBe(1);
+    live.resolve(chatBoxes);
+    const boxes = live.controller(drafts);
+    boxes.set(new Map([["sleeps", () => ({ text: "half a thought" })]]));
+
+    server.controller(farReach).set({
+      a: { server: "srv-a", listed: true, reach: "on", beside: true },
+    });
+    await expect.poll(at).toEqual({});
+    expect(boxes.get().get("sleeps")?.().text).toBe("half a thought");
   } finally {
     await live.close();
   }

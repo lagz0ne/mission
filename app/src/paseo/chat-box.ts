@@ -2,6 +2,7 @@ import { resource } from "@tinkered/core";
 import type { z } from "zod/mini";
 
 import { chatListed } from "./chat-listed";
+import { chatPlace } from "./chat-place";
 import { pictures, type Picture } from "./feed";
 import { homes } from "./homes";
 import { drafts } from "./outbox";
@@ -30,9 +31,10 @@ export const chatBoxes = resource({
     files: messageFiles.controller,
     profiles: nextProfiles.controller,
     listed: chatListed,
+    place: chatPlace,
     upload,
   },
-  factory: ({ homes, drafts, pictures, files, profiles, listed, upload }, { defer }) => {
+  factory: ({ homes, drafts, pictures, files, profiles, listed, place, upload }, { defer }) => {
     const away = new Map<string, Box>();
     let before = homes.get();
 
@@ -69,6 +71,9 @@ export const chatBoxes = resource({
     };
 
     const swap = (agent: string, from: string, to: string) => {
+      // the same agent, by another way
+      if (place({ agent, server: from }) === place({ agent, server: to })) return;
+
       // a box put away for this server means two agents of the id, also when the other's row is gone by now
       const key = JSON.stringify([to, agent]);
       const back = away.get(key);

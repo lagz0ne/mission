@@ -229,6 +229,8 @@ export async function openMission(
     doers?: Record<string, string | DoerGiven>;
     assigned?: Assigned[];
     farAssigned?: Assigned[];
+    /** The linked host is the daemon the server runs beside home: the agents listed here are its own. */
+    beside?: boolean;
     hold?: Record<string, Promise<void>>;
     pageFails?: number;
     pageGate?: { held: Promise<void> };
@@ -383,6 +385,7 @@ export async function openMission(
         given.farLeads || given.farDoers || given.farAssigned
           ? farHosts
           : { self: { label: "home" }, hosts: [] },
+      besideId: () => (given.beside ? "srv-far" : undefined),
       follow: (agent, _listener, server, ended) => {
         follows.push(`${agent} ${server ?? "home"}`);
         if (ended) endOf.set(agent, ended);
