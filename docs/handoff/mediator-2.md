@@ -102,6 +102,10 @@ Output that is new, none of the old lines changed: `doer start --second` to `--f
 --id` of a start that was not finished says the place is free; new refusals name an unfinished start, a host that did not answer, a
 lost places file, and a write by an agent with no place.
 
+Left on purpose, both low (review of 65710e2e): `mission` from an agent's shell with `PASEO_AGENT_ID` set reaches `doer start` and
+`stop` as if it were the mission tool (server/core/cli.ts `tool:`), as it did before this slice; and the terminal of a host gives a line
+with a bare carriage return in it ("a\rb") back as its first part (server/term-run.ts), with the line count unchanged.
+
 ## First doer with a new mission (doer-reconcile, v1)
 
 Commands agreed with the app on the leg's notes (12-24 07:48 to 07:51) and in first-doer-contract. Without `--first-doer` nothing changes: the app server of release 7 starts the doer itself after `mission new`.

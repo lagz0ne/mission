@@ -37,9 +37,13 @@ The mission tool of a lead and the `mission` command run the same start and stop
 
 ## An older command in between
 
-An older command writes no places. A doer it starts carries a birth tag that names the mission and no place. The next start or stop of
-the new command takes it in, while there is room under five. A birth tag that says "place" and is not in the file is never taken in: its
-place was given back.
+An older command writes no places. A doer it starts has the doer's labels and a birth tag that names the mission, its lead and no
+place. The next start or stop of the new command takes it in, while there is room under five. A birth tag that says "place" and is not
+in the file is never taken in: its place was given back. An agent with no doer's labels, or not made by a lead of the mission, is not taken in.
+
+A mission from before the file is another case: its first start takes in every doer there, also one that only its labels or the page's
+Doer: line name.
+
 ## A host that never comes back
 
 The places of its doers stay taken: no time limit frees them. They come free only by an explicit act of the lead or the human:
@@ -59,7 +63,8 @@ the labels, the page's Doer: line and the worktrees the ledger names. A file tha
 
 - A Paseo at home that cannot start an agent once for a key starts it as before: when the command dies in that moment, a doer
   can be there that no place names.
-- A list of agents that comes whole but leaves out a doer that lives frees that doer's place for good: a list is the only word there is on
-  a doer that was archived.
+- A list of agents that comes whole but leaves out a doer that lives frees that doer's place: a list is the only word there is on
+  a doer that was archived. That doer is not taken in again by itself. It comes back by a rebuild of the file: move
+  `.<slug>.crew` away by hand, and the next start writes it anew with every doer that lives.
 - A start that was cut and then lost with the file is no longer known. When its doer comes after all, it has no place.
 - At home, the write check still goes by the label and the page's Doer: line, not by the place. That is slice crew-door.
