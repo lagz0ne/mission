@@ -35,7 +35,17 @@ import { chatPlace } from "./chat-place";
 import { Composer } from "./composer";
 import { chatPlaces } from "./far-homes";
 import { FarOut, farServer, FarWaiting } from "./far-wait";
-import { feeds, follow, keyedRuns, shown, stepsOf, type Block, type Feed, type Line } from "./feed";
+import {
+  cardShown,
+  feeds,
+  follow,
+  keyedRuns,
+  shown,
+  stepsOf,
+  type Block,
+  type Feed,
+  type Line,
+} from "./feed";
 import { filePanel, fileHold } from "./files";
 import { find, finds, marks, step, toggleFind } from "./find";
 import { homes } from "./homes";
@@ -1010,6 +1020,43 @@ function Reply({ line }: { line: Line }) {
   ) : null;
 }
 
+/**
+ * Text an agent wrote outside its chat (a pin's card), drawn as its reply is: the same markdown, the same plugin blocks,
+ * the same links; with nothing to do under it, as no line of the chat has it. `id` names it, so a block keeps its own
+ * answer; a new text takes a new id.
+ */
+export const CardText = memo(function CardText(props: {
+  agent: string;
+  id: string;
+  time: string;
+  text: string;
+}) {
+  const { agent, id, time, text } = props;
+  const view = useData(cardShown({ agent, id, time, text }));
+
+  const plain = (
+    <div className="flex flex-col gap-1 wrap-anywhere [&_table]:block [&_table]:overflow-x-auto [&_table]:wrap-normal">
+      <Markdown>{text}</Markdown>
+      {generative.test(text) ? <GenuiOff /> : null}
+    </div>
+  );
+  return (
+    <LinkFrom value={agent}>
+      {view.kind === "plugin"
+        ? view.blocks.map((block) => (
+            <PluginBlock
+              key={block.key}
+              agent={agent}
+              line={view.line}
+              block={block}
+              plain={plain}
+            />
+          ))
+        : plain}
+    </LinkFrom>
+  );
+});
+
 /** The agent's thinking, folded. */
 function Thinking({ line }: { line: Line }) {
   const item = line.item;
@@ -1062,7 +1109,18 @@ function Plain({ line }: { line: Line }) {
 }
 
 /** A plugin item, drawn by the renderer that names its kind and version and takes its data; else the line itself. */
-function PluginBlock({ agent, line, block }: { agent: string; line: Line; block: Block }) {
+function PluginBlock({
+  agent,
+  line,
+  block,
+  plain,
+}: {
+  agent: string;
+  line: Line;
+  block: Block;
+  /** what shows when no renderer takes it; none: the line in Mission's own look */
+  plain?: ReactNode;
+}) {
   const all = useData(running);
   const found = Object.values(all)
     .flatMap((one) => one.items.map((item) => ({ one, item })))
@@ -1073,7 +1131,7 @@ function PluginBlock({ agent, line, block }: { agent: string; line: Line; block:
         each.item.version === block.version &&
         each.item.schema.safeParse(block.data).success,
     );
-  if (!found) return <Plain line={line} />;
+  if (!found) return plain ?? <Plain line={line} />;
   const { one, item } = found;
   // the plugin's own Frame, loaded with it: the block draws at once, never blank behind a Suspense
   const rendered = (

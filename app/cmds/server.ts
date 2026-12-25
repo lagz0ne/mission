@@ -123,6 +123,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     services: [
       board.api,
       board.live,
+      board.pins,
       menus.api,
       menus.live,
       bridge.api,
@@ -230,7 +231,9 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         },
         onStart,
       }),
-      // The live board: the missions, written as the ledgers change, read by each tab.
+      // The human takes a pin off: a line in the ledger of its chat.
+      board.pins({ implement: { "pin.off": store.unpin }, onStart }),
+      // The live board: the missions and the pins, written as the ledgers change, read by each tab.
       board.live({ serve: true, onStart }),
       // The menu's order: live in each tab, set by a move in any of them.
       ordered,

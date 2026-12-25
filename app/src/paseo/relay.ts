@@ -2,6 +2,7 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { resource } from "@tinkered/core";
 
 import { bridge } from "./bridge";
+import { cardSends } from "./card-sends";
 import type { Observed, Update } from "./contract";
 import type { TimelineMessage } from "./daemon";
 import { homes } from "./homes";
@@ -60,10 +61,11 @@ export const relay = resource({
   depends: {
     call: bridge.api["daemon.call"],
     homes: homes.controller,
+    sends: cardSends.controller,
     observe: bridge.api["daemon.observe"],
     follow: bridge.api["agent.follow"],
   },
-  factory: async ({ call, homes, observe, follow }, { defer }) => {
+  factory: async ({ call, homes, sends, observe, follow }, { defer }) => {
     const lifetime = new AbortController();
     defer(lifetime.abort.bind(lifetime));
 
@@ -105,6 +107,11 @@ export const relay = resource({
         const given = plain.slice(0, plain.findLastIndex((arg) => arg !== undefined) + 1);
         const answer = await call.run({ input: self.route(method, given) });
         if (answer.kind === "failed") throw new Error(answer.error);
+
+        const [to] = args;
+        if (method === "sendAgentMessage" && typeof to === "string") {
+          sends.update((all) => ({ ...all, [to]: (all[to] ?? 0) + 1 }));
+        }
         return answer.value;
       },
       /** A watch on the server: what it says goes to `told` until `signal` ends it; a lost stream says its error. */

@@ -117,7 +117,37 @@ export const firstStarts = data({
   key: (one: { project: string; slug: string }) => ({ project: one.project, slug: one.slug }),
 });
 
-export const boardLive = remoteData({ missions, firstStarts });
+/**
+ * A pin that stands over the message box of a mission's chat, or of a project's chat (slug "reporter"): its name, its
+ * line, its card (chat text, "" for none), the leg it is about ("" for none), and who wrote it last and when.
+ */
+export const pin = z.object({
+  pin: z.string(),
+  text: z.string(),
+  card: z.string(),
+  /** It has a card, but its file is gone. Left out when not. */
+  gone: z.optional(z.boolean()),
+  leg: z.string(),
+  by: z.string(),
+  at: z.string(),
+});
+
+export type Pin = z.infer<typeof pin>;
+
+/** The pins of one chat, the newest first. */
+const chatPins = z.object({ project: z.string(), slug: z.string(), pins: z.array(pin) });
+
+export type ChatPins = z.infer<typeof chatPins>;
+
+/** The chats with a pin: a member of its own for each, so a card goes only to a tab that shows its chat. */
+export const pins = data({
+  label: "board.pins",
+  mode: "keyed",
+  parse: chatPins,
+  key: (one: ChatPins) => ({ project: one.project, slug: one.slug }),
+});
+
+export const boardLive = remoteData({ missions, firstStarts, pins });
 
 /** A note on a leg: when, and what. */
 export const note = z.object({ at: z.string(), text: z.string() });
@@ -368,6 +398,21 @@ export const missionRun = z.object({
     ]),
   ),
   host: z.optional(z.string().check(z.regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/))),
+});
+
+/** What an unpin comes to: written, or not, and why (it changed since, or it is off already). */
+export const unpinned = z.union([
+  z.object({ kind: z.literal("off") }),
+  z.object({ kind: z.literal("changed") }),
+  z.object({ kind: z.literal("refused"), why: z.string() }),
+]);
+
+/** The human takes a pin off, as they saw it: `at` is when it was written. One written since stays. */
+export const pinsApi = rpc({
+  "pin.off": {
+    input: z.object({ project: word, slug: word, pin: word, at: z.string() }),
+    output: unpinned,
+  },
 });
 
 /**
