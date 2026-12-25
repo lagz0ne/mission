@@ -31,9 +31,10 @@ import { AgentMenu, Fork } from "./agent-menu";
 import { agentsGlide, agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
-import { Composer } from "./composer";
 import { chatPlace } from "./chat-place";
+import { Composer } from "./composer";
 import { chatPlaces } from "./far-homes";
+import { FarOut, farServer, FarWaiting } from "./far-wait";
 import { feeds, follow, keyedRuns, shown, stepsOf, type Block, type Feed, type Line } from "./feed";
 import { filePanel, fileHold } from "./files";
 import { find, finds, marks, step, toggleFind } from "./find";
@@ -432,18 +433,15 @@ const reading = resource({
 function ChatFailure({ feed }: { feed: Feed }) {
   const here = useData(bridge.live.reach);
   const linkDown = useData(bridge.live.faults, (faults) => faults.reach?.fault === "link");
-  const server = useData(homes, (routes) => routes[feed.agent]);
-  const far = useData(
-    bridge.live.farReach,
-    (hosts) => Object.values(hosts).find((one) => one.server === server)?.reach,
-  );
-  const lost = useData(hostViews, (hosts) => server && hosts[server]?.out);
+  const far = useData(farServer({ agent: feed.agent }));
+  const down = linkDown || here === "out";
 
-  if (linkDown || here === "out" || far === "out" || (far !== "on" && lost)) {
+  if (down || far.out) {
     return (
       <Alert>
         <AlertDescription>
-          This chat can’t load right now. It will load when the connection is back.
+          {down ? null : `${far.name} does not answer. `}This chat can’t load right now. It will
+          load when the connection is back.
         </AlertDescription>
       </Alert>
     );
@@ -457,9 +455,26 @@ function ChatFailure({ feed }: { feed: Feed }) {
   );
 }
 
+/** Over the lines a chat keeps: why its last read failed. A linked server that is away has its own words (FarOut). */
+function FeedError({ feed }: { feed: Feed }) {
+  const far = useData(farServer({ agent: feed.agent }));
+  return feed.state === "out" && !far.out ? (
+    <Alert>
+      <AlertDescription>{feed.error}</AlertDescription>
+    </Alert>
+  ) : null;
+}
+
 /** A chat without rows is only known to be empty after a successful read; a first message on its way fills it. */
-function ChatStart({ feed }: { feed: Feed | undefined }) {
-  if (!feed) return <Spinner className="mx-auto" />;
+function ChatStart({ agent, feed }: { agent: string; feed: Feed | undefined }) {
+  if (!feed) {
+    return (
+      <>
+        <Spinner className="mx-auto" />
+        <FarWaiting agent={agent} />
+      </>
+    );
+  }
   if (feed.state === "out") return <ChatFailure feed={feed} />;
 
   return <ChatEmpty agent={feed.agent} />;
@@ -548,18 +563,15 @@ function ChatLines({ agent, dock, phoneAction, to, focus }: Body) {
           >
             {ids ? (
               <>
-                {feed?.state === "out" ? (
-                  <Alert>
-                    <AlertDescription>{feed.error}</AlertDescription>
-                  </Alert>
-                ) : null}
+                {feed ? <FeedError feed={feed} /> : null}
                 <ChatRows key={agent} agent={agent} ids={ids} away={away} />
               </>
             ) : (
-              <ChatStart feed={feed} />
+              <ChatStart agent={agent} feed={feed} />
             )}
             {/* what the human sent and its line has not brought yet, in its place at the newest end */}
             <OutgoingRows agent={agent} />
+            {ids && feed ? <FarOut feed={feed} /> : null}
             <Permits agent={agent} />
             <Newest agent={agent} away={away} />
           </div>

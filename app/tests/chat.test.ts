@@ -6,6 +6,7 @@ import { expect, test, vi } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
+import { chatPlaces } from "@/paseo/far-homes";
 import {
   feeds,
   firstPage,
@@ -1238,6 +1239,40 @@ test("a chat out of reach tries again by itself: back in reach, it reads and fol
   await live.close();
 });
 
+test("a linked server's chat is back 5 s after its server at most, however long it was away; home's waits longer", async () => {
+  for (const [server, back] of [
+    ["srv-far", "live"],
+    ["", "out"],
+  ] as const) {
+    const fake = fakeDaemon();
+    const { live, tab } = await start(fake);
+    // its page, as a chat's page says whose agent it shows
+    if (server) live.resolve(chatPlaces).of([{ agent: "a1", server }])(null);
+    const chat = openChat(live);
+    await tab.draw();
+    const state = () => live.resolve(feeds.of({ agent: "a1" })).get()?.state;
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      tab.hide();
+      fake.reach.down = true;
+      tab.show();
+      // its waits: 0.25, 0.5, 1, 2, 4 s, then the most it waits; it looks again at 40.25 s next, home's at 63.75 s
+      await vi.advanceTimersByTimeAsync(37_000);
+      expect(state()).toBe("out");
+      expect(chat.order()).toBe("10 11");
+
+      fake.reach.down = false;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(state()).toBe(back);
+    } finally {
+      vi.useRealTimers();
+      chat.release();
+      await live.close();
+    }
+  }
+});
+
 test("a plugin's transformer turns a line into its blocks; a throw leaves the line as it was", async () => {
   const { live, tab } = await start(fakeDaemon());
   const chat = openChat(live);
@@ -1453,7 +1488,8 @@ test("a switch's hold leaves nothing on the scope once it ends: many switches ad
   // a switch's hold listener (it ends the hold, and so names the timer it clears): added less removed
   const holds = () => {
     const on = (spy: typeof add) =>
-      spy.mock.calls.filter(([kind, fn]) => kind === "abort" && String(fn).includes("handed")).length;
+      spy.mock.calls.filter(([kind, fn]) => kind === "abort" && String(fn).includes("handed"))
+        .length;
     return on(add) - on(remove);
   };
 
@@ -1474,7 +1510,9 @@ test("a switch's hold leaves nothing on the scope once it ends: many switches ad
     await round();
 
     // ten holds were set on the scope's signal, and each took its listener off when it ended
-    expect(add.mock.calls.filter(([kind, fn]) => kind === "abort" && String(fn).includes("handed"))).toHaveLength(10);
+    expect(
+      add.mock.calls.filter(([kind, fn]) => kind === "abort" && String(fn).includes("handed")),
+    ).toHaveLength(10);
     expect(holds()).toBe(0);
   } finally {
     add.mockRestore();

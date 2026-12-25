@@ -634,12 +634,14 @@ const following = resource({
       },
 
       // The link to Mission's server dropped (a phone asleep, a new network): open again while the chat shows, after
-      // 250 ms and then slower, at most every 30 s. The read after the chat's cursor brings what came meanwhile.
+      // 250 ms and then slower, at most every 30 s. The read after the chat's cursor brings what came meanwhile. A
+      // linked server that is back wakes nothing here, and a try costs no call to it: its chat tries every 5 s.
       lost: (mine: number) => {
         // The read and stream can fail together. Count that as one failed attempt.
         if (mine !== opened || retry) return;
 
-        const wait = Math.min(30_000, 250 * 2 ** Math.min(tries, 7));
+        const most = server === "" ? 30_000 : 5_000;
+        const wait = Math.min(most, 250 * 2 ** Math.min(tries, 7));
         tries += 1;
         retry = setTimeout(() => {
           if (mine === opened) feed.resume();
