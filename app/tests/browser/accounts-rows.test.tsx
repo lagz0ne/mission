@@ -363,7 +363,8 @@ async function checkKeys(one: Accounts) {
 /** Back, by the arrow or by the browser, finds the list where it was */
 async function checkBack(one: Accounts, width: number) {
   const box = one.scroller();
-  box.scrollTop = box.scrollHeight;
+  // the row it taps shows: a tap on one that does not would scroll the list first
+  one.rowOf("Labels").scrollIntoView({ block: "center" });
   await expect.poll(() => box.scrollTop).toBeGreaterThan(0);
   const top = box.scrollTop;
 
@@ -460,5 +461,17 @@ test("Accounts draws its title in the same place while it loads and once it has 
   } finally {
     routeTree.update({ component: frame });
     delete document.documentElement.dataset.onePlace;
+  }
+});
+
+test("on a low screen, Back finds the list where it was though it is short while it loads", async () => {
+  await page.viewport(390, 560);
+  const one = await openAccounts();
+
+  try {
+    await one.atList();
+    await checkBack(one, 390);
+  } finally {
+    await one.close();
   }
 });

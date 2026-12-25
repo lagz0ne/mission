@@ -51,12 +51,35 @@ export function Column({ children, keep = false }: { children: ReactNode; keep?:
       className="min-h-0 min-w-0 flex-1 overflow-y-auto"
       ref={(box) => {
         if (!box || !keep) return;
-        box.scrollTop = listAt.top;
-        const save = () => {
-          listAt.top = box.scrollTop;
+
+        // while it loads it is too short to reach that place: it goes on as it grows, until the human scrolls
+        let short = true;
+        const put = () => {
+          if (!short) return;
+          box.scrollTop = listAt.top;
+          short = box.scrollTop < listAt.top - 1;
         };
-        box.addEventListener("scroll", save, { passive: true });
-        return () => box.removeEventListener("scroll", save);
+        put();
+        const grows = new ResizeObserver(put);
+        for (const part of box.children) grows.observe(part);
+
+        const gone = new AbortController();
+        const heard = { passive: true, signal: gone.signal };
+        for (const act of ["wheel", "touchmove", "pointerdown", "keydown"]) {
+          box.addEventListener(act, () => (short = false), heard);
+        }
+        box.addEventListener(
+          "scroll",
+          () => {
+            if (!short) listAt.top = box.scrollTop;
+          },
+          heard,
+        );
+
+        return () => {
+          gone.abort();
+          grows.disconnect();
+        };
       }}
     >
       <div className="mx-auto w-full max-w-xl px-4 pt-3 pb-8 sm:px-6 sm:pt-6">{children}</div>
