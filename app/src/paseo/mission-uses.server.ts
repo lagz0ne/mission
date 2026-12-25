@@ -3,7 +3,7 @@ import { operation } from "@tinkered/core";
 
 import { configOf } from "@/board/page.server";
 
-import { accountScan } from "./account-book.server";
+import { accountScan } from "./account-live.server";
 import { paseoApi, type MissionUses } from "./contract";
 import { daemonEnv } from "./own.server";
 

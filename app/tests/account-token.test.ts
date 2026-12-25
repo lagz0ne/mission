@@ -10,7 +10,8 @@ import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
-import { accountBook, printOf } from "@/paseo/account-book.server";
+import { printOf } from "@/paseo/account-book.server";
+import { accountBook } from "@/paseo/account-live.server";
 import { oldChats } from "@/paseo/account-reload.server";
 import { tokenSave } from "@/paseo/account-token.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
