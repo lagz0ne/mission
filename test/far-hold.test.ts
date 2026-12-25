@@ -106,10 +106,28 @@ describe("mission-hook stop on the far host", () => {
       await hook("stop", stopEvent("I fixed it."), { PASEO_AGENT_ID: "../x" }),
       await hook("stop", stopEvent("I fixed it."), { PASEO_AGENT_ID: "" }),
       await hook("stop", stopEvent("I fixed it.", { stop_hook_active: true })),
+      await hook("stop", stopEvent("news\nWAITING: human - which one?", { stop_hook_active: true })),
       await hook("stop", stopEvent("I fixed it.", { agent_id: "helper-1" })),
       await hook("stop", "not json"),
     ]) expect(r).toMatchObject({ code: 0, out: "" });
     expect(asked).toHaveLength(0);
+  });
+  test("home gets the session, and each road that this chat shows, also of a turn that a block sent back; that turn is not held again", async () => {
+    asked.length = 0; answer = "Go on. (from home)";
+    await hook("stop", stopEvent("WAITING: human - the pin q", { session_id: "s-1" }));
+    expect(asked[0].facts).toEqual({ end: "human", road: false, board: false, worker: false, session: "s-1" });
+    expect(await hook("stop", stopEvent(ROAD + "WAITING: human - the pin q", { session_id: "s-1", stop_hook_active: true }))).toMatchObject({ code: 0, out: "" });
+    expect(asked[1].facts).toEqual({ end: "human", road: true, board: false, worker: false, session: "s-1", again: true });
+    // a session that is no session word is left out
+    await hook("stop", stopEvent("x", { session_id: "a b\n" }));
+    expect(asked[2].facts).toEqual({ end: null, road: false, board: false, worker: false });
+    // with a worker here and no end line only a road goes home
+    const doer = agent({ project: "proj", mission: "remote", role: "doer" }, "running");
+    await hook("stop", stopEvent(ROAD + "The doer runs."));
+    expect(asked[3].facts).toEqual({ end: null, road: true, board: false, worker: true });
+    await hook("stop", stopEvent("The doer runs."));
+    expect(asked).toHaveLength(4);
+    rmSync(join(dir, ".paseo", "agents", "d1", doer + ".json"));
   });
   test("a doer or a worker of the mission that runs here: no end line ends the turn with no call; a report still asks (the road nudge)", async () => {
     asked.length = 0;
@@ -193,8 +211,16 @@ describe("mission/hold at home", () => {
       expect(await hold(lead, facts("I fixed it."))).toBeNull();
       rmSync(join(live, "agents", "d1", "doer.json"));
       // the road nudge: only where no plugin sends it
-      expect(await hold(lead, facts("news\nWAITING: jobs - builds"))).toContain("no road");
-      expect(await hold({ ...lead, plugin: "mission" }, facts("news\nWAITING: jobs - builds"))).toBeNull();
+      expect(await hold({ ...lead, agentId: "far-2" }, facts("news\nWAITING: jobs - builds"))).toContain("no road");
+      expect(await hold({ ...lead, agentId: "far-2", plugin: "mission" }, facts("news\nWAITING: jobs - builds"))).toBeNull();
+      // nothing new since the road that far chat showed: the end line alone passes, till a leg changes or its session does
+      const quiet = { ...facts("WAITING: jobs - builds"), session: "s1" }, far3 = { ...lead, agentId: "far-3" };
+      expect(await hold(far3, { ...quiet, road: true, again: true })).toBeNull();
+      expect(await hold(far3, quiet)).toBeNull();
+      expect(await hold(far3, { ...quiet, session: "s2" })).toContain("no road");
+      expect(await hold(far3, { ...quiet, road: true })).toBeNull();
+      put(join(root, "ledgers", "alpha", "far.jsonl"), JSON.stringify({ t: "2026-12-21T08:00:00Z", by: "human", kind: "leg", leg: "a", state: "next", text: "a, and b" }) + "\n");
+      expect(await hold(far3, quiet)).toContain("no road");
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });

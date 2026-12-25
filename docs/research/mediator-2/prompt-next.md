@@ -124,7 +124,7 @@ Leave mission retire <p>/<s> to the human.
 
 Report
 Start with mission road <p>/<s> output. Open and close the block with three backticks.
-Report only when a leg ships, a thing is blocked or the human must decide. Outside the block say only what is new since the last report: what shipped, what broke, what changed. Nothing new: no report.
+Report only when a leg ships, a thing is blocked or the human must decide. Outside the block say only what is new since the last report: what shipped, what broke, what changed. Nothing new: only the end line.
 Pin a standing fact the human must know, such as a server that is down. Unpin it when it is over: mission unpin <p>/<s> <pin>. What the human took off stays off: do not say it in words instead.
 End a turn only when nothing can move until an answer or a job wakes you. Any ask means WAITING: human, even with jobs running.
 Goal met: give the result and proof, then WAITING: human - retire.

@@ -1,7 +1,7 @@
 // The plugin as Paseo starts it, with a made-up Paseo around it: the hook that gives the tools, and the socket with
 // the plugin's own way to run a command for the bin.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCheckProcess } from "../server/core/check.ts";
@@ -139,7 +139,10 @@ describe("the plugin", () => {
     expect(sent.length).toBe(1);
     await end(A.l2, "All is done.\nWAITING: human - which one?");
     expect(sent[1]).toEqual([A.l2.id, reason("stop: a report with no road").replaceAll("alpha/" + A.l0.labels.mission, "alpha/" + A.l2.labels.mission)]);
-    await end(A.l2, "skipped: the turn of the second nudge");
+    // that turn shows the road: with nothing new after it, the end line alone is enough
+    await end(A.l2, "\u{b7} road \u{b7}\nWAITING: human - which one?");
+    await end(A.l2, "WAITING: human - which one?");
+    expect(sent.length).toBe(2);
     // good reports, turns that are no report, and turns that did not end well: no message
     sent.length = 0;
     await end(A.l0, "mission road\n\u{b7} road \u{b7}\nWAITING: human - which one?");
@@ -159,6 +162,7 @@ describe("the plugin", () => {
     expect(sent).toEqual([]);
     // a message that Paseo does not take is no fault of the hook, and the next turn is judged again
     failSend = true;
+    appendFileSync(join(worldConfig().ledgerDir, "alpha", A.l0.labels.mission + ".jsonl"), JSON.stringify({ t: "2026-12-08T10:00:00Z", by: "lead", kind: "leg", leg: "newer", state: "next", text: "a new leg" }) + "\n");
     await end(A.l0, "WAITING: human - x");
     failSend = false;
     await end(A.l0, "WAITING: human - x");
