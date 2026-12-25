@@ -38,7 +38,7 @@
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.22.3",
-    "@tinkered/cli": "0.54.2",
+    "@tinkered/cli": "0.58.1",
     "@types/bun": "^1.5.0",
     "@types/node": "^24.0.0",
     "@types/react": "~19.2.0",
@@ -55,7 +55,7 @@
   "dependencies": {
     "@getpaseo/client": "0.22.3",
     "@getpaseo/protocol": "0.22.3",
-    "@tinkered/core": "0.54.2",
+    "@tinkered/core": "0.58.1",
     "mission-core": "0.0.0"
   },
   "bin": {
