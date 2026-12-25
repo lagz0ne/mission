@@ -17,15 +17,17 @@ export const PIN_NAME = /^[a-z0-9][a-z0-9._-]{0,23}$/;
 const CARD_FILE = /^[a-z0-9][a-z0-9._-]{0,23}-[0-9a-f]{12}\.md$/;
 /** Where the card of a pin is: in the folder <slug>.pins beside the ledger <slug>.jsonl. null for a name that is no card
  *  file: a line of a ledger can name nothing outside that folder. */
-export const cardPath = (ledger: string, card: string): string | null => CARD_FILE.test(card) ? `${ledger.replace(/\.jsonl$/, "")}.pins/${card}` : null;
+export const cardPath = (ledger: string, card: string): string | null => CARD_FILE.test(card) ? `${cardFolder(ledger)}/${card}` : null;
+export const cardFolder = (ledger: string): string => `${ledger.replace(/\.jsonl$/, "")}.pins`;
 
 /** Why a pin is off: the human or an agent took it off, or its leg left the state ask (state: what the leg is then). */
 export interface PinOff { how: "human" | "agent" | "leg"; by: string; at: string; state: string }
 /** A pin: its name, its line, the file name of its card ("" for none, cardPath), the leg it is about ("" for none), who wrote it last and when;
  *  off: null while it stands. */
 export interface Pin { pin: string; text: string; card: string; leg: string; by: string; at: string; off: PinOff | null }
-/** pins: each pin's last life, the oldest first by its last write. taken: the line the human took off last, by pin. */
-export interface Pins { pins: Pin[]; taken: Record<string, { text: string; at: string }> }
+/** pins: each pin's last life, the oldest first by its last write. taken: the lines the human took off, the oldest first,
+ *  whatever pin they were on; one that was pinned again after that is no longer there. */
+export interface Pins { pins: Pin[]; taken: { text: string; at: string }[] }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -52,18 +54,24 @@ export function pinsOf(lines: readonly Line[]): Pins {
       // a change keeps the card and the leg it does not name; a pin that was off starts new
       const was = old?.off === null ? old : undefined, leg = typeof l.ask === "string" ? l.ask : was?.leg ?? "", state = road.get(leg) ?? "";
       const off: PinOff | null = state === "done" || state === "cut" ? { how: "leg", by, at, state } : null;
+      taken.delete(bare(str(l.text)));
       all.delete(pin);
       all.set(pin, { pin, text: str(l.text), card: typeof l.card === "string" ? l.card : was?.card ?? "", leg, by, at, off, asked: state === "ask" });
     } else if (l.kind === "unpin" && old?.off === null) {
       old.off = { how: l.who === "human" ? "human" : "agent", by, at, state: "" };
-      if (l.who === "human") taken.set(pin, { text: old.text, at });
+      if (l.who === "human") taken.set(bare(old.text), { text: old.text, at });
     }
   }
-  return { pins: [...all.values()].map(({ asked: _, ...p }) => p), taken: Object.fromEntries(taken) };
+  return { pins: [...all.values()].map(({ asked: _, ...p }) => p), taken: [...taken.values()] };
 }
+
+/** The cards that may still be read: of a pin that stands, or that went off less than PIN_OFF_MS ago (Undo). */
+export const cardsInUse = (p: Pins, now: number): Set<string> => new Set(p.pins.filter((x) => x.off === null || !(now - Date.parse(x.off.at) > PIN_OFF_MS)).map((x) => x.card));
 
 /** The pins that stand, the newest first. */
 export const standing = (p: Pins): Pin[] => p.pins.filter((x) => x.off === null).reverse();
 
-/** The same line: spaces do not count. */
-export const sameLine = (a: string, b: string): boolean => a.trim().replace(/\s+/g, " ") === b.trim().replace(/\s+/g, " ");
+/** The words of a line: spaces, punctuation and big letters do not count. */
+const bare = (a: string): string => a.toLowerCase().replace(/[\s\p{P}\p{Cf}]+/gu, " ").trim() || a.trim();
+/** The same line, by its words. */
+export const sameLine = (a: string, b: string): boolean => bare(a) === bare(b);
