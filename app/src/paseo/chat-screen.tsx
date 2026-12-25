@@ -32,6 +32,8 @@ import { agentsGlide, agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { Composer } from "./composer";
+import { chatPlace } from "./chat-place";
+import { chatPlaces } from "./far-homes";
 import {
   cardShown,
   feeds,
@@ -174,6 +176,8 @@ export function ChatScreen({
   home?: "missions" | "chats";
 }) {
   const title = useData(agents, (list) => list.find((one) => one.id === agent)?.title ?? "");
+  // listed here, it is this daemon's agent; an old link to one on a host still finds it there
+  const here = useData(agents, (list) => list.some((one) => one.id === agent));
   const Bar = home === "chats" ? PlaceTitle : TopBar;
   return (
     <>
@@ -189,7 +193,7 @@ export function ChatScreen({
           <span className="truncate">{title || "Agent"}</span>
         </Heading>
       </Bar>
-      <ChatBody agent={agent} />
+      <ChatBody agent={agent} server={here ? "" : undefined} />
     </>
   );
 }
@@ -489,14 +493,7 @@ function ChatEmpty({ agent }: { agent: string }) {
   );
 }
 
-/** A chat's lines, newest at the bottom, and the composer; `dock` lies over the composer (a mission's asks). */
-export function ChatBody({
-  agent,
-  dock,
-  phoneAction,
-  to,
-  focus,
-}: {
+type Body = {
   agent: string;
   dock?: (work: Work) => ReactNode;
   phoneAction?: ReactNode;
@@ -504,7 +501,30 @@ export function ChatBody({
   to?: string;
   /** the box takes the keys as it shows (a chat put in the main place) */
   focus?: boolean;
-}) {
+};
+
+/**
+ * A chat's lines, newest at the bottom, and the composer; `dock` lies over the composer (a mission's asks). `server`:
+ * whose agent it is, "" for this daemon, as two servers can have an agent of one id; none: where the id goes now.
+ */
+export function ChatBody({ server, ...body }: Body & { server?: string }) {
+  const { agent } = body;
+  const places = useResource(chatPlaces);
+  const place = useResource(chatPlace);
+  const now = useData(homes, (all) => (Object.hasOwn(all, agent) ? all[agent] : ""));
+
+  // one shape for both: an old link's chat stays as its agent is found to be here
+  const held = server === undefined ? [] : [{ agent, server }];
+  return (
+    <>
+      <span hidden ref={places.of(held)} />
+      {server === undefined || now === place({ agent, server }) ? <ChatLines {...body} /> : null}
+    </>
+  );
+}
+
+/** A chat, on the server its id goes to (ChatBody). */
+function ChatLines({ agent, dock, phoneAction, to, focus }: Body) {
   // Reading the feed holds it: it follows the agent while this chat shows, and stops when it goes.
   void useData(follow({ agent }));
   const ids = useData(keyedRuns({ agent }));

@@ -27,6 +27,7 @@ import { Tip } from "@/components/tip";
 import { BoxFiles } from "./box-files";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
+import { chatBoxes } from "./chat-box";
 import type { Agent, Feature } from "./contract";
 import { attach, pictures, pictureTypes, stop, unattach, type Picture } from "./feed";
 import { homes } from "./homes";
@@ -107,8 +108,7 @@ export function Composer({
   const farLead = useData(bridge.live.farLeads.of({ id: agent }));
   const farDoer = useData(bridge.live.farDoers.of({ id: agent }));
   const far = farLead ?? farDoer;
-  const server =
-    useData(homes, (list) => (Object.hasOwn(list, agent) ? list[agent] : undefined)) ?? far?.server;
+  const server = useData(homes, (list) => (Object.hasOwn(list, agent) ? list[agent] : undefined));
   const remote = useData(hostViews, (views) =>
     server ? views[server]?.agents.find((one) => one.id === agent) : undefined,
   );
@@ -153,6 +153,8 @@ type Box = {
  * or one dropped on the chat, goes on the message. A message that starts with a plugin's slash command goes to that plugin, as in Paseo.
  */
 function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) {
+  // a box for each server's agent of this id
+  useResource(chatBoxes);
   // the scope, not useRun: a run's state would draw the whole box again on each send
   const scope = useScope();
   const store = useController(drafts);
@@ -188,7 +190,8 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
   // Count before starting each read, so a paste and Enter in the same tick cannot separate a message from its images.
   const reading = (by: number) => {
     const now = read() ?? { text: "" };
-    save({ ...now, reading: (now.reading ?? 0) + by });
+    // never under none: the box a picture was read for can be put away meanwhile (chat-box.ts)
+    save({ ...now, reading: Math.max(0, (now.reading ?? 0) + by) });
   };
   const put = (files: File[], folders: string[] = []) =>
     void Promise.resolve(scope.run(addFiles, { input: { agent, files, folders } })).catch(

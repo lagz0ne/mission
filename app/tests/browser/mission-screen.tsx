@@ -33,6 +33,7 @@ import type { Link } from "@/paseo/bridge.server";
 import { agents, workspaces } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { farLeads, farReach } from "@/paseo/far";
+import { chatOnHost } from "@/paseo/far-homes";
 import { missionChat, routeTree } from "@/routes";
 import { shell } from "@/shell";
 import { PhonePlaces, Rail } from "@/shell/rail";
@@ -239,6 +240,8 @@ export async function openMission(
     doers?: Record<string, string | DoerGiven>;
     assigned?: Assigned[];
     farAssigned?: Assigned[];
+    /** The linked host is the daemon the server runs beside home: the agents listed here are its own. */
+    beside?: boolean;
     hold?: Record<string, Promise<void>>;
     pageFails?: number;
     pageGate?: { held: Promise<void> };
@@ -308,6 +311,8 @@ export async function openMission(
     daemon?: Daemon | null;
     /** Each agent's newest items, by its id, as the daemon reads its timeline: a lead's chat. None: no timelines. */
     timelines?: Record<string, readonly object[]>;
+    /** The same, as the linked host's daemon reads them (none given: as `timelines`). */
+    farTimelines?: Record<string, readonly object[]>;
     /** The agents whose timeline read fails from the start (a daemon down for them); the test's timelineFails changes it. */
     timelineFails?: readonly string[];
     /** How long the daemon takes to read a timeline, in ms, as over a real link (none: at once). */
@@ -395,6 +400,7 @@ export async function openMission(
         given.farLeads || given.farDoers || given.farAssigned
           ? farHosts
           : { self: { label: "home" }, hosts: [] },
+      besideId: () => (given.beside ? "srv-far" : undefined),
       follow: (agent, _listener, server, ended) => {
         follows.push(`${agent} ${server ?? "home"}`);
         if (ended) endOf.set(agent, ended);
@@ -608,6 +614,18 @@ export async function openMission(
             // loaded as the app does, with the route: a test file may hold this module back (mobile-dock)
             component: lazyRouteComponent(() => import("@/chats/chats-screen"), "ChatsScreen"),
           }),
+          createRoute({
+            getParentRoute: () => root,
+            path: "/agents/$agent",
+            component: lazyRouteComponent(() => import("./chat-routes"), "AgentPage"),
+          }),
+          createRoute({
+            getParentRoute: () => root,
+            path: "/hosts/$server/a/$agent",
+            // the app's own (src/routes.tsx): the host is set for the agent before its chat reads
+            loader: ({ params }) => tab.run(chatOnHost, { input: params }),
+            component: lazyRouteComponent(() => import("./chat-routes"), "HostPage"),
+          }),
           screen,
         ]),
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -744,9 +762,22 @@ function pinSide(given: { pins?: ChatPins[]; unpinRefuses?: string }) {
  * The daemon's timelines: an agent's newest items, all at once (a read after a cursor gets those after it); an agent
  * with none has an empty chat. Each entry is `{ seqStart, timestamp, item }`, numbered from 1.
  */
-const timelineOf =
-  (all: Record<string, readonly object[]>, late: number, reads: string[], fails: Set<string>) =>
-  async (agent: string, limit?: number, after?: { seq: number }) => {
+const timelineOf = (
+  here: Record<string, readonly object[]>,
+  far: Record<string, readonly object[]>,
+  late: number,
+  reads: string[],
+  fails: Set<string>,
+) => {
+  const of = (server?: string) => (server ? far : here);
+  return async (
+    agent: string,
+    limit?: number,
+    after?: { seq: number },
+    _before?: unknown,
+    server?: string,
+  ) => {
+    const all = of(server);
     reads.push(`${agent} ${limit ?? ""}`);
     if (fails.has(agent)) throw new Error("Paseo is down");
 
@@ -766,18 +797,28 @@ const timelineOf =
       }),
     );
   };
+};
 
 /** The daemon's timelines, when the test gives them (else the fake link refuses each read). */
 const timelinesOf = (
   given: {
     timelines?: Record<string, readonly object[]>;
+    farTimelines?: Record<string, readonly object[]>;
     timelineLate?: number;
   },
   reads: string[],
   fails: Set<string>,
 ) =>
   given.timelines
-    ? { timeline: timelineOf(given.timelines, given.timelineLate ?? 0, reads, fails) }
+    ? {
+        timeline: timelineOf(
+          given.timelines,
+          given.farTimelines ?? given.timelines,
+          given.timelineLate ?? 0,
+          reads,
+          fails,
+        ),
+      }
     : {};
 
 /** A link pointed at preloads its route, as the app's router does (cmds/browser.tsx); off: no preload. */

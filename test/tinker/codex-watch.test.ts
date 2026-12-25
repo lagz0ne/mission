@@ -14,7 +14,7 @@ import { type AccountMemory, accountMemory, memoryFile } from "../../server/acco
 import { type CodexWatchPort, keepCodexWatch } from "../../server/codex-watch.ts";
 import { portOn } from "../../server/daemon-port.ts";
 import { keepAccounts } from "../../server/rotation.ts";
-import { type AccountRoom, roomyAccounts } from "../../src/mission/accounts.ts";
+import { type AccountRoom, type Limit, roomyAccounts } from "../../src/mission/accounts.ts";
 import { assignTargets, type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type Proof, proveTargets, type UsageReport, type WatchState } from "../../src/mission/codex-watch.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/types.ts";
 import type { Probe } from "../../server/probe.ts";
@@ -428,17 +428,33 @@ test("an agent on the target that stopped on the limit puts that account out, wh
   expect(t.moves().map((m) => m.to.provider)).toEqual(["claude", "claude", "claude", "claude"]);
 });
 
-test("a sign-in refused a moment ago puts the account out, over an older reading; an old refusal does not", async () => {
+test("a model's limit on the target counts when it is the model the agents move to, by an error or by its weekly window", async () => {
+  for (const [name, id, taken] of [["Opus", "weekly_model_opus", false], ["Fable", "weekly_model_fable", true]] as const) {
+    const hit = twoAccounts([used("claude-longterm", 10), used("claude", 20)]);
+    hit.h.agents.push(agent("other", { provider: "claude-longterm", status: "error", lastError: `You've hit your ${name} limit · resets Dec 26, 12am (UTC)`, updatedAt: at(-60_000) }));
+    const full = used("claude-longterm", 10), read = twoAccounts([{ ...full, windows: [...full.windows, { id, usedPct: 100, resetsAt: at(DAY) }] }, used("claude", 20)]);
+    for (const t of [hit, read]) {
+      await t.w.look();
+      expect([name, t.moves().length, t.moves().some((m) => m.to.provider === "claude-longterm")]).toEqual([name, 4, taken]);
+    }
+  }
+});
+
+test("a refused sign-in puts the account out, over any reading and however old, until a turn that came later worked there", async () => {
   const refused = (ago: number) => agent("refused", { provider: "claude-longterm", status: "error", lastError: "Failed to authenticate. API Error: 401 OAuth access token is invalid.", updatedAt: at(-ago) });
   const now = twoAccounts([used("claude-longterm", 0), used("claude", 50)]);
   now.h.agents.push(refused(60_000));
   await now.w.look();
   expect(now.moves().every((m) => m.to.provider === "claude")).toBe(true);
   expect(now.moves()).toHaveLength(4);
-  const old = twoAccounts([used("claude-longterm", 0), used("claude", 50)]);
-  old.h.agents.push(refused(3_600_000));
-  await old.w.look();
-  expect(old.moves().some((m) => m.to.provider === "claude-longterm")).toBe(true);
+  // the reading of the empty account says 0 %, and shows nothing of the login; a heartbeat before the refusal neither
+  for (const [probes, back] of [[[], false], [[beat("claude-longterm", true, 3_700_000)], false], [[beat("claude-longterm", true, 60_000)], true]] as const) {
+    const old = twoAccounts([used("claude-longterm", 0), used("claude", 50)], { probes: [...probes] });
+    old.h.agents.push(refused(3_600_000));
+    await old.w.look();
+    expect(old.moves()).toHaveLength(4);
+    expect([probes.length, old.moves().some((m) => m.to.provider === "claude-longterm")]).toEqual([probes.length, back]);
+  }
 });
 
 test("no account is proved (none read, a stale heartbeat, a read that fails): nobody moves, the config stays, and it says so", async () => {
@@ -642,7 +658,7 @@ test("a lead that one keeper moved and whose turn then failed there may be moved
 function keptMemory(now: () => number) {
   const file = join(mkdtempSync(join(tmpdir(), "account-memory-")), "memory.json"), open = () => accountMemory(now, memoryFile(file));
   const box = { m: open() };
-  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a) };
+  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), news: (...a) => box.m.news(...a), refused: (...a) => box.m.refused(...a), models: (...a) => box.m.models(...a), worked: (...a) => box.m.worked(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a), fine: (...a) => box.m.fine(...a) };
   return { file, memory, restart: () => { box.m = open(); } };
 }
 
@@ -726,6 +742,78 @@ test("a wrong limit kept over a restart is dropped by both keepers' readings, wi
     expect([by, kept.memory.limits("home", [], ["claude"])]).toEqual([by, []]);
     expect([by, [...said, ...t.box.said].filter((l) => l.includes("claude on home has room: the limit kept")).length]).toEqual([by, 1]);
   }
+});
+
+test("a limit whose reset the error stated holds over a restart until that time; a reading or a heartbeat clears a guess only", async () => {
+  const HOUR = 3_600_000, until = NOW + 5 * HOUR, room = [{ id: "claude", at: NOW + HOUR, turn: true }];
+  const one = (first: Limit[], second: Limit[] = []) => {
+    const clock = { now: NOW }, kept = keptMemory(() => clock.now), back: string[] = [];
+    kept.memory.limits("home", first, ["claude"]);
+    kept.memory.limits("home", second, ["claude"]);
+    kept.restart();
+    clock.now = NOW + HOUR;
+    const read = () => kept.memory.limits("home", [], ["claude"], undefined, room, (id) => back.push(id)).map((l) => l.until);
+    const now = read();
+    clock.now = until;
+    return [now, back, read()];
+  };
+  const stated = { id: "claude", until, stated: true as const };
+  expect(one([stated])).toEqual([[until], [], []]);
+  expect(one([{ id: "claude", until }])).toEqual([[], ["claude"], []]);
+  // a guess beside it, before or after, longer or shorter: what was stated is left
+  for (const h of [1.5, 9]) {
+    const guess = { id: "claude", until: NOW + h * HOUR };
+    expect([h, one([stated], [guess])]).toEqual([h, [[until], [], []]]);
+    expect([h, one([guess], [stated])]).toEqual([h, [[until], [], []]]);
+  }
+});
+
+// the review of 12-24: a lead at 97 % went to an account that was really out, once per restart of the controller
+test("a lead at 97 %, the other account really out by its error: after a restart no reading that shows room moves it there", async () => {
+  for (const by of ["rotation", "watch"] as const) for (const [text, moves] of [["You've hit your weekly limit · resets Dec 23, 9am (UTC)", false], ["Claude AI usage limit reached|" + (NOW / 1000 + 86_400), false], [LIMIT_TEXT, true]] as const) {
+    const clock = { now: NOW }, kept = keptMemory(() => clock.now), lead = by === "watch" ? "codex-b" : "claude", other = by === "watch" ? "claude" : "codex-b";
+    const t = keepers({ lead: { provider: lead }, memory: kept.memory, to: ["claude"], usage: [used(lead, 97), used(other, 99)] });
+    const hit = agent("hit", { provider: other, status: "error", lastError: text, updatedAt: at(-1000), labels: {} });
+    t.h.agents.push(hit);
+    await t[by]();
+    expect([by, text, t.been]).toEqual([by, text, [lead]]);
+    // its error goes, the controller starts again, and a reading shows room: 45 minutes later, then an hour, then two
+    t.h.agents.pop();
+    t.h.port.usage = async () => [used(lead, 97), used(other, 10)];
+    for (const minutes of [45, 60, 120]) { kept.restart(); t.clock.now = clock.now = NOW + minutes * 60_000; await t[by](); await t[by](); }
+    expect([by, text, t.been]).toEqual([by, text, moves ? [lead, other] : [lead]]);
+    // the time it stated has come (for the watch a new Codex week has begun by then: it moves nobody)
+    if (by === "watch") continue;
+    t.h.port.usage = async () => [{ ...used(lead, 97), windows: [{ id: "w", usedPct: 97, resetsAt: "" }] }, used(other, 10)];
+    kept.restart(); t.clock.now = clock.now = NOW + 25 * 3_600_000;
+    await t[by]();
+    expect([by, text, t.been]).toEqual([by, text, [lead, other]]);
+  }
+});
+
+test("a refused login, and its end, outlive a restart; no reading and no time ends it, and that a week passed is said once", async () => {
+  const HOUR = 3_600_000, clock = { now: NOW }, kept = keptMemory(() => clock.now), heard: string[] = [];
+  const found: Limit = { id: "claude", until: NOW + 7 * 24 * HOUR, why: "login refused", refused: NOW, asked: NOW - 1000 };
+  const look = (l: Limit[], good: { id: string; at: number; turn?: boolean }[] = []) => {
+    const out = kept.memory.limits("home", l, ["claude"], (x) => heard.push("out " + x.why), good, (id, refused) => heard.push(id + " back " + refused), (id) => heard.push(id + " week")).map((x) => x.why);
+    kept.restart();
+    return [out, kept.memory.refused("home").map((r) => r.id)];
+  };
+  const out = [["login refused"], ["claude"]];
+  expect(look([found])).toEqual(out);
+  clock.now = NOW + HOUR;
+  expect(look([], [{ id: "claude", at: clock.now }])).toEqual(out);
+  expect(look([], [{ id: "claude", at: NOW - 1, turn: true }])).toEqual(out);
+  expect(look([found], [{ id: "claude", at: NOW + 1, turn: true }])).toEqual([[], []]);
+  // the agent that stands with that error, also when its last change moved on
+  expect(look([found])).toEqual([[], []]);
+  expect(look([{ ...found, refused: clock.now }])).toEqual([[], []]);
+  expect(heard).toEqual(["out login refused", "claude back true"]);
+  expect(look([{ ...found, refused: clock.now, asked: clock.now - 1000 }])).toEqual(out);
+  for (const days of [7, 1, 30]) { clock.now += days * 24 * HOUR; expect([days, ...look([])]).toEqual([days, ...out]); }
+  expect(heard.slice(2)).toEqual(["out login refused", "claude week"]);
+  expect(look([], [{ id: "claude", at: clock.now, turn: true }])).toEqual([[], []]);
+  expect(readFileSync(kept.file, "utf8")).not.toContain("refused\":[[");
 });
 
 test("a controller that stops inside a move's call may ask it again; the daemon's queue and provider decide", async () => {
@@ -941,6 +1029,18 @@ test("the watch remembers a limit it saw itself, also of an account the rotation
   t.box.now = NOW + 60_000;
   await t.w.look();
   expect(t.moves().map((m) => m.to.provider)).toEqual(["claude"]);
+});
+
+test("the watch reads a reset from the time of the error: a title set after it takes no account out for a day", async () => {
+  // stopped at 07:30, over at 08:00, and its title set at 08:55 (NOW is 09:00)
+  const text = "You've hit your weekly limit · resets 8am (UTC)", asked = at(-91 * 60_000), failed = at(-90 * 60_000);
+  for (const [error, to] of [[failed, "claude-longterm"], [at(-10 * 60_000), "claude"]] as const) {
+    const t = twoAccounts([used("claude-longterm", 0), used("claude", 50)], { config: CLAUDE_LEAD });
+    t.h.port.timeline = async (id) => (id === "other" ? [{ type: "user_message", at: asked }, { type: "assistant_message", at: error, error: true }] : []);
+    t.h.agents.splice(0, t.h.agents.length, agent("other", { provider: "claude-longterm", status: "error", lastError: text, lastUserMessageAt: asked, updatedAt: at(-5 * 60_000) }), agent("lead", CODEX_LEAD));
+    await t.w.look();
+    expect([error, t.moves().map((m) => m.to.provider)]).toEqual([error, [to]]);
+  }
 });
 
 test("a heartbeat chat, and an agent a limit stopped long ago, are left on Codex; one stopped within a day moves", async () => {

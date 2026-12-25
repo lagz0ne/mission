@@ -64,6 +64,7 @@ export function fakeLink(
       | "host"
       | "watchHost"
       | "hosts"
+      | "besideId"
       | "file"
     >
   > = {},

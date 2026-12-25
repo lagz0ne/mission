@@ -8,7 +8,6 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { ChatActions, ChatBody } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
-import { homes } from "@/paseo/homes";
 import { TopBar } from "@/shell/top-bar";
 
 import { PinDock } from "./pin-bar";
@@ -29,10 +28,9 @@ const reporters = resource({
   depends: {
     agents: agents.controller,
     reach: bridge.live.reach,
-    homes: homes.controller,
     spaces: bridge.live.workspaces.where({}),
   },
-  factory: ({ agents, reach, homes, spaces }) => ({
+  factory: ({ agents, reach, spaces }) => ({
     pick: (project: string): Picked => {
       if (reach.get() !== "on") return "offline";
       const rows = agents
@@ -51,7 +49,6 @@ const reporters = resource({
       if (spaces.get().some((space) => space.id === one.workspaceId && space.archiving)) {
         return "unverified";
       }
-      if (Object.hasOwn(homes.get(), one.id)) return "unverified";
       if (one.reporter === "pending") return "pending";
       return one.reporter === "verified" ? one : "unverified";
     },
@@ -66,7 +63,6 @@ const current = resource({
   depends: {
     agents,
     reach: bridge.live.reach,
-    homes,
     reporters,
     spaces: bridge.live.workspaces.where({}),
   },
@@ -101,7 +97,6 @@ export const projectChatState = resource({
   depends: {
     agents,
     reach: bridge.live.reach,
-    homes,
     faults: bridge.live.faults,
     chatStates,
     spaces: bridge.live.workspaces.where({}),
@@ -193,6 +188,7 @@ export function ProjectChat({ project, menu }: { project: string; menu: React.Re
         <ChatBody
           key={picked.id}
           agent={picked.id}
+          server=""
           dock={(work) => (
             <PinDock work={work} project={project} slug="reporter" lead={picked.id} />
           )}

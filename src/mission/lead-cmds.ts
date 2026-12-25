@@ -1,6 +1,7 @@
 import { cameHome, farLines, HERE } from "../../shared/far-lead.ts";
 import { homeLaunch, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
+import { crewBook } from "../../shared/crew.ts";
 import { noMail } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
@@ -11,7 +12,7 @@ import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, wsFind } from "./agents.ts";
 import { activeClaims, holdClaims } from "./claims.ts";
-import { heartbeatOuts, LIMIT, pickAccount, turnLimits } from "./accounts.ts";
+import { heartbeatOuts, LIMIT, MODEL_LIMIT, modelOuts, pickAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
 import { callerMission, actor, agentIndex, agentRecords, checkoutOf, hostNote, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, ids, paseo } from "./deps.ts";
@@ -240,7 +241,7 @@ export const leadSession = operation({
 /** Starts a lead as the human and prints its id. */
 export const spawnLead = operation({
   label: "lead.spawn",
-  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount, turnLimits, heartbeatOuts, first, noteHome },
+  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, pickAccount, turnLimits, heartbeatOuts, modelOuts, first, noteHome },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean; placed?: (at: Placed) => void }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     const w = await d.ws.run({ input: m });
@@ -268,7 +269,7 @@ export const spawnLead = operation({
     // and the accounts the controller's heartbeats found out on that daemon: "home", a host by its serverId; another
     // daemon of this machine is not checked ("" gives none), nor one whose owner cannot be read
     const probed = c.rotation && P.workspaceHost ? await P.workspaceHost(w).catch(() => "") : "home";
-    const limits = c.rotation ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } })] : [];
+    const limits = c.rotation ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } }), ...d.modelOuts.run({ input: { host: probed, now } })] : [];
     const usage = c.rotation && h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
     // a strategy that asks for the same harness reads what each profile is built on
     const bases = c.rotationStrategy?.fallback && c.rotation ? await T.providerBases?.().catch(() => undefined) : undefined;
@@ -489,7 +490,7 @@ type HostLaunch = { m: Mission; name: string; placed?: (at: Placed) => void; fre
  *  daemon there made one. */
 export const hostStart = operation({
   label: "lead.hostStart",
-  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, pickAccount, turnLimits, heartbeatOuts },
+  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, pickAccount, turnLimits, heartbeatOuts, modelOuts },
   run: async (d, { input, clock }: Operation.Ctx<HostLaunch & { attempt?: () => void; moved?: { from: string; branch: string; sha: string } }>): Promise<number> => {
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`;
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
@@ -593,7 +594,7 @@ export const hostStart = operation({
         if (miss.length > 0) h.err(`mission: could not read ${miss.join(", ")} on host ${name}${!T || miss.includes("its accounts") ? `: the lead starts on ${c.lead}` : ": the account is picked without it"}\n`);
         if (T && have?.length) {
           // and the accounts the controller's heartbeats found out there (by its serverId)
-          const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } })];
+          const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } }), ...d.modelOuts.run({ input: { host: plan.serverId, now } })];
           const usage = h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
           const bases = c.rotationStrategy?.fallback ? await T.providerBases?.().catch(() => undefined) : undefined;
           const account = d.pickAccount.run({ input: { lead: c.lead, usage, now, limits, have, bases } });
@@ -804,7 +805,7 @@ export const cmdMigrate = operation({
         const pending = x !== null && (x.status === "running" || x.status === "initializing" || x.busy === true);
         if (x && !pending && x.lastUserMessageAt && x.updatedAt && Date.parse(x.updatedAt) > Date.parse(x.lastUserMessageAt)) {
           // a user message 10 min or more after the agent was made: not its first prompt (a send, a schedule)
-          const keep = LIMIT.test(x.lastError ?? "") || Date.parse(x.lastUserMessageAt) - (Date.parse(x.createdAt) || 0) > 600_000;
+          const keep = LIMIT.test(x.lastError ?? "") || MODEL_LIMIT.test(x.lastError ?? "") || Date.parse(x.lastUserMessageAt) - (Date.parse(x.createdAt) || 0) > 600_000;
           if (x.status !== "idle") return { ok: false, why: `its status is ${x.status}${x.lastError ? `: ${x.lastError}` : ""}`, keep };
           return x.lastError ? { ok: false, why: x.lastError, keep } : { ok: true, why: "", keep: false };
         }
@@ -1461,7 +1462,7 @@ export const cmdRetire = operation({
     const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open();
     // a first doer that is still asked for ends with its lead: no launch of it runs beside this, and its record is written
     // only under the lock; a lead launch that nobody can speak for is settled there too
-    const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), mine = asked.there() || launch.pending() ? await d.lock.run({ input: m }) : null;
+    const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), crew = crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }), mine = asked.there() || launch.pending() || crew.there() ? await d.lock.run({ input: m }) : null;
     try {
     // before the leads are read, and before an archive makes one invisible: a late registration may be in that list
     const at = await launch.settle(P);
@@ -1516,6 +1517,7 @@ export const cmdRetire = operation({
       h.say(t.table(TABLES.ARCHIVE, { agentId: x.id, status: "archived", archivedAt: at }));
       went.push(x.id);
     }
+    crew.end();
     if (mine !== null) asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
     // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
     const termsEnded = await d.endOwned.run({ input: { P, owner: `${m.p}/${m.s}` } });

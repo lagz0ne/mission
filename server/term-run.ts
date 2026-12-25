@@ -28,9 +28,10 @@ export const TERM_WRAP = [
   '  if [ "$got" = "$sum" ]; then sh -c "$s1" mission-term "$@" < "$d/i" > "$d/o" 2>&1; rc=$?',
   '  else echo "the input came in damaged" > "$d/o"; rc=91; fi',
   'else echo "the input is not base64 here" > "$d/o"; rc=92; fi',
-  'while IFS= read -r l || [ -n "$l" ]; do printf \'%s %s\\n\' "$m" "$l"; done < "$d/o"',
+  'n=0; while IFS= read -r l || [ -n "$l" ]; do n=$((n+1)); printf \'%s %s\\n\' "$m" "$l"; done < "$d/o"',
   'rm -rf "$d"',
-  "printf '%s-exit %s\\n' \"$m\" \"$rc\"",
+  // with the count of its lines: one that the terminal lost would read as an answer that never had it
+  "printf '%s-exit %s %s\\n' \"$m\" \"$rc\" \"$n\"",
   'sleep 30',
 ].join("\n");
 
@@ -48,7 +49,7 @@ export function termRunOn(rc: any, o: { cwd: string; workspaceId: string; name?:
     if (!made?.terminal) throw new Error("the host made no terminal: " + String(made?.error ?? "no reason"));
     const id = made.terminal.id;
     const words = new TextDecoder(), out: string[] = [];
-    let text = "", sent = false, code: number | null = null, seen = "";
+    let text = "", sent = false, code: number | null = null, seen = "", came = 0;
     let finish: (why: string) => void = () => {};
     const done = new Promise<string>((r) => { finish = r; });
     const send = async (): Promise<void> => {
@@ -62,8 +63,16 @@ export function termRunOn(rc: any, o: { cwd: string; workspaceId: string; name?:
       const l = raw.trim();
       if (l === `${mark}-ready` && !sent) { sent = true; send().catch((e) => finish("the input did not go: " + (e instanceof Error ? e.message : String(e)))); return; }
       // the script's own line as it printed it (only the pty's trailing blanks go)
-      if (l.startsWith(`${mark} `)) out.push(raw.trimStart().slice(mark.length + 1).trimEnd());
-      else if (l.startsWith(`${mark}-exit `)) { code = Number(l.slice(mark.length + 6)); finish("exit"); }
+      if (l.startsWith(`${mark} `)) { came++; out.push(raw.trimStart().slice(mark.length + 1).trimEnd()); }
+      // an empty line, which is dropped but counts
+      else if (l === mark) came++;
+      else if (l.startsWith(`${mark}-exit `)) {
+        const [rc0 = "", lines] = l.slice(mark.length + 6).split(" ");
+        // the script did not come to its run (90, 93): it has no output
+        if (lines === undefined && rc0 !== "90" && rc0 !== "93") finish("its end has no count of its lines");
+        else if (lines !== undefined && Number(lines) !== came) finish(`${came} of the ${lines} lines of its output came`);
+        else { code = Number(rc0); finish("exit"); }
+      }
     };
     const owned = rc.observeTerminal(id, (e: any) => {
       const bytes = e.type === "output" ? e.data : e.replay?.type === "data" ? e.replay.data : null;

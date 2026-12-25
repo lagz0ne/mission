@@ -163,10 +163,15 @@ export const startFromMenu = operation({
 /** Stops a lead's running turn from its mission's held menu (the composer's stop); a stop that failed keeps why. */
 export const stopFromMenu = operation({
   label: "board.stopFromMenu",
-  input: z.object({ mission: z.string(), agent: z.string().check(z.minLength(1)) }),
+  input: z.object({
+    mission: z.string(),
+    agent: z.string().check(z.minLength(1)),
+    /** the server its lead is on, "" for this daemon */
+    server: z.string(),
+  }),
   depends: { halt: stop, failed: adminFailed.controller },
   run: async ({ halt, failed }, { input }) => {
-    const said = await halt.run({ input: { agent: input.agent } });
+    const said = await halt.run({ input: { agent: input.agent, server: input.server } });
     if (said.kind === "failed") failed.set(`${input.mission}: Not stopped: ${said.error}`);
 
     return { kind: "asked", said } as const;

@@ -199,12 +199,13 @@ export function Permits({ agent }: { agent: string }) {
   // a far lead or doer: its live row, as the server watches its host (src/paseo/far.ts)
   const farLead = useData(bridge.live.farLeads.of({ id: agent }));
   const farDoer = useData(bridge.live.farDoers.of({ id: agent }));
-  const far = (farLead ?? farDoer)?.agent.asks;
+  const far = [farLead, farDoer].find((one) => one && one.server === home)?.agent.asks;
   // another agent on another host: as that host's watch keeps it (src/paseo/hosts.ts)
   const there = useData(hostViews, (views) =>
     home === undefined ? undefined : views[home]?.agents.find((one) => one.id === agent)?.asks,
   );
-  const asks = here ?? far ?? there;
+  // the agent of its server: another server can have one of the same id
+  const asks = home === undefined ? here : (far ?? there);
 
   return (
     <>
@@ -232,8 +233,9 @@ function TermWait({ agent }: { agent: string }) {
   // a far lead or doer (on a linked host): its terminal is on that host, and only that host can say it is gone
   const farLead = useData(bridge.live.farLeads.of({ id: agent }));
   const farDoer = useData(bridge.live.farDoers.of({ id: agent }));
-  const far = farLead ?? farDoer;
-  if (here) return <TermWaitAt term={here} />;
+  const home = useData(homes)[agent];
+  const far = [farLead, farDoer].find((one) => one && one.server === home);
+  if (home === undefined) return here ? <TermWaitAt term={here} /> : null;
 
   const there = far?.agent.terminal;
   // a far lead's workspace is not this daemon's: its folder is the lead's own

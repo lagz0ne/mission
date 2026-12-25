@@ -48,6 +48,8 @@ export type Outgoing = {
   profile?: z.infer<typeof selection>;
   /** the server of its agent when it was written: it goes there or not at all */
   server?: string;
+  /** a reload brought it back: its chat shows it, whatever server it was for */
+  restored?: boolean;
   /** when the daemon took it, by the tab's clock; 0: not yet */
   took: number;
   /** the words and pictures, behind a reader, so an inspection of the cell does not print them */
@@ -208,6 +210,7 @@ export const protectSends = resource({
           ...item,
           stand: uncertain ? "unclear" : "unsent",
           landed: false,
+          restored: true,
           took: 0,
           error: said,
           reason: "",

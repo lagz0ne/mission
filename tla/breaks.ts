@@ -12,6 +12,7 @@ export interface Break {
 }
 
 const PAIR = "shared/doer-slots.ts";
+const CREW = "shared/crew.ts";
 const LEDGER = "src/mission/ledger.ts";
 const PLUGIN_LEDGER = "server/core/ledger.ts";
 const MAIL = "src/mission/mail.ts";
@@ -34,6 +35,10 @@ export const breaks: readonly Break[] = [
   { model: "doer-cap-parity", rule: "coresAgree", file: "src/mission/doer-cap.ts", old: "=> doerCapSays(input),", next: "=> doerCapSays({ ...input, page: '' })," },
   { model: "claims", rule: "heldAsClaimed", file: "src/mission/claims.ts", old: "else if (ended.delete(leg)) held.delete(leg);", next: "else ended.delete(leg);" },
   { model: "claims", rule: "coresAgree", file: "server/core/claims-read.ts", old: "else if (ended.delete(leg)) held.delete(leg);", next: "else ended.delete(leg);" },
+  { model: "crew", rule: "neverMoreThanPlaces", file: CREW, old: "(all.length >= most || openPlace(all)", next: "(openPlace(all)" },
+  { model: "crew", rule: "eachHasItsPlace", file: CREW, old: "book.save(has.map((a) => {", next: "book.save(has.slice(1).map((a) => {" },
+  { model: "crew", rule: "noneOnItsWayForgotten", file: CREW, old: 'word === "none" ? "again" : "open";', next: 'word === "none" ? "again" : "free";' },
+  { model: "crew", rule: "noPlaceNoWrite", file: CREW, old: 'typeof all === "string" || placeOf(all, agentId)', next: 'typeof all === "string" || all.length === 0 || placeOf(all, agentId)' },
   { model: "road", rule: "eachLegOnce", file: LEDGER, old: "cur.filter((c) => !top(c) && c.under === p.leg)", next: "cur.filter((c) => c.under === p.leg)" },
   { model: "road", rule: "childFollowsParent", file: LEDGER, old: "if (cur.every(top)) return cur;", next: "return cur;" },
   { model: "road", rule: "childFollowsParent", file: LEDGER, old: 'under = ul && ul.under !== "" ? t.S(ul.under) : null;', next: "under = ul ? null : null;" },

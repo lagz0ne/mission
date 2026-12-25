@@ -148,6 +148,8 @@ export interface PaseoPort {
   /** what the daemon says of the agent creation with this key; null: it knows none (yet), or surely keeps none (an
    *  older Paseo). It throws when it cannot be read. workspace: where it was sent: a port of several daemons asks the one that holds it */
   creation?(key: string, workspace?: string): Promise<Creation | null>;
+  /** whether this daemon makes an agent only once for a key, under an id the caller chose (RunRequest birth) */
+  startsOnce?(): Promise<boolean>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */
@@ -170,7 +172,9 @@ export interface PaseoPort {
 /** One account's usage: "available", or why not (error: its words); each window, how full (null: not said), and when it
  *  resets ("": not said). */
 /** One item of an agent's timeline: its kind (assistant_message, tool_call, compaction, ...) and when it came. */
-export interface PortTimelineItem { type: string; at: string }
+export interface PortTimelineItem { type: string; at: string;
+  /** the daemon's own word on a turn that failed ("[System Error] …"), which it keeps as a message of the model */
+  error?: true }
 export interface PortUsage { id: string; status: string; error: string; windows: { id: string; usedPct: number | null; resetsAt: string }[] }
 
 /** A call to Paseo that failed. The message is what the paseo CLI prints after "Error: ". */
@@ -194,6 +198,7 @@ export function remember(p: PaseoPort): PaseoPort {
     ...(p.localAgent ? { localAgent: p.localAgent.bind(p) } : {}),
     ...(p.workspacePort ? { workspacePort: p.workspacePort.bind(p) } : {}),
     ...(p.serverId ? { serverId: p.serverId.bind(p) } : {}),
+    ...(p.startsOnce ? { startsOnce: p.startsOnce.bind(p) } : {}),
     // no change, but the lists are read again after it: what it says may be newer than they are
     ...(p.creation ? { creation: change(p.creation.bind(p)) } : {}),
     ...(p.agentProviderBases ? { agentProviderBases: p.agentProviderBases.bind(p) } : {}),

@@ -6,11 +6,12 @@ import { pongRounds } from "@/shell/wake";
 
 import { bridge } from "./bridge";
 import { agents } from "./chat";
+import { chatPlace } from "./chat-place";
 import { firstItems, humanMessageId } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { sentFile } from "./file-contract";
 import { finds } from "./find";
-import { agentCall, homes } from "./homes";
+import { agentCall, chatHost, homes } from "./homes";
 import { leadOf as leadPick } from "./lead-of";
 import { outbox } from "./outbox";
 import { peerCalls } from "./peer";
@@ -90,7 +91,8 @@ const gcTime = 5 * 60_000;
  * sub-agents go through their cells' delete, so their readers see it. A follow of the chat that starts first keeps
  * them; one that starts after loads as a first visit does. A chat only warmed (a link pointed at) is forgotten the same
  * way, from the warm. The images the human put on the next message are a draft: they stay; an empty list goes.
- * Without it, each chat visited stays for the tab's life.
+ * Without it, each chat visited stays for the tab's life. A chat whose id goes to another server now (`homes`) is
+ * forgotten at once: what it kept is of the agent there before.
  */
 export const forget = resource({
   label: "paseo.chat.forget",
@@ -103,8 +105,9 @@ export const forget = resource({
     subagents: subagents.controller,
     views: subagentViews.controller,
     pictures: pictures.controller,
+    homes: homes.controller,
   },
-  factory: (cells, { clock, closing, log }) => {
+  factory: ({ homes, ...cells }, { clock, closing, log, defer }) => {
     const waits = new Map<string, AbortController>();
     const followed = new Set<string>();
 
@@ -189,6 +192,17 @@ export const forget = resource({
         cells.finds.delete({ agent });
       },
     };
+
+    let before = homes.get();
+    defer(
+      homes.watch(() => {
+        const [was, now] = [new Map(Object.entries(before)), new Map(Object.entries(homes.get()))];
+        before = homes.get();
+        for (const agent of new Set([...was.keys(), ...now.keys()])) {
+          if (was.get(agent) !== now.get(agent)) self.drop(agent);
+        }
+      }),
+    );
     return self;
   },
 });
@@ -201,7 +215,7 @@ export const forget = resource({
 const following = resource({
   label: "paseo.chat.following",
   config: { agent: agentId.required },
-  depends: {
+  depends: (c) => ({
     timeline: bridge.api["agent.timeline"],
     stream: bridge.api["agent.follow"],
     rounds: linkRounds.controller,
@@ -210,12 +224,13 @@ const following = resource({
     seed,
     lines: lines.controller,
     feeds: feeds.controller,
-    homes: homes.controller,
+    // its server: another one is another agent, which this follows anew
+    home: chatHost({ agent: c.agent }),
     forget,
     outbox: outbox.controller,
-  },
+  }),
   factory: (
-    { timeline, stream, rounds, pongs, screen, seed, lines, feeds, homes, forget, outbox },
+    { timeline, stream, rounds, pongs, screen, seed, lines, feeds, home, forget, outbox },
     { config, defer },
   ) => {
     const agent = config.agent;
@@ -223,8 +238,8 @@ const following = resource({
     forget.keep(agent);
     defer(() => forget.leave(agent));
     // an agent on another host: each read and the stream go to it, routed through the daemon
-    const home = homes.get()[agent];
-    const where = home === undefined ? {} : { server: home };
+    const server = home.get();
+    const where = server === "" ? {} : { server };
     // what the chat kept from its last follow, if its gc time has not passed: the first read replaces it
     const shown: Line[] = [...lines.get()]
       .filter((line) => line.agent === agent)
@@ -786,11 +801,13 @@ const handOver = 5_000;
 export const leadOf = operation({
   label: "paseo.chat.leadOf",
   input: z.object({ project: z.string(), slug: z.string() }),
-  depends: { agents, far: bridge.live.farLeads.where({}), homes, pick: leadPick },
-  run: ({ agents, far, homes, pick }, { input: { project, slug } }) => {
+  depends: { agents, far: bridge.live.farLeads.where({}), homes, pick: leadPick, place: chatPlace },
+  run: ({ agents, far, homes, pick, place }, { input: { project, slug } }) => {
     const found = pick.of({ project, slug, agents, far: far.get(), reach: "on" });
     const one = found.kind === "one" ? found.lead : undefined;
-    return one && (one.server === "" || homes[one.agent.id] === one.server) ? one.agent.id : "";
+    if (!one) return "";
+    const { id } = one.agent;
+    return (homes[id] ?? "") === place({ agent: id, server: one.server }) ? id : "";
   },
 });
 
@@ -1663,7 +1680,9 @@ export const say = operation({
         ),
       )
       .at(0);
-    const agent = agents.find((one) => one.id === input.agent);
+    // an agent here: a linked host's agent of the same id is another one, which no plugin of this tab knows
+    const { server } = turnOf.run({ input: { agent: input.agent } });
+    const agent = server ? undefined : agents.find((one) => one.id === input.agent);
 
     if (command && agent) {
       const workspace = {
@@ -1752,8 +1771,12 @@ export const say = operation({
 /** Stops the agent's turn, as Paseo's stop button does. */
 export const stop = operation({
   label: "paseo.chat.stop",
-  input: z.object({ agent: z.string().check(z.minLength(1)) }),
+  input: z.object({
+    agent: z.string().check(z.minLength(1)),
+    /** its server, "" for this daemon, when it is asked from outside its chat (agentCall) */
+    server: z.optional(z.string()),
+  }),
   depends: { call: agentCall },
-  run: ({ call }, { input }) =>
-    call.run({ input: { agent: input.agent, method: "cancelAgent", args: [input.agent] } }),
+  run: ({ call }, { input: { agent, server } }) =>
+    call.run({ input: { agent, server, method: "cancelAgent", args: [agent] } }),
 });
