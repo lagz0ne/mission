@@ -83,6 +83,28 @@ test("status: DOER after the lead's status, and CTX of each (lead/doer); the sam
   expect(a.out).toMatch(/^proj +solo +lead003 +idle +- +1 +10k\/- /m);
 });
 
+test("status and road: the lines of a mission's agents from its two files, the same in both cores; other missions stay as they were", async () => {
+  const at = new Date(NOW - 60_000).toISOString(), dir = join(root, "ledgers", "proj");
+  const before = { status: await core(["status"]), road: await core(["road", "proj/one"]) };
+  const place = (agentId: string, serverId: string, branch: string) => ({ request: "r-" + agentId, agentId, state: "live", serverId, workspaceId: "w", dir: "", branch, reason: "", how: "start", by: "lead001-aaaa", at });
+  const files = [[".one.crew", { version: 1, mission: "proj/one", places: [place("doer001-bbbb", "", ""), place("doer009-kkkk", "srv", "m-d2")] }],
+    [".one.strays", { version: 1, mission: "proj/one", at, hosts: { srv: "hosta" }, lost: [], doers: [{ id: "doer001-bbbb", host: "", state: "running" }, { id: "doer009-kkkk", host: "srv", state: "idle" }],
+      strays: [{ id: "stray01-llll", host: "srv", state: "running", title: "builder tests", by: "doer009-kkkk", told: true }], chats: [], note: null }]] as const;
+  for (const [f, x] of files) writeFileSync(join(dir, f), JSON.stringify(x));
+  try {
+    const lines = ["doers 2 of 5: doer001 running, home · doer009 idle, hosta on m-d2", 'not registered: stray01 running, hosta, "builder tests", made by doer009',
+      'adopt it: mission doer adopt proj/one "<why>" --id stray01 · or end it: mission doer close proj/one "<why>" --id stray01'];
+    const s = await core(["status"]), r = await core(["road", "proj/one"]);
+    expect([await app(["status"]), await app(["road", "proj/one"])]).toEqual([s, r]);
+    const rows = before.status.out.split("\n"), row = rows.findIndex((l) => l.startsWith("proj    one"));
+    expect(s.out.split("\n")).toEqual([...rows.slice(0, row + 1), ...lines.map((l) => "        " + l), ...rows.slice(row + 1)]);
+    const road = before.road.out.split("\n");
+    expect(r.out.split("\n")).toEqual([...road.slice(0, 2), ...lines, ...road.slice(2)]);
+    expect((await core(["road", "proj/two"])).out).not.toContain("doers");
+  } finally { for (const [f] of files) rmSync(join(dir, f)); }
+  expect([await core(["status"]), await core(["road", "proj/one"]), await app(["status"])]).toEqual([before.status, before.road, before.status]);
+});
+
 test("board: DOER after LEAD, CTX lead/doer, a ! on each one near its window; the same in both cores", async () => {
   const a = await core(["board", "proj"]), b = await app(["board", "proj"]);
   expect(b).toEqual(a);

@@ -50,7 +50,7 @@ function world(o: { ownTree?: boolean } = {}) {
   const w = {
     dir, clone, wt, agents, spaces, calls: [] as string[], once: true,
     /** what the link does: runs of a terminal until it breaks; a call of the daemon that breaks before or after it did its work */
-    termLeft: Infinity, cut: {} as { tree?: "before" | "after"; run?: "before" | "after" | "afterOnly" | "afterList" | "over" | "never" | "refused"; read?: boolean; list?: boolean; git?: RegExp },
+    termLeft: Infinity, away: false, cut: {} as { tree?: "before" | "after"; run?: "before" | "after" | "afterOnly" | "afterList" | "over" | "never" | "refused"; read?: boolean; list?: boolean; git?: RegExp },
     /** called once: after the list of agents was read; before the daemon makes the next agent (what comes between two answers) */
     then: undefined as (() => void) | undefined, hold: undefined as (() => Promise<unknown>) | undefined, noLock: false,
     creations: new Map<string, Creation & { agent?: PortAgent }>(),
@@ -105,7 +105,7 @@ function world(o: { ownTree?: boolean } = {}) {
     },
   } as PaseoPort;
   port.workspacePort = async () => port;
-  const home: PaseoPort = { ...port, agents: async () => [], workspaces: async () => [], host: async (sid: string) => { if (sid !== "far") throw new Error("no host " + sid); return port; } };
+  const home: PaseoPort = { ...port, agents: async () => [], workspaces: async () => [], host: async (sid: string) => { if (sid !== "far" || w.away) throw new Error("no host " + sid); return port; } };
   const termOn: Host["termOn"] = async () => ({
     run: async (script, args) => {
       if (w.termLeft-- <= 0) throw new Error("the terminal went away");
@@ -514,4 +514,45 @@ test("five places are taken: a doer of an older command gets none, and one with 
   m.agents.push({ ...m.doers()[0]!, id: "1a7e0000-0000-4000-8000-000000000009" });
   await m.start(2);
   expect(m.places().some((p) => p.agentId.startsWith("1a7e"))).toBe(false);
+});
+
+test("an agent that the lead there started by itself: adopted it is a doer by its lead's token, in the place after the first; one is closed there", async () => {
+  const w = world(), KID = "5c1d0001-far", MATE = "5c1d0002-far", strays = join(w.dir, "ledgers", "proj", ".one.strays");
+  const kid = (id: string, dir: string): PortAgent => ({ ...w.agents[0]!, id, labels: { "paseo.parent-agent-id": LEAD }, metadata: {}, workspaceId: "ws-" + id, cwd: dir, createdAt: "2026-12-01T00:00:00.000Z" });
+  mkdirSync(join(w.dir, "far", "kid"));
+  w.agents.push({ ...kid(KID, join(w.dir, "far", "kid")), labels: { "paseo.parent-agent-id": MATE } }, kid(MATE, w.wt));
+  const adopt = (id: string, ...more: string[]) => w.app(["doer", "adopt", KEY, "it tests the port", "--id", id, ...more]);
+  well(await w.start(1));
+  const first = w.places()[0]!.agentId;
+  // the folders are compared on that host
+  expect((await adopt("5c1d0002", "--second", "tests")).err).toContain("5c1d000 works in the same folder as doer " + first.slice(0, 7));
+  w.termLeft = 0;
+  expect((await adopt("5c1d0001", "--second", "tests")).err).toContain("host far did not answer");
+  expect(w.places()).toHaveLength(1);
+  w.mend();
+  well(await w.app(["leg", KEY, "road", "now", "the work"]));
+  expect((await w.app(["note", KEY, "road", "hello"], KID)).code).toBe(1);
+  const r = well(await adopt("5c1d0001", "--second", "tests"));
+  expect(r.out).toContain("; second: " + KID + " (");
+  expect(w.places().map((p) => [p.agentId, p.how, p.state, p.serverId])).toEqual([[first, "start", "live", "far"], [KID, "adopt", "live", "far"]]);
+  expect(w.agents.find((a) => a.id === KID)).toMatchObject({ labels: { project: "proj", mission: "one", role: "doer", "paseo.parent-agent-id": LEAD }, metadata: { mission: { key: KEY, role: "doer", place: true, workspace: "ws-" + KID } }, cwd: join(w.dir, "far", "kid") });
+  well(await w.app(["note", KEY, "road", "hello"], KID));
+  // the next start goes on after it
+  expect((await w.start(2)).err).toContain("has two doers: start a third");
+  well(await w.start(3));
+  expect(w.places()).toHaveLength(3);
+  // the controller saw the other one there; the list of home does not have it
+  writeFileSync(strays, JSON.stringify({ version: 1, mission: KEY, at: new Date().toISOString(), hosts: { far: "far" }, lost: [], doers: [], strays: [{ id: MATE, host: "far", state: "idle", title: "", by: LEAD, told: true }], chats: [], note: null }) + "\n");
+  const shut = () => w.app(["doer", "close", KEY, "not needed", "--id", MATE]);
+  for (const cut of [() => { w.cut.list = true; }, () => { w.away = true; }]) {
+    cut();
+    expect(well(await shut()).out).toContain("its host far does not answer. The controller closes it when that host is back");
+    expect(w.agents.find((a) => a.id === MATE)?.status).toBe("idle");
+    w.mend();
+    w.away = false;
+  }
+  expect(well(await shut()).out).toContain("agent " + MATE + " of " + KEY + " closed: its turn ended, archived");
+  expect(w.agents.find((a) => a.id === MATE)).toMatchObject({ status: "archived", labels: { role: "retired" } });
+  expect(JSON.parse(readFileSync(strays, "utf8")).strays).toEqual([]);
+  expect(w.lines().filter((l) => l.startsWith("decided: agent " + MATE + " close: "))).toHaveLength(1);
 });

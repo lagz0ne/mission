@@ -1,6 +1,6 @@
 import { flock } from "./core/lock.ts";
 // Home-issued doer capabilities. This store is never consulted by lead discovery or by a proxy.
-import { validBinding, exactRoster, MAX_DOERS, ordered, uniqueDoers } from "../shared/doer-slots.ts";
+import { validBinding, doerSince, exactRoster, MAX_DOERS, ordered, uniqueDoers } from "../shared/doer-slots.ts";
 import type { Config } from "./core/config.ts";
 import { leadOf } from "./core/who.ts";
 import { worktreeOf } from "./core/ctx.ts";
@@ -78,13 +78,13 @@ export function doerAccess(cfg: Config, snapshot: (hosts: string[]) => Promise<E
             requireFact((active(a) || resting) && a.workspaceId && Number.isFinite(Date.parse(a.createdAt))
               && tag?.key === mission && tag.role === "doer" && tag.workspace === a.workspaceId);
           }
-          const slots = ordered(live.map(a => ({ id: a.id, created: a.createdAt })));
+          const slots = ordered(live.map(a => ({ id: a.id, created: doerSince(a) })));
           guard = () => {
             const current = grants.find(secret);
             requireFact(current.agentId === agentId && current.serverId === serverId && current.mission === mission
               && !farLeadIdOf(cfg.ledgerDir)(mission));
             for (const b of grants.assignments(mission)) {
-              requireFact(live.some(a => a.id === b.agentId && a.host === b.serverId && Date.parse(a.createdAt) === Date.parse(b.at)));
+              requireFact(live.some(a => a.id === b.agentId && a.host === b.serverId && Date.parse(doerSince(a)) === Date.parse(b.at)));
             }
             const hd = worktreeOf({ cfg }, { p,s }).dir || cfg.projects[p];
             requireFact(hd && exactRoster(slots, pageText({ hd,s })));

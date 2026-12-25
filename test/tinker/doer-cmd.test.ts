@@ -70,8 +70,8 @@ const fake = (): PaseoPort => ({
     return id;
   },
   send: async () => ({}),
-  updateAgent: async (id, ch) => { log.push(`update ${id} ${JSON.stringify(ch)}`); },
-  setAgentMetadata: async (id, md) => { log.push(`tag ${id} ${JSON.stringify(md)}`); for (const a of agents) if (a.id === id) a.metadata = md; },
+  updateAgent: async (id, ch) => { if (failOn.delete("labels")) throw new Error("the daemon is busy"); log.push(`update ${id} ${JSON.stringify(ch)}`); for (const a of agents) if (a.id === id) a.labels = { ...a.labels, ...ch.labels }; },
+  setAgentMetadata: async (id, md) => { if (failOn.delete("tag")) throw new Error("the daemon is away"); log.push(`tag ${id} ${JSON.stringify(md)}`); for (const a of agents) if (a.id === id) a.metadata = md; },
   archiveAgent: async (id) => { log.push(`archive ${id}`); const a = agents.find((x) => x.id === id); if (a) a.status = "archived"; return "2026-12-22T01:00:00Z"; },
   ...(canCancel ? { cancelAgent: async (id: string) => { log.push(`cancel ${id}`); } } : {}),
   ...(atHost ? { workspaceHost: atHost } : {}),
@@ -118,7 +118,8 @@ const back = (s: string): string => s.replaceAll("proj/two", "proj/one").replace
 /** One step in both cores: the same code, output, and changes to Paseo. */
 const both = async (who: string, argv: string[], extra: { tty?: boolean; remote?: boolean; far?: boolean } = {}): Promise<{ code: number; out: string; err: string; calls: string[] }> => {
   const at = log.length, a = await app(argv, who, extra), calls = log.slice(at), at2 = log.length, b = await core(argv.map(twin), twin(who), extra), calls2 = log.slice(at2);
-  expect({ argv, ...a, calls }).toEqual({ argv, code: b.code, out: back(b.out), err: back(b.err), calls: calls2.map(back) });
+  const timed = (c: string): string => c.replace(/"since":"[^"]+"/, '"since":""');
+  expect({ argv, ...a, calls: calls.map(timed) }).toEqual({ argv, code: b.code, out: back(b.out), err: back(b.err), calls: calls2.map(back).map(timed) });
   return { ...a, calls };
 };
 const said = async (who: string, argv: string[], line: string, extra: { tty?: boolean; remote?: boolean; far?: boolean } = {}): Promise<void> => {
@@ -154,7 +155,7 @@ beforeAll(() => {
 test("only its lead, through its mission tool; the words of the command first", async () => {
   expect(await app(["doer", "start", "proj/one", "brief"], "one-lead", { tool: false })).toEqual({ code: 1, out: "", err: "mission: an agent's shell cannot start a doer of proj/one: use the mission tool mission_doer.\n" });
   await said("one-help", ["doer", "start", "proj/one", "brief"], "only its lead may start a doer of proj/one; agent one-hel is not the lead or a doer of proj/one: read only. Ask its lead: mission send proj/one \"...\"");
-  const use = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\" | --third \"<why>\" | --fourth \"<why>\" | --fifth \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | mission doer status <project>/<slug> --json | mission doer retry <project>/<slug> --request <requestId> --revision <revision> --json | mission doer cancel <project>/<slug> --request <requestId> --revision <revision> --json | mission doer release <project>/<slug> --request <requestId> --revision <revision> --accept-late-risk --json | mission doer capabilities --json";
+  const use = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] [--second \"<why>\" | --third \"<why>\" | --fourth \"<why>\" | --fifth \"<why>\"] [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | mission doer adopt <project>/<slug> \"<why>\" --id <id> [--second \"<why>\" | --third \"<why>\" | --fourth \"<why>\" | --fifth \"<why>\"] | mission doer close <project>/<slug> \"<why>\" --id <id> | mission doer status <project>/<slug> --json | mission doer retry <project>/<slug> --request <requestId> --revision <revision> --json | mission doer cancel <project>/<slug> --request <requestId> --revision <revision> --json | mission doer release <project>/<slug> --request <requestId> --revision <revision> --accept-late-risk --json | mission doer capabilities --json";
   await said("one-lead", ["doer"], use);
   await said("one-lead", ["doer", "start"], "give <project>/<slug>: mission doer start <project>/<slug>");
   await said("one-lead", ["doer", "start", "proj/one", "b", "--bogus", "x"], "unknown: --bogus");
@@ -420,6 +421,8 @@ test("review mode answer: the doer's open prompt, allowed or denied with a reaso
   // the plugin's tool: the verdict and the why go as words
   const spec = TOOLS.find((t) => t.name === "mission_doer");
   expect(spec?.argv({ mission: "proj/one", action: "answer", answer: "deny", why: "not on main", ask: "perm-a1", id: "", model: "m" })).toEqual(["answer", "proj/one", "deny", "not on main", "--ask", "perm-a1"]);
+  expect(spec?.argv({ mission: "proj/one", action: "adopt", id: "abc", why: "it builds", third: "tests", model: "m" })).toEqual(["adopt", "proj/one", "it builds", "--third", "tests", "--id", "abc"]);
+  expect(spec?.argv({ mission: "proj/one", action: "close", id: "abc", why: "not needed", second: "x" })).toEqual(["close", "proj/one", "not needed", "--id", "abc"]);
   for (const o of ORDINALS) expect(spec?.argv({ mission: "proj/one", action: "start", brief: "b", [o]: "its own leg" })).toEqual(["start", "proj/one", "b", `--${o}`, "its own leg"]);
 });
 
@@ -840,4 +843,239 @@ test("a kept limit of a model is read as the controller reads it, on the daemon 
     atHost = async (id) => (id.startsWith("ws-") ? "srv" : "");
     expect((await start()).err).toContain(says(until));
   } finally { atHost = null; rmSync(file, { force: true }); }
+});
+
+/** An agent in both missions, with the ids of its mission; its folder and workspace are its own when own is given. */
+const joins = (name: string, labels: (s: string) => Record<string, string>, x: Partial<PortAgent> = {}, own = false): void => {
+  for (const s of ["one", "two"]) {
+    const cwd = own ? join(dir, `${s}-${name}`) : proj;
+    if (own) mkdirSync(cwd, { recursive: true });
+    agents.push({ ...ag(`${s}-${name}`, labels(s)), workspaceId: own ? `ws-${s}-${name}` : null, cwd, ...x });
+  }
+};
+const child = (s: string): Record<string, string> => ({ "paseo.parent-agent-id": `${s}-lead` });
+const placesOf = (s: string): Record<string, unknown>[] => JSON.parse(readFileSync(join(ledgers, "proj", `.${s}.crew`), "utf8")).places;
+/** What the controller saw, for both missions (server/crew-see.ts). */
+const sees = (names: string[], host = ""): void => {
+  for (const s of ["one", "two"]) writeFileSync(join(ledgers, "proj", `.${s}.strays`), JSON.stringify({ version: 1, mission: `proj/${s}`, at: new Date().toISOString(), hosts: { away: "vibes" }, lost: host === "" ? [] : [host], doers: [], strays: names.map((n) => ({ id: `${s}-${n}`, host, state: "idle", title: "", by: "", told: true })), chats: [], note: null }) + "\n");
+};
+const seenIds = (): string[] => JSON.parse(readFileSync(join(ledgers, "proj", ".one.strays"), "utf8")).strays.map((x: { id: string }) => x.id);
+const day0 = (): string => new Date().toISOString().slice(0, 10);
+
+test("adopt: an agent with no place takes the next free one; it keeps its session and folder, and the same adopt again changes nothing", async () => {
+  const from = agents.length;
+  for (const s of ["one", "two"]) made[s] = 40;
+  const adopt = (id: string, ...more: string[]) => both("one-lead", ["doer", "adopt", "proj/one", "it builds the tests", "--id", id, ...more]), no = (line: string, id: string, ...more: string[]) => said("one-lead", ["doer", "adopt", "proj/one", "it builds the tests", "--id", id, ...more], line);
+  try {
+    await said("one-lead", ["doer", "adopt", "proj/one", "why so"], 'name the agent: mission doer adopt proj/one "<why>" --id <id>. mission status proj/one shows each one that has no place');
+    for (const why of [[], ["<why>"], ["x"]]) await said("one-lead", ["doer", "adopt", "proj/one", ...why, "--id", "one-a1w"], 'give the reason: mission doer adopt proj/one "<why>" --id one-a1w');
+    expect(await app(["doer", "adopt", "proj/one", "why so", "--id", "one-a1w"], "one-lead", { tool: false })).toEqual({ code: 1, out: "", err: "mission: an agent's shell cannot adopt an agent as a doer of proj/one: use the mission tool mission_doer.\n" });
+    joins("a1worker", child, {}, true);
+    joins("a2samedir", child);
+    joins("a3chat", (s) => ({ ...child(s), for: "human" }));
+    joins("a4other", () => ({}));
+    joins("a5bypass", child, { mode: "bypassPermissions" }, true);
+    joins("a6nomode", child, { mode: null }, true);
+    await no("Paseo lists no agent nobody1", "nobody1");
+    await no("6 agents have an id that starts with one-a: give more of it", "one-a");
+    await no("one-a3c is a chat for the human, or one that it started: it does no work of proj/one, so it gets no place", "one-a3c");
+    await no("one-a4o does not work for proj/one: not by its labels, and not by the agents that made it", "one-a4o");
+    await no("one-lea does not work for proj/one: not by its labels, and not by the agents that made it", "one-lead");
+    await no("one-a5b runs in mode bypassPermissions, above the doer cap (auto, acceptEdits, auto-review): set it to one of these in Paseo first, or close it", "one-a5b");
+    await no("one-a6n runs in a mode that Paseo does not say, so not known to be inside the doer cap (auto, acceptEdits, auto-review): set it to one of these in Paseo first, or close it", "one-a6n");
+    await no("proj/one has no doer: adopt the first without --second", "one-a1w", "--second", "tests are apart");
+    expect((await both("one-lead", ["doer", "start", "proj/one", "build"])).code).toBe(0);
+    await no("one-41d is a doer of proj/one already", "one-41d");
+    await no('proj/one has a doer (one-41d): stop it first: mission doer stop proj/one, or adopt a second with --second "<why>"', "one-a1w");
+    await no('give the reason of the second: mission doer adopt proj/one "<why>" --id one-a1w --second "<why>"', "one-a1w", "--second", "<why>");
+    await no(`one-a2s works in the same folder as doer one-41d (${proj}): each doer needs one of its own. Stop one of the two, or close one-a2s and start a doer`, "one-a2s", "--second", "tests are apart");
+    // a folder inside the doer's git checkout is the same tree
+    mkdirSync(join(proj, "docs", "sub"), { recursive: true });
+    for (const s of ["one", "two"]) agents.find((a) => a.id === `${s}-a2samedir`)!.cwd = join(proj, "docs", "sub");
+    expect((await adopt("one-a2s", "--second", "tests are apart")).err).toContain("works in the same folder as doer one-41d");
+    expect(placesOf("one")).toHaveLength(1);
+    // the tag fails, then the labels: its place is kept, and the same adopt goes on
+    sees(["a1worker", "a5bypass"]);
+    for (const what of ["tag", "labels"]) {
+      const before = decided("one").length, part = async (f: () => Promise<{ code: number; err: string }>): Promise<void> => { failOn.add(what); const r = await f(); expect(r.code).toBe(1); expect(r.err).toMatch(/Paseo did not take the tag and labels of (one|two)-a1w as a doer of proj\/(one|two): its place is kept. Run the same adopt again/); };
+      const argv = ["doer", "adopt", "proj/one", "it builds the tests", "--id", "one-a1w", "--second", "tests are apart"];
+      await part(() => app(argv, "one-lead"));
+      await part(() => core(argv.map(twin), "two-lead"));
+      expect(placesOf("one").map((p) => [p.agentId, p.how, p.state])).toEqual([["one-41doer-aaaa", "start", "live"], ["one-a1worker", "adopt", "live"]]);
+      expect(decided("one")).toHaveLength(before);
+    }
+    const done = await adopt("one-a1w", "--second", "tests are apart");
+    expect(done.err).toBe("");
+    expect(done.out).toBe([`doer one-a1worker of proj/one: model ?/m0, effort high, mode auto (adopted: it keeps its session, its work and its folder ${join(dir, "one-a1worker")})`,
+      `Put on the page: Doer: one-41doer-aaaa (2026-12-22); second: one-a1worker (${day0()}) tests are apart`,
+      "Mission told it nothing: give it its leg and the doer rules yourself.",
+      "Hear each turn end: subscribe with Paseo's subscribe_agent (agentId one-a1worker).", ""].join("\n"));
+    const place = placesOf("one")[1]!;
+    expect(done.calls).toEqual([expect.stringMatching(/^tag one-a1worker .*"role":"doer","by":"one-lead","workspace":"ws-one-a1worker","since":"[^"]+","place":true/), 'update one-a1worker {"labels":{"project":"proj","mission":"one","role":"doer"}}']);
+    expect(done.calls[0]).toContain(`"since":"${String(place.at)}"`);
+    expect(place).toMatchObject({ agentId: "one-a1worker", state: "live", serverId: "", workspaceId: "ws-one-a1worker", dir: "", branch: "", reason: "tests are apart", how: "adopt", by: "one-lead" });
+    expect(decided("one").at(-1)).toBe("decided: doer one-a1worker adopt: model ?/m0, effort high, mode auto; second: tests are apart: it builds the tests");
+    expect(seenIds()).toEqual(["one-a5bypass"]);
+    const n = lines("one").length, again = await adopt("one-a1w", "--second", "tests are apart");
+    expect([again.code, again.out]).toEqual([0, done.out]);
+    expect(lines("one")).toHaveLength(n);
+    expect(placesOf("one")).toHaveLength(2);
+    // it is a doer as any other: a third needs another reason, and a stop leaves its folder
+    joins("a7third", child, {}, true);
+    await no("give a distinct reason for the third doer", "one-a7t", "--third", "Tests are  apart");
+    const stop = await both("one-lead", ["doer", "stop", "proj/one", "done", "--id", "one-a1w"]);
+    expect(stop.code, stop.err).toBe(0);
+    expect(stop.out).not.toContain("worktree");
+    expect(placesOf("one").map((p) => p.agentId)).toEqual(["one-41doer-aaaa"]);
+  } finally { failOn.clear(); for (const s of ["one", "two"]) { rmSync(join(ledgers, "proj", `.${s}.strays`), { force: true }); } for (const s of ["one", "two"]) await app(["doer", "stop", `proj/${s}`], `${s}-lead`); agents.splice(from); }
+});
+
+test("adopt: refused with the reason when all places are taken, and while the places are not known", async () => {
+  const from = agents.length;
+  for (const s of ["one", "two"]) made[s] = 50;
+  const adopt = (id: string, ...more: string[]) => both("one-lead", ["doer", "adopt", "proj/one", "it builds the tests", "--id", id, ...more]);
+  try {
+    for (const [i, o] of [undefined, ...ORDINALS].entries()) {
+      joins(`b${9 - i}worker`, child, {}, true);
+      const r = await adopt(`one-b${9 - i}w`, ...(o === undefined ? [] : [`--${o}`, `leg ${"abcde"[i]}${"abcde"[i]}`]));
+      expect(r.err).toBe("");
+    }
+    // each came after the one before it, also when all came in one second
+    expect(placesOf("one").map((p) => p.agentId)).toEqual([9, 8, 7, 6, 5].map((i) => `one-b${i}worker`));
+    joins("b1worker", child, {}, true);
+    const ids = [9, 8, 7, 6, 5].map((i) => `one-b${i}w`).join(", ");
+    await said("one-lead", ["doer", "adopt", "proj/one", "it builds the tests", "--id", "one-b1w", "--fifth", "one more"], `proj/one has 5 doers (${ids}): at most 5. one-b1w is not adopted. Stop one first: mission doer stop proj/one --id <id>`);
+    for (const s of ["one", "two"]) writeFileSync(join(ledgers, "proj", `.${s}.crew`), "{");
+    const lost = await app(["doer", "adopt", "proj/one", "it builds the tests", "--id", "one-b1w"], "one-lead");
+    expect(lost.err).toContain("written anew from its live doers");
+    expect(lost.err).toContain("Nothing was adopted. Look first: mission status proj/one. Then run the same adopt again");
+    expect((await core(["doer", "adopt", "proj/two", "it builds the tests", "--id", "two-b1w"], "two-lead")).err).toContain("Nothing was adopted.");
+    expect(placesOf("one").map((p) => p.agentId)).toEqual([9, 8, 7, 6, 5].map((i) => `one-b${i}worker`));
+  } finally { for (const s of ["one", "two"]) for (let i = 5; i < 10; i++) await app(["doer", "stop", `proj/${s}`, "--id", `${s}-b${i}w`], `${s}-lead`); agents.splice(from); }
+});
+
+test("close: only an agent with no place; its turn ends and it is archived, its files stay; on a host that is away the controller does it", async () => {
+  const from = agents.length, close = (id: string) => both("one-lead", ["doer", "close", "proj/one", "not needed", "--id", id]), no = (line: string, id: string) => said("one-lead", ["doer", "close", "proj/one", "not needed", "--id", id], line);
+  for (const s of ["one", "two"]) made[s] = 54;
+  try {
+    await said("one-lead", ["doer", "close", "proj/one", "not needed"], 'name the agent: mission doer close proj/one "<why>" --id <id>. mission status proj/one shows each one that has no place');
+    await said("one-lead", ["doer", "close", "proj/one", "--id", "one-c1w"], 'give the reason: mission doer close proj/one "<why>" --id one-c1w');
+    await said("one-help", ["doer", "close", "proj/one", "not needed", "--id", "one-c1w"], 'only its lead may close an agent with no place of proj/one; agent one-hel is not the lead or a doer of proj/one: read only. Ask its lead: mission send proj/one "..."');
+    expect((await both("one-lead", ["doer", "start", "proj/one", "build"])).code).toBe(0);
+    joins("c1worker", child, { status: "running" }, true);
+    joins("c2rests", child, { status: "closed" }, true);
+    joins("c5rests", child, { status: "closed" });
+    joins("c3chat", (s) => ({ ...child(s), for: "human" }));
+    joins("c4other", () => ({}));
+    await no("one-55d is a doer of proj/one: mission doer stop proj/one --id one-55d", "one-55d");
+    await no("one-c3c is a chat for the human, or one that it started: the human closes it in Paseo", "one-c3c");
+    await no("one-c4o does not work for proj/one: not by its labels, and not by the agents that made it", "one-c4o");
+    await no("one-lea does not work for proj/one: not by its labels, and not by the agents that made it", "one-lead");
+    await no("Paseo lists no agent nobody1", "nobody1");
+    sees(["c1worker", "c2rests", "c9gone"]);
+    const one = await close("one-c1w");
+    expect(one).toEqual({ code: 0, err: "", out: `agent one-c1worker of proj/one closed: its turn ended, archived. Its files stay as they are: ${join(dir, "one-c1worker")}\n`,
+      calls: ["cancel one-c1worker", "archive one-c1worker", 'update one-c1worker {"labels":{"role":"retired"}}'] });
+    expect(existsSync(join(dir, "one-c1worker"))).toBe(true);
+    expect(decided("one").at(-1)).toBe("decided: agent one-c1worker close: not needed");
+    // at rest: there is no turn to end
+    expect((await close("one-c2r")).calls).toEqual(["archive one-c2rests", 'update one-c2rests {"labels":{"role":"retired"}}']);
+    // also one that the controller did not see at work
+    expect((await close("one-c5r")).code).toBe(0);
+    // it ended by itself since the controller saw it
+    expect(await close("one-c9g")).toEqual({ code: 0, err: "", out: "agent one-c9gone of proj/one had ended already\n", calls: [] });
+    expect(seenIds()).toEqual([]);
+    sees(["d1far"], "away");
+    for (let i = 0; i < 2; i++) expect(await close("one-d1f")).toEqual({ code: 0, err: "", out: "agent one-d1far of proj/one: its host vibes does not answer. The controller closes it when that host is back\n", calls: [] });
+    const end = JSON.parse(readFileSync(join(ledgers, "proj", ".one.strays"), "utf8")).strays[0].end;
+    expect(end).toMatchObject({ by: "one-lead", why: "not needed" });
+    expect(decided("one").filter((l) => l.includes("one-d1far"))).toEqual(["decided: agent one-d1far close: not needed"]);
+    expect((await both("one-lead", ["doer", "adopt", "proj/one", "it is good", "--id", "one-d1f"])).err).toBe('mission: one-d1f runs on another host than the lead of proj/one. A doer runs where its lead runs: let it end its work, close it (mission doer close proj/one "<why>" --id one-d1f), and start a doer\n');
+  } finally { for (const s of ["one", "two"]) { await app(["doer", "stop", `proj/${s}`], `${s}-lead`); rmSync(join(ledgers, "proj", `.${s}.strays`), { force: true }); } agents.splice(from); }
+});
+
+test("adopt and close leave another mission's agents alone, and an agent with no workspace; what they cannot end they point to", async () => {
+  const from = agents.length, space = spaces.length;
+  const no = (verb: string, line: string, id: string, ...more: string[]) => said("one-lead", ["doer", verb, "proj/one", "it is good", "--id", id, ...more], line);
+  for (const s of ["one", "two"]) made[s] = 60;
+  try {
+    expect((await both("one-lead", ["doer", "start", "proj/one", "build"])).code).toBe(0);
+    // a doer of the other mission by its birth, that says it is of this one
+    joins("e1other", (s) => ({ ...child(s), project: "proj", mission: s, role: "doer" }), {}, true);
+    for (const s of ["one", "two"]) agents.find((a) => a.id === `${s}-e1other`)!.metadata = { mission: { key: "proj/three", role: "doer", place: true } };
+    sees(["e1other"]);
+    for (const verb of ["adopt", "close"]) await no(verb, "one-e1o is of proj/three by its birth, whatever its labels say: only that mission may take or end it", "one-e1o");
+    // its folder is another mission's: the workspace of the mission, or of a doer of it
+    joins("e2guest", child, {}, true);
+    joins("e3guest", child, {}, true);
+    joins("e4mine", child, {}, true);
+    for (const s of ["one", "two"]) {
+      spaces.push({ id: `ws-${s}-e2guest`, name: "x", dir: join(dir, `${s}-e2guest`), createdAt: "", metadata: { mission: { key: "proj/three", project: "proj", slug: "three" } }, background: false });
+      spaces.push({ id: `ws-${s}-e3guest`, name: "x", dir: join(dir, `${s}-e3guest`), createdAt: "", metadata: { doerTree: { key: "proj/three", branch: "b-d2" } }, background: false });
+      spaces.push({ id: `ws-${s}-e4mine`, name: "x", dir: join(dir, `${s}-e4mine`), createdAt: "", metadata: { mission: { key: `proj/${s}`, project: "proj", slug: s } }, background: false });
+    }
+    for (const g of ["one-e2g", "one-e3g"]) await no("adopt", `${g} works in a workspace of proj/three: a doer of proj/one works in one of its own. Close ${g} and start a doer`, g, "--second", "tests are apart");
+    joins("e5nows", child, { cwd: dir });
+    await no("adopt", "one-e5n has no workspace in Paseo, so its account could not be changed. Close one-e5n and start a doer", "one-e5n", "--second", "tests are apart");
+    expect(placesOf("one")).toHaveLength(1);
+    expect((await both("one-lead", ["doer", "adopt", "proj/one", "it is good", "--id", "one-e4m", "--second", "tests are apart"])).err).toBe("");
+    // a doer by its labels, with no place: stop knows its legs and streams
+    joins("e6label", (s) => ({ ...child(s), project: "proj", mission: s, role: "doer" }), {}, true);
+    await no("close", 'one-e6l is labelled as a doer of proj/one: mission doer stop proj/one "<why>" --id one-e6l also ends its streams', "one-e6l");
+    // what a chat for the human started
+    joins("e7chat", (s) => ({ ...child(s), for: "human" }));
+    joins("e8kid", (s) => ({ "paseo.parent-agent-id": `${s}-e7chat` }), {}, true);
+    await no("close", "one-e8k is a chat for the human, or one that it started: the human closes it in Paseo", "one-e8k");
+    await no("adopt", "one-e8k is a chat for the human, or one that it started: it does no work of proj/one, so it gets no place", "one-e8k");
+    expect((await both("one-lead", ["doer", "stop", "proj/one", "done", "--id", "one-e6l"])).code).toBe(0);
+  } finally {
+    for (const s of ["one", "two"]) for (const d of [`${s}-e4m`, ""]) await app(["doer", "stop", `proj/${s}`, "done", ...(d === "" ? [] : ["--id", d])], `${s}-lead`);
+    for (const s of ["one", "two"]) rmSync(join(ledgers, "proj", `.${s}.strays`), { force: true });
+    spaces.splice(space);
+    agents.splice(from);
+  }
+});
+
+test("a far mission: close ends a labelled agent that a stop does not find, as its far lead and as the human; one on the lead's host is the stop's", async () => {
+  const from = agents.length;
+  agents.push({ ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1", workspaceId: "ws-far" });
+  onHost.set("far-lead", "far"); onHost.set("srv-lead", "srv");
+  try {
+    for (const [who, extra, at] of [["far-lead", { remote: true }, "far"], ["", { far: true, tty: true }, "srv"]] as const) {
+      writeFileSync(join(ledgers, "proj", ".one.crew"), JSON.stringify({ version: 1, mission: "proj/one", places: [] }) + "\n");
+      const labelled = (id: string): void => { agents.push({ ...ag(id, { project: "proj", mission: "one", role: "doer", "paseo.parent-agent-id": "one-lead" }, { mission: { key: "proj/one", role: "doer", by: "one-lead", place: true } }), workspaceId: "ws-" + id }); };
+      const close = (id: string) => app(["doer", "close", "proj/one", "left from before", "--id", id], who, extra);
+      // left at home, or on a third host, when the lead went to that one
+      labelled(at + "-home"); labelled(at + "-third"); labelled(at + "-there");
+      onHost.set(at + "-third", at === "far" ? "srv" : "far"); onHost.set(at + "-there", at);
+      expect(await close(at + "-there")).toEqual({ code: 1, out: "", err: `mission: ${at}-the is labelled as a doer of proj/one: mission doer stop proj/one "<why>" --id ${at}-the also ends its streams\n` });
+      // that host gives no list: not known is not "not there", for the one there and for one elsewhere
+      failOn.add("agents");
+      for (const id of [at + "-there", at + "-home"]) {
+        expect(await close(id)).toEqual({ code: 1, out: "", err: expect.stringMatching(new RegExp(`^mission: ${id.slice(0, 7)} is labelled as a doer of proj/one, and the lead's host \\S+ does not answer, so a stop may be the one to end it. Nothing is changed: run it again when that host answers\n$`)) });
+        expect(agents.find((a) => a.id === id)).toMatchObject({ status: "idle", labels: { role: "doer" } });
+      }
+      failOn.delete("agents");
+      for (const id of [at + "-home", at + "-third"]) {
+        expect((await app(["doer", "stop", "proj/one", "left from before", "--id", id], who, extra)).err).toContain("proj/one has no live doer");
+        expect(await close(id)).toMatchObject({ code: 0, err: "", out: expect.stringContaining(`agent ${id} of proj/one closed`) });
+        expect(agents.find((a) => a.id === id)?.status).toBe("archived");
+      }
+    }
+  } finally { failOn.clear(); agents.splice(from); for (const id of [...onHost.keys()].filter((x) => /^(far|srv)-/.test(x))) onHost.delete(id); for (const f of [".one.crew", ".one.strays"]) rmSync(join(ledgers, "proj", f), { force: true }); }
+});
+
+test("an adopt that was cut: close and stop both say to run it again, and then a stop ends it", async () => {
+  const from = agents.length;
+  for (const s of ["one", "two"]) made[s] = 64;
+  try {
+    joins("f1cut", child, { status: "running" }, true);
+    for (const what of ["tag", "labels"]) {
+      for (const run of [() => app(["doer", "adopt", "proj/one", "it is good", "--id", "one-f1c"], "one-lead"), () => core(["doer", "adopt", "proj/two", "it is good", "--id", "two-f1c"], "two-lead")]) { failOn.add(what); expect((await run()).code).toBe(1); }
+      for (const verb of ["close", "stop"]) await said("one-lead", ["doer", verb, "proj/one", "not needed", "--id", "one-f1c"], 'the adopt of one-f1c as a doer of proj/one was cut before Paseo had its labels: run it again: mission doer adopt proj/one "<why>" --id one-f1c. Then mission doer stop proj/one --id one-f1c can end it');
+    }
+    expect((await both("one-lead", ["doer", "adopt", "proj/one", "it is good", "--id", "one-f1c"])).err).toBe("");
+    expect((await both("one-lead", ["doer", "stop", "proj/one", "not needed", "--id", "one-f1c"])).code).toBe(0);
+    expect(placesOf("one")).toEqual([]);
+  } finally { failOn.clear(); agents.splice(from); for (const s of ["one", "two"]) rmSync(join(ledgers, "proj", `.${s}.crew`), { force: true }); }
 });

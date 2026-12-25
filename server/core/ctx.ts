@@ -1,4 +1,4 @@
-import { pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
+import { doerSince, pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
 // What a command needs from the outside: the config, the clock, who calls, how to run a check, how to reach Paseo.
 import type { Names } from "../../shared/names.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -194,7 +194,7 @@ export function missionDoers(cfg: Config, m: { p: string; s: string }): { id: st
     try { const raw = readFileSync(f, "utf8"); if (raw.includes('"doer"')) r = JSON.parse(raw); } catch { /* none */ }
     const l = r?.labels ?? {};
     // a birth tag that names another mission wins over the labels (mission doer start's liveDoers reads it so)
-    if (r && l.role === "doer" && l.project === m.p && l.mission === m.s && (r.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}` && r.archivedAt == null) out.set(String(r.id ?? ""), String(r.createdAt ?? ""));
+    if (r && l.role === "doer" && l.project === m.p && l.mission === m.s && (r.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}` && r.archivedAt == null) out.set(String(r.id ?? ""), doerSince({ createdAt: String(r.createdAt ?? ""), metadata: r.metadata }));
   }
   return [...out].map(([id, created]) => ({ id, created }));
 }
