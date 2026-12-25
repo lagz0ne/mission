@@ -612,8 +612,8 @@ const following = resource({
       },
 
       receive: (message: TimelineMessage) => {
-        // a stream that only says that it failed proves no link
-        if (message.type !== "agent.timeline.error") tries = 0;
+        // only a good answer ends the count: the page read, and the stream brings the agent's own events
+        if (loaded && message.type === "agent_stream") tries = 0;
         pending.push(message);
         if (loaded && !cancel) cancel = screen.frame(feed.flush);
       },
@@ -636,7 +636,9 @@ const following = resource({
 
       // The link to Mission's server dropped (a phone asleep, a new network): open again while the chat shows, after
       // 250 ms and then slower, at most every 30 s. The read after the chat's cursor brings what came meanwhile. A
-      // linked server that is back wakes nothing here, and a try costs no call to it: its chat tries every 5 s.
+      // linked server that is back wakes nothing here, so its chat tries every 5 s at most. While home lists that
+      // server as offline, off or unknown, home refuses a try itself. After any other error each try goes to the server:
+      // one subscribe, and up to two reads.
       lost: (mine: number) => {
         // The read and stream can fail together. Count that as one failed attempt.
         if (mine !== opened || retry) return;

@@ -1234,6 +1234,48 @@ test("reconnect backs off when each stream only says that it failed, then ends",
   }
 });
 
+test("reconnect backs off while each read fails, whatever its stream says", async () => {
+  const event = { type: "assistant_message", text: "Hi." } as const;
+  const said: TimelineMessage[] = [
+    { type: "agent.timeline.error", payload: { agentId: "a1", error: "stream down" } },
+    {
+      type: "agent_stream",
+      payload: { agentId: "a1", seq: 12, timestamp: "t12", event: { type: "timeline", provider: "claude", item: event } },
+    },
+  ];
+  for (const message of said) {
+    const fake = fakeDaemon();
+    const { live, tab } = await start(fake);
+    const chat = openChat(live);
+    await tab.draw();
+
+    let follows = 0;
+    fake.link.follow = (_agent, listener, _server, ended) => {
+      follows += 1;
+      listener(message);
+      const end = setTimeout(() => ended?.(), 0);
+      return () => clearTimeout(end);
+    };
+    fake.link.timeline = () => Promise.reject(new Error("page down"));
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      tab.hide();
+      tab.show();
+
+      // its waits: 0.25, 0.5, 1, 2, 4, 8 s
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(follows, message.type).toBeLessThanOrEqual(6);
+      expect(follows, message.type).toBeGreaterThanOrEqual(4);
+    } finally {
+      tab.hide();
+      vi.useRealTimers();
+      chat.release();
+      await live.close();
+    }
+  }
+});
+
 test("reconnect never asks for a fallback page after a pending cursor read was abandoned", async () => {
   const fake = fakeDaemon();
   const { live, tab } = await start(fake);
