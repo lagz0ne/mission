@@ -19,11 +19,23 @@ import type { PortAgent, PortUsage } from "./types.ts";
  *  that turn came. */
 export interface Limit { id: string; until: number; why?: string; stated?: true; refused?: number; asked?: number }
 
-/** Claude's usage limit, in an error text. */
-export const LIMIT = /hit your .*limit|usage limit/i;
-/** A login that Claude Code or its API refused, as the text of a turn's error starts (or its code): not a tool's 403, nor
- *  an answer that speaks of one. */
-export const REFUSED = /^\s*(?:Claude Code can(?:no|['’])t use your Claude subscription|Failed to authenticate\b|API Error: 40[13]\b|(?:OAuth token revoked|Login expired|Login reached its time limit|Not logged in|Invalid API key)\b|Your organization has disabled\b)|\boauth_org_not_allowed\b/i;
+/** A usage limit, as the text of a turn's error starts: Claude's ("You've hit your weekly limit · resets …", "Claude AI usage
+ *  limit reached|…") and Codex's ("You've hit your usage limit. …"). Not the API's "(not your usage limit)", nor another
+ *  service's rate limit. */
+export const LIMIT = /^\s*(?:You['’]ve hit your (?!rate\b|fast\b)[^\n.]{0,60}\blimit\b|(?:[\w ]{1,30} )?usage limit reached\b)/i;
+/** A login that was refused, as the text of a turn's error starts (Paseo's lastError is the turn's own last words, never a
+ *  tool's). Claude Code's own sentences, as 2.1.358 says them to a refused request; "API Error: 403" alone is also a proxy's
+ *  or a model's, so it needs the login's words. */
+export const REFUSED = new RegExp("^\\s*(?:" + [
+  "Claude Code can(?:no|['’])t use your Claude subscription",
+  "Failed to authenticate(?:\\. API Error: 40[13]\\b|: (?:OAuth token revoked|this login reached its time limit))",
+  "(?:OAuth token revoked|Login expired|Not logged in|Invalid API key) ·",
+  "(?:Please run /login · )?API Error: 401\\b",
+  "Please run /login · API Error: 403\\b",
+  "API Error: 40[03] (?:\\{\"type\":\"error\",\"error\":\\{\"type\":\"\\w+\",\"message\":\")?(?:OAuth (?:token|authentication)\\b|This organization has been disabled|Your account does not have access to Claude Code)",
+  "Your organization has disabled (?:Claude subscription access|API key authentication)\\b",
+  "Your ANTHROPIC_API_KEY belongs to a disabled organization\\b",
+].join("|") + ")", "i");
 /** A limit error that says when it resets (limitReset reads the time). */
 const STATED = /\|\d{9,11}\b|resets (?:[A-Z][a-z]{2} \d{1,2}, )?\d{1,2}(?::\d{2})?\s*(?:am|pm)/;
 /** How long a refused login is believed with no turn there that works. */

@@ -349,11 +349,9 @@ test("a refused login: the errors that say so, not a tool's 403, nor an answer t
   const p = limitProbe({});
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
   const of = async (agents: PortAgent[]) => (await live.run(p.limitsOf, { input: { agents, now: NOW } })).map((l) => [l.id, l.why, l.refused]);
-  const yes = [NO_LOGIN, "Claude Code cannot use your Claude subscription, oauth_org_not_allowed", "Failed to authenticate. API Error: 401 OAuth access token is invalid.", "API Error: 403 {\"error\":\"forbidden\"}", "OAuth token revoked · Please run /login", "Login expired · Please run /login", "Invalid API key · Fix external API key"];
+  const yes = [NO_LOGIN, "Claude Code cannot use your Claude subscription", "Failed to authenticate. API Error: 401 OAuth access token is invalid.", "API Error: 403 Your account does not have access to Claude Code. Please run /login.", "OAuth token revoked · Please run /login", "Login expired · Please run /login", "Invalid API key · Fix external API key"];
   for (const text of yes) expect([text, await of([refusedAt("a", "claude", "error", 0, text)])]).toEqual([text, [["claude", "login refused", NOW]]]);
-  for (const text of ["API Error: 529 overloaded", "The deploy tool answered: API Error: 403 on /v1/items", "MCP server x: 401 Unauthorized"]) expect([text, await of([refusedAt("a", "claude", "error", 0, text)])]).toEqual([text, []]);
-  // the words in the title and the last message of an agent whose turn ended well
-  expect(await of([{ ...lead("a", "claude", "idle"), title: NO_LOGIN, metadata: { last: NO_LOGIN }, updatedAt: at(0), lastUserMessageAt: at(-1) }])).toEqual([]);
+  for (const text of ["API Error: 529 overloaded", "The deploy tool answered: API Error: 403 on /v1/items", "MCP server x: 401 Unauthorized", "API Error: 403 {\"error\":\"forbidden\"}", "The last answer was: " + NO_LOGIN]) expect([text, await of([refusedAt("a", "claude", "error", 0, text)])]).toEqual([text, []]);
   const later = (h: number, more: Partial<PortAgent> = {}): PortAgent => ({ ...lead("b", "claude", "idle"), lastUserMessageAt: at(h), updatedAt: at(h + 0.1), ...more });
   expect(await of([refusedAt("a", "claude"), later(1)])).toEqual([]);
   for (const b of [later(-1), later(1, { provider: "claude-b" }), later(1, { status: "running" }), later(1, { lastError: "x" })]) expect(await of([refusedAt("a", "claude"), b])).toHaveLength(1);
@@ -403,7 +401,7 @@ test("a refused login ends when a turn that came later was answered there, not w
   expect(word()).toEqual(["refused", "works", "refused"]);
 });
 
-test("a lead that waits on a refused login is said once, and told to go on once when a turn is answered there: over a restart, and again only after a new refusal", async () => {
+test("a lead that waits on a refused login is said once by each controller, and told to go on once when a turn is answered there: over a restart, and again only after a new refusal", async () => {
   const dir = mkdtempSync(join(tmpdir(), "worked-")), file = join(dir, "memory.json");
   try {
     let clock = NOW, fails = 1;
@@ -417,6 +415,7 @@ test("a lead that waits on a refused login is said once, and told to go on once 
     await first.again(); first.close();
     expect(said.filter((l) => l.includes("aaaaaaa"))).toEqual(["accounts: lead aaaaaaa (p/m) on box stays on claude: its login is refused, and no account it may go to has room: it waits, and is told to go on when that login works again"]);
     (await look(6)).close();
+    expect(said.filter((l) => l.includes("aaaaaaa"))).toHaveLength(2);
     expect(told).toEqual([]);
     Object.assign(other, { lastUserMessageAt: at(7), updatedAt: at(7.1) }); items.push({ type: "assistant_message", at: at(7.05) });
     // the first call fails: it is sent again ten minutes later, under the same id
