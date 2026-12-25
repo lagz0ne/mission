@@ -29,6 +29,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { dark } from "@/shell/state";
 
+import { clientState } from "./client-state";
 import { openFile } from "./files";
 import { FilePanelHere, LinkFolder, LinkFrom, paseoLinks } from "./links";
 import { dress, type Kind } from "./look";
@@ -502,6 +503,7 @@ export type FrameProps = {
  */
 export function PluginFrame({ installation, children }: FrameProps) {
   const isDark = useData(dark);
+  const state = useResource(clientState);
   // The colours change with the theme: read them again when it flips, and only then.
   const host = React.useMemo((): PluginHostProps => {
     const css = getComputedStyle(document.documentElement);
@@ -538,7 +540,7 @@ export function PluginFrame({ installation, children }: FrameProps) {
             subscribe={installation.subscribe}
           >
             <sdkHost.PluginTranslationProvider runtime={installation.i18n}>
-              <sdkHost.PluginClientStateProvider source={installation.state}>
+              <sdkHost.PluginClientStateProvider source={state}>
                 {children(host)}
               </sdkHost.PluginClientStateProvider>
             </sdkHost.PluginTranslationProvider>
