@@ -35,7 +35,8 @@ function world(handoff = true): Record<string, string> {
 }
 const core = (env: Record<string, string>, argv: string[]) =>
   runCli(argv, { cfg: worldConfig(env), now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) });
-/** The lead that start made stops its turn and has an agent record, as retire wants. */
+/** The lead that start made stops its turn and has an agent record, as retire wants. The daemon writes that record
+ *  before start ends, and a claim needs it; the stand-in does not write it. */
 function idle(): void {
   const st = JSON.parse(readFileSync(STATE, "utf8"));
   for (const a of st.agents) if (a.labels?.mission === "wtm") {
@@ -292,6 +293,7 @@ describe("worktrees: claims are paths from the worktree's root (MT4)", () => {
     test(`${name}: a claim made in one worktree shows in who from another worktree of the project`, async () => {
       const env = world();
       expect((await run(env, ["start", K])).code).toBe(0);
+      idle();
       const c = await run(env, ["claim", K, `${WT}/docs/missions/wtm.md`]);
       expect(c.stdout).toContain("claimed for gamma/wtm: docs/missions/wtm.md");
       const other = join(ROOT, "other-wt");
@@ -304,6 +306,7 @@ describe("worktrees: claims are paths from the worktree's root (MT4)", () => {
     test(`${name}: a worktree inside the main folder, a submodule in a worktree, and paths into two checkouts at once`, async () => {
       const env = world();
       expect((await run(env, ["start", K])).code).toBe(0);
+      idle();
       expect((await run(env, ["claim", K, `${WT}/docs/missions/wtm.md`])).code).toBe(0);
       const claimed = "gamma/wtm claims docs/missions/wtm.md";
       // a worktree nested in the main checkout: a full path counts from the worktree's root, not the main folder

@@ -25,6 +25,20 @@ export const append = operation({
   },
 });
 
+/** Takes the lock of a mission's ledger, the one leg and note take; gives the function that lets go. A command that writes
+ *  from what the ledger says reads it again under this lock, so of two at once the second sees what the first wrote. */
+export const holdLedger = operation({
+  label: "ledger.hold",
+  depends: { host: host.required, lfile },
+  run: async ({ host, lfile }, { input: m }: Operation.Ctx<Mission>): Promise<() => Promise<void>> => {
+    const h = host.get(), f = lfile.run({ input: m });
+    h.mkdir(posix.dirname(f));
+    const free = await h.flock(`${f}.road.lock`, 20);
+    if (free === "busy") throw new Die(`another command writes in the ledger of ${m.p}/${m.s} now. Try again.`);
+    return free;
+  },
+});
+
 /** Where a check of a stream runs (mission/hosts; docs/research/hosts.md, Trust: a lead on another host runs nothing on
  *  this machine). remote: its mission has a lead on another host now (a token), there, whoever asks. notRun: no lead
  *  there now, but the mission works on another host (its last host note), or a lead on another host wrote this check
@@ -117,7 +131,7 @@ type Kind = "open" | "step" | "close";
 /** open, log and close: one line in the ledger of a stream, and the check of the stream run where it must. */
 export const ladd = operation({
   label: "ledger.add",
-  depends: { host: host.required, text, split, lfile, readLedger, legs, lstate, scope, gate, pkind, runCheck, addResult, append, actor },
+  depends: { host: host.required, text, split, lfile, readLedger, legs, lstate, scope, gate, pkind, runCheck, addResult, append, actor, holdLedger },
   run: async (d, { input, clock }: Operation.Ctx<{ kind: Kind; argv: string[] }>): Promise<void> => {
     const t = d.text, a = input.argv, kind = input.kind, m = d.split.run({ input: a[0] });
     const stream = a[1], txt = a[2] ?? "", rest = a.slice(3);
@@ -136,38 +150,47 @@ export const ladd = operation({
     const f = d.lfile.run({ input: m });
     if (leg !== "" && !d.legs.run({ input: d.readLedger.run({ input: f }) }).some((l) => l.leg === leg)) throw new Die(`no leg ${leg} on the road. Add it: mission leg ${m.p}/${m.s} ${leg} next "<what>"`);
     d.scope.run({ input: m });
-    // the level gate (roles-build.2): a log goes on any stream; open and close, for a doer, only on a leg it took
     const refresh = d.host.get().refreshDoer;
     if (refresh) {
       if (stream === "-") throw new Die("a remote doer uses note for a mission update");
       await refresh();
     }
-    const on = d.lstate.run({ input: d.readLedger.run({ input: f }) }).find((x) => x.stream === stream)?.leg ?? "";
-    d.gate.run({ input: { m, a: { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(refresh ? ["--leg"] : []), ...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] } } });
-    let cur = "", pk: Proof | "" = "", base = "", offline = "";
-    if (stream === "-") {
-      if (kind !== "step") throw new Die(`stream - is the mission note. Use: mission log ${m.p}/${m.s} - "<text>"`);
-    } else {
-      const row = d.lstate.run({ input: d.readLedger.run({ input: f }) }).find((x) => x.stream === stream);
+    /** May the ledger as it is now take this line? Gives the check the stream has. */
+    const look = (): string => {
+      const row = d.lstate.run({ input: d.readLedger.run({ input: f }) }).find((x) => x.stream === stream), on = row?.leg ?? "";
+      // the level gate (roles-build.2): a log goes on any stream; open and close, for a doer, only on a leg it took
+      d.gate.run({ input: { m, a: { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(refresh ? ["--leg"] : []), ...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] } } });
+      if (stream === "-") {
+        if (kind !== "step") throw new Die(`stream - is the mission note. Use: mission log ${m.p}/${m.s} - "<text>"`);
+        return "";
+      }
       if (kind === "open" && row?.open) throw new Die(`${stream} is open already. Use: mission log ${m.p}/${m.s} ${stream} "..."`);
       if (kind !== "open" && !row?.open) throw new Die(`${stream} is not open. Use: mission open ${m.p}/${m.s} ${stream} "..." --check "..."`);
-      cur = (row?.check ?? "").replace(/\n+$/, "");  // bash reads it with $(...), which drops the newlines at the end
-      if (refresh && kind === "close" && cur) throw new Die("a checked stream must close on the host of its check");
-      if (chk !== "" && kind !== "close" && (kind === "open" || chk !== cur)) {
-        pk = d.pkind.run({ input: chk });
-        if (pk === "todo") base = "todo";
-        else {
-          const r = await d.runCheck.run({ input: { m, stream, cmd: chk, pk } }), rc = r.rc;
-          // not run (its host is offline): no baseline; the line says so
-          if (r.notRun) { offline = r.notRun; } else base = rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail";
-          if (base === "ok" && bok === "") throw new Die(`the check passes now, before the work, so it proves nothing about ${stream}. Give a check that fails now and passes when the work is done (best: one that runs the tests or the app). The state is true already and you only track it: add --baseline-ok "<why>".`);
-        }
+      const has = (row?.check ?? "").replace(/\n+$/, "");  // bash reads it with $(...), which drops the newlines at the end
+      if (refresh && kind === "close" && has) throw new Die("a checked stream must close on the host of its check");
+      return has;
+    };
+    let cur = look(), pk: Proof | "" = "", base = "", offline = "";
+    if (stream !== "-" && chk !== "" && kind !== "close" && (kind === "open" || chk !== cur)) {
+      pk = d.pkind.run({ input: chk });
+      if (pk === "todo") base = "todo";
+      else {
+        const r = await d.runCheck.run({ input: { m, stream, cmd: chk, pk } }), rc = r.rc;
+        // not run (its host is offline): no baseline; the line says so
+        if (r.notRun) { offline = r.notRun; } else base = rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail";
+        if (base === "ok" && bok === "") throw new Die(`the check passes now, before the work, so it proves nothing about ${stream}. Give a check that fails now and passes when the work is done (best: one that runs the tests or the app). The state is true already and you only track it: add --baseline-ok "<why>".`);
       }
     }
-    d.append.run({ input: { file: f, line: {
-      t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), stream, kind, text: txt, ...(chk !== "" ? { check: chk } : {}), ...(leg !== "" ? { leg } : {}),
-      ...(base !== "" ? { proof: pk, baseline: base } : offline !== "" ? { proof: pk } : {}), ...(bok !== "" ? { baseline_why: bok } : {}),
-    } } });
+    // the check above can take minutes, so it runs with no lock; what the ledger says is read again under it
+    const free = await d.holdLedger.run({ input: m });
+    try {
+      await refresh?.();
+      cur = look();
+      d.append.run({ input: { file: f, line: {
+        t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), stream, kind, text: txt, ...(chk !== "" ? { check: chk } : {}), ...(leg !== "" ? { leg } : {}),
+        ...(base !== "" ? { proof: pk, baseline: base } : offline !== "" ? { proof: pk } : {}), ...(bok !== "" ? { baseline_why: bok } : {}),
+      } } });
+    } finally { await free(); }
     const tail = offline !== "" ? ` (check: ${pk}, ${offline})` : base === "" ? "" : base === "todo" ? " (check: todo, a step you do)" : base === "ok" ? ` (check: ${pk}, passes now, baseline ok: ${bok})`
       : base === "timeout" ? ` (check: ${pk}, timed out now, so it is not sure it fails first)` : ` (check: ${pk}, fails first: yes)`;
     d.host.get().out(`ledger ${m.p}/${m.s}: ${kind} ${stream}${tail}\n`);

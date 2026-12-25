@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli, type Result } from "../server/core/cli.ts";
+import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { fakePort } from "./fake-paseo.ts";
 import { runApp } from "./tinker/run-app.ts";
 import { NOW, STATE, worldConfig } from "./world.ts";
@@ -104,6 +105,32 @@ for (const [name, run] of Object.entries(runners)) describe(name + " leg claims"
     expect(ledger()).toBe(held + '{"t":"2026-12-01T04:00:00Z","by":"human","kind":"free","files":["a"]}\n');
   });
 
+  test("retire frees a path with a space as one path", async () => {
+    appendFileSync(file, JSON.stringify({ kind: "claim", files: ["docs/my page.md", "src"] }) + "\n");
+    mkdirSync(dirname(STATE), { recursive: true });
+    writeFileSync(STATE, JSON.stringify({ agents: [], schedules: [], workspaces: [] }));
+    expect(await run(["retire", key])).toMatchObject({ code: 0 });
+    const freed = ledger().trimEnd().split("\n").map((line) => JSON.parse(line)).find((line) => line.kind === "free");
+    expect(freed.files.sort()).toEqual(["docs/my page.md", "src"]);
+  });
+
+  test("a leg that was cut and used again has no old wait: its doer may take it", async () => {
+    const doer = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", worker = "paseo-" + doer.slice(0, 7);
+    writeFileSync(join(root, ".paseo", "agents", "d1", doer + ".json"), JSON.stringify({ id: doer, labels: { ...labels, role: "doer" }, archivedAt: null, metadata: { mission: { key, project: "gamma", slug: "bgm", role: "doer" } } }));
+    for (const line of [{ leg: "first", state: "next" }, { leg: "again", state: "next", waits: "first" }, { leg: "again", state: "cut" }, { leg: "again", state: "next", worker }])
+      appendFileSync(file, JSON.stringify({ kind: "leg", text: "x", ...line }) + "\n");
+    expect(await run(["leg", key, "again", "now"], doer)).toMatchObject({ code: 0, stderr: "" });
+  });
+
+  test("a done leg goes back to recheck when the cut leg it waits on opens again", async () => {
+    for (const line of [{ leg: "base", state: "next" }, { leg: "top", state: "now", waits: "base" }, { leg: "base", state: "cut" }])
+      appendFileSync(file, JSON.stringify({ kind: "leg", text: "x", ...line }) + "\n");
+    expect((await run(["leg", key, "top", "done", "checked abcdef1"])).code).toBe(0);
+    expect((await run(["leg", key, "base", "next", "needed after all"])).code).toBe(0);
+    const top = ledger().trimEnd().split("\n").map((line) => JSON.parse(line)).filter((line) => line.leg === "top").at(-1);
+    expect(top.state).not.toBe("done");
+  });
+
   test("a retire-style free line clears every listed path across live legs", async () => {
     expect((await claim("build", "src")).code).toBe(0);
     expect((await claim("review", "docs")).code).toBe(0);
@@ -159,6 +186,32 @@ for (const [name, run] of Object.entries(runners)) describe(name + " leg claims"
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain("gamma/other claims shared");
     expect(ledger()).toBe(before);
+  });
+
+  test("a claim for a mission with no live lead is refused: it would hold nothing, and hold again at the next start", async () => {
+    agent(lead, { role: "lead" }, "2026-12-01T04:00:00Z");
+    const before = ledger();
+    for (const more of [[], ["--leg", "build"]])
+      expect(await run(["claim", key, "src", ...more])).toEqual({ code: 1, stdout: "", stderr: "mission: gamma/bgm has no live lead, so a claim would hold nothing. Start it first: mission start gamma/bgm\n" });
+    expect(ledger()).toBe(before);
+  });
+
+  test("a claim of a mission that lost its lead is free for another one", async () => {
+    writeFileSync(join(root, "ledgers", "gamma", "other.jsonl"), '{"kind":"claim","by":"human","files":["shared"]}\n');
+    expect((await run(["who"])).stdout).toMatch(/^shared +gamma\/other no lead: free\n$/);
+    expect(await who("shared")).toContain("shared: free (gamma/other claims shared, but has no lead). Claim it:");
+    expect(await run(["claim", key, "shared"])).toEqual({ code: 0, stdout: "claimed for gamma/bgm: shared\nfree before, now yours: shared (inside shared of gamma/other, which has no lead)\n", stderr: "" });
+  });
+
+  test("a lead on another host is live by its token: its mission may claim", async () => {
+    agent(lead, { role: "lead" }, "2026-12-01T04:00:00Z");
+    tokenStore(leadTokensFile(join(root, "ledgers"))).mint({ mission: key, agentId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", serverId: "srv", name: "far" });
+    expect(await run(["claim", key, "src"])).toMatchObject({ code: 0, stdout: "claimed for gamma/bgm: src\n" });
+  });
+
+  test("an agent file that cannot be read says nothing about the lead: the claim goes on", async () => {
+    writeFileSync(join(root, ".paseo", "agents", "d1", "bad.json"), "{");
+    expect(await run(["claim", key, "src"])).toMatchObject({ code: 0, stdout: "claimed for gamma/bgm: src\n" });
   });
 
   test("competing claims have a single winner", async () => {

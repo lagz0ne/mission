@@ -18,6 +18,13 @@ export const jline = (obj: Record<string, unknown>): string => JSON.stringify(ob
 // a ledger whose last line has no end yet gets one first (./append.ts; codex round 4)
 export const append = (file: string, obj: Record<string, unknown>): void => appendLines(file, jline(obj));
 
+/** Takes the lock of a mission's ledger, the one leg takes; gives the function that lets go. A command that writes from
+ *  what the ledger says reads it again under this lock, so of two at once the second sees what the first wrote. */
+export function holdLedger(c: Ctx, m: Mission): Promise<() => Promise<void>> {
+  mkdirSync(`${c.cfg.ledgerDir}/${m.p}`, { recursive: true });
+  return flock(`${lfile(c, m)}.road.lock`, 20, () => die(`another command writes in the ledger of ${m.p}/${m.s} now. Try again.`));
+}
+
 async function runCheck(c: Ctx, m: Mission, cmd: string, pk: Proof): Promise<{ rc: number; out: string }> {
   return c.check(m.dir, cmd, pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout);
 }
@@ -70,30 +77,34 @@ async function ladd(c: Ctx, m: Mission, kind: Kind, st: string | undefined, text
   const f = lfile(c, m);
   if (leg !== "" && !legs(readLedger(f)).some((l) => l.leg === leg)) die(`no leg ${leg} on the road. Add it: mission leg ${m.p}/${m.s} ${leg} next "<what>"`);
   scope(c, m);
-  // the level gate (roles-build.2): a note goes on any leg; open and close, for a doer, only on a leg it took
-  const on = lstate(readLedger(f)).find((x) => x.stream === stream)?.leg ?? "";
-  gate(c, m, { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] });
-  let cur = "", pk: Proof | "" = "", base = "";
-  if (stream === "-") {
-    if (kind !== "step") die(`stream - is the mission note. Use: mission log ${m.p}/${m.s} - "<text>"`);
-  } else {
-    const row = lstate(readLedger(f)).find((x) => x.stream === stream);
+  /** May the ledger as it is now take this line? Gives the check the stream has. */
+  const look = (): string => {
+    const row = lstate(readLedger(f)).find((x) => x.stream === stream), on = row?.leg ?? "";
+    // the level gate (roles-build.2): a note goes on any leg; open and close, for a doer, only on a leg it took
+    gate(c, m, { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] });
+    if (stream === "-") return kind === "step" ? "" : die(`stream - is the mission note. Use: mission log ${m.p}/${m.s} - "<text>"`);
     if (kind === "open" && row?.open) die(`${stream} is open already. Use: mission log ${m.p}/${m.s} ${stream} "..."`);
     if (kind !== "open" && !row?.open) die(`${stream} is not open. Use: mission open ${m.p}/${m.s} ${stream} "..." --check "..."`);
-    cur = (row?.check ?? "").replace(/\n+$/, "");  // bash reads it with $(...), which drops the newlines at the end
-    if (chk !== "" && kind !== "close" && (kind === "open" || chk !== cur)) {
-      pk = pkind(chk);
-      if (pk === "todo") base = "todo";
-      else {
-        base = resOf((await runCheck(c, m, chk, pk)).rc);
-        if (base === "ok" && bok === "") die(`the check passes now, before the work, so it proves nothing about ${stream}. Give a check that fails now and passes when the work is done (best: one that runs the tests or the app). The state is true already and you only track it: add --baseline-ok "<why>".`);
-      }
+    return (row?.check ?? "").replace(/\n+$/, "");  // bash reads it with $(...), which drops the newlines at the end
+  };
+  let cur = look(), pk: Proof | "" = "", base = "";
+  if (stream !== "-" && chk !== "" && kind !== "close" && (kind === "open" || chk !== cur)) {
+    pk = pkind(chk);
+    if (pk === "todo") base = "todo";
+    else {
+      base = resOf((await runCheck(c, m, chk, pk)).rc);
+      if (base === "ok" && bok === "") die(`the check passes now, before the work, so it proves nothing about ${stream}. Give a check that fails now and passes when the work is done (best: one that runs the tests or the app). The state is true already and you only track it: add --baseline-ok "<why>".`);
     }
   }
-  append(f, {
-    t: iso(c.now()), by: actor(c), stream, kind, text, ...(chk !== "" ? { check: chk } : {}), ...(leg !== "" ? { leg } : {}),
-    ...(base !== "" ? { proof: pk, baseline: base } : {}), ...(bok !== "" ? { baseline_why: bok } : {}),
-  });
+  // the check above can take minutes, so it runs with no lock; what the ledger says is read again under it
+  const free = await holdLedger(c, m);
+  try {
+    cur = look();
+    append(f, {
+      t: iso(c.now()), by: actor(c), stream, kind, text, ...(chk !== "" ? { check: chk } : {}), ...(leg !== "" ? { leg } : {}),
+      ...(base !== "" ? { proof: pk, baseline: base } : {}), ...(bok !== "" ? { baseline_why: bok } : {}),
+    });
+  } finally { await free(); }
   const tail = base === "" ? "" : base === "todo" ? " (check: todo, a step you do)" : base === "ok" ? ` (check: ${pk}, passes now, baseline ok: ${bok})`
     : base === "timeout" ? ` (check: ${pk}, timed out now, so it is not sure it fails first)` : ` (check: ${pk}, fails first: yes)`;
   c.w(`ledger ${m.p}/${m.s}: ${kind} ${stream}${tail}`);

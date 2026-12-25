@@ -11,6 +11,7 @@ import { bashKeys, cmp, collate, iso, padBytes, S, sl } from "./jq.ts";
 import { type Line, parseLedger, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
 import { type Claim, replay } from "./claims-read.ts";
+import { farLeads } from "../lead-tokens.ts";
 import { flock } from "./lock.ts";
 import { gate } from "./who.ts";
 
@@ -41,6 +42,8 @@ export function liveLeads(cfg: Config): Map<string, string> {
   for (const r of recs) if (r?.archivedAt == null && r?.labels?.role === "lead" && (r.labels.project ?? "") !== "") out.set(`${r.labels.project}/${S(r.labels.mission)}`, r.id);
   return out;
 }
+/** Is there an agent file that is not JSON? liveLeads then knows no lead at all. */
+const unread = (cfg: Config): boolean => agentFiles(cfg, (n) => n.endsWith(".json")).some((f) => { try { JSON.parse(readFileSync(f, "utf8")); return false; } catch { return true; } });
 /** What changedIn finds: [slug, path] of each changed file, and the slugs whose worktree git could not read. */
 export interface Changed { files: [string, string][]; failed: string[] }
 /** The files of a worktree from its three git reads: changed since the merge base and still not as on origin/main, and
@@ -236,19 +239,28 @@ export function cpath(c: Ctx, dir: string, arg: string): string {
 const over = (a: string, b: string): boolean => a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
 const short = (id: string): string => sl(id, 0, 7) ?? "";
 
+/** Takes the lock of a project's claims; gives the function that lets go. */
+export function holdClaims(c: Ctx, p: string): Promise<() => Promise<void>> {
+  const dir = join(c.cfg.ledgerDir, p);
+  mkdirSync(dir, { recursive: true });
+  return flock(join(dir, ".claims.lock"), 20, () => die(`another claim in ${p} runs now. Try again.`));
+}
+
 /** claim <project/slug> <file or folder>... [--leg <leg>]: this mission changes these files now */
 export async function cmdClaim(c: Ctx, a: string[]): Promise<void> {
   const m = split(c, a[0]), { args, leg } = claimArgs(a);
   if (args.length === 0) die("give a file or a folder");
   scope(c, m);
   gate(c, m, { cmd: "claim", leg });
-  const dir = join(c.cfg.ledgerDir, m.p);
-  mkdirSync(dir, { recursive: true });
   // git needs no lock: read the worktrees first, so a slow disk does not hold the claims of the project
   const L0 = liveLeads(c.cfg), git = await changedIn(c, m.p, L0), cf = await conflictsOf(c, m.p, m.s, git, L0);
-  const free = await flock(join(dir, ".claims.lock"), 20, () => die(`another claim in ${m.p} runs now. Try again.`));
+  const free = await holdClaims(c, m.p);
   try {
-    const L = liveLeads(c.cfg), files: string[] = [], bad: string[] = [], took: string[] = [], told: string[] = [];
+    const L = liveLeads(c.cfg), key = `${m.p}/${m.s}`;
+    // a claim with no live lead holds nothing now, and holds again at the next start, also on a path that another
+    // mission took in between (the human's yes 12-25). An agent file that cannot be read says nothing about the lead
+    if (!L.has(key) && farLeads(c.cfg.ledgerDir, key).far === null && !unread(c.cfg)) die(`${key} has no live lead, so a claim would hold nothing. Start it first: mission start ${key}`);
+    const files: string[] = [], bad: string[] = [], took: string[] = [], told: string[] = [];
     // the checkout another mission works in: the same as this one's, and a claim there locks
     const where = (k: string): string => { try { return split(c, k).dir; } catch { return m.dir; } };
     // lookback under each conflict with a mission, for the first 5 only (docs/research/lookback.md)
@@ -306,9 +318,7 @@ export async function cmdFree(c: Ctx, a: string[]): Promise<void> {
   if (!leg && args.length === 0) throw new Die("give a file or a folder, or --all");
   scope(c, m);
   gate(c, m, { cmd: "free", leg });
-  const dir = join(c.cfg.ledgerDir, m.p);
-  if (leg) mkdirSync(dir, { recursive: true });
-  const unlock = leg ? await flock(join(dir, ".claims.lock"), 20, () => die(`another claim in ${m.p} runs now. Try again.`)) : undefined;
+  const unlock = await holdClaims(c, m.p);
   try {
     const claims = readClaims(lfile(c, m), leg || undefined);
     const held = [...new Set(claims.map(({ path }) => path))];
@@ -324,7 +334,7 @@ export async function cmdFree(c: Ctx, a: string[]): Promise<void> {
     }
     append(lfile(c, m), { t: isoNow(c), by: actor(c), kind: "free", files, ...(leg ? { leg } : {}) });
     c.w(`freed for ${owner}: ${files.join(" ")}`);
-  } finally { await unlock?.(); }
+  } finally { await unlock(); }
 }
 
 /** The records of an agent whose id starts with id, in glob order. */

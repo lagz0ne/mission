@@ -9,7 +9,7 @@ import { runTool, TOOLS } from "../server/tools.ts";
 import { allCases } from "./all-cases.ts";
 import { fakePort, loadState } from "./fake-paseo.ts";
 import { withLaunchLabels } from "./golden-run.ts";
-import { listed, markSends, noAge, questioned } from "./golden-delta.ts";
+import { listed, markSends, noAge, questioned, refusedClaim } from "./golden-delta.ts";
 import { buildWorld, changes, fixtures, GOLDEN, NOW, ROOT, readGold, settle, snapshot, STATE, worldConfig } from "./world.ts";
 
 // the question rule of leg six (the human's yes 12-08), in the output and in the prompts sent to Paseo
@@ -68,7 +68,7 @@ describe("a tool gives the text of the command line", () => {
   let ran = 0, direct = 0;
   for (const c of allCases(fixtures())) {
     test(c.name, async () => {
-      const gold = readGold(join(GOLDEN, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json"));
+      const gold = refusedClaim(c.name, readGold(join(GOLDEN, c.name.replace(/[^a-z0-9.-]+/gi, "_") + ".json")));
       buildWorld();
       c.prep?.();
       if (c.setup) { const st = loadState(STATE); c.setup(st); writeFileSync(STATE, JSON.stringify(st, null, 1)); }
