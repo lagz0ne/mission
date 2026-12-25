@@ -8,8 +8,8 @@ import { ADOPT_USE, asked, doerSince, modelSays, remoteSlots, managementRefusal,
 // A mission whose lead runs on another host (doer-far; docs/research/mediator-2/far-doer.md): its doer starts there, in the
 // mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); the second to the
 // fifth in worktrees of their own there (site.ts). Each start holds a place on disk first (shared/crew.ts). The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
-import { judged, type Held, PARENT, seenBook } from "../../shared/crew-see.ts";
-import { base, type CrewBook, crewBook, doersIn, holders, leadsIn, mend, type Place, placeOf as holds, PLACED, settle, take, wordOf } from "../../shared/crew.ts";
+import { judged, type Held, seenBook } from "../../shared/crew-see.ts";
+import { base, type CrewBook, crewBook, doersIn, holders, leadsIn, mend, PARENT, type Place, placeOf as holds, PLACED, settle, take, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";

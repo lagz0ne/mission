@@ -6,8 +6,8 @@
 import { existsSync, readdirSync } from "node:fs";
 
 import type { PaseoPort } from "mission-core/types.ts";
-import { crewBook, leadsIn, older, placeOf } from "../shared/crew.ts";
-import { type Held, holdersOf, nothingSeen, ownKey, type Row, type Seen, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
+import { crewBook, leadsIn, older, ownKey, placeOf } from "../shared/crew.ts";
+import { AGAIN_MS, type Held, holdersOf, nothingSeen, type Row, sameSeen, type Seen, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
 import { pageIds } from "../shared/doer-slots.ts";
 import { firstDoer } from "../shared/first-doer.ts";
 import type { Config } from "./core/config.ts";
@@ -29,18 +29,20 @@ export interface KeepCrew {
   now?: () => number;
   /** 0: no clock of its own (the tests) */
   everyMs?: number;
-  /** how long one read of a daemon may take before it counts as no answer */
+  /** how long one call of a daemon may take before it counts as no answer */
   readMs?: number;
 }
 export const CREW_MS = 60_000;
 const READ_MS = 20_000, CLOSE_MS = 3_000;
 interface Work { key: string; p: string; s: string }
-/** The daemons that answered, by host ("" for Mission's own), and what they list. */
-interface Net { at: Map<string, PaseoPort>; rows: Row[]; names: Record<string, string> }
+/** The daemons that answered, by host ("" for Mission's own), and what they list. mute: those that let a call of this look wait to
+ *  its end: they are asked nothing more in it, so that a host holds a mission's lock for one wait, not for one with each call. */
+interface Net { at: Map<string, PaseoPort>; rows: Row[]; names: Record<string, string>; mute: Set<string> }
+class Late extends Error { constructor() { super("no answer in time"); } }
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 300);
 const inTime = async <T>(work: Promise<T>, ms: number): Promise<T> => {
   let late: ReturnType<typeof setTimeout> | undefined;
-  try { return await Promise.race([work, new Promise<never>((_, no) => { late = setTimeout(() => no(new Error("no answer in time")), ms); })]); } finally { clearTimeout(late); }
+  try { return await Promise.race([work, new Promise<never>((_, no) => { late = setTimeout(() => no(new Late()), ms); })]); } finally { clearTimeout(late); }
 };
 
 /** Starts the keeper. look: one look now. close: no look starts after it; it waits a little for the last. */
@@ -49,7 +51,11 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
   // the same line about the same thing is said once
   const say = (of: string, line: string): void => { if (said.get(of) !== line) { said.set(of, line); if (line !== "") o.say?.("crew: " + line); } };
   let busy: Promise<void> | null = null, closed = false;
-  const read = (port: PaseoPort, host: string): Promise<Row[]> => inTime(port.agents("all"), o.readMs ?? READ_MS).then((all) => all.map((a) => ({ ...a, host })));
+  const ask = async <T>(net: Net, host: string, call: () => Promise<T>): Promise<T> => {
+    if (net.mute.has(host)) throw new Late();
+    try { return await inTime(call(), o.readMs ?? READ_MS); } catch (e) { if (e instanceof Late) net.mute.add(host); throw e; }
+  };
+  const read = (net: Net, port: PaseoPort, host: string): Promise<Row[]> => ask(net, host, () => port.agents("all")).then((all) => all.map((a) => ({ ...a, host })));
 
   /** A mission with a ledger here. A label is an agent's own word: it names no other file. */
   const workOf = (c: Config, key: string): Work | undefined => {
@@ -64,16 +70,23 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
   function heldOf(c: Config, w: Work, rows: readonly Row[]): Held {
     const places = crewBook(launchStore, c.ledgerDir, w, refuse).look(), hd = worktreeOf({ cfg: c }, w).dir || c.projects[w.p]!;
     const making = (firstDoer(launchStore, c.ledgerDir, w, refuse).read()?.attempts ?? []).filter((a) => a.end === null).map((a) => a.agentId);
-    return { places: typeof places === "string" ? null : places, named: pageIds(pageText({ hd, s: w.s })), also: [...doerCredentials(c.ledgerDir).assignments(w.key).map((b) => b.agentId), ...making], leads: leadsIn(rows, w.key) };
+    return { places: typeof places === "string" ? null : places, named: pageIds(pageText({ hd, s: w.s })), also: [...doerCredentials(c.ledgerDir).assignments(w.key).map((b) => b.agentId), ...making], leads: [...new Set([...leadsIn(rows, w.key), ...farLeads(c, w).map((b) => b.agentId)])] };
+  }
+  function farLeads(c: Config, w: Work): { agentId: string; serverId: string }[] {
+    const far: { agentId: string; serverId: string }[] = [];
+    tokenStore(leadTokensFile(c.ledgerDir)).has((b) => { if (b.mission === w.key) far.push(b); return false; });
+    return far;
   }
   /** The one lead of the mission: the one a token names on its host, else the one here. None while it moves, or when two are listed. */
   function leadOf(c: Config, w: Work, rows: readonly Row[]): Row | undefined {
-    const tokens = tokenStore(leadTokensFile(c.ledgerDir)), far: { agentId: string; serverId: string }[] = [];
-    tokens.has((b) => { if (b.mission === w.key) far.push(b); return false; });
-    if (far.length > 1 || tokens.held((b) => b.mission === w.key).length > 0) return undefined;
-    if (far[0]) return rows.find((a) => a.id === far[0]!.agentId && a.host === far[0]!.serverId);
+    const far = farLeads(c, w), many = (ids: readonly string[]): void => say("leads of " + w.key, ids.length < 2 ? "" : `${w.key} has ${ids.length} leads (${ids.map((i) => i.slice(0, 7)).join(", ")}): nobody hears of its agents with no place until one is left`);
+    if (far.length > 1) { many(far.map((b) => b.agentId)); return undefined; }
+    if (tokenStore(leadTokensFile(c.ledgerDir)).held((b) => b.mission === w.key).length > 0) return undefined;
+    if (far[0]) { many([]); return rows.find((a) => a.id === far[0]!.agentId && a.host === far[0]!.serverId); }
     const ids = leadsIn(rows, w.key), all = rows.filter((a) => a.host === "" && ids.includes(a.id)), live = all.filter((a) => a.status !== "closed");
-    return live.length === 1 ? live[0] : live.length === 0 && all.length === 1 ? all[0] : undefined;
+    const some = live.length > 0 ? live : all;
+    many(some.map((a) => a.id));
+    return some.length === 1 ? some[0] : undefined;
   }
 
   /** The strays the lead closed while their host did not answer: ended now that it does. */
@@ -82,9 +95,9 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
       const port = s.end ? net.at.get(s.host) : undefined;
       if (!port || !net.rows.some((a) => a.id === s.id)) continue;
       try {
-        if (s.state !== "closed") await port.cancelAgent?.(s.id);
-        await port.archiveAgent(s.id);
-        await port.updateAgent(s.id, { labels: { role: "retired" } }).catch(() => undefined);
+        if (s.state !== "closed" && port.cancelAgent) await ask(net, s.host, () => port.cancelAgent!(s.id));
+        await ask(net, s.host, () => port.archiveAgent(s.id));
+        await ask(net, s.host, () => port.updateAgent(s.id, { labels: { role: "retired" } })).catch(() => undefined);
         say(s.id, `${w.key}: ${s.id.slice(0, 7)} is closed, as asked at ${s.end!.at}: ${s.end!.why}`);
         x = { ...x, strays: x.strays.filter((y) => y.id !== s.id) };
       } catch (e) { say(s.id, `${w.key}: ${s.id.slice(0, 7)} was not closed: ${words(e)}`); }
@@ -99,8 +112,8 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
     if (!lead || !port || (!again && fresh.length === 0)) return;
     const note = x.note ?? { id: crypto.randomUUID(), at: iso(), ids: fresh };
     if (!again) book.save({ ...x, note });
-    if (!(again && await port.messageSeen?.(lead.id, note.id, note.at).catch(() => false)) && x.strays.some((s) => note.ids.includes(s.id))) {
-      const got = await port.send(lead.id, strayNotice(w.key, x, note.ids), { steer: false, from: "", messageId: note.id });
+    if (!(again && port.messageSeen && await ask(net, lead.host, () => port.messageSeen!(lead.id, note.id, note.at)).catch(() => false)) && x.strays.some((s) => note.ids.includes(s.id))) {
+      const got = await ask(net, lead.host, () => port.send(lead.id, strayNotice(w.key, x, note.ids), { steer: false, from: "", messageId: note.id }));
       if (got?.deliveryStatus === "rejected" || got?.deliveryStatus === "failed") throw new Error(`the lead's daemon did not take the word on ${note.ids.length} agents with no place (${got.deliveryStatus})`);
       say(note.id, `the lead of ${w.key} (${lead.id.slice(0, 7)}) knows of ${note.ids.map((i) => i.slice(0, 7)).join(", ")}, with no place`);
     }
@@ -120,7 +133,7 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
       const hosts = [...new Set(sight.strays.filter(({ row }) => !was?.strays.some((s) => s.id === row.id)).map(({ row }) => row.host))];
       if (hosts.length > 0) {
         // the list is older than the lock: a doer stopped since is no stray
-        const fresh = (await Promise.all(hosts.map((h) => read(net.at.get(h)!, h)))).flat();
+        const fresh = (await Promise.all(hosts.map((h) => read(net, net.at.get(h)!, h)))).flat();
         net.rows = [...net.rows.filter((a) => !hosts.includes(a.host)), ...fresh];
         mine = heldOf(c, w, net.rows);
         sight = look();
@@ -132,9 +145,11 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
         if (all !== mine.places) mine = { ...mine, places: places.save(all) };
       }
       const lost = [...new Set([...(mine.places ?? []).map((p) => p.serverId), ...[...was?.strays ?? [], ...was?.doers ?? [], ...was?.chats ?? []].map((x) => x.host)])].filter((h) => !net.at.has(h));
-      const x = await ends(w, seenNow(was, sight, Object.fromEntries(Object.entries(net.names).filter(([h]) => lost.includes(h) || [...sight.doers, ...sight.strays.map((s) => s.row), ...sight.chats].some((a) => a.host === h))), lost, iso()), net);
+      let x = await ends(w, seenNow(was, sight, Object.fromEntries(Object.entries(net.names).filter(([h]) => lost.includes(h) || [...sight.doers, ...sight.strays.map((s) => s.row), ...sight.chats].some((a) => a.host === h))), lost, iso()), net);
+      // a word on agents that are all gone since is of no use
+      if (!x.strays.some((s) => x.note?.ids.includes(s.id))) x = { ...x, note: null };
       if (nothingSeen(x, mine.places)) return book.drop();
-      book.save(x);
+      if (!was || !sameSeen(was, x) || !(now() - Date.parse(was.at) < AGAIN_MS)) book.save(x);
       await tell(c, w, x, net);
     } finally { await free(); }
   }
@@ -146,11 +161,11 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
     try {
       // with no list of the hosts, one that is not here now would read as lost
       if (listed === false) return say("net", "the list of linked hosts did not come: no look now");
-      const net: Net = { at: new Map(), rows: [], names: { ...names } };
+      const net: Net = { at: new Map(), rows: [], names: { ...names }, mute: new Set() };
       await Promise.all(ports.map(async (r) => {
         if (!("port" in r) || !r.id) return;
         const host = r.id === "home" ? "" : r.id;
-        try { net.rows.push(...await read(r.port, host)); net.at.set(host, r.port); if (host !== "") net.names[host] = r.name; } catch (e) { say("host " + r.name, `${r.name} does not say what runs there: ${words(e)}`); }
+        try { net.rows.push(...await read(net, r.port, host)); net.at.set(host, r.port); if (host !== "") net.names[host] = r.name; } catch (e) { say("host " + r.name, `${r.name} does not say what runs there: ${words(e)}`); }
       }));
       if (!net.at.has("")) return say("net", "Mission's daemon does not say what runs: no look now");
       say("net", "");

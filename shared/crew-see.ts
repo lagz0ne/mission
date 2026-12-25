@@ -2,16 +2,14 @@
 // daemon (server/crew-see.ts) and writes what it saw to one file beside the ledger, .<slug>.strays, changed only under the
 // mission lock. mission status and mission road read that file and the places (shared/crew.ts), so they wait for no daemon.
 // Nothing here stops an agent: the lead adopts a stray or closes it.
-import { crewBook, doersIn, holders, type Listed, older, type Places } from "./crew.ts";
+import { bornLead, crewBook, doersIn, holders, madeFor, older, ownKey, parentOf, STEPS, type Listed, type Places } from "./crew.ts";
 import { bornAs, MAX_DOERS } from "./doer-slots.ts";
 import type { LaunchStore } from "./home-launch.ts";
 
-/** The label Paseo gives an agent that another one started. */
-export const PARENT = "paseo.parent-agent-id";
-/** How far up its parents an agent's mission is looked for. */
-const STEPS = 8;
 /** The controller looks each minute: what is older than this is said to be old. */
 export const OLD_MS = 5 * 60_000;
+/** A look that saw the same as the last is written only when that one is this old, so that it does not read as old. */
+export const AGAIN_MS = OLD_MS - 90_000;
 /** More strays than this are counted, not listed. */
 const MOST = 10;
 
@@ -22,13 +20,6 @@ export interface Row extends Listed { title: string | null; status: string; host
 export interface Held { places: Places | null; named: readonly string[]; also: readonly string[]; leads: readonly string[] }
 export interface Sight { doers: Row[]; strays: { row: Row; by: string }[]; chats: Row[] }
 
-/** The mission an agent says it is of: its labels, else its birth tag. "" for none. */
-export const ownKey = (a: Listed): string => {
-  const { project, mission } = a.labels ?? {}, tag = bornAs(a).key;
-  return project && mission ? `${project}/${mission}` : typeof tag === "string" ? tag : "";
-};
-const parentOf = (a: Listed): string => { const p = a.labels?.[PARENT] ?? bornAs(a).by; return typeof p === "string" ? p : ""; };
-
 /** The agents that hold a doer's place in a mission, of those a look saw. */
 export function holdersOf(rows: readonly Row[], key: string, held: Held): Row[] {
   const ids = held.places === null ? holders(rows, doersIn(rows, key), key, held.named).map((a) => a.id)
@@ -36,34 +27,49 @@ export function holdersOf(rows: readonly Row[], key: string, held: Held): Row[] 
   return rows.filter((a) => ids.includes(a.id) || held.also.includes(a.id));
 }
 
-/** Who holds a place, who works without one, and which chats a mission's agents started for the human, by mission. held: the
+/** A role label hides an agent only where Mission's own word or its birth says the same: a lead of its mission, or a retired one that
+ *  no agent of a mission made. (A heartbeat of Mission names no mission and has no parent, so it needs no rule.) */
+function hides(rows: readonly Row[], held: ReadonlyMap<string, Held>, a: Row): boolean {
+  const role = a.labels?.role;
+  return role === "lead" ? held.get(ownKey(a))?.leads.includes(a.id) === true : role === "retired" && (bornLead(a) || bornAs(a).role === "retired" || madeFor(rows, a) === "");
+}
+
+/** Who holds a place, who works without one, and which chats a mission's agents started for the human, by mission. What such a chat
+ *  started is the human's too, but for one that names a mission itself. held: the
  *  missions with a ledger here; an agent of any other is another controller's. before: the strays of the last look, by id: one
  *  whose parent is gone since is still a stray, and only such a one counts while it is at rest. */
 export function sightOf(rows: readonly Row[], held: ReadonlyMap<string, Held>, before: ReadonlyMap<string, string> = new Map()): Map<string, Sight> {
   const byId = new Map(rows.map((a) => [a.id, a])), out = new Map<string, Sight>([...held.keys()].map((k) => [k, { doers: [], strays: [], chats: [] }])), holds = new Map<string, string>();
   for (const [key, h] of held) for (const a of holdersOf(rows, key, h)) { holds.set(a.id, key); out.get(key)?.doers.push(a); }
-  const missionOf = (a: Row): string => {
-    let at: Row | undefined = a;
+  const whose = (a: Row): { key: string; human: boolean } => {
+    let at: Row | undefined = a, human = false;
     for (let i = 0; at !== undefined && i <= STEPS; i++) {
       const key: string = holds.get(at.id) ?? ownKey(at);
       // a project's chat (mission "reporter") has no ledger, so what it starts is the human's
-      if (key !== "") return held.has(key) ? key : "";
+      if (key !== "") return { key: held.has(key) ? key : "", human };
+      if (at.labels?.for === "human") human = true;
       at = byId.get(parentOf(at));
     }
-    return before.get(a.id) ?? "";
+    return { key: before.get(a.id) ?? "", human };
   };
   for (const a of rows) {
-    if (holds.has(a.id) || ["lead", "heartbeat", "retired"].includes(a.labels?.role ?? "")) continue;
-    const to = out.get(missionOf(a));
+    if (holds.has(a.id) || hides(rows, held, a)) continue;
+    const { key, human } = whose(a), to = out.get(key);
     if (to === undefined) continue;
-    if (a.labels?.for === "human" && ownKey(a) === "") { if (a.status !== "closed") to.chats.push(a); }
+    if (human) { if (a.status !== "closed") to.chats.push(a); }
     else if (a.status !== "closed" || before.has(a.id)) to.strays.push({ row: a, by: parentOf(a) });
   }
   return out;
 }
 
-/** What one agent is to a mission, for the lead's word on it: a doer, with no place yet, a chat for the human, or nothing of this
- *  mission. It counts as if it works now, so also one at rest can be judged. known: the strays the controller saw. */
+/** The other mission that an agent's birth tag names: this one may not take it or end it, whatever its labels say. "" for none. */
+export const bornElsewhere = (a: Listed, key: string): string => { const t = bornAs(a).key; return typeof t === "string" && t !== "" && t !== key ? t : ""; };
+/** An adopt wrote the place and Paseo did not take the labels: neither close nor stop can end that agent yet. */
+export const cutAdopt = (key: string, id: string): string =>
+  `the adopt of ${id} as a doer of ${key} was cut before Paseo had its labels: run it again: mission doer adopt ${key} "<why>" --id ${id}. Then mission doer stop ${key} --id ${id} can end it`;
+
+/** What one agent is to a mission, for the lead's word on it: a doer, with no place yet, a chat for the human or what it started, or
+ *  nothing of this mission. It counts as if it works now, so also one at rest can be judged. known: the strays the controller saw. */
 export function judged(all: readonly Omit<Row, "host">[], key: string, held: Held, id: string, known: readonly string[]): "doer" | "stray" | "chat" | "other" {
   const rows = all.map((a) => ({ ...a, host: "", ...(a.id === id ? { status: "idle" } : {}) })), s = sightOf(rows, new Map([[key, held]]), new Map(known.map((i) => [i, key]))).get(key);
   return s?.doers.some((a) => a.id === id) ? "doer" : s?.strays.some((x) => x.row.id === id) ? "stray" : s?.chats.some((a) => a.id === id) ? "chat" : "other";
@@ -93,6 +99,11 @@ export function seenNow(before: Seen | null, now: Sight, hosts: Record<string, s
     strays, chats: [...now.chats.map((a) => ({ id: a.id, host: a.host })), ...(before?.chats ?? []).filter(away)],
     note: before?.note ?? null,
   };
+}
+/** Two looks saw the same: all but the time, in any order. */
+export function sameSeen(a: Seen, b: Seen): boolean {
+  const flat = (x: Seen): string => { const by = <T extends { id: string }>(l: readonly T[]): T[] => [...l].sort((p, q) => (p.id < q.id ? -1 : 1)); return JSON.stringify([Object.entries(x.hosts).sort(), [...x.lost].sort(), by(x.doers), by(x.strays), by(x.chats), x.note]); };
+  return flat(a) === flat(b);
 }
 /** The file has nothing that status or a next look needs. places: null for no file. */
 export const nothingSeen = (x: Seen, places: Places | null): boolean => {

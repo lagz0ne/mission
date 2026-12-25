@@ -1,8 +1,8 @@
 // Who works for a mission without a place, and what status and road say of its agents (shared/crew-see.ts).
 import { expect, test } from "bun:test";
 
-import type { Place } from "../shared/crew.ts";
-import { crewLines, type Held, nothingSeen, type Row, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
+import { leadsIn, type Place } from "../shared/crew.ts";
+import { crewLines, type Held, judged, nothingSeen, type Row, sameSeen, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
 import type { LaunchStore } from "../shared/home-launch.ts";
 
 const KEY = "app/one", T = "2026-12-25T10:00:00.000Z", NOW = Date.parse(T);
@@ -35,7 +35,7 @@ test("an agent with no place is a stray when its labels name the mission or its 
 });
 
 test("heartbeats, retired agents, leads, the human's own chats, a project's chat and what it starts, and other controllers' agents are no strays", () => {
-  const rows = [lead(), doer(D1), child(X, LEAD, { labels: { role: "heartbeat" } }), child(Y, LEAD, { labels: { role: "retired" } }), row(Z), row("own", { status: "running", labels: { project: "app", mission: "elsewhere" } }),
+  const rows = [lead(), doer(D1), row(X, { status: "running", labels: { role: "heartbeat", account: "a", owner: "o" } }), row(Y, { status: "running", labels: { role: "retired", project: "app", mission: "one" } }), row(Z), row("own", { status: "running", labels: { project: "app", mission: "elsewhere" } }),
     row("chat", { labels: { role: "lead", project: "app", mission: "reporter" } }), child("ofchat", "chat"), child("lead2", LEAD, { labels: { role: "lead", project: "app", mission: "two" } }), child("lost", "nobody"),
     // its own word goes before its parent's, also for a mission that has no ledger here
     child("away", LEAD, { labels: { project: "app", mission: "elsewhere" } })];
@@ -143,4 +143,46 @@ test("the message to the lead names each stray once, with both commands", () => 
   expect(said).toStartWith("12 agents work for app/one without a place: abcdefa on home; ");
   expect(said).toContain("abcdefj on home and 2 more. Each agent");
   expect(said).not.toContain("abcdefk");
+});
+
+test("a role label hides no helper: one that this mission's agents made and that calls itself a lead, a heartbeat or retired is a stray", () => {
+  const mine = { project: "app", mission: "one" }, base = [lead(), doer(D1)];
+  for (const role of ["lead", "heartbeat", "retired"]) {
+    const rows = [...base, child(X, LEAD, { labels: { role } }), child(Y, D1, { labels: { ...mine, role } }), child(Z, X)];
+    expect([role, ...strays(rows, held({ leads: leadsIn(rows, KEY) }))]).toEqual([role, X, Y, Z]);
+    expect(judged(rows, KEY, held({ leads: leadsIn(rows, KEY) }), Y, [])).toBe("stray");
+  }
+  // Mission's own word, the birth tag, says who is one
+  const word = (role: string, i: string, label: string): Row => child(i, LEAD, { labels: { ...mine, role: label }, metadata: { mission: { key: KEY, role } } });
+  expect(leadsIn([...base, word("lead", X, "lead"), word("doer", Y, "lead"), child(Z, D1, { labels: { ...mine, role: "lead" } })], KEY)).toEqual([LEAD, X]);
+  expect(strays([...base, word("lead", X, "retired"), word("retired", Y, "retired")])).toEqual([]);
+  expect(strays([...base, word("doer", Y, "lead")])).toEqual([Y]);
+  // no tag, as an older command left it: made by nobody, by a chat, or by an agent that is gone
+  for (const by of ["", "chat", D2]) expect(leadsIn([row("chat"), lead(by === "" ? {} : { labels: { ...mine, role: "lead", "paseo.parent-agent-id": by } })], KEY)).toEqual([LEAD]);
+  // the lead before it made it, and is retired since
+  expect(leadsIn([row("old", { labels: { ...mine, role: "retired" } }), child(LEAD, "old", { labels: { ...mine, role: "lead" } })], KEY)).toEqual([LEAD]);
+});
+
+test("the birth tag goes before the labels: a doer of another mission that says it is of this one is not this one's", () => {
+  const other = child(X, LEAD, { labels: { project: "app", mission: "one", role: "doer" }, metadata: { mission: { key: "app/two", role: "doer", place: true } } });
+  expect(strays([lead(), doer(D1), other])).toEqual([]);
+  expect(judged([lead(), doer(D1), other], KEY, held(), X, [X])).toBe("other");
+  expect(has(sightOf([lead(), other], new Map([[KEY, held()], ["app/two", held({ places: [place(X)], leads: [] })]])).get("app/two")!)).toEqual([[X], [], []]);
+});
+
+test("what a chat for the human started is the human's: counted with the chats, no stray; one that says it is of the mission, or has a place, is not", () => {
+  const chat = child(X, LEAD, { labels: { for: "human" } }), rows = [lead(), doer(D1), chat, child(Y, X), child(Z, Y), child("rest", X, { status: "closed" }), child("says", X, { labels: { project: "app", mission: "one" } })];
+  expect(has(see(rows))).toEqual([[D1], ["says"], [X, Y, Z]]);
+  expect([judged(rows, KEY, held(), Z, []), judged(rows, KEY, held(), "rest", [Z])]).toEqual(["chat", "chat"]);
+  expect(crewLines(KEY, [place(D1)], seenNow(null, see(rows.slice(0, 5)), {}, [], T), NOW)).toEqual(["doers 1 of 5: bbbbbbb idle, home", "chats for the human: 3 (ddddddd, eeeeeee, fffffff)"]);
+  expect(strays([lead(), chat, doer(D1, { labels: { "paseo.parent-agent-id": X } }), child(Y, D1)])).toEqual([Y]);
+  // the human's chat that no agent of the mission made
+  expect(has(see([lead(), row(X, { labels: { for: "human" } }), child(Y, X)]))).toEqual([[], [], []]);
+});
+
+test("a look that saw the same says so, in any order; its time does not count", () => {
+  const a = seenNow(null, see([lead(), doer(D1), child(X, LEAD), child(Y, LEAD, { host: "srv" })]), { srv: "hosta", b: "hostb" }, ["b", "c"], T);
+  const b = seenNow(null, see([child(Y, LEAD, { host: "srv" }), child(X, LEAD), lead(), doer(D1)]), { b: "hostb", srv: "hosta" }, ["c", "b"], "2026-12-25T11:00:00.000Z");
+  expect(sameSeen(a, b)).toBe(true);
+  for (const x of [{ ...a, lost: ["b"] }, { ...a, strays: [{ ...a.strays[0]!, state: "idle" }, a.strays[1]!] }, { ...a, note: { id: "n", at: T, ids: [X] } }, { ...a, doers: [] }, { ...a, hosts: { srv: "hosta" } }, { ...a, chats: [{ id: Z, host: "" }] }]) expect(sameSeen(a, x)).toBe(false);
 });

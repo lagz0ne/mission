@@ -62,7 +62,7 @@ function world(more: FakeAgent[] = [], there: FakeAgent[] = [], places: Place[] 
 }
 
 test("the agents with no place on every daemon come to the file, to road and once to the lead; a restart says nothing more and nothing is ended", async () => {
-  const w = world([child(X, LEAD, { title: "fix the build" }), child("beat", LEAD, { labels: { role: "heartbeat" } }), agent("mine"), child("old", LEAD, { labels: { role: "retired" } }), child("rest", LEAD, { status: "closed" })], [child(Y, D1)]);
+  const w = world([child(X, LEAD, { title: "fix the build" }), agent("beat", { labels: { role: "heartbeat", account: "a", owner: "o" } }), agent("mine"), agent("old", { labels: { ...mine, role: "retired" }, metadata: tag("lead") }), child("rest", LEAD, { status: "closed" })], [child(Y, D1)]);
   await w.look();
   expect(w.seen()).toMatchObject({ hosts: { srv: "hosta" }, lost: [], doers: [{ id: D1, host: "" }], strays: [{ id: X, host: "", title: "fix the build", by: LEAD, told: true }, { id: Y, host: "srv", by: D1, told: true }], chats: [], note: null });
   expect(w.notes()).toHaveLength(1);
@@ -220,6 +220,74 @@ test("the lead that hears is the mission's one lead: none while it moves; on its
   expect([w.strays().includes(Z), w.calls("srv").length]).toEqual([true, 1]);
   // two leads listed at home and no token: nobody is told until one is left
   const v = world([child(X, LEAD), agent(far, { labels: { ...mine, role: "lead" }, metadata: tag("lead") })]);
-  await v.look();
+  const k = v.keeper();
+  await k.look();
+  await k.look();
   expect([v.strays(), v.notes()]).toEqual([[X], []]);
+  expect(v.said.filter((l) => l.includes("leads"))).toEqual(["crew: proj/one has 2 leads (aaaaaaa, ccccccc): nobody hears of its agents with no place until one is left"]);
+});
+
+test("a helper that calls itself a lead of its mission is a stray, and the lead hears of it and of the others", async () => {
+  const w = world([child(X, LEAD), child(Y, LEAD, { labels: { ...mine, role: "lead" } })]);
+  await w.look();
+  expect([w.strays(), w.notes().map((n) => n.to)]).toEqual([[X, Y], [LEAD]]);
+  expect(w.said.filter((l) => l.includes("leads"))).toEqual([]);
+});
+
+test("a call that gets no answer holds the lock for one wait: the rest of that host is left for the next look, and the word goes once", async () => {
+  const w = world([child(X, LEAD), child(Y, LEAD)]), never = () => new Promise<never>(() => {}), free = async (): Promise<void> => { const f = await tryFlock(join(w.ledgers, "proj", ".one.lock"), 0); expect(f).not.toBe("busy"); if (f !== "busy") await f(); };
+  let sends = 0, asks = 0;
+  w.over.home = { send: () => { sends++; return never(); } };
+  await w.look();
+  await free();
+  const note = w.seen()!.note!;
+  expect([sends, note.ids]).toEqual([1, [X, Y]]);
+  // it came after all, and the daemon does not say so: nothing is sent on a guess
+  w.over.home = { send: () => { sends++; return never(); }, messageSeen: () => { asks++; return never(); } };
+  await w.look();
+  await free();
+  expect([sends, asks, w.seen()!.note!.id]).toEqual([1, 1, note.id]);
+  w.got.add(note.id);
+  w.over.home = {};
+  await w.look();
+  expect([w.notes(), w.seen()!.note, w.seen()!.strays.map((s) => s.told)]).toEqual([[], null, [true, true]]);
+  // two to end on a host that hangs: one wait, and both are asked again later
+  const end = { by: LEAD, why: "not needed", at: T };
+  const close = () => { const x = w.seen()!; writeFileSync(w.book("strays"), JSON.stringify({ version: 1, mission: KEY, ...x, strays: x.strays.map((s) => ({ ...s, end })) })); };
+  close();
+  for (const op of ["cancelAgent", "archiveAgent"] as const) {
+    let n = 0;
+    w.over.home = { [op]: () => { n++; return never(); } };
+    await w.look();
+    await free();
+    expect([op, n, w.strays()]).toEqual([op, 1, [X, Y]]);
+  }
+  w.over.home = {};
+  await w.look();
+  expect(w.seen()).toBeNull();
+});
+
+test("a look that saw the same writes nothing, but that the time of the look does not get old; a word that nobody needs any more goes", async () => {
+  const w = world([], [child(X, LEAD)]);
+  await w.look();
+  w.down = "no route";
+  await w.look();
+  const at = new Set<string>(), first = readFileSync(w.book("strays"), "utf8");
+  await w.look();
+  expect(readFileSync(w.book("strays"), "utf8")).toBe(first);
+  for (let i = 0; i < 20; i++) { await w.look(); at.add(w.seen()!.at); expect(await w.cli("road", KEY)).not.toContain("has not looked since"); }
+  expect(at.size).toBeLessThan(7);
+  // the lead ended before it heard of a stray: the word stays while the stray is there, and goes with it
+  const v = world([child(X, LEAD)]);
+  v.over.home = { send: async () => { throw new Error("closed"); } };
+  await v.look();
+  v.over.home = {};
+  v.set("home", (s) => { s.agents.find((a) => a.id === LEAD)!.archivedAt = T; });
+  await v.look();
+  const kept = v.seen()!;
+  await v.look();
+  expect([kept.note?.ids, v.seen()!.at]).toEqual([[X], kept.at]);
+  v.set("home", (s) => { s.agents.find((a) => a.id === X)!.archivedAt = T; });
+  await v.look();
+  expect(v.seen()).toBeNull();
 });

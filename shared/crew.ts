@@ -18,6 +18,28 @@ export type Places = readonly Place[];
 export const PLACED = { place: true } as const;
 /** An agent as a daemon lists it. */
 export interface Listed { id: string; workspaceId: string | null; createdAt: string; labels?: Record<string, string>; metadata?: Record<string, unknown> }
+/** The label Paseo gives an agent that another one started. */
+export const PARENT = "paseo.parent-agent-id";
+/** How far up its parents an agent's mission is looked for. */
+export const STEPS = 8;
+/** The mission of an agent: its birth tag, that only Mission writes, else what its labels say. "" for none. */
+export const ownKey = (a: Listed): string => {
+  const { project, mission } = a.labels ?? {}, tag = bornAs(a).key;
+  return typeof tag === "string" && tag !== "" ? tag : project && mission ? `${project}/${mission}` : "";
+};
+export const parentOf = (a: Listed): string => { const p = a.labels?.[PARENT] ?? bornAs(a).by; return typeof p === "string" ? p : ""; };
+/** The mission of the nearest agent, up the parents of this one, that has one. "" for none, or when that one is retired. */
+export function madeFor(all: readonly Listed[], a: Listed): string {
+  let at = all.find((x) => x.id === parentOf(a));
+  for (let i = 1; at !== undefined && i < STEPS; i++) {
+    const key = ownKey(at), up: string = parentOf(at);
+    if (key !== "") return at.labels?.role === "retired" ? "" : key;
+    at = all.find((x) => x.id === up);
+  }
+  return "";
+}
+/** Mission's word that it made this agent as a lead: its tag names the mission, and no other role. */
+export const bornLead = (a: Listed): boolean => { const t = bornAs(a); return typeof t.key === "string" && (t.role ?? "lead") === "lead"; };
 const byAge = (x: Listed, y: Listed): number => (Date.parse(doerSince(x)) || 0) - (Date.parse(doerSince(y)) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
 /** The doers of a mission by their labels, the oldest first. */
 export const doersIn = <A extends Listed>(all: readonly A[], key: string): A[] => uniqueDoers(all.filter((a) => labelled(a, "doer", key) && (bornAs(a).key ?? key) === key)).sort(byAge);
@@ -96,13 +118,15 @@ export function crewBook(store: Pick<LaunchStore, "read" | "replace" | "remove">
 export type CrewBook = ReturnType<typeof crewBook>;
 
 const labelled = (a: Listed, role: string, key: string): boolean => a.labels?.role === role && `${a.labels.project}/${a.labels.mission}` === key;
-/** The leads of the mission that a daemon lists. */
-export const leadsIn = (all: readonly Listed[], key: string): string[] => all.filter((a) => labelled(a, "lead", key) && (bornAs(a).key ?? key) === key).map((a) => a.id);
+/** The leads of the mission that a daemon lists. A label is an agent's own word: one that Mission did not tag as a lead is none when
+ *  an agent of the same mission made it (a helper that calls itself a lead). */
+export const leadsIn = (all: readonly Listed[], key: string): string[] =>
+  all.filter((a) => labelled(a, "lead", key) && ownKey(a) === key && (bornLead(a) || (bornAs(a).key === undefined && madeFor(all, a) !== key))).map((a) => a.id);
 /** The places with the doers that an older command started while the file was there: the doer's labels and birth tag of the
  *  mission, made by a lead of it, and no word of a place, as every start of this one has. While there is room. */
 export const older = (all: Places, at: string, has: readonly Listed[], key: string, leads: readonly string[]): Places => {
   const theirs = (a: Listed): boolean => labelled(a, "doer", key) && bornAs(a).key === key && bornAs(a).role === "doer" && bornAs(a).place !== true
-    && [bornAs(a).by, a.labels?.["paseo.parent-agent-id"]].some((x) => typeof x === "string" && leads.includes(x));
+    && [bornAs(a).by, a.labels?.[PARENT]].some((x) => typeof x === "string" && leads.includes(x));
   return has.reduce<Places>((now, a) => (now.length < MAX_DOERS && !placeOf(now, a.id) && theirs(a) ? [...now, old(a, at)] : now), all);
 };
 
