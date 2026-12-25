@@ -323,13 +323,21 @@ test("the start texts list the pins that stand, and the rules say to pin a thing
 test("an end line that names the pin of a question ends the turn, as one with the question does", async () => {
   await run(["leg", key, "build", "done", "built"]);
   const stop = (last: string) => stopHook(worldConfig(env), LEAD, JSON.stringify({ last_assistant_message: last }), () => NOW), road = "gamma/bgm · road · 12-01 04:00 UTC\n";
-  expect(turnFacts(`${road}WAITING: human - the pin color, my pick: blue`)).toEqual({ end: "human", road: true, board: false });
+  expect(turnFacts(`${road}WAITING: human - the pin color, my pick: blue`, key)).toEqual({ end: "human", road: true, board: false });
   expect(stop(`${road}WAITING: human - the pin color, my pick: blue`)).toBe("");
   // the ask leg is still named to a lead that forgets it: the pin takes no reminder away
   expect(stop(`${road}WAITING: jobs - a build`)).toContain("Legs on your road wait on the human: color.");
   // a leg that is ready holds the turn, whatever the end line names
   await run(["leg", key, "next1", "next", "the next one"]);
   expect(stop(`${road}WAITING: human - the pin color, my pick: blue`)).toContain("Go on. Ready on your road: next1.");
+});
+
+test("the road as the command prints it, by both cores, counts as shown whole; without its last line it does not", async () => {
+  const plugin = await runCli(["road", key], { cwd, agentId: LEAD, cfg: worldConfig(env), now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) });
+  for (const print of [(await run(["road", key])).stdout, (await run(["road", key, "--all"])).stdout, plugin.stdout]) {
+    expect(turnFacts(`\`\`\`\n${print}\`\`\`\nWAITING: human - the pin color`, key)).toEqual({ end: "human", road: true, board: false, shown: "12-01 04:00" });
+    expect(turnFacts(print.split("\n").slice(0, 3).join("\n"), key)).toEqual({ end: null, road: true, board: false });
+  }
 });
 
 test("a line that is no right pin line is passed over", () => {

@@ -14,7 +14,7 @@ import { preset } from "@tinkered/core/testing";
 
 import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { loadConfig } from "../server/core/config.ts";
-import { sessionStartHook, stopHook, type TurnFacts } from "../server/core/hooks.ts";
+import { sessionStartHook, stopHook, turnFacts, type TurnFacts } from "../server/core/hooks.ts";
 import { holdAtHome, type Lead, type LeadMcp, serveLeadMcp, tokenStore } from "../server/lead-mcp.ts";
 import { FAR_HOOKS, hostSetup, installShimVia, SHIM } from "../server/lead-shim.ts";
 import type { TermRun } from "../server/term-run.ts";
@@ -71,7 +71,7 @@ const hook = (event: string, stdin: string, env: Record<string, string> = {}): P
   p.stdin.end(stdin);
 });
 const stopEvent = (last: string, more: Record<string, unknown> = {}): string => JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: last, ...more });
-const ROAD = "mission road\n· road · 12-21 09:00 UTC\n  a leg\n";
+const roadOf = (key: string, time = "12-21 09:00"): string => `mission road\n${key} · road · ${time} UTC\n  a leg\n  ◎  end    Done when\n`, ROAD = roadOf("proj/remote"), SHOWN = { road: true, shown: "12-21 09:00" };
 let n = 0;
 const agent = (labels: Record<string, string>, lastStatus: string, more: Record<string, unknown> = {}): string => {
   const id = `far${String(++n).padStart(5, "0")}-0000-4000-8000-000000000000`;
@@ -93,10 +93,10 @@ describe("mission-hook stop on the far host", () => {
     expect(asked[0].facts).toEqual({ end: null, road: false, board: false, worker: false });
     asked.length = 0;
     await hook("stop", stopEvent(ROAD + "news\n**waiting: Human** - which one?"));
-    expect(asked[0].facts).toEqual({ end: "Human", road: true, board: false, worker: false });
+    expect(asked[0].facts).toEqual({ end: "Human", ...SHOWN, board: false, worker: false });
     answer = null;
     expect((await hook("stop", stopEvent("WAITING: jobs - the build runs"))).out).toBe("");
-    expect(asked.at(-1)?.facts).toEqual({ end: "jobs", road: false, board: false, worker: false });
+    expect(asked.at(-1)?.facts).toEqual({ end: "jobs", road: false, board: false, alone: true, worker: false });
     answer = "Go on. (from home)";
   });
   test("no call home: no lead's token here, another id, a turn sent back once, a helper", async () => {
@@ -115,19 +115,29 @@ describe("mission-hook stop on the far host", () => {
   test("home gets the session, and each road that this chat shows, also of a turn that a block sent back; that turn is not held again", async () => {
     asked.length = 0; answer = "Go on. (from home)";
     await hook("stop", stopEvent("WAITING: human - the pin q", { session_id: "s-1" }));
-    expect(asked[0].facts).toEqual({ end: "human", road: false, board: false, worker: false, session: "s-1" });
+    expect(asked[0].facts).toEqual({ end: "human", road: false, board: false, alone: true, worker: false, session: "s-1" });
     expect(await hook("stop", stopEvent(ROAD + "WAITING: human - the pin q", { session_id: "s-1", stop_hook_active: true }))).toMatchObject({ code: 0, out: "" });
-    expect(asked[1].facts).toEqual({ end: "human", road: true, board: false, worker: false, session: "s-1", again: true });
+    expect(asked[1].facts).toEqual({ end: "human", ...SHOWN, board: false, worker: false, session: "s-1", again: true });
     // a session that is no session word is left out
     await hook("stop", stopEvent("x", { session_id: "a b\n" }));
     expect(asked[2].facts).toEqual({ end: null, road: false, board: false, worker: false });
     // with a worker here and no end line only a road goes home
     const doer = agent({ project: "proj", mission: "remote", role: "doer" }, "running");
     await hook("stop", stopEvent(ROAD + "The doer runs."));
-    expect(asked[3].facts).toEqual({ end: null, road: true, board: false, worker: true });
+    expect(asked[3].facts).toEqual({ end: null, ...SHOWN, board: false, worker: true });
     await hook("stop", stopEvent("The doer runs."));
     expect(asked).toHaveLength(4);
     rmSync(join(dir, ".paseo", "agents", "d1", doer + ".json"));
+  });
+  test("the shim reads a text as home does: the same facts", async () => {
+    asked.length = 0; answer = null;
+    const key = "proj/remote", end = "WAITING: human - the pin q", whole = roadOf(key), cut = whole.replace(/ {2}◎.*\n/, "");
+    for (const text of [end, "**" + end + "**\n\n", "news\n" + end, whole + end, whole + "news", cut + end, cut + roadOf("proj/other") + end, roadOf("proj/other") + whole + end, roadOf("> shown name (proj/remote)") + end,
+      roadOf("proj/remote2") + end, "the · road · of proj/remote\n" + end, "see " + whole.slice(13) + end, whole.replace("09:00", "9") + end, whole + roadOf(key, "12-21 09:04") + end, "· board ·\n" + end, "x", ""]) {
+      await hook("stop", stopEvent(text));
+      expect({ text, facts: asked.at(-1)?.facts }).toEqual({ text, facts: { ...turnFacts(text, key), worker: false } });
+    }
+    answer = "Go on. (from home)";
   });
   test("a doer or a worker of the mission that runs here: no end line ends the turn with no call; a report still asks (the road nudge)", async () => {
     asked.length = 0;
@@ -202,8 +212,8 @@ describe("mission/hold at home", () => {
       put(join(live, "agents", "d1", here + ".json"), JSON.stringify({ id: here, labels: { project: "alpha", mission: "far", role: "lead" }, lastStatus: "running" }));
       const hold = holdAtHome(env, configFile), lead: Lead = { mission: "alpha/far", agentId: "far-lead", serverId: "srv_b", at: "" };
       const reasonHere = (last: string): string | null => { const o = stopHook(cfg, here, stopEvent(last), Date.now); return o === "" ? null : JSON.parse(o).reason; };
-      const facts = (last: string): TurnFacts => ({ end: /WAITING:\s*(\w+)\s*-[^\n]*$/.exec(last)?.[1] ?? null, road: last.includes("· road ·"), board: false });
-      for (const last of ["I fixed it.", "news\nWAITING: human - which one?", ROAD + "WAITING: jobs - builds"]) expect({ last, got: await hold(lead, facts(last)) }).toEqual({ last, got: reasonHere(last) });
+      const facts = (last: string): TurnFacts => turnFacts(last, "alpha/far");
+      for (const last of ["I fixed it.", "news\nWAITING: human - which one?", roadOf("alpha/far") + "WAITING: jobs - builds"]) expect({ last, got: await hold(lead, facts(last)) }).toEqual({ last, got: reasonHere(last) });
       expect(await hold(lead, facts("I fixed it."))).toBe(holdSays("alpha/far", "a"));
       // a doer that runs on the far host, or here, ends the hold
       expect(await hold(lead, { ...facts("I fixed it."), worker: true })).toBeNull();
@@ -215,10 +225,14 @@ describe("mission/hold at home", () => {
       expect(await hold({ ...lead, agentId: "far-2", plugin: "mission" }, facts("news\nWAITING: jobs - builds"))).toBeNull();
       // nothing new since the road that far chat showed: the end line alone passes, till a leg changes or its session does
       const quiet = { ...facts("WAITING: jobs - builds"), session: "s1" }, far3 = { ...lead, agentId: "far-3" };
-      expect(await hold(far3, { ...quiet, road: true, again: true })).toBeNull();
+      expect(await hold(far3, { ...quiet, ...SHOWN, again: true })).toBeNull();
       expect(await hold(far3, quiet)).toBeNull();
       expect(await hold(far3, { ...quiet, session: "s2" })).toContain("no road");
-      expect(await hold(far3, { ...quiet, road: true })).toBeNull();
+      // a shim from before this sends no time: its report has a road, and its quiet turn is asked for one, as before
+      expect(await hold(far3, { end: "jobs", road: true, board: false, session: "s2" })).toBeNull();
+      expect(await hold(far3, { end: "jobs", road: false, board: false, session: "s2" })).toContain("no road");
+      expect(await hold(far3, { ...quiet, ...SHOWN })).toBeNull();
+      expect(await hold(far3, quiet)).toBeNull();
       put(join(root, "ledgers", "alpha", "far.jsonl"), JSON.stringify({ t: "2026-12-21T08:00:00Z", by: "human", kind: "leg", leg: "a", state: "next", text: "a, and b" }) + "\n");
       expect(await hold(far3, quiet)).toContain("no road");
     } finally { rmSync(root, { recursive: true, force: true }); }

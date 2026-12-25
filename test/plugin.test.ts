@@ -129,6 +129,8 @@ describe("the plugin", () => {
     }) } });
     const end = (a: { id: string; cwd: string; labels: Record<string, string> }, text: string, more: Record<string, unknown> = {}) =>
       hooks["agent.turn.after"]({ agent: { id: a.id, workspaceId: null, parentAgentId: null, provider: "claude", cwd: a.cwd, title: null, background: false, metadata: {} }, turnId: "t1", outcome: { kind: "completed" }, ...more }, { paseo: paseo(a.labels, text) });
+    // the plugin has the clock of this machine: a road printed now, in a world whose lines are older
+    const roadOf = (a: { labels: Record<string, string> }): string => `alpha/${a.labels.mission} \u{b7} road \u{b7} ${new Date().toISOString().slice(5, 16).replace("T", " ")} UTC\n  \u{25ce}  end\n`;
     // the third mission of alpha has two legs that wait on the human
     await end(A.l2, "WAITING: jobs - the build runs");
     expect(sent).toEqual([[A.l2.id, reason("stop: jobs and no road, while legs wait on the human")]]);
@@ -140,12 +142,12 @@ describe("the plugin", () => {
     await end(A.l2, "All is done.\nWAITING: human - which one?");
     expect(sent[1]).toEqual([A.l2.id, reason("stop: a report with no road").replaceAll("alpha/" + A.l0.labels.mission, "alpha/" + A.l2.labels.mission)]);
     // that turn shows the road: with nothing new after it, the end line alone is enough
-    await end(A.l2, "\u{b7} road \u{b7}\nWAITING: human - which one?");
+    await end(A.l2, roadOf(A.l2) + "WAITING: human - which one?");
     await end(A.l2, "WAITING: human - which one?");
     expect(sent.length).toBe(2);
     // good reports, turns that are no report, and turns that did not end well: no message
     sent.length = 0;
-    await end(A.l0, "mission road\n\u{b7} road \u{b7}\nWAITING: human - which one?");
+    await end(A.l0, roadOf(A.l0) + "WAITING: human - which one?");
     await end(A.l0, "I go on with the build.");
     await end(A.l0, "WAITING: human - x", { outcome: { kind: "failed", error: { message: "x" } } });
     await end(A.l0, "WAITING: human - x", { outcome: { kind: "canceled", reason: "the human" } });

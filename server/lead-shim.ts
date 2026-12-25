@@ -616,24 +616,38 @@ function workerHere(mission) {
   }
   return false;
 }
+/** What home needs of the text of a turn, as home reads it of a lead there (server/core/hooks.ts turnFacts): no word of it
+ *  goes out but the time in the header of a road of this mission that is there whole. */
+function factsIn(msg, key) {
+  const lines = msg.split("\n"), full = lines.filter((x) => x.trim() !== "");
+  const w = /^\W*WAITING:\s*(human|jobs|workers)/i.exec((full[full.length - 1] || "").trim());
+  const facts = { end: w ? w[1] : null, road: key.endsWith("/reporter") && msg.includes("· road ·"), board: msg.includes("· board ·"), worker: false };
+  let open = "";
+  for (const line of lines) {
+    const head = /^(.*) · road · (\d\d-\d\d \d\d:\d\d) UTC\W*$/.exec(line), name = (head ? head[1] : "").replace(/^[^\p{L}\p{N}]+/u, "");
+    if (head) open = name === key || name.endsWith(" (" + key + ")") ? head[2] : "";
+    if (open === "") continue;
+    facts.road = true;
+    if (/^\W*◎/.test(line)) { facts.shown = open; open = ""; }
+  }
+  if (w && full.length === 1) facts.alone = true;
+  return facts;
+}
 async function hookStop() {
   const lead = hookLead();
   if (!lead) return "";
   const h = JSON.parse(typeof Bun !== "undefined" ? await Bun.stdin.text() : readFileSync(0, "utf8"));
   // a helper inside the session: as home's hook
   if (!h || h.agent_id) return "";
-  const msg = String(h.last_assistant_message || "");
-  const last = msg.trim().split("\n").filter((x) => x.trim()).pop() || "";
-  const w = /^\W*WAITING:\s*(human|jobs|workers)/i.exec(last);
-  const facts = { end: w ? w[1] : null, road: msg.includes("· road ·"), board: msg.includes("· board ·"), worker: false };
-  // home keeps the road this chat showed last, for this session (server/core/hooks.ts keepShown)
+  const facts = factsIn(String(h.last_assistant_message || ""), lead.mission);
+  // home keeps the road this chat showed last, by the time in its header, for this session (server/core/hooks.ts keepShown)
   if (typeof h.session_id === "string" && /^[\w.-]{1,80}$/.test(h.session_id)) facts.session = h.session_id;
   // sent back once already: not held again, but the road it shows counts as shown
-  if (h.stop_hook_active) { if (facts.road) await homeCall(lead, "mission/hold", { ...facts, again: true }, HOOK_MS); return ""; }
+  if (h.stop_hook_active) { if (facts.shown) await homeCall(lead, "mission/hold", { ...facts, again: true }, HOOK_MS); return ""; }
   // jobs or workers: the hold is off whatever runs; else a doer or worker that runs here ends it
   if (facts.end === null || facts.end.toLowerCase() === "human") facts.worker = workerHere(lead.mission);
   // no end line: no road nudge, and a worker here ends the hold: nothing to ask home, and no road to keep there
-  if (facts.end === null && facts.worker && !facts.road) return "";
+  if (facts.end === null && facts.worker && !facts.shown) return "";
   const r = await homeCall(lead, "mission/hold", facts, HOOK_MS);
   return r && typeof r.reason === "string" && r.reason !== "" ? JSON.stringify({ decision: "block", reason: r.reason }) : "";
 }

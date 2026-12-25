@@ -2,7 +2,7 @@
 // when it ends with a report that has no road while its road changed, and when its context was compacted. The plugin and the hooks of Claude
 // Code both use the road nudge, so both say the same; the hold is the Stop hook's alone (Paseo cannot hold a turn back).
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import type { Config } from "./config.ts";
@@ -33,43 +33,65 @@ function waitsOn(lastMessage: string): string | null {
 
 /** What the hold and the road nudge need of the text a turn ended with: its end word as written (null: none), and
  *  whether it shows a road or a board. A lead on another host sends only these to home, never the text
- *  (docs/research/mediator-2/far-hold.md). worker: a doer or worker of the mission runs where that lead runs. session:
- *  the session of the provider, when the hook knows it. again: the turn was sent back once: it is only read, not judged. */
-export interface TurnFacts { end: string | null; road: boolean; board: boolean; worker?: boolean; session?: string; again?: boolean }
-export function turnFacts(lastMessage: string): TurnFacts {
-  const msg = String(lastMessage || "");
-  return { end: waitsOn(msg), road: msg.includes("· road ·"), board: msg.includes("· board ·") };
+ *  (docs/research/mediator-2/far-hold.md). shown: the time of the road it shows whole, as its header says it
+ *  (MM-DD HH:MM). alone: the text is the end line and nothing else. worker: a doer or worker of the mission runs where
+ *  that lead runs. session: the session of the provider, when the hook knows it. again: the turn was sent back once: it is
+ *  only read, not judged. */
+export interface TurnFacts { end: string | null; road: boolean; board: boolean; shown?: string; alone?: boolean; worker?: boolean; session?: string; again?: boolean }
+const ROAD_HEAD = /^(.*) · road · (\d\d-\d\d \d\d:\d\d) UTC\W*$/;
+/** The facts of a text for the lead of this mission (key). A road counts only by a header line that names the mission, as
+ *  mission road prints it: "<key> · road · <time> UTC", or "<name> (<key>) · road ·" for one with a name people see. It
+ *  is shown whole when its last leg line (◎) comes before another header. A reporter has no road: for it any road counts.
+ *  The shim on another host reads a text the same way (server/lead-shim.ts factsIn). */
+export function turnFacts(lastMessage: string, key: string): TurnFacts {
+  const msg = String(lastMessage || ""), lines = msg.split("\n"), end = waitsOn(msg);
+  let road = key.endsWith("/reporter") && msg.includes("· road ·"), shown = "", open = "";
+  for (const line of lines) {
+    const head = ROAD_HEAD.exec(line), name = (head?.[1] ?? "").replace(/^[^\p{L}\p{N}]+/u, "");
+    if (head) open = name === key || name.endsWith(` (${key})`) ? head[2] ?? "" : "";
+    if (open === "") continue;
+    road = true;
+    if (/^\W*◎/.test(line)) { shown = open; open = ""; }
+  }
+  return { end, road, board: msg.includes("· board ·"), ...(shown !== "" ? { shown } : {}), ...(end !== null && lines.filter((x) => x.trim() !== "").length === 1 ? { alone: true } : {}) };
 }
 /** Facts that came from another host, as home takes them: an end word that is no WAITING word counts as none. */
 export function factsOf(x: unknown): TurnFacts {
   const o = x !== null && typeof x === "object" ? (x as Record<string, unknown>) : {};
   const end = typeof o.end === "string" && /^(human|jobs|workers)$/i.test(o.end) ? o.end : null;
-  const session = sessionOf(o.session);
-  return { end, road: o.road === true, board: o.board === true, worker: o.worker === true, ...(session !== "" ? { session } : {}), ...(o.again === true ? { again: true } : {}) };
+  const session = sessionOf(o.session), shown = typeof o.shown === "string" && /^\d\d-\d\d \d\d:\d\d$/.test(o.shown) ? o.shown : "";
+  return { end, road: o.road === true, board: o.board === true, ...(shown !== "" ? { shown } : {}), ...(o.alone === true ? { alone: true } : {}), worker: o.worker === true, ...(session !== "" ? { session } : {}), ...(o.again === true ? { again: true } : {}) };
 }
 const sessionOf = (x: unknown): string => (typeof x === "string" && /^[\w.-]{1,80}$/.test(x) ? x : "");
 
-/** text: what the leg says. asked: how many times it became ask; answered: the human's words on it while it was ask. */
-interface LegNow { state: string; waits: string[]; text: string; asked: number; answered: number }
+/** text: what the leg says. under: the leg it is a step of. asked: how many times it became ask; answered: the human's
+ *  words on it while it was ask. */
+interface LegNow { state: string; waits: string[]; text: string; under: string; asked: number; answered: number }
+/** legs: each leg as its last lines leave it. lines: the leg lines. last: when the newest leg line or word of the human
+ *  was written, in ms; Infinity when one of them has no time that reads. */
+interface Road { legs: Record<string, LegNow>; lines: Line[]; last: number }
 /** The legs of a mission as the last lines of its ledger leave them: the state of each, and the legs it waits on (the
  *  last --waits wins, "" clears it, a cut ends it: as src/mission/ledger.ts reads them). A leg line of the bash CLI has
- *  no waits: such a leg waits on nothing. No ledger: no legs. */
+ *  no waits: such a leg waits on nothing. No ledger: no legs. words: the human's words on the legs too. */
 const LEG_LINE = /"kind"\s*:\s*"leg"/, HUMAN_NOTE = /"text"\s*:\s*"human:/i;
-function roadOf(cfg: Config, L: Lead): Record<string, LegNow> {
-  const road: Record<string, LegNow> = Object.create(null);
+function roadOf(cfg: Config, L: Lead, words: boolean): Road {
+  const road: Road = { legs: Object.create(null), lines: [], last: -Infinity }, all = road.legs;
   try {
     for (const x of readFileSync(join(cfg.ledgerDir, L.project, L.mission + ".jsonl"), "utf8").split("\n")) {
       // most lines are neither a leg line nor the human's word: only a line that may be one is parsed (with or without
       // spaces after its colons)
-      if (!LEG_LINE.test(x) && !HUMAN_NOTE.test(x)) continue;
+      if (!LEG_LINE.test(x) && !(words && HUMAN_NOTE.test(x))) continue;
       try {
-        const j = JSON.parse(x);
-        if (j.kind === "note" && road[j.leg]?.state === "ask" && /^human:/i.test(j.text)) road[j.leg].answered++;
+        const j = JSON.parse(x), said = j.kind === "note" && /^human:/i.test(j.text), at = Date.parse(j.t);
+        if (said || j.kind === "leg") road.last = Math.max(road.last, Number.isNaN(at) ? Infinity : at);
+        if (said && all[j.leg]?.state === "ask") all[j.leg].answered++;
         if (j.kind !== "leg" || !j.leg) continue;
-        const g = road[j.leg] ?? (road[j.leg] = { state: "", waits: [], text: "", asked: 0, answered: 0 });
+        road.lines.push(j);
+        const g = all[j.leg] ?? (all[j.leg] = { state: "", waits: [], text: "", under: "", asked: 0, answered: 0 });
         if (j.state === "ask" && g.state !== "ask") g.asked++;
         g.state = j.state;
         if (typeof j.text === "string" && j.text !== "") g.text = j.text;
+        if (typeof j.under === "string") g.under = j.under;
         if (j.state === "cut") g.waits = [];
         else if (typeof j.waits === "string") g.waits = j.waits.split(",").map((w: string) => w.trim()).filter((w: string) => w !== "");
       } catch { /* a line that is not JSON */ }
@@ -85,22 +107,44 @@ const shownFile = (cfg: Config, agentId: string): string => (/^[A-Za-z0-9-]{1,80
 function lastShown(cfg: Config, agentId: string): Shown | null {
   try { const x = JSON.parse(readFileSync(shownFile(cfg, agentId), "utf8")); return typeof x?.key === "string" && typeof x.road === "string" ? { key: x.key, road: x.road, session: sessionOf(x.session) } : null; } catch { return null; }
 }
-/** What the human reads on the road that a WAITING turn can change: each leg's state and text, each ask, each answer. */
-const roadMark = (road: Record<string, LegNow>): string =>
-  createHash("sha256").update(JSON.stringify(Object.keys(road).sort().map((id) => [id, road[id].state, road[id].text, road[id].asked, road[id].answered]))).digest("hex");
-/** Keeps the road a turn showed. A new session of the agent showed none yet: the record of the one before it goes. A
- *  compaction keeps the session, so its record stays. The plugin knows no session: it keeps the one of the Stop hook.
- *  A reporter shows a board, and has no record. */
-function keepShown(cfg: Config, L: Lead, facts: TurnFacts, agentId: string): void {
+/** What the human reads of the legs on the road: their order, and each one's state, text, the legs it waits on and the leg
+ *  it is under, each ask, each answer. */
+const roadMark = (road: Road): string =>
+  createHash("sha256").update(JSON.stringify(legs(road.lines).map(({ leg }) => [leg, road.legs[leg]]))).digest("hex");
+/** The start of the minute that a road's header names, in ms: the last such minute that is not after now, as the header
+ *  has no year. null for a time that no clock shows, or that lies ahead. */
+function minuteOf(shown: string, now: number): number | null {
+  const year = new Date(now).getUTCFullYear();
+  for (const y of [year, year - 1]) {
+    const t = Date.parse(`${y}-${shown.replace(" ", "T")}:00Z`);
+    if (t <= now && new Date(t).toISOString().slice(5, 16) === shown.replace(" ", "T")) return t;
+  }
+  return null;
+}
+/** Keeps the road a turn showed, by what the ledger held when it was printed: a leg line or a word of the human in that
+ *  minute or later may not be on it, so such a print leaves no record. A new session of the agent showed none yet: the
+ *  record of the one before it goes. A compaction keeps the session, so its record stays. The plugin knows no session: it
+ *  keeps the one of the Stop hook. A reporter shows a board, and has no record. */
+function keepShown(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: () => number, road: () => Road): void {
   const file = shownFile(cfg, agentId);
   if (L.mission === "reporter" || file === "") return;
   const was = lastShown(cfg, agentId), session = facts.session ?? was?.session ?? "";
   try {
-    if (facts.road) {
+    if (facts.shown !== undefined) {
+      const at = minuteOf(facts.shown, now());
+      if (at === null || road().last >= at) { rmSync(file, { force: true }); return; }
       mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({ key: `${L.project}/${L.mission}`, road: roadMark(roadOf(cfg, L)), session }));
+      const tmp = `${file}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ key: `${L.project}/${L.mission}`, road: roadMark(road()), session }));
+      renameSync(tmp, file);
     } else if (was !== null && was.session !== session) rmSync(file, { force: true });
   } catch { /* no record: the next report is asked for its road */ }
+}
+/** The road of a mission, read once for all that one turn end asks of it. */
+function roadOnce(cfg: Config, L: Lead, facts: TurnFacts): () => Road {
+  let got: Road | undefined;
+  // the human's words count only for a turn that shows a road or reports: the others read the leg lines alone
+  return () => (got ??= roadOf(cfg, L, facts.end !== null || facts.shown !== undefined));
 }
 
 /** Does a doer or a worker of this mission run now: an agent with the label role=doer (docs/research/mediator-2/doer.md)
@@ -127,11 +171,12 @@ function workerRuns(cfg: Config, L: Lead, homes: readonly string[], live: (home:
  * Each hold is one line in ~/.cache/lead-budget/loop-hold.log; the log of the road nudge keeps its own count.
  */
 export function loopHold(cfg: Config, L: Lead, lastMessage: string, agentId: string, homes: readonly string[] = [cfg.paseoHome], now: () => number = Date.now, live: (home: string) => boolean = () => true): string | null {
-  return holdOn(cfg, L, turnFacts(lastMessage), agentId, homes, now, live);
+  const facts = turnFacts(lastMessage, `${L.project}/${L.mission}`);
+  return holdOn(cfg, L, facts, agentId, homes, now, live, roadOnce(cfg, L, facts));
 }
-function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: readonly string[], now: () => number, live: (home: string) => boolean): string | null {
+function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: readonly string[], now: () => number, live: (home: string) => boolean, of: () => Road): string | null {
   if (L.mission === "reporter") return null;
-  const road = roadOf(cfg, L), ids = Object.keys(road), open = (id: string): boolean => /^(ask|now|next)$/.test(road[id]?.state ?? "");
+  const road = of().legs, ids = Object.keys(road), open = (id: string): boolean => /^(ask|now|next)$/.test(road[id]?.state ?? "");
   const free = (state: string): string[] => ids.filter((id) => road[id].state === state && !road[id].waits.some(open));
   // the legs in work first: they are what the lead goes on with
   const ready = [...free("now"), ...free("next")];
@@ -157,24 +202,27 @@ function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: 
  * The road nudge. A turn of a lead that ends with "WAITING: human|jobs" is a report to the human. It must show the
  * road (the output of "mission road", or the board for a reporter), and it must not say "jobs" while a leg waits on the
  * human. Gives what to tell the lead, or null when the report is good or the turn is no report.
- * With nothing new the end line alone is enough (the rules, "Nothing new: only the end line."): a report with no road is
- * good while no leg changed since the road this chat showed last. No record of a shown road counts as changed.
+ * With nothing new the end line alone is enough (the rules, "Nothing new: only the end line."): that line, with no other
+ * word, is good while no leg changed since the road this chat showed last. No record of a shown road counts as changed.
  * Each nudge is one line in ~/.cache/lead-budget/road-nudge.log, the file the bash hook wrote, so one count goes on.
  */
 export function roadNudge(cfg: Config, L: Lead, lastMessage: string, agentId: string, now: () => number = Date.now): string | null {
-  const facts = turnFacts(lastMessage);
-  keepShown(cfg, L, facts, agentId);
-  return nudgeOn(cfg, L, facts, agentId, now);
+  const facts = turnFacts(lastMessage, `${L.project}/${L.mission}`), road = roadOnce(cfg, L, facts);
+  keepShown(cfg, L, facts, agentId, now, road);
+  return nudgeOn(cfg, L, facts, agentId, now, road);
 }
 /** A turn that a nudge started: it is not judged, but the road it shows counts as shown. */
-export const roadSeen = (cfg: Config, L: Lead, lastMessage: string, agentId: string): void => keepShown(cfg, L, turnFacts(lastMessage), agentId);
-function nudgeOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: () => number): string | null {
+export function roadSeen(cfg: Config, L: Lead, lastMessage: string, agentId: string, now: () => number = Date.now): void {
+  const facts = turnFacts(lastMessage, `${L.project}/${L.mission}`);
+  keepShown(cfg, L, facts, agentId, now, roadOnce(cfg, L, facts));
+}
+function nudgeOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: () => number, of: () => Road): string | null {
   const word = facts.end;
   if (word === null) return null;
-  const kind = word.toLowerCase(), ps = `${L.project}/${L.mission}`, road = roadOf(cfg, L);
+  const kind = word.toLowerCase(), ps = `${L.project}/${L.mission}`, road = of().legs;
   const hasRoad = Object.keys(road).length > 0, asks = Object.keys(road).filter((k) => road[k].state === "ask");
   // A reporter shows the board of its project, not a road, and has no questions of its own.
-  const rep = L.mission === "reporter", was = facts.road || rep || !hasRoad ? null : lastShown(cfg, agentId), same = was !== null && was.key === ps && was.road === roadMark(road);
+  const rep = L.mission === "reporter", was = facts.alone !== true || rep || !hasRoad ? null : lastShown(cfg, agentId), same = was !== null && was.key === ps && was.road === roadMark(of());
   const noRoad = !facts.road && !(rep && facts.board) && !same, hidden = !rep && kind !== "human" && asks.length > 0;
   if (!noRoad && !hidden) return null;
   try {
@@ -239,7 +287,7 @@ export function stopHook(cfg: Config, agentId: string, input: string, now: () =>
   if (!h || h.agent_id || !agentId) return "";
   const all = [...new Set(more.homes ?? [cfg.paseoHome])], L = leadIn(cfg, agentId, all);
   if (!L) return "";
-  const session = sessionOf(h.session_id), facts: TurnFacts = { ...turnFacts(h.last_assistant_message), ...(session !== "" ? { session } : {}), ...(h.stop_hook_active ? { again: true } : {}) };
+  const session = sessionOf(h.session_id), facts: TurnFacts = { ...turnFacts(h.last_assistant_message, `${L.project}/${L.mission}`), ...(session !== "" ? { session } : {}), ...(h.stop_hook_active ? { again: true } : {}) };
   const reason = holdReason(cfg, L, facts, agentId, { homes: all, now, ...(more.live ? { live: more.live } : {}), ...(more.holdOnly ? { holdOnly: true } : {}) });
   return reason === null ? "" : JSON.stringify({ decision: "block", reason });
 }
@@ -248,10 +296,10 @@ export function stopHook(cfg: Config, agentId: string, input: string, now: () =>
  *  not mend a report that it should not send yet), then the road nudge unless holdOnly. null: the turn may end. Home
  *  answers a lead on another host with this too (server/lead-mcp.ts mission/hold). */
 export function holdReason(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, o: { homes?: readonly string[]; live?: (home: string) => boolean; holdOnly?: boolean; now?: () => number } = {}): string | null {
-  const now = o.now ?? Date.now;
-  keepShown(cfg, L, facts, agentId);
+  const now = o.now ?? Date.now, road = roadOnce(cfg, L, facts);
+  keepShown(cfg, L, facts, agentId, now, road);
   if (facts.again === true) return null;
-  return holdOn(cfg, L, facts, agentId, o.homes ?? [cfg.paseoHome], now, o.live ?? (() => true)) ?? (o.holdOnly ? null : nudgeOn(cfg, L, facts, agentId, now));
+  return holdOn(cfg, L, facts, agentId, o.homes ?? [cfg.paseoHome], now, o.live ?? (() => true), road) ?? (o.holdOnly ? null : nudgeOn(cfg, L, facts, agentId, now, road));
 }
 
 /** Runs a mission command and gives what it printed. */
