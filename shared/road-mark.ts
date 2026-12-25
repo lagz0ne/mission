@@ -47,8 +47,8 @@ export function minuteOf(shown: string, now: number): number | null {
   return null;
 }
 
-/** One print: the mission, the minute of its header in ms, the mark of what it showed. */
-interface Print { key: string; at: number; mark: string }
+/** One print: the mission, the minute of its header in ms, the mark of what it showed, and when it was made, in ms. */
+interface Print { key: string; at: number; mark: string; t: number }
 /** How many prints an agent's file keeps. */
 const PRINTS = 20;
 /** The file of an agent's prints; "" for an id that is no agent id. */
@@ -56,21 +56,21 @@ export const printsFile = (home: string, agentId: string): string => (/^[A-Za-z0
 function printsOf(text: string | null): Print[] {
   try {
     const x: { prints?: unknown } | null = JSON.parse(text ?? "null");
-    return Array.isArray(x?.prints) ? x.prints.filter((p) => typeof p?.key === "string" && typeof p.at === "number" && typeof p.mark === "string") : [];
+    return Array.isArray(x?.prints) ? x.prints.filter((p) => typeof p?.key === "string" && typeof p.at === "number" && typeof p.mark === "string" && typeof p.t === "number") : [];
   } catch { return []; }
 }
-/** The marks of an agent's prints of a mission in one minute, each once: with two, it is not known which one a chat showed. */
-export const marksAt = (text: string | null, key: string, at: number): string[] => [...new Set(printsOf(text).filter((p) => p.key === key && p.at === at).map((p) => p.mark))];
-/** The text of the file with one print more; null when there is nothing to write: the print has no road, or is there
- *  already. head: the first line of the print. lines: the ledger as that print read it. */
+/** An agent's prints of a mission in one minute, each mark once: with two, it is not known which one a chat showed. */
+export const printsAt = (text: string | null, key: string, at: number): Print[] => printsOf(text).filter((p) => p.key === key && p.at === at);
+/** The text of the file with one print more; one of its minute that said the same goes. null: the print has no
+ *  road. head: the first line of the print. lines: the ledger as that print read it. */
 export function withPrint(text: string | null, p: { key: string; head: string; now: number; lines: readonly Line[] }): string | null {
   const shown = / · road · (\d\d-\d\d \d\d:\d\d) UTC$/.exec(p.head)?.[1], at = shown === undefined ? null : minuteOf(shown, p.now);
   if (at === null) return null;
   const road = newRoad();
   for (const l of p.lines) takeLine(road, l);
   const mark = markOf(road);
-  if (marksAt(text, p.key, at).includes(mark)) return null;
-  return JSON.stringify({ prints: [...printsOf(text), { key: p.key, at, mark }].slice(-PRINTS) }) + "\n";
+  const others = printsOf(text).filter((x) => x.key !== p.key || x.at !== at || x.mark !== mark);
+  return JSON.stringify({ prints: [...others, { key: p.key, at, mark, t: p.now }].slice(-PRINTS) }) + "\n";
 }
 /** Do these labels of an agent's record say it leads the mission? */
 export const leads = (labels: unknown, key: string): boolean => {

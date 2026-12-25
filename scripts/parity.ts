@@ -11,7 +11,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from "nod
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { OWN } from "../cmds/daemon.ts";
+import { COPIES, OWN } from "../cmds/daemon.ts";
 import { homeReach } from "../server/daemon-port.ts";
 
 const BIN = join(import.meta.dir, "..", "dist", "mission");
@@ -42,7 +42,8 @@ const keysOf = (o: unknown, p = ""): Map<string, string> => {
   else m.set(p, Array.isArray(o) ? `list of ${o.length}#${hash(JSON.stringify(o))}` : typeof o === "string" ? `text#${hash(o)}` : JSON.stringify(o));
   return m;
 };
-const configOf = (h: string): unknown => { try { return JSON.parse(readFileSync(join(h, "config.json"), "utf8")); } catch { return {}; } };
+// a plugin that the live Paseo installed runs from a copy in Mission's home: the path it was copied from is compared
+const configOf = (h: string): unknown => { try { return JSON.parse(readFileSync(join(h, "config.json"), "utf8"), (k, v) => (k === "path" && typeof v === "string" && v.startsWith(join(ownHome, COPIES, "/")) ? join(liveHome, "plugins", v.slice(join(ownHome, COPIES).length)) : v)); } catch { return {}; } };
 
 const { createHostClient } = await import("@getpaseo/client/node");
 const { createPaseoApi } = await import("@getpaseo/client");
@@ -97,7 +98,7 @@ try {
 } finally {
   daemon("stop");
   // the carried config holds the live one's logins: not left in a cache folder
-  for (const f of readdirSync(ownHome)) if (/^(config\.json|\.carried-config|\.carried-accounts|\.accounts-said|\.config-started|plugin-settings|\.config-check\.\d+|\.plugin-settings(-old)?\.\d+)$/.test(f)) rmSync(join(ownHome, f), { recursive: true, force: true });
+  for (const f of readdirSync(ownHome)) if (/^(config\.json|\.carried-config|\.carried-accounts|\.carried-plugin-settings|\.accounts-said|\.config-started|plugin-settings|carried-plugins|\.config-check\.\d+|\.plugin-settings(-old)?\.\d+|\.carried-plugins\.\d+)$/.test(f)) rmSync(join(ownHome, f), { recursive: true, force: true });
 }
 console.log(differ === 0 ? "ON PAR" : `NOT ON PAR: ${differ} differ`);
 process.exit(differ === 0 ? 0 : 1);
