@@ -89,7 +89,7 @@ A sixth cannot write. Doers here and on other hosts count together. The first ca
 Each doer holds a place that Mission gave it (docs/research/mediator-2/crew.md; model tla/crew.tla.ts). A mission whose lead runs on a
 linked host now has doers two to five there, each in a worktree of its own on that host. The first start of the new command writes
 `.<slug>.crew` beside the ledger; an older command does not read it, so after a way back its starts work as before and the file is old.
-Then remove the file, or the next new start counts places of doers that are gone until it looks at the daemon.
+Remove the file before the new command comes back: a doer that the older one started on a linked host is not in it and could not write.
 
 Output that is new, none of the old lines changed: `doer start --second` to `--fifth` work on a linked host (they were refused); `doer stop
 --id` of a start that was not finished says the place is free; new refusals name an unfinished start, a host that did not answer, a
