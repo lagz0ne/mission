@@ -15,7 +15,7 @@
 // server's stderr goes to a 0600 file on its host (logFile in BRIDGE), never to home or the terminal.
 import { type ChildProcess, spawn } from "node:child_process";
 
-import { brokerWorkspace } from "./host-broker.ts";
+import { inBrokerWorkspace } from "./host-broker.ts";
 import { bridgePortOf, type McpServer } from "./mcp-list.ts";
 import { routedClient } from "./tunnel-client.ts";
 
@@ -292,21 +292,14 @@ export async function startHostBridge(rc: any, o: { cwd: string; spec: BridgeSpe
   const spec = { ...o.spec, leaseMs: o.spec.leaseMs ?? LEASE_MS };
   const args = { command: "sh", args: ["-c", BRIDGE_LAUNCH, "mission-bridge", BRIDGE, JSON.stringify(spec)] };
   const kill = (made: any): unknown => (made?.terminal ? rc.killTerminal(made.terminal.id) : undefined);
-  let workspaceId = await orAbort(o.signal, brokerWorkspace(rc, o.cwd), () => {});
-  const list = await orAbort(o.signal, rc.listTerminals(o.cwd, undefined, { workspaceId }).catch(() => ({ terminals: [] })), () => {}) as any;
+  const list = await orAbort(o.signal, rc.listTerminals().catch(() => ({ terminals: [] })), () => {}) as any;
   let killed = 0;
   for (const t of list?.terminals ?? []) {
-    if (String(t.name ?? t.title ?? "") !== name) continue;
+    if (t.cwd !== o.cwd || String(t.name ?? t.title ?? "") !== name) continue;
     await Promise.resolve().then(() => rc.killTerminal(t.id)).then(() => { killed++; }, () => {});
   }
   if (killed > 0) await orAbort(o.signal, new Promise((r) => setTimeout(r, 500)), () => {});
-  const create = (): Promise<any> => Promise.resolve().then(() => rc.createTerminal(o.cwd, name, undefined, { workspaceId, ...args })).catch((e: Error) => ({ error: e.message }));
-  let made = await orAbort(o.signal, create(), kill);
-  // a workspace someone archived keeps its key: once more on a fresh one
-  if (!made?.terminal) {
-    workspaceId = await orAbort(o.signal, brokerWorkspace(rc, o.cwd, String(Date.now())), () => {});
-    made = await orAbort(o.signal, create(), kill);
-  }
+  const { made } = await orAbort(o.signal, inBrokerWorkspace(rc, o.cwd, (workspaceId) => rc.createTerminal(o.cwd, name, undefined, { workspaceId, ...args })), (x) => kill(x.made));
   if (!made?.terminal) throw new Error("the host made no terminal: " + String(made?.error ?? "no reason"));
   const id = String(made.terminal.id);
   let endWith: (why: string) => void = () => {};

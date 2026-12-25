@@ -174,7 +174,7 @@ const fakeRc = (o: { observe?: "throw"; createMs?: number; killMs?: number } = {
   let feed: (s: string) => void = () => {};
   const rc = {
     createWorkspace: async () => ({ workspace: { id: "ws" } }),
-    listTerminals: async () => ({ terminals: [{ id: "old-mine", name: bridgeTerminal("fake", "own1") }, { id: "old-other", name: bridgeTerminal("fake", "own2") }] }),
+    listTerminals: async () => ({ terminals: [{ id: "old-mine", name: bridgeTerminal("fake", "own1"), workspaceId: "an-older-ws", cwd: "/r" }, { id: "old-other", name: bridgeTerminal("fake", "own2"), cwd: "/r" }, { id: "old-far", name: bridgeTerminal("fake", "own1"), cwd: "/r2" }] }),
     killTerminal: async (id: string) => { await Bun.sleep(o.killMs ?? 0); killed.push(id); },
     createTerminal: async (_cwd: string, name: string) => { await Bun.sleep(o.createMs ?? 0); made.push(name); return { terminal: { id: "new" } }; },
     observeTerminal: (_id: string, cb: (e: any) => void) => { if (o.observe === "throw") throw new Error("no stream"); feed = (s) => cb({ type: "output", data: s }); return { ready: Promise.resolve({}), subscribe: () => {}, release: () => {} }; },

@@ -75,7 +75,7 @@ export const madeCommits = operation({
     return log === null ? null : new Set(log.split("\n").flatMap((l) => {
       const [, sha, what = ""] = /^([0-9a-f]{40,64}) (.*)$/.exec(l) ?? [];
       // the subject of a commit can end in these words too: "rebase (pick): x: fast-forward", "cherry-pick: x: fast-forward"
-      const moved = /^(?:merge|pull)\b(?!.*\([a-z]+\): ).*: fast-forward$/i.test(what) || /^(?:cherry-pick|rebase)\b[^:]*: fast-forward$/.test(what)
+      const moved = /^(?:merge|pull)\b(?!.* \([a-z]+\): ).*: fast-forward$/i.test(what) || /^(?:cherry-pick|rebase)\b[^:]*: fast-forward$/.test(what)
         || /^(?:rebase|pull)\b[^:]*(?:\((?:start|finish|abort|reset)\)| finished)/.test(what) || /^am --abort\b/.test(what);
       return sha !== undefined && !moved && /^(?:commit|am|revert|cherry-pick|merge|rebase|pull)\b/.test(what) ? [sha] : [];
     }));
