@@ -41,8 +41,8 @@ The lead cannot widen the grants by changing the doer's mode.
 - An already placed doer on another host under a home lead needs a [separate credential](home-lead-remote-doer.md). It counts toward the same limit of five. Deployment awaits approval.
 - A worktree is no wall for roles: same Unix user, and the ledger is outside every worktree.
 - A far mission (its lead on another host; doer-far, far-doer.md): the first doer works in the lead's workspace on that host.
-  `mission doer start` runs it there from home, labelled as the lead's child (`paseo.parent-agent-id`). One doer only:
-  `--second` is refused until a second's worktree can be made on the host.
+  `mission doer start` runs it there from home, labelled as the lead's child (`paseo.parent-agent-id`). Doers two to five
+  work each in a worktree of their own on that host, with the same checks as at home (crew.md).
 
 ## Beside the table
 

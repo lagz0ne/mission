@@ -259,7 +259,9 @@ export type CompactFamily = "claude" | "codex";
  *  every idle agent of those harnesses, not only Mission's leads */
 export interface Compact { claude?: CompactWindow; codex?: CompactWindow; skipLabels: string[]; everyone?: boolean }
 /** One item of an agent's timeline: its kind (assistant_message, tool_call, compaction, ...) and when it came. */
-export interface PortTimelineItem { type: string; at: string }
+export interface PortTimelineItem { type: string; at: string;
+  /** the daemon's own word on a turn that failed ("[System Error] …"), which it keeps as a message of the model */
+  error?: true }
 export interface Rotation { accounts: string[]; switchAt: number; fallback?: string[] }
 /** One account's usage as the daemon reports it: "available", or why not (error: its words); each window with how full
  *  it is (null: not said) and when it resets ("" : not said). */
@@ -279,6 +281,8 @@ export interface PaseoPort {
   /** answers an open permission prompt of the agent (Paseo's respondToPermission): allow, or deny with the why; only a
    *  port on a daemon has it (mission doer answer) */
   answerAgent?(agentId: string, requestId: string, answer: { allow: boolean; why: string }): Promise<void>;
+  /** whether this daemon makes an agent only once for a key, under an id the caller chose (RunRequest birth) */
+  startsOnce?(): Promise<boolean>;
   createWorkspace(dir: string, title: string, metadata: Record<string, unknown>): Promise<string>;
   setWorkspaceMetadata(id: string, metadata: Record<string, unknown>): Promise<void>;
   setWorkspaceTitle(id: string, title: string): Promise<void>;

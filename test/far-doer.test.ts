@@ -202,7 +202,8 @@ test("home: a far doer's write is recorded with the doer as actor, only under it
   const forged = mission(["leg", "proj/far", "x", "next", "x"], { ...far, PASEO_AGENT_ID: "someone", MISSION_FAR_DOER: "doer-far1" });
   expect(forged.status).not.toBe(0);
   expect(forged.stderr).toContain("Your mission is none");
-});
+  // each write is a process of its own, and on a busy box they took more than the 5 s of a test
+}, 30_000);
 
 test("local: the doer the page names writes its own mission; a doer of another mission is refused", () => {
   // the lead as mission start tags it; the doer as the page's Doer: line names it (roles-build)

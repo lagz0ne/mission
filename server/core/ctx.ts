@@ -49,6 +49,8 @@ export interface Ctx {
   /** runs a check in a folder, as: cd <dir> && timeout <seconds> bash -c <cmd>, with stdin closed. rc 124 = timeout */
   check(dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
   paseo(): Promise<PaseoPort>;
+  /** a command that the app runs (src/mission), with this caller and its output here; gives its exit code (server/send-app.ts) */
+  app?(argv: string[]): Promise<number>;
 }
 
 /** dir: where the mission works (its worktree, when it has one, else the project folder); hd: where its handoff is;
