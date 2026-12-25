@@ -435,3 +435,19 @@ for (const [where, metadata] of [["in the home's list, with a host tag", FAR_WS]
     expect([...w.calls(w.homeState, "run"), ...w.calls(w.bState, "run")].filter((c) => c.workspace === id)).toEqual([]);
     expect(loadState(file).workspaces.find((x) => x.id === id)?.metadata).toEqual(metadata);
   }));
+// who: a lead on a host has two names, <id7>@<host> as a ledger names it and <id7>, and neither may read as free
+test("who: the lead on B is live by both its names, also when this machine has a record of it", inWorld(async (w) => {
+  const id = await w.startB(), id7 = id.slice(0, 7);
+  const short = { code: 0, out: `@paseo-${id7}: live (the lead of ${KEY}, on host hostb). Ask it before you take its work.\n` };
+  const long = { code: 0, out: `@paseo-${id7}@hostb: live (the lead of ${KEY}, on another host). Ask it before you take its work.\n` };
+  expect(await w.run("who", `@paseo-${id7}`)).toEqual(short);
+  expect(await w.run("who", `@paseo-${id7}@hostb`)).toEqual(long);
+  // the host is the other Paseo of this machine: its agent files are here too
+  const rec = join(w.dir, "home", ".paseo", "agents", "proj");
+  mkdirSync(rec, { recursive: true });
+  writeFileSync(join(rec, `${id}.json`), JSON.stringify({ id, title: `m: ${KEY}`, archivedAt: null, labels: { role: "lead", project: "gamma", mission: "far" } }));
+  expect(await w.run("who", `@paseo-${id7}@hostb`)).toEqual(long);
+  // a name that no token and no record has stays as it was
+  expect(await w.run("who", "@paseo-fffffff")).toEqual({ code: 1, out: "" });
+  expect((await w.run("who", "@paseo-fffffff@hostb")).out).toContain("no lead on another host has this name now");
+}));

@@ -87,26 +87,36 @@ export const claimsOf = operation({
   },
 });
 
+/** The leads on other hosts, from the tokens file: the mission, the agent id and the name a ledger gives it, <id7>@<host>
+ *  (the host's name in the config, else the start of its serverId). A sender's token has no mission and is left out. */
+export const tokenLeads = operation({
+  label: "claims.tokenLeads",
+  depends: { cfg, host: host.required, text },
+  run: ({ cfg, host, text: t }): { mission: string; agentId: string; name: string }[] => {
+    let file: unknown = null;
+    try { file = JSON.parse(host.get().read(`${cfg.ledgerDir}/.lead-tokens.json`) ?? "null"); } catch { /* none */ }
+    const leads = t.get(file, "leads"), out: { mission: string; agentId: string; name: string }[] = [];
+    if (leads === null || typeof leads !== "object") return out;
+    for (const l of Object.values(leads)) {
+      const mission = t.get(l, "mission"), agentId = t.get(l, "agentId"), serverId = t.get(l, "serverId"), name = t.get(l, "name");
+      if (typeof mission !== "string" || mission === "" || typeof agentId !== "string" || typeof serverId !== "string") continue;
+      out.push({ mission, agentId, name: `${agentId.slice(0, 7)}@${typeof name === "string" ? name : serverId.slice(0, 8)}` });
+    }
+    return out;
+  },
+});
+
 /** "<project>/<slug>" -> the id of its lead, for each lead that is not archived, from the agent files (no daemon call). */
 export const liveLeads = operation({
   label: "claims.liveLeads",
-  depends: { agentIndex, cfg, host: host.required, text },
-  run: ({ agentIndex, cfg, host, text: t }): Map<string, string> => {
+  depends: { agentIndex, tokenLeads },
+  run: ({ agentIndex, tokenLeads }): Map<string, string> => {
     const out = new Map<string, string>(), all = agentIndex.run();
     // one record that is not JSON: jq -s fails in bash, and no lead here is live (the leads on other hosts still are)
     if (!all.some((a) => a.bad)) for (const a of all) if (a.live && a.role === "lead" && a.project !== "") out.set(`${a.project}/${a.mission}`, a.id7);
     // a lead on another host has no agent file here: it is live while its token is (server/lead-mcp.ts; retire ends it),
     // so its claims hold while its host is offline too
-    let file: unknown = null;
-    try { file = JSON.parse(host.get().read(`${cfg.ledgerDir}/.lead-tokens.json`) ?? "null"); } catch { /* none */ }
-    const leads = t.get(file, "leads");
-    if (leads !== null && typeof leads === "object") {
-      for (const l of Object.values(leads)) {
-        const mission = t.get(l, "mission"), agentId = t.get(l, "agentId"), serverId = t.get(l, "serverId"), name = t.get(l, "name");
-        if (typeof mission !== "string" || typeof agentId !== "string" || typeof serverId !== "string" || out.has(mission)) continue;
-        out.set(mission, `${agentId.slice(0, 7)}@${typeof name === "string" ? name : serverId.slice(0, 8)}`);
-      }
-    }
+    for (const l of tokenLeads.run()) if (!out.has(l.mission)) out.set(l.mission, l.name);
     return out;
   },
 });
@@ -480,20 +490,25 @@ export const worktreeRoot = operation({
  *  is live. No argument: all claims here, then each file a worktree changes that another live mission changes or claims. */
 export const cmdWho = operation({
   label: "cmd.who",
-  depends: { cfg, caller, host: host.required, text, split, callerMission, agentFiles, agentRecords, canon, liveLeads, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, worktreeOf, cpath, worktreeRoot },
+  depends: { cfg, caller, host: host.required, text, split, callerMission, agentFiles, agentRecords, canon, liveLeads, tokenLeads, claimsOf, changedIn, changes, conflictsOf, merges, readLedger, worktreeOf, cpath, worktreeRoot },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), mine = d.callerMission.run(), me = d.caller.agentId && mine !== "/" ? mine : "";
     const first = a[0] ?? "";
     if (first.startsWith("@paseo-") || first.startsWith("paseo-")) {
       const id = first.replace(/^@/, "").replace(/^paseo-/, "");
-      // a lead on another host, <id7>@<host>: live while its token is (liveLeads), as no agent file of it is here
+      // a lead on another host, <id7>@<host>: live while its token is, as no agent file of it is here. By the tokens, not by
+      // liveLeads: that keeps one name a mission, the short one when this machine has a record of it too (its other Paseo)
+      const far = d.tokenLeads.run();
       if (id.includes("@")) {
-        const hit = [...d.liveLeads.run()].find(([, who]) => who === id);
-        if (hit) h.say(`${first}: live (the lead of ${hit[0]}, on another host). Ask it before you take its work.`);
+        const hit = far.find((l) => l.name === id);
+        if (hit) h.say(`${first}: live (the lead of ${hit.mission}, on another host). Ask it before you take its work.`);
         else h.say(`${first}: no lead on another host has this name now. Its tasks and claims are free: take them and log one line. Do not ask the human to wake it.`);
         return;
       }
       const r = d.agentRecords.run({ input: { id, exact: false } })[0];
+      // no record here: its short name is the one of a lead on a host
+      const tok = r || id.length < 7 ? undefined : far.find((l) => l.agentId.startsWith(id));
+      if (tok) { h.say(`${first}: live (the lead of ${tok.mission}, on host ${tok.name.slice(tok.name.indexOf("@") + 1)}). Ask it before you take its work.`); return; }
       // bash: cat of a glob that matches nothing fails, and set -e ends it before its "no such agent" line
       if (!r) throw new Die("", 1, true);
       const ti = t.get(r, "title"), mi = t.get(t.get(r, "labels"), "mission");

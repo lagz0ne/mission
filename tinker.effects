@@ -39,6 +39,7 @@ claims.hold value writes{}
 claims.liveLeads value writes{}
 claims.of value writes{}
 claims.read value writes{}
+claims.tokenLeads value writes{}
 claims.worktreeRoot value writes{}
 cmd.adopt value writes{}
 cmd.board value writes{}
