@@ -147,7 +147,8 @@ install of `087b5c89` so dropped two accounts that the app had added in the runn
   and carried once: retired here, stays away. Only there and never carried: new, comes.
 - Both have it: the side that changed a part since the last carry has the word, part by part (a pause here and a new login there both
   hold). Both changed the same part: this home's stays, because the human set it in Mission's app and the running agents use it.
-- A start while the daemon runs writes nothing in the home, no plugin settings either. The daemon writes that file itself at each change
+- A start while the daemon runs writes nothing of the config in the home, no plugin settings either; only `.accounts-said`, the hash of a
+  line it said, so that it says it once. The daemon writes config.json itself at each change
   of a setting and reads a carry only when it starts, so nobody needs the write; a reload would have taken accounts from running agents.
   The next start with the daemon down carries. The line "its config changed since it started" also says that a carry waits.
 - The live config is gone: its accounts go as before and are named, those added here stay. When the last carry is not known all stay,
@@ -163,8 +164,9 @@ install of `087b5c89` so dropped two accounts that the app had added in the runn
 
 What a start cannot tell: at the first start of this version nothing is known of the last carry, so no account goes, one that only the
 live config has comes, and one that is not the same stays as here; one line names them all, at a start while the daemon runs too (once, `.accounts-said` keeps its
-hash), so an install shows them. The line gives the way to take one from the live config: not by a removal in Accounts, which means
-"retired here". An account that was retired here and
+hash), so an install shows them. The line gives the way to take one from the live config: with the daemon stopped, its name out of
+agents.providers in config.json and out of accounts in `.carried-accounts`; not by a removal in Accounts, which means "retired here", and
+not by a removal of that file, which brings back every account that was retired here. An account that was retired here and
 later added again on the live side under the same name stays away (add it in Accounts). An account that was removed and made again
 under the same name between two starts reads as changed.
 
