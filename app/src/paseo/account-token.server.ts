@@ -84,16 +84,18 @@ const farStays = operation({
 
 /**
  * The new token in the profile's env there, in the server's config turn, then read back. Only that one key changes; the
- * other keys of the env go with it as read, for Paseo keeps on disk only those a patch has.
+ * other keys of the env go with it as read, for Paseo keeps on disk only those a patch has. Its hash is kept, so
+ * Accounts knows where the token is, and when that server shows another login than the one set here.
  */
 const farWrite = operation({
   label: "accounts.token.write",
-  depends: { link, turn: configTurn, farEnv, farStays, farBack },
+  depends: { link, turn: configTurn, farEnv, farStays, farBack, placedKeep },
   run: (
-    { link, turn, farEnv, farStays, farBack },
+    { link, turn, farEnv, farStays, farBack, placedKeep },
     { input }: { input: Far & { name: string; print: string } },
   ): Promise<ProfileTokenSaved> => {
     const { server, id, token, name, print } = input;
+    const place = { server, provider: id, key: print };
     const stays = (error: string) => farStays.run({ input: { error, token, name } });
 
     return turn.run(server, async () => {
@@ -111,12 +113,15 @@ const farWrite = operation({
 
       switch (await farBack.run({ input: { server, id, print, was } })) {
         case "kept":
+          await placedKeep.run({ input: [{ ...place, set: true }] });
           return { kind: "saved" };
         case "was":
           return stays(threw);
         case "other":
           return { kind: "refused", why: "This server uses another login now." };
         case "unread":
+          // it may be there: no other server takes it, and the login set there before is no longer waited for
+          await placedKeep.run({ input: [place] });
           return {
             kind: "refused",
             why: `Not sure the token arrived on ${name}. Open the account again to check.`,
@@ -128,7 +133,7 @@ const farWrite = operation({
 
 /**
  * A new token for a Claude profile of a linked server, in its fingerprint's lock: the token guard first, as on this
- * server; then written there. Its hash is kept as set here, so Accounts knows when that server shows another login.
+ * server; then written there.
  */
 const tokenFar = operation({
   label: "accounts.token.far",
@@ -140,21 +145,10 @@ const tokenFar = operation({
     tokenGuard,
     replaceWhy,
     farWrite,
-    placedKeep,
     forgetLogin,
   },
   run: async (
-    {
-      link,
-      targetsOf,
-      printOf,
-      printLocks,
-      tokenGuard,
-      replaceWhy,
-      farWrite,
-      placedKeep,
-      forgetLogin,
-    },
+    { link, targetsOf, printOf, printLocks, tokenGuard, replaceWhy, farWrite, forgetLogin },
     { input }: { input: Far },
   ): Promise<ProfileTokenSaved> => {
     const { server, id } = input;
@@ -182,10 +176,7 @@ const tokenFar = operation({
       }
 
       const saved = await farWrite.run({ input: { server, id, token, name: here.name, print } });
-      if (saved.kind === "saved") {
-        await placedKeep.run({ input: [{ server, provider: id, key: print, set: true }] });
-        await forgetLogin.run({ input: { server, provider: id } });
-      }
+      if (saved.kind === "saved") await forgetLogin.run({ input: { server, provider: id } });
       return saved;
     });
   },

@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Login, LoginPlace } from "./account-contract";
-import { readLogins } from "./account-logins";
+import { watchLogins } from "./account-logins";
 import type { Profile, ProfileTokenSaved } from "./contract";
 import { saveToken, signInProfile } from "./profiles";
 
@@ -129,9 +129,9 @@ export function FarToken({
   );
 }
 
-/** Reads the logins every 5 s while it shows. */
+/** Reads the logins every 5 s while it shows, one read at a time. */
 function Watch() {
-  const read = useRun(readLogins);
+  const read = useRun(watchLogins);
   return (
     <span
       hidden

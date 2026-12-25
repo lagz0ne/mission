@@ -1,8 +1,9 @@
-import { data, operation, resource } from "@tinkered/core";
+import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Login, LoginPlace, LoginsRead } from "./account-contract";
 import { bridge } from "./bridge";
+import { readTurns } from "./read-turns";
 
 // Accounts as logins, as a tab reads them (account-book.server.ts): each login once, with its servers. Apart from the
 // tab's own cells, so a profile read (profiles.ts) reads them again too.
@@ -107,15 +108,6 @@ export const keepLogins = operation({
   },
 });
 
-/** A count of the login reads this tab started: only the newest one's answer is kept. */
-const loginTurns = resource({
-  label: "accounts.logins.turns",
-  factory: () => {
-    let turn = 0;
-    return { next: () => ++turn, newest: (one: number) => one === turn };
-  },
-});
-
 /** Reads every server's logins through the server; an older read that ends late never undoes a newer one. */
 export const readLogins = operation({
   label: "accounts.logins.read",
@@ -123,17 +115,28 @@ export const readLogins = operation({
   depends: {
     read: bridge.api["accounts.book"],
     keepLogins,
-    turns: loginTurns,
+    turns: readTurns,
     overview: overviewBook.controller,
   },
   run: async ({ read, keepLogins, turns, overview }, { input }) => {
-    const mine = input.overview ? undefined : turns.next();
+    const mine = input.overview ? undefined : turns.start("logins");
     const answer = await read
       .run({ input: input.overview ? {} : { management: true } })
       .catch(() => ({ kind: "failed", error: "Connection lost. Refresh to try again." }) as const);
-    if (mine !== undefined && turns.newest(mine)) keepLogins.run({ input: answer });
+    mine?.end();
+    if (mine?.newest()) keepLogins.run({ input: answer });
 
     if (input.overview) overview.set(answer);
     return answer;
+  },
+});
+
+/** Reads the logins once more while something may change: not while a read runs, for its answer would be dropped. */
+export const watchLogins = operation({
+  label: "accounts.logins.watch",
+  input: z.object({}),
+  depends: { readLogins, turns: readTurns },
+  run: async ({ readLogins, turns }) => {
+    if (!turns.running("logins")) await readLogins.run({ input: {} });
   },
 });

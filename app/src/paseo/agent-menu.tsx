@@ -156,9 +156,7 @@ function MoveScratch({ agent }: { agent: string }) {
     list.some((one) => one.id === agent && view.isChat(one) && view.purposeOf(one) === "scratch"),
   );
   const folders = useData(agents, (list) =>
-    [...new Set(list.filter((one) => view.purposeOf(one) !== "scratch").map((one) => one.cwd))]
-      .sort()
-      .join("\n"),
+    [...new Set(list.filter((one) => view.purposeOf(one) !== "scratch").map((one) => one.cwd))].sort().join("\n"),
   );
   const moved = useRun(moveToProject);
   const toMission = useRun(moveToMission);
@@ -196,12 +194,7 @@ function MoveScratch({ agent }: { agent: string }) {
         </Button>
       </form>
       <Failed answer={moved.data} />
-      <Button
-        type="button"
-        size="sm"
-        variant="plain"
-        onClick={() => toMission.run({ input: { agent } })}
-      >
+      <Button type="button" size="sm" variant="plain" onClick={() => toMission.run({ input: { agent } })}>
         Move to a mission
       </Button>
     </div>

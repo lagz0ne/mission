@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { reloadAsk, type OldPlace, type ReloadAsk } from "./account-reload-contract";
 import { bridge } from "./bridge";
+import { readTurns } from "./read-turns";
 
 // The chats that still run on an account's old login, as a tab shows them (account-reload.server.ts). They reload only
 // when the human presses the button.
@@ -13,19 +14,34 @@ export const oldLogins = data<{ places: readonly OldPlace[]; again: boolean }>({
   initial: { places: [], again: false },
 });
 
-/** Reads the old chats. A server that does not answer keeps the ones it had; a failed read keeps them all. */
+/**
+ * Reads the old chats. A server that does not answer keeps the ones it had; a failed read keeps them all, and an older
+ * read that ends late undoes no newer one.
+ */
 export const readOld = operation({
   label: "accounts.old.load",
   input: z.object({}),
-  depends: { read: bridge.api["accounts.old"], book: oldLogins.controller },
-  run: async ({ read, book }) => {
+  depends: { read: bridge.api["accounts.old"], book: oldLogins.controller, turns: readTurns },
+  run: async ({ read, book, turns }) => {
+    const mine = turns.start("old");
     const said = await read.run({ input: {} }).catch(() => null);
-    if (said?.kind !== "read") return { kind: "failed" } as const;
+    mine.end();
+    if (said?.kind !== "read" || !mine.newest()) return { kind: "failed" } as const;
 
     const kept = book.get().places.filter((one) => said.silent.includes(one.server));
     const places = [...said.places, ...kept];
     book.set({ places, again: said.signing || said.silent.length > 0 || places.length > 0 });
     return { kind: "read" } as const;
+  },
+});
+
+/** Reads the old chats once more while the line shows: not while a read runs. */
+export const watchOld = operation({
+  label: "accounts.old.watch",
+  input: z.object({}),
+  depends: { readOld, turns: readTurns },
+  run: async ({ readOld, turns }) => {
+    if (!turns.running("old")) await readOld.run({ input: {} });
   },
 });
 

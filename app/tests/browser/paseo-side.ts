@@ -316,10 +316,16 @@ const addSaid = operation({
  */
 export const oldNow: {
   read: OldRead;
+  /** each read asked of the test server */
+  reads: number;
+  /** a read waits on this before it answers, with what it had when asked */
+  wait: () => Promise<void>;
   reload: (ask: ReloadAsk) => Reloaded | Promise<Reloaded>;
   asked: ReloadAsk[];
 } = {
   read: { kind: "read", places: [], signing: false, silent: [] },
+  reads: 0,
+  wait: async () => undefined,
   reload: () => ({ kind: "done", failed: [] }),
   asked: [],
 };
@@ -327,7 +333,12 @@ export const oldNow: {
 const oldSaid = operation({
   label: "test.side.old",
   input: paseoApi["accounts.old"].input,
-  run: (): OldRead => structuredClone(oldNow.read),
+  run: async (): Promise<OldRead> => {
+    oldNow.reads++;
+    const read = structuredClone(oldNow.read);
+    await oldNow.wait();
+    return read;
+  },
 });
 
 const reloadSaid = operation({

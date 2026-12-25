@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "vite-plus/test";
+import { afterEach, expect, test, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 
 import type { Login, LoginPlace } from "@/paseo/account-contract";
@@ -6,14 +6,31 @@ import type { Login, LoginPlace } from "@/paseo/account-contract";
 import "@/style.css";
 
 import { type Accounts, fakeBook, fakeLogin, openAccounts, sizes } from "./accounts-place";
-import { oldNow, tokenNow } from "./paseo-side";
+import { loginsNow, oldNow, tokenNow } from "./paseo-side";
 
 // Replace token on a linked server, from the account's page: the server's sheet, with the server's name. The server's
 // side is account-token.server.ts's own test. Every name and token is made up.
 
 const none = tokenNow.answer;
 
+/** Each read from now on waits; `free` answers the oldest one that does. */
+const holdReads = (one: { wait: () => Promise<void> }) => {
+  const held: (() => void)[] = [];
+  one.wait = () => new Promise((done) => void held.push(done));
+
+  const free = () => held.shift()?.();
+  const all = () => {
+    one.wait = async () => undefined;
+    while (held.length) free();
+  };
+  return { held, free, all };
+};
+
 afterEach(() => {
+  vi.useRealTimers();
+  loginsNow.wait = async () => undefined;
+  oldNow.wait = async () => undefined;
+
   tokenNow.answer = none;
   tokenNow.asked.length = 0;
   oldNow.read = { kind: "read", places: [], signing: false, silent: [] };
@@ -136,6 +153,50 @@ for (const [width, height] of sizes) {
     }
   });
 }
+
+test("a read slower than the 5 s between two: its answer still counts, and none starts beside it", async () => {
+  await page.viewport(390, 844);
+  const one = await openAccounts({ book: bookOf(farLogin(before, [at("lab", "Lab")])) });
+  const holds: ReturnType<typeof holdReads>[] = [];
+  try {
+    await one.atAccount(before, "far@example.com");
+    await options(one, "Lab");
+    await userEvent.click(choice()!);
+
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    tokenNow.answer = () => {
+      one.loginsNow.book = bookOf(farLogin(after, [at("lab", "Lab")]));
+      const chats = [{ id: "a1", name: "Notes", rest: true }];
+      const places = [{ server: "lab", provider: "claude-far", chats }];
+      oldNow.read = { kind: "read", places, signing: false, silent: [] };
+      return { kind: "saved" };
+    };
+    await save("fake-token-1");
+    await expect.poll(() => words("form [role=status]")).toBe("Saved on Lab.");
+    await expect.poll(() => words("[data-old-login]")).toContain("1 open chat");
+
+    // the login before is back; another server does not answer, so each read takes long
+    one.loginsNow.book = bookOf(farLogin(before, [at("lab", "Lab", { other: true })]));
+    const logins = holdReads(loginsNow);
+    oldNow.read = { kind: "read", places: [], signing: false, silent: [] };
+    const old = holdReads(oldNow);
+    holds.push(logins, old);
+    for (let at = 0; at < 3; at++) await vi.advanceTimersByTimeAsync(5000);
+    await expect.poll(() => [logins.held.length, old.held.length]).toEqual([1, 1]);
+
+    logins.free();
+    old.free();
+    await expect.poll(() => sheet()!.textContent).toContain("This server uses another login now");
+    expect(words("[data-old-login]")).toBeNull();
+
+    // answered: the next one starts at the next 5 s
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect.poll(() => logins.held.length).toBe(1);
+  } finally {
+    for (const hold of holds) hold.all();
+    await one.close();
+  }
+});
 
 test("a token that did not arrive: the dialog says why, and the account stays as it was", async () => {
   await page.viewport(390, 844);

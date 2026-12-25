@@ -45,8 +45,8 @@ async function servers(version: keyof typeof versions = "0.22.4") {
     "claude-key": { extends: "claude", env: { ANTHROPIC_API_KEY: "key-test-1-abcdefgh" } },
     "codex-key": { extends: "codex", env: { OPENAI_API_KEY: "key-test-2-abcdefgh" } },
   });
-  const memory: Record<string, Sets> = { home: {}, lab: start() };
-  const disk: Record<string, Sets> = { home: {}, lab: start() };
+  const memory: Record<string, Sets> = { home: {}, lab: start(), shed: start() };
+  const disk: Record<string, Sets> = { home: {}, lab: start(), shed: start() };
   const patched: [string, unknown][] = [];
   const state = {
     route: "lab",
@@ -57,6 +57,8 @@ async function servers(version: keyof typeof versions = "0.22.4") {
     /** the config stops reading after a patch */
     fade: false,
     down: false,
+    /** Lab's status in the list of the servers; Shed is online only while this is offline */
+    lab: "online",
     /** what a guard on the server writes back, right after a patch */
     guard: undefined as string | undefined,
   };
@@ -69,7 +71,12 @@ async function servers(version: keyof typeof versions = "0.22.4") {
   const answers: Record<string, (at: string, args: readonly unknown[]) => unknown> = {
     listHosts: () => ({
       self: { serverId: "home", label: "Home" },
-      hosts: [{ serverId: "lab", label: "Lab", status: "online", enabled: true }],
+      hosts: [
+        { serverId: "lab", label: "Lab", status: state.lab, enabled: true },
+        ...(state.lab === "online"
+          ? []
+          : [{ serverId: "shed", label: "Shed", status: "online", enabled: true }]),
+      ],
     }),
     getLastServerInfoMessage: (at) => ({ serverId: at === "lab" ? state.route : at, version }),
     getProvidersSnapshot: (at) => ({
@@ -225,6 +232,40 @@ test("no read back: not sure, never a success", async () => {
       kind: "refused",
       why: "Not sure the token arrived on Lab. Open the account again to check.",
     });
+  } finally {
+    await lab.close();
+  }
+});
+
+test("not sure it arrived: the token still goes to no second server while the first is offline", async () => {
+  const lab = await servers();
+  try {
+    lab.state.fade = true;
+    expect(await lab.save(NEW)).toMatchObject({ why: expect.stringContaining("Not sure") });
+    expect(lab.memory.lab?.claude?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(NEW);
+    expect(lab.files()).not.toContain(NEW);
+
+    lab.state.lab = "offline";
+    expect(await lab.save(NEW, "claude", "shed")).toEqual({
+      kind: "refused",
+      why: "This token runs on Lab, offline now. A token runs on one server.",
+    });
+    expect(lab.memory.shed?.claude?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(OLD);
+  } finally {
+    await lab.close();
+  }
+});
+
+test("not sure a second token arrived, and it did: the place does not say another login", async () => {
+  const lab = await servers();
+  try {
+    expect(await lab.save(NEW)).toEqual({ kind: "saved" });
+    lab.state.fade = true;
+    expect(await lab.save(OTHER)).toMatchObject({ why: expect.stringContaining("Not sure") });
+
+    lab.state.down = false;
+    expect(lab.memory.lab?.claude?.env?.CLAUDE_CODE_OAUTH_TOKEN).toBe(OTHER);
+    expect((await lab.place()).other).toBeUndefined();
   } finally {
     await lab.close();
   }

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
 import type { LoginPlace } from "./account-contract";
-import { oldLogins, readOld, reloadOld } from "./account-reload";
+import { oldLogins, reloadOld, watchOld } from "./account-reload";
 import type { OldPlace } from "./account-reload-contract";
 import { RowText } from "./one-row";
 
@@ -33,9 +33,9 @@ export function OldLogin({
   );
 }
 
-/** Reads the old chats as it shows, then every 5 s while something may still change. */
+/** Reads the old chats as it shows, then every 5 s while something may still change, one read at a time. */
 function Follow() {
-  const read = useRun(readOld);
+  const read = useRun(watchOld);
   const again = useData(oldLogins, (book) => book.again);
   return (
     <span
