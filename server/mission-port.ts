@@ -13,7 +13,9 @@ type Cfg = Parameters<typeof hostMembers>[0];
  *  open (their leads are not in the reads). owner: the daemon the last read of port's agents listed an id on: "home",
  *  "beside" (the other daemon of this machine) or a host's serverId; undefined when not known (never a guess). at: that
  *  daemon alone, when it is in. */
-export interface MissionPort { port: PaseoPort; hosts: Member[]; offline: string[]; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined;
+export interface MissionPort { port: PaseoPort; hosts: Member[]; offline: string[];
+  /** the serverIds of offline: what is on them is not known, also when such a host answers later in the same command */
+  missed: string[]; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined;
   /** a host with a lead's token now (server/host-start.ts hostsWithLeads): one with none has no lead of Mission's */
   tokened: (serverId: string) => boolean; close: () => Promise<void> }
 
@@ -30,9 +32,9 @@ export async function missionPort(cfg: Cfg, otherHome: string, env: Record<strin
   const hm = await hostMembers(cfg, env, { ledgerDir: o.ledgerDir, configFile: o.configFile, argv: o.argv, ...(o.also ? { also: o.also } : {}) });
   const withLeads = new Set(hostsWithLeads(o.ledgerDir)), tokened = (sid: string): boolean => withLeads.has(sid);
   const at = (daemon: string): PaseoPort | undefined => daemon === "home" ? d.daemons.home : daemon === "beside" ? d.daemons.beside : hm.members.find((m) => m.serverId === daemon)?.port;
-  if (hm.members.length === 0) return { port: d.port, hosts: [], offline: hm.offline, owner: d.daemons.owner, at, tokened, close: d.close };
+  if (hm.members.length === 0) return { port: d.port, hosts: [], offline: hm.offline, missed: hm.missed, owner: d.daemons.owner, at, tokened, close: d.close };
   // a host's agent by its serverId; one of this machine by its daemon
   const many = manyPort(d.port, hm.members);
-  return { port: many.port, hosts: hm.members, offline: hm.offline, owner: (id) => { const o = many.owner(id); return o === "home" ? d.daemons.owner(id) : o; }, at, tokened,
+  return { port: many.port, hosts: hm.members, offline: hm.offline, missed: hm.missed, owner: (id) => { const o = many.owner(id); return o === "home" ? d.daemons.owner(id) : o; }, at, tokened,
     close: async () => { await hm.close(); await d.close(); } };
 }

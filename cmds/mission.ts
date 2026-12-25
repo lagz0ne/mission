@@ -12,7 +12,7 @@ import { loginsOf, rotationOf, workToolsOf } from "../server/core/config.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
 import { hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
-import { hostLeads, linkAgain, linkWithin, managedVerifier, termOpener } from "../server/host-start.ts";
+import { hostLeads, linkAgain, linkAlone, managedVerifier, reachOf, termOpener } from "../server/host-start.ts";
 import { senderTerm } from "../server/host-sender.ts";
 import { liveLoads } from "../server/host-load.ts";
 import { controllerVersion } from "../server/lead-state.ts";
@@ -221,6 +221,8 @@ if (env.MISSION_SHIP === "1") {
   process.exit(0);
 }
 
+// the hosts whose link did not open for this command's reads
+const missed = new Set<string>();
 // The daemon, reached as the paseo CLI reaches it; the link opens it on the first call that needs Paseo. daemon-port.ts
 // is small: the Paseo client it uses loads only when it opens.
 const daemon = resource({
@@ -235,6 +237,7 @@ const daemon = resource({
       // the port reads the host of the mission the command runs on: the argv the command ran with (names.json, rename)
       const l = await missionPort(cfg, otherHome, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: portArgv, say: process.stderr.write.bind(process.stderr) });
       if ("refused" in l) { process.stderr.write(`mission: ${l.refused}\n`); process.exit(1); }
+      for (const sid of l.missed) missed.add(sid);
       for (const n of l.offline) process.stderr.write(`mission: host ${n} does not answer: its leads are not in the reads\n`);
       return { port: l.port, close: l.close };
     },
@@ -259,16 +262,16 @@ else {
   // file has that lead, so two words in the environment name no mission by themselves
   const remote = env.MISSION_FAR_MISSION && env.MISSION_FAR_HOST ? (await import("../server/lead-mcp.ts")).remoteCaller(cfg.ledgerDir, env) : undefined;
   // the checks of a mission whose lead is on another host run there, whoever asks (ledger.checkRoute says where, from
-  // the tokens file; server/remote-check.ts runs them); a host's link opens in 8 s or not at all, and one that did not
-  // answer lately is not asked again for a minute (server/host-start.ts linkWithin)
-  const within = linkWithin(cfg, env, cfg.ledgerDir);
+  // the tokens file; server/remote-check.ts runs them); a host's link opens in time or not at all, and one that did not
+  // answer lately is not asked again for a minute, unless the controller's tunnel to it is up (server/host-start.ts linkAlone)
+  const within = linkAlone(cfg, env, cfg.ledgerDir);
   // a check's route cut mid-run is asked again on a new route, even for a host just marked down (b-cut)
   const withinAgain = linkAgain(cfg, env, cfg.ledgerDir);
   const backend = resource({
     label: "host.routed",
     depends: { b: disk },
     factory: ({ b }) => hostLeads(remoteChecks(b, within, remote ? env : {},
-      { ms: 90_000, pauseMs: 1000, open: withinAgain }), cfg.ledgerDir, cfg.configFile ?? "", (sid) => within(sid).then(async (l) => { await l.close(); return true; }, () => false), termOpener(cfg, env),
+      { ms: 90_000, pauseMs: 1000, open: withinAgain }), cfg.ledgerDir, cfg.configFile ?? "", reachOf(within, missed), termOpener(cfg, env),
       // a retire's token files on a host go by a terminal there (server/host-sender.ts senderTerm)
       senderTerm(cfg, env), managedVerifier(cfg, env)),
   });

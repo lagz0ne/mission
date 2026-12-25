@@ -182,6 +182,23 @@ already (an account added in the app). No restart is needed for those. A carry t
 files, but the second may still replace config.json after the first one's daemon is up. A pid that another process got in the same boot
 reads as a running daemon. An account retired here that the live `agents.metadataGeneration` names stays named there.
 
+## A slow link is not a host that is down (12-25, leg host-open; not installed)
+
+A command opens a link to each host it reads, 8 seconds at most, and one that took longer hid that host from every command for a minute.
+Under load an open took up to 15 seconds while the host was up (found by mission/app). Now (server/host-start.ts linkWithin):
+
+- While the controller's tunnel to a host is up and Paseo listed it online at the controller's last look, one slow open does not hide it. A
+  second one within a minute, with no answer in between, does. A link that is refused at once hides it at once, as before.
+- A command about one mission (send, start, new, migrate, retire, doer) and a check on a host wait up to 20 seconds for that mission's
+  host when its tunnel is up, and ask it also in that minute. The other hosts and the reads over all (status, road, board) keep 8.
+- The longest wait with one host that hangs: road and status 8 seconds, twice in about 76 seconds at most; a send to a lead on it 20
+  seconds each time. The controller sees a host that went away within 45 to 60 seconds (three pings of the tunnel, or its next look); from then on
+  it is as before. When Paseo knows that a host is offline, it says so at once and nobody waits.
+- A host that missed the reads of a command stays unknown for that command, also when it answers a moment later. So a retire does not take a
+  lead that lives there for one that is gone.
+
+The lines the commands print did not change: a send that did not go says that the host does not answer and then `no lead for <key>`, and ends with 1.
+
 ## First doer with a new mission (doer-reconcile, v1)
 
 Commands agreed with the app on the leg's notes (12-24 07:48 to 07:51) and in first-doer-contract. Without `--first-doer` nothing changes: the app server of release 7 starts the doer itself after `mission new`.
