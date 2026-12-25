@@ -1,4 +1,3 @@
-import { type AnyRoute } from "@tanstack/react-router";
 import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 
@@ -267,32 +266,16 @@ for (const [from, shows] of [
   });
 }
 
-/** the Accounts list's route, to hold its read */
-function listRoute(root: AnyRoute) {
-  const all = (route: AnyRoute): AnyRoute[] => [
-    route,
-    ...((route.children as AnyRoute[] | undefined) ?? []).flatMap(all),
-  ];
-
-  const list = all(root).find(
-    (one) =>
-      "path" in one.options &&
-      one.options.path === "/" &&
-      one.options.getParentRoute?.().options.path === "/accounts",
-  );
-  if (!list) throw Error("no Accounts list");
-  return list;
-}
-
 for (const from of ["/accounts/manage", "/harnesses"] as const) {
   test(
     "a move to Accounts from " + from + " shows the Accounts loading place while its read is held",
     async () => {
-      const { routeTree } = await import("@/routes");
-      const list = listRoute(routeTree);
-      const loader = list.options.loader;
+      // before the first import: the routes read it as they load
+      document.documentElement.dataset.onePlace = "1";
+      const { loginsNow } = await import("./paseo-side");
       const held = Promise.withResolvers<void>();
-      Object.assign(list.options, { loader: () => held.promise.then(() => undefined) });
+      const { wait } = loginsNow;
+      loginsNow.wait = () => held.promise;
 
       const one = await openAccounts({ from: "/accounts/manage" });
 
@@ -308,7 +291,7 @@ for (const from of ["/accounts/manage", "/harnesses"] as const) {
         held.resolve();
         await one.atList();
       } finally {
-        Object.assign(list.options, { loader });
+        loginsNow.wait = wait;
         await one.close();
       }
     },

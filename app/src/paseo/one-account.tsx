@@ -56,7 +56,7 @@ export function OneAccount({ login }: { login: string }) {
         ref={(box) => {
           if (!box || overview.kind !== "loading" || !read.isIdle) return;
 
-          read.run({ input: { overview: true } });
+          read.run({ input: { overview: true, automatic: true } });
         }}
       >
         <Column>
@@ -70,7 +70,7 @@ export function OneAccount({ login }: { login: string }) {
             <Parts login={found} row={row} />
           ) : (
             <p role="status">
-              {got.kind === "read"
+              {got.kind === "read" && !got.reading
                 ? "No such account."
                 : got.kind === "failed"
                   ? "Couldn’t read accounts."
@@ -160,7 +160,7 @@ const accountPage = resource({
         ).map((lead) => ({ ...lead, place })),
       ),
     /** a server row's second line: another login there, signed out, a failed check, off, then its work */
-    wordsOf: (place: LoginPlace, entry: AccountEntry | undefined) => {
+    wordsOf: (place: LoginPlace, entry: AccountEntry | undefined, silent: boolean) => {
       const work = (
         [
           [entry?.leads.length ?? 0, "lead"],
@@ -172,6 +172,7 @@ const accountPage = resource({
 
       const state = (
         [
+          [silent, "Did not answer"],
           [place.other === true, "This server uses another login now"],
           [place.signedIn === false, "Signed out"],
           [place.check?.ok === false, "Check failed: " + place.check?.why],
@@ -284,6 +285,8 @@ function CheckRow({ login, place }: { login: Login; place: LoginPlace }) {
 function PlacesCard({ login, books }: { login: Login; books: Books }) {
   const { keyOf, entryOf, nameOf, wordsOf } = useResource(accountPage);
   const open = useRun(openPlace);
+  const servers = useData(loginBook, (book) => (book.kind === "read" ? book.servers : []));
+  const silent = new Set(servers.filter((one) => one.note).map((one) => one.server));
   return (
     <Card name="Signed in on">
       {login.places.map((one) => {
@@ -296,7 +299,7 @@ function PlacesCard({ login, books }: { login: Login; books: Books }) {
             data-row
             className="flex min-h-14 items-center gap-3 pl-4 text-sm"
           >
-            <RowText name={name} detail={wordsOf(one, entry)} />
+            <RowText name={name} detail={wordsOf(one, entry, silent.has(one.server))} />
             <button
               type="button"
               data-place-menu

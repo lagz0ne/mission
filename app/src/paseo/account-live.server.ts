@@ -109,14 +109,13 @@ const keptLoad = operation({
     const read = bookFile.safeParse(jsonOf.run({ input: text }));
     if (!read.success) return { servers: [], gone: [] };
 
-    const rows = (all: z.infer<typeof rowKept>[]): Placed[] =>
-      all.map((one) => ({ ...one, agents: [] }));
     const servers = read.data.servers.map((one) => ({
       ...one,
       note: "",
       seq: 0,
-      list: rows(one.list),
-      managed: rows(one.managed),
+      // the agents it had then say nothing now
+      list: one.list.map((row) => ({ ...row, agents: [] })),
+      managed: one.managed.map((row) => ({ ...row, agents: [] })),
     }));
     return { servers, gone: read.data.gone };
   },

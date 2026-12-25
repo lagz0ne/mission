@@ -2,8 +2,10 @@ import { Outlet } from "@tanstack/react-router";
 import { expect } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 
-import type { Login, LoginBook } from "@/paseo/account-contract";
+import type { Login, LoginBook, LoginsFrame } from "@/paseo/account-contract";
 import type { MissionUses } from "@/paseo/contract";
+
+type Follow = (send: (frame: LoginsFrame) => void, management: boolean) => Promise<void>;
 
 /** A login of the fake book, read `age` minutes ago; `failed`: Paseo says its sign-in expired. */
 export function fakeLogin(
@@ -83,6 +85,8 @@ export async function openAccounts(
     managed?: LoginBook;
     from?: string;
     leadProvider?: string;
+    /** the reads of the logins, as each server answers; none: the book, whole */
+    follow?: Follow;
     /** the daemon's answers a dialog's run needs, by method */
     calls?: Record<string, (args: readonly unknown[]) => unknown>;
   } = {},
@@ -117,6 +121,7 @@ export async function openAccounts(
 
   loginsNow.book = given.book ?? fakeBook();
   if (given.managed) loginsNow.managed = given.managed;
+  if (given.follow) loginsNow.follow = given.follow;
 
   const uses: MissionUses = {
     project: "mission",
@@ -199,6 +204,7 @@ export async function openAccounts(
       probeNow.answer = before;
       delete loginsNow.managed;
       delete loginsNow.overviewFails;
+      delete loginsNow.follow;
       delete document.documentElement.dataset.onePlace;
       document.documentElement.classList.remove("dark");
     },

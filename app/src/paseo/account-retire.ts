@@ -6,6 +6,7 @@ import { board } from "@/board";
 import { useInRolling } from "./account-book";
 import type { EnginesRead, Login, LoginBook, LoginsRead } from "./account-contract";
 import { loginBook, readLogins } from "./account-logins";
+import { readTurns } from "./read-turns";
 import { followWord, type MoveView, serverMove } from "./account-move";
 import type { Work, WorkRead } from "./account-move-contract";
 import { movesOf, picksOf, planWords, type Seen, targetsOf, wordOf } from "./account-plan";
@@ -273,6 +274,74 @@ const handOn = operation({
     was.busy || was.lines.some((line) => line.state === "waits"),
 });
 
+type RetireBegin = {
+  gen: number;
+  key: string;
+  mode?: RetireMode | undefined;
+  server?: string | undefined;
+};
+
+/** The dialog of one ask as the logins read so far have it: its login, the places it changes and the accounts to move to. */
+const beginRetire = operation({
+  label: "accounts.retire.begin",
+  depends: {
+    draft: retireDraft.controller,
+    book: loginBook.controller,
+    retireTarget,
+    takersOf,
+  },
+  run: (
+    { draft, book, retireTarget, takersOf },
+    { input: { gen, ...ask } }: { input: RetireBegin },
+  ) => {
+    const got = book.get();
+    if (got.kind !== "read") return { kind: "missing" } as const;
+    const target = retireTarget.run({ input: { book: got, ...ask } });
+    if (target.kind === "missing") return target;
+
+    const { login, mode, server, places, own } = target;
+    const servers = places.map((one) => one.server);
+    const takers = takersOf.run({ input: { book: got, login, servers } });
+    draft.set({
+      ...closed,
+      open: true,
+      gen,
+      key: login.key,
+      harness: login.harness,
+      mode,
+      server,
+      own,
+      takers,
+    });
+    return target;
+  },
+});
+
+/**
+ * The same once each server has answered: one that has not yet may have the login too. stale: the human closed the
+ * dialog, or opened another, while the read ran.
+ */
+const beginWhole = operation({
+  label: "accounts.retire.begin.whole",
+  depends: { draft: retireDraft.controller, turns: readTurns, beginRetire },
+  run: async (
+    { draft, turns, beginRetire },
+    { input }: { input: RetireBegin },
+  ) => {
+    const target = beginRetire.run({ input });
+    if (!turns.running("logins")) return target;
+
+    const begun = draft.get();
+    await turns.over("logins");
+    const now = draft.get();
+    if (now.gen !== begun.gen || now.open !== begun.open) return { kind: "stale" } as const;
+
+    const whole = beginRetire.run({ input });
+    if (whole.kind === "missing") draft.set({ ...now, open: false });
+    return whole;
+  },
+});
+
 /**
  * Opens the dialog on a login, to pause, remove or take off a server (its work read at once); or closes it (key
  * null; not while the hand-over runs). missing: the login is not in the list, or not on that server; stale: another
@@ -287,19 +356,15 @@ export const openRetire = operation({
   }),
   depends: {
     draft: retireDraft.controller,
-    book: loginBook.controller,
     handOn,
-    retireTarget,
-    takersOf,
+    beginWhole,
     readRetire,
     routeRows,
   },
-  run: async (
-    { draft, book, handOn, retireTarget, takersOf, readRetire, routeRows },
-    { input },
-  ) => {
+  run: async ({ draft, handOn, beginWhole, readRetire, routeRows }, { input }) => {
     const was = draft.get();
-    if (input.key === null) {
+    const { key } = input;
+    if (key === null) {
       if (was.busy) return { kind: "busy" } as const;
       draft.set({ ...was, open: false });
       return { kind: "closed" } as const;
@@ -310,31 +375,14 @@ export const openRetire = operation({
       return { kind: "pending" } as const;
     }
 
-    const got = book.get();
-    if (got.kind !== "read") return { kind: "missing" } as const;
-    const ask = { key: input.key, mode: input.mode, server: input.server };
-    const target = retireTarget.run({ input: { book: got, ...ask } });
-    if (target.kind === "missing") return target;
-
-    const { login, mode, server, places, own } = target;
     const gen = was.gen + 1;
-    const servers = places.map((one) => one.server);
-    const takers = takersOf.run({ input: { book: got, login, servers } });
-    draft.set({
-      ...closed,
-      open: true,
-      gen,
-      key: login.key,
-      harness: login.harness,
-      mode,
-      server,
-      own,
-      takers,
-    });
-    if (own.length) return { kind: "own" } as const;
+    const target = await beginWhole.run({ input: { ...input, key, gen } });
+    if (target.kind === "missing" || target.kind === "stale") return target;
+    if (target.own.length) return { kind: "own" } as const;
 
-    const found = await readRetire.run({ input: places });
-    if (draft.get().gen !== gen) return { kind: "stale" } as const;
+    const found = await readRetire.run({ input: target.places });
+    const { takers, ...now } = draft.get();
+    if (now.gen !== gen) return { kind: "stale" } as const;
     const rows = routeRows.run({ input: { rows: found.rows, takers, one: "" } });
     draft.set({ ...draft.get(), rows, notes: found.notes });
     return { kind: "open", rows: rows.length } as const;

@@ -53,7 +53,7 @@ function Others({ logins }: { logins: readonly Login[] }) {
   const read = useRun(readLogins);
 
   const listed =
-    overview.kind === "read" ? overview.logins : overview.kind === "failed" ? [] : null;
+    overview.kind === "read" ? overview : overview.kind === "failed" ? { logins: [] } : null;
   const label = (one: Login) => one.name || nameOf(one, vendors[one.harness] ?? one.harness);
   // Claude first, then Codex, then the others, each by name
   const rest = (listed ? others(logins, listed) : []).toSorted(
@@ -68,7 +68,7 @@ function Others({ logins }: { logins: readonly Login[] }) {
       ref={(box) => {
         if (!box || overview.kind !== "loading" || !read.isIdle) return;
 
-        read.run({ input: { overview: true } });
+        read.run({ input: { overview: true, automatic: true } });
       }}
     >
       {rest.length ? (
@@ -88,7 +88,7 @@ function Others({ logins }: { logins: readonly Login[] }) {
                     link={{ to: "/accounts/$login", params: { login: one.key } }}
                     mark={<Vendor name={vendor} />}
                   >
-                    {refusedIn(one, listed ?? []) ? (
+                    {refusedIn(one, listed?.logins ?? []) ? (
                       <Reading
                         room={{ ...one.room, failed: { why: "expired", at: one.room.at } }}
                         name={name}

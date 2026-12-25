@@ -371,6 +371,23 @@ export const accountRows = resource({
         if (book.kept?.length && !cards.has("claude")) cards.set("claude", []);
         return cards;
       },
+      /**
+       * The logins of a card in the order they are drawn: the most room first when the page opens; then each stays in
+       * its place as its number changes, and a new one comes last. `held`: the places ("<server>/<profile>") as drawn
+       * so far, kept by the page.
+       */
+      inOrder: (logins: readonly Login[], held: string[]) => {
+        const drawn = logins.map((one) => {
+          const keys = one.places.map((place) => place.server + "/" + place.provider);
+          const at = Math.min(...keys.map((key) => held.indexOf(key) >>> 0));
+          return { one, keys, at, left: one.room.left ?? -1 };
+        });
+        drawn.sort((a, b) => a.at - b.at || b.left - a.left);
+
+        const keys = new Set(drawn.flatMap((row) => row.keys));
+        held.push(...[...keys].filter((key) => !held.includes(key)));
+        return drawn.map(({ one }) => one);
+      },
       nameOf: (one: Login, vendor: string) => {
         const own =
           one.places.find((place) => place.signInLabel)?.signInLabel ||
@@ -381,19 +398,30 @@ export const accountRows = resource({
       /**
        * Each account of the management book no list row opens (the overview's essential rows), though one row can hold
        * two logins of one e-mail: a Claude or Codex login (off or not), or another that is essential. Any other one,
-       * switched off or not, is no account: Harnesses has it.
+       * switched off or not, is no account: Harnesses has it. While a server has not answered the list's read, and has
+       * no row in it from before, its accounts wait: the list may show them yet.
        */
-      others: (managed: readonly Login[], overview: readonly Login[]) => {
+      others: (managed: readonly Login[], list: Pick<LoginBook, "logins" | "reading">) => {
+        const overview = list.logins;
         const opened = new Set(
           overview
             .filter(rows.essential)
             .map((row) => opens.run({ input: { logins: managed, key: row.key } })),
         );
+
+        const there = new Set(overview.flatMap((row) => row.places.map((one) => one.server)));
+        const unread = new Set(list.reading?.filter((server) => !there.has(server)));
+
         const wanted = new Set([
           ...managed.filter(rows.essential),
           ...managed.filter((one) => one.harness in vendors),
         ]);
-        return managed.filter((one) => wanted.has(one) && !opened.has(one));
+        return managed.filter(
+          (one) =>
+            wanted.has(one) &&
+            !opened.has(one) &&
+            !one.places.some((place) => unread.has(place.server)),
+        );
       },
       /** a login More lists whose sign-in failed, there or in a list row on a place it holds */
       refusedIn: (login: Login, overview: readonly Login[]) =>
@@ -437,7 +465,8 @@ function AddRow({ harness }: { harness: "claude" | "codex" }) {
 }
 
 export function ReadAccounts({ book }: { book: LoginBook }) {
-  const { cards, nameOf } = useResource(accountRows);
+  const { cards, inOrder, nameOf } = useResource(accountRows);
+  const held = useRef<string[]>([]).current;
   // a token login that went from every server's answer stays in Claude's card: it has no page, so it is no target
   const kept = (book.kept ?? []).map((one): Line => ({
     key: one.key,
@@ -445,9 +474,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
   }));
   const services = [...cards(book)].map(([harness, logins]): ServiceCard => {
     const vendor = vendors[harness] ?? harness;
-    const named = logins
-      .sort((a, b) => (b.room.left ?? -1) - (a.room.left ?? -1))
-      .map((one) => ({ one, name: nameOf(one, vendor) }));
+    const named = inOrder(logins, held).map((one) => ({ one, name: nameOf(one, vendor) }));
     // two logins not proven the same keep two rows: the second of a name gets its number
     const seen = new Map<string, number>();
     return {
@@ -491,7 +518,9 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
     });
   }
 
-  const partial = book.servers.some((server) => server.note);
+  // a server that did not answer and has no row from before; one that has says it on its rows
+  const shown = new Set(book.logins.flatMap((one) => one.places.map((place) => place.server)));
+  const partial = book.servers.some((one) => one.note && !shown.has(one.server));
   return (
     <>
       {services.length > 0 && (
@@ -533,7 +562,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
       {partial ? (
         <p className="mt-3 text-sm">Couldn’t read all accounts.</p>
       ) : (
-        !services.length && <p>No accounts.</p>
+        !services.length && !book.reading && <p>No accounts.</p>
       )}
     </>
   );

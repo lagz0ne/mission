@@ -266,11 +266,14 @@ export const loginsNow: {
   follow?: (send: (frame: LoginsFrame) => void, management: boolean) => Promise<void>;
   /** each read asked of the test server */
   reads: number;
+  /** what each read that comes in frames asked for */
+  asked: { management?: boolean | undefined; fresh?: boolean | undefined }[];
   /** a read waits on this before it answers, with the book as it was when asked */
   wait: () => Promise<void>;
 } = {
   book: { kind: "read", logins: [], servers: [], note: "" },
   reads: 0,
+  asked: [],
   wait: async () => undefined,
 };
 
@@ -291,7 +294,9 @@ const loginsCome = operation({
   label: "test.side.logins.follow",
   input: paseoApi["accounts.follow"].input,
   depends: { loginsSaid, channel },
-  run: async ({ loginsSaid, channel }, { input: { management } }) => {
+  run: async ({ loginsSaid, channel }, { input }) => {
+    const { management } = input;
+    loginsNow.asked.push(input);
     if (loginsNow.follow) return loginsNow.follow((frame) => channel.send(frame), management === true);
 
     const book = await loginsSaid.run({ input: management ? { management } : {} });

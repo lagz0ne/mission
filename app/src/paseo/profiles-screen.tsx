@@ -11,8 +11,8 @@ import { OneMore } from "./one-more";
 
 // Accounts and a mission in it load with the same file as one account and More: one chunk, not a few shared ones,
 // so the start code's list of chunks to load stays short.
-export function OneLive(props: ComponentProps<typeof Live>) {
-  return <Live {...props} />;
+export function OneLive() {
+  return <Live />;
 }
 
 export function OneMission(props: ComponentProps<typeof Mission>) {
