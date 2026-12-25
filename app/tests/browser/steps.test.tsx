@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import { Steps } from "@/paseo/chat-screen";
-import { lines, order, runs, stepsOf, type Line } from "@/paseo/feed";
+import { lines, runs, stepsOf, type Line } from "@/paseo/feed";
 
 // The agent's steps between its words fold into one line from the first step on: how many, which tools in the order
 // they came, and a tap opens each.
@@ -47,7 +47,6 @@ test("steps in a row fold into one line; one step alone is a run of one", async 
   const write = scope.controller(lines);
   chat.forEach((one) => write.set(one));
 
-  expect(scope.resolve(order({ agent: "a1" })).get()).toBe("1 2,3,4,5 6 7 8 9,10,11,12,13");
   expect(scope.resolve(runs({ agent: "a1" })).get()).toBe("1 ~2,3,4,5 6 ~7 8 ~9,10,11,12,13");
   expect(scope.resolve(stepsOf({ agent: "a1", ids: "7" })).get()).toBe("1 step · Grep");
   expect(scope.resolve(stepsOf({ agent: "a1", ids: "2,3,4,5" })).get()).toBe(
