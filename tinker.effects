@@ -106,7 +106,9 @@ daemon.carriedConfig value writes{}
 daemon.childEnv value writes{}
 daemon.cmd value writes{}
 daemon.homeConfig value writes{}
+daemon.installs value writes{}
 daemon.nodeOk value writes{}
+daemon.pluginSettings value writes{}
 daemon.prepare value writes{}
 doctor.audit value writes{}
 doctor.doerFacts value writes{}
