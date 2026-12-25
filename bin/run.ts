@@ -41,9 +41,9 @@ export async function runCommand(argv: string[], env: Env, out: (text: string) =
         await shut();
       }
     }
-    // send and inbox are the app's (quiet-mail: held notes, --fyi and --now, no acks), as the bin and the mission tool run
+    // send, inbox, pin and unpin are the app's (quiet-mail: held notes, --fyi and --now, no acks), as the bin and the mission tool run
     // them (server/tools.ts runTool; codex round 5). At a terminal, or MISSION_HUMAN=1 with no agent id: the human
-    if (argv[0] === "send" || argv[0] === "inbox") {
+    if (["send", "inbox", "pin", "unpin"].includes(argv[0] ?? "")) {
       const [{ runOnApp }, dp, { runCheckProcess: check }] = await Promise.all([import("../server/send-app.ts"), import("../server/daemon-port.ts"), import("../server/core/check.ts")]);
       const r = await runOnApp(argv, { cfg, ...who, tty, check, ...(fixed ? { now: () => fixed } : {}),
         paseo: async () => { const p = await ask(); if (p) return p.port; const d = await dp.bothDaemons(cfg, cfg.otherHome ?? "", env); close = d.close; return d.port; },

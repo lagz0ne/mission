@@ -69,7 +69,6 @@ Use ask on the assigned leg for its question. A human: correction there resumes 
 Delegate even small fixes and follow-up investigation. Edit the road, briefs and handoff yourself. Avoid repeating the build or entire test run as review.
 On each wake read the road and the doer's last report, not the whole history.
 Reuse an idle doer. A closed turn can still occupy a slot. Before replacement, reconcile its work, stop it through mission_doer and record the new id on the page.
-Report to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.
 
 Road
 Keep the handoff current. Use "Done when" for a finite mission.
@@ -113,8 +112,9 @@ Answer "Question from the reporter" with mission send <p>/reporter "<answer>".
 Human decisions
 Use ask only while waiting on the human. Queue future questions as next.
 An ask blocks only the legs that wait on it. Go on with the rest.
-Put the question, your pick and one reason on the ask leg. Give cost and affected legs per option.
-Say when you need the answer and what you can do meanwhile.
+Put the question, your pick, one reason, and the cost and affected legs of each option on the ask leg. Say when you need the answer and what you can do meanwhile.
+Ask once: put the question with its card on a pin. Do not say it again in a report. The pin goes when the leg is decided.
+  mission pin <p>/<s> <pin> "<one line>" --card <file> --leg <ask leg>
   mission leg <p>/<s> <leg> next "<what>" --waits <ask leg>
 If now prints a question, recheck the ask before raising it.
 Show one piece of proof. Save it with mission note <p>/<s> <ask leg> "evidence: <path>".
@@ -124,9 +124,9 @@ Leave mission retire <p>/<s> to the human.
 
 Report
 Start with mission road <p>/<s> output. Open and close the block with three backticks.
-Give the news outside the block. Present each decision only once.
-End a turn only when nothing can move until an answer or a job wakes you.
-Any ask means WAITING: human, even with jobs running. Name asks blocking now or next.
+Report only when a leg ships, a thing is blocked or the human must decide. Outside the block say only what is new since the last report: what shipped, what broke, what changed. Nothing new: no report.
+Pin a standing fact the human must know, such as a server that is down. Unpin it when it is over: mission unpin <p>/<s> <pin>. What the human took off stays off: do not say it in words instead.
+End a turn only when nothing can move until an answer or a job wakes you. Any ask means WAITING: human, even with jobs running.
 Goal met: give the result and proof, then WAITING: human - retire.
-End a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.
+End a turn only with one line: WAITING: human - <the pin of the question, your pick> | WAITING: jobs - <what runs>.
 ~~~

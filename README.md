@@ -155,7 +155,7 @@ made at the container's next start. An install that is killed in the middle goes
 reboot too, where the user's systemd starts at boot (`loginctl enable-linger`). With no systemd, run `resume` then.
 
 On Mission's daemon a lead started by `mission start` or `new` gets its rules as its system prompt, and the
-`mission mcp` server in its session (tools road, leg, open, log, close, note, rules, send, doer, term, terms). A
+`mission mcp` server in its session (tools road, leg, open, log, close, note, pin, rules, send, doer, term, terms). A
 harness Paseo drives with no system prompt (the ACP ones) still gets the rules in its first prompt. `mission adopt`
 gives neither yet: the lead runs `mission rules`. Other machines are hosts of Mission's daemon, as Paseo's hosts
 are (`scripts/hosts-smoke.ts` shows it). `mission start <mission> --host <label>` starts its lead on one, by its Paseo

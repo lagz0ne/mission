@@ -68,7 +68,7 @@ describe("leg six: questions that shape the road", () => {
   test("the rules ask for what an answer moves, and name --waits", async () => {
     buildWorld();
     const r = (await run(["rules", K])).stdout;
-    expect(r).toContain("Put the question, your pick and one reason on the ask leg. Give cost and affected legs per option.\nSay when you need the answer and what you can do meanwhile.\n");
+    expect(r).toContain("Put the question, your pick, one reason, and the cost and affected legs of each option on the ask leg. Say when you need the answer and what you can do meanwhile.\nAsk once: put the question with its card on a pin. Do not say it again in a report. The pin goes when the leg is decided.\n");
     expect(r).toContain(`mission leg ${K} <leg> next "<what>" --waits <ask leg>`);
   });
   test("a cut ask moves nothing; --waits given with now in one command brings the question back; a --waits on a leg that is not done says so when it starts", async () => {

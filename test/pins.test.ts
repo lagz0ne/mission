@@ -8,9 +8,10 @@ import { dirname, join } from "node:path";
 
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
+import { compactScript, sessionStartHook, stopHook, turnFacts } from "../server/core/hooks.ts";
 import { flock } from "../server/core/lock.ts";
 import { pinsOf, standing } from "../shared/pins.ts";
-import { fakePort } from "./fake-paseo.ts";
+import { fakePort, loadState } from "./fake-paseo.ts";
 import type { Ran } from "./golden-run.ts";
 import { runApp } from "./tinker/run-app.ts";
 import { NOW, STATE, worldConfig } from "./world.ts";
@@ -217,6 +218,42 @@ test("old readers pass over the lines: road, board, card, leg show, ledger, rule
   const news = (await run(["news", "gamma", "--since", "2026-11-01T00:00:00Z"], LEAD, 5 * MIN)).stdout;
   expect(news).toContain("  04:00 pin color: Which color?\n  04:00 unpin color: \n  04:00 pin b: a fact\n");
   await expect(runCli(["news", "gamma", "--since", "2026-11-01T00:00:00Z"], { cwd, agentId: LEAD, cfg: worldConfig(env), now: () => NOW + 5 * MIN, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) }).then((r) => r.stdout)).resolves.toBe(news);
+});
+
+test("the start texts list the pins that stand, and the rules say to pin a thing once", async () => {
+  const wake = (id: string) => sessionStartHook(worldConfig(env), id, async (argv) => { const r = await run(argv, id); return { code: r.code, stdout: r.stdout }; });
+  const none = await wake(LEAD);
+  expect(none).toContain('Ask once: put the question with its card on a pin. Do not say it again in a report. The pin goes when the leg is decided.\n  mission pin gamma/bgm <pin> "<one line>" --card <file> --leg <ask leg>\n');
+  expect(none).toContain("Pin a standing fact the human must know, such as a server that is down. Unpin it when it is over: mission unpin gamma/bgm <pin>. What the human took off stays off: do not say it in words instead.\n");
+  expect(none).not.toContain("Pins of");
+  await run(["pin", key, "rule", "No deploy on Friday"]);
+  await run(["pin", "gamma/reporter", "week", "Ship before Friday"], BOSS);
+  const list = (await run(["pin", key])).stdout;
+  const woke = await wake(LEAD);
+  expect(woke).toContain(`\n\n${list}\n`);
+  expect(woke.replace(`${list}\n`, "")).toBe(none);
+  expect(await wake(BOSS)).toContain("Pins of gamma/reporter: 1 of 5 stand over the message box.\n  week");
+  // the script of a lead in a private home says the same: it knows each command it runs
+  expect(compactScript()).toContain('"pin":20');
+  // a new lead of a parked mission
+  mkdirSync(join(cwd, "docs", "handoff"), { recursive: true });
+  writeFileSync(join(cwd, "docs", "handoff", "bgm.md"), "# bgm\n");
+  const st = loadState(STATE);
+  writeFileSync(STATE, JSON.stringify({ ...st, calls: [] }));
+  expect(await run(["start", key], "")).toMatchObject({ code: 0 });
+  expect(loadState(STATE).calls.findLast((c) => c.op === "run")?.prompt).toContain(`${list}Your first report to the human starts with: mission road ${key}.\n`);
+});
+
+test("an end line that names the pin of a question ends the turn, as one with the question does", async () => {
+  await run(["leg", key, "build", "done", "built"]);
+  const stop = (last: string) => stopHook(worldConfig(env), LEAD, JSON.stringify({ last_assistant_message: last }), () => NOW), road = "gamma/bgm · road · 12-01 04:00 UTC\n";
+  expect(turnFacts(`${road}WAITING: human - the pin color, my pick: blue`)).toEqual({ end: "human", road: true, board: false });
+  expect(stop(`${road}WAITING: human - the pin color, my pick: blue`)).toBe("");
+  // the ask leg is still named to a lead that forgets it: the pin takes no reminder away
+  expect(stop(`${road}WAITING: jobs - a build`)).toContain("Legs on your road wait on the human: color.");
+  // a leg that is ready holds the turn, whatever the end line names
+  await run(["leg", key, "next1", "next", "the next one"]);
+  expect(stop(`${road}WAITING: human - the pin color, my pick: blue`)).toContain("Go on. Ready on your road: next1.");
 });
 
 test("a line that is no right pin line is passed over", () => {

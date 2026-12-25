@@ -270,7 +270,7 @@ export async function hostSetup(term: TermRun, o: { dryRun?: boolean; remove?: b
 
 /** Shared by the broker launcher and the socket launcher. */
 export const SHIM_PARSE = String.raw`const READS = ["road", "ledger", "rules"];
-const WRITES = ["leg", "open", "log", "close", "note", "send", "term", "terms"];
+const WRITES = ["leg", "open", "log", "close", "note", "pin", "unpin", "send", "term", "terms"];
 /** What a doer writes (server/lead-mcp.ts DOER_TOOLS, with the reads): its mission's ledger, not a send or a terminal. */
 const DOER_WRITES = ["leg", "open", "log", "close", "note"];
 class Stop extends Error { constructor(msg, code) { super(msg); this.code = code; } }
@@ -292,7 +292,7 @@ function parse(argv) {
     if (v === "--keys" && (rest.length === 3 || (rest.length === 4 && e === "--enter"))) return { keys: id, text, ...(e ? { enter: true } : {}) };
     stop("usage: mission terms [--read <terminal> | --keys <terminal> \"<text>\" [--enter]] (quote a text with spaces)", 2);
   }
-  const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"], term: ["--name", "--wait"] }[cmd] || [];
+  const takes = { leg: ["--after", "--under", "--waits"], open: ["--check", "--leg", "--baseline-ok"], term: ["--name", "--wait"], pin: ["--card", "--leg"] }[cmd] || [];
   const bools = { road: ["--all", "--memory"], ledger: ["--all"], send: ["--ask", "--fyi", "--now"] }[cmd] || [];
   const f = {}, p = [];
   let words = false;
@@ -327,6 +327,19 @@ function parse(argv) {
     }
     case "log": case "close": n(3, 3, "<project>/<slug> <stream> \"<text>\""); return { mission: p[0], stream: p[1], text: p[2] };
     case "note": n(3, 3, "<project>/<slug> <leg> \"<kind>: <fact>\""); return { mission: p[0], leg: p[1], text: p[2] };
+    // the pins of the chat: one tool for the list, a pin and an unpin; a card's file is read here, home sees its text
+    case "pin": {
+      const use = "<project>/<slug> [<pin> \"<one line>\" [--card <file>|-] [--leg <leg>]]";
+      n(1, 3, use);
+      if (p.length === 2) stop("usage: mission pin " + use + " (quote a text with spaces)", 2);
+      const a = { mission: p[0] };
+      if (p.length === 3) { a.pin = p[1]; a.text = p[2]; }
+      if ("--card" in f) { try { a.card = readFileSync(f["--card"] === "-" ? 0 : f["--card"], "utf8"); } catch { stop("the card cannot be read: " + f["--card"], 1); } }
+      if (a.card !== undefined && a.card.trim() === "") stop("the card is empty", 1);
+      if ("--leg" in f) a.leg = f["--leg"];
+      return a;
+    }
+    case "unpin": n(2, 2, "<project>/<slug> <pin>"); return { mission: p[0], pin: p[1], off: true };
     case "rules": n(1, 1, "<project>/<slug>"); return { mission: p[0] };
     // a terminal on this host for the human (home opens it in the lead's workspace here, through Paseo's link)
     case "term": {
@@ -487,7 +500,7 @@ async function main(argv) {
   // a doer works its lead's road: the ledger, yes; send, term and terms are the lead's
   if (doer && !READS.concat(DOER_WRITES).includes(cmd)) stop("a doer does not " + cmd + ": its lead does. A doer runs " + READS.concat(DOER_WRITES).join(", "), 1);
   if (WRITES.includes(cmd) && !byId && !sender && !doer) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: " + READS.join(", ") + ", or run it at home", 1);
-  const body = JSON.stringify({ jsonrpc: "2.0", id: "shim-" + process.pid + "-" + Date.now(), method: "tools/call", params: { name: cmd, arguments: args } });
+  const body = JSON.stringify({ jsonrpc: "2.0", id: "shim-" + process.pid + "-" + Date.now(), method: "tools/call", params: { name: cmd === "unpin" ? "pin" : cmd, arguments: args } });
   if (typeof fetch !== "function") stop("this host's node has no fetch: the mission command needs node 18 or later, or bun", 127);
   const read = READS.includes(cmd), ms = read ? READ_MS : 900000;
   let res;
@@ -607,11 +620,12 @@ async function hookStart() {
   // the memory of the mission (memory-build), as home's hook shows it; a home without the flag: none
   const mr = await homeCall(lead, "tools/call", { name: "road", arguments: { mission: k, memory: true } }, HOOK_READ_MS), mx = mr && mr._meta && mr._meta.mission;
   const mo = mx && typeof mx.out === "string" && mx.exit === 0 ? mx.out.replace(/\n+$/, "") : "";
+  const po = await read("pin"), pinned = po.code === 0 ? po.out.replace(/\n+$/, "") : "", pins = /^Pins of \S+: \d/.test(pinned) ? pinned + "\n\n" : "";
   const memory = mo.startsWith("Memory of ") && !/^Memory of \S+: none yet/.test(mo) ? mo + "\n\n" : "";
   if (ledger.code !== 0) return "";
   const cut = (t) => t.replace(/\n+$/, "");
   // word for word as home's hook (server/core/hooks.ts sessionStartHook)
-  return "Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n" + (road.code === 0 ? cut(road.out) : "") + "\n\n" + memory + cut(ledger.out)
+  return "Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n" + (road.code === 0 ? cut(road.out) : "") + "\n\n" + pins + memory + cut(ledger.out)
     + "\nBefore you act on a stream, run: mission ledger " + k + " --verify\nYour next report to the human starts with: mission road " + k + "\n"
     + "\nOnly a registered Mission doer builds, validates and fixes. If dispatch fails, record the blocker and ask for access. Never take over or use session subagents.\n\nYour mission rules (the summary can drop them):\n" + cut(rules.out) + "\n";
 }

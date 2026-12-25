@@ -9,7 +9,7 @@ import { LINK_TOOLS } from "../shared/lead-tools.ts";
 
 const CLIENT = String.raw`"use strict";
 const { connect } = require("node:net");
-const { writeFileSync } = require("node:fs");
+const { readFileSync, writeFileSync } = require("node:fs");
 ${SHIM_PARSE}
 function main(words) {
   let [cmd, ...args] = words;
@@ -23,6 +23,8 @@ function main(words) {
     }
     input = { mission: args[0], ...(args[1] ? { leg: args[1] } : {}), ...(all ? { all } : {}) };
   } else input = parse(words);
+  // one tool takes the list, a pin and an unpin
+  if (cmd === "unpin") cmd = "pin";
   const socket = connect(__dirname + "/socket");
   let data = "", done = false;
   function fail() {

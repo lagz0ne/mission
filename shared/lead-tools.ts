@@ -24,6 +24,10 @@ export const TOOLS: Tool[] = [
     props: { mission, stream: { type: "string", description: "the stream" }, text: { type: "string", description: "the reason, with the sha or task id" } }, required: ["mission", "stream", "text"], writes: true },
   { name: "note", description: "Put a fact on a leg, \"<kind>: <fact>\", at most 1000 signs. Kinds: human, decided, dead end, found, how, evidence. No secrets, hosts or emails.",
     props: { mission, leg: { type: "string", description: "the leg" }, text: { type: "string", description: "\"<kind>: <fact>\"" } }, required: ["mission", "leg", "text"], writes: true },
+  { name: "pin", description: "Keep one line over the message box of your chat, with a card that opens: an open question or a standing fact the human must keep in view. Pin it once and do not say it again in reports. With mission alone: the pins that stand, and what went off lately and by whom. off: take a pin off when it is answered. At most 5 stand.",
+    props: { mission, pin: { type: "string", description: "the pin's name, short; the same name changes that pin" }, text: { type: "string", description: "its one line, at most 120 signs" },
+      card: { type: "string", description: "the full context: chat text (markdown with ui blocks), at most 32 KB; left out, the old card stays" }, leg: { type: "string", description: "the ask leg it is about: the pin ends by itself when that leg is answered" },
+      off: { type: "boolean", description: "take the pin off" } }, required: ["mission"], writes: true },
   { name: "rules", description: "The lead rules of a mission: how a lead plans, keeps the ledger, asks the human and reports. Read them when you take a mission.",
     props: { mission }, required: ["mission"], writes: false },
   { name: "send", description: "Queue dependencies with the project manager at <project>/reporter. Same-project peer requests go to that manager for review, even with now. Include the blocked leg, needed result and evidence. Send no acks. "

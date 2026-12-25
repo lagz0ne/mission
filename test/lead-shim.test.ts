@@ -69,6 +69,8 @@ test("the install by a terminal: the command 0755, the token file 0600 in a 0700
 });
 
 test("each lead command goes to its tool and comes back as the same words", async () => {
+  const cardFile = join(dir, "card.md");
+  writeFileSync(cardFile, "# Which color?\n");
   const cases: [string[], string[]][] = [
     [["road", "proj/remote"], ["road", "proj/remote"]],
     [["road", "proj/remote", "--all"], ["road", "proj/remote", "--all"]],
@@ -80,6 +82,11 @@ test("each lead command goes to its tool and comes back as the same words", asyn
     [["open", "--leg", "build", "proj/remote", "s1", "the work", "--check", "bun test a.test.ts", "--baseline-ok", "why"], ["open", "proj/remote", "s1", "the work", "--check", "bun test a.test.ts", "--leg", "build", "--baseline-ok", "why"]],
     [["log", "proj/remote", "s1", "started next: x"], ["log", "proj/remote", "s1", "started next: x"]],
     [["note", "proj/remote", "build", "found: it works"], ["note", "proj/remote", "build", "found: it works"]],
+    [["pin", "proj/remote"], ["pin", "proj/remote"]],
+    [["pin", "proj/remote", "color", "Which color?", "--leg", "color"], ["pin", "proj/remote", "color", "Which color?", "--leg", "color"]],
+    // the card's file is of that host: home gets its text
+    [["pin", "proj/remote", "color", "Which color?", "--card", cardFile], ["pin", "proj/remote", "color", "Which color?", "--card-text", "# Which color?\n"]],
+    [["unpin", "proj/remote", "color"], ["unpin", "proj/remote", "color"]],
     [["rules", "proj/remote"], ["rules", "proj/remote"]],
     [["send", "proj/other", "hello there", "--ask"], ["send", "proj/other", "hello there", "--ask"]],
     // mission-mediator: the flags of a send (codex 12-17: a far lead's shell had no word for them)

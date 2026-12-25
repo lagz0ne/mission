@@ -115,7 +115,7 @@ function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: 
     appendFileSync(join(dir, "loop-hold.log"), `${new Date(now()).toISOString()} ${String(agentId).slice(0, 7)} ${ps} ${kind} ready:${ready.join(",")}\n`);
   } catch { /* the log is not worth a failure */ }
   return `Go on. Ready on your road: ${ready.length > 4 ? `${ready.slice(0, 4).join(", ")} and ${ready.length - 4} more` : ready.join(", ")}. No doer of ${ps} runs. Review returned work or assign the next build to a registered Mission doer. If no doer is available or dispatch fails, record the blocker and ask for access. Never implement it yourself or substitute a session subagent. `
-    + "A turn ends only when nothing can move: a leg is ask (WAITING: human - <question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). "
+    + "A turn ends only when nothing can move: a leg is ask (WAITING: human - <the pin of the question, your pick>), a job runs (WAITING: jobs - <what runs>), or each leg is done or cut (WAITING: human - retire). "
     + `A leg that waits on another leg: mission leg ${ps} <leg> next "<what>" --waits <leg>.`;
 }
 
@@ -144,7 +144,7 @@ function nudgeOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: (
   const parts: string[] = [];
   if (!hasRoad) parts.push(`Your mission has no road yet. Write it from the mission page and plan, from the start to the end, in order: mission leg ${ps} <leg> done|now|next|ask "<what>".`);
   else if (noRoad) parts.push(rep ? `Your report to the human has no board. Run: mission board ${L.project}.` : `Your report to the human has no road. Run: mission road ${ps}.`);
-  if (hidden) parts.push(`Legs on your road wait on the human: ${asks.join(", ")}. Your end line says WAITING: ${word}, so the human does not see it. End with: WAITING: human - <question, your pick>, even while jobs run. A leg that does not wait on the human now: mission leg ${ps} <leg> next "<what>" [--after <leg>].`);
+  if (hidden) parts.push(`Legs on your road wait on the human: ${asks.join(", ")}. Your end line says WAITING: ${word}, so the human does not see it. End with: WAITING: human - <the pin of the question, your pick>, even while jobs run. A leg that does not wait on the human now: mission leg ${ps} <leg> next "<what>" [--after <leg>].`);
   // not the whole report again: the human has read its news; a second copy made each miss a doubled report (leg six,
   // the human's yes 12-08: 47 of them since 12-01 in road-nudge.log)
   parts.push(!hasRoad || noRoad
@@ -212,7 +212,7 @@ export function holdReason(cfg: Config, L: Lead, facts: TurnFacts, agentId: stri
 /** Runs a mission command and gives what it printed. */
 export type Run = (argv: string[]) => Promise<{ code: number; stdout: string }>;
 /** How long each command of the hook may take, in seconds, as the bash hook gave them with "timeout". */
-export const HOOK_SECONDS = { ledger: 20, road: 20, board: 30, rules: 10, leg: 20 };
+export const HOOK_SECONDS = { ledger: 20, road: 20, board: 30, rules: 10, leg: 20, pin: 20 };
 /** A command that takes too long counts as failed, with no output (exit 124, as "timeout" gives): the rest of the hook still speaks. */
 const within = (run: Run, argv: string[], seconds: number): Promise<{ code: number; stdout: string }> => new Promise((done) => {
   const timer = setTimeout(() => done({ code: 124, stdout: "" }), seconds * 1000);
@@ -230,11 +230,17 @@ function compactKit() {
     const r = await run(["road", k, "--memory"]), out = r.code === 0 ? cut(r.stdout) : "";
     return out.startsWith("Memory of ") && !/^Memory of \S+: none yet/.test(out) ? out + "\n\n" : "";
   }
+  // the pins of the chat (the human, 12-25): what stands there is not said again; "" when there are none, or the CLI is
+  // from before pins
+  async function pinsText(k: string, run: (argv: string[]) => Ran | Promise<Ran>): Promise<string> {
+    const r = await run(["pin", k]), out = r.code === 0 ? cut(r.stdout) : "";
+    return /^Pins of \S+: \d/.test(out) ? out + "\n\n" : "";
+  }
   async function compactText(p: string, s: string, run: (argv: string[]) => Ran | Promise<Ran>): Promise<string> {
     const ledger = await run(["ledger", `${p}/${s}`]);
     if (ledger.code !== 0) return "";
-    const road = await run(["road", `${p}/${s}`]), memory = s === "reporter" ? "" : await memoryOf(`${p}/${s}`, run);
-    let text = `Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n${road.code === 0 ? cut(road.stdout) : ""}\n\n${memory}${cut(ledger.stdout)}\nBefore you act on a stream, run: mission ledger ${p}/${s} --verify\nYour next report to the human starts with: mission road ${p}/${s}\n`;
+    const road = await run(["road", `${p}/${s}`]), pins = await pinsText(`${p}/${s}`, run), memory = s === "reporter" ? "" : await memoryOf(`${p}/${s}`, run);
+    let text = `Your context was just compacted. The ledger is the source of truth for open work and the road, not the summary.\n${road.code === 0 ? cut(road.stdout) : ""}\n\n${pins}${memory}${cut(ledger.stdout)}\nBefore you act on a stream, run: mission ledger ${p}/${s} --verify\nYour next report to the human starts with: mission road ${p}/${s}\n`;
     if (s === "reporter") {
       // a reporter also gets the board of its project, so it does not build it again from memory
       const board = await run(["board", p]);

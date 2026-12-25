@@ -25,7 +25,7 @@ export const REVIEW_END = "  mission ledger KEY --verify runs every dw check aga
   "  All proven: write State: done <date> on the page, then tell the human: mission retire KEY\n";
 
 const FILE_USAGE = " | mission claim|free <project>/<slug> <file or folder>... [--leg <leg>] | mission who [<file or folder>... | @paseo-<id>]";
-export const USAGE = "usage: mission start|new|send|status|list|retire|ledger|inbox <project>/<slug> | mission send <project>/<slug> \"<text>\" [--ask] [--fyi|--now] | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] [--under <leg>] [--waits <leg>,<leg>] | mission leg show <project>/<slug> [<leg>] [--all] | mission note <project>/<slug> <leg> \"<text>\" | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug>" + FILE_USAGE + " | mission term [--name \"<title>\"] [--wait <minutes>] -- <command> [<arg>...] | mission terms [--sweep | --read <terminal> | --keys <terminal> <text> [--enter]]";
+export const USAGE = "usage: mission start|new|send|status|list|retire|ledger|inbox <project>/<slug> | mission send <project>/<slug> \"<text>\" [--ask] [--fyi|--now] | mission open|log|close <project>/<slug> <stream> \"<text>\" [--check \"<cmd>\"] [--leg <leg>] | mission leg <project>/<slug> <leg> done|now|next|ask|cut \"<what>\" [--after <leg>] [--under <leg>] [--waits <leg>,<leg>] | mission leg show <project>/<slug> [<leg>] [--all] | mission note <project>/<slug> <leg> \"<text>\" | mission pin <project>/<slug> [<pin> \"<one line>\" [--card <file>|-] [--leg <leg>]] | mission unpin <project>/<slug> <pin> | mission road <project>/<slug> [--all] | mission guard | mission reporter <project> | mission board [<project>] | mission news <project> [--since <iso>] [--mark] | mission card <project>/<mission> <leg> [--new|--lint] | mission rules <project>/<slug>" + FILE_USAGE + " | mission term [--name \"<title>\"] [--wait <minutes>] -- <command> [<arg>...] | mission terms [--sweep | --read <terminal> | --keys <terminal> <text> [--enter]]";
 export const AGENT_USAGE = USAGE.replace(FILE_USAGE, "");
 
 /** The board goes in a fence the chat closes: a lead once opened with four backticks and closed with three, so
@@ -91,7 +91,6 @@ export const rulesLead = operation({
       "Delegate even small fixes and follow-up investigation. Edit the road, briefs and handoff yourself. Avoid repeating the build or entire test run as review.\n" +
       "On each wake read the road and the doer's last report, not the whole history.\n" +
       "Reuse an idle doer. A closed turn can still occupy a slot. Before replacement, reconcile its work, stop it through mission_doer and record the new id on the page.\n" +
-      "Report to the human only when a leg ships, a thing is blocked or the human must decide. Batch the rest.\n" +
       "\n" +
       "Road\n" +
       "Keep the handoff current. Use \"Done when\" for a finite mission.\n" +
@@ -137,8 +136,9 @@ export const rulesLead = operation({
       "Human decisions\n" +
       "Use ask only while waiting on the human. Queue future questions as next.\n" +
       "An ask blocks only the legs that wait on it. Go on with the rest.\n" +
-      "Put the question, your pick and one reason on the ask leg. Give cost and affected legs per option.\n" +
-      "Say when you need the answer and what you can do meanwhile.\n" +
+      "Put the question, your pick, one reason, and the cost and affected legs of each option on the ask leg. Say when you need the answer and what you can do meanwhile.\n" +
+      "Ask once: put the question with its card on a pin. Do not say it again in a report. The pin goes when the leg is decided.\n" +
+      "  mission pin " + K + " <pin> \"<one line>\" --card <file> --leg <ask leg>\n" +
       "  mission leg " + K + " <leg> next \"<what>\" --waits <ask leg>\n" +
       "If now prints a question, recheck the ask before raising it.\n" +
       "Show one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n" +
@@ -148,11 +148,11 @@ export const rulesLead = operation({
       "\n" +
       "Report\n" +
       "Start with mission road " + K + " output. Open and close the block with three backticks.\n" +
-      "Give the news outside the block. Present each decision only once.\n" +
-      "End a turn only when nothing can move until an answer or a job wakes you.\n" +
-      "Any ask means WAITING: human, even with jobs running. Name asks blocking now or next.\n" +
+      "Report only when a leg ships, a thing is blocked or the human must decide. Outside the block say only what is new since the last report: what shipped, what broke, what changed. Nothing new: no report.\n" +
+      "Pin a standing fact the human must know, such as a server that is down. Unpin it when it is over: mission unpin " + K + " <pin>. What the human took off stays off: do not say it in words instead.\n" +
+      "End a turn only when nothing can move until an answer or a job wakes you. Any ask means WAITING: human, even with jobs running.\n" +
       "Goal met: give the result and proof, then WAITING: human - retire.\n" +
-      "End a turn only with one line: WAITING: human - <question, your pick> | WAITING: jobs - <what runs>.";
+      "End a turn only with one line: WAITING: human - <the pin of the question, your pick> | WAITING: jobs - <what runs>.";
   },
 });
 

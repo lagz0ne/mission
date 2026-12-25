@@ -11,6 +11,7 @@ import { capsule, type Operation, operation, resource } from "@tinkered/core";
 
 import { ORDINALS } from "../shared/doer-slots.ts";
 import { leadDuties } from "../shared/mission-skill.ts";
+import { PIN_CARD } from "../shared/pins.ts";
 import pkg from "../package.json" with { type: "json" };
 
 /** The versions of the protocol this server speaks, the newest first; a client that asks another gets the newest. */
@@ -80,6 +81,7 @@ const argv = operation({
       case "log": return ["log", str(a.mission), str(a.stream), str(a.text)];
       case "close": return ["close", str(a.mission), str(a.stream), str(a.text)];
       case "note": return ["note", str(a.mission), str(a.leg), str(a.text)];
+      case "pin": return a.off === true ? ["unpin", str(a.mission), str(a.pin)] : str(a.pin) === "" ? ["pin", str(a.mission)] : ["pin", str(a.mission), str(a.pin), str(a.text), ...opt("--card-text", a.card), ...opt("--leg", a.leg)];
       case "rules": return ["rules", str(a.mission)];
       // answer: its verdict and why go as words (mission doer answer <key> allow|deny "<why>")
       case "doer": if (str(a.action) === "answer") return ["doer", "answer", str(a.mission), str(a.answer), str(a.why), ...opt("--id", a.id), ...opt("--ask", a.ask)];
@@ -110,6 +112,8 @@ const wrong = operation({
     switch (t.name) {
       // the command reads this word as its flag
       case "send": return ["--ask", "--fyi", "--now"].includes(str(a.text)) ? `the text cannot be ${str(a.text)}` : a.fyi === true && a.now === true ? "give fyi or now, not both" : "";
+      // the card goes to the command as a word of its line, which has a limit of its own
+      case "pin": return str(a.pin) === "" ? (a.off === true || ["text", "card", "leg"].some((k) => k in a) ? "give the pin" : "") : a.off !== true && str(a.text) === "" ? "give the text of the pin, or off" : Buffer.byteLength(str(a.card), "utf8") > PIN_CARD ? `the card is at most ${PIN_CARD} bytes (32 KB)` : "";
       case "term": return a.wait !== undefined && !(Number(a.wait) > 0 && Number(a.wait) <= 9) ? "wait: minutes, more than 0 and at most 9" : "";
       case "terms": return str(a.read) !== "" && str(a.keys) !== "" ? "give read or keys, not both" : str(a.keys) !== "" && a.text === undefined ? "keys needs text" : "";
       default: return "";
