@@ -33,7 +33,12 @@ const status = (part: Partial<FirstStatus>): FirstView => ({
 type Moved = { move: string; request: string; revision: number };
 
 /** The mission's page with that first doer; `now` changes what the server reads, `refuse` what a move is told. */
-async function show(view: FirstView, late = 1000, size: [number, number] = [1280, 800]) {
+async function show(
+  view: FirstView,
+  late = 1000,
+  size: [number, number] = [1280, 800],
+  onRead: () => void = () => undefined,
+) {
   await browser.viewport(...size);
 
   const at = { view, refuse: "", next: undefined as FirstView | undefined };
@@ -55,7 +60,10 @@ async function show(view: FirstView, late = 1000, size: [number, number] = [1280
       ],
     },
     firstDoer: firstSide(
-      () => at.view,
+      () => {
+        onRead();
+        return at.view;
+      },
       (asked) => {
         moves.push(asked);
         if (!at.refuse && at.next) at.view = at.next;
@@ -233,6 +241,27 @@ test("Release warns first; then only Retry is offered, never Cancel", async () =
   await expect.poll(ui.buttons).toEqual(["Retry"]);
   expect(ui.moves).toEqual([{ move: "release", request: "r1", revision: 4 }]);
   expect(ui.bar()?.textContent).not.toContain("could still appear");
+});
+
+test("a request that is over, with an older launch that may still make a doer: Release is there, and Actions says why it waits", async () => {
+  const ui = await show(status({ state: "cancelled", revision: 7, canRelease: true }));
+  await expect.poll(ui.buttons, { timeout: 10_000 }).toEqual(["Release"]);
+  expect(ui.words()).toBe(
+    "The start of the doer is overAn earlier launch may still make a doer. Until then no other doer starts.",
+  );
+
+  await click(named(ui.element, "Actions"));
+  await expect
+    .poll(() => document.querySelector("[data-doer-off]")?.textContent, { timeout: 10_000 })
+    .toBe("An earlier launch may still make a doer. See over the message box.");
+  await click(named(ui.element, "Actions"));
+
+  // released: nothing holds the place any more, so nothing shows
+  ui.at.next = status({ state: "cancelled", revision: 8 });
+  await click(named(ui.element, "Release"));
+  await click(named(ui.element, "Release anyway"));
+  await expect.poll(ui.bar).toBeNull();
+  expect(ui.moves).toEqual([{ move: "release", request: "r1", revision: 7 }]);
 });
 
 test("a move that is refused says why, and the page shows what is true now", async () => {

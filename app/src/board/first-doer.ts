@@ -1,7 +1,14 @@
 import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { firstMoves, firstStatus, firstView, type FirstMove, type FirstView } from "./contract";
+import {
+  firstMoves,
+  firstStatus,
+  firstView,
+  type FirstMove,
+  type FirstStatus,
+  type FirstView,
+} from "./contract";
 import { board } from "./index";
 
 // The first doer that Mission starts itself (contract v1): the app shows how far it is, by the reason's own words, and
@@ -130,21 +137,34 @@ const titleOf = operation({
   },
 });
 
+/** The reason's own words. A code this app does not know has its message too, and there is never an empty line. */
+const textOf = operation({
+  label: "board.firstText",
+  input: firstStatus,
+  run: (_, { input: { reason, state, canRelease } }) => {
+    if (reason) return reason.message.trim() || `Mission gave no words for ${reason.code}.`;
+    return ended.has(state) && canRelease
+      ? "An earlier launch may still make a doer. Until then no other doer starts."
+      : "";
+  },
+});
+
 /** What the page says of a status; undefined: nothing to say. */
 const statusSays = operation({
   label: "board.firstStatusSays",
   input: z.object({ status: firstStatus, at: z.number() }),
-  depends: { offered, titleOf },
-  run: ({ offered, titleOf }, { input: { status, at } }): FirstLines | undefined => {
+  depends: { offered, titleOf, textOf },
+  run: ({ offered, titleOf, textOf }, { input: { status, at } }): FirstLines | undefined => {
     const { state, reason, requestId, revision, stale } = status;
-    if (!reason && ended.has(state)) return undefined;
+    const moves = offered.run({ input: status });
+    // over, but an older launch of it may still make a doer: the human can release its place
+    if (!reason && !moves.length && ended.has(state)) return undefined;
 
     return {
       state,
       title: titleOf.run({ input: { status, at } }),
-      // a code this app does not know has its message too; and never an empty line
-      text: reason ? reason.message.trim() || `Mission gave no words for ${reason.code}.` : "",
-      moves: offered.run({ input: status }),
+      text: textOf.run({ input: status }),
+      moves,
       request: requestId ?? "",
       revision: revision ?? 0,
       waits: state === "pending",
@@ -194,9 +214,15 @@ export const firstHolds = resource({
       ["pending", "Mission starts the doer."],
       ["blocked", "The first doer did not start. See over the message box."],
     ]);
+    const held = ({ state, canRelease }: FirstStatus) => {
+      if (ended.has(state) && canRelease) {
+        return "An earlier launch may still make a doer. See over the message box.";
+      }
+      return said.get(state) ?? "";
+    };
     return (view: FirstView | undefined) => {
       if (view?.kind === "unread") return view.open ? "Mission starts the doer." : "";
-      return view?.kind === "read" ? (said.get(view.status.state) ?? "") : "";
+      return view?.kind === "read" ? held(view.status) : "";
     };
   },
 });
