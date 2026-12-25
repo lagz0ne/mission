@@ -152,7 +152,7 @@ at a limit (the hold of a project counts a running one). When the plugin's link 
 again may send its message twice, with the same id.
 
 The life of its place is the doer's life with one place: `tla/crew.tla.ts` with MOST 1 holds all its rules. That was run by
-hand: it is not one of the runs of `bun run tla`.
+hand: it is not one of the runs of `bun run tla`. A lost file that is written anew for one of two reviewers is in the tests, not in that run.
 
 ## A host that never comes back
 
