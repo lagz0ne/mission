@@ -4,6 +4,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
+import { page } from "vite-plus/test/browser/context";
 
 import { Markdown } from "@/components/markdown";
 
@@ -150,7 +151,7 @@ test("a road with legs under a leg draws a branch off the trunk: the parent's ta
   ).toBe("brief");
   expect(at("[data-fence-leg='brief'] [data-said]")).toBe("the brief as a git tree");
   expect(at("[data-fence-leg='brief'] [data-tally-branch]")).toBe("1 of 3");
-  expect(at("[data-fence-leg='brief'] [data-blocks]")).toBe("blocks: fence (next)");
+  expect(at("[data-fence-leg='brief'] [data-holds='blocks']")).toBe("blocks: fence (next)");
   expect(at("[data-fence-leg='tint'] [data-step]")).toBe(
     "tint.1the chats test fails beforebehavior, not run",
   );
@@ -166,10 +167,111 @@ test("a road with legs under a leg draws a branch off the trunk: the parent's ta
   expect(host.textContent).not.toContain("├─");
 
   if (import.meta.env.VITE_SHOT) {
-    const { page } = await import("vite-plus/test/browser/context");
     const figure = host.querySelector("figure");
     if (figure) await page.screenshot({ path: "__shots__/road-fence-tree.png", element: figure });
   }
+  await close();
+});
+
+// 12-25, the human: "looks like we optimized the report output (of mission) but the render for mission hasn't got
+// updated to the latest". The forms the road has now; tests/report-drift.test.ts runs the printers themselves.
+const long = [
+  "acme/new-site (acme/site) · road · 12-25 05:00 UTC",
+  "█░░  tx-root: 1 of 3 legs done · 0 proven by a run · now: tx-root · waits on you: ask-top-bar",
+  "",
+  "All accounts are out. Waiting until 2026-12-25 11:30 UTC.",
+  "",
+  "  ▶  tx-root              The second round · 1 of 3                 ◀ now",
+  "                          blocks: crew (next), ship-round-two (next), docs-round-two",
+  "                          (next), bench-round-two (next)",
+  "  ├─╮",
+  "  │ ✔☺ tx-root-read-all   The human, 12-24: read all first",
+  "  │ ▶  tx-root-write-path One write path for the ledger            ◀ now",
+  "  │                       · tx-root-write.1 the first test fails before      [behavior, not run]",
+  "  │ ?  ask-top-bar        ◀ waits on you · asked 10h ago",
+  "  │                       Where does the count go? Pick: beside the name.",
+  "  │                       shapes: top-bar-count (next), top-bar-phone (next), crew",
+  "  │                       (next)",
+  "  ├─╯",
+  "  ○  crew                 The crew page",
+  "a line of a form that is not known yet",
+  "  ◎  rounds               Long run: round after round, in docs/missions/site.md",
+  "  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word",
+  "",
+  "open, on no leg: stray",
+].join("\n");
+
+/** The long road, on a page this wide. */
+const drawLong = async (width: number) => {
+  await page.viewport(width, 900);
+  const { host, close } = await draw(`${fence}\n${long}\n${fence}`);
+  return {
+    host,
+    close,
+    at: (selector: string) => host.querySelector(`figure[data-road-fence] ${selector}`)?.textContent,
+  };
+};
+
+test("a renamed mission's road draws too: its shown name, and its key", async () => {
+  const { at, close } = await drawLong(1280);
+  expect(at("figcaption")).toBe("acme/new-site (acme/site) road · 12-25 05:00 UTC");
+  await close();
+});
+
+test("a long run counts the round it is on, and says what is now and what waits", async () => {
+  const { host, at, close } = await drawLong(1280);
+
+  const bar = host.querySelector("[role='progressbar']");
+  expect(bar?.getAttribute("aria-valuenow")).toBe("1");
+  expect(bar?.getAttribute("aria-valuemax")).toBe("3");
+  expect(at("[data-round]")).toBe("tx-root");
+  expect(at("[data-tally]")).toBe(
+    "0 proven by a run · now: tx-root · waits on you: ask-top-bar",
+  );
+  await close();
+});
+
+test("what an ask shapes, and what a leg blocks over two lines, stand on their own, not in the question", async () => {
+  const { host, at, close } = await drawLong(1280);
+
+  expect(at("[data-fence-leg='ask-top-bar'] [data-asked] dd")).toBe("beside the name.");
+  expect(at("[data-fence-leg='ask-top-bar'] [data-holds='shapes']")).toBe(
+    "shapes: top-bar-count (next), top-bar-phone (next), crew (next)",
+  );
+  expect(at("[data-fence-leg='tx-root'] [data-holds='blocks']")).toBe(
+    "blocks: crew (next), ship-round-two (next), docs-round-two (next), bench-round-two (next)",
+  );
+  expect(host.querySelector("[data-fence-leg='tx-root'] [data-asked]")).toBeNull();
+  await close();
+});
+
+test("the lines around the legs show: accounts that are out, streams on no leg; a line of no known form too", async () => {
+  const { at, close } = await drawLong(1280);
+  expect(at("[data-note]")).toBe("All accounts are out. Waiting until 2026-12-25 11:30 UTC.");
+  expect(at("[data-foot]")).toBe("open, on no leg: stray");
+  expect(at("[data-fence-leg='crew']")).toContain("a line of a form that is not known yet");
+  await close();
+});
+
+test.each([390, 1280])("a long name shows whole, and the texts stand in one column: %i", async (width) => {
+  const { host, close } = await drawLong(width);
+  const names = [...host.querySelectorAll<HTMLElement>("[data-fence-leg] [title]")].filter((one) =>
+    one.classList.contains("font-mono"),
+  );
+  expect(names.map((one) => one.textContent)).toContain("tx-root-write-path");
+  expect(names.filter((one) => one.scrollWidth > one.clientWidth)).toEqual([]);
+
+  const lefts = (selector: string) => [
+    ...new Set(
+      [...host.querySelectorAll(selector + " > div [data-said]")].map((one) =>
+        Math.round(one.getBoundingClientRect().left),
+      ),
+    ),
+  ];
+  // on a phone a name has its own line, so a branch's texts stand 20px in, as its names do
+  const [text = 0] = lefts("[role='list'] > [data-fence-leg]");
+  expect(lefts("[role='list'] > [data-fence-leg]")).toEqual([text]);
+  expect(lefts("[data-branch] > [data-fence-leg]")).toEqual([width < 640 ? text + 20 : text]);
   await close();
 });
 

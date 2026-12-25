@@ -25,7 +25,7 @@ import remarkGfm from "remark-gfm";
 
 import { ChatImage } from "@/components/chat-image";
 import { Picture } from "@/components/picture";
-import { Fence } from "@/components/road-fence";
+import { Fence } from "@/components/fence";
 import { AttachmentUrl, ChatLink, LinkFrom, nameLine } from "@/paseo/links";
 
 /**
@@ -68,7 +68,7 @@ const remarkPlugins = [remarkGfm];
 // Each Markdown block gets its own processor. Register the languages once across those processors.
 const highlightCode = rehypeHighlight(highlight);
 
-// a `mission road` fence draws as Mission's road (road-fence.tsx); any other stays code; a link Paseo makes or opens
+// a `mission road` or `mission board` fence draws as one (fence.tsx); any other stays code; a link Paseo makes or opens
 // goes to its Mission page (src/paseo/links.tsx)
 const components: Components = { img: MarkdownImage, pre: Fence, a: ChatLink };
 

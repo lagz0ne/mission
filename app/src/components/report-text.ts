@@ -1,0 +1,342 @@
+import { operation, resource } from "@tinkered/core";
+import { z } from "zod/mini";
+
+import type { LegState } from "@/board/contract";
+
+// Mission prints its reports itself: `mission road` (src/mission/ledger-cmds.ts, roadLines) and `mission board`
+// (src/mission/board.ts, cmdBoard). So the form of each line is known, and a reply that holds one draws as a road or a
+// board (road-fence.tsx, board-fence.tsx). This file reads the text into its parts and draws nothing. A line whose form
+// it does not know is kept as text at its place (`loose`), so nothing a report says is lost; and
+// tests/report-drift.test.ts runs the real printers through it, so a new form of a line shows there first.
+
+/** A line under a leg for each open stream: its name, its last word, its check. */
+export type Step = { stream: string; last: string; tag: string };
+
+/** One leg as printed. holds: what it blocks, or what the answer to an ask shapes; loose: lines of no known form. */
+export type RoadLeg = {
+  name: string;
+  state: LegState | "end";
+  proof?: string;
+  now: boolean;
+  text: string;
+  tally: string;
+  waits: string;
+  asked: string;
+  holds: string;
+  steps: Step[];
+  loose: string[];
+  kids: RoadLeg[];
+};
+
+/** A road. shown: the name people see, when it is not the key; count: of the whole road, or of its round. */
+export type Road = {
+  key: string;
+  shown: string;
+  when: string;
+  count: { round: string; done: number; all: number; said: string } | null;
+  notes: string[];
+  legs: RoadLeg[];
+  foot: string[];
+};
+
+/** One mission on a board. all: null when the printer cut the bar, so how many legs there are is not said. */
+export type BoardRow = {
+  name: string;
+  lead: string;
+  doer: string;
+  gen: string;
+  leadRoom: string;
+  doerRoom: string;
+  road: { done: number; all: number | null; now: string } | null;
+  proven: number;
+  last: string;
+};
+
+/** What waits on the human: the mission and its leg, since when, its card, the question. */
+export type Waits = { at: string; since: string; card: string; text: string };
+
+/** A list under the board: its title, its lines; loose: a line that is no title the board has. */
+export type BoardPart = { title: string; waits: Waits[]; lines: string[]; loose: boolean };
+
+export type Board = {
+  project: string;
+  when: string;
+  live: number;
+  rows: BoardRow[];
+  loose: string[];
+  parts: BoardPart[];
+};
+
+/** The first line of a report says which one it is. Any other code block is not read at all. */
+export const reportHead = /^.* · (?:road|board) · /;
+
+/** A part of a line that may be missing. */
+const some = z._default(z.string(), "");
+
+/** The first line of a road: `<project>/<slug> · road · <when>`, a renamed one as `<its name> (<project>/<slug>)`. */
+const roadHead = /^(?:(?<shown>\S+\/\S+) \()?(?<key>\S+\/\S+?)\)? · road · (?<when>.+)$/;
+const roadHeadParts = z.object({ shown: some, key: z.string(), when: z.string() });
+
+/** The second: the bar, the round of a long run, how many of how many legs are done, then the rest as said. */
+const tally =
+  /^[█░]*\s+(?:(?<round>\S+): )?(?<done>\d+) of (?<all>\d+) legs done(?: · (?<said>.*))?$/;
+
+const tallyParts = z.object({
+  round: some,
+  done: z.coerce.number(),
+  all: z.coerce.number(),
+  said: some,
+});
+
+/** A leg: its mark (two columns), its name, its text; on a branch, after the rail. */
+const legLine = /^ {2}(?:│ )?(?<mark>✔☺|✔\?|✔ |▶ |○ |\? |◎ ) (?<name>\S+)(?:\s+(?<said>.*?))?\s*$/;
+const legParts = z.object({ mark: z.string(), name: z.string(), said: some });
+
+/** A leg's text, then what the printer puts after it: a parent's tally (`· 1 of 3`), what it waits on, and now. */
+const saidLine =
+  /^(?:◀ (?!now$))?(?<text>.*?)(?: · (?<tally>\d+ of \d+))?(?: · ⊘ (?<waits>waits on .*?))?\s*(?<now>◀ now)?$/;
+
+const saidParts = z.object({ text: some, tally: some, waits: some, now: some });
+
+/** What the drawing says without words: a branch's fork and merge, and what the marks mean. */
+const silent =
+  /^ {2}(?:├─╮|├─╯|✔ = a run passed · ✔\? = done, no run proves it · ✔☺ = the human's word)$/;
+
+/** A stream under a leg; its check as the road says it. */
+const stepLine = /^· (\S+)\s+(.*?)\s*\[(no check|todo|\w+ \w+|\w+, not run)\]$/;
+
+/** What a leg holds, its wrapped lines joined. */
+const holdsLine = /^(?:blocks|shapes): \S+ \(\w+\)(?:, \S+ \(\w+\))*$/;
+
+/** What each mark says: the leg's state, and for a done one what proves it. */
+const marks = new Map<string, { state: LegState | "end"; proof?: string }>([
+  ["✔ ", { state: "done", proof: "a run passed" }],
+  ["✔☺", { state: "done", proof: "the human's word" }],
+  ["✔?", { state: "done", proof: "done, no run proves it" }],
+  ["▶ ", { state: "now" }],
+  ["○ ", { state: "next" }],
+  ["? ", { state: "ask" }],
+  ["◎ ", { state: "end" }],
+]);
+
+/** A leg's own line. */
+const readLeg = operation({
+  label: "report.road.leg",
+  input: z.string(),
+  run: (_, { input }): RoadLeg | null => {
+    const { data: leg } = legParts.safeParse(legLine.exec(input)?.groups);
+    if (!leg) return null;
+
+    const { now, ...said } = saidParts.parse(saidLine.exec(leg.said)?.groups);
+    return {
+      name: leg.name,
+      state: "next",
+      ...marks.get(leg.mark),
+      ...said,
+      now: now !== "",
+      asked: "",
+      holds: "",
+      steps: [],
+      loose: [],
+      kids: [],
+    };
+  },
+});
+
+/** The lines under a leg: its streams; what it holds, over as many lines as it takes; an ask's question. */
+const readUnder = operation({
+  label: "report.road.under",
+  input: z.object({ lines: z.array(z.string()), ask: z.boolean() }),
+  run: (_, { input }): Pick<RoadLeg, "asked" | "holds" | "steps" | "loose"> => {
+    const said = input.lines.map((one) => one.replace(/^ {2}│/, "").trim());
+    const steps = said.flatMap((one) => {
+      const [, stream, last = "", tag = ""] = stepLine.exec(one) ?? [];
+      return stream ? [{ stream, last, tag }] : [];
+    });
+
+    const words = said.filter((one) => !stepLine.test(one));
+    const from = words.findIndex((_, at) => holdsLine.test(words.slice(at).join(" ")));
+    const rest = from < 0 ? words : words.slice(0, from);
+    return {
+      steps,
+      holds: from < 0 ? "" : words.slice(from).join(" "),
+      asked: input.ask ? rest.join(" ") : "",
+      loose: input.ask ? [] : rest,
+    };
+  },
+});
+
+/** The legs, each with the lines under it and the legs of its branch; what stands before the first and after the end. */
+const readLegs = operation({
+  label: "report.road.legs",
+  input: z.array(z.string()),
+  depends: { readLeg, readUnder },
+  run: ({ readLeg, readUnder }, { input }): Pick<Road, "notes" | "legs" | "foot"> => {
+    const notes: string[] = [];
+    const foot: string[] = [];
+    const flat: { leg: RoadLeg; kid: boolean; under: string[] }[] = [];
+    for (const line of input.filter((one) => one.trim() !== "" && !silent.test(one))) {
+      const leg = readLeg.run({ input: line });
+      const last = flat.at(-1);
+      if (leg) flat.push({ leg, kid: line.startsWith("  │"), under: [] });
+      else if (!last) notes.push(line.trim());
+      else if (last.leg.state === "end") foot.push(line.trim());
+      else last.under.push(line);
+    }
+
+    const legs: RoadLeg[] = [];
+    for (const { leg, kid, under } of flat) {
+      const ask = leg.state === "ask";
+      const whole = { ...leg, ...readUnder.run({ input: { lines: under, ask } }) };
+      const parent = legs.at(-1);
+      if (kid && parent) parent.kids.push(whole);
+      else legs.push(whole);
+    }
+    return { notes, legs, foot };
+  },
+});
+
+/** A road's text, or null when its first line is none. */
+const readRoad = operation({
+  label: "report.road",
+  input: z.string(),
+  depends: { readLegs },
+  run: ({ readLegs }, { input }): Road | null => {
+    const [first = "", second = "", ...lines] = input.split("\n");
+    const { data: head } = roadHeadParts.safeParse(roadHead.exec(first)?.groups);
+    if (!head) return null;
+
+    const { data: count = null } = tallyParts.safeParse(tally.exec(second)?.groups);
+    return {
+      ...head,
+      count,
+      ...readLegs.run({ input: count ? lines : [second, ...lines] }),
+    };
+  },
+});
+
+/** The first line of a board, and the names of its columns. */
+const boardHead = /^(?<project>\S+|all projects) · board · (?<when>.+) · (?<live>\d+) live leads$/;
+
+const boardHeadParts = z.object({
+  project: z.string(),
+  when: z.string(),
+  live: z.coerce.number(),
+});
+
+const columns = /^ {2}MISSION +LEAD +DOER +GEN +CTX +ROAD +PROVEN +LAST LINE$/;
+
+/** One mission: its name, lead, doer (its id and how it is), generation, contexts, road, proven of done, last line. */
+const boardRow =
+  /^ {2}(?<name>\S+) +(?<lead>\S+) +(?:-|(?<doer>\S+ \S+)) +(?<gen>\S+) +(?<leadRoom>\d+k!?)\/(?:-|(?<doerRoom>\d+k!?)) +(?<road>.*?) +(?<proven>\d+)\/(?<done>\d+) +(?:-|(?<last>\d+ (?:min|h)))$/;
+
+const boardRowParts = z.object({
+  name: z.string(),
+  lead: z.string(),
+  doer: some,
+  gen: z.string(),
+  leadRoom: z.string(),
+  doerRoom: some,
+  road: z.string(),
+  proven: z.coerce.number(),
+  done: z.coerce.number(),
+  last: some,
+});
+
+/** A mission's road: a bar of a sign a leg, the count, the legs that are now. The printer cuts a long one. */
+const bar = /^(?<legs>[█░]*)(?<cut>…$)?(?:.* ▶(?:-$|(?<now>.*)))?/;
+const barParts = z.object({ legs: some, cut: some, now: some });
+
+/** Every title a list under the board can have; some say it all in their one line. */
+const titles = [
+  /^Waits on you \(\d+, the oldest first\):$/,
+  /^Waits on you: nothing$/,
+  /^Answered by you, but the lead has not moved the leg yet \(\d+\)\. /,
+  /^Sent, no ledger line from the lead after it \(\d+\):$/,
+  /^Checks that passed before and fail now, or time out \(\d+\):$/,
+  /^Open streams whose check does not pass yet: /,
+  /^No road yet: /,
+  /^Ledger lines in 48 h, no live lead: /,
+  /^! = context at 80% of the window$/,
+  /^PROVEN = /,
+];
+
+const waitsLine = /^ {2}(?<at>\S+ \S+) · (?<since>-|\d+ (?:min|h)) · (?<card>.*?): (?<text>.*)$/;
+
+const waitsParts = z.object({
+  at: z.string(),
+  since: z.string(),
+  card: z.string(),
+  text: z.string(),
+});
+
+/** One mission's line. */
+const readRow = operation({
+  label: "report.board.row",
+  input: z.string(),
+  run: (_, { input }): BoardRow | null => {
+    const { data: read } = boardRowParts.safeParse(boardRow.exec(input)?.groups);
+    if (!read) return null;
+
+    const { road, done, ...row } = read;
+    if (road === "no road") return { ...row, road: null };
+
+    const { legs, cut, now } = barParts.parse(bar.exec(road)?.groups);
+    return { ...row, road: { done, all: cut ? null : legs.length, now } };
+  },
+});
+
+/** The lists under the board: a title, and the indented lines under it. */
+const readParts = operation({
+  label: "report.board.parts",
+  input: z.array(z.string()),
+  run: (_, { input }): BoardPart[] => {
+    const parts: BoardPart[] = [];
+    for (const line of input.filter((one) => one.trim() !== "")) {
+      const part = parts.at(-1);
+      if (!line.startsWith("  ") || !part) {
+        const loose = !titles.some((one) => one.test(line));
+        parts.push({ title: line.trim(), waits: [], lines: [], loose });
+        continue;
+      }
+
+      const { data: waits } = waitsParts.safeParse(waitsLine.exec(line)?.groups);
+      if (waits && part.title.startsWith("Waits on you")) part.waits.push(waits);
+      else part.lines.push(line.trim());
+    }
+    return parts;
+  },
+});
+
+/** A board's text, or null when its first line is none. */
+const readBoard = operation({
+  label: "report.board",
+  input: z.string(),
+  depends: { readRow, readParts },
+  run: ({ readRow, readParts }, { input }): Board | null => {
+    const [first = "", ...lines] = input.split("\n");
+    const { data: head } = boardHeadParts.safeParse(boardHead.exec(first)?.groups);
+    if (!head) return null;
+
+    // the missions stand up to the first empty line, or up to a list when a chat dropped that line
+    const end = lines.findIndex((one) => !one.startsWith("  "));
+    const table = (end < 0 ? lines : lines.slice(0, end)).filter((one) => !columns.test(one));
+    const read = table.map((line) => ({ line, row: readRow.run({ input: line }) }));
+    return {
+      ...head,
+      rows: read.flatMap(({ row }) => (row ? [row] : [])),
+      loose: read.flatMap(({ line, row }) => (row ? [] : [line.trim()])),
+      parts: readParts.run({ input: end < 0 ? [] : lines.slice(end) }),
+    };
+  },
+});
+
+/** Reads what a code block of a reply holds: a road, a board, or null for any other code. */
+export const reportText = resource({
+  label: "report.text",
+  depends: { readRoad, readBoard },
+  factory: ({ readRoad, readBoard }) => ({
+    road: (text: string) => readRoad.run({ input: text }),
+    board: (text: string) => readBoard.run({ input: text }),
+  }),
+});
