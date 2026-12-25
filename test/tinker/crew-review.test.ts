@@ -52,7 +52,7 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
   add(LEAD, { project: "proj", mission: "one", role: "lead" }, { mission: { key: KEY, project: "proj", slug: "one" } }, "ws-one", wt);
   const w = {
     dir, proj, wt, agents, spaces, ledgers, ledger, runs: [] as any[], sent: [] as { to: string; text: string; how: any }[], seen: new Set<string>(),
-    cut: undefined as "after" | "send" | "tag" | undefined,
+    cut: undefined as "after" | "send" | "tag" | "log" | undefined,
     file: join(ledgers, "proj", ".one.reviewer"),
     places: (hand = "reviewer"): Place[] => { const f = join(ledgers, "proj", `.one.${hand}`); return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")).places : []; },
     lines: (): Record<string, any>[] => readFileSync(ledger, "utf8").trim().split("\n").map((l) => JSON.parse(l)),
@@ -93,7 +93,7 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
   /** The mission command. tool: as the lead's mission tool runs it. */
   const app = async (id: string, argv: string[], more: { tty?: boolean; tool?: boolean } = {}): Promise<Said> => {
     const said = { out: "", err: "" };
-    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; } }) });
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, check: async (at, cmd, s) => (w.cut === "log" && cmd.includes("'log' '-g'") ? { rc: 128, out: "" } : disk.check(at, cmd, s)), out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; } }) });
     const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
     const a = missionApp({ cfg: { ...cfg(), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
     const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
@@ -260,6 +260,7 @@ test("the words and the leg of a verdict, and who gives one", async () => {
   well(await w.app("", ["verdict", KEY, "build", "pass", sha, "looks right"], { tty: true }));
   expect(w.lines().length).toBe(lines + 1);
   expect(w.sent.at(-1)!.text).toContain(", by the human: looks right");
+  expect(w.sent.at(-1)!.text).toEndWith("The leg stays as it is until you move it.");
 });
 
 test("stop: by its id; its worktree goes when nothing of its own is in it, stays with its files, and the next one takes it", async () => {
@@ -385,6 +386,65 @@ test("its own commit gets no verdict, whatever other branch has it; one that it 
   well(await w.verdict(r.id, "return", next));
 });
 
+/** A git call that may fail: a patch that does not fit, a merge with a conflict. */
+const tries = (cwd: string, ...args: string[]): number | null => spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" }).status;
+
+test("a rebase that runs something at each commit, one with merges and an am that was ended make no commit: the doer's stays the doer's", async () => {
+  const { w, sha, r } = await reviewed(), at = (s: string) => git(w.tree, "switch", "-q", "-C", "one-br-r", s);
+  // the doer's work has a merge of its own
+  git(w.wt, "switch", "-q", "-c", "side", sha); writeFileSync(join(w.wt, "side.ts"), "s\n"); git(w.wt, "add", "side.ts"); git(w.wt, "commit", "-q", "-m", "side");
+  git(w.wt, "switch", "-q", "one-br"); const three = w.work("three\n"); git(w.wt, "merge", "-q", "--no-edit", "--no-ff", "side");
+  const merged = git(w.wt, "rev-parse", "HEAD"), last = w.work("four\n"), said = (n: number) => git(w.tree, "log", "-g", "-n", String(n), "--format=%gs", "HEAD", "--");
+  at(three); git(w.tree, "rebase", "-q", "--exec", "true", sha + "~1");
+  expect(said(3)).toContain("rebase: fast-forward");
+  well(await w.verdict(r.id, "pass", three, "by a rebase that ran the tests"));
+  at(last); git(w.tree, "rebase", "-q", "-r", sha);
+  expect([git(w.tree, "rev-parse", "HEAD"), said(9).includes("rebase (reset)")]).toEqual([last, true]);
+  well(await w.verdict(r.id, "pass", last, "by a rebase with merges"));
+  // "reset" is on the commit that the merge was put on
+  for (const s of [sha, three, git(w.wt, "rev-parse", "side")]) { at(s); well(await w.verdict(r.id, "pass", s, "where the rebase went")); }
+  at(merged); well(await w.verdict(r.id, "pass", merged, "the merge of the doer"));
+  at(last); writeFileSync(join(w.dir, "old.patch"), git(w.tree, "format-patch", "-1", "--stdout", three) + "\n");
+  expect(tries(w.tree, "am", "-q", join(w.dir, "old.patch"))).not.toBe(0); git(w.tree, "am", "--abort");
+  expect(said(1)).toContain("am --abort");
+  well(await w.verdict(r.id, "pass", last, "after an am that was ended"));
+});
+
+test("a commit it made by an am, a merge, a rebase or a pull is its own, also with a subject that looks like a move", async () => {
+  const { w, sha, r } = await reviewed(), n = w.lines().length;
+  const own = (s: string) => `${s.slice(0, 12)} was made in ${w.tree}: a reviewer gives no verdict on its own commit, whatever branch has it. Give the lead your findings in your last message`;
+  // a commit of another on the first one, with a subject that ends as git's word for a move does; a new one for each way, so each way makes a commit of its own
+  let nr = 0;
+  const another = () => {
+    git(w.wt, "switch", "-q", "--detach", sha + "~1"); writeFileSync(join(w.wt, "side.ts"), `${++nr}\n`); git(w.wt, "add", "side.ts"); git(w.wt, "commit", "-q", "-m", "side: fast-forward");
+    const s = git(w.wt, "rev-parse", "HEAD"); git(w.wt, "switch", "-q", "one-br"); return s;
+  };
+  const ways: [string, (side: string) => void][] = [
+    ["am", (side) => { writeFileSync(join(w.dir, "side.patch"), git(w.wt, "format-patch", "-1", "--stdout", side) + "\n"); git(w.tree, "am", "-q", join(w.dir, "side.patch")); }],
+    ["merge", (side) => git(w.tree, "merge", "-q", "--no-edit", side)],
+    ["rebase", (side) => { git(w.tree, "switch", "-q", "-C", "one-br-r", side); git(w.tree, "rebase", "-q", sha); }],
+    ["pull", (side) => { git(w.proj, "branch", "-f", "side", side); git(w.tree, "pull", "-q", "--no-rebase", "--no-edit", ".", "side"); }],
+    ["pull --rebase", (side) => { git(w.tree, "switch", "-q", "-C", "one-br-r", side); git(w.tree, "pull", "-q", "--rebase", ".", "one-br"); }],
+    ["cherry-pick", (side) => git(w.tree, "cherry-pick", side)],
+  ];
+  for (const [way, make] of ways) {
+    git(w.tree, "switch", "-q", "-C", "one-br-r", sha); make(another());
+    const mine = git(w.tree, "rev-parse", "HEAD");
+    git(w.proj, "update-ref", "refs/remotes/origin/any", mine);
+    expect({ way, ...(await w.verdict(r.id, "pass", mine)) }).toMatchObject({ way, code: 1, err: `mission: ${own(mine)}\n` });
+  }
+  expect(w.lines().length).toBe(n);
+});
+
+test("git cannot read the log of its folder: no verdict", async () => {
+  const { w, sha, r } = await reviewed(), n = w.lines().length;
+  w.cut = "log";
+  no(await w.verdict(r.id, "pass", sha), `git cannot read the log of ${w.tree}: no verdict`);
+  expect([w.lines().length, w.sent.length]).toEqual([n, 0]);
+  w.cut = undefined;
+  well(await w.verdict(r.id, "pass", sha));
+});
+
 test("an agent's shell gives no verdict, though it says it is the reviewer: the mission tool does", async () => {
   const { w, sha, r } = await reviewed(), n = w.lines().length, argv = ["verdict", KEY, "build", "pass", sha, "all is well"];
   no(await w.app(r.id, argv, { tool: false }), "an agent's shell cannot give the verdict of proj/one: use the mission tool mission_verdict.");
@@ -449,7 +509,7 @@ test("adopt --reviewer: an agent in a folder of its own; not one that works besi
   expect((await w.verdict(x.id, "pass", sha)).err).toContain("only the reviewer of proj/one gives a verdict");
   const said = well(await adopt("bbbb000", "--reviewer"));
   expect(said.out).toBe([`reviewer ${x.id} of proj/one: model claude/m0, effort high, mode auto (adopted: it keeps its session, its work and its folder ${far})`,
-    'Mission told it nothing: give it the leg, the commit and its rules yourself. mission verdict <project>/<slug> <leg> pass|return <sha> "<why>"',
+    'Mission told it nothing: give it the leg, the commit and its rules yourself. It gives its verdict with the mission tool mission_verdict, or on a linked host with mission verdict <project>/<slug> <leg> pass|return <sha> "<why>"',
     `Mission tells you its verdict, once. To hear a turn that ends with none too: subscribe with Paseo's subscribe_agent (agentId ${x.id}).`, ""].join("\n"));
   expect([w.places(), w.places("crew")]).toMatchObject([[{ agentId: x.id, how: "adopt", dir: "" }], []]);
   expect(x.metadata).toMatchObject({ mission: { key: KEY, role: "reviewer", place: true } });

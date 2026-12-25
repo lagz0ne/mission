@@ -533,7 +533,7 @@ export const doerAdopt = operation({
       d.doerCame.run({ input: { m, hand, again: true, verb: "adopt", id: x.id, dir: "", br: "", extra, label, what, why } });
       h.say(`${hand} ${x.id} of ${key}: ${what} (adopted: it keeps its session, its work and its folder ${x.cwd})`);
       if (hand === "doer") h.say(doerLine(before, x.id, p.at.slice(0, 10), extra, page, lines));
-      h.say(hand === "doer" ? "Mission told it nothing: give it its leg and the doer rules yourself." : `Mission told it nothing: give it the leg, the commit and its rules yourself. ${VERDICT_USE}`);
+      h.say(hand === "doer" ? "Mission told it nothing: give it its leg and the doer rules yourself." : `Mission told it nothing: give it the leg, the commit and its rules yourself. It gives its verdict with the mission tool mission_verdict, or on a linked host with ${VERDICT_USE}`);
       h.say(hearSays(hand, x.id));
     } finally { await free().finally(() => on?.close()); }
   },

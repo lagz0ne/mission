@@ -66,7 +66,9 @@ export const verdictTree = operation({
       if (changed === null) throw new Die(`git cannot read the status of ${dir}: no verdict`);
       if (files.length > 0) throw new Die(`${dir} has ${files.length} changed ${files.length === 1 ? "file" : "files"} that git tracks (${files.slice(0, 3).map((l) => l.slice(3)).join(", ")}${files.length > 3 ? ", …" : ""}): a reviewer changes no code. Put them back, test the commit as it is, and give the verdict again`);
       if (await own(full) > 0) throw new Die(`${full.slice(0, 12)} is on no branch but the reviewer's: a verdict is on a commit of the mission's work. git fetch in ${dir} when it is new; when the work moved on, review the new commit`);
-      if ((await d.madeCommits.run({ input: { on, dir } })).has(full)) throw new Die(`${full.slice(0, 12)} was made in ${dir}: a reviewer gives no verdict on its own commit, whatever branch has it. Give the lead your findings in your last message`);
+      const made = await d.madeCommits.run({ input: { on, dir } });
+      if (made === null) throw new Die(`git cannot read the log of ${dir}: no verdict`);
+      if (made.has(full)) throw new Die(`${full.slice(0, 12)} was made in ${dir}: a reviewer gives no verdict on its own commit, whatever branch has it. Give the lead your findings in your last message`);
       if (head !== full) { const n = await own(head); throw new Die(n > 0 ? `${dir} has ${n} ${n === 1 ? "commit" : "commits"} that no other branch has: a reviewer commits nothing. Put it on the commit (${go}), test that, and give the verdict again` : `${dir} stands on ${head.slice(0, 12)}, not on ${full.slice(0, 12)}: ${go}, test that, and give the verdict again`); }
       return { full, model: me === undefined ? "" : modelSays(me) };
     } finally { await on.close(); }
@@ -112,7 +114,7 @@ export const cmdVerdict = operation({
     try {
       const P = await d.paseo.get().open(), to = await d.leadOf.run({ input: m });
       if (!(old && await P.messageSeen?.(to, id, at).catch(() => false))) {
-        const got = await P.send(to, `Verdict on ${leg} of ${key}: ${word} ${full.slice(0, 12)}, by ${d.caller.agentId === "" ? "the human" : `the reviewer ${d.caller.agentId.slice(0, 7)}${model === "" ? "" : ` (${model})`}`}: ${why}\n${ready === "" ? `The leg has no "ready for check" yet.` : full.startsWith(ready) ? `It is the commit of the leg's last "ready for check".` : `It is not the commit of the leg's last "ready for check": that is ${ready.slice(0, 12)}.`}\nIt is a note on the leg. The leg stays as it is until you move it. The full report is the reviewer's last message.`, { steer: false, from: "", messageId: id });
+        const got = await P.send(to, `Verdict on ${leg} of ${key}: ${word} ${full.slice(0, 12)}, by ${d.caller.agentId === "" ? "the human" : `the reviewer ${d.caller.agentId.slice(0, 7)}${model === "" ? "" : ` (${model})`}`}: ${why}\n${ready === "" ? `The leg has no "ready for check" yet.` : full.startsWith(ready) ? `It is the commit of the leg's last "ready for check".` : `It is not the commit of the leg's last "ready for check": that is ${ready.slice(0, 12)}.`}\nIt is a note on the leg. The leg stays as it is until you move it.${d.caller.agentId === "" ? "" : " The full report is the reviewer's last message."}`, { steer: false, from: "", messageId: id });
         if (got.deliveryStatus === "rejected" || got.deliveryStatus === "failed") throw new Error(got.deliveryStatus);
       }
       h.say(d.caller.agentId === "" ? "the lead knows" : "the lead knows: end your turn with the full report");
