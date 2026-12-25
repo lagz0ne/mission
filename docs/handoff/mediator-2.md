@@ -129,6 +129,8 @@ human is counted, not hidden; the reviewer's default comes from the config; only
 a time limit). No other command and no other output changes by it. adopt, close and the lines are slice crew-see; the reviewer and the
 verdict are crew-review.
 
+The human's yes to the names `mission pin` and `mission unpin` (12-25 15:43 UTC, Project chat): "looks right, but I can also unpin myself, right?". They can: with the same command in a terminal, and with Unpin in the app.
+
 Slice crew-see (12-25, not installed; docs/research/mediator-2/crew.md "An agent with no place" has the rules and what it cannot see). The
 controller looks each minute for agents that work for a mission and hold no place, on every linked host. New output: `mission status` and
 `mission road` get lines `doers N of 5: …`, `not registered: …`, one with the two commands, `chats for the human: …` and one when the
