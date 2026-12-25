@@ -501,7 +501,6 @@ paseo.github.ask value writes{}
 paseo.github.check value writes{}
 paseo.github.due value writes{}
 paseo.github.far value writes{}
-paseo.github.file value writes{}
 paseo.github.home value writes{}
 paseo.github.keep value writes{}
 paseo.github.list value writes{}
@@ -520,6 +519,7 @@ paseo.import imported writes{}
 paseo.import.find failed writes{paseo.import.sessions}
 paseo.import.find found writes{paseo.import.sessions}
 paseo.leadOf.hostRead value writes{}
+paseo.login.folder value writes{}
 paseo.own.alive value writes{}
 paseo.own.at value writes{}
 paseo.own.besideHome value writes{}
@@ -527,6 +527,8 @@ paseo.own.home value writes{}
 paseo.own.homes value writes{}
 paseo.own.json value writes{}
 paseo.own.other value writes{}
+paseo.own.state.file value writes{}
+paseo.own.state.write value writes{}
 paseo.own.text value writes{}
 paseo.own.words value writes{}
 paseo.peer.mail value writes{}
