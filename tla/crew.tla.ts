@@ -1,0 +1,102 @@
+// The places of a mission's doers (shared/crew.ts): a start writes its place before the daemon is asked, and a next start goes
+// on with it. A start may be cut at any step, its request may come late or never, and the daemon may refuse it.
+// Bounds: 2 places and 3 creations in all; the file is lost once.
+// Leaves out: the count of places after the file was lost (every doer there is goes on), worktrees, the move of a lead to another host, and a daemon that forgets a key it was given.
+import { type CrewBook, type Listed, looked, mend, openPlace, type Place, placeOf, type Places, placeSays, take, type Word } from "../shared/crew.ts";
+
+const MOST = 2, KEYS = 3, KEY = "p/m";
+type Key = "k1" | "k2" | "k3";
+
+/** The file; null: lost. */
+let file: Places | null = [];
+/** The start that runs now, under the mission's lock, by the key of its place. */
+let runs = "";
+/** The keys given out, the requests on their way, and what the daemon keeps: made or refused. */
+let given = 0;
+let sent: string[] = [];
+let made: string[] = [];
+let refused: string[] = [];
+/** The agents that live, and the ones whose place a stop gave back while its start was not finished. */
+let live: string[] = [];
+let back: string[] = [];
+let lost = false;
+
+const idOf = (key: string): string => "agent-" + key;
+const has = (): Listed[] => live.map((k) => ({ id: idOf(k), workspaceId: null, createdAt: "", metadata: { mission: { place: true } } }));
+const word = (p: Place): Word => (made.includes(p.request) ? "over" : refused.includes(p.request) ? "none" : "unknown");
+const fresh = (): string => { given += 1; return "k" + given; };
+const place = (key: string): Place => ({ request: key, agentId: idOf(key), state: "taken", serverId: "", workspaceId: "", dir: "", branch: "", reason: "", how: "start", by: "", at: "" });
+
+const book = { look: () => file ?? "gone", save: (all: Places) => { file = all; return all; }, aside: () => {}, key: KEY, file: "" } as unknown as CrewBook;
+
+/** The file is gone. A request on its way is then known to nobody. */
+export const lose = (): void => {
+  if (lost || file === null || runs !== "" || live.length === 0) return;
+  lost = true;
+  file = null;
+  back = [...back, ...sent.filter((k) => !made.includes(k) && !refused.includes(k))];
+};
+/** A start takes the lock, looks at the places and goes on with the unfinished one, or takes a new one. */
+export const start = (): void => {
+  if (runs !== "") return;
+  if (file === null) { mend(book, "", has(), new Map()); return; }
+  let one = "";
+  let all = looked(file, "", has(), word, () => { if (one === "") one = given < KEYS ? fresh() : "none"; return one; }).all;
+  // the model gives the id its agent will have by its key
+  all = all.map((p) => (p.agentId === one ? { ...p, agentId: idOf(p.request) } : p));
+  if (one === "none") return;
+  let open = openPlace(all);
+  if (open === undefined && given < KEYS) {
+    const next = take(all, place("k" + (given + 1)), MOST);
+    if (next !== all) { given += 1; all = next; open = openPlace(all); }
+  }
+  file = all;
+  runs = open?.request ?? "";
+};
+/** It writes that it asks, then asks. */
+export const ask = (): void => {
+  if (runs === "" || file === null) return;
+  file = file.map((p) => (p.request === runs ? { ...p, state: "starting" as const } : p));
+  if (!sent.includes(runs)) sent = [...sent, runs];
+};
+/** The request comes to the daemon, which makes one agent for a key. */
+export const comes = (key: Key): void => {
+  if (!sent.includes(key) || made.includes(key) || refused.includes(key)) return;
+  made = [...made, key];
+  live = [...live, key];
+};
+export const refuses = (key: Key): void => {
+  if (sent.includes(key) && !made.includes(key) && !refused.includes(key)) refused = [...refused, key];
+};
+/** The start hears the answer. */
+export const answer = (): void => {
+  if (runs === "" || file === null || !made.includes(runs)) return;
+  file = file.map((p) => (p.request === runs ? { ...p, state: "live" as const } : p));
+  runs = "";
+};
+/** The start dies, or its link breaks. */
+export const cut = (): void => { runs = ""; };
+/** A doer is stopped: archived, then its place comes free. */
+export const stop = (key: Key): void => {
+  if (runs !== "" || file === null || !live.includes(key)) return;
+  live = live.filter((k) => k !== key);
+  file = file.filter((p) => p.agentId !== idOf(key));
+};
+/** An unfinished place is given back by the lead. */
+export const giveBack = (): void => {
+  const p = file === null || runs !== "" ? undefined : openPlace(file);
+  if (p === undefined || live.includes(p.request)) return;
+  back = [...back, p.request];
+  file = (file ?? []).filter((x) => x.request !== p.request);
+};
+
+const writes = (key: string): boolean => placeSays(file ?? "gone", idOf(key), KEY) === "";
+
+/** Rule: no more agents than places may write, while the file was never lost. */
+export const neverMoreThanPlaces = (): boolean => lost || (file ?? []).length <= MOST && live.filter(writes).length <= MOST;
+/** Rule: an agent that lives has its place, unless the lead gave that place back: none was started beside another start's. */
+export const eachHasItsPlace = (): boolean => file === null || live.every((k) => back.includes(k) || placeOf(file ?? [], idOf(k)) !== undefined);
+/** Rule: a request on its way has its place, so no other start takes it, unless the lead gave it back. */
+export const noneOnItsWayForgotten = (): boolean => file === null || sent.every((k) => made.includes(k) || refused.includes(k) || back.includes(k) || placeOf(file ?? [], idOf(k)) !== undefined);
+/** Rule: an agent with no place writes nothing, but while the file is lost: then the doers go on. */
+export const noPlaceNoWrite = (): boolean => file === null || live.every((k) => placeOf(file ?? [], idOf(k)) !== undefined || !writes(k));
