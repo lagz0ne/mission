@@ -21,19 +21,23 @@ import type { PortAgent, PortUsage } from "./types.ts";
 export interface Limit { id: string; until: number; why?: string; stated?: true; refused?: number; asked?: number; agent?: string; beat?: true }
 
 /** A usage limit, as the text of a turn's error starts: Claude's ("You've hit your weekly limit · resets …", "Claude AI usage
- *  limit reached|…") and Codex's ("You've hit your usage limit. …"). Not the API's "(not your usage limit)", nor another
- *  service's rate limit. */
-export const LIMIT = /^\s*(?:You['’]ve hit your (?!rate\b|fast\b)[^\n.]{0,60}\blimit\b|(?:[\w ]{1,30} )?usage limit reached\b)/i;
+ *  limit reached|…") and Codex's ("You've hit your usage limit. …", "The usage limit has been reached"), also after "Error: ". Not
+ *  the API's "(not your usage limit)", nor another service's rate limit. */
+export const LIMIT = /^\s*(?:Error: )?(?:You(?:['’]ve| have) (?:hit|reached) your (?!rate\b|fast\b)[^\n.]{0,60}\blimit\b|(?:[\w ]{1,30} )?usage limit (?:has been )?reached\b)/i;
 /** A login that was refused, as the text of a turn's error starts (Paseo's lastError is the turn's own last words, never a
- *  tool's). Claude Code's own sentences, as 2.1.358 says them to a refused request; "API Error: 403" alone is also a proxy's
- *  or a model's, so it needs the login's words. */
+ *  tool's). Claude Code's own sentences, as 2.1.358 says them to a refused request (test/fixtures/claude-login-words.txt); "API
+ *  Error: 403" alone is also a proxy's or a model's, so it needs the login's words. */
 export const REFUSED = new RegExp("^\\s*(?:" + [
   "Claude Code can(?:no|['’])t use your Claude subscription",
-  "Failed to authenticate(?:\\. API Error: 40[13]\\b|: (?:OAuth token revoked|this login reached its time limit))",
-  "(?:OAuth token revoked|Login expired|Not logged in|Invalid API key) ·",
+  "Failed to authenticate(?:\\. API Error: 40[13]\\b|: (?:OAuth (?:token revoked|session expired)|your claude\\.ai login expired|this login reached its time limit))",
+  "(?:OAuth token revoked|Login expired|Login reached its time limit|Not logged in|Invalid API key) ·",
+  "Authentication required · Sign in again\\b",
+  "(?:Session expired|Your session has expired)\\. Please run /login\\b",
+  "(?:Session paused: )?your login expired[.,]",
+  "This organization has been disabled\\. If you think this is a mistake",
   "(?:Please run /login · )?API Error: 401\\b",
   "Please run /login · API Error: 403\\b",
-  "API Error: 40[03] (?:\\{\"type\":\"error\",\"error\":\\{\"type\":\"\\w+\",\"message\":\")?(?:OAuth (?:token|authentication)\\b|This organization has been disabled|Your account does not have access to Claude Code)",
+  "API Error: 40[03] (?:\\{\"type\":\\s*\"error\",\\s*\"error\":\\s*\\{\"type\":\\s*\"\\w+\",\\s*\"message\":\\s*\")?(?:OAuth (?:token|authentication)\\b|This organization has been disabled|Your account does not have access to Claude Code)",
   "Your organization has disabled (?:Claude subscription access|API key authentication)\\b",
   "Your ANTHROPIC_API_KEY belongs to a disabled organization\\b",
 ].join("|") + ")", "i");

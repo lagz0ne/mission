@@ -1,7 +1,7 @@
 // A refused login over hours and days, with the keepers together as the controller has them (server/lead-mcp.ts): the
 // rotation, the heartbeat, their shared memory and the probes between them, on a made-up daemon with a made-up clock.
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -230,6 +230,12 @@ test("a dead account is beaten each hour, over a restart too, and its own failed
   expect(t.memory.refused("home")).toEqual([]);
 });
 
+test("each sentence of the installed Claude Code on a refused login puts its account out, and no other one", () => {
+  const lines = readFileSync(join(import.meta.dir, "fixtures", "claude-login-words.txt"), "utf8").split("\n").filter((l) => l !== "" && !l.startsWith("#")).map((l) => l.split("\t"));
+  expect(lines.length).toBeGreaterThan(40);
+  expect(lines.map(([, text]) => [REFUSED.test(text!) ? "refused" : "other", text])).toEqual(lines);
+});
+
 // what the installed Claude Code (2.1.358) says to a refused request, and what other programs say of their own
 test("only the login's own words, at the start of the error, are a refused login; only the account's own limit is one", () => {
   for (const text of [NO_LOGIN, "Failed to authenticate. API Error: 401 OAuth access token is invalid.", "Failed to authenticate: OAuth token revoked. Please run /login", "Not logged in · Please run /login",
@@ -239,8 +245,9 @@ test("only the login's own words, at the start of the error, are a refused login
     'API Error: 403 {"type":"error","error":{"type":"permission_error","message":"This model is not available on your plan"}}', "API Error: 403 <html><title>403 Forbidden</title> cloudflare",
     "API Error: 403 Your API key does not have permission to use the specified resource.", "Not logged in to the GitHub CLI: gh auth login", "Invalid API key for the search tool", "The deploy tool answered: API Error: 403 on /v1/items",
     "Failed to authenticate through the broker"]) expect([text, REFUSED.test(text)]).toEqual([text, false]);
-  for (const text of ["You've hit your weekly limit · resets Dec 26, 12am (UTC)", "You've hit your limit · resets 3pm", "You’ve hit your session limit", "Claude AI usage limit reached|1766700000", "You've hit your usage limit. Upgrade to Pro"]) expect([text, LIMIT.test(text)]).toEqual([text, true]);
-  for (const text of ["Tool Bash failed: the doc says a usage limit holds until its reset", "error: you have hit your rate limit on api.github.com", "You've hit your rate limit on api.github.com",
+  for (const text of ["You've hit your weekly limit · resets Dec 26, 12am (UTC)", "You've hit your limit · resets 3pm", "You’ve hit your session limit", "Claude AI usage limit reached|1766700000", "You've hit your usage limit. Upgrade to Pro",
+    "You have hit your usage limit", "You've reached your usage limit", "Error: You've hit your usage limit. Try again at 3:15 PM.", "The usage limit has been reached", "Error: Claude AI usage limit reached|1766700000"]) expect([text, LIMIT.test(text)]).toEqual([text, true]);
+  for (const text of ["Tool Bash failed: the doc says a usage limit holds until its reset", "error: you have hit your rate limit on api.github.com", "You've hit your rate limit on api.github.com", "Error: You have reached your rate limit on api.github.com", "Error: the docs say you've hit your usage limit",
     "API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited"]) expect([text, LIMIT.test(text)]).toEqual([text, false]);
 });
 

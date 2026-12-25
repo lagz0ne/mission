@@ -1,0 +1,50 @@
+# What the installed Claude Code says of a login, for the words of REFUSED (src/mission/accounts.ts). Made from the strings of
+# its 2.1.358 binary ("login expired", "reached its time limit", "session expired", "token revoked", "Not logged in",
+# "Please run /login", "has been disabled", "Failed to authenticate", "sign in again", "could not be refreshed"), and from its
+# answers to a made-up API that refused it. "refused": the end of a turn on an account that a person has to sign in again.
+# "other": another program, another sign-in, or a fault that ends by itself. A new Claude Code: read its strings again.
+refused	Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly)
+refused	Failed to authenticate. API Error: 401 Invalid bearer token
+refused	Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token.
+refused	Failed to authenticate: OAuth token revoked. Log in again.
+refused	Failed to authenticate: OAuth token revoked. Set CLAUDE_CODE_OAUTH_TOKEN to a new token from `claude setup-token`, or unset it and run `claude auth login`.
+refused	Failed to authenticate: OAuth session expired and could not be refreshed
+refused	Failed to authenticate: your claude.ai login expired. Claude Code tried to refresh it
+refused	Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs
+refused	Failed to authenticate: this login reached its time limit · Sign in again to continue
+refused	Login reached its time limit · Please run /login
+refused	Login expired · Please run /login
+refused	Login expired · Sign in again to continue
+refused	Login expired · Run /login to sign in again, or re-authenticate your Anthropic profile
+refused	OAuth token revoked · Please run /login
+refused	Not logged in · Please run /login
+refused	Not logged in · Please run /login in Claude Code in a terminal on the machine where this ran
+refused	Authentication required · Sign in again to continue
+refused	Session expired. Please run /login to sign in again.
+refused	Your session has expired. Please run /login to sign in again.
+refused	Your login expired. Sign in again to continue.
+refused	Your login expired, so nothing was sent. Run /login.
+refused	Session paused: your login expired. To continue, run claude auth login with the same account and organization.
+refused	Invalid API key · Fix external API key
+refused	API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired."}}
+refused	API Error: 403 {"type": "error", "error": {"type": "permission_error", "message": "OAuth token has been revoked."}}
+refused	API Error: 403 Your account does not have access to Claude Code. Please contact your administrator.
+refused	API Error: 403 This organization has been disabled.
+refused	API Error: 400 This organization has been disabled.
+refused	This organization has been disabled. If you think this is a mistake, contact your admin or Claude support.
+refused	Your organization has disabled API key authentication · Sign in again with your claude.ai account
+refused	Your ANTHROPIC_API_KEY belongs to a disabled organization · Update or unset the environment variable
+other	API Error: 403 Your API key does not have permission to use the specified resource.
+other	API Error: 403 Forbidden
+other	Failed to refresh OAuth token: another Claude Code process is refreshing it or exited mid-refresh. This is usually transient; retry in a minute.
+other	OAuth access token could not be refreshed: another Claude Code process is holding the refresh lock
+other	OAuth access token could not be refreshed: the disk that holds the Claude Code config directory, or the disk quota on it, is full; delete files you no longer need on that disk and try again
+other	MCP session expired during tool call (search); failing the call and clearing the connection for a fresh retry later
+other	Remote Control session expired.
+other	Forbidden. SSO session expired. Run: aws sso login
+other	Cloud gateway session expired, so this telemetry batch was not sent. Run /login to reconnect.
+other	Your usage allocation has been disabled by your admin
+other	Fast mode has been disabled by your organization
+other	the watch reached its time limit (/ship handed nothing off and requested no review.
+other	persistRemoteAgentMetadata failed: Please run /login and sign in with your Claude.ai account (not Console).
+other	this computer is not signed in to claude.ai (run claude /login), or its login expired.
