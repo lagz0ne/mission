@@ -448,6 +448,8 @@ paseo.chat.pick chosen writes{paseo.chat.pickTurn,paseo.chat.picks}
 paseo.chat.picks.send sent writes{}
 paseo.chat.picks.sendOne done writes{}
 paseo.chat.picks.settle value writes{paseo.chat.picks}
+paseo.chat.routeChats value writes{paseo.chat.homes}
+paseo.chat.routeChats value writes{}
 paseo.chat.say command writes{}
 paseo.chat.say failed writes{}
 paseo.chat.say sent writes{}
@@ -467,6 +469,7 @@ paseo.host.rule value writes{}
 paseo.host.target socket writes{}
 paseo.host.target ssh writes{}
 paseo.host.target value writes{}
+paseo.hosts.chat value writes{}
 paseo.import failed writes{}
 paseo.import imported writes{}
 paseo.import.find failed writes{paseo.import.sessions}
@@ -647,6 +650,10 @@ report.board.parts value writes{}
 report.board.row value writes{}
 report.parts value writes{}
 report.road value writes{}
+report.road.crew value writes{}
+report.road.crew.line value writes{}
+report.road.doers value writes{}
+report.road.hand value writes{}
 report.road.leg value writes{}
 report.road.legs value writes{}
 report.road.said value writes{}
