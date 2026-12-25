@@ -333,9 +333,9 @@ function FenceName({
 }
 
 /** What is indented under a leg: an ask's question, read as an ask; lines of no known form; what it holds; its open
- *  streams, a line each. */
+ *  streams, a line each, and how many more there are. */
 function FenceUnder({
-  leg: { asked, loose, holds, steps },
+  leg: { asked, loose, holds, steps, more },
   long,
   kid,
 }: {
@@ -378,6 +378,11 @@ function FenceUnder({
           <span className="shrink-0">{tag}</span>
         </span>
       ))}
+      {more ? (
+        <span data-more className="mt-0.5 block pl-6 font-mono text-[11px] text-muted-foreground">
+          {more}
+        </span>
+      ) : null}
     </>
   );
 }
