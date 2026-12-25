@@ -85,7 +85,6 @@ accounts.logins.read failed writes{accounts.fixes,accounts.logins,accounts.login
 accounts.logins.read read writes{accounts.fixes,accounts.logins,accounts.logins.act,accounts.logins.wait}
 accounts.logins.read read writes{accounts.logins.wait}
 accounts.logins.read read writes{accounts.overview,accounts.overview.reads}
-accounts.logins.silent value writes{}
 accounts.migrate value writes{}
 accounts.move failed writes{}
 accounts.move moved writes{}
@@ -95,8 +94,6 @@ accounts.move.one value writes{}
 accounts.move.switch value writes{}
 accounts.move.verify value writes{}
 accounts.old.load read writes{accounts.old.book}
-accounts.one.signs value writes{}
-accounts.one.signs.probe value writes{}
 accounts.pair value writes{}
 accounts.plan.alive value writes{}
 accounts.plan.picks value writes{}
@@ -296,6 +293,7 @@ ledgers.card value writes{}
 ledgers.detail found writes{}
 ledgers.detail missing writes{}
 ledgers.focus value writes{}
+ledgers.formerNames value writes{}
 ledgers.host value writes{}
 ledgers.landed value writes{}
 ledgers.leadState value writes{}
@@ -531,10 +529,7 @@ paseo.own.json value writes{}
 paseo.own.other value writes{}
 paseo.own.text value writes{}
 paseo.own.words value writes{}
-paseo.peer.chatFor value writes{}
-paseo.peer.knownAs value writes{}
 paseo.peer.mail value writes{}
-paseo.peer.missionOf value writes{}
 paseo.peer.send value writes{}
 paseo.peer.sent value writes{}
 paseo.peer.wrapped value writes{}

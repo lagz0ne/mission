@@ -248,7 +248,9 @@ const reading = resource({
       own: number;
       at: number;
       frame: number;
-    } = { scroller: null, lines: [], own: Number.NaN, at: Number.NaN, frame: 0 };
+      /** where the button's run to the newest left the view last; null with no run */
+      down: number | null;
+    } = { scroller: null, lines: [], own: Number.NaN, at: Number.NaN, frame: 0, down: null };
     const self = {
       // a line's place from the top of the held scroller
       place: (line: Element) =>
@@ -394,14 +396,50 @@ const reading = resource({
       },
 
       // the reader's own scroll since the places were taken; none with no places, at the newest line (it stays there),
-      // or past two screens (a jump)
+      // on the button's run down to it, or past two screens (a jump)
       since: () => {
         const scroller = held.scroller;
-        if (!scroller || scroller.scrollTop >= -1) return null;
+        if (!scroller || held.down !== null || scroller.scrollTop >= -1) return null;
 
         const scrolled = scroller.scrollTop - held.at;
         const far = Math.abs(scrolled) > 2 * scroller.clientHeight;
         return Number.isNaN(scrolled) || far ? null : scrolled;
+      },
+
+      // the button's run to the newest, a part of the way each frame, and the hold rests till it is there. Not the
+      // browser's smooth scroll: it aims at one place, and a reply that streams moves the newest on, so it ended short
+      goDown: () => {
+        const scroller = held.scroller;
+        if (!scroller) return;
+
+        held.down = scroller.scrollTop;
+        const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+        self.step(still ? Number.POSITIVE_INFINITY : 16);
+      },
+
+      // one step of the run, `ms` after the last; it ends at the newest, or where someone else took the view up
+      step: (ms: number) => {
+        const scroller = held.scroller;
+        if (!scroller || held.down === null || scroller.scrollTop < held.down - 2) {
+          self.stop();
+          return;
+        }
+
+        // a whole pixel nearer at least: the browser rounds the place, and a smaller step would stay where it is
+        scroller.scrollTop = Math.ceil(scroller.scrollTop * 0.8 ** (ms / 16));
+        held.down = scroller.scrollTop;
+        if (held.down > -1) {
+          self.stop();
+          return;
+        }
+
+        const from = performance.now();
+        requestAnimationFrame(() => self.step(performance.now() - from));
+      },
+
+      // the run is over, or the reader took the scroll: the hold keeps their place again
+      stop: () => {
+        held.down = null;
       },
 
       // the places taken again, now
@@ -421,15 +459,20 @@ const reading = resource({
         if (scroller.firstElementChild) watch.observe(scroller.firstElementChild);
 
         scroller.addEventListener("scroll", self.soon, { passive: true });
+        scroller.addEventListener("wheel", self.stop, { passive: true });
+        scroller.addEventListener("pointerdown", self.stop, { passive: true });
         // before the fold toggles: its place is taken as the tap finds it
         scroller.addEventListener("click", self.tap, { capture: true });
         return () => {
           scroller.removeEventListener("scroll", self.soon);
+          scroller.removeEventListener("wheel", self.stop);
+          scroller.removeEventListener("pointerdown", self.stop);
           scroller.removeEventListener("click", self.tap, { capture: true });
           cancelAnimationFrame(held.frame);
           held.frame = 0;
 
           watch.disconnect();
+          self.stop();
           held.scroller = null;
           held.lines = [];
         };
@@ -591,11 +634,7 @@ function ChatLines({ agent, dock, phoneAction, to, focus }: Body) {
             type="button"
             aria-label="Go to the newest"
             className="absolute bottom-12 left-1/2 hidden size-9 -translate-x-1/2 cursor-pointer place-items-center rounded-full border bg-card text-muted-foreground shadow-sm hover:text-foreground group-data-away/scroll:grid"
-            onClick={(event) =>
-              event.currentTarget.parentElement
-                ?.querySelector("[data-scroller]")
-                ?.scrollTo({ top: 0, behavior: "smooth" })
-            }
+            onClick={reader.goDown}
           >
             <ArrowDown className="size-4" />
           </button>

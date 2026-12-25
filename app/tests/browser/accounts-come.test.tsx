@@ -203,6 +203,57 @@ test("Remove opened while a server is still read waits for it: its place is in t
   }
 });
 
+// The human goes on while a server is still read: closes the dialog of one account, and opens it on another. When the
+// server answers, each ask that is over must leave the screen alone.
+for (const [word, title] of [
+  ["Move work here", "Move work to "],
+  ["Remove", "Remove "],
+] as const) {
+  for (const [then, [width, height]] of [
+    ["none comes back", sizes[0]],
+    ["the one that is open stays", sizes[1]],
+  ] as const) {
+    test(`"${word}" opened on two accounts and closed while a server is still read: ${then}`, async () => {
+      await page.viewport(width, height);
+      const ready = (name: string, more = {}): Login => {
+        const login = on("home", name, 60, more);
+        const places = login.places.map((one) => ({ ...one, provider: login.key }));
+        return { ...login, key: login.key + "-work", status: "ready", places };
+      };
+      const [ann, bea] = ["ann@example.com", "bea@example.com"];
+      const read = frames(bookOf([ready(ann, old), ready(bea, old)], { reading: ["home"] }));
+      const one = await openAccounts({ follow: read.follow, calls: {} });
+
+      const text = () => one.dialog()?.textContent ?? "closed";
+      const openOn = async (name: string) => {
+        await one.atAccount(ready(name).key, name);
+        await page.getByRole("main").getByRole("button", { name: word, exact: true }).click();
+        await expect.poll(text).toContain(title + name);
+        expect(text()).toContain("Reading the work");
+      };
+      try {
+        await openOn(ann);
+        await one.shut();
+        await openOn(bea);
+        await one.shut();
+        const open = then !== "none comes back";
+        if (open) await openOn(ann);
+
+        read.say(bookOf([ready(ann), ready(bea)]), true);
+        if (open) await expect.poll(text).not.toContain("Reading the work");
+        for (let i = 0; i < 20; i++) {
+          if (open) expect(text()).toContain(title + ann);
+          else expect(text()).toBe("closed");
+          await new Promise((done) => setTimeout(done, 20));
+        }
+      } finally {
+        read.end();
+        await one.close();
+      }
+    });
+  }
+}
+
 test("an account's page draws a silent server's row, with no action on it: its other server's work, and with none only Try again", async () => {
   const home = on("home", "ann@example.com", 70);
   const [here] = home.places;
