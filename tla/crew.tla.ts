@@ -2,6 +2,7 @@
 // on with it. A start may be cut at any step, its request may come late or never, and the daemon may refuse it.
 // An agent that works without a place (the stray) can be adopted, and that may be cut between its place and its tag.
 // Bounds: 2 places, 3 creations and 1 stray in all; the file is lost once.
+// The reviewer's place is the same life with one place in a file of its own: run by hand with MOST 1, all rules hold (20,486 states, 12-25).
 // Leaves out: the count of places after the file was lost (every doer there is goes on), worktrees, the move of a lead to another host, a doer of an older command (it only adds a place, while there is room), and a daemon that forgets a key it was given.
 import { type CrewBook, type Listed, looked, mend, openPlace, type Place, placeOf, type Places, placeSays, take, type Word } from "../shared/crew.ts";
 

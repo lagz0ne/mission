@@ -103,6 +103,41 @@ What this cannot see:
 An adopted doer whose folder the ledger does not name as a doer's worktree is not moved to another account when its own is at its limit
 (server/doer-heal.ts knows the mission's folder and the worktrees Mission made): the lead does that.
 
+## The reviewer (crew-review)
+
+A mission has at most one reviewer. It reads, runs tests and gives a verdict on a commit. It changes no code, and the lead moves the leg.
+
+It has a place as a doer has, in a file of its own, `.<slug>.reviewer`: the same form, the same rules, one place. An older command counts
+every place in `.<slug>.crew` as a doer, so the reviewer's is not in there. It is no doer: it takes none of the five places and no branch
+of theirs, and the page's Doer: line does not name it. Only its birth tag (role reviewer) makes one, a label alone does not.
+
+- Start: `mission doer start <key> "<brief>" --reviewer [--model …] [--effort …] [--mode …]`, for the lead and the human. Stop, set, answer, adopt
+  (`--reviewer`) and close are the doer's, with its id. A stop with no id is a doer's.
+- What it runs on comes from the config, Mission has no model of its own for it:
+  `"reviewer": { "model": "<provider>/<model>", "effort": "<effort>", "mode": "<mode>" }`. No model there and no `--model`: the start is refused
+  and shows that word. On a linked host the config's account may not be there, so it is the lead's account when that is of the same kind.
+- It works in a worktree of its own, on `<mission branch>-r`. It puts that branch on the commit under review (`git switch -C`). A mission with no
+  worktree gets no reviewer.
+- It reads, and writes only its verdict. Every other write is refused with the one line that names it, in the command, the plugin's tools and
+  on a linked host.
+
+`mission verdict <key> <leg> pass|return <sha> "<why>"` is its word; the human may give one too. It is refused when:
+
+- a file that git tracks is changed in its worktree (new files that git does not track may be there: its scratch tests);
+- its worktree has a commit that no other branch has, or the commit under review is on no branch but its own;
+- its worktree stands on another commit than the one the verdict names.
+
+The verdict is a `note` on the leg with the fields verdict, sha and msg, so an older command reads it as a note. The leg stays as it is. The
+lead gets one message, whose id is in that line: the same verdict given again writes no second line and sends no second message. Another
+reason, word or commit is a new verdict.
+
+Known limits: Mission cannot stop it from an edit or a commit, it refuses the verdict then. A verdict says that the worktree was clean and on
+that commit when it was given, not what was run there. The controller does not wake a reviewer whose turn failed, nor move it to another account
+at a limit (the hold of a project counts a running one). When the plugin's link to Paseo cannot say if a message was seen, a verdict given
+again may send its message twice, with the same id.
+
+The life of its place is the doer's life with one place: `tla/crew.tla.ts` with MOST 1 holds all its rules.
+
 ## A host that never comes back
 
 The places of its doers stay taken: no time limit frees them. They come free only by an explicit act of the lead or the human:

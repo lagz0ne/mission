@@ -24,7 +24,7 @@ The places of a mission's doers (shared/crew.ts): a start writes its place befor
 - **noneOnItsWayForgotten**: a request on its way has its place, so no other start takes it, unless the lead gave it back.
 - **noPlaceNoWrite**: an agent with no place writes nothing, but while the file is lost: then the doers go on.
 
-Bounds: 2 places, 3 creations and 1 stray in all; the file is lost once.
+Bounds: 2 places, 3 creations and 1 stray in all; the file is lost once. The reviewer's place is the same life with one place in a file of its own: run by hand with MOST 1, all rules hold (20,486 states, 12-25).
 
 Leaves out: the count of places after the file was lost (every doer there is goes on), worktrees, the move of a lead to another host, a doer of an older command (it only adds a place, while there is room), and a daemon that forgets a key it was given.
 
