@@ -12,7 +12,7 @@ import { makeTestClock, memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { page as browser } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
@@ -288,6 +288,8 @@ test.each([
 ])(
   "on a %s a note says that a lead took a picture; it is over the page, moves nothing, goes by itself, and is in no picture",
   async (_view, width, height) => {
+    // a machine with no network must not add the bar's own "Offline" to what this test hears and measures
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
     const { element, tab, pass, close } = await mount(width, height, false);
     const panes = () => element.querySelector("[data-panes]");
     const note = () => element.querySelector<HTMLElement>("[data-lead-note]");
@@ -343,5 +345,6 @@ test.each([
     expect(boxOf(panes())).toEqual(before);
     Reflect.deleteProperty(document, "visibilityState");
     await close();
+    online.mockRestore();
   },
 );
