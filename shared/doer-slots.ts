@@ -16,9 +16,8 @@ export const PLACE_USE = `[${PLACE_FLAGS.map((x) => `${x} "<why>"`).join(" | ")}
 export const reviewerBranch = (base: string): string => `${base}-r`;
 export const treeOf = (branch: string): { hand: "doer" | "reviewer"; who: string; of: string; next: string; base: string } =>
   ({ ...(branch.endsWith("-r") ? { hand: "reviewer" as const, who: "the reviewer", of: "the reviewer", next: "a next reviewer" } : { hand: "doer" as const, who: "a second doer", of: "a doer", next: "a next second doer" }), base: branch.replace(/-(?:d\d|r)$/, "") });
-/** The usage of the two commands for an agent that works without a place (shared/crew-see.ts), and of the place a start takes. */
-export const HAND_USE = `${PLACE_USE.slice(0, -1)} | --reviewer]`;
-export const ADOPT_USE = `mission doer adopt <project>/<slug> "<why>" --id <id> ${HAND_USE} | mission doer close <project>/<slug> "<why>" --id <id>`;
+/** The usage of the two commands for an agent that works without a place (shared/crew-see.ts), and of the reviewer's flag, once for both. */
+export const ADOPT_USE = `mission doer start|adopt <project>/<slug> … --reviewer | mission doer adopt <project>/<slug> "<why>" --id <id> ${PLACE_USE} | mission doer close <project>/<slug> "<why>" --id <id>`;
 /** What the ledger says of the model a doer runs on. */
 export const modelSays = (a: { provider?: string; model?: string | null; thinking?: string | null; mode?: string | null }): string =>
   `model ${a.provider ?? "?"}${a.model ? "/" + a.model : ""}, effort ${a.thinking ?? "?"}, mode ${a.mode ?? "?"}`;
