@@ -428,6 +428,9 @@ test("the memory's file keeps a model's limit apart from the account's: a file w
     expect(open().models("home")).toEqual([]);
     expect(open().limits("home", both, ids, hear)).toHaveLength(2);
     expect(heard).toEqual(["claude fable", "claude-b ", "claude fable"]);
+    // a damaged entry with no model would count for every agent whose model is not known
+    writeFileSync(file, JSON.stringify({ ...older, models: [{ ...kept.models[0], model: "" }, { ...kept.models[0], until: 1e300 }] }));
+    expect(open().models("home")).toEqual([{ id: "claude", model: "fable", until: NOW + 7 * 24 * HOUR }]);
   } finally { rmSync(dir, { recursive: true }); }
 });
 

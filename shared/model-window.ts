@@ -37,6 +37,19 @@ export const modelNow = (a: { model?: string | null; lastError?: string | null }
 export const limitCounts = (limited: string, model: string | null | undefined): boolean => sameModel(limited, model)
   || (familyOf(limited) !== "" ? familyOf(model) === "" : ["", "default"].includes(bare(model ?? "")));
 
+/** The longest usage window there is: a limit read from the memory's file holds no longer than this after it was found. */
+export const LONGEST_MS = 7 * 24 * 3_600_000;
+/** A time in that file may be this far ahead of now; one further was written before the clock was set back. */
+export const AHEAD_MS = 2 * 60_000;
+/** One limit of a model as that file holds it (its "models"), for the controller and for the commands. null: a damaged one,
+ *  one with no model (it would count for every agent whose model is not known), or one found ahead of now. */
+export const keptLimit = (o: unknown, now: number): { host: string; id: string; model: string; until: number; at: number; stated?: number } | null => {
+  if (typeof o !== "object" || o === null) return null;
+  const { host, id, model, until, at, stated }: Record<string, unknown> = { ...o };
+  if (typeof host !== "string" || typeof id !== "string" || typeof model !== "string" || model === "" || typeof until !== "number" || typeof at !== "number" || at > now + AHEAD_MS) return null;
+  return { host, id, model, until: Math.min(until, at + LONGEST_MS), at, ...(typeof stated === "number" ? { stated } : {}) };
+};
+
 const SCOPED = /^weekly_(?:model|surface)_/;
 /** Whether the window is the account's own, not one model's or one surface's. */
 export const accountWindow = (id: string): boolean => !SCOPED.test(id);

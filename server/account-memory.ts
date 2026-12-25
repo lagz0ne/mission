@@ -7,6 +7,7 @@ import { LIMIT, type Limit, MODEL_LIMIT, REFUSED, REFUSED_MS, REFUSED_NEW_MS } f
 import type { PaseoPort, PortAgent } from "mission-core/types.ts";
 
 import { BEAT_DAY_MS } from "../shared/beat-pace.ts";
+import { AHEAD_MS, keptLimit, LONGEST_MS } from "../shared/model-window.ts";
 
 /** A move asked for is not asked again while the agent is still on the account it was asked to leave (the switch waits for
  *  the turn's end; a second ask sends its prompt twice), for this long at most: Paseo may have dropped it. As long, an
@@ -21,9 +22,6 @@ export const START_MS = 2 * 60_000;
 export const GO_ON_MS = 60 * 60_000;
 /** Refused again after so many words to go on, with no turn of its own that ended well between them, it is told no more. */
 export const GO_ONS = 3;
-
-/** The longest usage window there is: a limit read from the file holds no longer than this after it was found. */
-export const LONGEST_MS = 7 * 24 * 3_600_000;
 
 /** What marks the word on a refused login in the names already said. */
 const REFUSAL = "\nrefused";
@@ -159,7 +157,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const kept = store?.read();
   if (get(kept, "version") === 1) {
     // a time ahead of now was written before the clock was set back: it would hold for longer than it says
-    const past = (at: unknown): at is number => typeof at === "number" && at <= now() + START_MS;
+    const past = (at: unknown): at is number => typeof at === "number" && at <= now() + AHEAD_MS;
     for (const [host, list] of pairs(get(kept, "outs"))) outs.set(host, new Map(pairs(list).flatMap(([id, o]): [string, Out][] => {
       const until = get(o, "until"), at = get(o, "at");
       if (typeof until !== "number" || !past(at)) return [];
@@ -178,9 +176,8 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     }
     const models = get(kept, "models");
     for (const o of Array.isArray(models) ? models : []) {
-      const host = get(o, "host"), id = get(o, "id"), model = get(o, "model"), until = get(o, "until"), at = get(o, "at"), stated = get(o, "stated");
-      if (typeof host !== "string" || typeof id !== "string" || typeof model !== "string" || typeof until !== "number" || !past(at)) continue;
-      outs.set(host, (outs.get(host) ?? new Map<string, Out>()).set(slotOf({ id, model }), { until: Math.min(until, at + LONGEST_MS), at, ...(typeof stated === "number" ? { stated } : {}) }));
+      const l = keptLimit(o, now());
+      if (l) outs.set(l.host, (outs.get(l.host) ?? new Map<string, Out>()).set(slotOf(l), { until: l.until, at: l.at, ...(l.stated === undefined ? {} : { stated: l.stated }) }));
     }
     const names = get(kept, "known");
     // the word on a model's limit goes with it: an older command keeps the word and drops the limit

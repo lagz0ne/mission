@@ -8,7 +8,7 @@
 // progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
 import { beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
-import { accountWindow, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
+import { accountWindow, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
 import { providerFamily } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -213,9 +213,8 @@ export const modelOuts = operation({
     try { said = JSON.parse(d.host.get().read(`${d.cfg.ledgerDir}/${MEMORY_FILE}`) ?? "null"); } catch { return []; }
     const all: unknown = typeof said === "object" && said !== null ? Reflect.get(said, "models") : null;
     return (Array.isArray(all) ? all : []).flatMap((x: unknown) => {
-      if (typeof x !== "object" || x === null) return [];
-      const o: Record<string, unknown> = { ...x };
-      return o.host === input.host && typeof o.id === "string" && typeof o.model === "string" && typeof o.until === "number" && o.until > input.now ? [{ id: o.id, model: o.model, until: o.until }] : [];
+      const l = keptLimit(x, input.now);
+      return l && l.host === input.host && l.until > input.now ? [{ id: l.id, model: l.model, until: l.until }] : [];
     });
   },
 });
