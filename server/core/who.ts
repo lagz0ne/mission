@@ -1,5 +1,7 @@
 import { mark, noDone } from "../../shared/review.ts";
 import { pageIds } from "../../shared/doer-slots.ts";
+import { crewBook, placeSays } from "../../shared/crew.ts";
+import { launchStore } from "./launch-store.ts";
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md): the caller's role in a mission, by
 // birth, not by a label it can set on itself. mission start tags its lead (Paseo metadata mission.key, server/core
 // lead-cmds.ts mtag); the page's Doer: line names a doer, or mission doer start tags one (metadata mission.role doer), or
@@ -8,7 +10,7 @@ import { pageIds } from "../../shared/doer-slots.ts";
 // 0 anyone (read), 1 doer (work), 2 lead (steer), 3 human (gate). The same as src/mission/who.ts.
 import { basename, join } from "node:path";
 
-import { type Ctx, actor, agentFiles, agentRecord, die, lfile, localCap, missionLeads } from "./ctx.ts";
+import { type Ctx, actor, agentFiles, agentRecord, die, lfile, localCap, missionLeads, reserved } from "./ctx.ts";
 import { type Line, legs, readLedger } from "./ledger.ts";
 import { pageText } from "./pair.ts";
 
@@ -173,6 +175,8 @@ export function gate(c: Ctx, m: { p: string; s: string; hd?: string }, a: Act): 
   if (says !== "") die(says);
   if (w.role !== "doer") return w;
   if (!c.linkedMission) localCap(c, m, key);
+  // its record is on its host: the places Mission gave are what home knows of it, or a token of its own (server/remote-doer.ts)
+  else if (!reserved(c.cfg.ledgerDir, key).some((x) => x.id === c.agentId)) { const no = placeSays(crewBook(launchStore, c.cfg.ledgerDir, m, die).look(), c.agentId, key); if (no !== "") die(no); }
   const own = doerSays(key, a, readLedger(lfile(c, m)), actor(c));
   if (own !== "") die(own);
   return w;

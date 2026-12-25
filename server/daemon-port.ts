@@ -202,6 +202,7 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
       const s = r.snapshot;
       return s ? { phase: String(s.phase), agentId: s.agentId ?? null, error: s.error ?? null, failedStage: s.failedStage ?? null, outcomeUnknown: s.outcomeUnknown === true } : null;
     }),
+    startsOnce: async () => { const f = c.getLastServerInfoMessage?.()?.features; return f?.creationLifecycle === true && f?.entityMetadata === true; },
     serverId: async () => c.getLastServerInfoMessage?.()?.serverId ?? null,
     updateAgent: (id, change) => as("Failed to update agent", async () => { await c.updateAgent(id, change); }),
     setAgentMetadata: async (id, metadata) => { await c.setAgentMetadata(id, metadata); },

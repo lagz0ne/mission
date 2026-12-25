@@ -7,6 +7,7 @@
 // another. Everything it needs is on disk, so a restart goes on from there.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
+import { crewBook, old, PLACED, placeOf as holds } from "../shared/crew.ts";
 import { DOER_ROLE } from "../shared/doer-brief.ts";
 import { MAX_DOERS, remoteSlots } from "../shared/doer-slots.ts";
 import { type Attempt, type FirstDoer, firstBrief, firstDoer, firstNotice, isDue, isPast, madeNone, type Reason } from "../shared/first-doer.ts";
@@ -55,6 +56,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
   let busy: Promise<void> | null = null, closed = false;
 
   const record = (c: Config, w: Work) => firstDoer(launchStore, c.ledgerDir, w, (line) => { throw new Error(line); });
+  const places = (c: Config, w: Work) => crewBook(launchStore, c.ledgerDir, w, (line) => { throw new Error(line); });
   const worksOf = (c: Config): Work[] => readdirSync(c.ledgerDir, { withFileTypes: true }).filter((d) => d.isDirectory() && c.projects[d.name] !== undefined)
     .flatMap((d) => readdirSync(`${c.ledgerDir}/${d.name}`).flatMap((f) => { const s = /^\.(.+)\.first-doer$/.exec(f)?.[1]; return s ? [{ key: `${d.name}/${s}`, p: d.name, s }] : []; }));
 
@@ -140,7 +142,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
   async function plan(c: Config, w: Work, r: FirstDoer, at: Place): Promise<{ provider: string; thinking: string; mode: string } | { no: Reason } | { wait: Reason }> {
     const no = (code: string, message: string) => ({ no: { code, message } });
     const tokens = `${c.ledgerDir}/.doer-tokens.json`, held = remoteSlots(existsSync(tokens) ? readFileSync(tokens, "utf8") : null, w.key);
-    const team = new Set([...at.rows.filter((a) => a.labels.role === "doer" && a.labels.project === w.p && a.labels.mission === w.s).map((a) => a.id), ...held.map((a) => a.id)]);
+    const team = new Set([...at.rows.filter((a) => a.labels.role === "doer" && a.labels.project === w.p && a.labels.mission === w.s).map((a) => a.id), ...held.map((a) => a.id), ...places(c, w).read().map((a) => a.agentId)]);
     if (team.size > 0) return no("slot_full", `${w.key} already has ${team.size} of at most ${MAX_DOERS} doers (${[...team].map((x) => x.slice(0, 7)).join(", ")}): the first place is taken`);
     // on a host: the account its lead runs on there (the config's doer may be an account of this machine only)
     const { lead, port } = at, own = at.far && lead.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
@@ -218,7 +220,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         chosen = go;
         const a = F.begin({ serverId: at.serverId, workspaceId: at.lead.workspaceId! }, iso());
         const labels = { project: w.p, mission: w.s, role: "doer", ...(at.far ? { "paseo.parent-agent-id": at.lead.id } : {}) };
-        const birth = { agentId: a.agentId, key: a.id, metadata: { mission: { key: w.key, project: w.p, slug: w.s, role: "doer", by: at.lead.id, workspace: a.workspaceId } } };
+        const birth = { agentId: a.agentId, key: a.id, metadata: { mission: { key: w.key, project: w.p, slug: w.s, role: "doer", by: at.lead.id, workspace: a.workspaceId, ...PLACED } } };
         let late: ReturnType<typeof setTimeout> | undefined;
         try {
           // a client whose connection went may never answer: the lock is not held for it
@@ -244,6 +246,9 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
       // the ledger line first: a stop between the two writes finds it there and does not write it again
       if (!lines.some((l) => typeof l.text === "string" && l.text.startsWith(line)))
         append(file, { t: iso(), by: "mission", stream: "-", kind: "step", text: `${line} model ${model}, effort ${chosen?.thinking ?? doer.thinking ?? "?"}, mode ${chosen?.mode ?? doer.mode ?? "?"}: asked by the human with the mission` });
+      // a file that does not read is written anew by the next start (shared/crew.ts mend)
+      const book = places(c, w), look = book.look(), all = look === "gone" ? [] : look;
+      if (all !== "bad" && !holds(all, doer.id)) book.save([...all, { ...old(doer, at.far ? at.serverId ?? "" : ""), how: "start" }]);
       F.confirm(attempt.id, iso());
       say(`${w.key} has its doer ${doer.id.slice(0, 7)}`);
       await tell(c, w, at);

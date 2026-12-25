@@ -95,7 +95,7 @@ for (const place of BOTH) {
     await k.look();
     const [run] = w.runs(), s = await w.status(), id = s.doerId;
     expect(before).toMatchObject({ state: "pending", attempts: [{ agentId: run!.birth.agentId, serverId: place === "home" ? "srv-home" : "srv", workspaceId: boss.workspaceId, end: null }] });
-    expect(run!.birth).toEqual({ agentId: id, key: before.attempts[0].id, metadata: { mission: { key: KEY, project: "proj", slug: "one", role: "doer", by: boss.id, workspace: boss.workspaceId } } });
+    expect(run!.birth).toEqual({ agentId: id, key: before.attempts[0].id, metadata: { mission: { key: KEY, project: "proj", slug: "one", role: "doer", by: boss.id, workspace: boss.workspaceId, place: true } } });
     expect(run).toMatchObject({ workspace: boss.workspaceId, title: "d: proj/one", thinking: "high", ...(place === "home" ? { provider: "claude/opus", mode: "auto" } : { provider: "codex/gpt", mode: "auto-review" }),
       labels: { project: "proj", mission: "one", role: "doer", ...(place === "srv" ? { "paseo.parent-agent-id": LEAD } : {}) } });
     expect(run!.prompt).toStartWith("You are the doer.");

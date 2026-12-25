@@ -1,5 +1,5 @@
 import { pageText } from "./pair.ts";
-import { asked, managementRefusal, doerLine, PLACE_FLAGS, PLACE_USE, priorReasons, stopLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
+import { asked, managementRefusal, doerLine, MAX_DOERS, pageIds, PLACE_FLAGS, PLACE_USE, priorReasons, stopLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); up to MAX_DOERS, each further one with its flag (--second to --fifth). stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
@@ -7,13 +7,16 @@ import { asked, managementRefusal, doerLine, PLACE_FLAGS, PLACE_USE, priorReason
 // prompt (roles.md: the lead answers routine prompts; a mode change is the human's). Each writes one decided: line.
 // A mission whose lead runs on another host is refused: its doer would start on this daemon, not that one. The same as
 // src/mission/doer-cmds.ts.
+import { base, crewBook, holders, looked, mend, openPlace, type Place, PLACED, take, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
+import { BeforeCreate } from "../../shared/home-launch.ts";
 import { notedHost, strayNote } from "../../shared/far-lead.ts";
 import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-mode.ts";
 import { canon } from "./claims.ts";
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { DOER_MODES } from "./config.ts";
+import { launchStore } from "./launch-store.ts";
 import { type Ctx, type Mission, actor, die, lfile, reserved, scope, split } from "./ctx.ts";
 import { iso } from "./jq.ts";
 import { type Line, legs, lstate, mine as legHas, readLedger } from "./ledger.ts";
@@ -168,8 +171,13 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   if (c.farLeadOf?.(key)) die(farSays(key));
   const noted = notedHost(lines);
   if (noted !== "") die(strayNote(key, noted));
-  const P = await c.paseo(), live = liveDoers(await P.agents("all"), m), place = asked(f), extra = place?.why ?? "";
+  const P = await c.paseo(), A = await P.agents("all"), live = liveDoers(A, m), place = asked(f), extra = place?.why ?? "";
   if (reserved(c.cfg.ledgerDir,key).some(({id}) => !live.some(a => a.id === id))) die("remote doer roster unavailable");
+  // a place an earlier start left unfinished: the mission command finds out what became of it and goes on
+  const book = crewBook(launchStore, c.cfg.ledgerDir, m, die), theirs = holders(A, live, key, pageIds(pageText(m))), lost = mend(book, "", theirs, doerTrees(lines));
+  if (lost !== "") die(`${lost}. Nothing was started. Look first: mission status ${key}. Then run the same start again`);
+  const cut = openPlace(book.read());
+  if (cut) die(`an earlier start of a doer of ${key} is not finished (${short(cut.agentId)}). Run that start again with the installed mission command`);
   const refusal = startRefusal(key, live, f, priorReasons(live, pageText(m), lines));
   if (refusal) die(refusal);
   const provider = f.model ?? c.cfg.doer ?? c.cfg.lead, thinking = f.effort ?? c.cfg.thinking;
@@ -180,13 +188,28 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
   if (live.some(a => a.workspaceId === w)) die(`a doer already works in workspace ${w}`);
   const mode = tree?.mode ?? await doerMode(P, w, request, die);
   if (c.farLeadOf?.(key)) die(farSays(key));
-  let id = "";
-  try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels: { project: m.p, mission: m.s, role: "doer" }, prompt: DOER_ROLE + brief }); }
-  catch (err) { c.e(`Error: ${err instanceof Error ? err.message : String(err)}`); die(`paseo run failed for the doer of ${key}`); }
   // its birth: who.ts knows it by this tag (roles.md)
-  if (!await meta(c, () => P.setAgentMetadata(id, { mission: { key, project: m.p, slug: m.s, role: "doer", by: c.agentId, workspace: w } }))) c.e(`mission: could not tag ${id} as a doer of ${key}`);
+  const tag = { mission: { key, project: m.p, slug: m.s, role: "doer", by: c.agentId, workspace: w, ...PLACED } };
+  // the place, on disk before the call (shared/crew.ts); a daemon that makes an agent once for a key gets its id and key
+  const p: Place = { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "starting", serverId: "", workspaceId: w, dir: tree?.dir ?? "", branch: tree?.br ?? "", reason: extra, how: "start", by: c.agentId, at: iso(c.now()) };
+  const now = looked(base(book.look(), "", theirs), "", theirs, () => "unknown", () => crypto.randomUUID()).all, next = take(now, p, MAX_DOERS);
+  if (next === now) die(`${key} has no free place for a doer`);
+  book.save(next);
+  const once = await (await P.workspacePort?.(w) ?? P).startsOnce?.() ?? false;
+  let id = "";
+  try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels: { project: m.p, mission: m.s, role: "doer" }, prompt: DOER_ROLE + brief, ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata: tag } } : {}) }); }
+  catch (err) {
+    c.e(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    const sure = !once || err instanceof BeforeCreate || (err instanceof Error && err.cause instanceof BeforeCreate) || await Promise.resolve(P.creation?.(p.request, w)).then((x) => wordOf(x) === "none", () => false);
+    if (!sure) die(`Paseo did not say whether the doer of ${key} started: its place is kept (${short(p.agentId)}). Run the same start again with the installed mission command: it goes on with that one and makes no second`);
+    if (tree !== undefined && doerTrees(lines).get(tree.dir)?.br !== tree.br) append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `doer worktree: ${tree.dir} on ${tree.br} for ${p.agentId}` });
+    book.leave(p.request);
+    die(`paseo run failed for the doer of ${key}`);
+  }
+  if (!await meta(c, () => P.setAgentMetadata(id, tag))) c.e(`mission: could not tag ${id} as a doer of ${key}`);
   if (tree !== undefined) append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `doer worktree: ${tree.dir} on ${tree.br} for ${id}` });
   decided(c, m, `doer ${id} start: model ${provider}, effort ${thinking}, mode ${mode}${place && extra ? `; ${place.label}: ${extra}` : ""}: ${why}`, extra);
+  book.change(p.request, { agentId: id, state: "live" });
   c.w(`doer ${id} of ${key}: model ${provider}, effort ${thinking}, mode ${mode}${tree !== undefined ? `; its worktree: ${tree.dir} on ${tree.br} (${tree.how})` : ""}`);
   c.w(doerLine(live, id, day(c.now()), extra, pageText(m), lines));
   // Paseo's client makes no subscription for an agent it starts (only its create_agent tool subscribes the caller)
@@ -194,7 +217,11 @@ async function doerStart(c: Ctx, m: Mission, brief: string, f: Record<string, st
 }
 
 async function doerStop(c: Ctx, m: Mission, idArg: string, why: string): Promise<void> {
-  const key = `${m.p}/${m.s}`, P = await c.paseo(), live = liveDoers(await P.agents("all"), m), d = pickDoer(live, idArg, key);
+  const key = `${m.p}/${m.s}`, P = await c.paseo(), A = await P.agents("all"), live = liveDoers(A, m);
+  // a stop goes on with a lost file: it is written anew first
+  const lost = mend(crewBook(launchStore, c.cfg.ledgerDir, m, die), "", holders(A, live, key, pageIds(pageText(m))), doerTrees(readLedger(lfile(c, m))));
+  if (lost !== "") c.e(`mission: ${lost}`);
+  const d = pickDoer(live, idArg, key);
   if (P.localAgent && !await P.localAgent(d.id)) die("manage a remote doer on its own host");
   if (P.cancelAgent === undefined) return die("this link to Paseo cannot end a doer's turn");
   // the ledger reads before Paseo changes: one it cannot read stops here, with the doer still live
@@ -215,6 +242,7 @@ async function doerStop(c: Ctx, m: Mission, idArg: string, why: string): Promise
   decided(c, m, `doer ${d.id} stop: ${why}`);
   first(c, m).stopped([d.id], new Date(c.now()).toISOString());
   c.w(`doer ${d.id} of ${key} stopped: ${open.length} open ${open.length === 1 ? "stream" : "streams"} logged, revoked, archived`);
+  crewBook(launchStore, c.cfg.ledgerDir, m, die).leave(d.id);
   await treeEnd(c, P, m, d);
   c.w(`Take it off the page's Doer: line: ${d.id}`);
   c.w(stopLine(live.filter(a => a.id !== d.id), reserved(c.cfg.ledgerDir,key), day(c.now()), pageText(m), readLedger(f)));

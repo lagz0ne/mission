@@ -1,15 +1,17 @@
 import { pageText } from "./doer-cap.ts";
-import { asked, remoteSlots, managementRefusal, doerLine, PLACE_FLAGS, PLACE_USE, priorReasons, stopLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
+import { asked, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, stopLine, siblingSlot, startRefusal, uniqueDoers } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); up to MAX_DOERS, each further one with its flag (--second to --fifth). stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
 // role retired) and archives it. set changes its model, effort or mode. answer allows or denies its open permission
 // prompt (roles.md: the lead answers routine prompts; a mode change is the human's). Each writes one decided: line.
 // A mission whose lead runs on another host (doer-far; docs/research/mediator-2/far-doer.md): its doer starts there, in the
-// mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); one doer
-// only. The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
+// mission's workspace on that host, through the host in this command's Paseo port (server/mission-port.ts); the second to the
+// fifth in worktrees of their own there (site.ts). Each start holds a place on disk first (shared/crew.ts). The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
+import { base, type CrewBook, crewBook, holders, mend, type Place, PLACED, settle, take, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
+import { BeforeCreate } from "../../shared/home-launch.ts";
 import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { DOER_MODES, doerMode, leadReviewsTool, type DoerMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
@@ -19,10 +21,11 @@ import { actor, hostNote, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { keyOf } from "./agents.ts";
-import { HOST_KEY, lock, meta, ON_HOST, worktreeGit, ws } from "./lead-cmds.ts";
+import { HOST_KEY, lock, meta, ON_HOST, ws } from "./lead-cmds.ts";
 import { legOf, legs, lstate, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
 import { doerReads, first } from "./first-doer.ts";
+import { type Site, siteHere, siteOn } from "./site.ts";
 import { text } from "./text.ts";
 import type { Line, PaseoPort, PortAgent } from "./types.ts";
 import { gate, levelSays, ownerOf, whoIs } from "./who.ts";
@@ -119,11 +122,13 @@ export const doerTrees = operation({
  *  there; an open agent working there (not skip.agent); another workspace there (not skip.ws). */
 export const treeUsers = operation({
   label: "doer.treeUsers",
-  depends: { host: host.required, paseo: paseo.required, keyOf },
-  run: async (d, { input: { dir, skip } }: Operation.Ctx<{ dir: string; skip: { agent: string; ws: string } }>): Promise<{ tag: string; agent?: PortAgent; ws: string }> => {
-    const h = d.host.get(), P = await d.paseo.get().open(), root = h.realpath(dir) ?? dir, under = (p: string): boolean => { const x = h.realpath(p) ?? p; return x === root || x.startsWith(root + "/"); };
-    const W = (await P.workspaces("all")).filter((y) => under(y.dir)), ids = new Set(W.map((y) => y.id));
-    const agent = (await P.agents("all")).find((a) => a.status !== "closed" && a.id !== skip.agent && ((a.workspaceId != null && ids.has(a.workspaceId)) || under(a.cwd)));
+  depends: { keyOf },
+  run: async (d, { input: { on, dir, skip } }: Operation.Ctx<{ on: Site; dir: string; skip: { agent: string; ws: string } }>): Promise<{ tag: string; agent?: PortAgent; ws: string }> => {
+    const spaces = await on.P.workspaces("all"), A = (await on.P.agents("all")).filter((a) => a.status !== "closed" && a.id !== skip.agent);
+    const paths = [...new Set([dir, ...spaces.map((y) => y.dir), ...A.map((a) => a.cwd)])], found = await on.dirs(paths), real = new Map(paths.map((p, i) => [p, found[i] ?? p]));
+    const root = real.get(dir) ?? dir, under = (p: string): boolean => { const x = real.get(p) ?? p; return x === root || x.startsWith(root + "/"); };
+    const W = spaces.filter((y) => under(y.dir)), ids = new Set(W.map((y) => y.id));
+    const agent = A.find((a) => (a.workspaceId != null && ids.has(a.workspaceId)) || under(a.cwd));
     return { tag: W.map((y) => d.keyOf.run({ input: y.metadata.mission })).find((t) => t !== "") ?? "", agent, ws: W.find((y) => y.id !== skip.ws)?.id ?? "" };
   },
 });
@@ -144,8 +149,8 @@ export const treeKey = operation({
 export const treeAgain = operation({
   label: "doer.treeAgain",
   depends: { treeUsers },
-  run: async (d, { input: { m, id, dir, br, live } }: Operation.Ctx<{ m: Mission; id: string; dir: string; br: string; live: readonly PortAgent[] }>): Promise<string> => {
-    const key = `${m.p}/${m.s}`, u = await d.treeUsers.run({ input: { dir, skip: { agent: "", ws: "" } } }), x = u.agent;
+  run: async (d, { input: { on, m, id, dir, br, live } }: Operation.Ctx<{ on: Site; m: Mission; id: string; dir: string; br: string; live: readonly PortAgent[] }>): Promise<string> => {
+    const key = `${m.p}/${m.s}`, u = await d.treeUsers.run({ input: { on, dir, skip: { agent: "", ws: "" } } }), x = u.agent;
     if (u.tag !== "") throw new Die(`the worktree ${dir} on ${br} is the workspace of ${u.tag}: a second doer of ${key} does not go there`);
     if (x !== undefined && live.some((a) => a.id === x.id)) throw new Die(`doer ${x.id.slice(0, 7)} works in ${dir} on ${br}: a second doer goes there only after it stops: mission doer stop ${key} --id ${x.id.slice(0, 7)}`);
     if (x !== undefined) throw new Die(`agent ${x.id.slice(0, 7)} works in ${dir} on ${br}: a second doer goes there only after it ends`);
@@ -156,52 +161,63 @@ export const treeAgain = operation({
 /** The worktrees git knows of a repo, with their branch; not the repo's own folder (git lists it first). */
 export const gitTrees = operation({
   label: "doer.gitTrees",
-  depends: { git: worktreeGit },
-  run: async (d, { input: repo }: Operation.Ctx<string>): Promise<{ dir: string; branch: string }[]> =>
-    ((await d.git.run(repo, ["worktree", "list", "--porcelain"])) ?? "").split("\n\n")
+  run: async (_, { input: { on, repo } }: Operation.Ctx<{ on: Site; repo: string }>): Promise<{ dir: string; branch: string }[]> =>
+    // at each "worktree" line, not at an empty one: a terminal's reader drops those
+    ((await on.git(repo, ["worktree", "list", "--porcelain"])) ?? "").split(/\n+(?=worktree )/)
       .map((b) => ({ dir: /^worktree (.+)$/m.exec(b)?.[1] ?? "", branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" })).filter((x) => x.dir !== "").slice(1),
 });
 
 /** The worktree on <mission branch>-d2 to -d5 that a stop of this mission kept (the ledger names it, its workspace carries the
  *  mission's doerTree tag), or none. Refused: one on that branch that is not that; one the ledger names that left
- *  that branch; a branch of that name with no worktree, which it did not make. */
+ *  that branch; a branch of that name with no worktree, which it did not make. making: a start of this place was cut while Paseo
+ *  made it, so what is on that branch and has no other owner is its own (bare: the branch alone came). */
 export const treeFind = operation({
   label: "doer.treeFind",
-  depends: { host: host.required, paseo: paseo.required, git: worktreeGit, gitTrees, lfile, readLedger, doerTrees, treeKey },
-  run: async (d, { input: { m, br0 } }: Operation.Ctx<{ m: Mission; br0: string }>): Promise<{ id: string; dir: string } | undefined> => {
-    const key = `${m.p}/${m.s}`, h = d.host.get(), P = await d.paseo.get().open();
-    await d.git.run(m.dir, ["worktree", "prune"]);
-    const on = (await d.gitTrees.run({ input: m.dir })).find((x) => x.branch === br0 && h.exists(x.dir))?.dir, onW = on !== undefined ? (await P.workspaces("all")).find((y) => y.dir === on) : undefined;
-    const trees = d.doerTrees.run({ input: d.readLedger.run({ input: d.lfile.run({ input: m }) }) }), kept = [...trees.keys()].filter((x) => trees.get(x)?.br === br0 && x !== m.dir && h.exists(x)), off = kept.find((x) => x !== on);
-    if (on !== undefined && (trees.get(on)?.br !== br0 || d.treeKey.run({ input: onW }) !== `${key} on ${br0}`)) throw new Die(`the worktree ${on} on ${br0} is not one a doer of ${key} left: a second doer does not go there. Move it, or remove it when nothing in it is needed`);
+  depends: { gitTrees, lfile, readLedger, doerTrees, treeKey },
+  run: async (d, { input: { on, m, br0, making } }: Operation.Ctx<{ on: Site; m: Mission; br0: string; making: boolean }>): Promise<{ id: string; dir: string } | "bare" | undefined> => {
+    const key = `${m.p}/${m.s}`;
+    await on.git(m.dir, ["worktree", "prune"]);
+    const trees = d.doerTrees.run({ input: d.readLedger.run({ input: d.lfile.run({ input: m }) }) }), named = [...trees.keys()].filter((x) => trees.get(x)?.br === br0 && x !== m.dir), git = (await d.gitTrees.run({ input: { on, repo: m.dir } })).filter((x) => x.branch === br0).map((x) => x.dir);
+    const all = [...new Set([...git, ...named])], real = all.length > 0 ? await on.dirs(all) : [], there = (x: string): boolean => (real[all.indexOf(x)] ?? null) !== null;
+    const at = git.find(there), onW = at !== undefined ? (await on.P.workspaces("all")).find((y) => y.dir === at) : undefined, off = named.filter(there).find((x) => x !== at), tag = d.treeKey.run({ input: onW });
+    const mine = making && (tag === "" || tag === `${key} on ${br0}`);
+    if (at !== undefined && mine && onW === undefined) throw new Die(`the worktree ${at} on ${br0} is there, and Paseo has no workspace of it yet: run the same start again in a minute`);
+    if (at !== undefined && !mine && (trees.get(at)?.br !== br0 || tag !== `${key} on ${br0}`)) throw new Die(`the worktree ${at} on ${br0} is not one a doer of ${key} left: a second doer does not go there. Move it, or remove it when nothing in it is needed`);
     if (off !== undefined) throw new Die(`the worktree ${off} that a doer of ${key} left is not on ${br0}: save its commits on a branch (git -C ${off} branch <name>), then put it back (git -C ${off} switch ${br0}), or remove it when nothing in it is needed; then start again`);
     if (onW !== undefined) return { id: onW.id, dir: onW.dir };
-    if (((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${br0}`])) ?? "").trim() !== "") throw new Die(`branch ${br0} is there with no worktree: a second doer does not take a branch it did not make. Rename it, or delete it when nothing on it is needed`);
-    return undefined;
+    if (((await on.git(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${br0}`])) ?? "").trim() === "") return undefined;
+    if (making) return "bare";
+    throw new Die(`branch ${br0} is there with no worktree: a second doer does not take a branch it did not make. Rename it, or delete it when nothing on it is needed`);
   },
 });
 
 /** The worktree of a second to fifth doer: on <mission branch>-d2 to -d5, beside the mission's worktree (roles.md Worktrees). Only one
  *  a stop of this mission kept is taken again, and only while it is on that branch and no agent works there; else
- *  Paseo makes it, off the local mission branch (a bare name would resolve to its remote first), and tags its workspace. */
+ *  Paseo makes it, off the local mission branch (a bare name would resolve to its remote first), and tags its workspace.
+ *  making: an earlier start of this place may have made it; note: writes that down before Paseo is asked. */
 export const secondTree = operation({
   label: "doer.secondTree",
-  depends: { host: host.required, paseo: paseo.required, git: worktreeGit, treeFind, treeAgain },
-  run: async (d, { input: { m, live, request, slot } }: Operation.Ctx<{ m: Mission; live: readonly PortAgent[]; request: DoerMode; slot: number }>): Promise<{ id: string; dir: string; br: string; how: string; mode?: string }> => {
-    const key = `${m.p}/${m.s}`, h = d.host.get(), base = m.wt ? m.br ?? "" : "", br0 = `${base}-d${slot}`;
+  depends: { host: host.required, treeFind, treeAgain, treeKey },
+  run: async (d, { input: { on, m, live, request, slot, making, note } }: Operation.Ctx<{ on: Site; m: Mission; live: readonly PortAgent[]; request: DoerMode; slot: number; making: boolean; note: () => void }>): Promise<{ id: string; dir: string; br: string; how: string; mode?: string }> => {
+    const key = `${m.p}/${m.s}`, h = d.host.get(), base = m.wt ? m.br ?? "" : "", br0 = `${base}-d${slot}`, P = on.P;
     if (base === "") throw new Die(`${key} has no worktree of its own: a second doer works on a branch beside the mission's branch (roles.md Worktrees). Go on with one doer`);
-    const on = await d.treeFind.run({ input: { m, br0 } });
-    if (on !== undefined) return { id: await d.treeAgain.run({ input: { m, id: on.id, dir: on.dir, br: br0, live } }), dir: on.dir, br: br0, how: "there already" };
-    const P = await d.paseo.get().open();
-    const mode = await doerMode(P, "", request, (message) => { throw new Die(message); });
-    let r = { id: "", dir: "" };
-    try { r = await P.createWorktree({ repo: m.dir, branch: br0, base: `refs/heads/${base}`, fresh: true }); }
-    catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not make the worktree of the second doer of ${key}`); }
-    const head = ((await d.git.run(r.dir, ["symbolic-ref", "-q", "HEAD"])) ?? "").trim();
+    const had = await d.treeFind.run({ input: { on, m, br0, making } });
+    let r = { id: "", dir: "" }, mode: string | undefined;
+    if (had !== undefined && had !== "bare") {
+      const id = await d.treeAgain.run({ input: { on, m, id: had.id, dir: had.dir, br: br0, live } });
+      if (d.treeKey.run({ input: (await P.workspaces("all")).find((w) => w.id === id) }) !== "") return { id, dir: had.dir, br: br0, how: "there already" };
+      r = had;
+    } else {
+      mode = await doerMode(P, "", request, (message) => { throw new Die(message); });
+      note();
+      try { r = await P.createWorktree({ repo: m.dir, branch: br0, base: `refs/heads/${base}`, fresh: had === undefined }); }
+      catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not make the worktree of the second doer of ${key}`); }
+    }
+    const head = ((await on.git(r.dir, ["symbolic-ref", "-q", "HEAD"])) ?? "").trim();
     if (head !== `refs/heads/${br0}`) throw new Die(`Paseo made ${r.dir} on ${head || "no branch"}, not ${br0}: remove it when nothing in it is needed, then start again`);
     const tagged = await P.setWorkspaceMetadata(r.id, { doerTree: { key, branch: br0 } }).then(() => P.setWorkspaceTitle(r.id, `d${slot}: ${key}`)).then(() => true, (err: unknown) => { h.err(`mission-meta: ${err instanceof Error ? err.message : String(err)}\n`); return false; });
     if (!tagged) throw new Die(`could not tag workspace ${r.id} of ${r.dir} as the second doer's of ${key}. Remove it when nothing in it is needed, then start again`);
-    return { id: r.id, dir: r.dir, br: br0, mode, how: `new, from ${base}` };
+    return { id: r.id, dir: r.dir, br: br0, ...(mode !== undefined ? { mode } : {}), how: `new, from ${base}` };
   },
 });
 
@@ -211,11 +227,11 @@ export const secondTree = operation({
 export const treeWhose = operation({
   label: "doer.treeWhose",
   depends: { treeUsers, treeKey },
-  run: async (d, { input: { m, dir, br, w, doer } }: Operation.Ctx<{ m: Mission; dir: string; br: string; w: { id: string; metadata: Record<string, unknown> } | undefined; doer: PortAgent }>): Promise<string> => {
+  run: async (d, { input: { on, m, dir, br, w, doer } }: Operation.Ctx<{ on: Site; m: Mission; dir: string; br: string; w: { id: string; metadata: Record<string, unknown> } | undefined; doer: PortAgent }>): Promise<string> => {
     if (dir === m.dir || dir === m.wt) return "(it is the mission's own worktree)";
     if (w === undefined || d.treeKey.run({ input: w }) !== `${m.p}/${m.s} on ${br}`) return "(no workspace of a second doer of the mission holds it)";
     if (doer.workspaceId !== w.id) return "(the doer did not work in its workspace)";
-    const u = await d.treeUsers.run({ input: { dir, skip: { agent: doer.id, ws: w.id } } });
+    const u = await d.treeUsers.run({ input: { on, dir, skip: { agent: doer.id, ws: w.id } } });
     if (u.tag !== "") return `(it is the workspace of ${u.tag})`;
     if (u.agent !== undefined) return `(agent ${u.agent.id.slice(0, 7)} works there)`;
     return u.ws !== "" ? `(workspace ${u.ws} is there too)` : "";
@@ -227,15 +243,14 @@ export const treeWhose = operation({
  *  mission's branch nor origin/main. "" when it holds nothing of its own. */
 export const treeKeep = operation({
   label: "doer.treeKeep",
-  depends: { git: worktreeGit },
-  run: async (d, { input: { m, dir, br, tip } }: Operation.Ctx<{ m: Mission; dir: string; br: string; tip: string }>): Promise<string> => {
-    const head = ((await d.git.run(dir, ["symbolic-ref", "-q", "HEAD"])) ?? "").trim(), st = await d.git.run(dir, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"]);
-    const env = await d.git.run(dir, ["ls-files", "--others", "--ignored", "--exclude-standard", "--", ":(glob)**/.env*"]), n = (st ?? "").split("\n").filter((l) => l !== "").length;
+  run: async (_, { input: { on, m, dir, br, tip } }: Operation.Ctx<{ on: Site; m: Mission; dir: string; br: string; tip: string }>): Promise<string> => {
+    const head = ((await on.git(dir, ["symbolic-ref", "-q", "HEAD"])) ?? "").trim(), st = await on.git(dir, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"]);
+    const env = await on.git(dir, ["ls-files", "--others", "--ignored", "--exclude-standard", "--", ":(glob)**/.env*"]), n = (st ?? "").split("\n").filter((l) => l !== "").length;
     if (head !== `refs/heads/${br}`) return `(its HEAD is not on ${br}): save its commits on a branch, put it back on ${br}, then a next second doer goes on there`;
     if (st === null || env === null) return "(git cannot read its status)";
     if (n > 0) return `(${n} uncommitted ${n === 1 ? "change" : "changes"}): a next second doer goes on there`;
     if (env.trim() !== "") return "(it holds .env files, which git does not keep): a next second doer goes on there";
-    for (const b of [m.br ? `refs/heads/${m.br}` : "", "refs/remotes/origin/main"]) if (tip !== "" && b !== "" && (await d.git.run(dir, ["merge-base", "--is-ancestor", tip, b])) !== null) return "";
+    for (const b of [m.br ? `refs/heads/${m.br}` : "", "refs/remotes/origin/main"]) if (tip !== "" && b !== "" && (await on.git(dir, ["merge-base", "--is-ancestor", tip, b])) !== null) return "";
     return `(its branch is not merged into ${m.br ? `${m.br} or ` : ""}origin/main): merge it, or a next second doer goes on there`;
   },
 });
@@ -245,24 +260,25 @@ export const treeKeep = operation({
  *  hears why. A folder gone already: the ledger says so; its branch is left as it is. */
 export const treeEnd = operation({
   label: "doer.treeEnd",
-  depends: { host: host.required, paseo: paseo.required, git: worktreeGit, text, lfile, readLedger, doerTrees, treeWhose, treeKeep, append, actor },
-  run: async (d, { input: { m, doer }, clock }: Operation.Ctx<{ m: Mission; doer: PortAgent }>): Promise<void> => {
+  depends: { host: host.required, text, lfile, readLedger, doerTrees, treeWhose, treeKeep, append, actor },
+  run: async (d, { input: { on, m, doer }, clock }: Operation.Ctx<{ on: Site; m: Mission; doer: PortAgent }>): Promise<void> => {
     const h = d.host.get(), f = d.lfile.run({ input: m }), hit = [...d.doerTrees.run({ input: d.readLedger.run({ input: f }) })].find(([, x]) => x.id === doer.id);
     if (hit === undefined) return;
     const [dir, { br }] = hit, gone = (): void => d.append.run({ input: { file: f, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `doer worktree gone: ${dir}` } } });
-    if (!h.exists(dir)) { gone(); return h.say(`doer worktree gone already: ${dir} (its branch ${br} is left as it is)`); }
+    const there = async (): Promise<boolean> => (await on.dirs([dir]))[0] != null;
+    if (!await there()) { gone(); return h.say(`doer worktree gone already: ${dir} (its branch ${br} is left as it is)`); }
     // one commit for the merge check and for the delete: a commit after it moves the branch, and update-ref then leaves it
-    const tip = ((await d.git.run(dir, ["rev-parse", "--verify", "HEAD"])) ?? "").trim(), P = await d.paseo.get().open(), w = (await P.workspaces("all")).find((y) => y.dir === dir);
-    const keep = await d.treeWhose.run({ input: { m, dir, br, w, doer } }) || await d.treeKeep.run({ input: { m, dir, br, tip } });
+    const tip = ((await on.git(dir, ["rev-parse", "--verify", "HEAD"])) ?? "").trim(), P = on.P, w = (await P.workspaces("all")).find((y) => y.dir === dir);
+    const keep = await d.treeWhose.run({ input: { on, m, dir, br, w, doer } }) || await d.treeKeep.run({ input: { on, m, dir, br, tip } });
     if (keep !== "" || w === undefined) return h.say(`doer worktree kept: ${dir} on ${br} ${keep}`);
     // the branch goes only while it still points at that commit (git branch -d would ask the mission's HEAD, and refuse
     // a branch merged only into origin/main)
     // Paseo's archive removes the folder of a worktree it made; a refusal keeps it. Then git removes what is left (never by force)
     const archived = await P.archiveWorkspace(w.id).then(() => true, (err: unknown) => { h.err(`mission-meta: ${err instanceof Error ? err.message : String(err)}\n`); return false; });
     if (!archived) return h.say(`doer worktree kept: ${dir} on ${br} (Paseo did not archive its workspace)`);
-    if (h.exists(dir) && (await d.git.run(m.dir, ["worktree", "remove", dir])) === null) return h.say(`doer worktree kept: ${dir} on ${br} (git cannot remove it: git worktree remove ${dir} says why)`);
+    if (await there() && (await on.git(m.dir, ["worktree", "remove", dir])) === null) return h.say(`doer worktree kept: ${dir} on ${br} (git cannot remove it: git worktree remove ${dir} says why)`);
     gone();
-    const del = tip !== "" && (await d.git.run(m.dir, ["update-ref", "-d", `refs/heads/${br}`, tip])) !== null;
+    const del = tip !== "" && (await on.git(m.dir, ["update-ref", "-d", `refs/heads/${br}`, tip])) !== null;
     h.say(`doer worktree removed: ${dir}${del ? ` and its branch ${br}` : ""}`);
   },
 });
@@ -276,16 +292,72 @@ export const farGone = operation({
     `host ${name} does not list a workspace of ${key}: it is offline, or its lead was not started there (mission start ${key} --host ${name})`,
 });
 
-/** doer start: a doer for the mission; a second only with --second "<why>". On a far mission: in its workspace on that host
- *  (the one hostStart tagged), labelled as a child of the far lead (the far shim's childOf), on the far lead's provider. */
+/** The places of a mission's doers (shared/crew.ts); a file that does not read stops the command. */
+export const crewOf = operation({
+  label: "doer.crew",
+  depends: { cfg, host: host.required },
+  run: (d, { input: m }: Operation.Ctx<{ p: string; s: string }>): CrewBook => crewBook(d.host.get().launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }),
+});
+
+/** A far mission's lead there with its workspace, the one hostStart made and tagged (src/mission/lead-cmds.ts hostStart):
+ *  never one made here, nor another tagged one. */
+export const farPlace = operation({
+  label: "doer.farPlace",
+  depends: { farGone },
+  run: async (d, { input: { key, far, P, A } }: Operation.Ctx<{ key: string; far: Far; P: PaseoPort; A: readonly PortAgent[] }>): Promise<{ lead: PortAgent; id: string; dir: string }> => {
+    const lead = A.find((a) => a.id === far.lead), W = lead === undefined ? [] : await P.workspaces("all").catch(() => []);
+    const w = W.find((y) => y.id === lead?.workspaceId && y.metadata[ON_HOST] === key && y.metadata[HOST_KEY] === far.serverId);
+    if (lead === undefined || w === undefined) throw new Die(d.farGone.run({ input: { key, name: far.name } }));
+    return { lead, id: w.id, dir: w.dir };
+  },
+});
+
+/** The checkout of a far mission, as split gives it at home: the lead's folder there, its branch, and whether it is a
+ *  worktree of its own (a main checkout is not: its git folder is the clone's). */
+export const farMission = operation({
+  label: "doer.farMission",
+  run: async (_, { input: { on, m, dir } }: Operation.Ctx<{ on: Site; m: Mission; dir: string }>): Promise<Mission> => {
+    const br = ((await on.git(dir, ["symbolic-ref", "-q", "--short", "HEAD"])) ?? "").trim();
+    const [own = "", clone = ""] = ((await on.git(dir, ["rev-parse", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir"])) ?? "").trim().split("\n");
+    return { ...m, dir, br, wt: own !== "" && clone !== "" && own !== clone ? dir : "" };
+  },
+});
+
+/** What the ledger hears of a doer that came: the worktree it has, its decided: line. again: a start after a cut one says only
+ *  what that one had not said yet. */
+export const doerCame = operation({
+  label: "doer.came",
+  depends: { host: host.required, text, lfile, readLedger, append, actor, decided },
+  run: (d, { input: { m, id, dir, br, extra, label, what, why, again }, clock }: Operation.Ctx<{ m: Mission; again: boolean; id: string; dir: string; br: string; extra: string; label: string; what: string; why: string }>): void => {
+    const f = d.lfile.run({ input: m }), had = d.readLedger.run({ input: f }), says = (x: string): boolean => again && had.some((l) => typeof l.text === "string" && l.text.startsWith(x)), tree = `doer worktree: ${dir} on ${br} for ${id}`;
+    if (dir !== "" && !says(tree)) d.append.run({ input: { file: f, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: tree } } });
+    if (!says(`decided: doer ${id} start: `)) d.decided.run({ input: { m, slotReason: extra, said: `doer ${id} start: ${what}${extra ? `; ${label}: ${extra}` : ""}: ${why}` } });
+  },
+});
+
+/** A place given back with its worktree there: the ledger names the tree, so a next doer may take it. */
+export const placeBack = operation({
+  label: "doer.placeBack",
+  depends: { crewOf, text, lfile, readLedger, doerTrees, append, actor },
+  run: (d, { input: { m, p }, clock }: Operation.Ctx<{ m: Mission; p: Place }>): void => {
+    const f = d.lfile.run({ input: m });
+    if (p.dir !== "" && d.doerTrees.run({ input: d.readLedger.run({ input: f }) }).get(p.dir)?.br !== p.branch) d.append.run({ input: { file: f, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `doer worktree: ${p.dir} on ${p.branch} for ${p.agentId}` } } });
+    d.crewOf.run({ input: m }).leave(p.request);
+  },
+});
+
+/** doer start: a doer for the mission; a second only with --second "<why>". On a far mission: on that host, labelled as a
+ *  child of the far lead (the far shim's childOf), on the far lead's provider; the first in the lead's workspace, each other
+ *  one in a worktree of its own there. */
 export const doerStart = operation({
   label: "doer.start",
-  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, liveDoers, startSays, ws, meta, decided, secondTree, pageText, readLedger, doerTrees, lfile, append, actor, lock, farGone, hostNote, first },
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, liveDoers, startSays, ws, meta, secondTree, pageText, readLedger, doerTrees, lfile, lock, farGone, farPlace, farMission, hostNote, first, crewOf, doerCame, placeBack, siteHere, siteOn },
   run: async (d, { input: { m, brief, f, why, firstMode, far, port }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; firstMode: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`, h = d.host.get(), day = (ms: number): string => d.text.iso(ms).slice(0, 10), now = clock.currentTimeMillis();
     if (brief.trim() === "") d.startSays.run({ input: { key, brief, live: [] } });
     // one start of a mission at a time (the lock of mission start): the doer count is read and the doer made under it
     const free = await d.lock.run({ input: m });
+    let on: Site | undefined;
     try {
     // the first doer the human asked for with the mission is the controller's to start, never a second launcher's
     const held = d.first.run({ input: m }).hold(await h.controllerVersion?.());
@@ -306,63 +378,142 @@ export const doerStart = operation({
       if (name) throw new Die(strayNote(key, name));
     }
     // a far mission: its host's own port (port), so a read that fails there stops the start, never an empty list
-    const P = port ?? await d.paseo.get().open();
-    let A: PortAgent[] = [];
-    try { A = await P.agents("all"); } catch (err) { if (far === null) throw err; throw new Die(d.farGone.run({ input: { key, name: far.name } })); }
-    const live = d.liveDoers.run({ input: { A, m } }), place = asked(f), extra = place?.why ?? "";
-    const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
-    if (remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key).some(({id}) => !live.some(a => a.id === id))) throw new Die("remote doer roster unavailable");
-    d.startSays.run({ input: { key, brief, live, f, prior: priorReasons(live, d.pageText.run({ input: m }), lines) } });
-    // a second doer's worktree is made by git here, on this machine's paths: not on a far host yet
-    if (far !== null && extra !== "") throw new Die(`a second doer of ${key} on host ${far.name} waits on a later leg: go on with one doer`);
+    const P = port ?? await d.paseo.get().open(), gone = (name: string): Die => new Die(d.farGone.run({ input: { key, name } }));
+    const list = async (): Promise<PortAgent[]> => { try { return await P.agents("all"); } catch (err) { throw far === null ? err : gone(far.name); } };
+    let A = await list();
+    const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) }), page = d.pageText.run({ input: m });
+    const listed = (): PortAgent[] => d.liveDoers.run({ input: { A, m } });
+    if (remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key).some(({id}) => !listed().some(a => a.id === id))) throw new Die("remote doer roster unavailable");
+    // what an earlier start left: its place, and a doer that came though that start did not say so
+    const book = d.crewOf.run({ input: m }), at = far?.serverId ?? "";
+    const theirs = (): PortAgent[] => holders(A, listed(), key, pageIds(page)), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }));
+    if (lost !== "") throw new Die(`${lost}. Nothing was started. Look first: mission status ${key}. Then run the same start again`);
+    const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of doer ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. Run the same start again`); }), async () => { A = await list(); return theirs(); });
+    if (left.busy) throw new Die(`doer ${left.open?.agentId.slice(0, 7)} of ${key} is starting now. Run the same start again in a minute: it makes no second one`);
+    const all = listed(), place = asked(f), extra = place?.why ?? "";
+    for (const p of left.came) {
+      const x = all.find((a) => a.id === p.agentId), i = all.findIndex((a) => a.id === p.agentId);
+      if (x === undefined) continue;
+      const said = `model ${x.provider ?? "?"}${x.model ? "/" + x.model : ""}, effort ${x.thinking ?? "?"}, mode ${x.mode ?? "?"}`, label = i > 0 ? ORDINALS[i - 1] ?? "" : "";
+      d.doerCame.run({ input: { m, again: true, id: x.id, dir: p.dir, br: p.branch, extra: p.reason, label, what: said, why } });
+      // the same start again: its doer is there
+      if (i !== all.length - 1 || (place?.label ?? "") !== label) continue;
+      h.say(`doer ${x.id} of ${key}: ${said}${p.dir !== "" ? `; its worktree: ${p.dir} on ${p.branch}` : ""} (an earlier start made it)`);
+      h.say(doerLine(all.slice(0, i), x.id, day(now), p.reason, page, lines));
+      h.say(`Hear each turn end: subscribe with Paseo's subscribe_agent (agentId ${x.id}).`);
+      return;
+    }
+    const live = all;
+    d.startSays.run({ input: { key, brief, live, f, prior: priorReasons(live, page, lines) } });
     // on a far host: the account its lead runs on there (the config's doer may be an account of this machine only)
-    const lead = far === null ? undefined : A.find((a) => a.id === far.lead);
-    if (far !== null && lead === undefined) throw new Die(d.farGone.run({ input: { key, name: far.name } }));
+    const there = far === null ? undefined : await d.farPlace.run({ input: { key, far, P, A } }), lead = there?.lead;
     const leadsOwn = lead?.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
     const provider = f.model ?? (leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), thinking = f.effort ?? d.cfg.thinking;
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
     const request: DoerMode = { provider, firstMode, explicit: f.mode, cap: d.cfg.doerModes ?? DOER_MODES, key };
-    const slot = extra ? siblingSlot(live, d.doerTrees.run({ input: lines }), m.br ?? "") : 1;
-    const tree = slot > 1 ? await d.secondTree.run({ input: { m, live, request, slot } }) : undefined;
-    // a far mission's workspace is its lead's there, the one hostStart made and tagged (src/mission/lead-cmds.ts hostStart):
-    // never one made here, nor another tagged one
-    let there: { id: string } | undefined;
-    if (far !== null) {
-      try { there = (await P.workspaces("all")).find((y) => y.id === lead?.workspaceId && y.metadata[ON_HOST] === key && y.metadata[HOST_KEY] === far.serverId); } catch { there = undefined; }
-      if (there === undefined) throw new Die(d.farGone.run({ input: { key, name: far.name } }));
+    on = there && far ? d.siteOn.run({ input: { P, serverId: far.serverId, name: far.name, cwd: there.dir, workspaceId: there.id } }) : await d.siteHere.run({ input: { P } });
+    const mm = there && extra ? await d.farMission.run({ input: { on, m, dir: there.dir } }) : m, open = left.open;
+    if (open && (open.branch === "") !== (extra === "")) throw new Die(`an earlier start of a doer of ${key} is not finished (${open.agentId.slice(0, 7)}${open.branch ? `, on ${open.branch}` : ""}): run that start again, or give its place back: mission doer stop ${key} --id ${open.agentId.slice(0, 7)}`);
+    const slot = open?.branch ? Number(/-d(\d)$/.exec(open.branch)?.[1] ?? 0) : extra ? siblingSlot(live, d.doerTrees.run({ input: lines }), mm.br ?? "") : 1;
+    // the place, on disk before a thing is made for it
+    const p: Place = open ?? { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "taken", serverId: at, workspaceId: "", dir: "", branch: slot > 1 ? `${mm.br ?? ""}-d${slot}` : "", reason: extra, how: "start", by: d.caller.agentId, at: d.text.iso(now) };
+    if (!open) {
+      const now = base(book.look(), at, theirs()), next = take(now, p, MAX_DOERS);
+      if (next === now) throw new Die(`${key} has no free place for a doer`);
+      book.save(next);
     }
-    const w = tree?.id ?? there?.id ?? await d.ws.run({ input: m });
+    /** nothing runs for the place: it comes free, and the ledger names the worktree it leaves */
+    const back = (): void => { const x = book.read().find((y) => y.request === p.request); if (x) d.placeBack.run({ input: { m, p: x } }); };
+    let tree: Awaited<ReturnType<typeof d.secondTree.run>> | undefined, w = "", mode = "";
+    try {
+      if (slot > 1) {
+        tree = await d.secondTree.run({ input: { on, m: mm, live, request, slot, making: open !== undefined && open.state !== "taken", note: () => { book.change(p.request, { state: "making" }); } } });
+        // a request that may have reached the daemon keeps its state
+        book.change(p.request, { workspaceId: tree.id, dir: tree.dir, ...(open?.state === "starting" ? {} : { state: "placed" as const }) });
+      }
+      w = tree?.id ?? there?.id ?? await d.ws.run({ input: m });
+      if (live.some(a => a.workspaceId === w)) throw new Die(`a doer already works in workspace ${w}`);
+      mode = tree?.mode ?? await doerMode(P, w, request, (message) => { throw new Die(message); });
+      checkRegistration();
+    } catch (e) {
+      const s = book.read().find((y) => y.request === p.request)?.state;
+      if (s === "taken" || s === "placed") back();
+      throw e;
+    }
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: "doer", ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
-    if (live.some(a => a.workspaceId === w)) throw new Die(`a doer already works in workspace ${w}`);
-    const mode = tree?.mode ?? await doerMode(P, w, request, (message) => { throw new Die(message); });
-    checkRegistration();
+    // the tag it has from birth: who.ts knows it by this (roles.md)
+    const metadata = { mission: { key, project: m.p, slug: m.s, role: "doer", by: d.caller.agentId, workspace: w, ...PLACED } };
+    // a daemon that makes an agent once for a key gets the id and the key; one at home that cannot starts it as before
+    const once = await (await P.workspacePort?.(w) ?? P).startsOnce?.() ?? far !== null;
+    if (far !== null && !once) { back(); throw new Die(`the Paseo of host ${far.name} cannot promise to start a doer only once: update it`); }
+    book.change(p.request, { state: "starting", workspaceId: w });
     let id = "";
-    try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels, prompt: DOER_ROLE + brief }); }
-    catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for the doer of ${key}`); }
-    // its birth: who.ts knows it by this tag (roles.md)
-    const { ok } = await d.meta.run({ input: { kind: "tagAgent", id, metadata: { mission: { key, project: m.p, slug: m.s, role: "doer", by: d.caller.agentId, workspace: w } }, ...(port !== undefined ? { port } : {}) } });
+    try { id = await P.run({ workspace: w, provider, mode, thinking, title: `d: ${key}`, labels, prompt: DOER_ROLE + brief, ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) }); }
+    catch (err) {
+      h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
+      // did it surely make none? What the daemon says of the key, and then its list
+      const word = !once || err instanceof BeforeCreate || (err instanceof Error && err.cause instanceof BeforeCreate) ? "none" : await Promise.resolve(P.creation?.(p.request, w)).then(wordOf, () => "runs" as const);
+      if (once && word !== "none" && (await P.agents("all").catch(() => [])).some((a) => a.id === p.agentId)) id = p.agentId;
+      else if (word === "none" || word === "over") { back(); throw new Die(`paseo run failed for the doer of ${key}`); }
+      else throw new Die(`${far === null ? "Paseo" : `host ${far.name}`} did not say whether the doer of ${key} started: its place is kept (${p.agentId.slice(0, 7)}). Run the same start again: it goes on with that one and makes no second`);
+    }
+    book.change(p.request, { agentId: id });
+    const { ok } = await d.meta.run({ input: { kind: "tagAgent", id, metadata, ...(port !== undefined ? { port } : {}) } });
     if (!ok) h.err(`mission: could not tag ${id} as a doer of ${key}\n`);
-    if (tree !== undefined) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(now), by: d.actor.run(), stream: "-", kind: "step", text: `doer worktree: ${tree.dir} on ${tree.br} for ${id}` } } });
-    d.decided.run({ input: { m, slotReason: extra, said: `doer ${id} start: model ${provider}, effort ${thinking}, mode ${mode}${place && extra ? `; ${place.label}: ${extra}` : ""}: ${why}` } });
-    h.say(`doer ${id} of ${key}: model ${provider}, effort ${thinking}, mode ${mode}${tree !== undefined ? `; its worktree: ${tree.dir} on ${tree.br} (${tree.how})` : ""}`);
-    h.say(doerLine(live, id, day(now), extra, d.pageText.run({ input: m }), lines));
+    const what = `model ${provider}, effort ${thinking}, mode ${mode}`;
+    d.doerCame.run({ input: { m, again: false, id, dir: tree?.dir ?? "", br: tree?.br ?? "", extra, label: place?.label ?? "", what, why } });
+    book.change(p.request, { state: "live" });
+    h.say(`doer ${id} of ${key}: ${what}${tree !== undefined ? `; its worktree: ${tree.dir} on ${tree.br} (${tree.how})` : ""}`);
+    h.say(doerLine(live, id, day(now), extra, page, lines));
     // Paseo's client makes no subscription for an agent it starts (only its create_agent tool subscribes the caller)
     h.say(`Hear each turn end: subscribe with Paseo's subscribe_agent (agentId ${id}).`);
-    } finally { await free(); }
+    } finally { await on?.close(); await free(); }
+  },
+});
+
+/** A place whose start was not finished, given back by a stop: none runs for it now. One that came after all has no place, so it
+ *  writes nothing. False: no such place. */
+export const placeEnd = operation({
+  label: "doer.placeEnd",
+  depends: { host: host.required, crewOf, placeBack, treeFind },
+  run: async (d, { input: { m, on, id, at, A, P } }: Operation.Ctx<{ m: Mission; on: () => Promise<{ on: Site; m: Mission }>; id: string; at: string; A: readonly PortAgent[]; P: PaseoPort }>): Promise<boolean> => {
+    const key = `${m.p}/${m.s}`, book = d.crewOf.run({ input: m }), hit = id === "" ? [] : book.read().filter((p) => p.state !== "live" && p.serverId === at && p.agentId.startsWith(id));
+    let p = hit[0];
+    if (p === undefined || hit.length !== 1 || A.some((a) => a.id === p?.agentId)) return false;
+    if (p.state === "starting" && wordOf(await P.creation?.(p.request, p.workspaceId)) === "runs") throw new Die(`doer ${id} of ${key} is starting now. Stop it in a minute`);
+    if (p.state === "making") {
+      const s = await on(), had = await d.treeFind.run({ input: { on: s.on, m: s.m, br0: p.branch, making: true } });
+      if (had !== undefined && had !== "bare") { await s.on.P.setWorkspaceMetadata(had.id, { doerTree: { key, branch: p.branch } }); p = { ...p, dir: had.dir }; }
+    }
+    d.placeBack.run({ input: { m, p } });
+    d.host.get().say(`the place of doer ${p.agentId.slice(0, 7)} of ${key} is free: its start was not finished${p.dir !== "" ? `; doer worktree kept: ${p.dir} on ${p.branch}` : ""}`);
+    return true;
   },
 });
 
 /** doer stop: log each open stream of the doer's legs, end its turn, revoke it, archive it. */
 export const doerStop = operation({
   label: "doer.stop",
-  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, treeEnd, farGone, pageText, lock, cfg, first },
+  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickDoer, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, doerTrees, treeEnd, farGone, farPlace, farMission, pageText, lock, cfg, first, crewOf, placeEnd, siteHere, siteOn },
   run: async (d, { input: { m, id, why, far, port }, clock }: Operation.Ctx<{ m: Mission; id: string; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const free = await d.lock.run({ input: m });
+    let on: Site | undefined;
     try {
     // a far mission: its host's own port, so only a doer there is found; a read there that fails is line 1
     const key = `${m.p}/${m.s}`, h = d.host.get(), P = port ?? await d.paseo.get().open();
     const A = await P.agents("all").catch((e: unknown) => { throw far !== null ? new Die(d.farGone.run({ input: { key, name: far.name } })) : e; });
-    const doer = d.pickDoer.run({ input: { live: d.liveDoers.run({ input: { A, m } }), id, key } });
+    // where its worktree is, and the mission's checkout there: a far one is read only when it is needed
+    const site = async (): Promise<{ on: Site; m: Mission }> => {
+      if (far === null) return { on: (on = await d.siteHere.run({ input: { P } })), m };
+      const there = await d.farPlace.run({ input: { key, far, P, A } });
+      on = d.siteOn.run({ input: { P, serverId: far.serverId, name: far.name, cwd: there.dir, workspaceId: there.id } });
+      return { on, m: await d.farMission.run({ input: { on, m, dir: there.dir } }) };
+    };
+    // a stop goes on with a lost file: it is written anew first
+    const all = d.liveDoers.run({ input: { A, m } }), lost = mend(d.crewOf.run({ input: m }), far?.serverId ?? "", holders(A, all, key, pageIds(d.pageText.run({ input: m }))), d.doerTrees.run({ input: d.readLedger.run({ input: d.lfile.run({ input: m }) }) }));
+    if (lost !== "") h.err(`mission: ${lost}\n`);
+    if (await d.placeEnd.run({ input: { m, on: site, id, at: far?.serverId ?? "", A, P } })) return;
+    const doer = d.pickDoer.run({ input: { live: all, id, key } });
     if (!far && P.localAgent && !await P.localAgent(doer.id)) throw new Die("manage a remote doer on its own host");
     if (P.cancelAgent === undefined) throw new Die("this link to Paseo cannot end a doer's turn");
     // the ledger reads before Paseo changes: one it cannot read stops here, with the doer still live
@@ -384,10 +535,13 @@ export const doerStop = operation({
     d.decided.run({ input: { m, said: `doer ${doer.id} stop: ${why}` } });
     d.first.run({ input: m }).stopped([doer.id], new Date(clock.currentTimeMillis()).toISOString());
     h.say(`doer ${doer.id} of ${key} stopped: ${open.length} open ${open.length === 1 ? "stream" : "streams"} logged, revoked, archived`);
-    await d.treeEnd.run({ input: { m, doer } });
+    d.crewOf.run({ input: m }).leave(doer.id);
+    // the doer is stopped whatever its worktree says: a host that goes away now leaves the tree as it is
+    const tree = [...d.doerTrees.run({ input: lines })].find(([, x]) => x.id === doer.id);
+    if (tree) await site().then((s) => d.treeEnd.run({ input: { ...s, doer } })).catch((e: unknown) => { if (far === null) throw e; h.say(`doer worktree kept: ${tree[0]} on ${tree[1].br} (${e instanceof Error ? e.message : String(e)})`); });
     h.say(`Take it off the page's Doer: line: ${doer.id}`);
     h.say(stopLine(d.liveDoers.run({ input: { A, m } }).filter(a => a.id !== doer.id), remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key), d.text.iso(clock.currentTimeMillis()).slice(0,10), d.pageText.run({ input: m }), d.readLedger.run({ input: f })));
-    } finally { await free(); }
+    } finally { await on?.close(); await free(); }
   },
 });
 
