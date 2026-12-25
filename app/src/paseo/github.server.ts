@@ -1,13 +1,13 @@
 import { channel, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { directorySaid, seenFile, targetsOf } from "./account-book.server";
+import { directorySaid, targetsOf } from "./account-book.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import type { GithubLogin, GithubPlace } from "./github-contract";
 import { loginTerminal } from "./login-terminal.server";
 import { githubLogins } from "./one-identity.server";
-import { daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
+import { daemonEnv, jsonOf, stateFile, stateWrite, textOf } from "./own.server";
 import { cli } from "./profile-cli.server";
 
 // Does each GitHub login still work? The token of exactly that login asks GitHub who it is. Never "gh auth status", and
@@ -52,20 +52,15 @@ export const githubLive = resource({
   },
 });
 
-/** Beside the logins seen (account-logins.json); "" with no place for it. */
-const keptFile = operation({
-  label: "paseo.github.file",
-  depends: { seenFile },
-  run: ({ seenFile }) => seenFile.run().replace(/account-logins\.json$/, "github-logins.json"),
-});
+const FILE = "github-logins.json";
 
 /** What the machines said before this start, once, for the first who looks. */
 const keptOnce = operation({
   label: "paseo.github.once",
-  depends: { live: githubLive, textOf, jsonOf, keptFile },
-  run: ({ live, textOf, jsonOf, keptFile }) => {
+  depends: { live: githubLive, textOf, jsonOf, stateFile },
+  run: ({ live, textOf, jsonOf, stateFile }) => {
     const load = async () => {
-      const path = keptFile.run();
+      const path = stateFile.run({ input: FILE });
       const text = path ? await textOf.run({ input: path }) : "";
       const read = githubFile.safeParse(jsonOf.run({ input: text }));
       for (const one of read.success ? read.data.machines : []) {
@@ -76,24 +71,14 @@ const keptOnce = operation({
   },
 });
 
-/** Keeps it for the next start: replaced whole (0600, in a 0700 folder). It fails quietly: the next check shows. */
+/** Keeps it for the next start; a write that fails is quiet: the next check shows. */
 const keptWrite = operation({
   label: "paseo.github.write",
-  depends: { fs: fsModule, live: githubLive, keptFile },
-  run: async ({ fs, live, keptFile }, { random }: { random: { uuid: () => string } }) => {
-    const path = keptFile.run();
-    if (!path) return;
-
+  depends: { live: githubLive, stateWrite },
+  run: ({ live, stateWrite }) => {
     // only what the schema names is written
     const text = JSON.stringify(githubFile.parse({ machines: [...live.machines.values()] })) + "\n";
-    const temp = path + "." + random.uuid() + ".tmp";
-    try {
-      await fs.mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true, mode: 0o700 });
-      await fs.writeFile(temp, text, { mode: 0o600 });
-      await fs.rename(temp, path);
-    } catch {
-      await fs.rm(temp, { force: true }).catch(() => undefined);
-    }
+    return stateWrite.run({ input: { name: FILE, text } });
   },
 });
 

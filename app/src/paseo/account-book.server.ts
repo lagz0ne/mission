@@ -27,7 +27,7 @@ import { accountInventory, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
 import type { AccountCheck } from "./contract";
 import { displayIdentity, localEmail } from "./one-identity.server";
-import { daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
+import { daemonEnv, fsModule, jsonOf, stateFile, textOf } from "./own.server";
 import { accountChecks } from "./profiles.server";
 
 // Accounts as logins (the human, 12-21: "Accounts lists each login once"): every server Mission sees, each profile on
@@ -888,12 +888,8 @@ const seenFileSaid = z.object({ seen: z.array(seenSaid) });
  */
 export const seenFile = operation({
   label: "paseo.accounts.book.seenFile",
-  depends: { env: daemonEnv },
-  run: ({ env }) => {
-    if (env.APP_STATE_DIR) return `${env.APP_STATE_DIR}/account-logins.json`;
-    const data = env.XDG_DATA_HOME || (env.HOME ? `${env.HOME}/.local/share` : "");
-    return data ? `${data}/mission/account-logins.json` : "";
-  },
+  depends: { stateFile },
+  run: ({ stateFile }) => stateFile.run({ input: "account-logins.json" }),
 });
 
 /** The logins seen before; none when the file is not there or does not read. */
