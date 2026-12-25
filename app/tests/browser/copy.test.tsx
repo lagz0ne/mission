@@ -146,6 +146,37 @@ test("a wrapper with no box of its own (display: contents) shows what is in it; 
   await close();
 });
 
+test("a chat's picture keeps its address only when it is in the view, on the screen, and Mission's server has it", async () => {
+  await page.viewport(800, 600);
+  const src = (name: string) => "/api/attachment?path=" + encodeURIComponent("/x/" + name + ".png");
+  const size = 'style="width:40px;height:30px"';
+  const { host, write, attrs, close } = await tabWith(`
+    <img id="shown" src="${src("shown")}&host=srv-far" ${size} />
+    <img id="whole" src="${location.origin + src("whole")}" ${size} />
+    <img id="broken" src="${src("broken")}" ${size} />
+    <img id="outside" src="https://example.com${src("outside")}" ${size} />
+    <img id="other" src="/api/health?path=other" ${size} />
+    <div style="display:none"><img id="other-chat" src="${src("other-chat")}" ${size} /></div>
+    <img id="unseen" src="${src("unseen")}" style="width:40px;height:30px;visibility:hidden" />
+    <div style="height:2000px"></div>
+    <img id="below" src="${src("below")}" ${size} />`);
+  // no server is here: each but the broken one stands as loaded
+  for (const image of host.querySelectorAll("img")) {
+    if (image.id === "broken") continue;
+    Object.defineProperties(image, { complete: { value: true }, naturalWidth: { value: 80 } });
+  }
+
+  // example.com, the other call and the broken one, the hidden two and the one below: empty boxes
+  expect(await write()).toMatchObject({ left: { img: 6 } });
+  expect(attrs("shown").src).toBe(src("shown") + "&host=srv-far");
+  expect(attrs("whole").src).toBe(src("whole"));
+  for (const id of ["broken", "outside", "other", "other-chat", "unseen", "below"]) {
+    expect(attrs(id).id).toBe(id);
+    expect(attrs(id).src, id).toBeUndefined();
+  }
+  await close();
+});
+
 test("rows out of the view are left out but keep their height; a part of the view is cut to its box", async () => {
   await page.viewport(800, 600);
   const rows = Array.from(

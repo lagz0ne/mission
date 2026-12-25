@@ -5,7 +5,7 @@ import { capsule, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { acts, asks, copyAsk, inspectApi, what } from "./contract";
-import { draw, drawWait, env, files, piece } from "./draw.server";
+import { chatPicture, draw, drawWait, env, files, piece } from "./draw.server";
 
 /**
  * Inspection on the server. An ask goes in the served cell `asks`; the tab it names, or every tab, answers with
@@ -208,7 +208,7 @@ export const listener = resource({
  */
 export const inspectServer = capsule({
   label: "inspect.server",
-  config: { env, files, wait: drawWait },
+  config: { env, files, wait: drawWait, picture: chatPicture.optional },
   exports: { ask, answer, piece, draw, listener },
   hooks: {
     async start({ next, load }) {

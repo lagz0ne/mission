@@ -100,15 +100,35 @@ const outOf = operation({
   },
 });
 
-/** A picture of the build, or a small one written in the page; any other stays an empty box. */
+/** Is a picture on the screen now: loaded, in the view, and not hidden? */
+const seenOf = operation({
+  label: "inspect.copy.seen",
+  input: z.object({ element: z.instanceof(HTMLImageElement) }),
+  depends: { outOf },
+  run: ({ outOf }, { input }) => {
+    const { element } = input;
+    const loaded = element.complete && element.naturalWidth > 0;
+    const shows = element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    return loaded && shows && !outOf.run({ input });
+  },
+});
+
+/**
+ * A picture of the build, a small one written in the page, or one a chat shows now (/api/attachment: the server reads
+ * that file itself, by the same rules); any other stays an empty box.
+ */
 const sourceOf = operation({
   label: "inspect.copy.source",
   input: one,
-  run: (_, { input: { element } }): Record<string, string> => {
+  depends: { seenOf },
+  run: ({ seenOf }, { input: { element } }): Record<string, string> => {
     if (!(element instanceof HTMLImageElement)) return {};
 
     const src = element.currentSrc || element.src;
     if (src.startsWith(location.origin + "/assets/")) return { src: new URL(src).pathname };
+    if (src.startsWith(location.origin + "/api/attachment?")) {
+      return seenOf.run({ input: { element } }) ? { src: src.slice(location.origin.length) } : {};
+    }
 
     return src.startsWith("data:image/") && src.length < 200_000 ? { src } : {};
   },
