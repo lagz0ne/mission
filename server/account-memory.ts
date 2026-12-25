@@ -56,8 +56,10 @@ export interface AccountMemory {
   /** What the agents' errors say that the memory does not know yet: a refusal that is known, or over, is left out (its
    *  agent stands with the error all the same). One that is new gets the time of the error in its agent's timeline: the
    *  agent's last change may be a later one (a title, a label). One that does not read keeps the last change, and is left
-   *  out when its prompt is older than REFUSED_NEW_MS: only that time says that a long turn failed now. */
-  news(host: string, port: Pick<PaseoPort, "timeline">, found: Limit[]): Promise<Limit[]>;
+   *  out when its prompt is older than REFUSED_NEW_MS: only that time says that a long turn failed now. A limit whose
+   *  reset hangs on when its error came (said) is read again from that time, by reset; where the timeline does not show
+   *  the error, the earliest reading of the same error holds, so a touch makes no limit longer. */
+  news(host: string, port: Pick<PaseoPort, "timeline">, found: Limit[], reset: (said: { text: string; at: number }) => number | Promise<number>): Promise<Limit[]>;
   /** The accounts of a host whose login was refused, and when. */
   refused(host: string): { id: string; at: number }[];
   /** The accounts of a host whose login works again after it was refused, and when the turn that showed it came. */
@@ -238,22 +240,38 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const refused = (host: string): { id: string; at: number }[] => ofHost(refusals, host);
   // when the error of an agent's prompt came, by its timeline: read once
   const dates = new Map<string, { asked: number; at: number }>();
+  /** The time of the error of an agent's prompt; 0: its timeline read and does not show one; null: it did not read. */
+  const errorAt = async (key: string, port: Pick<PaseoPort, "timeline">, agent: string, asked: number): Promise<number | null> => {
+    const known = dates.get(key);
+    if (known?.asked === asked) return known.at;
+    const items = await port.timeline?.(agent, 8).catch(() => null);
+    if (!items) return null;
+    const at = Math.max(0, ...items.filter((i) => i.error).map((i) => Date.parse(i.at)).filter((t) => t >= asked));
+    if (at > 0) dates.set(key, { asked, at });
+    return at;
+  };
+  // the first reading of a limit whose error the timeline does not show, by agent. sure: the timeline read, and is not asked again
+  const firsts = new Map<string, { asked: number; until: number; sure: boolean }>();
+  const dated = async (host: string, port: Pick<PaseoPort, "timeline">, l: Limit, reset: (said: { text: string; at: number }) => number | Promise<number>): Promise<Limit> => {
+    // over by its latest reading: also by an earlier one
+    if (!l.agent || !l.asked || !l.said || l.until <= now()) return l;
+    const key = keyOf(host, l.agent), first = firsts.get(key), was = first?.asked === l.asked ? first : undefined;
+    const at = was?.sure ? 0 : await errorAt(key, port, l.agent, l.asked);
+    if (at) return { ...l, until: await reset({ text: l.said, at }) };
+    const until = Math.min(l.until, was?.until ?? Infinity);
+    firsts.set(key, { asked: l.asked, until, sure: at === 0 });
+    return { ...l, until };
+  };
   return {
-    news: async (host, port, found) => (await Promise.all(found.map(async (l): Promise<Limit[]> => {
-      if (l.refused === undefined) return [l];
+    news: async (host, port, found, reset) => (await Promise.all(found.map(async (l): Promise<Limit[]> => {
+      if (l.refused === undefined) return [await dated(host, port, l, reset)];
       if (heard(host, l)) return [];
       if (!l.agent || !l.asked) return [l];
-      const key = keyOf(host, l.agent), known = dates.get(key), asked = l.asked;
-      let at = known?.asked === asked ? known.at : 0;
-      if (at === 0) {
-        const items = await port.timeline?.(l.agent, 8).catch(() => null);
-        at = Math.max(0, ...(items ?? []).filter((i) => i.error).map((i) => Date.parse(i.at)).filter((t) => t >= asked));
-        if (at > 0) dates.set(key, { asked, at });
-      }
+      const asked = l.asked, at = await errorAt(keyOf(host, l.agent), port, l.agent, asked) ?? 0;
       if (asked + REFUSED_NEW_MS <= now() && !(at + REFUSED_NEW_MS > now())) return [];
       if (!(at > 0 && at < l.refused)) return [l];
-      const dated = { ...l, refused: at, until: at + REFUSED_MS };
-      return heard(host, dated) ? [] : [dated];
+      const then = { ...l, refused: at, until: at + REFUSED_MS };
+      return heard(host, then) ? [] : [then];
     }))).flat(),
     refused,
     models: (host) => [...outs.get(host) ?? []].map(([slot, x]) => ({ ...partsOf(slot), until: x.until })).filter((l) => l.model !== undefined && l.until > now()),

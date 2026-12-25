@@ -354,6 +354,63 @@ test("with no account to go to, who hit its model's limit waits for the reset it
   } finally { rmSync(dir, { recursive: true }); }
 });
 
+test("a reset is read from the time of the error, not from its agent's last change: a title or a label after it makes no limit longer", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "late-reset-")), fable = "claude-fable-5-2", reporter = { labels: { role: "reporter" } };
+  try {
+    // it stopped at 14:00; its title was set at the next times, and the controller looks then for the first time
+    const cases: [text: string, touched: string, out: string][] = [
+      ["You've hit your Fable limit · resets 3pm (UTC)", "2026-12-16T14:30:00Z", "2026-12-16T15:00:00.000Z"],
+      ["You've hit your Fable limit · resets 3pm (UTC)", "2026-12-16T16:00:00Z", ""],
+      ["You've hit your Fable limit", "2026-12-16T16:00:00Z", "2026-12-16T19:00:00.000Z"],
+      ["You've hit your Fable limit", "2026-12-16T20:00:00Z", ""],
+      ["You've hit your weekly limit · resets 3pm (UTC)", "2026-12-16T16:00:00Z", ""],
+      ["You've hit your session limit · resets 3pm (UTC)", "2026-12-17T11:00:00Z", ""],
+      ["You've hit your weekly limit · resets Dec 20, 12am (UTC)", "2026-12-16T16:00:00Z", "2026-12-20T00:00:00.000Z"],
+    ];
+    for (const [n, [text, touched, out]] of cases.entries()) {
+      const file = join(dir, n + ".json");
+      let t = box(10, file);
+      t.w.usage = [];
+      const hit = t.add("hit", "claude", "error", { model: fable, ...reporter });
+      t.fail(hit, Date.parse("2026-12-16T13:59:58Z"), text);
+      t.w.now = Date.parse(touched) + MIN;
+      hit.updatedAt = touched;
+      await t.look();
+      const said = () => t.w.said.filter((l) => l.includes(" limit: ")).map((l) => l.split(" until ")[1]);
+      expect([text, touched, said()]).toEqual([text, touched, out ? [out] : []]);
+      // each touch after that tells no other time, also after a restart
+      const next = box(10, file);
+      Object.assign(next.w, { now: t.w.now, agents: t.w.agents, items: t.w.items, usage: [] });
+      t = next;
+      for (let i = 0; i < 3; i++) { t.w.now += 10 * MIN; hit.updatedAt = iso(t.w.now - 1000); await t.look(); }
+      expect([text, touched, "again", said().filter((l) => l !== out)]).toEqual([text, touched, "again", []]);
+      const lead = t.add("lead", "claude", "running", { model: fable, lastUserMessageAt: iso(t.w.now), activeTurnId: "t1" });
+      await t.look();
+      expect([text, touched, t.w.did]).toEqual([text, touched, out && Date.parse(out) > t.w.now ? ["switch lead to claude-b"] : []]);
+      expect(lead.id).toBe("lead");
+    }
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("a timeline that does not show the error: the first reading of its reset holds, and it is asked for once", async () => {
+  const t = box(), hit = t.add("hit", "claude", "error", { model: "claude-fable-5-2", labels: { role: "reporter" } });
+  t.w.usage = [];
+  t.fail(hit, NOW, FABLE);
+  t.w.items.hit = [];
+  let asked = 0;
+  const read = t.port.timeline;
+  t.port.timeline = async (id, limit) => { asked++; return read(id, limit); };
+  await t.look();
+  const until = NOW + 2000 + 5 * HOUR;
+  expect(t.memory.models("home")).toEqual([{ id: "claude", model: "fable", until }]);
+  for (let i = 0; i < 4; i++) { t.w.now += HOUR; hit.updatedAt = iso(t.w.now); await t.look(); }
+  expect([t.memory.models("home"), asked]).toEqual([[{ id: "claude", model: "fable", until }], 1]);
+  // a new prompt that fails is a new error
+  t.fail(hit, t.w.now, FABLE);
+  await t.look();
+  expect(t.memory.models("home")).toEqual([{ id: "claude", model: "fable", until: t.w.now + 2000 + 5 * HOUR }]);
+});
+
 test("the memory's file keeps a model's limit apart from the account's: a file without them reads, and an older command's write drops only them", () => {
   const dir = mkdtempSync(join(tmpdir(), "model-file-")), file = join(dir, "memory.json"), open = () => accountMemory(() => NOW, memoryFile(file)), ids = ["claude", "claude-b"];
   try {

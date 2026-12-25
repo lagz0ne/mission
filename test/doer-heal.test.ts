@@ -179,6 +179,18 @@ test("an exhausted idle doer moves on a confirmed limit, a late permission reque
   }
 });
 
+test("a doer's move goes by the time of the error, not by a title set after it: also at the look right before the switch", async () => {
+  // it stopped at 06:30 and was over at 07:00; its title was set at 07:59, and it is 08:00
+  const { a, events, home, keeper, local } = world(), iso = (min: number) => new Date(now + min * 60000).toISOString();
+  home.push({ ...a, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", provider: "other", status: "error", busy: false, labels: { role: "reporter" }, metadata: {},
+    lastError: "You've hit your weekly limit · resets 7am (UTC)", lastUserMessageAt: iso(-95), updatedAt: iso(-1) });
+  let reads = 0;
+  local.timeline = async (who) => { reads++; return who[0] === "c" ? [{ type: "user_message", at: iso(-95) }, { type: "assistant_message", at: iso(-90), error: true }] : []; };
+  await keeper().look();
+  expect(events.map((e) => e.opts.provider)).toEqual(["other"]);
+  expect(reads).toBe(1);
+});
+
 test("a running switch uses the daemon queue and the original agent id", async () => {
   const { portOn } = await import("../server/daemon-port.ts");
   const w = world(), calls: any[] = [];

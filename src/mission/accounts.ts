@@ -19,7 +19,7 @@ import type { PortAgent, PortUsage } from "./types.ts";
  *  heartbeat). stated: the error said that time; else it is a guess. refused: not a limit, its login was refused, then
  *  (ms): it is out until a later turn on it works, and until is only how long that is believed. asked: when the prompt of
  *  that turn came. agent: whose turn it was; beat: a heartbeat's. model: it holds for agents on that model only. */
-export interface Limit { id: string; until: number; model?: string; why?: string; stated?: true; refused?: number; asked?: number; agent?: string; beat?: true }
+export interface Limit { id: string; until: number; model?: string; why?: string; stated?: true; refused?: number; asked?: number; agent?: string; beat?: true; said?: string }
 
 /** The limit of one model, as the text of a turn's error starts: Claude's ("You've reached your Fable limit for this week",
  *  "Opus weekly limit reached") and Codex's ("You've hit your usage limit for <its name>. Switch to another model now"). The
@@ -47,6 +47,8 @@ export const REFUSED = new RegExp("^\\s*(?:" + [
   "Your organization has disabled (?:Claude subscription access|API key authentication)\\b",
   "Your ANTHROPIC_API_KEY belongs to a disabled organization\\b",
 ].join("|") + ")", "i");
+/** A limit error whose reset reads the same whenever it is read: a time in seconds, or a day. */
+const DATED = /\|\d{9,11}\b|resets [A-Z][a-z]{2} \d/;
 /** A limit error that says when it resets (limitReset reads the time). */
 const STATED = /\|\d{9,11}\b|resets (?:[A-Z][a-z]{2} \d{1,2}, )?\d{1,2}(?::\d{2})?\s*(?:am|pm)/;
 /** How long a refused login is believed on its error's word alone; the keepers' memory holds it until a turn there works. */
@@ -139,6 +141,8 @@ export const cleanTurns = operation({
  * reset its text says (limitReset; it may have passed), or whose login was refused, with no clean turn there since (all:
  * also with one, for a caller that reads itself whether that turn worked, and when its error came). A refusal whose prompt
  * is older than REFUSED_NEW_MS is none; with all, one whose agent changed since is given: a long turn may have failed now. at: the agent's last change; none: now.
+ * said (with all): the text of a limit whose reset hangs on when its error came ("resets 3pm", or no reset). The agent's
+ * last change may be a later one (a title, a label), so the keepers' memory reads it again from the time of the error.
  */
 export const turnLimits = operation({
   label: "account.limits",
@@ -153,9 +157,10 @@ export const turnLimits = operation({
         if ((input.all ? at : asked || at) + REFUSED_NEW_MS <= input.now || clean.some((c) => c.id === id && c.at > at)) return [];
         return [{ id, until: at + REFUSED_MS, why: "login refused", refused: at, ...(a.lastUserMessageAt ? { asked } : {}), ...(input.all ? { agent: a.id, ...(a.labels.role === "heartbeat" ? { beat: true as const } : {}) } : {}) }];
       }
-      const model = limitModel(text);
+      const model = limitModel(text), asked = Date.parse(a.lastUserMessageAt ?? "");
       if (model === "" && !LIMIT.test(text)) return [];
-      return [{ id, ...(model === "" ? {} : { model }), until: d.limitReset.run({ input: { text, at } }), ...(STATED.test(text) ? { stated: true as const } : {}) }];
+      return [{ id, ...(model === "" ? {} : { model }), until: d.limitReset.run({ input: { text, at } }), ...(STATED.test(text) ? { stated: true as const } : {}),
+        ...(input.all && asked > 0 && !DATED.test(text) ? { agent: a.id, asked, said: text } : {}) }];
     });
   },
 });

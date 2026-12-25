@@ -7,7 +7,7 @@
 // without "codexWatch" in the config; with "dry": true it says what it would do and changes nothing.
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { type AccountRoom, type Limit, REFUSED, roomsAt, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
+import { type AccountRoom, type Limit, limitReset, REFUSED, roomsAt, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
 import { assignTargets, type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type Proof, proveTargets, type UsageReport, type WatchState } from "mission-core/codex-watch.ts";
 import type { PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
@@ -27,11 +27,12 @@ const step = operation({ label: "codex-watch.keeper.step", depends: { codexWeekS
 const switches = operation({ label: "codex-watch.keeper.switches", depends: { codexSwitches }, run: ({ codexSwitches }, { input }: { input: SwitchIn }) => codexSwitches.run({ input }) });
 const after = operation({ label: "codex-watch.keeper.config", depends: { codexConfigAfter }, run: ({ codexConfigAfter }, { input }: { input: ConfigIn }) => codexConfigAfter.run({ input }) });
 const limits = operation({ label: "codex-watch.keeper.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input: { ...input, all: true } }) });
+const reset = operation({ label: "codex-watch.keeper.reset", depends: { limitReset }, run: ({ limitReset }, { input }: { input: { text: string; at: number } }) => limitReset.run({ input }) });
 const rooms = operation({ label: "codex-watch.keeper.rooms", depends: { roomsAt }, run: ({ roomsAt }, { input }: { input: RoomsIn }) => roomsAt.run({ input }) });
 const roomy = operation({ label: "codex-watch.keeper.roomy", depends: { roomyAccounts }, run: ({ roomyAccounts }, { input }: { input: { usage: PortUsage[] | null; now: number; switchAt: number } }) => roomyAccounts.run({ input }) });
 const prove = operation({ label: "codex-watch.keeper.prove", depends: { proveTargets }, run: ({ proveTargets }, { input }: { input: ProveIn }) => proveTargets.run({ input }) });
 const assign = operation({ label: "codex-watch.keeper.assign", depends: { assignTargets }, run: ({ assignTargets }, { input }: { input: { agents: string[]; proofs: Proof[]; not?: Record<string, string[]> } }) => assignTargets.run({ input }) });
-const watcher = capsule({ label: "codex-watch", exports: { week, step, switches, after, limits, rooms, roomy, prove, assign } });
+const watcher = capsule({ label: "codex-watch", exports: { week, step, switches, after, limits, reset, rooms, roomy, prove, assign } });
 
 export const WATCH_MS = 60_000;
 /** how often the accounts' use is read (a fresh read of every account): the looks between take the last read */
@@ -134,7 +135,7 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
     const failed = beats.filter((b) => b.ok === false && b.at + beatOutMs(REFUSED.test(b.why)) > at).map((b) => ({ id: b.id, until: b.at + beatOutMs(REFUSED.test(b.why)), why: `heartbeat failed: ${b.why}` }));
     // kept until the reset, with those the rotation saw: the agent that hit one moves away and its error goes
     const roomy = roomReadAt(live.run(p.roomy, { input: { usage, now: at, switchAt } }), usage, reported, at);
-    const found = memory.limits(key, await memory.news(key, port, live.run(p.limits, { input: { agents, now: at } })), ids, undefined, [...roomy, ...beats.filter((b) => b.ok === true).map((b) => ({ ...b, turn: true }))],
+    const found = memory.limits(key, await memory.news(key, port, live.run(p.limits, { input: { agents, now: at } }), (said) => live.run(p.reset, { input: said })), ids, undefined, [...roomy, ...beats.filter((b) => b.ok === true).map((b) => ({ ...b, turn: true }))],
       (id, refused) => o.say?.(`codex watch: ${id} on ${key} ${refused ? "works again after its login was refused" : "has room: the limit kept from before this controller started is dropped"}`),
       (id) => o.say?.(`codex watch: ${weekLine(id, key, agents, at)}`));
     const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed], ids, switchAt, model } });

@@ -1031,6 +1031,18 @@ test("the watch remembers a limit it saw itself, also of an account the rotation
   expect(t.moves().map((m) => m.to.provider)).toEqual(["claude"]);
 });
 
+test("the watch reads a reset from the time of the error: a title set after it takes no account out for a day", async () => {
+  // stopped at 07:30, over at 08:00, and its title set at 08:55 (NOW is 09:00)
+  const text = "You've hit your weekly limit · resets 8am (UTC)", asked = at(-91 * 60_000), failed = at(-90 * 60_000);
+  for (const [error, to] of [[failed, "claude-longterm"], [at(-10 * 60_000), "claude"]] as const) {
+    const t = twoAccounts([used("claude-longterm", 0), used("claude", 50)], { config: CLAUDE_LEAD });
+    t.h.port.timeline = async (id) => (id === "other" ? [{ type: "user_message", at: asked }, { type: "assistant_message", at: error, error: true }] : []);
+    t.h.agents.splice(0, t.h.agents.length, agent("other", { provider: "claude-longterm", status: "error", lastError: text, lastUserMessageAt: asked, updatedAt: at(-5 * 60_000) }), agent("lead", CODEX_LEAD));
+    await t.w.look();
+    expect([error, t.moves().map((m) => m.to.provider)]).toEqual([error, [to]]);
+  }
+});
+
 test("a heartbeat chat, and an agent a limit stopped long ago, are left on Codex; one stopped within a day moves", async () => {
   const stopped = (id: string, o: Partial<PortAgent>) => agent(id, { status: "error", lastError: LIMIT_TEXT, ...o });
   const t = twoAccounts([used("claude", 5)], { config: CLAUDE_LEAD });

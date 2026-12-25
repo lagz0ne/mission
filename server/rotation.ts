@@ -18,7 +18,7 @@ import { providerFamily } from "../shared/provider-mode.ts";
 import { createHash } from "node:crypto";
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { accountRooms, cleanTurns, LIMIT, type Limit, MODEL_LIMIT, type Move, planMoves, planResumes, REFUSED, type Resume, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
+import { accountRooms, cleanTurns, LIMIT, type Limit, limitReset, MODEL_LIMIT, type Move, planMoves, planResumes, REFUSED, type Resume, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
@@ -56,7 +56,12 @@ const clean = operation({
   depends: { cleanTurns },
   run: ({ cleanTurns }, { input }: { input: { agents: PortAgent[] } }) => cleanTurns.run({ input }),
 });
-const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves, resumes, limits, roomList, roomy, clean } });
+const reset = operation({
+  label: "rotation.reset",
+  depends: { limitReset },
+  run: ({ limitReset }, { input }: { input: { text: string; at: number } }) => limitReset.run({ input }),
+});
+const rotation = capsule({ label: "rotation", config: { cfg }, exports: { moves, resumes, limits, reset, roomList, roomy, clean } });
 
 export const ROTATION_MS = 60_000;
 /** how long a failed heartbeat keeps its account out (src/mission/accounts.ts) */
@@ -212,7 +217,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         .filter((f) => every(c).includes(f.id) && !memory.worked(key).some((w) => w.id === f.id && w.at > f.at) && f.at + beatOutMs(REFUSED.test(f.why)) > now())
         .map((f) => ({ id: f.id, until: f.at + beatOutMs(REFUSED.test(f.why)), why: `heartbeat failed: ${f.why}` }));
       seen = await live.run(p.limits, { input: { agents, now: now() } });
-      const news = await memory.news(key, port, seen);
+      const news = await memory.news(key, port, seen, (said) => live.run(p.reset, { input: said }));
       const clean = await live.run(p.clean, { input: { agents } });
       memory.fine(key, clean.filter((t) => !t.runs));
       const out = [...outOn(name, key, news, every(c),
@@ -333,10 +338,12 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             if (!readings || JSON.stringify(auth.bases) !== JSON.stringify(bases) ||
               (profiles && ids.some(id => profiles.keys.get(id) !== auth.keys.get(id)))) return;
             // a refusal this look read already is in known, or over: its agent stands with the error all the same
-            const latest = (await check.run(p.limits, { input: { agents: rows, now: now() } }))
-              .filter((l) => l.refused === undefined || !seen.some((s) => s.id === l.id && s.refused !== undefined && s.refused >= l.refused!));
+            const errors = await check.run(p.limits, { input: { agents: rows, now: now() } });
+            const latest = await Promise.all(errors
+              .filter((l) => l.refused === undefined || !seen.some((s) => s.id === l.id && s.refused !== undefined && s.refused >= l.refused!))
+              .map(async (l) => l.refused === undefined ? await memory.news(key, port, [l], (said) => check.run(p.reset, { input: said })) : [l]));
             const beats = (o.outs?.(key) ?? []).map(f => ({ id: f.id, until: f.at + beatOutMs(REFUSED.test(f.why)) }));
-            const [fresh] = await propose([a], readings, [...known, ...latest, ...beats], auth.bases, listed);
+            const [fresh] = await propose([a], readings, [...known, ...latest.flat(), ...beats], auth.bases, listed);
             if (fresh && safePlan(a, fresh, c, auth.bases, listed, readings)) return fresh;
           }, current, now, TOLD_MS, (why) => {
             if (left.get(key + "\n" + a.id) === why) return;
