@@ -120,7 +120,7 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
         Object.assign(change, { worker: prior.worker, owner: prior.owner, task: prior.task,
           review: change.state === "now" ? "building" : change.state });
       }
-      if (old?.state === "done" && change.state !== "done" && change.state !== "cut") pending.add(id);
+      if ((old?.state === "done" || old?.state === "cut") && change.state !== "done" && change.state !== "cut") pending.add(id);
     }
   }
   // Reopening a prerequisite also invalidates every transitive completion above it.

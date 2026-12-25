@@ -121,6 +121,15 @@ for (const [name, run] of Object.entries(runners)) describe(name + " leg claims"
     expect(await run(["leg", key, "again", "now"], doer)).toMatchObject({ code: 0, stderr: "" });
   });
 
+  test("a done leg goes back to recheck when the cut leg it waits on opens again", async () => {
+    for (const line of [{ leg: "base", state: "next" }, { leg: "top", state: "now", waits: "base" }, { leg: "base", state: "cut" }])
+      appendFileSync(file, JSON.stringify({ kind: "leg", text: "x", ...line }) + "\n");
+    expect((await run(["leg", key, "top", "done", "checked abcdef1"])).code).toBe(0);
+    expect((await run(["leg", key, "base", "next", "needed after all"])).code).toBe(0);
+    const top = ledger().trimEnd().split("\n").map((line) => JSON.parse(line)).filter((line) => line.leg === "top").at(-1);
+    expect(top.state).not.toBe("done");
+  });
+
   test("a retire-style free line clears every listed path across live legs", async () => {
     expect((await claim("build", "src")).code).toBe(0);
     expect((await claim("review", "docs")).code).toBe(0);
