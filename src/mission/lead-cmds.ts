@@ -1493,15 +1493,16 @@ export const cmdRetire = operation({
     }
     const leads = await d.leadsOf.run({ input: m }), ids = leads.map((l) => l.id);
     for (const l of leads) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
-    // a lead on another host: its token goes first, before anything that can fail, so a half retire leaves no lead that
-    // counts as live here and holds its claims for good
-    const far = h.farLeadOf?.(`${m.p}/${m.s}`) ?? null;
+    // a lead on another host is parked first, then its token goes, before anything that can fail. So a half retire leaves
+    // no lead that counts as live here and holds its claims for good, and none that a start does not know: start refuses
+    // while one is parked, and only its archive, or a list of its host without it, lets it go. The same for a lead whose
+    // token a migrate held and never gave back (stopped in its cutover): that token ends too, with its file on that host
+    const far = h.farLeadOf?.(`${m.p}/${m.s}`) ?? null, helds = h.heldOf?.(`${m.p}/${m.s}`) ?? [], held1 = helds[0];
+    for (const x of [...(far !== null ? [far] : []), ...helds]) h.park?.(`${m.p}/${m.s}`, x);
     if (far !== null) await h.revokeLeads?.(`${m.p}/${m.s}`);
-    // a token a migrate held and never gave back (stopped in its cutover) ends too, with its file on that host
-    const held1 = h.heldOf?.(`${m.p}/${m.s}`)?.[0];
     if (held1) await h.dropHeld?.(`${m.p}/${m.s}`, held1);
-    // and the leads there that a retire before could not archive (their host did not answer): this one tries again
-    const parked = h.parkedOf?.(`${m.p}/${m.s}`) ?? [], aways = [...(far !== null ? [far] : []), ...parked.filter((x) => x.agentId !== far?.agentId)];
+    // these, and the ones a retire before could not archive (their host did not answer): this one tries again
+    const aways = h.parkedOf?.(`${m.p}/${m.s}`) ?? [];
     const f = d.lfile.run({ input: m }), by = d.actor.run();
     // a retire run again after an archive failed half way: paseo ls no longer lists the leads it archived, but their
     // edits are this generation's too. Add every lead record of the mission made after the last retired line (one
@@ -1518,11 +1519,11 @@ export const cmdRetire = operation({
         h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
         // the lead on another host: its token is taken back already; Mission keeps it, so a retire run again sees it
         const away = aways.find((x) => x.agentId === id);
-        if (away) { h.park?.(`${m.p}/${m.s}`, away); throw new Die(`could not archive the lead on host ${away.name} (${id.slice(0, 7)}). Its token is taken back, so it reaches no ledger here. Mission keeps it: run retire again to archive it (start refuses until then).`); }
+        if (away) throw new Die(`could not archive the lead on host ${away.name} (${id.slice(0, 7)}). Its token is taken back, so it reaches no ledger here. Mission keeps it: run retire again to archive it (start refuses until then).`);
         throw new Die(`could not archive lead ${id.slice(0, 7)}`);
       }
       h.say(t.table(TABLES.ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
-      if (parked.some((x) => x.agentId === id)) h.unpark?.(id);
+      if (aways.some((x) => x.agentId === id)) h.unpark?.(id);
       try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
     }
     // the doer goes with its lead (the pair, mission/mediator-2): Paseo's archive ends its turn, as a lead's
@@ -1567,15 +1568,16 @@ export const cmdRetire = operation({
     const st = pg && pg.text !== "" ? (/(?:^|[^A-Za-z])[*_]{0,2}State[*_]{0,2}:[*_]{0,2}\s*[*_]{0,2}([A-Za-z]+)/i.exec(head)?.[1] ?? "").toLowerCase() : null;
     if (st === "open") h.say(`page ${pg?.path} still says State: open: write State: done <date> there when Done when is met, or leave it open for a start again`);
     else if (st === "") h.say(`page ${pg?.path} has no State line: write State: done <date> there when Done when is met`);
-    // a lead on a host that did not answer: not archived; say so, and how, and end as a retire that did not finish. One
-    // that host does not have (archived there already): nothing to archive
-    // one not archived is kept (parked): its host stays in the reads, start refuses, and the next retire archives it
-    const left: FarLeadInfo[] = [];
+    // a lead the reads above did not show: let go only on proof, a list of its host now that does not have it (archived
+    // there already). A host that opens a link is no proof: its list can still fail. Else it stays parked: its host stays
+    // in the reads, start refuses, and the next retire archives it. Say so, and end as a retire that did not finish
+    const left: { x: FarLeadInfo; why: string }[] = [];
     for (const x of aways.filter((y) => !ids.includes(y.agentId))) {
-      if (await h.reachable?.(x.serverId).catch(() => false)) { h.say(`the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`); h.unpark?.(x.agentId); }
-      else { h.park?.(`${m.p}/${m.s}`, x); left.push(x); }
+      const seen = await P.host?.(x.serverId).then((p) => p.agents("all")).catch(() => null) ?? null;
+      if (seen !== null && !seen.some((y) => y.id === x.agentId)) { h.say(`the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`); h.unpark?.(x.agentId); }
+      else left.push({ x, why: seen === null ? "that host did not answer" : "that host listed it only when it was asked again" });
     }
-    if (left.length > 0) throw new Die(left.map((x) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not archived: that host did not answer. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${m.p}/${m.s} again when ${x.name} is back, and it archives it there (start refuses until then).`).join("\n"));
+    if (left.length > 0) throw new Die(left.map(({ x, why }) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not archived: ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${m.p}/${m.s} again when ${x.name} is back, and it archives it there (start refuses until then).`).join("\n"));
     } finally { await free(); }
   },
 });

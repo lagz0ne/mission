@@ -214,7 +214,8 @@ export function hostsWithLeads(ledgerDir: string): string[] {
   const ids = new Set<string>(), store = tokenStore(leadTokensFile(ledgerDir));
   // a sender is a plain process there, with no lead to read
   store.has((l) => { if (l.kind !== "sender") ids.add(l.serverId); return false; });
-  for (const l of store.parked((x) => x.kind !== "sender")) ids.add(l.serverId);
+  // held: a migrate stopped in its cutover, whose old lead may still run there
+  for (const l of [...store.parked((x) => x.kind !== "sender"), ...store.held((x) => x.kind !== "sender")]) ids.add(l.serverId);
   return [...ids];
 }
 

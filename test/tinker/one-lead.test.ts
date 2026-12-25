@@ -27,9 +27,9 @@ import { type FakeState, fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z"), KEY = "gamma/far";
 
-/** what a test turns: B's link that does not open, B's reads of its agents that fail, the home's schedules that fail, a
+/** what a test turns: B's link that does not open, B's reads of its agents that fail (all, or the first bAgentsOnce), the home's schedules that fail, a
  *  run on B that waits (atRun: it got there), and the next read of B's agents that waits (called when it gets there) */
-interface Knobs { bDown: boolean; bAgentsFail: boolean; plansFail: boolean; hold: Promise<void> | null; atRun: () => void; atRead: (() => Promise<void>) | null }
+interface Knobs { bDown: boolean; bAgentsFail: boolean; bAgentsOnce: number; plansFail: boolean; hold: Promise<void> | null; atRun: () => void; atRead: (() => Promise<void>) | null }
 
 async function world(worktrees = false) {
   const dir = mkdtempSync(join(tmpdir(), "one-lead-")), proj = join(dir, "proj"), led = join(dir, "led"), origin = join(dir, "origin.git"), bRepo = join(dir, "b", "proj");
@@ -46,13 +46,13 @@ async function world(worktrees = false) {
   writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
   const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
   for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
-  const k: Knobs = { bDown: false, bAgentsFail: false, plansFail: false, hold: null, atRun: () => {}, atRead: null };
+  const k: Knobs = { bDown: false, bAgentsFail: false, bAgentsOnce: 0, plansFail: false, hold: null, atRun: () => {}, atRead: null };
   const bPort = (): PaseoPort => {
     const p = fakePort(bState, NOW);
     return { ...p,
       run: async (r) => { k.atRun(); if (k.hold) await k.hold; return p.run(r); },
       startsOnce: async () => true,
-      agents: async (v) => { const wait = k.atRead; k.atRead = null; await wait?.(); if (k.bAgentsFail) throw new Error("route closed"); return p.agents(v); } };
+      agents: async (v) => { const wait = k.atRead; k.atRead = null; await wait?.(); if (k.bAgentsFail || k.bAgentsOnce-- > 0) throw new Error("route closed"); return p.agents(v); } };
   };
   const homePort = (): PaseoPort => { const p = fakePort(homeState, NOW); return { ...p, schedules: async () => { if (k.plansFail) throw new Error("Request timed out: schedule.list"); return p.schedules(); } }; };
   const open = (async () => { if (k.bDown) throw new Error("no route"); return { port: bPort(), close: async () => {} }; }) as unknown as NonNullable<LinkWords["open"]>;
@@ -157,3 +157,80 @@ for (const [hand, argv] of [["doer", ["doer", "start", KEY, "build it"]], ["revi
     expect(existsSync(join(w.led, "gamma", hand === "doer" ? ".far.crew" : ".far.reviewer"))).toBe(false);
   }), 20_000);
 }
+
+// parked first: Mission keeps the lead of a host until it knows that it is gone. start refuses while one is kept
+test("retire: B's list of agents fails after its link opened: the lead is kept, no second one starts, and the next retire archives it", inWorld(async (w) => {
+  const id = await w.startB();
+  w.k.bAgentsFail = true;
+  const r = await w.run("retire", KEY);
+  expect(r.code).toBe(1);
+  expect(r.out).not.toContain("was not there to archive");
+  expect(r.out).toContain(`the lead on host hostb (${id.slice(0, 7)}) was not archived: that host did not answer`);
+  expect(w.tokens()).toEqual({ leads: "", parked: [id], held: [] });
+  w.k.bAgentsFail = false;
+  expect((await w.run(...HERE)).code).toBe(1);
+  expect(w.leads()).toEqual({ home: 0, b: 1 });
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  expect(w.tokens()).toEqual({ leads: "", parked: [], held: [] });
+  expect((await w.run(...HERE)).code).toBe(0);
+  expect(w.leads()).toEqual({ home: 1, b: 0 });
+}));
+
+test("retire: a step that fails after the token went leaves the lead kept, and the next retire archives it", inWorld(async (w) => {
+  const id = await w.startB();
+  w.k.plansFail = true;
+  expect((await w.run("retire", KEY)).code).toBe(1);
+  expect(w.tokens()).toEqual({ leads: "", parked: [id], held: [] });
+  w.k.plansFail = false;
+  expect((await w.run(...HERE)).code).toBe(1);
+  expect(w.leads()).toEqual({ home: 0, b: 1 });
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  expect(w.leads()).toEqual({ home: 0, b: 0 });
+  expect(w.tokens()).toEqual({ leads: "", parked: [], held: [] });
+}));
+
+test("retire: the link of B does not open: the lead is kept, as before", inWorld(async (w) => {
+  const id = await w.startB();
+  w.k.bDown = true;
+  expect((await w.run("retire", KEY)).code).toBe(1);
+  expect(w.tokens().parked).toEqual([id]);
+  expect((await w.run(...HERE)).code).toBe(1);
+  expect(w.leads()).toEqual({ home: 0, b: 1 });
+}));
+
+test("retire: the archive on B fails: the lead is kept", inWorld(async (w) => {
+  const id = await w.startB();
+  w.edit(w.bState, (st) => { st.fail = { archive: "no" }; });
+  const r = await w.run("retire", KEY);
+  expect(r.code).toBe(1);
+  expect(r.out).toContain(`could not archive the lead on host hostb (${id.slice(0, 7)})`);
+  expect(w.tokens().parked).toEqual([id]);
+}));
+
+test("retire: B answers and does not list the lead (archived there by hand): it is let go", inWorld(async (w) => {
+  await w.startB();
+  w.edit(w.bState, (st) => { for (const a of st.agents) a.archivedAt = "2026-12-15T09:59:00Z"; });
+  const r = await w.run("retire", KEY);
+  expect(r.code).toBe(0);
+  expect(r.out).toContain("was not there to archive");
+  expect(w.tokens()).toEqual({ leads: "", parked: [], held: [] });
+}));
+
+// a migrate killed in its cutover holds the old lead's token, before it parked that lead: no list of hosts named B then
+test("retire: a lead whose token a stopped migrate holds is archived too", inWorld(async (w) => {
+  const id = await w.startB();
+  w.store.hold((x) => x.mission === KEY);
+  expect(w.tokens()).toEqual({ leads: "", parked: [], held: [id] });
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  expect(w.tokens()).toEqual({ leads: "", parked: [], held: [] });
+  expect(w.leads()).toEqual({ home: 0, b: 0 });
+}));
+
+test("retire: B did not list the lead at first and lists it at the second look: it is kept, not called gone", inWorld(async (w) => {
+  const id = await w.startB();
+  w.k.bAgentsOnce = 2;
+  const r = await w.run("retire", KEY);
+  expect(r.code).toBe(1);
+  expect(r.out).toContain(`the lead on host hostb (${id.slice(0, 7)}) was not archived: that host listed it only when it was asked again`);
+  expect(w.tokens().parked).toEqual([id]);
+}));
