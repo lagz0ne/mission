@@ -83,8 +83,9 @@ const argv = operation({
       case "rules": return ["rules", str(a.mission)];
       // answer: its verdict and why go as words (mission doer answer <key> allow|deny "<why>")
       case "doer": if (str(a.action) === "answer") return ["doer", "answer", str(a.mission), str(a.answer), str(a.why), ...opt("--id", a.id), ...opt("--ask", a.ask)];
-        if (str(a.action) === "adopt" || str(a.action) === "close") return ["doer", str(a.action), str(a.mission), str(a.why), ...(str(a.action) === "adopt" ? ORDINALS.flatMap((o) => opt(`--${o}`, a[o])) : []), ...opt("--id", a.id)];
-        return ["doer", str(a.action), str(a.mission), ...(str(a.action) === "start" ? [str(a.brief)] : []), ...opt("--model", a.model), ...opt("--effort", a.effort), ...opt("--mode", a.mode), ...ORDINALS.flatMap((o) => opt(`--${o}`, a[o])), ...opt("--id", a.id), ...opt("--why", a.why)];
+        if (str(a.action) === "adopt" || str(a.action) === "close") return ["doer", str(a.action), str(a.mission), str(a.why), ...(str(a.action) === "adopt" ? ORDINALS.flatMap((o) => opt(`--${o}`, a[o])) : []), ...(a.reviewer === true ? ["--reviewer"] : []), ...opt("--id", a.id)];
+        return ["doer", str(a.action), str(a.mission), ...(str(a.action) === "start" ? [str(a.brief)] : []), ...opt("--model", a.model), ...opt("--effort", a.effort), ...opt("--mode", a.mode), ...ORDINALS.flatMap((o) => opt(`--${o}`, a[o])), ...(a.reviewer === true ? ["--reviewer"] : []), ...opt("--id", a.id), ...opt("--why", a.why)];
+      case "verdict": return ["verdict", str(a.mission), str(a.leg), str(a.verdict), str(a.sha), str(a.why)];
       case "send": return ["send", str(a.mission), str(a.text), ...(a.ask === true ? ["--ask"] : []), ...(a.fyi === true ? ["--fyi"] : []), ...(a.now === true ? ["--now"] : [])];
       case "term": return ["term", ...opt("--name", a.name), "--wait", str(a.wait) || "9", "--", ...list(a.command)];
       case "terms": return ["terms", ...(str(a.read) !== "" ? ["--read", str(a.read)] : str(a.keys) !== "" ? ["--keys", str(a.keys), str(a.text), ...(a.enter === true ? ["--enter"] : [])] : [])];

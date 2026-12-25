@@ -270,7 +270,7 @@ export async function hostSetup(term: TermRun, o: { dryRun?: boolean; remove?: b
 
 /** Shared by the broker launcher and the socket launcher. */
 export const SHIM_PARSE = String.raw`const READS = ["road", "ledger", "rules"];
-const WRITES = ["leg", "open", "log", "close", "note", "send", "term", "terms"];
+const WRITES = ["leg", "open", "log", "close", "note", "verdict", "send", "term", "terms"];
 /** What a doer writes (server/lead-mcp.ts DOER_TOOLS, with the reads): its mission's ledger, not a send or a terminal. */
 const DOER_WRITES = ["leg", "open", "log", "close", "note"];
 class Stop extends Error { constructor(msg, code) { super(msg); this.code = code; } }
@@ -327,6 +327,7 @@ function parse(argv) {
     }
     case "log": case "close": n(3, 3, "<project>/<slug> <stream> \"<text>\""); return { mission: p[0], stream: p[1], text: p[2] };
     case "note": n(3, 3, "<project>/<slug> <leg> \"<kind>: <fact>\""); return { mission: p[0], leg: p[1], text: p[2] };
+    case "verdict": n(5, 5, "<project>/<slug> <leg> pass|return <sha> \"<why>\""); return { mission: p[0], leg: p[1], verdict: p[2], sha: p[3], why: p[4] };
     case "rules": n(1, 1, "<project>/<slug>"); return { mission: p[0] };
     // a terminal on this host for the human (home opens it in the lead's workspace here, through Paseo's link)
     case "term": {
@@ -379,13 +380,13 @@ const agentIdOf = () => process.env.MISSION_LEAD_ID || process.env.PASEO_AGENT_I
 
 /** An agent with an id and no token file of its own: it goes as its lead only when Paseo's record of it runs, names a
  *  mission (labels project and mission) and a parent (paseo.parent-agent-id) whose token file is of that same mission.
- *  A doer (role=doer) then writes as itself; any other child reads. Else it goes as nobody: never by its folder. */
+ *  A doer or the reviewer (role=doer, role=reviewer) then writes as itself; any other child reads. Else it goes as nobody: never by its folder. */
 function childOf(id, read, soft) {
   const r = recordOf(id), l = labelsOf(r), mine = missionOf(r);
   const parent = typeof l["paseo.parent-agent-id"] === "string" ? l["paseo.parent-agent-id"] : "";
   const runs = r !== null && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing");
   const p = mine !== "" && runs && /^[A-Za-z0-9-]{1,80}$/.test(parent) && parent !== id ? read(parent + ".json") : null;
-  if (p && p.mission === mine) return l.role === "doer" ? { lead: p, byId: false, doer: id } : { lead: p, byId: false };
+  if (p && p.mission === mine) return l.role === "doer" || l.role === "reviewer" ? { lead: p, byId: false, doer: id } : { lead: p, byId: false };
   return soft ? null : stop("agent " + id.slice(0, 8) + " has no lead token on this host: a lead goes by its own token file, a doer by its lead's (Paseo labels role=doer, project and mission of that lead, paseo.parent-agent-id, running)", 1);
 }
 
@@ -485,7 +486,8 @@ async function main(argv) {
   const { lead, byId, sender, doer } = callerOf(cmd);
   if (WRITES.includes(cmd) && process.env.MISSION_IN_CHECK === "1") stop("a check only reads: " + cmd + " writes the ledger", 1);
   // a doer works its lead's road: the ledger, yes; send, term and terms are the lead's
-  if (doer && !READS.concat(DOER_WRITES).includes(cmd)) stop("a doer does not " + cmd + ": its lead does. A doer runs " + READS.concat(DOER_WRITES).join(", "), 1);
+  // verdict is the reviewer's, which goes as a doer does: home knows it by its place
+  if (doer && cmd !== "verdict" && !READS.concat(DOER_WRITES).includes(cmd)) stop("a doer does not " + cmd + ": its lead does. A doer runs " + READS.concat(DOER_WRITES).join(", "), 1);
   if (WRITES.includes(cmd) && !byId && !sender && !doer) stop(cmd + " writes the ledger: only the lead does (its MISSION_LEAD_ID or PASEO_AGENT_ID). From this shell: " + READS.join(", ") + ", or run it at home", 1);
   const body = JSON.stringify({ jsonrpc: "2.0", id: "shim-" + process.pid + "-" + Date.now(), method: "tools/call", params: { name: cmd, arguments: args } });
   if (typeof fetch !== "function") stop("this host's node has no fetch: the mission command needs node 18 or later, or bun", 127);
@@ -569,9 +571,9 @@ function workerHere(mission) {
       if (n.startsWith(".") || !n.endsWith(".json")) continue;
       try {
         const text = readFileSync(join(root, d, n), "utf8");
-        if (!text.includes('"worker"') && !text.includes('"doer"')) continue;
+        if (!text.includes('"worker"') && !text.includes('"doer"') && !text.includes('"reviewer"')) continue;
         const r = JSON.parse(text), l = (r && r.labels) || {};
-        if ((l.role === "doer" || l.role === "worker") && l.project === p && l.mission === s && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing")) return true;
+        if ((l.role === "doer" || l.role === "reviewer" || l.role === "worker") && l.project === p && l.mission === s && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing")) return true;
       } catch { /* a record that does not read is no worker */ }
     }
   }

@@ -102,6 +102,7 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     creation: async (key, workspace) => { const p = workspace ? await spaceAt(workspace) : home; return p.creation ? p.creation(key, workspace) : null; },
     ...(home.startsOnce ? { startsOnce: () => home.startsOnce!() } : {}),
     send: async (id, text, how) => (await agentAt(id)).send(id, text, how),
+    messageSeen: async (id, messageId, since) => (await (await agentAt(id)).messageSeen?.(id, messageId, since)) ?? false,
     updateAgent: async (id, change) => (await agentAt(id)).updateAgent(id, change),
     setAgentMetadata: async (id, metadata) => (await agentAt(id)).setAgentMetadata(id, metadata),
     archiveAgent: async (id) => (await agentAt(id)).archiveAgent(id),

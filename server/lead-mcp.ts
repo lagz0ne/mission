@@ -595,8 +595,9 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
     }
     const no = await scope.run(mcpTool.refusal, { input: { lead, m: x } });
     if (no.kind !== "ok") return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: no.text }], isError: true } };
-    // a doer of this lead (its shim says so, server/lead-shim.ts childOf): the ledger of the token's mission, no more
-    if (doer !== "" && x.method === "tools/call" && !DOER_TOOLS.includes(String(x.params?.name))) return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: `mission: a doer does not ${String(x.params?.name)}: its lead does. A doer of ${lead.mission} runs ${DOER_TOOLS.join(", ")}` }], isError: true } };
+    // a doer of this lead (its shim says so, server/lead-shim.ts childOf): the ledger of the token's mission, no more; or its
+    // reviewer, which the places at home tell from a doer (src/mission/who.ts)
+    if (doer !== "" && x.method === "tools/call" && x.params?.name !== "verdict" && !DOER_TOOLS.includes(String(x.params?.name))) return { jsonrpc: "2.0", id: x.id, result: { content: [{ type: "text", text: `mission: a doer does not ${String(x.params?.name)}: its lead does. A doer of ${lead.mission} runs ${DOER_TOOLS.join(", ")}` }], isError: true } };
     // a sender sees only send; its send runs as asSender says
     if (lead.kind === "sender" && x.method === "tools/list") return { jsonrpc: "2.0", id: x.id, result: { tools: toolList.filter((y) => y.name === "send") } };
     const run = lead.kind === "sender" ? asSender(lead, x) : { m: x, env: { PASEO_AGENT_ID: lead.agentId, MISSION_FAR_MISSION: lead.mission, MISSION_FAR_HOST: lead.serverId, MISSION_FAR_DOER: doer,
