@@ -68,7 +68,10 @@ or later and npm.
    on its usage limit (until the reset), and **since 12-25 also when a turn failed because its login was refused** (the plan
    ended, the organization is not allowed, a 401 or 403 of the login). Such an agent did nothing before; now it moves when
    another account has room. If none has, it waits, the controller's log says so once, and it is told to go on once when a turn
-   or a heartbeat is answered on that account again. No reset time and no usage reading ends a refused login.
+   or a heartbeat is answered on that account again. No reset time and no usage reading ends a refused login. While it is
+   refused, a small background chat asks the account each hour (each few minutes in the first quarter of an hour), so an
+   agent may wait up to about an hour after a new sign-in; one message of yours to any agent on that account ends the wait
+   sooner. An agent that is refused again is told to go on once an hour at most.
 3. **Check.** The doctor and the status must run (there is no mission yet). The doctor checks the dependencies first:
    each one missing (a tool, the config file, a project folder, the daemon) is one `MISSING` line with its fix, and it
    exits 2.
