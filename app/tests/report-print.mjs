@@ -37,8 +37,16 @@ const ledgerText = (lines) =>
     .map(({ min, ...line }) => JSON.stringify({ t: ago(min), by: "lead", ...line }) + "\n")
     .join("");
 
+/** Puts a file in the temp home, written `min` minutes ago. */
+const put = (home, path, text, min = 0) => {
+  const at = now / 1000 - min * 60;
+  mkdirSync(dirname(join(home, path)), { recursive: true });
+  writeFileSync(join(home, path), text);
+  utimesSync(join(home, path), at, at);
+};
+
 /** Puts a made-up world into a temp home. */
-const settle = (home, { ledgers, names = {}, waits, agents = [] }) => {
+const settle = (home, { ledgers, names = {}, waits, agents = [], cards = {} }) => {
   const projects = [...new Set(Object.keys(ledgers).map((key) => key.split("/")[0]))];
   const files = {
     "config.json": JSON.stringify({
@@ -53,10 +61,10 @@ const settle = (home, { ledgers, names = {}, waits, agents = [] }) => {
     ),
   };
   for (const project of projects) mkdirSync(join(home, "work", project), { recursive: true });
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(home, path)), { recursive: true });
-    writeFileSync(join(home, path), text);
-    utimesSync(join(home, path), now / 1000, now / 1000);
+  for (const [path, text] of Object.entries(files)) put(home, path, text);
+  for (const [path, min] of Object.entries(cards)) {
+    const [project, name] = path.split("/");
+    put(home, `ledgers/_reporter/${project}/decisions/${name}.md`, "# A card\n", min);
   }
 };
 

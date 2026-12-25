@@ -261,7 +261,7 @@ const titles = [
   /^PROVEN = /,
 ];
 
-const waitsLine = /^ {2}(?<at>\S+ \S+) · (?<since>-|\d+ (?:min|h)) · (?<card>.*?): (?<text>.*)$/;
+const waitsLine = /^ {2}(?<at>\S+ \S+) · (?<since>-|\d+ (?:min|h)) · (?<card>card \(.*?\)|.*?): (?<text>.*)$/;
 
 const waitsParts = z.object({
   at: z.string(),

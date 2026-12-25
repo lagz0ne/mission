@@ -106,9 +106,25 @@ test("the made-up missions print every form: a round, a branch, an ask's shapes,
     /^Answered by you/m,
     /^Sent, no ledger line/m,
     /^Checks that passed before/m,
+    /· card \(.*: .*\): Ship it\?/,
   ]) {
     expect(text).toMatch(form);
   }
+});
+
+test("what waits on the human: what the board says of its card is not in the question", async () => {
+  const every = reports.find((one) => one.name === "a board with every list");
+  const text = await printed(every?.world ?? { ledgers: {} }, "board", "acme");
+  const { read } = await drawn(text);
+
+  expect(read.board(text)?.parts[0]?.waits).toEqual([
+    {
+      at: "acme/a-mission-with-a-very-long-name ship",
+      since: "90 min",
+      card: "card (ledger lines after it: check with mission card)",
+      text: "Ship it? Pick: yes",
+    },
+  ]);
 });
 
 test("words with a line break in them, and lines of a form that is not known, still show", async () => {
