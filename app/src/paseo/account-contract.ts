@@ -292,8 +292,6 @@ export type LoginBook = {
   logins: Login[];
   /** The token logins that went from every server's answer, each with why; left out when there is none. */
   kept?: KeptLogin[];
-  /** Local gh login names only, on the read-only page. */
-  github?: string[];
   servers: { server: string; name: string; note: string }[];
   /** the servers (ids) this read still waits for: their rows are the ones they had before, or none yet */
   reading?: string[];

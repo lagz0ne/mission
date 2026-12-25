@@ -28,6 +28,7 @@ import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { MissionUses } from "./contract";
 import type { FarHost, FarLead } from "./far";
+import { githubNow, readGithub } from "./github";
 import { hostRead, leadOf } from "./lead-of";
 import { accountRows, Reading, ReadAccounts } from "./one-read";
 import { Row, RowEnd, RowText } from "./one-row";
@@ -186,6 +187,7 @@ const action =
 function ReadAgain() {
   const busy = useData(overviewReads);
   const logins = useRun(readLogins);
+  const github = useRun(readGithub);
   const projects = useRun(readProjects);
   return (
     <button
@@ -195,6 +197,7 @@ function ReadAgain() {
       disabled={busy}
       onClick={() => {
         logins.run({ input: { overview: true } });
+        github.run({ input: { fresh: true } });
         projects.run({ input: {} });
       }}
     >
@@ -251,9 +254,13 @@ function RowDialogs() {
 
 export function OneLive() {
   const book = useData(overviewBook);
+  // GitHub's rows as they were come at once too: later they would push the projects down
+  const waits = useData(githubNow, (logins) => logins === null);
   // the first look ever: this server has not answered yet, and there is no list from before
-  const first =
-    book.kind === "loading" || (book.kind === "read" && book.reading && !book.logins.length);
+  const first = useData(
+    overviewBook,
+    (one) => one.kind === "loading" || (one.kind === "read" && one.reading && !one.logins.length),
+  );
   const failed =
     book.kind === "read"
       ? book.servers.filter((one) => one.note).flatMap((one) => [one.server, one.name])
@@ -268,7 +275,7 @@ export function OneLive() {
       </div>
       <AddAccountDialog />
       <RowDialogs />
-      {first ? (
+      {first || waits ? (
         // the rest waits too: it would jump down when the first accounts come
         <p role="status">Loading accounts…</p>
       ) : (

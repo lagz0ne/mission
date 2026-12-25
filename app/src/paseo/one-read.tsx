@@ -11,6 +11,7 @@ import { actLogins, loginBook, loginsWait, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
 import { readEngines } from "./engines";
+import { githubNow, type GithubRow } from "./github";
 import { Row, RowButton, RowEnd, RowText, type RowLink } from "./one-row";
 import { Service } from "./one-service";
 import { readProfiles } from "./profiles";
@@ -156,6 +157,45 @@ export function Reading({
           </span>
         )}
         {problem && <span className="block text-signal-text">{problem}</span>}
+      </RowEnd>
+    </>
+  );
+}
+
+/** A GitHub login: whether it works, and since when that is known. It fades as an account's number does. */
+function GithubReading({ login }: { login: GithubRow }) {
+  const { ago, each } = useResource(ages);
+  const { name, end, where, at, note, silent } = login;
+
+  const timestamp = useRef<HTMLSpanElement>(null);
+  const bad = end === "Sign in again";
+  const key = [end, where, at, note].join();
+  return (
+    <>
+      <RowText
+        key={key}
+        name={<span className="block truncate">{name}</span>}
+        detail=""
+        detailRef={timestamp}
+      />
+      <RowEnd width="whitespace-nowrap sm:w-24">
+        <span
+          key={key}
+          className={"block " + (bad ? "text-signal-text" : "")}
+          ref={(word) => {
+            const node = timestamp.current;
+            if (!node || !word) return;
+
+            return each(() => {
+              const now = Date.now();
+              const age = Number.isFinite(at) ? ago(at, now) : "";
+              node.textContent = [where, age, note].filter(Boolean).join(" · ");
+              word.classList.toggle("opacity-60", !bad && (silent || now - at >= 60 * 60_000));
+            });
+          }}
+        >
+          {end}
+        </span>
       </RowEnd>
     </>
   );
@@ -501,6 +541,7 @@ function AddRow({ harness }: { harness: "claude" | "codex" }) {
 export function ReadAccounts({ book }: { book: LoginBook }) {
   const { cards, inOrder, nameOf } = useResource(accountRows);
   const held = useRef<string[]>([]).current;
+  const github = useData(githubNow);
   // a token login that went from every server's answer stays in Claude's card: it has no page, so it is no target
   const kept = (book.kept ?? []).map((one): Line => ({
     key: one.key,
@@ -536,18 +577,13 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
         .concat(harness === "claude" ? kept : []),
     };
   });
-  if (book.github?.length) {
+  if (github?.length) {
     services.push({
       vendor: "GitHub",
       // no page behind a GitHub account yet: its row is not a target
-      accounts: book.github.map((name): Line => ({
-        key: name,
-        content: (
-          <>
-            <RowText name={name} />
-            <RowEnd>Configured</RowEnd>
-          </>
-        ),
+      accounts: github.map((login): Line => ({
+        key: login.name,
+        content: <GithubReading login={login} />,
       })),
     });
   }

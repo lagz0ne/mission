@@ -4,7 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 
 import { addDraft } from "@/paseo/account-add";
 
-import { fakeBook, openAccounts, sizes, type Accounts } from "./accounts-place";
+import { fakeBook, fakeGithub, openAccounts, sizes, type Accounts } from "./accounts-place";
 
 import "@/style.css";
 
@@ -205,12 +205,12 @@ async function checkTitleLine(one: Accounts, width: number) {
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(width < 640 ? 44 : 36);
   }
 
-  const book = one.loginsNow.book;
-  one.loginsNow.book = { ...book, github: ["@orchard", "@pear"] };
+  const github = one.loginsNow.github;
+  one.loginsNow.github = [...github, fakeGithub("@pear")];
   await one.tap(read, "left");
   await expect.poll(() => one.main().textContent).toContain("@pear");
 
-  one.loginsNow.book = book;
+  one.loginsNow.github = github;
   await one.tap(read, "right");
   await expect.poll(() => one.main().textContent).not.toContain("@pear");
 
@@ -484,7 +484,7 @@ test("each service one can add to ends in Add an account, which opens the add fo
       expect(last.slice(0, 3)).toEqual([
         "Add an account for Claude",
         "Add an account for Codex",
-        "@orchardConfigured",
+        "@orchard4 min agoWorks",
       ]);
       if (import.meta.env.VITE_SHOT) {
         await page.screenshot({ path: `../../.shots/add-row-${width}.png` });

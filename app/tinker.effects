@@ -398,6 +398,7 @@ paseo.accounts.book.who subscription writes{}
 paseo.accounts.book.who token writes{}
 paseo.accounts.book.whole value writes{}
 paseo.accounts.follow value writes{}
+paseo.accounts.github value writes{}
 paseo.accounts.live.ask value writes{}
 paseo.accounts.live.book read writes{}
 paseo.accounts.live.file value writes{}
@@ -498,6 +499,19 @@ paseo.composer.files.read failed writes{}
 paseo.composer.unoffer value writes{paseo.composer.offer}
 paseo.far.entries value writes{}
 paseo.far.names value writes{}
+paseo.github.ask value writes{}
+paseo.github.check value writes{}
+paseo.github.due value writes{}
+paseo.github.far value writes{}
+paseo.github.file value writes{}
+paseo.github.home value writes{}
+paseo.github.keep value writes{}
+paseo.github.list value writes{}
+paseo.github.names value writes{}
+paseo.github.once value writes{}
+paseo.github.prune value writes{}
+paseo.github.word value writes{}
+paseo.github.write value writes{}
 paseo.host.rule value writes{}
 paseo.host.target socket writes{}
 paseo.host.target ssh writes{}

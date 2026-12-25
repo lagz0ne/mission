@@ -54,7 +54,6 @@ function overview(signedIn: boolean | null = null): LoginBook {
         place("home", "claude", { signedIn, chats: 1, signInLabel: "ann@example.com" }),
       ]),
     ],
-    github: [],
     servers,
     note: "",
   };
@@ -76,7 +75,6 @@ function management(work: Partial<LoginPlace> = {}): LoginBook {
       login("srv_a/claude", "Claude on A", [place("srv_a", "claude")]),
       login("srv_a/work", "Work", [place("srv_a", "work", { leads: 1, chats: 1, ...work })]),
     ],
-    github: [],
     servers,
     note: "",
   };

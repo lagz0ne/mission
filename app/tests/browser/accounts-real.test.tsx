@@ -78,7 +78,6 @@ function books(): { book: LoginBook; managed: LoginBook } {
         },
       ),
     ],
-    github: [],
     servers,
     note: "",
   };
@@ -104,7 +103,6 @@ function books(): { book: LoginBook; managed: LoginBook } {
         harnesses.map((id) => login(server + "/" + id, id, "", place(server, id))),
       ),
     ],
-    github: [],
     servers,
     note: "",
   };
@@ -195,7 +193,6 @@ test("two rows that open one login: each page shows its own row, and only its ow
       login("sub:1a2b3c4d5e6f", "claude", "a@example.com", a, { room: room(49) }),
       login("home/claude-work", "claude", "b@example.com", b, { room: room(70) }),
     ],
-    github: [],
     servers,
     note: "",
   };
@@ -244,7 +241,6 @@ test("one row with a refused place of another login: that login's page and More 
     kind: "read",
     home: "home",
     logins: [row],
-    github: [],
     servers,
     note: "",
   };

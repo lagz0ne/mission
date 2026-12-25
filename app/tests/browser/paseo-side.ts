@@ -32,6 +32,7 @@ import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
 import { paseoApi, type ProfileTokenSaved } from "@/paseo/contract";
+import type { GithubFrame, GithubLogin } from "@/paseo/github-contract";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
@@ -271,6 +272,12 @@ export const loginsNow: {
   overviewFails?: boolean;
   /** a read that comes in frames, as each linked server answers */
   follow?: (send: (frame: LoginsFrame) => void, management: boolean) => Promise<void>;
+  /** gh's logins, as the server tells them */
+  github: GithubLogin[];
+  /** they come in frames, as each machine answers */
+  githubFollow?: (send: (frame: GithubFrame) => void) => Promise<void>;
+  /** what each read of them asked for */
+  githubAsked: { fresh?: boolean | undefined }[];
   /** each read asked of the test server */
   reads: number;
   /** what each read that comes in frames asked for */
@@ -279,6 +286,8 @@ export const loginsNow: {
   wait: () => Promise<void>;
 } = {
   book: { kind: "read", home: "home", logins: [], servers: [], note: "" },
+  github: [],
+  githubAsked: [],
   reads: 0,
   asked: [],
   wait: async () => undefined,
@@ -310,6 +319,18 @@ const loginsCome = operation({
 
     const book = await loginsSaid.run({ input: management ? { management } : {} });
     channel.send({ book, done: true });
+  },
+});
+
+/** gh's logins as they come: a test's own frames, else all in one. */
+const githubCome = operation({
+  label: "test.side.github",
+  input: paseoApi["accounts.github"].input,
+  depends: { channel },
+  run: async ({ channel }, { input }) => {
+    loginsNow.githubAsked.push(input);
+    if (loginsNow.githubFollow) return loginsNow.githubFollow((frame) => channel.send(frame));
+    channel.send({ logins: loginsNow.github });
   },
 });
 
@@ -484,6 +505,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "engines.set": enginesWrote,
           "accounts.book": loginsSaid,
           "accounts.follow": loginsCome,
+          "accounts.github": githubCome,
           "accounts.probe": probeSaid,
           "accounts.add": addSaid,
           "accounts.work": accountWork,

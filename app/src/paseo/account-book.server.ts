@@ -26,7 +26,7 @@ import {
 import { accountInventory, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
 import type { AccountCheck } from "./contract";
-import { displayIdentity, githubLogins, localEmail } from "./one-identity.server";
+import { displayIdentity, localEmail } from "./one-identity.server";
 import { daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
 import { accountChecks } from "./profiles.server";
 
@@ -1303,7 +1303,6 @@ export const bookOf = operation({
     withSilent,
     accountChecks,
     withChecks,
-    githubLogins,
     rowsIn,
     signedIn,
     env: daemonEnv,
@@ -1314,10 +1313,9 @@ export const bookOf = operation({
   ): Promise<LoginBook> => {
     const { management, home, servers } = from;
     const measured = d.env.APP_ONE_PLACE === "1" && !management;
-    const [probed, checks, github] = await Promise.all([
+    const [probed, checks] = await Promise.all([
       d.probesRead.run({ input: d.probesFile.run() }),
       d.accountChecks.run().catch(() => ({})),
-      measured ? d.githubLogins.run() : undefined,
     ]);
 
     const at = clock.currentTimeMillis();
@@ -1345,7 +1343,6 @@ export const bookOf = operation({
       home,
       logins: d.signedIn.run({ input: { logins, measured } }),
       ...(gone.length ? { kept: [...gone] } : {}),
-      ...(github ? { github } : {}),
       servers: servers.map(({ server, name, note }) => ({ server, name, note })),
       ...(reading.length ? { reading } : {}),
       note: from.note,

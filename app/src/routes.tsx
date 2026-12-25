@@ -543,12 +543,14 @@ const accountIndex = createRoute({
   path: "/",
   loader: async ({ context }) => {
     if (!onePlace) return;
-    const [{ readLogins }, { readProjects }] = await Promise.all([
+    const [{ readLogins }, { readGithub }, { readProjects }] = await Promise.all([
       import("@/paseo/account-logins"),
+      import("@/paseo/github"),
       import("@/board/project-list"),
     ]);
     // not awaited: the page shows the list it has, and each server's rows as they come
     void context.scope.run(readProjects, { input: {} }).catch(() => undefined);
+    void context.scope.run(readGithub, { input: {} }).catch(() => undefined);
     void context.scope
       .run(readLogins, { input: { overview: true, automatic: true } })
       .catch(() => undefined);

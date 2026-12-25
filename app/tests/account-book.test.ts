@@ -1198,11 +1198,6 @@ function sample(root: string, state: string): Record<string, Server> {
   );
   writeFileSync(root + "/.claude.json", JSON.stringify({ oauthAccount: { emailAddress: email } }));
 
-  mkdirSync(root + "/.config/gh", { recursive: true });
-  writeFileSync(
-    root + "/.config/gh/hosts.yml",
-    "github.com:\n  user: ann\n  users:\n    ANN:\n      oauth_token: never-show\n",
-  );
   const code = {
     ...observed,
     sourceId: "codex",
@@ -1268,13 +1263,10 @@ for (const state of ["normal", "old", "unknown", "shared", "failed"]) {
         "ann@example.com",
         "Studio",
       ]);
-      expect(read.github).toEqual(["@ann"]);
-      expect(JSON.stringify(read)).not.toMatch(
-        /tok-test|never-show|fake\.|Empty|personal|id_token/,
-      );
+      expect(JSON.stringify(read)).not.toMatch(/tok-test|fake\.|Empty|personal|id_token/);
       // the logins seen are kept as with the switch off, and hold no email, label or secret
       expect(readFileSync(made.root + "/account-logins.json", "utf8")).not.toMatch(
-        /@example|ann|tok-test|never-show|personal|Label-test|Studio/i,
+        /@example|ann|tok-test|personal|Label-test|Studio/i,
       );
 
       expect(read.logins).toMatchObject([
@@ -1370,7 +1362,7 @@ test("mission uses only its labelled agents, a project groups missions across ho
     ).toBe(true);
     // the logins seen are kept as with the switch off, and hold no email, label or secret
     expect(readFileSync(made.root + "/account-logins.json", "utf8")).not.toMatch(
-      /@example|ann|tok-test|never-show|personal|Label-test|Studio/i,
+      /@example|ann|tok-test|personal|Label-test|Studio/i,
     );
   } finally {
     await made.close();
@@ -1421,7 +1413,7 @@ test("a profile label alone is neither a login nor an assignment, but remains av
     expect(uses.missions[0]?.agents[0]?.room).toBeNull();
     // the logins seen are kept as with the switch off, and hold no email, label or secret
     expect(readFileSync(made.root + "/account-logins.json", "utf8")).not.toMatch(
-      /@example|ann|tok-test|never-show|personal|Label-test|Studio/i,
+      /@example|ann|tok-test|personal|Label-test|Studio/i,
     );
   } finally {
     await made.close();

@@ -32,6 +32,7 @@ import {
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farDoers, farLeads, farReach } from "./far";
 import { fileSend } from "./file-contract";
+import { githubAsk, type GithubFrame } from "./github-contract";
 
 export type MissionUses = {
   project: string;
@@ -441,6 +442,12 @@ export const paseoApi = rpc({
   "accounts.follow": {
     input: z.object({ management: z.optional(z.boolean()), fresh: z.optional(z.boolean()) }),
     output: z.custom<LoginsFrame>(),
+    mode: "stream" as const,
+  },
+  /** the GitHub logins as they come: at once as they were, then after each machine's check */
+  "accounts.github": {
+    input: githubAsk,
+    output: z.custom<GithubFrame>(),
     mode: "stream" as const,
   },
   "accounts.probe": { input: probeAsk, output: z.custom<ProbeAnswer>() },

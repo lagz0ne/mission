@@ -68,7 +68,7 @@ export const displayIdentity = operation({
 });
 
 // gh may keep several users with their credentials in the system keyring. A name proves
-// only that the login is configured here. Never invoke gh or ask the network for status.
+// only that the login is configured here; github.server.ts asks whether it works.
 const hosts = z.object({
   "github.com": z.object({
     user: z.optional(z.string()),

@@ -34,6 +34,7 @@ import { attachment, attachmentPicture } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
+import { githubFollow } from "@/paseo/github.server";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { missionUses } from "@/paseo/mission-uses.server";
 import { pairAccount } from "@/paseo/pairing.server";
@@ -264,6 +265,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "engines.set": enginesSet,
           "accounts.book": accountBook,
           "accounts.follow": accountFollow,
+          "accounts.github": githubFollow,
           "accounts.probe": accountProbe,
           "accounts.add": accountAdd,
           "accounts.work": accountWork,
