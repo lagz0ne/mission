@@ -5,13 +5,13 @@
 // Like the sender (MISSION_SHIP), this is the seam's own work: no ledger, no Paseo client. Its operations run in a scope
 // of their own (cmds/mission.ts), made before the app's: it needs no app.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 
 import { capsule, type Operation, operation, resource } from "@tinkered/core";
 
 import pkg from "../package.json" with { type: "json" };
+import { accountsOf, alike, carried, hash, isObj, prints, unsureSays } from "../shared/carry-accounts.ts";
 
 /** The server is pinned to the client's version: server, client and protocol are released at one version, and the
  *  paseo CLI pins them so (npm view @getpaseo/cli dependencies). */
@@ -91,6 +91,9 @@ type Obj = Record<string, unknown>;
 export const OWN: readonly (readonly string[])[] = [["version"], ["daemon", "listen"], ["daemon", "hostnames"], ["daemon", "allowedHosts"], ["daemon", "trustedProxies"], ["daemon", "auth"], ["features", "webUi"], ["agents", "skills"], ["log"], ["worktrees"]];
 /** The file that says the config of this home was carried: when the live config goes, the home gets its own again. */
 const CARRIED = ".carried-config";
+/** What the live accounts (agents.providers) were at the last carry: each name, and a hash of each part. It tells an account that
+ *  was added here from one that was carried and is gone there since, and one that was retired here from a new one there. */
+const ACCOUNTS = ".carried-accounts";
 /** The hash of the config the running daemon started with: a start while it runs says when the file is not that. */
 const STARTED = ".config-started";
 /** The marks of a caller's session (a Paseo agent, a Claude Code session) and Mission's own settings, by name: anything
@@ -114,7 +117,7 @@ class Refused extends Error {}
 const words = resource({
   label: "daemon.words",
   factory: () => ({
-    isObj: (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v),
+    isObj,
     // Reject typos even when the caller has no such login. The input might itself be a secret.
     dropNames: (value: unknown): string[] => {
       if (value === undefined) return [];
@@ -127,7 +130,7 @@ const words = resource({
     code: (e: unknown): string | undefined => (e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : undefined),
     msg: (e: unknown): string => (e instanceof Error ? e.message : String(e)),
     listen: (home: string): string => `unix://${join(home, "paseo.sock")}`,
-    hash: (s: string): string => createHash("sha256").update(s).digest("hex"),
+    hash,
     root: (server: string): string => join(server, "node_modules", "@getpaseo", "server"),
     hint: (server: string): string => `npm install --prefix ${server} @getpaseo/server@${PIN}`,
     /** Paseo's errors name its own command: give the user ours. */
@@ -176,9 +179,9 @@ const files = resource({
       writeFileSync(tmp, text, { mode: 0o600 });
       try { linkSync(tmp, join(home, f)); } catch (e) { if (words.code(e) !== "EEXIST") throw e; } finally { unlinkSync(tmp); }
     },
-    // the config, whole, over the one that is there: "", or why it could not
-    replace: (home: string, text: string): string => {
-      const cf = join(home, "config.json"), tmp = join(home, `.config.json.${process.pid}.tmp`);
+    // a file (the config), whole, over the one that is there: "", or why it could not
+    replace: (home: string, text: string, f = "config.json"): string => {
+      const cf = join(home, f), tmp = join(home, `.${f}.${process.pid}.tmp`);
       try { writeFileSync(tmp, text, { mode: 0o600 }); renameSync(tmp, cf); return ""; }
       catch (e) { rmSync(tmp, { force: true }); return `cannot write ${cf}: ${words.code(e) ?? words.msg(e)}`; }
     },
@@ -191,7 +194,7 @@ const files = resource({
 const homeConfig = operation({
   label: "daemon.homeConfig",
   depends: { words },
-  run: (d, { input: { home, relay = false } }: Operation.Ctx<{ home: string; relay?: boolean }>): object => ({
+  run: (d, { input: { home, relay = false } }: Operation.Ctx<{ home: string; relay?: boolean }>): Obj => ({
     version: 1,
     daemon: { listen: d.words.listen(home), relay: { enabled: relay } },
     features: { webUi: { enabled: false }, voiceMode: { enabled: false }, dictation: { enabled: false } },
@@ -252,11 +255,14 @@ const nodeOk = operation({
 });
 
 /** What start writes in the home before the runner starts the daemon: the mark, and the config (carried from the live
- *  daemon, the home's own again, or the user's, checked). It refuses with Refused. */
+ *  daemon, the home's own again, or the user's, checked). It refuses with Refused. up: the daemon runs: the config is its
+ *  own to write (Paseo merges each change of a setting into the file), and it reads what start writes only when it starts, or at a
+ *  reload that nobody asked for. So nothing is written, and the next start with the daemon down carries. waits: a carry would change
+ *  the config now. says: a line for the human. */
 const prepare = operation({
   label: "daemon.prepare",
   depends: { words, files, runner, homeConfig, carriedConfig },
-  run: async (d, { input }: Operation.Ctx<{ home: string; server: string; node: string; from: string; have: string; env: Record<string, string>; linked: boolean }>): Promise<void> => {
+  run: async (d, { input }: Operation.Ctx<{ home: string; server: string; node: string; from: string; have: string; env: Record<string, string>; linked: boolean; up: boolean }>): Promise<{ waits: boolean; says: string }> => {
     const { home, server, node, have, env } = input, { isObj, code, msg } = d.words, run = d.runner;
     if (have !== PIN) throw new Refused(`the Paseo server in ${server} is ${have || "of no version"}, the command line wants ${PIN}: ${d.words.hint(server)}`);
     // the live config, read before anything is written: one that is there but cannot be read stops the start. Its
@@ -288,14 +294,26 @@ const prepare = operation({
         hostsText = `${JSON.stringify(rows, null, 2)}\n`;
       }
     }
+    const cf = join(home, "config.json"), settings = join(home, "plugin-settings");
+    let before: string | null = null, mine: Obj = {}, last: Obj | null = null, says = "", known = false;
+    try { before = readFileSync(cf, "utf8"); } catch { /* none yet */ }
+    try { const v: unknown = before === null ? {} : JSON.parse(before); if (isObj(v)) { mine = v; known = before !== null; } } catch { /* the home's own parts read as none */ }
+    // one that does not read, or was carried from another home, says nothing of these accounts; and in a home whose config is
+    // lost no account was retired
+    if (known) try { const v = JSON.parse(readFileSync(join(home, ACCOUNTS), "utf8")); if (isObj(v) && v.version === 1 && v.from === from && isObj(v.accounts)) last = v.accounts; } catch { /* as none */ }
+    let text = "";
+    if (live !== null) {
+      const next = d.carriedConfig.run({ input: { home, live, mine } }), here = accountsOf(mine), there = accountsOf(live), a = carried({ live: there, mine: here, last });
+      if (Object.keys(here).length + Object.keys(there).length > 0) next.agents = { ...(isObj(next.agents) ? next.agents : {}), providers: a.all };
+      text = `${JSON.stringify(next, null, 2)}\n`;
+      if (existsSync(join(home, CARRIED))) says = unsureSays(from, a);
+    }
+    if (input.up) return { waits: live !== null ? !alike(JSON.parse(text), mine) : !input.linked && existsSync(join(home, CARRIED)), says: "" };
     mkdirSync(home, { recursive: true, mode: 0o700 });
     chmodSync(home, 0o700);
     d.files.put(home, MARK, "This folder is the Paseo home of mission daemon.\n");
     // what a start killed half-way left (a check folder holds logins)
     for (const n of readdirSync(home)) if (/^\.(config-check|plugin-settings|plugin-settings-old)\.\d+$/.test(n)) rmSync(join(home, n), { recursive: true, force: true });
-    const cf = join(home, "config.json"), settings = join(home, "plugin-settings");
-    let before: string | null = null;
-    try { before = readFileSync(cf, "utf8"); } catch { /* none yet */ }
     // a config that is there is the user's: keep it, but only with the socket of this home (else TCP)
     const ownSocket = (): void => {
       let listen: unknown;
@@ -307,11 +325,8 @@ const prepare = operation({
       // also in a home whose config was carried before. A new one has the relay on: the link needs it
       d.files.put(home, "config.json", `${JSON.stringify(d.homeConfig.run({ input: { home, relay: true } }), null, 2)}\n`);
       ownSocket();
-      rmSync(join(home, CARRIED), { force: true });
+      for (const f of [CARRIED, ACCOUNTS]) rmSync(join(home, f), { force: true });
     } else if (live !== null) {
-      let mine: Obj = {};
-      try { const v: unknown = before === null ? {} : JSON.parse(before); if (isObj(v)) mine = v; } catch { /* the home's own parts read as none */ }
-      const text = `${JSON.stringify(d.carriedConfig.run({ input: { home, live, mine } }), null, 2)}\n`;
       if (text !== before) {
         // the pinned server reads it first, in a folder of its own: a config it would refuse (a live Paseo of another
         // version) is never written, and the one there stays
@@ -335,6 +350,9 @@ const prepare = operation({
         if (no !== "") throw new Refused(no);
       }
       d.files.put(home, CARRIED, `${from}\n`);
+      // after the config: a start that is cut between the two takes this home's word at the next one
+      const no = d.files.replace(home, `${JSON.stringify({ version: 1, from, accounts: prints(accountsOf(live)) })}\n`, ACCOUNTS);
+      if (no !== "") throw new Refused(no);
       // the plugins' settings go with the plugins: the live ones, as files (a link would point into the live home)
       const ps = join(from, "plugin-settings");
       // copied beside, then swapped in: a running daemon sees the old folder or the new one
@@ -347,15 +365,19 @@ const prepare = operation({
       } catch (e) {
         rmSync(next, { recursive: true, force: true }); throw new Refused(`cannot copy the plugins' settings from ${ps}: ${code(e) ?? msg(e)}`); }
     } else if (existsSync(join(home, CARRIED))) {
-      // the live config is gone: the home's own config again, with no login or setting of the live one in it
-      const no = d.files.replace(home, `${JSON.stringify(d.homeConfig.run({ input: { home } }), null, 2)}\n`);
+      // the live config is gone: the home's own config again, with no login or setting of the live one in it. The accounts
+      // that were added here stay, when it is known which these are
+      const { all } = carried({ live: {}, mine: last === null ? {} : accountsOf(mine), last });
+      const bare = d.homeConfig.run({ input: { home } }), agents = isObj(bare.agents) ? bare.agents : {};
+      const no = d.files.replace(home, `${JSON.stringify(Object.keys(all).length === 0 ? bare : { ...bare, agents: { ...agents, providers: all } }, null, 2)}\n`);
       if (no !== "") throw new Refused(no);
       rmSync(settings, { recursive: true, force: true });
-      rmSync(join(home, CARRIED), { force: true });
+      for (const f of [CARRIED, ACCOUNTS]) rmSync(join(home, f), { force: true });
     } else {
       d.files.put(home, "config.json", `${JSON.stringify(d.homeConfig.run({ input: { home } }), null, 2)}\n`);
       ownSocket();
     }
+    return { waits: false, says };
   },
 });
 
@@ -395,11 +417,14 @@ const cmd = operation({
       const v = await run(where.node, ["--version"], server, env);
       if (v.code !== 0) throw new Refused(`no Node at "${where.node}" (Paseo needs Node >= ${NODE_MIN.join(".")}; set daemonNode in the config)`);
       if (!d.nodeOk.run({ input: v.stdout })) throw new Refused(`Node ${v.stdout.trim()} is too old: Paseo needs >= ${NODE_MIN.join(".")}`);
-      if (op === "start") await d.prepare.run({ input: { home, server, node: where.node, from: where.from ?? "", have, env, linked: where.linked === true } });
       const entry = join(root, "dist", "scripts", "supervisor-entrypoint.js");
       const argsOf = (o: string) => ["--input-type=module", "-e", RUNNER, o, home, entry, String(o === "stop" ? STOP_MS : READY_MS), force ? "force" : ""];
       const answer = (r: Ran): Record<string, unknown> => { try { const v: unknown = JSON.parse(r.stdout.trim().split("\n").pop() ?? ""); return d.words.isObj(v) ? v : {}; } catch { return {}; } };
       const failed = (r: Ran, a: Record<string, unknown>) => new Refused(typeof a.error === "string" ? d.words.ours(a.error) : `the runner ended with ${r.code}: ${r.stderr.trim().split("\n").slice(-3).join(" ")}`);
+      // a pid file is there: the daemon runs, or one ended without a word; Paseo's own check says which
+      const up = op === "start" && existsSync(join(home, "paseo.pid")) && answer(await run(where.node, argsOf("status"), server, env)).running === true;
+      const carry = op === "start" ? await d.prepare.run({ input: { home, server, node: where.node, from: where.from ?? "", have, env, linked: where.linked === true, up } }) : { waits: false, says: "" };
+      if (carry.says !== "") io.out(`daemon: ${carry.says}\n`);
       // the daemon in a systemd scope of its own, in the slice <daemonUnit>.slice: started from a shell inside another unit
       // (a lead of the live daemon runs inside paseo.service), it would be that unit's, and a stop or restart of that unit
       // would end it and every agent on it (the human, 12-15). Every start goes through systemd-run with a new scope name,
@@ -437,7 +462,7 @@ const cmd = operation({
           let then = "";
           try { then = readFileSync(join(home, STARTED), "utf8").trim(); } catch { /* started before this was kept */ }
           // on a linked host the running daemon writes it itself, for its home machine, and uses it at once
-          if (then !== "" && then !== now && !where.linked) io.out("daemon: its config changed since it started: mission daemon stop, then start, to use it\n");
+          if (carry.waits || (then !== "" && then !== now && !where.linked)) io.out("daemon: its config changed since it started: mission daemon stop, then start, to use it\n");
         }
       }
       else if (op === "stop") io.out(a.action === "stopped" ? `daemon: stopped · pid ${a.pid}${a.forced ? " (killed)" : ""}\n` : "daemon: not running\n");

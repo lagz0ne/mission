@@ -97,7 +97,7 @@ try {
 } finally {
   daemon("stop");
   // the carried config holds the live one's logins: not left in a cache folder
-  for (const f of readdirSync(ownHome)) if (/^(config\.json|\.carried-config|\.config-started|plugin-settings|\.config-check\.\d+|\.plugin-settings(-old)?\.\d+)$/.test(f)) rmSync(join(ownHome, f), { recursive: true, force: true });
+  for (const f of readdirSync(ownHome)) if (/^(config\.json|\.carried-config|\.carried-accounts|\.config-started|plugin-settings|\.config-check\.\d+|\.plugin-settings(-old)?\.\d+)$/.test(f)) rmSync(join(ownHome, f), { recursive: true, force: true });
 }
 console.log(differ === 0 ? "ON PAR" : `NOT ON PAR: ${differ} differ`);
 process.exit(differ === 0 ? 0 : 1);
