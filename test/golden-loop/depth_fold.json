@@ -148,7 +148,7 @@
    "env": {
     "FAKE_EPOCH": "1796097960"
    },
-   "stdout": "gamma/depth-fold · road · 12-01 04:06 UTC\n███████░  7 of 8 legs done · 0 proven by a run\n\n  ✔  … 4 more done legs (mission road gamma/depth-fold --all)\n  ✔? p      the parent, done · 2 of 2\n  ✔? c      c\n  ✔? d      d\n  ○  e      e\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stdout": "gamma/depth-fold · road · 12-01 04:06 UTC\n███████░  7 of 8 legs done · 0 proven by a run\n\n  ✔? p      the parent, done · 2 of 2\n  ✔? c      c\n  ✔? d      d\n  ✔  … 4 more done legs (mission road gamma/depth-fold --all)\n  ○  … 1 more next leg (mission road gamma/depth-fold --all)\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
    "code": 0
   },
@@ -205,7 +205,7 @@
    "env": {
     "FAKE_EPOCH": "1796098020"
    },
-   "stdout": "gamma/depth-fold · road · 12-01 04:07 UTC\n████████░░  8 of 10 legs done · 0 proven by a run · waits on you: q\n\n  ✔  … 5 more done legs (mission road gamma/depth-fold --all)\n  ✔? c      c\n  ✔? d      d\n  ○  e      e\n  ?  q      ◀ waits on you · 1 of 1\n            pick?\n  ├─╮\n  │ ✔? kq   x\n  ├─╯\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stdout": "gamma/depth-fold · road · 12-01 04:07 UTC\n████████░░  8 of 10 legs done · 0 proven by a run · waits on you: q\n\n  ?  q      ◀ waits on you · 1 of 1\n            pick?\n  ✔? c      c\n  ✔? d      d\n  ✔? kq     x\n  ✔  … 5 more done legs (mission road gamma/depth-fold --all)\n  ○  … 1 more next leg (mission road gamma/depth-fold --all)\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
    "code": 0
   }

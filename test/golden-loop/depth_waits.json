@@ -68,7 +68,8 @@
   {
    "argv": [
     "road",
-    "gamma/depth-waits"
+    "gamma/depth-waits",
+    "--all"
    ],
    "stdout": "gamma/depth-waits · road · 12-01 04:00 UTC\n░░░░░  0 of 5 legs done · 0 proven by a run · now: api · waits on you: look\n\n  ▶  api    the api                                                ◀ now\n            blocks: ui (next)\n  ○  db     the schema\n            blocks: ui (next)\n  ?  look   ◀ waits on you\n            which look? pick: rails\n            shapes: docs (next)\n  ○  ui     the screens · ⊘ waits on api, db\n            blocks: docs (next)\n  ○  docs   the docs · ⊘ waits on ui\n  ◎  end    Done when, in the mission page\n",
    "stderr": "",
@@ -178,7 +179,8 @@
   {
    "argv": [
     "road",
-    "gamma/depth-waits"
+    "gamma/depth-waits",
+    "--all"
    ],
    "stdout": "gamma/depth-waits · road · 12-01 04:00 UTC\n██░░░  2 of 5 legs done · 0 proven by a run · now: ui, docs · waits on you: look\n\n  ✔? api    a1b2c3d\n  ✔? db     b2c3d4e\n  ?  look   ◀ waits on you\n            which look? pick: rails\n            shapes: docs (now)\n  ▶  ui     the screens                                            ◀ now\n            blocks: docs (now)\n  ▶  docs   the docs · ⊘ waits on ui                               ◀ now\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
@@ -201,7 +203,8 @@
   {
    "argv": [
     "road",
-    "gamma/depth-waits"
+    "gamma/depth-waits",
+    "--all"
    ],
    "stdout": "gamma/depth-waits · road · 12-01 04:00 UTC\n██░░░  2 of 5 legs done · 0 proven by a run · now: ui · waits on you: look\n\n  ✔? api    a1b2c3d\n  ✔? db     b2c3d4e\n  ?  look   ◀ waits on you\n            which look? pick: rails\n  ▶  ui     the screens                                            ◀ now\n  ○  docs   the docs\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
@@ -324,9 +327,19 @@
   {
    "argv": [
     "road",
-    "gamma/depth-waits"
+    "gamma/depth-waits",
+    "--all"
    ],
    "stdout": "gamma/depth-waits · road · 12-01 04:00 UTC\n██░░░░░░░  2 of 9 legs done · 0 proven by a run · now: ui, z · waits on you: look\n\n  ✔? api                  a1b2c3d\n  ✔? db                   b2c3d4e\n  ?  look                 ◀ waits on you\n                          which look? pick: rails\n  ▶  ui                   the screens                              ◀ now\n                          blocks: docs (next)\n  ○  docs                 the docs · ⊘ waits on ui\n                          blocks: z (now)\n  ○  x1                   back, waits on nothing\n  ○  a-leg-with-a-long-n… one\n                          blocks: z (now)\n  ○  another-long-leg-na… two\n                          blocks: z (now)\n  ▶  z                    a leg th… · ⊘ waits on a-leg-with-a-lon… ◀ now\n  ◎  end                  Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
+   "stderr": "",
+   "code": 0
+  },
+  {
+   "argv": [
+    "road",
+    "gamma/depth-waits"
+   ],
+   "stdout": "gamma/depth-waits · road · 12-01 04:00 UTC\n██░░░░░░░  2 of 9 legs done · 0 proven by a run · now: ui, z · waits on you: look\n\n  ?  look   ◀ waits on you\n            which look? pick: rails\n  ▶  ui     the screens                                            ◀ now\n            blocks: docs (next)\n  ▶  z      a leg that waits on th… · ⊘ waits on a-leg-with-a-lon… ◀ now\n  ✔? api    a1b2c3d\n  ✔? db     b2c3d4e\n  ○  … 4 more next legs (mission road gamma/depth-waits --all)\n  ◎  end    Done when, in the mission page\n  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word\n",
    "stderr": "",
    "code": 0
   },

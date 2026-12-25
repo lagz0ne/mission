@@ -152,7 +152,7 @@ export function doerSays(key: string, a: Act, lines: readonly Line[], me: string
   if (a.cmd === "leg" && a.state === "now") {
     if (mark(a.text)) return "";
     if (!g) return `${id} is not on the road of ${key}: a doer takes only a leg that is there. Put it in your report to the lead.`;
-    if (g.state !== "next") return `${id} is ${g.state}: a doer takes only a next leg. See the next legs: mission road ${key}`;
+    if (g.state !== "next") return `${id} is ${g.state}: a doer takes only a next leg. See the next legs: mission road ${key} --all`;
     // waits: one leg, or legs with commas (as src/mission writes them)
     const ws = (g.waits ?? "").split(",").map((x) => x.trim()).filter((x) => x !== ""), w = L.find((l) => ws.includes(l.leg) && l.state !== "done" && l.state !== "cut");
     if (w) return `${id} waits on ${w.leg} (${w.state}): not ready. Take another next leg, or tell the lead.`;

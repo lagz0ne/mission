@@ -3,7 +3,7 @@ import { evidence, shippingCount, transition } from "../../shared/review.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.ts";
-import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, rep, S, sl, sortBy } from "./jq.ts";
+import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, S, sl, sortBy } from "./jq.ts";
 import { notLanded, notLandedLine } from "./landed.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
 import { crewSays } from "../../shared/crew-see.ts";
@@ -12,6 +12,7 @@ import { appendLines } from "./append.ts";
 import { flock } from "./lock.ts";
 import { memoryText } from "./memory.ts";
 import { shownOf } from "../../shared/names.ts";
+import { countLine, shortRoad } from "../../shared/road-short.ts";
 import { keepPrint } from "./road-print.ts";
 import { gate } from "./who.ts";
 
@@ -246,8 +247,8 @@ const word = (g: Leg): boolean => /^ask([-.]|$)/.test(g.leg) || WORD.test(txt(g.
 
 /** What status and road say of a mission's agents: its doers beyond the first, and those that hold no place (shared/crew-see.ts). */
 export const crewOut = (c: Ctx, m: { p: string; s: string }): string[] => crewSays(launchStore, c.cfg.ledgerDir, m, c.now());
-/** The road as text: the legs from the start to Done when, and the open streams on each leg.
- *  Without all, only the 3 last done legs show (and done legs with open streams). */
+/** The road as text. all: the legs from the start to Done when, and the open streams on each leg. Else the short road (the human, 12-25):
+ *  the asks, what is now, the last 3 done, and a count for the rest (shared/road-short.ts). */
 export function roadLines(c: Ctx, m: Mission, all = false, lines = readLedger(lfile(c, m))): string[] {
   const every = legs(lines), R = every.filter((l) => l.state !== "cut");
   if (every.length === 0) return [`no road for ${m.p}/${m.s} yet. Write it, from the start to the end: mission leg ${m.p}/${m.s} <leg> done|now|next|ask "<what>"`];
@@ -257,43 +258,39 @@ export function roadLines(c: Ctx, m: Mission, all = false, lines = readLedger(lf
     return R.find((l) => namedFor(x.stream, l.leg))?.leg ?? R.find((l) => wordFor(x.stream, l.leg))?.leg ?? cur;
   };
   const done = (l: Leg): boolean => l.state === "done";
-  const d = R.filter(done).length, n = R.length, pv = R.filter((l) => done(l) && proven(st, l.leg)).length;
-  const hw = R.filter((l) => done(l) && !proven(st, l.leg) && word(l)).length;
-  const asks = R.filter((l) => l.state === "ask").map((l) => l.leg);
+  const pv = new Set(R.filter((l) => done(l) && proven(st, l.leg)).map((l) => l.leg)), hw = new Set(R.filter((l) => done(l) && !pv.has(l.leg) && word(l)).map((l) => l.leg));
+  const plain = every.map((l) => ({ ...l, text: txt(l.text), waits: (l.waits ?? "").split(",").filter((x) => x !== "") }));
+  const step = (x: StreamState): string => `· ${pad(x.stream, 12)} ${pad(cut(txt(x.last), 40), 41)} [${ptag(x)}]`;
+  // a long run (new-new): its ledger says "run: long"; its road ends in its rounds, not in Done when
+  const long = lines.some((l) => l.kind === "step" && l.stream === "-" && l.text === "run: long");
   const w = Math.min(20, Math.max(6, ...R.map((l) => clen(l.leg)))), ind = " ".repeat(6 + w);
-  const busy = O.map(home);
-  const old = sortBy(R.filter((l) => done(l) && !busy.includes(l.leg)), (l) => l.at).slice(0, -3).map((l) => l.leg);
-  const hide = all || old.length < 2 ? [] : old;
   const ps = `${m.p}/${m.s}`;
   // the name people see (names.json as runCli checked it, rename), with the key after it
   const shown = shownOf(c.names ?? {}, ps);
   // how long an ask has waited, from when the leg became ask (leg six, 12-08)
-  const asked = (g: Leg): string => { const a = askedAgo(g.since, c.now()); return a === "" ? "" : ` · asked ${a} ago`; };
+  const asked = (since: string): string => { const a = askedAgo(since, c.now()); return a === "" ? "" : ` · asked ${a} ago`; };
   const out: string[] = [
     `${shown === ps ? ps : `${shown} (${ps})`} · road · ${mdhm(c.now())} UTC`,
-    `${rep("█", d)}${rep("░", n - d)}  ${d} of ${n} legs done · ${pv} proven by a run` + (hw > 0 ? ` · ${hw} your word` : "")
-      + (cur !== "" ? ` · now: ${R.filter((l) => l.state === "now").map((l) => l.leg).join(", ")}` : "")
-      + (asks.length > 0 ? ` · waits on you: ${asks.join(", ")}` : ""),
+    countLine(plain, { long, proven: pv, word: hw }),
     ...crewOut(c, m),
     "",
   ];
-  if (hide.length > 0) out.push(`  ✔  … ${hide.length} more done legs (mission road ${ps} --all)`);
-  for (const g of R) {
-    if (hide.includes(g.leg)) continue;
-    const mark = done(g) ? (proven(st, g.leg) ? "✔ " : word(g) ? "✔☺" : "✔?") : S(MARK[g.state] ?? null);
+  const short = all ? null : shortRoad(plain, O.map((x) => ({ stream: x.stream, home: home(x), line: step(x) })), { key: ps, proven: pv, word: hw, asked }, { clen, cut, pad, wrap });
+  if (short !== null) out.push(...short.lines);
+  for (const g of short === null ? R : []) {
+    const mark = done(g) ? (pv.has(g.leg) ? "✔ " : hw.has(g.leg) ? "✔☺" : "✔?") : S(MARK[g.state] ?? null);
     out.push(`  ${mark} ${pad(cut(g.leg, w), w)} `
-      + (g.state === "ask" ? "◀ waits on you" + asked(g) : g.state === "now" ? pad(cut(txt(g.text), 60 - w), 61 - w) + "◀ now" : cut(txt(g.text), 76 - w)));
+      + (g.state === "ask" ? "◀ waits on you" + asked(g.since) : g.state === "now" ? pad(cut(txt(g.text), 60 - w), 61 - w) + "◀ now" : cut(txt(g.text), 76 - w)));
     if (g.state === "ask") {
       for (const l of wrap(txt(g.text), 78 - w)) out.push(ind + l);
       // the legs its answer moves (--waits; leg six, 12-08)
       const sh = R.filter((l) => l.waits === g.leg && !done(l));
       if (sh.length > 0) for (const l of wrap(`shapes: ${sh.map((x) => `${x.leg} (${x.state})`).join(", ")}`, 78 - w)) out.push(ind + l);
     }
-    for (const x of O) if (home(x) === g.leg) out.push(`${ind}· ${pad(x.stream, 12)} ${pad(cut(txt(x.last), 40), 41)} [${ptag(x)}]`);
+    for (const x of O) if (home(x) === g.leg) out.push(ind + step(x));
   }
-  // a long run (new-new): its ledger says "run: long"; its road ends in its rounds, not in Done when
-  const long = lines.some((l) => l.kind === "step" && l.stream === "-" && l.text === "run: long");
-  out.push(long ? `  ◎  ${pad("rounds", w)} Long run: round after round, in ${missionPage(m)}` : `  ◎  ${pad("end", w)} Done when, in ${missionPage(m)}`);
+  const we = short?.width ?? w;
+  out.push(long ? `  ◎  ${pad("rounds", we)} Long run: round after round, in ${missionPage(m)}` : `  ◎  ${pad("end", we)} Done when, in ${missionPage(m)}`);
   if (R.some(done)) out.push("  ✔ = a run passed · ✔? = done, no run proves it · ✔☺ = the human's word");
   const lost = O.filter((x) => home(x) === "").map((x) => x.stream);
   if (lost.length > 0) out.push("", `open, on no leg: ${lost.join(", ")}`);
@@ -304,7 +301,7 @@ export async function cmdRoad(c: Ctx, a: string[]): Promise<void> {
   // --memory (the lead's yes 12-22 16:0x): the recall of the mission alone (server/core/memory.ts), --all with it: every
   // note, no budget; plain road as it was
   if (a.slice(1).includes("--memory")) { const m = split(c, a[0]); for (const l of memoryText(`${m.p}/${m.s}`, readLedger(lfile(c, m)), c.now(), a.slice(1).includes("--all"))) c.w(l); return; }
-  const m = split(c, a[0]), lines = readLedger(lfile(c, m)), out = roadLines(c, m, a[1] === "--all", lines);
+  const m = split(c, a[0]), lines = readLedger(lfile(c, m)), out = roadLines(c, m, a.slice(1).includes("--all"), lines);
   keepPrint(c, { key: `${m.p}/${m.s}`, head: out[0] ?? "", lines });
   for (const l of out) c.w(l);
 }

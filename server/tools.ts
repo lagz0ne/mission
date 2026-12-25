@@ -35,8 +35,8 @@ const STREAM = {
 const streamArgs = (i: any): string[] => [i.mission, i.stream, i.text, ...pair("--check", i.check), ...pair("--leg", i.leg), ...pair("--baseline-ok", i.baseline_ok)];
 
 export const TOOLS: ToolSpec[] = [
-  tool("road", "The road of a mission: its legs from the start to the end, with the open streams on each leg. Each report to the human starts with it. memory: the memory of the mission instead (the human's words, the decisions, fresh findings).",
-    { mission: M, memory: flag("The memory of the mission instead of its road") }, (i) => [i.mission, ...on("--memory", i.memory)]),
+  tool("road", "The road of a mission: the asks, the legs that are now with their open streams, the last 3 done, and a count for the rest. all: every leg. Each report to the human starts with it. memory: the memory of the mission instead (the human's words, the decisions, fresh findings).",
+    { mission: M, all: flag("Every leg, the next ones too, with the open streams on each"), memory: flag("The memory of the mission instead of its road") }, (i) => [i.mission, ...on("--all", i.all), ...on("--memory", i.memory)]),
   tool("ledger", "The open streams of a mission. verify: run the check of each open stream now and write the results. all: closed streams too.",
     { mission: M, verify: flag("Run each check now and write the result"), all: flag("Show closed streams too") }, (i) => [i.mission, ...on("--verify", i.verify), ...on("--all", i.all)]),
   tool("open", "Open a stream in the ledger of your mission: a new task, slice, ship or design round. The tool runs the check now; a check that passes before the work is refused.", STREAM, streamArgs),

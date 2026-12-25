@@ -68,7 +68,10 @@ const lost = (text: string, said: string) =>
 const strangeRoad = ({ notes, legs, foot, count }: Road) => [
   ...(count ? [] : ["the second line has no count"]),
   ...notes.filter((one) => !one.startsWith("All accounts are out. ")),
-  ...[...legs, ...legs.flatMap((one) => one.kids)].flatMap((one) => one.loose),
+  ...[...legs, ...legs.flatMap((one) => one.kids)]
+    .flatMap((one) => one.loose)
+    // a leg in work with more open streams than the short road shows (mission/mediator-2, 12-25): plain text for now
+    .filter((one) => !/^· … \d+ more open streams?$/.test(one)),
   ...foot.filter((one) => !one.startsWith("open, on no leg: ")),
 ];
 
@@ -173,6 +176,8 @@ test("the made-up missions print every form: a round, a branch, an ask's shapes,
     /^All accounts are out\. Waiting/m,
     /^open, on no leg: stray$/m,
     /^ {2}✔ {2}… 3 more done legs/m,
+    /^ {2}○ {2}… 6 more next legs, 1 open stream on them \(mission road acme\/zero-issues --all\)$/m,
+    /^ +· … 2 more open streams$/m,
     /█… +0\/34/,
     /· 0 live leads$/m,
     /^Answered by you/m,
