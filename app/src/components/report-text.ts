@@ -28,12 +28,24 @@ export type RoadLeg = {
   kids: RoadLeg[];
 };
 
-/** A road. shown: the name people see, when it is not the key; count: of the whole road, or of its round. */
+/** An agent as the road says it: its short id (or "2 more"), then the rest as said. lost: its host did not answer. */
+export type Hand = { id: string; said: string; lost: boolean };
+
+/** What a road says of the mission's agents. ways: the commands for the ones with no place, as they are run. */
+export type Crew = {
+  doers: { count: number; all: number; who: Hand[] } | null;
+  strays: Hand[];
+  ways: { word: string; command: string }[];
+  said: string[];
+};
+
+/** A road. crew: null when it says nothing of the agents. shown: the name people see, when it is not the key; count: of the whole road, or of its round. */
 export type Road = {
   key: string;
   shown: string;
   when: string;
   count: { round: string; done: number; all: number; said: string } | null;
+  crew: Crew | null;
   notes: string[];
   legs: RoadLeg[];
   foot: string[];
@@ -205,12 +217,102 @@ const readUnder = operation({
   },
 });
 
+/** How many doers of the most a mission can have, then each one after a dot. */
+const doersLine = /^doers (?<count>\d+) of (?<all>\d+): (?<who>.+)$/;
+
+const doersParts = z.object({ count: z.coerce.number(), all: z.coerce.number(), who: z.string() });
+
+/** One agent: its short id, how it is and where; its host's name can hold spaces. */
+const handForm = /^(?<id>[\w-]+),? (?<said>.+)$/;
+
+/** An agent that Mission gave no place; the ones over ten stand in one line. */
+const strayLine = /^not registered: (?<id>\d+ more|[\w-]+):? (?<said>.+)$/;
+
+const handParts = z.object({ id: z.string(), said: z.string() });
+
+/** The two commands for an agent with no place. */
+const waysLine =
+  /^adopt it: (?<adopt>mission doer adopt .+) · or end it: (?<close>mission doer close .+)$/;
+
+const waysParts = z.object({ adopt: z.string(), close: z.string() });
+
+/** What needs no form of its own: it is said as it stands, under the agents. */
+const crewWords =
+  /^(?:chats for the human: \d+ \([\w, -]+\)|agents as seen at .+ UTC: the controller has not looked since)$/;
+
+/** One agent of a line, by its form. */
+const readHand = operation({
+  label: "report.road.hand",
+  input: z.object({ form: z.instanceof(RegExp), line: z.string() }),
+  depends: { partsOf },
+  run: ({ partsOf }, { input }): Hand | undefined => {
+    const { data: one } = handParts.safeParse(partsOf.run({ input }));
+    return one && { ...one, lost: /^host .+ lost/.test(one.said) };
+  },
+});
+
+/** The line that counts the doers; null when it has another form, or one of its agents has. */
+const readDoers = operation({
+  label: "report.road.doers",
+  input: z.string(),
+  depends: { partsOf, readHand },
+  run: ({ partsOf, readHand }, { input }): Crew["doers"] => {
+    const parts = partsOf.run({ input: { form: doersLine, line: input } });
+    const { data: doers } = doersParts.safeParse(parts);
+    if (!doers) return null;
+
+    const each = doers.who.split(" · ");
+    const who = each.flatMap((line) => readHand.run({ input: { form: handForm, line } }) ?? []);
+    return who.length === each.length ? { ...doers, who } : null;
+  },
+});
+
+/** One line on the mission's agents, put in its place; false when it is none of today's forms. */
+const readCrewLine = operation({
+  label: "report.road.crew.line",
+  input: z.object({ crew: z.custom<Crew>(), line: z.string() }),
+  depends: { partsOf, readHand, readDoers },
+  run: ({ partsOf, readHand, readDoers }, { input: { crew, line } }): boolean => {
+    const doers = readDoers.run({ input: line });
+    if (doers) crew.doers = doers;
+
+    const stray = readHand.run({ input: { form: strayLine, line } });
+    if (stray) crew.strays.push(stray);
+
+    const parts = partsOf.run({ input: { form: waysLine, line } });
+    const { data: ways } = waysParts.safeParse(parts);
+    if (ways) {
+      crew.ways.push({ word: "adopt it", command: ways.adopt });
+      crew.ways.push({ word: "or end it", command: ways.close });
+    }
+
+    const words = crewWords.test(line);
+    if (words) crew.said.push(line);
+    return words || [doers, stray, ways].some(Boolean);
+  },
+});
+
+/** The lines before the legs: what they say of the agents, and the rest, as said. */
+const readCrew = operation({
+  label: "report.road.crew",
+  input: z.array(z.string()),
+  depends: { readCrewLine },
+  run: ({ readCrewLine }, { input }): Pick<Road, "crew" | "notes"> => {
+    const crew: Crew = { doers: null, strays: [], ways: [], said: [] };
+    const notes = input.filter((line) => !readCrewLine.run({ input: { crew, line } }));
+    return { crew: notes.length < input.length ? crew : null, notes };
+  },
+});
+
 /** The legs, each with the lines under it and the legs of its branch; what stands before the first and after the end. */
 const readLegs = operation({
   label: "report.road.legs",
   input: z.array(z.string()),
-  depends: { readLeg, readUnder },
-  run: ({ readLeg, readUnder }, { input }): Pick<Road, "notes" | "legs" | "foot"> => {
+  depends: { readLeg, readUnder, readCrew },
+  run: (
+    { readLeg, readUnder, readCrew },
+    { input },
+  ): Pick<Road, "crew" | "notes" | "legs" | "foot"> => {
     const notes: string[] = [];
     const foot: string[] = [];
     const flat: { leg: RoadLeg; kid: boolean; under: string[] }[] = [];
@@ -231,7 +333,7 @@ const readLegs = operation({
       if (kid && parent) parent.kids.push(whole);
       else legs.push(whole);
     }
-    return { notes, legs, foot };
+    return { ...readCrew.run({ input: notes }), legs, foot };
   },
 });
 
