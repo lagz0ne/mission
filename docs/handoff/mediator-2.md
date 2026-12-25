@@ -156,6 +156,12 @@ lead): its three findings are fixed, none is left as a limit: a place file that 
 own worktree made gets none, whatever branch has it; an agent's shell gives none. The usage line of `mission doer` names `--reviewer` once,
 for start and adopt.
 
+Slice stop-gone (12-25, not installed; crew.md "A doer that is closed or gone"). `mission doer stop` frees the place of a doer that is closed
+or gone; before, Paseo's "Agent not found" ended it, and the place stayed taken (the live case: a doer of create/tool-max, closed since
+12-23). The old lines stay as they are. New ones, only in these cases: `Paseo has doer <id> closed: no turn to end`; `the place of doer <id> of <key> is free: Paseo lists it no more; N open streams logged` (the
+words crew-review has for a reviewer); `… revoked, closed in Paseo, which does not archive it`; and the refusals that name a daemon that did not answer, or more
+than one such place. A stop of a doer at rest no longer asks Paseo to end its turn.
+
 ## Accounts in the daemon's config (12-25, leg keep-accounts; not installed)
 
 Until now each `mission daemon start`, also one with the daemon running, wrote the home's config.json anew from the live Paseo's. The

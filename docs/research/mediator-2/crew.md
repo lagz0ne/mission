@@ -162,6 +162,22 @@ again may send its message twice, with the same id.
 The life of its place is the doer's life with one place: `tla/crew.tla.ts` with MOST 1 holds all its rules. That was run by
 hand: it is not one of the runs of `bun run tla`. A lost file that is written anew for one of two reviewers is in the tests, not in that run.
 
+## A doer that is closed or gone (stop-gone)
+
+`mission doer stop` frees the place in each of these cases. Without it a doer that nobody can end holds one of the five places.
+
+- Paseo says closed: there is no turn to end, so the stop asks for none. The rest is as ever: archived, revoked, its streams logged.
+- Paseo says that it has no such agent. It says so of an agent that is gone, and of one that it keeps a record of and has not loaded. So
+  the stop reads the list again: closed or gone, it goes on; there and running, it ends with Paseo's error and the place stays. The same
+  for every other error, such as no answer.
+- Only the place is left, and no daemon lists its agent: the stop logs the streams, frees the place and ends the worktree. It makes no
+  call to Paseo for the agent. With no `--id` and more than one such place it names them and stops.
+
+"No daemon lists it" counts only when every daemon that the command reaches has answered, and the place's own host is one of them. If
+not, the stop is refused and names who did not answer: that doer may live. The command reaches the hosts with a lead now, and a stop
+also the hosts of the places. When the lead has moved to another host, the worktree of the old place stays on the host that it left. The same
+rules hold for the reviewer.
+
 ## A host that never comes back
 
 The places of its doers stay taken: no time limit frees them. They come free only by an explicit act of the lead or the human:
@@ -179,6 +195,8 @@ the labels, the page's Doer: line and the worktrees the ledger names. A file tha
 
 ## What it does not do
 
+- The mission tool of a lead at home runs in Paseo and has no linked hosts. It frees a place at home when home does not list the agent,
+  and cannot say that some other host did not answer. It frees no place on a host: the `mission` command does that.
 - A Paseo at home that cannot start an agent once for a key starts it as before: when the command dies in that moment, a doer
   can be there that no place names.
 - A list of agents that comes whole but leaves out a doer that lives frees that doer's place: a list is the only word there is on
