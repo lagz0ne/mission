@@ -56,7 +56,9 @@ const open = (turns: object[][]) =>
     },
   });
 
-test("a question, card, failure, permission or human words keep the entire turn visible even with a mark", async () => {
+test("a question, card, failure, permission or human words keep the entire turn visible even with a mark", async ({
+  signal,
+}) => {
   const mark = "<!-- quiet -->\n";
   const unsafe = [
     [reply(mark + "Can you approve this?")],
@@ -85,7 +87,10 @@ test("a question, card, failure, permission or human words keep the entire turn 
     [human("Next")],
   ]);
   try {
-    await expect.poll(() => element.textContent).toContain("Can you approve this?");
+    // Long chats paint the newest rows first. Wait for the first turn, including a mistaken fold.
+    while (!signal.aborted && !element.querySelector("[data-at='1'], [data-quiet]")) await frame();
+
+    expect(element.textContent).toContain("Can you approve this?");
     expect(element.querySelector("[data-quiet]")).toBeNull();
     expect(element.textContent).toContain("Keep my words.");
 
