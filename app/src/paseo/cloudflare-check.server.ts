@@ -40,7 +40,8 @@ const page = z.object({
 
 const tunnels = z.object({ success: z.literal(true), result: z.array(z.unknown()) });
 const unavailable = "Couldn’t check now. Try again later.";
-type Seen = { accounts: CloudAccount[]; issue: string; complete: boolean };
+type Seen = { issue: string; complete: boolean };
+type Accounts = Map<string, CloudAccount>;
 type Checked = { key: CloudKey; complete: boolean };
 type Reply = { status: number; body: unknown };
 
@@ -76,8 +77,7 @@ export const cloudChecks = resource({
         if (result.status !== "active") throw Error(unavailable);
         return !result.expires_on || Date.parse(result.expires_on) > clock.currentTimeMillis();
       },
-      domains: async (key: CloudKey): Promise<Seen> => {
-        const groups = new Map<string, CloudAccount>();
+      domains: async (key: CloudKey, groups: Accounts): Promise<Seen> => {
         const collect = (zones: z.infer<typeof zone>[]) => {
           for (const { name, account } of zones) {
             const row = groups.get(account.id) ?? { ...account, domains: [] };
@@ -86,11 +86,7 @@ export const cloudChecks = resource({
           }
         };
 
-        const partial = (issue = "Couldn’t list all domains"): Seen => ({
-          accounts: [...groups.values()],
-          issue,
-          complete: false,
-        });
+        const partial: Seen = { issue: "Couldn’t list all domains", complete: false };
         // A missing account proves loss of access only after the whole list agrees.
         let pages = 0;
         let total: number | undefined;
@@ -124,22 +120,21 @@ export const cloudChecks = resource({
 
         for (let n = 1; ; n++) {
           const { status, body } = await self.get(key, "zones?per_page=50&page=" + n);
-          if (status === 403) return partial("Can’t list domains");
+          if (status === 403) return { issue: "Can’t list domains", complete: false };
           if (status !== 200) throw Error(unavailable);
-          if (!read(n, page.parse(body))) return partial();
+          if (!read(n, page.parse(body))) return partial;
           if (n >= pages) break;
         }
-        if (!done()) return partial();
+        if (!done()) return partial;
         return {
-          accounts: [...groups.values()],
           issue: groups.size ? "" : "No domains visible",
           complete: true,
         };
       },
-      discover: async (key: CloudKey): Promise<Seen> => {
-        const seen = await self.domains(key);
+      discover: async (key: CloudKey, groups: Accounts): Promise<Seen> => {
+        const seen = await self.domains(key, groups);
         const id = key.accountId;
-        if (!id || seen.accounts.some((a) => a.id === id)) return seen;
+        if (!id || groups.has(id)) return seen;
 
         const reply = await self.get(key, "accounts/" + id + "/cfd_tunnel?per_page=1");
         if (reply.status === 403) {
@@ -153,10 +148,19 @@ export const cloudChecks = resource({
           throw Error(unavailable);
         }
 
-        seen.accounts.push({ id, name: id, domains: [] });
+        groups.set(id, { id, name: id, domains: [] });
         return seen;
       },
       check: async (key: CloudKey): Promise<Checked> => {
+        const merge = (found: Accounts) => {
+          const known = new Map(key.accounts.map((account) => [account.id, account]));
+          for (const [id, account] of found) {
+            const prior = known.get(id);
+            const domains = [...new Set([...(prior?.domains ?? []), ...account.domains])];
+            known.set(id, { ...account, domains });
+          }
+          return [...known.values()];
+        };
         const attempt = clock.currentTimeMillis();
         try {
           if (!(await self.verify(key))) {
@@ -165,15 +169,21 @@ export const cloudChecks = resource({
               complete: false,
             };
           }
-          const { complete, ...seen } = await self.discover(key).catch(() => ({
-            accounts: [],
+
+          // Keep the pages already read even if a later request fails.
+          const found: Accounts = new Map();
+          const { complete, issue } = await self.discover(key, found).catch(() => ({
             issue: unavailable,
             complete: false,
           }));
-          if (JSON.stringify(seen).includes(key.token)) throw Error(unavailable);
-          return { key: { ...key, ...seen, works: true, checked: attempt, attempt }, complete };
+          const accounts = complete ? [...found.values()] : merge(found);
+          if (JSON.stringify(accounts).includes(key.token)) throw Error(unavailable);
+          return {
+            key: { ...key, accounts, issue, works: true, checked: attempt, attempt },
+            complete,
+          };
         } catch {
-          return { key: { ...key, accounts: [], attempt, issue: unavailable }, complete: false };
+          return { key: { ...key, attempt, issue: unavailable }, complete: false };
         }
       },
     };

@@ -66,7 +66,7 @@ async function setup(existing?: string) {
         if (api.zones === "fewer") {
           return ok([{ name: "other.example", account: { id: north, name: "North" } }], 1);
         }
-        if (api.zones === "failed") return new Response(null, { status: 503 });
+        if (["failed", "partial"].includes(api.zones)) return new Response(null, { status: 503 });
         return ok([{ name: "south.example", account: { id: south, name: "South" } }], 2);
       };
       const domains = () => {
@@ -75,8 +75,16 @@ async function setup(existing?: string) {
         if (api.zones === "echo") {
           return ok([{ name: "example.org", account: { name: auth, id: north } }]);
         }
-        if (path.searchParams.get("page") === "2") return second();
 
+        if (api.zones === "partial") {
+          return ok(
+            [
+              { name: "more.example", account: { id: north, name: "North" } },
+              { name: "new.example", account: { id: "c".repeat(32), name: "New" } },
+            ],
+            2,
+          );
+        }
         const result = [{ name: "north.example", account: { id: north, name: "North" } }];
         if (api.zones === "unknown") return Response.json({ success: true, result });
         if (api.zones === "missing") {
@@ -91,7 +99,7 @@ async function setup(existing?: string) {
       if (path.pathname.endsWith("/verify")) return verify();
       if (path.pathname.endsWith("/cfd_tunnel")) return api.tunnels ? ok([]) : denied();
       if (path.pathname !== "/client/v4/zones") throw Error("Unexpected path");
-      return domains();
+      return path.searchParams.get("page") === "2" ? second() : domains();
     },
   };
   const origin = "https://mission.test";
@@ -229,8 +237,7 @@ test("cached checks are shared, manual checks bypass them and only proven invali
     for (const fail of ["limited", "timeout", "denied", "bad-date"]) {
       s.api.fail = fail;
       const stale = (await s.run(check)).keys[0];
-      expect(stale?.checked).toBe(key.checked);
-      expect(stale?.works).toBe(true);
+      expect(stale).toMatchObject({ accounts: key.accounts, checked: key.checked, works: true });
       expect(stale?.issue).toBeTruthy();
     }
 
@@ -359,6 +366,7 @@ for (const zones of ["both", "one"]) {
 }
 
 for (const action of ["check", "replace"]) {
+  const expected = action === "check" ? "" : "Choose an available account.";
   test.each(["denied", "short", "fewer", "unknown", "missing", "failed"])(
     action + " keeps a choice when the account list is incomplete (%s)",
     async (zones) => {
@@ -378,7 +386,8 @@ for (const action of ["check", "replace"]) {
         expect(reply.projects.shop, zones).toEqual(pick);
         expect(reply.keys[0]?.lostProjects).toBeUndefined();
         expect(reply.keys[0]?.issue).toBeTruthy();
-        expect((await s.run(choose)).error).toContain("available");
+        const chosen = await s.run(choose);
+        expect(chosen.error).toBe(expected);
         const disk = cloudflareFile.parse(JSON.parse(await readFile(s.file, "utf8")));
         expect(disk.projects.shop).toEqual(pick);
         if (action === "replace") expect(disk.keys[0]?.token === next.token).toBe(true);
@@ -407,6 +416,32 @@ test("key names use single spaces both on disk and when detecting duplicates", a
 
     const disk = cloudflareFile.parse(JSON.parse(await readFile(s.file, "utf8")));
     expect(disk.keys.map((key) => key.name)).toEqual(["News desk"]);
+  } finally {
+    await s.close();
+  }
+});
+
+test("a failed second page adds what it saw until a complete check replaces the list", async () => {
+  const s = await setup();
+  try {
+    const key = (await s.run(add(fake()))).keys[0];
+    if (!key) throw Error("Missing key");
+    const check = { action: "check", id: key.id } as const;
+    s.api.zones = "partial";
+    for (let i = 0; i < 2; i++) {
+      const row = (await s.run(check)).keys[0];
+      expect(row?.issue).toContain("Couldn’t");
+      expect(row?.accounts.map((a) => [a.name, ...a.domains])).toEqual([
+        ["North", "north.example", "more.example"],
+        ["South", "south.example"],
+        ["New", "new.example"],
+      ]);
+    }
+
+    s.api.zones = "one";
+    const again = (await s.run(check)).keys[0];
+    expect(again?.issue).toBe("");
+    expect(again?.accounts).toEqual(key.accounts.slice(0, 1));
   } finally {
     await s.close();
   }
