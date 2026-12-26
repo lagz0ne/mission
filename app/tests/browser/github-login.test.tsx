@@ -578,7 +578,10 @@ test("signed out everywhere: Close goes back to the list; from a machine's optio
 
 /** @ann on a linked server that pushes as her; @bo is there too. */
 const farAnn = (): Parameters<typeof openAccounts>[0] => ({
-  github: [fakeGithub("@ann", true, 4, { ...on("far"), server: "srv-far" })],
+  github: [
+    fakeGithub("@ann", true, 4, { ...on("far"), server: "srv-far" }),
+    fakeGithub("@bo", true, 4, { ...on("far"), server: "srv-far" }),
+  ],
   farLeads: { Stock: "running" },
 });
 
@@ -681,6 +684,50 @@ test("this server with its Paseo out of reach is not known either, also with nob
 
     reach.set("on");
     await expect.poll(() => words("[data-warn]")).toBe(alone + "Orders works now.");
+  } finally {
+    await one.close();
+  }
+});
+
+test("Remove leaves an unchecked replacement for the person to choose", async () => {
+  const github = [fakeGithub("@ann"), fakeGithub("@bo", null)];
+  const one = await openAccounts({ github });
+  one.githubActs.uses = { done: true, machines: [fakeMachine("Loft", ["ann", "bo"])] };
+  jobs(one);
+  try {
+    await atLogin(one, "@ann");
+    await press("Remove");
+    await expect.poll(() => words("select[data-next]")).toContain("@bo · Not checked");
+
+    const select = need("select[data-next]");
+    expect(select).toHaveProperty("value", "");
+    expect(button("Remove from Loft").matches(":disabled")).toBe(true);
+
+    await userEvent.selectOptions(select, "bo");
+    await press("Remove from Loft");
+    await expect
+      .poll(() => one.githubActs.removes)
+      .toEqual([{ login: "ann", machines: [{ server: "", next: "bo" }] }]);
+  } finally {
+    await one.close();
+  }
+});
+
+test("a silent GitHub machine is named beside known projects and never counted as none", async () => {
+  const one = await openAccounts({ github: two() });
+  const silent = { ...fakeMachine("Studio", []), state: "silent" as const };
+  one.githubActs.uses = {
+    done: true,
+    machines: [fakeMachine("Loft", ["ann", "ann-work"], "ann", ["shop"]), silent],
+  };
+  try {
+    await atLogin(one, "@ann");
+    await expect.poll(() => one.main().textContent).toContain("Couldn’t check Studio");
+    expect(words('[data-pushes="shop"]')).toContain("shop");
+
+    await atLogin(one, "@ann-work");
+    await expect.poll(() => one.main().textContent).toContain("Couldn’t check Studio");
+    expect(one.main().textContent).not.toContain("No project pushes with it");
   } finally {
     await one.close();
   }

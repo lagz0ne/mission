@@ -285,7 +285,7 @@ export type RemoveRow = {
   /** the projects that do */
   pushes: readonly string[];
   /** who can take over, and whether GitHub takes that login there */
-  others: readonly { login: string; works: boolean }[];
+  others: readonly { login: string; works: boolean | null }[];
   next: string;
 };
 
@@ -336,14 +336,18 @@ const othersOf = operation({
   label: "accounts.github.others",
   run: (_, { input }: { input: { one: GithubMachine; name: string; rows: PlanAsk["rows"] } }) => {
     const { one, name, rows } = input;
-    const refused = rows.filter((row) =>
-      row.places.some((place) => place.server === one.server && place.works === false),
-    );
+    const servers = new Set([one.server, ...one.also]);
 
-    const bad = new Set(refused.map((row) => row.name.slice(1).toLowerCase()));
+    const checked = (login: string) => {
+      const row = rows.find((r) => r.name.slice(1).toLowerCase() === login.toLowerCase());
+      const places = row?.places.filter((place) => servers.has(place.server)) ?? [];
+      if (places.some((place) => place.works === false)) return false;
+      return places.some((place) => place.works && !place.silent) ? true : null;
+    };
+
     const others = one.logins
       .filter((login) => login.toLowerCase() !== name)
-      .map((login) => ({ login, works: !bad.has(login.toLowerCase()) }));
+      .map((login) => ({ login, works: checked(login) }));
     const [only, ...more] = others;
     return { others, clear: only?.works && !more.length ? only.login : "" };
   },
@@ -583,12 +587,20 @@ export const githubWords = resource({
       },
       /** Git pushes as the login there */
       pushesAs: (machine: GithubMachine, login: string) =>
-        machine.active.toLowerCase() === login.slice(1).toLowerCase(),
+        machine.state === "read" && machine.active.toLowerCase() === login.slice(1).toLowerCase(),
       /** the machines of a login's places, each once */
       on: (uses: GithubUses | null, places: readonly GithubPlace[]) => {
-        const machines = uses?.machines ?? [];
-        const found = places.flatMap(
-          ({ server }) => machineOf.run({ input: { machines, server } }) ?? [],
+        const found = places.map(
+          ({ server, serverName }): GithubMachine =>
+            words.machine(uses, server) ?? {
+              server,
+              serverName,
+              also: [],
+              state: uses?.done ? "silent" : "reading",
+              active: "",
+              logins: [],
+              pushes: [],
+            },
         );
         return [...new Set(found)];
       },
@@ -642,7 +654,7 @@ export const githubWords = resource({
       removeOf: (followed: GithubFollowed | null): GithubRemove | undefined =>
         followed?.job?.kind === "remove" ? followed.job : undefined,
       /** one place's word, as its row in the list has it */
-      state: (place: GithubPlace) =>
+      state: (place: Pick<GithubPlace, "works">) =>
         place.works === null ? "Not checked" : place.works ? "Works" : "Sign in again",
     };
     return words;

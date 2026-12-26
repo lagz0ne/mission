@@ -421,7 +421,7 @@ function After({ row }: { row: RemoveRow }) {
             {next ? null : <option value="">Pick a login</option>}
             {others.map((one) => (
               <option key={one.login} value={one.login}>
-                {"@" + one.login + (one.works ? "" : " · Sign in again")}
+                {"@" + one.login + (one.works ? "" : " · " + words.state(one))}
               </option>
             ))}
           </select>

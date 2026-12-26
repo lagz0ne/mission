@@ -169,17 +169,22 @@ function Pushes({ login, places }: { login: string; places: readonly GithubPlace
     .filter((one) => words.pushesAs(one, login))
     .flatMap((machine) => machine.pushes.map((project) => ({ machine, project })));
   const reading = !uses || machines.some((one) => one.state === "reading");
-  const none = reading ? "Reading…" : "No project pushes with it";
+  const silent = machines.filter((one) => one.state === "silent").map((one) => one.serverName);
+  const note = silent.length ? "Couldn’t check " + words.list(silent) : reading ? "Reading…" : "";
   return (
     <Card name="Pushes with it">
       {rows.map(({ machine, project }) => (
         <PushRow key={machine.server + "/" + project} machine={machine} project={project} />
       ))}
-      {rows.length ? null : (
+      {note || !rows.length ? (
         <Row>
-          <RowText name={<span className="text-muted-foreground">{none}</span>} />
+          <RowText
+            name={
+              <span className="text-muted-foreground">{note || "No project pushes with it"}</span>
+            }
+          />
         </Row>
-      )}
+      ) : null}
     </Card>
   );
 }
