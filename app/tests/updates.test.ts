@@ -22,7 +22,7 @@ async function world() {
   const install = (version: string) =>
     writeFileSync(dir + "/package.json", JSON.stringify({ name: "@getpaseo/server", version }));
   install("0.22.4");
-  const versions = { running: "0.22.3", harness: "1.2.3", status: "installed" };
+  const versions = { running: "0.22.3", harness: "1.2.3", release: "2.1.360", status: "installed" };
 
   const clock = makeTestClock({ now: Date.UTC(2026, 11, 25) });
   const calls: string[] = [];
@@ -84,10 +84,11 @@ async function world() {
     if (failures.has("denied")) {
       return { status: "error", message: "permission denied at /secret: private diagnostics" };
     }
+    if (failures.has("multiple")) return { status: "available", versions: ["1.0.0", "2.0.0"] };
     if (failures.has("no number")) return { status: "available" };
     if (failures.has("error")) return { status: "error", message: "private diagnostics" };
     return provider === "claude"
-      ? { status: "available", versions: ["2.1.360"] }
+      ? { status: "available", versions: [versions.release] }
       : provider === "custom"
         ? { status: "unknown" }
         : { status: "current" };
@@ -103,6 +104,12 @@ async function world() {
     }
 
     if (method !== "checkProviderUpdates") throw Error(method);
+    if (failures.has("daemon timeout") && provider === "claude") {
+      throw Object.assign(Error("No response to provider.update.check.request after 60000ms"), {
+        name: "DaemonConnectionError",
+        code: "DAEMON_REQUEST_TIMEOUT",
+      });
+    }
     if (failures.has("hang") && provider === "claude") return new Promise(() => {});
     const updateCheck = updateOf(provider);
     return { provider, updateCheck, error: null };
@@ -641,4 +648,78 @@ test("missing provider settings do not suppress a separate retry for the bundled
   } finally {
     await w.close();
   }
+});
+
+test("Paseo's request timeout retries once even when the message says only no response", async () => {
+  const w = await world();
+  try {
+    w.failures.add("daemon timeout");
+    await w.check();
+    await expect.poll(() => w.calls).toContain("old getLastServerInfoMessage");
+    expect(w.read().places[0]?.items[2]?.error).toBeUndefined();
+
+    w.clock.advance(60000);
+    await w.done();
+    expect(w.calls.filter((c) => c === "here checkProviderUpdates claude")).toHaveLength(2);
+    expect(w.read().places[0]?.items[2]?.issue).toMatchObject({
+      stage: "lookup",
+      reason: "timeout",
+    });
+  } finally {
+    await w.close();
+  }
+});
+
+test("only version numbers and prereleases from live probes reach Updates", async () => {
+  const w = await world();
+  try {
+    w.versions.running = "private diagnostics";
+    w.versions.harness = "1.2.3 /private";
+    w.versions.release = "2.0.0-rc.1 private";
+    await w.check();
+    await w.done();
+    expect(JSON.stringify(w.read())).not.toContain("private");
+    expect(w.read().places[0]?.items[2]?.installed).toBeUndefined();
+
+    w.versions.harness = "1.2.3-beta.4";
+    w.versions.release = "2.0.0-rc.1";
+    await w.check();
+    await w.done();
+    expect(w.read().places[0]?.items[2]).toMatchObject({
+      installed: "1.2.3-beta.4",
+      out: "2.0.0-rc.1",
+    });
+    await w.restart();
+    expect(w.read().places[0]?.items[2]?.out).toBe("2.0.0-rc.1");
+
+    w.failures.add("multiple");
+    await w.check();
+    await w.done();
+    expect(w.read().places[0]?.items[2]?.out).toBe("New version");
+  } finally {
+    await w.close();
+  }
+});
+
+test("loading a saved check discards invalid versions without losing the check", () => {
+  const saved = updateBook.parse({
+    attempt: 123,
+    checking: false,
+    places: [
+      {
+        id: "here",
+        name: "Studio",
+        items: [
+          {
+            name: "Codex",
+            installed: "private",
+            running: "1.2.3+private",
+            out: "1.2.3\nprivate",
+            checked: 100,
+          },
+        ],
+      },
+    ],
+  });
+  expect(saved.places[0]?.items[0]).toEqual({ name: "Codex", checked: 100 });
 });

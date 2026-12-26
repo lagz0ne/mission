@@ -26,12 +26,19 @@ const problem = {
   issue: z.optional(issue),
 };
 
+// Provider version fields can contain diagnostics. Apply the same rule to saved checks.
+export const versionNumber = z
+  .string()
+  .check(z.regex(/^\d+\.\d+\.\d+(?:-[a-z0-9-]+(?:\.[a-z0-9-]+)*)?$/i));
+
+export const reportedVersion = z.catch(z.optional(versionNumber), undefined);
+
 const item = z.object({
   name: z.string(),
   absent: z.optional(z.boolean()),
-  installed: z.optional(z.string()),
-  running: z.optional(z.string()),
-  out: z.optional(z.string()),
+  installed: reportedVersion,
+  running: reportedVersion,
+  out: z.catch(z.optional(z.union([versionNumber, z.literal("New version")])), undefined),
   checked: z.optional(z.number()),
   previousCheck: z.optional(z.number()),
   ...problem,

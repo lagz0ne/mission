@@ -6,11 +6,18 @@ import { directorySaid } from "./account-book.server";
 import { link } from "./bridge.server";
 import { configWords, daemonEnv, jsonOf, textOf } from "./own.server";
 import { snapshotSaid } from "./profile-cli.server";
-import type { UpdateBook, UpdateItem, UpdatePlace, UpdateIssue } from "./updates";
+import {
+  reportedVersion,
+  versionNumber,
+  type UpdateBook,
+  type UpdateItem,
+  type UpdatePlace,
+  type UpdateIssue,
+} from "./updates";
 
 const info = z.object({
   serverId: z.string(),
-  version: z.nullish(z.string()),
+  version: reportedVersion,
   features: z.optional(z.object({ providerInstallation: z.optional(z.boolean()) })),
 });
 
@@ -34,7 +41,7 @@ const inspection = z.object({
         z.object({
           status: z.enum(["installed", "not_installed", "error"]),
           message: z.optional(z.string()),
-          version: z.optional(z.string()),
+          version: reportedVersion,
         }),
       ),
     }),
@@ -48,14 +55,12 @@ const result = z.object({
     z.object({
       status: z.enum(["current", "available", "unknown", "error"]),
       message: z.optional(z.string()),
-      versions: z.optional(z.array(z.string())),
+      versions: z.catch(z.optional(z.array(versionNumber)), undefined),
     }),
   ),
 });
 
-const manifest = z.object({
-  version: z.string().check(z.regex(/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/)),
-});
+const manifest = z.object({ version: versionNumber });
 
 const names: Record<string, string> = {
   claude: "Claude Code",
@@ -141,10 +146,12 @@ const probes = resource({
             if (error === invalid || error instanceof z.core.$ZodError) return "invalid";
             if (!(error instanceof Error)) return "unavailable";
 
+            const timedOut = () =>
+              ("code" in error && error.code === "DAEMON_REQUEST_TIMEOUT") ||
+              /\b(time(?:d\s*out|out)|etimedout|deadline exceeded)\b/i.test(error.message);
+            if (timedOut()) return "timeout";
+
             const text = error.message;
-            if (/\b(time(?:d\s*out|out)|etimedout|deadline exceeded)\b/i.test(text)) {
-              return "timeout";
-            }
             if (/\b(eacces|eperm|forbidden|permission denied|unauthorized)\b/i.test(text)) {
               return "denied";
             }
@@ -311,7 +318,8 @@ export const updateRead = resource({
       checked: (one: UpdateItem, check: z.infer<typeof result>["updateCheck"]): UpdateItem => {
         const checked = clock.currentTimeMillis();
         if (check?.status === "available") {
-          return { ...one, checked, out: check.versions?.join(", ") || "New version" };
+          const out = check.versions?.length === 1 ? check.versions[0] : "New version";
+          return { ...one, checked, out };
         }
         if (check?.status === "current") return { ...one, checked };
         return one;
