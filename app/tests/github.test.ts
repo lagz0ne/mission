@@ -32,8 +32,9 @@ const gh = [
   'case "$*" in',
   '  "auth token --hostname github.com --user cut") exit 1;;',
   '  "auth token --hostname github.com --user "*) echo "tok-$6";;',
-  '  "api --hostname github.com user --jq .login") case "$GH_TOKEN" in',
-  "    tok-ann|tok-Ann) echo Ann;;",
+  // as gh writes it: the headers, an empty line, then the name
+  '  "api --include --hostname github.com user --jq .login") case "$GH_TOKEN" in',
+  '    tok-ann|tok-Ann) printf "HTTP/2.0 200 OK\\r\\nX-Oauth-Scopes: repo, read:org, workflow\\r\\n\\r\\nAnn\\n";;',
   '    tok-bob) echo "{Bad credentials}"; echo "gh: Bad credentials (HTTP 401)" >&2; exit 1;;',
   "    tok-dan) echo someone-else;;",
   '    *) echo "error connecting to api.github.com" >&2; exit 1;; esac;;',
@@ -88,6 +89,8 @@ async function world() {
     mute: false,
     /** it is this machine: a second Paseo here, with the same user's files */
     here: false,
+    /** a second Paseo on Studio */
+    twin: false,
     calls: [] as string[],
   };
   const terminals = new Map<string, { ran: ChildProcess; text: string }>();
@@ -109,7 +112,10 @@ async function world() {
   const answers: Record<string, (args: readonly unknown[]) => unknown> = {
     listHosts: () => ({
       self: { serverId: "id", label: "Loft" },
-      hosts: state.listed ? [linked()] : [],
+      hosts: [
+        ...(state.listed ? [linked()] : []),
+        ...(state.twin ? [{ ...linked(), serverId: "srv-2" }] : []),
+      ],
     }),
     createTerminal: (args) => terminal(args[3]),
     captureTerminal: ([id]) => ({
@@ -217,12 +223,18 @@ test("each login is asked with its own token, here and on a linked machine, and 
     const asked = [...w.home.asked(), ...w.studio.asked()];
     expect(asked.filter((one) => one.includes("|api ")).toSorted()).toEqual(
       ["ann", "bob", "Ann", "bob", "dan", "eve"]
-        .map((name) => "tok-" + name + "|api --hostname github.com user --jq .login")
+        .map((name) => "tok-" + name + "|api --include --hostname github.com user --jq .login")
         .toSorted(),
     );
     expect(asked.every((one) => /\|(auth token|api) /.test(one))).toBe(true);
 
     const kept = readFileSync(w.file, "utf8");
+    // the rights it has, for a new sign-in; they are not the page's
+    const rights = JSON.parse(kept).machines.map((one: { logins: { rights?: string[] }[] }) =>
+      one.logins.map((login) => login.rights?.join(" ")).filter(Boolean),
+    );
+    expect(rights).toEqual([["repo read:org workflow"], ["repo read:org workflow"]]);
+    expect(JSON.stringify(frames)).not.toContain("workflow");
     expect(kept + JSON.stringify(frames)).not.toMatch(/tok-|never-show|someone-else|credentials/);
     expect(statSync(w.file).mode & 0o777).toBe(0o600);
     expect(w.state.calls).toContain("srv killTerminal");
@@ -364,6 +376,23 @@ test("a second Paseo on this machine is no second machine: its logins are asked 
       "@bob": ["Loft refused"],
     });
     expect(w.home.asked().length - before).toBe(4);
+    await app.close();
+  } finally {
+    w.end();
+  }
+});
+
+test("two Paseos on one linked machine show it once", async () => {
+  const w = await world();
+  w.home.hosts("ann");
+  w.studio.hosts("ann", "dan");
+  try {
+    w.state.twin = true;
+    const app = await w.start();
+    expect((await app.look()).rows).toEqual({
+      "@ann": ["Loft works", "Studio works"],
+      "@dan": ["Studio refused"],
+    });
     await app.close();
   } finally {
     w.end();
