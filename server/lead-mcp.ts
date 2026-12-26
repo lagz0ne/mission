@@ -91,6 +91,8 @@ export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerD
   const lock = `${file}.lock`;
   const take = (): boolean => { try { mkdirSync(lock); return true; } catch { return false; } };
   const free = (): void => { try { rmdirSync(lock); } catch { /* gone */ } };
+  // a new home has no ledger folder yet: without it the lock never comes, and reads as another start
+  mkdirSync(o.ledgerDir, { recursive: true });
   if (!take()) {
     let old = false;
     try { old = Date.now() - statSync(lock).mtimeMs > 60_000; } catch { /* gone: take it */ old = true; }
