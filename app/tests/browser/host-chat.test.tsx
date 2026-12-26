@@ -364,7 +364,7 @@ test("a host's agent's permits show in its chat as the host's watch tells them, 
   tell({ kind: "reach", reach: "out" });
   await expect
     .poll(() => element.querySelector("[role=alert]")?.textContent)
-    .toBe("The host is out of reach. This is what it said last.");
+    .toBe("The server is out of reach. This is what it said last.");
 
   await close();
 });

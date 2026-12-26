@@ -10,7 +10,7 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { useRef } from "react";
 
 import { board } from "@/board";
 import { groupsOf } from "@/board/order";
@@ -32,7 +32,17 @@ import { githubNow, readGithub } from "./github";
 import { GithubDialogs } from "./github-dialogs";
 import { hostRead, leadOf } from "./lead-of";
 import { accountRows, Reading, ReadAccounts } from "./one-read";
-import { Row, RowEnd, RowText } from "./one-row";
+import {
+  Column,
+  group,
+  link,
+  title,
+  PageTitle,
+  SectionTitle,
+  Row,
+  RowEnd,
+  RowText,
+} from "./one-row";
 import { Vendor } from "./one-service";
 import { readStrategy, TokenStrategy } from "./one-strategy";
 import { readProfiles } from "./profiles";
@@ -40,57 +50,7 @@ import { models } from "./tune";
 import { Updates } from "./updates-sheet";
 
 const icon = "size-5 shrink-0 text-muted-foreground";
-export const group = "divide-y overflow-hidden rounded-xl border bg-card";
-export const title = "text-xl font-semibold tracking-tight";
 const quiet = "text-xs text-muted-foreground";
-
-export const link =
-  "rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground";
-
-/** Where the Accounts list was scrolled when it was left: Back, or the back arrow, finds it there again. */
-const listAt = { top: 0 };
-
-export function Column({ children, keep = false }: { children: ReactNode; keep?: boolean }) {
-  return (
-    <div
-      className="min-h-0 min-w-0 flex-1 overflow-y-auto"
-      ref={(box) => {
-        if (!box || !keep) return;
-
-        // while it loads it is too short to reach that place: it goes on as it grows, until the human scrolls
-        let short = true;
-        const put = () => {
-          if (!short) return;
-          box.scrollTop = listAt.top;
-          short = box.scrollTop < listAt.top - 1;
-        };
-        put();
-        const grows = new ResizeObserver(put);
-        for (const part of box.children) grows.observe(part);
-
-        const gone = new AbortController();
-        const heard = { passive: true, signal: gone.signal };
-        for (const act of ["wheel", "touchmove", "pointerdown", "keydown"]) {
-          box.addEventListener(act, () => (short = false), heard);
-        }
-        box.addEventListener(
-          "scroll",
-          () => {
-            if (!short) listAt.top = box.scrollTop;
-          },
-          heard,
-        );
-
-        return () => {
-          gone.abort();
-          grows.disconnect();
-        };
-      }}
-    >
-      <div className="mx-auto w-full max-w-xl px-4 pt-3 pb-8 sm:px-6 sm:pt-6">{children}</div>
-    </div>
-  );
-}
 
 type Roster = {
   hosts: Readonly<Record<string, FarHost>>;
@@ -142,7 +102,7 @@ function Projects({ failed, logins }: { failed: readonly string[]; logins: reado
   for (const name of projects.names) if (!names.has(name)) names.set(name, []);
   return (
     <>
-      <h2 className={"mt-5 mb-3 " + title}>Projects</h2>
+      <SectionTitle>Projects</SectionTitle>
       {[...names].map(([project, missions]) => (
         <section className={group + " mb-3"} key={project}>
           <CloudProject project={project} />
@@ -181,7 +141,7 @@ function Projects({ failed, logins }: { failed: readonly string[]; logins: reado
 
 // a title-line button: 44 px on a phone, 36 px on a desk; its margin keeps the line as high as the title
 const action =
-  "-my-2 inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 sm:-my-1 sm:size-auto sm:h-9 sm:px-2.5";
+  "-my-2 inline-flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 sm:w-auto sm:px-2.5";
 
 /** Reads the accounts and the projects again; it turns for as long as a server has not answered. */
 function ReadAgain() {
@@ -271,12 +231,11 @@ export function OneLive() {
       : [];
 
   return (
-    <Column keep>
-      <div className="mb-4 flex items-center gap-1">
-        <h1 className={title + " min-w-0 flex-1"}>Accounts</h1>
+    <Column keep="accounts">
+      <PageTitle name="Accounts">
         <ReadAgain />
         <Add />
-      </div>
+      </PageTitle>
       <AddAccountDialog />
       <RowDialogs />
       <Updates />

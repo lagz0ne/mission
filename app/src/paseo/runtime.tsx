@@ -376,7 +376,7 @@ function SettingsSwitch({ value, onValueChange, disabled, ...row }: SwitchProps)
   return (
     <SettingsRow {...row}>
       <Switch
-        size="sm"
+        aria-label={row.label}
         checked={value}
         disabled={disabled}
         onCheckedChange={(next) => onValueChange(next)}
@@ -396,6 +396,7 @@ function SettingsSelect({ value, options, onValueChange, disabled, ...row }: Sel
   return (
     <SettingsRow {...row}>
       <select
+        aria-label={row.label}
         value={value}
         disabled={disabled}
         onChange={(event) => onValueChange(event.target.value)}
@@ -430,6 +431,7 @@ function SettingsInput({
   return (
     <SettingsRow {...row}>
       <Input
+        aria-label={row.label}
         className="max-w-64"
         defaultValue={initialValue}
         placeholder={placeholder}
@@ -450,7 +452,7 @@ type ActionProps = SettingsRowProps & {
 function SettingsAction({ actionLabel, onPress, disabled, ...row }: ActionProps) {
   return (
     <SettingsRow {...row}>
-      <Button size="sm" disabled={disabled} onClick={() => onPress()}>
+      <Button className="min-h-11" size="sm" disabled={disabled} onClick={() => onPress()}>
         {actionLabel}
       </Button>
     </SettingsRow>

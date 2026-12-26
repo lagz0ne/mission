@@ -397,6 +397,25 @@ html:has([data-panes], [data-chat-scroll]),
   }
 }
 
+/* A compact switch still has a full finger target. The form and its fields use the same height. */
+[data-settings-row],
+[data-add="host"] form {
+  --control-height: 2.75rem;
+  --control-text: 0.875rem;
+}
+[data-settings-row] [data-slot="switch"]::after {
+  inset-block: auto;
+  top: 50%;
+  height: 2.75rem;
+  transform: translateY(-50%);
+}
+[data-settings-row] button[data-button-action],
+[data-add="host"] button[type="submit"] {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  font-size: 0.875rem;
+}
+
 /* A setting already has a row boundary. Its current choice needs only the native arrow. */
 [data-settings-row][data-inline]:has(> select) {
   padding-block: 0;

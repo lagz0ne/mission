@@ -1,8 +1,11 @@
-import { Link } from "@tanstack/react-router";
+import { AlertDialog as BaseAlert } from "@base-ui/react/alert-dialog";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
-import { cn } from "cn";
-import { ChevronRight, RotateCw, Trash2 } from "lucide-react";
+import { Globe, Server, Laptop, RotateCw, Trash2 } from "lucide-react";
+import { useId, useRef } from "react";
 
+import { MenuItem, RowMenu } from "@/components/row-menu";
 import { AddSetting, SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Tip } from "@/components/tip";
 import {
@@ -15,7 +18,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
@@ -23,117 +26,234 @@ import { Switch } from "@/components/ui/switch";
 import { bridge } from "./bridge";
 import { offSaid } from "./far";
 import { addHost, dropHost, hostList, loadHosts, turnHost, type Host } from "./hosts";
+import { Row, rowTap, RowText } from "./one-row";
 
-// Settings > Hosts: the machines this Paseo reaches, as `paseo host ls` lists them (src/paseo/hosts.ts). Each says how
-// it is now (a dot and a word), and can be turned off or removed; a host is added by its connection.
+const icon = "size-5 shrink-0 text-muted-foreground";
 
-/** How a host is, in a dot of the road's colours: online as done, connecting as now, failed as an ask. */
-const dots = {
-  online: "bg-leg-done",
-  connecting: "bg-leg-now",
-  error: "bg-signal",
-  offline: "bg-signal",
-  disabled: "border border-leg-next",
-} as const;
+const states = {
+  online: "Online",
+  connecting: "Connecting",
+  error: "Not answering",
+  offline: "Offline",
+  disabled: "Off",
+};
 
-/**
- * One host: its name, where it is, how it is now; a switch connects it or lets it go; remove forgets it. `off`: it was
- * switched off for good, so nothing connects it: the config's word would have to go first.
- */
-function HostRow({ host, hint, off }: { host: Host; hint: string; off: boolean }) {
-  const turn = useRun(turnHost);
-  const drop = useRun(dropHost);
+function HostStatus({ host, off }: { host: Host; off: string }) {
+  const status = off || !host.enabled ? "disabled" : host.status;
 
-  const name = host.label ?? host.targetDescription;
-  // what a turn or a remove said, when it failed; else what the daemon says of the host
-  const said = turn.data?.kind === "failed" ? turn.data : drop.data;
-  const busy = [turn.status, drop.status].includes("pending");
   return (
-    <div data-host={host.registrationId}>
-      <SettingsRow
-        label={name}
-        hint={hint}
-        error={said?.kind === "failed" ? said.error : host.error?.message}
-      >
-        <span className="flex shrink-0 items-center gap-3 max-sm:w-full">
-          <span
-            data-host-status={host.status}
-            className="mr-auto flex items-center gap-1.5 font-mono text-xs text-muted-foreground"
-          >
-            <span aria-hidden="true" className={cn("size-2 rounded-full", dots[host.status])} />
-            {host.status}
-          </span>
-          <OpenHost host={host} name={name} />
-          <Switch
-            size="sm"
-            aria-label={`Connect to ${name}`}
-            checked={host.enabled}
-            disabled={busy || off}
-            onCheckedChange={(on) => turn.run({ input: { registration: host.registrationId, on } })}
-          />
-          <AlertDialog>
-            <Tip label={`Remove ${name}`}>
-              <AlertDialogTrigger
-                render={
-                  <Button
-                    size="icon-compact"
-                    variant="ghost"
-                    aria-label={`Remove ${name}`}
-                    disabled={busy}
-                  />
-                }
-              >
-                <Trash2 />
-              </AlertDialogTrigger>
-            </Tip>
-            <AlertDialogContent size="sm">
-              <AlertDialogHeader>
-                <AlertDialogTitle className="wrap-anywhere">Remove {name}?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Paseo lets it go and forgets it. Its agents and files stay on it; add it again any
-                  time.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Keep</AlertDialogCancel>
-                <AlertDialogCancel
-                  variant="danger"
-                  onClick={() => drop.run({ input: { registration: host.registrationId } })}
-                >
-                  Remove
-                </AlertDialogCancel>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </span>
-      </SettingsRow>
-    </div>
+    <span data-host-status={status} className="block truncate">
+      {states[status]}
+      {host.version && " · Paseo " + host.version}
+    </span>
   );
 }
 
-/** An online host opens whole: its workspaces and agents, read through the daemon. */
-function OpenHost({ host, name }: { host: Host; name: string }) {
-  return host.serverId && host.status === "online" ? (
-    <Tip label={`Open ${name}`}>
-      <Link
-        to="/hosts/$server"
-        params={{ server: host.serverId }}
-        aria-label={`Open ${name}`}
-        className={buttonVariants({ size: "icon-compact", variant: "ghost" })}
+export function LocalStatus() {
+  const out = useData(bridge.live.reach, (state) => state === "out");
+  const version = useData(
+    bridge.live.updates,
+    (book) => book.places[0]?.items.find((item) => item.name === "Paseo server")?.running,
+  );
+  return (
+    <>
+      This server{out && " · Not answering"}
+      {version && " · Paseo " + version}
+    </>
+  );
+}
+
+function LocalRow({ name, server }: { name: string; server?: string }) {
+  const navigate = useNavigate();
+  const link = server ? { to: "/hosts/$server" as const, params: { server } } : undefined;
+  const row = (
+    <Row link={link} menu={!!link} mark={<Laptop className={icon} />}>
+      <RowText name={<span className="block truncate">{name}</span>} detail={<LocalStatus />} />
+    </Row>
+  );
+
+  return link ? (
+    <RowMenu name={name} items={<MenuItem onClick={() => void navigate(link)}>Open</MenuItem>}>
+      {row}
+    </RowMenu>
+  ) : (
+    row
+  );
+}
+
+export const hostNames = resource({
+  label: "hosts.names",
+  factory: () => ({
+    // Keep pasted addresses and names intact. Translate only the daemon's own wording.
+    problem: (message = "") =>
+      message
+        .replace(/^Host (?=.+ is offline$)/, "Server ")
+        .replace(/^Cannot reach host\.$/, "Cannot reach the server."),
+    keyOf: (host: Host) => JSON.stringify([host.registrationId, host.serverId]),
+    nameOf: (host: Host) => host.label || "Linked server · " + host.registrationId.slice(-6),
+  }),
+});
+
+/** A registration can exist before Paseo knows its server. Keep the actions on that registration. */
+export function HostEntry({ host, off, page }: { host: Host; off: string; page?: boolean }) {
+  const confirm = useRef(BaseAlert.createHandle()).current;
+  const turn = useRun(turnHost);
+  const drop = useRun(dropHost);
+  const router = useRouter();
+
+  const registration = host.registrationId;
+  const { nameOf, problem } = useResource(hostNames);
+  const name = nameOf(host);
+  const busy = turn.isPending || drop.isPending;
+  const change = (on: boolean) => turn.run({ input: { registration, on } });
+
+  const error =
+    turn.data?.kind === "failed"
+      ? turn.data.error
+      : drop.data?.kind === "failed"
+        ? drop.data.error
+        : "";
+
+  const remove = () => {
+    const here = router.history.location;
+    void drop.runAsync({ input: { registration } }).then((done) => {
+      if (page && done.kind === "removed" && router.history.location === here) {
+        void router.navigate({ to: "/settings", replace: true });
+      }
+    });
+  };
+
+  const actions = { host, off, busy, change, name };
+
+  return (
+    <AlertDialog handle={confirm}>
+      {page ? (
+        <HostControls {...actions} />
+      ) : (
+        <HostRow {...actions} ask={() => confirm.open(null)} />
+      )}
+      {error ? (
+        <p role="alert" className="px-4 py-2 text-sm text-destructive">
+          {problem(error)}
+        </p>
+      ) : null}
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle className="wrap-anywhere">Remove {name}?</AlertDialogTitle>
+          <AlertDialogDescription className="wrap-anywhere">
+            {host.targetDescription}. Paseo lets it go and forgets it. Its agents and files stay on
+            it. You can add it again.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel className="min-h-11!">Keep</AlertDialogCancel>
+          <AlertDialogCancel className="min-h-11!" variant="danger" onClick={remove}>
+            Remove
+          </AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+type HostActions = {
+  host: Host;
+  off: string;
+  busy: boolean;
+  change: (on: boolean) => void;
+  name: string;
+};
+
+function HostControls({ host, off, busy, change, name }: HostActions) {
+  const { problem } = useResource(hostNames);
+  return (
+    <SettingsCard>
+      <SettingsRow
+        inline
+        label="Connection"
+        mark={<Server className={icon} />}
+        hint={<HostStatus host={host} off={off} />}
       >
-        <ChevronRight />
-      </Link>
-    </Tip>
-  ) : null;
+        <Switch
+          aria-label={`Connect to ${name}`}
+          checked={host.enabled && !off}
+          disabled={busy || !!off}
+          onCheckedChange={change}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Address"
+        mark={<Globe className={icon} />}
+        hint={host.targetDescription}
+        error={problem(host.error?.message)}
+      />
+      <AlertDialogTrigger
+        className={rowTap + " text-destructive"}
+        disabled={busy}
+        aria-label={`Remove ${name}`}
+      >
+        <Trash2 className="size-5" />
+        Remove
+      </AlertDialogTrigger>
+    </SettingsCard>
+  );
+}
+
+function HostRow({ host, off, busy, change, name, ask }: HostActions & { ask: () => void }) {
+  const description = useId();
+  const navigate = useNavigate();
+  const registration = host.registrationId;
+  const link = {
+    to: "/hosts/$server" as const,
+    params: { server: host.serverId || "pending" },
+    search: { registration },
+  };
+
+  return (
+    <div data-host={registration}>
+      <RowMenu
+        name={name}
+        items={
+          <>
+            <MenuItem onClick={() => void navigate(link)}>Open</MenuItem>
+            <MenuItem disabled={busy || !!off} onClick={() => change(!host.enabled)}>
+              {host.enabled && !off ? "Turn off" : "Turn on"}
+            </MenuItem>
+            <MenuItem danger disabled={busy} onClick={ask}>
+              Remove
+            </MenuItem>
+          </>
+        }
+      >
+        <Row
+          link={link}
+          menu
+          description={description}
+          label={`Open ${name}`}
+          mark={<Server className={icon} />}
+        >
+          <RowText
+            name={<span className="block truncate">{name}</span>}
+            detail={
+              <span id={description}>
+                <HostStatus host={host} off={off} />
+              </span>
+            }
+          />
+        </Row>
+      </RowMenu>
+    </div>
+  );
 }
 
 /** A host by its connection, and a name for it if you like; the daemon connects to it. */
 function AddHost() {
   const add = useRun(addHost);
+  const { problem } = useResource(hostNames);
   const failed = add.data?.kind === "failed" ? add.data.error : "";
   return (
     <form
-      aria-label="Add a host"
+      aria-label="Add a server"
       className="flex flex-col gap-2 px-3 py-3"
       onSubmit={(event) => {
         event.preventDefault();
@@ -180,7 +300,7 @@ function AddHost() {
       </div>
       {failed ? (
         <p role="alert" className="text-xs text-destructive">
-          {failed}
+          {problem(failed)}
         </p>
       ) : null}
     </form>
@@ -191,18 +311,20 @@ function AddHost() {
 export function HostsSection() {
   const list = useData(hostList);
   const read = useRun(loadHosts);
+  const { keyOf, problem } = useResource(hostNames);
   const offIn = useResource(offSaid);
   const known = useData(bridge.live.farReach);
 
   return (
     <SettingsSection
-      title="Hosts"
+      title="Servers"
       trailing={
-        <Tip label="Read the hosts again">
+        <Tip label="Read the servers again">
           <Button
-            size="icon-compact"
+            size="icon"
+            className="-my-2 size-11 min-h-11 min-w-11"
             variant="ghost"
-            aria-label="Read the hosts again"
+            aria-label="Read the servers again"
             disabled={list.state === "loading"}
             onClick={() => read.run({ input: {} })}
           >
@@ -213,35 +335,17 @@ export function HostsSection() {
     >
       {list.state === "failed" ? (
         <p role="alert" className="text-xs text-destructive">
-          Could not read the hosts: {list.error}
+          Could not read the servers: {problem(list.error)}
         </p>
       ) : null}
       <SettingsCard>
-        {list.self ? (
-          <SettingsRow inline label={list.self}>
-            <span className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
-              <span aria-hidden="true" className="size-2 rounded-full bg-leg-done" />
-              This server
-            </span>
-          </SettingsRow>
-        ) : null}
+        {list.self ? <LocalRow name={list.self} server={list.selfId} /> : null}
         {list.hosts.map((one) => (
-          <HostRow
-            key={one.registrationId}
-            host={one}
-            off={offIn(known, one.serverId) !== ""}
-            // that it was switched off; else where it is, when it has a name of its own, and its Paseo's version
-            hint={
-              offIn(known, one.serverId) ||
-              [one.label && one.targetDescription, one.version && `Paseo ${one.version}`]
-                .filter(Boolean)
-                .join(" · ")
-            }
-          />
+          <HostEntry key={keyOf(one)} host={one} off={offIn(known, one.serverId)} />
         ))}
         <AddSetting kind="host">
           <p className="px-3 text-xs text-muted-foreground">
-            Use ssh://host or a pairing link from <code>paseo pair</code>.
+            Use ssh://server or a pairing link from <code>paseo pair</code>.
           </p>
           <AddHost />
         </AddSetting>

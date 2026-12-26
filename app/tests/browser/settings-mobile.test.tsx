@@ -9,7 +9,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser/context";
+import { page } from "vite-plus/test/browser/context";
 
 import { loadHosts } from "@/paseo/hosts";
 import { HostsSection } from "@/paseo/hosts-screen";
@@ -107,47 +107,46 @@ const checkSelectors = (host: HTMLElement) => {
     const row = select.closest("[data-settings-row]");
     if (!row) throw new Error("Missing settings row");
 
-    expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(52);
-    expect(select.getBoundingClientRect().height).toBe(28);
+    expect(row.getBoundingClientRect().height).toBeGreaterThanOrEqual(56);
+    expect(select.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     expect(getComputedStyle(select).borderTopWidth).toBe("0px");
     expect(getComputedStyle(select).textAlignLast).toBe("right");
   }
 };
 
-test("Accounts in the Settings header links to its own page", async () => {
-  await page.viewport(320, 640);
-  const { host, router, close } = await mount(SettingsScreen);
-  try {
-    expect(host.querySelector("[data-profiles]")).toBeNull();
-    expect(host.querySelector("[aria-label^=Back]")).toBeNull();
-    const heading = box(host, "header h1");
-    expect(heading.left + heading.width / 2).toBeCloseTo(160, 0);
-    expect(box(host, "[data-slot=switch]").width).toBe(24);
+for (const width of [390, 1400]) {
+  test("Settings shares the Accounts column, titles and row targets at " + width, async () => {
+    await page.viewport(width, 844);
+    const { host, close } = await mount(SettingsScreen);
+    try {
+      const heading = box(host, "h1");
+      expect(heading.left).toBe(width < 640 ? 16 : (width - 528) / 2);
+      expect(host.querySelector("a[href='/accounts']")).toBeNull();
 
-    const version = host.querySelector("[data-version]");
-    expect(version?.closest("[data-settings-row]")?.querySelector("button")?.textContent).toBe(
-      "Update",
-    );
-    expect(host.querySelector("[data-add=host]")?.hasAttribute("open")).toBe(false);
-    checkSelectors(host);
+      for (const title of host.querySelectorAll("h1, h2")) {
+        expect(getComputedStyle(title).fontSize).toBe("20px");
+        expect(title.getBoundingClientRect().left).toBe(heading.left);
+      }
 
-    const update = host.querySelector<HTMLElement>("[data-settings-row] button[title]");
-    if (!update) throw new Error("Missing Update");
-    expect(update.getBoundingClientRect().height).toBe(28);
-    expect(getComputedStyle(update, "::after").height).toBe("40px");
+      expect(box(host, "[data-settings-card]").width).toBe(Math.min(width - 32, 528));
+      expect(host.querySelector("[data-add=host]")?.hasAttribute("open")).toBe(false);
+      checkSelectors(host);
+      expect(box(host, "[data-settings-row] button[title]").height).toBeGreaterThanOrEqual(44);
+      expect(
+        host
+          .querySelector("[data-version]")
+          ?.closest("[data-settings-row]")
+          ?.querySelector("button")?.textContent,
+      ).toBe("Update");
 
-    const action = host.querySelector<HTMLAnchorElement>("header a[href='/accounts']");
-    if (!action) throw new Error("Missing Accounts shortcut");
-    expect(action.textContent).toContain("Accounts");
-    expect(getComputedStyle(action).fontSize).toBe("12px");
-
-    action.focus();
-    await userEvent.keyboard("{Enter}");
-    await expect.poll(() => router.state.location.pathname).toBe("/accounts");
-  } finally {
-    await close();
-  }
-});
+      expect(box(host, "[data-host] a").height).toBeGreaterThanOrEqual(56);
+      expect(host.querySelector("[data-host]")?.textContent).not.toContain(address);
+      expect(host.querySelector("[data-host] [role=switch], [data-host] button")).toBeNull();
+    } finally {
+      await close();
+    }
+  });
+}
 
 const box = (host: HTMLElement, selector: string) => {
   const element = host.querySelector(selector);
@@ -156,14 +155,14 @@ const box = (host: HTMLElement, selector: string) => {
 };
 
 const checkFields = (host: HTMLElement, width: number) => {
-  const height = 28;
+  const height = 44;
   expect(box(host, "input[name=connection]").height).toBe(height);
   expect(box(host, "input[name=label]").height).toBe(height);
   expect(box(host, "input[placeholder=Folders]").height).toBe(height);
   expect(box(host, "[data-add=host] button[type=submit]").height).toBe(height);
 
   const field = box(host, "input[placeholder=Folders]");
-  const label = box(host, "div:has(> input[placeholder=Folders]) > div:first-child");
+  const label = box(host, "[data-settings-row]:has(> input[placeholder=Folders]) > :first-child");
   expect(field.width).toBeGreaterThan(200);
   expect(width < 640 ? field.top >= label.bottom : field.left >= label.right).toBe(true);
   expect(box(host, "select").right).toBeLessThanOrEqual(width - 16);
@@ -177,10 +176,10 @@ for (const width of [320, 390, 1024]) {
       await expect.poll(() => host.textContent).toContain(address);
       expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
 
-      const name = box(host, "[data-host] > div > div:first-child");
+      const name = box(host, "[data-host] a");
       const status = box(host, "[data-host-status]");
       expect(name.width).toBeGreaterThan(170);
-      expect(width < 640 ? status.top >= name.bottom : status.left >= name.right).toBe(true);
+      expect(status.top >= name.top && status.bottom <= name.bottom).toBe(true);
       host.querySelector<HTMLElement>("[data-add=host] summary")?.click();
       checkFields(host, width);
     } finally {

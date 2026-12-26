@@ -196,13 +196,13 @@ test("a login with no new number keeps its last one with its age and says why, a
   }
 });
 
-/** the title line: Read again and Add, 44 px on a phone; each does what it names */
-async function checkTitleLine(one: Accounts, width: number) {
+/** the title line: Read again and Add, 44 px on either screen; each does what it names */
+async function checkTitleLine(one: Accounts) {
   const read = one.main().querySelector<HTMLElement>('button[aria-label="Read again"]')!;
   const add = one.main().querySelector<HTMLElement>('button[aria-label="Add"]')!;
   for (const button of [read, add]) {
     const box = button.getBoundingClientRect();
-    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(width < 640 ? 44 : 36);
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   }
 
   const github = one.loginsNow.github;
@@ -258,7 +258,7 @@ test("the title line and a tap at each edge of a row, at 390 and 1400", async ()
     for (const [width, height] of sizes) {
       await page.viewport(width, height);
       await one.atList();
-      await checkTitleLine(one, width);
+      await checkTitleLine(one);
 
       for (const where of ["left", "right", "top", "bottom"] as const) await checkEdge(one, where);
     }

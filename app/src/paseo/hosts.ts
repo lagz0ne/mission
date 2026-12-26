@@ -45,22 +45,29 @@ export const loadHosts = operation({
   depends: { readFault, call: bridge.api["daemon.call"], list: hostList.controller },
   run: async ({ readFault, call, list }) => {
     list.set({ ...list.get(), state: "loading", error: "" });
+    // A later read or a successful change owns the list once it replaces this snapshot.
+    const reading = list.get();
+
     // offline, the socket fails the call unsent and it throws a fault of the wire: a failed list with why, as
     // terms.ts listTerminals does (mission/bugee b-offline-link); the list never stays "loading"
     const answer = await call.run({ input: { method: "listHosts", args: [] } }).catch(readFault);
     if (answer.kind === "failed") {
-      list.set({ ...list.get(), state: "failed", error: answer.error });
+      if (list.get() === reading) {
+        list.set({ ...reading, state: "failed", error: answer.error });
+      }
       return answer;
     }
 
     const read = directory.parse(answer.value);
-    list.set({
-      state: "done",
-      self: read.self.label,
-      selfId: read.self.serverId,
-      hosts: read.hosts,
-      error: "",
-    });
+    if (list.get() === reading) {
+      list.set({
+        state: "done",
+        self: read.self.label,
+        selfId: read.self.serverId,
+        hosts: read.hosts,
+        error: "",
+      });
+    }
     return { kind: "listed", count: read.hosts.length } as const;
   },
 });
@@ -82,6 +89,7 @@ export const addHost = operation({
     const now = list.get();
     list.set({
       ...now,
+      state: "done",
       hosts: [...now.hosts.filter((one) => one.registrationId !== added.registrationId), added],
     });
     return { kind: "added", status: added.status } as const;
@@ -103,6 +111,7 @@ export const turnHost = operation({
     const now = list.get();
     list.set({
       ...now,
+      state: "done",
       hosts: now.hosts.map((one) => (one.registrationId === registration ? turned : one)),
     });
     return { kind: "turned", status: turned.status } as const;
@@ -119,7 +128,11 @@ export const dropHost = operation({
     if (answer.kind === "failed") return answer;
 
     const now = list.get();
-    list.set({ ...now, hosts: now.hosts.filter((one) => one.registrationId !== registration) });
+    list.set({
+      ...now,
+      state: "done",
+      hosts: now.hosts.filter((one) => one.registrationId !== registration),
+    });
     return { kind: "removed" } as const;
   },
 });

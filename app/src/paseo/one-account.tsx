@@ -23,9 +23,12 @@ import { RetireDialog } from "./account-retire-dialog";
 import { PlaceSheet, RollingSheet, UseFor } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
 import { OldLogin } from "./old-login";
-import { Column, group, link, title } from "./one-live";
 import { accountRows, Ago, LimitRow, Reading, refusedOf, rowOpens, vendors } from "./one-read";
 import {
+  Column,
+  group,
+  link,
+  title,
   Row,
   RowAway,
   RowButton,
@@ -273,11 +276,13 @@ const accountPage = resource({
       // borrow a row's name if that row opens only part of the login.
       if (login.kind === "subscription") {
         if (login.key !== key) return undefined;
-        const partial = overview.filter(rows.essential).some((row) =>
-          rows
-            .membersOf(managed, row.key, row)
-            .members.some((one) => one.key === key && one.places.length < login.places.length),
-        );
+        const partial = overview
+          .filter(rows.essential)
+          .some((row) =>
+            rows
+              .membersOf(managed, row.key, row)
+              .members.some((one) => one.key === key && one.places.length < login.places.length),
+          );
         if (partial) return null;
       }
 

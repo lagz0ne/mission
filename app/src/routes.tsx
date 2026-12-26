@@ -463,17 +463,21 @@ const chatsChat = createRoute({
 const hostPage = createRoute({
   getParentRoute: () => root,
   path: "/hosts/$server",
-  loader: ({ context, params }) => {
+  validateSearch: (search: Record<string, unknown>): { registration?: string } =>
+    typeof search.registration === "string" || typeof search.registration === "number"
+      ? { registration: String(search.registration) }
+      : {},
+  loader: ({ context }) => {
     void import("@/paseo/hosts")
-      .then((m) =>
-        Promise.all([
-          context.scope.run(m.loadHosts, { input: {} }),
-          context.scope.run(m.readHost, { input: params }),
-        ]),
-      )
+      .then((m) => context.scope.run(m.loadHosts, { input: {} }))
       .catch(() => undefined);
   },
-  component: () => <HostScreen {...useHeld(hostPage.useParams({ shouldThrow: false }))} />,
+  component: () => (
+    <HostScreen
+      {...useHeld(hostPage.useParams({ shouldThrow: false }))}
+      {...useHeld(hostPage.useSearch({ shouldThrow: false }))}
+    />
+  ),
 });
 
 // A chat with an agent on a host: the host is set for the agent before its chat reads (src/paseo/homes.ts); the
