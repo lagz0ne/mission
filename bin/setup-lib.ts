@@ -117,8 +117,8 @@ export function mergeHooks(settings: unknown, specs: HookSpec[], opts: { remove?
     for (const g of groups) {
       const left = g.hooks.filter((h: any) => {
         if (isOurHook(h?.command)) return right;
-        if (isBashHook(h?.command)) { if (opts.replaceBash) { notes.push(`took out the bash hook: ${h.command}`); return false; } if (!opts.remove) notes.push(`the bash hook is still there, and runs too: ${h.command} (take it out with --replace-bash)`); }
-        else if (typeof h?.command === "string" && BASH_HOOKS.some((n) => h.command.includes(n))) notes.push(`left as it is, look at it by hand: a hook that names a bash lead hook but does not run it: ${h.command}`);
+        if (isBashHook(h?.command)) { if (opts.replaceBash) { notes.push(`took out the bash hook`); return false; } if (!opts.remove) notes.push(`the bash hook is still there, and runs too (take it out with --replace-bash)`); }
+        else if (typeof h?.command === "string" && BASH_HOOKS.some((n) => h.command.includes(n))) notes.push(`left as it is, look at it by hand: a hook that names a bash lead hook but does not run it`);
         return true;
       });
       if (left.length === g.hooks.length) kept.push(g); else if (left.length > 0) kept.push({ ...g, hooks: left });
@@ -351,19 +351,21 @@ export function oldClaude(version: string): string {
  *  the one of claudeHome. A config that does not read is an error: it may name one. */
 export function accountSettings(paseoHomes: string[], claudeHome: string, home: string): string[] {
   const dirs: string[] = [], real = (d: string): string => { try { return realpathSync(d); } catch { return resolve(d); } };
-  const walk = (v: unknown): void => {
-    if (v === null || typeof v !== "object") return;
-    for (const [k, x] of Object.entries(v)) {
-      if (k !== "CLAUDE_CONFIG_DIR" || typeof x !== "string") { walk(x); continue; }
-      const d = x.trim().replace(/^(?:~|\$HOME)(?=\/|$)/, () => home);
-      if (d.startsWith("/") && ![claudeHome, ...dirs].some((e) => real(e) === real(d))) dirs.push(resolve(d));
+  const providers = (config: any): void => {
+    for (const group of [config?.agents?.providers, config?.providers]) {
+      for (const provider of Object.values(group ?? {})) {
+        const x = (provider as any)?.env?.CLAUDE_CONFIG_DIR;
+        if (typeof x !== "string") continue;
+        const d = x.trim().replace(/^(?:~|\$HOME)(?=\/|$)/, () => home);
+        if (d.startsWith("/") && ![claudeHome, ...dirs].some((e) => real(e) === real(d))) dirs.push(resolve(d));
+      }
     }
   };
   for (const h of new Set(paseoHomes)) {
     const f = join(h, "config.json");
     let text: string;
     try { text = readFileSync(f, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; throw e; }
-    try { walk(JSON.parse(text)); } catch { throw new Error(`${f} is not JSON`); }
+    try { providers(JSON.parse(text)); } catch { throw new Error(`${f} is not JSON`); }
   }
   return dirs.map((d) => join(d, "settings.json"));
 }
@@ -378,13 +380,13 @@ function hooksIn(file: string, o: SetupOptions & { specs: HookSpec[]; kept?: { e
   // only a file that is not there counts as "no settings yet": a file that cannot be read is never written over
   if (had) { try { text = readFileSync(target, "utf8"); } catch (e) { return refuse(`cannot be read (${(e as Error).message})`); } }
   let before: unknown = {};
-  if (had) { try { before = JSON.parse(text); } catch (e) { return refuse(`is not JSON (${(e as Error).message})`); } }
+  if (had) { try { before = JSON.parse(text); } catch { return refuse("is not JSON"); } }
   // one that this setup put there and that is gone: a person took it out
   const own = ownEvents(before), out = o.remove || o.hooksAgain ? [] : o.specs.map((s) => s.event).filter((e) => o.kept?.events.includes(e) && !own.includes(e));
   let merged: ReturnType<typeof mergeHooks>;
   try { merged = mergeHooks(before, o.specs.filter((s) => !out.includes(s.event)), { remove: o.remove, replaceBash: o.replaceBash }); }
-  catch (e) { return refuse(`has hooks this setup cannot read: ${(e as Error).message}`); }
-  merged.notes.forEach(o.note);
+  catch { return refuse("has hooks this setup cannot read"); }
+  for (const note of merged.notes) o.note(file + ": " + note);
   if (out.length > 0) o.note(`left out of ${file}, as they were taken out by hand: ${out.join(", ")} (put them back with --hooks-again)`);
   // the file keeps its own indent and its last line end
   const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? "  ", next = JSON.stringify(merged.settings, null, indent) + (had && !text.endsWith("\n") ? "" : "\n");

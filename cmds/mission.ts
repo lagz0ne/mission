@@ -256,6 +256,9 @@ let portArgv = argv;
 if (bad === "" && argv[0] === "doctor") {
   const where = { configFile: file, projects, own: daemonWord === "own", paseoHome: cfg.paseoHome, server: daemonServer, node: daemonNode, pin: PIN, nodeMin: NODE_MIN, remote: Boolean(env.PASEO_HOST) };
   const missing = missingDeps(where, machineProbe(env));
+  // the Claude accounts here that have no hooks of ours (crew-door): a person runs mission-setup for them, no program does
+  const { accountRows } = await import("../bin/setup-lib.ts");
+  for (const line of accountRows({ paseoHomes: [cfg.paseoHome, liveHome, daemonHome], claudeHome: resolve(cfg.claudeHome), home, ledgerDir: cfg.ledgerDir })) process.stdout.write(line + "\n");
   if (missing.length > 0) { process.stdout.write(`${depLines(missing).join("\n")}\n`); await quit(2); }
 }
 if (bad !== "") process.stderr.write(`mission: ${bad}\n`);
@@ -338,9 +341,6 @@ else {
   if (argv[0] === "doctor" && code !== 2 && !failed) {
     const { readinessAt } = await import("../server/host-ready.ts");
     for (const line of await readinessAt({ ...cfg, socket: "" }, env)) process.stdout.write(line + "\n");
-    // the Claude accounts here that have no hooks of ours (crew-door): a person runs mission-setup for them, no program does
-    const { accountRows } = await import("../bin/setup-lib.ts");
-    for (const line of accountRows({ paseoHomes: [cfg.paseoHome, liveHome, daemonHome], claudeHome: resolve(cfg.claudeHome), home, ledgerDir: cfg.ledgerDir })) process.stdout.write(line + "\n");
   }
 }
 await quit(code);

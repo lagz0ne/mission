@@ -29,7 +29,7 @@ const commands = (s: any): string[] => Object.values(s.hooks ?? {}).flatMap((gro
 const one = (command: string, event = "Stop") => ({ hooks: { [event]: [{ hooks: [{ type: "command", command }] }] } });
 
 describe("the hooks in the settings of Claude Code", () => {
-  test("the guard, the compact hook, the Stop hook and the prompt hook go in; each other key and hook stays; the bash hooks stay and are named", () => {
+  test("the guard, the compact hook, the Stop hook and the prompt hook go in; each other key and hook stays; the bash hooks stay and are reported", () => {
     const { settings, notes } = mergeHooks(OLD, wantedHooks("/b/mission-hook"));
     expect({ ...settings, hooks: undefined }).toEqual({ ...OLD, hooks: undefined });
     expect(Object.keys(settings)).toEqual(Object.keys(OLD));
@@ -78,11 +78,11 @@ describe("the hooks in the settings of Claude Code", () => {
   test("a bash hook is known in the forms people write it; a hook that only names one is left, and said", () => {
     for (const cmd of ["~/.local/bin/lead-budget.mjs", "node ~/.local/bin/lead-budget.mjs 2>/dev/null", "/usr/bin/node-24 '/a b/lead-budget.mjs'", "~/.local/bin/mission-guard.sh || true", 'bash "$HOME/.local/bin/lead-ledger.sh"']) {
       const r = mergeHooks(one(cmd), wantedHooks("/b/mission-hook"), { replaceBash: true });
-      expect({ cmd, left: commands(r.settings).includes(cmd), notes: r.notes }).toEqual({ cmd, left: false, notes: [`took out the bash hook: ${cmd}`] });
+      expect({ cmd, left: commands(r.settings).includes(cmd), notes: r.notes }).toEqual({ cmd, left: false, notes: ["took out the bash hook"] });
     }
     for (const cmd of ["cat /x/lead-ledger.sh", "echo mission-guard.sh", "bash -c 'x; ~/bin/lead-budget.mjs'"]) {
       const r = mergeHooks(one(cmd), wantedHooks("/b/mission-hook"), { replaceBash: true });
-      expect({ cmd, left: commands(r.settings).includes(cmd), said: r.notes.some((t) => t.startsWith("left as it is, look at it by hand") && t.endsWith(cmd)) }).toEqual({ cmd, left: true, said: true });
+      expect({ cmd, left: commands(r.settings).includes(cmd), said: r.notes.some((t) => t.startsWith("left as it is, look at it by hand") && !t.includes(cmd)) }).toEqual({ cmd, left: true, said: true });
     }
     // a hook that only says our name is not ours
     for (const cmd of ["echo mission-hook stop", "/opt/x/mission-hook-2 stop", "mission-hook", "/opt/x/mission-hook other"]) expect(commands(mergeHooks(one(cmd), wantedHooks("/b/mission-hook"), { remove: true }).settings)).toEqual([cmd]);
@@ -372,6 +372,36 @@ describe("the hooks in each Claude account of this machine", () => {
     const run = (more: Partial<Parameters<typeof setup>[0]> = {}) => setup({ checkout: REPO, binDir: f.bin, settings: f.settings, launchers: false, accounts: [acc("a"), acc("b"), acc("c")], list, again: "the command", now: NOW, ...more });
     return { ...f, acc, list, run };
   };
+  const fakeEnv = (home: string) => ({
+    HOME: home, CLAUDE_CONFIG_DIR: join(home, "claude"), PASEO_HOME: join(home, "paseo"),
+    MISSION_CONFIG: join(home, "mission.json"), MISSION_LEDGER_DIR: join(home, "ledgers"), PATH: process.env.PATH, MISSION_TELEMETRY: "off",
+  });
+  test("crew: only provider env entries count, never MCP env or nested settings", () => {
+    const m = machine(), env = { CLAUDE_CONFIG_DIR: join(m.home, "unrelated") };
+    writeFileSync(join(m.home, "config.json"), JSON.stringify({ mcpServers: { other: { env } }, agents: { providers: { a: { nested: { env } } } } }));
+    expect(accountSettings([m.home], join(m.home, "claude"), m.home)).toEqual([]);
+  });
+  test("crew: diagnostics never echo a hook or a parser excerpt", () => {
+    const m = machine();
+    writeFileSync(m.settings, JSON.stringify(one("mission-guard.sh HOOK_MARKER")));
+    writeFileSync(m.acc("a"), '{"field": "JSON_MARKER", broken}');
+    for (const replaceBash of [false, true]) {
+      const r = m.run({ replaceBash });
+      expect(r.lines.join()).not.toMatch(/HOOK_MARKER|JSON_MARKER|mission-guard\.sh|SyntaxError|position \d/);
+      expect(r.lines.join()).toContain(m.acc("a"));
+    }
+  });
+  test("crew: doctor names an account without hooks before exiting for a missing daemon", () => {
+    const m = machine(), env = fakeEnv(m.home);
+    mkdirSync(env.PASEO_HOME);
+    writeFileSync(env.MISSION_CONFIG, JSON.stringify({ projects: { sample: m.home } }));
+    writeFileSync(join(env.PASEO_HOME, "config.json"), JSON.stringify({ agents: { providers: { a: { env: { CLAUDE_CONFIG_DIR: join(m.home, "acc-a") } } } } }));
+    const r = spawnSync(process.execPath, [join(REPO, "cmds", "mission.ts"), "doctor"], { encoding: "utf8", env });
+    expect(r.status).toBe(2);
+    expect(r.stdout).toContain("MISSING  daemon");
+    expect(r.stdout).toContain(join(m.home, "acc-a"));
+    expect(existsSync(m.list)).toBe(false);
+  });
   test("all get them, what is there stays, each changed file has a copy; no folder: named and not made; a second run changes nothing", () => {
     const m = machine(), a = readFileSync(m.acc("a"), "utf8"), r = m.run();
     expect(r.code).toBe(0);
