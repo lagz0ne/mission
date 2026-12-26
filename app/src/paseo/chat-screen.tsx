@@ -1029,9 +1029,9 @@ function Peer({ line }: { line: Line }) {
 function ReplyActions({ line }: { line: Line }) {
   const item = line.item;
   return item.type === "assistant_message" ? (
-    <div className="flex items-center">
+    <div className="flex items-center [&>[data-chat-time]]:-ml-1">
+      <ChatTime time={line.time} />
       <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
-        {item.messageId ? <Fork agent={line.agent} message={item.messageId} /> : null}
         {item.text ? (
           <CopyButton
             label="Copy reply"
@@ -1039,8 +1039,8 @@ function ReplyActions({ line }: { line: Line }) {
             className="min-w-6 cursor-pointer justify-center px-1 focus-visible:-outline-offset-2 max-sm:h-9 max-sm:min-w-9 pointer-coarse:h-9 pointer-coarse:min-w-9"
           />
         ) : null}
+        {item.messageId ? <Fork agent={line.agent} message={item.messageId} /> : null}
       </div>
-      <ChatTime time={line.time} />
     </div>
   ) : null;
 }

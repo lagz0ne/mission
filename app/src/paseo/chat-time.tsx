@@ -36,12 +36,13 @@ export const chatDays = resource({
     const yesterday = new Date(today);
     yesterday.setDate(today.getDate() - 1);
 
-    let last = "";
+    // Start on today so a history page from another day names it above its first message.
+    let last = today.toDateString();
     for (const mark of marks.get()) {
       const date = mark.time && clock.instant(mark.time);
       if (!date) continue;
       const day = date.toDateString();
-      if (last && last !== day) {
+      if (last !== day) {
         days.set(
           mark.id,
           day === today.toDateString()

@@ -17,6 +17,15 @@ const open = (rows: [string, object][]) =>
     },
   });
 
+function checkActions(reply: HTMLButtonElement) {
+  const actions = reply.parentElement;
+  expect(actions?.firstElementChild).toBe(reply);
+  expect(actions?.querySelector("button:not([data-chat-time])")?.getAttribute("aria-label")).toBe(
+    "Copy reply",
+  );
+  expect(actions?.querySelector("[aria-label='Fork from here']")).toBeTruthy();
+}
+
 async function reveal(time: HTMLButtonElement, width: number) {
   if (width !== 390) return userEvent.click(time);
 
@@ -40,8 +49,8 @@ async function shots(width: number) {
 }
 
 for (const [zone, locale, width, clock, breaks] of [
-  ["America/New_York", "en-US", 390, "11:58 PM", 1],
-  ["Europe/Paris", "fr-FR", 1280, "05:58", 0],
+  ["America/New_York", "en-US", 390, "11:58 PM", 2],
+  ["Europe/Paris", "fr-FR", 1280, "05:58", 1],
 ] as const) {
   test(`message times follow ${zone} and ${locale}, including after a fresh read`, async () => {
     await page.viewport(width, 844);
@@ -51,7 +60,10 @@ for (const [zone, locale, width, clock, breaks] of [
       await device.send("Emulation.setLocaleOverride", { locale });
       const rows: [string, object][] = [
         ["2025-01-02T04:58:00Z", question("Can we preview the new layout on a phone?")],
-        ["2025-01-02T04:59:00Z", answer("I’ll check the narrow layout first.")],
+        [
+          "2025-01-02T04:59:00Z",
+          { ...answer("I’ll check the narrow layout first."), messageId: "answer" },
+        ],
         ["2025-01-02T05:00:00Z", { type: "reasoning", text: "Reading the layout" }],
         [
           "2025-01-02T05:02:00Z",
@@ -76,6 +88,8 @@ for (const [zone, locale, width, clock, breaks] of [
           expect(sent.closest("[data-you]")).toBeTruthy();
           expect(sent.closest("[data-said]")).toBeNull();
           expect(reply.checkVisibility({ checkOpacity: true })).toBe(true);
+
+          checkActions(reply);
 
           expect(element.querySelectorAll("[data-chat-day]")).toHaveLength(breaks);
           expect(element.querySelector("[data-steps] [data-chat-time]")).toBeNull();
@@ -128,11 +142,22 @@ test("invalid times are skipped between local calendar days", async () => {
   try {
     await expect.poll(() => element.textContent).toContain("Done");
     expect([...element.querySelectorAll("[data-chat-day]")].map((one) => one.textContent)).toEqual([
+      new Date(day(-3)).toLocaleDateString([], { dateStyle: "medium" }),
       "Yesterday",
       "Today",
     ]);
     expect(element.querySelectorAll("[data-chat-time]")).toHaveLength(4);
     expect(element.textContent).not.toContain("Invalid Date");
+  } finally {
+    await close();
+  }
+});
+
+test("today alone needs no day label", async () => {
+  const { element, close } = await open([[new Date().toISOString(), answer("Ready")]]);
+  try {
+    await expect.poll(() => element.querySelector("[data-chat-time]")).not.toBeNull();
+    expect(element.querySelector("[data-chat-day]")).toBeNull();
   } finally {
     await close();
   }

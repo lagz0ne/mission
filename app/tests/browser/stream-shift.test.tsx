@@ -304,7 +304,7 @@ test("a run of steps and a reply stream in with no layout shift, at the bottom a
   }
   expect(reply()?.getAttribute("datetime")).toBe("2025-01-01T23:59:00.000Z");
   expect(chat.column.querySelectorAll("[data-chat-time]")).toHaveLength(2);
-  expect(chat.column.querySelector("[data-chat-day]")).toBeNull();
+  expect(chat.column.querySelectorAll("[data-chat-day]")).toHaveLength(1);
   const perChunk = (chat.drawn.commits - before.commits) / chunks;
   const msPerChunk = (chat.drawn.ms - before.ms) / chunks;
 
