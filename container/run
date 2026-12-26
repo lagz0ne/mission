@@ -34,6 +34,9 @@ for k in IMAGE NAME HOME_DIR; do [ -n "${!k}" ] || stop "the settings have no $k
 [[ $IMAGE =~ ^(sha256:)?[0-9a-f]{64}$ ]] || stop "IMAGE is a name, not the id of an image"
 case $ENGINE in podman | docker) ;; *) stop "ENGINE is podman or docker" ;; esac
 
+# the network of the two containers: only one that this script made, for this name, is ever taken away. "stop" and "up" may do it at once
+ours() { local w; ! podman pod exists "$NAME-pod" || { w=$(podman pod inspect -f '{{index .Labels "mission"}}' "$NAME-pod"); [ "$w" = "$NAME" ] || stop "there is a pod $NAME-pod that this script did not make: it stays, and nothing is started or stopped"; }; }
+drop() { local i; for i in 1 2 3; do podman pod rm -f -i -t 5 "$NAME-pod" >/dev/null || true; podman pod exists "$NAME-pod" || return 0; sleep 1; done; echo "stop: the pod $NAME-pod could not be taken away" >&2; return 1; }
 gate() { exec "$ENGINE" exec -i "$NAME-gate" mission-gate "$@"; }
 
 case $what in
@@ -55,7 +58,7 @@ up)
     net=(--userns=keep-id:uid=1000,gid=1000 "--network=pasta:--ipv4-only,--outbound-if4,$out,--map-guest-addr,none")
     o+=(--replace --pull=never --http-proxy=false --hosts-file=none --user 1000:1000 --passwd-entry "mission:*:1000:1000::$INNER:/bin/bash")
     # what a start before this one left: the gate and its network
-    podman pod rm -f -i -t 5 "$NAME-pod" >/dev/null
+    ours; drop
     if [ -z "$GATE" ]; then o+=("${net[@]}")
     else
       # one network for two containers: its rules are set first, then the gate is there, and Mission's container comes last. When the
@@ -63,12 +66,18 @@ up)
       [ -d "$GATE/names" ] || stop "no lists for the gate in $GATE"
       [ -z "$(find "$GATE" ! -perm -o=r)" ] || stop "a file in $GATE is not readable for all: the gate has no rights on this machine"
       g=(--pod "$NAME-pod" --pull=never --http-proxy=false --hosts-file=none --user 0:0 --read-only --read-only-tmpfs=false --cap-drop=ALL --security-opt=no-new-privileges)
-      podman pod create --name "$NAME-pod" --hostname "$NAME" --share net,uts "${net[@]}" >/dev/null
+      # from here on it goes with this script, however that ends
+      trap drop EXIT
+      podman pod create --name "$NAME-pod" --label "mission=$NAME" --hostname "$NAME" --share net,uts "${net[@]}" >/dev/null
       podman run --rm "${g[@]}" --cap-add NET_ADMIN "$IMAGE" mission-gate walls || stop "no walls: nothing is started"
       podman run -d --name "$NAME-gate" "${g[@]}" --restart=on-failure --memory 512m --memory-swap 512m --pids-limit 256 --tmpfs /run/mission-gate:rw,noexec,nosuid,nodev,mode=700,size=16m \
         -v "$GATE:/etc/mission-gate:ro" "$IMAGE" mission-gate up >/dev/null
       for i in $(seq 60); do podman exec "$NAME-gate" bash -c ': </dev/tcp/127.0.0.1/10443 && : </dev/tcp/127.0.0.1/10053' 2>/dev/null && break; [ "$i" -lt 60 ] || stop "the gate does not answer: podman logs $NAME-gate"; sleep 0.5; done
       o+=(--pod "$NAME-pod")
+      podman run "${o[@]}" "$IMAGE" <&0 &
+      p=$! c=0; trap 'kill -TERM $p 2>/dev/null' TERM INT
+      while :; do c=0; wait $p || c=$?; kill -0 $p 2>/dev/null || break; done
+      exit $c
     fi
   else
     [ -z "$GATE" ] || stop "GATE needs podman"
@@ -77,8 +86,12 @@ up)
   exec "$ENGINE" run "${o[@]}" "$IMAGE"
   ;;
 stop)
-  "$ENGINE" stop -t 60 "$NAME"
-  if [ -n "$GATE" ]; then podman pod rm -f -i -t 5 "$NAME-pod" >/dev/null; fi
+  [ "$ENGINE" = podman ] || exec docker stop -t 60 "$NAME"
+  # also when its container is gone already
+  [ -z "$GATE" ] || ours
+  c=0; podman stop -i -t 60 "$NAME" || c=$?
+  [ -z "$GATE" ] || drop || c=1
+  exit $c
   ;;
 in) shift 2; [ $# -gt 0 ] || stop "in needs a command"; exec "$ENGINE" exec -i "$NAME" "$@" ;;
 values) exec "$ENGINE" exec -i "$NAME" mission-values put ;;
