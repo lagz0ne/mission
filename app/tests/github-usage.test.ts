@@ -30,7 +30,9 @@ const login = (name: string, one: GithubPlace): GithubRow => ({
 
 async function wordsOf() {
   const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
-  onTestFinished(() => scope.close());
+  onTestFinished(async () => {
+    await scope.close();
+  });
   return scope.resolve(githubWords);
 }
 
