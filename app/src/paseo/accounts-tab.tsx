@@ -20,13 +20,14 @@ import {
   rollingOpen,
   useInRolling,
 } from "./account-book";
-import type {
-  AccountBook,
-  AccountEntry,
-  Login,
-  LoginBook,
-  LoginPlace,
-  LoginStatus,
+import {
+  type AccountBook,
+  type AccountEntry,
+  type Login,
+  type LoginBook,
+  type LoginPlace,
+  type LoginStatus,
+  UNPAID,
 } from "./account-contract";
 import { Availability, DefaultsForm, RemoteLogin } from "./account-controls";
 import { actLogins, loginBook, loginFixes, type LoginFix } from "./account-logins";
@@ -67,6 +68,7 @@ const words: Record<LoginStatus, string> = {
   low: "Low",
   out: "Out",
   signedout: "Signed out",
+  unpaid: UNPAID,
   notchecked: "Not checked",
   off: "Off",
 };
@@ -76,6 +78,7 @@ const tones: Record<LoginStatus, string> = {
   low: "text-working",
   out: "text-muted-foreground",
   signedout: "text-signal-text",
+  unpaid: "text-signal-text",
   notchecked: "text-muted-foreground",
   off: "text-muted-foreground",
 };

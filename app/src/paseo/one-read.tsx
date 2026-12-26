@@ -6,7 +6,13 @@ import { Plus } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 
 import { openAdd } from "./account-add";
-import type { Login, LoginRoom, LoginBook, RoomWindow } from "./account-contract";
+import {
+  type Login,
+  type LoginRoom,
+  type LoginBook,
+  type RoomWindow,
+  UNPAID,
+} from "./account-contract";
 import { actLogins, loginBook, loginsWait, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
@@ -184,6 +190,7 @@ export function Reading({
   const timestamp = useRef<HTMLSpanElement>(null);
   const issue = () => {
     if (!failed) return null;
+    if (failed.why === UNPAID) return UNPAID;
     return /^(expired|rejected|request failed: status (401|403))$/.test(failed.why)
       ? "Sign in again"
       : "Try again later";
@@ -197,6 +204,8 @@ export function Reading({
   const why = reason();
   const end = () => {
     if (split && !problem) return "hidden";
+    // two short lines on a phone, so the name keeps its room
+    if (problem === UNPAID) return "w-20 sm:w-auto sm:whitespace-nowrap";
     return problem ? "whitespace-nowrap sm:w-24" : "w-16 sm:w-24";
   };
   // the line's own words: when it resets, but not beside a reading that is no longer read
@@ -542,6 +551,9 @@ export const rowOpens = operation({
 export const refusedOf = operation({
   label: "accounts.one.refused",
   run: (_, { input: { login, rows } }: Operation.Ctx<{ login: Login; rows: readonly Login[] }>) => {
+    // a new sign-in pays no plan
+    if (login.room.failed?.why === UNPAID) return undefined;
+
     const refused = new Set(
       rows.flatMap((row) =>
         row.places

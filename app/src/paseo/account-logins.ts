@@ -1,7 +1,13 @@
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { Login, LoginBook, LoginPlace, LoginsRead } from "./account-contract";
+import {
+  type Login,
+  type LoginBook,
+  type LoginPlace,
+  type LoginsRead,
+  UNPAID,
+} from "./account-contract";
 import { bridge } from "./bridge";
 import { readTurns } from "./read-turns";
 
@@ -58,7 +64,8 @@ const signedOutFix = operation({
   run: (_, { input: login }: { input: Login }) => {
     const out = login.places.filter((one) => one.signedIn === false);
     const [place] = out;
-    if (!place) return null;
+    // a plan that ended needs no new sign-in
+    if (!place || login.room.failed?.why === UNPAID) return null;
 
     const why = "Signed out on " + [...new Set(out.map((one) => one.serverName))].join(", ");
     switch (login.kind) {

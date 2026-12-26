@@ -6,15 +6,17 @@ import { z } from "zod/mini";
 
 import { configOf } from "@/board/page.server";
 
-import type {
-  AccountEntry,
-  KeptLogin,
-  Login,
-  LoginPlace,
-  LoginBook,
-  LoginRoom,
-  LoginStatus,
-  RoomMissed,
+import {
+  type AccountEntry,
+  type KeptLogin,
+  type Login,
+  type LoginPlace,
+  type LoginBook,
+  type LoginRoom,
+  type LoginStatus,
+  type RoomMissed,
+  UNPAID,
+  unpaidWords,
 } from "./account-contract";
 import {
   type Probe,
@@ -1262,6 +1264,60 @@ export type ServerRows = {
   read: ServerRead | undefined;
 };
 
+/** When a heartbeat last worked on a login, and when one last said that its plan ended; 0: never. */
+const beatsOf = operation({
+  label: "paseo.accounts.book.beats.last",
+  run: (_, { input: places }: { input: readonly LoginPlace[] }) => {
+    const beats = places.flatMap(({ check }) => (check?.by === "heartbeat" ? [check] : []));
+    const worked = beats.filter((one) => one.ok);
+    const unpaid = beats.filter((one) => one.ok === false && unpaidWords.test(one.why));
+    return {
+      worked: Math.max(0, ...worked.map((one) => one.at)),
+      unpaid: Math.max(0, ...unpaid.map((one) => one.at)),
+    };
+  },
+});
+
+/** When a token's own probes last read it, and when one was last refused, with its status; 0: never. */
+const probesOf = operation({
+  label: "paseo.accounts.book.beats.probed",
+  run: (_, { input: { source, at, failed } }: { input: LoginRoom }) => {
+    const status = refusedProbe.exec(failed?.why ?? "")?.[1];
+    return {
+      read: source === "probe" ? Date.parse(at) : 0,
+      refused: status && failed ? Date.parse(failed.at) : 0,
+      revoked: status === "401",
+    };
+  },
+});
+
+/**
+ * What the last heartbeats say of each login, over what a probe said before them. One that says the plan ended: the
+ * login says so, with no number, as there is no room to use; a good heartbeat, a good probe or a 401 after it ends that.
+ * A good heartbeat also ends an older refused probe, which is asked again only a day later.
+ */
+const withBeats = operation({
+  label: "paseo.accounts.book.beats",
+  depends: { beatsOf, probesOf },
+  run: ({ beatsOf, probesOf }, { input: logins }: { input: Login[] }): Login[] =>
+    logins.map((login) => {
+      const { worked, unpaid } = beatsOf.run({ input: login.places });
+      const { read, refused, revoked } = probesOf.run({ input: login.room });
+      if (unpaid > Math.max(worked, read, revoked ? refused : 0)) {
+        const at = new Date(unpaid).toISOString();
+        const { source } = login.room;
+        return {
+          ...login,
+          status: login.status === "off" ? "off" : "unpaid",
+          room: { left: null, resetsAt: "", source, at, failed: { why: UNPAID, at } },
+        };
+      }
+
+      const { failed: _failed, ...room } = login.room;
+      return refused && worked > refused ? { ...login, room } : login;
+    }),
+});
+
 /** What a book is made from. */
 export type BookFrom = {
   management: boolean;
@@ -1294,6 +1350,7 @@ export const bookOf = operation({
     withSilent,
     accountChecks,
     withChecks,
+    withBeats,
     rowsIn,
     signedIn,
     env: daemonEnv,
@@ -1322,9 +1379,10 @@ export const bookOf = operation({
     });
 
     const silent = new Map(servers.filter((one) => one.note).map((one) => [one.server, one.name]));
-    const checked = d.withMissed.run({
+    const beaten = d.withBeats.run({
       input: d.withChecks.run({ input: { logins: merged, home, checks } }),
     });
+    const checked = d.withMissed.run({ input: beaten });
     const logins = d.withSilent.run({ input: { logins: checked, silent } });
 
     const gone = d.goneFrom.run({ input: { from, probes: probed, placed, now: at } });

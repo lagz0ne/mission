@@ -19,7 +19,7 @@ import { projectList, readProjects } from "@/board/project-list";
 
 import { openAdd } from "./account-add";
 import { AddAccountDialog } from "./account-add-dialog";
-import type { Login } from "./account-contract";
+import { type Login, UNPAID } from "./account-contract";
 import { overviewBook, overviewReads, readLogins } from "./account-logins";
 import { MoveWorkDialog } from "./account-move-dialog";
 import { retireDraft } from "./account-retire";
@@ -352,7 +352,7 @@ function Role({ agent, label, last }: { agent: Assignment; label: string; last: 
             ...room,
             source: "usage",
             resetsAt: room.resetsAt ?? "",
-            failed: room.failed ? { why: "failed", at: room.at } : undefined,
+            failed: room.failed ? { why: room.unpaid ? UNPAID : "failed", at: room.at } : undefined,
           }}
         />
       )}
