@@ -50,8 +50,8 @@ Skip mission send and progress pings. Paseo sends your reply to the lead.
 
 ## The lead's side
 
-1. Start the doer once: Paseo create_agent in the mission's workspace, notifyOnFinish true, the brief as
-   initialPrompt, labels {project: <p>, mission: <s>, role: doer}. Write Doer: <id> (<date>) on the page.
+1. Start the doer once: `mission doer start <p>/<s> "<brief>"`, or the mission_doer tool. Write Doer: <id> (<date>) on the page.
+   (Until the crew door, 12-26, this was Paseo's create_agent. The hook refuses that now; crew.md says why.)
 2. Give it a small leg first, so you see how it reports.
 3. Send a fact that changes its leg (a decision, a correction, a cleared blocker, a stop) in one batched message:
    send_agent_prompt, activeTurnBehavior queue, notifyOnFinish true. Write each correction on the page too.

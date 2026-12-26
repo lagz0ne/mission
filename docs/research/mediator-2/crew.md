@@ -41,8 +41,8 @@ An older command writes no places. A doer it starts has the doer's labels and a 
 place. The next start, stop or adopt of the new command, or the controller's next look, takes it in, while there is room under five. A birth tag that says "place" and is not
 in the file is never taken in: its place was given back. An agent with no doer's labels, or not made by a lead of the mission, is not taken in.
 
-A mission from before the file is another case: its first start takes in every doer there, also one that only its labels or the page's
-Doer: line name.
+A mission from before the file is another case: its first start takes in every doer there that has a birth tag of a doer or stands on the
+page's Doer: line. One that has only the labels is not taken in ("The crew door").
 
 ## An agent with no place (crew-see)
 
@@ -94,9 +94,8 @@ What this cannot see:
 
 - An agent on a host that is not linked, or outside Paseo (a `claude` or `codex` in a terminal), and the subagents inside a session: they
   are no Paseo agents.
-- An agent that a script started with no parent and no mission label: Paseo knows no one who made it. Codex leads have no hook that
-  could stop such a start, and a script can hide one from the hook that Claude leads get in slice crew-door. When Paseo knows the
-  parent, the next look finds it.
+- An agent that a script started with no parent and no mission label: Paseo knows no one who made it. The crew door does not see such a
+  start either (its limits are below). When Paseo knows the parent, the next look finds it.
 - One that starts and ends between two looks.
 - An agent of a mission whose ledger is not on this machine: that is the work of the controller there.
 
@@ -163,6 +162,68 @@ again may send its message twice, with the same id.
 The life of its place is the doer's life with one place: `tla/crew.tla.ts` with MOST 1 holds all its rules. That was run by
 hand: it is not one of the runs of `bun run tla`. A lost file that is written anew for one of two reviewers is in the tests, not in that run.
 
+## The crew door (crew-door)
+
+### What gives a place
+
+A doer has a place by one of three words, and each is Mission's or the page's:
+
+- its birth tag, which `mission doer start` writes;
+- the page's `Doer:` line, which the lead or the human writes;
+- an adopt, which writes the place first and then the tag.
+
+The labels of a doer give none, and neither does the lead that made it. Before, an agent with `role=doer` and its mission's lead as parent
+could write. Now it reads only, and who.ts says "read only. Ask its lead". It counts in no order of the doers, takes none of the five
+places, does not hold up the first doer, and is not the doer that `mission pair` shows when another has a place. The controller lists it as
+not registered, and the lead adopts or closes it. `mission doer stop` still finds it by its labels.
+
+One function says it, `placedDoer` in shared/crew.ts. The command, the plugin's core and the controller all read that one.
+
+A place that an older start wrote for labels alone has `how: "old"` in the file. It holds no more: the look calls that agent a stray. A place from a start or
+an adopt is never undone by a look.
+
+When the places file is lost, the doers go on by the tag and the page, as before. One that the controller had already seen without a place
+does not: its last look is kept in `.<slug>.strays`, and the refusal reads it. A reviewer cannot pass as a doer in that time.
+
+### What refuses a start past Mission
+
+The hook of Claude Code (`mission-hook guard`, and `mission-guard.cjs` in a private home) refuses two starts, when the session is a lead, a
+doer or a reviewer of a mission:
+
+- Paseo's tool `create_agent`;
+- `paseo run` and `paseo agent run` in the shell, also behind `sudo`, `env`, `timeout` and the like, and in `$(…)`.
+
+The line it gives names the right way: `mission doer start <key> "<brief>"` for a lead, `--reviewer` for the reviewer, and "ask your lead" for a doer.
+
+A chat for the human stays possible: the label `for=human`, with no project, mission or role label. It holds no place, so it writes nothing.
+A session that works for no mission, and the project's chat (reporter), start what they like.
+
+### What it does not see
+
+- A Codex lead or doer has no such hook. Nothing refuses its start.
+- A start inside a script, `bash -c "…"`, `eval` or another program: the hook reads the words of the command, not what a program does.
+- `paseo import`, a schedule of Paseo and a script of a workspace. None of them is refused.
+- An agent with no birth tag and no mission labels. The hook takes it for a chat of the human's, also when a doer made it.
+- An agent that takes the `for=human` label and does mission work all the same. Status and road show such chats with their ids.
+- Paseo's plugin event `agent.create.before` gives neither the caller nor the labels (0.22.4), so the daemon itself cannot refuse the start.
+
+In each case the agent gets no place by it: it writes nothing for the mission. The controller's next look finds it when Paseo
+knows its parent or it has the mission's labels.
+
+- On a linked host, a doer by its labels alone in a mission with no places file can write until the controller's first look.
+- Subagents inside a session (Claude's Agent tool, Codex's own) are not refused in this slice. They read, run shell commands and edit files with
+  the rights of their session, and its agent id: `mission` takes what they write as the word of that session's agent. They are no Paseo
+  agents, so no look lists them. Their own `create_agent` or `paseo run` goes through the same hook and is refused.
+
+### Before the install
+
+A doer that has only its labels loses its right to write at the install. So before it: find each one
+(`mission doctor` of the new build names it and changes nothing), then put it on the page's Doer: line, adopt it, or stop it.
+
+The personal hook file (`~/.claude/settings.json`) needs the new matcher, which `bun bin/mission-setup.ts` writes. Until then an ordinary lead's
+`paseo run` is refused, since its hook already runs for shell commands, and `create_agent` is not. A private home gets it by itself at its next open.
+An older build refuses to open a private home that has the new matcher: before a way back, see docs/handoff/mediator-2.md, "Slice crew-door".
+
 ## A doer that is closed or gone (stop-gone)
 
 `mission doer stop` frees the place in each of these cases. Without it a doer that nobody can end holds one of the five places.
@@ -226,5 +287,5 @@ the labels, the page's Doer: line and the worktrees the ledger names. A file tha
 - `mission doer close` and the controller's own close still fail for an agent that Paseo lists at rest and has not loaded: they end its turn
   first, and Paseo says that it has no such agent. Send it a message, so that Paseo loads it, or archive it in Paseo.
 - A start that was cut and then lost with the file is no longer known. When its doer comes after all, it has no place.
-- At home, the write check still goes by the label and the page's Doer: line, not by the place. That is slice crew-door. Until then an
-  agent with a doer's label and no place counts in the order of the doers, so an adopt or a start beside it asks for the flag after it.
+- At home, the write check goes by the birth tag and the page's Doer: line, not by the file. The two differ when a place was given back and
+  the tag stayed: a stop that was cut, or the list above that left a doer out. That doer still writes at home.

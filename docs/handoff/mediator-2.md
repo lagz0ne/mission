@@ -166,6 +166,22 @@ turn to end`); the other Paseo of this machine is named (`the Paseo daemon in <h
 doer (crew.md says what a person does when it is off for good); a short id that fits a doer and the reviewer asks for more of it. The plugin's socket speaks
 version 8: a command and a plugin of two builds do not talk, and the command opens its own link, as at each change of that number.
 
+Slice crew-door (12-26, not installed; crew.md "The crew door" has the rules and what it does not see). Two things change. A lead, a doer and a
+reviewer in Claude Code start an agent only through Mission: Paseo's `create_agent`, `paseo run` and `paseo agent run` are refused with a line that
+names `mission doer start`. And a doer's labels alone give no place, also when its lead made it: only the birth tag, the page's Doer: line or an adopt
+does. A chat for the human (label `for=human`, no mission labels) may still be started.
+
+Output: no command and no form changes. One line has other words: `mission doer answer` for a doer with no place said "(no tag, no Doer: line, not made
+by its lead)" and says "(no tag, no Doer: line)" now. `mission doctor` has a new reason in its present row: "its lead <id> made it past mission doer
+start". An agent with only a doer's labels gets the present "read only. Ask its lead" line, and shows as "not registered" in status and road.
+
+Before the install: each doer that has only its labels is put on its page's Doer: line, adopted or stopped, or it cannot write afterwards. The
+installer runs `bun bin/mission-setup.ts` for the new matcher in `~/.claude/settings.json`: that file is the human's, so it needs the human's yes.
+
+Way back: the places and the tags read the same in the older command, and it lets the label-only doers write again. A private home that the new build
+opened has the new matcher in `.claude/settings.json`, and an older build refuses to open it. Take the key `hooks` out of that file: the older build
+writes its own at the next open. The older hook takes the new matcher in `~/.claude/settings.json` as it is and lets `create_agent` pass.
+
 ## Accounts in the daemon's config (12-25, leg keep-accounts; not installed)
 
 Until now each `mission daemon start`, also one with the daemon running, wrote the home's config.json anew from the live Paseo's. The

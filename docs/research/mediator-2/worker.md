@@ -1,5 +1,7 @@
 # Mission worker
 
+> Not in use since the crew door (12-26, crew.md): a lead starts its doers with `mission doer start`, and the hook refuses `create_agent` (step 3).
+
 One mission, one worktree. Only the lead writes Git and runs the full suite.
 
 ## Lead handoff
