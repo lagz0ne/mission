@@ -173,6 +173,7 @@ async function world() {
     studio,
     state,
     start,
+    terminalOutput: () => [...terminals.values()].map((one) => one.text).join(""),
     file: root + "/github-logins.json",
     end: () => {
       for (const one of terminals.values()) one.ran.kill();
@@ -410,6 +411,36 @@ test("no gh, no logins: nothing is asked of GitHub", async () => {
   try {
     expect((await app.look()).rows).toEqual({});
     expect([...w.home.asked(), ...w.studio.asked()]).toEqual([]);
+  } finally {
+    await app.close();
+    w.end();
+  }
+});
+
+test.each([
+  ["+0700", "2027-01-14T02:30:00Z"],
+  ["-0400", "2027-01-14T13:30:00Z"],
+  ["+0700 private-text", ""],
+])("GitHub expiry with %s on this server and a linked one", async (zone, instant) => {
+  const w = await world();
+  const app = await w.start();
+  try {
+    for (const machine of [w.home, w.studio]) {
+      machine.hosts("ann");
+      writeFileSync(
+        machine.home + "/bin/gh",
+        gh.replace("2031-01-14 00:30:00 UTC", "2027-01-14 09:30:00 " + zone),
+      );
+    }
+
+    const { frames } = await app.look();
+    const places = frames.at(-1)?.logins[0]?.places;
+    const end = instant ? Date.parse(instant) : undefined;
+    expect(places?.map((one) => one.expires)).toEqual([end, end]);
+    expect(w.terminalOutput()).toContain("GH ann WORKS");
+    expect(
+      w.terminalOutput() + JSON.stringify(frames) + readFileSync(w.file, "utf8"),
+    ).not.toContain("private-text");
   } finally {
     await app.close();
     w.end();

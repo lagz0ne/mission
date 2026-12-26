@@ -120,14 +120,20 @@ const rightsIn = operation({
       .filter((one) => RIGHT.test(one)),
 });
 
-// GitHub-Authentication-Token-Expiration is a UTC date. Keep only a validated instant.
+// GitHub-Authentication-Token-Expiration uses UTC or a signed offset. Keep only a validated instant.
 const expiry = z.pipe(
   z.pipe(
     z.string(),
-    z.transform((at) => at.trim().replace(" ", "T").replace(/ utc$/i, "Z")),
+    z.transform((at) =>
+      at
+        .trim()
+        .replace(" ", "T")
+        .replace(/ ?utc$/i, "Z")
+        .replace(/ ?([+-]\d{2})(\d{2})$/, "$1:$2"),
+    ),
   ),
   z.pipe(
-    z.iso.datetime(),
+    z.iso.datetime({ offset: true }),
     z.transform((at) => Date.parse(at)),
   ),
 );
@@ -249,7 +255,7 @@ const script = [
   "  fi",
   '  [ "$w" = WORKS ] && for r in $(printf %s "$s" | sed -n "s/^x-oauth-scopes://p" | tr , " "); do echo "GH_R $n $r"; done',
   // Only the date may reach terminal output, never an arbitrary header value.
-  '  e=$(printf %s "$s" | sed -nE "s/^github-authentication-token-expiration:[[:blank:]]*([0-9]{4}-[0-9]{2}-[0-9]{2}) ([0-9]{2}:[0-9]{2}:[0-9]{2}) utc$/\\\\1T\\\\2Z/p")',
+  '  e=$(printf %s "$s" | sed -nE "s/^github-authentication-token-expiration:[[:blank:]]*([0-9]{4}-[0-9]{2}-[0-9]{2}) ([0-9]{2}:[0-9]{2}:[0-9]{2}) (utc|[+-]([01][0-9]|2[0-3])[0-5][0-9])$/\\\\1T\\\\2\\\\3/p")',
   '  echo "GH $n $w${e:+ $e}"',
   ") & done; wait; echo GH_END; sleep 15",
 ].join("\n");
