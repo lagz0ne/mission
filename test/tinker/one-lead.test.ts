@@ -34,7 +34,7 @@ const NOW = Date.parse("2026-12-15T10:00:00Z"), KEY = "gamma/far";
 
 /** what a test turns: B's link that does not open, B's reads of its agents that fail (all, or the first bAgentsOnce), the home's schedules that fail, a
  *  run on B that waits (atRun: it got there), and the next read of B's agents that waits (called when it gets there) */
-interface Knobs { beside?: boolean; tries: number; enabled: boolean; bDown: boolean; bAgentsFail: boolean; bAgentsOnce: number; plansFail: boolean; hold: Promise<void> | null; atRun: () => void; atRead: (() => Promise<void>) | null;
+interface Knobs { sameLabel?: boolean; beside?: boolean; tries: number; enabled: boolean; bDown: boolean; bAgentsFail: boolean; bAgentsOnce: number; plansFail: boolean; hold: Promise<void> | null; atRun: () => void; atRead: (() => Promise<void>) | null;
   /** a run on B whose answer is lost, and made nothing yet; ms since NOW */
   runLost: boolean; later: number;
   /** which reads of B's agents fail (the first is 1), and an archive on B that fails for a doer or a reviewer alone */
@@ -71,7 +71,10 @@ async function world(worktrees = false) {
     k.tries++;
     if (k.bDown) return hostPort({
       openHostRoute: async () => { throw new Error("no route"); },
-      listHosts: async () => ({ hosts: [{ serverId, enabled: k.enabled, status: "offline" }] }),
+      listHosts: async () => ({ hosts: [
+        ...(k.sameLabel ? [{ serverId: "other", label: "hostb", enabled: true, status: "online" }] : []),
+        { serverId, label: "hostb", enabled: k.enabled, status: "offline" },
+      ] }),
     }, serverId, confirm);
     return { port: bPort(), close: async () => {} }; }) as unknown as NonNullable<LinkWords["open"]>;
   // a terminal on B: the mission command and the token go there at start (made up), the git of its worktrees is real
@@ -305,6 +308,18 @@ test("late risk: B opens but does not list, so retire refuses; once B lists, the
   w.k.bAgentsFail = false;
   expect((await w.run("retire", KEY, risk)).code).toBe(0);
   expect(w.leads().b).toBe(0);
+}));
+
+test("late risk: a shared label cannot identify the offline machine, an explicit server id can", inWorld(async (w) => {
+  const id = await w.startB(), file = join(w.dir, "config.json");
+  w.k.bDown = w.k.sameLabel = true;
+  writeFileSync(file, JSON.stringify({ hosts: { hostb: {} } }));
+  const r = await w.run("retire", KEY, risk);
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("exactly one");
+  expect(w.tokens().parked).toEqual([id]);
+  writeFileSync(file, JSON.stringify({ hosts: { hostb: { serverId: "srv-b" } } }));
+  expect((await w.run("retire", KEY, risk)).code).toBe(0);
 }));
 
 test("late risk: a disabled link or a missing config entry proves nothing", inWorld(async (w) => {

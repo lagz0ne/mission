@@ -436,8 +436,11 @@ export async function hostMembers(cfg: Config, env: Record<string, string | unde
     } catch (err) {
       offline.push(name); missed.push(sid);
       if (confirm && err instanceof OfflineRoute && alone.has(sid)) {
-        const matches = hostWordsOf(o.configFile).filter((w) => w.serverId ? w.serverId === sid : w.key === sid || w.key === err.label);
-        if (matches.length === 1) o.unanswered?.add(sid);
+        // Resolve in both directions. A label may also name another row in this very list.
+        const rowsFor = (w: { serverId: string; key: string }) => err.hosts.filter((row) =>
+          w.serverId ? row.serverId === w.serverId : row.serverId === w.key || row.label === w.key);
+        const matches = hostWordsOf(o.configFile).map(rowsFor).filter((rows) => rows.some((row) => row.serverId === sid));
+        if (matches.length === 1 && matches[0]?.length === 1) o.unanswered?.add(sid);
       }
     }
   }));

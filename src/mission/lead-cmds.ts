@@ -1654,7 +1654,7 @@ export const cmdRetire = operation({
       const kept = `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was ${done ? "archived, but" : "not archived:"} ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${key} again ${when} (start refuses until then).`;
       if (!a.includes(RISK) || looks.has(x.serverId)) return kept;
       if (answered.has(x.serverId)) return kept + " A release is unsafe.";
-      return kept + " Could not confirm an enabled, configured host was offline on this try.";
+      return kept + " Could not confirm an enabled, configured host was offline on this try. Exactly one config entry must match exactly one host in the fresh list by server id or unique label.";
     }).join("\n"));
     } finally { await free(); }
   },

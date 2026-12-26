@@ -99,8 +99,8 @@ export class HomeSilent extends Error {}
 
 /** Only a failed attempt to open the route, confirmed offline by the same home connection. */
 export class OfflineRoute extends Error {
-  constructor(label: string) { super("the enabled route is offline"); this.label = label; }
-  readonly label: string;
+  readonly hosts: readonly { serverId: string | null; label: string | null }[];
+  constructor(hosts: OfflineRoute["hosts"]) { super("the enabled route is offline"); this.hosts = hosts; }
 }
 
 /** A host that Mission's daemon is connected to (Settings > Hosts), through a client of that daemon: closing the link
@@ -436,7 +436,7 @@ export async function hostPort(origin: any, serverId: string, confirm = false): 
     if (confirm) {
       const rows: { serverId: string | null; enabled: boolean; status: string; label: string | null }[] = (await origin.listHosts())?.hosts ?? [];
       const linked = rows.filter((one) => one.serverId === serverId), one = linked[0];
-      if (linked.length === 1 && one?.enabled === true && one.status === "offline") throw new OfflineRoute(one.label ?? "");
+      if (linked.length === 1 && one?.enabled === true && one.status === "offline") throw new OfflineRoute(rows);
     }
     throw fail(err);
   }
