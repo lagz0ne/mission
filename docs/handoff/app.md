@@ -11,11 +11,13 @@ Before acting on streams, inspect their checks. `mission ledger mission/app --ve
 Private evidence paths below start at `$data/mission/evidence/app/`. Keep them out of Git.
 
 ## What is live and how to see it
-Release 31 went live on 26 Dec at 18:54 UTC. Main and `origin/mission-app/live` have `ff9a35de`, build `2026.12.26-1852`.
-The previous target is `src-f849a0ae/app`. See `release-31/result.md` for the checks and rollback.
+Release 32 is live and on main at `8e87725a`, build `2026.12.26-2118`. The full check passed on both machines.
+For rollback use `src-ff9a35de/app`. See `release-32/result.md` for the checks and rollback.
+GitHub now names servers that could not be checked. Remove requires a choice for an unchecked replacement
+and excludes a refused one until a newer check succeeds on the same machine.
 Settings uses the Accounts layout. **When tokens run out** shows and edits the three rotation choices.
 Terminal links in cards and notes open on the right server. A regression test protects bulk chat loading.
-`proxy-door` is built but not switched on.
+The door switch waits for the human’s answer to Q55.
 
 ```sh
 data=$(systemd-path user-shared)
@@ -39,7 +41,7 @@ Test every new Accounts read in production mode and check the build excludes pre
    Check `git diff --check origin/main...HEAD` too. Never publish machine names, paths identifying users,
    addresses, identities, credentials, live screenshots or raw logs. Keep the scan result with the release.
 3. Save `previous` as above. From the clean release root set the following in the same shell.
-   The last argument to the check is the live **folder name** such as `src-ff9a35de`.
+   The last argument to the check is the live **folder name** such as `src-8e87725a`.
 
    ```sh
    export PATH="$data/vite-plus/package_manager/bun/1.5.0/bun/bin:$PATH"
@@ -62,18 +64,18 @@ Test every new Accounts read in production mode and check the build excludes pre
    If broken, run `ln -sfn "$previous" "$root/current" && systemctl --user restart mission-app` and verify again.
    Leave the command, controller, daemon and provider settings alone. Keep the previous build available.
 7. Record UTC time, SHA, build, checks, scan, previous target, what you saw and what remains unproved
-   on the release leg and in private evidence. Use `release-31/result.md` as the example.
+   on the release leg and in private evidence. Use `release-32/result.md` as the example.
 
 ## How to check
 Use Bun 1.5 as above. Prepare dependencies with `bun install --frozen-lockfile` in the root and then `app/`.
 Run `bun run typecheck`, `bun --bun vp lint` and `node_modules/.bin/tinker check --no-tests` in both.
 Regenerate graphs only with `node_modules/.bin/tinker graph --write` in app then root.
 Only `node_modules/.bin/tinker check --write` in app writes `app/tinker.effects`. Check `bun run stamp --check` at root.
-From `app/` check the release 32 GitHub changes before running the full check.
+From `app/` check the release 33 expiry changes with fakes before running the full check.
 
 ```sh
-bun --bun vp test run --project server tests/github-usage.test.ts
-flock "$cache/m-browser.lock" timeout -k 10 300 node node_modules/.bin/vp test run --project browser tests/browser/github-login.test.tsx
+bun --bun vp test run --project server tests/github.test.ts tests/cloudflare.test.ts
+flock "$cache/m-browser.lock" timeout -k 10 300 node node_modules/.bin/vp test run --project browser tests/browser/expiry.test.tsx
 ```
 
 **Full release check.** Run from the clean release root with the variables above.
@@ -87,10 +89,9 @@ bash "$cache/m-parts-gate-two.sh" "$tree" "$sha" "$sourceDir"
 The peer gets a Git snapshot. Tests must load without ignored build files. Home runs static checks.
 The two machines share the server tests and eight browser shards. Home verifies that each test file ran exactly once
 and joins the traces before staging. Check the log to see which machine ran each part.
-Both machines ran the green check of `fae54f2b`. For release 31 (`ff9a35de`), the peer install timed out.
-Home ran the entire check and passed. Doer 4 is adjusting the install time limit.
+The final log names the parts accepted from each machine. A peer test failure stays red even if home passes.
 Check `$cache/m-parts-two-$sha/gate-*/run.log` and each part’s `output.log`. A local failure gets one retry.
-Busy or unreachable peers leave work here. Home repeats returned parts. A hard peer failure still fails the release.
+Busy or unreachable peers leave work here. Home repeats returned parts.
 For a peer trial only, replace the last argument with `--trial`. It runs static, server and browser shard 1 only.
 
 **Live sweep.** From `$cache/m-live-checks/app/` use the read-only relay. Leave `YCLIENT` unset.
@@ -132,15 +133,15 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
   Protect unrelated chats. Scan and back up outstanding branches with authorization. Keep doer worktrees.
   The old lead must end unregistered doers and checkers by hand. Retire misses them.
   Private identities and prior staffing are in `handoff-12-26.md`. Confirm registration on the new lead.
-- `release-32` starts at `mission-app/small-32` (`f51f617b`). GitHub removal now leaves unchecked replacements
-  unselected. Unreachable machines are named on the login page. Check both changes with fakes before shipping.
+- Release 33 adds login end dates to Accounts on `mission-app/expiry`. Show the date supplied by GitHub or Cloudflare
+  on the account page and warn in the list within 14 days. Leave the date out when the service gives none.
   For `b-small` read `small-32/list.md`. Get a fresh trace before reopening a phone shift or `b-reconnect`.
 - `eng-upd-roll` — `APP_UPDATE_ROLL` is off. Check the next daily failure reasons. Pilot one link per
   `app/README.md` and `eng-upd-roll/plan.md`. Check for shared installs before widening.
   After seeing the version at home, require a new successful turn. Check idle twice five minutes apart, then refresh latest.
   A failed rollout stays stopped across restarts. Only **Check now** can clear it after version and model checks.
   `eng-upd-verify` needs the catalog and an approved remote launch on each host. Keep `APP_TOKEN_PROBES=1` live-only.
-- `services-accounts` covers expiry dates where available and a project’s GitHub push choice. Today Git can
+- `services-accounts` still needs a project’s GitHub push choice. Today Git can
   follow the machine’s active login. Check extra options under `eng-harness`. The lead dropped `paseo-import`.
 - See `docs/handoff/plugin-paseo.md` and `move/legs.md` for `p-isolation`, `p-b-move`, `p-recover` and `p-smoke`.
   Get separate approvals for `p-iso-switch`, `p-proof` and `p-ask-switch`. Run `p-live-panel` after the approved switch.
