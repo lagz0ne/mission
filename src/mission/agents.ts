@@ -30,24 +30,28 @@ export const keyOf = operation({
   },
 });
 
-/** Is this workspace on this machine? The port says which daemon holds it: the home or the other Paseo here, not a host. A
+/** Where a workspace is: "here" on this machine, "away" on a linked host, "unknown" when no daemon says. */
+export type SpaceAt = "here" | "away" | "unknown";
+
+/** Is this workspace on this machine? The port says which daemon holds it: the home or the other Paseo here, or a host. A
  *  port of one daemon, as a host's own, holds all that it lists. One on a host that went offline since is there still. */
-export const spaceHere = operation({
-  label: "agents.spaceHere",
-  run: async (_, { input: { P, id } }: Operation.Ctx<{ P: Pick<PaseoPort, "workspaceHost">; id: string }>): Promise<boolean> => {
-    if (!P.workspaceHost) return true;
-    try { const at = await P.workspaceHost(id); return at === "home" || at === ""; } catch { return false; }
+export const spaceAt = operation({
+  label: "agents.spaceAt",
+  run: async (_, { input: { P, id } }: Operation.Ctx<{ P: Pick<PaseoPort, "workspaceHost">; id: string }>): Promise<SpaceAt> => {
+    if (!P.workspaceHost) return "here";
+    try { const at = await P.workspaceHost(id); return at === "home" || at === "" ? "here" : "away"; } catch { return "unknown"; }
   },
 });
 
 /** Of the workspaces that a port listed (W), the ones on this machine. One on a host can have a path of this machine, and no
- *  tag that says so: a start there that stopped half way, or a folder opened there by hand. */
+ *  tag that says so: a start there that stopped half way, or a folder opened there by hand. One that no daemon speaks for is not
+ *  taken as here; who asks what else uses a folder counts it (Site.spaces). */
 export const spacesHere = operation({
   label: "agents.spacesHere",
-  depends: { spaceHere },
+  depends: { spaceAt },
   run: async (d, { input: { P, W } }: Operation.Ctx<{ P: Pick<PaseoPort, "workspaceHost">; W: readonly PortWorkspace[] }>): Promise<PortWorkspace[]> => {
-    const at = await Promise.all(W.map((w) => d.spaceHere.run({ input: { P, id: w.id } })));
-    return W.filter((_, i) => at[i]);
+    const at = await Promise.all(W.map((w) => d.spaceAt.run({ input: { P, id: w.id } })));
+    return W.filter((_, i) => at[i] === "here");
   },
 });
 

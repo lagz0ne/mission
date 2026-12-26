@@ -93,7 +93,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       agents: w(p.agents), workspaces: w(p.workspaces), run: w(p.run), ...(p.creation ? { creation: w(p.creation) } : {}), send: w(p.send), ...(p.messageSeen ? { messageSeen: w(p.messageSeen) } : {}), updateAgent: w(p.updateAgent), setAgentMetadata: w(p.setAgentMetadata),
       archiveAgent: w(p.archiveAgent), ...(p.cancelAgent ? { cancelAgent: w(p.cancelAgent) } : {}), ...(p.setAgent ? { setAgent: w(p.setAgent) } : {}), ...(p.answerAgent ? { answerAgent: w(p.answerAgent) } : {}), createWorkspace: w(p.createWorkspace), setWorkspaceMetadata: w(p.setWorkspaceMetadata), setWorkspaceTitle: w(p.setWorkspaceTitle),
       archiveWorkspace: w(p.archiveWorkspace), createWorktree: w(p.createWorktree), schedules: w(p.schedules), pauseSchedule: w(p.pauseSchedule),
-      ...(p.startsOnce ? { startsOnce: w(p.startsOnce) } : {}), ...(p.workspacePort ? { workspacePort: w(async (id: string) => counted(h, await p.workspacePort!(id))) } : {}),
+      ...(p.startsOnce ? { startsOnce: w(p.startsOnce) } : {}), ...(p.silent ? { silent: w(p.silent) } : {}), ...(p.workspacePort ? { workspacePort: w(async (id: string) => counted(h, await p.workspacePort!(id))) } : {}),
       ...(p.openTerminal ? { openTerminal: w(p.openTerminal) } : {}), ...(p.followTerminal ? { followTerminal: w(p.followTerminal) } : {}), ...(p.killTerminal ? { killTerminal: w(p.killTerminal) } : {}), ...(p.listTerminals ? { listTerminals: w(p.listTerminals) } : {}), ...(p.captureTerminal ? { captureTerminal: w(p.captureTerminal) } : {}), ...(p.typeTerminal ? { typeTerminal: w(p.typeTerminal) } : {}),
     };
   };

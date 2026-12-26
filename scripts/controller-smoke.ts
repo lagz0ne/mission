@@ -86,7 +86,7 @@ try {
   cleanup.unshift(() => k.close());
   const until = async (f: () => boolean, ms: number) => { const end = Date.now() + ms; while (!f() && Date.now() < end) await Bun.sleep(100); return f(); };
   line(await until(() => upCount >= 1, 40_000), "keepHost: broker up on B through a Paseo terminal" + (states.at(-1)?.error ? " (" + states.at(-1)!.error + ")" : ""));
-  line(await until(() => said.some((l) => l.endsWith("old broker workspaces: 2 archived, 2 left")), 20_000), "the workspaces that earlier starts left are archived, but the broker's and the two in use");
+  line(await until(() => said.some((l) => l.endsWith("old broker workspaces: 2 archived, 2 left, 2 of them in use")), 20_000), "the workspaces that earlier starts left are archived, but the broker's and the two in use");
   const theirs = async () => {
     const t = (await b.c.listTerminals()).terminals.some((x: any) => x.id === mine && x.workspaceId === old[2]);
     const a = (await b.c.fetchAgents({ filter: { includeBackground: true, workspaceId: old[3] }, page: { limit: 200 } })).entries.map((e: any) => e.agent).find((x: any) => x.id === agent.id);

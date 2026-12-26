@@ -52,6 +52,8 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
   add(LEAD, { project: "proj", mission: "one", role: "lead" }, { mission: { key: KEY, project: "proj", slug: "one" } }, "ws-one", wt);
   const w = {
     dir, proj, wt, agents, spaces, ledgers, ledger, runs: [] as any[], sent: [] as { to: string; text: string; how: any }[], seen: new Set<string>(),
+    /** the daemons that do not answer */
+    away: [] as string[],
     cut: undefined as "after" | "send" | "tag" | "log" | undefined,
     file: join(ledgers, "proj", ".one.reviewer"),
     places: (hand = "reviewer"): Place[] => { const f = join(ledgers, "proj", `.one.${hand}`); return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")).places : []; },
@@ -76,6 +78,7 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
     messageSeen: async (_: string, id: string) => w.seen.has(id),
     updateAgent: async (id: string, ch: any) => { for (const a of agents) if (a.id === id) { Object.assign(a.labels, ch.labels); record(a); } },
     setAgentMetadata: async (id: string, md: any) => { if (w.cut === "tag") throw new Error("the daemon is away"); for (const a of agents) if (a.id === id) { a.metadata = md; record(a); } },
+    silent: async () => [...w.away],
     setAgent: async () => {}, answerAgent: async () => {}, cancelAgent: async () => {},
     archiveAgent: async (id: string) => { for (const a of agents) if (a.id === id) { a.status = "archived"; record(a); } return T; },
     createWorkspace: async () => { throw new Error("not asked for"); }, setWorkspaceTitle: async () => {},
@@ -287,6 +290,42 @@ test("stop: by its id; its worktree goes when nothing of its own is in it, stays
   expect(well(await w.app(LEAD, ["doer", "stop", KEY, "--id", last.id])).out).toContain(`reviewer worktree kept: ${w.tree} on one-br-r (its HEAD is not on one-br-r)`);
   // a stop with no id is still the doer's
   expect(well(await w.app(LEAD, ["doer", "stop", KEY])).out).toContain(`doer ${doer.id} of proj/one stopped`);
+});
+
+test("stop: no daemon lists it any more, and one that may have it does not answer: its place is kept", async () => {
+  const { w, r, id } = await reviewed();
+  w.agents.splice(w.agents.indexOf(r), 1);
+  w.away = ["host far"];
+  no(await w.app(LEAD, ["doer", "stop", KEY, "read enough", "--id", id]), `reviewer ${id} of proj/one may still run: host far does not answer. Its place is kept: run the stop again when it answers`);
+  expect([w.places().map((p) => p.agentId), w.texts().some((t) => t.includes(`reviewer ${r.id} stop`))]).toEqual([[r.id], false]);
+  w.away = [];
+  expect(well(await w.app(LEAD, ["doer", "stop", KEY, "read enough", "--id", id])).out).toStartWith(`the place of reviewer ${r.id} of proj/one is free: Paseo lists it no more\n`);
+  expect(w.places()).toEqual([]);
+});
+
+test("stop: a short id that fits a doer, there or gone, and the reviewer asks for more of it", async () => {
+  const { w, r } = await reviewed(), four = r.id.slice(0, 4), doer = four + "zzzz-doer";
+  const put = (agentId: string): string => JSON.stringify({ request: "r-" + agentId, agentId, state: "live", serverId: "", workspaceId: "", dir: "", branch: "", reason: "", how: "start", by: "", at: T });
+  const crew = (...ids: string[]): void => writeFileSync(join(w.ledgers, "proj", ".one.crew"), `{"version":1,"mission":"${KEY}","places":[${ids.map(put).join(",")}]}`);
+  crew(doer);
+  const asks = async (places: number): Promise<void> => {
+    no(await w.app(LEAD, ["doer", "stop", KEY, "read enough", "--id", four]), `${four} fits a doer of proj/one (${doer}) and its reviewer (${r.id}): give more of the id`);
+    expect([r.status, w.places().length, w.places("crew").length]).toEqual(["idle", 1, places]);
+  };
+  await asks(1);
+  const live = w.add(doer, { project: "proj", mission: "one", role: "doer" }, { mission: { key: KEY, role: "doer", place: true } }, "ws-one", w.wt);
+  await asks(1);
+  // one that is there and has no place yet, as a doer that an older command started
+  crew();
+  await asks(0);
+  crew(doer);
+  // enough of it: each goes by itself
+  w.agents.splice(w.agents.indexOf(live), 1);
+  expect(well(await w.app(LEAD, ["doer", "stop", KEY, "it is over", "--id", doer.slice(0, 5)])).out).toStartWith(`the place of doer ${doer} of proj/one is free`);
+  expect(well(await w.app(LEAD, ["doer", "stop", KEY, "read enough", "--id", four])).out).toStartWith(`reviewer ${r.id} of proj/one stopped: revoked, archived`);
+  // a file with two that are gone: the line says reviewers
+  writeFileSync(w.file, `{"version":1,"mission":"${KEY}","places":[${put("gone-r1-x")},${put("gone-r2-x")}]}`);
+  no(await w.app(LEAD, ["doer", "stop", KEY, "both", "--id", "gone"]), "proj/one has 2 reviewers that Paseo lists no more (gone-r1, gone-r2): name one with --id <id>");
 });
 
 test("set and answer reach it by its id", async () => {

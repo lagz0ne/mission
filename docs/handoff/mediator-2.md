@@ -203,6 +203,16 @@ lead): its three findings are fixed, none is left as a limit: a place file that 
 own worktree made gets none, whatever branch has it; an agent's shell gives none. The usage line of `mission doer` names `--reviewer` once,
 for start and adopt.
 
+Slice stop-gone (12-25, not installed; crew.md "A doer that is closed or gone"). `mission doer stop` frees the place of a doer that is closed
+or gone; before, Paseo's "Agent not found" ended it, and the place stayed taken (the live case: a doer of create/tool-max, closed since
+12-23). The old lines stay as they are. New ones, only in these cases: `Paseo has doer <id> closed: no turn to end`; `the place of doer <id> of <key> is free: Paseo lists it no more; N open streams logged` (the
+words crew-review has for a reviewer); `… revoked, closed in Paseo, which does not archive it`; and the refusals that name a daemon that did not answer, or more
+than one such place. A stop of a doer at rest no longer asks Paseo to end its turn.
+After its review (12-26): a stop also ends a doer that Paseo lists at rest or with an error and has not loaded (new line: `Paseo has doer <id> at rest: no
+turn to end`); the other Paseo of this machine is named (`the Paseo daemon in <home> does not answer`) when it is not reached and has a record of that
+doer (crew.md says what a person does when it is off for good); a short id that fits a doer and the reviewer asks for more of it. The plugin's socket speaks
+version 8: a command and a plugin of two builds do not talk, and the command opens its own link, as at each change of that number.
+
 ## Accounts in the daemon's config (12-25, leg keep-accounts; not installed)
 
 Until now each `mission daemon start`, also one with the daemon running, wrote the home's config.json anew from the live Paseo's. The
@@ -266,6 +276,10 @@ pictures). Now, file by file:
 - An older version's start still puts the live settings over all of them. Before a way back, copy `plugin-settings` away.
 - What cannot be cleaned up stays, and stops no start: a folder with no write right, an old copy. A settings file here that does not read is
   the human's own. A link at `carried-plugins`, or in it, is not followed when old copies go.
+- The copy that another start makes at the same time stays; one of a start that is over goes. A cut one whose process number another
+  program took since stays as long as that program runs.
+- A plugin's copy that is there but empty, or that lacks a file the live install has, is made again from that install; what the plugin wrote
+  in it goes then. So it is too when the plugin adds a file to its live install folder later. A file that is changed or cut short is not seen: only names are compared.
 
 The folder a plugin runs from: an install by the live Paseo is in `<live home>/plugins/<id>/<uuid>`, and its next update of that plugin removes
 the folder (Paseo 0.22.3, plugins/index.js updateSource, managed-source.js removeVersion; shown with that code in made-up homes). Mission's
@@ -287,14 +301,14 @@ new one. The old broker was looked for in the archived one only, so it was not f
 - A start ends the brokers on its folder in every workspace, and waits up to 8 s for the port. A list or a kill that fails is one line in
   the controller's log.
 - It uses the first workspace, else the oldest of the others there, else a new one. Once it is up, the other empty ones on the folder are
-  archived, one at a time and at most 20 at a start; the log line says how many are left ("20 archived, 128 left"; those in use count too),
+  archived, one at a time and at most 20 at a start; the log line says how many are left and how many of those are in use ("20 archived, 128 left, 3 of them in use"; one that was not looked at yet can be in use too),
   and the next start of the broker takes the next 20. Not measured: the time it takes on a real host, and the load on its Paseo.
 - One with another terminal or an agent stays: an archive ends both. The two lists are read again right before each archive: two
   more questions over the link for each. Something opened between that reading and the archive, a moment later, is still lost.
 - Paseo 0.21.1 answers a list of terminals that failed with an empty one. So a list without the broker's own new terminal archives nothing,
   and a round it happens in ends there. A failed list of agents is an error in 0.21.1 and in 0.22.3, with the same end.
 - A clone that is a git worktree is left alone, with all its old workspaces: Paseo runs the project's teardown commands when it archives a
-  workspace of a worktree it made, and its list does not say whether it or a person made one.
+  workspace of a worktree it made. Its list does say which one it made (worktreeSlug); the broker does not read that, and leaves both alone.
 - Only a terminal named exactly "mission broker" is a broker's. "tail mission broker log" is a person's.
 - LONE_MS stays 2 min: a shorter one would free the port in a standstill, and another user of that host could take it.
 - Two controllers that keep a broker on the same folder of the same host end each other's: that was so before.
@@ -323,6 +337,15 @@ word on 12-21 (docs/research/mediator-2/prompt-next.md), got one sentence for it
 <p>/<s> --all." After a compaction a lead gets the
 short one. test/golden-new/short-road.json holds the short form of each road that the bash CLI's cases print, made by
 `scripts/golden-record-short.ts`.
+
+## Paseo's builder is asked before a plugin goes out (12-25 and 12-26)
+
+A plugin that does not build is left out by the daemon, which runs on with no Mission in it (12-25: 2380 tests were green on one).
+- `scripts/linked-host.sh` asks the builder of the host's own server, at look and right after an install put a new server. It gets 120 s.
+  One that stands still is said in its own words, as that says nothing of the plugin. An install that stops there leaves the new server's folder.
+- `test/client-imports.test.ts` reads our own files for what Paseo refuses, and asks its builder where that package is on this machine.
+  `MISSION_TEST_NEED_PASEO=1` makes a missing builder red, not a skip: for a build that goes to a host. Nothing sets it by itself.
+- Not seen: a plugin that builds and then fails when it starts; what a package of others takes, when the builder is not there.
 
 ## A slow link is not a host that is down (12-25, leg host-open; not installed)
 

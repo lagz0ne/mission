@@ -60,7 +60,7 @@ function world(o: { ownTree?: boolean } = {}) {
     places: (): Place[] => (existsSync(book) ? JSON.parse(readFileSync(book, "utf8")).places : []),
     book, ledger, reader: (): Place[] => (existsSync(book.replace(/crew$/, "reviewer")) ? JSON.parse(readFileSync(book.replace(/crew$/, "reviewer"), "utf8")).places : []),
     /** home lists the agents of its linked hosts too, as the controller does; what went to an agent */
-    merged: false, sent: [] as { to: string; text: string }[],
+    merged: false, atHome: [] as PortAgent[], sent: [] as { to: string; text: string }[],
     lines: (): string[] => readFileSync(ledger, "utf8").trim().split("\n").map((l) => String(JSON.parse(l).text)),
   };
   const lost = (what: string): never => { throw new Error("the connection to the daemon went away before its answer (" + what + ")"); };
@@ -107,7 +107,7 @@ function world(o: { ownTree?: boolean } = {}) {
     },
   } as PaseoPort;
   port.workspacePort = async () => port;
-  const home: PaseoPort = { ...port, agents: async () => (w.merged ? port.agents("all") : []), workspaces: async () => [], host: async (sid: string) => { if (sid !== "far" || w.away) throw new Error("no host " + sid); return port; } };
+  const home: PaseoPort = { ...port, agents: async () => (w.merged ? port.agents("all") : w.atHome), workspaces: async () => [], host: async (sid: string) => { if (sid !== "far" || w.away) throw new Error("no host " + sid); return port; } };
   const termOn: Host["termOn"] = async () => ({
     run: async (script, args) => {
       if (w.termLeft-- <= 0) throw new Error("the terminal went away");
@@ -376,6 +376,33 @@ test("a stop keeps the work of a doer there: a dirty tree, an unmerged branch an
   // the next second doer goes on in the tree that was kept
   expect(well(await w.start(2)).out).toContain("its worktree: " + w.dirOf(2) + " on one-br-d2 (there already)");
   expect(existsSync(join(w.dirOf(2), "notes.txt"))).toBe(true);
+});
+
+test("a doer there that Paseo lists no more: a stop frees its place and ends its worktree; a place from before the lead moved leaves its worktree", async () => {
+  const w = world();
+  for (const n of [1, 2]) well(await w.start(n));
+  const [one, two] = w.doers(), was = w.places();
+  two!.status = "archived";
+  // the first one is there: no word of the other without its id
+  const gone = well(await w.stop(two!.id));
+  expect(gone.out).toContain("the place of doer " + two!.id + " of " + KEY + " is free: Paseo lists it no more; 0 open streams logged\ndoer worktree removed: " + w.dirOf(2) + " and its branch one-br-d2\n");
+  expect([w.places().map((p) => p.agentId), w.trees()]).toEqual([[one!.id], []]);
+  // the lead was at home when that place was taken: home answers and does not list its doer
+  const old = { ...was[1]!, request: "r-old", agentId: "0ld00000-home", serverId: "", dir: "/there/one-br-d2" };
+  writeFileSync(w.book, JSON.stringify({ version: 1, mission: KEY, places: [w.places()[0], old] }));
+  expect(well(await w.stop(old.agentId)).out).toContain("the place of doer 0ld00000-home of " + KEY + " is free: Paseo lists it no more; 0 open streams logged\ndoer worktree kept: /there/one-br-d2 on one-br-d2 (host home, where the lead was then)\n");
+  expect(w.places().map((p) => p.agentId)).toEqual([one!.id]);
+  // home lists it: it is not the lead's here to end, and it keeps its place. So does one whose start was not finished: it may still come
+  for (const [atHome, state] of [[[{ ...one!, id: old.agentId }], "live"], [[], "starting"]] as const) {
+    w.atHome = [...atHome];
+    writeFileSync(w.book, JSON.stringify({ version: 1, mission: KEY, places: [w.places()[0], { ...old, state }] }));
+    const r = await w.stop(old.agentId);
+    expect([state, r.code, r.err, w.places().length]).toEqual([state, 1, "mission: " + KEY + " has no live doer " + old.agentId + ". Its doers: " + one!.id.slice(0, 7) + "\n", 2]);
+  }
+  // on a host that nothing reaches now it may live
+  writeFileSync(w.book, JSON.stringify({ version: 1, mission: KEY, places: [w.places()[0], { ...old, serverId: "srv-old" }] }));
+  const no = await w.stop(old.agentId);
+  expect([no.code, no.err, w.places().length]).toEqual([1, "mission: doer 0ld0000 of " + KEY + " may still run: host srv-old does not answer. Its place is kept: run the stop again when it answers\n", 2]);
 });
 
 test("the checks of home hold there: another mission's tree, a branch it did not make and a main checkout are refused", async () => {

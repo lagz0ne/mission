@@ -150,6 +150,7 @@ counts. That needs a step outside its folder or its work, and the lead's own loo
 
 Known limits: Mission cannot stop it from an edit or a commit, it refuses the verdict then. It does not see an edit that was hidden from git
 (`git update-index --assume-unchanged` or `--skip-worktree`).
+A commit it made by a pick or a rebase whose whole subject is "fast-forward" is read as a fast-forward: git's log words the two alike.
 A commit of the doer's that has one of the reviewer's before it is the doer's. The lead may set the reviewer's model (`doer set --id`): the
 message says what it ran on. A stricter mode than the doer cap's (`plan`, `default`) in the config is refused as a mode above that cap. The
 command on a linked host tells home when the caller's label there is the reviewer's. That word only narrows: with its place lost it
@@ -161,6 +162,36 @@ again may send its message twice, with the same id.
 
 The life of its place is the doer's life with one place: `tla/crew.tla.ts` with MOST 1 holds all its rules. That was run by
 hand: it is not one of the runs of `bun run tla`. A lost file that is written anew for one of two reviewers is in the tests, not in that run.
+
+## A doer that is closed or gone (stop-gone)
+
+`mission doer stop` frees the place in each of these cases. Without it a doer that nobody can end holds one of the five places.
+
+- Paseo says closed: there is no turn to end, so the stop asks for none. The rest is as ever: archived, revoked, its streams logged.
+- Paseo says that it has no such agent. It says so of an agent that is gone, and of one that it keeps a record of and has not loaded. So
+  the stop reads the list again. Closed, or gone: it goes on. At rest or with an error (a daemon that started again loads an agent only
+  when it is needed): it goes on too, as an archive takes such a record. There and running: it ends with Paseo's error and the place stays.
+  The same for every other error, such as no answer.
+- Only the place is left, and no daemon lists its agent: the stop logs the streams, frees the place and ends the worktree. It makes no
+  call to Paseo for the agent. With no `--id` and more than one such place it names them and stops.
+
+"No daemon lists it" counts only when every daemon that the command reaches has answered, and the place's own host is one of them. If
+not, the stop is refused and names who did not answer: that doer may live. The other Paseo of this machine counts too, when the config
+names it and it is not reached: it is off, it is just starting, or its socket refuses. It is named only for a doer that its home has a record of
+(`<its home>/agents/<folder>/<id>.json`, not archived, or one that does not read). So a Paseo that is off holds up the stop of its own doers only.
+
+When that Paseo is off for good, a person ends the wait for that one doer, in one of two ways:
+
+- start that Paseo once, run the stop again, and switch it off again; or
+- move that one record file out of `<its home>/agents`, and run the stop again. That Paseo does not know the agent any more when it is started.
+
+The command reaches the hosts with a lead now, and a stop also the hosts of the places. When the lead has moved to another host, the worktree
+of the old place stays on the host that it left. The same rules hold for the reviewer. A short id that fits a doer and the reviewer ends
+nothing: the stop names both and asks for more of the id.
+
+The worktree of a doer is found by its path, and two machines can have the same path. So a start and a stop at home take only a workspace
+that a daemon of this machine holds. One of a linked host on that path, and the agents in it, do not count. A workspace whose daemon does
+not say where it is counts as one that uses the folder: the worktree stays.
 
 ## A host that never comes back
 
@@ -179,11 +210,21 @@ the labels, the page's Doer: line and the worktrees the ledger names. A file tha
 
 ## What it does not do
 
+- The mission tool of a lead at home runs in Paseo and has no linked hosts. It frees a place at home when home does not list the agent,
+  and cannot say that some other host did not answer. It frees no place on a host: the `mission` command does that.
 - A Paseo at home that cannot start an agent once for a key starts it as before: when the command dies in that moment, a doer
   can be there that no place names.
 - A list of agents that comes whole but leaves out a doer that lives frees that doer's place: a list is the only word there is on
   a doer that was archived. That doer is not taken in again by itself. It comes back by a rebuild of the file: move
   `.<slug>.crew` away by hand, and the next start writes it anew with every doer that lives.
+- A start does not ask who did not answer, as a stop does: while the other Paseo of this machine is off, a start frees the place of a
+  doer that only that Paseo has. When that Paseo is back, the doer is there with its tag and no place. Stop it, or adopt it.
+- The stop of a doer that no daemon lists leaves its label and its birth tag, as there is no agent to write them on. A person who takes such
+  an agent out of Paseo's archive later has a doer again: stop it once more.
+- A doer that Paseo has closed and does not archive stays in the list. When the write of its label fails too, a second stop logs its
+  streams and the decision a second time.
+- `mission doer close` and the controller's own close still fail for an agent that Paseo lists at rest and has not loaded: they end its turn
+  first, and Paseo says that it has no such agent. Send it a message, so that Paseo loads it, or archive it in Paseo.
 - A start that was cut and then lost with the file is no longer known. When its doer comes after all, it has no place.
 - At home, the write check still goes by the label and the page's Doer: line, not by the place. That is slice crew-door. Until then an
   agent with a doer's label and no place counts in the order of the doers, so an adopt or a start beside it asks for the flag after it.

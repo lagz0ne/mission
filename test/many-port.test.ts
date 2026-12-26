@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { PaseoPort } from "../server/core/port.ts";
-import { HOST_KEY, type HostWorktree, manyPort } from "../server/many-port.ts";
+import { missionPort } from "../server/mission-port.ts";
+import { HOST_KEY, type HostWorktree, manyPort, withUnopened } from "../server/many-port.ts";
 import { type FakeAgent, type FakeState, type FakeWorkspace, fakePort, loadState } from "./fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
@@ -54,9 +55,15 @@ describe("reads over N", () => {
       const m = manyPort(t.H, [{ name: "host b", port: flaky, strict: false, serverId: "srv_b" }, { name: "host c", port: t.C, strict: false, serverId: "srv_c" }]);
       expect((await m.port.agents("all")).map((x) => x.id)).toEqual(["h-1", "c-1"]);
       expect(m.offline()).toEqual(["host b"]);
+      // the port itself says it, with a host whose link never opened, and with what its home says
+      expect(await m.port.silent?.("x")).toEqual(["host b"]);
+      expect(await withUnopened(m.port, ["d"]).silent?.("x")).toEqual(["host b", "host d"]);
+      expect(await withUnopened(manyPort(m.port, []).port, []).silent?.("x")).toEqual(["host b"]);
       off = false;
       expect((await m.port.agents("all")).map((x) => x.id)).toEqual(["h-1", "b-1", "c-1"]);
       expect(m.offline()).toEqual([]);
+      expect(await m.port.silent?.("x")).toEqual([]);
+      expect(await withUnopened(t.H, ["d"]).silent?.("x")).toEqual(["host d"]);
     } finally { t.done(); }
   });
   test("a strict daemon that does not answer fails the read, named", async () => {
@@ -194,5 +201,21 @@ test("a run in a host's workspace goes to that host; a doer's cancel, set and an
     await port.setAgent?.(id, { mode: "auto" });
     await port.answerAgent?.("c-1", "perm-1", { allow: false, why: "no" });
     expect(said).toEqual([`b cancel ${id}`, `b set ${id} {"mode":"auto"}`, 'c answer c-1 perm-1 {"allow":false,"why":"no"}']);
+  } finally { t.done(); }
+});
+
+test("missionPort: a host whose link did not open is named by the port, with other hosts in it and with none", async () => {
+  const t = three();
+  try {
+    for (const hosts of [[], [{ name: "host b", port: t.B, strict: false, serverId: "srv_b" }]]) {
+      const open = {
+        daemons: async () => ({ port: { ...t.H, silent: async (id: string) => [`the other daemon, asked of ${id}`] }, close: async () => {}, alive: () => true, double: false, daemons: { home: t.H, owner: () => "home" as const } }),
+        hosts: async () => ({ members: hosts, offline: ["c"], missed: ["srv_c"], close: async () => {} }),
+      };
+      const got = await missionPort({} as never, "", {}, { ledgerDir: t.dir, configFile: join(t.dir, "none.json"), argv: ["doer"], open: open as never });
+      if ("refused" in got) throw new Error(got.refused);
+      expect((await got.port.agents("all")).length).toBe(1 + hosts.length);
+      expect(await got.port.silent?.("one-1")).toEqual(["the other daemon, asked of one-1", "host c"]);
+    }
   } finally { t.done(); }
 });

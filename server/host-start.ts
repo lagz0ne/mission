@@ -5,6 +5,8 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import type { Config, FarLeadInfo, Host, HostLeadPlan } from "mission-core/types.ts";
+import { crewBook } from "../shared/crew.ts";
+import { launchStore } from "./core/launch-store.ts";
 import { daemonClient, HomeSilent, hostLink } from "./daemon-port.ts";
 import { readLeadState } from "./lead-mcp.ts";
 import { leadInfo, leadTokensFile, tokenStore } from "./lead-tokens.ts";
@@ -406,6 +408,12 @@ export async function hostMembers(cfg: Config, env: Record<string, string | unde
   if (o.argv[0] === "doer") {
     const store = tokenStore(o.ledgerDir + "/.doer-tokens.json");
     store.has(b => { if (b.mission === o.argv[2]) { want.add(b.serverId); alone.add(b.serverId); } return false; });
+    // a stop asks the host of each place: a lead that has moved left it on a host that may have no token now
+    const [p = "", s = ""] = key.split("/");
+    if (o.argv[1] === "stop" && s !== "") for (const hand of ["doer", "reviewer"] as const) {
+      const all = crewBook(launchStore, o.ledgerDir, { p, s }, (line) => { throw new Error(line); }, hand).look();
+      if (typeof all !== "string") for (const x of all) if (x.serverId !== "") { want.add(x.serverId); alone.add(x.serverId); }
+    }
   }
   // An unpinned profile needs the candidate daemons before the first token exists. The command
   // keeps one port, so include them on its first open for placement and for the eventual start.

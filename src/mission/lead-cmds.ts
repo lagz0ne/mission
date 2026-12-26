@@ -10,7 +10,7 @@ import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, rep
 import { DOER_MODES, startMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation, resource } from "@tinkered/core";
 
-import { keyOf, lsRows, spaceHere, spacesHere, wsFind } from "./agents.ts";
+import { keyOf, lsRows, spaceAt, spacesHere, wsFind } from "./agents.ts";
 import { activeClaims, holdClaims } from "./claims.ts";
 import { heartbeatOuts, LIMIT, MODEL_LIMIT, modelOuts, pickAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
@@ -64,14 +64,14 @@ export const leadOf = operation({
  *  one on another host. */
 export const wsOld = operation({
   label: "lead.wsOld",
-  depends: { cfg, paseo: paseo.required, leadsOf, spaceHere, spacesHere },
+  depends: { cfg, paseo: paseo.required, leadsOf, spaceAt, spacesHere },
   run: async (d, { input: m }: Operation.Ctx<Mission>): Promise<string> => {
     const P = await d.paseo.get().open(), title = `m: ${m.p}/${m.s}`;
     const W = await P.workspaces("ls"), named = (await d.spacesHere.run({ input: { P, W } })).find((w) => !farSpace(w) && w.dir === m.dir
       && (w.name === title || (m.s !== "reporter" && w.name === `m: ${m.s}`) || (m.s === "reporter" && w.name === `m: ${m.p} reporter`)));
     if (named) return named.id;
     const own = (await d.leadsOf.run({ input: m })).find((a) => a.status !== "closed" && a.cwd.replace(/^~/, d.cfg.home) === m.dir)?.workspaceId ?? "";
-    if (own === "" || W.some((w) => w.id === own && farSpace(w)) || !(await d.spaceHere.run({ input: { P, id: own } }))) return "";
+    if (own === "" || W.some((w) => w.id === own && farSpace(w)) || (await d.spaceAt.run({ input: { P, id: own } })) !== "here") return "";
     const others = (await P.agents("ls")).filter((a) => a.workspaceId === own && a.status !== "closed" && (a.labels.project !== m.p || a.labels.mission !== m.s));
     return others.length === 0 ? own : "";
   },
