@@ -128,3 +128,114 @@ test("read-only choices name their source and have no Save", async () => {
     await one.close();
   }
 });
+
+test("lead edits name only the roles whose defaults also change", async () => {
+  await page.viewport(390, 844);
+  const book = fakeRoles();
+  const lead = book.rows[1]!;
+  const reporter = book.rows[0]!;
+
+  reporter.model = lead.model;
+  reporter.fixed = { model: "From mission lead", mode: "From mission lead" };
+  book.rows[2]!.fixed = { effort: "From mission lead" };
+
+  roleSide.book = book;
+  const one = await openAccounts();
+  try {
+    await one.atList();
+    const region = page.getByRole("region", { name: "For new work" });
+    await region.getByRole("button", { name: /Mission lead/ }).click();
+    expect(region.element().textContent).not.toContain("Also changes");
+
+    await region.getByLabelText("Permission", { exact: true }).selectOptions("plan");
+    expect(region.element().textContent).toContain("Also changes: Project manager");
+
+    await region.getByLabelText("Effort", { exact: true }).selectOptions("medium");
+    expect(region.element().textContent).toContain("Also changes: Doer");
+    await shot("changes", 390);
+    await region.getByLabelText("Permission", { exact: true }).selectOptions("auto");
+    expect(region.element().textContent).not.toContain("Also changes: Project manager");
+  } finally {
+    roleSide.book = null;
+    await one.close();
+  }
+});
+
+test("provider-only defaults come from the rolling accounts, with no guessed value", async () => {
+  await page.viewport(390, 844);
+  const book = fakeRoles();
+  book.rows[1]!.model = "";
+  book.profiles[0]!.model = "opus";
+
+  book.profiles[1]!.model = "gpt-5.4";
+  book.profiles[1]!.thinkingOptionId = "medium";
+  book.rolling = ["claude", "codex"];
+
+  roleSide.book = book;
+  const one = await openAccounts();
+  try {
+    await one.atList();
+    const region = page.getByRole("region", { name: "For new work" });
+    const lead = region.getByRole("button", { name: /Mission lead/ });
+    await expect.element(lead).toBeVisible();
+    expect(lead.element().textContent).toContain("Depends on the account");
+
+    await lead.click();
+    expect(region.element().querySelector('select[aria-label="Effort"]')).toBeNull();
+    await shot("depends", 390);
+  } finally {
+    roleSide.book = null;
+    await one.close();
+  }
+});
+
+test("a single rolling account supplies its real model, effort and automatic permission", async () => {
+  const book = fakeRoles();
+  book.rows[1]!.model = "";
+  book.profiles[0]!.model = "opus";
+  book.profiles[1]!.model = "gpt-5.4";
+
+  book.profiles[1]!.thinkingOptionId = "medium";
+  book.rolling = ["codex"];
+  roleSide.book = book;
+  const one = await openAccounts();
+  try {
+    await one.atList();
+    const region = page.getByRole("region", { name: "For new work" });
+    const lead = region.getByRole("button", { name: /Mission lead/ });
+    await expect.element(lead).toBeVisible();
+    expect(lead.element().textContent).toContain("GPT-5.4 · Medium · Auto review");
+
+    await lead.click();
+    expect(region.element().querySelector('select[aria-label="Effort"]')).toBeNull();
+    expect(region.element().textContent).toContain("Set by profile");
+  } finally {
+    roleSide.book = null;
+    await one.close();
+  }
+});
+
+test("Full warns about the project manager before the lead saves", async () => {
+  const book = fakeRoles();
+  const codex = book.rows[2]!;
+  book.rows[1] = { ...codex, role: "lead", automatic: true };
+  book.rows[0] = {
+    ...codex,
+    role: "reporter",
+    automatic: true,
+    fixed: { model: "From mission lead", mode: "From mission lead" },
+  };
+
+  roleSide.book = book;
+  const one = await openAccounts();
+  try {
+    await one.atList();
+    const region = page.getByRole("region", { name: "For new work" });
+    await region.getByRole("button", { name: /Mission lead/ }).click();
+    await region.getByLabelText("Permission", { exact: true }).selectOptions("full");
+    expect(region.element().textContent).toContain("Also changes: Project manager");
+  } finally {
+    roleSide.book = null;
+    await one.close();
+  }
+});

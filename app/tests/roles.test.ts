@@ -187,5 +187,103 @@ test("a model with different effort levels needs a compatible choice in the same
   expect((await w.save(lead, { model: "quick" })).kind).toBe("refused");
   expect(w.text()).toBe(fileText);
 
-  expect((await w.save(lead, { model: "quick", effort: "medium" })).kind).toBe("saved");
+  writeFileSync(w.file, fileText.replace("{", '{"reporterThinking":"medium",'));
+  expect((await w.save(await w.row("lead"), { model: "quick", effort: "medium" })).kind).toBe(
+    "saved",
+  );
+});
+
+test("changing a lead preserves the inherited doer engine and refuses an incompatible project manager", async () => {
+  const w = await world();
+  const before = JSON.stringify({ lead: "mia/opus", thinking: "high" });
+  writeFileSync(w.file, before);
+  const lead = await w.row("lead");
+  expect(await w.save(lead, { model: "quick", effort: "medium" })).toMatchObject({
+    kind: "refused",
+    why: expect.stringContaining("Project manager"),
+  });
+  expect(w.text()).toBe(before);
+
+  expect((await w.save(lead, { model: "sonnet" })).kind).toBe("saved");
+  expect(JSON.parse(w.text())).toEqual({ lead: "mia/sonnet", thinking: "high", doer: "mia/opus" });
+});
+
+test("a model change writes the doer's old engine even when the lead was provider-only", async () => {
+  const w = await world();
+  writeFileSync(w.file, JSON.stringify({ lead: "mia" }));
+  expect((await w.save(await w.row("lead"), { model: "sonnet" })).kind).toBe("saved");
+  expect(JSON.parse(w.text()).doer).toBe("mia");
+});
+
+test("a shared effort cannot leave the doer unable to start", async () => {
+  const w = await world();
+  const before = JSON.stringify({ lead: "mia/opus", doer: "mia/quick", thinking: "medium" });
+  writeFileSync(w.file, before);
+  expect(await w.save(await w.row("lead"), { effort: "high" })).toMatchObject({
+    kind: "refused",
+    why: expect.stringContaining("Doer"),
+  });
+  expect(w.text()).toBe(before);
+});
+
+test("a stale lead form cannot change a role that began inheriting meanwhile", async () => {
+  const w = await world();
+  w.support(["reporterMode"]);
+  const lead = await w.row("lead");
+
+  w.support([]);
+  expect(await w.save(lead, { mode: "plan" })).toMatchObject({ kind: "refused", changed: true });
+  expect(w.text()).toBe(fileText);
+});
+
+test("a rolling profile that pins effort prevents a silently ignored edit", async () => {
+  const w = await world({}, [
+    { provider: "mia", id: "mission-mia", model: "opus" },
+    { provider: "codex", id: "mission-codex", model: "gpt", thinkingOptionId: "high" },
+  ]);
+  const before = JSON.stringify({ lead: "mia", rotation: { accounts: ["codex"] } });
+  writeFileSync(w.file, before);
+  expect((await w.save(await w.row("lead"), { effort: "medium" })).kind).toBe("refused");
+  expect(w.text()).toBe(before);
+});
+
+test("rolling starts use only the accounts that can be picked", async () => {
+  const w = await world({}, [
+    { provider: "mia", id: "mission-mia", model: "opus" },
+    { provider: "codex", id: "mission-codex", model: "gpt" },
+  ]);
+  writeFileSync(w.file, JSON.stringify({ lead: "mia", rotation: { accounts: ["codex"] } }));
+  const lead = await w.row("lead");
+  expect((await w.save(lead, { model: "mini" })).kind).toBe("saved");
+  expect(JSON.parse(w.text()).lead).toBe("mia/mini");
+});
+
+test("a controller with separate fields keeps the other starts unchanged", async () => {
+  const w = await world();
+  w.support(["reporter", "reporterMode", "doerThinking"]);
+  writeFileSync(w.file, JSON.stringify({ lead: "codex/gpt", mode: "auto" }));
+  const lead = await w.row("lead");
+
+  expect((await w.save(lead, { model: "mini", mode: "full", effort: "medium" })).kind).toBe(
+    "saved",
+  );
+  expect(JSON.parse(w.text())).toMatchObject({
+    reporter: "codex/gpt",
+    reporterMode: "auto",
+    doer: "codex/gpt",
+    doerThinking: "high",
+  });
+  expect(await w.row("reporter")).toMatchObject({ model: "gpt", mode: "auto-review" });
+});
+
+test("a rolling pin on just one account still prevents saving shared effort", async () => {
+  const w = await world({}, [
+    { provider: "mia", id: "mission-mia", model: "opus" },
+    { provider: "codex", id: "mission-codex", model: "gpt", thinkingOptionId: "high" },
+  ]);
+  const before = JSON.stringify({ lead: "mia", rotation: { accounts: ["mia", "codex"] } });
+  writeFileSync(w.file, before);
+
+  expect((await w.save(await w.row("lead"), { effort: "medium" })).kind).toBe("refused");
+  expect(w.text()).toBe(before);
 });

@@ -25,6 +25,7 @@ export type RoleRow = {
   model: string;
   effort: string;
   mode: string;
+  automatic?: boolean;
   fixed: Partial<Record<keyof Patch, string>>;
   was: string;
 };

@@ -8,10 +8,16 @@ import { bridge } from "./bridge";
 import { group, RowText, rowTap, SectionTitle } from "./one-row";
 import { Vendor } from "./one-service";
 import { readTurns } from "./read-turns";
-import { roleOptions, type Field, type Option } from "./role-options";
+import {
+  startAccounts,
+  names,
+  roleImpact,
+  roleOptions,
+  type Field,
+  type Option,
+} from "./role-options";
 import type { Patch, Role, RoleBook, RoleRow } from "./roles-contract";
 
-const names = { reporter: "Project manager", lead: "Mission lead", doer: "Doer" };
 const current = data<RoleBook | null | undefined>({ label: "accounts.roles", initial: undefined });
 type Edit = { role: Role; patch: Patch };
 const draft = data<Edit | null>({ label: "accounts.roles.draft", initial: null });
@@ -60,7 +66,10 @@ const roleWords = resource({
           .toLowerCase();
     const label = (option: Option) => option.label || word(option.id);
     const shown = (field: Field) =>
-      label(field.options.find((o) => o.id === field.value) ?? { id: field.value }) || "Default";
+      field.mixed
+        ? "Depends on the account"
+        : label(field.options.find((o) => o.id === field.value) ?? { id: field.value }) ||
+          "Default";
     return { label, shown, word };
   },
 });
@@ -104,9 +113,14 @@ function RoleLine({ book, row, patch }: Line) {
   const { shown, word } = useResource(roleWords);
   const edit = useRun(editRole);
   const fields = useResource(roleOptions)(book, row, {});
-  const profile = book.profiles.find((p) => p.id === row.provider);
+  const ids = useResource(startAccounts)(book, row);
+  const services = new Set(ids.map((id) => book.profiles.find((p) => p.id === id)?.base ?? id));
+  const service = services.size === 1 ? [...services][0] : undefined;
 
-  const detail = [shown(fields.model), shown(fields.effort), shown(fields.mode)].join(" · ");
+  const words = [shown(fields.model), shown(fields.effort), shown(fields.mode)];
+  const detail = words
+    .filter((w, i) => w !== "Depends on the account" || words.indexOf(w) === i)
+    .join(" · ");
   return (
     <div className="divide-y">
       <button
@@ -116,7 +130,7 @@ function RoleLine({ book, row, patch }: Line) {
         className={rowTap}
         onClick={() => edit.run({ input: patch ? null : { role: row.role, patch: {} } })}
       >
-        <Vendor name={word(profile?.base ?? row.provider)} />
+        <Vendor name={word(service ?? "")} />
         <RowText name={names[row.role]} detail={patch ? undefined : detail} />
         <ChevronDown
           aria-hidden
@@ -133,6 +147,8 @@ function RoleEditor({ book, row, patch }: Line & { patch: Patch }) {
   const save = useRun(bridge.api["roles.set"]);
   const read = useRun(readRoles);
   const fields = useResource(roleOptions)(book, row, patch);
+  const { affected } = useResource(roleImpact)(book, row, patch);
+
   const choices = Object.values(fields).some((field) => !field.why);
   const busy = save.isPending || read.isPending;
   const error = save.isError
@@ -157,9 +173,24 @@ function RoleEditor({ book, row, patch }: Line & { patch: Patch }) {
   };
   return (
     <fieldset disabled={busy} className="min-w-0 divide-y text-sm">
-      <Choice title="Model" field={fields.model} pick={(v) => change("model", v)} />
-      <Choice title="Effort" field={fields.effort} pick={(v) => change("effort", v)} />
-      <Choice title="Permission" field={fields.mode} pick={(v) => change("mode", v)} />
+      <Choice
+        title="Model"
+        also={affected.model}
+        field={fields.model}
+        pick={(v) => change("model", v)}
+      />
+      <Choice
+        title="Effort"
+        also={affected.effort}
+        field={fields.effort}
+        pick={(v) => change("effort", v)}
+      />
+      <Choice
+        title="Permission"
+        also={affected.mode}
+        field={fields.mode}
+        pick={(v) => change("mode", v)}
+      />
       {error ? (
         <p className="p-3 text-destructive" role="alert">
           {error}
@@ -172,7 +203,7 @@ function RoleEditor({ book, row, patch }: Line & { patch: Patch }) {
           </Button>
           <Button
             className="h-11 px-4"
-            disabled={!Object.keys(patch).length || !fields.effort.valid}
+            disabled={!Object.keys(patch).length || Object.values(fields).some((f) => !f.valid)}
             onClick={submit}
           >
             Save
@@ -185,48 +216,53 @@ function RoleEditor({ book, row, patch }: Line & { patch: Patch }) {
 
 function Choice({
   title,
+  also,
   field,
   pick,
 }: {
   title: string;
+  also?: string;
   field: Field;
   pick: (value: string) => void;
 }) {
   const { shown, label } = useResource(roleWords);
   const { value, options, why } = field;
   return (
-    <div className="flex min-h-13 items-center gap-2 pr-4 pl-12">
-      <span className="text-muted-foreground">{title}</span>
-      {why ? (
-        <span className="min-w-0 flex-1 text-right wrap-anywhere">
-          {shown(field)}
-          <small className="block text-xs text-muted-foreground">{why}</small>
-        </span>
-      ) : (
-        <div className="relative min-w-0 flex-1">
-          <select
-            aria-label={title}
-            className="h-12 w-full cursor-pointer appearance-none truncate bg-card pr-6 text-right"
-            value={value}
-            onChange={(e) => pick(e.target.value)}
-          >
-            {!options.some((o) => o.id === value) ? (
-              <option value={value} disabled>
-                {field.valid ? shown(field) : "Choose " + title.toLowerCase()}
-              </option>
-            ) : null}
-            {options.map((o) => (
-              <option value={o.id} key={o.id}>
-                {label(o)}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            aria-hidden
-            className="pointer-events-none absolute top-4 right-0 size-4 text-muted-foreground"
-          />
-        </div>
-      )}
+    <div className="pr-4 pl-12">
+      <div className="flex min-h-13 items-center gap-2">
+        <span className="text-muted-foreground">{title}</span>
+        {why ? (
+          <span className="min-w-0 flex-1 text-right wrap-anywhere">
+            {shown(field)}
+            <small className="block text-xs text-muted-foreground">{why}</small>
+          </span>
+        ) : (
+          <div className="relative min-w-0 flex-1">
+            <select
+              aria-label={title}
+              className="h-12 w-full cursor-pointer appearance-none truncate bg-card pr-6 text-right"
+              value={value}
+              onChange={(e) => pick(e.target.value)}
+            >
+              {!options.some((o) => o.id === value) ? (
+                <option value={value} disabled>
+                  {field.valid ? shown(field) : "Choose " + title.toLowerCase()}
+                </option>
+              ) : null}
+              {options.map((o) => (
+                <option value={o.id} key={o.id}>
+                  {label(o)}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              aria-hidden
+              className="pointer-events-none absolute top-4 right-0 size-4 text-muted-foreground"
+            />
+          </div>
+        )}
+      </div>
+      {also ? <p className="pb-2 text-xs text-muted-foreground">Also changes: {also}</p> : null}
     </div>
   );
 }

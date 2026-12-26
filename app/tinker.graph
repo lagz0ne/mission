@@ -907,11 +907,11 @@ report.road.under exits{value} faults{} reads{} writes{} calls{report.road.strea
 roles.book exits{value} faults{} reads{} writes{} calls{roles.support} uses{roles.settings} needs{given} tables{} tree{roles.support} own{0} depth{1} reach{2} weight{3}
 roles.catalogue exits{value} faults{} reads{} writes{} calls{accounts.rows} uses{paseo.server.link} needs{await,given} tables{} tree{.then .catch .then .catch || if accounts.rows .map .filter(&&) .map(??)} own{3} depth{3} reach{1} weight{16}
 roles.read exits{value} faults{} reads{} writes{} calls{page.config,roles.book,roles.catalogue} uses{} needs{await} tables{} tree{page.config || if roles.catalogue &&(roles.book)} own{3} depth{3} reach{6} weight{27}
-roles.set exits{refused,saved} faults{} reads{} writes{} calls{roles.catalogue,roles.write} uses{} needs{await} tables{} tree{for(roles.catalogue if roles.write if if if)} own{9} depth{4} reach{11} weight{104}
+roles.set exits{refused,saved} faults{} reads{} writes{} calls{roles.catalogue,roles.write} uses{} needs{await} tables{} tree{for(roles.catalogue if roles.write if if if)} own{9} depth{4} reach{11} weight{108}
 roles.support exits{value} faults{} reads{?} writes{} calls{paseo.own.json} uses{?} needs{given} tables{} tree{?: || ?? ??(paseo.own.json ??)} own{2} depth{1} reach{1} weight{3}
 roles.text exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{fn(if || if)} own{5} depth{2} reach{0} weight{5}
-roles.updates exits{value} faults{} reads{} writes{} calls{} uses{roles.options} needs{given} tables{} tree{if for(if ||(.some) if ?:) ?:} own{10} depth{2} reach{0} weight{10}
-roles.write exits{refused,value} faults{} reads{} writes{} calls{page.config,page.config.put,roles.book,roles.text,roles.updates} uses{} needs{await} tables{} tree{page.config || if roles.book .find || if roles.updates if roles.text page.config.put} own{5} depth{2} reach{8} weight{39}
+roles.updates exits{value} faults{} reads{} writes{} calls{} uses{roles.options} needs{given} tables{} tree{.some if for(if ||(.some) if ?:) ?:} own{10} depth{2} reach{0} weight{10}
+roles.write exits{refused,value} faults{} reads{} writes{} calls{page.config,page.config.put,roles.book,roles.text,roles.updates} uses{roles.impact,roles.preserve} needs{await,given} tables{} tree{page.config || if roles.book .find || if roles.updates if if ?: roles.text page.config.put} own{7} depth{2} reach{8} weight{41}
 serverHealth.check exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,page} tables{} tree{?: catch} own{2} depth{1} reach{0} weight{2}
 shell.build.stamp exits{value} faults{} reads{shell.build.get} writes{shell.build.set} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
 shell.flipPalette exits{value} faults{} reads{shell.palette.get} writes{shell.palette.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -1543,4 +1543,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{321} lines{80829}
+outside tests files{321} lines{81012}
