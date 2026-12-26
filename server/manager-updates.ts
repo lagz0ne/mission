@@ -1,5 +1,8 @@
 // Project chat wakes share keepMail's incremental reader. Only counts and timestamps
-// survive parsing. Neither ledger prose nor file/leg/stream names enter a prompt.
+// reach the file. Neither ledger prose nor file/leg/stream names enter a prompt.
+// An ordinary change (a leg now or done, a failed check, a close) waits: one wake for a project in QUIET_MS carries all that
+// came. A leg that becomes ask, a doer's stop and a mission's stop wake at once and carry what waited. An install writes no
+// line of its own in a ledger, so there is no wake at once for it.
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Line, PortAgent } from "mission-core/types.ts";
@@ -8,17 +11,38 @@ import { projectOwner } from "../shared/project-chat.ts";
 import { tryFlock } from "./core/lock.ts";
 import type { MailPort } from "./mediator.ts";
 
-export interface Changes { count: number; time: number }
+/** At most one ordinary wake for a project in this time. */
+export const QUIET_MS = 30 * 60_000;
+/** The least time between a wake that nobody read yet and one at once. */
+const BURST_MS = 60_000;
+
+/** The changes of one ledger: how many, and the time of the last. urgent, urgentTime: those that wake at once. asking: the
+ *  legs that wait on the human, in memory only. */
+export interface Changes { count: number; time: number; urgent: number; urgentTime: number; asking: Set<string> }
+export const noChanges = (): Changes => ({ count: 0, time: 0, urgent: 0, urgentTime: 0, asking: new Set() });
+/** What mission doer stop (of a doer, not of the reviewer) and mission retire write (src/mission/doer-cmds.ts, lead-cmds.ts), whole: a step in
+ *  someone's own words is not one. */
+const STOPPED = /^(?:decided: doer [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} stop: |retired: \d+ open streams parked; claims freed: )/;
+/** The lines of a ledger that may be a change, told from their text before they are parsed: a stop is a step, and most steps are not one. */
+export const CHANGE = /"kind"\s*:\s*"(?:leg|close|result|seen)"|"text"\s*:\s*"(?:decided: doer|retired:) /;
 export function observe(changes: Changes, reporter: boolean, line: Line): void {
   if (reporter) {
     if (line.kind !== "seen" || !Number.isFinite(Date.parse(String(line.upto)))) return;
     changes.time = Date.parse(String(line.upto));
   } else {
+    const at = Date.parse(String(line.t)) || 0, leg = String(line.leg);
+    const asks = line.kind === "leg" && line.state === "ask" && !changes.asking.has(leg);
+    if (line.kind === "leg") { if (line.state === "ask") changes.asking.add(leg); else changes.asking.delete(leg); }
+    // a stop is not in count: a state file from before it was watched would take the old ones for new
+    if (asks || (line.kind === "step" && line.stream === "-" && STOPPED.test(String(line.text)))) {
+      changes.urgent++;
+      changes.urgentTime = Math.max(changes.urgentTime, at);
+    }
     const road = line.kind === "leg" && ["ask", "now", "done"].includes(String(line.state));
     const failure = line.kind === "result" && (line.when === "verify" || line.when === "close")
       && (line.res === "fail" || line.res === "timeout" || line.landed === false);
     if (!road && !failure && line.kind !== "close") return;
-    changes.time = Math.max(changes.time, Date.parse(String(line.t)) || 0);
+    changes.time = Math.max(changes.time, at);
   }
   changes.count++;
 }
@@ -27,13 +51,30 @@ const PROJECT = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/;
 
 type Project = {
   seen: number;
+  /** when the last wake went, until the news is read */
   unreadSince?: number;
+  /** when the last wake went */
+  woke?: number;
+  /** the id of a wake that is due, until it is sent */
   pending?: string;
-  // An event after a wake can race the reporter's news --mark.
+  /** the newest change that waits. An event after a wake can race the reporter's news --mark. */
   later?: number;
+  /** when the first change that waits was read */
+  since?: number;
+  /** the newest change that waits and wakes at once */
+  urgent?: number;
 };
-type Snapshot = { counts: Record<string, number>; projects: Record<string, Project> };
-const empty = (): Snapshot => ({ counts: {}, projects: {} });
+/** urgents: a file from before the 30 minutes has none */
+type Snapshot = { counts: Record<string, number>; urgents?: Record<string, number>; projects: Record<string, Project> };
+const empty = (): Snapshot => ({ counts: {}, urgents: {}, projects: {} });
+
+/** Whether what waits for a project goes now. The first change after a quiet half hour starts the wait. */
+function due(s: Project, now: number): boolean {
+  if (s.later === undefined) return false;
+  if (s.urgent !== undefined) return s.unreadSince === undefined || now - s.unreadSince >= BURST_MS || s.unreadSince > now;
+  const since = Math.min(s.since ?? now, now), woke = Math.min(s.woke ?? -QUIET_MS, now);
+  return now >= (since < woke + QUIET_MS ? woke : since) + QUIET_MS;
+}
 
 function manager(rows: PortAgent[], p: string): string {
   const refuse = (): never => { throw Error("missing or ambiguous Project chat"); };
@@ -82,16 +123,25 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
     const first = !saved;
     const state = saved ?? empty();
     let dirty = first;
-    const fresh = new Map<string, number>();
+    // an old file does not say which changes were an ask: one that came since then goes at once, as it did before
+    const known = state.urgents;
+    const urgents = state.urgents ??= {};
+    if (!known) dirty = true;
+    const fresh = new Map<string, { time: number; urgent?: number }>();
     for (const [key, change] of changes) {
       const [p, slug] = key.split("/");
       if (!p || !slug || !PROJECT.test(p)) continue;
-      const previous = state.counts[key] ?? 0;
-      if (previous === change.count) continue;
+      const previous = state.counts[key] ?? 0, before = known?.[key] ?? 0;
+      const more = change.count !== previous, now0 = known ? change.urgent > before : more && change.urgent > 0;
+      if (!more && urgents[key] === change.urgent) continue;
+      if (!more && !change.urgent && !before) continue;
       dirty = true;
       state.counts[key] = change.count;
-      if (first || previous > change.count || slug === "reporter") continue;
-      fresh.set(p, Math.max(fresh.get(p) ?? 0, change.time));
+      urgents[key] = change.urgent;
+      if (first || previous > change.count || before > change.urgent || slug === "reporter" || (!more && !now0)) continue;
+      const f = fresh.get(p);
+      fresh.set(p, { time: Math.max(f?.time ?? 0, more ? change.time : 0, now0 ? change.urgentTime : 0),
+        ...(now0 || f?.urgent !== undefined ? { urgent: Math.max(f?.urgent ?? 0, now0 ? change.urgentTime : 0) } : {}) });
     }
     for (const p of new Set([...Object.keys(state.projects), ...fresh.keys()])) {
       const seen = changes.get(p + "/reporter");
@@ -100,19 +150,22 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
       if (seen && seen.count !== s.seen) {
         s.seen = seen.count;
         delete s.unreadSince;
+        if (s.urgent !== undefined && s.urgent <= seen.time) delete s.urgent;
         if (s.later !== undefined && s.later <= seen.time) {
-          delete s.later; delete s.pending;
+          delete s.later; delete s.since; delete s.urgent; delete s.pending;
         }
         dirty = true;
       }
-      const t = fresh.get(p);
-      if (t !== undefined && (!seen?.count || !t || t > seen.time)) {
-        s.later = Math.max(s.later ?? 0, t);
-        // A missed news marker must not mute a project forever. Only a NEW event
-        // after the burst window can reopen it. Time alone never sends a reminder.
-        if (s.unreadSince !== undefined && now() - s.unreadSince >= 60_000) delete s.unreadSince;
+      const f = fresh.get(p), unread = (t: number): boolean => !seen?.count || !t || t > seen.time;
+      if (f && unread(f.time)) {
+        s.later = Math.max(s.later ?? 0, f.time);
+        s.since ??= now();
+        if (f.urgent !== undefined && unread(f.urgent)) s.urgent = Math.max(s.urgent ?? 0, f.urgent);
       }
-      if (s.unreadSince === undefined && s.later !== undefined && !s.pending) {
+      // a change that waited in an old file waits on from here
+      if (s.later !== undefined && s.since === undefined) { s.since = now(); dirty = true; }
+      // Time alone sends what waits, also when the last wake was not read. With nothing that waits it sends no reminder.
+      if (!s.pending && due(s, now())) {
         s.pending = crypto.randomUUID();
         dirty = true;
       }
@@ -136,7 +189,7 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
         const text = managerUpdate(p);
         attempted = true;
         await daemon.send(id, text, { steer: false, from: "", messageId: s.pending });
-        s.unreadSince = now(); delete s.pending; delete s.later;
+        s.unreadSince = s.woke = now(); delete s.pending; delete s.later; delete s.since; delete s.urgent;
         retry.delete(p);
         sent++;
         save(state);

@@ -21,7 +21,7 @@ import { lsRows } from "mission-core/agents.ts";
 import { type Batch, mailBlock, mailOf, type MailState, type Note, planMail } from "mission-core/mail.ts";
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 
-import { managerUpdates, observe, type Changes } from "./manager-updates.ts";
+import { CHANGE, managerUpdates, noChanges, observe, type Changes } from "./manager-updates.ts";
 import { appendLines } from "./core/append.ts";
 import { flock } from "./core/lock.ts";
 
@@ -121,7 +121,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     const stat = statSync(f, { throwIfNoEntry: false }), size = stat?.size ?? 0, ino = stat?.ino ?? 0;
     let r = read.get(f);
     // a ledger that got shorter was written again: read it from the start
-    if (!r || size < r.off || r.ino !== ino) { r = { off: 0, rest: "", lines: [], ino, road: new Map(), changes: { count: 0, time: 0 } }; read.set(f, r); }
+    if (!r || size < r.off || r.ino !== ino) { r = { off: 0, rest: "", lines: [], ino, road: new Map(), changes: noChanges() }; read.set(f, r); }
     if (size > r.off) {
       const fd = openSync(f, "r");
       try {
@@ -132,7 +132,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         r.rest = parts.pop() ?? "";
         for (const l of parts) {
           const mail = MAIL.test(l);
-          if (!mail && !/"kind"\s*:\s*"(?:leg|close|result|seen)"/.test(l)) continue;
+          if (!mail && !CHANGE.test(l)) continue;
           try {
             const v: unknown = JSON.parse(l);
             if (!v || typeof v !== "object" || Array.isArray(v)) continue;
