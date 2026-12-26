@@ -483,15 +483,23 @@ const prepare = operation({
       }
       // before the config that names them, and whole: a copy is made beside, then renamed
       const beside = join(home, `.${COPIES}.${process.pid}`);
-      const lacks = (dir: string, copy: string): boolean => readdirSync(dir, { withFileTypes: true }).some((e) => {
-        const at = lstatSync(join(copy, e.name), { throwIfNoEntry: false });
-        return at === undefined || (e.isDirectory() && at.isDirectory() && lacks(join(dir, e.name), join(copy, e.name)));
-      });
       // nothing of the install is missing in the copy; more may be there. With the install gone, or not readable, one that is not empty is
       // all there is. One behind a link is a folder of the human's: it is used as it is
       const whole = (r: Install): boolean => {
         if (!existsSync(r.copy)) return false;
-        try { if (realpathSync(r.copy) !== join(realpathSync(home), relative(home, r.copy))) return true; if (existsSync(r.install)) return !lacks(r.install, r.copy); } catch { /* below */ }
+        try {
+          if (realpathSync(r.copy) !== join(realpathSync(home), relative(home, r.copy))) return true;
+          if (existsSync(r.install)) {
+            // each folder of the install, those found on the way too
+            const dirs = [""];
+            for (const dir of dirs) for (const e of readdirSync(join(r.install, dir), { withFileTypes: true })) {
+              const at = lstatSync(join(r.copy, dir, e.name), { throwIfNoEntry: false });
+              if (at === undefined) return false;
+              if (e.isDirectory() && at.isDirectory()) dirs.push(join(dir, e.name));
+            }
+            return true;
+          }
+        } catch { /* below */ }
         try { return readdirSync(r.copy).length > 0; } catch { return true; }
       };
       for (const r of ran) {
