@@ -9,7 +9,7 @@ import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/com
 
 import { cloudAction, cloudBook } from "./cloudflare";
 import type { CloudBook, CloudRow } from "./cloudflare-contract";
-import { ages } from "./one-read";
+import { ages, ServiceWord } from "./one-read";
 import { Column, group, link, title, Row, RowButton, RowEnd, RowText } from "./one-row";
 import { Service, Vendor } from "./one-service";
 
@@ -21,11 +21,15 @@ const line =
 
 const arrow = <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
 
-function Status({ row }: { row: CloudRow }) {
+function Status({ row, detail = false }: { row: CloudRow; detail?: boolean }) {
   return (
     <RowEnd width="shrink-0">
       <span className={row.works ? "" : "text-signal-text"}>
-        {row.works ? "Works" : "New key needed"}
+        <ServiceWord
+          word={row.works ? "Works" : "New key needed"}
+          expires={row.expires}
+          detail={detail}
+        />
       </span>
     </RowEnd>
   );
@@ -351,7 +355,7 @@ function Manage({ row, projects }: { row: CloudRow; projects: string[] }) {
       <div className={group}>
         <Row mark={<Vendor name="Cloudflare" />}>
           <RowText name="Cloudflare" detail={<Checked row={row} detail />} />
-          <Status row={row} />
+          <Status row={row} detail />
         </Row>
         <RowButton
           mark={mark}

@@ -27,6 +27,7 @@ const loginKept = z.object({
   name: z.string(),
   works: z.nullable(z.boolean()),
   at: z.string(),
+  expires: z.optional(z.number()),
   /** the rights GitHub said it has, when it worked: a new sign-in asks for the same (github-acts.server.ts) */
   rights: z.optional(z.array(z.string())),
 });
@@ -46,7 +47,7 @@ const githubFile = z.object({ machines: z.array(machineKept) });
 type Machine = z.infer<typeof machineKept> & { silent: boolean };
 
 /** What a machine says of one login; null: not known (GitHub out of reach, no gh, no token to ask with). */
-type Said = { name: string; works: boolean | null; rights?: string[] };
+type Said = Omit<z.infer<typeof loginKept>, "at">;
 
 /** What each machine said last, for all who look. This server is "", and comes first. */
 export const githubLive = resource({
@@ -66,7 +67,9 @@ export const githubLive = resource({
       const checks = [...machines.values()].flatMap((one) => {
         if (one.server !== server && !(mark && mark === one.mark)) return [];
         const found = one.logins.find((item) => item.name.toLowerCase() === login.toLowerCase());
-        return found ? [{ works: found.works, at: found.at, silent: one.silent }] : [];
+        return found
+          ? [{ works: found.works, at: found.at, expires: found.expires, silent: one.silent }]
+          : [];
       });
       return newest(checks);
     };
@@ -117,6 +120,18 @@ const rightsIn = operation({
       .filter((one) => RIGHT.test(one)),
 });
 
+// GitHub-Authentication-Token-Expiration is a UTC date. Keep only a validated instant.
+const expiry = z.pipe(
+  z.pipe(
+    z.string(),
+    z.transform((at) => at.trim().replace(" ", "T").replace(/ utc$/i, "Z")),
+  ),
+  z.pipe(
+    z.iso.datetime(),
+    z.transform((at) => Date.parse(at)),
+  ),
+);
+
 /** What gh's answer to "who am I" says of the login asked for: headers, an empty line, its name. */
 const wordOf = operation({
   label: "paseo.github.word",
@@ -132,7 +147,9 @@ const wordOf = operation({
     if (said !== name.toLowerCase()) return { name, works: false };
 
     const rights = rightsIn.run({ input: out });
-    return { name, works: true, ...(rights.length ? { rights } : {}) };
+    const stamp = /^github-authentication-token-expiration:(.+)$/im.exec(out)?.[1];
+    const expires = expiry.safeParse(stamp).data;
+    return { name, works: true, expires, ...(rights.length ? { rights } : {}) };
   },
 });
 
@@ -231,7 +248,9 @@ const script = [
   '    case "$c:$a" in "0:$l") w=WORKS;; *"http 401"*) w=REFUSED;; 0:|0:*[!a-z0-9-]*) ;; 0:*) w=REFUSED;; esac',
   "  fi",
   '  [ "$w" = WORKS ] && for r in $(printf %s "$s" | sed -n "s/^x-oauth-scopes://p" | tr , " "); do echo "GH_R $n $r"; done',
-  '  echo "GH $n $w"',
+  // Only the date may reach terminal output, never an arbitrary header value.
+  '  e=$(printf %s "$s" | sed -nE "s/^github-authentication-token-expiration:[[:blank:]]*([0-9]{4}-[0-9]{2}-[0-9]{2}) ([0-9]{2}:[0-9]{2}:[0-9]{2}) utc$/\\\\1T\\\\2Z/p")',
+  '  echo "GH $n $w${e:+ $e}"',
   ") & done; wait; echo GH_END; sleep 15",
 ].join("\n");
 
@@ -254,13 +273,15 @@ const farSaid = operation({
       });
 
     const said = lines.flatMap((line): Said[] => {
-      const [, name, word] = /^GH ([a-z\d-]+) (WORKS|REFUSED|UNKNOWN)$/i.exec(line) ?? [];
+      const [, name, word, end] =
+        /^GH ([a-z\d-]+) (WORKS|REFUSED|UNKNOWN)(?: (\S+))?$/i.exec(line) ?? [];
       if (!name) return [];
 
       const has = rights(name);
       return [
         {
           name,
+          expires: word === "WORKS" ? expiry.safeParse(end).data : undefined,
           works: word === "UNKNOWN" ? null : word === "WORKS",
           ...(has.length ? { rights: has } : {}),
         },
@@ -559,10 +580,10 @@ const githubNow = operation({
     for (const { server, name: serverName, silent, logins } of machinesApart.run()) {
       for (const login of logins) {
         const { name } = login;
-        const { works, at } = live.latest(server, name) ?? login;
+        const { works, at, expires } = live.latest(server, name) ?? login;
         if (silent && !(now - Date.parse(at) < KEPT_MS)) continue;
 
-        const place: GithubPlace = { server, serverName, works, at };
+        const place: GithubPlace = { server, serverName, works, at, expires };
         const row = rows.get(name.toLowerCase()) ?? { name: "@" + name, places: [] };
         row.places.push(silent ? { ...place, silent } : place);
         rows.set(name.toLowerCase(), row);

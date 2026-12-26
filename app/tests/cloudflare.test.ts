@@ -29,6 +29,7 @@ async function setup(existing?: string) {
   const calls: string[] = [];
   const api = {
     fail: "",
+    expires: undefined as string | null | undefined,
     zones: "both",
     tunnels: true,
     send: async (url: string, init: RequestInit) => {
@@ -57,7 +58,7 @@ async function setup(existing?: string) {
           );
         }
 
-        return ok({ status: api.fail || "active", extra: auth });
+        return ok({ status: api.fail || "active", expires_on: api.expires, extra: auth });
       };
       const second = () => {
         if (api.zones === "short") return ok([], 2);
@@ -475,6 +476,39 @@ test("a failed second page adds what it saw until a complete check replaces the 
     const again = (await s.run(check)).keys[0];
     expect(again?.issue).toBe("");
     expect(again?.accounts).toEqual(key.accounts.slice(0, 1));
+  } finally {
+    await s.close();
+  }
+});
+
+test("the verification date survives a missed check, clears on replacement and can end", async () => {
+  const s = await setup();
+  try {
+    const token = fake();
+    s.api.expires = "2099-01-14T01:30:00+02:00";
+    const expires = Date.parse(s.api.expires);
+    const key = (await s.run(add(token))).keys[0]!;
+    expect(key.expires).toBe(expires);
+    expect(s.calls).toHaveLength(3);
+    expect(cloudflareFile.parse(JSON.parse(await readFile(s.file, "utf8"))).keys[0]?.expires).toBe(
+      expires,
+    );
+
+    const check = () => s.run({ action: "check", id: key.id });
+    s.api.fail = "timeout";
+    expect((await check()).keys[0]?.expires).toBe(expires);
+
+    s.api.fail = "";
+    s.api.expires = null;
+    expect((await s.run({ ...add(fake()), id: key.id })).keys[0]?.expires).toBeUndefined();
+
+    s.api.fail = "expired";
+    s.api.expires = "2020-01-14T00:00:00Z";
+    expect((await check()).keys[0]).toMatchObject({
+      works: false,
+      expires: Date.parse(s.api.expires),
+    });
+    expect(JSON.stringify(s.events)).not.toContain(token);
   } finally {
     await s.close();
   }

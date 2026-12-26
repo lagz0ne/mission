@@ -71,13 +71,14 @@ const store = resource({
           error,
           projects: file.projects,
           keys: file.keys.map(
-            ({ id, name, owned, accountId, accounts, checked, works, issue }) => ({
+            ({ id, name, owned, accountId, accounts, checked, expires, works, issue }) => ({
               id,
               name,
               owned,
               accountId,
               accounts,
               checked,
+              expires,
               works,
               issue,
               ...(ask.action === "save" && ask.id === id && lostProjects.length

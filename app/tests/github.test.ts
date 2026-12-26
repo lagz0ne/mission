@@ -34,7 +34,7 @@ const gh = [
   '  "auth token --hostname github.com --user "*) echo "tok-$6";;',
   // as gh writes it: the headers, an empty line, then the name
   '  "api --include --hostname github.com user --jq .login") case "$GH_TOKEN" in',
-  '    tok-ann|tok-Ann) printf "HTTP/2.0 200 OK\\r\\nX-Oauth-Scopes: repo, read:org, workflow\\r\\n\\r\\nAnn\\n";;',
+  '    tok-ann|tok-Ann) printf "HTTP/2.0 200 OK\\r\\nGitHub-Authentication-Token-Expiration: 2031-01-14 00:30:00 UTC\\r\\nX-Oauth-Scopes: repo, read:org, workflow\\r\\n\\r\\nAnn\\n";;',
   '    tok-bob) echo "{Bad credentials}"; echo "gh: Bad credentials (HTTP 401)" >&2; exit 1;;',
   "    tok-dan) echo someone-else;;",
   '    *) echo "error connecting to api.github.com" >&2; exit 1;; esac;;',
@@ -218,6 +218,11 @@ test("each login is asked with its own token, here and on a linked machine, and 
       // GitHub out of reach
       "@eve": ["Studio ?"],
     });
+
+    const end = Date.parse("2031-01-14T00:30:00Z");
+    const ann = frames.at(-1)?.logins.find((row) => row.name === "@ann");
+    expect(ann?.places.map((one) => one.expires)).toEqual([end, end]);
+    expect(readFileSync(w.file, "utf8").split('"expires":' + end)).toHaveLength(3);
 
     // never without the login's own token, and nothing else of gh
     const asked = [...w.home.asked(), ...w.studio.asked()];

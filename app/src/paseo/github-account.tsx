@@ -9,7 +9,7 @@ import { githubNow, type GithubRow } from "./github";
 import { githubUses, githubWords, githubWorking, openRemove, openSign } from "./github-acts";
 import type { GithubMachine, GithubPlace } from "./github-contract";
 import { GithubDialogs } from "./github-dialogs";
-import { Ago, GithubReading } from "./one-read";
+import { Ago, GithubReading, ServiceWord } from "./one-read";
 import { Column, group, link, title, Row, RowButton, RowText } from "./one-row";
 import { Vendor } from "./one-service";
 
@@ -62,7 +62,7 @@ function Parts({ row }: { row: GithubRow }) {
     <>
       <div className={group}>
         <Row mark={<Vendor name="GitHub" />}>
-          <GithubReading login={{ ...row, name: "GitHub" }} />
+          <GithubReading summary login={{ ...row, name: "GitHub" }} />
         </Row>
         {refused.map(({ server, serverName }) => (
           <RowButton
@@ -128,7 +128,7 @@ function PlaceRow({ login, place }: { login: string; place: GithubPlace }) {
           detail={
             <>
               <span className={works === false ? "text-signal-text" : undefined}>
-                {words.state(place)}
+                <ServiceWord word={words.state(place)} expires={place.expires} detail />
               </span>
               <Ago at={Date.parse(at)} />
               {silent ? " · did not answer" : null}

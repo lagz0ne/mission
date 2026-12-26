@@ -15,11 +15,12 @@ export type GithubPlace = {
   works: boolean | null;
   /** when GitHub said so; "" when it never did */
   at: string;
+  expires?: number | undefined;
   /** the machine did not answer the last time it was asked */
   silent?: true;
 };
 
-type Check = Pick<GithubPlace, "at" | "works"> & { silent?: boolean };
+type Check = Pick<GithubPlace, "at" | "works" | "expires"> & { silent?: boolean };
 
 /** One login on one machine. Unknown answers never replace a check. A tied refusal wins. */
 export const newestGithubCheck = resource({

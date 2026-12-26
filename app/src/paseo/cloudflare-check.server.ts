@@ -13,7 +13,10 @@ const verified = z.object({
   success: z.literal(true),
   result: z.object({
     status: z.string(),
-    expires_on: z.optional(z.nullable(z.iso.datetime({ offset: true }))),
+    expires_on: z.pipe(
+      z.optional(z.nullable(z.iso.datetime({ offset: true }))),
+      z.transform((at) => (at ? Date.parse(at) : undefined)),
+    ),
   }),
 });
 
@@ -61,21 +64,24 @@ export const cloudChecks = resource({
         if (response.status === 429 || response.status >= 500) throw Error(unavailable);
         return { status: response.status, body: await response.json() };
       },
-      verify: async (key: CloudKey): Promise<boolean> => {
+      verify: async (key: CloudKey): Promise<Pick<CloudKey, "works" | "expires">> => {
         const owner = key.owned ? "accounts/" + key.accountId : "user";
         const { status, body } = await self.get(key, owner + "/tokens/verify");
         if (status !== 200) {
           const bad = rejected.safeParse(body).data;
           if (bad?.errors.some((e) => e.code === 1000 && /^invalid api token$/i.test(e.message))) {
-            return false;
+            return { works: false, expires: undefined };
           }
           throw Error(unavailable);
         }
 
         const { result } = verified.parse(body);
-        if (["expired", "disabled", "invalid"].includes(result.status)) return false;
+        const expires = result.expires_on;
+        if (["expired", "disabled", "invalid"].includes(result.status)) {
+          return { works: false, expires };
+        }
         if (result.status !== "active") throw Error(unavailable);
-        return !result.expires_on || Date.parse(result.expires_on) > clock.currentTimeMillis();
+        return { works: expires === undefined || expires > clock.currentTimeMillis(), expires };
       },
       domains: async (key: CloudKey, groups: Accounts): Promise<Seen> => {
         const collect = (zones: z.infer<typeof zone>[]) => {
@@ -163,9 +169,10 @@ export const cloudChecks = resource({
         };
         const attempt = clock.currentTimeMillis();
         try {
-          if (!(await self.verify(key))) {
+          const result = await self.verify(key);
+          if (!result.works) {
             return {
-              key: { ...key, works: false, checked: attempt, attempt, issue: "New key needed" },
+              key: { ...key, ...result, checked: attempt, attempt, issue: "New key needed" },
               complete: false,
             };
           }
@@ -179,7 +186,7 @@ export const cloudChecks = resource({
           const accounts = complete ? [...found.values()] : merge(found);
           if (JSON.stringify(accounts).includes(key.token)) throw Error(unavailable);
           return {
-            key: { ...key, accounts, issue, works: true, checked: attempt, attempt },
+            key: { ...key, ...result, accounts, issue, checked: attempt, attempt },
             complete,
           };
         } catch {

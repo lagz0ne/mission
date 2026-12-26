@@ -51,6 +51,11 @@ export const ages = resource({
     },
     limit: (at: number, now: number, { day, short }: ResetClock) =>
       "Resets " + (at - now < DAY_MS ? "" : day.format(at) + ", ") + short.format(at),
+    expiry: (at: number | undefined, now: number, detail: boolean, day: Intl.DateTimeFormat) => {
+      if (at === undefined || !Number.isFinite(at)) return "";
+      if (at <= now) return detail ? "Ended " + day.format(at) : "Ended";
+      return detail || at - now <= 14 * DAY_MS ? "Ends " + day.format(at) : "";
+    },
     /** the colour of what is left */
     color: (left: number | null) =>
       left === 0 ? "text-signal-text" : left !== null && left < 25 ? "text-working" : "",
@@ -266,13 +271,41 @@ export function Reading({
   );
 }
 
+/** Read once when drawn. An expiry belongs to the login on that machine. */
+export function ServiceWord({
+  word,
+  expires,
+  detail = false,
+}: {
+  word: string;
+  expires: number | undefined;
+  detail?: boolean;
+}) {
+  const { day } = useData(clock({}));
+  const { expiry } = useResource(ages);
+  const now = Date.now();
+  const when = expiry(expires, now, detail, day);
+  if (!when) return <>{word}</>;
+  if (word === "Works" && expires !== undefined && expires <= now) {
+    return <span className="text-signal-text">{when}</span>;
+  }
+
+  return (
+    <>
+      {word}
+      {detail ? " · " + when : <span className="block text-xs">{when}</span>}
+    </>
+  );
+}
+
 /** A GitHub login: whether it works, and since when that is known. It fades as an account's number does. */
-export function GithubReading({ login }: { login: GithubRow }) {
+export function GithubReading({ login, summary = false }: { login: GithubRow; summary?: boolean }) {
   const { ago, each } = useResource(ages);
   const { name, end, where, at, note, silent } = login;
 
   const timestamp = useRef<HTMLSpanElement>(null);
   const bad = end === "Sign in again";
+  const first = Math.min(...login.places.map((one) => one.expires ?? Infinity));
   const key = [end, where, at, note].join();
   return (
     <>
@@ -298,7 +331,7 @@ export function GithubReading({ login }: { login: GithubRow }) {
             });
           }}
         >
-          {end}
+          <ServiceWord word={end} expires={summary && first > Date.now() ? undefined : first} />
         </span>
       </RowEnd>
     </>

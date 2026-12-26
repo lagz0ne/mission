@@ -688,12 +688,12 @@ paseo.files.open exits{opened} faults{} reads{} writes{paseo.files.panel.set} ca
 paseo.files.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.files.shown.of} writes{paseo.files.shown.delete,paseo.files.shown.set} calls{paseo.bridge.api/file.read} uses{paseo.fault} needs{await,given} tables{} tree{if paseo.bridge.api/file.read || && if else} own{5} depth{1} reach{1} weight{5}
 paseo.github.answer exits{value} faults{} reads{} writes{} calls{} uses{paseo.github.shell} needs{await,clock,given} tables{} tree{fn .catch .then} own{0} depth{1} reach{0} weight{0}
 paseo.github.apart exits{value} faults{} reads{} writes{} calls{} uses{paseo.github.live} needs{} tables{} tree{.filter(||(??(.find(&&) .find)))} own{2} depth{2} reach{0} weight{2}
-paseo.github.ask exits{value} faults{} reads{} writes{} calls{paseo.github.far,paseo.github.home,paseo.github.keep} uses{paseo.github.live} needs{await,clock,given} tables{} tree{?:(paseo.github.far paseo.github.home .then) .catch .then .then if paseo.github.keep ?? ||} own{3} depth{5} reach{9} weight{80}
+paseo.github.ask exits{value} faults{} reads{} writes{} calls{paseo.github.far,paseo.github.home,paseo.github.keep} uses{paseo.github.live} needs{await,clock,given} tables{} tree{?:(paseo.github.far paseo.github.home .then) .catch .then .then if paseo.github.keep ?? ||} own{3} depth{5} reach{9} weight{84}
 paseo.github.changed exits{value} faults{} reads{} writes{} calls{paseo.github.write} uses{paseo.github.live} needs{await,clock,given} tables{} tree{?? ?? .filter ?: for paseo.github.write} own{2} depth{2} reach{3} weight{8}
-paseo.github.check exits{value} faults{} reads{} writes{} calls{paseo.github.ask,paseo.github.due,paseo.github.prune,paseo.github.write} uses{paseo.github.live,paseo.server.link} needs{await,given} tables{} tree{.catch paseo.github.prune paseo.github.due for .map(paseo.github.ask) if(paseo.github.write)} own{2} depth{6} reach{16} weight{150}
+paseo.github.check exits{value} faults{} reads{} writes{} calls{paseo.github.ask,paseo.github.due,paseo.github.prune,paseo.github.write} uses{paseo.github.live,paseo.server.link} needs{await,given} tables{} tree{.catch paseo.github.prune paseo.github.due for .map(paseo.github.ask) if(paseo.github.write)} own{2} depth{6} reach{16} weight{155}
 paseo.github.due exits{value} faults{} reads{} writes{} calls{paseo.accounts.book.targets} uses{paseo.github.live} needs{clock,given} tables{} tree{paseo.accounts.book.targets .flatMap(?? && ?:(?:))} own{6} depth{3} reach{1} weight{13}
-paseo.github.far exits{value} faults{} reads{} writes{} calls{paseo.github.far.said,paseo.github.mark} uses{paseo.login.terminal,paseo.server.link} needs{await,clock,given} tables{} tree{paseo.github.mark for(.map if paseo.github.far.said) .catch} own{3} depth{4} reach{3} weight{23}
-paseo.github.far.said exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{fn(.flatMap(?? && ?:)) .flatMap(?? if ?: ?:) ??(.map(??))} own{10} depth{3} reach{0} weight{10}
+paseo.github.far exits{value} faults{} reads{} writes{} calls{paseo.github.far.said,paseo.github.mark} uses{paseo.login.terminal,paseo.server.link} needs{await,clock,given} tables{} tree{paseo.github.mark for(.map if paseo.github.far.said) .catch} own{3} depth{4} reach{3} weight{26}
+paseo.github.far.said exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{fn(.flatMap(?? && ?:)) .flatMap(?? if ?: ?: ?:) ??(.map(??))} own{12} depth{3} reach{0} weight{12}
 paseo.github.folders exits{value} faults{} reads{} writes{} calls{page.config,page.where,paseo.far.entries,paseo.far.names} uses{} needs{await} tables{} tree{if(page.where) paseo.far.entries paseo.far.names page.config ?:(??) ?: .flatMap(&& ?:)} own{6} depth{4} reach{6} weight{48}
 paseo.github.home exits{value} faults{} reads{} writes{} calls{accounts.identity.github,paseo.github.word} uses{paseo.profiles.cli} needs{await,given,state} tables{} tree{accounts.identity.github if .flatMap(?:) fn(|| if paseo.github.word)} own{6} depth{2} reach{4} weight{27}
 paseo.github.jobs.met exits{refused,started,value} faults{} reads{} writes{} calls{} uses{paseo.github.jobs} needs{state} tables{} tree{if if if} own{3} depth{1} reach{0} weight{3}
@@ -1285,6 +1285,7 @@ view src/paseo/one-read.tsx#MenuWait reads{accounts.logins.get,accounts.logins.w
 view src/paseo/one-read.tsx#ReadAccounts reads{accounts.github.get} runs{}
 view src/paseo/one-read.tsx#Reading reads{?} runs{}
 view src/paseo/one-read.tsx#RoomLine reads{?} runs{}
+view src/paseo/one-read.tsx#ServiceWord reads{?} runs{}
 view src/paseo/one-strategy.tsx#TokenStrategy reads{accounts.strategy.answers.get} runs{accounts.strategy.read,paseo.bridge.api/strategy.set}
 view src/paseo/outgoing.tsx#Mend reads{paseo.chat.drafts.get,paseo.chat.files.where,paseo.chat.pictures.get} runs{paseo.chat.editBack,paseo.chat.sendAgain,paseo.chat.takeBack}
 view src/paseo/outgoing.tsx#Mine reads{paseo.chat.outbox.of} runs{}
@@ -1526,4 +1527,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{318} lines{80261}
+outside tests files{319} lines{80402}

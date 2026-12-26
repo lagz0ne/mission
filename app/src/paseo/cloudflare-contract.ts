@@ -24,7 +24,7 @@ export type CloudAsk = z.infer<typeof cloudAsk>;
 
 export type CloudRow = Pick<
   CloudKey,
-  "id" | "name" | "owned" | "accountId" | "accounts" | "works" | "checked" | "issue"
+  "id" | "name" | "owned" | "accountId" | "accounts" | "works" | "checked" | "expires" | "issue"
 > & {
   /** Only on the save reply. This notice is never written to the key file. */
   lostProjects?: string[];

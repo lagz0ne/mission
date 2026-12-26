@@ -17,6 +17,7 @@ const key = z.object({
   accounts: z.array(account),
   works: z.boolean(),
   checked: z.number(),
+  expires: z.optional(z.number()),
   attempt: z.number(),
   issue: z.string(),
 });
