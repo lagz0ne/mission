@@ -190,8 +190,12 @@ first time: the guard, and also Stop (the goal loop holds its turn), the rules a
 that was three accounts (12-26), and three of the ten sessions of missions ran on one of them. A running session reads the file at once, not at its next start,
 so do it at a quiet time. The install counts as kept only after one harmless refused start in a live lead and one in a doer: code mode was not tried.
 
-Way back: first `bun bin/mission-setup.ts --undo` with THIS release, before the older one is put back: the older setup knows only
-`~/.claude/settings.json` and would leave the hooks in the other accounts. The places and the tags read the same in the older command, and it lets the label-only doers
+With this release, `bun bin/mission-setup.ts --undo` takes back only the last run that changed settings.
+Before putting back an older release, remove Mission hooks from all listed accounts with
+`bun bin/mission-setup.ts --remove --no-launchers --no-skill` and on each linked machine with
+`bun bin/mission-setup.ts --host <name> --remove`. For an exact rollback across runs, compare each file with
+its first applicable dated copy and keep later edits. Check every refusal before going back.
+The older setup handles only the default account. The places and the tags read the same in the older command, and it lets the label-only doers
 write again. A private home that the new build opened has the new matcher in `.claude/settings.json`, and an older build refuses to open it. Take the key `hooks` out of that file: the older build
 writes its own at the next open. The older hook takes the new matcher in `~/.claude/settings.json` as it is and lets `create_agent` pass.
 

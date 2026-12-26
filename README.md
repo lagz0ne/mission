@@ -37,7 +37,12 @@ or later and npm.
    lead is made only by `mission start`, `new` or `adopt`, a doer only by `mission doer start`), the ledger after a
    compaction, and the Stop hook. It does the same in the folder of each other Claude account that your Paseo config
    names (`CLAUDE_CONFIG_DIR`). After you add an account, run it again: `mission doctor` names an account that has no hooks.
-   A hook you take out stays out (`--hooks-again` puts it back), and `--undo` puts the files back as they were.
+   A hook you take out stays out. Use `--hooks-again` to restore it. Setup and undo need `flock`.
+   `bun bin/mission-setup.ts --undo` restores only the last run that changed settings. If you added a second
+   account later, the first keeps its hooks. To remove Mission hooks from all listed accounts, run
+   `bun bin/mission-setup.ts --remove --no-launchers --no-skill`. For a linked machine use
+   `bun bin/mission-setup.ts --host <name> --remove`. To recover older settings exactly, compare the
+   dated copies beside each file and restore the earliest applicable one, keeping any edits made since.
    The hooks run `mission-hook` from the checkout with bun. It also writes a small `mission` skill, a pointer to the mission
    tools and `mission rules`, into `~/.agents/skills/mission` and `~/.claude/skills/mission`, with a manifest of
    what it wrote: it changes and takes out (`--remove`) only its own files, and leaves a skill you changed or one of

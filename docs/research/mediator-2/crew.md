@@ -256,9 +256,19 @@ named, and each file it changes is copied first. What it put where is in `.claud
 
 - The controller writes nothing into these files. No program changes a person's settings while nobody looks. The cost: a new account has no
   hooks until the command runs. `mission doctor` names each such account, with the one command to run. A start says nothing of it.
-- A hook that a person took out later stays out. The next run names it, the doctor too, and `--hooks-again` puts it back.
+- Each account keeps its own removal choices by the real path of its folder. A new link to that folder and
+  a run with `--no-stop-hook` keep those choices. Use `--hooks-again` to restore removed hooks, also with `--host <name>`.
+- Setup and undo use `flock` beside the list. Each settings change records the path, link identity and destination,
+  the hashes before and after, and the path and hash of the private copy before replacing the file.
+  Run undo after an interruption. Old records without that proof need a manual comparison with the copy.
+  Both commands reread the settings and check the link just before rename or deletion. An editor that writes in
+  the brief interval between that check and the rename or deletion can still lose its change. Close editors first.
+  On a linked machine the list is `.claude-host-hooks.json` in Mission's data folder beside its bin directory.
+  A changed link, a read-only file or a damaged copy stops that file. Check both paths before trying again.
 - `--undo` puts the files back as they were before the last run that changed one, byte for byte. One that was changed since stays, and is named.
-  `--remove` takes our hooks out of every file on the list. With `--settings <file>` only that file is changed.
+  For all runs use `--remove --no-launchers --no-skill` to take out our hooks everywhere on the local list.
+  Use `--host <name> --remove` on linked machines. Compare the dated copies to recover earlier settings exactly.
+  With `--settings <file>` only that file is changed, with its own entry on the same list.
 - On a linked host `mission-setup --host <name>` puts the guard there too, beside the Stop and the compaction hook, in each settings.json of
   Claude Code it finds. The guard there asks nothing of home: it knows a lead by its token file, and a doer or a reviewer by the
   record that the Paseo there keeps of it (the birth tag, else the labels). It refuses the same starts.
