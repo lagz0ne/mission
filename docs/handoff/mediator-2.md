@@ -161,6 +161,10 @@ or gone; before, Paseo's "Agent not found" ended it, and the place stayed taken 
 12-23). The old lines stay as they are. New ones, only in these cases: `Paseo has doer <id> closed: no turn to end`; `the place of doer <id> of <key> is free: Paseo lists it no more; N open streams logged` (the
 words crew-review has for a reviewer); `… revoked, closed in Paseo, which does not archive it`; and the refusals that name a daemon that did not answer, or more
 than one such place. A stop of a doer at rest no longer asks Paseo to end its turn.
+After its review (12-26): a stop also ends a doer that Paseo lists at rest or with an error and has not loaded (new line: `Paseo has doer <id> at rest: no
+turn to end`); the other Paseo of this machine is named (`the Paseo daemon in <home> does not answer`) when it is not reached and has a record of that
+doer (crew.md says what a person does when it is off for good); a short id that fits a doer and the reviewer asks for more of it. The plugin's socket speaks
+version 8: a command and a plugin of two builds do not talk, and the command opens its own link, as at each change of that number.
 
 ## Accounts in the daemon's config (12-25, leg keep-accounts; not installed)
 
@@ -225,9 +229,10 @@ pictures). Now, file by file:
 - An older version's start still puts the live settings over all of them. Before a way back, copy `plugin-settings` away.
 - What cannot be cleaned up stays, and stops no start: a folder with no write right, an old copy. A settings file here that does not read is
   the human's own. A link at `carried-plugins`, or in it, is not followed when old copies go.
-- The copy that another start makes at the same time stays; one of a start that is over goes.
+- The copy that another start makes at the same time stays; one of a start that is over goes. A cut one whose process number another
+  program took since stays as long as that program runs.
 - A plugin's copy that is there but empty, or that lacks a file the live install has, is made again from that install; what the plugin wrote
-  in it goes then. A file that is changed or cut short is not seen: only names are compared.
+  in it goes then. So it is too when the plugin adds a file to its live install folder later. A file that is changed or cut short is not seen: only names are compared.
 
 The folder a plugin runs from: an install by the live Paseo is in `<live home>/plugins/<id>/<uuid>`, and its next update of that plugin removes
 the folder (Paseo 0.22.3, plugins/index.js updateSource, managed-source.js removeVersion; shown with that code in made-up homes). Mission's
