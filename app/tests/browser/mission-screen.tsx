@@ -255,7 +255,7 @@ export async function openMission(
     /** The missions whose worktree is made, by slug: its branch (the others have none yet). */
     made?: Record<string, string>;
     /** More of the daemon's calls, by method: each answers with what its function gives (none: the call fails). */
-    calls?: Record<string, (args: readonly unknown[]) => unknown>;
+    calls?: Record<string, (args: readonly unknown[], server?: string) => unknown>;
     /** What another host has, by its server id, as its daemon lists it (spaces and entries): none, the read fails. */
     onHosts?: Record<string, object>;
     /** Leads on a linked host ("far", online), by slug: their status, as that host's daemon lists them. */
@@ -391,7 +391,7 @@ export async function openMission(
         }
 
         const more = given.calls?.[method];
-        if (more) return more(args);
+        if (more) return more(args, server);
 
         if (method !== "cancelAgent") throw new Error(`no ${method} in this test`);
         if (args[0] === "lead-stuck") throw new Error("lead-stuck did not stop");

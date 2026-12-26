@@ -946,7 +946,8 @@ export function PlaceSheet({
   names: Record<string, string>;
   /** the places of each row; none: each place is its own */
   rows?: readonly (readonly LoginPlace[])[];
-  owners?: ReadonlyMap<string, Login>;
+  /** A joined row has separate owners, so it offers Pause and Remove per place. */
+  owners?: ReadonlyMap<string, Login> | undefined;
   actionNames?: Record<string, string>;
   side?: (place: LoginPlace) => ReactNode;
 }) {
@@ -980,6 +981,7 @@ export function PlaceSheet({
               place={one}
               name={actionNames[one.server + "/" + one.provider] ?? one.serverName}
               sheet
+              retireHere={Boolean(owners)}
               action={open?.action ?? "menu"}
             />
           </div>
@@ -991,12 +993,14 @@ export function PlaceSheet({
 
 /** A server row's actions: sign in again, a token or key, turn on or off; then the form of the one picked. */
 function PlaceActions({
+  retireHere,
   login,
   place,
   name,
   sheet,
   action,
 }: {
+  retireHere?: boolean;
   login: Login;
   place: LoginPlace;
   /** the row's name: the server's, and the profile's when the login is on that server twice */
@@ -1033,6 +1037,9 @@ function PlaceActions({
       />
       <OtherLogin place={place} />
       <TakeOffButton login={login} place={place} name={name} />
+      {retireHere && action === "menu" ? (
+        <RetireButtons login={login} at={{ place, name }} />
+      ) : null}
       <PlaceForm {...target} token={{ local, profile, base }} book={book} entry={entry} />
       <OldLogin places={[place]} />
     </div>

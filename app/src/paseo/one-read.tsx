@@ -355,14 +355,18 @@ function MenuWait({ listed }: { listed: Login }) {
  * finds it. Until that read comes, the actions show as the list's own login has them, and take no tap (MenuWait).
  */
 function AccountActions({ row, listed }: { row: string; listed: Login }) {
-  const { opened, offers } = useResource(accountRows);
+  const { membersOf, offers } = useResource(accountRows);
+  const managed = useData(loginBook);
   const book = useData(actLogins);
   const navigate = useNavigate();
   const move = useRun(openMove);
   const retire = useRun(openRetire);
 
-  const login = book.kind === "read" ? opened(book.logins, row) : undefined;
-  const combined = listed.places.length > 1 || (login && login.places.length > 1);
+  // An unreachable place still counts when deciding if the row spans multiple keys.
+  const members = managed.kind === "read" ? membersOf(managed.logins, row, listed) : [];
+  const combined = members.length > 1;
+  const login =
+    book.kind === "read" ? book.logins.find((one) => one.key === members[0]?.key) : undefined;
   const now = login ? offers(login) : [];
   // the actions it opened with keep their place while it is open; one that only the later read offers comes last
   const first = useRef(login ? now : offers(listed)).current;
@@ -390,7 +394,7 @@ function AccountActions({ row, listed }: { row: string; listed: Login }) {
             {word}
           </ContextMenu.Item>
         ))}
-      {login ? null : <MenuWait listed={listed} />}
+      {combined || login ? null : <MenuWait listed={listed} />}
     </>
   );
 }

@@ -177,8 +177,8 @@ accounts.retire.again exits{value} faults{} reads{} writes{} calls{accounts.reti
 accounts.retire.archived exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map(if(?:) .find ?:)} own{7} depth{3} reach{0} weight{7}
 accounts.retire.archives exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.retire.draft.get} writes{accounts.retire.draft.set} calls{accounts.retire.archived,paseo.bridge.api/accounts.archive} uses{} needs{await} tables{} tree{.some .groupBy for(if .map ?? .filter(&&) .map fn ?:(.map accounts.retire.archived paseo.bridge.api/accounts.archive) .some .map(&& ?:(??(.find))))} own{10} depth{5} reach{2} weight{27}
 accounts.retire.ask exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: ?? .filter(&&) .map .filter(&&) .map &&} own{4} depth{1} reach{0} weight{4}
-accounts.retire.begin exits{found,missing} faults{} reads{accounts.logins.act.get} writes{accounts.retire.draft.set} calls{accounts.retire.takers,accounts.retire.target} uses{} needs{} tables{} tree{if accounts.retire.target if .map accounts.retire.takers} own{2} depth{3} reach{3} weight{15}
-accounts.retire.begin.whole exits{found,missing,stale} faults{} reads{accounts.retire.draft.get} writes{accounts.retire.draft.set} calls{accounts.retire.begin} uses{accounts.read.turns} needs{await,given,state} tables{} tree{accounts.retire.begin if || if accounts.retire.begin if} own{4} depth{3} reach{4} weight{19}
+accounts.retire.begin exits{found,missing} faults{} reads{accounts.logins.act.get} writes{accounts.retire.draft.set} calls{accounts.retire.takers,accounts.retire.target} uses{} needs{} tables{} tree{if accounts.retire.target if .map .map ?:(.map) accounts.retire.takers ??(?:)} own{4} depth{3} reach{3} weight{17}
+accounts.retire.begin.whole exits{found,missing,stale} faults{} reads{accounts.retire.draft.get} writes{accounts.retire.draft.set} calls{accounts.retire.begin} uses{accounts.read.turns} needs{await,given,state} tables{} tree{accounts.retire.begin if || if accounts.retire.begin if} own{4} depth{3} reach{4} weight{21}
 accounts.retire.change exits{value} faults{} reads{accounts.logins.act.get,accounts.retire.draft.get} writes{accounts.retire.draft.set} calls{accounts.retire.ask,accounts.retire.one,accounts.retire.rolling} uses{} needs{await} tables{} tree{?: for(if accounts.retire.ask accounts.retire.one) accounts.retire.rolling} own{4} depth{3} reach{14} weight{66}
 accounts.retire.check exits{checked,none} faults{} reads{accounts.retire.draft.get} writes{accounts.retire.draft.set} calls{accounts.logins.read,accounts.retire.change} uses{} needs{await} tables{} tree{.some(||) || if accounts.retire.change accounts.logins.read} own{3} depth{4} reach{22} weight{137}
 accounts.retire.folders exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? fn(||) .filter} own{1} depth{1} reach{0} weight{1}
@@ -191,7 +191,7 @@ accounts.retire.may exits{value} faults{} reads{} writes{} calls{accounts.retire
 accounts.retire.moves exits{value} faults{} reads{accounts.retire.draft.get} writes{accounts.retire.draft.set} calls{accounts.move.server} uses{} needs{await} tables{} tree{.map for(fn .map(?:) accounts.move.server .map(??(.find(&&))))} own{5} depth{5} reach{3} weight{23}
 accounts.retire.on exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{||(.some)} own{1} depth{1} reach{0} weight{1}
 accounts.retire.one exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{accounts.retire.word,paseo.bridge.api/accounts.retire} uses{} needs{await} tables{} tree{if || if .every(||) if fn paseo.bridge.api/accounts.retire accounts.retire.word} own{5} depth{1} reach{2} weight{6}
-accounts.retire.open exits{busy,closed,missing,open,own,pending,stale} faults{} reads{accounts.retire.draft.get} writes{accounts.retire.draft.set} calls{accounts.retire.begin.whole,accounts.retire.on,accounts.retire.read,accounts.retire.route} uses{} needs{await} tables{} tree{if(if) accounts.retire.on if accounts.retire.begin.whole || if if accounts.retire.read if accounts.retire.route} own{8} depth{3} reach{15} weight{68}
+accounts.retire.open exits{busy,closed,missing,open,own,pending,stale} faults{} reads{accounts.retire.draft.get} writes{accounts.retire.draft.set} calls{accounts.retire.begin.whole,accounts.retire.on,accounts.retire.read,accounts.retire.route} uses{} needs{await} tables{} tree{if(if) accounts.retire.on if accounts.retire.begin.whole || if if accounts.retire.read if accounts.retire.route} own{8} depth{3} reach{15} weight{70}
 accounts.retire.out exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{??(.map) ?? .filter} own{0} depth{1} reach{0} weight{0}
 accounts.retire.places exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if(.filter(&&)) ?:(.filter)} own{3} depth{2} reach{0} weight{3}
 accounts.retire.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{accounts.logins.silent,paseo.bridge.api/accounts.work} uses{} needs{await} tables{} tree{accounts.logins.silent .filter(||) for(paseo.bridge.api/accounts.work .catch if(?:) .filter .map)} own{7} depth{3} reach{2} weight{10}
@@ -1256,7 +1256,7 @@ view src/paseo/one-more.tsx#OneMore reads{accounts.logins.get} runs{}
 view src/paseo/one-more.tsx#Others reads{accounts.overview.get} runs{accounts.logins.read}
 view src/paseo/one-move.tsx#Move reads{} runs{accounts.preview.selection}
 view src/paseo/one-place.tsx#OnePlace reads{} runs{accounts.preview.missions,accounts.preview.strategy}
-view src/paseo/one-read.tsx#AccountActions reads{accounts.logins.act.get} runs{accounts.move.open,accounts.retire.open}
+view src/paseo/one-read.tsx#AccountActions reads{accounts.logins.act.get,accounts.logins.get} runs{accounts.move.open,accounts.retire.open}
 view src/paseo/one-read.tsx#AccountMenu reads{} runs{engines.defaults.read,paseo.profiles.load}
 view src/paseo/one-read.tsx#AddRow reads{} runs{accounts.add.open,accounts.github.sign.open,paseo.profiles.load}
 view src/paseo/one-read.tsx#GithubMenu reads{} runs{accounts.github.remove.open,accounts.github.sign.open}
@@ -1489,4 +1489,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{304} lines{73887}
+outside tests files{304} lines{74012}

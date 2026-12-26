@@ -61,36 +61,52 @@ const changeWords: Record<RetireChange["state"], string> = {
   unknown: "Not sure",
 };
 
-/** Retire: pause the account on every server, or remove it from every server. */
-export function RetireButtons({ login }: { login: Login }) {
+/** A management login acts as a whole unless the user chose one place on a joined row. */
+export function RetireButtons({
+  login,
+  at,
+}: {
+  login: Login;
+  at?: { place: LoginPlace; name: string };
+}) {
   const open = useRun(openRetire);
+  const on = at ? at.place.enabled : login.places.some((one) => one.enabled);
+  const target = at
+    ? { server: at.place.server, provider: at.place.provider, serverName: at.name }
+    : {};
 
-  const on = login.places.some((one) => one.enabled);
-  return (
-    <section data-retire-section className="flex flex-col pt-5">
-      <h3 className="px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4">Retire</h3>
-      <span className="flex flex-wrap gap-2 px-6 max-sm:px-4">
-        {on ? (
-          <Button
-            size="sm"
-            variant="plain"
-            data-retire="pause"
-            onClick={() => open.run({ input: { key: login.key, mode: "pause" } })}
-          >
-            <Pause aria-hidden="true" />
-            Pause
-          </Button>
-        ) : null}
+  const buttons = (
+    <span className="flex flex-wrap gap-2">
+      {on ? (
         <Button
           size="sm"
           variant="plain"
-          data-retire="remove"
-          onClick={() => open.run({ input: { key: login.key, mode: "remove" } })}
+          data-retire="pause"
+          className={at ? "flex-1 max-lg:h-10" : undefined}
+          onClick={() => open.run({ input: { key: login.key, mode: "pause", ...target } })}
         >
-          <Trash2 aria-hidden="true" />
-          Remove
+          <Pause aria-hidden="true" />
+          Pause
         </Button>
-      </span>
+      ) : null}
+      <Button
+        size="sm"
+        variant="plain"
+        data-retire="remove"
+        className={at ? "flex-1 text-destructive max-lg:h-10" : undefined}
+        onClick={() => open.run({ input: { key: login.key, mode: "remove", ...target } })}
+      >
+        <Trash2 aria-hidden="true" />
+        Remove
+      </Button>
+    </span>
+  );
+  if (at) return buttons;
+
+  return (
+    <section data-retire-section className="flex flex-col pt-5 px-6 max-sm:px-4">
+      <h3 className="pb-1.5 text-xs text-muted-foreground">Retire</h3>
+      {buttons}
     </section>
   );
 }

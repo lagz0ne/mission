@@ -326,6 +326,10 @@ const beginRetire = operation({
 
     const { login, mode, server, places, own } = target;
     const servers = places.map((one) => one.server);
+    const names = places.map((one) => one.serverName);
+    const distinct = new Set(names).size === names.length;
+    const scope = distinct ? names : places.map((one) => one.serverName + " · " + one.provider);
+
     const takers = takersOf.run({ input: { book: got, login, servers } });
     draft.set({
       ...closed,
@@ -335,7 +339,7 @@ const beginRetire = operation({
       harness: login.harness,
       mode,
       server,
-      serverName: ask.serverName,
+      serverName: ask.serverName ?? (scope.length > 1 ? scope.join(", ") : undefined),
       provider: ask.provider,
       own,
       takers,

@@ -1,9 +1,9 @@
 import { expect, test } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { cdp, page } from "vite-plus/test/browser/context";
 
 import type { Login, LoginBook, LoginPlace } from "@/paseo/account-contract";
 
-import { openAccounts, type Accounts } from "./accounts-place";
+import { openAccounts, sizes, type Accounts } from "./accounts-place";
 import { enginesChanges, firstRolling } from "./paseo-side";
 
 import "@/style.css";
@@ -169,10 +169,143 @@ const twin = (provider: string, more: Partial<LoginPlace> = {}) =>
 const signedRows = (one: Accounts) =>
   [...one.main().querySelectorAll("[data-place]")].map((row) => row.textContent);
 
-for (const [width, height] of [
-  [390, 844],
-  [1400, 900],
-] as const) {
+/** The confirmation reads the actual work at each selected place, including an idle profile. */
+function workOn(harness: string, places: LoginPlace[]) {
+  const here = (server = "home") => places.filter((one) => one.server === server);
+  return {
+    getLastServerInfoMessage: (_: readonly unknown[], server = "home") => ({ serverId: server }),
+    getDaemonConfig: (_: readonly unknown[], server?: string) => ({
+      config: {
+        providers: Object.fromEntries(
+          here(server).map(({ provider }) => [provider, { extends: harness }]),
+        ),
+      },
+    }),
+    getProvidersSnapshot: (_: readonly unknown[], server?: string) => ({
+      entries: here(server).map(({ provider }) => ({
+        provider,
+        label: provider,
+        status: "ready",
+        enabled: true,
+        source: "custom",
+        models: [],
+      })),
+    }),
+    fetchAgents: (_: readonly unknown[], server?: string) => ({
+      entries: here(server).flatMap(({ provider, chats }) =>
+        Array.from({ length: chats }, (_, i) => ({
+          agent: {
+            id: provider + i,
+            provider,
+            status: "idle",
+            title: "Notes " + (i + 1),
+            labels: {},
+          },
+        })),
+      ),
+      pageInfo: { nextCursor: null },
+    }),
+  };
+}
+
+async function picture(name: string, width: number) {
+  if (!import.meta.env.VITE_SHOT) return;
+  await document.fonts.ready;
+  await Promise.allSettled(
+    document
+      .getAnimations()
+      .filter((one) => one.effect?.getTiming().iterations !== Infinity)
+      .map((one) => one.finished),
+  );
+  await page.screenshot({ path: "../../.shots/" + name + "-" + width + ".png" });
+}
+
+/** Hold on a phone or right-click on desktop, then open the row from its menu. */
+async function openFromMenu(one: Accounts, width: number, name: string, expected: string[]) {
+  const row = one.rowOf(name);
+  const items = () => [
+    ...document.querySelectorAll<HTMLElement>('[role="menu"]:not([data-closed]) [role="menuitem"]'),
+  ];
+
+  if (width === 390) {
+    const box = row.getBoundingClientRect();
+    const touch = cdp();
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: box.left + 64, y: box.top + box.height / 2 }],
+    });
+    try {
+      await expect.poll(items).not.toHaveLength(0);
+    } finally {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+  } else {
+    await page.elementLocator(row).click({ button: "right" });
+  }
+
+  await expect.poll(() => items().map((item) => item.textContent)).toEqual(expected);
+  await expect
+    .poll(() => items().some((item) => item.getAttribute("aria-disabled") === "true"))
+    .toBe(false);
+  await picture(expected.length === 1 ? "login-menu" : "codex-menu", width);
+  await page.elementLocator(items()[0]!).click();
+}
+
+const retireRows = (one: Accounts) =>
+  one
+    .rows()
+    .map((row) => row.textContent)
+    .filter((word) => /^(Pause|Remove)/.test(word ?? ""));
+
+for (const [width, height] of sizes) {
+  test("one Codex key on five places has one set of account actions at " + width, async () => {
+    const name = "river@example.com";
+    const locations = ["Home", "Box A", "Box B", "Box C", "Box D"];
+    const places = locations.map((serverName, i) =>
+      place(i ? "linked-" + i : "home", "work", { serverName, signedIn: true, signInLabel: name }),
+    );
+
+    const account: Login = {
+      ...login("sub:river", name, places),
+      harness: "codex",
+      status: "ready",
+      room: { left: 80, resetsAt: "", source: "usage", at: new Date().toISOString() },
+    };
+    const book = {
+      ...overview(),
+      servers: places.map(({ server, serverName }) => ({ server, name: serverName, note: "" })),
+      logins: [account],
+    };
+    const one = await openAccounts({ book, managed: book, calls: workOn("codex", places) });
+
+    try {
+      await page.viewport(width, height);
+      await one.atList();
+      await openFromMenu(one, width, name, ["Open", "Move work here", "Pause", "Remove"]);
+
+      await expect.poll(() => signedRows(one)).toHaveLength(5);
+      expect(retireRows(one)).toEqual(["Pause", "Remove"]);
+      expect(
+        one.rows().filter((row) => row.textContent?.startsWith("Use for new work")),
+      ).toHaveLength(1);
+      await picture("codex", width);
+      if (import.meta.env.VITE_SHOT && width === 390) {
+        one.rowOf("Remove").scrollIntoView({ block: "end" });
+        await picture("codex-actions", width);
+      }
+
+      for (const mode of ["Pause", "Remove"]) {
+        await one.tap(one.rowOf(mode), "left");
+        await expect.poll(() => one.dialog()?.textContent).toContain(locations.join(", "));
+        await expect.poll(() => one.dialog()?.querySelector("[data-retire-empty]")).toBeTruthy();
+        if (mode === "Pause") await picture("codex-confirm", width);
+        await one.shut();
+      }
+    } finally {
+      await one.close();
+    }
+  });
+
   test("one mail opens all four places and names the rolling profile at " + width, async () => {
     firstRolling.id = "other";
     const kept = enginesChanges.length;
@@ -206,18 +339,13 @@ for (const [width, height] of [
     const one = await openAccounts({
       book,
       managed,
-      calls: {
-        getLastServerInfoMessage: () => ({ serverId: "home" }),
-        getDaemonConfig: () => ({ config: { providers: {} } }),
-        getProvidersSnapshot: () => ({ entries: [] }),
-        fetchAgents: () => ({ entries: [], pageInfo: { nextCursor: null } }),
-      },
+      calls: workOn("claude", places),
     });
 
     try {
       await page.viewport(width, height);
       await one.atList();
-      await one.tap(one.rowOf(email), "left");
+      await openFromMenu(one, width, email, ["Open"]);
       await expect
         .poll(() => signedRows(one))
         .toEqual([
@@ -228,17 +356,27 @@ for (const [width, height] of [
         ]);
       await expect.poll(() => one.main().textContent).toContain("work · Place 2");
       expect(one.main().textContent).toContain("claude · Not in rolling");
-      if (import.meta.env.VITE_SHOT) {
-        await page.screenshot({ path: "../../.shots/login-" + width + ".png" });
-      }
+      await picture("login", width);
 
-      const pause = [...one.main().querySelectorAll("button")].find(
-        (button) => button.textContent === "PauseHome · work",
+      expect(retireRows(one)).toEqual([]);
+      await page
+        .elementLocator(one.rowOf("Home · work").querySelector("[data-place-menu]")!)
+        .click();
+      const sheet = () => document.querySelector("[data-place-sheet]");
+      await expect.poll(() => sheet()?.textContent).toContain("Pause");
+      expect(sheet()?.textContent).toContain("Remove");
+      await picture("place", width);
+      const mode = width === 390 ? "Pause" : "Remove";
+      const button = [...sheet()!.querySelectorAll("button")].find(
+        (one) => one.textContent === mode,
       );
-      await page.elementLocator(pause!).click();
-      await expect
-        .poll(() => document.querySelector("[data-retire-dialog]")?.textContent)
-        .toContain("Home · work");
+      await page.elementLocator(button!).click();
+      const question = () => document.querySelector("[data-retire-dialog]")?.textContent;
+      await expect.poll(question).toContain("Home · work");
+      expect(question()).toContain(mode + " work");
+      expect(question()).not.toContain("Box A");
+      await expect.poll(() => document.querySelectorAll("[data-run-row]")).toHaveLength(3);
+      await picture("place-confirm", width);
     } finally {
       firstRolling.id = "claude";
       enginesChanges.length = kept;

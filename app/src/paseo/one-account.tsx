@@ -83,7 +83,7 @@ export function OneAccount({ login }: { login: string }) {
             <Title login={found} row={row} />
           </div>
           {found ? (
-            <Parts login={found} targets={targets} row={row} />
+            <Parts login={found} targets={targets} combined={members.length > 1} row={row} />
           ) : (
             <p role="status">
               {got.kind === "read" && !got.reading
@@ -380,10 +380,12 @@ const accountPage = resource({
 function Parts({
   login,
   targets,
+  combined,
   row,
 }: {
   login: Login;
   targets: Login[];
+  combined: boolean;
   row: Login | undefined;
 }) {
   const { keyOf, rowsOf, qualifiers, together } = useResource(accountPage);
@@ -416,25 +418,17 @@ function Parts({
       <WorkCard
         login={login}
         names={targetsByName}
-        act={targets.length === 1 ? act : undefined}
+        act={combined ? undefined : act}
         books={books}
         home={home}
       />
       {act ? (
         <>
           <SettingsCard login={act} books={books} home={own || home} names={targetsByName} />
-          {act.places.map((place) => (
-            <RetireCard
-              key={keyOf(place)}
-              login={owners.get(keyOf(place)) ?? act}
-              place={place}
-              name={targetsByName[keyOf(place)]}
-              many={login.places.length > 1}
-            />
-          ))}
+          {combined ? null : <RetireCard login={act} />}
           <PlaceSheet
             login={act}
-            owners={owners}
+            owners={combined ? owners : undefined}
             names={names}
             rows={rows.map((row) => row.places)}
             actionNames={targetsByName}
@@ -819,31 +813,15 @@ function SilentCard({ login }: { login: Login }) {
 }
 
 /** Pause while it is on, and Remove. */
-function RetireCard({
-  login,
-  place,
-  name,
-  many,
-}: {
-  login: Login;
-  place: LoginPlace;
-  name: string | undefined;
-  many: boolean;
-}) {
+function RetireCard({ login }: { login: Login }) {
   const rows = useResource(accountRows)
-    .offers({ ...login, places: [place] })
+    .offers(login)
     .flatMap(({ word, mode }) => (mode ? [{ word, mode }] : []));
 
   return (
     <Card>
       {rows.map(({ word, mode }) => (
-        <RetireRow
-          key={mode}
-          login={login}
-          mode={mode}
-          place={place}
-          name={many ? name : undefined}
-        >
+        <RetireRow key={mode} login={login} mode={mode}>
           <span className={mode === "remove" ? "text-destructive" : undefined}>{word}</span>
         </RetireRow>
       ))}
@@ -864,34 +842,18 @@ function Rolling({ login, home }: { login: Login; home: string }) {
 
 /** Pause or Remove: each asks first, in the dialog Manage accounts has. */
 function RetireRow({
-  name,
-  place,
   login,
   mode,
   children,
 }: {
   login: Login;
-  name: string | undefined;
-  place: LoginPlace;
   mode: "pause" | "remove";
   children: ReactNode;
 }) {
   const retire = useRun(openRetire);
   return (
-    <RowButton
-      onClick={() =>
-        retire.run({
-          input: {
-            key: login.key,
-            mode,
-            server: place.server,
-            provider: place.provider,
-            serverName: name,
-          },
-        })
-      }
-    >
-      <RowText name={children} detail={name} />
+    <RowButton onClick={() => retire.run({ input: { key: login.key, mode } })}>
+      <RowText name={children} />
     </RowButton>
   );
 }
