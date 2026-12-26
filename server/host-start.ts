@@ -214,7 +214,8 @@ export function hostsWithLeads(ledgerDir: string): string[] {
   const ids = new Set<string>(), store = tokenStore(leadTokensFile(ledgerDir));
   // a sender is a plain process there, with no lead to read
   store.has((l) => { if (l.kind !== "sender") ids.add(l.serverId); return false; });
-  for (const l of store.parked((x) => x.kind !== "sender")) ids.add(l.serverId);
+  // held: a migrate stopped in its cutover, whose old lead may still run there
+  for (const l of [...store.parked((x) => x.kind !== "sender"), ...store.held((x) => x.kind !== "sender")]) ids.add(l.serverId);
   return [...ids];
 }
 
@@ -298,14 +299,9 @@ export function linkAgain(cfg: Config, env: Record<string, string | undefined>, 
   return linkWithin(cfg, env, ledgerDir, { fresh: () => true, alone: () => true });
 }
 
-/** Does a host answer (Host reachable)? missed: the hosts whose link did not open for this command's reads. One of them that answers now does
- *  not say that a lead missing in those reads is gone: a retire would drop a lead that lives. */
-export const reachOf = (open: ReturnType<typeof linkWithin>, missed: ReadonlySet<string>) => (sid: string): Promise<boolean> =>
-  missed.has(sid) ? Promise.resolve(false) : open(sid).then(async (l) => { await l.close(); return true; }, () => false);
-
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
  *  hosts of the config file. missed: the hosts that did not open for this command: no wait for a terminal there. */
-export function hostLeads(base: Host, ledgerDir: string, configFile: string, reach?: (serverId: string) => Promise<boolean>, term?: TermOpen, hostTerm?: HostTerm, verify?: Verify, missed: ReadonlySet<string> = new Set()): Host {
+export function hostLeads(base: Host, ledgerDir: string, configFile: string, term?: TermOpen, hostTerm?: HostTerm, verify?: Verify, missed: ReadonlySet<string> = new Set()): Host {
   const store = (): ReturnType<typeof tokenStore> => tokenStore(leadTokensFile(ledgerDir));
   const silent = (sid: string): boolean => missed.has(sid) || offlineMarks(ledgerDir).down(sid);
   return {
@@ -326,7 +322,7 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
       if (hostTerm && !silent(far.serverId)) await removeVia(hostTerm, far.serverId, [...new Set([far.agentId, ...ids])]);
       return n;
     },
-    park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name }); },
+    park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name, ...(far.launched ? { launched: far.launched } : {}), ...(far.archived ? { archived: far.archived } : {}) }); },
     unpark: (agentId) => { store().unpark(agentId); },
     // the tokens first (home stops answering them), then their files on each host, best effort: a file left behind gets
     // 401 and the mission command there removes it. By a terminal there (hostTerm), 15 s at most
@@ -361,7 +357,6 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, rea
       return { name: t.h.name, serverId: t.h.serverId, repo: t.repo };
     },
     ...(term ? { termOn: (serverId: string, cwd: string, workspaceId: string) => term(serverId, cwd, workspaceId) } : {}),
-    ...(reach ? { reachable: reach } : {}),
   };
 }
 

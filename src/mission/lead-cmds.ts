@@ -1,5 +1,5 @@
-import { cameHome, farLines, HERE } from "../../shared/far-lead.ts";
-import { homeLaunch, releaseArgs, RISK } from "../../shared/home-launch.ts";
+import { cameHome, farLines, farSpace, HERE } from "../../shared/far-lead.ts";
+import { homeLaunch, RELEASE_MS, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { crewBook } from "../../shared/crew.ts";
 import { noMail } from "../../shared/review.ts";
@@ -10,7 +10,7 @@ import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, rep
 import { DOER_MODES, startMode } from "../../shared/provider-mode.ts";
 import { type Operation, operation, resource } from "@tinkered/core";
 
-import { keyOf, lsRows, wsFind } from "./agents.ts";
+import { keyOf, lsRows, spaceHere, spacesHere, wsFind } from "./agents.ts";
 import { activeClaims, holdClaims } from "./claims.ts";
 import { heartbeatOuts, LIMIT, MODEL_LIMIT, modelOuts, pickAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
@@ -60,17 +60,18 @@ export const leadOf = operation({
   },
 });
 
-/** A workspace from before metadata: named for this mission, or the lead's own when no other open agent shares it. */
+/** A workspace from before metadata: named for this mission, or the lead's own when no other open agent shares it. Never
+ *  one on another host. */
 export const wsOld = operation({
   label: "lead.wsOld",
-  depends: { cfg, paseo: paseo.required, leadsOf },
+  depends: { cfg, paseo: paseo.required, leadsOf, spaceHere, spacesHere },
   run: async (d, { input: m }: Operation.Ctx<Mission>): Promise<string> => {
     const P = await d.paseo.get().open(), title = `m: ${m.p}/${m.s}`;
-    const named = (await P.workspaces("ls")).find((w) => w.dir === m.dir
+    const W = await P.workspaces("ls"), named = (await d.spacesHere.run({ input: { P, W } })).find((w) => !farSpace(w) && w.dir === m.dir
       && (w.name === title || (m.s !== "reporter" && w.name === `m: ${m.s}`) || (m.s === "reporter" && w.name === `m: ${m.p} reporter`)));
     if (named) return named.id;
     const own = (await d.leadsOf.run({ input: m })).find((a) => a.status !== "closed" && a.cwd.replace(/^~/, d.cfg.home) === m.dir)?.workspaceId ?? "";
-    if (own === "") return "";
+    if (own === "" || W.some((w) => w.id === own && farSpace(w)) || !(await d.spaceHere.run({ input: { P, id: own } }))) return "";
     const others = (await P.agents("ls")).filter((a) => a.workspaceId === own && a.status !== "closed" && (a.labels.project !== m.p || a.labels.mission !== m.s));
     return others.length === 0 ? own : "";
   },
@@ -102,10 +103,10 @@ export const meta = operation({
 /** The workspace of the mission: the one with its metadata, an old one that gets the metadata now, or a new one. */
 export const ws = operation({
   label: "lead.ws",
-  depends: { paseo: paseo.required, wsFind, wsOld, meta },
+  depends: { paseo: paseo.required, spacesHere, wsFind, wsOld, meta },
   run: async (d, { input: m }: Operation.Ctx<Mission>): Promise<string> => {
     const P = await d.paseo.get().open(), title = `m: ${m.p}/${m.s}`;
-    let id = d.wsFind.run({ input: { W: await P.workspaces("all"), m } });
+    let id = d.wsFind.run({ input: { W: await d.spacesHere.run({ input: { P, W: await P.workspaces("all") } }), m } });
     if (id === "") {
       id = await d.wsOld.run({ input: m });
       if (id !== "") await d.meta.run({ input: { kind: "tagWorkspace", m, w: id } });
@@ -126,6 +127,26 @@ export const lock = operation({
     // 5 s: a send holds it (shared) while its message goes
     const free = await h.flock(`${dir}/.${m.s}.lock`, 5);
     if (free === "busy") throw new Die(`another start of ${m.p}/${m.s} runs now. Wait a minute, then: mission status ${m.p}/${m.s}`);
+    return free;
+  },
+});
+
+/** The lock for a retire. A start on a host makes the token before its lead runs, so a retire beside it would take the
+ *  token of a lead that is being made, and call that lead gone. It says that it waits, and 5 s later that it did nothing. */
+export const retireLock = operation({
+  label: "lead.retireLock",
+  depends: { cfg, host: host.required },
+  run: async (d, { input: m }: Operation.Ctx<Mission>): Promise<() => Promise<void>> => {
+    const h = d.host.get(), dir = `${d.cfg.ledgerDir}/${m.p}`, file = `${dir}/.${m.s}.lock`, key = `${m.p}/${m.s}`;
+    h.mkdir(dir);
+
+    let free = await h.flock(file, 0);
+    if (free === "busy") {
+      h.err(`mission: another command starts, moves, messages or retires ${key} now: retire waits for it, 5 s at most\n`);
+      free = await h.flock(file, 5);
+    }
+    if (free === "busy") throw new Die(`${key} is still being started, moved, messaged or retired by another command. Nothing was retired. Run it again in a minute: mission retire ${key}`);
+
     return free;
   },
 });
@@ -395,13 +416,13 @@ export const unlanded = operation({
  *  setup mission new picked; else as the ledger and the config say (worktreeSetup). */
 export const worktree = operation({
   label: "lead.worktree",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, meta, wsFind, keyOf, worktreeMade, worktreeSetup, git: worktreeGit },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, meta, spacesHere, wsFind, keyOf, worktreeMade, worktreeSetup, git: worktreeGit },
   run: async (d, { input, clock }: Operation.Ctx<Mission & { given?: { setup: string } }>): Promise<Mission> => {
     const { given, ...m } = input, w = given ?? d.worktreeSetup.run({ input: m }), h = d.host.get(), t = d.text;
     if (!w || m.s === "reporter" || m.wt) return m;
     const P = await d.paseo.get().open(), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
     await d.git.run(m.dir, ["worktree", "prune"]);
-    const W = await P.workspaces("all");
+    const W = (await d.spacesHere.run({ input: { P, W: await P.workspaces("all") } })).filter((w) => !farSpace(w));
     // the worktrees git knows; not the repo's own folder (git lists it first)
     const all = ((await d.git.run(m.dir, ["worktree", "list", "--porcelain"])) ?? "").split("\n\n")
       .map((b) => ({ dir: /^worktree (.+)$/m.exec(b)?.[1] ?? "", branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" })).filter((x) => x.dir !== "").slice(1);
@@ -643,7 +664,7 @@ export const hostStart = operation({
       // parked source and rollback protocol. New and start both use placedLaunch.
       let parked = false;
       if (input.attempt && h.park) {
-        try { h.park(key, { agentId: made, serverId: plan.serverId, name }); parked = true; }
+        try { h.park(key, { agentId: made, serverId: plan.serverId, name, launched: d.text.iso(clock.currentTimeMillis()) }); parked = true; }
         catch {
           issues.push("could not record the uncertain lead");
           // A held token is disabled and blocks another start even if parking failed.
@@ -1110,7 +1131,7 @@ export const cmdMigrate = operation({
  *  The next start takes the worktree on m-<slug> with the workspace Paseo made for it, as after a start that stopped. */
 export const cmdWorktree = operation({
   label: "cmd.worktree",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, split, lock, lfile, append, actor, worktreeMade, keyOf, git: worktreeGit },
+  depends: { spacesHere, cfg, host: host.required, paseo: paseo.required, text, split, lock, lfile, append, actor, worktreeMade, keyOf, git: worktreeGit },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
     // any git project of its own may have one now (new-new); the config gives its setup
@@ -1127,7 +1148,7 @@ export const cmdWorktree = operation({
         .map((b) => ({ dir: /^worktree (.+)$/m.exec(b)?.[1] ?? "", branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" })).slice(1).filter((x) => x.dir !== "");
       const made = d.worktreeMade.run({ input: m }), P = await d.paseo.get().open();
       const known = all.find((x) => x.branch === branch0 && h.exists(x.dir)) ?? (made !== "" ? all.find((x) => x.dir === made && h.exists(x.dir)) : undefined);
-      const there = known ? (await P.workspaces("all")).find((y) => y.dir === known.dir) : undefined, tag = there ? d.keyOf.run({ input: there.metadata.mission }) : "";
+      const there = known ? (await d.spacesHere.run({ input: { P, W: await P.workspaces("all") } })).find((y) => !farSpace(y) && y.dir === known.dir) : undefined, tag = there ? d.keyOf.run({ input: there.metadata.mission }) : "";
       if (known && tag !== "" && tag !== key) throw new Die(`the worktree ${known.dir} on ${known.branch} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
       let dir = known?.dir ?? "", how = " (there already)";
       if (!known) {
@@ -1450,7 +1471,7 @@ const endLedger = operation({
 /** retire <project/slug> [--accept-late-risk]: the mission is done or parked. The flag gives up a lead launch that stays unknown. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, lock, releaseLaunch, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, endLedger, append, actor, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire, first },
+  depends: { cfg, retireLock, releaseLaunch, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, endLedger, append, actor, spacesHere, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire, first },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -1459,11 +1480,12 @@ export const cmdRetire = operation({
     else { if (a[0] === undefined) throw new Die("give <project>/<slug>"); m = d.split.run({ input: a[0] }); }
     // the human's (roles-build.3): a lead leaves it to the human
     d.gate.run({ input: { m, a: { cmd: "retire" } } });
-    const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open();
-    // a first doer that is still asked for ends with its lead: no launch of it runs beside this, and its record is written
-    // only under the lock; a lead launch that nobody can speak for is settled there too
-    const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, hand)), mine = asked.there() || launch.pending() || crews.some((x) => x.there()) ? await d.lock.run({ input: m }) : null;
+    // always under the lock, taken before Paseo is read: no start, move or launch of the mission runs beside this. A first
+    // doer that is still asked for ends with its lead, and its record is written only under the lock; a lead launch that
+    // nobody can speak for is settled there too
+    const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, hand)), free = await d.retireLock.run({ input: m });
     try {
+    const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open();
     // before the leads are read, and before an archive makes one invisible: a late registration may be in that list
     const at = await launch.settle(P);
     if (at !== "free") {
@@ -1472,15 +1494,16 @@ export const cmdRetire = operation({
     }
     const leads = await d.leadsOf.run({ input: m }), ids = leads.map((l) => l.id);
     for (const l of leads) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
-    // a lead on another host: its token goes first, before anything that can fail, so a half retire leaves no lead that
-    // counts as live here and holds its claims for good
-    const far = h.farLeadOf?.(`${m.p}/${m.s}`) ?? null;
+    // a lead on another host is parked first, then its token goes, before anything that can fail. So a half retire leaves
+    // no lead that counts as live here and holds its claims for good, and none that a start does not know: start refuses
+    // while one is parked, and only its archive, or a list of its host without it, lets it go. The same for a lead whose
+    // token a migrate held and never gave back (stopped in its cutover): that token ends too, with its file on that host
+    const far = h.farLeadOf?.(`${m.p}/${m.s}`) ?? null, helds = h.heldOf?.(`${m.p}/${m.s}`) ?? [], held1 = helds[0];
+    for (const x of [...(far !== null ? [far] : []), ...helds]) h.park?.(`${m.p}/${m.s}`, x);
     if (far !== null) await h.revokeLeads?.(`${m.p}/${m.s}`);
-    // a token a migrate held and never gave back (stopped in its cutover) ends too, with its file on that host
-    const held1 = h.heldOf?.(`${m.p}/${m.s}`)?.[0];
     if (held1) await h.dropHeld?.(`${m.p}/${m.s}`, held1);
-    // and the leads there that a retire before could not archive (their host did not answer): this one tries again
-    const parked = h.parkedOf?.(`${m.p}/${m.s}`) ?? [], aways = [...(far !== null ? [far] : []), ...parked.filter((x) => x.agentId !== far?.agentId)];
+    // these, and the ones a retire before could not archive (their host did not answer): this one tries again
+    const aways = h.parkedOf?.(`${m.p}/${m.s}`) ?? [];
     const f = d.lfile.run({ input: m }), by = d.actor.run();
     // a retire run again after an archive failed half way: paseo ls no longer lists the leads it archived, but their
     // edits are this generation's too. Add every lead record of the mission made after the last retired line (one
@@ -1497,28 +1520,44 @@ export const cmdRetire = operation({
         h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
         // the lead on another host: its token is taken back already; Mission keeps it, so a retire run again sees it
         const away = aways.find((x) => x.agentId === id);
-        if (away) { h.park?.(`${m.p}/${m.s}`, away); throw new Die(`could not archive the lead on host ${away.name} (${id.slice(0, 7)}). Its token is taken back, so it reaches no ledger here. Mission keeps it: run retire again to archive it (start refuses until then).`); }
+        if (away) throw new Die(`could not archive the lead on host ${away.name} (${id.slice(0, 7)}). Its token is taken back, so it reaches no ledger here. Mission keeps it: run retire again to archive it (start refuses until then).`);
         throw new Die(`could not archive lead ${id.slice(0, 7)}`);
       }
       h.say(t.table(TABLES.ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
-      if (parked.some((x) => x.agentId === id)) h.unpark?.(id);
+      // from here on, whatever stops this retire, only its doers may still run on that host: start, who and retire say so
+      const away = aways.find((x) => x.agentId === id);
+      if (away) h.park?.(`${m.p}/${m.s}`, { ...away, archived: t.iso(clock.currentTimeMillis()) });
       try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
     }
     // the doer goes with its lead (the pair, mission/mediator-2): Paseo's archive ends its turn, as a lead's
     // background doers too (view all), and the one the page names (pair.ts doersToRetire)
     const ofMission = (pid: string): boolean => { const l = t.get(d.agentRecords.run({ input: { id: pid, exact: true } })[0] ?? null, "labels"); return t.S(t.get(l, "project")) === m.p && t.S(t.get(l, "mission")) === m.s; };
+    // the crew of a lead on a host runs on that host. The joined list leaves out a host whose read failed, and does not say
+    // so: each such host is asked by itself too, beside that list. Only its own list says that its doers were looked for
+    const looks = new Map<string, { B: PaseoPort; list: PortAgent[]; at: number }>();
+    const [joined] = await Promise.all([P.agents("all"), ...[...new Set(aways.map((x) => x.serverId))].map(async (sid) => {
+      const B = await P.host?.(sid).catch(() => null) ?? null, at = clock.currentTimeMillis(), list = await B?.agents("all").catch(() => null) ?? null;
+      if (B && list) looks.set(sid, { B, list, at });
+    })]);
+    const A = [...joined], on = new Map<string, PaseoPort>(joined.map((x) => [x.id, P]));
+    for (const { B, list } of looks.values()) for (const x of list) if (!on.has(x.id)) { A.push(x); on.set(x.id, B); }
     const went: string[] = [];
-    for (const x of d.doersToRetire.run({ input: { A: await P.agents("all"), m, page: d.pageText.run({ input: m }), leads: ids, ours: ofMission } })) {
+    for (const x of d.doersToRetire.run({ input: { A, m, page: d.pageText.run({ input: m }), leads: [...new Set([...ids, ...aways.map((y) => y.agentId)])], ours: ofMission } })) {
       let at = "";
-      try { at = await P.archiveAgent(x.id); } catch (err) {
+      try { at = await (on.get(x.id) ?? P).archiveAgent(x.id); } catch (err) {
         h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
-        throw new Die(`could not archive doer ${x.id.slice(0, 7)}`);
+        // on the host of a lead that is kept: the retire that comes after a hand there ends it
+        const away = aways.find((y) => looks.get(y.serverId)?.list.some((z) => z.id === x.id));
+        throw new Die(`could not archive doer ${x.id.slice(0, 7)}${away ? ` on host ${away.name}. Archive it there, then retire again: mission retire ${m.p}/${m.s} (start refuses until then)` : ""}`);
       }
       h.say(t.table(TABLES.ARCHIVE, { agentId: x.id, status: "archived", archivedAt: at }));
       went.push(x.id);
     }
+    // only now is a lead that is archived let go: while it is parked its host is read, so a retire run again finds a doer
+    // that this one could not archive, or could not see
+    for (const x of aways) if (ids.includes(x.agentId) && looks.has(x.serverId)) h.unpark?.(x.agentId);
     for (const x of crews) x.end();
-    if (mine !== null) asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
+    asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
     // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
     const termsEnded = await d.endOwned.run({ input: { P, owner: `${m.p}/${m.s}` } });
     // the ledger only after every lead is archived (the bash CLI wrote it first, so a failed archive left a mission the
@@ -1533,7 +1572,7 @@ export const cmdRetire = operation({
     const keep = m.wt ? await d.unlanded.run({ input: m.wt }) : "", branch = m.wt ? ((await d.git.run(m.wt, ["rev-parse", "--abbrev-ref", "HEAD"])) ?? "").trim() : "";
     let archived = false;
     if (m.dir !== "" && keep === "") {
-      const w = d.wsFind.run({ input: { W: await P.workspaces("all"), m } });
+      const w = d.wsFind.run({ input: { W: await d.spacesHere.run({ input: { P, W: await P.workspaces("all") } }), m } });
       if (w !== "") { h.say(t.table(TABLES.WS_ARCHIVE, { workspaceId: w, status: "archived", archivedAt: await P.archiveWorkspace(w) })); archived = true; }
     }
     h.say(`retired ${m.p}/${m.s}: ${n} open streams parked, claims freed: ${held || "none"}`);
@@ -1546,23 +1585,41 @@ export const cmdRetire = operation({
     const st = pg && pg.text !== "" ? (/(?:^|[^A-Za-z])[*_]{0,2}State[*_]{0,2}:[*_]{0,2}\s*[*_]{0,2}([A-Za-z]+)/i.exec(head)?.[1] ?? "").toLowerCase() : null;
     if (st === "open") h.say(`page ${pg?.path} still says State: open: write State: done <date> there when Done when is met, or leave it open for a start again`);
     else if (st === "") h.say(`page ${pg?.path} has no State line: write State: done <date> there when Done when is met`);
-    // a lead on a host that did not answer: not archived; say so, and how, and end as a retire that did not finish. One
-    // that host does not have (archived there already): nothing to archive
-    // one not archived is kept (parked): its host stays in the reads, start refuses, and the next retire archives it
-    const left: FarLeadInfo[] = [];
-    for (const x of aways.filter((y) => !ids.includes(y.agentId))) {
-      if (await h.reachable?.(x.serverId).catch(() => false)) { h.say(`the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`); h.unpark?.(x.agentId); }
-      else { h.park?.(`${m.p}/${m.s}`, x); left.push(x); }
+    // a lead the reads above did not show: let go only on proof, the list of its host that does not have it (archived
+    // there already), the same one that said which doers are there. A host that opens a link is no proof: its list can still fail. Else it stays parked: its host stays
+    // in the reads, start refuses, and the next retire archives it. Say so, and end as a retire that did not finish
+    const key = `${m.p}/${m.s}`, left: { x: FarLeadInfo; why: string; when: string; done?: boolean }[] = [];
+    for (const x of aways) {
+      const look = looks.get(x.serverId), it = look?.list.find((y) => y.id === x.agentId);
+      if (ids.includes(x.agentId)) {
+        if (!look) left.push({ x, done: true, why: "that host did not list its agents after that, so a doer or a reviewer of the mission may still run there", when: `when ${x.name} is back` });
+        continue;
+      }
+      if (!look && x.archived) { left.push({ x, done: true, why: "that host did not answer, so a doer or a reviewer of the mission may still run there", when: `when ${x.name} is back` }); continue; }
+      if (!look) { left.push({ x, why: "that host did not answer", when: `when ${x.name} is back, and it archives it there` }); continue; }
+      if (!it) {
+        // a start that lost its answer may still land there: one list without it is no proof until that host had its time
+        const ago = look.at - Date.parse(x.launched ?? "");
+        if (!x.archived && ago >= 0 && ago < RELEASE_MS) { left.push({ x, why: `its start there lost its answer ${Math.floor(ago / 1000)} s ago, so that host may still make it`, when: "in a minute or two" }); continue; }
+        h.say(`the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`); h.unpark?.(x.agentId);
+        continue;
+      }
+      // it is there, and the reads by its labels did not find it: archived by its id
+      const theirs = `${it.labels.project ?? ""}/${it.labels.mission ?? ""}`;
+      if (it.status === "running") { left.push({ x, why: "it is running there", when: "when its turn has ended" }); continue; }
+      if (it.labels.mission && theirs !== key) { left.push({ x, why: `its labels name ${theirs}`, when: "when you have archived it there by hand, or put its labels right" }); continue; }
+      try { h.say(t.table(TABLES.ARCHIVE, { agentId: x.agentId, status: "archived", archivedAt: await look.B.archiveAgent(x.agentId) })); h.unpark?.(x.agentId); }
+      catch (err) { left.push({ x, why: `that host could not archive it (${err instanceof Error ? err.message : String(err)})`, when: "to try it again" }); }
     }
-    if (left.length > 0) throw new Die(left.map((x) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not archived: that host did not answer. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${m.p}/${m.s} again when ${x.name} is back, and it archives it there (start refuses until then).`).join("\n"));
-    } finally { await mine?.(); }
+    if (left.length > 0) throw new Die(left.map(({ x, why, when, done }) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was ${done ? "archived, but" : "not archived:"} ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${key} again ${when} (start refuses until then).`).join("\n"));
+    } finally { await free(); }
   },
 });
 
 /** adopt <project/slug>: this chat becomes the lead of the mission (the only way to take over by hand) */
 export const cmdAdopt = operation({
   label: "cmd.adopt",
-  depends: { caller, host: host.required, paseo: paseo.required, text, split, lock, taken, wsFind, meta, mtag, nextGen, first, noteHome },
+  depends: { caller, host: host.required, paseo: paseo.required, text, split, lock, taken, spacesHere, wsFind, meta, mtag, nextGen, first, noteHome },
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<number> => {
     const t = d.text, h = d.host.get();
     if (a[0] === undefined) throw new Die("give <project>/<slug>");
@@ -1576,7 +1633,7 @@ export const cmdAdopt = operation({
       await P.updateAgent(me, { name: title, labels: { project: m.p, mission: m.s, role: "lead", gen } });
       const row = (await P.agents("ls")).find((x) => x.id === me), w = row ? t.S(row.workspaceId) : "";
       await d.noteHome.run({ input: { m, id: me } });
-      let mine = d.wsFind.run({ input: { W: await P.workspaces("all"), m } });
+      let mine = d.wsFind.run({ input: { W: await d.spacesHere.run({ input: { P, W: await P.workspaces("all") } }), m } });
       if (mine === "") {
         if ((await P.agents("ls")).filter((x) => x.workspaceId === w && x.status !== "closed" && x.id !== me).length === 0) {
           if (!(await d.meta.run({ input: { kind: "tagWorkspace", m, w } })).ok) return 2;

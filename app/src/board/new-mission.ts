@@ -1070,6 +1070,28 @@ export const newRefused = operation({
   input: z.object({ project: z.string(), slug: z.string(), result: ran }),
   run: (_, { input: { project, slug, result } }) => {
     const key = `${project}/${slug}`;
+    // a lead on a host that a retire keeps: it may still run there, or it is archived and its doer or its reviewer is not
+    const kept = (line: string, advice?: string) => {
+      const crew =
+        /^(\S+) has a lead on host (.+) that is archived \([\w-]{1,7}\), but a doer or a reviewer of it may still run there\.$/.exec(
+          line,
+        );
+      if (crew) {
+        return (
+          crew[1] === key &&
+          advice ===
+            `Run mission retire ${key} first: it archives them there. When it says that it cannot, archive them on host ${crew[2]} by hand, then retire again.`
+        );
+      }
+
+      const parked =
+        /^(\S+) has a lead on host (.+) that a retire could not archive: [\w-]{1,7}\.$/.exec(line);
+      return (
+        parked?.[1] === key &&
+        advice ===
+          `Run mission retire ${key} when host ${parked[2]} answers: it archives it there. Do not start a second lead.`
+      );
+    };
     const held = (line: string, advice?: string) => {
       const local = /^(\S+) has a lead: [\w-]{1,7} \([\w-]+\) in workspace ".*"\.$/.exec(line);
       if (local) {
@@ -1090,13 +1112,7 @@ export const newRefused = operation({
         );
       }
 
-      const parked =
-        /^(\S+) has a lead on host (.+) that a retire could not archive: [\w-]{1,7}\.$/.exec(line);
-      return (
-        parked?.[1] === key &&
-        advice ===
-          `Run mission retire ${key} when host ${parked[2]} answers: it archives it there. Do not start a second lead.`
-      );
+      return kept(line, advice);
     };
     // agents.wsFind and lead.worktree run before spawnLead. Never match only the last line.
     const workspace = (line: string) => {

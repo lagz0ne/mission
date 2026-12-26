@@ -16,6 +16,8 @@ account.zone-time value writes{}
 agents.contextTokens value writes{}
 agents.keyOf value writes{}
 agents.lsRows value writes{}
+agents.spaceHere value writes{}
+agents.spacesHere value writes{}
 agents.wsFind value writes{}
 board.cardState value writes{}
 board.fresh value writes{}
@@ -37,6 +39,7 @@ claims.hold value writes{}
 claims.liveLeads value writes{}
 claims.of value writes{}
 claims.read value writes{}
+claims.tokenLeads value writes{}
 claims.worktreeRoot value writes{}
 cmd.adopt value writes{}
 cmd.board value writes{}
@@ -182,6 +185,7 @@ lead.one value writes{}
 lead.placeHost value writes{}
 lead.placedLaunch value writes{}
 lead.releaseLaunch value writes{}
+lead.retireLock value writes{}
 lead.session value writes{}
 lead.spawn value writes{mission.caller,mission.names}
 lead.spawn value writes{}

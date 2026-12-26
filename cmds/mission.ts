@@ -12,7 +12,7 @@ import { loginsOf, rotationOf, workToolsOf } from "../server/core/config.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
 import { hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
-import { hostLeads, linkAgain, linkAlone, managedVerifier, reachOf, termOpener } from "../server/host-start.ts";
+import { hostLeads, linkAgain, linkAlone, managedVerifier, termOpener } from "../server/host-start.ts";
 import { senderTerm } from "../server/host-sender.ts";
 import { liveLoads } from "../server/host-load.ts";
 import { controllerVersion } from "../server/lead-state.ts";
@@ -274,7 +274,7 @@ else {
     label: "host.routed",
     depends: { b: disk },
     factory: ({ b }) => hostLeads(remoteChecks(b, within, remote ? env : {},
-      { ms: 90_000, pauseMs: 1000, open: withinAgain }), cfg.ledgerDir, cfg.configFile ?? "", reachOf(within, missed), termOpener(cfg, env),
+      { ms: 90_000, pauseMs: 1000, open: withinAgain }), cfg.ledgerDir, cfg.configFile ?? "", termOpener(cfg, env),
       // a retire's token files on a host go by a terminal there (server/host-sender.ts senderTerm)
       senderTerm(cfg, env), managedVerifier(cfg, env), missed),
   });
