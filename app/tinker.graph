@@ -645,6 +645,7 @@ paseo.chat.picks.settle exits{value} faults{} reads{} writes{paseo.chat.picks.up
 paseo.chat.planProfile exits{value} faults{} reads{paseo.chat.nextProfiles.get,paseo.chat.picker.get} writes{paseo.chat.nextProfiles.set,paseo.chat.picker.set} calls{} uses{} needs{} tables{} tree{?: if} own{2} depth{1} reach{0} weight{2}
 paseo.chat.post exits{gone,value} faults{} reads{paseo.chat.homes.get,paseo.chat.justSent.get,paseo.chat.nextProfiles.get,paseo.chat.outbox.get} writes{paseo.chat.justSent.set,paseo.chat.justSent.update,paseo.chat.nextProfiles.set,paseo.chat.outbox.set} calls{paseo.chat.carry,paseo.chat.files.move,paseo.chat.isCommand} uses{paseo.screen} needs{await,clock,given,page,random} tables{} tree{.update .then(if) .catch paseo.chat.isCommand || ?: if .map paseo.chat.files.move ?: fn if(Promise(.frame)) paseo.chat.carry} own{7} depth{5} reach{26} weight{198}
 paseo.chat.profiles exits{failed,read} faults{} reads{} writes{} calls{paseo.chat.agentCall} uses{} needs{await} tables{} tree{paseo.chat.agentCall if if .filter .map} own{2} depth{1} reach{2} weight{4}
+paseo.chat.quiet.fold exits{value} faults{} reads{} writes{paseo.chat.quiet.open.delete,paseo.chat.quiet.open.set} calls{} uses{} needs{} tables{} tree{if else} own{2} depth{1} reach{0} weight{2}
 paseo.chat.readBase64 exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,page} tables{} tree{Promise(.addEventListener(?:) .addEventListener(??) .addEventListener)} own{3} depth{3} reach{0} weight{3}
 paseo.chat.routeChats exits{value} faults{} reads{paseo.chat.homes.get,paseo.subagents.where} writes{paseo.chat.homes.set} calls{paseo.subagents.drop} uses{paseo.chat.place} needs{given} tables{} tree{.map .filter(??) if for(for(paseo.subagents.drop) if else)} own{7} depth{3} reach{1} weight{13}
 paseo.chat.say exits{command,failed,sent} faults{} reads{paseo.agents.get,paseo.chat.nextProfiles.get,paseo.plugins.running.get} writes{} calls{paseo.chat.delivered,paseo.chat.parseSlash,paseo.chat.switchAndSend,paseo.chat.turnOf} uses{paseo.chat.pickWaits} needs{await,given,state} tables{} tree{fn(&&(??(paseo.chat.turnOf))) if paseo.chat.parseSlash .flatMap(.flatMap(&& ?:)) paseo.chat.turnOf ?:(.find) && if(|| .then .then .then ?:) fn(|| &&) if(paseo.chat.switchAndSend) paseo.chat.delivered} own{15} depth{4} reach{11} weight{71}
@@ -1152,6 +1153,7 @@ view src/paseo/chat-screen.tsx#GenuiOff reads{paseo.plugins.failures.get,paseo.p
 view src/paseo/chat-screen.tsx#Newest reads{?} runs{}
 view src/paseo/chat-screen.tsx#Older reads{?,paseo.chat.feeds.of} runs{}
 view src/paseo/chat-screen.tsx#PluginBlock reads{paseo.plugins.running.get} runs{}
+view src/paseo/chat-screen.tsx#Quiet reads{?,paseo.chat.quiet.open.of} runs{paseo.chat.quiet.fold}
 view src/paseo/chat-screen.tsx#Row reads{?} runs{}
 view src/paseo/chat-screen.tsx#Steps reads{?} runs{}
 view src/paseo/chat-screen.tsx#SubagentSheet reads{paseo.subagents.panel.get} runs{}
@@ -1485,7 +1487,7 @@ copy .map(?:(accounts.move.follow.one ??)) accounts.move.follow accounts.retire.
 copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.keep paseo.profiles.token
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask accounts.github.sign.start
-outside . files{1} lines{205}
+outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{305} lines{73943}
+outside tests files{307} lines{74439}

@@ -8,10 +8,11 @@ import { marksOf } from "./feed";
 const instant = z.iso.datetime({ offset: true });
 
 // One set of formatters per tab. Only the device knows its calendar, time zone and clock.
-const clock = resource({
+export const clock = resource({
   label: "paseo.chat.clock",
   factory: () => ({
     short: new Intl.DateTimeFormat([], { timeStyle: "short" }),
+    day: new Intl.DateTimeFormat([], { month: "short", day: "numeric" }),
     full: new Intl.DateTimeFormat([], { dateStyle: "full", timeStyle: "long" }),
     date: new Intl.DateTimeFormat([], { dateStyle: "medium" }),
     instant: (time: string) => {

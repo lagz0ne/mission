@@ -141,22 +141,39 @@ export const marks = resource({
       /** the agent's chat's marks, and no other's */
       clear: (agent: string) => drop(agent),
 
-      show: (seq: number, query: string, agent: string) => {
+      show: (seq: number, query: string, agent: string, retry = 0) => {
         // in that agent's chat: a pair's screen has two (the lead's and the doer's), each with its own numbers
         // gone (another agent's chat now, or none): no mark
         const chat = document.querySelector(`[data-chat-agent="${CSS.escape(agent)}"]`);
         if (!chat) return;
 
-        const row = [...chat.querySelectorAll<HTMLElement>("[data-at]")]
-          .filter((one) => Number(one.dataset.at) <= seq)
-          .at(-1);
+        // A hit may name any chunk of a merged message. Its nearest preceding line can be a closed run.
+        const row = [...chat.querySelectorAll<HTMLElement>("[data-at], [data-quiet]")].findLast(
+          (one) => Number(one.dataset.at ?? one.dataset.quiet) <= seq,
+        );
         if (!row) return;
+        if (row instanceof HTMLDetailsElement && row.hasAttribute("data-quiet")) {
+          row.open = true;
+          if (retry < 5) screen.frame(() => self.show(seq, query, agent, retry + 1));
+          return;
+        }
 
         drop(agent);
         sweep();
         const ranges: Range[] = [];
         mine.set(agent, { chat, ranges });
+        self.reveal(row, query, ranges);
+      },
+      reveal: (row: HTMLElement, query: string, ranges: Range[]) => {
+        const steps = row.closest("details[data-steps]");
+        if (steps instanceof HTMLDetailsElement) steps.open = true;
+        const peer = row.querySelector<HTMLDetailsElement>("details[data-peer]");
+        if (peer) peer.open = true;
+
         row.scrollIntoView({ block: "center" });
+        if (query) self.highlight(row, query, ranges);
+      },
+      highlight: (row: HTMLElement, query: string, ranges: Range[]) => {
         const word = query.toLowerCase();
         const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
         for (let node = walk.nextNode(); node; node = walk.nextNode()) {
