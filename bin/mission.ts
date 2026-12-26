@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file
 // mission: the command line of the mission tools. It runs the same core as the plugin (see run.ts).
 import { quit } from "../server/quit.ts";
 import { runCommand } from "./run.ts";
