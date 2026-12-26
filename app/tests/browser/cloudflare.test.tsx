@@ -174,3 +174,31 @@ test("a successful paste goes once to the save call and never into browser stora
     await one.close();
   }
 });
+
+test("after replacement the page names the project that lost its account and keeps the other", async () => {
+  const { book, active } = fakeCloud();
+  const remaining = { ...active, accounts: [north], lostProjects: ["shop"] };
+  const saved = { ...book, keys: [remaining] };
+  const before = {
+    ...book,
+    projects: { ...book.projects, shop: { keyId: active.id, accountId: south.id } },
+  };
+  cloudSide.answer = (ask) => (ask.action === "save" ? saved : before);
+
+  const one = await openAccounts();
+  try {
+    await one.atAccount("cloudflare:" + active.id, active.name);
+    await button("Replace key").click();
+    await page.getByLabelText("API token", { exact: true }).fill("invented-" + crypto.randomUUID());
+    await button("Check and save").click();
+
+    const notice = () => one.main().querySelector("[role=status]")?.textContent;
+    await expect.poll(notice).toBe("Key replaced. Account choice cleared for shop.");
+    expect(notice()).not.toContain("mission");
+    expect(one.main().textContent).toContain("missionNorth");
+    expect(one.main().querySelector('[aria-label="Cloudflare for shop"]')).toBeNull();
+  } finally {
+    delete cloudSide.answer;
+    await one.close();
+  }
+});

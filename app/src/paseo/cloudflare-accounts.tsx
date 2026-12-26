@@ -173,7 +173,7 @@ function Submit({
   );
 }
 
-function KeyForm({ row, projects = [] }: { row?: CloudRow; projects?: string[] }) {
+function KeyForm({ row }: { row?: CloudRow }) {
   return (
     <Submit purpose={{ mode: "key", id: row?.id }} label="Check and save">
       <label className="space-y-1.5 font-medium">
@@ -215,13 +215,12 @@ function KeyForm({ row, projects = [] }: { row?: CloudRow; projects?: string[] }
       <p className={quiet}>
         “Works” means the key is active. This check doesn’t test write access.
       </p>
-      <p className={quiet}>Saved on this machine only. Choose a project after saving.</p>
-      {projects.length ? (
-        <p>
-          After replacement, choose a key again for {projects.join(", ")}. The new key may have
-          different permissions.
-        </p>
-      ) : null}
+      <p className={quiet}>
+        Saved on this machine only.{" "}
+        {row
+          ? "Projects keep their choice if the new key can still see their account."
+          : "Choose a project after saving."}
+      </p>
     </Submit>
   );
 }
@@ -342,10 +341,15 @@ function Manage({ row, projects }: { row: CloudRow; projects: string[] }) {
             {arrow}
           </SheetTrigger>
           <Panel title={"Replace key for " + row.name}>
-            <KeyForm row={row} projects={projects} />
+            <KeyForm row={row} />
           </Panel>
         </Sheet>
       </div>
+      {row.lostProjects ? (
+        <p role="status" className="mt-3 text-sm wrap-anywhere">
+          Key replaced. Account choice cleared for {row.lostProjects.join(", ")}.
+        </p>
+      ) : null}
       {check.data ? <p role="alert">{check.data}</p> : null}
       <h2 className="mt-5 mb-3 text-base font-semibold">Domains</h2>
       <div className={group}>

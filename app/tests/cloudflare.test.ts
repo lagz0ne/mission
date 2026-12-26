@@ -173,9 +173,12 @@ test("choices are explicit per project, key and account, and never follow change
       (await s.run({ ...pick, pick: { keyId: id, accountId: "c".repeat(32) } })).error,
     ).toBeTruthy();
 
+    const previous = await readFile(s.file, "utf8");
     s.api.fail = "disabled";
     expect((await s.run({ ...add(fake()), id })).error).toBeTruthy();
-    const before = cloudflareFile.parse(JSON.parse(await readFile(s.file, "utf8")));
+    expect((await readFile(s.file, "utf8")) === previous).toBe(true);
+
+    const before = cloudflareFile.parse(JSON.parse(previous));
     expect(before.keys[0]?.token === original).toBe(true);
     expect(before.projects.journal).toEqual(pick.pick);
     s.api.fail = "";
@@ -309,3 +312,35 @@ test("an unknown version stays untouched, a malformed account ID never reaches t
     await s.close();
   }
 });
+
+for (const zones of ["both", "one"]) {
+  test(
+    "replacing a key keeps each visible account and reports only lost choices with " +
+      zones +
+      " visible",
+    async () => {
+      const s = await setup();
+      try {
+        const key = (await s.run(add(fake()))).keys[0];
+        if (!key) throw Error("Missing key");
+        const journal = { keyId: key.id, accountId: north };
+        const shop = { keyId: key.id, accountId: south };
+
+        await s.run({ action: "pick", project: "journal", pick: journal });
+        await s.run({ action: "pick", project: "shop", pick: shop });
+        s.api.zones = zones;
+        const saved = await s.run({ ...add(fake()), id: key.id });
+        expect(saved.error).toBe("");
+
+        const expected = zones === "both" ? { journal, shop } : { journal };
+        expect.soft(saved.projects).toEqual(expected);
+        expect.soft(saved.keys[0]?.lostProjects ?? []).toEqual(zones === "both" ? [] : ["shop"]);
+        const read = await s.run({ action: "list" });
+        expect(read.keys[0]?.lostProjects).toBeUndefined();
+        expect(read.projects).toEqual(expected);
+      } finally {
+        await s.close();
+      }
+    },
+  );
+}

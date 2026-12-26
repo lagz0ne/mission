@@ -63,6 +63,7 @@ const store = resource({
     let last = Promise.resolve();
     const transaction = async (ask: CloudAsk): Promise<CloudBook> => {
       const file = await disk.read();
+      let lostProjects: string[] = [];
       const self = {
         public: (error: string): CloudBook => ({
           error,
@@ -77,13 +78,20 @@ const store = resource({
               checked,
               works,
               issue,
+              ...(ask.action === "save" && ask.id === id && lostProjects.length
+                ? { lostProjects }
+                : {}),
             }),
           ),
         }),
-        forget: (id: string) => {
+        prune: (id: string, accounts: CloudKey["accounts"] = []) => {
+          const lost: string[] = [];
           for (const [project, pick] of Object.entries(file.projects)) {
-            if (pick.keyId === id) delete file.projects[project];
+            if (pick.keyId !== id || accounts.some((a) => a.id === pick.accountId)) continue;
+            delete file.projects[project];
+            lost.push(project);
           }
+          return lost;
         },
         validate: (ask: Save) => {
           if (!/^\S{8,512}$/.test(ask.token)) return "Paste a scoped API token.";
@@ -126,8 +134,7 @@ const store = resource({
           });
           if (!next.works) return next.issue;
           if (prior) {
-            // A different token may grant writes the read-only checks cannot see.
-            self.forget(prior.id);
+            lostProjects = self.prune(prior.id, next.accounts);
             file.keys[file.keys.indexOf(prior)] = next;
           } else file.keys.push(next);
           return "";
@@ -150,11 +157,7 @@ const store = resource({
           const now = await checks.check(key);
           file.keys[file.keys.indexOf(key)] = now;
           if (!now.works || now.checked === key.checked) return;
-          for (const [project, pick] of Object.entries(file.projects)) {
-            if (pick.keyId === key.id && !now.accounts.some((a) => a.id === pick.accountId)) {
-              delete file.projects[project];
-            }
-          }
+          self.prune(key.id, now.accounts);
         },
         apply: async (ask: CloudAsk) => {
           if (ask.action === "save") return self.save(ask);
@@ -178,7 +181,7 @@ const store = resource({
           if (used.some((p) => !ask.projects.includes(p))) {
             return "The projects using this key changed. Check again.";
           }
-          self.forget(key.id);
+          self.prune(key.id);
           file.keys = file.keys.filter((k) => k !== key);
           return "";
         },
