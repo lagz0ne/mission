@@ -1,8 +1,8 @@
 # The container of Mission
 
 One image for each machine that works for Mission, so that a lead and its doers have the same tools everywhere. The image holds
-tools only. Mission, the clones, the logins and the settings are in the home folder that the container gets; secrets come in by
-memory. x86-64, also without AVX2.
+tools only. Mission, the clones, the logins and the settings are in the home folder that the container gets; the projects' values come
+in by memory. x86-64, also without AVX2.
 
 | File | What it is |
 |---|---|
@@ -11,7 +11,10 @@ memory. x86-64, also without AVX2.
 | `build <file>` | makes it, looks through it, writes it to a file. `ENGINE=docker` for docker |
 | `check <file>` | looks through each layer for a secret, a login, a clone or Mission |
 | `start` | what the container runs |
-| `run <settings> …` | the container on one machine: `up`, `stop`, `in`, `values`, `forget`, `unit` |
+| `run <settings> …` | the container on one machine: `up`, `stop`, `in`, `values`, `forget`, `key`, `gate`, `unit` |
+| `values` | in the container: `mission-values`, the projects' values in memory |
+| `gate`, `names-all` | the one way out to the internet, and the names that every project may reach |
+| `browser` | in the container: `mission-browser` and `mission-display` |
 
 ## Make it once, send the file
 
@@ -29,7 +32,7 @@ that gives the user cpu, memory and pids.
        IMAGE=sha256:<the id>
        NAME=mission
        HOME_DIR=<an empty folder of this machine>
-       VALUES=/run/user/<uid>/mission-values
+       GATE=<a folder with mode and names/, see below>
 
 2. `container/run <settings> unit > ~/.config/systemd/user/mission.service`, `systemctl --user daemon-reload`,
    `systemctl --user enable --now mission`. With no Mission in its home yet, the container waits.
@@ -38,14 +41,53 @@ that gives the user cpu, memory and pids.
    is another machine.
 4. `systemctl --user restart mission`.
 
-## Secrets
+## The projects' values
 
-`container/run <settings> values` reads lines `NAME=value` from stdin into a folder in memory. At its next start the container gives
-them to all it runs. They are not in the image, not in what `podman inspect` tells, and not on a disk. So after a start of the
-machine they are gone: somebody has to bring them again. `forget` takes them away. A machine with swap can write memory to that disk
-(`swapon --show`).
+`container/run <settings> values` reads lines `NAME=value` from stdin into the memory of the container. The next agent that starts has
+them: no new start of the container or of its Paseo. They are not in the image, not in what `podman inspect` tells, and not on a disk:
+the container has no swap. So a new start of the container has none of them, and home has to send them again. The file
+`~/.config/mission/values-wanted` in the home names what the projects need, one on a line; `mission-values missing` and the first
+lines of the container's log say which are not there. `forget` takes them away.
 
-A login that Mission's accounts keep, or that Claude Code or Codex writes, is a file in the home folder, on the disk of the machine.
+`claude` and `codex` in the image take the values by themselves. Another agent takes them with `mission-values run <command>`.
+
+**Projects on one machine can reach each other's values and allowed names.** There is one container and one gate for a machine, and all
+programs in the container run as one user: an agent of one project can read the values of another one there, and reach every name that
+is on any project's list. Projects that must not see each other need two machines.
+
+A value cannot have a name that changes how Mission, an agent, git or a shell runs: `PATH`, `HOME`, `NODE_OPTIONS`, `BASH_*`, `LD_*`,
+`GIT_*`, `*_PROXY`, `MISSION_*`, `PASEO_*`, `CLAUDE_*`, `ANTHROPIC_*`, `CODEX_*`, `OPENAI_*` and the shell's own. One such name on stdin and
+nothing is taken; one in `values-wanted` is told in the container's log.
+
+A login that Mission's accounts keep, or that Claude Code, Codex or gh writes, is a file in the home folder, on the disk of the machine.
+
+## The gate
+
+With `GATE` in the settings the container reaches the internet only through a second container beside it, `<name>-gate`, also with a
+program that knows nothing of a proxy. Podman only, no root. The folder:
+
+    mode          one word: write (a name that is not listed goes through and is written down) or stop
+    names/all     the names for every project; begin with a copy of names-all
+    names/<one>   the names of one project: a name on a line, or .example.com for all below it
+
+The files must be readable for all, as the gate has no rights on the machine. After a change: `container/run <settings> gate again`.
+`podman logs <name>-gate` shows what was asked for: time, port, name, and yes, no or let through. No contents and no path.
+
+It passes names, not projects: all lists in the folder count for the whole container. It takes ports 80 and 443, by name, over TCP with
+IPv4. ssh, UDP, an address with no name and an address of a private network never go, in both modes. The names of the internet have a
+made-up address inside, 198.18.0.1. A name that is allowed can still be used to send data out.
+
+**A key that stays outside.** `container/run <settings> key <name> <Header>` reads the key from stdin into the gate's memory. A program
+in the container calls `http://<name>/…` with no key; the gate adds the header and goes on by https. For a program that can only call
+https, the gate has a certificate of its own for these names alone: `container/run <settings> gate ca` prints it, and the program must
+be told to trust it. All other names keep their own certificates. A new start of the gate has no key: send it again. The answer
+of the service goes back as it is, so a service that repeats the key would show it.
+
+## Browser
+
+`mission-browser <url>` is Chromium with a new, empty profile that is gone when it ends. `mission-display <command>` gives a command a
+display of 1280x800 in memory; `scrot <file.png>` there takes a picture. Chromium's own `--screenshot` does not end with an empty
+profile. Nothing of it runs when nobody asks. Playwright's tests work as they are.
 
 ## Limits
 
