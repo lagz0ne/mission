@@ -1,4 +1,4 @@
-import { useData, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { ArrowRight, Check, CircleAlert, Clock, MessageSquare, Rocket } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Login, LoginStatus } from "./account-contract";
-import { actLogins } from "./account-logins";
+import { actionPlaces, actLogins } from "./account-logins";
 import {
   followMove,
   MOVE_STEPS,
@@ -30,6 +30,7 @@ const words: Record<LoginStatus, string> = {
   low: "low",
   out: "out",
   signedout: "signed out",
+  unpaid: "plan ended or unpaid",
   off: "paused",
   notchecked: "not checked",
 };
@@ -45,14 +46,16 @@ const lineWords: Record<MoveView["state"], string> = {
 /** "Move work here" on a login that has room (ready or low). */
 export function MoveWorkButton({ login, wide = false }: { login: Login; wide?: boolean }) {
   const open = useRun(openMove);
+  const { pick } = useResource(actionPlaces);
   if (login.status !== "ready" && login.status !== "low") return null;
+  const selected = pick(login.places);
   return (
     <Button
       size="sm"
       variant="plain"
       data-move-work={login.key}
       className={wide ? "h-11 w-full text-base" : ""}
-      onClick={() => open.run({ input: { key: login.key } })}
+      onClick={() => open.run({ input: { key: login.key, selected } })}
     >
       <ArrowRight aria-hidden="true" />
       Move work here
@@ -115,6 +118,7 @@ export function MoveWorkDialog() {
               />
             </div>
             <DialogTitle className="pr-8 text-lg">{MOVE_STEPS[draft.step]}</DialogTitle>
+            {draft.servers ? <p>{draft.servers}</p> : null}
             <DialogDescription className="sr-only">
               {title}: step {draft.step + 1} of {MOVE_STEPS.length}
             </DialogDescription>
@@ -235,12 +239,9 @@ function PickRow({ row }: { row: MoveRow }) {
 function ConfirmStep() {
   const draft = useData(moveDraft);
   const set = useRun(setMove);
-  const home = useData(actLogins, (book) =>
-    book.kind === "read"
-      ? book.logins.some(
-          (one) => one.key === draft.key && one.places.some((at) => at.server === book.home),
-        )
-      : false,
+  const home = useData(
+    actLogins,
+    (book) => book.kind === "read" && draft.selected.some((at) => at.server === book.home),
   );
   const name = useData(actLogins, (book) =>
     book.kind === "read" ? (book.logins.find((one) => one.key === draft.key)?.name ?? "it") : "it",

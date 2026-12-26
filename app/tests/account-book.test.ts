@@ -26,6 +26,7 @@ import { keepLogins, loginBook, loginsWait, readLogins } from "@/paseo/account-l
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { readUses } from "@/paseo/mission-uses";
 import { missionUses } from "@/paseo/mission-uses.server";
+import { accountRows } from "@/paseo/one-read";
 import { daemonEnv, fsModule } from "@/paseo/own.server";
 import { readProfiles } from "@/paseo/profiles";
 
@@ -785,6 +786,68 @@ test("a Codex key kept in CODEX_HOME is its login; a report that proves nothing 
   }
 });
 
+/** The old agent still reports Bea on both servers. Ann now owns the profile here. */
+async function handedOver(quiet = false) {
+  const live = (): Server => ({
+    entries: [{ provider: "claude", label: "Claude" }],
+    providers: {},
+    agents: [{ id: "a", provider: "claude" }],
+    reports: { a: [{ ...report("acct-1.org-1", 10), account: { label: "bea@example.com" } }] },
+  });
+  const away = live();
+  const made = await side(
+    (root) => {
+      writeFileSync(
+        root + "/.claude.json",
+        JSON.stringify({ oauthAccount: { emailAddress: "ann@example.com" } }),
+      );
+      return { home: live(), srv_a: away };
+    },
+    [online("srv_a", "Box A")],
+    true,
+  );
+  onTestFinished(made.close);
+
+  if (quiet) {
+    // The linked profile keeps its last management key even after the agent is closed.
+    await made.scope.run(accountBook, { input: { management: true } });
+    away.agents = [];
+  }
+
+  const list = await made.scope.run(accountBook, { input: {} });
+  const managed = await made.scope.run(accountBook, { input: { management: true } });
+  expect(managed.logins).toHaveLength(1);
+  expect(managed.logins[0]?.places.map((one) => one.server)).toEqual(["home", "srv_a"]);
+
+  const rows = made.scope.resolve(accountRows);
+  return { rows, list, logins: managed.logins };
+}
+
+test("a handover splits a single management key into two pages with only their own places", async () => {
+  const { rows, list, logins } = await handedOver();
+  expect(list.logins.map((one) => one.name)).toEqual(["ann@example.com", "bea@example.com"]);
+  for (const row of list.logins) {
+    const { members, combined } = rows.membersOf(logins, row.key, row);
+    expect(combined).toBe(true);
+    expect(members.flatMap((one) => one.places.map((place) => place.server))).toEqual([
+      row.places[0]!.server,
+    ]);
+  }
+  expect(rows.others(logins, list)).toEqual([]);
+});
+
+test("after a handover More opens the quiet place missing from the new owner's page", async () => {
+  const { rows, list, logins } = await handedOver(true);
+  expect(list.logins.map((one) => one.name)).toEqual(["ann@example.com"]);
+  const others = rows.others(logins, list);
+  expect(others).toHaveLength(1);
+  expect(others[0]?.places.map((one) => one.server)).toEqual(["srv_a"]);
+
+  const { members: opened, combined } = rows.membersOf(logins, others[0]!.key);
+  expect(combined).toBe(true);
+  expect(opened.flatMap((one) => one.places.map((place) => place.server))).toEqual(["srv_a"]);
+});
+
 test("with APP_ONE_PLACE on, account reads keep the logins seen exactly as with it off, and ask Paseo nothing more", async () => {
   // home's subscription is signed in as the local email (same), or its live agent reads another account (handed)
   const build =
@@ -1172,6 +1235,8 @@ test("a short answer is asked for again while the profiles still read; a read th
   }
 });
 
+const studioKey = "tok:" + hex("tok-test-2");
+
 function sample(root: string, state: string): Record<string, Server> {
   const email = "ann@example.com";
   const old = state === "old";
@@ -1198,11 +1263,6 @@ function sample(root: string, state: string): Record<string, Server> {
   );
   writeFileSync(root + "/.claude.json", JSON.stringify({ oauthAccount: { emailAddress: email } }));
 
-  mkdirSync(root + "/.config/gh", { recursive: true });
-  writeFileSync(
-    root + "/.config/gh/hosts.yml",
-    "github.com:\n  user: ann\n  users:\n    ANN:\n      oauth_token: never-show\n",
-  );
   const code = {
     ...observed,
     sourceId: "codex",
@@ -1225,8 +1285,10 @@ function sample(root: string, state: string): Record<string, Server> {
     whole: [observed, code],
   };
 
-  const failure =
-    state === "failed" ? { why: "request failed: status 403", at: "2026-12-21T11:59:00Z" } : null;
+  const refused = { failed: 403, revoked: 401, first: 403 }[state];
+  const failure = refused
+    ? { why: "request failed: status " + refused, at: "2026-12-21T11:59:00Z" }
+    : null;
   const at = old ? readAt : "2026-12-21T11:52:00Z";
   const windows = [
     { id: "week", status: "ok", usedPct: 7, resetsAt: "" },
@@ -1236,7 +1298,15 @@ function sample(root: string, state: string): Record<string, Server> {
     writeFileSync(
       root + "/account-probes.json",
       JSON.stringify({
-        probes: [{ key: "tok:" + hex("tok-test-2"), at, windows, failed: failure }],
+        // "first": its first probe was refused, so it never gave a number
+        probes: [
+          {
+            key: studioKey,
+            at,
+            windows: windows.filter(() => state !== "first"),
+            failed: failure,
+          },
+        ],
       }),
     );
   }
@@ -1268,13 +1338,10 @@ for (const state of ["normal", "old", "unknown", "shared", "failed"]) {
         "ann@example.com",
         "Studio",
       ]);
-      expect(read.github).toEqual(["@ann"]);
-      expect(JSON.stringify(read)).not.toMatch(
-        /tok-test|never-show|fake\.|Empty|personal|id_token/,
-      );
+      expect(JSON.stringify(read)).not.toMatch(/tok-test|fake\.|Empty|personal|id_token/);
       // the logins seen are kept as with the switch off, and hold no email, label or secret
       expect(readFileSync(made.root + "/account-logins.json", "utf8")).not.toMatch(
-        /@example|ann|tok-test|never-show|personal|Label-test|Studio/i,
+        /@example|ann|tok-test|personal|Label-test|Studio/i,
       );
 
       expect(read.logins).toMatchObject([
@@ -1301,6 +1368,235 @@ for (const state of ["normal", "old", "unknown", "shared", "failed"]) {
     }
   });
 }
+
+// what Claude Code says when the plan ended (the repo's test/fixtures/claude-login-words.txt)
+const ended =
+  "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly)";
+
+/** The token "Studio" (last probe 11:59: refused with 403, last number 81 from 11:52) and Ann's subscription, each with its last heartbeat. */
+async function beaten(
+  state: string,
+  checks: { id: string; ok: boolean; why: string; at: string; by?: string }[],
+  replacement?: { at: string; provider?: string; server?: string; key?: string },
+) {
+  const labels = { project: "market", mission: "orders", role: "lead" };
+  const build = (root: string) => {
+    const made = sample(root, state);
+    made.home?.agents.push({ id: "lead", provider: "kept", labels });
+    return made;
+  };
+  const made = await side(build, [], true);
+  try {
+    mkdirSync(`${made.root}/ledgers`, { recursive: true });
+    const shown = checks.map((one) => ({ by: "heartbeat", ...one, at: Date.parse(one.at) }));
+    writeFileSync(`${made.root}/ledgers/.account-probes.json`, JSON.stringify({ home: { shown } }));
+
+    if (replacement) {
+      const { at, server = "home", provider = "kept", key = studioKey } = replacement;
+      const seen = [{ server, provider, key, at, seq: 0, set: { key, at } }];
+      writeFileSync(made.root + "/account-logins.json", JSON.stringify({ seen }));
+    }
+
+    const env = { APP_ONE_PLACE: "1", APP_STATE_DIR: made.root, HOME: made.root };
+    const tags = [daemonEnv({ ...env, APP_LEDGER_DIR: `${made.root}/ledgers` })];
+    const list = await made.scope.run(accountBook, { input: {}, tags });
+    const pages = await made.scope.run(accountBook, { input: { management: true }, tags });
+    const uses = await made.scope.run(missionUses, { input: { project: "market" }, tags });
+    return { list, pages, lead: uses.missions[0]?.agents[0] };
+  } finally {
+    await made.close();
+  }
+}
+
+test("a heartbeat that says the plan ended: the login says so, with no number and no room for work, in the list and on its page", async () => {
+  const { list, pages, lead } = await beaten("failed", [
+    { id: "kept", ok: false, why: ended, at: "2026-12-21T11:57:00Z" },
+    { id: "claude", ok: false, why: ended, at: "2026-12-21T11:58:00Z" },
+  ]);
+  for (const one of [list.logins[2]!, list.logins[0]!, named(pages.logins, "Studio")!]) {
+    expect(one.status).toBe("unpaid");
+    expect(one.room).toMatchObject({ left: null, failed: { why: "Plan ended or unpaid" } });
+    expect(one.room.windows).toBeUndefined();
+  }
+  expect(list.logins[2]?.room.failed?.at).toBe("2026-12-21T11:57:00.000Z");
+  // the mission whose lead works on it says it too
+  expect(lead).toMatchObject({ login: "Studio", room: { left: null, failed: true, unpaid: true } });
+});
+
+test("only its own words say that a plan ended, and what is newer ends it", async () => {
+  const why = "request failed: status 403";
+  const beat = (ok: boolean, at: string, said = ended) => ({
+    id: "kept",
+    ok,
+    why: ok ? "" : said,
+    at: `2026-12-21T${at}:00Z`,
+  });
+  const cases = [
+    // a 403 with other words, or with none, asks for a sign-in as before
+    ["other words", "failed", [beat(false, "11:58", "Invalid API key")], why],
+    ["no heartbeat", "failed", [], why],
+    ["a usage read's words", "failed", [{ ...beat(false, "11:58"), by: "usage" }], why],
+    // the token was refused as such after the heartbeat
+    ["a newer 401", "revoked", [beat(false, "11:58")], "request failed: status 401"],
+    ["an older 401", "revoked", [beat(false, "12:00")], "Plan ended or unpaid"],
+    // a number read after the heartbeat: it was paid
+    ["a newer probe", "normal", [beat(false, "11:50")], undefined],
+    ["an older probe", "normal", [beat(false, "11:55")], "Plan ended or unpaid"],
+    // a good heartbeat after the refused probe ends the refusal, though the next probe is a day off
+    ["a newer good heartbeat", "failed", [beat(true, "12:00")], undefined],
+    ["an older good heartbeat", "failed", [beat(true, "11:58")], why],
+  ] as const;
+  for (const [name, state, checks, failed] of cases) {
+    const { list, pages } = await beaten(state, [...checks]);
+    for (const one of [list.logins[2], named(pages.logins, "Studio")]) {
+      expect([name, one?.room.failed?.why]).toEqual([name, failed]);
+      expect([name, one?.room.left === null]).toEqual([name, failed === "Plan ended or unpaid"]);
+    }
+  }
+});
+
+test("a token that no probe has read yet does not take the ended plan of the profile's last heartbeat", async () => {
+  const checks = [
+    { id: "kept", ok: false, why: ended, at: "2026-12-21T11:58:00Z" },
+    { id: "claude", ok: false, why: ended, at: "2026-12-21T11:58:00Z" },
+  ];
+  const { list, pages, lead } = await beaten("unknown", checks);
+  for (const one of [list.logins[2], named(pages.logins, "Studio")]) {
+    expect(one).toMatchObject({ kind: "token", status: "notchecked", room: { source: "none" } });
+    expect(one?.room.failed).toBeUndefined();
+    expect(one?.places[0]?.check).toBeUndefined();
+  }
+  expect(lead?.room).not.toMatchObject({ unpaid: true });
+
+  // a subscription there still says it, and so does a token whose first probe was refused
+  expect(list.logins[0]?.status).toBe("unpaid");
+  const first = await beaten("first", checks);
+  expect(first.list.logins[2]).toMatchObject({
+    status: "unpaid",
+    room: { left: null, failed: { why: "Plan ended or unpaid" } },
+  });
+});
+
+for (const [state, time, unpaid] of [
+  ["first", "11:56", false],
+  ["unknown", "11:58", true],
+  ["unknown", "11:57", true],
+] as const) {
+  test(
+    "a replacement at 11:57 dates the ended plan at " + time + " with probe " + state,
+    async () => {
+      const beat = { id: "kept", ok: false, why: ended, at: "2026-12-21T" + time + ":00Z" };
+      const { list, pages, lead } = await beaten(state, [beat], { at: "2026-12-21T11:57:00Z" });
+      const logins = [list.logins[2], named(pages.logins, "Studio")];
+      const why = unpaid ? "Plan ended or unpaid" : "request failed: status 403";
+      const word = unpaid ? ended : undefined;
+
+      expect(logins.map((login) => login?.status === "unpaid")).toEqual([unpaid, unpaid]);
+      expect(logins.map((login) => login?.places[0]?.check?.why)).toEqual([word, word]);
+      expect(logins.map((login) => login?.room.failed?.why)).toEqual([why, why]);
+      expect(Boolean(lead?.room?.unpaid)).toBe(unpaid);
+    },
+  );
+}
+
+test("a replacement of another profile, server or token leaves the first-probe rule alone", async () => {
+  const beat = { id: "kept", ok: false, why: ended, at: "2026-12-21T11:58:00Z" };
+  for (const other of [
+    { provider: "other" },
+    { server: "other" },
+    { key: "tok:" + hex("other") },
+  ]) {
+    const { list } = await beaten("unknown", [beat], { at: "2026-12-21T11:57:00Z", ...other });
+    expect(list.logins[2]?.status).toBe("notchecked");
+  }
+});
+
+test("a login says each limit Paseo or a probe gave, with its reset, and which one its number is of", async () => {
+  const session = {
+    id: "five_hour",
+    label: "Session",
+    usedPct: 50,
+    resetsAt: "2026-12-21T15:00:00Z",
+  };
+  const week = { id: "weekly", label: "Weekly", usedPct: 28, resetsAt: "2026-12-24T12:00:00Z" };
+  const model = { ...week, id: "weekly_model_opus", label: "Weekly · Opus", usedPct: 61 };
+  const made = await side(
+    (root) => {
+      const { home, host } = sample(root, "normal");
+      if (!home || !host) throw Error("incomplete fixture");
+      const claude = report("personal", 0);
+      const at = { fetchedAt: "2026-12-21T11:48:00Z", account: { label: "ann@example.com" } };
+      const said = (windows: unknown[]) => ({ report: { status: "available", windows } });
+
+      home.whole = [
+        { ...claude, ...at, ...said([session, week, model, { ...week, id: "bad", usedPct: 900 }]) },
+        {
+          ...claude,
+          ...at,
+          ...said([
+            { ...session, label: "5-hour", usedPct: 12 },
+            { ...week, label: "Code review · Weekly", usedPct: 4, resetsAt: null },
+          ]),
+          sourceId: "codex",
+          id: "codex:personal",
+        },
+      ];
+      writeFileSync(
+        root + "/account-probes.json",
+        JSON.stringify({
+          probes: [
+            {
+              key: "tok:" + hex("tok-test-2"),
+              at: "2026-12-21T11:52:00Z",
+              windows: [
+                { id: "5h", status: "allowed", usedPct: 10, resetsAt: session.resetsAt },
+                { id: "7d", status: "rejected", usedPct: null, resetsAt: week.resetsAt },
+              ],
+              failed: null,
+            },
+          ],
+        }),
+      );
+      return { home, host };
+    },
+    [],
+    true,
+  );
+  try {
+    const { logins } = await made.scope.run(accountBook, { input: {} });
+    expect(logins.map((one) => one.room)).toMatchObject([
+      {
+        left: 39,
+        resetsAt: week.resetsAt,
+        of: "Week · Opus",
+        windows: [
+          { name: "5 hours", left: 50, resetsAt: session.resetsAt },
+          { name: "Week", left: 72, resetsAt: week.resetsAt },
+          { name: "Week · Opus", left: 39, resetsAt: week.resetsAt },
+        ],
+      },
+      {
+        left: 88,
+        of: "5 hours",
+        windows: [
+          { name: "5 hours", left: 88, resetsAt: session.resetsAt },
+          { name: "Code review · Week", left: 96, resetsAt: "" },
+        ],
+      },
+      {
+        left: 0,
+        of: "Week",
+        windows: [
+          { name: "5 hours", left: 90, resetsAt: session.resetsAt },
+          { name: "Week", left: 0, resetsAt: week.resetsAt },
+        ],
+      },
+    ]);
+    expect(logins[0]?.room.windows).toHaveLength(3);
+  } finally {
+    await made.close();
+  }
+});
 
 test("mission uses only its labelled agents, a project groups missions across hosts without mistaking local gh for a project login", async () => {
   const made = await side(
@@ -1370,7 +1666,7 @@ test("mission uses only its labelled agents, a project groups missions across ho
     ).toBe(true);
     // the logins seen are kept as with the switch off, and hold no email, label or secret
     expect(readFileSync(made.root + "/account-logins.json", "utf8")).not.toMatch(
-      /@example|ann|tok-test|never-show|personal|Label-test|Studio/i,
+      /@example|ann|tok-test|personal|Label-test|Studio/i,
     );
   } finally {
     await made.close();
@@ -1421,7 +1717,7 @@ test("a profile label alone is neither a login nor an assignment, but remains av
     expect(uses.missions[0]?.agents[0]?.room).toBeNull();
     // the logins seen are kept as with the switch off, and hold no email, label or secret
     expect(readFileSync(made.root + "/account-logins.json", "utf8")).not.toMatch(
-      /@example|ann|tok-test|never-show|personal|Label-test|Studio/i,
+      /@example|ann|tok-test|personal|Label-test|Studio/i,
     );
   } finally {
     await made.close();
@@ -1726,6 +2022,51 @@ test("the list is there at once after a restart, from a file only its owner read
   } finally {
     await made.close();
   }
+});
+
+test("a kept list says each limit again after a restart; one from before limits were kept still shows", async () => {
+  const { servers, hosts, state } = apart();
+  const start = () =>
+    side(() => servers, hosts, false, {
+      APP_STATE_DIR: state,
+      APP_LEDGER_DIR: state,
+      APP_ONE_PLACE: "1",
+    });
+  const file = state + "/account-book.json";
+  const first = await start();
+  await follow(first).end;
+  await first.close();
+
+  /** the first list of a new start, before any server answers */
+  const opened = async () => {
+    const gate = gated();
+    for (const one of Object.values(servers)) one.gate = gate.promise;
+    const made = await start();
+    const seen = follow(made);
+    while (!seen.frames.length) await turn();
+
+    const room = seen.book(0).logins[0]?.room;
+    gate.resolve();
+    await seen.end;
+    await made.close();
+    return room;
+  };
+  expect(await opened()).toMatchObject({
+    left: 90,
+    of: "5 hours",
+    windows: [
+      { name: "5 hours", left: 90, resetsAt: "2026-12-21T15:00:00Z" },
+      { name: "Old", left: 1, resetsAt: "2026-12-01T00:00:00Z" },
+    ],
+  });
+
+  const old = JSON.parse(readFileSync(file, "utf8"), (key, value) =>
+    key === "of" || key === "windows" ? undefined : value,
+  );
+  writeFileSync(file, JSON.stringify(old));
+  const before = await opened();
+  expect(before).toMatchObject({ left: 90, resetsAt: "2026-12-21T15:00:00Z" });
+  expect(before?.windows).toBeUndefined();
 });
 
 test("a kept list with a time ahead of the clock holds back no fresh answer, and is not written back", async () => {

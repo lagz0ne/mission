@@ -168,7 +168,7 @@ test("the first look ever shows this server's accounts when it answers, then eac
   }
 });
 
-test("Remove opened while a server is still read waits for it: its place is in the dialog, never a row from before", async () => {
+test("Remove waits for the read and closes when the only place shown is gone", async () => {
   // not a server's own sign-in: that one is not removed here
   const work = (login: Login): Login => ({
     ...login,
@@ -192,7 +192,9 @@ test("Remove opened while a server is still read waits for it: its place is in t
 
     // the login is on box A too, and gone from this server
     read.say(bookOf([work(on("srv_a", "ann@example.com", 30))]), true);
-    expect((await opened).kind).toBe("open");
+    expect((await opened).kind).toBe("missing");
+    expect(draft().open).toBe(false);
+
     const book = one.tab.resolve(loginBook);
     expect(book.kind === "read" && book.logins[0]?.places.map((place) => place.server)).toEqual([
       "srv_a",

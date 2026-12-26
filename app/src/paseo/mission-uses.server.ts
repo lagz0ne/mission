@@ -3,6 +3,7 @@ import { operation } from "@tinkered/core";
 
 import { configOf } from "@/board/page.server";
 
+import { UNPAID } from "./account-contract";
 import { accountScan } from "./account-live.server";
 import { paseoApi, type MissionUses } from "./contract";
 import { daemonEnv } from "./own.server";
@@ -42,10 +43,18 @@ const assignments = operation({
         (login?.kind !== "subscription" && login?.name) ||
         null;
       const room = login?.room;
+      const tokenEnded = () => login?.kind === "token" && room?.failed?.why === UNPAID;
 
       const balance = () =>
-        room && room.source !== "none"
-          ? { left: room.left, at: room.at, failed: Boolean(room.failed), resetsAt: room.resetsAt }
+        room && (room.source !== "none" || tokenEnded())
+          ? {
+              left: room.left,
+              at: room.at,
+              failed: Boolean(room.failed),
+              ...(room.failed?.why === UNPAID ? { unpaid: true as const } : {}),
+              resetsAt: room.resetsAt,
+              ...(room.of ? { of: room.of } : {}),
+            }
           : null;
       // Closed generations can remain unarchived.
       const active = agents.filter(

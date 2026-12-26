@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import type { Login } from "@/paseo/account-contract";
+import { githubNow } from "@/paseo/github";
 import { examples, work } from "@/paseo/one-fixtures";
 import { OnePlace } from "@/paseo/one-place";
 import { ReadAccounts } from "@/paseo/one-read";
@@ -205,7 +206,6 @@ test("the read-only list dates the last number, separates failure from unknown a
       logins: [{ ...account, room }],
       servers: [],
       note: "",
-      github: ["@ann"],
     };
     await act(async () =>
       root.render(
@@ -218,19 +218,30 @@ test("the read-only list dates the last number, separates failure from unknown a
     );
   };
   try {
+    const github = {
+      places: [],
+      end: "Not checked",
+      where: "",
+      at: NaN,
+      note: "",
+      silent: false,
+    } as const;
+    scope.controller(githubNow).set([{ name: "@ann", ...github }]);
     await render(account.room);
     expect(host.textContent).toContain("2 d ago");
     expect(host.textContent).toContain("63% left");
     expect(host.textContent).toContain("Studio");
-    expect(host.textContent).toContain("Configured");
+    expect(host.textContent).toContain("Not checked");
 
-    // the only action is to add another account
+    // the only actions are to add another account
     expect([...host.querySelectorAll("button, input")].map((one) => one.textContent)).toEqual([
       "Add an account for Claude",
+      "Add an account for GitHub",
     ]);
-    // the only target is the account's row, to its page; GitHub has no page
+    // the only targets are the rows, each to its page
     expect([...host.querySelectorAll("a")].map((one) => one.getAttribute("href"))).toEqual([
       "/accounts/fixture",
+      "/accounts/%40ann",
     ]);
     expect(host.textContent).not.toMatch(/Move|Remove|Check now|hidden|Sample|Works/);
     await render({ ...account.room, failed: { at, why: "request failed: status 401" } });

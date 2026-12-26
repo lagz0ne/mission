@@ -36,7 +36,7 @@ export const cli = resource({
           );
         }),
       /** Where a CLI is, as the user's login shell finds it; its name when none does. */
-      where: (name: "claude" | "codex") => {
+      where: (name: "claude" | "codex" | "gh") => {
         const known =
           found.get(name) ??
           self

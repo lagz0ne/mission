@@ -32,7 +32,9 @@ import { agentsGlide, agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { chatPlace } from "./chat-place";
+import { ChatTime } from "./chat-time";
 import { Composer } from "./composer";
+import { offDay } from "./far";
 import { chatPlaces } from "./far-homes";
 import { FarOut, farServer, FarWaiting } from "./far-wait";
 import {
@@ -57,11 +59,14 @@ import { Mine, OutgoingRows } from "./outgoing";
 import { peerCalls, peerNames, peerOf } from "./peer";
 import { Permits } from "./permits";
 import { approve, startingPlugins } from "./plugins";
+import { foldQuiet, openedQuiet, quietMark } from "./quiet";
+import { chatRuns, type ChatRun, type QuietRun } from "./quiet-rows";
 import { ImportSession } from "./resume-screen";
 import { Heading } from "./screens";
 import { ShowDialog } from "./show-lead";
 import { ChatPanels, failures, installed, running, type Of, type Running } from "./state";
 import { subagentPanel } from "./subagents";
+import { SwitchedOff } from "./switched-off";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
 import type { Work } from "./working";
 
@@ -271,6 +276,11 @@ const reading = resource({
       // foot as its reply streams, so the top of a line that kept its height holds. A line that grew is taken again where
       // the hold leaves it, so the next look does not scroll its growth back.
       anchor: () => {
+        // A just-finished turn moves its rows under the new summary. Keep the same logical line.
+        for (const one of held.lines) {
+          if (!one.line.isConnected) self.rebind(one);
+        }
+
         const live = held.lines.filter((one) => one.line.isConnected);
         // a part of a pixel apart is the same height
         const grown = live.filter(
@@ -297,7 +307,9 @@ const reading = resource({
               : best,
           undefined,
         );
-        if (!low?.line.nextElementSibling?.matches("[data-at], [data-steps]")) return undefined;
+        if (!low?.line.nextElementSibling?.matches("[data-at], [data-steps], [data-quiet]")) {
+          return undefined;
+        }
 
         const now = low.line.getBoundingClientRect().height;
         if (Math.abs(now - low.height) >= 0.5) low.top += low.height - now;
@@ -313,7 +325,7 @@ const reading = resource({
         const box = scroller.getBoundingClientRect();
         const middle = box.top + box.height / 2;
         const hit = document.elementFromPoint(box.left + box.width / 2, middle);
-        const line = hit?.closest("[data-at], [data-steps]");
+        const line = hit?.closest("[data-at], [data-steps], [data-quiet]");
         return line && scroller.contains(line) ? line : self.nearest(middle);
       },
 
@@ -321,7 +333,7 @@ const reading = resource({
       nearest: (middle: number) => {
         const lines = held.scroller?.firstElementChild?.children ?? [];
         return [...lines]
-          .filter((one) => one.matches("[data-at], [data-steps]"))
+          .filter((one) => one.matches("[data-at], [data-steps], [data-quiet]"))
           .reduce<{ line: Element | null; far: number }>(
             (best, line) => {
               const box = line.getBoundingClientRect();
@@ -449,6 +461,28 @@ const reading = resource({
         self.mark();
       },
 
+      rebind: (one: Held) => {
+        const id =
+          one.line.getAttribute("data-at") ??
+          one.line.querySelector("[data-at]")?.getAttribute("data-at");
+        if (!id) return;
+
+        const next = held.scroller?.querySelector(
+          `[data-quiet][open] [data-at="${CSS.escape(id)}"]`,
+        );
+        if (!next || !held.scroller) return;
+        one.line = next.closest("[data-steps]") ?? next;
+        // Reparenting can clamp the reversed scroller before layout settles. That move was not a gesture.
+        held.at = held.scroller.scrollTop;
+      },
+
+      // If a turn completes under the reader, keep its contents mounted in the new fold.
+      reading: (first: number, last: number) => {
+        const node = held.lines[0]?.line.closest("[data-at], [data-steps]");
+        const row = node?.matches("[data-steps]") ? node.querySelector("[data-at]") : node;
+        const at = Number(row?.getAttribute("data-at"));
+        return first <= at && at <= last;
+      },
       hold: (scroller: HTMLDivElement | null) => {
         if (!scroller) return;
 
@@ -563,13 +597,24 @@ type Body = {
 
 /**
  * A chat's lines, newest at the bottom, and the composer; `dock` lies over the composer (a mission's asks). `server`:
- * whose agent it is, "" for this daemon, as two servers can have an agent of one id; none: where the id goes now.
+ * whose agent it is, "" for this daemon, as two servers can have an agent of one id; none: where the id goes now. On a
+ * server that was switched off for good, only that: no line is read and nothing can be sent.
  */
 export function ChatBody({ server, ...body }: Body & { server?: string }) {
   const { agent } = body;
   const places = useResource(chatPlaces);
   const place = useResource(chatPlace);
   const now = useData(homes, (all) => (Object.hasOwn(all, agent) ? all[agent] : ""));
+  const day = useResource(offDay);
+  const at = server ?? now ?? "";
+  const off = useData(bridge.live.farReach, (hosts) => day(hosts, at));
+  if (off) {
+    return (
+      <div className="min-h-0 flex-1">
+        <SwitchedOff host={at} className="px-6 pt-5 max-sm:px-4" />
+      </div>
+    );
+  }
 
   // one shape for both: an old link's chat stays as its agent is found to be here
   const held = server === undefined ? [] : [{ agent, server }];
@@ -617,7 +662,7 @@ function ChatLines({ agent, dock, phoneAction, to, focus }: Body) {
             {ids ? (
               <>
                 {feed ? <FeedError feed={feed} /> : null}
-                <ChatRows key={agent} agent={agent} ids={ids} away={away} />
+                <ChatRows key={agent} agent={agent} away={away} />
               </>
             ) : (
               <ChatStart agent={agent} feed={feed} />
@@ -629,6 +674,12 @@ function ChatLines({ agent, dock, phoneAction, to, focus }: Body) {
             <Newest agent={agent} away={away} />
           </div>
         </div>
+        <div
+          data-full-time
+          popover="auto"
+          role="status"
+          className="m-auto max-w-[90vw] rounded-lg border bg-popover px-4 py-3 text-center text-sm text-popover-foreground shadow-overlay"
+        />
         <Tip label="Go to the newest" side="top">
           <button
             type="button"
@@ -822,10 +873,10 @@ const steps = new Set<Line["item"]["type"]>(["tool_call", "reasoning"]);
  * history leaves those keyed rows in place. Defer only the initial mount, never a change of ids.
  * Find and jumps need all the rows immediately, as does the observer that requests an older page.
  */
-function ChatRows({ agent, ids, away }: { agent: string; ids: string; away: boolean }) {
+function ChatRows({ agent, away }: { agent: string; away: boolean }) {
   const finding = Boolean(useData(finds.of({ agent })));
   const ready = usePainted();
-  const runs = ids.split(" ");
+  const runs = useData(chatRuns({ agent }));
   const all = ready || finding || away || runs.length <= 24;
 
   // Each row waits in its own Suspense: a wait in one never hides another (Preact has no deferred render that keeps
@@ -837,20 +888,64 @@ function ChatRows({ agent, ids, away }: { agent: string; ids: string; away: bool
           <Older agent={agent} />
         </Suspense>
       ) : null}
-      {(all ? runs : runs.slice(-16)).map((run) => {
-        // A run keeps its key as steps join it at either end, so an open run stays open.
-        const [key = "", list = ""] = run.startsWith("~") ? run.split(":") : [run];
-        return (
-          <Suspense key={key} fallback={null}>
-            {run.startsWith("~") ? (
-              <Steps agent={agent} ids={list} />
-            ) : (
-              <Row agent={agent} id={run} />
-            )}
-          </Suspense>
-        );
-      })}
+      {(all ? runs : runs.slice(-16)).map((run) => (
+        <Suspense key={run.key} fallback={null}>
+          <Day label={run.day} />
+          {"rows" in run ? <Quiet agent={agent} run={run} /> : <Run agent={agent} run={run} />}
+        </Suspense>
+      ))}
     </>
+  );
+}
+
+function Day({ label }: { label?: string }) {
+  return label ? (
+    <div data-chat-day className="text-center text-xs text-muted-foreground">
+      {label}
+    </div>
+  ) : null;
+}
+
+function Run({ agent, run }: { agent: string; run: ChatRun }) {
+  return run.key.startsWith("~") ? (
+    <Steps agent={agent} ids={run.ids} />
+  ) : (
+    <Row agent={agent} id={run.ids} />
+  );
+}
+
+function Quiet({ agent, run }: { agent: string; run: QuietRun }) {
+  const reader = useData(reading({ agent }));
+  const inside = reader.reading(run.first, run.last);
+  const id = run.key;
+  const open = !!useData(openedQuiet.of({ agent, id }));
+  const fold = useRun(foldQuiet);
+
+  return (
+    <details
+      data-quiet={run.first}
+      open={open || inside}
+      className="group/quiet"
+      onToggle={(event) => {
+        const expanded = event.currentTarget.open;
+        if (expanded !== open) fold.run({ input: { agent, id, open: expanded } });
+      }}
+    >
+      <summary className="work-row flex cursor-pointer list-none items-center gap-2 text-xs text-muted-foreground tabular-nums focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 shrink-0 transition-transform group-open/quiet:rotate-90" />
+        <span className="min-w-0 truncate">{run.label}</span>
+      </summary>
+      {open || inside ? (
+        <div className="mt-2 flex flex-col gap-3 max-sm:gap-2.5">
+          {run.rows.map((row, index) => (
+            <Suspense key={row.key} fallback={null}>
+              {index ? <Day label={row.day} /> : null}
+              <Run agent={agent} run={row} />
+            </Suspense>
+          ))}
+        </div>
+      ) : null}
+    </details>
   );
 }
 
@@ -931,7 +1026,9 @@ export const Steps = memo(function Steps({ agent, ids }: { agent: string; ids: s
 /** A message from the human (outgoing.tsx): the same look as one still on its way, which it takes the place of. */
 function You({ line }: { line: Line }) {
   const item = line.item;
-  return item.type === "user_message" ? <Mine agent={line.agent} item={item} /> : null;
+  return item.type === "user_message" ? (
+    <Mine agent={line.agent} item={item} time={line.time} />
+  ) : null;
 }
 
 /** A sender by its name; one Paseo named only by its id, by what the tab knows of it, here or on a linked server. */
@@ -963,7 +1060,7 @@ function Peer({ line }: { line: Line }) {
       data-peer={peer.kind}
       className="group/peer mr-auto w-full max-w-[85%] rounded-lg border bg-muted/40 text-sm"
     >
-      <summary className="flex min-w-0 cursor-pointer items-center gap-2 px-3 py-2 select-none focus-visible:outline-2 focus-visible:outline-ring">
+      <summary className="flex min-h-9 min-w-0 cursor-pointer items-center gap-2 px-3 select-none focus-visible:outline-2 focus-visible:outline-ring">
         <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         {/* a long name is cut at the box; open, it shows whole */}
         <span
@@ -974,8 +1071,9 @@ function Peer({ line }: { line: Line }) {
         </span>
         <span className="shrink-0 text-xs text-muted-foreground">{peer.kind}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground group-open/peer:hidden">
-          {first ? first.text.trim().split("\n")[0] : ""}
+          {first ? first.text.replace(quietMark, "").trim().split("\n")[0] : ""}
         </span>
+        <ChatTime time={line.time} />
       </summary>
       <div className="flex flex-col gap-3 border-t px-3 py-2 wrap-anywhere [&_table]:block [&_table]:overflow-x-auto [&_table]:wrap-normal">
         {peer.notes.map((note, at) => (
@@ -988,7 +1086,7 @@ function Peer({ line }: { line: Line }) {
                 {note.meta ? " · " + note.meta : ""}
               </p>
             ) : null}
-            <Markdown>{note.text}</Markdown>
+            <Markdown>{note.text.replace(quietMark, "")}</Markdown>
           </section>
         ))}
       </div>
@@ -1000,15 +1098,18 @@ function Peer({ line }: { line: Line }) {
 function ReplyActions({ line }: { line: Line }) {
   const item = line.item;
   return item.type === "assistant_message" ? (
-    <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
-      {item.messageId ? <Fork agent={line.agent} message={item.messageId} /> : null}
-      {item.text ? (
-        <CopyButton
-          label="Copy reply"
-          text={() => item.text}
-          className="min-w-6 cursor-pointer justify-center px-1 focus-visible:-outline-offset-2 max-sm:h-9 max-sm:min-w-9 pointer-coarse:h-9 pointer-coarse:min-w-9"
-        />
-      ) : null}
+    <div className="flex items-center [&>[data-chat-time]]:-ml-1">
+      <ChatTime time={line.time} />
+      <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
+        {item.text ? (
+          <CopyButton
+            label="Copy reply"
+            text={() => item.text}
+            className="min-w-6 cursor-pointer justify-center px-1 focus-visible:-outline-offset-2 max-sm:h-9 max-sm:min-w-9 pointer-coarse:h-9 pointer-coarse:min-w-9"
+          />
+        ) : null}
+        {item.messageId ? <Fork agent={line.agent} message={item.messageId} /> : null}
+      </div>
     </div>
   ) : null;
 }

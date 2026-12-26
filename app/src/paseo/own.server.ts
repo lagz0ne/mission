@@ -16,6 +16,7 @@ export const daemonEnv = tag<Record<string, string | undefined>>({
 const words = z.object({
   daemon: z.catch(z.string(), ""),
   daemonHome: z.catch(z.string(), ""),
+  daemonServer: z.catch(z.string(), ""),
   paseoHome: z.catch(z.string(), ""),
   /** Where profiles keep their folders (profiles.server.ts); "" for the system's own place. */
   profilesHome: z.catch(z.string(), ""),
@@ -33,9 +34,9 @@ const pidFile = z.object({
 export const fsModule = resource({
   label: "module:node:fs/promises",
   factory: async () => {
-    const { readFile, mkdir, chmod, writeFile, rename, rm, realpath } =
+    const { readFile, mkdir, chmod, writeFile, rename, rm, realpath, stat } =
       await import("node:fs/promises");
-    return { readFile, mkdir, chmod, writeFile, rename, rm, realpath };
+    return { readFile, mkdir, chmod, writeFile, rename, rm, realpath, stat };
   },
 });
 
@@ -64,6 +65,39 @@ export const jsonOf = operation({
   },
 });
 
+/** A file of the app's own state by its name: in APP_STATE_DIR, else the user's data folder's mission/; "" with no home. */
+export const stateFile = operation({
+  label: "paseo.own.state.file",
+  depends: { env: daemonEnv },
+  run: ({ env }, { input: name }: { input: string }) => {
+    if (env.APP_STATE_DIR) return `${env.APP_STATE_DIR}/${name}`;
+    const data = env.XDG_DATA_HOME || (env.HOME ? `${env.HOME}/.local/share` : "");
+    return data ? `${data}/mission/${name}` : "";
+  },
+});
+
+/** Replaces such a file whole (0600, in a 0700 folder). It fails quietly: what the file holds, the app can find again. */
+export const stateWrite = operation({
+  label: "paseo.own.state.write",
+  depends: { fs: fsModule, stateFile },
+  run: async (
+    { fs, stateFile },
+    { input, random }: { input: { name: string; text: string }; random: { uuid: () => string } },
+  ) => {
+    const path = stateFile.run({ input: input.name });
+    if (!path) return;
+
+    const temp = path + "." + random.uuid() + ".tmp";
+    try {
+      await fs.mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true, mode: 0o700 });
+      await fs.writeFile(temp, input.text, { mode: 0o600 });
+      await fs.rename(temp, path);
+    } catch {
+      await fs.rm(temp, { force: true }).catch(() => undefined);
+    }
+  },
+});
+
 /** The config file's words for the daemon, where `mission` reads it (MISSION_CONFIG, else XDG_CONFIG_HOME's or HOME's). */
 export const configWords = operation({
   label: "paseo.own.words",
@@ -75,7 +109,7 @@ export const configWords = operation({
     const read = words.safeParse(jsonOf.run({ input: await textOf.run({ input: file }) }));
     return read.success
       ? read.data
-      : { daemon: "", daemonHome: "", paseoHome: "", profilesHome: "" };
+      : { daemon: "", daemonServer: "", daemonHome: "", paseoHome: "", profilesHome: "" };
   },
 });
 
@@ -122,12 +156,30 @@ export const processModule = resource({
   },
 });
 
-/** A path's presence, loaded at first use. */
+/** The disk's calls that answer at once, loaded at first use: a path's presence, and what a change of the config file takes. */
 export const fsSyncModule = resource({
   label: "module:node:fs",
   factory: async () => {
-    const { existsSync } = await import("node:fs");
-    return { existsSync };
+    const {
+      chmodSync,
+      existsSync,
+      mkdirSync,
+      readlinkSync,
+      renameSync,
+      rmSync,
+      statSync,
+      writeFileSync,
+    } = await import("node:fs");
+    return {
+      chmodSync,
+      existsSync,
+      mkdirSync,
+      readlinkSync,
+      renameSync,
+      rmSync,
+      statSync,
+      writeFileSync,
+    };
   },
 });
 

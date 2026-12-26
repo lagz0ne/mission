@@ -97,12 +97,18 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
 /** Mission's own daemon did not let hostLink in: that says nothing of the host behind it. */
 export class HomeSilent extends Error {}
 
+/** Only a failed attempt to open the route, confirmed offline by the same home connection. */
+export class OfflineRoute extends Error {
+  readonly hosts: readonly { serverId: string | null; label: string | null }[];
+  constructor(hosts: OfflineRoute["hosts"]) { super("the enabled route is offline"); this.hosts = hosts; }
+}
+
 /** A host that Mission's daemon is connected to (Settings > Hosts), through a client of that daemon: closing the link
  *  closes both. */
-export async function hostLink(cfg: Config, serverId: string, env: Record<string, string | undefined> = process.env): Promise<Awaited<ReturnType<typeof hostPort>>> {
+export async function hostLink(cfg: Config, serverId: string, env: Record<string, string | undefined> = process.env, confirm = false): Promise<Awaited<ReturnType<typeof hostPort>>> {
   const c = await daemonClient(cfg, env, 5000).catch((err: unknown) => { throw new HomeSilent(err instanceof Error ? err.message : String(err)); });
   try {
-    const l = await hostPort(c, serverId);
+    const l = await hostPort(c, serverId, confirm);
     return { ...l, close: async () => { await l.close(); await c.close().catch(() => {}); } };
   } catch (err) { await c.close().catch(() => {}); throw err; }
 }
@@ -418,14 +424,22 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
 /** The port of a host through the daemon of origin (a client of Mission's daemon): a whole DaemonClient over the host's
  *  route, as Paseo's hosts.client opens one (@getpaseo/client dist/hosts/index.js client), so every call of portOn works
  *  there, schedules too. These two imports are the package's internal paths: check them at a Paseo update. */
-export async function hostPort(origin: any, serverId: string): Promise<{ pluginCheck: (plugin: string, request: unknown) => Promise<unknown>; port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
+export async function hostPort(origin: any, serverId: string, confirm = false): Promise<{ pluginCheck: (plugin: string, request: unknown) => Promise<unknown>; port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
   const [{ DaemonClient }, { createHostChannelTransport }] = await Promise.all([import("@getpaseo/client/internal/daemon-client"), import("@getpaseo/client/internal/hosts")]);
   const scopeId = `mission-${crypto.randomUUID()}`;
   let routeId: string;
   const fail = (err: unknown): Error => new Error(`cannot reach host ${serverId}: ${err instanceof Error ? err.message : String(err)}`);
   // a route that was asked for and did not open is cancelled; one that opened is closed when no client takes it
   try { routeId = await origin.openHostRoute(serverId, scopeId); }
-  catch (err) { try { origin.cancelHostRoute?.(scopeId); } catch { /* gone */ } throw fail(err); }
+  catch (err) {
+    try { origin.cancelHostRoute?.(scopeId); } catch { /* gone */ }
+    if (confirm) {
+      const rows: { serverId: string | null; enabled: boolean; status: string; label: string | null }[] = (await origin.listHosts())?.hosts ?? [];
+      const linked = rows.filter((one) => one.serverId === serverId), one = linked[0];
+      if (linked.length === 1 && one?.enabled === true && one.status === "offline") throw new OfflineRoute(rows);
+    }
+    throw fail(err);
+  }
   let c: any;
   try {
     const codecs = origin.getFrameCodecs?.() ?? [];

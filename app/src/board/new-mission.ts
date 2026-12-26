@@ -1063,6 +1063,10 @@ const notMade = [
   "Least busy server is off. Choose Home or a named server.",
 ];
 
+/** One more of them, with the server's name in it (lifecycle.server.ts): the least busy pick can land on it. */
+const switchedOff =
+  /^.+ was switched off, but Mission can still pick it\. Choose Home or a server\.$/;
+
 /** Like the doer preflight, accept only complete refusals before any launch.
  * lead.taken writes pairs to stdout. Worktree creation and tagging failures print two lines to stderr. */
 export const newRefused = operation({
@@ -1070,6 +1074,28 @@ export const newRefused = operation({
   input: z.object({ project: z.string(), slug: z.string(), result: ran }),
   run: (_, { input: { project, slug, result } }) => {
     const key = `${project}/${slug}`;
+    // a lead on a host that a retire keeps: it may still run there, or it is archived and its doer or its reviewer is not
+    const kept = (line: string, advice?: string) => {
+      const crew =
+        /^(\S+) has a lead on host (.+) that is archived \([\w-]{1,7}\), but a doer or a reviewer of it may still run there\.$/.exec(
+          line,
+        );
+      if (crew) {
+        return (
+          crew[1] === key &&
+          advice ===
+            `Run mission retire ${key} first: it archives them there. When it says that it cannot, archive them on host ${crew[2]} by hand, then retire again.`
+        );
+      }
+
+      const parked =
+        /^(\S+) has a lead on host (.+) that a retire could not archive: [\w-]{1,7}\.$/.exec(line);
+      return (
+        parked?.[1] === key &&
+        advice ===
+          `Run mission retire ${key} when host ${parked[2]} answers: it archives it there. Do not start a second lead.`
+      );
+    };
     const held = (line: string, advice?: string) => {
       const local = /^(\S+) has a lead: [\w-]{1,7} \([\w-]+\) in workspace ".*"\.$/.exec(line);
       if (local) {
@@ -1090,13 +1116,7 @@ export const newRefused = operation({
         );
       }
 
-      const parked =
-        /^(\S+) has a lead on host (.+) that a retire could not archive: [\w-]{1,7}\.$/.exec(line);
-      return (
-        parked?.[1] === key &&
-        advice ===
-          `Run mission retire ${key} when host ${parked[2]} answers: it archives it there. Do not start a second lead.`
-      );
+      return kept(line, advice);
     };
     // agents.wsFind and lead.worktree run before spawnLead. Never match only the last line.
     const workspace = (line: string) => {
@@ -1173,7 +1193,7 @@ export const newRefused = operation({
     };
 
     if (result.kind === "failed") {
-      if (notMade.includes(result.why)) return true;
+      if (notMade.includes(result.why) || switchedOff.test(result.why)) return true;
       return (
         slug === "reporter" && result.why === "The reporter name is reserved for Project chat."
       );

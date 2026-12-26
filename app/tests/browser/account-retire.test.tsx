@@ -421,6 +421,37 @@ test("desktop: Remove moves its work to the account with most room on each serve
   }
 });
 
+for (const mode of ["pause", "remove", "takeoff"] as const) {
+  test(mode + " from one account's page changes only the picked profile", async () => {
+    const { live, close, providers, agents } = await mount();
+    try {
+      agents.home = [];
+      agents.lab = [];
+      const places = [
+        place("home", "claude-max"),
+        place("home", "claude-team"),
+        place("lab", "claude-max"),
+      ];
+      loginsNow.book = {
+        ...loginsNow.book,
+        logins: [login("sub-max", "Max", "ready", 64, places)],
+      };
+      await live.run(readLogins, { input: {} });
+
+      const input = { key: "sub-max", mode, server: "home", provider: "claude-max" };
+      expect(await live.run(openRetire, { input })).toEqual({ kind: "open", rows: 0 });
+      expect(await live.run(runRetire, { input: {} })).toMatchObject({
+        kind: "handed",
+        changes: [{ server: "home", provider: "claude-max", state: "done" }],
+      });
+      expect(providers.home?.["claude-team"]).toEqual(profile("/team"));
+      expect(providers.lab?.["claude-max"]).toEqual(profile("/max"));
+    } finally {
+      await close();
+    }
+  });
+}
+
 test("phone: Pause with nothing on it only confirms; it is off on every server, and out of the rolling", async () => {
   await page.viewport(390, 844);
   const { live, close, providers, agents } = await mount();
@@ -846,6 +877,39 @@ test("phone: what is alive moves, the rest is archived; each says its state, and
     await expect.poll(() => states("change")).toContain("home/claude-max waits");
     expect(providers.home?.["claude-max"]).toBeDefined();
     await shot("account-retire-hand-390");
+  } finally {
+    await close();
+  }
+});
+
+test("the picked account says when it resets; one with no known time says nothing", async () => {
+  await page.viewport(390, 844);
+  const { live, close, agents } = await mount();
+
+  try {
+    agents.home = mixed();
+    agents.lab = [];
+    const back = new Date(Date.now() + 75 * 3_600_000);
+    loginsNow.book = {
+      ...loginsNow.book,
+      logins: loginsNow.book.logins.map((one) =>
+        one.key === "sub-team"
+          ? { ...one, room: { ...one.room, resetsAt: back.toISOString(), of: "Week" } }
+          : one,
+      ),
+    };
+    await live.run(readLogins, { input: {} });
+
+    await live.run(openRetire, { input: { key: "sub-max", mode: "remove" } });
+    await expect
+      .poll(() => words("[data-room-line]"))
+      .toMatch(/^Week resets [A-Z][a-z]{2} \d+ · just now$/);
+    expect(words("[data-room-line]")).toContain(" " + back.getDate() + " ");
+    await faded();
+    await shot("account-retire-reset-390");
+
+    await pick(inDialog("[data-one]"), "sub-solo");
+    await expect.poll(() => inDialog("[data-room-line]")).toBeNull();
   } finally {
     await close();
   }

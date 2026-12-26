@@ -6,28 +6,32 @@ import { z } from "zod/mini";
 
 import { configOf } from "@/board/page.server";
 
-import type {
-  AccountEntry,
-  KeptLogin,
-  Login,
-  LoginPlace,
-  LoginBook,
-  LoginRoom,
-  LoginStatus,
-  RoomMissed,
+import {
+  type AccountEntry,
+  type KeptLogin,
+  type Login,
+  type LoginPlace,
+  type LoginBook,
+  type LoginRoom,
+  type LoginStatus,
+  type RoomMissed,
+  UNPAID,
+  unpaidWords,
 } from "./account-contract";
 import {
   type Probe,
+  fullestOf,
   probeRoom,
   probesFile,
   probesMissed,
   probesRead,
+  windowName,
 } from "./account-probes.server";
 import { accountInventory, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
 import type { AccountCheck } from "./contract";
-import { displayIdentity, githubLogins, localEmail } from "./one-identity.server";
-import { daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
+import { displayIdentity, localEmail } from "./one-identity.server";
+import { daemonEnv, fsModule, jsonOf, stateFile, textOf } from "./own.server";
 import { accountChecks } from "./profiles.server";
 
 // Accounts as logins (the human, 12-21: "Accounts lists each login once"): every server Mission sees, each profile on
@@ -35,6 +39,8 @@ import { accountChecks } from "./profiles.server";
 // of it. Only the one-place option includes the sign-in label. Credentials never leave the server.
 
 const windowSaid = z.object({
+  id: z.nullish(z.string()),
+  label: z.nullish(z.string()),
   usedPct: z.nullish(z.number()),
   remainingPct: z.nullish(z.number()),
   resetsAt: z.nullish(z.string()),
@@ -100,9 +106,9 @@ export const HOST_MS = 5_000;
 /** The room a report gives: 100 - its most used window whose reset has not passed; none when there is no report. */
 export const roomOf = operation({
   label: "paseo.accounts.book.room",
-  depends: { usedOf },
+  depends: { usedOf, fullestOf, windowName },
   run: (
-    { usedOf },
+    { usedOf, fullestOf, windowName },
     { input }: { input: { report: Report | undefined; now: number; measured?: boolean } },
   ): LoginRoom => {
     const { report, now } = input;
@@ -143,23 +149,14 @@ export const roomOf = operation({
 
     // The original page estimates current room after a reset. The list shows the reading at its own time.
     const when = input.measured ? Date.parse(read.at) : now;
-    const skip = (pct: number, live: boolean) => input.measured && (!live || pct < 0 || pct > 100);
-    const used = read.windows.flatMap((one) => {
+    const windows = read.windows.flatMap((one) => {
       const pct = usedOf.run({ input: one });
-      if (pct === null) return [];
-      const live = !one.resetsAt || Date.parse(one.resetsAt) > when;
-      if (skip(pct, live)) return [];
-      return [{ pct: live ? pct : 0, resetsAt: live ? (one.resetsAt ?? "") : "" }];
+      const name = windowName.run({ input: one });
+      return pct === null ? [] : [{ name, pct, resetsAt: one.resetsAt ?? "" }];
     });
-    const most = used.reduce<{ pct: number; resetsAt: string } | null>(
-      (top, one) => (top === null || one.pct > top.pct ? one : top),
-      null,
-    );
-    if (!most) return { ...failed, left: null, resetsAt: "", source: "usage", at: read.at };
     return {
       ...failed,
-      left: Math.max(0, Math.min(100, 100 - most.pct)),
-      resetsAt: most.resetsAt,
+      ...fullestOf.run({ input: { windows, when, measured: input.measured } }),
       source: "usage",
       at: read.at,
     };
@@ -888,12 +885,8 @@ const seenFileSaid = z.object({ seen: z.array(seenSaid) });
  */
 export const seenFile = operation({
   label: "paseo.accounts.book.seenFile",
-  depends: { env: daemonEnv },
-  run: ({ env }) => {
-    if (env.APP_STATE_DIR) return `${env.APP_STATE_DIR}/account-logins.json`;
-    const data = env.XDG_DATA_HOME || (env.HOME ? `${env.HOME}/.local/share` : "");
-    return data ? `${data}/mission/account-logins.json` : "";
-  },
+  depends: { stateFile },
+  run: ({ stateFile }) => stateFile.run({ input: "account-logins.json" }),
 });
 
 /** The logins seen before; none when the file is not there or does not read. */
@@ -1271,6 +1264,99 @@ export type ServerRows = {
   read: ServerRead | undefined;
 };
 
+/** When a heartbeat last worked on a login, and when one last said that its plan ended; 0: never. */
+const beatsOf = operation({
+  label: "paseo.accounts.book.beats.last",
+  run: (_, { input: places }: { input: readonly LoginPlace[] }) => {
+    const beats = places.flatMap(({ check }) => (check?.by === "heartbeat" ? [check] : []));
+    const worked = beats.filter((one) => one.ok);
+    const unpaid = beats.filter((one) => one.ok === false && unpaidWords.test(one.why));
+    return {
+      worked: Math.max(0, ...worked.map((one) => one.at)),
+      unpaid: Math.max(0, ...unpaid.map((one) => one.at)),
+    };
+  },
+});
+
+/** A place without a heartbeat there that says the plan ended. */
+const unsaidOf = operation({
+  label: "paseo.accounts.book.beats.unsaid",
+  run: (_, { input }: { input: LoginPlace }): LoginPlace => {
+    const { check, ...place } = input;
+    const ended = check?.by === "heartbeat" && check.ok === false && unpaidWords.test(check.why);
+    return ended ? place : input;
+  },
+});
+
+/**
+ * Heartbeats follow the profile. Ignore an ended plan from before this token was put there.
+ * Without a recorded replacement, wait for the token's first probe as before.
+ */
+const withFresh = operation({
+  label: "paseo.accounts.book.beats.fresh",
+  depends: { unsaid: unsaidOf },
+  run: (
+    { unsaid },
+    { input: { logins, seen } }: { input: { logins: Login[]; seen: readonly Seen[] } },
+  ): Login[] =>
+    logins.map((login) => {
+      const { kind, room } = login;
+      if (kind !== "token") return login;
+      const unread = room.source === "none" && !room.failed;
+
+      const places = login.places.map((place) => {
+        const { server, provider, check } = place;
+        if (!check) return place;
+
+        const set = seen.find((one) => one.server === server && one.provider === provider)?.set;
+        const at = set?.key === login.key ? Date.parse(set.at) : NaN;
+        const drop = Number.isFinite(at) ? check.at < at : unread;
+        return drop ? unsaid.run({ input: place }) : place;
+      });
+      return { ...login, places };
+    }),
+});
+
+/** When a token's own probes last read it, and when one was last refused, with its status; 0: never. */
+const probesOf = operation({
+  label: "paseo.accounts.book.beats.probed",
+  run: (_, { input: { source, at, failed } }: { input: LoginRoom }) => {
+    const status = refusedProbe.exec(failed?.why ?? "")?.[1];
+    return {
+      read: source === "probe" ? Date.parse(at) : 0,
+      refused: status && failed ? Date.parse(failed.at) : 0,
+      revoked: status === "401",
+    };
+  },
+});
+
+/**
+ * What the last heartbeats say of each login, over what a probe said before them. One that says the plan ended: the
+ * login says so, with no number, as there is no room to use; a good heartbeat, a good probe or a 401 after it ends that.
+ * A good heartbeat also ends an older refused probe, which is asked again only a day later.
+ */
+const withBeats = operation({
+  label: "paseo.accounts.book.beats",
+  depends: { beatsOf, probesOf },
+  run: ({ beatsOf, probesOf }, { input: logins }: { input: Login[] }): Login[] =>
+    logins.map((login) => {
+      const { worked, unpaid } = beatsOf.run({ input: login.places });
+      const { read, refused, revoked } = probesOf.run({ input: login.room });
+      if (unpaid > Math.max(worked, read, revoked ? refused : 0)) {
+        const at = new Date(unpaid).toISOString();
+        const { source } = login.room;
+        return {
+          ...login,
+          status: login.status === "off" ? "off" : "unpaid",
+          room: { left: null, resetsAt: "", source, at, failed: { why: UNPAID, at } },
+        };
+      }
+
+      const { failed: _failed, ...room } = login.room;
+      return refused && worked > refused ? { ...login, room } : login;
+    }),
+});
+
 /** What a book is made from. */
 export type BookFrom = {
   management: boolean;
@@ -1303,7 +1389,8 @@ export const bookOf = operation({
     withSilent,
     accountChecks,
     withChecks,
-    githubLogins,
+    withBeats,
+    withFresh,
     rowsIn,
     signedIn,
     env: daemonEnv,
@@ -1314,10 +1401,9 @@ export const bookOf = operation({
   ): Promise<LoginBook> => {
     const { management, home, servers } = from;
     const measured = d.env.APP_ONE_PLACE === "1" && !management;
-    const [probed, checks, github] = await Promise.all([
+    const [probed, checks] = await Promise.all([
       d.probesRead.run({ input: d.probesFile.run() }),
       d.accountChecks.run().catch(() => ({})),
-      measured ? d.githubLogins.run() : undefined,
     ]);
 
     const at = clock.currentTimeMillis();
@@ -1333,9 +1419,11 @@ export const bookOf = operation({
     });
 
     const silent = new Map(servers.filter((one) => one.note).map((one) => [one.server, one.name]));
-    const checked = d.withMissed.run({
-      input: d.withChecks.run({ input: { logins: merged, home, checks } }),
+    const told = d.withChecks.run({ input: { logins: merged, home, checks } });
+    const beaten = d.withBeats.run({
+      input: d.withFresh.run({ input: { logins: told, seen: from.before } }),
     });
+    const checked = d.withMissed.run({ input: beaten });
     const logins = d.withSilent.run({ input: { logins: checked, silent } });
 
     const gone = d.goneFrom.run({ input: { from, probes: probed, placed, now: at } });
@@ -1345,7 +1433,6 @@ export const bookOf = operation({
       home,
       logins: d.signedIn.run({ input: { logins, measured } }),
       ...(gone.length ? { kept: [...gone] } : {}),
-      ...(github ? { github } : {}),
       servers: servers.map(({ server, name, note }) => ({ server, name, note })),
       ...(reading.length ? { reading } : {}),
       note: from.note,

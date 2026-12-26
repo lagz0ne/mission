@@ -34,10 +34,19 @@ import { attachment, attachmentPicture } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
+import {
+  githubJob,
+  githubRemove,
+  githubSign,
+  githubStop,
+  githubUses,
+} from "@/paseo/github-acts.server";
+import { githubFollow } from "@/paseo/github.server";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { missionUses } from "@/paseo/mission-uses.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, usageRead } from "@/paseo/profiles.server";
+import { checkUpdates, updateWorker } from "@/paseo/updates.server";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
 import { buildServer, builds } from "@/shell/build";
@@ -242,6 +251,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       // Paseo: the server's one link to the daemon; its agents live for each tab, and its calls.
       daemonSide,
       probes,
+      updateWorker(),
       bridge.api({
         implement: {
           "agent.send": daemonSide.send,
@@ -264,6 +274,12 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "engines.set": enginesSet,
           "accounts.book": accountBook,
           "accounts.follow": accountFollow,
+          "accounts.github": githubFollow,
+          "accounts.github.uses": githubUses,
+          "accounts.github.signin": githubSign,
+          "accounts.github.remove": githubRemove,
+          "accounts.github.job": githubJob,
+          "accounts.github.stop": githubStop,
           "accounts.probe": accountProbe,
           "accounts.add": accountAdd,
           "accounts.work": accountWork,
@@ -273,6 +289,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "accounts.retire": accountRetire,
           "accounts.old": oldChats,
           "accounts.reload": reloadChats,
+          "updates.check": checkUpdates,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.signin": profileSignIn,

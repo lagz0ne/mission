@@ -758,7 +758,8 @@ export const tokenGuard = operation({
     }
 
     const [elsewhere] = places;
-    if (!elsewhere) return { kind: "free" } as const;
+    // With no other match, the only possible hit is the profile being saved again.
+    if (!elsewhere) return { kind: "free", unchanged: found.places.length > 0 } as const;
     if (!move) {
       return { kind: "elsewhere", server: elsewhere.name, provider: elsewhere.id } as const;
     }
@@ -776,7 +777,7 @@ export const placedKeep = operation({
       input,
       clock,
     }: {
-      /** set: Replace token put this login there; else what one set before is no longer waited for */
+      /** set: a verified save put this login there; else what one set before is no longer waited for */
       input: readonly { server: string; provider: string; key: string; set?: boolean }[];
       clock: { currentTimeMillis: () => number };
     },
@@ -885,7 +886,7 @@ export const savedHere = operation({
     }
     if (one.state === "failed") return { kind: "added", servers: [one] };
 
-    await placedKeep.run({ input: [{ server: here.id, provider: one.id, key: print }] });
+    await placedKeep.run({ input: [{ server: here.id, provider: one.id, key: print, set: true }] });
     return { kind: "added", servers: [one] };
   },
 });
@@ -1042,6 +1043,7 @@ export const tokenReplace = operation({
     profileToken,
     unguarded,
     forgetLogin,
+    placedKeep,
   },
   run: async (
     {
@@ -1055,6 +1057,7 @@ export const tokenReplace = operation({
       profileToken,
       unguarded,
       forgetLogin,
+      placedKeep,
     },
     { input },
   ): Promise<ProfileTokenSaved> => {
@@ -1081,11 +1084,15 @@ export const tokenReplace = operation({
         return replaceWhy.run({ input: guard });
       }
 
+      // Only a different token starts a new history of plan checks on this profile.
+      const replaced = async () => {
+        if (guard.kind !== "free" || guard.unchanged) return;
+        const place = { server: here.id, provider: input.id };
+        await forgetLogin.run({ input: place });
+        await placedKeep.run({ input: [{ ...place, key: print, set: true }] });
+      };
       const saved = await profileToken.run({ input });
-      // the token before it is replaced on the human's word: its login did not go missing
-      if (saved.kind === "saved") {
-        await forgetLogin.run({ input: { server: here.id, provider: input.id } });
-      }
+      if (saved.kind === "saved") await replaced();
       return saved;
     });
   },

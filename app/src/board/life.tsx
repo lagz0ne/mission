@@ -31,6 +31,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { enginesDefaults, readEngines } from "@/paseo/engines";
+import { offSaid } from "@/paseo/far";
 import { stop } from "@/paseo/feed";
 import { hostList, loadHosts } from "@/paseo/hosts";
 import { leadOf, type LeadAt } from "@/paseo/lead-of";
@@ -703,7 +704,10 @@ function HeadWord(props: {
   retiring: boolean;
   far: LeadAt | undefined;
   status: string;
+  /** its server was switched off for good: said in the menu alone, as the page says it already */
+  off: string;
 }) {
+  if (props.off && !props.menu) return null;
   if (!props.retiring && !props.far && ["running", "idle"].includes(props.status)) return null;
   if (props.menu) {
     return (
@@ -728,6 +732,8 @@ function FootLine(props: {
   retiring: boolean;
   /** its lead is not known now (leadOf): said so, and no Start */
   unknown: boolean;
+  /** its server was switched off for good: the words that say so (far.ts); "" while it is on */
+  off: string;
   busy: boolean;
   starting: boolean;
   stopping: boolean;
@@ -741,7 +747,7 @@ function FootLine(props: {
 }) {
   const status = props.unknown ? "unknown" : (props.lead?.status ?? "");
 
-  const word = { retiring: props.retiring, far: props.far, status };
+  const word = { retiring: props.retiring, far: props.far, status, off: props.off };
 
   return (
     <div
@@ -770,8 +776,14 @@ function FootLine(props: {
 }
 
 /** The foot's word: a retire that runs; a lead on a linked host, with its host; else the lead's state here. */
-function FootWord(props: { retiring: boolean; far: LeadAt | undefined; status: string }) {
+function FootWord(props: {
+  retiring: boolean;
+  far: LeadAt | undefined;
+  status: string;
+  off: string;
+}) {
   if (props.retiring) return <LeadWord status="retiring" />;
+  if (props.off) return <span className="text-sm text-muted-foreground">{props.off}</span>;
 
   return props.far ? <FarWord lead={props.far} /> : <LeadWord status={props.status} />;
 }
@@ -852,6 +864,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
       reach === "on"
     );
   };
+  const off = useResource(offSaid)(hosts, host);
   const enabled = useData(projectList, (list) => list.farDoer);
   const disabledHost = () => {
     const remote = host || far?.host;
@@ -859,6 +872,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
   };
   const doerHost = () => {
     if (host === null) return "The mission is not read yet.";
+    if (off) return off;
     const disabled = disabledHost();
     if (disabled) {
       return "The lead runs on " + disabled + ": mission doer runs a doer at home only for now.";
@@ -911,6 +925,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
         lead={lead}
         far={far}
         unknown={pick.kind === "unknown"}
+        off={off}
         retiring={leads.heldOver(pick, held)}
         busy={busy}
         starting={life.status === "pending"}

@@ -176,6 +176,13 @@ test("the change form saves the lead and the rolling order, and says so", async 
       mode: "auto",
       thinking: "high",
       rotation: { accounts: ["work"], switchAt: 95, fallback: ["claude"] },
+      // what the form showed before: a file that says other words now refuses the change
+      was: {
+        lead: { provider: "claude", model: "opus" },
+        mode: "auto",
+        thinking: "high",
+        rotation: { accounts: ["claude", "work"], switchAt: 95, fallback: [] },
+      },
     });
 
     // the save reads the file again: the fields show it, and the fold and its word stay

@@ -53,7 +53,7 @@ test("start --host picks the account with room on that host: its accounts, its u
       createdAt: at(-2), updatedAt: at(-1), background: false, archivedAt: null, provider: "claude-c", lastError: "You've hit your session limit · resets 1pm (UTC)" }], workspaces: [], schedules: [], seq: 0, calls: [] }));
     let said = "";
     const term: TermOpen = async () => ({ run: async () => ({ code: 0, out: "mission-shim-ok" }), close: async () => {} });
-    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => true, term) });
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, term) });
     // the home says claude-b is full and knows nothing of claude-c: a start on B must not go by it
     const home: PaseoPort = { ...fakePort(homeState, NOW), usage: async () => [used("claude-b", 100, at(1))] };
     let bUsage: PortUsage[] = [used("claude", 99, at(2))];

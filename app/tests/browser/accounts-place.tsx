@@ -4,6 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 
 import type { Login, LoginBook, LoginsFrame } from "@/paseo/account-contract";
 import type { MissionUses } from "@/paseo/contract";
+import type { GithubLogin, GithubPlace } from "@/paseo/github-contract";
 
 type Follow = (send: (frame: LoginsFrame) => void, management: boolean) => Promise<void>;
 
@@ -42,7 +43,21 @@ export function fakeLogin(
   };
 }
 
-/** The book of the Accounts tests: Claude three times (one ready to take work, one signed out), Codex, GitHub. */
+/** A GitHub login on this server, asked "age" minutes ago; or with its own machines. */
+export const fakeGithub = (
+  name: string,
+  works: boolean | null = true,
+  age = 4,
+  ...places: GithubPlace[]
+): GithubLogin => {
+  const at = new Date(Date.now() - age * 60_000).toISOString();
+  return {
+    name,
+    places: places.length ? places : [{ server: "", serverName: "Loft", works, at }],
+  };
+};
+
+/** The book of the Accounts tests: Claude three times (one ready to take work, one signed out), Codex. */
 export function fakeBook(): LoginBook {
   const work = fakeLogin("claude", "work@example.com", 83, 2880);
   const old = fakeLogin("claude", "old@example.com", null, 0, true);
@@ -55,7 +70,6 @@ export function fakeBook(): LoginBook {
       { ...old, places: [{ ...old.places[0]!, provider: "claude-old" }] },
       fakeLogin("codex", "ann@example.com", 40, 1),
     ],
-    github: ["@orchard"],
     servers: [{ server: "home", name: "Loft", note: "" }],
     note: "",
   };
@@ -101,12 +115,16 @@ export async function openAccounts(
   given: {
     book?: LoginBook;
     managed?: LoginBook;
+    /** gh's logins; none: @orchard, which works */
+    github?: GithubLogin[];
     from?: string;
     leadProvider?: string;
     /** the reads of the logins, as each server answers; none: the book, whole */
     follow?: Follow;
     /** the daemon's answers a dialog's run needs, by method */
-    calls?: Record<string, (args: readonly unknown[]) => unknown>;
+    calls?: Record<string, (args: readonly unknown[], server?: string) => unknown>;
+    /** the leads on a linked server ("srv-far", named far), by slug: their status */
+    farLeads?: Record<string, string>;
   } = {},
 ) {
   document.documentElement.dataset.onePlace = "1";
@@ -130,6 +148,7 @@ export async function openAccounts(
 
   const { openMission, mission } = await import("./mission-screen");
   const { loginsNow, probeNow, assignmentsNow } = await import("./paseo-side");
+  const { githubActs, resetGithubActs } = await import("./github-side");
   const probed = { count: 0 };
   const before = probeNow.answer;
   probeNow.answer = () => {
@@ -138,6 +157,8 @@ export async function openAccounts(
   };
 
   loginsNow.book = given.book ?? fakeBook();
+  loginsNow.githubAsked.length = 0;
+  loginsNow.github = given.github ?? [fakeGithub("@orchard")];
   if (given.managed) loginsNow.managed = given.managed;
   if (given.follow) loginsNow.follow = given.follow;
 
@@ -150,13 +171,17 @@ export async function openAccounts(
   };
   assignmentsNow.answer = ({ project }) => ({ ...uses, project });
 
-  const { element, close, router, tab } = await openMission(given.from ?? "/accounts", {
-    fill: true,
-    leads: { Orders: "running" },
-    leadProvider: given.leadProvider,
-    ...(given.calls ? { calls: given.calls } : {}),
-    missions: slugs.map((slug) => mission(slug, [])),
-  });
+  const { element, close, router, tab, server, farOut } = await openMission(
+    given.from ?? "/accounts",
+    {
+      fill: true,
+      leads: { Orders: "running" },
+      leadProvider: given.leadProvider,
+      ...(given.calls ? { calls: given.calls } : {}),
+      farLeads: given.farLeads,
+      missions: slugs.map((slug) => mission(slug, [])),
+    },
+  );
 
   const main = () => {
     const one = element.querySelector("main");
@@ -176,7 +201,11 @@ export async function openAccounts(
     element,
     router,
     tab,
+    server,
+    /** the linked server's route is lost: its leads are not known until its hosts are read again */
+    farOut,
     loginsNow,
+    githubActs,
     probed,
     main,
     rows,
@@ -223,6 +252,9 @@ export async function openAccounts(
       delete loginsNow.managed;
       delete loginsNow.overviewFails;
       delete loginsNow.follow;
+      delete loginsNow.githubFollow;
+      loginsNow.github = [];
+      resetGithubActs();
       delete document.documentElement.dataset.onePlace;
       document.documentElement.classList.remove("dark");
     },

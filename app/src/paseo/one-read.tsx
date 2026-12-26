@@ -4,32 +4,58 @@ import { operation, type Operation, resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { Plus } from "lucide-react";
 import { useRef, type ReactNode } from "react";
+import { z } from "zod/mini";
 
 import { openAdd } from "./account-add";
-import type { Login, LoginRoom, LoginBook } from "./account-contract";
-import { actLogins, loginBook, loginsWait, readLogins } from "./account-logins";
+import {
+  type Login,
+  type LoginRoom,
+  type LoginPlace,
+  type LoginBook,
+  type RoomWindow,
+  UNPAID,
+} from "./account-contract";
+import { actionPlaces, actLogins, loginBook, loginsWait, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
 import { readEngines } from "./engines";
+import { githubNow, type GithubRow } from "./github";
+import { openRemove, openSign } from "./github-acts";
 import { Row, RowButton, RowEnd, RowText, type RowLink } from "./one-row";
 import { Service } from "./one-service";
 import { readProfiles } from "./profiles";
 
 export const vendors: Record<string, string> = { claude: "Claude", codex: "Codex" };
 
-// The day and time a window comes back, in the viewer's own time zone: "Dec 26, 00:00".
-const backAt = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
+// When a limit resets, in the viewer's own time zone: "Dec 26, 00:00", "Dec 26" and "00:00".
+const day = { month: "short", day: "numeric" } as const;
+const time = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
+const backAt = new Intl.DateTimeFormat("en-US", { ...day, ...time });
+const backDay = new Intl.DateTimeFormat("en-US", day);
+const backTime = new Intl.DateTimeFormat("en-US", time);
 
-/** An age in words, and what keeps it true while the page stays open. */
-const ages = resource({
+/** A time alone is clear for a day; after that its date is said. */
+const DAY_MS = 24 * 60 * 60_000;
+
+/** An age and a reset in words, and what keeps them true while the page stays open. */
+export const ages = resource({
   label: "accounts.ages",
   factory: () => ({
+    /** when an account's number comes back: "Resets 04:30", "Week resets Dec 29"; under 10% left "Back Dec 27, 00:49"; "" when that has passed or was never said */
+    resets: ({ left, resetsAt, of = "" }: LoginRoom, now: number) => {
+      const at = Date.parse(resetsAt);
+      if (left === null || !(at > now)) return "";
+      if (left < 10) return "Back " + backAt.format(at);
+
+      const when = (at - now < DAY_MS ? backTime : backDay).format(at);
+      return (/\bWeek\b/.test(of) ? "Week resets " : "Resets ") + when;
+    },
+    /** when one limit resets: "Resets 04:30", "Resets Dec 29, 00:49" */
+    limit: (at: number, now: number) =>
+      "Resets " + (at - now < DAY_MS ? backTime : backAt).format(at),
+    /** the colour of what is left */
+    color: (left: number | null) =>
+      left === 0 ? "text-signal-text" : left !== null && left < 25 ? "text-working" : "",
     ago: (read: number, now: number) => {
       const minutes = Math.floor((now - read) / 60_000);
       if (minutes < 0) return "";
@@ -72,24 +98,101 @@ export function Ago({ at }: { at: number }) {
   ) : null;
 }
 
+/** What is left, as a thin bar under its number. */
+function LeftBar({ left }: { left: number }) {
+  const { color } = useResource(ages);
+  return (
+    <span data-bar className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
+      <span
+        className={"block h-full rounded-full bg-current " + color(left)}
+        style={{ width: Math.max(0, Math.min(100, left)) + "%" }}
+      />
+    </span>
+  );
+}
+
+/** When a room resets and how old its reading is, as a line of its own: "Week resets Dec 29 · 13 min ago". */
+export function RoomLine({ room, className }: { room: LoginRoom; className: string }) {
+  const { ago, each, resets } = useResource(ages);
+  const read = Date.parse(room.at);
+  return (
+    <span
+      key={room.at + room.resetsAt}
+      data-room-line
+      className={className}
+      ref={(line) => {
+        if (!line) return;
+
+        return each(() => {
+          const now = Date.now();
+          line.textContent = [resets(room, now), ago(read, now)].filter(Boolean).join(" · ");
+        });
+      }}
+    />
+  );
+}
+
+/**
+ * One limit of an account on its page: its name, when it resets, and what was left of it. Once it has reset neither is
+ * known any more, until the next reading.
+ */
+export function LimitRow({ limit, faded }: { limit: RoomWindow; faded: boolean }) {
+  const { each, limit: words, color } = useResource(ages);
+  const { name, left, resetsAt } = limit;
+  const at = Date.parse(resetsAt);
+  const when = useRef<HTMLSpanElement>(null);
+  return (
+    <Row mark={<span aria-hidden="true" className="w-5 shrink-0" />}>
+      <RowText key={resetsAt + left} name={name} detailRef={when} />
+      <RowEnd width="min-w-16 whitespace-nowrap sm:w-24">
+        <span
+          key={resetsAt + left}
+          className={"block " + color(left)}
+          ref={(number) => {
+            const line = when.current;
+            if (!number || !line) return;
+
+            return each(() => {
+              const now = Date.now();
+              const over = at <= now;
+              line.textContent = at > now ? words(at, now) : "";
+              number.textContent = over ? "Not known" : Math.round(left) + "% left";
+
+              number.classList.toggle("text-muted-foreground!", over);
+              number.classList.toggle("opacity-60", over || faded);
+              number.nextElementSibling?.classList.toggle("hidden", over);
+              number.nextElementSibling?.classList.toggle("opacity-60", faded);
+            });
+          }}
+        />
+        <LeftBar left={left} />
+      </RowEnd>
+    </Row>
+  );
+}
+
 // Age in place like the sample, even when the tab was left open. A reset
 // without another observation never makes the balance look freshly measured.
 export function Reading({
   room,
   name,
   where,
+  split = false,
 }: {
   room: LoginRoom;
   name: ReactNode;
   /** the machine, before the age, when two rows have one name */
   where?: string;
+  /** its limits follow, each with its own number and reset: only the age is here */
+  split?: boolean;
 }) {
   const { left, at, resetsAt, failed, missed } = room;
   const read = Date.parse(at);
-  const { ago, each } = useResource(ages);
+  const { ago, each, resets, color } = useResource(ages);
   const timestamp = useRef<HTMLSpanElement>(null);
   const issue = () => {
     if (!failed) return null;
+    if (failed.why === UNPAID) return UNPAID;
     return /^(expired|rejected|request failed: status (401|403))$/.test(failed.why)
       ? "Sign in again"
       : "Try again later";
@@ -101,8 +204,17 @@ export function Reading({
     return missed.kind === "silent" ? missed.servers + " did not answer" : "Token on no machine";
   };
   const why = reason();
-  const color = () =>
-    left === 0 ? "text-signal-text" : left !== null && left < 25 ? "text-working" : "";
+  const end = () => {
+    if (split && !problem) return "hidden";
+    // two short lines on a phone, so the name keeps its room
+    if (problem === UNPAID) return "w-20 sm:w-auto sm:whitespace-nowrap";
+    return problem ? "whitespace-nowrap sm:w-24" : "w-16 sm:w-24";
+  };
+  // the line's own words: when it resets, but not beside a reading that is no longer read
+  const back = (now: number) => {
+    if (split || why) return "";
+    return problem && (left ?? 0) >= 10 ? "" : resets(room, now);
+  };
 
   return (
     <>
@@ -113,26 +225,23 @@ export function Reading({
         detailRef={timestamp}
       />
       {/* a number and bar: a fixed column, 64 px on a phone; words: their own width, on one line */}
-      <RowEnd width={problem ? "whitespace-nowrap sm:w-24" : "w-16 sm:w-24"}>
+      <RowEnd width={end()}>
         <span
           key={at + left}
-          className={"block " + color()}
+          className={"block " + color(left)}
           ref={(number) => {
             const node = timestamp.current;
             if (!node || left === null || !Number.isFinite(read)) return;
             if (!number) return;
 
-            // out or under 10%: when it comes back, in place of the reading's age
-            const back = (now: number) => {
-              const at = Date.parse(resetsAt);
-              return left < 10 && at > now ? "Back " + backAt.format(at) : "";
-            };
             const tick = () => {
               const now = Date.now();
               const minutes = Math.floor((now - read) / 60_000);
 
-              const when = why ? ago(read, now) : back(now) || ago(read, now);
-              node.textContent = [where, when, why].filter(Boolean).join(" · ");
+              const line = back(now);
+              // out or under 10%: when it comes back, in place of the reading's age
+              const age = line.startsWith("Back") ? "" : ago(read, now);
+              node.textContent = [where, line, age, why].filter(Boolean).join(" · ");
               number.textContent = minutes < 0 ? "Not known" : Math.round(left) + "% left";
               const old = Boolean(failed ?? missed) || minutes >= 60 || Date.parse(resetsAt) <= now;
 
@@ -146,26 +255,57 @@ export function Reading({
         >
           {problem ? "" : "Not known"}
         </span>
-        {left !== null && !problem && (
-          // the room left as a thin bar under its number
-          <span data-bar className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
-            <span
-              className={"block h-full rounded-full bg-current " + color()}
-              style={{ width: Math.max(0, Math.min(100, left)) + "%" }}
-            />
-          </span>
-        )}
+        {left !== null && !problem && <LeftBar left={left} />}
         {problem && <span className="block text-signal-text">{problem}</span>}
       </RowEnd>
     </>
   );
 }
 
-/** menu: the name its options are shown under, and its login in the list's book, when it has them */
+/** A GitHub login: whether it works, and since when that is known. It fades as an account's number does. */
+export function GithubReading({ login }: { login: GithubRow }) {
+  const { ago, each } = useResource(ages);
+  const { name, end, where, at, note, silent } = login;
+
+  const timestamp = useRef<HTMLSpanElement>(null);
+  const bad = end === "Sign in again";
+  const key = [end, where, at, note].join();
+  return (
+    <>
+      <RowText
+        key={key}
+        name={<span className="block truncate">{name}</span>}
+        detail=""
+        detailRef={timestamp}
+      />
+      <RowEnd width="whitespace-nowrap sm:w-24">
+        <span
+          key={key}
+          className={"block " + (bad ? "text-signal-text" : "")}
+          ref={(word) => {
+            const node = timestamp.current;
+            if (!node || !word) return;
+
+            return each(() => {
+              const now = Date.now();
+              const age = Number.isFinite(at) ? ago(at, now) : "";
+              node.textContent = [where, age, note].filter(Boolean).join(" · ");
+              word.classList.toggle("opacity-60", !bad && (silent || now - at >= 60 * 60_000));
+            });
+          }}
+        >
+          {end}
+        </span>
+      </RowEnd>
+    </>
+  );
+}
+
+/** menu: the name its options are shown under, and its login in the list's book; none there: a GitHub login */
 type Line = {
   key: string;
   link?: RowLink;
-  menu?: { name: string; listed: Login };
+  menu?: { name: string; listed?: Login };
   content: ReactNode;
 };
 
@@ -215,13 +355,23 @@ function MenuWait({ listed }: { listed: Login }) {
  * finds it. Until that read comes, the actions show as the list's own login has them, and take no tap (MenuWait).
  */
 function AccountActions({ row, listed }: { row: string; listed: Login }) {
-  const { opened, offers } = useResource(accountRows);
-  const book = useData(actLogins);
+  const { membersOf, offers } = useResource(accountRows);
+  const { pick } = useResource(actionPlaces);
+  const managed = useData(loginBook);
   const navigate = useNavigate();
   const move = useRun(openMove);
   const retire = useRun(openRetire);
 
-  const login = book.kind === "read" ? opened(book.logins, row) : undefined;
+  // Count all places, including any that did not answer this time.
+  const { members, combined } = membersOf(
+    managed.kind === "read" ? managed.logins : [],
+    row,
+    listed,
+  );
+  const login = useData(actLogins, (book) =>
+    book.kind === "read" ? book.logins.find((one) => one.key === members[0]?.key) : undefined,
+  );
+  const input = login && { key: login.key, selected: pick(login.places) };
   const now = login ? offers(login) : [];
   // the actions it opened with keep their place while it is open; one that only the later read offers comes last
   const first = useRef(login ? now : offers(listed)).current;
@@ -234,53 +384,49 @@ function AccountActions({ row, listed }: { row: string; listed: Login }) {
       >
         Open
       </ContextMenu.Item>
-      {[...first, ...later].map(({ word, mode }) => (
-        <ContextMenu.Item
-          key={word}
-          disabled={!now.some((one) => one.word === word)}
-          className={item + (mode === "remove" ? " text-destructive" : "")}
-          onClick={() => {
-            if (!login) return;
-            if (mode) retire.run({ input: { key: login.key, mode } });
-            else move.run({ input: { key: login.key } });
-          }}
-        >
-          {word}
-        </ContextMenu.Item>
-      ))}
-      {login ? null : <MenuWait listed={listed} />}
+      {!combined &&
+        [...first, ...later].map(({ word, mode }) => (
+          <ContextMenu.Item
+            key={word}
+            disabled={!now.some((one) => one.word === word)}
+            className={item + (mode === "remove" ? " text-destructive" : "")}
+            onClick={() => {
+              if (!input) return;
+              if (mode) retire.run({ input: { ...input, mode } });
+              else move.run({ input });
+            }}
+          >
+            {word}
+          </ContextMenu.Item>
+        ))}
+      {combined || login ? null : <MenuWait listed={listed} />}
     </>
   );
 }
 
 /**
- * An account row's options on a hold, a right click or Shift+F10 (the human, 12-24: "better to hold and also right
- * click to show options"), as a project's name in the missions menu has them (chats/menu-groups.tsx).
+ * A row's options on a hold, a right click or Shift+F10 (the human, 12-24: "better to hold and also right click to show
+ * options"), as a project's name in the missions menu has them (chats/menu-groups.tsx).
  */
-function AccountMenu({
-  row,
+export function RowMenu({
   name,
-  listed,
+  opened,
+  items,
   children,
 }: {
-  row: string;
   name: string;
-  /** its login in the list's book */
-  listed: Login;
+  /** what the options need is read as they show */
+  opened?: () => void;
+  items: ReactNode;
   children: ReactNode;
 }) {
-  const profiles = useRun(readProfiles);
-  const engines = useRun(readEngines);
   const box = useRef<HTMLDivElement>(null);
   return (
     <ContextMenu.Root
       onOpenChange={(shown) => {
         // the finger that held must not open the row as it lifts
         box.current?.toggleAttribute("data-held", shown);
-        if (!shown) return;
-        // what the account's page reads for the dialogs: the accounts, and the rolling a pause or a remove leaves
-        profiles.run({ input: { automatic: true } });
-        engines.run({ input: { automatic: true } });
+        if (shown) opened?.();
       }}
     >
       <ContextMenu.Trigger
@@ -317,11 +463,83 @@ function AccountMenu({
             aria-label={name}
             className="min-w-40 rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10 outline-none"
           >
-            <AccountActions row={row} listed={listed} />
+            {items}
           </ContextMenu.Popup>
         </ContextMenu.Positioner>
       </ContextMenu.Portal>
     </ContextMenu.Root>
+  );
+}
+
+/** One option of a row's menu. */
+export function MenuItem({
+  children,
+  onClick,
+  danger = false,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <ContextMenu.Item className={item + (danger ? " text-destructive" : "")} onClick={onClick}>
+      {children}
+    </ContextMenu.Item>
+  );
+}
+
+/** An account row with its options. */
+function AccountMenu({
+  row,
+  name,
+  listed,
+  children,
+}: {
+  row: string;
+  name: string;
+  /** its login in the list's book */
+  listed: Login;
+  children: ReactNode;
+}) {
+  const profiles = useRun(readProfiles);
+  const engines = useRun(readEngines);
+  return (
+    <RowMenu
+      name={name}
+      opened={() => {
+        // what the account's page reads for the dialogs: the accounts, and the rolling a pause or a remove leaves
+        profiles.run({ input: { automatic: true } });
+        engines.run({ input: { automatic: true } });
+      }}
+      items={<AccountActions row={row} listed={listed} />}
+    >
+      {children}
+    </RowMenu>
+  );
+}
+
+/** A GitHub login's row with its options: each asks first, or can be shut with nothing done. */
+function GithubMenu({ login, children }: { login: string; children: ReactNode }) {
+  const navigate = useNavigate();
+  const sign = useRun(openSign);
+  const remove = useRun(openRemove);
+  return (
+    <RowMenu
+      name={login}
+      items={
+        <>
+          <MenuItem onClick={() => void navigate({ to: "/accounts/$login", params: { login } })}>
+            Open
+          </MenuItem>
+          <MenuItem onClick={() => sign.run({ input: { login } })}>Sign in again</MenuItem>
+          <MenuItem danger onClick={() => remove.run({ input: { login } })}>
+            Remove
+          </MenuItem>
+        </>
+      }
+    >
+      {children}
+    </RowMenu>
   );
 }
 
@@ -339,6 +557,34 @@ export const rowOpens = operation({
     logins.find((one) => one.places.some((place) => place.server + "/" + place.provider === key)),
 });
 
+/** A management login belongs to a combined row only where the overview proves the same service and mail.
+ * A profile label or a machine name is never proof. Keep the management objects for action keys. */
+export const rowMembers = operation({
+  label: "accounts.one.members",
+  depends: { opens: rowOpens },
+  run: (
+    { opens },
+    { input }: Operation.Ctx<{ logins: readonly Login[]; key: string; row?: Login | undefined }>,
+  ) => {
+    const { logins, row, key } = input;
+    const first = opens.run({ input: { logins, key } });
+    const single = () => (first ? [first] : []);
+    if (row?.key !== key || row.kind !== "subscription") return single();
+
+    const anchor =
+      row.places.find((one) => one.server + "/" + one.provider === key) ?? row.places[0];
+    const email = anchor?.signInLabel?.trim().toLowerCase();
+    if (!z.email().safeParse(email).success) return single();
+
+    const same = (place: LoginPlace) => place.signInLabel?.trim().toLowerCase() === email;
+    const proven = new Set(row.places.filter(same).map((one) => one.server + "/" + one.provider));
+    const matches = (one: Login) => one.kind === row.kind && one.harness === row.harness;
+    const included = (place: LoginPlace) =>
+      proven.has(place.server + "/" + place.provider) && (!place.signInLabel || same(place));
+    return logins.filter((one) => matches(one) && one.places.some(included));
+  },
+});
+
 /**
  * The place of a login whose sign-in failed: refused on the login itself, else refused in a list row on a place the
  * login holds. One row can hold places of two logins of one e-mail: each login says only its own.
@@ -346,6 +592,9 @@ export const rowOpens = operation({
 export const refusedOf = operation({
   label: "accounts.one.refused",
   run: (_, { input: { login, rows } }: Operation.Ctx<{ login: Login; rows: readonly Login[] }>) => {
+    // a new sign-in pays no plan
+    if (login.room.failed?.why === UNPAID) return undefined;
+
     const refused = new Set(
       rows.flatMap((row) =>
         row.places
@@ -367,8 +616,8 @@ export const refusedOf = operation({
  */
 export const accountRows = resource({
   label: "accounts.one.rows",
-  depends: { opens: rowOpens, refused: refusedOf },
-  factory: ({ opens, refused }) => {
+  depends: { opens: rowOpens, members: rowMembers, refused: refusedOf },
+  factory: ({ opens, members, refused }) => {
     const rows = {
       essential: (one: Login) => {
         const signedIn = one.places.some((place) => place.signInLabel || place.signedIn === true);
@@ -381,6 +630,28 @@ export const accountRows = resource({
       },
       /** the login of the management book a list row opens */
       opened: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
+      /** Page and hold menu share a scope. A key that also belongs to another row is never a whole account here. */
+      membersOf: (logins: readonly Login[], key: string, row?: Login) => {
+        const owners = members.run({ input: { logins, key, row } });
+        const within = (keys: Set<string>, byPlace = false) => {
+          const visible = owners.flatMap((owner) => {
+            const places = owner.places.filter((one) => keys.has(one.server + "/" + one.provider));
+            return places.length ? [{ ...owner, places, name: byPlace ? "" : owner.name }] : [];
+          });
+          const combined =
+            owners.length > 1 || visible[0]?.places.length !== owners[0]?.places.length;
+          return { members: visible, combined };
+        };
+
+        // A place link from More has no overview row. Never expand it back to the owner's whole key.
+        if (!row && owners[0]?.kind === "subscription" && owners[0].key !== key) {
+          return within(new Set([key]), true);
+        }
+        if (row?.key === key && row.kind === "subscription") {
+          return within(new Set(row.places.map((one) => one.server + "/" + one.provider)));
+        }
+        return { members: owners, combined: false };
+      },
       /** the servers it is on that did not answer the last read, by name; "" when each did */
       silentOn: (book: LoginBook, login: Login) => {
         const silent = new Set(book.servers.filter((one) => one.note).map((one) => one.server));
@@ -430,32 +701,36 @@ export const accountRows = resource({
         return own || vendor + " on " + machines.join(", ");
       },
       /**
-       * Each account of the management book no list row opens (the overview's essential rows), though one row can hold
-       * two logins of one e-mail: a Claude or Codex login (off or not), or another that is essential. Any other one,
-       * switched off or not, is no account: Harnesses has it. While a server has not answered the list's read, and has
-       * no row in it from before, its accounts wait: the list may show them yet.
+       * More covers the places no essential row opens. A partly shown login gets a link per remaining place,
+       * since its management key can already open a different owner's row. Unread servers wait for their answer.
        */
       others: (managed: readonly Login[], list: Pick<LoginBook, "logins" | "reading">) => {
         const overview = list.logins;
         const opened = new Set(
           overview
             .filter(rows.essential)
-            .map((row) => opens.run({ input: { logins: managed, key: row.key } })),
+            .flatMap((row) => rows.membersOf(managed, row.key, row).members)
+            .flatMap((one) => one.places),
         );
 
         const there = new Set(overview.flatMap((row) => row.places.map((one) => one.server)));
         const unread = new Set(list.reading?.filter((server) => !there.has(server)));
+        const missing = (place: LoginPlace) => !opened.has(place) && !unread.has(place.server);
 
-        const wanted = new Set([
-          ...managed.filter(rows.essential),
-          ...managed.filter((one) => one.harness in vendors),
-        ]);
-        return managed.filter(
-          (one) =>
-            wanted.has(one) &&
-            !opened.has(one) &&
-            !one.places.some((place) => unread.has(place.server)),
-        );
+        const essential = new Set(managed.filter(rows.essential));
+        return managed.flatMap((one) => {
+          if (!(one.harness in vendors) && !essential.has(one)) return [];
+          const rest = one.places.filter(missing);
+          if (rest.length === one.places.length) return [one];
+          // A token or API key always opens as a whole. Wait for the remaining servers as before.
+          if (one.kind !== "subscription") return [];
+          return rest.map((place) => ({
+            ...one,
+            key: place.server + "/" + place.provider,
+            name: "",
+            places: [place],
+          }));
+        });
       },
       /** a login More lists whose sign-in failed, there or in a list row on a place it holds */
       refusedIn: (login: Login, overview: readonly Login[]) =>
@@ -472,25 +747,32 @@ export const accountRows = resource({
   },
 });
 
-/** A service with its rows; add: the harness its last row adds an account to, when Mission can. */
-type ServiceCard = { vendor: string; add?: "claude" | "codex" | undefined; accounts: Line[] };
+/** A service with its rows; add: what its last row adds an account to, when Mission can. */
+type ServiceCard = {
+  vendor: string;
+  add?: "claude" | "codex" | "github" | undefined;
+  accounts: Line[];
+};
 
-/** The last row of a service: opens the add dialog for it; the sign-in places are read first, as Add at the top does. */
-function AddRow({ harness }: { harness: "claude" | "codex" }) {
+/** The last row of a service: opens its add dialog; the sign-in places are read first, as Add at the top does. */
+function AddRow({ to, vendor }: { to: "claude" | "codex" | "github"; vendor: string }) {
   const open = useRun(openAdd);
   const profiles = useRun(readProfiles);
+  const sign = useRun(openSign);
   return (
     <RowButton
       mark={<Plus aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />}
       onClick={() => {
+        if (to === "github") return sign.run({ input: { login: "" } });
+
         profiles.run({ input: { automatic: true } });
-        open.run({ input: { open: true, harness } });
+        open.run({ input: { open: true, harness: to } });
       }}
     >
       <RowText
         name={
           <>
-            Add an account<span className="sr-only"> for {vendors[harness]}</span>
+            Add an account<span className="sr-only"> for {vendor}</span>
           </>
         }
       />
@@ -498,9 +780,27 @@ function AddRow({ harness }: { harness: "claude" | "codex" }) {
   );
 }
 
+/** A row's options, when it has them. */
+function Options({
+  row,
+  menu,
+  children,
+}: Pick<Line, "menu"> & { row: string; children: ReactNode }) {
+  if (!menu) return children;
+
+  return menu.listed ? (
+    <AccountMenu row={row} name={menu.name} listed={menu.listed}>
+      {children}
+    </AccountMenu>
+  ) : (
+    <GithubMenu login={menu.name}>{children}</GithubMenu>
+  );
+}
+
 export function ReadAccounts({ book }: { book: LoginBook }) {
   const { cards, inOrder, nameOf } = useResource(accountRows);
   const held = useRef<string[]>([]).current;
+  const github = useData(githubNow);
   // a token login that went from every server's answer stays in Claude's card: it has no page, so it is no target
   const kept = (book.kept ?? []).map((one): Line => ({
     key: one.key,
@@ -536,18 +836,15 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
         .concat(harness === "claude" ? kept : []),
     };
   });
-  if (book.github?.length) {
+  if (github?.length) {
     services.push({
       vendor: "GitHub",
-      // no page behind a GitHub account yet: its row is not a target
-      accounts: book.github.map((name): Line => ({
-        key: name,
-        content: (
-          <>
-            <RowText name={name} />
-            <RowEnd>Configured</RowEnd>
-          </>
-        ),
+      add: "github",
+      accounts: github.map((login): Line => ({
+        key: login.name,
+        link: { to: "/accounts/$login", params: { login: login.name } },
+        menu: { name: login.name },
+        content: <GithubReading login={login} />,
       })),
     });
   }
@@ -565,27 +862,18 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
                 <Service name={vendor} />
               </h2>
               <ul className="divide-y">
-                {accounts.map(({ key, link, menu, content }) => {
-                  const row = (
-                    <Row link={link} mark={indent} menu={Boolean(menu)}>
-                      {content}
-                    </Row>
-                  );
-                  return (
-                    <li key={key}>
-                      {menu ? (
-                        <AccountMenu row={key} {...menu}>
-                          {row}
-                        </AccountMenu>
-                      ) : (
-                        row
-                      )}
-                    </li>
-                  );
-                })}
+                {accounts.map(({ key, link, menu, content }) => (
+                  <li key={key}>
+                    <Options row={key} menu={menu}>
+                      <Row link={link} mark={indent} menu={Boolean(menu)}>
+                        {content}
+                      </Row>
+                    </Options>
+                  </li>
+                ))}
                 {add ? (
                   <li>
-                    <AddRow harness={add} />
+                    <AddRow to={add} vendor={vendor} />
                   </li>
                 ) : null}
               </ul>

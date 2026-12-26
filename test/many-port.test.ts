@@ -204,17 +204,19 @@ test("a run in a host's workspace goes to that host; a doer's cancel, set and an
   } finally { t.done(); }
 });
 
-test("missionPort: a host whose link did not open is named by the port, with other hosts in it and with none", async () => {
+test("missionPort: a host whose link did not open is named by the port, with other hosts in it and with none; a lead left behind that home still lists is in neither", async () => {
   const t = three();
   try {
     for (const hosts of [[], [{ name: "host b", port: t.B, strict: false, serverId: "srv_b" }]]) {
+      const unanswered = new Set<string>(), home = { ...t.H, silent: async (id: string) => [`the other daemon, asked of ${id}`] };
       const open = {
-        daemons: async () => ({ port: { ...t.H, silent: async (id: string) => [`the other daemon, asked of ${id}`] }, close: async () => {}, alive: () => true, double: false, daemons: { home: t.H, owner: () => "home" as const } }),
-        hosts: async () => ({ members: hosts, offline: ["c"], missed: ["srv_c"], close: async () => {} }),
+        daemons: async () => ({ port: home, close: async () => {}, alive: () => true, double: false, daemons: { home: t.H, owner: () => "home" as const } }),
+        hosts: async (_cfg: unknown, _env: unknown, o: { unanswered?: Set<string> }) => ({ active: (p: PaseoPort) => { o.unanswered?.add("asked"); return { ...p, agents: async (v: "ls" | "all") => (await p.agents(v)).filter((x) => p !== home || x.id === "none") }; }, members: hosts, offline: ["c"], missed: ["srv_c"], close: async () => {} }),
       };
-      const got = await missionPort({} as never, "", {}, { ledgerDir: t.dir, configFile: join(t.dir, "none.json"), argv: ["doer"], open: open as never });
+      const got = await missionPort({} as never, "", {}, { ledgerDir: t.dir, configFile: join(t.dir, "none.json"), argv: ["doer"], unanswered, open: open as never });
       if ("refused" in got) throw new Error(got.refused);
-      expect((await got.port.agents("all")).length).toBe(1 + hosts.length);
+      expect((await got.port.agents("all")).length).toBe(hosts.length);
+      expect([...unanswered]).toEqual(["asked"]);
       expect(await got.port.silent?.("one-1")).toEqual(["the other daemon, asked of one-1", "host c"]);
     }
   } finally { t.done(); }

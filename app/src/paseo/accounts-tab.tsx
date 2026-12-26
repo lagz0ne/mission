@@ -1,4 +1,5 @@
 import { Link, useParams } from "@tanstack/react-router";
+import { operation, resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { Activity, Ellipsis, ChevronRight, CircleAlert, RotateCw, Rocket } from "lucide-react";
 import type { ReactNode } from "react";
@@ -18,15 +19,17 @@ import {
   openRolling,
   probeLogin,
   rollingOpen,
+  rollingWords,
   useInRolling,
 } from "./account-book";
-import type {
-  AccountBook,
-  AccountEntry,
-  Login,
-  LoginBook,
-  LoginPlace,
-  LoginStatus,
+import {
+  type AccountBook,
+  type AccountEntry,
+  type Login,
+  type LoginBook,
+  type LoginPlace,
+  type LoginStatus,
+  UNPAID,
 } from "./account-contract";
 import { Availability, DefaultsForm, RemoteLogin } from "./account-controls";
 import { actLogins, loginBook, loginFixes, type LoginFix } from "./account-logins";
@@ -42,6 +45,7 @@ import { accountRows } from "./one-read";
 import { GuidedLogin } from "./pairing";
 import { profileList, readProfiles } from "./profiles";
 import { FarToken, SignIn, TokenFields } from "./sign-in";
+import { Updates } from "./updates-sheet";
 
 // Engines > Accounts (docs/research/horrible-account/ux.md 5.0 and 5.8): each login once, however many servers it is
 // on, with one status word, its room, when it resets and its servers. "Needs you" sits on top with each fix in its
@@ -67,6 +71,7 @@ const words: Record<LoginStatus, string> = {
   low: "Low",
   out: "Out",
   signedout: "Signed out",
+  unpaid: UNPAID,
   notchecked: "Not checked",
   off: "Off",
 };
@@ -76,6 +81,7 @@ const tones: Record<LoginStatus, string> = {
   low: "text-working",
   out: "text-muted-foreground",
   signedout: "text-signal-text",
+  unpaid: "text-signal-text",
   notchecked: "text-muted-foreground",
   off: "text-muted-foreground",
 };
@@ -98,10 +104,19 @@ export function AccountsSection() {
   const key = useParams({ strict: false }).login;
   return (
     <div ref={kit.shows} data-accounts-tab className="contents">
-      <PlacePanes title="Accounts" action={<AccountsAction />} list={<AccountsRead />}>
+      <PlacePanes
+        title="Accounts"
+        action={<AccountsAction />}
+        list={
+          <>
+            <Updates />
+            <AccountsRead />
+          </>
+        }
+      >
         {key ? <LoginPage login={key} /> : null}
       </PlacePanes>
-      <RollingSheet />
+      <RollingSheet updates />
       <AddAccountDialog />
       <MoveWorkDialog />
       <RetireDialog />
@@ -379,7 +394,7 @@ export function RollingLine({ logins }: { logins: readonly Login[] }) {
 }
 
 /** The rolling and what a new lead runs on: a side sheet on a desktop, the whole screen on a phone. */
-export function RollingSheet() {
+export function RollingSheet({ updates = false }: { updates?: boolean }) {
   const open = useData(rollingOpen);
   const sheet = useRun(openRolling);
   return (
@@ -394,6 +409,7 @@ export function RollingSheet() {
         </SheetHeader>
         <div className="flex flex-col gap-4">
           <DefaultsSection />
+          {updates ? <Updates more /> : null}
         </div>
       </SheetContent>
     </Sheet>
@@ -892,16 +908,66 @@ function PlaceRow({
   );
 }
 
-/** On a phone, the actions of the server row that is open, in a sheet from the bottom. */
-export function PlaceSheet({ login, names }: { login: Login; names: Record<string, string> }) {
+/** What names a server row in placeOpen. */
+const placeKey = operation({
+  label: "accounts.place.key",
+  run: (_, { input }: { input: LoginPlace }) => input.server + "/" + input.provider,
+});
+
+/**
+ * What the sheet of an open server row shows: its place; on a row of two servers, before an action is picked, the places
+ * of both. Only a server that answered has actions: `login` is without the others.
+ */
+const sheetPlaces = resource({
+  label: "accounts.place.sheet",
+  depends: { key: placeKey },
+  factory:
+    ({ key }) =>
+    (
+      login: Login,
+      rows: readonly (readonly LoginPlace[])[],
+      open: { key: string; sheet: boolean; action: PlaceAction } | null,
+    ) => {
+      const keyOf = (one: LoginPlace) => key.run({ input: one });
+      const place = login.places.find((one) => open?.sheet && keyOf(one) === open.key);
+      const row = rows.find(
+        (one) => one.length > 1 && one.some((each) => keyOf(each) === open?.key),
+      );
+      if (!place || !row) return { shown: place ? [place] : [], twin: false };
+
+      const keys = login.places.map(keyOf);
+      const both = row.filter((one) => keys.includes(keyOf(one)));
+      return { shown: open?.action === "menu" ? both : [place], twin: true };
+    },
+});
+
+/**
+ * On a phone, the actions of the server row that is open, in a sheet from the bottom. A row of two servers (one machine
+ * with two Paseos) has the actions of each, under its `side`; one action's form stands alone.
+ */
+export function PlaceSheet({
+  login,
+  names,
+  rows = [],
+  owners,
+  actionNames = names,
+  side,
+}: {
+  login: Login;
+  names: Record<string, string>;
+  /** the places of each row; none: each place is its own */
+  rows?: readonly (readonly LoginPlace[])[];
+  /** A joined row has separate owners, so it offers Pause and Remove per place. */
+  owners?: ReadonlyMap<string, Login> | undefined;
+  actionNames?: Record<string, string>;
+  side?: (place: LoginPlace) => ReactNode;
+}) {
   const open = useData(placeOpen);
   const menu = useRun(openPlace);
-  const place = open?.sheet
-    ? login.places.find((one) => one.server + "/" + one.provider === open.key)
-    : undefined;
+  const { shown, twin } = useResource(sheetPlaces)(login, rows, open);
   return (
     <Sheet
-      open={Boolean(place)}
+      open={shown.length > 0}
       onOpenChange={(next) =>
         next ? undefined : menu.run({ input: { key: null, sheet: true, action: "menu" } })
       }
@@ -914,15 +980,23 @@ export function PlaceSheet({ login, names }: { login: Login; names: Record<strin
         <SheetHeader className="px-0">
           <SheetTitle>{open ? names[open.key] : ""}</SheetTitle>
         </SheetHeader>
-        {place && open ? (
-          <PlaceActions
-            login={login}
-            place={place}
-            name={names[open.key] ?? place.serverName}
-            sheet
-            action={open.action}
-          />
-        ) : null}
+        {shown.map((one) => (
+          <div
+            key={one.server + "/" + one.provider}
+            data-paseo={one.server}
+            className="flex flex-col gap-3"
+          >
+            {twin ? side?.(one) : null}
+            <PlaceActions
+              login={owners?.get(one.server + "/" + one.provider) ?? login}
+              place={one}
+              name={actionNames[one.server + "/" + one.provider] ?? one.serverName}
+              sheet
+              retireHere={Boolean(owners)}
+              action={open?.action ?? "menu"}
+            />
+          </div>
+        ))}
       </SheetContent>
     </Sheet>
   );
@@ -930,12 +1004,14 @@ export function PlaceSheet({ login, names }: { login: Login; names: Record<strin
 
 /** A server row's actions: sign in again, a token or key, turn on or off; then the form of the one picked. */
 function PlaceActions({
+  retireHere,
   login,
   place,
   name,
   sheet,
   action,
 }: {
+  retireHere?: boolean;
   login: Login;
   place: LoginPlace;
   /** the row's name: the server's, and the profile's when the login is on that server twice */
@@ -954,11 +1030,16 @@ function PlaceActions({
     const one = list.profiles.find((profile) => profile.id === place.provider);
     return one?.custom && (one.base === "claude" || one.base === "codex") ? one.base : null;
   });
-  const book = useData(profileList, (list) =>
-    [list.book, ...list.hosts.map((host) => host.book)].find((one) => one?.server === place.server),
-  );
+  const { book, entry, enabled, power } = useData(profileList, (list) => {
+    const book = [list.book, ...list.hosts.map((host) => host.book)].find(
+      (one) => one?.server === place.server,
+    );
+    const entry = book?.entries.find((one) => one.id === place.provider);
+    const enabled = entry?.enabled ?? place.enabled;
+    const off = retireHere ? "" : "Turn off";
+    return { book, entry, enabled, power: entry ? (enabled ? off : "Turn on") : "" };
+  });
 
-  const entry = book?.entries.find((one) => one.id === place.provider);
   const target = { login, place, sheet, action };
   return (
     <div className="flex flex-col gap-3">
@@ -968,12 +1049,15 @@ function PlaceActions({
         signs={!local || Boolean(profile)}
         local={local}
         tokens={Boolean(base)}
-        power={entry ? (entry.enabled ? "Turn off" : "Turn on") : ""}
+        power={power}
       />
       <OtherLogin place={place} />
-      <TakeOffButton login={login} place={place} />
+      {retireHere ? null : <TakeOffButton login={login} place={place} name={name} />}
+      {retireHere && action === "menu" ? (
+        <RetireButtons login={login} at={{ place, name, enabled }} />
+      ) : null}
       <PlaceForm {...target} token={{ local, profile, base }} book={book} entry={entry} />
-      <OldLogin places={[place]} />
+      {retireHere ? null : <OldLogin places={[place]} />}
     </div>
   );
 }
@@ -1257,6 +1341,7 @@ export function Settings({ login }: { login: Login }) {
 
 /** In the rolling or not, by its profiles on this server (more than one: each is named). */
 export function UseFor({ login }: { login: Login }) {
+  const words = useResource(rollingWords);
   const home = useData(profileList, (list) => list.book?.server ?? "");
   const got = useData(enginesDefaults);
   const local = login.places.filter((one) => one.server === home).map((one) => one.provider);
@@ -1267,19 +1352,19 @@ export function UseFor({ login }: { login: Login }) {
 
   const ids = got.rotation?.rooms.map((one) => one.id) ?? [];
   const rolling = local.filter((one) => ids.includes(one));
-  const at = rolling.length ? Math.min(...rolling.map((one) => ids.indexOf(one))) + 1 : 0;
-  return <RollingSwitch local={local} rolling={rolling} at={at} />;
+  const place = words(got.rotation, local).replace(/^Place/, "In rolling, place");
+  return <RollingSwitch local={local} rolling={rolling} place={place} />;
 }
 
-/** Its place in the rolling (0: not in it); a button takes it out, or puts one of its profiles in (last). */
+/** Its place in the rolling, in words; a button takes it out, or puts one of its profiles in (last). */
 function RollingSwitch({
   local,
   rolling,
-  at,
+  place,
 }: {
   local: readonly string[];
   rolling: readonly string[];
-  at: number;
+  place: string;
 }) {
   const use = useRun(useInRolling);
   const profiles = useData(profileList, (list) => list.profiles);
@@ -1291,7 +1376,7 @@ function RollingSwitch({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span data-use-for className="text-sm text-muted-foreground">
-          {at ? "In rolling, place " + at : "Not in rolling"}
+          {place}
         </span>
         <span className="flex flex-wrap gap-2">
           {rolling.length ? (

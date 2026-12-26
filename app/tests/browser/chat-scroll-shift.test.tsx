@@ -102,7 +102,7 @@ const pageBefore = (before = 601) =>
       JSON.stringify({
         entries: Array.from({ length: before - from }, (_, at) => ({
           seqStart: from + at,
-          timestamp: `t${from + at}`,
+          timestamp: "2025-01-02T00:00:00Z",
           item: item(from + at - 1),
         })),
         endCursor: { epoch: "e1", seq: before - 1 },
@@ -210,6 +210,10 @@ async function scrollUpAndDown(width: number, height: number, scale: number) {
 
   await chatPage(scroller, 541);
 
+  const day = () =>
+    scroller.querySelector("[data-chat-day]")?.nextElementSibling?.getAttribute("data-at");
+  expect(day()).toBe("541");
+
   // each step: where the scroller is, the page's size and scale (a page that changed size moves every row)
   const steps: Step[] = [];
   const step = (what: string) =>
@@ -223,6 +227,8 @@ async function scrollUpAndDown(width: number, height: number, scale: number) {
     scroller.scrollBy(0, -1200);
     await new Promise((done) => setTimeout(done, 200));
   }
+  expect(Number(day())).toBeLessThan(541);
+  expect(scroller.querySelectorAll("[data-chat-day]")).toHaveLength(1);
   for (let at = 0; at < 40 && scroller.scrollTop < -1; at++) {
     step(`down ${at + 1}`);
     scroller.scrollBy(0, 1200);

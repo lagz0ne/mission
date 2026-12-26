@@ -19,7 +19,7 @@ import { projectList, readProjects } from "@/board/project-list";
 
 import { openAdd } from "./account-add";
 import { AddAccountDialog } from "./account-add-dialog";
-import type { Login } from "./account-contract";
+import { type Login, UNPAID } from "./account-contract";
 import { overviewBook, overviewReads, readLogins } from "./account-logins";
 import { MoveWorkDialog } from "./account-move-dialog";
 import { retireDraft } from "./account-retire";
@@ -28,12 +28,15 @@ import { bridge } from "./bridge";
 import { agents } from "./chat";
 import type { MissionUses } from "./contract";
 import type { FarHost, FarLead } from "./far";
+import { githubNow, readGithub } from "./github";
+import { GithubDialogs } from "./github-dialogs";
 import { hostRead, leadOf } from "./lead-of";
 import { accountRows, Reading, ReadAccounts } from "./one-read";
 import { Row, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
 import { readProfiles } from "./profiles";
 import { models } from "./tune";
+import { Updates } from "./updates-sheet";
 
 const icon = "size-5 shrink-0 text-muted-foreground";
 export const group = "divide-y overflow-hidden rounded-xl border bg-card";
@@ -186,6 +189,7 @@ const action =
 function ReadAgain() {
   const busy = useData(overviewReads);
   const logins = useRun(readLogins);
+  const github = useRun(readGithub);
   const projects = useRun(readProjects);
   return (
     <button
@@ -195,6 +199,7 @@ function ReadAgain() {
       disabled={busy}
       onClick={() => {
         logins.run({ input: { overview: true } });
+        github.run({ input: { fresh: true } });
         projects.run({ input: {} });
       }}
     >
@@ -237,6 +242,7 @@ function RowDialogs() {
     <>
       <MoveWorkDialog />
       <RetireDialog />
+      <GithubDialogs />
       <span
         hidden
         ref={(box) => {
@@ -251,9 +257,13 @@ function RowDialogs() {
 
 export function OneLive() {
   const book = useData(overviewBook);
+  // GitHub's rows as they were come at once too: later they would push the projects down
+  const waits = useData(githubNow, (logins) => logins === null);
   // the first look ever: this server has not answered yet, and there is no list from before
-  const first =
-    book.kind === "loading" || (book.kind === "read" && book.reading && !book.logins.length);
+  const first = useData(
+    overviewBook,
+    (one) => one.kind === "loading" || (one.kind === "read" && one.reading && !one.logins.length),
+  );
   const failed =
     book.kind === "read"
       ? book.servers.filter((one) => one.note).flatMap((one) => [one.server, one.name])
@@ -268,7 +278,8 @@ export function OneLive() {
       </div>
       <AddAccountDialog />
       <RowDialogs />
-      {first ? (
+      <Updates />
+      {first || waits ? (
         // the rest waits too: it would jump down when the first accounts come
         <p role="status">Loading accounts…</p>
       ) : (
@@ -343,7 +354,7 @@ function Role({ agent, label, last }: { agent: Assignment; label: string; last: 
             ...room,
             source: "usage",
             resetsAt: room.resetsAt ?? "",
-            failed: room.failed ? { why: "failed", at: room.at } : undefined,
+            failed: room.failed ? { why: room.unpaid ? UNPAID : "failed", at: room.at } : undefined,
           }}
         />
       )}

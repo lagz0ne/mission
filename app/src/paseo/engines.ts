@@ -5,6 +5,8 @@ import {
   type AccountEntry,
   enginesChange,
   type EnginesRead,
+  type EnginesSaved,
+  type EnginesWords,
   type ModelRow,
 } from "./account-contract";
 import { bridge } from "./bridge";
@@ -119,16 +121,45 @@ export const knownEngines = operation({
   },
 });
 
-/** Writes a change of the defaults and the rolling to the mission config, then reads them again. */
+/** The defaults as last read, as a change names what it was made from; undefined while they are not read. */
+const readWords = operation({
+  label: "engines.defaults.words",
+  depends: { defaults: enginesDefaults.controller },
+  run: ({ defaults }): EnginesWords | undefined => {
+    const got = defaults.get();
+    if (got.kind !== "read") return undefined;
+
+    const { lead, mode, thinking, rotation } = got;
+    return {
+      lead,
+      mode,
+      thinking,
+      rotation: rotation && {
+        accounts: rotation.rooms.map((one) => one.id),
+        switchAt: rotation.switchAt,
+        fallback: rotation.fallback,
+      },
+    };
+  },
+});
+
+/**
+ * Writes a change of the defaults and the rolling to the mission config, then reads them again. The change names the
+ * defaults it was made from: when the file says other words now, nothing is written, and they are read again too.
+ */
 export const saveEngines = operation({
   label: "engines.defaults.save",
   input: enginesChange,
-  depends: { save: bridge.api["engines.set"], readEngines },
-  run: async ({ save, readEngines }, { input }) => {
+  depends: { save: bridge.api["engines.set"], readEngines, readWords },
+  run: async ({ save, readEngines, readWords }, { input }): Promise<EnginesSaved> => {
+    const was = readWords.run();
     const answer = await save
-      .run({ input })
-      .catch(() => ({ kind: "refused", why: "Connection lost. Refresh to try again." }) as const);
-    if (answer.kind === "saved") await readEngines.run({ input: {} });
+      .run({ input: { ...input, ...(was ? { was } : {}) } })
+      .catch((): EnginesSaved => ({
+        kind: "refused",
+        why: "Connection lost. Refresh to try again.",
+      }));
+    if (answer.kind === "saved" || answer.changed) await readEngines.run({ input: {} });
     return answer;
   },
 });

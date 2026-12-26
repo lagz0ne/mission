@@ -17,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Login, LoginPlace } from "./account-contract";
-import { actLogins } from "./account-logins";
+import { actionPlaces, actLogins } from "./account-logins";
 import type { MoveView } from "./account-move";
 import {
   checkRetire,
@@ -32,6 +32,7 @@ import {
   runRetire,
   setRetire,
 } from "./account-retire";
+import { RoomLine } from "./one-read";
 
 // Accounts > Hand-over (docs/research/horrible-account/ux.md 5.5): one screen with what moves and what is archived, each
 // with its state, and one button that says what it does; then what was done. On a phone the dialog fills the screen.
@@ -60,56 +61,101 @@ const changeWords: Record<RetireChange["state"], string> = {
   unknown: "Not sure",
 };
 
-/** Retire: pause the account on every server, or remove it from every server. */
-export function RetireButtons({ login }: { login: Login }) {
+/** A management login acts as a whole unless the user chose one place on a joined row. */
+export function RetireButtons({
+  login,
+  at,
+}: {
+  login: Login;
+  at?: { place: LoginPlace; name: string; enabled: boolean };
+}) {
   const open = useRun(openRetire);
+  const { pick } = useResource(actionPlaces);
+  const on = at ? at.enabled : login.places.some((one) => one.enabled);
+  const own = at?.place.provider === login.harness;
+  const style = at
+    ? { pause: "flex-1 max-lg:h-10", remove: "flex-1 text-destructive max-lg:h-10" }
+    : {};
+  const target = at
+    ? {
+        server: at.place.server,
+        provider: at.place.provider,
+        serverName: at.name,
+        selected: pick([at.place]),
+      }
+    : { selected: pick(login.places) };
 
-  const on = login.places.some((one) => one.enabled);
-  return (
-    <section data-retire-section className="flex flex-col pt-5">
-      <h3 className="px-6 pb-1.5 text-xs text-muted-foreground max-sm:px-4">Retire</h3>
-      <span className="flex flex-wrap gap-2 px-6 max-sm:px-4">
-        {on ? (
-          <Button
-            size="sm"
-            variant="plain"
-            data-retire="pause"
-            onClick={() => open.run({ input: { key: login.key, mode: "pause" } })}
-          >
-            <Pause aria-hidden="true" />
-            Pause
-          </Button>
-        ) : null}
+  const buttons = (
+    <span className="flex flex-wrap gap-2 empty:hidden">
+      {on ? (
+        <Button
+          size="sm"
+          variant="plain"
+          data-retire="pause"
+          className={style.pause}
+          onClick={() => open.run({ input: { key: login.key, mode: "pause", ...target } })}
+        >
+          <Pause aria-hidden="true" />
+          Pause
+        </Button>
+      ) : null}
+      {own ? null : (
         <Button
           size="sm"
           variant="plain"
           data-retire="remove"
-          onClick={() => open.run({ input: { key: login.key, mode: "remove" } })}
+          className={style.remove}
+          onClick={() => open.run({ input: { key: login.key, mode: "remove", ...target } })}
         >
           <Trash2 aria-hidden="true" />
           Remove
         </Button>
-      </span>
+      )}
+    </span>
+  );
+  if (at) return buttons;
+
+  return (
+    <section data-retire-section className="flex flex-col pt-5 px-6 max-sm:px-4">
+      <h3 className="pb-1.5 text-xs text-muted-foreground">Retire</h3>
+      {buttons}
     </section>
   );
 }
 
 /** "Take off this server" on one server row: the account stays on its other servers. */
-export function TakeOffButton({ login, place }: { login: Login; place: LoginPlace }) {
+export function TakeOffButton({
+  login,
+  place,
+  name,
+}: {
+  login: Login;
+  place: LoginPlace;
+  name: string;
+}) {
   const open = useRun(openRetire);
-  // as retireTarget does: every profile of this login on that server comes off, and the harness's own cannot
-  const own = login.places.some(
-    (one) => one.server === place.server && one.provider === login.harness,
-  );
-  if (own) return null;
+  const { pick } = useResource(actionPlaces);
+  if (place.provider === login.harness) return null;
+  const selected = pick([place]);
 
   return (
     <Button
       size="sm"
       variant="plain"
       data-take-off={place.server}
-      className="max-lg:h-10 max-lg:flex-1"
-      onClick={() => open.run({ input: { key: login.key, mode: "takeoff", server: place.server } })}
+      className="max-lg:h-10"
+      onClick={() =>
+        open.run({
+          input: {
+            key: login.key,
+            mode: "takeoff",
+            selected,
+            server: place.server,
+            provider: place.provider,
+            serverName: name,
+          },
+        })
+      }
     >
       Take off this server
     </Button>
@@ -163,6 +209,7 @@ export function RetireDialog() {
         >
           <div className="px-6 pt-5 max-sm:px-4 max-sm:pt-4">
             <DialogTitle className="truncate pr-8 text-lg">{title}</DialogTitle>
+            {draft.serverName ? <p className="wrap-anywhere">{draft.serverName}</p> : null}
             <DialogDescription className="sr-only">
               What moves to another account, and what is archived
             </DialogDescription>
@@ -336,6 +383,10 @@ function Target() {
   const route = useRun(routeRetire);
   const fit = said.targets(draft);
   const nowhere = said.nowhere(draft);
+  const key = said.picked(draft);
+  const room = useData(actLogins, (book) =>
+    book.kind === "read" ? book.logins.find((one) => one.key === key)?.room : undefined,
+  );
   if (nowhere) {
     return (
       <p role="alert" data-nowhere className="text-xs text-destructive">
@@ -345,22 +396,25 @@ function Target() {
   }
 
   return fit.length ? (
-    <label className="flex items-center gap-3 text-sm">
-      To
-      <select
-        data-one
-        aria-label="Account for all moves"
-        className="h-11 min-w-0 flex-1 rounded-md border bg-background px-2"
-        value={said.picked(draft)}
-        onChange={(event) => route.run({ input: { one: event.currentTarget.value } })}
-      >
-        {fit.map((one) => (
-          <option key={one.key} value={one.key}>
-            {one.name + (one.room === null ? "" : " · " + Math.round(one.room) + "% left")}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div>
+      <label className="flex items-center gap-3 text-sm">
+        To
+        <select
+          data-one
+          aria-label="Account for all moves"
+          className="h-11 min-w-0 flex-1 rounded-md border bg-background px-2"
+          value={key}
+          onChange={(event) => route.run({ input: { one: event.currentTarget.value } })}
+        >
+          {fit.map((one) => (
+            <option key={one.key} value={one.key}>
+              {one.name + (one.room === null ? "" : " · " + Math.round(one.room) + "% left")}
+            </option>
+          ))}
+        </select>
+      </label>
+      {room?.resetsAt ? <RoomLine room={room} className={"mt-1 block pl-8 " + why} /> : null}
+    </div>
   ) : (
     <p data-each className={why}>
       Each to the account with most room on its server.
@@ -535,7 +589,18 @@ function RetireFooter() {
           variant="primary"
           data-pause-own
           className={wide}
-          onClick={() => open.run({ input: { key: draft.key, mode: "pause" } })}
+          onClick={() =>
+            open.run({
+              input: {
+                key: draft.key,
+                selected: draft.selected,
+                mode: "pause",
+                server: draft.server,
+                provider: draft.provider,
+                serverName: draft.serverName,
+              },
+            })
+          }
         >
           Pause
         </Button>

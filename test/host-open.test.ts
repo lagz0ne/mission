@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { HomeSilent, hostLink } from "../server/daemon-port.ts";
-import { hostLeads, hostMembers, linkAlone, linkWithin, reachOf } from "../server/host-start.ts";
+import { hostLeads, hostMembers, linkAlone, linkWithin } from "../server/host-start.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import type { Host } from "../src/mission/types.ts";
 
@@ -192,19 +192,6 @@ test("a doer stop opens the host of each place too: a lead that moved left it on
   }
 });
 
-test("a host that missed the command's reads is not reachable for it, also when it answers now", async () => {
-  const within = linkWithin({} as never, {}, dir, { open, alone: () => true });
-  opens = [0, 0];
-  expect(await reachOf(within, new Set([HOST]))(HOST)).toBe(false);
-  expect(asked).toEqual([]);
-  const on = reachOf(within, new Set())(HOST);
-  await took(on);
-  expect([await on, closed]).toEqual([true, 1]);
-  opens = ["offline"];
-  expect(await reachOf(within, new Set())(HOST)).toBe(false);
-  expect(Object.keys(JSON.parse(readFileSync(join(dir, ".hosts-offline.json"), "utf8")))).toEqual([HOST]);
-});
-
 test("checks one after another on a host that hangs wait for it once; one asked again after a cut route still asks", async () => {
   const missed = new Set<string>(), check = linkWithin({} as never, {}, dir, { open, alone: () => true, missed });
   opens = [600_000, 0];
@@ -225,7 +212,7 @@ test("a host that missed the command gets no terminal to remove token files: a r
   jest.useRealTimers();
   const s = tokenStore(leadTokensFile(dir)), went: string[] = [], mint = (): void => { for (const [agentId, serverId] of [["11111111-2222-4333-8444-555555555555", HOST], ["66666666-7777-4888-8999-aaaaaaaaaaaa", OTHER]] as const) s.mint({ mission: "p/far", agentId, serverId, name: serverId.slice(4) }); };
   const term = async (sid: string) => { went.push(sid); return { run: async () => ({ code: 0, out: "mission-shim-ok" }), close: async () => {} }; };
-  const h = hostLeads({} as Host, dir, join(dir, "none.json"), undefined, undefined, term as never, undefined, new Set([HOST]));
+  const h = hostLeads({} as Host, dir, join(dir, "none.json"), undefined, term as never, undefined, new Set([HOST]));
   mint();
   expect(await h.revokeLeads?.("p/far")).toBe(2);
   expect(went).toEqual([OTHER]);

@@ -67,7 +67,6 @@ test("the live account page reads the ledger and assignments, with no actions or
       login("claude", "work@example.com", 83, 2880),
       login("codex", "ann@example.com", null, 0),
     ],
-    github: ["@orchard"],
     servers: [{ server: "home", name: "Loft", note: "" }],
     note: "",
   };

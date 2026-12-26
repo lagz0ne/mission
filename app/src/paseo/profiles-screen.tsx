@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { onePlace } from "@/shell/one-place";
 
 import { AccountsSection } from "./accounts-tab";
+import { GithubAccount } from "./github-account";
 import { HarnessesSection } from "./harnesses";
 import { OneAccount } from "./one-account";
 import { OneLive as Live, OneMission as Mission } from "./one-live";
@@ -27,7 +28,14 @@ export function OneMission(props: ComponentProps<typeof Mission>) {
 export function AccountsScreen() {
   const login = useParams({ strict: false }).login;
   if (!onePlace) return <AccountsSection />;
-  return login ? <OneAccount key={login} login={login} /> : <OneMore />;
+  if (!login) return <OneMore />;
+
+  // a GitHub login is named by its sign; an AI account's key never starts so
+  return login.startsWith("@") ? (
+    <GithubAccount key={login} login={login} />
+  ) : (
+    <OneAccount key={login} login={login} />
+  );
 }
 
 export function HarnessesScreen() {

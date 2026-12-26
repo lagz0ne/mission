@@ -543,12 +543,14 @@ const accountIndex = createRoute({
   path: "/",
   loader: async ({ context }) => {
     if (!onePlace) return;
-    const [{ readLogins }, { readProjects }] = await Promise.all([
+    const [{ readLogins }, { readGithub }, { readProjects }] = await Promise.all([
       import("@/paseo/account-logins"),
+      import("@/paseo/github"),
       import("@/board/project-list"),
     ]);
     // not awaited: the page shows the list it has, and each server's rows as they come
     void context.scope.run(readProjects, { input: {} }).catch(() => undefined);
+    void context.scope.run(readGithub, { input: {} }).catch(() => undefined);
     void context.scope
       .run(readLogins, { input: { overview: true, automatic: true } })
       .catch(() => undefined);
@@ -562,8 +564,17 @@ const accountIndex = createRoute({
 const accountsLogin = createRoute({
   getParentRoute: () => accounts,
   path: "$login",
-  loader: ({ context }) => {
-    if (onePlace) context.loadSetup();
+  loader: async ({ context, params }) => {
+    if (!onePlace) return;
+    if (!params.login.startsWith("@")) return context.loadSetup();
+
+    // a GitHub login: nothing of the AI accounts; not awaited, as the list
+    const [{ readGithub }, { readUses }] = await Promise.all([
+      import("@/paseo/github"),
+      import("@/paseo/github-acts"),
+    ]);
+    void context.scope.run(readGithub, { input: {} }).catch(() => undefined);
+    void context.scope.run(readUses, {}).catch(() => undefined);
   },
   component: onePlace ? AccountsScreen : () => null,
 });

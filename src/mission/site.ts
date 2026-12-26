@@ -2,6 +2,7 @@
 // doer-cmds.ts asks git, folders and Paseo only through it, so a doer on a linked host gets the checks of one at home.
 import { type Operation, operation } from "@tinkered/core";
 
+import { spaceAt, type SpaceAt } from "./agents.ts";
 import { host, paseo } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { worktreeGit } from "./lead-cmds.ts";
@@ -11,7 +12,7 @@ export interface Site {
   /** the Paseo that has the workspaces and the doers there */
   P: PaseoPort;
   /** every workspace P lists, and whether it is on this site's machine: a path alone is on two. "unknown": its daemon does not say */
-  spaces(): Promise<{ w: PortWorkspace; at: "here" | "away" | "unknown" }[]>;
+  spaces(): Promise<{ w: PortWorkspace; at: SpaceAt }[]>;
   /** git -C dir <args>: stdout; null when git fails. A host that does not answer throws: that is no answer of git's */
   git(dir: string, args: string[]): Promise<string | null>;
   /** each folder with its links resolved; null for one that is not there */
@@ -22,14 +23,11 @@ export interface Site {
 /** This machine, as every mission had it before. */
 export const siteHere = operation({
   label: "site.here",
-  depends: { host: host.required, paseo: paseo.required, git: worktreeGit },
+  depends: { host: host.required, paseo: paseo.required, git: worktreeGit, spaceAt },
   run: async (d, { input }: Operation.Ctx<{ P?: PaseoPort }>): Promise<Site> => {
     const h = d.host.get(), P = input.P ?? await d.paseo.get().open();
-    // P lists the linked hosts' too. workspaceHost: "home", "" (another daemon of this machine), or a host's serverId
-    const spaces: Site["spaces"] = async () => {
-      const W = await P.workspaces("all"), on = await Promise.all(W.map((w) => (P.workspaceHost ? P.workspaceHost(w.id).catch(() => null) : "home")));
-      return W.map((w, i) => ({ w, at: on[i] === null ? "unknown" : on[i] === "home" || on[i] === "" ? "here" : "away" }));
-    };
+    // P lists the linked hosts' too
+    const spaces: Site["spaces"] = async () => Promise.all((await P.workspaces("all")).map(async (w) => ({ w, at: await d.spaceAt.run({ input: { P, id: w.id } }) })));
     return { P, spaces, git: (dir, args) => d.git.run(dir, args), dirs: async (paths) => paths.map((p) => h.realpath(p)), close: async () => {} };
   },
 });

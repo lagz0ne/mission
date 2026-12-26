@@ -104,6 +104,9 @@ const farWrite = operation({
       if (next.kind === "refused") return next;
 
       const { env, was } = next;
+      const remember = async (set: boolean) => {
+        if (print !== was) await placedKeep.run({ input: [{ ...place, set }] });
+      };
       const threw = await link
         .call("patchDaemonConfig", [{ providers: { [id]: { env } } }], server)
         .then(
@@ -113,7 +116,7 @@ const farWrite = operation({
 
       switch (await farBack.run({ input: { server, id, print, was } })) {
         case "kept":
-          await placedKeep.run({ input: [{ ...place, set: true }] });
+          await remember(true);
           return { kind: "saved" };
         case "was":
           return stays(threw);
@@ -121,7 +124,7 @@ const farWrite = operation({
           return { kind: "refused", why: "This server uses another login now." };
         case "unread":
           // it may be there: no other server takes it, and the login set there before is no longer waited for
-          await placedKeep.run({ input: [place] });
+          await remember(false);
           return {
             kind: "refused",
             why: `Not sure the token arrived on ${name}. Open the account again to check.`,

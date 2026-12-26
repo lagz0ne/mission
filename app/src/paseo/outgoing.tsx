@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Rewind } from "./agent-menu";
 import { chatListed } from "./chat-listed";
 import { chatPlace } from "./chat-place";
+import { ChatTime } from "./chat-time";
 import { humanMessagePrefix } from "./contract";
 import { pictures } from "./feed";
 import { homes } from "./homes";
@@ -73,12 +74,14 @@ export function Said({
   text,
   message,
   files,
+  time,
   state,
 }: {
   agent: string;
   text: string;
   message?: string;
   files?: readonly Sent[];
+  time?: string;
   state?: { one: Outgoing; blocked: boolean };
 }) {
   const [, history = "", said = text] = forked.exec(text) ?? [];
@@ -96,7 +99,7 @@ export function Said({
       </div>
       <SentFiles files={files} />
       {state ? <Where one={state.one} blocked={state.blocked} /> : null}
-      <SaidActions agent={agent} said={said} message={message} going={!!state} />
+      <SaidActions agent={agent} said={said} message={message} going={!!state} time={time} />
     </div>
   );
 }
@@ -111,29 +114,37 @@ function SaidActions({
   said,
   message,
   going,
+  time,
 }: {
   agent: string;
   said: string;
   message?: string;
   going: boolean;
+  time?: string;
 }) {
   return (
-    <div className="-mt-1 -mb-2.5 ml-auto [[data-chat-column]>:last-child_&]:-mb-1 flex h-6 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:h-11 max-sm:opacity-100 pointer-coarse:h-11 pointer-coarse:opacity-100">
-      {said ? (
-        // Feedback grows to the left, without changing the width of the message.
-        <div className="relative size-6 max-sm:size-11 pointer-coarse:size-11">
-          <CopyButton
-            label="Copy message"
-            text={() => said}
-            className="absolute right-0 h-full min-w-full cursor-pointer justify-center px-1 whitespace-nowrap focus-visible:-outline-offset-2 data-failed:[&_svg]:hidden"
-          />
-        </div>
-      ) : null}
-      {message ? <Rewind agent={agent} message={message} /> : null}
-      {/* on its way: no rewind yet, but its room, so copy stays in its place when it comes */}
-      {going && !message ? (
-        <span aria-hidden className="size-6 max-sm:size-11 pointer-coarse:size-11" />
-      ) : null}
+    <div className="-mt-1 -mb-2.5 ml-auto [[data-chat-column]>:last-child_&]:-mb-1 flex h-6 items-center max-sm:h-11 pointer-coarse:h-11">
+      <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
+        {said ? (
+          // Feedback grows to the left, without changing the width of the message.
+          <div className="relative size-6 max-sm:size-11 pointer-coarse:size-11">
+            <CopyButton
+              label="Copy message"
+              text={() => said}
+              className="absolute right-0 h-full min-w-full cursor-pointer justify-center px-1 whitespace-nowrap focus-visible:-outline-offset-2 data-failed:[&_svg]:hidden"
+            />
+          </div>
+        ) : null}
+        {message ? <Rewind agent={agent} message={message} /> : null}
+        {/* on its way: no rewind yet, but its room, so copy stays in its place when it comes */}
+        {going && !message ? (
+          <span aria-hidden className="size-6 max-sm:size-11 pointer-coarse:size-11" />
+        ) : null}
+      </div>
+      {/* Reserve the time's place while sending so Copy and Rewind stay put. */}
+      <span className="flex w-18 justify-end">
+        {!going && time ? <ChatTime time={time} /> : null}
+      </span>
     </div>
   );
 }
@@ -391,7 +402,7 @@ type Item = {
  * The human's line in the chat. While its send is still on its way, or failed, it keeps where it stands (by the id the
  * tab gave it), so the line takes the place of the message on its way with the same mark.
  */
-export function Mine({ agent, item }: { agent: string; item: Item }) {
+export function Mine({ agent, item, time }: { agent: string; item: Item; time: string }) {
   const id = [item.clientMessageId, item.messageId].find((one) =>
     one?.startsWith(humanMessagePrefix),
   );
@@ -400,6 +411,7 @@ export function Mine({ agent, item }: { agent: string; item: Item }) {
     <Said
       agent={agent}
       text={item.text}
+      time={time}
       message={item.messageId}
       files={item.images}
       state={one ? { one, blocked: false } : undefined}

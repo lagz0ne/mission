@@ -32,10 +32,13 @@ import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
 import { paseoApi, type ProfileTokenSaved } from "@/paseo/contract";
+import type { GithubFrame, GithubLogin } from "@/paseo/github-contract";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
 import { termOwners, terms, termsApi } from "@/terms/contract";
+
+import { githubSide } from "./github-side";
 
 // Paseo's side of a test: Mission's server with its bridge on a fake daemon link, and what a tab
 // installs to reach it. Only the daemon is fake; the mirror, the calls and the wire are the app's.
@@ -208,9 +211,13 @@ const handedTerm = operation({
 
 /** Set it and the test server's Engines read fails, as a server whose config file does not read. */
 export const enginesDown = { now: false };
+export const firstRolling = { id: "claude" };
 
 /** Each Engines change a test server was asked to write, in order. */
 export const enginesChanges: EnginesChange[] = [];
+
+/** A change another program writes just before the next one a tab asks for: that one is refused, as made from an old read. */
+export const enginesOther: { next: EnginesChange | null } = { next: null };
 
 /** Engines > Defaults, changed: kept in memory; a lead on "nobody" is refused, as the daemon offers no such account. */
 const enginesWrote = operation({
@@ -219,6 +226,12 @@ const enginesWrote = operation({
   run: (_, { input }): EnginesSaved => {
     if (input.lead.provider === "nobody") {
       return { kind: "refused", why: "nobody is no account that is on here" };
+    }
+
+    if (enginesOther.next) {
+      enginesChanges.push(enginesOther.next);
+      enginesOther.next = null;
+      return { kind: "refused", why: "The defaults changed in the meantime.", changed: true };
     }
 
     enginesChanges.push(input);
@@ -246,7 +259,7 @@ export const enginesSaid = operation({
             fallback: enginesChanges.at(-1)?.rotation?.fallback ?? [],
             rooms: [
               {
-                id: "claude",
+                id: firstRolling.id,
                 out: true,
                 room: 0,
                 back: "2026-12-21T07:00:00Z",
@@ -271,6 +284,12 @@ export const loginsNow: {
   overviewFails?: boolean;
   /** a read that comes in frames, as each linked server answers */
   follow?: (send: (frame: LoginsFrame) => void, management: boolean) => Promise<void>;
+  /** gh's logins, as the server tells them */
+  github: GithubLogin[];
+  /** they come in frames, as each machine answers */
+  githubFollow?: (send: (frame: GithubFrame) => void) => Promise<void>;
+  /** what each read of them asked for */
+  githubAsked: { fresh?: boolean | undefined }[];
   /** each read asked of the test server */
   reads: number;
   /** what each read that comes in frames asked for */
@@ -279,6 +298,8 @@ export const loginsNow: {
   wait: () => Promise<void>;
 } = {
   book: { kind: "read", home: "home", logins: [], servers: [], note: "" },
+  github: [],
+  githubAsked: [],
   reads: 0,
   asked: [],
   wait: async () => undefined,
@@ -313,6 +334,18 @@ const loginsCome = operation({
   },
 });
 
+/** gh's logins as they come: a test's own frames, else all in one. */
+const githubCome = operation({
+  label: "test.side.github",
+  input: paseoApi["accounts.github"].input,
+  depends: { channel },
+  run: async ({ channel }, { input }) => {
+    loginsNow.githubAsked.push(input);
+    if (loginsNow.githubFollow) return loginsNow.githubFollow((frame) => channel.send(frame));
+    channel.send({ logins: loginsNow.github });
+  },
+});
+
 /**
  * A probe by hand, as a test server answers it: refused, unless a test sets its own answer (account-probe.server.ts
  * sends a real request).
@@ -320,6 +353,17 @@ const loginsCome = operation({
 export const probeNow: { answer: (ask: { server: string; provider: string }) => ProbeAnswer } = {
   answer: () => ({ kind: "refused", why: "not a token" }),
 };
+
+export const updateNow = { calls: 0 };
+
+const updateSaid = operation({
+  label: "test.side.updates",
+  input: paseoApi["updates.check"].input,
+  run: () => {
+    updateNow.calls++;
+    return true;
+  },
+});
 
 const probeSaid = operation({
   label: "test.side.probe",
@@ -484,6 +528,8 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "engines.set": enginesWrote,
           "accounts.book": loginsSaid,
           "accounts.follow": loginsCome,
+          "accounts.github": githubCome,
+          ...githubSide,
           "accounts.probe": probeSaid,
           "accounts.add": addSaid,
           "accounts.work": accountWork,
@@ -493,6 +539,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "accounts.retire": accountRetire,
           "accounts.old": oldSaid,
           "accounts.reload": reloadSaid,
+          "updates.check": updateSaid,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.signin": profileSignIn,
