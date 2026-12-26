@@ -205,8 +205,11 @@ function guardKit() {
       const commands = (closed: boolean, data: boolean): void => {
         let words: string[] = [], word: string | null = null, target = false;
         const docs: { end: string; tabs: boolean; plain: boolean }[] = [], cases: ("pattern" | "body")[] = [];
+        // Bash's time can prefix a compound command. Keep ordinary time options for paseoOf.
+        const timed = () => words[0] === "time" && (words.length === 1 || words.length === 2 && words[1] === "-p");
         const endWord = (): void => {
           if (word === null) return;
+          if (!target && timed() && open.test(word)) words = [];
           if (target) target = false; else words.push(word);
           word = null;
           // a word that opens a command stands before one
@@ -260,6 +263,7 @@ function guardKit() {
           }
           else if (c === "(") {
             if (word !== null && open.test(word)) endWord();
+            if (word === null && timed()) words = [];
             const fn = /\(\s*\)/y; fn.lastIndex = i;
             if (cases.at(-1) === "pattern" && word === null && words.length === 0) i++;
             else if (fn.test(s)) { i = fn.lastIndex; word = null; words = []; }

@@ -246,6 +246,12 @@ describe("an agent of a mission starts no agent past Mission (mission/mediator-2
   const env = (agent: string): Record<string, string> => ({ PATH: process.env.PATH ?? "", HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: "off", PASEO_AGENT_ID: agent });
   const tool = (labels?: unknown) => JSON.stringify({ hook_event_name: "PreToolUse", tool_name: DOOR_TOOL, tool_input: { provider: "claude/x", initialPrompt: "do it", ...(labels === undefined ? {} : { labels }) } });
   const shell = (command: string, more: object = {}) => JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command }, ...more });
+  test("crew: time can introduce a shell group or a conditional command", () => {
+    for (const body of ["(paseo run x)", "{ paseo run x; }", "if paseo run x; then :; fi", "while paseo run x; do break; done"]) {
+      for (const prefix of ["time ", "time -p "]) expect({ body, prefix, blocked: startsAgent(prefix + body) }).toEqual({ body, prefix, blocked: true });
+      expect(startsAgent("echo 'time " + body + "'")).toBe(false);
+    }
+  });
   test("paseo run and paseo agent run are a start, with options and words before them", () => {
     for (const c of ["paseo run 'fix it'", "paseo run", "paseo agent run x", "paseo --host h:1 run x", "paseo -qo json agent --home /x run x", "/opt/bin/paseo run x", "cd /w && paseo run x", "ls; paseo run x", "FOO=1 paseo run x", "sudo -u me paseo run x",
       "env -i A=1 paseo run x", "nohup paseo run x &", "timeout 60 paseo run x", "timeout -k 5 1m paseo run x", "id=$(paseo run -q x)", 'echo "made $(paseo run -q x)"', "for i in 1 2; do paseo run $i; done", "if paseo run x; then ls; fi", "{ paseo run x; }", "! paseo run x",

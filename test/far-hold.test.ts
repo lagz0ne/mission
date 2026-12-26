@@ -264,6 +264,11 @@ describe("mission-hook guard on the far host", () => {
   const make = tool("mcp__paseo__create_agent", { prompt: "x" }), chat = tool("mcp__paseo__get_agent_activity", { agentId: "a" }), keys = tool("mcp__paseo__send_terminal_keys", { terminalId: "t" });
   const same = [make, chat, keys, bash("paseo run x"), bash("paseo terminal send-keys t ls"), bash("paseo run --label role=lead x"), bash("git commit -m 'use paseo run'"), bash("ls"), tool("mcp__paseo__create_agent", { labels: { for: "human" } }), "not json"];
   const said = async (input: string, env: Record<string, string> = {}): Promise<string> => { const r = await hook("guard", input, env); expect(r).toMatchObject({ code: 0, err: "" }); return r.out; };
+  test("crew: timed groups are checked on the linked host for every crew role", async () => {
+    for (const id of ["", agent({ role: "doer", project: "proj", mission: "remote" }, "running"), agent({ role: "reviewer", project: "proj", mission: "remote" }, "running")]) {
+      expect(await said(bash("time (paseo run x)"), id ? { PASEO_AGENT_ID: id } : {})).toContain("mission_doer");
+    }
+  });
   test("a lead there gets the words of home's guard for each event, and home is asked nothing", async () => {
     asked.length = 0;
     const lead = spawnSync(process.execPath, ["-e", leadGuardScript()], { input: "", encoding: "utf8" });
