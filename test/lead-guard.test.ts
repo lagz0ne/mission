@@ -82,6 +82,17 @@ test("a lead from before the guard gets it on its next open", () => {
   } finally { f.cleanup(); }
 });
 
+test("crew: the previous full matcher without onFailure upgrades on reopen", () => {
+  const f = fixture();
+  try {
+    const file = join(f.open([process.execPath]).env!.CLAUDE_CONFIG_DIR!, "settings.json"), before = JSON.parse(readFileSync(file, "utf8"));
+    delete before.hooks.PreToolUse[0].hooks[0].onFailure;
+    writeFileSync(file, JSON.stringify(before));
+    f.open([process.execPath]);
+    expect(JSON.parse(readFileSync(file, "utf8")).hooks.PreToolUse[0].hooks[0].onFailure).toBe("continue");
+  } finally { f.cleanup(); }
+});
+
 test("only Mission's own guard hook may stand in the private Claude settings", () => {
   const f = fixture();
   try {

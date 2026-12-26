@@ -213,8 +213,10 @@ function guardHooks(value: unknown, home: string): boolean {
   const command = (value as any)?.PreToolUse?.[0]?.hooks?.[0]?.command, tail = " " + quoteArg(join(home, ".claude", GUARD_SCRIPT));
   if (typeof command !== "string" || !command.endsWith(tail)) return false;
   const runtime = command.slice(0, -tail.length), have = JSON.stringify(value);
+  // The preceding release already had the full matcher but no onFailure.
+  const previous = JSON.stringify(leadHookSettings(runtime, home), (key, v) => key === "onFailure" ? undefined : v);
   return new RegExp("^" + QUOTED + "(?: '--no-env-file')?$").test(runtime) &&
-    [GUARD_MATCHER, OLD_MATCHER].some((m) => have === JSON.stringify(guardHookSettings(command, m)) || have === JSON.stringify(leadHookSettings(runtime, home, m)));
+    (have === previous || [GUARD_MATCHER, OLD_MATCHER].some((m) => have === JSON.stringify(guardHookSettings(command, m)) || have === JSON.stringify(leadHookSettings(runtime, home, m))));
 }
 // Write through a temp file of a unique name, removed when the write or the rename fails.
 function replaceFile(dir: string, name: string, text: string) {
