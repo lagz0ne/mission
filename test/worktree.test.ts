@@ -274,6 +274,16 @@ describe("worktrees: the cases the cross-review found (Fable 12-11)", () => {
       }
     });
 
+    test(`${name}: start sees the workspace of another mission also when it is not the first on that folder, and takes its own beside an untagged one`, async () => {
+      for (const ledger of [true, false]) for (const two of [true, false]) {
+        const env = world(), x = await again(env); x.put(x.other, "far"); x.push();
+        const st = JSON.parse(readFileSync(STATE, "utf8")), own = st.workspaces.find((w: any) => w.dir === WT), next = { ...own, id: "wks_second0000000", metadata: two ? { mission: { key: "gamma/two", project: "gamma", slug: "two" } } : {} };
+        st.workspaces = two ? [...st.workspaces, next] : [next, ...st.workspaces]; writeFileSync(STATE, JSON.stringify(st)); if (!ledger) rmSync(LEDGER);
+        if (two) { await x.stops(`the worktree ${WT} on m-wtm has the workspace of gamma/two. Retire that`); continue; }
+        expect((await run(env, ["start", K])).code).toBe(0); const at = JSON.parse(readFileSync(STATE, "utf8")); expect(at.agents.find((a: any) => a.labels?.mission === "wtm" && !a.archivedAt)?.workspaceId).toBe(own.id); expect(at.workspaces.find((w: any) => w.id === next.id).metadata).toEqual({});
+      }
+    });
+
     test(`${name}: start knows the worktree of the other Paseo of this machine also when that one has stopped`, async () => {
       const env = world(), beside = join(ROOT, "beside"), far = join(beside, "worktrees", "a1", "m-wtm"); git(G, "worktree", "add", "-q", "-b", "m-wtm", far, "origin/main"); const was = git(far, "rev-parse", "HEAD");
       const r = name === "the binary" ? await run({ ...env, PAST_HOME: beside }, ["start", K]) : await runCli(["start", K], { cfg: { ...worldConfig(env), pastHome: beside }, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) });

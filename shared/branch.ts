@@ -9,7 +9,7 @@ export const BRANCH_MS = 90_000;
  *  Three rules: a look that git does not answer stops it, it is never "0" or "no"; the commit that is there gets a ref of its own before
  *  anything moves; and it moves only where no file is in the way. */
 export const BRANCH_SYNC = [
-  'b=$1 how=$2 me=refs/heads/$1 on= origin=none tip=- did=none own=0 more=0 dirty=0 gone=no busy=no main=no kept=- at=; GIT_TERMINAL_PROMPT=0; export GIT_TERMINAL_PROMPT',
+  'b=$1 how=$2 me=refs/heads/$1 on= origin=none tip=- did=none own=0 more=0 dirty=0 gone=no busy=no main=no kept=- at=; GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1; export GIT_TERMINAL_PROMPT GIT_LITERAL_PATHSPECS',
   'say() { echo "mission-branch on=${on:--} origin=$origin tip=$tip did=$did own=$own more=$more dirty=$dirty gone=$gone busy=$busy main=$main kept=$kept at=$at"; exit 0; }',
   'fail() { did=error at="git $1: $(git "$@" 2>&1 >/dev/null | tail -1)"; say; }',
   // ask: the answer in $out. is: yes or no by its exit. go: a change
@@ -24,11 +24,12 @@ export const BRANCH_SYNC = [
   'way() { ask diff --name-only --no-renames --diff-filter=A "$me" "$1"; at=$(git diff --name-only --no-renames --diff-filter=A -z "$me" "$1" | xargs -0 sh -c \'for f; do d=$f; while :; do if [ -L "$d" ] || [ -f "$d" ] || { [ "$d" = "$f" ] && [ -e "$d" ]; }; then { [ ! -d "$d" ] && git ls-files --error-unmatch -- "$d" >/dev/null 2>&1; } || printf "%s\\n" "$d"; fi; case $d in */*) d=${d%/*} ;; *) break ;; esac; done; done\' sh | head -1); [ -n "$at" ]; }',
   'ask rev-parse --git-dir; g=$out; for f in MERGE_HEAD:merge CHERRY_PICK_HEAD:cherry-pick REVERT_HEAD:revert sequencer:cherry-pick BISECT_LOG:bisect rebase-merge:rebase rebase-apply:rebase; do [ ! -e "$g/${f%:*}" ] || busy=${f#*:}; done',
   '! is symbolic-ref -q HEAD || ask symbolic-ref HEAD; [ $r = 0 ] || out=$(cat "$g/rebase-merge/head-name" "$g/rebase-apply/head-name" "$g/BISECT_START" 2>/dev/null | head -1 | tr " " -); on=${out#refs/heads/}',
-  // Paseo gives another name when the branch is taken. That name goes again, with the worktree (the caller archives it)
+  // Paseo gives another name when the branch is taken. That name goes again, with the worktree (the caller archives it), but only at the
+  // commit that was kept: one that came since is not lost
   'if [ "$on" != "$b" ]; then did=other; [ "$how" != there ] || say; git worktree prune 2>/dev/null; ask worktree list --porcelain',
   '  at=$(echo "$out" | awk -v b="branch $me" \'/^worktree /{d=substr($0,10)} $0==b{print d; exit}\')',
   '  if [ -z "$at" ]; then :; elif [ ! -d "$at" ]; then gone=yes; elif [ "$at" = "$(echo "$out" | sed -n "1s/^worktree //p")" ]; then gone=main; fi',
-  '  case $on in "$b"-[0-9]*) ask rev-list --count "$on" --not --exclude="$on" --branches --remotes --tags; own=$out left=$out; keep "refs/heads/$on"; go checkout -q --detach; go branch -q -D "$on" ;; esac',
+  '  case $on in "$b"-[0-9]*) ask rev-list --count "$on" --not --exclude="$on" --branches --remotes --tags; own=$out left=$out; keep "refs/heads/$on"; go checkout -q --detach; go update-ref -d "refs/heads/$on" "${k##*/}" ;; esac',
   '  say; fi',
   '[ "$how" != name ] || say',
   // both by their full names: a clone of one branch gets main too
@@ -47,11 +48,11 @@ export const BRANCH_SYNC = [
   'else ask rev-list --count "$tip" --not "$me"; more=$out',
   '  if [ $busy != no ]; then did=busy; say',
   '  elif [ "$own" = 0 ]; then if [ "$changed" != 0 ] || way "$tip"; then did=blocked; say; fi',
-  '    keep "$me"; if is merge-base --is-ancestor "$me" "$tip"; then go merge -q --ff-only "$tip"; else go reset -q --keep "$tip"; fi; did=moved',
+  '    keep "$me"; if is merge-base --is-ancestor "$me" "$tip"; then go merge -q --ff-only --no-overwrite-ignore "$tip"; else go reset -q --keep "$tip"; fi; did=moved',
   '  elif holds "$me" "$tip"; then did=has; else did=split; say; fi; fi',
   // nothing here that main does not have: main as it is now comes on top, with origin's commits kept under it, so a push still goes
   'if [ "$own$dirty$busy" = 00no ] && [ -n "$base" ] && ! is merge-base --is-ancestor "$base" "$me" && holds "$base" "$me"; then left=0',
-  '  if way "$base"; then main=blocked; else keep "$me"; git merge -q --no-edit --no-verify "$base" >/dev/null 2>&1 || { main=blocked; [ ! -e "$g/MERGE_HEAD" ] || git merge --abort >/dev/null 2>&1; }; fi; fi',
+  '  if way "$base"; then main=blocked; else keep "$me"; git merge -q --no-edit --no-verify --no-overwrite-ignore "$base" >/dev/null 2>&1 || { main=blocked; [ ! -e "$g/MERGE_HEAD" ] || git merge --abort >/dev/null 2>&1; }; fi; fi',
   'say',
 ].join("\n");
 

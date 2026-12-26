@@ -258,11 +258,11 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission, given?: { setup: strin
   const w = given ?? worktreeSetup(c, m), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
   // one from before is on the name that Paseo gave it then, m-<slug>-<n>
   const sync = async (dir: string, on: string): Promise<boolean> => onBranch(c, { branch: on.startsWith(`${branch0}-`) && /^\d+$/.test(on.slice(branch0.length + 1)) ? on : branch0, dir, repo: c.cfg.projects[m.p] ?? m.dir, key, made: false });
-  // a workspace of another mission there: that one has the worktree, also when this ledger names it
+  // a workspace of another mission there, also beside this one's: that one has the worktree, also when this ledger names it
   const owned = (dir: string, on: string, W: readonly PortWorkspace[]): PortWorkspace | undefined => {
-    const at = W.find((y) => y.dir === dir), tag = keyOf(at?.metadata?.mission);
-    if (at && tag !== "" && tag !== key) die(`the worktree ${dir} on ${on || branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
-    return at;
+    const here = W.filter((y) => y.dir === dir).map((at) => ({ at, tag: keyOf(at.metadata.mission) })), tag = here.find((x) => x.tag !== "" && x.tag !== key)?.tag;
+    if (tag !== undefined) die(`the worktree ${dir} on ${on || branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+    return (here.find((x) => x.tag === key) ?? here[0])?.at;
   };
   if (m.wt) {
     owned(m.wt, m.br ?? "", (await P.workspaces("all")).filter((y) => !farSpace(y)));

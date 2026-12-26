@@ -188,6 +188,24 @@ describe("the branch of a mission, in the worktree of its new lead", () => {
     }
   });
 
+  test("a file name that reads as a pattern is that file only: an ignored one is in the way of origin's and of main's", () => {
+    git(repo, "checkout", "-q", "main"); writeFileSync(join(repo, ".git", "info", "exclude"), "fir\\[s\\]t\n");
+    for (const main of [false, true]) {
+      const from = main ? repo : far; writeFileSync(join(from, "fir[s]t"), "theirs"); git(from, "--literal-pathspecs", "add", "-f", "fir[s]t"); git(from, "commit", "-q", "-m", "pattern"); git(from, "push", "-q", "origin", main ? "main" : "m-x");
+      if (main) { git(repo, "push", "-q", "origin", "--delete", "m-x"); tree("origin/main~1"); } else tree();
+      writeFileSync(join(wt, "fir[s]t"), "mine"); const was = head(), r = sync("there");
+      expect(r).toMatchObject(main ? { did: "none", main: "blocked" } : { did: "blocked", at: "fir[s]t" }); expect([head(), readFileSync(join(wt, "fir[s]t"), "utf8")]).toEqual([was, "mine"]);
+      git(repo, "worktree", "remove", "-f", wt); git(repo, "branch", "-D", "m-x");
+    }
+  });
+
+  test("an ignored file that comes between the look and the move: the move itself does not write over it", () => {
+    writeFileSync(join(repo, ".git", "info", "exclude"), "late\n"); commit(far, "late", "theirs"); git(far, "push", "-q", "origin", "m-x"); tree(); const was = head(), bin = join(root, "bin"), path = process.env.PATH; mkdirSync(bin);
+    writeFileSync(join(bin, "git"), `#!/bin/sh\n[ "$1" = merge ] && echo mine >late\nexec ${Bun.which("git")} "$@"\n`, { mode: 0o755 });
+    process.env.PATH = `${bin}:${path}`; let r; try { r = sync("there"); } finally { process.env.PATH = path; }
+    expect(r).toMatchObject({ did: "error" }); expect(r.at).toStartWith("git merge: "); expect([head(), readFileSync(join(wt, "late"), "utf8")]).toEqual([was, "mine\n"]);
+  });
+
   test("a change that is staged and changed again is in the way: the index stays too", () => {
     commit(far, "a"); git(far, "push", "-q", "origin", "m-x"); commit(repo, "main2"); git(repo, "push", "-q", "origin", "main");
     tree(); writeFileSync(join(wt, "first"), "staged"); git(wt, "add", "first"); writeFileSync(join(wt, "first"), "later"); const was = head();
@@ -234,6 +252,20 @@ describe("the branch of a mission, in the worktree of its new lead", () => {
     expect(sync("there")).toMatchObject({ did: "has", own: 0 });
   });
 
+  test("the branch moves and then main comes on top: each of the two commits that were there has its ref", () => {
+    commit(far, "a"); const sha = commit(far, "b"); git(far, "push", "-q", "origin", "m-x"); writeFileSync(join(repo, "a"), "a\n"); writeFileSync(join(repo, "b"), "b\n"); git(repo, "add", "."); git(repo, "commit", "-q", "-m", "a and b"); commit(repo, "handoff"); git(repo, "push", "-q", "origin", "main");
+    tree("origin/main~2"); const was = head();
+    expect(sync("there")).toMatchObject({ did: "moved", main: "no" }); expect(git(wt, "rev-parse", "HEAD^1", "HEAD^2")).toBe(sha + "\n" + git(repo, "rev-parse", "main"));
+    for (const x of [was, sha]) expect(git(repo, "rev-parse", `refs/mission/kept/m-x/${x}`)).toBe(x);
+  });
+
+  test("the merge of main stops half way: it is taken back, and the worktree is as it was", () => {
+    commit(far, "a"); const sha = commit(far, "b"); git(far, "push", "-q", "origin", "m-x"); writeFileSync(join(repo, "a"), "a\n"); writeFileSync(join(repo, "b"), "b\n"); git(repo, "add", "."); git(repo, "commit", "-q", "-m", "a and b"); commit(repo, "handoff"); git(repo, "push", "-q", "origin", "main");
+    git(repo, "fetch", "-q"); tree("origin/m-x"); writeFileSync(join(repo, ".git", "hooks", "prepare-commit-msg"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const files = (): string => [git(wt, "status", "--porcelain"), git(wt, "ls-files", "-s"), git(wt, "rev-parse", "HEAD", "m-x")].join("\n"), was = files(), r = sync("there");
+    expect(r).toMatchObject({ did: "has", main: "blocked" }); expect(existsSync(join(git(wt, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))).toBe(false); expect([files(), existsSync(join(wt, "handoff")), head()]).toEqual([was, false, sha]);
+  });
+
   test("the squashed branch is not pushed after its merge with main, and main went on again: still nothing of its own", () => {
     commit(far, "a"); git(far, "push", "-q", "origin", "m-x");
     commit(repo, "a"); commit(repo, "two"); git(repo, "push", "-q", "origin", "main");
@@ -269,6 +301,14 @@ describe("a worktree that came back on another name", () => {
     expect(r).toMatchObject({ on: "m-x-1", did: "other", own: 1 });
     expect(git(repo, "rev-parse", `refs/mission/kept/m-x-1/${sha}`)).toBe(sha); expect(git(repo, "branch", "--list", "m-x-1")).toBe("");
     expect(branchSays(r, at()).stop).toContain(`That worktree is gone again. Commits that no other branch has are kept: refs/mission/kept/m-x-1/${sha}. Push what counts there`);
+  });
+
+  test("a commit comes on the numbered branch after the look: the branch stays, and the start stops with git's words", () => {
+    git(repo, "branch", "m-x", "origin/main"); taken(); const was = head(), bin = join(root, "bin"), path = process.env.PATH, real = Bun.which("git"); mkdirSync(bin);
+    writeFileSync(join(bin, "git"), `#!/bin/sh\n[ "$1" = checkout ] && ${real} commit -q --allow-empty -m between\nexec ${real} "$@"\n`, { mode: 0o755 });
+    process.env.PATH = `${bin}:${path}`; let r; try { r = sync(); } finally { process.env.PATH = path; }
+    expect(git(repo, "log", "-1", "--format=%s", "m-x-1")).toBe("between"); expect(git(repo, "rev-parse", "m-x-1^")).toBe(was);
+    expect(r).toMatchObject({ on: "m-x-1", did: "error" }); expect(r.at).toStartWith("git update-ref: "); expect(branchSays(r, at()).stop).toContain("Look there, then: mission start p/x");
   });
 
   test("another worktree has the branch: its folder is named with the command that frees it; the numbered branch goes", () => {

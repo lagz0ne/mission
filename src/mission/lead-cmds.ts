@@ -513,11 +513,11 @@ export const worktree = operation({
       const branch = on.startsWith(branch0 + "-") && /^\d+$/.test(on.slice(branch0.length + 1)) ? on : branch0;
       await d.onBranch.run({ input: { look: () => d.git.sync(dir, branch, false), at: { branch, dir, repo: d.cfg.projects[m.p] ?? m.dir, key, made: false } } });
     };
-    // a workspace of another mission there: that one has the worktree, also when this ledger names it
+    // a workspace of another mission there, also beside this one's: that one has the worktree, also when this ledger names it
     const owned = (dir: string, on: string, W: readonly PortWorkspace[]): PortWorkspace | undefined => {
-      const at = W.find((y) => y.dir === dir), tag = at ? d.keyOf.run({ input: at.metadata.mission }) : "";
-      if (tag !== "" && tag !== key) throw new Die(`the worktree ${dir} on ${on || branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
-      return at;
+      const here = W.filter((y) => y.dir === dir).map((at) => ({ at, tag: d.keyOf.run({ input: at.metadata.mission }) })), tag = here.find((x) => x.tag !== "" && x.tag !== key)?.tag;
+      if (tag !== undefined) throw new Die(`the worktree ${dir} on ${on || branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+      return (here.find((x) => x.tag === key) ?? here[0])?.at;
     };
     if (!m.wt && (!w || m.s === "reporter")) return m;
     const P = await d.paseo.get().open();

@@ -452,7 +452,8 @@ file and no file outside git, an ignored one too, is in the way. New output, all
 On a host each line says `on host <name>`. A start that stops writes no ledger line and leaves no lead and no token. A mission that worked in a worktree on a
 host gets one here too, also with no `worktrees` in the config. A branch that landed squashed gets main merged on top, so the lead
 reads the newest handoff and its push still goes. A worktree that an older start put on `m-<slug>-<n>` stays on it. It needs git 2.38 or newer
-on a machine where the branch has work of its own. `host: here` is written once the lead is there. The kept refs stay until a person takes them away: `git for-each-ref refs/mission/kept`. `start`
+on a machine where the branch has work of its own. `host: here` is written once the lead is there. The kept refs stay until a person takes them away: `git for-each-ref refs/mission/kept`. A start in a clone of
+depth one can stop with "unrelated histories"; `git fetch --unshallow` there. `start`
 does not make the mission's schedules again; `migrate` does. `mission daemon start` makes the ledger folder of a new home.
 
 ## Cloudflare for a project (12-26, cloudflare-use, awaiting install)
