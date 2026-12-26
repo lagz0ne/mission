@@ -25,10 +25,11 @@ export const githubNow = data<readonly GithubRow[] | null>({
   initial: null,
 });
 
+/** Their machines, a name once: two servers can have one name. */
 const namesOf = operation({
   label: "accounts.github.names",
   run: (_, { input }: { input: readonly GithubPlace[] }) =>
-    input.map((one) => one.serverName).join(", "),
+    [...new Set(input.map((one) => one.serverName))].join(", "),
 });
 
 /** What a row has to add: who did not answer (by name when others did), and where the login was never checked. */

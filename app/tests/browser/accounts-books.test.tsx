@@ -137,6 +137,29 @@ test("More names each other account by its own name", async () => {
   }
 });
 
+test("two accounts of one name in More name their machines, each name once", async () => {
+  const managed = management();
+  if (managed.kind !== "read") throw new Error("Missing the book");
+  managed.servers.push({ server: "srv_b", name: "Box A", note: "" });
+  managed.logins[2]?.places.push(place("srv_b", "work"));
+  managed.logins.push(
+    login("srv_c/work", "Work", [{ ...place("srv_c", "work"), serverName: "Box C" }]),
+  );
+  const one = await openAccounts({ book: overview(), managed });
+
+  try {
+    await one.atList();
+    await one.router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => one.main().textContent).toContain("Other accounts");
+
+    const rows = one.rows().map((row) => row.textContent ?? "");
+    const machines = rows.map((text) => /Box .*[AC]/.exec(text)?.[0]).filter(Boolean);
+    expect(machines).toEqual(["Box A", "Box C"]);
+  } finally {
+    await one.close();
+  }
+});
+
 test("the list's row of a home account opens its page, though the two books key it apart", async () => {
   const one = await openAccounts({ book: overview(), managed: management() });
 

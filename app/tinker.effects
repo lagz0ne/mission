@@ -71,6 +71,7 @@ accounts.eligible value writes{}
 accounts.identity.display value writes{}
 accounts.identity.email value writes{}
 accounts.identity.github value writes{}
+accounts.identity.github.folder value writes{}
 accounts.inventory value writes{}
 accounts.leads value writes{}
 accounts.login value writes{}
@@ -504,6 +505,7 @@ paseo.github.far value writes{}
 paseo.github.home value writes{}
 paseo.github.keep value writes{}
 paseo.github.list value writes{}
+paseo.github.mark value writes{}
 paseo.github.names value writes{}
 paseo.github.once value writes{}
 paseo.github.prune value writes{}

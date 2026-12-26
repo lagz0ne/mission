@@ -6,8 +6,8 @@ import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import type { GithubLogin, GithubPlace } from "./github-contract";
 import { loginTerminal } from "./login-terminal.server";
-import { githubLogins } from "./one-identity.server";
-import { daemonEnv, jsonOf, stateFile, stateWrite, textOf } from "./own.server";
+import { githubFolder, githubLogins } from "./one-identity.server";
+import { daemonEnv, fsModule, jsonOf, stateFile, stateWrite, textOf } from "./own.server";
 import { cli } from "./profile-cli.server";
 
 // Does each GitHub login still work? The token of exactly that login asks GitHub who it is. Never "gh auth status", and
@@ -130,7 +130,26 @@ const homeCheck = operation({
   },
 });
 
+/**
+ * This machine's gh folder, so no other can be taken for it: the machine's id since it started, and the folder's disk
+ * and number on it. "" when it cannot be told.
+ */
+const ownMark = operation({
+  label: "paseo.github.mark",
+  depends: { fs: fsModule, githubFolder },
+  run: async ({ fs, githubFolder }) => {
+    try {
+      const boot = await fs.readFile("/proc/sys/kernel/random/boot_id", "utf8");
+      const at = await fs.stat(githubFolder.run(), { bigint: true });
+      return `${boot.trim()} ${at.dev}:${at.ino}`;
+    } catch {
+      return "";
+    }
+  },
+});
+
 // The same on a linked machine, in one short terminal there. It prints one word for each login, never what gh said.
+// A second Paseo on this machine finds this server's own gh folder (ownMark): it has no logins of its own, asks nothing.
 // The names are read as gh writes its hosts.yml: the keys under "users", and the "user" of older ones.
 const names = [
   '/^[^ #]/ { on = ($1 ~ /^"?github\\.com"?:$/); step = 0; users = 0; next }',
@@ -145,7 +164,8 @@ const names = [
 
 const script = [
   'd=$GH_CONFIG_DIR; [ -n "$d" ] || { d=$XDG_CONFIG_HOME; [ -n "$d" ] || d=$HOME/.config; d=$d/gh; }',
-  'for n in $(awk "$1" "$d/hosts.yml" 2>/dev/null); do (',
+  'm="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) $(stat -Lc %d:%i "$d" 2>/dev/null)"',
+  '[ -n "$2" ] && [ "$m" = "$2" ] || for n in $(awk "$1" "$d/hosts.yml" 2>/dev/null); do (',
   "  w=UNKNOWN",
   '  t=$(gh auth token --hostname github.com --user "$n" 2>/dev/null)',
   '  if [ -n "$t" ]; then',
@@ -160,19 +180,19 @@ const script = [
 const clean =
   'exec env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 GH_CONFIG_DIR="$GH_CONFIG_DIR" ' +
   'XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" ' +
-  'DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" /bin/sh -c "$1" check "$2"';
+  'DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" /bin/sh -c "$1" check "$2" "$3"';
 
 const screenSaid = z.object({ lines: z.array(z.string()) });
 
 /** A linked machine's logins; null when its terminal never came to an end. */
 const farCheck = operation({
   label: "paseo.github.far",
-  depends: { link, loginTerminal },
+  depends: { link, loginTerminal, ownMark },
   run: async (
-    { link, loginTerminal },
+    { link, loginTerminal, ownMark },
     { input: server, clock }: { input: string; clock: { sleep: (ms: number) => Promise<void> } },
   ): Promise<Said[] | null> => {
-    const args = ["-c", clean, "check", script, names];
+    const args = ["-c", clean, "check", script, names, await ownMark.run()];
     const { id } = await loginTerminal(server, "Check GitHub logins", args);
     try {
       for (let attempt = 0; attempt < 25; attempt++) {

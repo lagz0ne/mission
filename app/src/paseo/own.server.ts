@@ -33,9 +33,9 @@ const pidFile = z.object({
 export const fsModule = resource({
   label: "module:node:fs/promises",
   factory: async () => {
-    const { readFile, mkdir, chmod, writeFile, rename, rm, realpath } =
+    const { readFile, mkdir, chmod, writeFile, rename, rm, realpath, stat } =
       await import("node:fs/promises");
-    return { readFile, mkdir, chmod, writeFile, rename, rm, realpath };
+    return { readFile, mkdir, chmod, writeFile, rename, rm, realpath, stat };
   },
 });
 

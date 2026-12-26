@@ -148,8 +148,8 @@ const agents = [
 ];
 
 /** This daemon ("home") with Claude, two Claude profiles and Codex; the tab shows the Accounts tab at "/". */
-async function mount() {
-  loginsNow.book = book();
+async function mount(shown = book()) {
+  loginsNow.book = shown;
   probeNow.answer = () => ({ kind: "refused", why: "not a token" });
   enginesDown.now = false;
 
@@ -290,6 +290,24 @@ const text = (host: HTMLElement, selector: string) =>
 const shot = async (name: string) => {
   if (import.meta.env.VITE_SHOT) await page.screenshot({ path: `../../.shots/${name}.png` });
 };
+
+test("two servers of one name: a login signed out on both says the name once", async () => {
+  await page.viewport(1440, 900);
+  const twins = book();
+  if (twins.kind !== "read") throw new Error("Missing the book");
+  twins.servers.push({ server: "lab-2", name: "lab", note: "" });
+  twins.logins
+    .find((one) => one.key === "tok-out")
+    ?.places.push(place("lab-2", "outlook", { signedIn: false, serverName: "lab" }));
+  const { host, close } = await mount(twins);
+
+  try {
+    await expect.poll(() => text(host, "[data-needs='tok-out']")).toContain("Signed out on lab");
+    expect(text(host, "[data-needs='tok-out']")).not.toContain("lab, lab");
+  } finally {
+    await close();
+  }
+});
 
 test("one row per login, however many servers share it; Needs you lists each fix; desktop sits side by side", async () => {
   await page.viewport(1440, 900);

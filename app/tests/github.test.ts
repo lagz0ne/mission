@@ -86,13 +86,16 @@ async function world() {
     listed: true,
     /** the terminal there says nothing */
     mute: false,
+    /** it is this machine: a second Paseo here, with the same user's files */
+    here: false,
     calls: [] as string[],
   };
   const terminals = new Map<string, { ran: ChildProcess; text: string }>();
 
   const terminal = (made: unknown) => {
     const { command, args } = Object(made);
-    const env = { HOME: studio.home, PATH: studio.home + "/bin:/usr/bin:/bin" };
+    const at = state.here ? home.home : studio.home;
+    const env = { HOME: at, PATH: at + "/bin:/usr/bin:/bin" };
     const one = { text: "", ran: execFile(command, args, { env }) };
     one.ran.stdout?.on("data", (part: string) => (one.text += part));
     one.ran.stderr?.on("data", (part: string) => (one.text += part));
@@ -342,6 +345,30 @@ test("a linked machine whose terminal says nothing holds nobody, and keeps its l
     w.end();
   }
 }, 20_000);
+
+test("a second Paseo on this machine is no second machine: its logins are asked once, and show once", async () => {
+  const w = await world();
+  w.home.hosts("ann", "bob");
+  w.studio.hosts("ann", "dan");
+  try {
+    // another machine: what it said is kept
+    const first = await w.start();
+    expect(Object.keys((await first.look()).rows)).toEqual(["@ann", "@bob", "@dan"]);
+    await first.close();
+    const before = w.home.asked().length;
+
+    w.state.here = true;
+    const app = await w.start();
+    expect((await app.look(true)).rows).toEqual({
+      "@ann": ["Loft works"],
+      "@bob": ["Loft refused"],
+    });
+    expect(w.home.asked().length - before).toBe(4);
+    await app.close();
+  } finally {
+    w.end();
+  }
+});
 
 test("no gh, no logins: nothing is asked of GitHub", async () => {
   const w = await world();
