@@ -74,7 +74,7 @@ program that knows nothing of a proxy. Podman only, no root. The folder:
 The files must be readable for all, as the gate has no rights on the machine. Put a list there whole: write it beside the old one with a dot
 before its name, which the gate does not read, then move it: `cp my-list names/.demo && chmod 644 names/.demo && mv names/.demo names/demo`.
 Then `container/run <settings> gate again`; connections that are open stay. What is wrong is closed: a line that is not a name, or a last line with no
-end, does not count, and until it is put right the mode is stop. `again` says which line, with exit 2.
+end, does not count, nor does anything of a list that is not a file of plain text; until it is put right the mode is stop. `again` says which line, with exit 2.
 `podman logs <name>-gate` shows what was asked for: time, port, name, and yes, no or let through. No contents and no path.
 
 It passes names, not projects: all lists in the folder count for the whole container. It takes ports 80 and 443 and no other, by name,
@@ -90,7 +90,8 @@ certificates. Without that every program refuses such a name by https. Tried, wi
 from `NODE_EXTRA_CA_CERTS`. curl, gh and Python want `SSL_CERT_FILE`, git `GIT_SSL_CAINFO`: a file with the usual certificates
 (`/etc/ssl/certs/ca-certificates.crt`) and this one. Chromium takes neither: let it call by http. A new start of the gate has no key:
 send it again. `forget` takes a key away, or all: when it comes back no request gets it, also on a connection that was open. For that
-it cuts the connections to names with a key, and no other one. A changed key does the same. The answer of the service goes back as it
+it cuts the connections to names with a key, and no other one. When nothing shows that they are cut, the gate ends itself, says so with exit 2,
+and starts again with no key. A changed key does the same. The answer of the service goes back as it
 is, so a service that repeats the key would show it.
 
 ## Browser

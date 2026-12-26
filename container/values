@@ -17,7 +17,7 @@ name='^[A-Z][A-Z0-9_]*$'
 # never: words that change how Mission, its Paseo, an agent, git or a shell itself runs, and where they go. A project has no say in these.
 # One line each: where programs and their settings are; the shell's own; the languages'; certificates and keys; Mission's and the agents'
 own='^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|XDG_.*|GH_CONFIG_DIR|GH_HOST'
-own+='|ENV|IFS|CDPATH|GLOBIGNORE|EXECIGNORE|FUNCNEST|INPUTRC|HIST.*|OPTIND|OPTARG|OPTERR|POSIXLY_CORRECT|PROMPT_COMMAND|PS[0-4]|PWD|OLDPWD|SHLVL|UID|EUID|PPID|SHELLOPTS|TIMEFORMAT|BASHOPTS|BASH_.*|LANG|LANGUAGE|LC_.*'
+own+='|ENV|IFS|TMOUT|CDPATH|GLOBIGNORE|EXECIGNORE|FUNCNEST|INPUTRC|HIST.*|OPTIND|OPTARG|OPTERR|POSIXLY_CORRECT|PROMPT_COMMAND|PS[0-4]|PWD|OLDPWD|SHLVL|UID|EUID|PPID|SHELLOPTS|TIMEFORMAT|BASHOPTS|BASH_.*|LANG|LANGUAGE|LC_.*'
 own+='|LD_.*|NODE_OPTIONS|NODE_PATH|NPM_CONFIG_.*|BUN_.*|PYTHON.*|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB'
 own+='|NODE_EXTRA_CA_CERTS|SSL_CERT_.*|CURL_CA_BUNDLE|SSH_.*|GIT_.*|.*_PROXY'
 own+='|MISSION_.*|PASEO_.*|CLAUDE_.*|ANTHROPIC_.*|CODEX_.*|OPENAI_.*)$'
@@ -27,9 +27,10 @@ memory() { [ "$(stat -f -c %T "$at" 2>/dev/null)" = tmpfs ] || stop "$at is not 
 what=${1:-}; shift || true
 case $what in
 put)
-  memory; lines=()
+  memory; lines=() new=; trap '[ -z "$new" ] || rm -f "$new"' EXIT
   while IFS= read -r l || [ -n "$l" ]; do [[ $l == *=* && ${l%%=*} =~ $name ]] || stop "a line on stdin is not NAME=value: nothing is taken"
     [[ ! ${l%%=*} =~ $own ]] || stop "${l%%=*} is not a name for a project's value: nothing is taken"
+    n=${l%%=*}; [ ${#n} -le 255 ] || stop "a name is longer than the name of a file may be: nothing is taken"
     f=$at/${l%%=*}; [ ! -L "$f" ] && { [ ! -e "$f" ] || [ -f "$f" ]; } || stop "${l%%=*} is there and is not a plain file: nothing is taken"; lines+=("$l"); done
   # each file is there whole or not at all: an agent can start at any moment
   for l in "${lines[@]}"; do new=$(mktemp "$at/.new.XXXXXX"); printf %s "${l#*=}" >"$new"; mv -T "$new" "$at/${l%%=*}"; done

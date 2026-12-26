@@ -18,10 +18,11 @@ function machine(words: Record<string, string> = {}) {
   const d = folder(), bin = join(d, "bin"), home = join(d, "home"), file = join(d, "settings");
   mkdirSync(bin); mkdirSync(home);
   script(join(bin, "ip"), "echo 'default via 192.0.2.1 dev out0 proto dhcp metric 100'\n");
-  // it keeps one pod: a file with the pod's label. fail: words of a call that goes wrong
+  // it keeps one pod: a file with its id and its label. fail: words of a call that goes wrong. taken: another makes a pod of that name just before
   for (const e of ["podman", "docker"]) script(join(bin, e), `echo "${e} $*" >>"${d}/calls"; echo ${e} >"${d}/seen"; printf '%s\\n' "$@" >>"${d}/seen"; [ "$1 $2" != "exec -i" ] || cat >"${d}/fed"
 [ ! -f "${d}/fail" ] || [[ "$*" != *"$(cat "${d}/fail")"* ]] || exit 9
-case "$1 $2" in "pod create") echo "$*" | sed -n 's/.*--label mission=\\([^ ]*\\).*/\\1/p' >"${d}/pod" ;; "pod exists") [ -f "${d}/pod" ] ;; "pod rm") rm -f "${d}/pod" ;; "pod inspect") cat "${d}/pod" ;; esac\n`);
+i= l=; [ ! -f "${d}/pod" ] || read -r i l <"${d}/pod"; for last; do :; done; its() { [ -n "$i" ] && { [ "$last" = try-pod ] || [ "$last" = "$i" ]; }; }
+case "$1 $2" in "pod create") [ ! -f "${d}/taken" ] || { echo "0ther other" >"${d}/pod"; exit 125; }; echo "f00d $(echo "$*" | sed -n 's/.*--label mission=\\([^ ]*\\).*/\\1/p')" >"${d}/pod"; echo f00d ;; "pod exists") its ;; "pod rm") ! its || rm -f "${d}/pod" ;; "pod inspect") its && echo "$4" | sed "s/{{.Id}}/$i/; s/{{index .Labels \\"mission\\"}}/$l/" ;; esac\n`);
   const all: Record<string, string> = { IMAGE: ID, NAME: "try", HOME_DIR: home, ...words };
   writeFileSync(file, Object.entries(all).map(([k, v]) => k + "=" + v).join("\n") + "\n");
   return { d, home, file, pod: () => existsSync(join(d, "pod")), calls: () => readFileSync(join(d, "calls"), "utf8").trim().split("\n"), fed: () => readFileSync(join(d, "fed"), "utf8"), run: (args: string[], input = "") => { const r = spawnSync("bash", [join(DIR, "run"), file, ...args], { encoding: "utf8", input, env: { PATH: bin + ":" + process.env.PATH, HOME: d } }); return { code: r.status, out: r.stdout + r.stderr }; }, seen: () => (existsSync(join(d, "seen")) ? readFileSync(join(d, "seen"), "utf8").trim().split("\n") : []) };
@@ -56,12 +57,12 @@ test("with a gate: the rules of the network come first, then the gate with no ri
   const lists = join(folder(), "gate"); mkdirSync(join(lists, "names"), { recursive: true }); writeFileSync(join(lists, "names/all"), "github.com\n"); chmodSync(lists, 0o755); chmodSync(join(lists, "names"), 0o755); chmodSync(join(lists, "names/all"), 0o644);
   const m = machine({ GATE: lists }); expect(m.run(["up"])).toEqual({ code: 0, out: "" });
   const c = m.calls(), way = "--network=pasta:--ipv4-only,--outbound-if4,out0,--map-guest-addr,none", at = (s: string) => c.findIndex((x) => x.includes(s));
-  const order = ["pod create", "mission-gate walls", "mission-gate up", "podman exec try-gate", "--name try "].map(at); expect(order).toEqual(order.map((_, i) => order[0]! + i)); expect(order[0]).toBeGreaterThan(at("pod rm"));
+  const order = ["pod create", "mission-gate walls", "mission-gate up", "podman exec try-gate", "--name try "].map(at); expect(order).toEqual(order.map((_, i) => order[0]! + i)); expect(order[0]).toBeGreaterThan(at("pod exists"));
   const [pod, walls, up, , main] = order.map((i) => c[i]!), with_ = (s: string) => c.filter((x) => x.includes(s));
   expect(with_(way)).toEqual([pod!]); expect(with_("NET_ADMIN")).toEqual([walls!]); expect(pod).toContain("--label mission=try ");
-  expect(main).toContain("--pod try-pod"); expect(main).toContain("--user 1000:1000"); expect(main).not.toContain("--userns"); for (const x of [walls, up]) expect(x).toContain("--user 0:0 --read-only");
-  // the pod ends with it
-  expect(m.pod()).toBe(false);
+  for (const x of [walls, up, main]) expect(x).toContain("--pod f00d "); expect(main).toContain("--user 1000:1000"); expect(main).not.toContain("--userns"); for (const x of [walls, up]) expect(x).toContain("--user 0:0 --read-only");
+  // the pod ends with it, by its id
+  expect(m.pod()).toBe(false); expect(with_("pod rm").every((x) => x.endsWith(" f00d"))).toBe(true); expect(with_("pod rm").length).toBe(1);
   // a key goes in by stdin; what the engine is told is the name of it only
   m.run(["key", "api.example.com", "Authorization"], "Bearer made-up\n"); expect([m.seen().slice(1), m.fed()]).toEqual([["exec", "-i", "try-gate", "mission-gate", "key", "api.example.com", "Authorization"], "Bearer made-up\n"]);
   // refused before anything starts
@@ -72,12 +73,12 @@ test("with a gate: the rules of the network come first, then the gate with no ri
 test("only a pod of this container is taken away: another one with the name stays, and nothing starts", () => {
   const lists = join(folder(), "gate"); mkdirSync(join(lists, "names"), { recursive: true }); for (const f of [lists, join(lists, "names")]) chmodSync(f, 0o755);
   for (const w of [{}, { GATE: lists }]) for (const whose of ["", "other"]) {
-    const m = machine(w as Record<string, string>); writeFileSync(join(m.d, "pod"), whose + "\n"); const r = m.run(["up"]);
+    const m = machine(w as Record<string, string>); writeFileSync(join(m.d, "pod"), `0ther ${whose}\n`); const r = m.run(["up"]);
     expect([r.code, m.pod(), m.calls().filter((x) => /pod rm|pod create|podman run/.test(x))]).toEqual([2, true, []]); expect(r.out).toContain("a pod try-pod that this script did not make");
   }
-  const s = machine({ GATE: lists }); writeFileSync(join(s.d, "pod"), "other\n"); expect(s.run(["stop"]).code).toBe(2); expect(s.pod()).toBe(true);
+  const s = machine({ GATE: lists }); writeFileSync(join(s.d, "pod"), "0ther other\n"); expect(s.run(["stop"]).code).toBe(2); expect(s.pod()).toBe(true);
   // its own, from a start before
-  const o = machine(); writeFileSync(join(o.d, "pod"), "try\n"); expect(o.run(["up"])).toEqual({ code: 0, out: "" }); expect(o.pod()).toBe(false);
+  const o = machine(); writeFileSync(join(o.d, "pod"), "01d try\n"); expect(o.run(["up"])).toEqual({ code: 0, out: "" }); expect(o.pod()).toBe(false);
 }, 30_000);
 
 test("a start that fails takes its pod away; stop does it also when the container is gone or does not end", () => {
@@ -85,8 +86,17 @@ test("a start that fails takes its pod away; stop does it also when the containe
   for (const [fail, code] of [["mission-gate walls", 2], ["mission-gate up", 9], ["--name try ", 9]] as const) {
     const m = machine({ GATE: lists }); writeFileSync(join(m.d, "fail"), fail); expect([fail, m.run(["up"]).code, m.pod(), m.calls().some((x) => x.includes("pod create"))]).toEqual([fail, code, false, true]);
   }
-  const m = machine({ GATE: lists }); writeFileSync(join(m.d, "pod"), "try\n"); expect([m.run(["stop"]).code, m.pod()]).toEqual([0, false]); expect(m.calls()).toContain("podman stop -i -t 60 try");
-  writeFileSync(join(m.d, "pod"), "try\n"); writeFileSync(join(m.d, "fail"), "stop -i"); expect([m.run(["stop"]).code, m.pod()]).toEqual([9, false]);
+  const m = machine({ GATE: lists }); writeFileSync(join(m.d, "pod"), "01d try\n"); expect([m.run(["stop"]).code, m.pod()]).toEqual([0, false]); expect(m.calls()).toContain("podman stop -i -t 60 try");
+  writeFileSync(join(m.d, "pod"), "01d try\n"); writeFileSync(join(m.d, "fail"), "stop -i"); expect([m.run(["stop"]).code, m.pod()]).toEqual([9, false]);
+}, 30_000);
+
+test("another's pod that takes the name in between stays, and an engine that does not say whose a pod is starts and stops nothing", () => {
+  const lists = join(folder(), "gate"); mkdirSync(join(lists, "names"), { recursive: true }); for (const f of [lists, join(lists, "names")]) chmodSync(f, 0o755);
+  const m = machine({ GATE: lists }); writeFileSync(join(m.d, "taken"), ""); expect([m.run(["up"]).code, m.pod()]).toEqual([125, true]); expect(m.calls().join("\n")).not.toMatch(/pod rm|podman run/);
+  for (const fail of ["pod inspect", "pod exists"]) for (const word of ["up", "stop"]) {
+    const n = machine({ GATE: lists }); writeFileSync(join(n.d, "pod"), "01d try\n"); writeFileSync(join(n.d, "fail"), fail); const r = n.run([word]);
+    expect([fail, word, r.code, n.pod()]).toEqual([fail, word, 2, true]); expect(r.out).toContain("podman does not say"); expect(n.calls().join("\n")).not.toMatch(/pod rm|pod create|podman run|podman stop/);
+  }
 }, 30_000);
 
 /** container/gate with lists of its own, and a made-up HAProxy that takes every setting */
@@ -95,7 +105,7 @@ function gate(mode: string, names: Record<string, string>) {
   script(join(bin, "haproxy"), "exit 0\n"); writeFileSync(join(lists, "mode"), mode + "\n"); for (const [n, t] of Object.entries(names)) writeFileSync(join(lists, "names", n), t);
   const env = { PATH: bin + ":" + process.env.PATH, MISSION_GATE_LISTS: lists, MISSION_GATE: at, MISSION_GATE_RESOLV: join(d, "resolv") };
   const put = (f: string, text: string) => writeFileSync(join(lists, f), text);
-  return { d, bin, env, put, has: (f: string) => existsSync(join(at, f)), at: (f: string) => readFileSync(join(at, f), "utf8"), run: (args: string[], input = "") => { const r = spawnSync("bash", [join(DIR, "gate"), ...args], { encoding: "utf8", input, env }); return { code: r.status, out: r.stdout + r.stderr }; } };
+  return { d, bin, lists, env, put, has: (f: string) => existsSync(join(at, f)), at: (f: string) => readFileSync(join(at, f), "utf8"), run: (args: string[], input = "") => { const r = spawnSync("bash", [join(DIR, "gate"), ...args], { encoding: "utf8", input, env }); return { code: r.status, out: r.stdout + r.stderr }; } };
 }
 const words = (g: ReturnType<typeof gate>, f = "haproxy.cfg") => g.at(f).split("\n").map((l) => l.trim()), CLOSED = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.168.0.0/16", "198.18.0.0/15", "224.0.0.0/3"];
 
@@ -129,14 +139,40 @@ test.skipIf(!Bun.which("openssl"))("wrong lists are closed: the right lines coun
   script(join(g.bin, "haproxy"), "exit 1\n"); expect(g.run(["again"]).out).toContain("there is no way out");
 });
 
-test.skipIf(!Bun.which("openssl") || !Bun.which("python3") || !Bun.which("pkill"))("forget ends the part with the keys before it says so, and the other part goes on with new lists", async () => {
-  const g = gate("stop", { all: "a.example.com\nb.example.com\n" }), log = join(g.d, "told"), at = g.env.MISSION_GATE; writeFileSync(log, "");
+test.skipIf(!Bun.which("openssl"))("a zero byte in a list or in the mode, a folder or a dead link in place of a list, no lists at all: closed", () => {
+  const all = "github.com\n", stops = (g: ReturnType<typeof gate>) => words(g).includes("tcp-request content reject if !listed");
+  const wrong: [string, (g: ReturnType<typeof gate>) => void][] = [["one is not a file", (g) => g.put("names/one", "example.\0test\n")], ["one is not a file", (g) => mkdirSync(join(g.lists, "names/one"))], ["one is not a file", (g) => symlinkSync("nowhere", join(g.lists, "names/one"))], ["mode is write or stop", (g) => g.put("mode", "wri\0te\n")], ["names is not a folder", (g) => { rmSync(join(g.lists, "names"), { recursive: true }); g.put("names", all); }]];
+  for (const [i, [why, put]] of wrong.entries()) {
+    const g = gate("write", { all }); expect([g.run(["again"]).code, stops(g)]).toEqual([0, false]); put(g); const r = g.run(["again"]);
+    expect([i, r.code, stops(g), g.at("exact")]).toEqual([i, 2, true, i === 4 ? "" : all]); expect(r.out).toContain(why);
+  }
+});
+
+test.skipIf(!Bun.which("openssl"))("a stricter setting is there also when the part with the keys fails", () => {
+  const g = gate("write", { all: "a.example.com\nb.example.com\n" }); for (const n of ["a", "b"]) expect(g.run(["key", n + ".example.com", "X-Key"], "made-up\n").code).toBe(0);
+  script(join(g.bin, "haproxy"), `[[ "$*" != *keys.new ]] || exit 1\n`); g.put("mode", "stop\n"); g.put("names/all", "a.example.com\nexample.test trailing garbage\n");
+  const r = g.run(["again"]); expect(r.code).toBe(2); expect(r.out).toContain("no name has one");
+  expect([words(g).includes("tcp-request content reject if !listed"), g.at("exact"), g.at("key-names"), g.has("keys.cfg")]).toEqual([true, "a.example.com\n", "a.example.com\n", false]);
+});
+
+test.skipIf(!Bun.which("openssl"))("the certificate of the gate is there before the first key, and stays the same with one", () => {
+  const g = gate("stop", { all: "a.example.com\n" }), first = g.run(["ca"]); expect(first.code).toBe(0); expect(first.out).toMatch(/^-----BEGIN CERTIFICATE-----\n[^-]*-----END CERTIFICATE-----\n$/);
+  expect(g.run(["key", "a.example.com", "X-Key"], "made-up\n").code).toBe(0); expect(g.run(["ca"])).toEqual(first);
+});
+
+/** that gate, up, with parts that stay until they are ended. broken: a file that keeps the part with the keys from starting */
+function live(g: ReturnType<typeof gate>) {
+  const log = join(g.d, "told"), at = g.env.MISSION_GATE; writeFileSync(log, "");
   // it stays until it is ended, as HAProxy does; the part with the keys makes its socket
-  script(join(g.bin, "haproxy"), `[ "$1" != -c ] || exit 0; what=\${4:-}; echo "start $1 $$" >>"${log}"; mkfifo "${g.d}/f$$"; exec 3<>"${g.d}/f$$"
+  script(join(g.bin, "haproxy"), `[ "$1" != -c ] || exit 0; [ "$1" != -db ] || [ ! -f "${g.d}/broken" ] || exit 1; echo "start $1 $$" >>"${log}"; mkfifo "${g.d}/f$$"; exec 3<>"${g.d}/f$$"
 if [ "$1" = -W ]; then trap 'echo again >>"${log}"' USR2; echo $$ >"$3"; else python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "${at}/own.sock"; fi
 while :; do read -t 0.1 -u 3; done\n`);
   script(join(g.bin, "dnsmasq"), "exec sleep 60\n");
-  const up = Bun.spawn(["bash", join(DIR, "gate"), "up"], { env: g.env, stdout: "ignore", stderr: "ignore" });
+  return { log, up: Bun.spawn(["bash", join(DIR, "gate"), "up"], { env: g.env, stdout: "ignore", stderr: "ignore" }) };
+}
+
+test.skipIf(!Bun.which("openssl") || !Bun.which("python3") || !Bun.which("pkill"))("forget ends the part with the keys before it says so, and the other part goes on with new lists", async () => {
+  const g = gate("stop", { all: "a.example.com\nb.example.com\n" }), { log, up } = live(g);
   const told = () => readFileSync(log, "utf8").trim().split("\n"), alive = (pid: string) => { try { process.kill(Number(pid), 0); return !readFileSync(`/proc/${pid}/stat`, "utf8").includes(") Z "); } catch { return false; } };
   const last = () => told().findLast((l) => l.startsWith("start -db"))?.split(" ")[2] ?? "", until = async (is: () => boolean) => { for (let i = 0; i < 100 && !is(); i++) await Bun.sleep(50); expect(is()).toBe(true); };
   try {
@@ -152,6 +188,18 @@ while :; do read -t 0.1 -u 3; done\n`);
     g.put("names/all", "a.example.com\n"); expect(gone(["again"])).toContain("b.example.com is on no list now: its key is gone"); expect(g.at("key-names")).toBe("");
     expect(g.run(["key", "a.example.com", "X-Key"], "made-up\n").code).toBe(0); was = last(); n = agains(); gone(["forget"]); await until(() => agains() > n);
     expect([alive(main), g.at("pid").trim()]).toEqual([true, main]);
+  } finally { up.kill("SIGTERM"); await up.exited; spawnSync("pkill", ["-KILL", "-f", "--", g.bin]); }
+}, 60_000);
+
+test.skipIf(!Bun.which("openssl") || !Bun.which("python3") || !Bun.which("pkill"))("key says done only when the part with the keys is there, also the second time; when nothing shows that it has ended, the gate ends itself", async () => {
+  const g = gate("stop", { all: "a.example.com\n" }), broken = join(g.d, "broken"), key = () => { const r = g.run(["key", "a.example.com", "X-Key"], "made-up\n"); return [r.code, r.out.includes("get the key")]; };
+  writeFileSync(broken, ""); script(join(g.bin, "sleep"), `[ "$1" != 0.1 ] || set -- 0.01; exec ${Bun.which("sleep")} "$@"\n`); const { up } = live(g);
+  try {
+    for (let i = 0; i < 100 && !g.has("pid"); i++) await Bun.sleep(50);
+    expect([key(), key()]).toEqual([[2, false], [2, false]]); rmSync(broken); expect(key()).toEqual([0, true]);
+    // 3 is a fault of pkill, not the word that nothing is there
+    script(join(g.bin, "pkill"), "exit 3\n"); const r = g.run(["forget"]); expect(r.code).toBe(2); expect(r.out).toContain("the gate ends itself"); expect(r.out).not.toContain("no request");
+    expect(await Promise.race([up.exited, Bun.sleep(5000).then(() => "still there")])).toBe(1);
   } finally { up.kill("SIGTERM"); await up.exited; spawnSync("pkill", ["-KILL", "-f", "--", g.bin]); }
 }, 60_000);
 
@@ -211,7 +259,7 @@ test.skipIf(!memory)("the names that are wanted and not there are told, with exi
 });
 
 test.skipIf(!memory)("a name that changes how Mission, an agent, git or a shell runs is refused, and never goes into a command", () => {
-  const v = values(), all = ["PATH", "HOME", "LD_PRELOAD", "NODE_OPTIONS", "BASH_ENV", "GIT_SSH_COMMAND", "HTTPS_PROXY", "NO_PROXY", "MISSION_CONFIG", "PASEO_HOME", "CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL", "CODEX_HOME", "OPENAI_API_KEY", "UID", "XDG_CONFIG_HOME", "SHELL", "TMPDIR", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "PERL5OPT", "RUBYOPT", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "SSH_AUTH_SOCK", "NPM_CONFIG_REGISTRY", "BUN_INSTALL", "LC_ALL", "LANG", "LANGUAGE", "OPTIND", "OPTARG", "PS4", "GH_CONFIG_DIR"];
+  const v = values(), all = ["PATH", "HOME", "LD_PRELOAD", "NODE_OPTIONS", "BASH_ENV", "GIT_SSH_COMMAND", "HTTPS_PROXY", "NO_PROXY", "MISSION_CONFIG", "PASEO_HOME", "CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL", "CODEX_HOME", "OPENAI_API_KEY", "UID", "XDG_CONFIG_HOME", "SHELL", "TMPDIR", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "PERL5OPT", "RUBYOPT", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "SSH_AUTH_SOCK", "NPM_CONFIG_REGISTRY", "BUN_INSTALL", "LC_ALL", "LANG", "LANGUAGE", "OPTIND", "OPTARG", "PS4", "GH_CONFIG_DIR", "TMOUT"];
   for (const n of all) { expect([n, v.run(["put"], "FIRST=x\n" + n + "=made-up\n")]).toEqual([n, { code: 2, out: `stop: ${n} is not a name for a project's value: nothing is taken\n` }]); expect(readdirSync(v.at)).toEqual([]); }
   // one that somebody else put there is not taken either
   writeFileSync(join(v.at, "GIT_DIR"), "made-up"); v.run(["put"], "MY_PATH=x\nGITHUB_ORG=y\n");
@@ -223,6 +271,13 @@ test.skipIf(!memory)("a name that is a folder or a link there: nothing is taken,
   const v = values(), other = join(v.at, "..", "other"); mkdirSync(other); mkdirSync(join(v.at, "FOLDER")); symlinkSync(other, join(v.at, "LINK")); writeFileSync(join(other, "file"), "stays"); symlinkSync(join(other, "file"), join(v.at, "FILE")); symlinkSync(join(other, "nowhere"), join(v.at, "NOWHERE"));
   for (const n of ["FOLDER", "LINK", "FILE", "NOWHERE"]) expect([n, v.run(["put"], `FIRST=made-up\n${n}=made-up\n`)]).toEqual([n, { code: 2, out: `stop: ${n} is there and is not a plain file: nothing is taken\n` }]);
   expect([v.run(["names"]).out, readdirSync(other), readFileSync(join(other, "file"), "utf8"), readdirSync(join(v.at, "FOLDER"))]).toEqual(["", ["file"], "stays", []]);
+});
+
+test.skipIf(!memory)("a name too long for a file: nothing is taken; a folder that comes in between gets nothing, and nothing half is left", () => {
+  const v = values(), long = "A".repeat(255); expect(v.run(["put"], `FIRST=x\n${long}A=made-up\n`)).toEqual({ code: 2, out: "stop: a name is longer than the name of a file may be: nothing is taken\n" }); expect(readdirSync(v.at)).toEqual([]);
+  expect(v.run(["put"], long + "=x\n")).toEqual({ code: 0, out: long + "\n" }); v.run(["forget"]);
+  const bin = folder(); script(join(bin, "mktemp"), `mkdir "${v.at}/FIRST"; exec ${Bun.which("mktemp")} "$@"\n`);
+  expect(v.run(["put"], "FIRST=made-up\n", { PATH: bin + ":" + process.env.PATH }).code).not.toBe(0); expect([readdirSync(v.at), readdirSync(join(v.at, "FIRST"))]).toEqual([["FIRST"], []]);
 });
 
 test.skipIf(!memory)("the command has its own environment and the values, and nothing else is changed for it", () => {
