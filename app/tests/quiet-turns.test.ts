@@ -247,6 +247,27 @@ test("an explicit mark allows reports, but cannot hide an ask, a question, a car
   }
 });
 
+for (const [later, text] of [
+  ["a status line", "Noted.\nWAITING: human\nRelease sign-off is pending."],
+  ["a jobs wait", "<!-- quiet -->\nNoted.\nWAITING: human\nWAITING: jobs"],
+  ["another human wait", "<!-- quiet -->\nWAITING: human for review\nWAITING: human"],
+] as const) {
+  test("a new human wait stays visible before " + later, async () => {
+    const { scope, rules, first, folds } = await setup();
+    try {
+      const say = answer(text);
+      const next = [line(peer, 3, "two"), line(say, 4, "two"), line(peer, 5, "three")];
+      expect(folds(peer, say)).toBe(false);
+      expect(rules.turns([...first([peer, say]), ...next])).toEqual([[3, 4]]);
+
+      const other = answer("WAITING: human for a different reason");
+      expect(rules.turns([...first([peer, other]), ...next])).toEqual([]);
+    } finally {
+      await scope.close();
+    }
+  });
+}
+
 test("a decorated human wait is visible until the same last nonempty line repeats immediately", async () => {
   const { scope, rules, first } = await setup();
   try {

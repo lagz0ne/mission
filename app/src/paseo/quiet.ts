@@ -36,8 +36,8 @@ const forwarded =
 const markup =
   /[\x60|<>[\]]|(?:^|\n)(?: {4}|\t| *(?:[-+*]|\d+[.)]|#+)\s| *~~~)|(?:https?:\/\/|www\.|\b[\w.-]+\.[a-z]{2,}\b)/i;
 
-type Fact = { peer: boolean; safe: boolean; wait?: string };
-type Turn = { first: number; last: number; wait: string; safe: boolean; replied: boolean };
+type Fact = { peer: boolean; safe: boolean; waits?: string[] };
+type Turn = { first: number; last: number; waits: string[]; safe: boolean; replied: boolean };
 
 /** A decision on a completed line is reusable across later chunks and history pages. */
 export const quietRules = resource({
@@ -52,7 +52,11 @@ export const quietRules = resource({
         const body = text.replace(quietMark, "").trimEnd();
         const last = body.slice(body.lastIndexOf("\n") + 1);
         const kind = waiting.exec(last.replace(/[*_]/g, ""))?.[1]?.toLowerCase();
-        const wait = kind === "human" ? last : "";
+        const waits = body
+          .split(/\r?\n/)
+          .filter(
+            (line) => waiting.exec(line.replace(/[*_]/g, ""))?.[1]?.toLowerCase() === "human",
+          );
 
         // Keep fences for the card check, but expose instructions hidden by Markdown decoration.
         const plain = body.replace(/[*_]/g, "").replace(/^(?:[ \t>]|[-+] |\d+[.)] )+/gm, "");
@@ -65,7 +69,7 @@ export const quietRules = resource({
         };
 
         const safe = routine() && ![question, ask, refusal, card].some((rule) => rule.test(plain));
-        return { peer: false, wait, safe };
+        return { peer: false, waits, safe };
       },
       peer: (item: Line["item"]): Fact => {
         const from = peers.of(item);
@@ -108,7 +112,7 @@ export const quietRules = resource({
       },
       turns: (all: readonly Line[], cards?: ReadonlySet<string>) => {
         const folded: [number, number][] = [];
-        let prior = "";
+        let prior: string[] = [];
         let turn: Turn | undefined;
         let before: Line | undefined;
         // A canonical turn id keeps a steer in its original turn. Older histories use prompt boundaries.
@@ -120,25 +124,25 @@ export const quietRules = resource({
           if (!fact.safe || (line.item.type === "tool_call" && cards?.has(line.item.callId))) {
             return false;
           }
-          return !fact.wait || fact.wait === prior;
+          return !fact.waits || fact.waits.every((wait) => prior.includes(wait));
         };
         const finish = () => {
           if (!turn) return;
           if (turn.safe && turn.replied) folded.push([turn.first, turn.last]);
-          prior = turn.wait;
+          prior = turn.waits;
         };
 
         for (const line of all) {
           const fact: Fact = self.fact(line);
           if (!turn || starts(line)) {
             finish();
-            turn = { first: line.at, last: line.at, safe: fact.peer, wait: "", replied: false };
+            turn = { first: line.at, last: line.at, safe: fact.peer, waits: [], replied: false };
           }
 
           turn.last = line.at;
           turn.safe &&= accept(line, fact);
-          if (fact.wait !== undefined) {
-            turn.wait = fact.wait;
+          if (fact.waits) {
+            turn.waits.push(...fact.waits);
             turn.replied = true;
           }
 
