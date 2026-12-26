@@ -4,6 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { farMirror } from "@/paseo/bridge.server";
 import { daemonReach } from "@/paseo/contract";
 import { farLeads, farReach } from "@/paseo/far";
+import { runRemove, setRemove } from "@/paseo/github-acts";
 import type {
   GithubJob,
   GithubJobFrame,
@@ -473,7 +474,7 @@ test("nobody left on a machine: it says that pushes will fail; two others: the h
     await press("Remove");
     await expect
       .poll(() => words('[data-warn=""]'))
-      .toBe("No other login is on Loft: Git cannot push there after this. Orders works now.");
+      .toBe("To keep pushing on Loft, sign in with another login first. Orders works now.");
     expect(button("Remove from Loft and Studio").matches(":disabled")).toBe(true);
 
     const select = need('select[data-next="Studio"]');
@@ -482,6 +483,7 @@ test("nobody left on a machine: it says that pushes will fail; two others: the h
       "@bo",
       "@cy · Sign in again",
     ]);
+    expect(need('option[value="cy"]')).toHaveProperty("disabled", true);
     await shot("remove-alone-390");
     await userEvent.selectOptions(select, "bo");
     await press("Remove from Loft and Studio");
@@ -679,7 +681,7 @@ test("this server with its Paseo out of reach is not known either, also with nob
     await expect.poll(row).toBe("missionLoft · " + notKnown);
 
     await press("Remove");
-    const alone = "No other login is on Loft: Git cannot push there after this. ";
+    const alone = "To keep pushing on Loft, sign in with another login first. ";
     await expect.poll(() => words("[data-warn]")).toBe(alone + notKnown + ".");
 
     reach.set("on");
@@ -728,6 +730,66 @@ test("a silent GitHub machine is named beside known projects and never counted a
     await atLogin(one, "@ann-work");
     await expect.poll(() => one.main().textContent).toContain("Couldn’t check Studio");
     expect(one.main().textContent).not.toContain("No project pushes with it");
+  } finally {
+    await one.close();
+  }
+});
+
+test("Pushes follows Studio even before the login list knows Ann is there", async () => {
+  const one = await openAccounts({ github: [fakeGithub("@ann")] });
+  const told: { send?: (frame: GithubUses) => void } = {};
+  one.githubActs.usesFollow = (send) =>
+    new Promise(() => {
+      told.send = send;
+    });
+
+  const loft = fakeMachine("Loft", ["bo"]);
+  const studio = fakeMachine("Studio", ["ann"], "ann", ["web"]);
+  const text = () => one.main().textContent;
+
+  try {
+    await atLogin(one, "@ann");
+    await expect.poll(() => told.send).toBeTruthy();
+
+    told.send?.({ done: false, machines: [loft, { ...studio, state: "reading" }] });
+    await expect.poll(() => words('[data-github-place=""]')).toContain("Loft");
+
+    told.send?.({ done: true, machines: [loft, { ...studio, state: "silent" }] });
+    await expect.poll(text).toContain("Couldn’t check Studio");
+
+    told.send?.({ done: false, machines: [loft, { ...studio, state: "reading" }] });
+    await expect.poll(text).toContain("Reading…");
+    expect(text()).not.toContain("No project pushes with it");
+
+    told.send?.({ done: true, machines: [loft, studio] });
+    await expect.poll(() => words('[data-pushes="web"]')).toContain("webStudio");
+
+    told.send?.({ done: false, machines: [loft] });
+    await expect.poll(text).toContain("Reading…");
+
+    told.send?.({ done: true, machines: [loft] });
+    await expect.poll(text).toContain("No project pushes with it");
+  } finally {
+    await one.close();
+  }
+});
+
+test("Remove cannot submit a refused replacement even from an old selection", async () => {
+  const one = await openAccounts({ github: [fakeGithub("@ann"), fakeGithub("@bo", false)] });
+  one.githubActs.uses = { done: true, machines: [fakeMachine("Loft", ["ann", "bo"])] };
+  one.githubActs.start = () => ({ kind: "refused", why: "Unexpected remove" });
+
+  try {
+    await atLogin(one, "@ann");
+    await press("Remove");
+    await expect.poll(said).toContain("Then push as");
+
+    one.tab.run(setRemove, { input: { next: { server: "", login: "bo" } } });
+    await one.tab.run(runRemove);
+
+    expect(one.githubActs.removes).toEqual([]);
+    expect(button("Remove from Loft").matches(":disabled")).toBe(true);
+    expect(said()).toContain("Sign in again with another login on Loft first.");
   } finally {
     await one.close();
   }

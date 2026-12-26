@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import { configOf, whereOf } from "@/board/page.server";
 
-import { targetsOf } from "./account-book.server";
+import { directorySaid, targetsOf } from "./account-book.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { hostEntries, hostNames } from "./far-names.server";
@@ -17,7 +17,16 @@ import type {
   GithubStarted,
   GithubUses,
 } from "./github-contract";
-import { clean, GH_PLACE, githubChanged, names, ownMark, rightsOf } from "./github.server";
+import {
+  clean,
+  GH_PLACE,
+  githubChanged,
+  names,
+  ownMark,
+  githubLive,
+  keptOnce,
+  rightsOf,
+} from "./github.server";
 import { loginTerminal } from "./login-terminal.server";
 import { githubFolder } from "./one-identity.server";
 
@@ -198,9 +207,12 @@ type Target = { server: string; name: string };
 const targetsNow = operation({
   label: "paseo.github.targets",
   depends: { link, targetsOf },
-  run: async ({ link, targetsOf }): Promise<Target[]> => {
+  run: async ({ link, targetsOf }) => {
     const directory = await link.call("listHosts", []).catch(() => null);
-    return targetsOf.run({ input: directory }).map(({ server = "", name }) => ({ server, name }));
+    const targets = targetsOf
+      .run({ input: directory })
+      .map(({ server = "", name }) => ({ server, name }));
+    return { targets, listed: directorySaid.safeParse(directory).data };
   },
 });
 
@@ -294,14 +306,40 @@ export const githubUses = operation({
   input: paseoApi["accounts.github.uses"].input,
   depends: { targetsNow, machineUses, machinesOf, channel },
   run: async ({ targetsNow, machineUses, machinesOf, channel }) => {
-    const targets = await targetsNow.run();
+    const { targets, listed } = await targetsNow.run();
+    const online = new Set(targets.map((one) => one.server));
+    const off = new Set<string>();
+    const silent = new Map<string, GithubMachine>();
+    listed?.hosts.forEach(({ serverId: server, enabled, label }) => {
+      if (!server || server === listed.self?.serverId || online.has(server)) return;
+      if (!enabled) {
+        off.add(server);
+        return;
+      }
+      silent.set(server, {
+        server,
+        serverName: label || "Linked server",
+        state: "silent",
+        also: [],
+        active: "",
+        logins: [],
+        pushes: [],
+      });
+    });
+    for (const server of silent.keys()) off.delete(server);
+
     const read = targets.map((target): { target: Target; read: Read | "same" | undefined } => ({
       target,
       read: undefined,
     }));
 
     const tell = (done: boolean) => {
-      const frame: GithubUses = { machines: machinesOf.run({ input: read }), done };
+      const frame: GithubUses = {
+        machines: [...machinesOf.run({ input: read }), ...silent.values()],
+        done,
+        ...(off.size ? { off: [...off] } : {}),
+        ...(!listed ? { incomplete: true } : {}),
+      };
       if (!channel.closed.aborted) channel.send(frame);
     };
     tell(false);
@@ -599,7 +637,7 @@ export const githubSign = operation({
     { metOn, runner, targetsNow },
     { input: { server, login: want = "" }, random },
   ): Promise<GithubStarted> => {
-    const target = (await targetsNow.run()).find((one) => one.server === server);
+    const target = (await targetsNow.run()).targets.find((one) => one.server === server);
     const met = metOn.run({ input: { server, want } });
     if (met) return met;
     if (!target) return { kind: "refused", why: "That server does not answer now." };
@@ -613,12 +651,20 @@ export const githubSign = operation({
 export const githubRemove = operation({
   label: "paseo.accounts.github.remove",
   input: paseoApi["accounts.github.remove"].input,
-  depends: { metOn, runner: jobRunner, targetsNow },
-  run: async ({ metOn, runner, targetsNow }, { input: ask, random }): Promise<GithubStarted> => {
-    const targets = new Map((await targetsNow.run()).map((one) => [one.server, one.name]));
+  depends: { metOn, runner: jobRunner, targetsNow, live: githubLive, keptOnce },
+  run: async (
+    { metOn, runner, targetsNow, live, keptOnce },
+    { input: ask, random },
+  ): Promise<GithubStarted> => {
+    const targets = new Map((await targetsNow.run()).targets.map((one) => [one.server, one.name]));
     const names = ask.machines.map((one) => targets.get(one.server));
     if (names.some((name) => name === undefined)) {
       return { kind: "refused", why: "A server does not answer now. Look again." };
+    }
+
+    await keptOnce.run();
+    if (ask.machines.some(({ server, next }) => next && live.refused(server, next))) {
+      return { kind: "refused", why: "Sign in again with the replacement login first." };
     }
 
     const met = ask.machines.map(({ server }) => metOn.run({ input: { server } })).find(Boolean);

@@ -59,14 +59,25 @@ export const githubLive = resource({
     const heard = new Set<() => void>();
     const loading: { now?: Promise<void> } = {};
     const check: { now?: { fresh: boolean; over: Promise<void> } } = {};
-    return { machines, turns, heard, loading, check };
+    // A stale dialog must not switch Git to a login the last check refused.
+    const refused = (server: string, login: string) => {
+      const mark = machines.get(server)?.mark;
+      return [...machines.values()].some(
+        (machine) =>
+          (machine.server === server || (mark && machine.mark === mark)) &&
+          machine.logins.some(
+            (one) => one.name.toLowerCase() === login.toLowerCase() && one.works === false,
+          ),
+      );
+    };
+    return { machines, turns, heard, loading, check, refused };
   },
 });
 
 const FILE = "github-logins.json";
 
 /** What the machines said before this start, once, for the first who looks. */
-const keptOnce = operation({
+export const keptOnce = operation({
   label: "paseo.github.once",
   depends: { live: githubLive, textOf, jsonOf, stateFile },
   run: ({ live, textOf, jsonOf, stateFile }) => {

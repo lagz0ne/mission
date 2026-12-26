@@ -40,7 +40,13 @@ export type GithubMachine = {
 };
 
 /** The machines as each one answers; done: all did, or had their time. */
-export type GithubUses = { machines: GithubMachine[]; done: boolean };
+export type GithubUses = {
+  machines: GithubMachine[];
+  done: boolean;
+  /** Do not mistake a disabled server in a cached row for a lost answer. */
+  off?: string[];
+  incomplete?: boolean;
+};
 
 /** login: sign that one in again, with the rights it had; none: add one. */
 export const githubSignAsk = z.object({ server: z.string(), login: z.optional(z.string()) });
