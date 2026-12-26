@@ -17,6 +17,7 @@ const memory = spawnSync("stat", ["-f", "-c", "%T", "/dev/shm"], { encoding: "ut
 function machine(words: Record<string, string> = {}) {
   const d = folder(), bin = join(d, "bin"), home = join(d, "home"), values = join(memory ? folder(memory) : d, "values"), file = join(d, "settings");
   mkdirSync(bin); mkdirSync(home);
+  script(join(bin, "ip"), "echo 'default via 192.0.2.1 dev out0 proto dhcp metric 100'\n");
   for (const e of ["podman", "docker"]) script(join(bin, e), `echo ${e} >"${d}/seen"; printf '%s\\n' "$@" >>"${d}/seen"\n`);
   const all: Record<string, string> = { IMAGE: ID, NAME: "try", HOME_DIR: home, VALUES: values, ...words };
   writeFileSync(file, Object.entries(all).map(([k, v]) => k + "=" + v).join("\n") + "\n");
@@ -41,7 +42,7 @@ test.skipIf(!memory)("up gives the engine a container with its home, its limits 
   const m = machine(), r = m.run(["up"]), s = m.seen();
   expect(r).toEqual({ code: 0, out: "" });
   expect(s.slice(0, 2)).toEqual(["podman", "run"]);
-  for (const o of ["--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pull=never", "--http-proxy=false", "--network=slirp4netns:allow_host_loopback=false", "--userns=keep-id:uid=1000,gid=1000"]) expect(s).toContain(o);
+  for (const o of ["--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pull=never", "--http-proxy=false", "--network=pasta:--ipv4-only,--outbound-if4,out0,--map-guest-addr,none", "--hosts-file=none", "--userns=keep-id:uid=1000,gid=1000"]) expect(s).toContain(o);
   const after = (o: string) => s.filter((_, i) => s[i - 1] === o);
   expect([after("--cpus"), after("--memory"), after("--memory-swap"), after("--pids-limit")]).toEqual([["3"], ["12g"], ["12g"], ["2048"]]);
   expect(after("-v")).toEqual([m.home + ":/home/mission", m.values + ":/run/mission-values:ro"]);

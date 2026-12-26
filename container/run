@@ -46,8 +46,11 @@ up)
     -v "$HOME_DIR:$INNER" -v "$VALUES:/run/mission-values:ro" --workdir "$INNER"
     -e "HOME=$INNER" -e "PATH=$INNER/.local/bin:/usr/local/bin:/usr/bin:/bin")
   if [ "$ENGINE" = podman ]; then
-    # keep-id: the user of the machine is the user inside. slirp4netns with no way to the machine's own loopback
-    o+=(--replace --pull=never --http-proxy=false --read-only-tmpfs=false --userns=keep-id:uid=1000,gid=1000 --user 1000:1000 --network=slirp4netns:allow_host_loopback=false
+    # keep-id: the user of the machine is the user inside. Its network goes out by the interface that leads to the internet and by no
+    # other: so no way to the machine's own loopback, nor to the private networks it is in
+    out=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
+    [ -n "$out" ] || stop "this machine has no way out: ip -4 route show default"
+    o+=(--replace --pull=never --http-proxy=false --hosts-file=none --userns=keep-id:uid=1000,gid=1000 --user 1000:1000 "--network=pasta:--ipv4-only,--outbound-if4,$out,--map-guest-addr,none"
       --passwd-entry "mission:*:1000:1000::$INNER:/bin/bash")
   else
     o+=(--pull=never --user 1000:1000)

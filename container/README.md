@@ -21,7 +21,7 @@ the image lists all that is in it, to compare two images.
 
 ## Put it on a machine
 
-It needs podman with no root rights (`loginctl enable-linger` for the user, so that it runs with nobody logged in) and a cgroup v2
+It needs podman 5 with no root rights and with pasta (`loginctl enable-linger` for the user, so that it runs with nobody logged in) and a cgroup v2
 that gives the user cpu, memory and pids.
 
 1. A settings file; the words are at the top of `run`:
@@ -50,8 +50,9 @@ A login that Mission's accounts keep, or that Claude Code or Codex writes, is a 
 
 3 processors, 12 GB of memory (the folders in memory count) and 2048 processes, if the settings do not say another. The image is
 read-only; only the home, `/tmp`, `/var/tmp` and `/run` can be written. No rights beyond those of a plain user, no socket of an engine.
-Of the machine it sees its own home folder and nothing else. Its network goes out; the machine's own loopback is not reached, but
-**a service of the machine that listens on all its addresses is**: that one needs its own login or a firewall.
+Of the machine it sees its own home folder and nothing else. With podman its network goes out by the interface that leads to the
+internet, and by no other: it reaches no address of the machine, no private network the machine is in, and no other container, and only
+IPv4. With docker (its own bridge) it does reach what the machine listens on at all its addresses: use that to try things, not for work.
 
 ## A new image, and back
 

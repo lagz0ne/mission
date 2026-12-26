@@ -28,14 +28,16 @@ RUN . /etc/mission-image/versions \
  && mkdir -p /opt/paseo-server && npm install --no-audit --no-fund --prefix /opt/paseo-server "@getpaseo/server@$PASEO" "@getpaseo/cli@$PASEO" \
  && ln -s /opt/paseo-server/node_modules/.bin/paseo /usr/local/bin/paseo \
  && ln -sf /usr/local/bin/claude /opt/paseo-server/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude \
+ && rm -rf /opt/paseo-server/node_modules/node-pty/prebuilds/{win32,darwin}-* \
  && rm -rf /root/.npm /tmp/*
 # the browser for tests, with its libraries and the fonts for Latin letters and emoji
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
 RUN . /etc/mission-image/versions \
- && apt-get update && apt-get install -y --no-install-recommends fonts-liberation fonts-noto-color-emoji libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 \
+ && apt-get update && apt-get install -y --no-install-recommends fontconfig fonts-liberation fonts-noto-color-emoji libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 \
     libatspi2.0-0t64 libcups2t64 libdbus-1-3 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
     libxkbcommon0 libxrandr2 \
  && npx -y "playwright@$PLAYWRIGHT" install --only-shell chromium \
+ && find /opt/browsers -path '*/locales/*' ! -name 'en-US*' -type f -delete \
  && rm -rf /root/.npm /root/.cache /tmp/* /var/lib/apt/lists/*
 # the list of all that is in it, to compare two images
 RUN { dpkg-query -W -f '${Package} ${Version}\n'; npm ls -g --all --parseable --long 2>/dev/null | sed 's/^[^:]*://'; (cd /opt/paseo-server && npm ls --all --parseable --long 2>/dev/null | sed 's/^[^:]*://'); } | LC_ALL=C sort -u > /etc/mission-image/packages; rm -rf /root/.npm /tmp/*
