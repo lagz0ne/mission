@@ -908,6 +908,37 @@ test("a command that does not say who starts the doer makes nothing, and Start c
   pin.remove();
 });
 
+test("a start refused for a parked lead, and for one that is archived but whose doer is not, lets Start come back", async () => {
+  const pin = await pinned();
+  const { server, tab } = await joined({
+    argv: [],
+    env: { ...pin.env, APP_MISSION_BIN: pin.bin },
+  });
+  try {
+    const name = `${key.project}/${key.slug}`;
+    const check = (out: string) =>
+      tab.run(newRefused, {
+        input: { ...key, result: { kind: "ran" as const, code: 1, out, err: "" } },
+      });
+
+    const parked = `${name} has a lead on host Build Mac that a retire could not archive: abc1234.`;
+    const whole = `${name} has a lead on host Build Mac that is archived (abc1234), but a doer or a reviewer of it may still run there.`;
+    const first = `Run mission retire ${name} when host Build Mac answers: it archives it there. Do not start a second lead.`;
+    const then = `Run mission retire ${name} first: it archives them there. When it says that it cannot, archive them on host Build Mac by hand, then retire again.`;
+
+    expect(await check(`${parked}\n${first}\n`)).toBe(true);
+    expect(await check(`${whole}\n${then}\n`)).toBe(true);
+    // half of it, or the other line under it, is not known
+    expect(await check(`${whole}\n`)).toBe(false);
+    expect(await check(`${whole}\n${first}\n`)).toBe(false);
+    expect(await check(`${whole.replace(name, "mission/other")}\n${then}\n`)).toBe(false);
+  } finally {
+    await tab.close();
+    await server.close();
+    pin.remove();
+  }
+});
+
 test("what mission new refuses of the first doer lets Start come back; it never turns into a start of the app's", async () => {
   const pin = await pinned();
   const { server, tab } = await joined({

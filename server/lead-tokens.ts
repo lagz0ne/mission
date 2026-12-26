@@ -16,7 +16,10 @@ export const SENDER = /^[a-z0-9-]{1,40}$/;
  *  missions of to; its mission is "", so no read of a mission's lead finds it. A file with no kind names a lead. */
 export interface Lead { plugin?: string; mission: string; agentId: string; serverId: string; name?: string; at: string; kind?: "sender"; to?: string[]; checkout?: RemoteCheckout;
   /** a parked one whose start lost its answer: when. Its host may still make it */
-  launched?: string }
+  launched?: string;
+  /** a parked one that a retire archived, but whose doers it could not archive, or not see: when. None: the lead itself may
+   *  still run (an entry of an older build has none) */
+  archived?: string }
 export interface Tokens {
   /** a new token for this lead: it is given once; the file keeps only its hash. taken: the agent ids of this machine;
    *  an id among them, or one with the same first 7 signs (a ledger line names paseo-<id7>), is refused */
@@ -52,7 +55,7 @@ export const leadTokensFile = (ledgerDir: string): string => `${ledgerDir}/.lead
 export const farLeadIdOf = (ledgerDir: string) => (mission: string): string | null => tokenStore(leadTokensFile(ledgerDir)).has((x) => x.mission === mission)?.agentId ?? null;
 
 /** A lead on another host as the commands name it. */
-export const leadInfo = (l: Lead): { agentId: string; serverId: string; name: string; launched?: string } => ({ agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12), ...(l.launched ? { launched: l.launched } : {}) });
+export const leadInfo = (l: Lead): { agentId: string; serverId: string; name: string; launched?: string; archived?: string } => ({ agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12), ...(l.launched ? { launched: l.launched } : {}), ...(l.archived ? { archived: l.archived } : {}) });
 /** The leads of a mission on other hosts, as farLines takes them: the one of its token, else one a migrate holds; and
  *  the parked ones. A tokens file that does not read throws: it is never "no leads". */
 export function farLeads(ledgerDir: string, mission: string): { far: ReturnType<typeof leadInfo> | null; parked: ReturnType<typeof leadInfo>[] } {
@@ -149,8 +152,8 @@ export function tokenStore(file: string): Tokens {
     park: (lead, opts = {}) => locked(() => {
       const { leads, parked } = load();
       // a retire parks by the token, which does not say when a start of that lead lost its answer: the entry does
-      const launched = lead.launched ?? parked.find((x) => x.agentId === lead.agentId)?.launched;
-      save(leads, [...parked.filter((x) => x.agentId !== lead.agentId), { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), ...(launched ? { launched } : {}), at: (opts.now ?? new Date()).toISOString() }]);
+      const launched = lead.launched ?? parked.find((x) => x.agentId === lead.agentId)?.launched, archived = lead.archived;
+      save(leads, [...parked.filter((x) => x.agentId !== lead.agentId), { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), ...(launched ? { launched } : {}), ...(archived ? { archived } : {}), at: (opts.now ?? new Date()).toISOString() }]);
     }),
     parked: (match) => load().parked.filter(match),
     unpark: (agentId) => locked(() => {

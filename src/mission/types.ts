@@ -74,7 +74,9 @@ export interface Config {
 /** A lead on another host: its id there, the host's serverId and its name in the config. */
 export interface FarLeadInfo { agentId: string; serverId: string; name: string;
   /** a parked one whose start lost its answer: when. Its host may still make it (retire waits RELEASE_MS for that) */
-  launched?: string }
+  launched?: string;
+  /** a parked one that a retire archived, but whose doers it could not archive, or not see: when */
+  archived?: string }
 /** The lead's directory on its host. An empty branch means the main checkout. */
 export interface RemoteCheckout { dir: string; branch: string }
 /** A start on another host: where (its serverId, the project's clone there), the lead's id and its MCP entry (the token in

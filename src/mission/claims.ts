@@ -90,19 +90,20 @@ export const claimsOf = operation({
 /** The leads on other hosts, from the tokens file: the mission, the agent id, the name a ledger gives it (<id7>@<host>) and
  *  the host (at: its name in the config, else the start of its serverId). A sender's token has no mission and is left out. The ones
  *  with a token first, then one that a move holds (it may still run there, so it counts as live), then parked: a retire
- *  could not archive it, so it may still run there, with no token. */
+ *  could not archive it, so it may still run there, with no token. archived: of a parked one, the lead itself is archived,
+ *  and only a doer or a reviewer of it may still run there. */
 export const tokenLeads = operation({
   label: "claims.tokenLeads",
   depends: { cfg, host: host.required, text },
-  run: ({ cfg, host, text: t }): { mission: string; agentId: string; name: string; at: string; parked: boolean }[] => {
+  run: ({ cfg, host, text: t }): { mission: string; agentId: string; name: string; at: string; parked: boolean; archived: boolean }[] => {
     let file: unknown = null;
     try { file = JSON.parse(host.get().read(`${cfg.ledgerDir}/.lead-tokens.json`) ?? "null"); } catch { /* none */ }
-    const out: { mission: string; agentId: string; name: string; at: string; parked: boolean }[] = [];
+    const out: { mission: string; agentId: string; name: string; at: string; parked: boolean; archived: boolean }[] = [];
     for (const key of ["leads", "held", "parked"]) for (const l of Object.values(t.get(file, key) ?? {})) {
       const mission = t.get(l, "mission"), agentId = t.get(l, "agentId"), serverId = t.get(l, "serverId"), name = t.get(l, "name");
       if (typeof mission !== "string" || mission === "" || typeof agentId !== "string" || typeof serverId !== "string") continue;
-      const at = typeof name === "string" ? name : serverId.slice(0, 8);
-      out.push({ mission, agentId, name: `${agentId.slice(0, 7)}@${at}`, at, parked: key === "parked" });
+      const at = typeof name === "string" ? name : serverId.slice(0, 8), archived = t.get(l, "archived");
+      out.push({ mission, agentId, name: `${agentId.slice(0, 7)}@${at}`, at, parked: key === "parked", archived: key === "parked" && typeof archived === "string" && archived !== "" });
     }
     return out;
   },
@@ -502,7 +503,9 @@ export const cmdWho = operation({
       // liveLeads: that keeps one name a mission, the short one when this machine has a record of it too (its other Paseo)
       const far = d.tokenLeads.run();
       // a retire could not archive it: it may still run there, so its work is not free
-      const parked = (l: { mission: string; at: string }): void => h.say(`${first}: parked (the lead of ${l.mission}, on host ${l.at}, that a retire could not archive: it may still run there). Run mission retire ${l.mission} when that host answers, before you take its work.`);
+      const parked = (l: { mission: string; at: string; archived: boolean }): void => h.say(l.archived
+        ? `${first}: archived, but parked (the lead of ${l.mission}, on host ${l.at}: a doer or a reviewer of it may still run there). Run mission retire ${l.mission} before you take its work.`
+        : `${first}: parked (the lead of ${l.mission}, on host ${l.at}, that a retire could not archive: it may still run there). Run mission retire ${l.mission} when that host answers, before you take its work.`);
       if (id.includes("@")) {
         const hit = far.find((l) => l.name === id);
         if (hit?.parked) parked(hit);
@@ -596,7 +599,7 @@ export const cmdWho = operation({
       for (const [o, y, leg] of claims) {
         const k = `${base.p}/${o}`, lead = L.get(k);
         const away = lead === undefined ? parkedLead(k) : undefined;
-        h.say(`${t.padBytes(y, 48)} ${k} ${lead !== undefined ? `lead ${lead}, live` : away ? `lead ${away.name}, parked` : "no lead: free"}${assignment(k, leg)}`);
+        h.say(`${t.padBytes(y, 48)} ${k} ${lead !== undefined ? `lead ${lead}, live` : away ? `lead ${away.name}, ${away.archived ? "archived; a doer may still run there" : "parked"}` : "no lead: free"}${assignment(k, leg)}`);
       }
       // a file a worktree changes, and another live mission changes or claims it too
       const got = await git(base.p), ch = got.files, files = [...new Set(ch.map(([, f]) => f))].sort();
@@ -626,6 +629,7 @@ export const cmdWho = operation({
         if (k === me) h.say(`${x}: yours (${claim})`);
         // the claim of a mission in another checkout (a worktree) is a notice: no ask (the human 12-16)
         else if (lead !== undefined) h.say(same(k, dir) ? `${x}: ${claim} (lead ${lead}, live). Ask it: mission send ${k} "..."` : `${x}: ${claim} too (lead ${lead}, live), in another checkout.`);
+        else if (away?.archived) h.say(`${x}: ${claim}, and its lead ${away.agentId.slice(0, 7)} on host ${away.at} is archived, but a doer or a reviewer of it may still run there. Run mission retire ${k} before you take its work.`);
         else if (away) h.say(`${x}: ${claim}, and its lead ${away.agentId.slice(0, 7)} is parked on host ${away.at}: it may still run there. Run mission retire ${k} when that host answers, before you take its work.`);
         else h.say(`${x}: free (${claim}, but has no lead). Claim it: mission claim ${me || "<project>/<mission>"} ${x}`);
       }

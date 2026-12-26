@@ -2,7 +2,8 @@
 // may be live while no list of agents here shows it, so what is on disk here says whether one may start at home. And the
 // ledger's host note, which says where the lead is: a doer starts there.
 
-export interface FarLead { agentId: string; name: string }
+/** archived: a parked one that a retire archived, but whose doers it could not archive, or not see: when */
+export interface FarLead { agentId: string; name: string; archived?: string }
 /** Why no lead of the mission may start here, one line each: "" for none. far: the lead of its token, or of one a migrate
  *  holds; parked: the ones a start or a retire could not archive, or whose launch lost its answer. me: the caller. */
 export function farLines(key: string, far: FarLead | null, parked: readonly FarLead[], me: string): string[] {
@@ -10,7 +11,12 @@ export function farLines(key: string, far: FarLead | null, parked: readonly FarL
     `${key} has a lead on host ${far.name}: ${far.agentId.slice(0, 7)}. Its lead may be live there, also when that host is offline.`,
     `Talk to it: mission send ${key} "...". Or retire it: mission retire ${key}. Do not start a second lead.`,
   ];
-  const x = parked[0];
+  // one that may still run there comes before one that is archived
+  const x = parked.find((y) => !y.archived) ?? parked[0];
+  if (x?.archived) return [
+    `${key} has a lead on host ${x.name} that is archived (${x.agentId.slice(0, 7)}), but a doer or a reviewer of it may still run there.`,
+    `Run mission retire ${key} first: it archives them there. When it says that it cannot, archive them on host ${x.name} by hand, then retire again.`,
+  ];
   // one that a retire could not archive (its host did not answer) may still run there
   return x === undefined ? [] : [
     `${key} has a lead on host ${x.name} that a retire could not archive: ${x.agentId.slice(0, 7)}.`,

@@ -1524,6 +1524,9 @@ export const cmdRetire = operation({
         throw new Die(`could not archive lead ${id.slice(0, 7)}`);
       }
       h.say(t.table(TABLES.ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
+      // from here on, whatever stops this retire, only its doers may still run on that host: start, who and retire say so
+      const away = aways.find((x) => x.agentId === id);
+      if (away) h.park?.(`${m.p}/${m.s}`, { ...away, archived: t.iso(clock.currentTimeMillis()) });
       try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
     }
     // the doer goes with its lead (the pair, mission/mediator-2): Paseo's archive ends its turn, as a lead's
@@ -1543,7 +1546,9 @@ export const cmdRetire = operation({
       let at = "";
       try { at = await (on.get(x.id) ?? P).archiveAgent(x.id); } catch (err) {
         h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
-        throw new Die(`could not archive doer ${x.id.slice(0, 7)}`);
+        // on the host of a lead that is kept: the retire that comes after a hand there ends it
+        const away = aways.find((y) => looks.get(y.serverId)?.list.some((z) => z.id === x.id));
+        throw new Die(`could not archive doer ${x.id.slice(0, 7)}${away ? ` on host ${away.name}. Archive it there, then retire again: mission retire ${m.p}/${m.s} (start refuses until then)` : ""}`);
       }
       h.say(t.table(TABLES.ARCHIVE, { agentId: x.id, status: "archived", archivedAt: at }));
       went.push(x.id);
@@ -1590,11 +1595,12 @@ export const cmdRetire = operation({
         if (!look) left.push({ x, done: true, why: "that host did not list its agents after that, so a doer or a reviewer of the mission may still run there", when: `when ${x.name} is back` });
         continue;
       }
+      if (!look && x.archived) { left.push({ x, done: true, why: "that host did not answer, so a doer or a reviewer of the mission may still run there", when: `when ${x.name} is back` }); continue; }
       if (!look) { left.push({ x, why: "that host did not answer", when: `when ${x.name} is back, and it archives it there` }); continue; }
       if (!it) {
         // a start that lost its answer may still land there: one list without it is no proof until that host had its time
         const ago = look.at - Date.parse(x.launched ?? "");
-        if (ago >= 0 && ago < RELEASE_MS) { left.push({ x, why: `its start there lost its answer ${Math.floor(ago / 1000)} s ago, so that host may still make it`, when: "in a minute or two" }); continue; }
+        if (!x.archived && ago >= 0 && ago < RELEASE_MS) { left.push({ x, why: `its start there lost its answer ${Math.floor(ago / 1000)} s ago, so that host may still make it`, when: "in a minute or two" }); continue; }
         h.say(`the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`); h.unpark?.(x.agentId);
         continue;
       }

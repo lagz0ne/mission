@@ -322,7 +322,7 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, ter
       if (hostTerm && !silent(far.serverId)) await removeVia(hostTerm, far.serverId, [...new Set([far.agentId, ...ids])]);
       return n;
     },
-    park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name, ...(far.launched ? { launched: far.launched } : {}) }); },
+    park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name, ...(far.launched ? { launched: far.launched } : {}), ...(far.archived ? { archived: far.archived } : {}) }); },
     unpark: (agentId) => { store().unpark(agentId); },
     // the tokens first (home stops answering them), then their files on each host, best effort: a file left behind gets
     // 401 and the mission command there removes it. By a terminal there (hostTerm), 15 s at most

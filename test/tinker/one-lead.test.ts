@@ -321,9 +321,67 @@ test("retire: the lead on B is archived and its doer is not: the lead stays park
   w.idle(); w.k.crewStays = true;
   const r = await w.run("retire", KEY);
   expect(r.code).toBe(1);
-  expect(r.out).toContain("could not archive doer");
+  const doer = loadState(w.bState).agents.find((a) => a.labels.role === "doer")?.id.slice(0, 7) ?? "";
+  // the host answered: the line names it, and what a person does there
+  expect(r.out).toContain(`mission: could not archive doer ${doer} on host hostb. Archive it there, then retire again: mission retire ${KEY} (start refuses until then)\n`);
   expect([w.leads(), w.crew(), w.tokens().parked]).toEqual([{ home: 0, b: 0 }, ["doer"], [lead]]);
+  // start, in both cores: the lead is archived, so only its doer may run there; no word that the host must answer
+  const only = `${KEY} has a lead on host hostb that is archived (${lead.slice(0, 7)}), but a doer or a reviewer of it may still run there.\n`
+    + `Run mission retire ${KEY} first: it archives them there. When it says that it cannot, archive them on host hostb by hand, then retire again.\n`;
+  for (const s of [await w.run(...HERE), await w.old("start", KEY)]) {
+    expect(s.code).toBe(1);
+    expect(s.out).toContain(only);
+    expect(s.out).not.toContain("answers");
+  }
   w.k.crewStays = false;
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  expect([w.crew(), w.tokens().parked]).toEqual([[], []]);
+}));
+
+// Mission keeps that the lead itself was archived: all that is said later is of its doers alone
+test("retire: the lead on B was archived, then B goes: retire and who say that only a doer may still run there", inWorld(async (w) => {
+  const lead = await w.startB(), id7 = lead.slice(0, 7), at = join(w.proj, "a.ts"), rest = `Run mission retire ${KEY} before you take its work.\n`;
+  w.k.cwd = w.proj;
+  expect((await w.command(["claim", KEY, "a.ts"], lead)).code).toBe(0);
+  expect(await w.command([...CREWS[0][1]], lead)).toMatchObject({ code: 0 });
+  w.idle(); w.k.crewStays = true;
+  expect((await w.run("retire", KEY)).code).toBe(1);
+  for (const name of [`@paseo-${id7}`, `@paseo-${id7}@hostb`])
+    expect(await w.run("who", name)).toEqual({ code: 0, out: `${name}: archived, but parked (the lead of ${KEY}, on host hostb: a doer or a reviewer of it may still run there). ${rest}` });
+  expect(await w.run("who", at)).toEqual({ code: 0, out: `a.ts: ${KEY} claims a.ts, and its lead ${id7} on host hostb is archived, but a doer or a reviewer of it may still run there. ${rest}` });
+  expect(await w.run("who")).toEqual({ code: 0, out: `${"a.ts".padEnd(48)} ${KEY} lead ${id7}@hostb, archived; a doer may still run there\n` });
+  w.k.crewStays = false; w.k.bDown = true;
+  // each retire while B is away says it, and keeps the mark
+  for (let i = 0; i < 2; i++) {
+    const r = await w.run("retire", KEY);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`the lead on host hostb (${id7}) was archived, but that host did not answer, so a doer or a reviewer of the mission may still run there. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${KEY} again when hostb is back (start refuses until then).`);
+    expect(r.out).not.toContain("not archived");
+  }
+  w.k.bDown = false;
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  expect([w.crew(), w.tokens().parked]).toEqual([[], []]);
+}));
+
+test("retire: B archived the lead, and its list fails after that: Mission keeps that the lead is archived", inWorld(async (w) => {
+  const lead = await w.startB();
+  w.k.reads = 0; w.k.readFails = (n) => n >= 2;
+  expect((await w.run("retire", KEY)).code).toBe(1);
+  expect(w.leads()).toEqual({ home: 0, b: 0 });
+  expect((await w.run(...HERE)).out).toContain(`that is archived (${lead.slice(0, 7)})`);
+  // beside it a lead that may still run there itself: start names that one
+  w.store.park({ mission: KEY, agentId: "01de20001", serverId: "srv-b", name: "hostb" });
+  expect((await w.run(...HERE)).out).toContain("that a retire could not archive: 01de200.");
+}));
+
+// a start that lost its answer parked the lead 90 s; this one was seen and archived, so B's list without it is proof
+test("retire: a lead that a start parked is archived in its first 90 s, and its doer not: the next retire does not wait for the 90 s", inWorld(async (w) => {
+  const lead = await w.startB();
+  expect(await w.command([...CREWS[0][1]], lead)).toMatchObject({ code: 0 });
+  w.store.park({ mission: KEY, agentId: lead, serverId: "srv-b", name: "hostb", launched: new Date(NOW).toISOString() });
+  w.idle(); w.k.crewStays = true;
+  expect((await w.run("retire", KEY)).code).toBe(1);
+  w.k.crewStays = false; w.k.later = 1000;
   expect((await w.run("retire", KEY)).code).toBe(0);
   expect([w.crew(), w.tokens().parked]).toEqual([[], []]);
 }));
