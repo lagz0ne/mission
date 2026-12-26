@@ -631,17 +631,24 @@ export const accountRows = resource({
       /** Page and hold menu share a scope. A key that also belongs to another row is never a whole account here. */
       membersOf: (logins: readonly Login[], key: string, row?: Login) => {
         const owners = members.run({ input: { logins, key, row } });
-        const shown = row?.key === key && row.kind === "subscription" ? row.places : null;
-        if (!shown) return { members: owners, combined: false };
+        const within = (keys: Set<string>, byPlace = false) => {
+          const visible = owners.flatMap((owner) => {
+            const places = owner.places.filter((one) => keys.has(one.server + "/" + one.provider));
+            return places.length ? [{ ...owner, places, name: byPlace ? "" : owner.name }] : [];
+          });
+          const combined =
+            owners.length > 1 || visible[0]?.places.length !== owners[0]?.places.length;
+          return { members: visible, combined };
+        };
 
-        const keys = new Set(shown.map((one) => one.server + "/" + one.provider));
-        const visible = owners.flatMap((owner) => {
-          const places = owner.places.filter((one) => keys.has(one.server + "/" + one.provider));
-          return places.length ? [{ ...owner, places }] : [];
-        });
-        const combined =
-          owners.length > 1 || visible[0]?.places.length !== owners[0]?.places.length;
-        return { members: visible, combined };
+        // A place link from More has no overview row. Never expand it back to the owner's whole key.
+        if (!row && owners[0]?.kind === "subscription" && owners[0].key !== key) {
+          return within(new Set([key]), true);
+        }
+        if (row?.key === key && row.kind === "subscription") {
+          return within(new Set(row.places.map((one) => one.server + "/" + one.provider)));
+        }
+        return { members: owners, combined: false };
       },
       /** the servers it is on that did not answer the last read, by name; "" when each did */
       silentOn: (book: LoginBook, login: Login) => {
@@ -692,32 +699,36 @@ export const accountRows = resource({
         return own || vendor + " on " + machines.join(", ");
       },
       /**
-       * Each account of the management book no list row opens (the overview's essential rows), though one row can hold
-       * two logins of one e-mail: a Claude or Codex login (off or not), or another that is essential. Any other one,
-       * switched off or not, is no account: Harnesses has it. While a server has not answered the list's read, and has
-       * no row in it from before, its accounts wait: the list may show them yet.
+       * More covers the places no essential row opens. A partly shown login gets a link per remaining place,
+       * since its management key can already open a different owner's row. Unread servers wait for their answer.
        */
       others: (managed: readonly Login[], list: Pick<LoginBook, "logins" | "reading">) => {
         const overview = list.logins;
         const opened = new Set(
           overview
             .filter(rows.essential)
-            .flatMap((row) => members.run({ input: { logins: managed, key: row.key, row } })),
+            .flatMap((row) => rows.membersOf(managed, row.key, row).members)
+            .flatMap((one) => one.places),
         );
 
         const there = new Set(overview.flatMap((row) => row.places.map((one) => one.server)));
         const unread = new Set(list.reading?.filter((server) => !there.has(server)));
+        const missing = (place: LoginPlace) => !opened.has(place) && !unread.has(place.server);
 
-        const wanted = new Set([
-          ...managed.filter(rows.essential),
-          ...managed.filter((one) => one.harness in vendors),
-        ]);
-        return managed.filter(
-          (one) =>
-            wanted.has(one) &&
-            !opened.has(one) &&
-            !one.places.some((place) => unread.has(place.server)),
-        );
+        const essential = new Set(managed.filter(rows.essential));
+        return managed.flatMap((one) => {
+          if (!(one.harness in vendors) && !essential.has(one)) return [];
+          const rest = one.places.filter(missing);
+          if (rest.length === one.places.length) return [one];
+          // A token or API key always opens as a whole. Wait for the remaining servers as before.
+          if (one.kind !== "subscription") return [];
+          return rest.map((place) => ({
+            ...one,
+            key: place.server + "/" + place.provider,
+            name: "",
+            places: [place],
+          }));
+        });
       },
       /** a login More lists whose sign-in failed, there or in a list row on a place it holds */
       refusedIn: (login: Login, overview: readonly Login[]) =>

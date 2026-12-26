@@ -250,11 +250,15 @@ const accountPage = resource({
       overview: readonly Login[],
       login: Login | undefined,
       key: string,
-    ) =>
-      login
-        ? (overview.find((row) => row.key === key) ??
-          overview.find((row) => opens.run({ input: { logins: managed, key: row.key } }) === login))
-        : undefined,
+    ) => {
+      const exact = overview.find((row) => row.key === key);
+      if (exact || !login) return exact;
+      // More links to an uncovered subscription by place. A token form uses a place to follow its changing key.
+      if (login.kind === "subscription" && login.key !== key) return undefined;
+      return overview.find(
+        (row) => opens.run({ input: { logins: managed, key: row.key } }) === login,
+      );
+    },
     /**
      * A sign-in that failed, and the login's own place a "Sign in again" opens: refused on the login, or in this page's
      * list row (with no row of its own: any list row) on a place the login holds; or a usage read refused.

@@ -300,15 +300,15 @@ const retireRows = (one: Accounts) =>
     .filter((word) => /^(Pause|Remove)/.test(word ?? ""));
 
 /** The handover in account-book.test: the old usage key spans two owners. */
-function handedOver() {
+function handedOver(quiet = false) {
   const book = overview();
   const managed = management();
   const login = managed.logins[0]!;
-  const away = place("srv_a", "work", { chats: 2, signedIn: true });
+  const away = place("srv_a", "work", { chats: quiet ? 0 : 2, signedIn: quiet ? null : true });
   managed.logins = [{ ...login, places: [...login.places, away] }];
 
   const name = "bea@example.com";
-  book.logins.push({ ...login, name, places: [{ ...away, signInLabel: name }] });
+  if (!quiet) book.logins.push({ ...login, name, places: [{ ...away, signInLabel: name }] });
   return openAccounts({ book, managed, calls: workOn("claude", managed.logins[0]!.places) });
 }
 
@@ -322,7 +322,7 @@ test("after a handover the hold menu cannot act on the other owner's place", asy
     expect(retireRows(one)).toEqual([]);
     expect(one.main().textContent).not.toContain("Move work here");
 
-    await placeMenu(one, "Home", ["Sign in again", "Pause"]);
+    await placeMenu(one, "Home", ["Sign in again", "Paste a token or key", "Pause"]);
     await page
       .elementLocator(document.querySelector("[data-place-sheet] [data-retire=pause]")!)
       .click();
@@ -356,6 +356,19 @@ test("after a handover the linked place opens alone from its own row", async () 
     await one.atList();
     await one.tap(one.rowOf("bea@example.com"), "left");
     await linkedOnly(one, 2);
+  } finally {
+    await one.close();
+  }
+});
+
+test("after a handover More opens just the quiet linked place with its own actions", async () => {
+  const one = await handedOver(true);
+  try {
+    await one.atList();
+    await one.router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => accountLinks(one)).toHaveLength(1);
+    await one.tap(one.rowOf("Claude on Box A"), "left");
+    await linkedOnly(one, 0);
   } finally {
     await one.close();
   }
