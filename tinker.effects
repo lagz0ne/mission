@@ -56,6 +56,7 @@ cmd.leg value writes{}
 cmd.legShow value writes{}
 cmd.list value writes{}
 cmd.migrate value writes{}
+cmd.move value writes{}
 cmd.new value writes{mission.caller,mission.names}
 cmd.new value writes{}
 cmd.news value writes{}
@@ -173,17 +174,21 @@ doer.trees value writes{}
 lead.canHost value writes{}
 lead.dirtyOf value writes{}
 lead.endLedger value writes{}
+lead.farOwner value writes{}
+lead.farTree value writes{}
 lead.hostNote value writes{}
 lead.hostStart value writes{}
 lead.leadsOf value writes{}
 lead.leadsOrNone value writes{}
 lead.lock value writes{}
+lead.makeTree value writes{}
 lead.meta value writes{}
 lead.mtag value writes{}
 lead.newPrompt value writes{}
 lead.nextGen value writes{}
 lead.noHandoff value writes{}
 lead.noteHome value writes{}
+lead.onBranch value writes{}
 lead.one value writes{}
 lead.placeHost value writes{}
 lead.placedLaunch value writes{}
@@ -244,6 +249,7 @@ memory.notice value writes{}
 memory.text value writes{}
 migrate.idleSays value writes{}
 migrate.lastLine value writes{}
+migrate.leadOnHost value writes{}
 mission.main value writes{mission.caller,mission.names}
 mission.main value writes{mission.caller}
 mission.main value writes{}

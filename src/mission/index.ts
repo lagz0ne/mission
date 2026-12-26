@@ -11,6 +11,7 @@ import { cmdInbox } from "./inbox.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { cmdAdopt, cmdLead, cmdMigrate, cmdNew, cmdReporter, cmdRetire, cmdSend, cmdStart, cmdWorktree } from "./lead-cmds.ts";
 import { cmdLedger, cmdLeg, cmdLegShow, cmdNote, ladd } from "./ledger-cmds.ts";
+import { cmdMove } from "./move-check.ts";
 import { cmdRoad } from "./road-print.ts";
 import { cmdCard, cmdNews } from "./news-card.ts";
 import { cmdPin, cmdUnpin } from "./pins.ts";
@@ -24,14 +25,14 @@ import { missionCheck, type Names, nameStep, parseNames } from "../../shared/nam
 
 /** keysOnly: a call of the stdio mission tools (MISSION_VIA=mcp), which gives keys as an agent does, with no more
  *  rights; namesFile: names.json as the command line read it once, so its port reads the same names (rename) */
-export interface Call extends Caller { argv: string[]; keysOnly?: boolean; namesFile?: { text: string | null } | { error: string } }
+export interface Call extends Caller { bookFile?: string; argv: string[]; keysOnly?: boolean; namesFile?: { text: string | null } | { error: string } }
 
 /** One command line: its output goes to the host as it comes; the answer is the exit code. */
 const main = operation({
   label: "mission.main",
   depends: {
     caller: caller.controller, names: namesData.controller, host: host.required, cfg, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
-    cmdCloudflare, cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdReady, cmdStart, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead, cmdPin, cmdUnpin, cmdVerdict,
+    cmdCloudflare, cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdReady, cmdStart, cmdMove, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead, cmdPin, cmdUnpin, cmdVerdict,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
     d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}), ...(input.farReviewer ? { farReviewer: true } : {}), ...(input.tool ? { tool: true } : {}) });
@@ -81,6 +82,7 @@ const main = operation({
         case "doctor": code = await d.cmdDoctor.run({ input: a }); break;
         case "ready": code = await d.cmdReady.run({ input: a }); break;
         case "start": code = await d.cmdStart.run({ input: a }); break;
+        case "move": code = await d.cmdMove.run({ input: { argv: a, bookFile: input.bookFile } }); break;
         case "migrate": code = await d.cmdMigrate.run({ input: a }); break;
         case "worktree": code = await d.cmdWorktree.run({ input: a }); break;
         case "new": code = await d.cmdNew.run({ input: a }); break;
@@ -97,6 +99,7 @@ const main = operation({
       }
       return typeof code === "number" ? code : 0;
     } catch (e) {
+      if (input.argv[0] === "move") { d.host.get().err("The mission could not be checked. Give its exact key.\n"); return 2; }
       if (e instanceof Die) { if (!e.silent) d.host.get().err(`mission: ${e.message}\n`); return e.code; }
       // a call to Paseo failed where the bash CLI has no word of its own: it ends there, with the line of the paseo CLI
       if (e instanceof PaseoFail) { d.host.get().err(`Error: ${e.message}\n`); return 1; }

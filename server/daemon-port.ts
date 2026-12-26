@@ -1,4 +1,5 @@
 import { RecoveryRefused } from "./recovery-receipt.ts";
+import { providerFamily } from "../shared/provider-mode.ts";
 import { tokenKeys } from "./token-room.ts";
 import { BeforeCreate, OldHost } from "../shared/home-launch.ts";
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
@@ -152,6 +153,26 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
   };
   /** the words the paseo CLI puts before the reason of a failure */
   const as = async <T>(what: string, call: () => Promise<T>): Promise<T> => { try { return await call(); } catch (err) { throw new Error(`${what}: ${(err as Error).message}`); } };
+  const moveRoster = () => {
+    const seen = new Set<string>();
+    let count = 0, total: number | undefined;
+    return pages(async page => {
+      const reply = await c.fetchAgents({ filter: { includeBackground: true }, page });
+      const { nextCursor, hasMore, totalCount } = reply.pageInfo;
+      count += reply.entries.length;
+      if (totalCount !== undefined) {
+        if (total !== undefined && totalCount !== total) throw new Error("Incomplete roster");
+        total = totalCount;
+      }
+      if (!hasMore && total !== undefined && count !== total) throw new Error("Incomplete roster");
+      if (nextCursor !== null) {
+        if (typeof nextCursor !== "string" || !nextCursor || seen.has(nextCursor)) throw new Error("Incomplete roster");
+        seen.add(nextCursor);
+      }
+      if (hasMore !== (nextCursor !== null)) throw new Error("Incomplete roster");
+      return reply;
+    });
+  };
   const answering = new Set<string>();
   const port: PaseoPort = {
     // "ls" asks as "paseo ls -g" does (the newest first); "all" asks as the doctor of the bash tools does (with the background ones)
@@ -321,6 +342,32 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     // each provider's base in the daemon's config ("extends"): a profile account of claude is claude (idle compaction)
     providerBases: () => as("Failed to read the daemon config", async () => (await profiles([])).bases),
     rotationProfiles: profiles,
+    // No refresh, provider warm-up or credential lookup. Only Move requires a complete idle reading.
+    moveAgents: async () => (await moveRoster()).map(e => e.agent).filter(a => !a.archivedAt).map(a => {
+      const row = agentOf(a), info = a.runtimeInfo;
+      // Paseo omits nextTurnPending until a turn is claimed. Its public roster always counts waitingOn, even at zero.
+      if (!Array.isArray(a.pendingPermissions) || (a.nextTurnPending !== undefined && typeof a.nextTurnPending !== "boolean") || a.waitingOn !== 0 ||
+          (a.backgroundWork != null && typeof a.backgroundWork.count !== "number"))
+        row.busy = true;
+      if (row.status !== "idle" || row.busy || row.lastError || a.providerUnavailable || !(a.lastUsage?.outputTokens > 0) ||
+          !info?.model || info.model !== row.model) return row;
+      return { ...row, usedModel: info.model };
+    }),
+    moveQueueClear: async id => {
+      const q = await c.listAgentQueue(id);
+      return q.held === false && Array.isArray(q.items) && q.items.length === 0;
+    },
+    moveProfiles: async (from, to) => {
+      const providers = (await c.getDaemonConfig()).config.providers;
+      if (!Object.hasOwn(providers, to) || !providers[to]) return null;
+      const bases = Object.fromEntries(Object.entries(providers).map(([id, p]: [string, any]) => [id, p.extends]));
+      const family = providerFamily(from, bases);
+      const folder = (id: string) => providers[id]?.env?.[family === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME"];
+      const a = folder(from), b = folder(to);
+      return { family: family === providerFamily(to, bases) ? family : null,
+        separate: typeof a === "string" && typeof b === "string" && !!a && !!b && resolve(a) !== resolve(b),
+        enabled: providers[to].enabled === undefined || providers[to].enabled === true };
+    },
     // whether messages wait in the agent's queue, or the queue is held (idle compaction sends nothing then)
     queued: (id) => as("Failed to list the agent queue", async () => {
       const q = await c.listAgentQueue(id);
