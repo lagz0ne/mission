@@ -58,6 +58,12 @@ export function notedHost(lines: readonly { stream?: unknown; kind?: unknown; te
   const name = /^host: (\S+)/.exec(String(last?.text))?.[1] ?? "";
   return name === "here" ? "" : name;
 }
+/** The worktrees that starts on other hosts gave this mission, as the ledger names them. A host can be another Paseo of this very machine,
+ *  on the same clone: then git here lists such a folder too, and it is not this Paseo's to take. */
+export const farTrees = (lines: readonly { stream?: unknown; kind?: unknown; text?: unknown }[]): { name: string; dir: string }[] => lines.flatMap((l) => {
+  const hit = l.stream === "-" && l.kind === "step" ? /^host: (\S+) \(worktree (.+) there; gen \d+\)$/.exec(String(l.text)) : null;
+  return hit ? [{ name: hit[1] ?? "", dir: hit[2] ?? "" }] : [];
+});
 /** Why no doer starts here, when the last host note names another host and no lead there is known. */
 export const strayNote = (key: string, name: string): string =>
   `host ${name} does not list a workspace of ${key}: the ledger names that host, but no lead there is known. Is the lead here, or is it to start here: mission start ${key} --host here, then start the doer again. There: mission start ${key} --host ${name}`;

@@ -5,7 +5,8 @@
 // restarts it when it fails, and a stop of the shell that started it does not end it); without one, as a process of
 // its own with its output in a log file beside the ledgers.
 import { spawn } from "node:child_process";
-import { openSync, readFileSync } from "node:fs";
+import { mkdirSync, openSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 import { readLeadState, type LeadState } from "./lead-mcp.ts";
 
@@ -55,6 +56,8 @@ export const realDeps: ControllerDeps = {
     p.on("close", (code) => done({ code, out: Buffer.concat(o).toString("utf8") }));
   }),
   detach: (cmd, args, log, env) => {
+    // a new home has no ledger folder yet
+    mkdirSync(dirname(log), { recursive: true });
     const fd = openSync(log, "a", 0o600);
     spawn(cmd, args, { detached: true, stdio: ["ignore", fd, fd], env }).unref();
   },

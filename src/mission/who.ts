@@ -174,6 +174,7 @@ export const NEED: Readonly<Record<string, 0 | 1 | 2 | 3>> = {
   "doer start": 2, "doer stop": 2, "doer set": 2, "doer answer": 2, "doer adopt": 2, "doer close": 2,
   pin: 2, unpin: 2,
   retire: 3, migrate: 3, "new --first-doer": 3, "doer retry": 3, "doer cancel": 3, "doer release": 3, "lead release": 3,
+  "start --anyway": 3, "new --anyway": 3,
 };
 const WHAT: Readonly<Record<string, string>> = {
   log: "write a note", "log --check": "change a stream's check", "log --leg": "move a stream to a leg", note: "write a note", open: "open a stream", close: "close a stream", claim: "claim files", free: "free files", "leg now": "take a leg",
@@ -182,6 +183,7 @@ const WHAT: Readonly<Record<string, string>> = {
   verdict: "give the verdict", pin: "pin a line in the chat", unpin: "take a pin off the chat", inbox: "read the inbox", retire: "retire", migrate: "move the lead to another host",
   "new --first-doer": "ask for the first doer of", doer: "run a doer", "doer start": "start a doer", "doer stop": "stop a doer", "doer set": "set a doer's model, effort or mode", "doer answer": "answer a doer's prompt", "doer adopt": "adopt an agent as a doer", "doer close": "close an agent with no place",
   "doer retry": "retry the first doer of", "doer cancel": "cancel the first doer of", "doer release": "release the first doer of", "lead release": "release the lead launch of",
+  "start --anyway": "use --anyway in a start of", "new --anyway": "use --anyway in a new of",
 };
 
 /** The key of the act that needs the most, and its level. */

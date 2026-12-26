@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { controller, controllerEnv, controllerLog, systemdArgs, type ControllerDeps } from "../server/controller.ts";
-import type { LeadState } from "../server/lead-mcp.ts";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { controller, controllerEnv, controllerLog, realDeps, systemdArgs, type ControllerDeps } from "../server/controller.ts";
+import { type LeadState, startLeadMcp } from "../server/lead-mcp.ts";
 
 const up: LeadState = { pid: 4242, port: 5151, hosts: { b: { serverId: "srv_b", remotePort: 47100 }, a: { serverId: "srv_a", remotePort: 47100 } } };
 function fake(o: { state?: (n: number) => LeadState | null; run?: { code: number | null; out: string }; unit?: string } = {}) {
@@ -104,5 +108,17 @@ describe("controller", () => {
     expect(controllerEnv({ APP_STATE_DIR: "/app", APP_SECRET: "fake" })).toEqual({ APP_STATE_DIR: "/app" });
     expect(controllerEnv({ PATH: "/bin", XDG_DATA_HOME: "/d", MISSION_SHIP: "1", MISSION_X: "a\nb", PASEO_AGENT_ID: "x" })).toEqual({ PATH: "/bin", XDG_DATA_HOME: "/d" });
     expect(systemdArgs("u", ["/m"], {}, 7, 9)).toContain("--unit=u-controller-7-9");
+  });
+
+  test("a new home with no ledger folder: the controller starts, and makes the folder for its log and its lock", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mission-new-home-"));
+    try {
+      const f = fake({ state: (n) => (n >= 1 ? up : null) }), a = io(), one = join(dir, "one", "led"), two = join(dir, "two", "led");
+      expect(await controller("start", { ...where, ledgerDir: one, self: ["true"], unit: "" }, a.o, a.e, { ...f.d, detach: realDeps.detach })).toBe(0);
+      expect(existsSync(controllerLog(one))).toBe(true);
+      // past the lock, only the program itself serves it; without the folder it said "a lead MCP is starting"
+      await expect(startLeadMcp({ ledgerDir: two, configFile: join(dir, "none.json") })).rejects.toThrow("serve the lead MCP from the mission program");
+      expect(existsSync(two)).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

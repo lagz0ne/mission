@@ -1,6 +1,8 @@
+import type { BranchNow } from "../../shared/branch.ts";
 import type { Birth } from "../../shared/first-doer.ts";
 import type { Creation, LaunchStore } from "../../shared/home-launch.ts";
 import type { ReviewerWord } from "../../shared/provider-mode.ts";
+import type { ReadyRow } from "../../shared/ready.ts";
 import type { RotationStrategy } from "../../shared/rotation-strategy.ts";
 // The shapes the mission tools pass around: the config, the host (disk, processes, terminal), the port to Paseo.
 // Types only: the cmd gives the values.
@@ -96,6 +98,9 @@ export interface HostLeadPlan {
    *  clone that has it ("" none); remote: the clone there has origin/main. Throws when the host does not answer. None:
    *  this command line cannot look there. */
   handoff?: (cwd: string, workspaceId: string, slug: string) => Promise<{ at: "" | "file" | "origin/main" | "main"; remote: boolean }>;
+  /** puts the worktree cwd there at origin's branch, or says why not (shared/branch.ts); how: made just now, or there from before.
+   *  None: as handoff. */
+  branch?: (cwd: string, workspaceId: string, branch: string, how: "made" | "there") => Promise<BranchNow>;
 }
 
 export interface CheckRun { rc: number; out: string; notRun?: string; evidence?: { path: string; sha256: string | null } }
@@ -189,6 +194,9 @@ export interface Host {
   hostLoads?(project: string): Promise<HostLoad[]>;
   /** the load of home and of every linked host, for doctor's rows (f-place) */
   allLoads?(): Promise<HostLoad[]>;
+  /** is a machine ready for a project (server/ready.ts): the hosts with a clone of it, a host's serverId ("" for none), and
+   *  the look at one. None: this command line reaches no Paseo that way, and nothing is held back. */
+  ready?: { hosts(project: string): string[]; serverId(name: string): string; look(a: ReadyAsk): Promise<ReadyRow[]> };
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
   flock(path: string, wait: number, shared?: boolean): Promise<"busy" | (() => Promise<void>)>;
   out(text: string): void;
@@ -196,6 +204,12 @@ export interface Host {
   say(line: string): void;
   err(text: string): void;
 }
+
+/** What to look for: host "here" or a name; dir: the project's folder at home; wantsRemote: home has a clone with origin/main,
+ *  so a clone with no remote is not ready; list: the project's list as home has it (text null for none; doubt: why it may not be
+ *  the one of now, or ""), "there" when home has no clone to say it; accounts: those a lead may
+ *  run on; refused: those of them whose last try on that machine failed. */
+export interface ReadyAsk { project: string; host: string; dir: string; wantsRemote: boolean; list: { text: string | null; doubt: string } | "there"; accounts: string[]; refused: { id: string; why: string }[]; at: string }
 
 /** One machine's load: home (this one) or a linked host by its config name. load: the 1-minute load average; agents:
  *  those running there now. down: not read (no link, no answer, an answer that did not read). */

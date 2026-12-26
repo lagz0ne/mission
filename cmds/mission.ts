@@ -16,6 +16,7 @@ import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { hostLeads, linkAgain, linkAlone, managedVerifier, termOpener } from "../server/host-start.ts";
 import { senderTerm } from "../server/host-sender.ts";
 import { liveLoads } from "../server/host-load.ts";
+import { readyWords } from "../server/ready.ts";
 import { controllerVersion } from "../server/lead-state.ts";
 import { missionPort } from "../server/mission-port.ts";
 import { remoteChecks } from "../server/remote-check.ts";
@@ -285,7 +286,7 @@ else {
     depends: { b: backend },
     factory: ({ b }): Host => ({ ...b,
       ...(!env.PASEO_HOST && !remote && !env.MISSION_FAR_SENDER ? { cloudflare: cloudflareHost((words.appStateDir ?? "").replace(tilde, home), home, env, b) } : {}),
-      ...liveLoads(cfg, env, cfg.ledgerDir, cfg.configFile ?? ""), controllerVersion: () => controllerVersion(cfg.ledgerDir) }),
+      ...liveLoads(cfg, env, cfg.ledgerDir, cfg.configFile ?? ""), ready: readyWords({ cfg, env, ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", verify: managedVerifier(cfg, env) }), controllerVersion: () => controllerVersion(cfg.ledgerDir) }),
   });
   const app = mission({ cfg, host: hostOf({ backend: placed }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none

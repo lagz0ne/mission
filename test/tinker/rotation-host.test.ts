@@ -23,6 +23,7 @@ import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
 import type { Host } from "../../src/mission/types.ts";
+import { branchTerm } from "../branch-term.ts";
 import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
@@ -52,7 +53,7 @@ test("start --host picks the account with room on that host: its accounts, its u
     writeFileSync(bState, JSON.stringify({ agents: [{ id: "c0000000-aaaa-4aaa-8aaa-aaaaaaaaaaaa", title: "x", status: "error", labels: {}, metadata: {}, workspaceId: "wks_x", cwd: bRepo,
       createdAt: at(-2), updatedAt: at(-1), background: false, archivedAt: null, provider: "claude-c", lastError: "You've hit your session limit · resets 1pm (UTC)" }], workspaces: [], schedules: [], seq: 0, calls: [] }));
     let said = "";
-    const term: TermOpen = async () => ({ run: async () => ({ code: 0, out: "mission-shim-ok" }), close: async () => {} });
+    const term: TermOpen = async (_serverId, cwd) => ({ run: async (script, args) => branchTerm(script, args, cwd) ?? ({ code: 0, out: "mission-shim-ok" }), close: async () => {} });
     const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, term) });
     // the home says claude-b is full and knows nothing of claude-c: a start on B must not go by it
     const home: PaseoPort = { ...fakePort(homeState, NOW), usage: async () => [used("claude-b", 100, at(1))] };

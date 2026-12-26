@@ -21,7 +21,9 @@ import { leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
-import type { Host, PortPlan } from "../../src/mission/types.ts";
+import type { Host, PortPlan, ReadyAsk } from "../../src/mission/types.ts";
+import { ONLY_THERE } from "../../shared/branch.ts";
+import type { ReadyRow } from "../../shared/ready.ts";
 import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-22T10:00:00Z");
@@ -63,9 +65,9 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   writeFileSync(join(stub, "logins"), "octo-user tok-octo\nghost\n");
   const env = { ...GIT_ENV, PATH: `${stub}:${process.env.PATH ?? ""}`, GH_STUB: join(stub, "logins") };
   const sh = (script: string, cwd: string, args: string[]) => { const r = spawnSync("sh", ["-c", script, "sh", ...args], { cwd, encoding: "utf8", env }); return { code: r.status, out: r.stdout + r.stderr }; };
-  const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number) };
+  const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number), ready: undefined as Host["ready"], bSpaces: () => {} };
   const open = async (_serverId: string, cwd: string, _workspaceId: string) => ({
-    run: async (script: string, args: string[]) => (MIGRATE_SCRIPT.test(script) ? sh(script, cwd, args) : { code: 0, out: "mission-shim-ok" }),
+    run: async (script: string, args: string[]) => (MIGRATE_SCRIPT.test(script) || script === ONLY_THERE ? sh(script, cwd, args) : { code: 0, out: "mission-shim-ok" }),
     close: async () => {},
   });
   const term: TermOpen = open;
@@ -77,11 +79,11 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
       checkOn: async (_far, cmd) => { const r = sh(cmd, bCwd(), []); if (cmd.includes("pushed $b")) hooks.afterPush(); return { rc: r.code ?? 127, out: r.out }; } }, led, cfgFile, term, hostTerm);
     const { park, releaseLeads } = base;
     // the hooks a test breaks the cutover with: a park that throws, a release that gives nothing back
-    return { ...base, ...(park ? { park: (k: string, f: Parameters<typeof park>[1]) => { hooks.beforePark(); park(k, f); } } : {}),
+    return { ...base, ...(hooks.ready ? { ready: hooks.ready } : {}), ...(park ? { park: (k: string, f: Parameters<typeof park>[1]) => { hooks.beforePark(); park(k, f); } } : {}),
       ...(releaseLeads ? { releaseLeads: (k: string) => (hooks.release ? hooks.release() : releaseLeads(k)) } : {}) };
   } });
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [
-    { name: "host hostb", port: { ...fakePort(bState, NOW), providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-b" },
+    { name: "host hostb", port: { ...fakePort(bState, NOW), workspaces: async (v) => { hooks.bSpaces(); return fakePort(bState, NOW).workspaces(v); }, providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-b" },
     { name: "host hostc", port: { ...fakePort(cState, NOW), providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-c" }]).port, close: async () => {} }) }) });
   const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
   const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -540,3 +542,53 @@ test("start with no --host while the lead is on another host: refused, by the ho
   W.setAgents(W.bState, { status: "closed" });
   refused(await W.run("start", "gamma/far"));
 }));
+
+test("migrate asks the new host first (host-ready): not ready leaves the lead and makes nothing there; --anyway goes on and says it", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  const before = W.ledger(), tokens = W.tokens();
+  const row = (a: ReadyAsk, state: ReadyRow["state"]): ReadyRow => ({ project: a.project, machine: a.host, kind: "signin", name: "lead", state, says: "No account.", at: a.at });
+  const asked: string[] = [];
+  W.hooks.ready = { hosts: () => [], serverId: () => "srv-c", look: async (a) => { asked.push(a.host); return [row(a, "missing")]; } };
+  const no = await W.run("migrate", "gamma/far", "--host", "hostc");
+  expect(no.code).toBe(1);
+  expect(no.out).toContain("preflight FAIL host hostc: ready for gamma: missing signin lead      No account. (to go on all the same: --anyway)");
+  expect(no.out).toContain("the preflight failed; the lead on host hostb is unchanged and goes on");
+  expect(asked).toEqual(["hostc"]);
+  expect([W.ledger(), W.tokens()]).toEqual([before, tokens]);
+  expect(loadState(W.cState).calls.filter((c) => c.op === "wt-create" || c.op === "run")).toEqual([]);
+  const go = await W.run("migrate", "gamma/far", "--host", "hostc", "--anyway");
+  expect(go.out).toContain("preflight note host hostc is not ready, and it goes on all the same (--anyway): missing signin lead");
+  expect(W.tokens()).toEqual([expect.objectContaining({ serverId: "srv-c" })]);
+}), 30000);
+
+test("migrate to a host that is ready says so in one line", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  W.hooks.ready = { hosts: () => [], serverId: () => "srv-c", look: async (a) => [{ project: a.project, machine: a.host, kind: "git", name: "push", state: "ready", says: "Yes.", at: a.at }] };
+  expect((await W.run("migrate", "gamma/far", "--host", "hostc")).out).toContain("preflight pass host hostc: ready for gamma (1 lines: mission ready gamma --host hostc)");
+}), 30000);
+
+test("retire names what is only on the host: the commit that its lead did not push, and its files", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  const at = W.bCwd();
+  writeFileSync(join(at, "work.txt"), "work\n"); W.git(at, "add", "."); W.git(at, "commit", "-q", "-m", "only on B"); writeFileSync(join(at, "loose"), "x");
+  const sha = W.git(at, "rev-parse", "--short", "HEAD").stdout.trim();
+  const r = await W.run("retire", "gamma/far");
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain(`only in ${at} on host hostb, not at origin: 1 commit (${sha} only on B) and 1 uncommitted file. They stay there: push them there, or start there again: mission start gamma/far --host hostb\n`);
+}), 30000);
+
+test("retire says so when the workspaces of the host do not read: what is only there was not looked at", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  W.hooks.bSpaces = () => { throw new Error("no answer"); };
+  const r = await W.run("retire", "gamma/far");
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain("mission could not look at what only host hostb has of gamma/far: the workspaces there do not read. Look there before you take that machine away.\n");
+}), 30000);

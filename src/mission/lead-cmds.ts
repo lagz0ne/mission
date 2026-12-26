@@ -1,4 +1,5 @@
-import { cameHome, farLines, farSpace, HERE } from "../../shared/far-lead.ts";
+import { BRANCH_SYNC, branchNow, type BranchNow, branchSays, notOurs, ONLY_THERE, onlyThere, ownerOf, unseen } from "../../shared/branch.ts";
+import { cameHome, farLines, farSpace, farTrees, HERE } from "../../shared/far-lead.ts";
 import { homeLaunch, RELEASE_MS, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { crewBook } from "../../shared/crew.ts";
@@ -25,9 +26,11 @@ import { type RuleMission, rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { pageText } from "./doer-cap.ts";
 import { canHost, placeHost, TAKES_SYSTEM } from "./place.ts";
+import { readyGate, readyRows } from "./ready.ts";
+import { notReady, readyLine } from "../../shared/ready.ts";
 import { doersToRetire } from "./pair.ts";
 import { gate, whoCalls } from "./who.ts";
-import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PaseoPort, PortAgent, PortPlan } from "./types.ts";
+import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PaseoPort, PortAgent, PortPlan, PortWorkspace } from "./types.ts";
 
 /** The leads of a mission, as "paseo ls" lists them. */
 export const leadsOf = operation({
@@ -339,6 +342,14 @@ export const worktreeGit = resource({
         const r = await host.get().check(dir, "GIT_TERMINAL_PROMPT=0 " + ["git", ...args].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(" ") + " 2>/dev/null", seconds);
         return r.rc === 0 ? r.out : null;
       },
+      /** origin's branch, fetched now; "" when origin has none, or does not answer. */
+      atOrigin: async (dir: string, branch: string): Promise<string> =>
+        (await g.run(dir, ["fetch", "-q", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], "20")) === null ? "" : `origin/${branch}`,
+      /** Puts the worktree dir where origin's branch is, or says why not (shared/branch.ts). */
+      sync: async (dir: string, branch: string, made: boolean): Promise<BranchNow> => {
+        const r = await host.get().check(dir, ["sh", "-c", BRANCH_SYNC, "sh", branch, made ? "made" : "there"].map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(" "), "90");
+        return branchNow(r.out);
+      },
       /** The line under a mission with a worktree in status: where, on which branch, how far from origin/main (the copy
        *  from the last fetch), what is not committed (create's spec T1502, MT6; the human's yes 12-11). "" without a
        *  worktree. */
@@ -409,20 +420,116 @@ export const unlanded = operation({
   },
 });
 
+/** What a start does with the branch of a worktree (shared/branch.ts): the line for the human is printed; a reason to stop is thrown.
+ *  look: the look at it, here or on a host. gone: how to take a worktree away again that Paseo made on another name; true: ask Paseo
+ *  once more, as the name is free now. */
+const onBranch = operation({
+  label: "lead.onBranch",
+  depends: { host: host.required },
+  run: async (d, { input: x }: Operation.Ctx<{ look: () => Promise<BranchNow>; at: { branch: string; dir: string; repo: string; key: string; made: boolean; host?: string }; gone?: () => Promise<unknown>; again?: boolean }>): Promise<boolean> => {
+    let now: BranchNow;
+    try { now = await x.look(); }
+    catch (err) { throw new Die(`could not look at ${x.at.branch} in ${x.at.dir}${x.at.host ? ` on host ${x.at.host}` : ""}: ${err instanceof Error ? err.message : String(err)}`); }
+    let stays = "";
+    if (now.did === "other" && x.at.made) {
+      try { await x.gone?.(); } catch (err) { stays = err instanceof Error ? err.message : String(err); }
+      if (x.again && now.at === "" && stays === "") return true;
+    }
+    const r = branchSays(now, { ...x.at, stays });
+    if (r.stop !== "") throw new Die(r.stop);
+    if (r.say !== "") d.host.get().err(`${r.say}\n`);
+    return false;
+  },
+});
+
+/** Whose the worktree dir is when another Paseo made it on this same clone (shared/branch.ts); null: ours. */
+const farOwner = operation({
+  label: "lead.farOwner",
+  depends: { cfg, readLedger, lfile },
+  run: (d, { input: x }: Operation.Ctx<{ m: Mission; dir: string; every: readonly PortWorkspace[] }>): string | null => ownerOf({ dir: x.dir, home: d.cfg.paseoHome, beside: d.cfg.otherHome || d.cfg.pastHome || "",
+    mine: x.every.some((y) => !farSpace(y) && y.dir === x.dir),
+    names: [...x.every.filter((y) => farSpace(y) && y.dir === x.dir).map(() => ""), ...farTrees(d.readLedger.run({ input: d.lfile.run({ input: x.m }) })).filter((t) => t.dir === x.dir).map((t) => t.name)] }),
+});
+
+/** The worktree of a mission on another host, on its branch m-<slug>: that branch when the clone there or origin has it, asked first,
+ *  because Paseo gives a new branch that is taken another name; else a new one from origin/main. */
+const farTree = operation({
+  label: "lead.farTree",
+  depends: { onBranch },
+  run: async (d, { input: x }: Operation.Ctx<{ P: PaseoPort; key: string; branch: string; repo: string; serverId: string; name: string; look: (dir: string, w: string) => Promise<BranchNow> }>): Promise<{ id: string; dir: string }> => {
+    const ask = { repo: x.repo, branch: x.branch, base: "origin/main", host: x.serverId };
+    for (let left = 1; ; left--) {
+      let no = "";
+      const r = await x.P.createWorktree({ ...ask, fresh: false }).catch((err: unknown) => { no = err instanceof Error ? err.message : String(err); return x.P.createWorktree({ ...ask, fresh: true }); })
+        .catch((err: unknown) => { const why = err instanceof Error ? err.message : String(err); throw new Error(no === why ? why : `${why} (and ${x.branch}: ${no})`); });
+      // the mission's name on it first, so that the next start finds it when this one stops; one on another name goes again
+      const name = async (): Promise<void> => {
+        await x.P.setWorkspaceMetadata(r.id, { [HOST_KEY]: x.serverId, [ON_HOST]: x.key });
+        await x.P.setWorkspaceTitle(r.id, `m: ${x.key}`);
+      };
+      const look = async (): Promise<BranchNow> => {
+        let now: BranchNow;
+        try { now = await x.look(r.dir, r.id); } catch (err) { await name(); throw err; }
+        if (now.did !== "other") await name();
+        return now;
+      };
+      const again = await d.onBranch.run({ input: { look, at: { branch: x.branch, dir: r.dir, repo: x.repo, key: x.key, made: true, host: x.name }, gone: () => x.P.archiveWorkspace(r.id), again: left > 0 } });
+      if (!again) return r;
+    }
+  },
+});
+
+/** The worktree of a mission here, made by Paseo on m-<slug>: that branch when the clone or origin has it, else a new one from origin/main.
+ *  Paseo gives a branch that is taken another name: then the worktree goes again, and this says who has the branch. */
+const makeTree = operation({
+  label: "lead.makeTree",
+  depends: { host: host.required, onBranch, git: worktreeGit },
+  run: async (d, { input: { P, m, key } }: Operation.Ctx<{ P: PaseoPort; m: Mission; key: string }>): Promise<{ id: string; dir: string; how: string }> => {
+    const branch = `m-${m.s}`;
+    for (let left = 1; ; left--) {
+      const mine = ((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])) ?? "").trim() !== "";
+      const from = mine ? "" : (await d.git.atOrigin(m.dir, branch)) || "origin/main";
+      let r = { id: "", dir: "" };
+      try { r = await P.createWorktree({ repo: m.dir, branch, base: "origin/main", fresh: from === "origin/main" }); }
+      catch (err) { if (err instanceof Die) throw err; d.host.get().err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not make the worktree of ${key}`); }
+      const again = await d.onBranch.run({ input: { look: () => d.git.sync(r.dir, branch, true), at: { branch, dir: r.dir, repo: m.dir, key, made: true }, gone: () => P.archiveWorkspace(r.id), again: left > 0 } });
+      if (!again) return { ...r, how: from === "" ? "" : ` from ${from}` };
+    }
+  },
+});
+
 /** A mission of a project with worktrees works in its own (create's spec T1502, MT1): Paseo makes it from origin/main on
- *  branch m-<slug>, or checks out m-<slug> again when that branch is there. A worktree on m-<slug> that git knows and the
+ *  branch m-<slug>, or checks out m-<slug> again when that branch is there. Each start puts it where origin's m-<slug> is, also
+ *  one that is there (the rehearsal of a move, 12-26). A worktree on m-<slug> that git knows and the
  *  ledger does not (a start that stopped half way) is taken as it is, with the workspace there. Its workspace gets the
  *  mission's tag, the ledger names it, the setup of the config readies it. A mission that has one keeps it. given: the
  *  setup mission new picked; else as the ledger and the config say (worktreeSetup). */
 export const worktree = operation({
   label: "lead.worktree",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, meta, spacesHere, wsFind, keyOf, worktreeMade, worktreeSetup, git: worktreeGit },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, meta, spacesHere, wsFind, keyOf, worktreeMade, worktreeSetup, farOwner, onBranch, makeTree, git: worktreeGit },
   run: async (d, { input, clock }: Operation.Ctx<Mission & { given?: { setup: string } }>): Promise<Mission> => {
     const { given, ...m } = input, w = given ?? d.worktreeSetup.run({ input: m }), h = d.host.get(), t = d.text;
+    const key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
+    // one from before is on the name that Paseo gave it then, m-<slug>-<n>
+    const there = async (dir: string, on: string): Promise<void> => {
+      const branch = on.startsWith(branch0 + "-") && /^\d+$/.test(on.slice(branch0.length + 1)) ? on : branch0;
+      await d.onBranch.run({ input: { look: () => d.git.sync(dir, branch, false), at: { branch, dir, repo: d.cfg.projects[m.p] ?? m.dir, key, made: false } } });
+    };
+    // a workspace of another mission there, also beside this one's: that one has the worktree, also when this ledger names it
+    const owned = (dir: string, on: string, W: readonly PortWorkspace[]): PortWorkspace | undefined => {
+      const here = W.filter((y) => y.dir === dir).map((at) => ({ at, tag: d.keyOf.run({ input: at.metadata.mission }) })), tag = here.find((x) => x.tag !== "" && x.tag !== key)?.tag;
+      if (tag !== undefined) throw new Die(`the worktree ${dir} on ${on || branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+      return (here.find((x) => x.tag === key) ?? here[0])?.at;
+    };
+    if (!m.wt && (!w || m.s === "reporter")) return m;
+    const P = await d.paseo.get().open();
+    if (m.wt) {
+      owned(m.wt, m.br ?? "", (await P.workspaces("all")).filter((y) => !farSpace(y)));
+      await there(m.wt, m.br ?? "");
+    }
     if (!w || m.s === "reporter" || m.wt) return m;
-    const P = await d.paseo.get().open(), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
     await d.git.run(m.dir, ["worktree", "prune"]);
-    const W = (await d.spacesHere.run({ input: { P, W: await P.workspaces("all") } })).filter((w) => !farSpace(w));
+    const every = await P.workspaces("all"), W = (await d.spacesHere.run({ input: { P, W: every } })).filter((w) => !farSpace(w));
     // the worktrees git knows; not the repo's own folder (git lists it first)
     const all = ((await d.git.run(m.dir, ["worktree", "list", "--porcelain"])) ?? "").split("\n\n")
       .map((b) => ({ dir: /^worktree (.+)$/m.exec(b)?.[1] ?? "", branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" })).filter((x) => x.dir !== "").slice(1);
@@ -437,25 +544,20 @@ export const worktree = operation({
       const x = W.find((y) => y.id === held);
       throw new Die(`${key} has a workspace already: "${t.S(x?.name)}" (${held}) in ${t.S(x?.dir)}. A worktree needs a workspace of its own. Archive that one when nothing in it is needed (paseo workspace archive ${held}; for a worktree this deletes its folder), then start again.`);
     }
+    const far = known ? d.farOwner.run({ input: { m, dir: known.dir, every } }) : null;
+    if (known && far !== null) throw new Die(notOurs({ branch: known.branch, dir: known.dir, repo: m.dir, host: far, key }));
     let r = { id: "", dir: "" }, how = "";
+    if (!known) { const made1 = await d.makeTree.run({ input: { P, m, key } }); r = made1; how = made1.how; }
     try {
       if (known) {
-        const there = W.find((y) => y.dir === known.dir), tag = there ? d.keyOf.run({ input: there.metadata.mission }) : "";
-        if (tag !== "" && tag !== key) throw new Die(`the worktree ${known.dir} on ${branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
-        r = { id: there?.id ?? "", dir: known.dir };
+        r = { id: owned(known.dir, known.branch, W)?.id ?? "", dir: known.dir };
         if (r.id === "") r.id = await P.createWorkspace(known.dir, `m: ${key}`, { mission: { key, project: m.p, slug: m.s } });
         how = " (there already)";
-      } else {
-        const fresh = ((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch0}`])) ?? "").trim() === "";
-        r = await P.createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh });
-        how = fresh ? " from origin/main" : "";
       }
     } catch (err) { if (err instanceof Die) throw err; h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not make the worktree of ${key}`); }
     if (!(await d.meta.run({ input: { kind: "tagWorkspace", m, w: r.id } })).ok) throw new Die(`could not tag workspace ${r.id} of ${r.dir} with ${key}. Start again: it takes that worktree.`);
-    // a worktree with nothing of its own and nothing uncommitted catches up with origin/main, so the new lead reads the
-    // handoff shipped last (Fable 12-11); one with work of its own stays as it is
-    await d.git.run(r.dir, ["fetch", "-q", "origin", "main"], "20");
-    if ((await d.git.run(r.dir, ["status", "--porcelain"])) === "") await d.git.run(r.dir, ["merge", "--ff-only", "-q", "origin/main"]);
+    // with the mission's tag on it, and not before: to where origin's branch is
+    if (known) await there(known.dir, known.branch);
     const branch = ((await d.git.run(r.dir, ["rev-parse", "--abbrev-ref", "HEAD"])) ?? "").trim() || branch0;
     d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `worktree: ${r.dir} on ${branch}` } } });
     h.err(`Made worktree ${r.dir} on ${branch}${how}\n`);
@@ -478,7 +580,8 @@ export const noHandoff = operation({
       const no = mine ? "" : await d.git.freshMain(m.dir);
       if (no !== "") return no;
       const ref = mine ? branch : "origin/main";
-      return ((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `${ref}:docs/handoff/${m.s}.md`])) ?? "").trim() !== "" ? ""
+      const has = async (at: string): Promise<boolean> => at !== "" && ((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `${at}:docs/handoff/${m.s}.md`])) ?? "").trim() !== "";
+      return (await has(ref)) || (await has(await d.git.atOrigin(m.dir, branch))) ? ""
         : `docs/handoff/${m.s}.md is not on ${ref}, where the worktree of ${m.p}/${m.s} starts. Ship it first.`;
     }
     return h.exists(`${m.hd}/docs/handoff/${m.s}.md`) ? "" : `no ${m.hd}/docs/handoff/${m.s}.md`;
@@ -511,7 +614,7 @@ type HostLaunch = { m: Mission; name: string; placed?: (at: Placed) => void; fre
  *  daemon there made one. */
 export const hostStart = operation({
   label: "lead.hostStart",
-  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, pickAccount, turnLimits, heartbeatOuts, modelOuts },
+  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, farTree, onBranch, pickAccount, turnLimits, heartbeatOuts, modelOuts },
   run: async (d, { input, clock }: Operation.Ctx<HostLaunch & { attempt?: () => void; moved?: { from: string; branch: string; sha: string } }>): Promise<number> => {
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`;
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
@@ -524,7 +627,8 @@ export const hostStart = operation({
     if (atHome && !input.fresh && !input.moved) {
       const stale = await d.git.freshMain(m.dir);
       if (stale !== "") throw new Die(stale);
-      if (((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `origin/main:docs/handoff/${m.s}.md`])) ?? "").trim() === "") throw new Die(`docs/handoff/${m.s}.md is not on origin/main, where the worktree of ${key} on host ${name} starts. Ship it first.`);
+      const has = async (at: string): Promise<boolean> => at !== "" && ((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `${at}:docs/handoff/${m.s}.md`])) ?? "").trim() !== "";
+      if (!(await has("origin/main")) && !(await has(await d.git.atOrigin(m.dir, `m-${m.s}`)))) throw new Die(`docs/handoff/${m.s}.md is not on origin/main, where the worktree of ${key} on host ${name} starts. Ship it first.`);
     }
     let plan: HostLeadPlan;
     try { plan = await h.hostLead({ mission: key, project: m.p, host: name, taken: d.agentIndex.run().filter((x) => !x.bad && x.id7 !== "").map((x) => x.id7) }); }
@@ -540,6 +644,8 @@ export const hostStart = operation({
         try { return await plan.handoff(dir, w, m.s); }
         catch (err) { throw new Die(`could not look for docs/handoff/${m.s}.md on host ${name}: ${err instanceof Error ? err.message : String(err)}`); }
       };
+      // the branch there: where origin's is. A command line with no way to that host's terminals cannot look
+      const sync = async (at: string, space: string, made: boolean): Promise<BranchNow> => plan.branch ? await plan.branch(at, space, branch, made ? "made" : "there") : unseen(branch);
       let found: Awaited<ReturnType<typeof look>> | null = null;
       if (input.fresh?.main && had && !inMain) throw new Die(`${key} already has a worktree on host ${name}`);
       if (!had && input.fresh?.main) {
@@ -547,9 +653,8 @@ export const hostStart = operation({
         dir = plan.repo; inMain = true;
       } else if (!had) {
         // a branch of its own from origin/main; when the clone there has it already, that branch
-        const made1 = await P.createWorktree({ repo: plan.repo, branch, base: "origin/main", fresh: true, host: plan.serverId })
-          .catch(() => P.createWorktree({ repo: plan.repo, branch, base: "origin/main", fresh: false, host: plan.serverId }))
-          .catch((err: unknown): Error => { if (atHome) throw err; return err instanceof Error ? err : new Error(String(err)); });
+        const made1 = await d.farTree.run({ input: { P, key, branch, repo: plan.repo, serverId: plan.serverId, name, look: (at, space) => sync(at, space, true) } })
+          .catch((err: unknown): Error => { if (atHome || err instanceof Die) throw err; return err instanceof Error ? err : new Error(String(err)); });
         if (made1 instanceof Error) {
           // no clone at home, and no worktree there: a clone with no origin/main works in its main folder, as a project
           // with no origin/main does here (the human's yes 12-16; mission/migrate-to-smith: work on master, no remote)
@@ -557,10 +662,10 @@ export const hostStart = operation({
           dir = plan.repo; inMain = true;
           found = await look();
           if (found.remote) throw new Die(`could not make the worktree of ${key} on host ${name}: ${made1.message}`);
+          await P.setWorkspaceMetadata(w, { [HOST_KEY]: plan.serverId, [ON_HOST]: key });
+          await P.setWorkspaceTitle(w, `m: ${key}`);
         } else { w = made1.id; dir = made1.dir; }
-        await P.setWorkspaceMetadata(w, { [HOST_KEY]: plan.serverId, [ON_HOST]: key });
-        await P.setWorkspaceTitle(w, `m: ${key}`);
-      }
+      } else if (!inMain && !input.moved) await d.onBranch.run({ input: { look: () => sync(dir, w, false), at: { branch, dir, repo: plan.repo, key, made: false, host: name } } });
       const where = inMain ? "main folder" : "worktree";
       h.err(`${had ? "Using" : inMain ? "Works in the" : "Made"} ${where} ${dir} on host ${name}\n`);
       let remote = true;
@@ -723,15 +828,16 @@ export const startFresh = operation({
   },
 });
 
-/** start <project/slug> [--host <name>|here]: a new lead from the handoff file; on the host its mission note names, or
+/** start <project/slug> [--host <name>|here] [--anyway]: a new lead from the handoff file; on the host its mission note names, or
  *  the one given (here: this machine again, and the note says so). */
 export const cmdStart = operation({
   label: "cmd.start",
-  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, startFresh, first },
+  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, readyGate, startFresh, first, gate },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
-    const rest = a.slice(1), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
-    if (given === "" || (at < 0 ? rest.length > 0 : rest.length !== 2)) throw new Die("start takes <project/slug> [--host <name>|here]");
+    const anyway = a.includes("--anyway"), rest = a.slice(1).filter((x) => x !== "--anyway"), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
+    if (given === "" || (at < 0 ? rest.length > 0 : rest.length !== 2)) throw new Die("start takes <project/slug> [--host <name>|here] [--anyway]");
+    if (anyway) d.gate.run({ input: { m, a: { cmd: "start", flags: ["--anyway"] } } });
     // startFresh reads the memoized lead list. Its first read must follow the lock.
     const free = await d.lock.run({ input: m });
     try {
@@ -742,20 +848,24 @@ export const cmdStart = operation({
       const place = await d.placeHost.run({ input: { m, pin, fresh } });
       const onHost = place.name;
       if (onHost !== "") {
-        if (await d.taken.run({ input: { m, me: "" } })) return 1;
+        // a host that is named is looked at first, also while the lead before still runs: the human hears that it cannot
+        // take the mission before that lead is retired for it (host-ready). The pick has looked at the one it chose
+        if (given === null && (await d.taken.run({ input: { m, me: "" } }))) return 1;
+        if (!place.picked) await d.readyGate.run({ input: { m, name: onHost, anyway } });
+        if (given !== null && (await d.taken.run({ input: { m, me: "" } }))) return 1;
         const far = await d.placedLaunch.run({ input: { m, name: onHost, picked: place.picked } });
         if (far !== null) return far;
       }
       const no = await d.noHandoff.run({ input: m });
       if (no !== "") throw new Die(no);
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
-      // back to this machine: the note says so, so the next start stays here too
-      if (given === "here") d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
       m = await d.worktree.run({ input: m });
       const { gen, prev } = await d.nextGen.run({ input: m });
-      await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }), placed: (x) => d.first.run({ input: m }).placed(x) } });
-      // home as the least loaded, once its lead is there: the note keeps the next start here too
-      if (place.picked) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
+      await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }), placed: (x) => {
+        // asked for here, or home as the least loaded: the note keeps the next start here too. Only once the lead is there, and before its doer
+        if (given === "here" || place.picked) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: HERE } } });
+        d.first.run({ input: m }).placed(x);
+      } } });
       return 0;
     } finally { await free(); }
   },
@@ -789,14 +899,16 @@ const MCP_SECRET = /bearer|authorization|api[-_]?key|x-[a-z-]*token|[_-]token|to
  *  migrate <project/slug> --finish: step 4 again, when the command could not wait for that turn. */
 export const cmdMigrate = operation({
   label: "cmd.migrate",
-  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, hostNote, lfile, append, actor, lastLine, idleSays },
+  depends: { canHost, readyRows, cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, farTree, hostNote, lfile, append, actor, lastLine, idleSays },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     const m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, rest = a.slice(1), h = d.host.get(), c = d.cfg;
     // the human's word, as retire (src/mission/who.ts NEED)
     d.gate.run({ input: { m, a: { cmd: "migrate" } } });
+    const anyway = rest.includes("--anyway");
+    if (anyway) rest.splice(rest.indexOf("--anyway"), 1);
     const finishing = rest.length === 1 && rest[0] === "--finish";
     const to = rest.length === 2 && rest[0] === "--host" ? rest[1] ?? "" : "";
-    if (!finishing && (to === "" || to.startsWith("-"))) throw new Die("migrate takes <project/slug> --host <name>, or <project/slug> --finish");
+    if (!finishing && (to === "" || to.startsWith("-"))) throw new Die("migrate takes <project/slug> --host <name> [--anyway], or <project/slug> --finish");
     if (!h.farLeadOf || !h.hostTarget || !h.termOn || !h.checkOn || !h.holdLeads || !h.heldOf || !h.releaseLeads || !h.dropHeld || !h.park || !h.parkedOf || !h.unpark) throw new Die("this command line cannot move a lead between hosts");
     const { termOn, checkOn, holdLeads, releaseLeads, dropHeld, unpark } = h;
     // the branch goes into the scripts on the hosts: split gives a slug of these letters only, so this never fails
@@ -946,6 +1058,12 @@ export const cmdMigrate = operation({
       catch (err) { row(`host ${to}`, err instanceof Error ? err.message : String(err)); }
       if (target && target.serverId === from.serverId) throw new Die(`the lead of ${key} is on host ${to} already`);
       row(`harness ${c.lead.split("/")[0]}: takes a system prompt and an HTTP MCP server`, await d.canHost.run({ input: to }) ? "" : `it is ${c.lead}; a lead on another host needs one of ${TAKES_SYSTEM.join(", ")}`);
+      // the new host, as a start asks it (host-ready): its remote, a push, an account for the lead, the project's list
+      if (target && h.ready) {
+        const all = await d.readyRows.run({ input: { p: m.p, dir: m.dir, name: target.name } }), no = notReady(all);
+        for (const r of no) if (anyway) note(`host ${to} is not ready, and it goes on all the same (--anyway): ${readyLine(r)}`); else row(`host ${to}: ready for ${m.p}`, `${readyLine(r)} (to go on all the same: --anyway)`);
+        if (no.length === 0) row(`host ${to}: ready for ${m.p} (${all.length} lines: mission ready ${m.p} --host ${to})`, "");
+      }
       const idle = (x: PortAgent | null | undefined): string => d.idleSays.run({ input: x });
       const old = await agentOn(from);
       row(`lead ${from.agentId.slice(0, 7)} on host ${from.name}: idle`, idle(old));
@@ -959,11 +1077,13 @@ export const cmdMigrate = operation({
           if (had && had.dir === tg.repo) throw new Error(`${key} has a workspace in the main folder of host ${to}: a migrate needs a worktree`);
           if (had) { w = had.id; dir = had.dir; }
           else {
-            const made = await P.createWorktree({ repo: tg.repo, branch, base: "origin/main", fresh: true, host: tg.serverId })
-              .catch(() => P.createWorktree({ repo: tg.repo, branch, base: "origin/main", fresh: false, host: tg.serverId }));
+            // only its name is looked at: the move brings it to the exact sha that the old lead pushes (step 2)
+            const look = async (at: string, space: string): Promise<BranchNow> => {
+              const t = await termOn(tg.serverId, at, space);
+              try { return branchNow((await t.run(BRANCH_SYNC, [branch, "name"], "")).out); } finally { await t.close().catch(() => {}); }
+            };
+            const made = await d.farTree.run({ input: { P, key, branch, repo: tg.repo, serverId: tg.serverId, name: to, look } });
             w = made.id; dir = made.dir;
-            await P.setWorkspaceMetadata(w, { [HOST_KEY]: tg.serverId, [ON_HOST]: key });
-            await P.setWorkspaceTitle(w, `m: ${key}`);
           }
           row(`worktree on host ${to}: ${dir}`, "");
         } catch (err) { row(`worktree on host ${to}`, err instanceof Error ? err.message : String(err)); }
@@ -1131,7 +1251,7 @@ export const cmdMigrate = operation({
  *  The next start takes the worktree on m-<slug> with the workspace Paseo made for it, as after a start that stopped. */
 export const cmdWorktree = operation({
   label: "cmd.worktree",
-  depends: { spacesHere, cfg, host: host.required, paseo: paseo.required, text, split, lock, lfile, append, actor, worktreeMade, keyOf, git: worktreeGit },
+  depends: { spacesHere, cfg, host: host.required, paseo: paseo.required, text, split, lock, lfile, append, actor, worktreeMade, keyOf, farOwner, makeTree, git: worktreeGit },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     const h = d.host.get(), m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
     // any git project of its own may have one now (new-new); the config gives its setup
@@ -1148,15 +1268,13 @@ export const cmdWorktree = operation({
         .map((b) => ({ dir: /^worktree (.+)$/m.exec(b)?.[1] ?? "", branch: /^branch refs\/heads\/(.+)$/m.exec(b)?.[1] ?? "" })).slice(1).filter((x) => x.dir !== "");
       const made = d.worktreeMade.run({ input: m }), P = await d.paseo.get().open();
       const known = all.find((x) => x.branch === branch0 && h.exists(x.dir)) ?? (made !== "" ? all.find((x) => x.dir === made && h.exists(x.dir)) : undefined);
-      const there = known ? (await d.spacesHere.run({ input: { P, W: await P.workspaces("all") } })).find((y) => !farSpace(y) && y.dir === known.dir) : undefined, tag = there ? d.keyOf.run({ input: there.metadata.mission }) : "";
-      if (known && tag !== "" && tag !== key) throw new Die(`the worktree ${known.dir} on ${known.branch} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+      const every = await P.workspaces("all");
+      const tags = known ? (await d.spacesHere.run({ input: { P, W: every } })).filter((y) => !farSpace(y) && y.dir === known.dir).map((y) => d.keyOf.run({ input: y.metadata.mission })) : [], tag = tags.find((x) => x !== "" && x !== key);
+      if (known && tag !== undefined) throw new Die(`the worktree ${known.dir} on ${known.branch} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+      const far = known ? d.farOwner.run({ input: { m, dir: known.dir, every } }) : null;
+      if (known && far !== null) throw new Die(notOurs({ branch: known.branch, dir: known.dir, repo: m.dir, host: far, key }));
       let dir = known?.dir ?? "", how = " (there already)";
-      if (!known) {
-        const fresh = ((await d.git.run(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch0}`])) ?? "").trim() === "";
-        try { dir = (await P.createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh })).dir; }
-        catch (err) { if (err instanceof Die) throw err; h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not make the worktree of ${key}`); }
-        how = fresh ? " from origin/main" : "";
-      }
+      if (!known) ({ dir, how } = await d.makeTree.run({ input: { P, m, key } }));
       const branch = ((await d.git.run(dir, ["rev-parse", "--abbrev-ref", "HEAD"])) ?? "").trim() || branch0;
       if (!known) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `worktree made: ${dir} on ${branch}; the next lead starts there` } } });
       h.err(`Made worktree ${dir} on ${branch}${how}\n`);
@@ -1182,7 +1300,7 @@ const LONG_WORDS = "Long run. Repeat until stopped.\n";
  *  before new-new (new-new). */
 export const cmdNew = operation({
   label: "cmd.new",
-  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, placedLaunch, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, startFresh, first, gate },
+  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, placedLaunch, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, readyGate, startFresh, first, gate },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const { rest: args, ask, no } = firstDoerAsk(a.slice(1), m.s, d.cfg.doerModes ?? DOER_MODES);
@@ -1195,15 +1313,17 @@ export const cmdNew = operation({
     const given = idx < 0 ? null : args.splice(idx, 2)[1];
     let target = given ?? "here";
     if (given !== null && (!given || given.startsWith("-"))) throw new Die("give the host after --host");
-    const flags: string[] = args.filter((x) => x === "--main" || x === "--long"), rest = args.filter((x) => !flags.includes(x));
+    const flags: string[] = args.filter((x) => x === "--main" || x === "--long" || x === "--anyway"), rest = args.filter((x) => !flags.includes(x));
     const main = flags.includes("--main"), long = flags.includes("--long"), odd = rest.find((x) => x.startsWith("--"));
+    if (flags.includes("--anyway")) d.gate.run({ input: { m, a: { cmd: "new", flags: ["--anyway"] } } });
     const free = await d.lock.run({ input: m });
     try {
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
-      if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main, --long and --host)`);
+      if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main, --long, --host and --anyway)`);
       if (!rest[0]) throw new Die("give the goal");
       // f-place: a new mission with no --host goes to the least-loaded host; one with a ledger stays where it is
       // --main, a project that works in its main folder, and the reporter stay home: their folder is the clone here
+      if (given !== null && target !== "here") await d.readyGate.run({ input: { m, name: target, anyway: flags.includes("--anyway") } });
       const fresh = given === null && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && (await d.startFresh.run({ input: { m, isNew: true } }));
       const place = fresh ? await d.placeHost.run({ input: { m, pin: null, fresh } }) : null;
       if (place?.picked && place.name !== "") target = place.name;
@@ -1610,6 +1730,19 @@ export const cmdRetire = operation({
       if (w !== "") { h.say(t.table(TABLES.WS_ARCHIVE, { workspaceId: w, status: "archived", archivedAt: await P.archiveWorkspace(w) })); archived = true; }
     }
     h.say(`retired ${m.p}/${m.s}: ${n} open streams parked, claims freed: ${held || "none"}`);
+    // the worktree on a host stays there, and nothing here shows it: what only that machine has is named (host-ready)
+    // each host is asked by itself: the joined list leaves out one whose read failed, and does not say so
+    const { termOn } = h;
+    if (termOn) for (const [sid, { B }] of looks) {
+      const x = aways.find((y) => y.serverId === sid), spaces = await B.workspaces("all").catch(() => null);
+      if (!x) continue;
+      if (!spaces) h.say(`mission could not look at what only host ${x.name} has of ${key}: the workspaces there do not read. Look there before you take that machine away.`);
+      for (const w of (spaces ?? []).filter((y) => y.metadata[ON_HOST] === key && y.metadata[HOST_KEY] === sid)) {
+        const out = await termOn(x.serverId, w.dir, w.id).then(async (t) => { try { return (await t.run(ONLY_THERE, [], "")).out; } finally { await t.close().catch(() => {}); } }).catch(() => "");
+        const only = onlyThere(out, { dir: w.dir, host: x.name, key });
+        if (only !== "") h.say(only);
+      }
+    }
     if (termsEnded.length > 0) h.say(`terminals ended: ${termsEnded.join(" ")}`);
     if (m.wt) h.say(await d.git.retire(m, f, d.cfg.projects[m.p] ?? "", keep, archived, branch, (text) => d.append.run({ input: { file: f, line: { t: now, by, stream: "-", kind: "step", text } } })));
     if (dirty.length > 0) { h.say(`uncommitted files its leads edited (still in ${m.dir}; ship them, or a lead takes them):`); for (const x of dirty) h.say(`  ${x}`); }

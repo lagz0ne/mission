@@ -45,8 +45,10 @@ test("the config file it shows is filled in, loads, and shows the defaults as th
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 test("each command, tool, file and flag it names is there", () => {
-  // daemon and mcp are the seam's own commands (cmds/mission.ts), outside the bash CLI's list
-  const known = (c: string): boolean => Object.hasOwn(COMMANDS, c) || SEAM.includes(c);
+  // A command can be in the current dispatcher without being in the legacy plugin's COMMANDS.
+  const dispatch = readFileSync(join(ROOT, "src/mission/index.ts"), "utf8");
+  const current = [...dispatch.matchAll(/^ +case "([a-z]+)": .*d\.cmd\w+\.run\(/gm)].map(m => m[1]);
+  const known = (c: string): boolean => Object.hasOwn(COMMANDS, c) || SEAM.includes(c) || current.includes(c);
   for (const m of readme.matchAll(/`mission (start|new|adopt|doctor|status|road|board|[a-z]+) /g)) expect({ cmd: m[1], known: known(m[1]) }).toEqual({ cmd: m[1], known: true });
   // also the commands in the blocks of shell lines
   const inBlocks = [...readme.matchAll(/```sh\n([\s\S]*?)```/g)].flatMap((b) => b[1].split("\n")).map((l) => /^\s*mission ([a-z]+)\b/.exec(l)?.[1]).filter((c) => c !== undefined);
