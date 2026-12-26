@@ -117,7 +117,7 @@ export function hostTarget(o: { ledgerDir: string; configFile: string; project: 
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(h.name)) throw new Error(`a host name is letters, digits, . _ - (not ${h.name}): name it so in the config (hosts.<name>.serverId = its serverId)`);
   // the lead's url holds the port: the broker there takes the config's port, else LEAD_PORT
   const port = st.hosts[h.name]?.remotePort ?? 0;
-  if (!managed && port === 0) throw new Error(`the link to ${h.name} is down (the controller is trying again; mission daemon status shows the hosts it holds): start the lead again soon`);
+  if (!managed && port === 0) throw new Error(`the link to ${h.name} is down (the controller is trying again; mission daemon status shows the hosts it holds): start the lead again soon. If it stays down, port ${h.port} may be taken there: give it another one in the config (hosts.${h.name}.port)`);
   return { h, repo, port, st };
 }
 
