@@ -86,7 +86,9 @@ bash "$cache/m-parts-gate-two.sh" "$tree" "$sha" "$sourceDir"
 `PARTS_HOST` selects one online link by exact label. The script has a private default.
 The peer gets a Git snapshot. Tests must load without ignored build files. Home runs static checks.
 The two machines share the server tests and eight browser shards. Home verifies that each test file ran exactly once
-and joins the traces before staging. Release 31 passed this way with 286 files. The inventory changes with the tree.
+and joins the traces before staging. Check the log to see which machine ran each part.
+Both machines ran the green check of `fae54f2b`. For release 31 (`ff9a35de`), the peer install timed out.
+Home ran the entire check and passed. Doer 4 is adjusting the install time limit.
 Check `$cache/m-parts-two-$sha/gate-*/run.log` and each part’s `output.log`. A local failure gets one retry.
 Busy or unreachable peers leave work here. Home repeats returned parts. A hard peer failure still fails the release.
 For a peer trial only, replace the last argument with `--trial`. It runs static, server and browser shard 1 only.
@@ -124,7 +126,8 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
   The command can refuse doer controls when metadata and labels disagree. Check before retrying.
 
 ## Open work by leg
-- **`migrate` first.** Move to Mission's Paseo on 27 Dec, 05:00–08:00 UTC. Keep the window free of full checks.
+- **`migrate` first.** The old move window is cancelled. Wait for mission/mediator-2 to set a new time
+  for the move to Mission's Paseo. Keep that window free of full checks.
   Recheck `move/steps-1-4.md` against branches, worktrees, schedules and shared workspaces. See `move/legs.md` for owners.
   Protect unrelated chats. Scan and back up outstanding branches with authorization. Keep doer worktrees.
   The old lead must end unregistered doers and checkers by hand. Retire misses them.
@@ -161,13 +164,12 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
   show device times and put detail one tap away. Q40 (`client-live`) was unpinned. Leave `APP_LEAD_PICTURES` off and do not re-ask.
 - Q51 until 31 Dec — Codex doers and reviews (`gpt-6.3-astra` high, auto-review). Claude may be out until 19:00 UTC that day.
   Report a checker failure to the reporter. Switching back to Fable needs the human.
-  The lead plans, reviews, records READY and reports. `quality` requests at most three blockers.
+  The lead plans, reviews, records READY and reports. `quality` requests at most three blockers. See `one-team-doer`.
 - Q50 uses real Mission settings. Never print them or use them in tests. Q38 chose same kind first, move at once,
   stay. Defaults are most room in the list, finish this turn, stay. Pick GitHub and Cloudflare by project.
   Roll tested updates when idle, preserve work and allow rollback per machine. Never auto-update home.
 
 ### Original approvals and limits
-Two install paths are omitted below. For the original wording see `git show ff9a35de:docs/handoff/app.md`.
 Keep CLI names, output and ledger compatibility. Each yes applies only to that step. `mission term --name` takes a title.
 ```text
 - Tinker 0.45.0 (12-13, 6f6c5a2; the human: "Update to tinker latest"): app/ only; the repo root (the mission CLI)
@@ -180,14 +182,14 @@ Keep CLI names, output and ledger compatibility. Each yes applies only to that s
   `mission term [--name] [--wait <min>] -- <cmd>` (src/mission/term.ts, 86e8400) opens one in the lead's workspace,
   puts {id, workspace, name} in the lead's metadata "terminal" while it waits, reads the exit code from a mark line
   and prints the screen's text. The server reads that metadata into the agent; the push sends one note per new
-  terminal, and the lead's chat and /asks show a link (1d6ff65). mission term is live only when the installed command
+  terminal, and the lead's chat and /asks show a link (1d6ff65). mission term is live only when ~/.local/bin/mission
   is rebuilt (Duke's yes; with mission/embed's switch).
 Retired 12-22 by the human's word (mission/work-hub ask-queue): the Queue screen, its server, term-watch and term-read are
 gone since 5743704d. Approvals are ask legs, shown on /asks; work between missions goes by mission send.
 - aot-stable: AOT live 11:27 (39fb7d5, build 1122; the human 10:37: a reversible step goes ahead). Build:
   […]
 [Account heartbeat checks] The
-  server side goes live with the next mission bin install (user bin, Duke's yes). `mission start` (home and
+  server side goes live with the next mission bin install (`~/.local/bin`, Duke's yes). `mission start` (home and
   --host) skips an account a heartbeat found out too (aedf415b: heartbeatOuts in src/mission/accounts.ts; a port of
   several daemons names a workspace's owner with workspaceHost; the daemon beside the home is not checked).
 Switch, at an idle moment (Duke's rule B: no lead mid-turn; provider settings are carried over by start):
