@@ -1,5 +1,5 @@
 import { data, resource, tag } from "@tinkered/core";
-import { useResource } from "@tinkered/react";
+import { useData } from "@tinkered/react";
 import { memo } from "react";
 import { z } from "zod/mini";
 
@@ -16,14 +16,13 @@ const watchClock = resource({
   depends: { screen, change: calendar.controller },
   factory: ({ screen, change }, { defer }) => {
     const initial = new Date();
-    let day = initial.toDateString();
+    let stamp = "";
     let timer: ReturnType<typeof setTimeout>;
 
     const check = (now = new Date()) => {
-      if (now.toDateString() !== day) {
-        day = now.toDateString();
-        change.set(now);
-      }
+      const next = now.toDateString() + "/" + Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (stamp && next !== stamp) change.set(now);
+      stamp = next;
 
       const midnight = new Date(now);
       midnight.setHours(24, 0, 0, 0);
@@ -45,7 +44,10 @@ const watchClock = resource({
 // One set of formatters per tab. Only the device knows its calendar, time zone and clock.
 const clock = resource({
   label: "paseo.chat.clock",
-  factory: () => ({
+  config: {},
+  depends: { calendar, watchClock },
+  factory: ({ calendar, watchClock }) => ({
+    today: calendar ?? watchClock,
     short: new Intl.DateTimeFormat([], { timeStyle: "short" }),
     full: new Intl.DateTimeFormat([], { dateStyle: "full", timeStyle: "long" }),
     date: new Intl.DateTimeFormat([], { dateStyle: "medium" }),
@@ -64,10 +66,11 @@ const clock = resource({
 export const chatDays = resource({
   label: "paseo.chat.days",
   config: { agent: tag<string>({ label: "paseo.chat.days.agent" }).required },
-  depends: (c) => ({ marks: marksOf({ agent: c.agent }), clock, calendar, watchClock }),
-  factory: ({ marks, clock, calendar, watchClock }) => {
+  depends: (c) => ({ marks: marksOf({ agent: c.agent }), device: clock({}) }),
+  factory: ({ marks, device }) => {
+    const clock = device.get();
     const days = new Map<string, string>();
-    const today = calendar ?? watchClock;
+    const today = clock.today;
     const yesterday = new Date(today);
     yesterday.setDate(today.getDate() - 1);
 
@@ -96,7 +99,7 @@ export const chatDays = resource({
 
 /** A separate tap target in the existing action line. The whole chat shares one native popover. */
 export const ChatTime = memo(function ChatTime({ time }: { time: string }) {
-  const device = useResource(clock);
+  const device = useData(clock({}));
   const date = device.instant(time);
   if (!date) return null;
   return (

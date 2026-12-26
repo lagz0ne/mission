@@ -2,6 +2,7 @@ import { expect, test, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import type {} from "vite-plus/test/browser-playwright";
 
+import { chatPage } from "./chat-page";
 import { leg, mission, openMission } from "./mission-screen";
 
 const question = (text: string) => ({ type: "user_message", text });
@@ -203,6 +204,47 @@ test("an open chat rolls over at local midnight and catches up after sleep", asy
     }
   } finally {
     timers.mockRestore();
+    vi.useRealTimers();
+    await device.send("Emulation.setTimezoneOverride", { timezoneId: "" });
+  }
+});
+
+test("a zone change on the same day updates the clock and day lines without moving the reader", async () => {
+  const device = cdp();
+  await device.send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2025-01-02T12:00:00Z"));
+
+  try {
+    const sent = "2025-01-01T23:58:00Z";
+    const rows: [string, object][] = Array.from({ length: 32 }, (_, i) => [
+      i < 28 ? sent : "2025-01-02T00:02:00Z",
+      answer("Message " + i),
+    ]);
+    const { element, close } = await open(rows);
+    try {
+      await chatPage(element);
+      const days = () =>
+        [...element.querySelectorAll("[data-chat-day]")].map((one) => one.textContent);
+      expect(days()).toEqual(["Yesterday", "Today"]);
+      const scroller = element.querySelector<HTMLElement>("[data-scroller]")!;
+      const line = element.querySelector<HTMLElement>('[data-at="18"]')!;
+      line.scrollIntoView({ block: "center" });
+      await chatPage(element);
+      expect(scroller.scrollTop).toBeLessThan(0);
+      const before = line.getBoundingClientRect().top;
+
+      await device.send("Emulation.setTimezoneOverride", { timezoneId: "Europe/Paris" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      const time = () => line.querySelector("[data-chat-time]")?.textContent;
+      await expect.poll(time).toBe(new Date(sent).toLocaleTimeString([], { timeStyle: "short" }));
+      await expect.poll(days).toEqual([]);
+      await chatPage(element);
+      expect(Math.abs(line.getBoundingClientRect().top - before)).toBeLessThan(2);
+    } finally {
+      await close();
+    }
+  } finally {
     vi.useRealTimers();
     await device.send("Emulation.setTimezoneOverride", { timezoneId: "" });
   }

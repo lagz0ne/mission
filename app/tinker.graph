@@ -1155,6 +1155,7 @@ view src/paseo/chat-screen.tsx#PluginBlock reads{paseo.plugins.running.get} runs
 view src/paseo/chat-screen.tsx#Row reads{?} runs{}
 view src/paseo/chat-screen.tsx#Steps reads{?} runs{}
 view src/paseo/chat-screen.tsx#SubagentSheet reads{paseo.subagents.panel.get} runs{}
+view src/paseo/chat-time.tsx#ChatTime reads{?} runs{}
 view src/paseo/commands.tsx#PluginCommands reads{paseo.plugins.installed.get,paseo.plugins.running.get} runs{}
 view src/paseo/commits-list.tsx#CommitDiffShown reads{paseo.commits.diffs.of} runs{}
 view src/paseo/commits-list.tsx#CommitFileRow reads{paseo.commits.open.get} runs{paseo.commits.file}
@@ -1488,4 +1489,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{305} lines{74001}
+outside tests files{305} lines{74040}
