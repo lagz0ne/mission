@@ -412,6 +412,29 @@ test("an open run keeps the same line when earlier history joins it", async () =
   }
 });
 
+test("a quiet turn within one displayed minute gives the time once", async () => {
+  const items = entries([[peer(), reply("Noted.")], [human("Next")]]);
+  const start = new Date(2026, 11, 22, 17, 5, 2);
+  for (const entry of items) {
+    entry.timestamp = new Date(start.getTime() + entry.seqStart * 1000).toISOString();
+  }
+
+  const { element, close } = await openMission("/m/mission/design", {
+    missions: [mission("design", [])],
+    leads: { design: "idle" },
+    fill: true,
+    timelines: { "lead-design": items },
+  });
+  try {
+    await expect.poll(() => element.textContent).toContain("1 quiet update");
+    expect(element.querySelector("[data-quiet] summary")?.textContent).toBe(
+      "1 quiet update · " + start.toLocaleTimeString([], { timeStyle: "short" }),
+    );
+  } finally {
+    await close();
+  }
+});
+
 test("a quiet turn that crosses local midnight names both days even with a trailing step", async () => {
   const items = entries([[peer(), reply("Noted."), tool("Read")], [human("Next")]]);
   const start = new Date(2026, 11, 22, 23, 58);
