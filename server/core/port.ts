@@ -160,6 +160,8 @@ export interface PaseoPort {
   host?(serverId: string): Promise<PaseoPort>;
   /** the serverId of the daemon behind this port, as Paseo names it (null: it did not say) */
   serverId?(): Promise<string | null>;
+  /** Does any daemon in this joined port identify itself as this server? */
+  connected?(serverId: string): Promise<boolean>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
   workspacePort?(workspace: string): Promise<PaseoPort>;
   /** which daemon holds a workspace, as the controller's account checks name it: "home" (Mission's daemon), a host's
@@ -197,6 +199,7 @@ export function remember(p: PaseoPort): PaseoPort {
   return {
     ...(p.localAgent ? { localAgent: p.localAgent.bind(p) } : {}),
     ...(p.workspacePort ? { workspacePort: p.workspacePort.bind(p) } : {}),
+    ...(p.connected ? { connected: p.connected.bind(p) } : {}),
     ...(p.serverId ? { serverId: p.serverId.bind(p) } : {}),
     ...(p.startsOnce ? { startsOnce: p.startsOnce.bind(p) } : {}),
     // no change, but the lists are read again after it: what it says may be newer than they are

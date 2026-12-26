@@ -1498,11 +1498,18 @@ export const cmdRetire = operation({
       const places = book.look();
       return typeof places === "string" ? [] : places.filter((one) => one.serverId === sid).map((one) => one.agentId);
     });
-    // A home mirror is no authority to archive on a machine whose route did not open.
-    const missing = new Set([...current, ...h.parkedOf?.(key) ?? []].filter((x) => h.missedHost?.(x.serverId))
-      .flatMap((x) => [x.agentId, ...x.crew ?? [], ...crewAt(x.serverId)]));
-    const leads = (await d.leadsOf.run({ input: m })).filter((l) => !missing.has(l.id)), ids = leads.map((l) => l.id);
-    for (const l of leads) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
+    const listed = await d.leadsOf.run({ input: m });
+    for (const l of listed) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
+    // A mirror can warn of a running lead, but cannot archive for an offline machine.
+    // The route may have failed even though that very machine answered on a second local socket.
+    const missing = new Set<string>();
+    if (a.includes(RISK)) for (const x of [...current, ...h.parkedOf?.(key) ?? []]) {
+      if (!h.missedHost?.(x.serverId)) continue;
+      if (P.connected ? await P.connected(x.serverId) : await P.serverId?.() === x.serverId)
+        throw new Die(`a connected daemon identifies itself as host ${x.name}. Nothing was retired.`);
+      for (const id of [x.agentId, ...x.crew ?? [], ...crewAt(x.serverId)]) missing.add(id);
+    }
+    const ids = listed.filter((l) => !missing.has(l.id)).map((l) => l.id);
     // a lead on another host is parked first, then its token goes, before anything that can fail. So a half retire leaves
     // no lead that counts as live here and holds its claims for good, and none that a start does not know: start refuses
     // while one is parked, and only its archive, or a list of its host without it, lets it go. The same for a lead whose
@@ -1645,10 +1652,9 @@ export const cmdRetire = operation({
     }
     if (left.length > 0) throw new Die(left.map(({ x, why, when, done }) => {
       const kept = `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was ${done ? "archived, but" : "not archived:"} ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${key} again ${when} (start refuses until then).`;
-      if (looks.has(x.serverId)) return kept;
-      if (answered.has(x.serverId) && a.includes(RISK)) return kept + " A release is unsafe.";
-      if (a.includes(RISK)) return kept + " Could not confirm an enabled, configured host was offline on this try.";
-      return kept + ` If the machine is gone for good: mission retire ${key} ${RISK}. ${risk}`;
+      if (!a.includes(RISK) || looks.has(x.serverId)) return kept;
+      if (answered.has(x.serverId)) return kept + " A release is unsafe.";
+      return kept + " Could not confirm an enabled, configured host was offline on this try.";
     }).join("\n"));
     } finally { await free(); }
   },

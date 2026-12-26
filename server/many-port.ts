@@ -68,6 +68,10 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
   const noTerminals = (): Error => new Error("this daemon has no terminals");
   const uniquelyLocal = new Set<string>();
   const port: PaseoPort = {
+    connected: async (id) => {
+      for (const p of all) if (p.connected ? await p.connected(id) : await p.serverId?.() === id) return true;
+      return false;
+    },
     agents: async (view: View) => {
       // one agent can come from two members: the home lists it through its link to a host, and another member is that
       // host's own daemon (--host smith from smith's home). Keep it once, as the first member gives it (the home first).

@@ -357,6 +357,8 @@ export interface PaseoPort {
   host?(serverId: string): Promise<PaseoPort>;
   /** the serverId of the daemon behind this port, as Paseo names it (null: it did not say) */
   serverId?(): Promise<string | null>;
+  /** Does any daemon in this joined port identify itself as this server? */
+  connected?(serverId: string): Promise<boolean>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */
   workspacePort?(workspace: string): Promise<PaseoPort>;
   /** which daemon holds a workspace, as the controller's account checks name it: "home" (Mission's daemon), a host's

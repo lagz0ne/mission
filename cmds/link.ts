@@ -63,6 +63,7 @@ export const paseoLink = resource({
           workspacePort: p.workspacePort,
           workspaceHost: p.workspaceHost,
           serverId: p.serverId,
+          connected: p.connected,
           startsOnce: p.startsOnce,
           messageSeen: p.messageSeen?.bind(p),
           localAgent: p.localAgent,

@@ -36,7 +36,8 @@ CLI output changed by one-lead (the human, 12-17: "one lead per mission, no matt
 
 | `mission retire`, when | Before | Now |
 |---|---|---|
-| The host did not answer, without the flag | The refusal below kept the lead | Exit 1 as before. The refusal adds `If the machine is gone for good: mission retire <key> --accept-late-risk. The old lead and its doers may still work there when the machine comes back.` |
+| The host did not answer, without the flag | The refusal below kept the lead | Unchanged |
+| The flag is given and the route failed, but another daemon identifies itself as that host | The lead stayed parked | Exit 1 before parking. `mission: a connected daemon identifies itself as host <name>. Nothing was retired.` A running lead still gets the usual running refusal first. |
 | The flag is given and the host is confirmed offline | The lead stayed parked | Before the retired line, `--accept-late-risk: leaving the lead <id> and its crew on host <name>. The old lead and its doers may still work there when the machine comes back.` |
 | The flag is given and the route did not open, but the evidence is incomplete | The lead stayed parked | Exit 1. The refusal adds `Could not confirm an enabled, configured host was offline on this try.` |
 | The flag is given and the host opens but never lists its agents | The refusal said the host did not answer | Exit 1. `mission: <lead> was not archived: that host answered but did not list its agents. <kept> when it can list them (start refuses until then). A release is unsafe.` For a previously archived lead the opening is `<lead> was archived, but`. When its list fails after archive in this run, the existing refusal below adds `A release is unsafe.` |

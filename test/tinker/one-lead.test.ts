@@ -34,7 +34,7 @@ const NOW = Date.parse("2026-12-15T10:00:00Z"), KEY = "gamma/far";
 
 /** what a test turns: B's link that does not open, B's reads of its agents that fail (all, or the first bAgentsOnce), the home's schedules that fail, a
  *  run on B that waits (atRun: it got there), and the next read of B's agents that waits (called when it gets there) */
-interface Knobs { tries: number; enabled: boolean; bDown: boolean; bAgentsFail: boolean; bAgentsOnce: number; plansFail: boolean; hold: Promise<void> | null; atRun: () => void; atRead: (() => Promise<void>) | null;
+interface Knobs { beside?: boolean; tries: number; enabled: boolean; bDown: boolean; bAgentsFail: boolean; bAgentsOnce: number; plansFail: boolean; hold: Promise<void> | null; atRun: () => void; atRead: (() => Promise<void>) | null;
   /** a run on B whose answer is lost, and made nothing yet; ms since NOW */
   runLost: boolean; later: number;
   /** which reads of B's agents fail (the first is 1), and an archive on B that fails for a doer or a reviewer alone */
@@ -90,7 +90,8 @@ async function world(worktrees = false) {
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => {
       const hm = await hostMembers(cfg, {}, { ledgerDir: led, configFile: cfgFile, argv, open, unanswered });
       for (const x of hm.missed) missed.add(x);
-      return { port: manyPort(hm.active(homePort()), hm.members).port, close: hm.close };
+      const local = k.beside ? manyPort(homePort(), [{ name: "beside", strict: true, port: { ...bPort(), serverId: async () => "srv-b" } }]).port : homePort();
+      return { port: manyPort(hm.active(local), hm.members).port, close: hm.close };
     } }) });
     const app = mission({ cfg, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
     const live = await createScope({ clock: makeTestClock({ now: NOW + k.later }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
@@ -219,6 +220,30 @@ test("retire: the link of B does not open: the lead is kept, as before", inWorld
 }));
 
 const risk = "--accept-late-risk";
+for (const flag of [[], [risk]]) test(`late risk: a running lead beside home keeps its claim with ${flag[0] ?? "no flag"}`, inWorld(async (w) => {
+  const id = await w.startB();
+  expect((await w.command(["claim", KEY, "a.ts"], id)).code).toBe(0);
+  w.edit(w.bState, (st) => { for (const a of st.agents) a.status = "running"; });
+  w.k.bDown = w.k.beside = true;
+  const file = join(w.led, "gamma/far.jsonl"), before = readFileSync(file, "utf8");
+  const r = await w.run("retire", KEY, ...flag);
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("is running");
+  expect(r.out).not.toContain("retired " + KEY);
+  expect(readFileSync(file, "utf8") === before).toBe(true);
+  expect(w.tokens().leads).toBe(id);
+}));
+
+test("late risk: a connected target beside home rules out a release even with an empty roster", inWorld(async (w) => {
+  const id = await w.startB();
+  w.edit(w.bState, (st) => { st.agents = []; });
+  w.k.bDown = w.k.beside = true;
+  const r = await w.run("retire", KEY, risk);
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("connected daemon");
+  expect(w.tokens().leads).toBe(id);
+}));
+
 test("late risk: a failed route frees only on a fresh try, and the lead that comes back stays retired", inWorld(async (w) => {
   const id = await w.startB();
   expect(await w.command(["doer", "start", KEY, "build it"], id)).toMatchObject({ code: 0 });
@@ -227,8 +252,8 @@ test("late risk: a failed route frees only on a fresh try, and the lead that com
   w.k.bDown = true;
   const refused = await w.run("retire", KEY);
   expect(refused.code).toBe(1);
-  expect(refused.out).toContain(`mission retire ${KEY} ${risk}`);
-  expect(refused.out).toContain("may still work there");
+  expect(refused.out).toContain("that host did not answer");
+  expect(refused.out).not.toContain(risk);
   const tries = w.k.tries;
   const r = await w.run("retire", KEY, risk);
   expect(r.code).toBe(0);
