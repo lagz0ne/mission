@@ -15,7 +15,7 @@ import {
   type RoomWindow,
   UNPAID,
 } from "./account-contract";
-import { actLogins, loginBook, loginsWait, readLogins } from "./account-logins";
+import { actionPlaces, actLogins, loginBook, loginsWait, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
 import { readEngines } from "./engines";
@@ -356,8 +356,8 @@ function MenuWait({ listed }: { listed: Login }) {
  */
 function AccountActions({ row, listed }: { row: string; listed: Login }) {
   const { membersOf, offers } = useResource(accountRows);
+  const { pick } = useResource(actionPlaces);
   const managed = useData(loginBook);
-  const book = useData(actLogins);
   const navigate = useNavigate();
   const move = useRun(openMove);
   const retire = useRun(openRetire);
@@ -368,8 +368,10 @@ function AccountActions({ row, listed }: { row: string; listed: Login }) {
     row,
     listed,
   );
-  const login =
-    book.kind === "read" ? book.logins.find((one) => one.key === members[0]?.key) : undefined;
+  const login = useData(actLogins, (book) =>
+    book.kind === "read" ? book.logins.find((one) => one.key === members[0]?.key) : undefined,
+  );
+  const input = login && { key: login.key, selected: pick(login.places) };
   const now = login ? offers(login) : [];
   // the actions it opened with keep their place while it is open; one that only the later read offers comes last
   const first = useRef(login ? now : offers(listed)).current;
@@ -389,9 +391,9 @@ function AccountActions({ row, listed }: { row: string; listed: Login }) {
             disabled={!now.some((one) => one.word === word)}
             className={item + (mode === "remove" ? " text-destructive" : "")}
             onClick={() => {
-              if (!login) return;
-              if (mode) retire.run({ input: { key: login.key, mode } });
-              else move.run({ input: { key: login.key } });
+              if (!input) return;
+              if (mode) retire.run({ input: { ...input, mode } });
+              else move.run({ input });
             }}
           >
             {word}
