@@ -3,6 +3,7 @@ import { operation } from "@tinkered/core";
 
 import { configOf } from "@/board/page.server";
 
+import { UNPAID } from "./account-contract";
 import { accountScan } from "./account-live.server";
 import { paseoApi, type MissionUses } from "./contract";
 import { daemonEnv } from "./own.server";
@@ -49,6 +50,7 @@ const assignments = operation({
               left: room.left,
               at: room.at,
               failed: Boolean(room.failed),
+              ...(room.failed?.why === UNPAID ? { unpaid: true as const } : {}),
               resetsAt: room.resetsAt,
               ...(room.of ? { of: room.of } : {}),
             }

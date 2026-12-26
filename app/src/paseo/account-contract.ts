@@ -229,7 +229,13 @@ export type Pairing = {
 };
 
 /** One login's word in Accounts: the first that holds, in this order. */
-export type LoginStatus = "signedout" | "off" | "out" | "low" | "notchecked" | "ready";
+export type LoginStatus = "unpaid" | "signedout" | "off" | "out" | "low" | "notchecked" | "ready";
+
+/** What Claude Code's own error says when the plan has ended or a payment is due: a new sign-in does not help there. */
+export const unpaidWords = /^\s*Claude Code can.t use your Claude subscription/;
+
+/** That, short: why its room failed, and its word. */
+export const UNPAID = "Plan ended or unpaid";
 
 /** One limit of a login: its name ("5 hours", "Week"), the room left in it then, and when it resets ("" when not said). */
 export type RoomWindow = { name: string; left: number; resetsAt: string };
@@ -247,7 +253,8 @@ export type LoginRoom = {
   of?: string;
   /** each limit the reading gave, as it was then */
   windows?: RoomWindow[];
-  /** a token login whose last probe failed: why (a status code, never the token), and when; the room is the last good one */
+  /** a token login whose last probe failed: why (a status code, never the token), and when; the room is the last good one.
+   *  UNPAID: a heartbeat said it, of any login; it has no number then */
   failed?: { why: string; at: string };
   /** a token login with no new number, though no probe was refused: why; the room is the last good one */
   missed?: RoomMissed;

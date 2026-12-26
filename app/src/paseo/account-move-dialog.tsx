@@ -30,6 +30,7 @@ const words: Record<LoginStatus, string> = {
   low: "low",
   out: "out",
   signedout: "signed out",
+  unpaid: "plan ended or unpaid",
   off: "paused",
   notchecked: "not checked",
 };

@@ -5,7 +5,14 @@ import { ArrowLeft, Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { accountsKit, openPlace, probeLogin } from "./account-book";
-import type { AccountBook, AccountEntry, Login, LoginPlace } from "./account-contract";
+import {
+  type AccountBook,
+  type AccountEntry,
+  type Login,
+  type LoginPlace,
+  UNPAID,
+  unpaidWords,
+} from "./account-contract";
 import { DefaultsForm } from "./account-controls";
 import { actLogins, loginBook, overviewBook, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
@@ -17,7 +24,7 @@ import { enginesDefaults } from "./engines";
 import { OldLogin } from "./old-login";
 import { Column, group, link, title } from "./one-live";
 import { accountRows, Ago, LimitRow, Reading, refusedOf, rowOpens, vendors } from "./one-read";
-import { Row, RowButton, RowEnd, RowOpen, RowText, type RowLink } from "./one-row";
+import { Row, RowAway, RowButton, RowEnd, RowOpen, RowText, type RowLink } from "./one-row";
 import { Vendor } from "./one-service";
 import { profileList } from "./profiles";
 
@@ -109,6 +116,9 @@ type Sign = { ok: boolean; word: string; at: number };
 
 const mark = <span aria-hidden="true" className="w-5 shrink-0" />;
 
+/** Where a Claude plan is paid: this fixed address, never one read from an answer. */
+const billing = "https://claude.ai/settings/billing";
+
 /** What a server says of a sign-in there: Paseo's usage read, and the last check of Mission's controller. */
 const placeSigns = operation({
   label: "accounts.one.signs",
@@ -120,7 +130,11 @@ const placeSigns = operation({
       ? [
           {
             ok: check.ok,
-            word: check.ok ? "Signed in" : "Check failed: " + check.why,
+            word: check.ok
+              ? "Signed in"
+              : unpaidWords.test(check.why)
+                ? UNPAID
+                : "Check failed: " + check.why,
             at: check.at,
           },
         ]
@@ -284,7 +298,7 @@ function Parts({
   );
 }
 
-/** Its room as the list shows it; "Sign in again" only when a sign-in failed; "Check now" for a token. */
+/** Its room as the list shows it; "Sign in again" only when a sign-in failed, "Pay or renew" when the plan ended; "Check now" for a token. */
 function RoomCard({
   login,
   act,
@@ -314,6 +328,11 @@ function RoomCard({
           faded={Boolean(room.failed ?? room.missed)}
         />
       ))}
+      {room.failed?.why === UNPAID ? (
+        <RowAway mark={mark} href={billing}>
+          <RowText name="Pay or renew" />
+        </RowAway>
+      ) : null}
       {act ? <RoomFixes login={act} failed={Boolean(failed)} place={place} /> : null}
     </div>
   );

@@ -70,8 +70,8 @@ const closed: MoveDraft = {
 
 export const moveDraft = data<MoveDraft>({ label: "accounts.move.draft", initial: closed });
 
-/** The words that tick a row at first: its account is out, low or signed out. */
-const WEAK: readonly LoginStatus[] = ["out", "low", "signedout"];
+/** The words that tick a row at first: its account is out, low, signed out or not paid. */
+const WEAK: readonly LoginStatus[] = ["out", "low", "signedout", "unpaid"];
 
 /** The rows and notes of what each server said: the work not on this account yet, each with its account's word. */
 const workRows = operation({
