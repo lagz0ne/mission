@@ -1,5 +1,5 @@
 import { cameHome, farLines, farSpace, HERE } from "../../shared/far-lead.ts";
-import { homeLaunch, releaseArgs, RISK } from "../../shared/home-launch.ts";
+import { homeLaunch, RELEASE_MS, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { crewBook } from "../../shared/crew.ts";
 import { noMail } from "../../shared/review.ts";
@@ -142,10 +142,10 @@ export const retireLock = operation({
 
     let free = await h.flock(file, 0);
     if (free === "busy") {
-      h.err(`mission: another command starts, moves or messages ${key} now: retire waits for it, 5 s at most\n`);
+      h.err(`mission: another command starts, moves, messages or retires ${key} now: retire waits for it, 5 s at most\n`);
       free = await h.flock(file, 5);
     }
-    if (free === "busy") throw new Die(`${key} is still being started, moved or messaged by another command. Nothing was retired. Run it again in a minute: mission retire ${key}`);
+    if (free === "busy") throw new Die(`${key} is still being started, moved, messaged or retired by another command. Nothing was retired. Run it again in a minute: mission retire ${key}`);
 
     return free;
   },
@@ -664,7 +664,7 @@ export const hostStart = operation({
       // parked source and rollback protocol. New and start both use placedLaunch.
       let parked = false;
       if (input.attempt && h.park) {
-        try { h.park(key, { agentId: made, serverId: plan.serverId, name }); parked = true; }
+        try { h.park(key, { agentId: made, serverId: plan.serverId, name, launched: d.text.iso(clock.currentTimeMillis()) }); parked = true; }
         catch {
           issues.push("could not record the uncertain lead");
           // A held token is disabled and blocks another start even if parking failed.
@@ -1572,13 +1572,25 @@ export const cmdRetire = operation({
     // a lead the reads above did not show: let go only on proof, a list of its host now that does not have it (archived
     // there already). A host that opens a link is no proof: its list can still fail. Else it stays parked: its host stays
     // in the reads, start refuses, and the next retire archives it. Say so, and end as a retire that did not finish
-    const left: { x: FarLeadInfo; why: string }[] = [];
+    const key = `${m.p}/${m.s}`, left: { x: FarLeadInfo; why: string; when: string }[] = [];
     for (const x of aways.filter((y) => !ids.includes(y.agentId))) {
-      const seen = await P.host?.(x.serverId).then((p) => p.agents("all")).catch(() => null) ?? null;
-      if (seen !== null && !seen.some((y) => y.id === x.agentId)) { h.say(`the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`); h.unpark?.(x.agentId); }
-      else left.push({ x, why: seen === null ? "that host did not answer" : "that host listed it only when it was asked again" });
+      const B = await P.host?.(x.serverId).catch(() => null) ?? null, seen = await B?.agents("all").catch(() => null) ?? null, it = seen?.find((y) => y.id === x.agentId);
+      if (!B || !seen) { left.push({ x, why: "that host did not answer", when: `when ${x.name} is back, and it archives it there` }); continue; }
+      if (!it) {
+        // a start that lost its answer may still land there: one list without it is no proof until that host had its time
+        const ago = clock.currentTimeMillis() - Date.parse(x.launched ?? "");
+        if (ago >= 0 && ago < RELEASE_MS) { left.push({ x, why: `its start there lost its answer ${Math.floor(ago / 1000)} s ago, so that host may still make it`, when: "in a minute or two" }); continue; }
+        h.say(`the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`); h.unpark?.(x.agentId);
+        continue;
+      }
+      // it is there, and the reads by its labels did not find it: archived by its id
+      const theirs = `${it.labels.project ?? ""}/${it.labels.mission ?? ""}`;
+      if (it.status === "running") { left.push({ x, why: "it is running there", when: "when its turn has ended" }); continue; }
+      if (it.labels.mission && theirs !== key) { left.push({ x, why: `its labels name ${theirs}`, when: "when you have archived it there by hand, or put its labels right" }); continue; }
+      try { h.say(t.table(TABLES.ARCHIVE, { agentId: x.agentId, status: "archived", archivedAt: await B.archiveAgent(x.agentId) })); h.unpark?.(x.agentId); }
+      catch (err) { left.push({ x, why: `that host could not archive it (${err instanceof Error ? err.message : String(err)})`, when: "to try it again" }); }
     }
-    if (left.length > 0) throw new Die(left.map(({ x, why }) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not archived: ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${m.p}/${m.s} again when ${x.name} is back, and it archives it there (start refuses until then).`).join("\n"));
+    if (left.length > 0) throw new Die(left.map(({ x, why, when }) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not archived: ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${key} again ${when} (start refuses until then).`).join("\n"));
     } finally { await free(); }
   },
 });
