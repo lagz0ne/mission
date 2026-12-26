@@ -1172,6 +1172,8 @@ test("a short answer is asked for again while the profiles still read; a read th
   }
 });
 
+const studioKey = "tok:" + hex("tok-test-2");
+
 function sample(root: string, state: string): Record<string, Server> {
   const email = "ann@example.com";
   const old = state === "old";
@@ -1236,7 +1238,7 @@ function sample(root: string, state: string): Record<string, Server> {
         // "first": its first probe was refused, so it never gave a number
         probes: [
           {
-            key: "tok:" + hex("tok-test-2"),
+            key: studioKey,
             at,
             windows: windows.filter(() => state !== "first"),
             failed: failure,
@@ -1312,6 +1314,7 @@ const ended =
 async function beaten(
   state: string,
   checks: { id: string; ok: boolean; why: string; at: string; by?: string }[],
+  replacement?: { at: string; provider?: string; server?: string; key?: string },
 ) {
   const labels = { project: "market", mission: "orders", role: "lead" };
   const build = (root: string) => {
@@ -1324,6 +1327,12 @@ async function beaten(
     mkdirSync(`${made.root}/ledgers`, { recursive: true });
     const shown = checks.map((one) => ({ by: "heartbeat", ...one, at: Date.parse(one.at) }));
     writeFileSync(`${made.root}/ledgers/.account-probes.json`, JSON.stringify({ home: { shown } }));
+
+    if (replacement) {
+      const { at, server = "home", provider = "kept", key = studioKey } = replacement;
+      const seen = [{ server, provider, key, at, seq: 0, set: { key, at } }];
+      writeFileSync(made.root + "/account-logins.json", JSON.stringify({ seen }));
+    }
 
     const env = { APP_ONE_PLACE: "1", APP_STATE_DIR: made.root, HOME: made.root };
     const tags = [daemonEnv({ ...env, APP_LEDGER_DIR: `${made.root}/ledgers` })];
@@ -1403,6 +1412,40 @@ test("a token that no probe has read yet does not take the ended plan of the pro
     status: "unpaid",
     room: { left: null, failed: { why: "Plan ended or unpaid" } },
   });
+});
+
+for (const [state, time, unpaid] of [
+  ["first", "11:56", false],
+  ["unknown", "11:58", true],
+  ["unknown", "11:57", true],
+] as const) {
+  test(
+    "a replacement at 11:57 dates the ended plan at " + time + " with probe " + state,
+    async () => {
+      const beat = { id: "kept", ok: false, why: ended, at: "2026-12-21T" + time + ":00Z" };
+      const { list, pages, lead } = await beaten(state, [beat], { at: "2026-12-21T11:57:00Z" });
+      const logins = [list.logins[2], named(pages.logins, "Studio")];
+      const why = unpaid ? "Plan ended or unpaid" : "request failed: status 403";
+      const word = unpaid ? ended : undefined;
+
+      expect(logins.map((login) => login?.status === "unpaid")).toEqual([unpaid, unpaid]);
+      expect(logins.map((login) => login?.places[0]?.check?.why)).toEqual([word, word]);
+      expect(logins.map((login) => login?.room.failed?.why)).toEqual([why, why]);
+      expect(Boolean(lead?.room?.unpaid)).toBe(unpaid);
+    },
+  );
+}
+
+test("a replacement of another profile, server or token leaves the first-probe rule alone", async () => {
+  const beat = { id: "kept", ok: false, why: ended, at: "2026-12-21T11:58:00Z" };
+  for (const other of [
+    { provider: "other" },
+    { server: "other" },
+    { key: "tok:" + hex("other") },
+  ]) {
+    const { list } = await beaten("unknown", [beat], { at: "2026-12-21T11:57:00Z", ...other });
+    expect(list.logins[2]?.status).toBe("notchecked");
+  }
 });
 
 test("a login says each limit Paseo or a probe gave, with its reset, and which one its number is of", async () => {

@@ -43,9 +43,10 @@ const assignments = operation({
         (login?.kind !== "subscription" && login?.name) ||
         null;
       const room = login?.room;
+      const tokenEnded = () => login?.kind === "token" && room?.failed?.why === UNPAID;
 
       const balance = () =>
-        room && room.source !== "none"
+        room && (room.source !== "none" || tokenEnded())
           ? {
               left: room.left,
               at: room.at,

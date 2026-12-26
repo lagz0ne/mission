@@ -1289,19 +1289,31 @@ const unsaidOf = operation({
 });
 
 /**
- * A token that no probe has read yet takes no word of an ended plan: the heartbeats are kept by profile, so it may be of
- * the token before it there.
+ * Heartbeats follow the profile. Ignore an ended plan from before this token was put there.
+ * Without a recorded replacement, wait for the token's first probe as before.
  */
 const withFresh = operation({
   label: "paseo.accounts.book.beats.fresh",
   depends: { unsaid: unsaidOf },
-  run: ({ unsaid }, { input: logins }: { input: Login[] }): Login[] =>
+  run: (
+    { unsaid },
+    { input: { logins, seen } }: { input: { logins: Login[]; seen: readonly Seen[] } },
+  ): Login[] =>
     logins.map((login) => {
-      const { kind, room, places } = login;
-      const unread = kind === "token" && room.source === "none" && !room.failed;
-      return unread
-        ? { ...login, places: places.map((place) => unsaid.run({ input: place })) }
-        : login;
+      const { kind, room } = login;
+      if (kind !== "token") return login;
+      const unread = room.source === "none" && !room.failed;
+
+      const places = login.places.map((place) => {
+        const { server, provider, check } = place;
+        if (!check) return place;
+
+        const set = seen.find((one) => one.server === server && one.provider === provider)?.set;
+        const at = set?.key === login.key ? Date.parse(set.at) : NaN;
+        const drop = Number.isFinite(at) ? check.at < at : unread;
+        return drop ? unsaid.run({ input: place }) : place;
+      });
+      return { ...login, places };
     }),
 });
 
@@ -1408,7 +1420,9 @@ export const bookOf = operation({
 
     const silent = new Map(servers.filter((one) => one.note).map((one) => [one.server, one.name]));
     const told = d.withChecks.run({ input: { logins: merged, home, checks } });
-    const beaten = d.withBeats.run({ input: d.withFresh.run({ input: told }) });
+    const beaten = d.withBeats.run({
+      input: d.withFresh.run({ input: { logins: told, seen: from.before } }),
+    });
     const checked = d.withMissed.run({ input: beaten });
     const logins = d.withSilent.run({ input: { logins: checked, silent } });
 
