@@ -209,10 +209,11 @@ connection.socketOpened value writes{connection.facts}
 connection.socketOpened value writes{}
 connection.starts value writes{}
 engines.agents value writes{}
-engines.bases value writes{}
+engines.judged value writes{}
 engines.lead value writes{}
 engines.models value writes{}
 engines.next value writes{}
+engines.next.facts value writes{}
 engines.next.rotation value writes{}
 engines.offered value writes{}
 engines.offered.fallback value writes{}
@@ -222,10 +223,12 @@ engines.offered.named value writes{}
 engines.offered.roll value writes{}
 engines.offered.rollLevel value writes{}
 engines.offered.stray value writes{}
+engines.on value writes{}
 engines.read failed writes{}
 engines.read read writes{}
 engines.set refused writes{}
 engines.set saved writes{}
+engines.settings value writes{}
 engines.still value writes{}
 engines.usage value writes{}
 engines.words value writes{}
@@ -349,6 +352,7 @@ page.addProject failed writes{}
 page.config value writes{}
 page.config.change refused writes{}
 page.config.change written writes{}
+page.config.end value writes{}
 page.config.put value writes{}
 page.projects value writes{}
 page.read value writes{}

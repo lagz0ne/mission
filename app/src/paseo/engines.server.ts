@@ -1,13 +1,20 @@
-import { loadConfig } from "@repo/server/core/config.ts";
-import { accountRooms, pickAccount, turnLimits } from "@repo/src/mission/accounts.ts";
-import { cfg } from "@repo/src/mission/deps.ts";
-import type { PortAgent } from "@repo/src/mission/types.ts";
-import { capsule, createScope, operation } from "@tinkered/core";
+import { type Config, loadConfig } from "@repo/server/core/config.ts";
+import {
+  accountRooms,
+  heartbeatOuts,
+  modelOuts,
+  pickAccount,
+  turnLimits,
+} from "@repo/src/mission/accounts.ts";
+import { cfg, host, hostOf } from "@repo/src/mission/deps.ts";
+import type { PortAgent, PortUsage } from "@repo/src/mission/types.ts";
+import { capsule, createScope, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { configChange, configOf } from "@/board/page.server";
 
 import type { EnginesChange, EnginesRead, EnginesSaved, EnginesWords } from "./account-contract";
+import { probesFile } from "./account-probes.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { settingsSaid, snapshotSaid } from "./profile-cli.server";
@@ -79,67 +86,24 @@ const fileWords = operation({
 /** The keeper's own judges, in a scope of their own with the config they judge by. */
 const judges = capsule({
   label: "engines.judges",
-  config: { cfg },
-  exports: { accountRooms, pickAccount, turnLimits },
+  config: { cfg, host: host.required },
+  exports: { accountRooms, pickAccount, turnLimits, heartbeatOuts, modelOuts },
 });
 
-/** The daemon's agents, as far as the keeper reads them for a turn that stopped on a usage limit. */
-const agentsSaid = z.object({
-  entries: z.catch(
-    z.array(
-      z.object({
-        agent: z.object({
-          id: z.string(),
-          status: z.catch(z.string(), ""),
-          provider: z.catch(z.optional(z.string()), undefined),
-          lastError: z.catch(z.optional(z.nullable(z.string())), undefined),
-          updatedAt: z.catch(z.optional(z.string()), undefined),
-          archivedAt: z.catch(z.nullish(z.string()), null),
-        }),
-      }),
-    ),
-    [],
-  ),
-  pageInfo: z.catch(z.object({ nextCursor: z.nullish(z.string()) }), { nextCursor: null }),
+/** The command's own port to a daemon, loaded at the first read: a browser test that imports this file has no disk. */
+const daemonPort = resource({
+  label: "module:command-port",
+  factory: () => import("./command-port.mjs"),
 });
 
-/** Each agent's account and last error, every page, for the keeper's turnLimits. */
+/** The daemon's agents, every page, as the command reads them: its judges need more of an agent than its error. */
 const turnAgents = operation({
   label: "engines.agents",
-  depends: { link },
-  run: async ({ link }) => {
-    const agents: PortAgent[] = [];
-    const seen = new Set<string>();
-    let cursor: string | null | undefined;
-    do {
-      const page = agentsSaid.parse(
-        await link.call("fetchAgents", [
-          {
-            filter: { includeBackground: true },
-            page: { limit: 200, ...(cursor ? { cursor } : {}) },
-          },
-        ]),
-      );
-      // an archived agent is no lead: the keeper's port leaves it out too
-      for (const { agent } of page.entries.filter((one) => !one.agent.archivedAt)) {
-        agents.push({
-          ...agent,
-          lastError: agent.lastError ?? undefined,
-          title: null,
-          labels: {},
-          metadata: {},
-          workspaceId: null,
-          cwd: "",
-          createdAt: "",
-          background: false,
-        });
-      }
-      cursor = page.pageInfo.nextCursor;
-      if (cursor && seen.has(cursor)) break;
-      if (cursor) seen.add(cursor);
-    } while (cursor);
-    return agents;
-  },
+  depends: { link, daemonPort },
+  run: ({ link, daemonPort }) =>
+    daemonPort
+      .portOn({ fetchAgents: (ask: unknown) => link.call("fetchAgents", [ask]) })
+      .agents("all"),
 });
 
 /** Each account's usage as the keeper reads it; null when the daemon does not say. */
@@ -159,27 +123,98 @@ const usageOf = operation({
   },
 });
 
-/**
- * What each account is built on, as the daemon's config says it: a rolling that stays with one harness (its strategy)
- * asks for it. undefined with no strategy, or when it does not read, as the command has it.
- * Only that is taken: the config holds sign-ins too.
- */
-const basesOf = operation({
-  label: "engines.bases",
+/** Loaded when the server first asks for a token's room: a page that imports the server's side (a browser test) has no disk. */
+const tokenRoom = resource({
+  label: "module:token-room",
+  factory: async () => {
+    const { tokenKeys, withTokenRoom } = await import("@repo/server/token-room.ts");
+    return { tokenKeys, withTokenRoom };
+  },
+});
+
+/** Each account's settings in the daemon's config, for the two reads below; undefined when it does not read. */
+const settingsOf = operation({
+  label: "engines.settings",
   depends: { link },
-  run: async (
-    { link },
-    { input: strategy }: { input: string | undefined },
-  ): Promise<Record<string, string> | undefined> => {
-    if (!strategy) return undefined;
-
+  run: async ({ link }) => {
     const said = settingsSaid.safeParse(await link.call("getDaemonConfig", []).catch(() => null));
-    if (!said.success) return undefined;
+    return said.success ? (said.data.config.providers ?? {}) : undefined;
+  },
+});
 
-    const sets = Object.entries(said.data.config.providers ?? {});
-    return Object.fromEntries(
-      sets.flatMap(([id, set]) => (set.extends === undefined ? [] : [[id, set.extends]])),
+/** The accounts this daemon has on; null when it does not say (then each may be). */
+const onHere = operation({
+  label: "engines.on",
+  depends: { link },
+  run: async ({ link }) => {
+    const said = snapshotSaid.safeParse(
+      await link.call("getProvidersSnapshot", [{}]).catch(() => null),
     );
+    if (!said.success) return null;
+
+    return said.data.entries.filter((one) => one.enabled !== false).map((one) => one.provider);
+  },
+});
+
+type Pick = { config: Config; usage: PortUsage[] | null; agents: PortAgent[]; now: number };
+
+/**
+ * What the command knows when it picks a new lead's account (src/mission/lead-cmds.ts, spawnLead), beside its usage and
+ * its agents: the accounts this daemon has on, what each is built on, and a token's room from the app's own probe.
+ */
+const pickFacts = operation({
+  label: "engines.next.facts",
+  depends: { settingsOf, onHere, probesFile, tokenRoom },
+  run: async (
+    { settingsOf, onHere, probesFile, tokenRoom },
+    { input: { config, usage, now } }: { input: Pick },
+  ) => {
+    const [have, sets] = await Promise.all([onHere.run(), settingsOf.run()]);
+    if (!sets) return { have, usage, bases: undefined };
+
+    const bases = Object.fromEntries(
+      Object.entries(sets).flatMap(([id, set]) => (set.extends ? [[id, set.extends]] : [])),
+    );
+    const ids = [...(config.rotation?.accounts ?? []), ...(config.rotation?.fallback ?? [])];
+    const keys = await tokenRoom.tokenKeys(sets, ids, true);
+    return {
+      have,
+      bases,
+      usage: await tokenRoom.withTokenRoom(probesFile.run(), keys, usage, now),
+    };
+  },
+});
+
+/** How each rolling account stands, and the account a new lead starts on: the command's own pick, from the same facts. */
+const judged = operation({
+  label: "engines.judged",
+  depends: { host: host.required, pickFacts },
+  run: async ({ host, pickFacts }, { input }: { input: Pick }) => {
+    const { config, usage, agents, now } = input;
+    const facts = await pickFacts.run({ input });
+
+    // the judges read the controller's files from this server's own disk
+    const backend = resource({ label: "engines.judges.disk", factory: () => host.get() });
+    const scope = await createScope({
+      capsules: [judges({ cfg: { ...config, cacheDir: "" }, host: hostOf({ backend }) })],
+    }).ready;
+    try {
+      // a turn that stopped on the usage limit: out until its reset, as the keeper counts it
+      const limits = await scope.run(judges.turnLimits, { input: { agents, now } });
+
+      // and what the controller found out on this daemon
+      const home = { input: { host: "home", now } };
+      const beats = await scope.run(judges.heartbeatOuts, home);
+      const models = await scope.run(judges.modelOuts, home);
+
+      const rooms = await scope.run(judges.accountRooms, { input: { usage, now, limits } });
+      const next = await scope.run(judges.pickAccount, {
+        input: { ...facts, lead: config.lead, now, limits: [...limits, ...beats, ...models] },
+      });
+      return { rooms, next };
+    } finally {
+      await scope.close();
+    }
   },
 });
 
@@ -187,9 +222,9 @@ const basesOf = operation({
 export const enginesRead = operation({
   label: "engines.read",
   input: paseoApi["engines.read"].input,
-  depends: { configOf, leadParts, usageOf, turnAgents, basesOf },
+  depends: { configOf, leadParts, usageOf, turnAgents, judged },
   run: async (
-    { configOf, leadParts, usageOf, turnAgents, basesOf },
+    { configOf, leadParts, usageOf, turnAgents, judged },
     { clock },
   ): Promise<EnginesRead> => {
     const { file, home, raw } = configOf.run();
@@ -214,39 +249,23 @@ export const enginesRead = operation({
     } as const;
     if (!config.rotation) return { ...base, rotation: null };
 
-    const [usage, bases] = await Promise.all([
-      usageOf.run(),
-      basesOf.run({ input: config.rotationStrategy?.fallback }),
-    ]);
+    const [usage, agents] = await Promise.all([usageOf.run(), turnAgents.run().catch(() => [])]);
     const now = clock.currentTimeMillis();
-    const scope = await createScope({ capsules: [judges({ cfg: { ...config, cacheDir: "" } })] })
-      .ready;
-    try {
-      // a turn that stopped on the usage limit: out until its reset, as the keeper counts it
-      const agents = await turnAgents.run().catch(() => []);
-      const limits = await scope.run(judges.turnLimits, { input: { agents, now } });
+    const { rooms, next } = await judged.run({ input: { config, usage, agents, now } });
 
-      const rooms = await scope.run(judges.accountRooms, { input: { usage, now, limits } });
-      const next = await scope.run(judges.pickAccount, {
-        input: { lead: config.lead, usage, now, limits, bases },
-      });
-
-      const slash = next.provider.indexOf("/");
-      return {
-        ...base,
-        rotation: {
-          switchAt: config.rotation.switchAt,
-          fallback: config.rotation.fallback ?? [],
-          rooms,
-          next: {
-            account: slash > 0 ? next.provider.slice(0, slash) : next.provider,
-            why: next.why,
-          },
+    const slash = next.provider.indexOf("/");
+    return {
+      ...base,
+      rotation: {
+        switchAt: config.rotation.switchAt,
+        fallback: config.rotation.fallback ?? [],
+        rooms,
+        next: {
+          account: slash > 0 ? next.provider.slice(0, slash) : next.provider,
+          why: next.why,
         },
-      };
-    } finally {
-      await scope.close();
-    }
+      },
+    };
   },
 });
 
@@ -383,12 +402,18 @@ const offered = operation({
   },
 });
 
-/** The rotation a change writes: the file's other keys stay; a change that says no fallback keeps the file's, an empty one takes it out. */
+/** Whether a rotation of the file has no accounts: rolling is off there already, and what else it holds stays. */
+const rollingOff = z.looseObject({ accounts: z.optional(z.array(z.unknown()).check(z.length(0))) });
+
+/**
+ * The rotation a change writes: the file's other keys stay; a change that says no fallback keeps the file's, an empty
+ * one takes it out. Rolling off: null, so the key goes, but for one that was off with the key there.
+ */
 const rotationNext = operation({
   label: "engines.next.rotation",
   run: (_, { input }: { input: { old: unknown; change: EnginesChange } }) => {
     const { rotation } = input.change;
-    if (!rotation?.accounts.length) return null;
+    if (!rotation?.accounts.length) return rollingOff.safeParse(input.old).data ?? null;
 
     const { fallback: had, ...kept } = rotationSaid.parse(input.old);
     const { fallback = fallbackSaid.parse(had), ...said } = rotation;

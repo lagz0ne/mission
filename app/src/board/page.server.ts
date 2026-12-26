@@ -59,22 +59,45 @@ export const configOf = operation({
   },
 });
 
+/** The file a path names in the end, through its links, also when that file is not there yet; "" when they lead nowhere. */
+const linkEnd = operation({
+  label: "page.config.end",
+  depends: { host: host.required, fs: fsSyncModule },
+  run: async ({ host, fs }, { input: file }: { input: string }) => {
+    let at = file;
+    for (let links = 0; links < 40; links += 1) {
+      const real = host.get().realpath(at);
+      if (real) return real;
+
+      try {
+        const next = fs.readlinkSync(at);
+        at = next.startsWith("/") ? next : `${at.slice(0, at.lastIndexOf("/"))}/${next}`;
+      } catch {
+        return at;
+      }
+    }
+    return "";
+  },
+});
+
 /**
  * Puts a new text in the config file's place, in one step: it keeps its mode (0600 for a new one), and a link still
  * names it. "moved": the file is no longer what the change was made from (another program wrote it), so nothing is put.
  */
 const configPut = operation({
   label: "page.config.put",
-  depends: { host: host.required, fs: fsSyncModule },
+  depends: { host: host.required, fs: fsSyncModule, linkEnd },
   run: async (
-    { host, fs },
+    { host, fs, linkEnd },
     {
       input: { file, was, text },
       random,
     }: Operation.Ctx<{ file: string; was: string | null; text: string }>,
   ) => {
     const disk = host.get();
-    const real = disk.realpath(file) ?? file;
+    const real = await linkEnd.run({ input: file });
+    if (!real) return "failed";
+
     const temp = `${real}.${random.uuid()}.tmp`;
     try {
       fs.mkdirSync(real.slice(0, real.lastIndexOf("/")), { recursive: true });
