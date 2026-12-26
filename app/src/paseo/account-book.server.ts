@@ -1278,6 +1278,33 @@ const beatsOf = operation({
   },
 });
 
+/** A place without a heartbeat there that says the plan ended. */
+const unsaidOf = operation({
+  label: "paseo.accounts.book.beats.unsaid",
+  run: (_, { input }: { input: LoginPlace }): LoginPlace => {
+    const { check, ...place } = input;
+    const ended = check?.by === "heartbeat" && check.ok === false && unpaidWords.test(check.why);
+    return ended ? place : input;
+  },
+});
+
+/**
+ * A token that no probe has read yet takes no word of an ended plan: the heartbeats are kept by profile, so it may be of
+ * the token before it there.
+ */
+const withFresh = operation({
+  label: "paseo.accounts.book.beats.fresh",
+  depends: { unsaid: unsaidOf },
+  run: ({ unsaid }, { input: logins }: { input: Login[] }): Login[] =>
+    logins.map((login) => {
+      const { kind, room, places } = login;
+      const unread = kind === "token" && room.source === "none" && !room.failed;
+      return unread
+        ? { ...login, places: places.map((place) => unsaid.run({ input: place })) }
+        : login;
+    }),
+});
+
 /** When a token's own probes last read it, and when one was last refused, with its status; 0: never. */
 const probesOf = operation({
   label: "paseo.accounts.book.beats.probed",
@@ -1351,6 +1378,7 @@ export const bookOf = operation({
     accountChecks,
     withChecks,
     withBeats,
+    withFresh,
     rowsIn,
     signedIn,
     env: daemonEnv,
@@ -1379,9 +1407,8 @@ export const bookOf = operation({
     });
 
     const silent = new Map(servers.filter((one) => one.note).map((one) => [one.server, one.name]));
-    const beaten = d.withBeats.run({
-      input: d.withChecks.run({ input: { logins: merged, home, checks } }),
-    });
+    const told = d.withChecks.run({ input: { logins: merged, home, checks } });
+    const beaten = d.withBeats.run({ input: d.withFresh.run({ input: told }) });
     const checked = d.withMissed.run({ input: beaten });
     const logins = d.withSilent.run({ input: { logins: checked, silent } });
 

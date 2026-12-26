@@ -362,8 +362,10 @@ page.where value writes{}
 page.worktree value writes{}
 paseo.accounts.book read writes{}
 paseo.accounts.book.beats value writes{}
+paseo.accounts.book.beats.fresh value writes{}
 paseo.accounts.book.beats.last value writes{}
 paseo.accounts.book.beats.probed value writes{}
+paseo.accounts.book.beats.unsaid value writes{}
 paseo.accounts.book.checks value writes{}
 paseo.accounts.book.gone value writes{}
 paseo.accounts.book.kept value writes{}

@@ -1220,7 +1220,7 @@ function sample(root: string, state: string): Record<string, Server> {
     whole: [observed, code],
   };
 
-  const refused = { failed: 403, revoked: 401 }[state];
+  const refused = { failed: 403, revoked: 401, first: 403 }[state];
   const failure = refused
     ? { why: "request failed: status " + refused, at: "2026-12-21T11:59:00Z" }
     : null;
@@ -1233,7 +1233,15 @@ function sample(root: string, state: string): Record<string, Server> {
     writeFileSync(
       root + "/account-probes.json",
       JSON.stringify({
-        probes: [{ key: "tok:" + hex("tok-test-2"), at, windows, failed: failure }],
+        // "first": its first probe was refused, so it never gave a number
+        probes: [
+          {
+            key: "tok:" + hex("tok-test-2"),
+            at,
+            windows: windows.filter(() => state !== "first"),
+            failed: failure,
+          },
+        ],
       }),
     );
   }
@@ -1373,6 +1381,28 @@ test("only its own words say that a plan ended, and what is newer ends it", asyn
       expect([name, one?.room.left === null]).toEqual([name, failed === "Plan ended or unpaid"]);
     }
   }
+});
+
+test("a token that no probe has read yet does not take the ended plan of the profile's last heartbeat", async () => {
+  const checks = [
+    { id: "kept", ok: false, why: ended, at: "2026-12-21T11:58:00Z" },
+    { id: "claude", ok: false, why: ended, at: "2026-12-21T11:58:00Z" },
+  ];
+  const { list, pages, lead } = await beaten("unknown", checks);
+  for (const one of [list.logins[2], named(pages.logins, "Studio")]) {
+    expect(one).toMatchObject({ kind: "token", status: "notchecked", room: { source: "none" } });
+    expect(one?.room.failed).toBeUndefined();
+    expect(one?.places[0]?.check).toBeUndefined();
+  }
+  expect(lead?.room).not.toMatchObject({ unpaid: true });
+
+  // a subscription there still says it, and so does a token whose first probe was refused
+  expect(list.logins[0]?.status).toBe("unpaid");
+  const first = await beaten("first", checks);
+  expect(first.list.logins[2]).toMatchObject({
+    status: "unpaid",
+    room: { left: null, failed: { why: "Plan ended or unpaid" } },
+  });
 });
 
 test("a login says each limit Paseo or a probe gave, with its reset, and which one its number is of", async () => {
