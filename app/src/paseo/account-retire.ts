@@ -82,6 +82,7 @@ export type RetireDraft = {
   mode: RetireMode;
   server: string;
   serverName?: string | undefined;
+  provider?: string | undefined;
   own: string[];
   began: boolean;
   rows: RetireRow[] | null;
@@ -125,10 +126,18 @@ export const retireDraft = data<RetireDraft>({ label: "accounts.retire.draft", i
 /** The places a hand-over changes: takeoff, the ones on its server; else every one. */
 export const placesOf = operation({
   label: "accounts.retire.places",
-  run: (_, { input }: { input: { login: Login; mode: RetireMode; server: string } }) =>
-    input.mode === "takeoff"
-      ? input.login.places.filter((one) => one.server === input.server)
-      : input.login.places,
+  run: (
+    _,
+    {
+      input,
+    }: { input: { login: Login; mode: RetireMode; server: string; provider?: string | undefined } },
+  ) => {
+    const { login, mode, server, provider } = input;
+    if (provider !== undefined) {
+      return login.places.filter((one) => one.server === server && one.provider === provider);
+    }
+    return mode === "takeoff" ? login.places.filter((one) => one.server === server) : login.places;
+  },
 });
 
 /**
@@ -148,13 +157,16 @@ export const retireTarget = operation({
         key: string;
         mode?: RetireMode | undefined;
         server?: string | undefined;
+        provider?: string | undefined;
       };
     },
   ) => {
     const login = input.book.logins.find((one) => one.key === input.key);
     const mode = input.mode ?? "pause";
     const server = input.server ?? "";
-    const places = login ? placesOf.run({ input: { login, mode, server } }) : [];
+    const places = login
+      ? placesOf.run({ input: { login, mode, server, provider: input.provider } })
+      : [];
     if (!login || !places.length) return { kind: "missing" } as const;
 
     // a server's own sign-in cannot be removed: say so before any work moves
@@ -291,6 +303,7 @@ type RetireBegin = {
   mode?: RetireMode | undefined;
   server?: string | undefined;
   serverName?: string | undefined;
+  provider?: string | undefined;
 };
 
 /** The dialog of one ask as the logins read so far have it: its login, the places it changes and the accounts to move to. */
@@ -323,6 +336,7 @@ const beginRetire = operation({
       mode,
       server,
       serverName: ask.serverName,
+      provider: ask.provider,
       own,
       takers,
     });
@@ -364,6 +378,7 @@ export const openRetire = operation({
     mode: z.optional(z.enum(["pause", "remove", "takeoff"])),
     server: z.optional(z.string()),
     serverName: z.optional(z.string()),
+    provider: z.optional(z.string()),
   }),
   depends: {
     draft: retireDraft.controller,
@@ -782,7 +797,10 @@ export const runRetire = operation({
     const login = got.kind === "read" ? got.logins.find((one) => one.key === was.key) : undefined;
     if (!login || !d.mayRun.run({ input: was })) return { kind: "none" } as const;
 
-    const places = d.placesOf.run({ input: { login, mode: was.mode, server: was.server } });
+    const places = d.placesOf.run({
+      input: { login, mode: was.mode, server: was.server, provider: was.provider },
+    });
+    if (!places.length) return { kind: "none" } as const;
     d.draft.set({ ...was, busy: true, changed: [] });
     const { rows, notes, changed } = await d.readAgain.run({ input: { was, places } });
     const silent = notes.some((one) => !was.notes.some((old) => old.server === one.server));
@@ -912,7 +930,7 @@ export const retireWords = resource({
       here: (was: RetireDraft, book: LoginsRead | { kind: "loading" }) => {
         if (was.mode === "pause" || book.kind !== "read") return false;
         const login = book.logins.find((one) => one.key === was.key);
-        return was.mode === "takeoff"
+        return was.provider !== undefined || was.mode === "takeoff"
           ? was.server === book.home
           : Boolean(login?.places.some((one) => one.server === book.home));
       },

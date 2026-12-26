@@ -938,14 +938,16 @@ export function PlaceSheet({
   login,
   names,
   rows = [],
-  qualifiers,
+  owners,
+  actionNames = names,
   side,
 }: {
   login: Login;
   names: Record<string, string>;
   /** the places of each row; none: each place is its own */
   rows?: readonly (readonly LoginPlace[])[];
-  qualifiers?: ReadonlyMap<LoginPlace, string>;
+  owners?: ReadonlyMap<string, Login>;
+  actionNames?: Record<string, string>;
   side?: (place: LoginPlace) => ReactNode;
 }) {
   const open = useData(placeOpen);
@@ -974,13 +976,9 @@ export function PlaceSheet({
           >
             {twin ? side?.(one) : null}
             <PlaceActions
-              login={login}
+              login={owners?.get(one.server + "/" + one.provider) ?? login}
               place={one}
-              name={
-                qualifiers?.has(one)
-                  ? one.serverName + " · " + qualifiers.get(one)
-                  : (names[one.server + "/" + one.provider] ?? one.serverName)
-              }
+              name={actionNames[one.server + "/" + one.provider] ?? one.serverName}
               sheet
               action={open?.action ?? "menu"}
             />

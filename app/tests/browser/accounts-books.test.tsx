@@ -4,7 +4,7 @@ import { page } from "vite-plus/test/browser/context";
 import type { Login, LoginBook, LoginPlace } from "@/paseo/account-contract";
 
 import { openAccounts, type Accounts } from "./accounts-place";
-import { enginesChanges } from "./paseo-side";
+import { enginesChanges, firstRolling } from "./paseo-side";
 
 import "@/style.css";
 
@@ -168,6 +168,84 @@ const twin = (provider: string, more: Partial<LoginPlace> = {}) =>
 /** the rows under "Signed in on", as a person reads them */
 const signedRows = (one: Accounts) =>
   [...one.main().querySelectorAll("[data-place]")].map((row) => row.textContent);
+
+for (const [width, height] of [
+  [390, 844],
+  [1400, 900],
+] as const) {
+  test("one mail opens all four places and names the rolling profile at " + width, async () => {
+    firstRolling.id = "other";
+    const kept = enginesChanges.length;
+    enginesChanges.push({
+      lead: { provider: "work", model: "opus" },
+      mode: "auto",
+      thinking: "high",
+      rotation: { accounts: ["other", "work"], switchAt: 95, fallback: [] },
+    });
+    const email = "ann@example.com";
+    const places = [
+      place("home", "claude"),
+      place("home", "work", { chats: 3 }),
+      place("srv_a", "work", { chats: 1 }),
+      place("srv_b", "travel", { serverName: "Box B", chats: 2 }),
+    ];
+    const row = login(
+      "home/claude",
+      email,
+      places.map((one) => ({ ...one, signInLabel: email })),
+    );
+    const book = {
+      ...overview(),
+      servers: [...servers, { server: "srv_b", name: "Box B", note: "" }],
+      logins: [row],
+    };
+    const managed = {
+      ...book,
+      logins: places.map((one, index) => login("sub:" + index, one.provider, [one])),
+    };
+    const one = await openAccounts({
+      book,
+      managed,
+      calls: {
+        getLastServerInfoMessage: () => ({ serverId: "home" }),
+        getDaemonConfig: () => ({ config: { providers: {} } }),
+        getProvidersSnapshot: () => ({ entries: [] }),
+        fetchAgents: () => ({ entries: [], pageInfo: { nextCursor: null } }),
+      },
+    });
+
+    try {
+      await page.viewport(width, height);
+      await one.atList();
+      await one.tap(one.rowOf(email), "left");
+      await expect
+        .poll(() => signedRows(one))
+        .toEqual([
+          "Home · claudeNot known · No work",
+          "Home · workNot known · 3 chats",
+          "Box ANot known · 1 chat",
+          "Box BNot known · 2 chats",
+        ]);
+      await expect.poll(() => one.main().textContent).toContain("work · Place 2");
+      expect(one.main().textContent).toContain("claude · Not in rolling");
+      if (import.meta.env.VITE_SHOT) {
+        await page.screenshot({ path: "../../.shots/login-" + width + ".png" });
+      }
+
+      const pause = [...one.main().querySelectorAll("button")].find(
+        (button) => button.textContent === "PauseHome · work",
+      );
+      await page.elementLocator(pause!).click();
+      await expect
+        .poll(() => document.querySelector("[data-retire-dialog]")?.textContent)
+        .toContain("Home · work");
+    } finally {
+      firstRolling.id = "claude";
+      enginesChanges.length = kept;
+      await one.close();
+    }
+  });
+}
 
 test("a machine with two Paseos is one row: its chats added up, the worse word, and each Paseo's own actions", async () => {
   const signedAt = new Date(Date.now() - 5 * 60_000).toISOString();

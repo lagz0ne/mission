@@ -106,11 +106,7 @@ export function TakeOffButton({
   name: string;
 }) {
   const open = useRun(openRetire);
-  // as retireTarget does: every profile of this login on that server comes off, and the harness's own cannot
-  const own = login.places.some(
-    (one) => one.server === place.server && one.provider === login.harness,
-  );
-  if (own) return null;
+  if (place.provider === login.harness) return null;
 
   return (
     <Button
@@ -120,7 +116,13 @@ export function TakeOffButton({
       className="max-lg:h-10 max-lg:flex-1"
       onClick={() =>
         open.run({
-          input: { key: login.key, mode: "takeoff", server: place.server, serverName: name },
+          input: {
+            key: login.key,
+            mode: "takeoff",
+            server: place.server,
+            provider: place.provider,
+            serverName: name,
+          },
         })
       }
     >
@@ -556,7 +558,17 @@ function RetireFooter() {
           variant="primary"
           data-pause-own
           className={wide}
-          onClick={() => open.run({ input: { key: draft.key, mode: "pause" } })}
+          onClick={() =>
+            open.run({
+              input: {
+                key: draft.key,
+                mode: "pause",
+                server: draft.server,
+                provider: draft.provider,
+                serverName: draft.serverName,
+              },
+            })
+          }
         >
           Pause
         </Button>

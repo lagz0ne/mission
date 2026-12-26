@@ -4,11 +4,13 @@ import { operation, type Operation, resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { Plus } from "lucide-react";
 import { useRef, type ReactNode } from "react";
+import { z } from "zod/mini";
 
 import { openAdd } from "./account-add";
 import {
   type Login,
   type LoginRoom,
+  type LoginPlace,
   type LoginBook,
   type RoomWindow,
   UNPAID,
@@ -360,6 +362,7 @@ function AccountActions({ row, listed }: { row: string; listed: Login }) {
   const retire = useRun(openRetire);
 
   const login = book.kind === "read" ? opened(book.logins, row) : undefined;
+  const combined = listed.places.length > 1 || (login && login.places.length > 1);
   const now = login ? offers(login) : [];
   // the actions it opened with keep their place while it is open; one that only the later read offers comes last
   const first = useRef(login ? now : offers(listed)).current;
@@ -372,20 +375,21 @@ function AccountActions({ row, listed }: { row: string; listed: Login }) {
       >
         Open
       </ContextMenu.Item>
-      {[...first, ...later].map(({ word, mode }) => (
-        <ContextMenu.Item
-          key={word}
-          disabled={!now.some((one) => one.word === word)}
-          className={item + (mode === "remove" ? " text-destructive" : "")}
-          onClick={() => {
-            if (!login) return;
-            if (mode) retire.run({ input: { key: login.key, mode } });
-            else move.run({ input: { key: login.key } });
-          }}
-        >
-          {word}
-        </ContextMenu.Item>
-      ))}
+      {!combined &&
+        [...first, ...later].map(({ word, mode }) => (
+          <ContextMenu.Item
+            key={word}
+            disabled={!now.some((one) => one.word === word)}
+            className={item + (mode === "remove" ? " text-destructive" : "")}
+            onClick={() => {
+              if (!login) return;
+              if (mode) retire.run({ input: { key: login.key, mode } });
+              else move.run({ input: { key: login.key } });
+            }}
+          >
+            {word}
+          </ContextMenu.Item>
+        ))}
       {login ? null : <MenuWait listed={listed} />}
     </>
   );
@@ -544,6 +548,34 @@ export const rowOpens = operation({
     logins.find((one) => one.places.some((place) => place.server + "/" + place.provider === key)),
 });
 
+/** A management login belongs to a combined row only where the overview proves the same service and mail.
+ * A profile label or a machine name is never proof. Keep the management objects for action keys. */
+export const rowMembers = operation({
+  label: "accounts.one.members",
+  depends: { opens: rowOpens },
+  run: (
+    { opens },
+    { input }: Operation.Ctx<{ logins: readonly Login[]; key: string; row?: Login | undefined }>,
+  ) => {
+    const { logins, row, key } = input;
+    const first = opens.run({ input: { logins, key } });
+    const single = () => (first ? [first] : []);
+    if (row?.key !== key || row.kind !== "subscription") return single();
+
+    const anchor =
+      row.places.find((one) => one.server + "/" + one.provider === key) ?? row.places[0];
+    const email = anchor?.signInLabel?.trim().toLowerCase();
+    if (!z.email().safeParse(email).success) return single();
+
+    const same = (place: LoginPlace) => place.signInLabel?.trim().toLowerCase() === email;
+    const proven = new Set(row.places.filter(same).map((one) => one.server + "/" + one.provider));
+    const matches = (one: Login) => one.kind === row.kind && one.harness === row.harness;
+    const included = (place: LoginPlace) =>
+      proven.has(place.server + "/" + place.provider) && (!place.signInLabel || same(place));
+    return logins.filter((one) => matches(one) && one.places.some(included));
+  },
+});
+
 /**
  * The place of a login whose sign-in failed: refused on the login itself, else refused in a list row on a place the
  * login holds. One row can hold places of two logins of one e-mail: each login says only its own.
@@ -575,8 +607,8 @@ export const refusedOf = operation({
  */
 export const accountRows = resource({
   label: "accounts.one.rows",
-  depends: { opens: rowOpens, refused: refusedOf },
-  factory: ({ opens, refused }) => {
+  depends: { opens: rowOpens, members: rowMembers, refused: refusedOf },
+  factory: ({ opens, members, refused }) => {
     const rows = {
       essential: (one: Login) => {
         const signedIn = one.places.some((place) => place.signInLabel || place.signedIn === true);
@@ -589,6 +621,8 @@ export const accountRows = resource({
       },
       /** the login of the management book a list row opens */
       opened: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
+      membersOf: (logins: readonly Login[], key: string, row?: Login) =>
+        members.run({ input: { logins, key, row } }),
       /** the servers it is on that did not answer the last read, by name; "" when each did */
       silentOn: (book: LoginBook, login: Login) => {
         const silent = new Set(book.servers.filter((one) => one.note).map((one) => one.server));
@@ -648,7 +682,7 @@ export const accountRows = resource({
         const opened = new Set(
           overview
             .filter(rows.essential)
-            .map((row) => opens.run({ input: { logins: managed, key: row.key } })),
+            .flatMap((row) => members.run({ input: { logins: managed, key: row.key, row } })),
         );
 
         const there = new Set(overview.flatMap((row) => row.places.map((one) => one.server)));

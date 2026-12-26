@@ -211,6 +211,7 @@ const handedTerm = operation({
 
 /** Set it and the test server's Engines read fails, as a server whose config file does not read. */
 export const enginesDown = { now: false };
+export const firstRolling = { id: "claude" };
 
 /** Each Engines change a test server was asked to write, in order. */
 export const enginesChanges: EnginesChange[] = [];
@@ -258,7 +259,7 @@ export const enginesSaid = operation({
             fallback: enginesChanges.at(-1)?.rotation?.fallback ?? [],
             rooms: [
               {
-                id: "claude",
+                id: firstRolling.id,
                 out: true,
                 room: 0,
                 back: "2026-12-21T07:00:00Z",
