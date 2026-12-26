@@ -1,8 +1,13 @@
-import { useData } from "@tinkered/react";
+import { useData, useResource } from "@tinkered/react";
 
+import { bridge } from "./bridge";
+import { offDay } from "./far";
 import { hostList } from "./hosts";
 
-/** The empty option always names home. Unavailable links stay visible with their status. */
+/**
+ * The empty option always names home. Unavailable links stay visible with their status; one that was switched off for
+ * good is no choice.
+ */
 export function ServerField({
   initial,
   onPick,
@@ -13,8 +18,13 @@ export function ServerField({
   onPick?: (server: string) => void;
 }) {
   const servers = useData(hostList);
+
+  const day = useResource(offDay);
+  const known = useData(bridge.live.farReach);
+  const hosts = servers.hosts.filter((one) => !day(known, one.serverId));
+
   const missing =
-    initial && initial !== automatic && !servers.hosts.some((one) => one.serverId === initial);
+    initial && initial !== automatic && !hosts.some((one) => one.serverId === initial);
   return (
     <label className="flex flex-col gap-1.5 text-sm">
       Paseo server
@@ -29,7 +39,7 @@ export function ServerField({
             Unavailable · {initial}
           </option>
         ) : null}
-        {servers.hosts.map((one) => (
+        {hosts.map((one) => (
           <option
             key={one.registrationId ?? one.serverId}
             value={one.serverId ?? ""}

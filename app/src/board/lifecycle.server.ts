@@ -7,6 +7,7 @@ import { z } from "zod/mini";
 
 import { agents } from "@/paseo/contract";
 import { farLeads } from "@/paseo/far";
+import { offPicked } from "@/paseo/far-names.server";
 
 import {
   boardApi,
@@ -415,8 +416,11 @@ const runLead = operation({
   label: "lifecycle.lead",
   // first: Mission starts the first doer itself, with the picks of the request (contract v1)
   input: z.extend(missionRun, { first: z.optional(z.boolean()) }),
-  depends: { programOf, runArgv, reporters, cli, remoteMission },
-  run: async ({ programOf, runArgv, reporters, cli, remoteMission }, { input }): Promise<Ran> => {
+  depends: { programOf, runArgv, reporters, cli, remoteMission, offPicked },
+  run: async (
+    { programOf, runArgv, reporters, cli, remoteMission, offPicked },
+    { input },
+  ): Promise<Ran> => {
     const farDisabled = () =>
       input.command === "new" && (input.host || input.least) && cli.env.APP_FAR_DOER !== "1";
     const refusal = () => {
@@ -435,7 +439,11 @@ const runLead = operation({
 
       return "";
     };
-    const why = refusal();
+    const picked = async () => {
+      const off = input.least ? await offPicked.run({ input: input.project }) : "";
+      return off && `${off} was switched off, but Mission can still pick it. Choose Home or a server.`;
+    };
+    const why = refusal() || (await picked());
     if (why) return { kind: "failed", why };
 
     if (input.command === "reporter") return reporters.open(input.project);

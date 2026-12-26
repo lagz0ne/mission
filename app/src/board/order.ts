@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import type { Agent } from "@/paseo/contract";
+import { offDay } from "@/paseo/far";
 import { activeDays, older } from "@/shell/state";
 
 import { answerSays, type Unsent, unsent } from "./answered";
@@ -153,8 +154,16 @@ export const ordered = resource({
   label: "board.order.view",
   depends: { says: answerSays },
   factory: ({ says }) => ({
-    /** open: the asks this tab has not sent yet (unsent); answered on the leg, they still wait on the human. */
-    groups: (all: readonly Mission[], kept: MenuOrder, open: readonly Unsent[] = []): Group[] =>
+    /**
+     * open: the asks this tab has not sent yet (unsent); answered on the leg, they still wait on the human. off: the
+     * mission's server was switched off for good: it stays in its group, and waits on nobody.
+     */
+    groups: (
+      all: readonly Mission[],
+      kept: MenuOrder,
+      open: readonly Unsent[] = [],
+      off?: (mission: Mission) => boolean,
+    ): Group[] =>
       [
         ...new Set(
           all.filter((one) => !one.retired && one.slug !== "reporter").map((one) => one.project),
@@ -175,7 +184,9 @@ export const ordered = resource({
             .map((one) => one.slug),
           // a mission whose asks are all answered does not wait on the human (b-answered)
           asks: all
-            .filter((one) => one.project === project && says.stateOf(one, open) === "ask")
+            .filter(
+              (one) => one.project === project && !off?.(one) && says.stateOf(one, open) === "ask",
+            )
             .map((one) => one.slug),
         })),
   }),
@@ -213,6 +224,7 @@ export const menuOf = resource({
       days: number,
       wide: boolean,
       open: readonly Unsent[] = [],
+      off?: (mission: Mission) => boolean,
     ) => {
       const missions = rows.filter((one) => one.slug !== "reporter");
       const newest =
@@ -221,7 +233,7 @@ export const menuOf = resource({
       const fresh = new Set(
         missions.filter((one) => one.last >= since).map((one) => `${one.project}/${one.slug}`),
       );
-      const groups = ordered.groups(missions, kept, open);
+      const groups = ordered.groups(missions, kept, open, off);
 
       const active = groups
         .map((one) => ({
@@ -259,10 +271,19 @@ export const groupsOf = resource({
     days: activeDays,
     wide: older,
     open: unsent,
+    hosts: bridge.live.farReach,
+    offDay,
     menu: menuOf,
   },
-  factory: ({ rows, kept, days, wide, open, menu }) =>
-    menu.of([...rows.get()], kept.get(), days, wide, open),
+  factory: ({ rows, kept, days, wide, open, hosts, offDay, menu }) =>
+    menu.of(
+      [...rows.get()],
+      kept.get(),
+      days,
+      wide,
+      open,
+      (one) => offDay(hosts.get(), one.host) !== "",
+    ),
 });
 
 /** A mission to a place in its project (0 is the top; past the end is the end). The server keeps the new order. */

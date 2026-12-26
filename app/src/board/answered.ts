@@ -42,6 +42,12 @@ export const answerSays = resource({
       !!ask.answered &&
       !open.some((one) => one.key === `${ask.project}/${ask.slug} ${ask.leg} ${ask.since}`),
     /**
+     * The state of a mission that waits on nobody, as its server was switched off for good (far.ts): its asks wait for
+     * its next lead, as a retired one's do.
+     */
+    resting: (mission: Mission): Mission["state"] =>
+      mission.state === "ask" ? "next" : mission.state,
+    /**
      * A mission's state as the menu shows it (red means it waits on the human): `ask` while one of its asks is open,
      * or one this tab could not send, though its leg is with its doer again (list.ts); every ask answered, `now`
      * unless an agent still waits on a permission. A mission whose state is ask with no ask leg to read keeps it. A

@@ -9,6 +9,7 @@ import { Tip } from "@/components/tip";
 import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { doerOf } from "@/paseo/doer-of";
+import { offDay } from "@/paseo/far";
 import { leadOf } from "@/paseo/lead-of";
 import { menuRowTall } from "@/shell/menu-row";
 import { selectedRow } from "@/shell/selected";
@@ -425,7 +426,7 @@ function Key({
         ) : null}
       </Link>
       <Marks project={project} slug={slug} quiet />
-      <Where host={host} />
+      <Where host={host} ledger={ledgerRow?.host ?? ""} />
     </span>
   );
 }
@@ -433,17 +434,22 @@ function Key({
 /**
  * Where a mission's lead runs, when not here (the human, 12-17: "an indicator of where the server is, very subtle"): the
  * linked host's name, small and muted, as the marks are; a lead here, or none, shows nothing. Under the line's link.
+ * A host that was switched off for good says so, by its name in the ledger: no lead there is known any more.
  */
-function Where({ host }: { host: string }) {
-  if (host === "") return null;
+function Where({ host, ledger }: { host: string; ledger: string }) {
+  const day = useResource(offDay);
+  const off = useData(bridge.live.farReach, (hosts) => day(hosts, ledger) !== "");
+  const name = off ? ledger : host;
+  if (name === "") return null;
 
   return (
     <span
-      data-lead-host={host}
+      data-lead-host={name}
       className="pointer-events-none max-w-24 shrink-0 truncate font-mono text-[10px] text-muted-foreground/70"
     >
       <span className="sr-only">lead on </span>
-      {host}
+      {name}
+      {off ? " · off" : null}
     </span>
   );
 }
@@ -469,9 +475,12 @@ export const MissionRow = memo(function MissionRow({ project, slug, grouped = fa
   const says = useResource(answerSays);
   const unsentAsks = useData(unsent);
   const permission = useData(permissionWaits({})).has(`${project}/${slug}`);
+  const day = useResource(offDay);
+  const off = useData(bridge.live.farReach, (hosts) => day(hosts, mission?.host) !== "");
   if (!mission) return null;
 
-  const state = says.stateOf(mission, unsentAsks, permission);
+  const state =
+    off && !permission ? says.resting(mission) : says.stateOf(mission, unsentAsks, permission);
   const quiet = state !== "ask" && state !== "now";
   const cells = (
     <>
@@ -502,6 +511,8 @@ export const MissionRow = memo(function MissionRow({ project, slug, grouped = fa
         "relative border-b text-sm [contain-intrinsic-size:auto_4rem] [content-visibility:auto] hover:bg-muted/60",
         // the open one (its link is the page the router shows: aria-current): the one selected look of every menu (shell/selected.ts), with no edge
         selectedRow,
+        // on a server that was switched off, nothing of it is red: its question waits for its next lead
+        off && "[--signal-text:var(--muted-foreground)] [--signal:var(--muted-foreground)]",
       )}
     >
       <Suspense fallback={<div className={box}>{cells}</div>}>
