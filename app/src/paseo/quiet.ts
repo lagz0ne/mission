@@ -14,6 +14,17 @@ const question =
 const action =
   /\b(?:(?:permission|approval|action|input|decision|confirmation) (?:needed|required)|confirm|choose|select|decide|approve|reply|answer|blocked|failed|failure|error)\b/i;
 
+// A marked report can discuss failures or include Markdown. Keep direct asks and rendered cards visible.
+const ask =
+  /(?:^|[.!:]\s+)\s*(?:confirm|choose|select|decide|approve|(?:reply|answer)(?=\s+(?:yes|no|with|the|this|to|me)\b|[.!]?$)|ask|pick)\b|\b(?:permission|approval|action|input|decision|confirmation) (?:needed|required)\b/im;
+
+const card = /(?:^|\n)\s*(?:\x60{3,}|~{3,})\s*(?:ui|app)\b/i;
+
+// A peer can forward a reporter or a whole mailbox, including inside a Paseo wrapper.
+// Only sender metadata matters here. The words of requests to other agents are not requests to the reader.
+const forwarded =
+  /From the reporter of \S+ \(the human's word\):|Mailbox: \d+ notes? \([^)]*\b[1-9]\d* human\b|\d+ (?:min|h \d+ min) ago, human:|<paseo-message\b[^>]*\bkind="(?:agent-)?(?:human|errored|needs[-_ ]permission)"/i;
+
 const markup =
   /[\x60|<>[\]]|(?:^|\n)(?: {4}|\t| *(?:[-+*]|\d+[.)]|#+)\s| *~~~)|(?:https?:\/\/|www\.|\b[\w.-]+\.[a-z]{2,}\b)/i;
 
@@ -34,10 +45,11 @@ export const quietRules = resource({
         const wait = /(?:^|\n)(WAITING:[^\n]*)$/.exec(body)?.[1] ?? "";
         const words = body.slice(0, body.length - wait.length).trimEnd();
 
-        const short = words.length <= 120 && !/\n\s*\n/.test(words);
-        const plain =
-          ![question, action].some((pattern) => pattern.test(body)) && !markup.test(words);
-        return { peer: false, wait, safe: plain && (short || quietMark.test(text)) };
+        const marked = quietMark.test(text);
+        const report = words.length <= 120 && ![markup, /\n\s*\n/].some((rule) => rule.test(words));
+        const veto = marked ? [question, ask, card] : [question, action];
+        const safe = (marked || report) && !veto.some((rule) => rule.test(body));
+        return { peer: false, wait, safe };
       },
       peer: (item: Line["item"]): Fact => {
         const from = peers.of(item);
@@ -47,16 +59,10 @@ export const quietRules = resource({
           return { peer: false, safe: false };
         }
 
-        const safe =
-          /^(?:message|finished|closed|coordination|\d+ notes?)$/.test(from.kind) &&
-          from.notes.every(
-            (n) =>
-              !/human|--ask/.test(n.meta) &&
-              !question.test(n.text) &&
-              !action.test(n.text) &&
-              !/WAITING:\s*human\b/i.test(n.text),
-          );
-        return { peer: true, safe };
+        const routine = /^(?:message|finished|closed|coordination|\d+ notes?)$/.test(from.kind);
+        const reporter = from.kind === "question" && from.from.startsWith("reporter of ");
+        const human = from.notes.some((n) => n.meta.endsWith(", human") || forwarded.test(n.text));
+        return { peer: true, safe: (routine || reporter) && !human };
       },
       tool: (item: Extract<Line["item"], { type: "tool_call" }>): Fact => {
         const no = { peer: false, safe: false };

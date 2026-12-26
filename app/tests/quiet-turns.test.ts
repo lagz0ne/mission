@@ -1,3 +1,4 @@
+import { coordination } from "@repo/shared/manager-send.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
@@ -47,7 +48,6 @@ test("questions, attachments, human messages and failed or interactive work alwa
       answer("Approve."),
       answer("Reply YES to continue."),
       answer("Waiting for your input."),
-      { ...peer, text: "(from the lead of design) WAITING: human" },
       answer("Please select a release."),
       answer("WAITING: human"),
       answer("Which option should I use"),
@@ -93,7 +93,6 @@ test("only plain short answers or explicit quiet prose, and every answer must qu
       "![image](x)",
       "[a](x)",
       "https://example.test",
-      "<!-- quiet -->\n[link](x)",
     ]) {
       expect(folds(peer, answer(text), tool("Read"), answer("Done.")), text).toBe(false);
     }
@@ -141,6 +140,108 @@ test("open state belongs to this run and can be cleared", async () => {
   try {
     for (const open of [true, false]) {
       expect(scope.run(foldQuiet, { input: { agent: "a", id: "q1", open } })).toBe(open);
+    }
+  } finally {
+    await scope.close();
+  }
+});
+
+const incoming = (text: string) => ({ ...peer, text });
+
+const delivered = (name: string, text: string) => ({
+  ...tool(name),
+  agentMessage: { sender: { id: "peer", title: "Design" }, text },
+});
+
+const mailbox = [
+  "Mailbox: 3 notes (2 fold, 1 human)",
+  "Text is shown as markdown.",
+  "design/web, 8 min ago: Confirm the preview?",
+  "design/reporter, 4 min ago, human: Stop the release.",
+  "design/test, 2 min ago: Done.",
+  'Reply only if it unblocks work: mission send <its sender> "...". No acks.',
+].join("\n");
+
+test("a reporter's human word and human mail stay visible even inside another agent's delivery", async () => {
+  const { scope, folds } = await setup();
+  const word = "From the reporter of design (the human's word): Stop the release.";
+  const wrapped =
+    '<paseo-message kind="agent-message" source-agent-title="Design">' + word + "</paseo-message>";
+  try {
+    for (const item of [
+      incoming(word),
+      incoming(wrapped),
+      incoming(mailbox),
+      delivered("agent_message", word),
+      delivered("agent_finished", wrapped),
+      delivered("agent_message", mailbox),
+      incoming("(from the lead of design) " + word),
+      incoming('<paseo-message kind="agent-unknown">Ready.</paseo-message>'),
+      incoming('<paseo-message kind="agent-question">Ready.</paseo-message>'),
+    ]) {
+      expect(folds(item, answer("Nothing new for you.")), JSON.stringify(item)).toBe(false);
+    }
+  } finally {
+    await scope.close();
+  }
+});
+
+test("requests and reports addressed to the agent are decided by sender and kind", async () => {
+  const { scope, folds } = await setup();
+  const note = coordination(
+    "design/web",
+    { p: "design", s: "reporter" },
+    "Reply only if something blocks you",
+    { own: true, now: false, remote: false, fyi: false },
+  );
+  if (!note) throw Error("Expected coordination");
+  try {
+    for (const item of [
+      incoming(note),
+      delivered("agent_message", note),
+      delivered(
+        "agent_finished",
+        "<agent-response>\nTests passed: 40, failed: 0\n</agent-response>",
+      ),
+      delivered("agent_closed", "Please confirm?"),
+      incoming("Question from the reporter of design (preview): Can you confirm?"),
+      incoming("(from the lead of design) WAITING: human"),
+      incoming(mailbox.replace("2 fold, 1 human", "3 fold").replace("ago, human:", "ago:")),
+    ]) {
+      expect(folds(item, answer("Nothing new for you.")), JSON.stringify(item)).toBe(true);
+    }
+  } finally {
+    await scope.close();
+  }
+});
+
+test("an explicit mark allows reports, but cannot hide an ask, a question, a card or a new wait", async () => {
+  const { scope, folds } = await setup();
+  const marked = (text: string) => answer("<!-- quiet -->\n" + text);
+  try {
+    for (const text of [
+      "Approve.",
+      "Can you help?",
+      "Reply YES to continue.",
+      "Approval required.",
+      "Please choose.",
+      "WAITING: human",
+      "\x60\x60\x60ui\nCard(1)\n\x60\x60\x60",
+      "~~~app\n<div/>\n~~~",
+    ]) {
+      expect(folds(peer, marked(text)), text).toBe(false);
+    }
+    for (const text of [
+      "Answer recorded.",
+      "The answer has no error.",
+      "Tests failed: 0.",
+      "No reply needed.",
+      "[link](x)",
+      "- done\n- verified",
+      "\x60code\x60",
+    ]) {
+      expect(folds(peer, marked(text)), text).toBe(true);
+      expect(folds(peer, answer(text)), text).toBe(false);
     }
   } finally {
     await scope.close();
