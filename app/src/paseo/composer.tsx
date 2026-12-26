@@ -401,8 +401,16 @@ function Field({
       if (!node || !focus) return;
       const shows = new IntersectionObserver((seen) => {
         if (!seen.some((one) => one.isIntersecting)) return;
-        node.focus();
         shows.disconnect();
+        // An answer may already have the keys by the time the chat first shows.
+        const active = document.activeElement;
+        if (
+          active?.closest("input, textarea, select, [contenteditable=true]") &&
+          !active.closest("[inert]")
+        ) {
+          return;
+        }
+        node.focus();
       });
       shows.observe(node);
       return () => shows.disconnect();
