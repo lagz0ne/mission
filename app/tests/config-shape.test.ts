@@ -193,10 +193,35 @@ type Facts = {
   files?: Record<string, unknown>;
   /** the token work signs in with */
   token?: string;
+  /** the daemon's agents */
+  agents?: object[];
   account: string;
 };
 
 const later = "2999-01-01T00:00:00Z";
+
+/** An agent on work at rest, as the daemon says it: its last prompt and its last change, in hours ago. */
+const agentAt = (id: string, asked: number, last: number) => {
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  return {
+    id,
+    title: id,
+    status: "idle",
+    provider: "work",
+    labels: {},
+    cwd: "/srv/made-up",
+    createdAt: ago(48),
+    lastUserMessageAt: ago(asked),
+    updatedAt: ago(last),
+  };
+};
+
+/** An agent on work whose login was refused: its prompt came `asked` h ago, and it changed last `last` h ago. */
+const refused = (asked: number, last: number) => ({
+  ...agentAt("refused", asked, last),
+  status: "error",
+  lastError: "Failed to authenticate. API Error: 401 OAuth access token is invalid.",
+});
 
 const facts: Record<string, () => Facts> = {
   "the most room, of the lead's harness": () => ({
@@ -240,11 +265,31 @@ const facts: Record<string, () => Facts> = {
       account: "home",
     };
   },
+  "a login refused 2 h ago, and no turn there since": () => ({
+    used: { work: 10, home: 40 },
+    agents: [refused(2, 2)],
+    account: "home",
+  }),
+  "a login refused 2 h ago, and a clean turn there since": () => ({
+    used: { work: 10, home: 40 },
+    agents: [refused(2, 2), agentAt("clean", 1.1, 1)],
+    account: "work",
+  }),
+  "a login refused 2 h ago, and a turn there since that has not ended": () => ({
+    used: { work: 10, home: 40 },
+    agents: [refused(2, 2), { ...agentAt("busy", 1.1, 1), nextTurnPending: true }],
+    account: "home",
+  }),
+  "a login refused on a prompt of 30 h ago, by an agent that changed since": () => ({
+    used: { work: 10, home: 40 },
+    agents: [refused(30, 1)],
+    account: "work",
+  }),
   "the usage does not read: the first that is on": () => ({ used: "off", account: "work" }),
 };
 
 /** The daemon of one case: what it answers to a call. */
-function daemonOf({ used, fails, token }: Facts) {
+function daemonOf({ used, fails, token, agents = [] }: Facts) {
   const env = token ? { env: { CLAUDE_CODE_OAUTH_TOKEN: token } } : {};
   const providers = Object.entries(used === "off" ? {} : used).map(([providerId, usedPct]) => ({
     providerId,
@@ -254,6 +299,7 @@ function daemonOf({ used, fails, token }: Facts) {
   const said: Record<string, unknown> = {
     ...answers,
     listProviderUsage: { providers },
+    fetchAgents: { entries: agents.map((agent) => ({ agent })), pageInfo: { nextCursor: null } },
     getDaemonConfig: {
       config: {
         providers: {
@@ -304,6 +350,24 @@ test.each(Object.entries(facts))(
     }
   },
 );
+
+test("the page asks the daemon once for each fact, also with many agents", async () => {
+  const agents = Array.from({ length: 150 }, (_, at) => agentAt(`a${at}`, 2, 1));
+  const answer = daemonOf({ used: { work: 10 }, agents, account: "work" });
+  const calls: string[] = [];
+  const { scope, close } = await server(shape, async (method) => {
+    calls.push(method);
+    return answer(method);
+  });
+
+  try {
+    await scope.run(enginesRead, { input: {} });
+    const facts = ["fetchAgents", "getDaemonConfig", "getProvidersSnapshot", "listProviderUsage"];
+    expect(calls.toSorted()).toEqual(facts);
+  } finally {
+    await close();
+  }
+});
 
 test("what the accounts are built on does not read: the next lead stays on its own, and the page says why", async () => {
   const { scope, close } = await server();

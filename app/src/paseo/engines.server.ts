@@ -90,63 +90,20 @@ const judges = capsule({
   exports: { accountRooms, pickAccount, turnLimits, heartbeatOuts, modelOuts },
 });
 
-/** The daemon's agents, as far as the keeper reads them for a turn that stopped on a usage limit. */
-const agentsSaid = z.object({
-  entries: z.catch(
-    z.array(
-      z.object({
-        agent: z.object({
-          id: z.string(),
-          status: z.catch(z.string(), ""),
-          provider: z.catch(z.optional(z.string()), undefined),
-          lastError: z.catch(z.optional(z.nullable(z.string())), undefined),
-          updatedAt: z.catch(z.optional(z.string()), undefined),
-          archivedAt: z.catch(z.nullish(z.string()), null),
-        }),
-      }),
-    ),
-    [],
-  ),
-  pageInfo: z.catch(z.object({ nextCursor: z.nullish(z.string()) }), { nextCursor: null }),
+/** The command's own port to a daemon, loaded at the first read: a browser test that imports this file has no disk. */
+const daemonPort = resource({
+  label: "module:command-port",
+  factory: () => import("./command-port.mjs"),
 });
 
-/** Each agent's account and last error, every page, for the keeper's turnLimits. */
+/** The daemon's agents, every page, as the command reads them: its judges need more of an agent than its error. */
 const turnAgents = operation({
   label: "engines.agents",
-  depends: { link },
-  run: async ({ link }) => {
-    const agents: PortAgent[] = [];
-    const seen = new Set<string>();
-    let cursor: string | null | undefined;
-    do {
-      const page = agentsSaid.parse(
-        await link.call("fetchAgents", [
-          {
-            filter: { includeBackground: true },
-            page: { limit: 200, ...(cursor ? { cursor } : {}) },
-          },
-        ]),
-      );
-      // an archived agent is no lead: the keeper's port leaves it out too
-      for (const { agent } of page.entries.filter((one) => !one.agent.archivedAt)) {
-        agents.push({
-          ...agent,
-          lastError: agent.lastError ?? undefined,
-          title: null,
-          labels: {},
-          metadata: {},
-          workspaceId: null,
-          cwd: "",
-          createdAt: "",
-          background: false,
-        });
-      }
-      cursor = page.pageInfo.nextCursor;
-      if (cursor && seen.has(cursor)) break;
-      if (cursor) seen.add(cursor);
-    } while (cursor);
-    return agents;
-  },
+  depends: { link, daemonPort },
+  run: ({ link, daemonPort }) =>
+    daemonPort
+      .portOn({ fetchAgents: (ask: unknown) => link.call("fetchAgents", [ask]) })
+      .agents("all"),
 });
 
 /** Each account's usage as the keeper reads it; null when the daemon does not say. */
