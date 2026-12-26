@@ -95,6 +95,7 @@ test("starts, completions, closes and failed checks trigger a refresh after half
   }
   // the same in someone's own words, on a stream or as a note, is no stop, and it is no change either
   for(const event of [{kind:"step",stream:"-",text:"I stopped the doer"},{kind:"step",stream:"-",text:"decided: doer 0a1b2c3 stop: x"},{kind:"step",stream:"-",text:"retired: the old plan"},
+    {kind:"step",stream:"-",text:"decided: reviewer "+DOER+" stop: it has read enough"},
     {kind:"step",stream:"build.1",text:RETIRED},{kind:"note",leg:"build",text:"decided: doer "+DOER+" stop: x"},{kind:"msg",stream:"-",text:RETIRED},{kind:"step",stream:"-",text:"we installed it"}]){
     const x=world(); await x.tick(); x.add("p/a",event);
     expect(await x.wait(2*QUIET_MS)).toBe(0);
@@ -114,7 +115,7 @@ test("one ordinary wake for a project in half an hour: what comes meanwhile goes
   expect(new Set(x.calls.map(c=>c.how.messageId)).size).toBe(3);
 });
 
-test("an ask during a wait goes at once, carries what waited, and the half hour starts again; an ask said again waits", async()=>{
+test("an ask during a wait goes at once, carries what waited, and the half hour starts again; the same words again wait, other words are a new question", async()=>{
   const x=world(); await x.tick();
   x.leg("p/a","now"); await x.wait(20*60_000);
   x.leg("p/b","ask","ship");
@@ -127,11 +128,51 @@ test("an ask during a wait goes at once, carries what waited, and the half hour 
   // it was answered and asks again
   x.read(); await x.tick(); x.leg("p/b","now","ship"); x.leg("p/b","ask","ship");
   expect(await x.tick()).toBe(1);
+  // still an ask, with other words: a new question, also after a restart; then the same words of it
+  const ask=(text: string)=>x.add("p/b",{kind:"leg",leg:"ship",state:"ask",text});
+  x.read(); await x.tick(); x.restart(); ask("another question");
+  expect(await x.tick()).toBe(1);
+  x.read(); await x.tick(); ask("another question");
+  expect(await x.wait(20*60_000)).toBe(0);
+  x.read(); await x.tick(); ask("a third one");
+  expect(await x.tick()).toBe(1);
   // the other project has a half hour of its own
   x.leg("q/a","now");
   expect(await x.wait(QUIET_MS)).toBe(0);
   expect(await x.tick()).toBe(1);
   expect(x.calls.at(-1)!.id).toBe("q-manager");
+});
+
+test("the clock goes back two hours: a change waits its half hour from there and no longer, an ask its minute, and a retry its minute", async()=>{
+  const back=(x: ReturnType<typeof world>)=>{ x.w.now-=2*3_600_000; };
+  // after a wake
+  const a=world(); await a.tick(); a.leg(); await a.tick(); back(a); a.leg("p/b","now");
+  expect(await a.wait(QUIET_MS-10_000)).toBe(0); expect(await a.wait(30_000)).toBe(1);
+  // in the first wait
+  const b=world(); await b.tick(); b.leg("p/a","now"); await b.wait(10*60_000); back(b);
+  expect(await b.wait(QUIET_MS-10_000)).toBe(0); expect(await b.wait(30_000)).toBe(1);
+  // an ask behind a wake that nobody read
+  const c=world(); await c.tick(); c.leg(); await c.tick(); back(c); c.leg();
+  expect(await c.wait(50_000)).toBe(0); expect(await c.wait(30_000)).toBe(1);
+  // no project chat was there
+  const d=world(), all=d.w.agents; await d.tick(); d.w.agents=[]; d.leg(); await d.tick(); back(d); d.w.agents=all;
+  expect(await d.wait(60_000)).toBe(1);
+});
+
+test("a stop whose line has a time from before the last news mark wakes once, and an ask that was read is not in a hurry", async()=>{
+  const STOP="decided: doer 0a1b2c3d-0000-4000-8000-0123456789ab stop: x", old=(x: ReturnType<typeof world>)=>new Date(x.w.now-60_000).toISOString();
+  for(const same of [false,true]){
+    const x=world(); await x.tick(); const t=old(x); x.read(); if(!same) await x.tick();
+    x.add("p/a",{t,kind:"step",stream:"-",text:STOP});
+    expect(await x.tick()).toBe(1);
+    expect(await x.wait(2*QUIET_MS)).toBe(0);
+  }
+  // a change after that stop is judged by its own time again
+  const z=world(); await z.tick(); z.add("p/a",{kind:"step",stream:"-",text:STOP}); await z.tick(); z.leg("p/a","done"); z.read();
+  expect(await z.wait(2*QUIET_MS)).toBe(0);
+  // the ask and the mark that read it come in one look, with a change after the mark: only that one waits
+  const y=world(); await y.tick(); y.leg(); y.read(); y.w.now+=5000; y.leg("p/b","now");
+  expect(await y.wait(QUIET_MS)).toBe(0); expect(await y.tick()).toBe(1);
 });
 
 test("two asks close together, the first not read: the second goes a minute after it, with no new change", async()=>{
@@ -165,6 +206,11 @@ test("news that the chat read by itself drops what waited, but not a change that
   const x=world(); await x.tick();
   x.leg("p/a","done"); await x.wait(10*60_000); x.read();
   expect(await x.wait(2*QUIET_MS)).toBe(0);
+  // its wait ended with it: the next change waits a whole half hour
+  x.leg("p/a","done");
+  expect(await x.wait(QUIET_MS)).toBe(0);
+  expect(await x.tick()).toBe(1);
+  x.read(); await x.wait(QUIET_MS);
   x.leg("p/a","now"); await x.wait(10*60_000);
   const mark=x.w.now; x.w.now+=5000; x.leg("p/b","done"); await x.tick();
   x.add("p/reporter",{kind:"seen",upto:new Date(mark).toISOString()});
@@ -188,7 +234,13 @@ test("a state file from before the half hour reads: what waited there goes, an a
   // nothing new: no wake, though its ledger has an ask and a stop from before
   const a=world(); a.leg(); a.add("p/a",stop); old(a,{seen:0},{"p/a":1});
   expect(await a.wait(2*QUIET_MS)).toBe(0);
+  // it is written anew with what is an ask there, so after a restart a plain change is one
+  expect(JSON.parse(readFileSync(join(a.root,".manager-updates.json"),"utf8")).urgents).toEqual({"p/a":2});
+  a.restart(); a.leg("p/a","now"); expect(await a.tick()).toBe(0); a.read(); await a.tick();
   a.add("p/a",stop); expect(await a.tick()).toBe(1);
+  // none of its ledgers has an ask: it is of the new kind all the same
+  const n=world(); n.leg("p/a","now"); old(n,{seen:0},{"p/a":1}); await n.tick();
+  expect(JSON.parse(readFileSync(join(n.root,".manager-updates.json"),"utf8")).urgents).toEqual({});
   // a change waited there, behind a wake that was not read
   const b=world(); b.leg(); old(b,{seen:0,unreadSince:b.w.now,later:b.w.now},{"p/a":1});
   expect(await b.wait(QUIET_MS)).toBe(0);
@@ -200,6 +252,13 @@ test("a state file from before the half hour reads: what waited there goes, an a
   // an ask that came while no controller ran
   const d=world(); d.leg(); d.leg(); old(d,{seen:0},{"p/a":1});
   expect(await d.tick()).toBe(1);
+});
+
+test("a ledger that was written anew, with fewer asks and more of the rest, is no news", async()=>{
+  const x=world(); await x.tick(); x.leg(); await x.tick(); x.read(); await x.tick(); x.restart();
+  rmSync(join(x.root,"p/a.jsonl")); x.leg("p/a","now"); x.leg("p/a","done");
+  expect(await x.wait(2*QUIET_MS)).toBe(0);
+  x.leg(); expect(await x.tick()).toBe(1);
 });
 
 test("only counts, times and the id of a wake come to the file", async()=>{

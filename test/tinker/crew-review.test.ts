@@ -15,6 +15,7 @@ import { loadConfig } from "../../server/core/config.ts";
 import type { PaseoPort, PortAgent } from "../../server/core/port.ts";
 import { disk } from "../../server/disk.ts";
 import { runTool, TOOLS } from "../../server/tools.ts";
+import { CHANGE, noChanges, observe } from "../../server/manager-updates.ts";
 import type { Creation } from "../../shared/home-launch.ts";
 import type { Place } from "../../shared/crew.ts";
 import { REVIEWER_ROLE } from "../../shared/doer-brief.ts";
@@ -119,6 +120,8 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
 const well = (r: Said): Said => { expect({ code: r.code, err: r.err }).toEqual({ code: 0, err: "" }); return r; };
 const no = (r: Said, line: string): void => { expect({ code: r.code, err: r.err }).toEqual({ code: 1, err: `mission: ${line}\n` }); };
 /** A world with its reviewer on the last commit of the work. */
+/** How many wakes at once of the project chat a ledger gives from its line n on, read as the controller reads it. */
+const atOnce = (ledger: string, n: number): number => { const c = noChanges(); for (const l of readFileSync(ledger, "utf8").trim().split("\n").slice(n)) if (CHANGE.test(l)) observe(c, false, JSON.parse(l)); return c.urgent; };
 const reviewed = async () => {
   const w = world(), sha = w.work("two");
   well(await w.start());
@@ -274,6 +277,7 @@ test("stop: by its id; its worktree goes when nothing of its own is in it, stays
   // left on a commit with no branch, and a scratch file
   git(w.tree, "switch", "-q", "--detach", w.work("three"));
   writeFileSync(join(w.tree, "scratch.test.ts"), "x\n");
+  const before = w.lines().length;
   expect(well(await w.app(LEAD, ["doer", "stop", KEY, "read enough", "--id", id])).out).toBe(`reviewer ${r.id} of proj/one stopped: revoked, archived\nreviewer worktree kept: ${w.tree} on one-br-r (1 uncommitted change): a next reviewer goes on there\n`);
   expect(w.texts()).toContain(`decided: reviewer ${r.id} stop: read enough`);
   expect([r.status, w.places().length, w.places("crew").length]).toEqual(["archived", 0, 1]);
@@ -289,7 +293,10 @@ test("stop: by its id; its worktree goes when nothing of its own is in it, stays
   writeFileSync(join(w.tree, "code.ts"), "mine\n"); git(w.tree, "commit", "-q", "-am", "mine"); git(w.tree, "switch", "-q", "--detach", sha);
   expect(well(await w.app(LEAD, ["doer", "stop", KEY, "--id", last.id])).out).toContain(`reviewer worktree kept: ${w.tree} on one-br-r (its HEAD is not on one-br-r)`);
   // a stop with no id is still the doer's
+  // the project chat hears of a doer's stop at once, not of the reviewer's stops before it: by the lines these commands wrote
+  expect(atOnce(w.ledger, before)).toBe(0);
   expect(well(await w.app(LEAD, ["doer", "stop", KEY])).out).toContain(`doer ${doer.id} of proj/one stopped`);
+  expect(atOnce(w.ledger, before)).toBe(1);
 });
 
 test("stop: no daemon lists it any more, and one that may have it does not answer: its place is kept", async () => {
@@ -625,9 +632,11 @@ test("a stop whose archive fails leaves it as it was, and the same stop again en
 
 test("a retire takes the reviewer with the lead", async () => {
   for (const of of ["app", "core"] as const) {
-    const { w, r } = await reviewed();
+    const { w, r } = await reviewed(), lines = w.lines().length;
     const said = of === "app" ? await w.app("", ["retire", KEY], { tty: true }) : await runCli(["retire", KEY], { cfg: loadConfig({ HOME: w.dir, MISSION_CONFIG: join(w.dir, "config.json") }), agentId: "", tty: true, cwd: w.wt, now: () => Date.now(), paseo: async () => w.port, check: async () => ({ rc: 0, out: "" }) });
     expect([said.code, r.status, existsSync(w.file)]).toEqual([0, "archived", false]);
+    // the project chat hears of it at once, by the line this very command wrote (server/manager-updates.ts)
+    expect(atOnce(w.ledger, lines)).toBe(1);
   }
 });
 

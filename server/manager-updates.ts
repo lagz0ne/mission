@@ -1,8 +1,8 @@
 // Project chat wakes share keepMail's incremental reader. Only counts and timestamps
 // reach the file. Neither ledger prose nor file/leg/stream names enter a prompt.
 // An ordinary change (a leg now or done, a failed check, a close) waits: one wake for a project in QUIET_MS carries all that
-// came. A leg that becomes ask, a doer's stop and a mission's stop wake at once and carry what waited. An install writes no
-// line of its own in a ledger, so there is no wake at once for it.
+// came. A question to the human (a leg that becomes ask, or asks with other words), a doer's stop and a mission's stop wake at once
+// and carry what waited. An install writes no line of its own in a ledger, so there is no wake at once for it.
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Line, PortAgent } from "mission-core/types.ts";
@@ -16,10 +16,10 @@ export const QUIET_MS = 30 * 60_000;
 /** The least time between a wake that nobody read yet and one at once. */
 const BURST_MS = 60_000;
 
-/** The changes of one ledger: how many, and the time of the last. urgent, urgentTime: those that wake at once. asking: the
- *  legs that wait on the human, in memory only. */
-export interface Changes { count: number; time: number; urgent: number; urgentTime: number; asking: Set<string> }
-export const noChanges = (): Changes => ({ count: 0, time: 0, urgent: 0, urgentTime: 0, asking: new Set() });
+/** The changes of one ledger: how many, and the time of the last. urgent, urgentTime: those that wake at once; stopped: the number of the
+ *  last stop among them, 0 for none. asking: the legs that wait on the human and their words, in memory only. */
+export interface Changes { count: number; time: number; urgent: number; urgentTime: number; stopped: number; asking: Map<string, string> }
+export const noChanges = (): Changes => ({ count: 0, time: 0, urgent: 0, urgentTime: 0, stopped: 0, asking: new Map() });
 /** What mission doer stop (of a doer, not of the reviewer) and mission retire write (src/mission/doer-cmds.ts, lead-cmds.ts), whole: a step in
  *  someone's own words is not one. */
 const STOPPED = /^(?:decided: doer [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} stop: |retired: \d+ open streams parked; claims freed: )/;
@@ -30,13 +30,15 @@ export function observe(changes: Changes, reporter: boolean, line: Line): void {
     if (line.kind !== "seen" || !Number.isFinite(Date.parse(String(line.upto)))) return;
     changes.time = Date.parse(String(line.upto));
   } else {
-    const at = Date.parse(String(line.t)) || 0, leg = String(line.leg);
-    const asks = line.kind === "leg" && line.state === "ask" && !changes.asking.has(leg);
-    if (line.kind === "leg") { if (line.state === "ask") changes.asking.add(leg); else changes.asking.delete(leg); }
+    const at = Date.parse(String(line.t)) || 0, leg = String(line.leg), words = String(line.text ?? "");
+    const asks = line.kind === "leg" && line.state === "ask" && changes.asking.get(leg) !== words;
+    if (line.kind === "leg") { if (line.state === "ask") changes.asking.set(leg, words); else changes.asking.delete(leg); }
     // a stop is not in count: a state file from before it was watched would take the old ones for new
-    if (asks || (line.kind === "step" && line.stream === "-" && STOPPED.test(String(line.text)))) {
+    const stop = line.kind === "step" && line.stream === "-" && STOPPED.test(words);
+    if (asks || stop) {
       changes.urgent++;
       changes.urgentTime = Math.max(changes.urgentTime, at);
+      if (stop) changes.stopped = changes.urgent;
     }
     const road = line.kind === "leg" && ["ask", "now", "done"].includes(String(line.state));
     const failure = line.kind === "result" && (line.when === "verify" || line.when === "close")
@@ -71,8 +73,8 @@ const empty = (): Snapshot => ({ counts: {}, urgents: {}, projects: {} });
 /** Whether what waits for a project goes now. The first change after a quiet half hour starts the wait. */
 function due(s: Project, now: number): boolean {
   if (s.later === undefined) return false;
-  if (s.urgent !== undefined) return s.unreadSince === undefined || now - s.unreadSince >= BURST_MS || s.unreadSince > now;
-  const since = Math.min(s.since ?? now, now), woke = Math.min(s.woke ?? -QUIET_MS, now);
+  if (s.urgent !== undefined) return s.unreadSince === undefined || now - s.unreadSince >= BURST_MS;
+  const since = s.since ?? now, woke = s.woke ?? -QUIET_MS;
   return now >= (since < woke + QUIET_MS ? woke : since) + QUIET_MS;
 }
 
@@ -127,7 +129,7 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
     const known = state.urgents;
     const urgents = state.urgents ??= {};
     if (!known) dirty = true;
-    const fresh = new Map<string, { time: number; urgent?: number }>();
+    const fresh = new Map<string, { time: number; urgent?: number; stop: boolean }>();
     for (const [key, change] of changes) {
       const [p, slug] = key.split("/");
       if (!p || !slug || !PROJECT.test(p)) continue;
@@ -140,13 +142,15 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
       urgents[key] = change.urgent;
       if (first || previous > change.count || before > change.urgent || slug === "reporter" || (!more && !now0)) continue;
       const f = fresh.get(p);
-      fresh.set(p, { time: Math.max(f?.time ?? 0, more ? change.time : 0, now0 ? change.urgentTime : 0),
+      fresh.set(p, { stop: f?.stop === true || (known !== undefined && change.stopped > before), time: Math.max(f?.time ?? 0, more ? change.time : 0, now0 ? change.urgentTime : 0),
         ...(now0 || f?.urgent !== undefined ? { urgent: Math.max(f?.urgent ?? 0, now0 ? change.urgentTime : 0) } : {}) });
     }
     for (const p of new Set([...Object.keys(state.projects), ...fresh.keys()])) {
       const seen = changes.get(p + "/reporter");
       const s = Object.hasOwn(state.projects, p) ? state.projects[p]! : { seen: 0 };
       state.projects[p] = s;
+      // the clock went back: a time later than now would hold the news for as long as the step
+      for (const k of ["woke", "since", "unreadSince"] as const) if ((s[k] ?? 0) > now()) { s[k] = now(); dirty = true; }
       if (seen && seen.count !== s.seen) {
         s.seen = seen.count;
         delete s.unreadSince;
@@ -157,10 +161,11 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
         dirty = true;
       }
       const f = fresh.get(p), unread = (t: number): boolean => !seen?.count || !t || t > seen.time;
-      if (f && unread(f.time)) {
+      // a stop counts also with a time from before the last mark: mission retire takes the time first and writes its line at the end
+      if (f && (f.stop || unread(f.time))) {
         s.later = Math.max(s.later ?? 0, f.time);
         s.since ??= now();
-        if (f.urgent !== undefined && unread(f.urgent)) s.urgent = Math.max(s.urgent ?? 0, f.urgent);
+        if (f.urgent !== undefined && (f.stop || unread(f.urgent))) s.urgent = Math.max(s.urgent ?? 0, f.urgent);
       }
       // a change that waited in an old file waits on from here
       if (s.later !== undefined && s.since === undefined) { s.since = now(); dirty = true; }
@@ -175,7 +180,8 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
     saved = state; disabled = false;
     let sent = 0, roster: Promise<PortAgent[]> | undefined;
     for (const [p,s] of Object.entries(state.projects)) {
-      if (!s.pending || !PROJECT.test(p) || (retry.get(p) ?? 0) > now()) continue;
+      const again = retry.get(p) ?? 0;
+      if (!s.pending || !PROJECT.test(p) || (again > now() && again <= now() + 60000)) continue;
       const release = await tryFlock(join(dir,p,".reporter.lock"),0,true);
       if (release === "busy") continue;
       let attempted = false;
