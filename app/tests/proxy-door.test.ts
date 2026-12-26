@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 
@@ -10,6 +10,7 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import { fakeLink, serverSide } from "./browser/paseo-side";
 
 const fixture = vi.hoisted(() => ({
+  staticDir: "",
   routes: [] as string[],
   services: [] as readonly transport.Service[],
   root: {} as Scope.RootOptions,
@@ -23,18 +24,40 @@ const fixture = vi.hoisted(() => ({
     "/index.html",
     "/offline.html",
     "/sw.js",
-    "/assets/main.js",
+    "/assets/main-a1b2.js",
     "/assets/*",
     "/*",
   ],
 }));
 
 // Capture the actual dispatch tables. Keep the app and its transports, replace only the daemon and built files.
-vi.mock("../cmds/pages", () => ({
-  files: {},
-  shellPage: "<html><body></body></html>",
-  pages: Object.fromEntries(fixture.pages.map((p) => [p, new Response("fixture")])),
-}));
+vi.mock("../cmds/client-files.gen", async () => {
+  const dir = await mkdtemp(tmpdir() + "/test-static-");
+  const large = new Uint8Array(1024 * 1024);
+  for (let offset = 0; offset < large.length; offset += 65536) {
+    crypto.getRandomValues(large.subarray(offset, offset + 65536));
+  }
+
+  await writeFile(dir + "/small", "<html><body></body></html>");
+  await writeFile(dir + "/large", large);
+  fixture.staticDir = dir;
+  const paths = fixture.pages.filter((p) => !p.endsWith("*"));
+  return {
+    default: Object.fromEntries(
+      paths.map((p) => [p, dir + (p.startsWith("/assets/") ? "/large" : "/small")]),
+    ),
+  };
+});
+
+vi.mock("../cmds/pages", async (original) => {
+  vi.stubEnv("NODE_ENV", "production");
+  try {
+    return await original();
+  } finally {
+    vi.unstubAllEnvs();
+    if (fixture.staticDir) await rm(fixture.staticDir, { recursive: true });
+  }
+});
 
 vi.mock("@tinkered/core", async (original) => {
   const core = await original<typeof import("@tinkered/core")>();
@@ -177,7 +200,7 @@ async function boot(mode = "private") {
       NODE_ENV: "production",
       PUBLIC_ORIGIN: origin,
       APP_GATE: "off",
-      APP_PROXY_SECRET_FILE: file,
+      ...(mode === "unset" ? {} : { APP_PROXY_SECRET_FILE: file }),
       HOME: dir,
       APP_STATE_DIR: dir,
       PASEO_URL: "ws://127.0.0.1:1",
@@ -248,7 +271,7 @@ async function checkRoute(
 
   const allowed = await request(via, path, method, "wrong");
   if (method === "GET" && path !== "/login" && path !== "/api/attachment") {
-    expect(allowed.status, route).toBe(200);
+    expect(allowed.status, route).toBe(path === "/assets/other" ? 404 : 200);
   } else expect(allowed.status, route).not.toBe(403);
   expect((await allowed.text()).includes(word)).toBe(false);
 }
@@ -303,10 +326,13 @@ test("the proxy replaces caller input for upgrades, reads, attachments and byte 
     if (action === "accounts.cloudflare") expect(JSON.parse(raw).value.error).toBe("");
   }
 
+  const removed = vi.spyOn(Headers.prototype, "delete");
   const picture = await request(
     via,
     "/api/attachment?path=/demo/paseo-attachments/" + "a".repeat(64) + ".png&host=linked",
   );
+  expect(removed).toHaveBeenCalledWith(header);
+  removed.mockRestore();
   expect([...new Uint8Array(await picture.arrayBuffer())]).toEqual([1, 2]);
 
   const upload = await fetch(new URL("/rpc/file.send", via), {
@@ -339,3 +365,54 @@ test.each(["missing", "empty", "public"])(
     ).toHaveLength(1);
   },
 );
+
+// Use the raw compressed responses so fetch cannot hide a change in wire size or encoding.
+async function asset(base: URL, path: string, method: string, tag = "") {
+  const res = await fetch(new URL(path, base), {
+    method,
+    headers: tag ? { "if-none-match": tag } : {},
+    decompress: false,
+    keepalive: false,
+  });
+  return {
+    status: res.status,
+    tag: res.headers.get("etag"),
+    cache: res.headers.get("cache-control"),
+    encoding: res.headers.get("content-encoding"),
+    length: res.headers.get("content-length"),
+    bytes: (await res.arrayBuffer()).byteLength,
+  };
+}
+
+test("a protected page, worker, hashed asset and icon keep Bun's static responses", async () => {
+  const { direct, via } = await boot();
+  const { direct: native } = await boot("unset");
+
+  const stale = await asset(native, "/assets/old.js", "GET", "*");
+  expect(stale.status).toBe(404);
+  expect(await asset(via, "/assets/old.js", "GET", "*")).toEqual(stale);
+  for (const path of ["/index.html", "/sw.js", "/assets/main-a1b2.js", "/icon-192.png"]) {
+    const first = await asset(native, path, "GET");
+    expect(first.status).toBe(200);
+    expect(first.tag).toMatch(/^"[0-9a-f]{16}"$/);
+    expect(await asset(via, path, "GET"), path).toEqual(first);
+    expect(await asset(via, path, "HEAD")).toEqual({ ...first, bytes: 0 });
+    expect(await asset(via, path, "GET", '"other"')).toEqual(first);
+    if (!path.startsWith("/icon")) {
+      expect((await asset(direct, path, "GET", "*")).status).toBe(403);
+    }
+
+    for (const tag of [
+      first.tag!,
+      "W/" + first.tag,
+      '"stale", W/' + first.tag + ', "other"',
+      "*",
+    ]) {
+      for (const method of ["GET", "HEAD"]) {
+        const cached = await asset(native, path, method, tag);
+        expect(cached).toMatchObject({ status: 304, bytes: 0 });
+        expect(await asset(via, path, method, tag), path).toEqual(cached);
+      }
+    }
+  }
+}, 20000);

@@ -119,7 +119,22 @@ export const protectedPages = capsule({
         fetch(request) {
           if (request.method !== "GET" && request.method !== "HEAD") return;
 
-          return pageAt(new URL(request.url).pathname)?.clone();
+          const file = pageAt(new URL(request.url).pathname);
+          if (!file) return;
+
+          const tag = file.headers.get("etag");
+          const condition = request.headers.get("if-none-match");
+          if (
+            file.ok &&
+            tag &&
+            condition?.split(",").some((part) => {
+              const value = part.trim();
+              return value === "*" || value === tag || value === "W/" + tag;
+            })
+          ) {
+            return new Response(null, { status: 304, headers: file.headers });
+          }
+          return file.clone();
         },
       };
     },

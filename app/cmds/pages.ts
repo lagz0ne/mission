@@ -31,12 +31,14 @@ for (const [path, file] of Object.entries(files)) {
     path === "/index.html" && shellPage
       ? new TextEncoder().encode(shellPage)
       : await Bun.file(file).bytes();
+  // Bun's static ETag is a hash of the wire bytes. Keep it when a guarded handler serves the file.
   const pack = packable.test(path);
-
-  pages[path] = new Response(pack ? Bun.gzipSync(bytes, { level: 9 }) : bytes, {
+  const body = pack ? Bun.gzipSync(bytes, { level: 9 }) : bytes;
+  pages[path] = new Response(body, {
     headers: {
       ...(path.startsWith("/assets/") ? immutable : fresh),
       "content-type": Bun.file(path).type,
+      etag: '"' + Bun.hash.xxHash64(body).toString(16).padStart(16, "0") + '"',
       ...(pack ? { "content-encoding": "gzip", vary: "accept-encoding" } : {}),
     },
   });
@@ -46,8 +48,13 @@ if (pages["/index.html"]) {
   pages["/*"] = pages["/index.html"].clone();
   // A file of an older build is gone: it is not the page. A tab still on that build sees a failed import and
   // reloads on the new one (cmds/browser.tsx), instead of running HTML as code.
-  pages["/assets/*"] = new Response("Not found", {
+  const missing = "Not found";
+  pages["/assets/*"] = new Response(missing, {
     status: 404,
-    headers: { "cache-control": "no-store", "content-type": "text/plain" },
+    headers: {
+      "cache-control": "no-store",
+      "content-type": "text/plain",
+      etag: '"' + Bun.hash.xxHash64(missing).toString(16).padStart(16, "0") + '"',
+    },
   });
 }
