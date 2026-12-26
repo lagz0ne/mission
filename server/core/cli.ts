@@ -1,6 +1,6 @@
 // One entry for every surface: the bin, the agent tools and the tests give the arguments of a command and get its
 // output back, the same text the bash CLI prints.
-import { activeRoster } from "../lead-tokens.ts";
+import { activeRoster, leftBehind } from "../lead-tokens.ts";
 import type { Config } from "./config.ts";
 import { type Ctx, Die } from "./ctx.ts";
 import { cmdBoard } from "./board.ts";
@@ -71,6 +71,8 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
       catch { throw new Die("the ledger folder cannot be resolved through .."); }
       c.cfg = { ...c.cfg, ledgerDir: dir };
     }
+    // Check before dispatch. Send and other commands can act without the level gate.
+    if (c.agentId && leftBehind(dir, c.agentId)) throw new Die("this agent was left behind by mission retire and cannot act here.");
     const file = namesFileAt(dir);
     if ("error" in file) throw new Die(file.error);
     const { text } = file;

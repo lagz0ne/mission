@@ -172,6 +172,7 @@ export interface Host {
   missedHost?(serverId: string): boolean;
   /** This command tried the enabled, configured route and home confirmed it offline. */
   unanswered?(serverId: string): boolean;
+  leftBehind(ledgerDir: string, agentId: string): boolean;
   leaveBehind?(mission: string, far: FarLeadInfo): void;
   /** what a start of mission on host needs, its token minted (taken: this machine's agent ids); throws what to do when a
    *  piece is missing. revoke takes the token back when the start fails after. */

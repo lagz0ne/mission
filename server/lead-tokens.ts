@@ -59,6 +59,9 @@ export const leadTokensFile = (ledgerDir: string): string => `${ledgerDir}/.lead
 /** The server core's farLeadOf over the tokens file of ledgerDir: the id of a mission's lead on another host, null for none. */
 export const farLeadIdOf = (ledgerDir: string) => (mission: string): string | null => tokenStore(leadTokensFile(ledgerDir)).has((x) => x.mission === mission)?.agentId ?? null;
 
+/** Even a valid birth record cannot restore an id that retire excluded. */
+export const leftBehind = (ledgerDir: string, id: string): boolean => tokenStore(leadTokensFile(ledgerDir)).leftBehind().has(id);
+
 /** An old lead can still be listed by its host, or mirrored at home. Both command cores and the
  * mediator read the same roster, excluding only the exact agent ids the human left behind. */
 export function activeRoster(ledgerDir: string, port: PaseoPort): PaseoPort {

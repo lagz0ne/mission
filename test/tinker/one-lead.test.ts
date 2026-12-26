@@ -105,7 +105,8 @@ async function world(worktrees = false) {
   };
   const run = (...argv: string[]) => command(argv);
   /** one command in the old core (bin/run.ts) */
-  const old = async (...argv: string[]): Promise<{ code: number; out: string }> => { const r = await runCli(argv, { cfg, cwd: dir, tty: true, now: () => NOW, check: runCheckProcess, paseo: async () => homePort() }); return { code: r.code, out: r.stdout + r.stderr }; };
+  const oldAs = async (agentId: string, ...argv: string[]): Promise<{ code: number; out: string }> => { const r = await runCli(argv, { cfg, agentId, cwd: dir, tty: true, now: () => NOW, check: runCheckProcess, paseo: async () => homePort() }); return { code: r.code, out: r.stdout + r.stderr }; };
+  const old = (...argv: string[]) => oldAs("", ...argv);
   const store = tokenStore(leadTokensFile(led));
   const tokens = () => ({ leads: store.has((x) => x.mission === KEY)?.agentId ?? "", parked: store.parked((x) => x.mission === KEY).map((x) => x.agentId), held: store.held((x) => x.mission === KEY).map((x) => x.agentId) });
   const calls = (f: string, op: string) => loadState(f).calls.filter((c) => c.op === op);
@@ -119,7 +120,7 @@ async function world(worktrees = false) {
   const crew = () => loadState(bState).agents.filter((a) => !a.archivedAt && a.labels.role !== "lead").map((a) => a.labels.role);
   /** the next read of B's agents waits: there says that a command got to it, go lets it on */
   const stopAtRead = () => { let go = (): void => {}, came = (): void => {}; const there = new Promise<void>((r) => { came = r; }), on = new Promise<void>((r) => { go = r; }); k.atRead = () => { came(); return on; }; return { there, go: () => { go(); } }; };
-  return { dir, proj, led, bRepo, k, run, old, command, crew, stopAtRead, git, store, tokens, calls, edit, leads, idle, startB, homeState, bState, end: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, proj, led, bRepo, k, run, old, oldAs, paseoHome: cfg.paseoHome, command, crew, stopAtRead, git, store, tokens, calls, edit, leads, idle, startB, homeState, bState, end: () => rmSync(dir, { recursive: true, force: true }) };
 }
 type World = Awaited<ReturnType<typeof world>>;
 const inWorld = (f: (w: World) => Promise<void>, worktrees = false) => async (): Promise<void> => { const w = await world(worktrees); try { await f(w); } finally { w.end(); } };
@@ -285,6 +286,32 @@ test("late risk: a failed route frees only on a fresh try, and the lead that com
   w.edit(w.homeState, (st) => { st.agents.push(...loadState(w.bState).agents); });
   expect((await w.old("send", KEY, "only the new lead")).code).toBe(0);
   expect(w.calls(w.homeState, "send").at(-1)?.to).not.toBe(id);
+}));
+
+for (const core of ["app", "server"]) test(`late risk: a leftover agent record grants no writes in the ${core} core`, inWorld(async (w) => {
+  const id = await w.startB();
+  w.k.bDown = true;
+  expect((await w.run("retire", KEY, risk)).code).toBe(0);
+  expect((await w.run(...HERE)).code).toBe(0);
+  const current = loadState(w.homeState).agents.find((a) => a.labels.role === "lead")!.id;
+  expect(current).not.toBe(id);
+  const agents = join(w.paseoHome, "agents", "local"), file = join(w.led, "gamma/far.jsonl");
+  mkdirSync(agents, { recursive: true });
+  for (const agent of [id, current]) writeFileSync(join(agents, agent + ".json"), JSON.stringify({
+    id: agent, labels: { role: "lead", project: "gamma", mission: "far" }, metadata: { mission: { key: KEY } },
+  }));
+  const claim = (agent: string) => core === "app" ? w.command(["claim", KEY, "a.ts"], "", agent) : w.oldAs(agent, "claim", KEY, "a.ts");
+  const before = readFileSync(file, "utf8"), r = await claim(id);
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("left behind");
+  // Send resolves the sender from its record without passing the level gate for a claim.
+  const send = ["send", KEY, "check the replacement"];
+  const mail = core === "app" ? await w.command(send, "", id) : await w.oldAs(id, ...send);
+  expect(mail.code).toBe(1);
+  expect(mail.out).toContain("left behind");
+  expect(w.calls(w.homeState, "send")).toEqual([]);
+  expect(readFileSync(file, "utf8") === before).toBe(true);
+  expect((await claim(current)).code).toBe(0);
 }));
 
 test("late risk: a home mirror cannot archive the missing machine's lead or crew", inWorld(async (w) => {
