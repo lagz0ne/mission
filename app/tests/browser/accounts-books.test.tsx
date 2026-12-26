@@ -80,12 +80,13 @@ function management(work: Partial<LoginPlace> = {}): LoginBook {
   };
 }
 
-/** the keys of a page's account rows */
+/** the keys of a page's account rows; a GitHub login is in no book */
 function accountLinks(one: Accounts) {
   return [...one.main().querySelectorAll<HTMLAnchorElement>("a[data-row]")]
     .map((row) => row.getAttribute("href") ?? "")
     .filter((href) => /^\/accounts\/[^/]+$/.test(href) && href !== "/accounts/manage")
-    .map((href) => decodeURIComponent(href.slice("/accounts/".length)));
+    .map((href) => decodeURIComponent(href.slice("/accounts/".length)))
+    .filter((key) => !key.startsWith("@"));
 }
 
 /** the name each account row opens a page of */

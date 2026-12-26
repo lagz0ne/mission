@@ -69,10 +69,28 @@ accounts.defaults exits{value} faults{} reads{} writes{} calls{} uses{paseo.serv
 accounts.eligible exits{value} faults{} reads{} writes{} calls{accounts.login} uses{paseo.server.link} needs{await,given} tables{} tree{fn(&&) || if .find ||(.some(??)) if accounts.login} own{5} depth{4} reach{6} weight{66}
 accounts.fix.signedout exits{signin,token,value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter if .map switch(case case case)} own{2} depth{1} reach{0} weight{2}
 accounts.fix.unchecked exits{probe,signin,value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{??(.find) if && if if if .find(&&) ?:} own{7} depth{1} reach{0} weight{7}
+accounts.github.job.follow exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.github.job.get} writes{accounts.github.job.set} calls{accounts.github.job.over,accounts.github.read,accounts.github.uses.read,paseo.bridge.api/accounts.github.job} uses{} needs{await,clock,signal} tables{} tree{fn(if) fn(paseo.bridge.api/accounts.github.job for(?: ||(accounts.github.job.over) if)) .catch while accounts.github.read accounts.github.uses.read} own{12} depth{4} reach{9} weight{62}
+accounts.github.job.over exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:(||)} own{2} depth{1} reach{0} weight{2}
+accounts.github.list exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
+accounts.github.machine exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.find(||)} own{1} depth{1} reach{0} weight{1}
+accounts.github.machines exits{value} faults{} reads{} writes{} calls{accounts.github.machine} uses{} needs{} tables{} tree{?? ??(.find) fn(.some || if .some(accounts.github.machine)) ?: .filter(accounts.github.machine) .map .map} own{4} depth{2} reach{1} weight{6}
 accounts.github.names exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map} own{0} depth{1} reach{0} weight{0}
 accounts.github.note exits{value} faults{} reads{} writes{} calls{accounts.github.names} uses{} needs{} tables{} tree{?:(accounts.github.names) ?: ?:(accounts.github.names)} own{3} depth{2} reach{1} weight{4}
+accounts.github.others exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter(.some(&&)) .map .filter .map && ?:} own{3} depth{2} reach{0} weight{3}
 accounts.github.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.github.get} writes{accounts.github.set} calls{accounts.github.row,paseo.bridge.api/accounts.github} uses{} needs{await} tables{} tree{paseo.bridge.api/accounts.github for(.map(accounts.github.row)) catch(??)} own{2} depth{4} reach{4} weight{32}
+accounts.github.remove.open exits{value} faults{} reads{accounts.github.job.get} writes{accounts.github.remove.draft.set,accounts.github.remove.draft.update} calls{accounts.github.remove.runs,accounts.github.uses.read} uses{} needs{await} tables{} tree{if(.update) accounts.github.remove.runs ?: if(accounts.github.uses.read)} own{3} depth{4} reach{4} weight{27}
+accounts.github.remove.plan exits{value} faults{} reads{} writes{} calls{accounts.github.machines,accounts.github.others} uses{} needs{} tables{} tree{accounts.github.machines .map(accounts.github.others ?: && ?? ??)} own{3} depth{3} reach{3} weight{14}
+accounts.github.remove.run exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.github.get,accounts.github.remove.draft.get,accounts.github.uses.get} writes{accounts.github.job.set,accounts.github.remove.draft.set,accounts.github.remove.draft.update} calls{accounts.github.job.follow,accounts.github.remove.plan,accounts.github.uses.read,paseo.bridge.api/accounts.github.remove} uses{} needs{await} tables{} tree{accounts.github.remove.plan ?? .filter .map(&& ?: && ?:) paseo.bridge.api/accounts.github.remove .catch if(accounts.github.job.follow) .update accounts.github.uses.read} own{7} depth{5} reach{15} weight{106}
+accounts.github.remove.runs exits{value} faults{} reads{} writes{} calls{accounts.github.job.over} uses{} needs{} tables{} tree{?? || if &&(accounts.github.job.over)} own{3} depth{1} reach{1} weight{5}
+accounts.github.remove.set exits{value} faults{} reads{} writes{accounts.github.remove.draft.update} calls{} uses{} needs{} tables{} tree{.update(?: ?:)} own{4} depth{2} reach{0} weight{4}
 accounts.github.row exits{value} faults{} reads{} writes{} calls{accounts.github.names,accounts.github.note} uses{} needs{} tables{} tree{.filter .filter .filter ?:(?:) ??(.find) .filter && ?: .some ?:(accounts.github.names) .map accounts.github.note} own{6} depth{2} reach{2} weight{10}
+accounts.github.sign.ask exits{refused,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/accounts.github.signin,paseo.bridge.api/accounts.github.stop} uses{} needs{await} tables{} tree{if(paseo.bridge.api/accounts.github.stop .catch) paseo.bridge.api/accounts.github.signin ?: .catch} own{2} depth{2} reach{2} weight{3}
+accounts.github.sign.only exits{value} faults{} reads{accounts.github.sign.draft.get,accounts.github.uses.get} writes{} calls{accounts.github.sign.start,accounts.github.uses.read} uses{} needs{await} tables{} tree{accounts.github.uses.read ?? || if accounts.github.sign.start} own{2} depth{4} reach{14} weight{71}
+accounts.github.sign.open exits{value} faults{} reads{accounts.github.get} writes{accounts.github.job.update,accounts.github.sign.draft.set} calls{accounts.github.sign.only,accounts.github.sign.place,accounts.github.sign.start} uses{} needs{await} tables{} tree{.update(?:) if(accounts.github.sign.only) ??(.find) ??(accounts.github.sign.place) if(accounts.github.sign.start)} own{4} depth{5} reach{16} weight{117}
+accounts.github.sign.place exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter .find} own{0} depth{1} reach{0} weight{0}
+accounts.github.sign.shut exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.github.job.get} writes{accounts.github.sign.draft.update} calls{accounts.github.job.over,paseo.bridge.api/accounts.github.stop} uses{} needs{await} tables{} tree{.update ?? ||(accounts.github.job.over) if paseo.bridge.api/accounts.github.stop .catch} own{2} depth{1} reach{2} weight{4}
+accounts.github.sign.start exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.github.sign.draft.get} writes{accounts.github.job.set,accounts.github.sign.draft.set} calls{accounts.github.job.follow,accounts.github.sign.ask,paseo.bridge.api/accounts.github.stop} uses{} needs{await} tables{} tree{accounts.github.sign.ask if(if(paseo.bridge.api/accounts.github.stop .catch)) if(??) accounts.github.job.follow} own{4} depth{4} reach{13} weight{69}
+accounts.github.uses.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.github.uses.get} writes{accounts.github.uses.set} calls{paseo.bridge.api/accounts.github.uses} uses{accounts.github.uses.turns} needs{await} tables{} tree{?? fn(if .map(.find ?:)) fn(?? .map(?:)) if(.map) paseo.bridge.api/accounts.github.uses for catch} own{11} depth{3} reach{1} weight{11}
 accounts.identity.display exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? && fn(||) && ?: || ?:} own{6} depth{1} reach{0} weight{6}
 accounts.identity.email exits{value} faults{} reads{} writes{} calls{} uses{module:node:fs/promises} needs{await,given} tables{} tree{&& && if fn(?:) fn(|| if if) if if catch} own{13} depth{2} reach{0} weight{13}
 accounts.identity.github exits{value} faults{} reads{} writes{} calls{accounts.identity.github.folder} uses{module:node:fs/promises} needs{await,bun,given} tables{} tree{accounts.identity.github.folder if ?? ?? fn(&&) for(if) catch} own{6} depth{2} reach{1} weight{10}
@@ -1145,6 +1163,22 @@ view src/paseo/files-screen.tsx#FileScreen reads{paseo.hosts.views.get,paseo.liv
 view src/paseo/files-screen.tsx#FilesScreen reads{paseo.hosts.views.get,paseo.live.workspaces.where} runs{}
 view src/paseo/files-screen.tsx#FolderRows reads{paseo.files.folders.of} runs{}
 view src/paseo/files-screen.tsx#WorkspaceFile reads{paseo.hosts.views.get,paseo.live.workspaces.where} runs{}
+view src/paseo/github-account.tsx#GithubAccount reads{accounts.github.get} runs{}
+view src/paseo/github-account.tsx#Parts reads{} runs{accounts.github.remove.open,accounts.github.sign.open}
+view src/paseo/github-account.tsx#PlaceRow reads{accounts.github.uses.get} runs{accounts.github.remove.open,accounts.github.sign.open}
+view src/paseo/github-account.tsx#PushRow reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
+view src/paseo/github-account.tsx#Pushes reads{accounts.github.uses.get} runs{}
+view src/paseo/github-dialogs.tsx#After reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{accounts.github.remove.set}
+view src/paseo/github-dialogs.tsx#Done reads{accounts.github.job.get} runs{}
+view src/paseo/github-dialogs.tsx#DoneFoot reads{accounts.github.job.get,accounts.github.remove.draft.get} runs{accounts.github.remove.open}
+view src/paseo/github-dialogs.tsx#Pick reads{accounts.github.get,accounts.github.sign.draft.get,accounts.github.uses.get} runs{accounts.github.sign.start}
+view src/paseo/github-dialogs.tsx#Plan reads{accounts.github.remove.draft.get} runs{}
+view src/paseo/github-dialogs.tsx#PlanFoot reads{} runs{accounts.github.remove.run}
+view src/paseo/github-dialogs.tsx#RemoveDialog reads{accounts.github.get,accounts.github.remove.draft.get,accounts.github.uses.get} runs{accounts.github.remove.open}
+view src/paseo/github-dialogs.tsx#SignFoot reads{accounts.github.job.get,accounts.github.sign.draft.get} runs{accounts.github.sign.shut,accounts.github.sign.start}
+view src/paseo/github-dialogs.tsx#SignSheet reads{accounts.github.get,accounts.github.job.get,accounts.github.sign.draft.get,accounts.github.uses.get} runs{accounts.github.sign.shut}
+view src/paseo/github-dialogs.tsx#Signing reads{accounts.github.job.get,accounts.github.sign.draft.get} runs{}
+view src/paseo/github-dialogs.tsx#Tick reads{} runs{accounts.github.remove.set}
 view src/paseo/harnesses.tsx#AutoCompact reads{} runs{paseo.profiles.harness}
 view src/paseo/harnesses.tsx#CheckOff reads{} runs{paseo.profiles.harness}
 view src/paseo/harnesses.tsx#HarnessPage reads{harness.rows.get} runs{}
@@ -1194,7 +1228,8 @@ view src/paseo/one-move.tsx#Move reads{} runs{accounts.preview.selection}
 view src/paseo/one-place.tsx#OnePlace reads{} runs{accounts.preview.missions,accounts.preview.strategy}
 view src/paseo/one-read.tsx#AccountActions reads{accounts.logins.act.get} runs{accounts.move.open,accounts.retire.open}
 view src/paseo/one-read.tsx#AccountMenu reads{} runs{engines.defaults.read,paseo.profiles.load}
-view src/paseo/one-read.tsx#AddRow reads{} runs{accounts.add.open,paseo.profiles.load}
+view src/paseo/one-read.tsx#AddRow reads{} runs{accounts.add.open,accounts.github.sign.open,paseo.profiles.load}
+view src/paseo/one-read.tsx#GithubMenu reads{} runs{accounts.github.remove.open,accounts.github.sign.open}
 view src/paseo/one-read.tsx#MenuWait reads{accounts.logins.get,accounts.logins.wait.get} runs{accounts.logins.read}
 view src/paseo/one-read.tsx#ReadAccounts reads{accounts.github.get} runs{}
 view src/paseo/outgoing.tsx#Mend reads{paseo.chat.drafts.get,paseo.chat.files.where,paseo.chat.pictures.get} runs{paseo.chat.editBack,paseo.chat.sendAgain,paseo.chat.takeBack}
@@ -1418,7 +1453,8 @@ serve cmds/server.ts#terms.own runs{terms.own.do} onStart{gate.guard} onSuccess{
 copy .map(?:(accounts.move.follow.one ??)) accounts.move.follow accounts.retire.follow
 copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.keep paseo.profiles.token
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
+copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask accounts.github.sign.start
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{297} lines{71188}
+outside tests files{298} lines{71721}

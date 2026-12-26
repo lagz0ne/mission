@@ -117,11 +117,9 @@ test("a right click on an account row shows what works on it, each action with i
       one.router.history.back();
       await one.atList();
 
-      // no page and no action behind these: no menu
-      for (const row of ["@orchard", "Night"]) {
-        await rightClick(one, row);
-        expect(menu()).toBeNull();
-      }
+      // no page and no action behind it: no menu
+      await rightClick(one, "Night");
+      expect(menu()).toBeNull();
     }
 
     expect(one.probed.count).toBe(0);

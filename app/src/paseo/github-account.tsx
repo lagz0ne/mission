@@ -1,0 +1,209 @@
+import { Link } from "@tanstack/react-router";
+import { useData, useResource, useRun } from "@tinkered/react";
+import { ArrowLeft, Ellipsis } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { bridge } from "./bridge";
+import { agents } from "./chat";
+import { githubNow, type GithubRow } from "./github";
+import { githubUses, githubWords, openRemove, openSign } from "./github-acts";
+import type { GithubMachine, GithubPlace } from "./github-contract";
+import { GithubDialogs } from "./github-dialogs";
+import { Column, group, link, title } from "./one-live";
+import { Ago, GithubReading, MenuItem, RowMenu } from "./one-read";
+import { Row, RowButton, RowText } from "./one-row";
+import { Vendor } from "./one-service";
+
+const mark = <span aria-hidden="true" className="w-5 shrink-0" />;
+
+/**
+ * One GitHub login, as a page of Accounts (the human, 12-26: "build it as drawn"): whether it works, its machines, the
+ * projects that push with it, and Remove.
+ */
+export function GithubAccount({ login }: { login: string }) {
+  const rows = useData(githubNow);
+  const row = rows?.find((one) => one.name.toLowerCase() === login.toLowerCase());
+  return (
+    <>
+      <Column>
+        <div className="mb-4 flex items-center gap-2">
+          <Link to="/accounts" className={link} aria-label="Back to accounts">
+            <ArrowLeft className="size-5" />
+          </Link>
+          <h1 className={title + " min-w-0 wrap-anywhere"}>{row?.name ?? login}</h1>
+        </div>
+        {row ? (
+          <Parts row={row} />
+        ) : (
+          <p role="status">{rows ? "No such account." : "Loading account…"}</p>
+        )}
+      </Column>
+      <GithubDialogs />
+    </>
+  );
+}
+
+function Card({ name, children }: { name?: string; children: ReactNode }) {
+  return (
+    <>
+      {name ? <h2 className="mt-5 mb-3 text-base font-semibold">{name}</h2> : null}
+      <div className={group + (name ? "" : " mt-5")}>{children}</div>
+    </>
+  );
+}
+
+function Parts({ row }: { row: GithubRow }) {
+  const sign = useRun(openSign);
+  const remove = useRun(openRemove);
+  const { name, places } = row;
+
+  const refused = places.filter((one) => one.works === false);
+  const far = places.some((one) => one.server);
+  return (
+    <>
+      <div className={group}>
+        <Row mark={<Vendor name="GitHub" />}>
+          <GithubReading login={{ ...row, name: "GitHub" }} />
+        </Row>
+        {refused.map(({ server, serverName }) => (
+          <RowButton
+            key={server}
+            mark={mark}
+            onClick={() => sign.run({ input: { login: name, server } })}
+          >
+            <RowText
+              name={
+                <span className="text-signal-text">
+                  {"Sign in again" + (far ? " on " + serverName : "")}
+                </span>
+              }
+            />
+          </RowButton>
+        ))}
+      </div>
+      <Card name="Signed in on">
+        {places.map((one) => (
+          <PlaceRow key={one.server} login={name} place={one} />
+        ))}
+      </Card>
+      <Pushes login={name} places={places} />
+      <Card>
+        <RowButton onClick={() => remove.run({ input: { login: name } })}>
+          <RowText name={<span className="text-destructive">Remove</span>} />
+        </RowButton>
+      </Card>
+    </>
+  );
+}
+
+/** A machine it is signed in on: its word there, whether Git pushes as it, and its options. */
+function PlaceRow({ login, place }: { login: string; place: GithubPlace }) {
+  const words = useResource(githubWords);
+  const uses = useData(githubUses);
+  const sign = useRun(openSign);
+  const remove = useRun(openRemove);
+
+  const { server, serverName, works, at, silent } = place;
+  const machine = words.machine(uses, server);
+  const pushes = machine ? words.pushesAs(machine, login) : false;
+  const input = { login, server };
+  return (
+    <RowMenu
+      name={login + " on " + serverName}
+      items={
+        <>
+          <MenuItem onClick={() => sign.run({ input })}>Sign in again</MenuItem>
+          <MenuItem danger onClick={() => remove.run({ input })}>
+            Remove
+          </MenuItem>
+        </>
+      }
+    >
+      <div
+        data-github-place={server}
+        data-row
+        className="flex min-h-14 items-center gap-3 pl-4 text-sm"
+      >
+        <RowText
+          name={serverName}
+          detail={
+            <>
+              <span className={works === false ? "text-signal-text" : undefined}>
+                {words.state(place)}
+              </span>
+              <Ago at={Date.parse(at)} />
+              {silent ? " · did not answer" : null}
+              {pushes ? " · Git pushes as it" : null}
+            </>
+          }
+        />
+        <button
+          type="button"
+          aria-label={"Options for " + serverName}
+          className="flex size-14 shrink-0 items-center justify-center text-muted-foreground outline-none hover:bg-muted/60 active:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-primary"
+          onClick={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            event.currentTarget.dispatchEvent(
+              new MouseEvent("contextmenu", {
+                bubbles: true,
+                cancelable: true,
+                clientX: box.left,
+                clientY: box.bottom - 8,
+              }),
+            );
+          }}
+        >
+          <Ellipsis aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+    </RowMenu>
+  );
+}
+
+/** The projects that push with it, by machine, with the missions that work there now. */
+function Pushes({ login, places }: { login: string; places: readonly GithubPlace[] }) {
+  const words = useResource(githubWords);
+  const uses = useData(githubUses);
+
+  const machines = words.on(uses, places);
+  const rows = machines
+    .filter((one) => words.pushesAs(one, login))
+    .flatMap((machine) => machine.pushes.map((project) => ({ machine, project })));
+  const reading = !uses || machines.some((one) => one.state === "reading");
+  const none = reading ? "Reading…" : "No project pushes with it";
+  return (
+    <Card name="Pushes with it">
+      {rows.map(({ machine, project }) => (
+        <PushRow key={machine.server + "/" + project} machine={machine} project={project} />
+      ))}
+      {rows.length ? null : (
+        <Row>
+          <RowText name={<span className="text-muted-foreground">{none}</span>} />
+        </Row>
+      )}
+    </Card>
+  );
+}
+
+/** A project that pushes with it on a machine; the mission that works there now opens. */
+function PushRow({ machine, project }: { machine: GithubMachine; project: string }) {
+  const words = useResource(githubWords);
+  const here = useData(agents);
+  const far = [
+    ...useData(bridge.live.farLeads.where({})),
+    ...useData(bridge.live.farDoers.where({})),
+  ];
+
+  const slugs = words.working(project, [machine.server, ...machine.also], here, far);
+  const [slug] = slugs;
+  const state = slug
+    ? words.list(slugs) + (slugs.length > 1 ? " work now" : " works now")
+    : "No mission runs";
+  return (
+    <div data-pushes={project}>
+      <Row link={slug ? { to: "/accounts/$project/$slug", params: { project, slug } } : undefined}>
+        <RowText name={project} detail={machine.serverName + " · " + state} />
+      </Row>
+    </div>
+  );
+}

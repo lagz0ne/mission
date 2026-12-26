@@ -146,6 +146,7 @@ export async function openAccounts(
 
   const { openMission, mission } = await import("./mission-screen");
   const { loginsNow, probeNow, assignmentsNow } = await import("./paseo-side");
+  const { githubActs, resetGithubActs } = await import("./github-side");
   const probed = { count: 0 };
   const before = probeNow.answer;
   probeNow.answer = () => {
@@ -195,6 +196,7 @@ export async function openAccounts(
     router,
     tab,
     loginsNow,
+    githubActs,
     probed,
     main,
     rows,
@@ -243,6 +245,7 @@ export async function openAccounts(
       delete loginsNow.follow;
       delete loginsNow.githubFollow;
       loginsNow.github = [];
+      resetGithubActs();
       delete document.documentElement.dataset.onePlace;
       document.documentElement.classList.remove("dark");
     },

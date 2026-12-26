@@ -25,10 +25,13 @@ export function CopyButton({
   text,
   label,
   className,
+  children,
 }: {
   text: (button: HTMLButtonElement) => string;
   label: string;
   className?: string;
+  /** a word on the button, where it is the thing to press: "Copied" takes its place for the moment */
+  children?: ReactNode;
 }) {
   return (
     <>
@@ -104,6 +107,14 @@ export function CopyButton({
       >
         <Copy aria-hidden="true" className="size-3.5 group-data-copied/copy:hidden" />
         <Check aria-hidden="true" className="hidden size-3.5 group-data-copied/copy:block" />
+        {children ? (
+          <span
+            aria-hidden="true"
+            className="group-data-copied/copy:hidden group-data-failed/copy:hidden"
+          >
+            {children}
+          </span>
+        ) : null}
         <span data-copy-said aria-hidden="true" className="empty:hidden" />
       </button>
       <span role="status" className="sr-only" />

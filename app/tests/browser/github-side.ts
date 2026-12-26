@@ -62,13 +62,29 @@ export const fakeMachine = (
   pushes,
 });
 
+/** A test's own frames, or the end of who listens: a stream that a test leaves open holds nothing. */
+const untilLeft = operation({
+  label: "test.side.github.left",
+  depends: { channel },
+  run: ({ channel }, { input }: { input: Promise<void> }) =>
+    Promise.race([
+      input,
+      new Promise<void>((left) => {
+        channel.closed.addEventListener("abort", () => left(), { once: true });
+      }),
+    ]),
+});
+
 const usesSaid = operation({
   label: "test.side.github.uses",
   input: paseoApi["accounts.github.uses"].input,
-  depends: { channel },
-  run: async ({ channel }) => {
+  depends: { channel, untilLeft },
+  run: async ({ channel, untilLeft }) => {
     githubActs.usesReads++;
-    if (githubActs.usesFollow) return githubActs.usesFollow((frame) => channel.send(frame));
+    if (githubActs.usesFollow) {
+      return untilLeft.run({ input: githubActs.usesFollow((frame) => channel.send(frame)) });
+    }
+
     channel.send(githubActs.uses);
   },
 });
@@ -94,8 +110,9 @@ const removeSaid = operation({
 const jobSaid = operation({
   label: "test.side.github.job",
   input: paseoApi["accounts.github.job"].input,
-  depends: { channel },
-  run: ({ channel }, { input }) => githubActs.follow(input.id, (frame) => channel.send(frame)),
+  depends: { channel, untilLeft },
+  run: ({ channel, untilLeft }, { input }) =>
+    untilLeft.run({ input: githubActs.follow(input.id, (frame) => channel.send(frame)) }),
 });
 
 const stopSaid = operation({

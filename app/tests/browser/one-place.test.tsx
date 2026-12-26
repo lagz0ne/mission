@@ -218,7 +218,14 @@ test("the read-only list dates the last number, separates failure from unknown a
     );
   };
   try {
-    const github = { end: "Not checked", where: "", at: NaN, note: "", silent: false } as const;
+    const github = {
+      places: [],
+      end: "Not checked",
+      where: "",
+      at: NaN,
+      note: "",
+      silent: false,
+    } as const;
     scope.controller(githubNow).set([{ name: "@ann", ...github }]);
     await render(account.room);
     expect(host.textContent).toContain("2 d ago");
@@ -226,13 +233,15 @@ test("the read-only list dates the last number, separates failure from unknown a
     expect(host.textContent).toContain("Studio");
     expect(host.textContent).toContain("Not checked");
 
-    // the only action is to add another account
+    // the only actions are to add another account
     expect([...host.querySelectorAll("button, input")].map((one) => one.textContent)).toEqual([
       "Add an account for Claude",
+      "Add an account for GitHub",
     ]);
-    // the only target is the account's row, to its page; GitHub has no page
+    // the only targets are the rows, each to its page
     expect([...host.querySelectorAll("a")].map((one) => one.getAttribute("href"))).toEqual([
       "/accounts/fixture",
+      "/accounts/%40ann",
     ]);
     expect(host.textContent).not.toMatch(/Move|Remove|Check now|hidden|Sample|Works/);
     await render({ ...account.room, failed: { at, why: "request failed: status 401" } });

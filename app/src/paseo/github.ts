@@ -9,6 +9,7 @@ import { githubAsk, type GithubLogin, type GithubPlace } from "./github-contract
 /** A login's row: one line for all its machines. */
 export type GithubRow = {
   name: string;
+  places: readonly GithubPlace[];
   end: "Works" | "Sign in again" | "Not checked";
   /** its machines, when one is not this server */
   where: string;
@@ -67,6 +68,7 @@ const githubRow = operation({
     const unsure = works.length && !refused.length ? unknown : [];
     return {
       name,
+      places,
       end,
       where: places.some((one) => one.server) ? namesOf.run({ input: shown }) : "",
       at: Math.min(...shown.map((one) => Date.parse(one.at))),
