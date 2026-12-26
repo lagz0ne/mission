@@ -388,6 +388,19 @@ On 2026-12-23 the human asked to build one primary conversation per project, sta
 
 The talker answers from project evidence, asks when the destination is unclear, and queues work to the owning mission lead. Only the human's instructions travel as their word. A question from the talker uses `--ask`. A successful queue means the message was accepted. Check the receiving mission's evidence before reporting progress or completion. The mission lead assigns implementation to its Mission doers.
 
+Slice quiet-reporter (12-26, not installed; server/manager-updates.ts). The project chat is woken for an ordinary change (a leg now or done, a close, a
+failed check) once in 30 minutes at most. The first change after a quiet half hour starts the wait; it does not go at once. A leg that becomes ask,
+`mission doer stop` of a doer and `mission retire` wake at once, by the leg's state and by the line that the command itself writes. Such a wake
+carries what waited, and the 30 minutes start again. An unread wake holds the next one at once for a minute. News that the chat read by itself drops the
+wait. The wait, its start and the id of a wake are in `.manager-updates.json`, so a restart keeps them; an older file reads, and an older
+controller reads the new one. Replay of the recorded ledgers (12-24 00:00 to 12-25 03:55 UTC): 508 wakes before, 137 now; 152 if the first
+change went at once. 12-25, 24 hours: 521, 124 and 131. What it does not do:
+
+- An install writes no line in a ledger, so it wakes nobody at once. Its leg going to done waits like any other.
+- An ask that is said again while it is open waits. The stop of a reviewer, a doer that ends by a fault or a limit, and a close by the controller wake nobody.
+- The first look after an update from the older version takes no old stop for a new one, but a ledger with both an ask and a new change since then
+  wakes at once, once.
+
 The app owns the sidebar. Keep the project chevron and add button, remove the left selection stripe from the heading and pin **Project chat** first in each expanded group. Give it a conversation icon, message preview, time and unread state. Keep ordinary mission rows and their ordering. Opening a group alone must never start an agent.
 
 Verify with `bun test test/project-chat.test.ts test/session.test.ts test/send-mediator.test.ts test/plugin-send.test.ts --timeout 30000` and the app's phone and desktop checks. Check first open, concurrent opens, return after reload, a failed start, an ambiguous owner, and queued routing to a busy lead. Use a compatible app CLI pin before enabling creation. Keep live installs separate from the build.
