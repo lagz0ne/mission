@@ -338,7 +338,9 @@ const command = (name: string, o: { start?: string; status?: string; lead?: stri
 h=$(sed -n 's/.*"daemonHome": *"\\([^"]*\\)".*/\\1/p' "$MISSION_CONFIG")
 case "$1 $2" in
   "daemon start") ${o.start ?? ""} [ -f $h/config.json ] || echo '{"version":1,"daemon":{"relay":{"enabled":true}}}' > $h/config.json
-    env -i PASEO_HOME=$h sleep 60 > /dev/null 2>&1 & echo '{"pid":'$!'}' > $h/paseo.pid ;;
+    env -i PASEO_HOME=$h sleep 60 > /dev/null 2>&1 & p=$!
+    # like Paseo, it has its number written only when it runs as itself
+    while kill -0 $p 2> /dev/null && ! grep -qz '^PASEO_HOME=' /proc/$p/environ; do sleep 0.01; done; echo '{"pid":'$p'}' > $h/paseo.pid ;;
   "daemon stop") kill $(sed 's/[^0-9]//g' $h/paseo.pid) ;;
   "daemon status") echo "${o.status ?? "controller: on the home machine"}" ;;
   "lead-mcp ") ${o.lead ?? "exit 3"} ;;
@@ -417,8 +419,14 @@ test("undo-stopped puts a standing container's files back from its machine, with
 
 /** In a shim of a command: ends linked-host.sh, which called it, and not the start script. */
 const KILL_STEP = "p=$PPID; l=; while tr '\\0' ' ' < /proc/$p/cmdline | grep -q '^sh .*linked-host.sh'; do l=\"$l $p\"; p=$(sed -n 's/^PPid:[^0-9]*//p' /proc/$p/status); done; kill -9 $l; exit 1";
-/** One more install on the same container, on top of what stands there, up to the wait for keep. */
-function second(c: ReturnType<typeof container>, n: number | string) {
+/** The end of a container ends its daemon too. One that lives on would be taken for the next start's, and nobody could stop it. */
+async function containerEnds(home: string) {
+  if (alive(home)) process.kill(JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).pid, "SIGKILL");
+  expect(await upTo(() => !alive(home))).toBe(true);
+}
+/** One more install on the same container, at a new start of it, on top of what stands there, up to the wait for keep. */
+async function second(c: ReturnType<typeof container>, n: number | string) {
+  await containerEnds(c.home);
   const S = (f: string) => join(c.d, f), two = S("backup-" + n), state = () => readFileSync(join(two, "state"), "utf8").trim();
   const run = (step: string) => { const r = spawnSync("sh", [SCRIPT, step, S("settings-2")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: c.d } }); return { status: r.status, stdout: r.stdout }; };
   writeFileSync(S("settings-2"), readFileSync(S("settings"), "utf8").replace(/^BACKUP=.*$/m, "BACKUP=" + two).replace(/^PLUGIN=.*$/m, "PLUGIN=" + S("plugin-" + n)));
@@ -431,7 +439,7 @@ const upTo = async (f: () => boolean) => { for (const end = Date.now() + 60_000;
 
 test("undo of an install that a newer one stands on is refused and changes nothing; after the newer one's undo it goes", async () => {
   const c = container(); expect(c.run("boot").code).toBe(0); expect(c.run("keep").out).toContain("kept"); const first = c.read();
-  const b = second(c, "b"); expect(b.run("keep").stdout).toContain("kept"); const newer = c.read(); expect(newer).not.toEqual(first);
+  const b = await second(c, "b"); expect(b.run("keep").stdout).toContain("kept"); const newer = c.read(); expect(newer).not.toEqual(first);
   const no = c.run("undo"); expect(no.code).toBe(1); expect(no.out).toContain(`a newer install stands on this one (${b.two}): take that one back first`);
   expect([c.state(), b.state(), c.read()]).toEqual(["kept", "kept", newer]);
   expect(b.run("undo").status).toBe(0); const box = spawn("bash", [c.worker], { detached: true, stdio: "ignore", env: { PATH: process.env.PATH ?? "", HOME: c.d } });
@@ -440,9 +448,9 @@ test("undo of an install that a newer one stands on is refused and changes nothi
   expect(c.run("undo").code).toBe(0); expect(c.start()).toEqual({ code: 0, out: "the old start script its words\n" }); expect([c.state(), c.read()]).toEqual(["back", c.was]);
 }, 120_000);
 
-test("a folder above the copies became a link since the install: its undo goes, and that of an install under a newer one is still refused", () => {
+test("a folder above the copies became a link since the install: its undo goes, and that of an install under a newer one is still refused", async () => {
   const c = container(), real = c.d + "-moved"; roots.push(real); expect(c.run("boot").code).toBe(0); expect(c.run("keep").out).toContain("kept"); const first = c.read();
-  const b = second(c, "b"); expect(b.run("keep").stdout).toContain("kept"); renameSync(c.d, real); symlinkSync(real, c.d);
+  const b = await second(c, "b"); expect(b.run("keep").stdout).toContain("kept"); renameSync(c.d, real); symlinkSync(real, c.d);
   const no = c.run("undo"); expect(no.code).toBe(1); expect(no.out).toContain("a newer install stands on this one"); expect([c.state(), b.state()]).toEqual(["kept", "kept"]);
   expect(b.run("undo").status).toBe(0); expect(b.state()).toBe("undoing");
   const box = spawnSync("sh", [SCRIPT, "return", join(c.d, "settings-2")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: c.d } }); expect(box.status).toBe(10); expect([b.state(), c.read()]).toEqual(["back", first]);
@@ -494,9 +502,11 @@ exec ${Bun.which(x)} "$@"\n`, { mode: 0o755 });
   // start script's own), where the old start script is back
   const killed: string[] = []; let all = 0;
   for (let n = 0; n <= all; n = n === 0 && what === "step" ? all - 2 : n + 1) {
-    const { two, run, state } = second(c, n); expect(c.read()).not.toEqual(first);
+    const { two, run, state } = await second(c, n); expect(c.read()).not.toEqual(first);
     // no keep in time
     writeFileSync(join(two, "until"), "1\n"); rmSync(S("killed"), { force: true }); writeFileSync(S("n"), "0"); writeFileSync(S("armed"), String(n));
+    // the next start of the container: the daemon that lives after it is the new one, not one from before
+    await containerEnds(c.home); expect([n, alive(c.home)]).toEqual([n, false]);
     const over = () => state() === "stuck" || (state() === "back" && alive(c.home)), cut = start();
     expect([n, await upTo(() => cut.ended() || existsSync(S("killed")) || over())]).toEqual([n, true]); rmSync(S("armed"));
     const at = existsSync(S("killed")) ? readFileSync(S("killed"), "utf8").trim().replaceAll(two, "BACKUP").replaceAll(d, "").replace(/\.\d+\.new/, ".new") : "";
