@@ -379,15 +379,21 @@ describe("the hooks in each Claude account of this machine", () => {
     HOME: home, CLAUDE_CONFIG_DIR: join(home, "claude"), PASEO_HOME: join(home, "paseo"),
     MISSION_CONFIG: join(home, "mission.json"), MISSION_LEDGER_DIR: join(home, "ledgers"), PATH: process.env.PATH, MISSION_TELEMETRY: "off",
   });
-  // Kill a child immediately after rename or change the file while it prepares the replacement.
+  // Cut the child at a disk boundary, or edit the file while it prepares the replacement.
   const interrupt = (m: ReturnType<typeof machine>, fault: string, undo = false) => {
     const code = `import {mock} from "bun:test";
       import * as fs from "node:fs";
       const real = {...fs}, [file, list, fault, op] = process.argv.slice(1);
       mock.module("node:fs", () => ({...real,
+        writeFileSync(to, ...args) {
+          real.writeFileSync(to, ...args);
+          if (fault === "copy" && to.startsWith(file + ".bak-")) process.exit(42);
+        },
         renameSync(from, to) {
+          if (to === file && fault === "prepared") process.exit(42);
           real.renameSync(from, to);
-          if (to === file && fault === "cut") process.exit(42);
+          if (to === list && fault === "record") process.exit(42);
+          if (to === file && fault === "rename") process.exit(42);
         },
         chmodSync(tmp, bits) {
           real.chmodSync(tmp, bits);
@@ -401,12 +407,43 @@ describe("the hooks in each Claude account of this machine", () => {
       console.log(r.lines.join("\\n")); process.exit(r.code);`;
     return spawnSync(process.execPath, ["--no-env-file", "-e", code, m.settings, m.list, fault, undo ? "undo" : "setup"], { cwd: REPO, env: fakeEnv(m.home), encoding: "utf8" });
   };
-  test("crew: the first settings rename is recoverable even if setup dies there", () => {
-    const m = machine(), original = readFileSync(m.settings, "utf8");
-    expect(interrupt(m, "cut").status).toBe(42);
-    expect(ours(m.settings)).toHaveLength(4);
-    expect(undoHooks(m.list).code).toBe(0);
-    expect(readFileSync(m.settings, "utf8")).toBe(original);
+  for (const at of ["copy", "record", "prepared", "rename", "undo"]) {
+    for (const next of ["setup", "undo"]) test("crew: after a cut at " + at + ", retry " + next, () => {
+      const m = machine(), original = readFileSync(m.settings, "utf8");
+      const run = () => m.run({ accounts: [], binDir: "bin" });
+      // An undo cut after restoring the file still has the list of the setup it reversed.
+      if (at === "undo") expect(run().code).toBe(0);
+      expect(interrupt(m, at === "undo" ? "rename" : at, at === "undo").status).toBe(42);
+      expect(ours(m.settings)).toHaveLength(at === "rename" ? 4 : 0);
+      const rows = () => hookRows({ settings: [m.settings], list: m.list });
+      const diagnosis = rows().join();
+      if (next === "setup") {
+        const result = run();
+        expect(result.code).toBe(0);
+        expect(ours(m.settings)).toHaveLength(4);
+        expect(result.lines.join()).not.toContain("by hand");
+        expect(rows()).toEqual([]);
+      }
+      expect(undoHooks(m.list).code).toBe(0);
+      expect(readFileSync(m.settings, "utf8")).toBe(original);
+      expect(rows().join()).toContain("no hooks");
+      expect(diagnosis).not.toContain("by hand");
+    });
+  }
+  test("crew: retry uses the earlier removals even when another account changes first", () => {
+    const m = machine(), file = m.acc("a");
+    m.run({ stop: false });
+    const cut = read(file); delete cut.hooks.PreToolUse;
+    writeFileSync(file, JSON.stringify(cut));
+    m.run({ stop: false });
+    const before = readFileSync(file, "utf8");
+    m.run({ hooksAgain: true });
+    writeFileSync(file, before);
+    // A change to another file replaces the undo list before we visit this account again.
+    m.run({ accounts: [], stop: false });
+    m.run();
+    expect(ours(file)).toContain("stop");
+    expect(ours(file)).not.toContain("guard");
   });
   test("crew: setup and undo both refuse while the list lock is held", () => {
     const m = machine();
@@ -485,6 +522,14 @@ describe("the hooks in each Claude account of this machine", () => {
       expect(r.lines.join()).not.toMatch(/HOOK_MARKER|JSON_MARKER|mission-guard\.sh|SyntaxError|position \d/);
       expect(r.lines.join()).toContain(m.acc("a"));
     }
+  });
+  test("crew: a broken settings refusal contains only the path and fixed words", () => {
+    const m = machine(), broken = '{"model": BROKEN_MARKER}';
+    writeFileSync(m.settings, broken);
+    const result = m.run({ accounts: [] });
+    expect(result.code).toBe(1);
+    expect(result.lines).toEqual(["NOT changed: " + m.settings + " is not JSON"]);
+    expect(readFileSync(m.settings, "utf8")).toBe(broken);
   });
   test("crew: disabling Stop once preserves a prior manual removal", () => {
     const m = machine(), f = m.settings;

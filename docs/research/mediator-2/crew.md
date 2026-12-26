@@ -260,6 +260,7 @@ named, and each file it changes is copied first. What it put where is in `.claud
   a run with `--no-stop-hook` keep those choices. Use `--hooks-again` to restore removed hooks, also with `--host <name>`.
 - Setup and undo use `flock` beside the list. Each settings change records the path, link identity and destination,
   the hashes before and after, and the path and hash of the private copy before replacing the file.
+  If removing hooks by hand restores the exact bytes from before setup, a retry treats it as an interrupted run and adds them again.
   Run undo after an interruption. Old records without that proof need a manual comparison with the copy.
   Both commands reread the settings and check the link just before rename or deletion. An editor that writes in
   the brief interval between that check and the rename or deletion can still lose its change. Close editors first.

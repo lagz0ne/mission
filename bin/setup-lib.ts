@@ -375,9 +375,25 @@ export function hookFiles(fs: typeof import("node:fs"), path: typeof import("nod
     if (again || !kept) return [];
     return [...new Set([...(kept.removed ?? []), ...kept.events])].filter(e => !present.includes(e));
   }
+  // The list goes in before each rename. Recover every account before a new write can replace the undo list.
+  // The old bytes also cover an undo interrupted after it restored the file.
+  function placements(list: HookList | null): HookList["files"] {
+    const files = { ...list?.files }, undo = list?.undo;
+    if (!undo) return files;
+    for (const change of undo.files) {
+      try {
+        const now = snapshot(change.file);
+        if (now.target !== change.target || now.link !== change.link || digest(now.text) !== change.before) continue;
+        const prior = undo.list[change.file];
+        if (prior) files[change.file] = prior;
+        else delete files[change.file];
+      } catch { /* No proof of the old bytes. Leave the record alone. */ }
+    }
+    return files;
+  }
   function batch(file: string | undefined, again: string, dry: boolean, remove: boolean) {
     const list = file ? readList(file) : null, before: HookList["files"] = {};
-    for (const [name, entry] of Object.entries(list?.files ?? {})) before[key(name)] = entry;
+    for (const [name, entry] of Object.entries(placements(list))) before[key(name)] = entry;
     const files = { ...before }, changes: Change[] = [];
     const record = () => {
       if (!file || dry) return;
@@ -447,7 +463,7 @@ export function hookFiles(fs: typeof import("node:fs"), path: typeof import("nod
     return dirs.map((d) => join(d, "settings.json"));
   }
 
-  return { key, locked, accountSettings, readList, snapshot, writable, removed, batch, restore, save };
+  return { key, locked, accountSettings, readList, placements, snapshot, writable, removed, batch, restore, save };
 }
 const store = hookFiles(fs, path, crypto, spawnSync);
 export const readHookList = store.readList;
@@ -555,11 +571,12 @@ export function hookRows(o: { settings: string[]; list: string }): string[] {
   let list: HookList | null;
   try { list = readHookList(o.list); } catch { return [`hooks    ${o.list} does not read: move it aside, then run mission-setup again`]; }
   const again = list?.again || "bin/mission-setup --no-launchers, in the checkout of Mission", rows: string[] = [];
+  const files = store.placements(list);
   for (const file of o.settings) {
     if (!existsSync(dirname(file))) continue;
     let s: unknown = {};
     try { s = JSON.parse(readFileSync(file, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") { rows.push(`hooks    ${file} does not read: a session of this account may have no hooks of Mission`); continue; } }
-    const own = ownEvents(s), out = store.removed(list?.files[store.key(file)], own, false);
+    const own = ownEvents(s), out = store.removed(files[store.key(file)], own, false);
     if (out.length > 0) rows.push(`hooks    ${dirname(file)}: ${out.join(", ")} taken out by hand. To put back: ${again} --hooks-again`);
     else if (own.length === 0) rows.push(`hooks    ${dirname(file)}: a lead or a doer of this account has no hooks of Mission. Run: ${again}`);
   }

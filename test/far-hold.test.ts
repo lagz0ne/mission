@@ -340,6 +340,31 @@ describe("mission-setup --host: the command again, and the hooks in each setting
     expect((await hostSetup(t, { hooksAgain: true })).code).toBe(0);
     expect(settings(account).hooks.PreToolUse).toHaveLength(1);
   });
+  for (const before of [null, '{"model":"x"}']) {
+    test("crew: linked retry after the record but before rename, original " + (before ? "present" : "absent"), async () => {
+      const home = join(dir, before ? "existing" : "new"), account = join(home, ".claude");
+      const t = termAt(home), file = join(account, "settings.json");
+      mkdirSync(account, { recursive: true });
+      if (before) put(file, before);
+      expect((await hostSetup(t, {})).code).toBe(0);
+      // Replay the disk state between recording the change and replacing the file.
+      if (before) put(file, before); else rmSync(file);
+      const retry = await hostSetup(t, {});
+      expect(retry.code).toBe(0);
+      expect(retry.lines.join()).not.toContain("by hand");
+      expect(Object.keys(settings(account).hooks).sort()).toEqual(["PreToolUse", "SessionStart", "Stop"]);
+      if (before) expect(settings(account).model).toBe("x");
+      expect((await hostSetup(t, {})).lines.join()).toContain("as is");
+    });
+  }
+  test("crew: a broken linked settings refusal contains only the path and fixed words", async () => {
+    const home = join(dir, "broken"), file = join(home, ".claude", "settings.json"), broken = '{"model": BROKEN_MARKER}';
+    put(file, broken);
+    const result = await hostSetup(termAt(home), {});
+    expect(result.code).toBe(1);
+    expect(result.lines.slice(1)).toEqual(["~/.claude/settings.json: not JSON, left alone"]);
+    expect(readFileSync(file, "utf8")).toBe(broken);
+  });
   test("crew: linked diagnostics name a conflict without the hook text", async () => {
     const home = join(dir, "quiet"), file = join(home, ".claude", "settings.json");
     put(file, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ command: "MARKER/mission-hook guard" }] }] } }));
