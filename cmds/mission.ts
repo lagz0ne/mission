@@ -338,6 +338,9 @@ else {
   if (argv[0] === "doctor" && code !== 2 && !failed) {
     const { readinessAt } = await import("../server/host-ready.ts");
     for (const line of await readinessAt({ ...cfg, socket: "" }, env)) process.stdout.write(line + "\n");
+    // the Claude accounts here that have no hooks of ours (crew-door): a person runs mission-setup for them, no program does
+    const { accountRows } = await import("../bin/setup-lib.ts");
+    for (const line of accountRows({ paseoHomes: [cfg.paseoHome, liveHome, daemonHome], claudeHome: resolve(cfg.claudeHome), home, ledgerDir: cfg.ledgerDir })) process.stdout.write(line + "\n");
   }
 }
 await quit(code);

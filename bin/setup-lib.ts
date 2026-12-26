@@ -2,7 +2,7 @@
 // settings of Claude Code. It changes a file only after a copy of it is made, and it leaves alone what is not its own.
 import { createHash } from "node:crypto";
 import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { missionIntro } from "../shared/mission-skill.ts";
 
 const MARK = "# Written by mission-setup.";
@@ -148,6 +148,14 @@ export interface SetupOptions {
   /** the Stop hook holds the turn and sends no road nudge: for a machine whose Paseo loads the mission plugin, which sends it */
   holdOnly?: boolean;
   now?: Date;
+  /** the settings files of the other Claude accounts of this machine; the hooks go into each whose folder is there */
+  accounts?: string[];
+  /** the file that says what this setup put where (HookList). With it, a hook that a person took out later stays out */
+  list?: string;
+  /** the command for a later run, as mission doctor shows it */
+  again?: string;
+  /** put back the hooks that were taken out by hand */
+  hooksAgain?: boolean;
   /** the skill folders the mission pointer skill goes into (a folder "mission" in each); none: no skill */
   skillDirs?: string[];
 }
@@ -279,33 +287,166 @@ export function setup(o: SetupOptions): { lines: string[]; code: number } {
     }
   }
   if (o.hooks !== false) {
-    const refuse = (why: string): { lines: string[]; code: number } => { lines.push(`NOT changed: ${o.settings} ${why}`); return { lines, code: 1 }; };
-    // a settings file that is a link (kept in a folder of dotfiles) stays a link: its file is what changes
-    let target = o.settings, had = true, text = "";
-    try { if (lstatSync(o.settings).isSymbolicLink()) target = realpathSync(o.settings); }
-    catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") return refuse(`cannot be read (${(e as Error).message})`); if (existsSyncLink(o.settings)) return refuse("is a link to a file that is not there"); had = false; }
-    // only a file that is not there counts as "no settings yet": a file that cannot be read is never written over
-    if (had) { try { text = readFileSync(target, "utf8"); } catch (e) { return refuse(`cannot be read (${(e as Error).message})`); } }
-    let before: unknown = {};
-    if (had) { try { before = JSON.parse(text); } catch (e) { return refuse(`is not JSON (${(e as Error).message})`); } }
-    let merged: ReturnType<typeof mergeHooks>;
-    try { merged = mergeHooks(before, wantedHooks(join(o.binDir, "mission-hook"), o.stop !== false, o.holdOnly === true), { remove: o.remove, replaceBash: o.replaceBash }); }
-    catch (e) { return refuse(`has hooks this setup cannot read: ${(e as Error).message}`); }
-    lines.push(...merged.notes);
-    // the file keeps its own indent and its last line end
-    const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? "  ", next = JSON.stringify(merged.settings, null, indent) + (had && !text.endsWith("\n") ? "" : "\n");
-    if (had && JSON.stringify(before) === JSON.stringify(merged.settings)) lines.push(`the hooks in ${o.settings} are up to date`);
-    else {
-      if (had) {
-        const copy = freeName(`${o.settings}.bak-${at}`);
-        if (!dry) copyFileSync(target, copy, constants.COPYFILE_EXCL);
-        did(`kept a copy: ${copy}`);
-      }
-      if (!dry) { mkdirSync(dirname(target), { recursive: true }); put(target, next, had ? statSync(target).mode & 0o777 : 0o600); }
-      did(`${o.remove ? "took the lead hooks out of" : "put the lead hooks into"} ${o.settings}`);
+    const wanted = wantedHooks(join(o.binDir, "mission-hook"), o.stop !== false, o.holdOnly === true);
+    let list: HookList | null = null;
+    if (o.list !== undefined) {
+      try { list = readHookList(o.list); }
+      catch (e) { lines.push(`NOT changed: the hooks. ${o.list} (what mission-setup put where) does not read (${(e as Error).message}): move it aside, then each hook goes in again`); return { lines, code: 1 }; }
     }
+    const before = list?.files ?? {}, files: HookList["files"] = { ...before }, changed: Change[] = [], home = dirname(o.settings);
+    const save = (): void => {
+      if (o.list === undefined || dry) return;
+      // --remove is a way back of its own, with its copies
+      const undo = o.remove ? undefined : changed.length > 0 ? { files: changed, list: before } : list?.undo;
+      if (Object.keys(files).length === 0 && undo === undefined) { rmSync(o.list, { force: true }); return; }
+      mkdirSync(dirname(o.list), { recursive: true });
+      put(o.list, `${JSON.stringify({ by: "mission-setup", again: o.again ?? "", files, ...(undo ? { undo } : {}) }, null, 2)}\n`, 0o600);
+    };
+    // a file of the list that no config names any more: --remove takes it too
+    for (const file of new Set([o.settings, ...(o.accounts ?? []), ...(o.remove ? Object.keys(before) : [])])) {
+      if (dirname(file) !== home && !existsSync(dirname(file))) { if (o.remove) delete files[file]; else lines.push(`no folder ${dirname(file)}: left alone. Once Claude Code has made it, run mission-setup again`); continue; }
+      const kept = before[file];
+      try {
+        const r = hooksIn(file, { ...o, specs: wanted, kept, at, did, note: (l) => { lines.push(l); } });
+        if (r === "refused") { code = 1; continue; }
+        if (r) changed.push(r);
+        if (o.remove) delete files[file]; else if (o.list !== undefined) files[file] = { events: wanted.map((s) => s.event), made: kept?.made ?? r?.copy === null };
+        save();
+      } catch (e) { lines.push(`NOT changed: ${file} (${(e as Error).message})`); code = 1; }
+    }
+    save();
   }
   return { lines, code };
 }
 /** Is there a link of this name (also one that points to nothing)? */
 const existsSyncLink = (file: string): boolean => { try { return lstatSync(file).isSymbolicLink(); } catch { return false; } };
+
+/** One settings file that a run changed: its copy from before (null: there was none), and the hash of what the run wrote. */
+interface Change { file: string; copy: string | null; sha: string }
+/** What mission-setup put into which settings file of Claude Code (one file in the ledger folder). events: the hooks it put there, so
+ *  that a later run knows one that a person took out; made: the file was not there before. again: the command to run for a new
+ *  account. undo: the last run that changed something. */
+export interface HookList { again: string; files: Record<string, { events: string[]; made: boolean }>; undo?: { files: Change[]; list: HookList["files"] } }
+export const hookListFile = (ledgerDir: string): string => join(ledgerDir, ".claude-hooks.json");
+/** null: none yet. Throws when it is not such a file. */
+export function readHookList(file: string): HookList | null {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
+  const v = JSON.parse(text), is = (x: unknown): boolean => x !== null && typeof x === "object" && !Array.isArray(x);
+  const files = (x: any): boolean => is(x) && Object.values(x).every((f: any) => is(f) && Array.isArray(f.events));
+  if (!is(v) || v.by !== "mission-setup" || !files(v.files) || (v.undo !== undefined && !(is(v.undo) && Array.isArray(v.undo.files) && files(v.undo.list)))) throw new Error("not a list of mission-setup");
+  return v;
+}
+/** The events of these settings that have a hook of ours. */
+export const ownEvents = (settings: any): string[] => Object.keys(EVENTS).filter((e) => Array.isArray(settings?.hooks?.[e]) && settings.hooks[e].some((g: any) => Array.isArray(g?.hooks) && g.hooks.some((h: any) => isOurHook(h?.command))));
+
+/** The line for a Claude Code that does not know the word onFailure of the guard; "" for one that does, or whose answer to --version
+ *  says nothing. */
+export function oldClaude(version: string): string {
+  const v = /(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number), known = [2, 1, 295], i = v ? known.findIndex((n, k) => v[k] !== n) : -1;
+  return v && i >= 0 && v[i]! < known[i]! ? `Claude Code here is ${v.join(".")}: before 2.1.295 a guard that is late may stop a call. Update it` : "";
+}
+
+/** The settings files of the Claude accounts that the configs of these Paseo homes name (CLAUDE_CONFIG_DIR of a provider), but for
+ *  the one of claudeHome. A config that does not read is an error: it may name one. */
+export function accountSettings(paseoHomes: string[], claudeHome: string, home: string): string[] {
+  const dirs: string[] = [], real = (d: string): string => { try { return realpathSync(d); } catch { return resolve(d); } };
+  const walk = (v: unknown): void => {
+    if (v === null || typeof v !== "object") return;
+    for (const [k, x] of Object.entries(v)) {
+      if (k !== "CLAUDE_CONFIG_DIR" || typeof x !== "string") { walk(x); continue; }
+      const d = x.trim().replace(/^(?:~|\$HOME)(?=\/|$)/, () => home);
+      if (d.startsWith("/") && ![claudeHome, ...dirs].some((e) => real(e) === real(d))) dirs.push(resolve(d));
+    }
+  };
+  for (const h of new Set(paseoHomes)) {
+    const f = join(h, "config.json");
+    let text: string;
+    try { text = readFileSync(f, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; throw e; }
+    try { walk(JSON.parse(text)); } catch { throw new Error(`${f} is not JSON`); }
+  }
+  return dirs.map((d) => join(d, "settings.json"));
+}
+
+/** The hooks into one settings file, or out of it. null: nothing to change. */
+function hooksIn(file: string, o: SetupOptions & { specs: HookSpec[]; kept?: { events: string[]; made: boolean }; at: string; did: (l: string) => void; note: (l: string) => void }): Change | "refused" | null {
+  const refuse = (why: string): "refused" => { o.note(`NOT changed: ${file} ${why}`); return "refused"; }, dry = o.dryRun === true;
+  // a settings file that is a link (kept in a folder of dotfiles) stays a link: its file is what changes
+  let target = file, had = true, text = "";
+  try { if (lstatSync(file).isSymbolicLink()) target = realpathSync(file); }
+  catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") return refuse(`cannot be read (${(e as Error).message})`); if (existsSyncLink(file)) return refuse("is a link to a file that is not there"); had = false; }
+  // only a file that is not there counts as "no settings yet": a file that cannot be read is never written over
+  if (had) { try { text = readFileSync(target, "utf8"); } catch (e) { return refuse(`cannot be read (${(e as Error).message})`); } }
+  let before: unknown = {};
+  if (had) { try { before = JSON.parse(text); } catch (e) { return refuse(`is not JSON (${(e as Error).message})`); } }
+  // one that this setup put there and that is gone: a person took it out
+  const own = ownEvents(before), out = o.remove || o.hooksAgain ? [] : o.specs.map((s) => s.event).filter((e) => o.kept?.events.includes(e) && !own.includes(e));
+  let merged: ReturnType<typeof mergeHooks>;
+  try { merged = mergeHooks(before, o.specs.filter((s) => !out.includes(s.event)), { remove: o.remove, replaceBash: o.replaceBash }); }
+  catch (e) { return refuse(`has hooks this setup cannot read: ${(e as Error).message}`); }
+  merged.notes.forEach(o.note);
+  if (out.length > 0) o.note(`left out of ${file}, as they were taken out by hand: ${out.join(", ")} (put them back with --hooks-again)`);
+  // the file keeps its own indent and its last line end
+  const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? "  ", next = JSON.stringify(merged.settings, null, indent) + (had && !text.endsWith("\n") ? "" : "\n");
+  if (had ? JSON.stringify(before) === JSON.stringify(merged.settings) : o.remove && o.list !== undefined) { o.note(`the hooks in ${file} are up to date`); return null; }
+  // this setup made the file, and nothing else is in it
+  if (o.remove && o.kept?.made && target === file && Object.keys(merged.settings).length === 0) {
+    if (!dry) rmSync(file);
+    o.did(`took out ${file}: mission-setup had made it, and it held nothing else`);
+    return null;
+  }
+  let copy: string | null = null;
+  if (had) {
+    copy = freeName(`${file}.bak-${o.at}`);
+    if (!dry) copyFileSync(target, copy, constants.COPYFILE_EXCL);
+    o.did(`kept a copy: ${copy}`);
+  }
+  if (!dry) { mkdirSync(dirname(target), { recursive: true }); put(target, next, had ? statSync(target).mode & 0o777 : 0o600); }
+  o.did(`${o.remove ? "took the lead hooks out of" : "put the lead hooks into"} ${file}`);
+  return { file, copy, sha: sha(next) };
+}
+
+/** The settings files as they were before the last run that changed one, byte for byte: each from its copy, one that was not there is
+ *  taken away. A file that was changed since stays, and is named with its copy. */
+export function undoHooks(listFile: string, dryRun = false): { lines: string[]; code: number } {
+  const lines: string[] = [], left: Change[] = [], list = readHookList(listFile);
+  if (!list?.undo) return { lines: ["nothing to put back: no run of mission-setup changed a settings file since the last way back"], code: 0 };
+  for (const c of list.undo.files) {
+    try {
+      let target = c.file, now = "";
+      try { target = realpathSync(c.file); now = readFileSync(target, "utf8"); } catch { /* gone: not what the run wrote */ }
+      if (sha(now) !== c.sha) { lines.push(`NOT put back: ${c.file} was changed after mission-setup wrote it. ${c.copy === null ? "It was not there before" : `As it was before: ${c.copy}`}`); left.push(c); continue; }
+      if (!dryRun) { if (c.copy === null) rmSync(target); else put(target, readFileSync(c.copy, "utf8"), statSync(target).mode & 0o777); }
+      lines.push(`${dryRun ? "would: " : ""}${c.copy === null ? `took away ${c.file}: it was not there before` : `put back ${c.file} from ${c.copy}`}`);
+    } catch (e) { lines.push(`NOT put back: ${c.file} (${(e as Error).message})`); left.push(c); }
+  }
+  if (!dryRun) {
+    const files = { ...list.undo.list };
+    // one that stayed is still on the list
+    for (const c of left) if (list.files[c.file]) files[c.file] = list.files[c.file]!;
+    if (Object.keys(files).length === 0 && left.length === 0) rmSync(listFile);
+    else put(listFile, `${JSON.stringify({ by: "mission-setup", again: list.again, files, ...(left.length > 0 ? { undo: { files: left, list: list.undo.list } } : {}) }, null, 2)}\n`, 0o600);
+  }
+  return { lines, code: left.length > 0 ? 1 : 0 };
+}
+
+/** The lines of mission doctor on the Claude accounts here (crew-door): each folder that has none of our hooks, or not all that
+ *  mission-setup put there, with the command to run. Every hook in its place: no line. */
+export function accountRows(o: { paseoHomes: string[]; claudeHome: string; home: string; ledgerDir: string }): string[] {
+  try { return hookRows({ settings: [join(o.claudeHome, "settings.json"), ...accountSettings(o.paseoHomes, o.claudeHome, o.home)], list: hookListFile(o.ledgerDir) }); }
+  catch (e) { return [`hooks    the Claude accounts here are not known: ${(e as Error).message}`]; }
+}
+export function hookRows(o: { settings: string[]; list: string }): string[] {
+  let list: HookList | null;
+  try { list = readHookList(o.list); } catch { return [`hooks    ${o.list} does not read: move it aside, then run mission-setup again`]; }
+  const again = list?.again || "bin/mission-setup --no-launchers, in the checkout of Mission", rows: string[] = [];
+  for (const file of o.settings) {
+    if (!existsSync(dirname(file))) continue;
+    let s: unknown = {};
+    try { s = JSON.parse(readFileSync(file, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") { rows.push(`hooks    ${file} does not read: a session of this account may have no hooks of Mission`); continue; } }
+    const own = ownEvents(s), out = (list?.files[file]?.events ?? []).filter((e) => !own.includes(e));
+    if (out.length > 0) rows.push(`hooks    ${dirname(file)}: ${out.join(", ")} taken out by hand. To put back: ${again} --hooks-again`);
+    else if (own.length === 0) rows.push(`hooks    ${dirname(file)}: a lead or a doer of this account has no hooks of Mission. Run: ${again}`);
+  }
+  return rows;
+}

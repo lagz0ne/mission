@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkoutFor, launcherText, mergeHooks, missionPluginIn, setup, wantedHooks } from "../bin/setup-lib.ts";
+import { accountRows, accountSettings, checkoutFor, hookListFile, hookRows, launcherText, mergeHooks, missionPluginIn, oldClaude, readHookList, setup, undoHooks, wantedHooks } from "../bin/setup-lib.ts";
 import { buildWorld, fixtures, ROOT } from "./world.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "mission-setup-"));
@@ -357,6 +357,169 @@ describe("stop hook always: it goes in on each machine, also where Paseo loads t
     expect(bare.status).toBe(0);
     expect(bare.stdout).toContain("the Stop hook (goal loop, road nudge) is in\n");
     expect(commands(JSON.parse(readFileSync(g.settings, "utf8"))).length).toBe(4);
+  }, 60_000);
+});
+
+// The settings of a Claude account are in its own folder, so a lead on that account had none of these hooks (crew-door).
+describe("the hooks in each Claude account of this machine", () => {
+  const read = (f: string): any => JSON.parse(readFileSync(f, "utf8")), ours = (f: string): string[] => commands(read(f)).filter((c) => c.includes("mission-hook")).map((c) => c.split("' ")[1]!);
+  const ALL = ["guard", "session-start", "stop", "prompt"];
+  /** ~/.claude with settings, account a with settings of its own, b with none, c with no folder; the list beside the ledgers */
+  const machine = () => {
+    const f = fresh(), acc = (n: string): string => join(f.home, "acc-" + n, "settings.json"), list = hookListFile(join(f.home, "ledgers"));
+    for (const n of ["a", "b"]) mkdirSync(join(f.home, "acc-" + n));
+    writeFileSync(f.settings, JSON.stringify(OLD)); writeFileSync(acc("a"), JSON.stringify({ model: "m", hooks: { Stop: [{ hooks: [{ type: "command", command: OTHER }] }] } }, null, 4));
+    const run = (more: Partial<Parameters<typeof setup>[0]> = {}) => setup({ checkout: REPO, binDir: f.bin, settings: f.settings, launchers: false, accounts: [acc("a"), acc("b"), acc("c")], list, again: "the command", now: NOW, ...more });
+    return { ...f, acc, list, run };
+  };
+  test("all get them, what is there stays, each changed file has a copy; no folder: named and not made; a second run changes nothing", () => {
+    const m = machine(), a = readFileSync(m.acc("a"), "utf8"), r = m.run();
+    expect(r.code).toBe(0);
+    for (const f of [m.settings, m.acc("a"), m.acc("b")]) expect({ f, has: ours(f).sort() }).toEqual({ f, has: [...ALL].sort() });
+    expect(read(m.acc("a"))).toMatchObject({ model: "m" });
+    expect(commands(read(m.acc("a")))[0]).toBe(OTHER);
+    expect(readFileSync(m.acc("a") + ".bak-20261201-040000", "utf8")).toBe(a);
+    expect(statSync(m.acc("b")).mode & 0o777).toBe(0o600);
+    expect(existsSync(join(m.home, "acc-c"))).toBe(false);
+    expect(r.lines).toContain(`no folder ${join(m.home, "acc-c")}: left alone. Once Claude Code has made it, run mission-setup again`);
+    const list = readFileSync(m.list, "utf8"), again = m.run();
+    expect(again.lines.filter((l) => l.includes("up to date"))).toHaveLength(3);
+    expect(readFileSync(m.list, "utf8")).toBe(list);
+    expect(readdirSync(join(m.home, "acc-a"))).toHaveLength(2);
+  });
+  test("a hook that a person took out stays out, and each run says it; --hooks-again puts it back; one left out by --no-stop-hook comes back by itself", () => {
+    const m = machine();
+    m.run();
+    const cut = read(m.acc("b"));
+    delete cut.hooks.Stop;
+    writeFileSync(m.acc("b"), JSON.stringify(cut));
+    for (let i = 0; i < 2; i++) {
+      expect(m.run().lines).toContain(`left out of ${m.acc("b")}, as they were taken out by hand: Stop (put them back with --hooks-again)`);
+      expect(ours(m.acc("b"))).toEqual(["guard", "session-start", "prompt"]);
+    }
+    expect(hookRows({ settings: [m.settings, m.acc("a"), m.acc("b")], list: m.list })).toEqual([`hooks    ${join(m.home, "acc-b")}: Stop taken out by hand. To put back: the command --hooks-again`]);
+    m.run({ hooksAgain: true });
+    expect(ours(m.acc("b")).sort()).toEqual([...ALL].sort());
+    m.run({ stop: false });
+    expect(ours(m.acc("b"))).not.toContain("stop");
+    expect(hookRows({ settings: [m.acc("b")], list: m.list })).toEqual([]);
+    expect(m.run().lines.join()).not.toContain("by hand");
+    expect(ours(m.acc("b"))).toContain("stop");
+  });
+  test("a file that does not read is left alone and named, and the others go on; so with a list that does not read, for all", () => {
+    const m = machine();
+    writeFileSync(m.acc("a"), "{ not json");
+    const r = m.run();
+    expect(r.code).toBe(1);
+    expect(r.lines.some((l) => l.startsWith(`NOT changed: ${m.acc("a")} is not JSON`))).toBe(true);
+    expect(readFileSync(m.acc("a"), "utf8")).toBe("{ not json");
+    expect(ours(m.acc("b"))).toHaveLength(4);
+    expect(Object.keys(readHookList(m.list)!.files)).toEqual([m.settings, m.acc("b")]);
+    const have = readFileSync(m.acc("b"), "utf8");
+    for (const bad of ["{", "[]", '{"by":"x","files":{}}', '{"by":"mission-setup","files":{"a":{}}}', '{"by":"mission-setup","files":{},"undo":{}}']) {
+      writeFileSync(m.list, bad);
+      const s = m.run({ remove: true });
+      expect({ bad, code: s.code, said: s.lines[0]!.startsWith("NOT changed: the hooks.") }).toEqual({ bad, code: 1, said: true });
+      expect(readFileSync(m.list, "utf8")).toBe(bad);
+    }
+    expect(readFileSync(m.acc("b"), "utf8")).toBe(have);
+  });
+  test("--remove takes them out of each, also of an account that no config names now, takes away a file it had made, and ends the list", () => {
+    const m = machine();
+    m.run();
+    expect(m.run({ remove: true, accounts: [m.acc("a")] }).code).toBe(0);
+    expect(read(m.settings)).toEqual(OLD);
+    expect(commands(read(m.acc("a")))).toEqual([OTHER]);
+    expect(existsSync(m.acc("b"))).toBe(false);
+    expect(existsSync(m.list)).toBe(false);
+    // one it had made, with a word of the person's in it since: only the hooks go
+    m.run();
+    writeFileSync(m.acc("b"), JSON.stringify({ ...read(m.acc("b")), model: "x" }));
+    m.run({ remove: true });
+    expect(read(m.acc("b"))).toEqual({ model: "x" });
+  });
+  test("--undo puts each file back byte for byte; one changed since stays and is named with its copy; a run that changed nothing takes no way back", () => {
+    const m = machine(), before = [m.settings, m.acc("a")].map((f) => readFileSync(f, "utf8"));
+    m.run(); m.run();
+    const whole = readFileSync(m.list, "utf8");
+    expect(undoHooks(m.list, true).lines.every((l) => l.startsWith("would: "))).toBe(true);
+    expect(readFileSync(m.list, "utf8")).toBe(whole);
+    writeFileSync(m.acc("a"), readFileSync(m.acc("a"), "utf8") + "\n");
+    const r = undoHooks(m.list);
+    expect(r.code).toBe(1);
+    expect(readFileSync(m.settings, "utf8")).toBe(before[0]!);
+    expect(existsSync(m.acc("b"))).toBe(false);
+    expect(r.lines).toContain(`NOT put back: ${m.acc("a")} was changed after mission-setup wrote it. As it was before: ${m.acc("a")}.bak-20261201-040000`);
+    expect(ours(m.acc("a"))).toHaveLength(4);
+    expect(Object.keys(readHookList(m.list)!.files)).toEqual([m.acc("a")]);
+    writeFileSync(m.acc("a"), readFileSync(m.acc("a"), "utf8").slice(0, -1));
+    expect(undoHooks(m.list).code).toBe(0);
+    expect(readFileSync(m.acc("a"), "utf8")).toBe(before[1]!);
+    expect(existsSync(m.list)).toBe(false);
+    expect(undoHooks(m.list)).toMatchObject({ code: 0, lines: [expect.stringContaining("nothing to put back")] });
+    // the way back is one run: from the second change to the first
+    m.run();
+    const first = readFileSync(m.settings, "utf8"), files = readHookList(m.list)!.files;
+    m.run({ stop: false });
+    expect(undoHooks(m.list).code).toBe(0);
+    expect(readFileSync(m.settings, "utf8")).toBe(first);
+    expect(readHookList(m.list)).toEqual({ by: "mission-setup", again: "the command", files } as never);
+  });
+  test("the accounts are those of the Paseo configs: each folder once, ~/.claude not again; a config that does not read is an error", () => {
+    const f = fresh(), p1 = join(f.home, "p1"), p2 = join(f.home, "p2"), claude = join(f.home, "claude"), dir2 = (d: string) => ({ env: { CLAUDE_CONFIG_DIR: d, SECRET: "x" } });
+    for (const p of [p1, p2]) mkdirSync(p);
+    symlinkSync(claude, join(f.home, "link"));
+    writeFileSync(join(p1, "config.json"), JSON.stringify({ agents: { providers: { a: dir2(join(f.home, "a")), b: dir2("~/b"), c: dir2("$HOME/c/"), same: dir2(claude), link: dir2(join(f.home, "link")), rel: dir2("x/y"), none: { env: {} } } } }));
+    writeFileSync(join(p2, "config.json"), JSON.stringify({ agents: { providers: { a: dir2(join(f.home, "a")), d: dir2(join(f.home, "d")) } } }));
+    expect(accountSettings([p1, p2, p1, join(f.home, "nowhere")], claude, f.home)).toEqual(["a", "b", "c", "d"].map((d) => join(f.home, d, "settings.json")));
+    writeFileSync(join(p2, "config.json"), "{");
+    expect(() => accountSettings([p1, p2], claude, f.home)).toThrow("config.json is not JSON");
+  });
+  test("mission doctor's lines: an account with none of the hooks, with the command; nothing for one that has them", () => {
+    const m = machine(), all = [m.settings, m.acc("a"), m.acc("b"), m.acc("c")];
+    expect(hookRows({ settings: all, list: m.list })).toEqual([m.home + "/claude", m.home + "/acc-a", m.home + "/acc-b"].map((d) => `hooks    ${d}: a lead or a doer of this account has no hooks of Mission. Run: bin/mission-setup --no-launchers, in the checkout of Mission`));
+    m.run({ accounts: [m.acc("a")] });
+    expect(hookRows({ settings: all, list: m.list })).toEqual([`hooks    ${m.home}/acc-b: a lead or a doer of this account has no hooks of Mission. Run: the command`]);
+    // as the command asks it: the accounts from the Paseo config
+    const paseo = join(m.home, "paseo"), rows = () => accountRows({ paseoHomes: [paseo], claudeHome: join(m.home, "claude"), home: m.home, ledgerDir: join(m.home, "ledgers") });
+    mkdirSync(paseo);
+    writeFileSync(join(paseo, "config.json"), JSON.stringify({ agents: { providers: { b: { env: { CLAUDE_CONFIG_DIR: "~/acc-b" } } } } }));
+    expect(rows()).toEqual([`hooks    ${m.home}/acc-b: a lead or a doer of this account has no hooks of Mission. Run: the command`]);
+    writeFileSync(join(paseo, "config.json"), "{");
+    expect(rows()).toEqual([`hooks    the Claude accounts here are not known: ${paseo}/config.json is not JSON`]);
+    writeFileSync(m.acc("b"), "{");
+    expect(hookRows({ settings: all, list: m.list })[0]).toContain("does not read");
+    writeFileSync(m.list, "{");
+    expect(hookRows({ settings: all, list: m.list })).toEqual([`hooks    ${m.list} does not read: move it aside, then run mission-setup again`]);
+  });
+  test("a Claude Code from before the word onFailure is named", () => {
+    for (const v of ["2.1.295 (Claude Code)", "2.1.358", "2.2.0", "3.0.1", "", "no such command"]) expect({ v, said: oldClaude(v) }).toEqual({ v, said: "" });
+    for (const v of ["2.1.294 (Claude Code)", "2.0.400", "1.9.999"]) expect(oldClaude(v)).toContain("Update it");
+  });
+  test("the command: all accounts with no --settings, only that file with it; the list names the command to run again; --undo", () => {
+    const f = fresh(), bin = join(REPO, "bin", "mission-setup"), acc = join(f.home, "acc"), paseo = join(f.home, ".paseo"), claude = join(f.home, ".claude", "settings.json");
+    mkdirSync(acc); mkdirSync(paseo); mkdirSync(join(f.home, "tools"));
+    writeFileSync(join(paseo, "config.json"), JSON.stringify({ agents: { providers: { b: { env: { CLAUDE_CONFIG_DIR: acc } } } } }));
+    writeFileSync(join(f.home, "tools", "claude"), "#!/bin/sh\necho '2.1.290 (Claude Code)'\n"); chmodSync(join(f.home, "tools", "claude"), 0o755);
+    const run = (...a: string[]) => spawnSync(bin, a, { encoding: "utf8", env: { PATH: join(f.home, "tools") + ":" + (process.env.PATH ?? ""), HOME: f.home, MISSION_CONFIG: join(f.home, "config.json") } });
+    expect(run("--settings", f.settings, "--no-launchers", "--no-skill").status).toBe(0);
+    expect(readdirSync(acc)).toEqual([]);
+    const list = hookListFile(join(f.home, ".local", "share", "mission"));
+    expect(existsSync(list)).toBe(false);
+    const r = run("--no-skill", "--bin-dir", join(f.home, "my bin"));
+    expect({ code: r.status, err: r.stderr }).toEqual({ code: 0, err: "" });
+    expect(ours(join(acc, "settings.json"))).toEqual(ALL);
+    expect(ours(claude)).toEqual(ALL);
+    expect(r.stdout).toContain("Claude Code here is 2.1.290");
+    expect(readHookList(list)!.again).toBe(`${join(REPO, "bin", "mission-setup")} --no-launchers --bin-dir '${join(f.home, "my bin")}' --no-skill`);
+    expect(run("--undo", "--remove").status).toBe(2);
+    expect(run("--undo").status).toBe(0);
+    expect(existsSync(claude) || existsSync(join(acc, "settings.json")) || existsSync(list)).toBe(false);
+    writeFileSync(join(paseo, "config.json"), "{");
+    const bad = run("--no-skill", "--no-launchers");
+    expect(bad.status).toBe(1);
+    expect(bad.stdout).toContain("NOT changed: the hooks of the other Claude accounts");
+    expect(ours(claude)).toEqual(ALL);
   }, 60_000);
 });
 
