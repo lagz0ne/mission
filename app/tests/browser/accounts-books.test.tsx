@@ -148,7 +148,8 @@ test("an account's page says its place in rolling: first, second, only a fallbac
       .find((text) => text.startsWith("Use for new work"));
 
   try {
-    const words = ["Place 1", "Place 2", "Fallback", "Not in rolling"];
+    // the made-up rolling: claude is full, so a new lead passes it by
+    const words = ["Place 1 · out now", "Place 2", "Fallback", "Not in rolling"];
     for (const [index, word] of words.entries()) {
       const to = { login: "home/" + ids[index] };
       await one.router.navigate({ to: "/accounts/$login", params: to });

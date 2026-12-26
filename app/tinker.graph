@@ -312,7 +312,7 @@ engines.defaults.known exits{failed,read} faults{} reads{engines.defaults.get} w
 engines.defaults.read exits{failed,read} faults{} reads{} writes{} calls{} uses{engines.reader} needs{given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 engines.defaults.save exits{refused,saved} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{engines.defaults.read,engines.defaults.words,paseo.bridge.api/engines.set} uses{} needs{await} tables{} tree{engines.defaults.words paseo.bridge.api/engines.set ?: .catch || if(engines.defaults.read)} own{3} depth{1} reach{3} weight{6}
 engines.defaults.words exits{value} faults{} reads{engines.defaults.get} writes{} calls{} uses{} needs{} tables{} tree{if &&(.map)} own{2} depth{1} reach{0} weight{2}
-engines.judged exits{value} faults{} reads{?} writes{} calls{engines.next.facts} uses{?} needs{await,given} tables{} tree{engines.next.facts fn} own{0} depth{2} reach{4} weight{9}
+engines.judged exits{value} faults{} reads{?} writes{} calls{engines.next.facts} uses{?} needs{await,given} tables{} tree{engines.next.facts fn .map(|| ?:(||))} own{4} depth{2} reach{4} weight{13}
 engines.lead exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 engines.models exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{for(if for(??(||) && if)) .sort(||)} own{11} depth{3} reach{0} weight{11}
 engines.next exits{value} faults{} reads{} writes{} calls{engines.next.rotation} uses{} needs{} tables{} tree{?: engines.next.rotation ?:} own{2} depth{1} reach{1} weight{4}
@@ -327,7 +327,7 @@ engines.offered.roll exits{value} faults{} reads{} writes{} calls{engines.offere
 engines.offered.rollLevel exits{value} faults{} reads{} writes{} calls{engines.offered.level} uses{} needs{} tables{} tree{?? .filter .map(engines.offered.level) .find ?:(??)} own{1} depth{2} reach{1} weight{8}
 engines.offered.stray exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.find(&&(.some))} own{1} depth{2} reach{0} weight{1}
 engines.on exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} needs{await,given} tables{} tree{.catch if .filter .map} own{1} depth{1} reach{0} weight{1}
-engines.read exits{failed,read} faults{} reads{} writes{} calls{engines.agents,engines.judged,engines.lead,engines.usage,page.config} uses{} needs{await,clock,node} tables{} tree{page.config if catch(?:) engines.lead .filter if engines.usage engines.agents .catch engines.judged ?? ?:} own{6} depth{2} reach{9} weight{22}
+engines.read exits{failed,read} faults{} reads{} writes{} calls{engines.agents,engines.judged,engines.lead,engines.usage,page.config} uses{} needs{await,clock,node} tables{} tree{page.config if catch(?:) engines.lead .filter if engines.usage engines.agents .catch engines.judged ?? ?:} own{6} depth{2} reach{9} weight{26}
 engines.set exits{refused,saved} faults{} reads{} writes{} calls{engines.next,engines.offered,engines.still,page.config.change} uses{} needs{await} tables{} tree{engines.still if engines.offered if page.config.change fn(engines.still ?:(engines.next)) ?:} own{5} depth{3} reach{13} weight{78}
 engines.settings exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} needs{await,given} tables{} tree{.catch ?:(??)} own{1} depth{1} reach{0} weight{1}
 engines.still exits{value} faults{} reads{} writes{} calls{engines.words} uses{} needs{} tables{} tree{if engines.words if .map(&&)} own{3} depth{1} reach{3} weight{11}
@@ -1482,4 +1482,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{304} lines{73518}
+outside tests files{304} lines{73533}

@@ -196,6 +196,8 @@ type Facts = {
   /** the daemon's agents */
   agents?: object[];
   account: string;
+  /** the rolling accounts it passes by */
+  out: string[];
 };
 
 const later = "2999-01-01T00:00:00Z";
@@ -227,15 +229,18 @@ const facts: Record<string, () => Facts> = {
   "the most room, of the lead's harness": () => ({
     used: { work: 95, home: 10, codex: 0 },
     account: "home",
+    out: ["work", "elsewhere"],
   }),
   "an account that is not on this daemon is passed over": () => ({
     used: { work: 95, home: 96 },
     account: "codex",
+    out: ["work", "home", "elsewhere"],
   }),
   "the list of accounts does not read: each may be on": () => ({
     used: { work: 95, home: 96 },
     fails: "getProvidersSnapshot",
     account: "elsewhere",
+    out: ["work", "home"],
   }),
   "an account that a heartbeat found out": () => {
     const beat = { by: "heartbeat", ok: false, why: "Token expired", at: Date.now() };
@@ -243,6 +248,7 @@ const facts: Record<string, () => Facts> = {
       used: { work: 95 },
       files: { ".account-probes.json": { home: { shown: [{ id: "home", ...beat }] } } },
       account: "codex",
+      out: ["work", "home", "elsewhere"],
     };
   },
   "an account whose limit of the lead's model the controller holds": () => {
@@ -252,6 +258,7 @@ const facts: Record<string, () => Facts> = {
       used: { work: 10, home: 40 },
       files: { ".account-memory.json": { version: 1, models: [limit] } },
       account: "home",
+      out: ["work", "elsewhere"],
     };
   },
   "a token's room, from the app's own probe": () => {
@@ -263,29 +270,38 @@ const facts: Record<string, () => Facts> = {
       token: "made-up",
       files: { "account-probes.json": { probes: [probe] } },
       account: "home",
+      out: ["work", "elsewhere"],
     };
   },
   "a login refused 2 h ago, and no turn there since": () => ({
     used: { work: 10, home: 40 },
     agents: [refused(2, 2)],
     account: "home",
+    out: ["work", "elsewhere"],
   }),
   "a login refused 2 h ago, and a clean turn there since": () => ({
     used: { work: 10, home: 40 },
     agents: [refused(2, 2), agentAt("clean", 1.1, 1)],
     account: "work",
+    out: ["elsewhere"],
   }),
   "a login refused 2 h ago, and a turn there since that has not ended": () => ({
     used: { work: 10, home: 40 },
     agents: [refused(2, 2), { ...agentAt("busy", 1.1, 1), nextTurnPending: true }],
     account: "home",
+    out: ["work", "elsewhere"],
   }),
   "a login refused on a prompt of 30 h ago, by an agent that changed since": () => ({
     used: { work: 10, home: 40 },
     agents: [refused(30, 1)],
     account: "work",
+    out: ["elsewhere"],
   }),
-  "the usage does not read: the first that is on": () => ({ used: "off", account: "work" }),
+  "the usage does not read: the first that is on": () => ({
+    used: "off",
+    account: "work",
+    out: ["elsewhere"],
+  }),
 };
 
 /** The daemon of one case: what it answers to a call. */
@@ -334,11 +350,11 @@ test.each(Object.entries(facts))(
 
       try {
         const page = await scope.run(enginesRead, { input: {} });
-        // the places stay: each account of the rolling, also one that is not on here
+        // the places stay: each account of the rolling, also one that is not on here, and it says which is passed by
         expect(page).toMatchObject({
           rotation: {
             next: { account: one.account },
-            rooms: shape.rotation.accounts.map((id) => ({ id })),
+            rooms: shape.rotation.accounts.map((id) => ({ id, out: one.out.includes(id) })),
           },
         });
 
@@ -353,7 +369,7 @@ test.each(Object.entries(facts))(
 
 test("the page asks the daemon once for each fact, also with many agents", async () => {
   const agents = Array.from({ length: 150 }, (_, at) => agentAt(`a${at}`, 2, 1));
-  const answer = daemonOf({ used: { work: 10 }, agents, account: "work" });
+  const answer = daemonOf({ used: { work: 10 }, agents, account: "work", out: ["elsewhere"] });
   const calls: string[] = [];
   const { scope, close } = await server(shape, async (method) => {
     calls.push(method);

@@ -376,7 +376,7 @@ test("one row per login, however many servers share it; Needs you lists each fix
     expect([...host.querySelectorAll("[data-work] > div > [data-lead]")]).toHaveLength(3);
     expect(text(host, "[data-all-work] summary")).toBe("All 5");
     expect(text(host, "[data-how]")).toContain("Browser login on each server");
-    expect(text(host, "[data-use-for]")).toBe("In rolling, place 1");
+    expect(text(host, "[data-use-for]")).toBe("In rolling, place 1 · out now");
     expect(host.textContent).not.toMatch(/sub-max|tok-|@/);
 
     // the signed-out token on a linked server takes a new one there, as on this server

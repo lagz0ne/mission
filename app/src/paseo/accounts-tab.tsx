@@ -18,6 +18,7 @@ import {
   openRolling,
   probeLogin,
   rollingOpen,
+  rollingWords,
   useInRolling,
 } from "./account-book";
 import {
@@ -1260,6 +1261,7 @@ export function Settings({ login }: { login: Login }) {
 
 /** In the rolling or not, by its profiles on this server (more than one: each is named). */
 export function UseFor({ login }: { login: Login }) {
+  const words = useResource(rollingWords);
   const home = useData(profileList, (list) => list.book?.server ?? "");
   const got = useData(enginesDefaults);
   const local = login.places.filter((one) => one.server === home).map((one) => one.provider);
@@ -1269,23 +1271,8 @@ export function UseFor({ login }: { login: Login }) {
   if (got.kind !== "read") return <p className={why}>The defaults are not read.</p>;
 
   const ids = got.rotation?.rooms.map((one) => one.id) ?? [];
-  return <RollingPlace local={local} ids={ids} spare={got.rotation?.fallback ?? []} />;
-}
-
-/** Where these profiles stand: their place in the rolling, only its fallback, or neither. */
-function RollingPlace({
-  local,
-  ids,
-  spare,
-}: {
-  local: readonly string[];
-  ids: readonly string[];
-  spare: readonly string[];
-}) {
   const rolling = local.filter((one) => ids.includes(one));
-  const at = rolling.length ? Math.min(...rolling.map((one) => ids.indexOf(one))) + 1 : 0;
-  const fallback = spare.some((one) => local.includes(one));
-  const place = at ? "In rolling, place " + at : fallback ? "Fallback" : "Not in rolling";
+  const place = words(got.rotation, local).replace(/^Place/, "In rolling, place");
   return <RollingSwitch local={local} rolling={rolling} place={place} />;
 }
 

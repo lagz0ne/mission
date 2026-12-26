@@ -190,7 +190,7 @@ const judged = operation({
   label: "engines.judged",
   depends: { host: host.required, pickFacts },
   run: async ({ host, pickFacts }, { input }: { input: Pick }) => {
-    const { config, usage, agents, now } = input;
+    const { config, agents, now } = input;
     const facts = await pickFacts.run({ input });
 
     // the judges read the controller's files from this server's own disk
@@ -207,10 +207,17 @@ const judged = operation({
       const beats = await scope.run(judges.heartbeatOuts, home);
       const models = await scope.run(judges.modelOuts, home);
 
-      const rooms = await scope.run(judges.accountRooms, { input: { usage, now, limits } });
-      const next = await scope.run(judges.pickAccount, {
-        input: { ...facts, lead: config.lead, now, limits: [...limits, ...beats, ...models] },
-      });
+      const known = { ...facts, now, limits: [...limits, ...beats, ...models] };
+      const next = await scope.run(judges.pickAccount, { input: { ...known, lead: config.lead } });
+
+      // each account of the rolling keeps its place in it, also one that is not on here: the pick leaves that one out
+      const model = config.lead.split("/").slice(1).join("/");
+      const all = { input: { ...known, model, have: null } };
+      const rooms = (await scope.run(judges.accountRooms, all)).map((one) =>
+        !facts.have || facts.have.includes(one.id)
+          ? one
+          : { ...one, out: true, why: one.why || "not on this server" },
+      );
       return { rooms, next };
     } finally {
       await scope.close();

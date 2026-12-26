@@ -75,6 +75,21 @@ export const probeLogin = operation({
 
 type Rotation = Extract<EnginesRead, { kind: "read" }>["rotation"];
 
+/**
+ * Where a login's profiles here stand in the rolling, in words: the place of the first, "out now" when a new lead passes
+ * it by; only the fallback (a lead goes there when every rolling account is out); or neither.
+ */
+export const rollingWords = resource({
+  label: "accounts.rolling.words",
+  factory: () => (rotation: Rotation, local: readonly string[]) => {
+    const rooms = rotation?.rooms ?? [];
+    const first = rooms.find((one) => local.includes(one.id));
+    if (first) return "Place " + (rooms.indexOf(first) + 1) + (first.out ? " · out now" : "");
+
+    return rotation?.fallback.some((one) => local.includes(one)) ? "Fallback" : "Not in rolling";
+  },
+});
+
 /** The rolling with these profiles put in (last, or first) or taken out; the fallback keeps none of the rolling's. */
 const rollingNext = operation({
   label: "accounts.rolling.next",
