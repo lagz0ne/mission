@@ -1,6 +1,8 @@
 import { host } from "@repo/src/mission/deps.ts";
-import { capsule, operation, tag } from "@tinkered/core";
+import { capsule, operation, type Operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
+
+import { fsSyncModule } from "@/paseo/own.server";
 
 import { boardApi } from "./contract";
 
@@ -31,8 +33,9 @@ const stepLine = z.object({ kind: z.literal("step"), stream: z.literal("-"), tex
 const object = z.record(z.string(), z.unknown());
 
 /**
- * The config file, where `mission` reads it (MISSION_CONFIG, else XDG_CONFIG_HOME's or HOME's .config): its path, and
- * what it holds ({} when there is no file; null when it is no JSON object, so nothing writes over it).
+ * The config file, where `mission` reads it (MISSION_CONFIG, else XDG_CONFIG_HOME's or HOME's .config): its path, its
+ * text (null when none reads), and what it holds ({} when there is no file; null when it is no JSON object, or is there
+ * and does not read, so nothing writes over it).
  */
 export const configOf = operation({
   label: "page.config",
@@ -41,17 +44,90 @@ export const configOf = operation({
     const home = env.HOME ?? "";
     const file =
       env.MISSION_CONFIG || `${env.XDG_CONFIG_HOME || `${home}/.config`}/mission/config.json`;
-    const text = host.get().read(file) ?? "{}";
+    const disk = host.get();
+    const text = disk.read(file);
 
     let raw: unknown = null;
     try {
-      raw = JSON.parse(text);
+      raw = JSON.parse(text ?? (disk.exists(file) ? "" : "{}"));
     } catch {
       raw = null;
     }
 
     const got = object.safeParse(raw);
-    return { file, home, raw: got.success ? got.data : null };
+    return { file, home, text, raw: got.success ? got.data : null };
+  },
+});
+
+/**
+ * Puts a new text in the config file's place, in one step: it keeps its mode (0600 for a new one), and a link still
+ * names it. "moved": the file is no longer what the change was made from (another program wrote it), so nothing is put.
+ */
+const configPut = operation({
+  label: "page.config.put",
+  depends: { host: host.required, fs: fsSyncModule },
+  run: async (
+    { host, fs },
+    {
+      input: { file, was, text },
+      random,
+    }: Operation.Ctx<{ file: string; was: string | null; text: string }>,
+  ) => {
+    const disk = host.get();
+    const real = disk.realpath(file) ?? file;
+    const temp = `${real}.${random.uuid()}.tmp`;
+    try {
+      fs.mkdirSync(real.slice(0, real.lastIndexOf("/")), { recursive: true });
+      const mode = fs.existsSync(real) ? fs.statSync(real).mode & 0o777 : 0o600;
+      fs.writeFileSync(temp, text, { mode: 0o600 });
+      fs.chmodSync(temp, mode);
+
+      // the last look, right before the one step: the controller and a person write this file too, and no lock is shared
+      if (disk.read(file) !== was) return "moved";
+      fs.renameSync(temp, real);
+      return "put";
+    } catch {
+      return "failed";
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
+  },
+});
+
+/** What a change makes of the config: the whole of what it holds next, or why not. */
+type ConfigMade =
+  | { next: Record<string, unknown> }
+  /** changed: the file says other words than the change was made from */
+  | { why: string; changed?: true };
+
+/**
+ * Changes the config file: the change gets what the file holds and gives the whole of what it holds next, or why not
+ * (then nothing is written). When another program writes the file in between, the change is made again from that.
+ */
+export const configChange = operation({
+  label: "page.config.change",
+  depends: { configOf, configPut },
+  run: async (
+    { configOf, configPut },
+    { input: change }: { input: (raw: Record<string, unknown>) => ConfigMade },
+  ) => {
+    let file = "";
+    for (let tries = 0; tries < 5; tries += 1) {
+      const now = configOf.run();
+      file = now.file;
+      if (!now.raw) {
+        return { kind: "refused", why: `${file} is no JSON object; it is left as it is` } as const;
+      }
+
+      const made = change(now.raw);
+      if (!("next" in made)) return { kind: "refused", ...made } as const;
+
+      const text = `${JSON.stringify(made.next, null, 2)}\n`;
+      const put = await configPut.run({ input: { file, was: now.text, text } });
+      if (put === "put") return { kind: "written" } as const;
+      if (put === "failed") break;
+    }
+    return { kind: "refused", why: `Could not write ${file}` } as const;
   },
 });
 
@@ -197,8 +273,8 @@ export const projectsOf = operation({
 export const addProjectOf = operation({
   label: "page.addProject",
   input: boardApi["project.add"].input,
-  depends: { host: host.required, configOf, whereOf },
-  run: ({ host, configOf, whereOf }, { input: { name, dir } }) => {
+  depends: { host: host.required, configChange, whereOf },
+  run: async ({ host, configChange, whereOf }, { input: { name, dir } }) => {
     if (Object.hasOwn(whereOf.run().projects, name)) {
       return { kind: "failed", why: `${name} is a project already` } as const;
     }
@@ -208,14 +284,14 @@ export const addProjectOf = operation({
       return { kind: "failed", why: `${dir} is no folder on this machine` } as const;
     }
 
-    const { file, raw } = configOf.run();
-    if (!raw) {
-      return { kind: "failed", why: `${file} is no JSON object; it is left as it is` } as const;
-    }
+    const said = await configChange.run({
+      input: (raw) => {
+        const had = object.safeParse(raw.projects);
+        return { next: { ...raw, projects: { ...(had.success ? had.data : {}), [name]: dir } } };
+      },
+    });
+    if (said.kind === "refused") return { kind: "failed", why: said.why } as const;
 
-    const had = object.safeParse(raw.projects);
-    const projects = { ...(had.success ? had.data : {}), [name]: dir };
-    disk.replace(file, `${JSON.stringify({ ...raw, projects }, null, 2)}\n`);
     return { kind: "added", name, dir } as const;
   },
 });
