@@ -375,7 +375,7 @@ function OutgoingRow({ one, blocked }: { one: Outgoing; blocked: boolean }) {
   const sent = useData(messageFiles.where({ agent: one.agent }));
   // as its line will have them (sent-files.server.ts): the pictures, then the files
   const files = [
-    ...images.map((image) => ({ fileName: "", mimeType: image.mimeType })),
+    ...images.map((image) => ({ fileName: image.fileName ?? "", mimeType: image.mimeType })),
     ...sent
       .filter((file) => file.message === one.id)
       .toSorted((a, b) => a.at - b.at)

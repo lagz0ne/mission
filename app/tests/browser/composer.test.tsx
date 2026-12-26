@@ -137,7 +137,7 @@ test("images from a file and a paste, and a text file, go on the message; while 
   await expect
     .poll(() => calls)
     .toEqual([
-      `sendAgentMessage ["a1","Look at this",{"images":[{"mimeType":"image/png","data":"iVBORw0KGgo="}],"attachments":[${JSON.stringify(notes)}],"activeTurnBehavior":"queue"}]`,
+      `sendAgentMessage ["a1","Look at this",{"images":[{"mimeType":"image/png","data":"iVBORw0KGgo=","fileName":"dot.png"}],"attachments":[${JSON.stringify(notes)}],"activeTurnBehavior":"queue"}]`,
     ]);
   await expect.poll(() => host.querySelectorAll("[data-picture]").length).toBe(0);
   expect(host.querySelector("[data-box-file]")).toBeNull();

@@ -73,6 +73,7 @@ test("a picture over 2000 px goes at most 2000 px (a screenshot stays a PNG unde
 
   // a screenshot stays a PNG, its text sharp; a picture 1 px thin stays at least 1 px
   expect(screen?.mimeType).toBe("image/png");
+  expect(screen?.fileName).toBe(shot.name);
   expect(await sizeOf(screen)).toMatchObject({ width: 923, height: 2000 });
   expect(line?.mimeType).toBe("image/jpeg");
   expect(await sizeOf(line)).toMatchObject({ width: 1, height: 2000 });
@@ -89,7 +90,7 @@ test("a picture over 2000 px goes at most 2000 px (a screenshot stays a PNG unde
 
   expect(kept?.mimeType).toBe("image/png");
   expect(await sizeOf(kept)).toMatchObject({ width: 100, height: 80, bytes: small.size });
-  expect(still).toEqual({ mimeType: "image/gif", data: "R0lG" });
-  expect(bytes).toEqual({ mimeType: "image/png", data: "AQI=" });
+  expect(still).toEqual({ mimeType: "image/gif", data: "R0lG", fileName: gif.name });
+  expect(bytes).toEqual({ mimeType: "image/png", data: "AQI=", fileName: broken.name });
   await scope.close();
 });

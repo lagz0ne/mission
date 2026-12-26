@@ -5,6 +5,7 @@ import { bridge } from "./bridge";
 import { chatPlace } from "./chat-place";
 import { humanMessagePrefix } from "./contract";
 import { isCommand, pictures, say, turnOf, type Picture } from "./feed";
+import { picture } from "./file-contract";
 import { homes } from "./homes";
 import { drafts, justSent, outbox, type Outgoing } from "./outbox";
 import { screen } from "./screen";
@@ -15,8 +16,6 @@ import { nextProfiles } from "./tune";
 // agent once each message sent to that agent before it went, so they arrive in the order sent. One that fails stays in
 // the chat, with what to do; the ones after it wait, in order, until it is sent again, edited, removed, or its line
 // shows it went after all. Nothing is sent again by itself.
-
-const picture = z.object({ mimeType: z.string(), data: z.string() });
 
 /** A send's answer, a throw made one: the daemon took it, a plugin took the command, or it failed and how surely. */
 type Answer =
