@@ -1,11 +1,12 @@
-import { operation } from "@tinkered/core";
-import { useRun } from "@tinkered/react";
+import { data, operation } from "@tinkered/core";
+import { useData, useRun } from "@tinkered/react";
 import { ChevronDown, ArrowRightLeft, RotateCcw, Route, SlidersHorizontal } from "lucide-react";
 import { useId } from "react";
 
 import type { StrategyBook, StrategyChange } from "./account-contract";
 import { bridge } from "./bridge";
 import { RowText } from "./one-row";
+import { readTurns } from "./read-turns";
 
 const card = "mt-3 overflow-hidden rounded-xl border bg-card";
 
@@ -71,19 +72,28 @@ export function Strategy({
   );
 }
 
-/** Keep the last answers in place during a write and the following read, including a stale tab's refresh. */
-const shown = operation({
-  label: "accounts.strategy.shown",
-  run: (_, { input }: { input: StrategyBook | null }) => input,
+const answers = data<StrategyBook | null | undefined>({
+  label: "accounts.strategy.answers",
+  initial: undefined,
+});
+
+/** The row and Read again share one answer. A lost read clears it and a late read cannot bring it back. */
+export const readStrategy = operation({
+  label: "accounts.strategy.read",
+  depends: { read: bridge.api["strategy.read"], shown: answers.controller, turns: readTurns },
+  run: async ({ read, shown, turns }, { input }: { input: { opening?: boolean } }) => {
+    const turn = turns.start("strategy");
+    if (input.opening) shown.set(undefined);
+    const next = await read.run({ input: {} }).catch(() => null);
+    if (turn.newest()) shown.set(next);
+    turn.end();
+  },
 });
 
 export function TokenStrategy() {
-  const shownBook = useRun(shown);
-  const read = useRun(bridge.api["strategy.read"], {
-    onSuccess: (answer) => shownBook.run({ input: answer }),
-  });
+  const book = useData(answers);
+  const read = useRun(readStrategy);
   const save = useRun(bridge.api["strategy.set"], { onSettled: () => read.run({ input: {} }) });
-  const book = shownBook.data;
   const choose = (key: StrategyChange["key"], value: string) =>
     save.run({ input: { key, value, was: book?.current[key] ?? null } });
   const busy = () => save.isPending || read.isPending || read.isError;
@@ -99,7 +109,7 @@ export function TokenStrategy() {
       <div
         className="min-h-14"
         ref={(node) => {
-          if (node && read.isIdle) read.run({ input: {} });
+          if (node && read.isIdle) read.run({ input: { opening: true } });
         }}
       >
         {book ? (
@@ -112,7 +122,9 @@ export function TokenStrategy() {
           />
         ) : null}
         {read.isError || book === null ? (
-          <p role="alert">Couldn’t read what happens when tokens run out.</p>
+          <p role="alert" className="px-4 py-2 text-sm">
+            Couldn’t read what happens when tokens run out. Try Read again.
+          </p>
         ) : null}
         {error ? (
           <p role="alert" className="px-4 py-2 text-sm text-destructive">

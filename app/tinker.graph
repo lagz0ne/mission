@@ -214,7 +214,7 @@ accounts.rolling.next exits{value} faults{} reads{} writes{} calls{} uses{} need
 accounts.rolling.sheet exits{closed,open} faults{} reads{} writes{accounts.rolling.open.set} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 accounts.rolling.use exits{refused,saved} faults{} reads{} writes{} calls{accounts.rolling.next,engines.defaults.known,engines.defaults.save} uses{} needs{await} tables{} tree{fn(engines.defaults.known if accounts.rolling.next engines.defaults.save ?:) && ?:} own{6} depth{3} reach{6} weight{39}
 accounts.rows exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? fn(.find(&&) ?: ?:) fn(?:(??(??)) fn(?:) .sort) fn(??) fn(||) .map(.filter(&&) ?? ?? .filter .map(||))} own{13} depth{3} reach{0} weight{13}
-accounts.strategy.shown exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+accounts.strategy.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{accounts.strategy.answers.set} calls{paseo.bridge.api/strategy.read} uses{accounts.read.turns} needs{await,given,state} tables{} tree{if paseo.bridge.api/strategy.read .catch if} own{2} depth{1} reach{1} weight{2}
 accounts.toggle exits{value} faults{} reads{} writes{} calls{accounts.inventory,accounts.migrate} uses{paseo.server.link} needs{await,given} tables{} tree{if &&(accounts.migrate) if fn(if .some if .every(.some(&&))) fn(accounts.inventory || if if accounts.inventory .some(&&) if if ?:)} own{20} depth{5} reach{13} weight{188}
 accounts.token.back exits{value} faults{} reads{} writes{} calls{accounts.add.config,paseo.accounts.book.print,paseo.accounts.book.secret} uses{} needs{await} tables{} tree{accounts.add.config if paseo.accounts.book.secret ?? if paseo.accounts.book.print if ?:} own{4} depth{2} reach{4} weight{17}
 accounts.token.env exits{failed,ready,refused} faults{} reads{} writes{} calls{accounts.add.config,paseo.accounts.book.print,paseo.accounts.book.secret} uses{} needs{await} tables{} tree{accounts.add.config if ?? paseo.accounts.book.secret ?? ||(??) if paseo.accounts.book.print} own{3} depth{2} reach{4} weight{16}
@@ -1124,7 +1124,7 @@ view src/paseo/accounts-tab.tsx#PlaceRow reads{accounts.place.open.get} runs{acc
 view src/paseo/accounts-tab.tsx#PlaceSheet reads{accounts.place.open.get} runs{accounts.place.menu}
 view src/paseo/accounts-tab.tsx#PlaceSignIn reads{paseo.profiles.get} runs{}
 view src/paseo/accounts-tab.tsx#ProbeButton reads{} runs{accounts.probe.tab}
-view src/paseo/accounts-tab.tsx#ReadAgain reads{} runs{engines.defaults.read,harness.rows.read,paseo.profiles.load}
+view src/paseo/accounts-tab.tsx#ReadAgain reads{} runs{accounts.strategy.read,engines.defaults.read,harness.rows.read,paseo.profiles.load}
 view src/paseo/accounts-tab.tsx#Reset reads{?} runs{}
 view src/paseo/accounts-tab.tsx#RollingLine reads{engines.defaults.get,paseo.profiles.get} runs{accounts.rolling.sheet}
 view src/paseo/accounts-tab.tsx#RollingSheet reads{accounts.rolling.open.get} runs{accounts.rolling.sheet}
@@ -1265,7 +1265,7 @@ view src/paseo/one-live.tsx#MissionRows reads{board.missions.of,paseo.live.farDo
 view src/paseo/one-live.tsx#Model reads{paseo.chat.models.get} runs{}
 view src/paseo/one-live.tsx#OneLive reads{accounts.github.get,accounts.overview.get} runs{}
 view src/paseo/one-live.tsx#Projects reads{?,board.missions.where,board.projects.get,paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{}
-view src/paseo/one-live.tsx#ReadAgain reads{accounts.overview.reads.get} runs{accounts.github.read,accounts.logins.read,board.projects.read}
+view src/paseo/one-live.tsx#ReadAgain reads{accounts.overview.reads.get} runs{accounts.github.read,accounts.logins.read,accounts.strategy.read,board.projects.read}
 view src/paseo/one-live.tsx#RowDialogs reads{accounts.retire.draft.get} runs{accounts.logins.read}
 view src/paseo/one-more.tsx#Harnesses reads{harness.rows.get} runs{}
 view src/paseo/one-more.tsx#NewLeads reads{engines.defaults.get,paseo.profiles.get} runs{accounts.rolling.sheet}
@@ -1282,7 +1282,7 @@ view src/paseo/one-read.tsx#MenuWait reads{accounts.logins.get,accounts.logins.w
 view src/paseo/one-read.tsx#ReadAccounts reads{accounts.github.get} runs{}
 view src/paseo/one-read.tsx#Reading reads{?} runs{}
 view src/paseo/one-read.tsx#RoomLine reads{?} runs{}
-view src/paseo/one-strategy.tsx#TokenStrategy reads{} runs{accounts.strategy.shown,paseo.bridge.api/strategy.read,paseo.bridge.api/strategy.set}
+view src/paseo/one-strategy.tsx#TokenStrategy reads{accounts.strategy.answers.get} runs{accounts.strategy.read,paseo.bridge.api/strategy.set}
 view src/paseo/outgoing.tsx#Mend reads{paseo.chat.drafts.get,paseo.chat.files.where,paseo.chat.pictures.get} runs{paseo.chat.editBack,paseo.chat.sendAgain,paseo.chat.takeBack}
 view src/paseo/outgoing.tsx#Mine reads{paseo.chat.outbox.of} runs{}
 view src/paseo/outgoing.tsx#OutgoingRow reads{paseo.chat.files.where} runs{}
@@ -1518,4 +1518,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{314} lines{78663}
+outside tests files{314} lines{78685}

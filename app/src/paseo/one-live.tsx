@@ -34,7 +34,7 @@ import { hostRead, leadOf } from "./lead-of";
 import { accountRows, Reading, ReadAccounts } from "./one-read";
 import { Row, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
-import { TokenStrategy } from "./one-strategy";
+import { readStrategy, TokenStrategy } from "./one-strategy";
 import { readProfiles } from "./profiles";
 import { models } from "./tune";
 import { Updates } from "./updates-sheet";
@@ -185,10 +185,12 @@ const action =
 
 /** Reads the accounts and the projects again; it turns for as long as a server has not answered. */
 function ReadAgain() {
-  const busy = useData(overviewReads);
+  const strategy = useRun(readStrategy);
+  const busy = useData(overviewReads) || strategy.isPending;
   const logins = useRun(readLogins);
   const github = useRun(readGithub);
   const projects = useRun(readProjects);
+
   return (
     <button
       type="button"
@@ -199,6 +201,7 @@ function ReadAgain() {
         logins.run({ input: { overview: true } });
         github.run({ input: { fresh: true } });
         projects.run({ input: {} });
+        strategy.run({ input: {} });
       }}
     >
       <RotateCw aria-hidden="true" className={"size-5 sm:size-4 " + (busy ? "animate-spin" : "")} />

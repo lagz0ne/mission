@@ -138,6 +138,26 @@ test("Accounts shows defaults, keeps unknown answers, and changes only a support
     await radio("Finish this turn, then move").click();
     await expect.poll(() => element.textContent).toContain("changed");
     await expect.element(radio("Finish this turn, then move")).toBeChecked();
+
+    // A successful write with a lost follow-up must leave no old choice on screen.
+    strategyNow.failRead = true;
+    await radio("Stop and move at once").click();
+    await expect
+      .poll(() => element.textContent)
+      .toContain("Couldn’t read what happens when tokens run out");
+    expect(strategyNow.current.running).toBe("interrupt");
+    expect(summary()).toBeNull();
+
+    const again = page.getByRole("button", { name: "Read again" });
+    strategyNow.failRead = false;
+    await again.click();
+    await expect.poll(title).toContain("move at once");
+    expect(element.textContent).not.toContain("Couldn’t read what happens when tokens run out");
+
+    // A second tab has since changed the choice.
+    strategyNow.current.running = "after-turn";
+    await again.click();
+    await expect.poll(title).toContain("finish this turn");
   } finally {
     await close();
     routeTree.update({ component: frame });

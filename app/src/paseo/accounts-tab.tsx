@@ -43,7 +43,7 @@ import { harnessRows, readHarnesses } from "./harness";
 import { natures } from "./harnesses";
 import { OldLogin } from "./old-login";
 import { accountRows } from "./one-read";
-import { TokenStrategy } from "./one-strategy";
+import { readStrategy, TokenStrategy } from "./one-strategy";
 import { GuidedLogin } from "./pairing";
 import { profileList, readProfiles } from "./profiles";
 import { FarToken, SignIn, TokenFields } from "./sign-in";
@@ -159,12 +159,13 @@ function AccountsRead() {
 
 /** Reads the logins, the profiles, the defaults and the harnesses again. */
 function ReadAgain() {
+  const strategy = useRun(readStrategy);
   const profiles = useRun(readProfiles);
   const engines = useRun(readEngines);
   const harnesses = useRun(readHarnesses);
 
   // a profile read reads the logins too: one read of them per refresh
-  const busy = profiles.status === "pending";
+  const busy = profiles.status === "pending" || strategy.isPending;
   return (
     <Button
       size="icon-compact"
@@ -175,6 +176,7 @@ function ReadAgain() {
         profiles.run({ input: {} });
         engines.run({ input: {} });
         harnesses.run({ input: {} });
+        strategy.run({ input: {} });
       }}
     >
       {busy ? <Spinner role="presentation" aria-hidden="true" /> : <RotateCw />}

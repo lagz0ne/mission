@@ -212,7 +212,11 @@ const handedTerm = operation({
   },
 });
 
-export const strategyNow: { current: StrategyBook["current"]; changes: StrategyChange[] } = {
+export const strategyNow: {
+  failRead?: boolean;
+  current: StrategyBook["current"];
+  changes: StrategyChange[];
+} = {
   current: {},
   changes: [],
 };
@@ -220,14 +224,17 @@ export const strategyNow: { current: StrategyBook["current"]; changes: StrategyC
 const strategySaid = operation({
   label: "test.strategy.read",
   input: paseoApi["strategy.read"].input,
-  run: (): StrategyBook => ({
-    current: { ...strategyNow.current },
-    offered: {
-      fallback: ["configured", "same-family-first", "same-family-only"],
-      running: ["after-turn", "interrupt"],
-      recover: ["stay"],
-    },
-  }),
+  run: (): StrategyBook => {
+    if (strategyNow.failRead) throw Error("read lost");
+    return {
+      current: { ...strategyNow.current },
+      offered: {
+        fallback: ["configured", "same-family-first", "same-family-only"],
+        running: ["after-turn", "interrupt"],
+        recover: ["stay"],
+      },
+    };
+  },
 });
 
 const strategyWrote = operation({
