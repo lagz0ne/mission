@@ -135,6 +135,10 @@ function machine(root: string, name: string) {
 async function world() {
   const root = mkdtempSync(tmpdir() + "/github-acts-");
   const [loft, studio] = [machine(root, "loft"), machine(root, "studio")];
+  // The home check asks a login shell for gh. Keep its PATH inside the fake home even on
+  // machines where the system profile would replace PATH and find an installed gh.
+  const shell = loft.home + "/login-shell";
+  writeFileSync(shell, '#!/bin/sh\nexec /bin/sh -c "$2"\n', { mode: 0o755 });
   const state = {
     /** the servers linked: "srv" is Studio, "srv-2" a second Paseo there, "beside" one on this machine */
     linked: ["srv"],
@@ -242,7 +246,14 @@ async function world() {
       exits({ file: process.env.TINKER_EXITS }),
       paseoServer({
         url: "ws://test/ws",
-        env: { HOME: loft.home, APP_STATE_DIR: root, MISSION_CONFIG: root + "/config.json" },
+        env: {
+          HOME: loft.home,
+          SHELL: shell,
+          PATH: loft.home + "/bin",
+          GH_CONFIG_DIR: loft.home + "/.config/gh",
+          APP_STATE_DIR: root,
+          MISSION_CONFIG: root + "/config.json",
+        },
       }),
       missionPage({
         env: { HOME: loft.home, MISSION_CONFIG: root + "/config.json" },
@@ -317,8 +328,8 @@ async function world() {
 
 type World = Awaited<ReturnType<typeof world>>;
 
-const started = (said: { kind: string; id?: string }) => {
-  expect(said.kind).toBe("started");
+const started = (said: { kind: string; id?: string; why?: string }) => {
+  expect(said.kind, said.why).toBe("started");
   return said.id ?? "";
 };
 
@@ -480,7 +491,9 @@ test("remove: the human's pick takes over first; where Git pushes as another log
   const w = await world();
   w.loft.logins("ann", "bob", "cat");
   w.studio.logins("dan", "ann");
-  await w.look();
+  const cat = (await w.look()).find((row) => row.name === "@cat");
+  expect(cat?.places).toMatchObject([{ server: "", works: true }]);
+  expect(w.loft.asked()).toContain("auth token --hostname github.com --user cat");
 
   const id = started(await w.remove("ann", { server: "", next: "cat" }, { server: "srv" }));
   expect(ended(await w.follow(id))).toEqual(["Loft | done | cat", "Studio | done | dan"]);
