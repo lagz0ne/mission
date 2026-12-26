@@ -286,6 +286,15 @@ word on 12-21 (docs/research/mediator-2/prompt-next.md), got one sentence for it
 short one. test/golden-new/short-road.json holds the short form of each road that the bash CLI's cases print, made by
 `scripts/golden-record-short.ts`.
 
+## Paseo's builder is asked before a plugin goes out (12-25 and 12-26)
+
+A plugin that does not build is left out by the daemon, which runs on with no Mission in it (12-25: 2380 tests were green on one).
+- `scripts/linked-host.sh` asks the builder of the host's own server, at look and right after an install put a new server. It gets 120 s.
+  One that stands still is said in its own words, as that says nothing of the plugin. An install that stops there leaves the new server's folder.
+- `test/client-imports.test.ts` reads our own files for what Paseo refuses, and asks its builder where that package is on this machine.
+  `MISSION_TEST_NEED_PASEO=1` makes a missing builder red, not a skip: for a build that goes to a host. Nothing sets it by itself.
+- Not seen: a plugin that builds and then fails when it starts; what a package of others takes, when the builder is not there.
+
 ## A slow link is not a host that is down (12-25, leg host-open; not installed)
 
 A command opens a link to each host it reads, 8 seconds at most, and one that took longer hid that host from every command for a minute.
