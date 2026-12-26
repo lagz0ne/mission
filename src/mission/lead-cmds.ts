@@ -25,6 +25,7 @@ import { ackOnly, mailBlock, mailOf, type Note, SEND_MAX } from "./mail.ts";
 import { type RuleMission, rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { pageText } from "./doer-cap.ts";
+import { idleSays, leadOnHost } from "./move-check.ts";
 import { canHost, placeHost, TAKES_SYSTEM } from "./place.ts";
 import { doersToRetire } from "./pair.ts";
 import { gate, whoCalls } from "./who.ts";
@@ -869,13 +870,6 @@ const lastLine = operation({
   label: "migrate.lastLine",
   run: (_d, { input }: Operation.Ctx<string>): string => input.trim().split("\n").pop() || "no output",
 });
-/** Why a lead on its host is not idle ("" when it is): null, its host does not answer; undefined, it does not list it. */
-const idleSays = operation({
-  label: "migrate.idleSays",
-  run: (_d, { input: x }: Operation.Ctx<PortAgent | null | undefined>): string =>
-    x === null ? "its host does not answer" : x === undefined ? "its host does not list it" : x.status === "running" || x.busy ? "it is in a turn: let it end the turn, then migrate again"
-      : x.status !== "idle" ? `its status is ${x.status}: migrate when it is idle` : "",
-});
 
 /** an MCP server entry with a secret in it (a header, an env word, a URL query): a schedule copy leaves it out */
 const MCP_SECRET = /bearer|authorization|api[-_]?key|x-[a-z-]*token|[_-]token|token=|secret/i;
@@ -892,7 +886,7 @@ const MCP_SECRET = /bearer|authorization|api[-_]?key|x-[a-z-]*token|[_-]token|to
  *  migrate <project/slug> --finish: step 4 again, when the command could not wait for that turn. */
 export const cmdMigrate = operation({
   label: "cmd.migrate",
-  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, farTree, hostNote, lfile, append, actor, lastLine, idleSays },
+  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, farTree, hostNote, lfile, append, actor, lastLine, idleSays, leadOnHost },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     const m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, rest = a.slice(1), h = d.host.get(), c = d.cfg;
     // the human's word, as retire (src/mission/who.ts NEED)
@@ -910,10 +904,8 @@ export const cmdMigrate = operation({
     const P = await d.paseo.get().open();
     // the lead on its host: null when the host does not answer; undefined when it answers and does not list the lead
     const agentOn = async (far: FarLeadInfo): Promise<PortAgent | null | undefined> => {
-      const T = await P.host?.(far.serverId).catch(() => null);
-      if (!T) return null;
-      const all = await T.agents("all").catch(() => null);
-      return all === null ? null : all.find((x) => x.id === far.agentId);
+      const found = await d.leadOnHost.run({ input: { port: P, far } });
+      return found && found.agent;
     };
     // the new lead's first turn has ended: idle, and changed after its prompt came (a turn only queued has not). ok: no
     // error. keep: a bad turn that is not a reason to move back (a usage limit, or a turn after its first prompt: the
