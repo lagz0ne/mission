@@ -16,6 +16,7 @@ import { loadConfig } from "../../server/core/config.ts";
 import { audit } from "../../server/core/doctor.ts";
 import { tryFlock } from "../../server/core/lock.ts";
 import type { PaseoPort } from "../../server/core/port.ts";
+import { hostPort } from "../../server/daemon-port.ts";
 import { disk } from "../../server/disk.ts";
 import { hostLeads, hostMembers, type HostTerm, type LinkWords, type TermOpen } from "../../server/host-start.ts";
 import { leadStateFile } from "../../server/lead-mcp.ts";
@@ -33,7 +34,7 @@ const NOW = Date.parse("2026-12-15T10:00:00Z"), KEY = "gamma/far";
 
 /** what a test turns: B's link that does not open, B's reads of its agents that fail (all, or the first bAgentsOnce), the home's schedules that fail, a
  *  run on B that waits (atRun: it got there), and the next read of B's agents that waits (called when it gets there) */
-interface Knobs { bDown: boolean; bAgentsFail: boolean; bAgentsOnce: number; plansFail: boolean; hold: Promise<void> | null; atRun: () => void; atRead: (() => Promise<void>) | null;
+interface Knobs { tries: number; enabled: boolean; bDown: boolean; bAgentsFail: boolean; bAgentsOnce: number; plansFail: boolean; hold: Promise<void> | null; atRun: () => void; atRead: (() => Promise<void>) | null;
   /** a run on B whose answer is lost, and made nothing yet; ms since NOW */
   runLost: boolean; later: number;
   /** which reads of B's agents fail (the first is 1), and an archive on B that fails for a doer or a reviewer alone */
@@ -56,7 +57,7 @@ async function world(worktrees = false) {
   writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
   const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
   for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
-  const k: Knobs = { bDown: false, bAgentsFail: false, bAgentsOnce: 0, plansFail: false, hold: null, atRun: () => {}, atRead: null, runLost: false, later: 0, readFails: () => false, reads: 0, crewStays: false, cwd: "" };
+  const k: Knobs = { tries: 0, enabled: true, bDown: false, bAgentsFail: false, bAgentsOnce: 0, plansFail: false, hold: null, atRun: () => {}, atRead: null, runLost: false, later: 0, readFails: () => false, reads: 0, crewStays: false, cwd: "" };
   const bPort = (): PaseoPort => {
     const p = fakePort(bState, NOW);
     return { ...p,
@@ -66,7 +67,13 @@ async function world(worktrees = false) {
       agents: async (v) => { const n = ++k.reads; if (k.readFails(n)) throw new Error("route closed"); const wait = k.atRead; k.atRead = null; await wait?.(); if (k.bAgentsFail || k.bAgentsOnce-- > 0) throw new Error("route closed"); return p.agents(v); } };
   };
   const homePort = (): PaseoPort => { const p = fakePort(homeState, NOW); return { ...p, schedules: async () => { if (k.plansFail) throw new Error("Request timed out: schedule.list"); return p.schedules(); } }; };
-  const open = (async () => { if (k.bDown) throw new Error("no route"); return { port: bPort(), close: async () => {} }; }) as unknown as NonNullable<LinkWords["open"]>;
+  const open = (async (_cfg: unknown, serverId: string, _env: unknown, confirm: boolean) => {
+    k.tries++;
+    if (k.bDown) return hostPort({
+      openHostRoute: async () => { throw new Error("no route"); },
+      listHosts: async () => ({ hosts: [{ serverId, enabled: k.enabled, status: "offline" }] }),
+    }, serverId, confirm);
+    return { port: bPort(), close: async () => {} }; }) as unknown as NonNullable<LinkWords["open"]>;
   // a terminal on B: the mission command and the token go there at start (made up), the git of its worktrees is real
   const term: TermOpen = async () => ({ run: async (script, args) => {
     if (!/\bgit\b/.test(script) || script.includes("mission-shim-ok")) return { code: 0, out: "mission-shim-ok" };
@@ -77,13 +84,13 @@ async function world(worktrees = false) {
   /** one command in a scope of its own, as the command line has. lead: from the lead on B; chat: from a chat here */
   const command = async (argv: string[], lead = "", chat = ""): Promise<{ code: number; out: string }> => {
     let out = "";
-    const missed = new Set<string>();
+    const missed = new Set<string>(), unanswered = new Set<string>();
     const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host =>
-      hostLeads({ ...disk, out: (x) => { out += x; }, say: (l) => { out += l + "\n"; }, err: (x) => { out += x; } }, led, cfgFile, term, hostTerm, undefined, missed) });
+      hostLeads({ ...disk, out: (x) => { out += x; }, say: (l) => { out += l + "\n"; }, err: (x) => { out += x; } }, led, cfgFile, term, hostTerm, undefined, missed, unanswered) });
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => {
-      const hm = await hostMembers(cfg, {}, { ledgerDir: led, configFile: cfgFile, argv, open });
+      const hm = await hostMembers(cfg, {}, { ledgerDir: led, configFile: cfgFile, argv, open, unanswered });
       for (const x of hm.missed) missed.add(x);
-      return { port: manyPort(homePort(), hm.members).port, close: hm.close };
+      return { port: manyPort(hm.active(homePort()), hm.members).port, close: hm.close };
     } }) });
     const app = mission({ cfg, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
     const live = await createScope({ clock: makeTestClock({ now: NOW + k.later }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
@@ -209,6 +216,81 @@ test("retire: the link of B does not open: the lead is kept, as before", inWorld
   expect(w.tokens().parked).toEqual([id]);
   expect((await w.run(...HERE)).code).toBe(1);
   expect(w.leads()).toEqual({ home: 0, b: 1 });
+}));
+
+const risk = "--accept-late-risk";
+test("late risk: a failed route frees only on a fresh try, and the lead that comes back stays retired", inWorld(async (w) => {
+  const id = await w.startB();
+  expect(await w.command(["doer", "start", KEY, "build it"], id)).toMatchObject({ code: 0 });
+  w.idle();
+  const doer = loadState(w.bState).agents.find((a) => a.labels.role === "doer")?.id;
+  w.k.bDown = true;
+  const refused = await w.run("retire", KEY);
+  expect(refused.code).toBe(1);
+  expect(refused.out).toContain(`mission retire ${KEY} ${risk}`);
+  expect(refused.out).toContain("may still work there");
+  const tries = w.k.tries;
+  const r = await w.run("retire", KEY, risk);
+  expect(r.code).toBe(0);
+  expect(w.k.tries).toBeGreaterThan(tries);
+  expect(r.out.indexOf("may still work there")).toBeGreaterThanOrEqual(0);
+  expect(r.out.indexOf("may still work there")).toBeLessThan(r.out.indexOf("retired " + KEY));
+  expect(w.tokens()).toEqual({ leads: "", held: [], parked: [] });
+  expect(w.calls(w.bState, "archive")).toEqual([]);
+  const notes = readFileSync(join(w.led, "gamma/far.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const note = notes.find((one) => one.text?.includes(risk));
+  expect(note).toMatchObject({ by: "human", t: "2026-12-15T10:00:00Z", host: "srv-b", lead: id, crew: [doer] });
+
+  expect((await w.run(...HERE)).code).toBe(0);
+  // Another mission opens B, so its old lead is in the joined roster again.
+  writeFileSync(join(w.led, ".hosts-offline.json"), "{}");
+  w.k.bDown = false;
+  w.store.park({ mission: "gamma/other", agentId: "other", serverId: "srv-b" });
+  const reads = w.k.reads;
+  expect((await w.run("send", KEY, "still here")).code).toBe(0);
+  expect(w.k.reads).toBeGreaterThan(reads);
+  expect(w.calls(w.bState, "send")).toEqual([]);
+  expect(w.calls(w.homeState, "send")).toHaveLength(1);
+  expect((await w.run(...HERE)).code).toBe(1);
+  expect(w.leads()).toEqual({ home: 1, b: 1 });
+  // The home daemon can also mirror the old lead to the server core.
+  w.edit(w.homeState, (st) => { st.agents.push(...loadState(w.bState).agents); });
+  expect((await w.old("send", KEY, "only the new lead")).code).toBe(0);
+  expect(w.calls(w.homeState, "send").at(-1)?.to).not.toBe(id);
+}));
+
+test("late risk: a home mirror cannot archive the missing machine's lead or crew", inWorld(async (w) => {
+  const id = await w.startB();
+  expect((await w.command(["doer", "start", KEY, "build it"], id)).code).toBe(0);
+  w.idle();
+  w.edit(w.homeState, (st) => { st.agents.push(...loadState(w.bState).agents); });
+  w.k.bDown = true;
+  expect((await w.run("retire", KEY, risk)).code).toBe(0);
+  expect(w.calls(w.homeState, "archive")).toEqual([]);
+  expect(w.calls(w.bState, "archive")).toEqual([]);
+}));
+
+test("late risk: B opens but does not list, so retire refuses; once B lists, the flag archives normally", inWorld(async (w) => {
+  const id = await w.startB();
+  w.k.bAgentsFail = true;
+  const r = await w.run("retire", KEY, risk);
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("answered but did not list its agents");
+  expect(w.tokens().parked).toEqual([id]);
+  w.k.bAgentsFail = false;
+  expect((await w.run("retire", KEY, risk)).code).toBe(0);
+  expect(w.leads().b).toBe(0);
+}));
+
+test("late risk: a disabled link or a missing config entry proves nothing", inWorld(async (w) => {
+  const id = await w.startB();
+  w.k.bDown = true;
+  w.k.enabled = false;
+  expect((await w.run("retire", KEY, risk)).code).toBe(1);
+  w.k.enabled = true;
+  writeFileSync(join(w.dir, "config.json"), "{}");
+  expect((await w.run("retire", KEY, risk)).code).toBe(1);
+  expect(w.tokens().parked).toEqual([id]);
 }));
 
 test("retire: the archive on B fails: the lead is kept", inWorld(async (w) => {
