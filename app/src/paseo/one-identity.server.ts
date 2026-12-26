@@ -67,6 +67,16 @@ export const displayIdentity = operation({
   },
 });
 
+/** Where gh keeps its logins on this machine, for this user; "" with no home. */
+export const githubFolder = operation({
+  label: "accounts.identity.github.folder",
+  depends: { env: daemonEnv },
+  run: ({ env }) => {
+    const config = env.XDG_CONFIG_HOME || (env.HOME && env.HOME + "/.config");
+    return env.GH_CONFIG_DIR || (config ? config + "/gh" : "");
+  },
+});
+
 // gh may keep several users with their credentials in the system keyring. A name proves
 // only that the login is configured here; github.server.ts asks whether it works.
 const hosts = z.object({
@@ -78,13 +88,9 @@ const hosts = z.object({
 
 export const githubLogins = operation({
   label: "accounts.identity.github",
-  depends: { env: daemonEnv, fs: fsModule },
-  run: async ({ env, fs }): Promise<string[]> => {
-    const directory = () => {
-      const config = env.XDG_CONFIG_HOME || (env.HOME && env.HOME + "/.config");
-      return env.GH_CONFIG_DIR || (config && config + "/gh");
-    };
-    const dir = directory();
+  depends: { githubFolder, fs: fsModule },
+  run: async ({ githubFolder, fs }): Promise<string[]> => {
+    const dir = githubFolder.run();
     if (!dir) return [];
     try {
       const text = await fs.readFile(dir + "/hosts.yml", "utf8");

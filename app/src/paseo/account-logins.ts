@@ -60,7 +60,7 @@ const signedOutFix = operation({
     const [place] = out;
     if (!place) return null;
 
-    const why = "Signed out on " + out.map((one) => one.serverName).join(", ");
+    const why = "Signed out on " + [...new Set(out.map((one) => one.serverName))].join(", ");
     switch (login.kind) {
       case "token":
         return { kind: "token", place, label: "Paste a new token", why } as const;

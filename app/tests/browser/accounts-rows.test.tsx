@@ -32,15 +32,15 @@ function checkHeights(one: Accounts, width: number) {
   expect(ends.size).toBe(1);
 }
 
-/** an account row is a link to its page; GitHub has no page; a mission row names its lead's service */
+/** an account row is a link to its page, a GitHub login's too; a mission row names its lead's service */
 function checkTargets(one: Accounts) {
   expect(one.rowOf("ann@example.com").tagName).toBe("A");
   expect(one.rowOf("40% left").getAttribute("href")).toBe("/accounts/codex-ann");
   expect(one.rowOf("Sign in again").getAttribute("href")).toBe("/accounts/claude-old");
 
   const github = one.rowOf("@orchard");
-  expect(github.tagName).toBe("DIV");
-  expect(github.querySelector(".lucide-chevron-right")).toBeNull();
+  expect(github.getAttribute("href")).toBe("/accounts/%40orchard");
+  expect(github.querySelector(".lucide-chevron-right")).not.toBeNull();
 
   // words at the right ("Sign in again") stay on one line at 14 px, at the same right edge
   const words = one
@@ -350,10 +350,12 @@ test("one account's page is the list's card and row, at 390 and 1400", async () 
   }
 });
 
-/** a tap on GitHub goes nowhere; Enter on a row opens it */
+/** a tap on a GitHub login opens its page; Enter on a row opens it */
 async function checkKeys(one: Accounts) {
   await one.tap(one.rowOf("@orchard"), "left");
-  expect(one.at()).toBe("/accounts");
+  await expect.poll(one.at).toBe("/accounts/%40orchard");
+  one.router.history.back();
+  await one.atList();
 
   one.rowOf("Stock").focus();
   await userEvent.keyboard("{Enter}");
@@ -484,7 +486,7 @@ test("each service one can add to ends in Add an account, which opens the add fo
       expect(last.slice(0, 3)).toEqual([
         "Add an account for Claude",
         "Add an account for Codex",
-        "@orchard4 min agoWorks",
+        "Add an account for GitHub",
       ]);
       if (import.meta.env.VITE_SHOT) {
         await page.screenshot({ path: `../../.shots/add-row-${width}.png` });
@@ -503,6 +505,13 @@ test("each service one can add to ends in Add an account, which opens the add fo
         expect(picked()).toBe(harness);
         await one.shut();
       }
+
+      // GitHub's opens its own sign-in, not the steps of an AI account
+      const github = one.rowOf("Add an account for GitHub");
+      expect(github.getBoundingClientRect().height).toBeGreaterThanOrEqual(56);
+      await one.tap(github, "left");
+      await expect.poll(() => one.dialog()?.textContent).toContain("Add a GitHub account");
+      await one.shut();
 
       // the "+" stays: it asks for the service first
       await page.elementLocator(one.main().querySelector("[data-add-account]")!).click();

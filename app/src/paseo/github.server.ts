@@ -6,8 +6,8 @@ import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import type { GithubLogin, GithubPlace } from "./github-contract";
 import { loginTerminal } from "./login-terminal.server";
-import { githubLogins } from "./one-identity.server";
-import { daemonEnv, jsonOf, stateFile, stateWrite, textOf } from "./own.server";
+import { githubFolder, githubLogins } from "./one-identity.server";
+import { daemonEnv, fsModule, jsonOf, stateFile, stateWrite, textOf } from "./own.server";
 import { cli } from "./profile-cli.server";
 
 // Does each GitHub login still work? The token of exactly that login asks GitHub who it is. Never "gh auth status", and
@@ -23,7 +23,13 @@ const FAR_MS = 20_000;
 /** How long the last word of a machine that does not answer shows, as an account's does. */
 const KEPT_MS = 7 * 24 * 60 * 60_000;
 
-const loginKept = z.object({ name: z.string(), works: z.nullable(z.boolean()), at: z.string() });
+const loginKept = z.object({
+  name: z.string(),
+  works: z.nullable(z.boolean()),
+  at: z.string(),
+  /** the rights GitHub said it has, when it worked: a new sign-in asks for the same (github-acts.server.ts) */
+  rights: z.optional(z.array(z.string())),
+});
 
 const machineKept = z.object({
   server: z.string(),
@@ -31,6 +37,8 @@ const machineKept = z.object({
   /** when it was last asked, answered or not; "": it is asked at the next look */
   tried: z.string(),
   logins: z.array(loginKept),
+  /** its gh folder's mark (ownMark): two servers with one mark are one machine */
+  mark: z.optional(z.string()),
 });
 
 const githubFile = z.object({ machines: z.array(machineKept) });
@@ -38,17 +46,20 @@ const githubFile = z.object({ machines: z.array(machineKept) });
 type Machine = z.infer<typeof machineKept> & { silent: boolean };
 
 /** What a machine says of one login; null: not known (GitHub out of reach, no gh, no token to ask with). */
-type Said = { name: string; works: boolean | null };
+type Said = { name: string; works: boolean | null; rights?: string[] };
 
 /** What each machine said last, for all who look. This server is "", and comes first. */
 export const githubLive = resource({
   label: "paseo.github.live",
   factory: () => {
     const machines = new Map<string, Machine>();
+    // how often a login came or went on a machine: a check that began before that says nothing of now
+    const turns = new Map<string, number>();
+
     const heard = new Set<() => void>();
     const loading: { now?: Promise<void> } = {};
     const check: { now?: { fresh: boolean; over: Promise<void> } } = {};
-    return { machines, heard, loading, check };
+    return { machines, turns, heard, loading, check };
   },
 });
 
@@ -82,15 +93,35 @@ const keptWrite = operation({
   },
 });
 
-/** What gh's answer to "who am I" says of the login asked for. */
+/** A right's name as GitHub writes it ("read:org"); nothing else is kept or asked for. */
+export const RIGHT = /^[a-z][a-z_:]{0,40}$/;
+
+/** The rights GitHub's answer says the token has; none when it does not say. */
+const rightsIn = operation({
+  label: "paseo.github.rights.in",
+  run: (_, { input }: { input: string }) =>
+    (/^x-oauth-scopes:(.*)$/im.exec(input)?.[1] ?? "")
+      .split(",")
+      .map((one) => one.trim())
+      .filter((one) => RIGHT.test(one)),
+});
+
+/** What gh's answer to "who am I" says of the login asked for: headers, an empty line, its name. */
 const wordOf = operation({
   label: "paseo.github.word",
-  run: (_, { input }: { input: { name: string; code: number; out: string } }) => {
-    if (/\bHTTP 401\b/.test(input.out)) return false;
+  depends: { rightsIn },
+  run: ({ rightsIn }, { input }: { input: { name: string; code: number; out: string } }): Said => {
+    const { name, code, out } = input;
+    if (/\bHTTP 401\b/.test(out)) return { name, works: false };
 
-    const said = input.out.trim().toLowerCase();
+    const said = (out.trim().split("\n").at(-1) ?? "").toLowerCase();
+    if (code !== 0 || !/^[a-z\d-]+$/.test(said)) return { name, works: null };
+
     // the token of another login: this one is not signed in here
-    return input.code === 0 && /^[a-z\d-]+$/.test(said) ? said === input.name.toLowerCase() : null;
+    if (said !== name.toLowerCase()) return { name, works: false };
+
+    const rights = rightsIn.run({ input: out });
+    return { name, works: true, ...(rights.length ? { rights } : {}) };
   },
 });
 
@@ -121,18 +152,44 @@ const homeCheck = operation({
 
       const said = await cli.exec(
         gh,
-        ["api", "--hostname", "github.com", "user", "--jq", ".login"],
+        ["api", "--include", "--hostname", "github.com", "user", "--jq", ".login"],
         { ...own, GH_TOKEN: token },
       );
-      return { name, works: wordOf.run({ input: { name, ...said } }) };
+      return wordOf.run({ input: { name, ...said } });
     };
     return Promise.all(names.map(ask));
   },
 });
 
+/**
+ * This machine's gh folder, so no other can be taken for it: the machine's id since it started, and the folder's disk
+ * and number on it. "" when it cannot be told.
+ */
+export const ownMark = operation({
+  label: "paseo.github.mark",
+  depends: { fs: fsModule, githubFolder, env: daemonEnv },
+  run: async ({ fs, githubFolder, env }) => {
+    const mark = async (at: string) => {
+      const { dev, ino } = await fs.stat(at, { bigint: true });
+      return `${dev}:${ino}`;
+    };
+    try {
+      const boot = await fs.readFile("/proc/sys/kernel/random/boot_id", "utf8");
+      // with no login yet there is no folder: the home folder tells the machine and its user
+      const at = await mark(githubFolder.run()).catch(
+        async () => "home:" + (await mark(env.HOME ?? "")),
+      );
+      return boot.trim() + " " + at;
+    } catch {
+      return "";
+    }
+  },
+});
+
 // The same on a linked machine, in one short terminal there. It prints one word for each login, never what gh said.
+// A second Paseo on this machine finds this server's own gh folder (ownMark): it has no logins of its own, asks nothing.
 // The names are read as gh writes its hosts.yml: the keys under "users", and the "user" of older ones.
-const names = [
+export const names = [
   '/^[^ #]/ { on = ($1 ~ /^"?github\\.com"?:$/); step = 0; users = 0; next }',
   "!on || !NF { next }",
   '{ match($0, /^ */); deep = RLENGTH; key = $1; sub(/:$/, "", key) }',
@@ -143,36 +200,75 @@ const names = [
   "key ~ /^[A-Za-z0-9][A-Za-z0-9-]*$/ && length(key) < 40 && !seen[tolower(key)]++ { print key }",
 ].join("\n");
 
-const script = [
+/** In a machine's shell: d, gh's folder there; m, that folder's mark, as ownMark writes it. */
+export const GH_PLACE = [
   'd=$GH_CONFIG_DIR; [ -n "$d" ] || { d=$XDG_CONFIG_HOME; [ -n "$d" ] || d=$HOME/.config; d=$d/gh; }',
-  'for n in $(awk "$1" "$d/hosts.yml" 2>/dev/null); do (',
+  'm="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null) $(stat -Lc %d:%i "$d" 2>/dev/null || stat -Lc home:%d:%i "$HOME")"',
+].join("\n");
+
+const script = [
+  GH_PLACE,
+  'echo "GH_AT $m"',
+  '[ -n "$2" ] && [ "$m" = "$2" ] || for n in $(awk "$1" "$d/hosts.yml" 2>/dev/null); do (',
   "  w=UNKNOWN",
   '  t=$(gh auth token --hostname github.com --user "$n" 2>/dev/null)',
   '  if [ -n "$t" ]; then',
-  "    a=$(GH_TOKEN=$t gh api --hostname github.com user --jq .login 2>&1); c=$?",
-  '    a=$(printf %s "$a" | tr A-Z a-z); l=$(printf %s "$n" | tr A-Z a-z)',
+  "    s=$(GH_TOKEN=$t gh api --include --hostname github.com user --jq .login 2>&1); c=$?",
+  '    s=$(printf %s "$s" | tr -d "\\r" | tr A-Z a-z); l=$(printf %s "$n" | tr A-Z a-z)',
+  // its headers come before the name: a refusal is read in all of it, the name in its last line
+  '    case "$s" in *"http 401"*) a="http 401";; *) a=$(printf %s "$s" | tail -n 1);; esac',
   '    case "$c:$a" in "0:$l") w=WORKS;; *"http 401"*) w=REFUSED;; 0:|0:*[!a-z0-9-]*) ;; 0:*) w=REFUSED;; esac',
   "  fi",
+  '  [ "$w" = WORKS ] && for r in $(printf %s "$s" | sed -n "s/^x-oauth-scopes://p" | tr , " "); do echo "GH_R $n $r"; done',
   '  echo "GH $n $w"',
   ") & done; wait; echo GH_END; sleep 15",
 ].join("\n");
 
-const clean =
-  'exec env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 GH_CONFIG_DIR="$GH_CONFIG_DIR" ' +
+/** Runs a script ($1) with the rest as its arguments, and nothing of the daemon's env that is a token. */
+export const clean =
+  'exec env -i HOME="$HOME" PATH="$PATH" SHELL="$SHELL" LANG=C.UTF-8 GH_CONFIG_DIR="$GH_CONFIG_DIR" ' +
   'XDG_CONFIG_HOME="$XDG_CONFIG_HOME" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" ' +
-  'DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" /bin/sh -c "$1" check "$2"';
+  'DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" /bin/sh -c "$@"';
 
 const screenSaid = z.object({ lines: z.array(z.string()) });
+
+/** What a linked machine's terminal said: each login with its rights, and its gh folder's mark. */
+const farSaid = operation({
+  label: "paseo.github.far.said",
+  run: (_, { input: lines }: { input: readonly string[] }) => {
+    const rights = (name: string) =>
+      lines.flatMap((line) => {
+        const [, of, right = ""] = /^GH_R (\S+) (\S+)$/.exec(line) ?? [];
+        return of === name && RIGHT.test(right) ? [right] : [];
+      });
+
+    const said = lines.flatMap((line): Said[] => {
+      const [, name, word] = /^GH ([a-z\d-]+) (WORKS|REFUSED|UNKNOWN)$/i.exec(line) ?? [];
+      if (!name) return [];
+
+      const has = rights(name);
+      return [
+        {
+          name,
+          works: word === "UNKNOWN" ? null : word === "WORKS",
+          ...(has.length ? { rights: has } : {}),
+        },
+      ];
+    });
+    const mark = lines.map((line) => /^GH_AT (.+)$/.exec(line)?.[1] ?? "").find(Boolean) ?? "";
+    return { said, mark };
+  },
+});
 
 /** A linked machine's logins; null when its terminal never came to an end. */
 const farCheck = operation({
   label: "paseo.github.far",
-  depends: { link, loginTerminal },
+  depends: { link, loginTerminal, ownMark, farSaid },
   run: async (
-    { link, loginTerminal },
+    { link, loginTerminal, ownMark, farSaid },
     { input: server, clock }: { input: string; clock: { sleep: (ms: number) => Promise<void> } },
-  ): Promise<Said[] | null> => {
-    const args = ["-c", clean, "check", script, names];
+  ): Promise<{ said: Said[]; mark: string } | null> => {
+    const args = ["-c", clean, "check", script, "check", names, await ownMark.run()];
     const { id } = await loginTerminal(server, "Check GitHub logins", args);
     try {
       for (let attempt = 0; attempt < 25; attempt++) {
@@ -183,10 +279,7 @@ const farCheck = operation({
         const lines = screen.lines.map((line) => line.trim());
         if (!lines.includes("GH_END")) continue;
 
-        return lines.flatMap((line) => {
-          const [, name, word] = /^GH ([a-z\d-]+) (WORKS|REFUSED|UNKNOWN)$/i.exec(line) ?? [];
-          return name ? [{ name, works: word === "UNKNOWN" ? null : word === "WORKS" }] : [];
-        });
+        return farSaid.run({ input: lines });
       }
       return null;
     } finally {
@@ -202,8 +295,16 @@ const keepSaid = operation({
   run: (
     { live },
     {
-      input: { server, name, tried, said },
-    }: { input: { server: string; name: string; tried: string; said: Said[] | null } },
+      input: { server, name, tried, said, mark },
+    }: {
+      input: {
+        server: string;
+        name: string;
+        tried: string;
+        said: Said[] | null;
+        mark?: string | undefined;
+      };
+    },
   ) => {
     const was = live.machines.get(server)?.logins ?? [];
     const before = new Map(was.map((one) => [one.name.toLowerCase(), one]));
@@ -212,7 +313,14 @@ const keepSaid = operation({
         ? (before.get(one.name.toLowerCase()) ?? { ...one, at: "" })
         : { ...one, at: tried },
     );
-    live.machines.set(server, { server, name, tried, logins: logins ?? was, silent: !said });
+    live.machines.set(server, {
+      server,
+      name,
+      tried,
+      logins: logins ?? was,
+      silent: !said,
+      mark: said ? mark : live.machines.get(server)?.mark,
+    });
     for (const tell of live.heard) tell();
   },
 });
@@ -220,9 +328,9 @@ const keepSaid = operation({
 /** Asks one machine, and keeps its answer, or that it gave none in its time. */
 const askOne = operation({
   label: "paseo.github.ask",
-  depends: { homeCheck, farCheck, keepSaid },
+  depends: { live: githubLive, homeCheck, farCheck, keepSaid },
   run: async (
-    { homeCheck, farCheck, keepSaid },
+    { live, homeCheck, farCheck, keepSaid },
     {
       input: { server, name },
       clock,
@@ -235,8 +343,11 @@ const askOne = operation({
     },
   ) => {
     const answered = new AbortController();
-    const asked = server ? farCheck.run({ input: server }) : homeCheck.run();
-    const said = await Promise.race([
+    const turn = live.turns.get(server);
+    const asked = server
+      ? farCheck.run({ input: server })
+      : homeCheck.run().then((said) => ({ said, mark: undefined }));
+    const got = await Promise.race([
       asked.catch(() => null),
       clock.sleep(FAR_MS, answered.signal).then(
         () => null,
@@ -245,8 +356,60 @@ const askOne = operation({
     ]);
     answered.abort();
 
+    // a login came or went meanwhile: it is asked again at the next look
+    if (live.turns.get(server) !== turn) return;
+
     const tried = new Date(clock.currentTimeMillis()).toISOString();
-    keepSaid.run({ input: { server, name, tried, said } });
+    keepSaid.run({
+      input: { server, name, tried, said: got?.said ?? null, mark: got?.mark || undefined },
+    });
+  },
+});
+
+/**
+ * A login that Mission just signed in on a machine, or out: it shows at once, for all who look, and that machine is
+ * asked again at the next look. A check that began before it keeps nothing.
+ */
+export const githubChanged = operation({
+  label: "paseo.github.changed",
+  depends: { live: githubLive, keptWrite },
+  run: async (
+    { live, keptWrite },
+    {
+      input: { server, serverName, login, there },
+      clock,
+    }: {
+      input: { server: string; serverName: string; login: string; there: boolean };
+      clock: { currentTimeMillis: () => number };
+    },
+  ) => {
+    live.turns.set(server, (live.turns.get(server) ?? 0) + 1);
+
+    const was = live.machines.get(server) ?? {
+      server,
+      name: serverName,
+      silent: false,
+      logins: [],
+    };
+    const others = was.logins.filter((one) => one.name.toLowerCase() !== login.toLowerCase());
+    const at = new Date(clock.currentTimeMillis()).toISOString();
+    const now = there ? [...others, { name: login, works: true, at }] : others;
+
+    live.machines.set(server, { ...was, tried: "", logins: now });
+    for (const tell of live.heard) tell();
+    await keptWrite.run();
+  },
+});
+
+/** The rights a login had on a machine when GitHub last took it; none when that was never read. */
+export const rightsOf = operation({
+  label: "paseo.github.rights",
+  depends: { live: githubLive, keptOnce },
+  run: async ({ live, keptOnce }, { input }: { input: { server: string; login: string } }) => {
+    await keptOnce.run();
+    const { server, login } = input;
+    const kept = live.machines.get(server)?.logins;
+    return kept?.find((one) => one.name.toLowerCase() === login.toLowerCase())?.rights ?? [];
   },
 });
 
@@ -356,14 +519,33 @@ const homeNames = operation({
   },
 });
 
+/** Each machine once: of two Paseos of one machine (by its mark) the one that answers, else the first. */
+const machinesApart = operation({
+  label: "paseo.github.apart",
+  depends: { live: githubLive },
+  run: ({ live }) => {
+    const all = [...live.machines.values()];
+    return all.filter(
+      (one) =>
+        !one.mark ||
+        one ===
+          (all.find((other) => other.mark === one.mark && !other.silent) ??
+            all.find((other) => other.mark === one.mark)),
+    );
+  },
+});
+
 /** Each login once, with its machines, as they are known now. */
 const githubNow = operation({
   label: "paseo.github.list",
-  depends: { live: githubLive },
-  run: ({ live }, { clock }: { clock: { currentTimeMillis: () => number } }): GithubLogin[] => {
+  depends: { machinesApart },
+  run: (
+    { machinesApart },
+    { clock }: { clock: { currentTimeMillis: () => number } },
+  ): GithubLogin[] => {
     const rows = new Map<string, GithubLogin>();
     const now = clock.currentTimeMillis();
-    for (const { server, name: serverName, silent, logins } of live.machines.values()) {
+    for (const { server, name: serverName, silent, logins } of machinesApart.run()) {
       for (const { name, works, at } of logins) {
         if (silent && !(now - Date.parse(at) < KEPT_MS)) continue;
 

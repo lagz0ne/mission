@@ -29,6 +29,7 @@ import { agents } from "./chat";
 import type { MissionUses } from "./contract";
 import type { FarHost, FarLead } from "./far";
 import { githubNow, readGithub } from "./github";
+import { GithubDialogs } from "./github-dialogs";
 import { hostRead, leadOf } from "./lead-of";
 import { accountRows, Reading, ReadAccounts } from "./one-read";
 import { Row, RowEnd, RowText } from "./one-row";
@@ -240,6 +241,7 @@ function RowDialogs() {
     <>
       <MoveWorkDialog />
       <RetireDialog />
+      <GithubDialogs />
       <span
         hidden
         ref={(box) => {

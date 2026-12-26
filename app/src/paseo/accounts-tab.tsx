@@ -1266,20 +1266,35 @@ export function UseFor({ login }: { login: Login }) {
   if (got.kind !== "read") return <p className={why}>The defaults are not read.</p>;
 
   const ids = got.rotation?.rooms.map((one) => one.id) ?? [];
-  const rolling = local.filter((one) => ids.includes(one));
-  const at = rolling.length ? Math.min(...rolling.map((one) => ids.indexOf(one))) + 1 : 0;
-  return <RollingSwitch local={local} rolling={rolling} at={at} />;
+  return <RollingPlace local={local} ids={ids} spare={got.rotation?.fallback ?? []} />;
 }
 
-/** Its place in the rolling (0: not in it); a button takes it out, or puts one of its profiles in (last). */
+/** Where these profiles stand: their place in the rolling, only its fallback, or neither. */
+function RollingPlace({
+  local,
+  ids,
+  spare,
+}: {
+  local: readonly string[];
+  ids: readonly string[];
+  spare: readonly string[];
+}) {
+  const rolling = local.filter((one) => ids.includes(one));
+  const at = rolling.length ? Math.min(...rolling.map((one) => ids.indexOf(one))) + 1 : 0;
+  const fallback = spare.some((one) => local.includes(one));
+  const place = at ? "In rolling, place " + at : fallback ? "Fallback" : "Not in rolling";
+  return <RollingSwitch local={local} rolling={rolling} place={place} />;
+}
+
+/** Its place in the rolling, in words; a button takes it out, or puts one of its profiles in (last). */
 function RollingSwitch({
   local,
   rolling,
-  at,
+  place,
 }: {
   local: readonly string[];
   rolling: readonly string[];
-  at: number;
+  place: string;
 }) {
   const use = useRun(useInRolling);
   const profiles = useData(profileList, (list) => list.profiles);
@@ -1291,7 +1306,7 @@ function RollingSwitch({
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span data-use-for className="text-sm text-muted-foreground">
-          {at ? "In rolling, place " + at : "Not in rolling"}
+          {place}
         </span>
         <span className="flex flex-wrap gap-2">
           {rolling.length ? (

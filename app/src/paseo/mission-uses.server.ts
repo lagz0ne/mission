@@ -45,7 +45,13 @@ const assignments = operation({
 
       const balance = () =>
         room && room.source !== "none"
-          ? { left: room.left, at: room.at, failed: Boolean(room.failed), resetsAt: room.resetsAt }
+          ? {
+              left: room.left,
+              at: room.at,
+              failed: Boolean(room.failed),
+              resetsAt: room.resetsAt,
+              ...(room.of ? { of: room.of } : {}),
+            }
           : null;
       // Closed generations can remain unarchived.
       const active = agents.filter(

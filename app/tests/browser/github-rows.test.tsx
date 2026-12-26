@@ -22,6 +22,9 @@ const on = (
   ...(silent ? { silent } : {}),
 });
 
+/** a second server with the same name */
+const twin = (one: GithubPlace): GithubPlace => ({ ...one, server: one.server + "-2" });
+
 /** a row's name, its small line, and its end */
 const parts = (one: Accounts, name: string) => {
   const row = one.rowOf(name);
@@ -45,6 +48,14 @@ for (const [width, height] of sizes) {
           fakeGithub("@jo", true, 4, on("Studio", true, 180, true)),
           fakeGithub("@lee", true, 4, on("Loft", true, 4), on("Studio", true, 90, true)),
           fakeGithub("@kim", true, 4, on("Loft", true, 0), on("Studio", null, 0)),
+          fakeGithub(
+            "@twin",
+            true,
+            4,
+            on("Loft", true, 4),
+            twin(on("Studio", true, 4)),
+            on("Studio", true, 4),
+          ),
           fakeGithub("@new", null, 0, on("Loft", null, 0)),
           fakeGithub("@a-login-of-thirty-nine-signs-0123456789", false),
         ],
@@ -59,6 +70,8 @@ for (const [width, height] of sizes) {
           "Works",
         ]);
         expect(parts(one, "@kim")).toEqual(["Loft · just now · Not checked on Studio", "Works"]);
+        // two servers of one name: it is said once
+        expect(parts(one, "@twin")).toEqual(["Loft, Studio · 4 min ago", "Works"]);
         // only here: its machine is not named
         expect(parts(one, "@new")).toEqual(["", "Not checked"]);
         expect(parts(one, "@a-login")).toEqual(["4 min ago", "Sign in again"]);

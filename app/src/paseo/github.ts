@@ -9,6 +9,7 @@ import { githubAsk, type GithubLogin, type GithubPlace } from "./github-contract
 /** A login's row: one line for all its machines. */
 export type GithubRow = {
   name: string;
+  places: readonly GithubPlace[];
   end: "Works" | "Sign in again" | "Not checked";
   /** its machines, when one is not this server */
   where: string;
@@ -25,10 +26,11 @@ export const githubNow = data<readonly GithubRow[] | null>({
   initial: null,
 });
 
+/** Their machines, a name once: two servers can have one name. */
 const namesOf = operation({
   label: "accounts.github.names",
   run: (_, { input }: { input: readonly GithubPlace[] }) =>
-    input.map((one) => one.serverName).join(", "),
+    [...new Set(input.map((one) => one.serverName))].join(", "),
 });
 
 /** What a row has to add: who did not answer (by name when others did), and where the login was never checked. */
@@ -66,6 +68,7 @@ const githubRow = operation({
     const unsure = works.length && !refused.length ? unknown : [];
     return {
       name,
+      places,
       end,
       where: places.some((one) => one.server) ? namesOf.run({ input: shown }) : "",
       at: Math.min(...shown.map((one) => Date.parse(one.at))),

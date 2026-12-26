@@ -12,8 +12,9 @@ import {
 // A picture, whole over the screen, as a phone's photo viewer (PhotoSwipe, iOS Photos): two fingers pinch it about
 // the point between them, one finger moves it while it is bigger than the screen, a double tap zooms in there or back
 // out, and a pull down while it fits lets it go (the human, 12-13: "a modal view so can capture pinch"). The stage
-// takes every touch (touch-action: none), so the page under it never zooms. The picture moves by its transform only,
-// written straight to it: no render while the fingers move (skills animate, animation-performance).
+// takes every touch (touch-action: none); the page around it never zooms (src/style.css, cmds/page-zoom.ts). The
+// picture moves by its transform only, written straight to it: no render while the fingers move (skills animate,
+// animation-performance).
 
 /** What the fingers had when the gesture last changed: the picture's scale and offset, the fingers' gap and centre. */
 type Start = { scale: number; x: number; y: number; gap: number; cx: number; cy: number };

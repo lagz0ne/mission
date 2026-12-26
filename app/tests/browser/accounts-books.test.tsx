@@ -4,6 +4,7 @@ import { page } from "vite-plus/test/browser/context";
 import type { Login, LoginBook, LoginPlace } from "@/paseo/account-contract";
 
 import { openAccounts, type Accounts } from "./accounts-place";
+import { enginesChanges } from "./paseo-side";
 
 import "@/style.css";
 
@@ -80,12 +81,13 @@ function management(work: Partial<LoginPlace> = {}): LoginBook {
   };
 }
 
-/** the keys of a page's account rows */
+/** the keys of a page's account rows; a GitHub login is in no book */
 function accountLinks(one: Accounts) {
   return [...one.main().querySelectorAll<HTMLAnchorElement>("a[data-row]")]
     .map((row) => row.getAttribute("href") ?? "")
     .filter((href) => /^\/accounts\/[^/]+$/.test(href) && href !== "/accounts/manage")
-    .map((href) => decodeURIComponent(href.slice("/accounts/".length)));
+    .map((href) => decodeURIComponent(href.slice("/accounts/".length)))
+    .filter((key) => !key.startsWith("@"));
 }
 
 /** the name each account row opens a page of */
@@ -120,6 +122,44 @@ test("each login of the management book has exactly one row, in the list or in M
   }
 });
 
+test("an account's page says its place in rolling: first, second, only a fallback, or none", async () => {
+  const kept = enginesChanges.length;
+  enginesChanges.push({
+    lead: { provider: "claude", model: "opus" },
+    mode: "auto",
+    thinking: "high",
+    rotation: { accounts: ["claude", "work"], switchAt: 95, fallback: ["spare"] },
+  });
+  const ids = ["claude", "work", "spare", "other"];
+  const logins = ids.map((id) => login("home/" + id, id, [place("home", id)]));
+  const one = await openAccounts({
+    book: { ...overview(), logins },
+    // this server's own id: the rolling holds this server's accounts
+    calls: {
+      getLastServerInfoMessage: () => ({ serverId: "home" }),
+      getDaemonConfig: () => ({ config: { providers: {} } }),
+      getProvidersSnapshot: () => ({ entries: [] }),
+      fetchAgents: () => ({ entries: [], pageInfo: { nextCursor: null } }),
+    },
+  });
+  const said = () =>
+    [...one.main().querySelectorAll("[data-row]")]
+      .map((row) => row.textContent ?? "")
+      .find((text) => text.startsWith("Use for new work"));
+
+  try {
+    const words = ["Place 1", "Place 2", "Fallback", "Not in rolling"];
+    for (const [index, word] of words.entries()) {
+      const to = { login: "home/" + ids[index] };
+      await one.router.navigate({ to: "/accounts/$login", params: to });
+      await expect.poll(said).toBe("Use for new work" + word);
+    }
+  } finally {
+    enginesChanges.length = kept;
+    await one.close();
+  }
+});
+
 test("More names each other account by its own name", async () => {
   const one = await openAccounts({ book: overview(), managed: management() });
 
@@ -132,6 +172,29 @@ test("More names each other account by its own name", async () => {
     expect(rows.filter((text) => text.includes("Claude on A"))).toHaveLength(1);
     expect(rows.filter((text) => text.includes("Work"))).toHaveLength(1);
     expect(one.main().textContent).not.toContain("ann@example.com");
+  } finally {
+    await one.close();
+  }
+});
+
+test("two accounts of one name in More name their machines, each name once", async () => {
+  const managed = management();
+  if (managed.kind !== "read") throw new Error("Missing the book");
+  managed.servers.push({ server: "srv_b", name: "Box A", note: "" });
+  managed.logins[2]?.places.push(place("srv_b", "work"));
+  managed.logins.push(
+    login("srv_c/work", "Work", [{ ...place("srv_c", "work"), serverName: "Box C" }]),
+  );
+  const one = await openAccounts({ book: overview(), managed });
+
+  try {
+    await one.atList();
+    await one.router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => one.main().textContent).toContain("Other accounts");
+
+    const rows = one.rows().map((row) => row.textContent ?? "");
+    const machines = rows.map((text) => /Box .*[AC]/.exec(text)?.[0]).filter(Boolean);
+    expect(machines).toEqual(["Box A", "Box C"]);
   } finally {
     await one.close();
   }

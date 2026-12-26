@@ -6,31 +6,48 @@ import { Plus } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 
 import { openAdd } from "./account-add";
-import type { Login, LoginRoom, LoginBook } from "./account-contract";
+import type { Login, LoginRoom, LoginBook, RoomWindow } from "./account-contract";
 import { actLogins, loginBook, loginsWait, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
 import { readEngines } from "./engines";
 import { githubNow, type GithubRow } from "./github";
+import { openRemove, openSign } from "./github-acts";
 import { Row, RowButton, RowEnd, RowText, type RowLink } from "./one-row";
 import { Service } from "./one-service";
 import { readProfiles } from "./profiles";
 
 export const vendors: Record<string, string> = { claude: "Claude", codex: "Codex" };
 
-// The day and time a window comes back, in the viewer's own time zone: "Dec 26, 00:00".
-const backAt = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
+// When a limit resets, in the viewer's own time zone: "Dec 26, 00:00", "Dec 26" and "00:00".
+const day = { month: "short", day: "numeric" } as const;
+const time = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
+const backAt = new Intl.DateTimeFormat("en-US", { ...day, ...time });
+const backDay = new Intl.DateTimeFormat("en-US", day);
+const backTime = new Intl.DateTimeFormat("en-US", time);
 
-/** An age in words, and what keeps it true while the page stays open. */
-const ages = resource({
+/** A time alone is clear for a day; after that its date is said. */
+const DAY_MS = 24 * 60 * 60_000;
+
+/** An age and a reset in words, and what keeps them true while the page stays open. */
+export const ages = resource({
   label: "accounts.ages",
   factory: () => ({
+    /** when an account's number comes back: "Resets 04:30", "Week resets Dec 29"; under 10% left "Back Dec 27, 00:49"; "" when that has passed or was never said */
+    resets: ({ left, resetsAt, of = "" }: LoginRoom, now: number) => {
+      const at = Date.parse(resetsAt);
+      if (left === null || !(at > now)) return "";
+      if (left < 10) return "Back " + backAt.format(at);
+
+      const when = (at - now < DAY_MS ? backTime : backDay).format(at);
+      return (/\bWeek\b/.test(of) ? "Week resets " : "Resets ") + when;
+    },
+    /** when one limit resets: "Resets 04:30", "Resets Dec 29, 00:49" */
+    limit: (at: number, now: number) =>
+      "Resets " + (at - now < DAY_MS ? backTime : backAt).format(at),
+    /** the colour of what is left */
+    color: (left: number | null) =>
+      left === 0 ? "text-signal-text" : left !== null && left < 25 ? "text-working" : "",
     ago: (read: number, now: number) => {
       const minutes = Math.floor((now - read) / 60_000);
       if (minutes < 0) return "";
@@ -73,21 +90,97 @@ export function Ago({ at }: { at: number }) {
   ) : null;
 }
 
+/** What is left, as a thin bar under its number. */
+function LeftBar({ left }: { left: number }) {
+  const { color } = useResource(ages);
+  return (
+    <span data-bar className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
+      <span
+        className={"block h-full rounded-full bg-current " + color(left)}
+        style={{ width: Math.max(0, Math.min(100, left)) + "%" }}
+      />
+    </span>
+  );
+}
+
+/** When a room resets and how old its reading is, as a line of its own: "Week resets Dec 29 · 13 min ago". */
+export function RoomLine({ room, className }: { room: LoginRoom; className: string }) {
+  const { ago, each, resets } = useResource(ages);
+  const read = Date.parse(room.at);
+  return (
+    <span
+      key={room.at + room.resetsAt}
+      data-room-line
+      className={className}
+      ref={(line) => {
+        if (!line) return;
+
+        return each(() => {
+          const now = Date.now();
+          line.textContent = [resets(room, now), ago(read, now)].filter(Boolean).join(" · ");
+        });
+      }}
+    />
+  );
+}
+
+/**
+ * One limit of an account on its page: its name, when it resets, and what was left of it. Once it has reset neither is
+ * known any more, until the next reading.
+ */
+export function LimitRow({ limit, faded }: { limit: RoomWindow; faded: boolean }) {
+  const { each, limit: words, color } = useResource(ages);
+  const { name, left, resetsAt } = limit;
+  const at = Date.parse(resetsAt);
+  const when = useRef<HTMLSpanElement>(null);
+  return (
+    <Row mark={<span aria-hidden="true" className="w-5 shrink-0" />}>
+      <RowText key={resetsAt + left} name={name} detailRef={when} />
+      <RowEnd width="min-w-16 whitespace-nowrap sm:w-24">
+        <span
+          key={resetsAt + left}
+          className={"block " + color(left)}
+          ref={(number) => {
+            const line = when.current;
+            if (!number || !line) return;
+
+            return each(() => {
+              const now = Date.now();
+              const over = at <= now;
+              line.textContent = at > now ? words(at, now) : "";
+              number.textContent = over ? "Not known" : Math.round(left) + "% left";
+
+              number.classList.toggle("text-muted-foreground!", over);
+              number.classList.toggle("opacity-60", over || faded);
+              number.nextElementSibling?.classList.toggle("hidden", over);
+              number.nextElementSibling?.classList.toggle("opacity-60", faded);
+            });
+          }}
+        />
+        <LeftBar left={left} />
+      </RowEnd>
+    </Row>
+  );
+}
+
 // Age in place like the sample, even when the tab was left open. A reset
 // without another observation never makes the balance look freshly measured.
 export function Reading({
   room,
   name,
   where,
+  split = false,
 }: {
   room: LoginRoom;
   name: ReactNode;
   /** the machine, before the age, when two rows have one name */
   where?: string;
+  /** its limits follow, each with its own number and reset: only the age is here */
+  split?: boolean;
 }) {
   const { left, at, resetsAt, failed, missed } = room;
   const read = Date.parse(at);
-  const { ago, each } = useResource(ages);
+  const { ago, each, resets, color } = useResource(ages);
   const timestamp = useRef<HTMLSpanElement>(null);
   const issue = () => {
     if (!failed) return null;
@@ -102,8 +195,15 @@ export function Reading({
     return missed.kind === "silent" ? missed.servers + " did not answer" : "Token on no machine";
   };
   const why = reason();
-  const color = () =>
-    left === 0 ? "text-signal-text" : left !== null && left < 25 ? "text-working" : "";
+  const end = () => {
+    if (split && !problem) return "hidden";
+    return problem ? "whitespace-nowrap sm:w-24" : "w-16 sm:w-24";
+  };
+  // the line's own words: when it resets, but not beside a reading that is no longer read
+  const back = (now: number) => {
+    if (split || why) return "";
+    return problem && (left ?? 0) >= 10 ? "" : resets(room, now);
+  };
 
   return (
     <>
@@ -114,26 +214,23 @@ export function Reading({
         detailRef={timestamp}
       />
       {/* a number and bar: a fixed column, 64 px on a phone; words: their own width, on one line */}
-      <RowEnd width={problem ? "whitespace-nowrap sm:w-24" : "w-16 sm:w-24"}>
+      <RowEnd width={end()}>
         <span
           key={at + left}
-          className={"block " + color()}
+          className={"block " + color(left)}
           ref={(number) => {
             const node = timestamp.current;
             if (!node || left === null || !Number.isFinite(read)) return;
             if (!number) return;
 
-            // out or under 10%: when it comes back, in place of the reading's age
-            const back = (now: number) => {
-              const at = Date.parse(resetsAt);
-              return left < 10 && at > now ? "Back " + backAt.format(at) : "";
-            };
             const tick = () => {
               const now = Date.now();
               const minutes = Math.floor((now - read) / 60_000);
 
-              const when = why ? ago(read, now) : back(now) || ago(read, now);
-              node.textContent = [where, when, why].filter(Boolean).join(" · ");
+              const line = back(now);
+              // out or under 10%: when it comes back, in place of the reading's age
+              const age = line.startsWith("Back") ? "" : ago(read, now);
+              node.textContent = [where, line, age, why].filter(Boolean).join(" · ");
               number.textContent = minutes < 0 ? "Not known" : Math.round(left) + "% left";
               const old = Boolean(failed ?? missed) || minutes >= 60 || Date.parse(resetsAt) <= now;
 
@@ -147,15 +244,7 @@ export function Reading({
         >
           {problem ? "" : "Not known"}
         </span>
-        {left !== null && !problem && (
-          // the room left as a thin bar under its number
-          <span data-bar className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
-            <span
-              className={"block h-full rounded-full bg-current " + color()}
-              style={{ width: Math.max(0, Math.min(100, left)) + "%" }}
-            />
-          </span>
-        )}
+        {left !== null && !problem && <LeftBar left={left} />}
         {problem && <span className="block text-signal-text">{problem}</span>}
       </RowEnd>
     </>
@@ -163,7 +252,7 @@ export function Reading({
 }
 
 /** A GitHub login: whether it works, and since when that is known. It fades as an account's number does. */
-function GithubReading({ login }: { login: GithubRow }) {
+export function GithubReading({ login }: { login: GithubRow }) {
   const { ago, each } = useResource(ages);
   const { name, end, where, at, note, silent } = login;
 
@@ -201,11 +290,11 @@ function GithubReading({ login }: { login: GithubRow }) {
   );
 }
 
-/** menu: the name its options are shown under, and its login in the list's book, when it has them */
+/** menu: the name its options are shown under, and its login in the list's book; none there: a GitHub login */
 type Line = {
   key: string;
   link?: RowLink;
-  menu?: { name: string; listed: Login };
+  menu?: { name: string; listed?: Login };
   content: ReactNode;
 };
 
@@ -294,33 +383,28 @@ function AccountActions({ row, listed }: { row: string; listed: Login }) {
 }
 
 /**
- * An account row's options on a hold, a right click or Shift+F10 (the human, 12-24: "better to hold and also right
- * click to show options"), as a project's name in the missions menu has them (chats/menu-groups.tsx).
+ * A row's options on a hold, a right click or Shift+F10 (the human, 12-24: "better to hold and also right click to show
+ * options"), as a project's name in the missions menu has them (chats/menu-groups.tsx).
  */
-function AccountMenu({
-  row,
+export function RowMenu({
   name,
-  listed,
+  opened,
+  items,
   children,
 }: {
-  row: string;
   name: string;
-  /** its login in the list's book */
-  listed: Login;
+  /** what the options need is read as they show */
+  opened?: () => void;
+  items: ReactNode;
   children: ReactNode;
 }) {
-  const profiles = useRun(readProfiles);
-  const engines = useRun(readEngines);
   const box = useRef<HTMLDivElement>(null);
   return (
     <ContextMenu.Root
       onOpenChange={(shown) => {
         // the finger that held must not open the row as it lifts
         box.current?.toggleAttribute("data-held", shown);
-        if (!shown) return;
-        // what the account's page reads for the dialogs: the accounts, and the rolling a pause or a remove leaves
-        profiles.run({ input: { automatic: true } });
-        engines.run({ input: { automatic: true } });
+        if (shown) opened?.();
       }}
     >
       <ContextMenu.Trigger
@@ -357,11 +441,83 @@ function AccountMenu({
             aria-label={name}
             className="min-w-40 rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10 outline-none"
           >
-            <AccountActions row={row} listed={listed} />
+            {items}
           </ContextMenu.Popup>
         </ContextMenu.Positioner>
       </ContextMenu.Portal>
     </ContextMenu.Root>
+  );
+}
+
+/** One option of a row's menu. */
+export function MenuItem({
+  children,
+  onClick,
+  danger = false,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <ContextMenu.Item className={item + (danger ? " text-destructive" : "")} onClick={onClick}>
+      {children}
+    </ContextMenu.Item>
+  );
+}
+
+/** An account row with its options. */
+function AccountMenu({
+  row,
+  name,
+  listed,
+  children,
+}: {
+  row: string;
+  name: string;
+  /** its login in the list's book */
+  listed: Login;
+  children: ReactNode;
+}) {
+  const profiles = useRun(readProfiles);
+  const engines = useRun(readEngines);
+  return (
+    <RowMenu
+      name={name}
+      opened={() => {
+        // what the account's page reads for the dialogs: the accounts, and the rolling a pause or a remove leaves
+        profiles.run({ input: { automatic: true } });
+        engines.run({ input: { automatic: true } });
+      }}
+      items={<AccountActions row={row} listed={listed} />}
+    >
+      {children}
+    </RowMenu>
+  );
+}
+
+/** A GitHub login's row with its options: each asks first, or can be shut with nothing done. */
+function GithubMenu({ login, children }: { login: string; children: ReactNode }) {
+  const navigate = useNavigate();
+  const sign = useRun(openSign);
+  const remove = useRun(openRemove);
+  return (
+    <RowMenu
+      name={login}
+      items={
+        <>
+          <MenuItem onClick={() => void navigate({ to: "/accounts/$login", params: { login } })}>
+            Open
+          </MenuItem>
+          <MenuItem onClick={() => sign.run({ input: { login } })}>Sign in again</MenuItem>
+          <MenuItem danger onClick={() => remove.run({ input: { login } })}>
+            Remove
+          </MenuItem>
+        </>
+      }
+    >
+      {children}
+    </RowMenu>
   );
 }
 
@@ -512,29 +668,53 @@ export const accountRows = resource({
   },
 });
 
-/** A service with its rows; add: the harness its last row adds an account to, when Mission can. */
-type ServiceCard = { vendor: string; add?: "claude" | "codex" | undefined; accounts: Line[] };
+/** A service with its rows; add: what its last row adds an account to, when Mission can. */
+type ServiceCard = {
+  vendor: string;
+  add?: "claude" | "codex" | "github" | undefined;
+  accounts: Line[];
+};
 
-/** The last row of a service: opens the add dialog for it; the sign-in places are read first, as Add at the top does. */
-function AddRow({ harness }: { harness: "claude" | "codex" }) {
+/** The last row of a service: opens its add dialog; the sign-in places are read first, as Add at the top does. */
+function AddRow({ to, vendor }: { to: "claude" | "codex" | "github"; vendor: string }) {
   const open = useRun(openAdd);
   const profiles = useRun(readProfiles);
+  const sign = useRun(openSign);
   return (
     <RowButton
       mark={<Plus aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />}
       onClick={() => {
+        if (to === "github") return sign.run({ input: { login: "" } });
+
         profiles.run({ input: { automatic: true } });
-        open.run({ input: { open: true, harness } });
+        open.run({ input: { open: true, harness: to } });
       }}
     >
       <RowText
         name={
           <>
-            Add an account<span className="sr-only"> for {vendors[harness]}</span>
+            Add an account<span className="sr-only"> for {vendor}</span>
           </>
         }
       />
     </RowButton>
+  );
+}
+
+/** A row's options, when it has them. */
+function Options({
+  row,
+  menu,
+  children,
+}: Pick<Line, "menu"> & { row: string; children: ReactNode }) {
+  if (!menu) return children;
+
+  return menu.listed ? (
+    <AccountMenu row={row} name={menu.name} listed={menu.listed}>
+      {children}
+    </AccountMenu>
+  ) : (
+    <GithubMenu login={menu.name}>{children}</GithubMenu>
   );
 }
 
@@ -580,9 +760,11 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
   if (github?.length) {
     services.push({
       vendor: "GitHub",
-      // no page behind a GitHub account yet: its row is not a target
+      add: "github",
       accounts: github.map((login): Line => ({
         key: login.name,
+        link: { to: "/accounts/$login", params: { login: login.name } },
+        menu: { name: login.name },
         content: <GithubReading login={login} />,
       })),
     });
@@ -601,27 +783,18 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
                 <Service name={vendor} />
               </h2>
               <ul className="divide-y">
-                {accounts.map(({ key, link, menu, content }) => {
-                  const row = (
-                    <Row link={link} mark={indent} menu={Boolean(menu)}>
-                      {content}
-                    </Row>
-                  );
-                  return (
-                    <li key={key}>
-                      {menu ? (
-                        <AccountMenu row={key} {...menu}>
-                          {row}
-                        </AccountMenu>
-                      ) : (
-                        row
-                      )}
-                    </li>
-                  );
-                })}
+                {accounts.map(({ key, link, menu, content }) => (
+                  <li key={key}>
+                    <Options row={key} menu={menu}>
+                      <Row link={link} mark={indent} menu={Boolean(menu)}>
+                        {content}
+                      </Row>
+                    </Options>
+                  </li>
+                ))}
                 {add ? (
                   <li>
-                    <AddRow harness={add} />
+                    <AddRow to={add} vendor={vendor} />
                   </li>
                 ) : null}
               </ul>

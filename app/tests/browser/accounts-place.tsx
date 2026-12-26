@@ -123,6 +123,8 @@ export async function openAccounts(
     follow?: Follow;
     /** the daemon's answers a dialog's run needs, by method */
     calls?: Record<string, (args: readonly unknown[]) => unknown>;
+    /** the leads on a linked server ("srv-far", named far), by slug: their status */
+    farLeads?: Record<string, string>;
   } = {},
 ) {
   document.documentElement.dataset.onePlace = "1";
@@ -146,6 +148,7 @@ export async function openAccounts(
 
   const { openMission, mission } = await import("./mission-screen");
   const { loginsNow, probeNow, assignmentsNow } = await import("./paseo-side");
+  const { githubActs, resetGithubActs } = await import("./github-side");
   const probed = { count: 0 };
   const before = probeNow.answer;
   probeNow.answer = () => {
@@ -168,13 +171,17 @@ export async function openAccounts(
   };
   assignmentsNow.answer = ({ project }) => ({ ...uses, project });
 
-  const { element, close, router, tab } = await openMission(given.from ?? "/accounts", {
-    fill: true,
-    leads: { Orders: "running" },
-    leadProvider: given.leadProvider,
-    ...(given.calls ? { calls: given.calls } : {}),
-    missions: slugs.map((slug) => mission(slug, [])),
-  });
+  const { element, close, router, tab, server, farOut } = await openMission(
+    given.from ?? "/accounts",
+    {
+      fill: true,
+      leads: { Orders: "running" },
+      leadProvider: given.leadProvider,
+      ...(given.calls ? { calls: given.calls } : {}),
+      farLeads: given.farLeads,
+      missions: slugs.map((slug) => mission(slug, [])),
+    },
+  );
 
   const main = () => {
     const one = element.querySelector("main");
@@ -194,7 +201,11 @@ export async function openAccounts(
     element,
     router,
     tab,
+    server,
+    /** the linked server's route is lost: its leads are not known until its hosts are read again */
+    farOut,
     loginsNow,
+    githubActs,
     probed,
     main,
     rows,
@@ -243,6 +254,7 @@ export async function openAccounts(
       delete loginsNow.follow;
       delete loginsNow.githubFollow;
       loginsNow.github = [];
+      resetGithubActs();
       delete document.documentElement.dataset.onePlace;
       document.documentElement.classList.remove("dark");
     },

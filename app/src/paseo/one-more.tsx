@@ -80,7 +80,7 @@ function Others({ logins }: { logins: readonly Login[] }) {
               const name = label(one);
               const twice = rest.filter((each) => label(each) === name).length > 1;
               const machine = twice
-                ? one.places.map((place) => place.serverName).join(", ")
+                ? [...new Set(one.places.map((place) => place.serverName))].join(", ")
                 : undefined;
               return (
                 <li key={one.key}>

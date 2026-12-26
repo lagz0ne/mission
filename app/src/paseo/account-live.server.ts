@@ -34,6 +34,11 @@ const roomKept = z.object({
   resetsAt: z.string(),
   source: z.enum(["usage", "probe", "none"]),
   at: z.string(),
+  // a file from before has neither
+  of: z.optional(z.string()),
+  windows: z.optional(
+    z.array(z.object({ name: z.string(), left: z.number(), resetsAt: z.string() })),
+  ),
   failed: z.optional(failedKept),
 });
 

@@ -38,6 +38,8 @@ import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
 import { termOwners, terms, termsApi } from "@/terms/contract";
 
+import { githubSide } from "./github-side";
+
 // Paseo's side of a test: Mission's server with its bridge on a fake daemon link, and what a tab
 // installs to reach it. Only the daemon is fake; the mirror, the calls and the wire are the app's.
 
@@ -213,6 +215,9 @@ export const enginesDown = { now: false };
 /** Each Engines change a test server was asked to write, in order. */
 export const enginesChanges: EnginesChange[] = [];
 
+/** A change another program writes just before the next one a tab asks for: that one is refused, as made from an old read. */
+export const enginesOther: { next: EnginesChange | null } = { next: null };
+
 /** Engines > Defaults, changed: kept in memory; a lead on "nobody" is refused, as the daemon offers no such account. */
 const enginesWrote = operation({
   label: "test.side.engines.set",
@@ -220,6 +225,12 @@ const enginesWrote = operation({
   run: (_, { input }): EnginesSaved => {
     if (input.lead.provider === "nobody") {
       return { kind: "refused", why: "nobody is no account that is on here" };
+    }
+
+    if (enginesOther.next) {
+      enginesChanges.push(enginesOther.next);
+      enginesOther.next = null;
+      return { kind: "refused", why: "The defaults changed in the meantime.", changed: true };
     }
 
     enginesChanges.push(input);
@@ -506,6 +517,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "accounts.book": loginsSaid,
           "accounts.follow": loginsCome,
           "accounts.github": githubCome,
+          ...githubSide,
           "accounts.probe": probeSaid,
           "accounts.add": addSaid,
           "accounts.work": accountWork,

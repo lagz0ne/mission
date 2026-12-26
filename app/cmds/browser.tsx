@@ -29,6 +29,7 @@ import { link, wake } from "@/shell/wake";
 import { terms } from "@/terms/contract";
 
 import { offlineSocket, pageBuild } from "./offline-socket";
+import { pageZoom } from "./page-zoom";
 import { serverHealth } from "./server-health";
 
 /**
@@ -117,6 +118,8 @@ const app = createScope({
     // shell offline: else they drew newest first and moved when the order came in (the sweep, run 28: 0.018).
     menus.live({ read: ws.client, initial: first.order ? { order: first.order } : {} }),
     menus.api({ remote: ws.client }),
+    // A phone's page stays at its own size; one that is zoomed all the same comes back (cmds/page-zoom.ts).
+    pageZoom({ page: window }),
     // The frame: the project shown, the theme and the last chat.
     shell({ store: localStorage }),
     // Paseo through the server: its agents live, and its calls.
