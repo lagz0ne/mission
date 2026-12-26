@@ -196,7 +196,8 @@ test("a leg under a leg names its parent, a leg that waits names what it waits o
   const line = (o: Record<string, string>) =>
     JSON.stringify({ t: "2026-12-14T04:00:00Z", by: "paseo-1", kind: "leg", ...o });
   const lines = [
-    line({ leg: "brief", state: "now", text: "the brief" }),
+    line({ leg: "brief", state: "now", text: "first wording" }),
+    line({ leg: "brief", state: "now", text: "the brief", t: "2026-12-14T04:10:00Z" }),
     line({ leg: "tint", state: "next", text: "the hues", under: "brief" }),
     line({ leg: "fence", state: "next", text: "the fence", waits: "brief,tint" }),
   ];
@@ -206,13 +207,27 @@ test("a leg under a leg names its parent, a leg that waits names what it waits o
   const got = await tab.run(board.api["board.read"], { input: {} });
   const [x] = got.projects.flatMap((p) => p.missions);
   expect(x?.legs).toEqual([
-    { leg: "brief", state: "now", text: "the brief", since: "2026-12-14T04:00:00Z" },
-    { leg: "tint", state: "next", text: "the hues", since: "2026-12-14T04:00:00Z", under: "brief" },
+    {
+      leg: "brief",
+      state: "now",
+      text: "the brief",
+      since: "2026-12-14T04:00:00Z",
+      textAt: "2026-12-14T04:10:00Z",
+    },
+    {
+      leg: "tint",
+      state: "next",
+      text: "the hues",
+      since: "2026-12-14T04:00:00Z",
+      textAt: "2026-12-14T04:00:00Z",
+      under: "brief",
+    },
     {
       leg: "fence",
       state: "next",
       text: "the fence",
       since: "2026-12-14T04:00:00Z",
+      textAt: "2026-12-14T04:00:00Z",
       waits: ["brief", "tint"],
     },
   ]);

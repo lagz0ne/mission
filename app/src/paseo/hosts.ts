@@ -38,33 +38,65 @@ const summary = z.custom<Host>(
   (value) => typeof value === "object" && value !== null && "registrationId" in value,
 );
 
+// Only the latest list request may settle. Replay successful changes made
+// during that request, including removals, over its complete directory.
+const hostEdits = resource({
+  label: "paseo.hosts.edits",
+  factory: () => {
+    let active: Map<string, Host | null> | undefined;
+    return {
+      start: () => (active = new Map<string, Host | null>()),
+      record: (id: string, host: Host | null) => active?.set(id, host),
+      merge: (hosts: readonly Host[], changes: Map<string, Host | null>) => {
+        const rows = [...hosts];
+        for (const [id, host] of changes) {
+          const at = rows.findIndex((one) => one.registrationId === id);
+          if (at >= 0) rows.splice(at, 1, ...(host ? [host] : []));
+          else if (host) rows.push(host);
+        }
+        return rows;
+      },
+      finish: (read: Map<string, Host | null>) => {
+        if (read !== active) return false;
+        active = undefined;
+        return true;
+      },
+    };
+  },
+});
+
 /** Reads the daemon's hosts into `hostList`. */
 export const loadHosts = operation({
   label: "paseo.hosts.load",
   input: z.object({}),
-  depends: { readFault, call: bridge.api["daemon.call"], list: hostList.controller },
-  run: async ({ readFault, call, list }) => {
+  depends: {
+    readFault,
+    call: bridge.api["daemon.call"],
+    list: hostList.controller,
+    edits: hostEdits,
+  },
+  run: async ({ readFault, call, list, edits }) => {
+    const reading = edits.start();
     list.set({ ...list.get(), state: "loading", error: "" });
-    // A later read or a successful change owns the list once it replaces this snapshot.
-    const reading = list.get();
 
     // offline, the socket fails the call unsent and it throws a fault of the wire: a failed list with why, as
     // terms.ts listTerminals does (mission/bugee b-offline-link); the list never stays "loading"
     const answer = await call.run({ input: { method: "listHosts", args: [] } }).catch(readFault);
+    const current = edits.finish(reading);
     if (answer.kind === "failed") {
-      if (list.get() === reading) {
-        list.set({ ...reading, state: "failed", error: answer.error });
+      if (current) {
+        list.set({ ...list.get(), state: "failed", error: answer.error });
       }
       return answer;
     }
 
     const read = directory.parse(answer.value);
-    if (list.get() === reading) {
+    if (current) {
       list.set({
         state: "done",
         self: read.self.label,
         selfId: read.self.serverId,
-        hosts: read.hosts,
+        hosts: edits.merge(read.hosts, reading),
         error: "",
       });
     }
@@ -76,8 +108,8 @@ export const loadHosts = operation({
 export const addHost = operation({
   label: "paseo.hosts.add",
   input: z.object({ connection: z.string().check(z.regex(/\S/)), label: z.string() }),
-  depends: { call: bridge.api["daemon.call"], list: hostList.controller },
-  run: async ({ call, list }, { input: { connection, label } }) => {
+  depends: { call: bridge.api["daemon.call"], list: hostList.controller, edits: hostEdits },
+  run: async ({ call, list, edits }, { input: { connection, label } }) => {
     // as typed or pasted: a space either side is no part of it
     const given = { connection: connection.trim(), label: label.trim() };
     const answer = await call.run({
@@ -86,10 +118,10 @@ export const addHost = operation({
     if (answer.kind === "failed") return answer;
 
     const added = summary.parse(answer.value);
+    edits.record(added.registrationId, added);
     const now = list.get();
     list.set({
       ...now,
-      state: "done",
       hosts: [...now.hosts.filter((one) => one.registrationId !== added.registrationId), added],
     });
     return { kind: "added", status: added.status } as const;
@@ -100,18 +132,18 @@ export const addHost = operation({
 export const turnHost = operation({
   label: "paseo.hosts.turn",
   input: z.object({ registration: z.string(), on: z.boolean() }),
-  depends: { call: bridge.api["daemon.call"], list: hostList.controller },
-  run: async ({ call, list }, { input: { registration, on } }) => {
+  depends: { call: bridge.api["daemon.call"], list: hostList.controller, edits: hostEdits },
+  run: async ({ call, list, edits }, { input: { registration, on } }) => {
     const answer = await call.run({
       input: { method: "updateHost", args: [registration, { enabled: on }] },
     });
     if (answer.kind === "failed") return answer;
 
     const turned = summary.parse(answer.value);
+    edits.record(registration, turned);
     const now = list.get();
     list.set({
       ...now,
-      state: "done",
       hosts: now.hosts.map((one) => (one.registrationId === registration ? turned : one)),
     });
     return { kind: "turned", status: turned.status } as const;
@@ -122,15 +154,15 @@ export const turnHost = operation({
 export const dropHost = operation({
   label: "paseo.hosts.remove",
   input: z.object({ registration: z.string() }),
-  depends: { call: bridge.api["daemon.call"], list: hostList.controller },
-  run: async ({ call, list }, { input: { registration } }) => {
+  depends: { call: bridge.api["daemon.call"], list: hostList.controller, edits: hostEdits },
+  run: async ({ call, list, edits }, { input: { registration } }) => {
     const answer = await call.run({ input: { method: "removeHost", args: [registration] } });
     if (answer.kind === "failed") return answer;
 
+    edits.record(registration, null);
     const now = list.get();
     list.set({
       ...now,
-      state: "done",
       hosts: now.hosts.filter((one) => one.registrationId !== registration),
     });
     return { kind: "removed" } as const;

@@ -17,7 +17,7 @@ import { paseo } from "@/paseo";
 import type { Daemon } from "@/paseo/daemon";
 import { plainRefused } from "@/paseo/host-rule";
 import { HostScreen } from "@/paseo/host-screen";
-import { hostList, hostSaw, loadHosts, readHost } from "@/paseo/hosts";
+import { addHost, hostList, hostSaw, loadHosts, readHost } from "@/paseo/hosts";
 import { HostsSection } from "@/paseo/hosts-screen";
 
 import { fakeLink, joined } from "./paseo-side";
@@ -100,7 +100,7 @@ const onHost = JSON.parse(
   }),
 );
 
-const setUp = async (answer?: Promise<void>) => {
+const setUp = async (answer?: Promise<void>, pending = false) => {
   const calls: string[] = [];
   const down = new Set<string>();
   const replies = new Map<string, Promise<unknown>>();
@@ -116,7 +116,12 @@ const setUp = async (answer?: Promise<void>) => {
       const answers: Record<string, unknown> = {
         listHosts: {
           self: { serverId: "srv-self", label: "home" },
-          hosts: [host("h1", "studio", "ssh://studio", "online", true)],
+          hosts: [
+            {
+              ...host("h1", "studio", "ssh://studio", "online", true),
+              serverId: pending ? null : "srv-h1",
+            },
+          ],
         },
         addHost: host("h2", null, "ssh://box.example", "connecting", true),
         updateHost: host("h1", "studio", "ssh://studio", "disabled", false),
@@ -393,8 +398,8 @@ test("an online host opens whole: its workspaces and agents, read through the da
   await close();
 });
 
-const studioPage = async () => {
-  const world = await setUp();
+const studioPage = async (pending = false) => {
+  const world = await setUp(undefined, pending);
   const { live, element } = world;
   await live.run(loadHosts, { input: {} });
   await expect.poll(() => element.querySelector("[aria-label='Open studio']")).toBeTruthy();
@@ -405,34 +410,40 @@ const studioPage = async () => {
 };
 
 for (const surface of ["menu", "question"]) {
-  test("changing the server behind a registration closes its " + surface, async () => {
-    const { live, element, calls, replies, close } =
-      surface === "question" ? await studioPage() : await setUp();
-    try {
-      const popup = surface === "question" ? "[role=alertdialog]" : "[role=menu]";
-      if (surface === "question") {
-        await userEvent.click(element.querySelector("[aria-label='Remove studio']")!);
-      } else {
-        await live.run(loadHosts, { input: {} });
-        await expect.poll(() => element.querySelector("[aria-label='Open studio']")).toBeTruthy();
-        element.querySelector<HTMLElement>("[aria-label='Open studio']")!.focus();
-        await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-      }
-      await expect.poll(() => document.querySelector(popup)).toBeTruthy();
+  test.each([false, true])(
+    "changing the server behind a registration closes its " + surface + " (pending %s)",
+    async (pending) => {
+      const { live, element, calls, replies, close } =
+        surface === "question" ? await studioPage(pending) : await setUp(undefined, pending);
+      try {
+        const popup = surface === "question" ? "[role=alertdialog]" : "[role=menu]";
+        if (surface === "question") {
+          await userEvent.click(element.querySelector("[aria-label='Remove studio']")!);
+        } else {
+          await live.run(loadHosts, { input: {} });
+          await expect.poll(() => element.querySelector("[aria-label='Open studio']")).toBeTruthy();
+          element.querySelector<HTMLElement>("[aria-label='Open studio']")!.focus();
+          await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+        }
+        await expect.poll(() => document.querySelector(popup)).toBeTruthy();
 
-      const replacement = {
-        ...host("h1", "Garden", "ssh://garden", "online", true),
-        serverId: "srv-garden",
-      };
-      replies.set("listHosts", Promise.resolve({ self: { label: "home" }, hosts: [replacement] }));
-      await live.run(loadHosts, { input: {} });
-      await expect.poll(() => element.textContent).toContain("Garden");
-      expect(document.querySelector(popup)).toBeNull();
-      expect(calls.some((x) => x.startsWith("removeHost"))).toBe(false);
-    } finally {
-      await close();
-    }
-  });
+        const replacement = {
+          ...host("h1", "Garden", "ssh://garden", "online", true),
+          serverId: pending ? null : "srv-garden",
+        };
+        replies.set(
+          "listHosts",
+          Promise.resolve({ self: { label: "home" }, hosts: [replacement] }),
+        );
+        await live.run(loadHosts, { input: {} });
+        await expect.poll(() => element.textContent).toContain("Garden");
+        expect(document.querySelector(popup)).toBeNull();
+        expect(calls.some((x) => x.startsWith("removeHost"))).toBe(false);
+      } finally {
+        await close();
+      }
+    },
+  );
 }
 
 test("a server switched off stays off when an older list arrives", async () => {
@@ -483,3 +494,29 @@ for (const leave of [true, false]) {
     },
   );
 }
+
+test("adding during the first read keeps this server, the rest of the list and the new server", async () => {
+  const { live, replies, calls, close } = await setUp();
+  const answer = Promise.withResolvers<unknown>();
+  try {
+    replies.set("listHosts", answer.promise);
+    const loading = live.run(loadHosts, { input: {} });
+    await expect.poll(() => calls.some((call) => call.startsWith("listHosts"))).toBe(true);
+    await live.run(addHost, { input: { connection: "ssh://box.example", label: "" } });
+    expect.soft(live.resolve(hostList).state).not.toBe("done");
+
+    const studio = host("h1", "studio", "ssh://studio", "online", true);
+    const added = host("h2", null, "ssh://box.example", "connecting", true);
+    const self = { serverId: "srv-self", label: "home" };
+    replies.set("listHosts", Promise.resolve({ self, hosts: [studio, added] }));
+    answer.resolve({ self, hosts: [studio] });
+    await loading;
+
+    const list = live.resolve(hostList);
+    expect(list.state).toBe("done");
+    expect.soft(list.self).toBe("home");
+    expect(list.hosts.map((h) => h.registrationId).sort()).toEqual(["h1", "h2"]);
+  } finally {
+    await close();
+  }
+});

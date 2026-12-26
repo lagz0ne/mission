@@ -89,7 +89,12 @@ export const hostNames = resource({
       message
         .replace(/^Host (?=.+ is offline$)/, "Server ")
         .replace(/^Cannot reach host\.$/, "Cannot reach the server."),
-    keyOf: (host: Host) => JSON.stringify([host.registrationId, host.serverId]),
+    keyOf: (host: Host) =>
+      JSON.stringify([
+        host.registrationId,
+        host.serverId,
+        host.serverId ? undefined : host.targetDescription,
+      ]),
     nameOf: (host: Host) => host.label || "Linked server · " + host.registrationId.slice(-6),
   }),
 });

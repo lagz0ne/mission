@@ -1,4 +1,5 @@
-import { useData } from "@tinkered/react";
+import { minuteOf } from "@repo/shared/road-mark.ts";
+import { useData, useResource } from "@tinkered/react";
 import { cn } from "cn";
 import { Flag, TriangleAlert } from "lucide-react";
 import { createContext, Fragment, use } from "react";
@@ -6,7 +7,7 @@ import { createContext, Fragment, use } from "react";
 import { board } from "@/board";
 import { AskText } from "@/board/ask-view";
 import { LegIcon } from "@/board/road";
-import { LinkedText, LinkFrom } from "@/paseo/links";
+import { LinkedText, LinkFrom, ReportTime, typedLinks } from "@/paseo/links";
 
 import { CopyButton } from "./copy";
 import type { Crew, Hand, Road, RoadLeg } from "./report-text";
@@ -18,22 +19,35 @@ import type { Crew, Hand, Road, RoadLeg } from "./report-text";
 // Depth (12-14): legs under a leg print on a rail (`  │ `) between a fork (`  ├─╮`) and a merge (`  ├─╯`). Drawn as a git
 // graph: the trunk runs through the legs' icons, a branch forks off it to a lane of its own and merges back.
 
-const RoadKey = createContext("");
+const PrintedRoad = createContext({ project: "", slug: "", when: "" });
 
 function LegText({ leg }: { leg: RoadLeg }) {
   const from = use(LinkFrom);
-  if (from && /(?:(?:https?|paseo):\/\/|\]\(\/)\S*…$/i.test(leg.text)) return <CutLeg leg={leg} />;
-  return <LinkedText printed text={leg.text} />;
+  const cut = /((?:https?|paseo):\/\/\S*|(?<=\]\()\/\S*)…$/i.exec(leg.text)?.[1];
+  if (!from || !cut) return <LinkedText printed text={leg.text} />;
+
+  const { when } = use(PrintedRoad);
+  const shown = /^(\d\d-\d\d \d\d:\d\d) UTC$/.exec(when)?.[1];
+  const sent = Date.parse(use(ReportTime));
+  const printed = shown ? minuteOf(shown, sent) : null;
+  return printed === null ? <>{leg.text}</> : <CutLeg leg={leg} prefix={cut} printed={printed} />;
 }
 
-// Only the printer shortens these lines. A stream's last words are absent from the
-// brief. A leg can supply the full address if its text still starts exactly this way.
-function CutLeg({ leg }: { leg: RoadLeg }) {
-  const [project = "", slug = ""] = use(RoadKey).split("/");
+// A header gives only the minute. Even a same-state edit later in that minute
+// could point to another terminal. Never guess a missing or ambiguous ending.
+function CutLeg({ leg, prefix, printed }: { leg: RoadLeg; prefix: string; printed: number }) {
+  const { project, slug } = use(PrintedRoad);
   const mission = useData(board.live.missions.of({ project, slug }));
-  const full = mission?.legs.find((one) => one.leg === leg.name && one.state === leg.state)?.text;
-  const text = full?.startsWith(leg.text.slice(0, -1)) ? full : leg.text;
-  return <LinkedText printed text={text} />;
+  const links = useResource(typedLinks);
+  const found = mission?.legs.find((one) => one.leg === leg.name && one.state === leg.state);
+  if (!found?.textAt || !(Date.parse(found.textAt) <= printed)) {
+    return <>{leg.text}</>;
+  }
+
+  const full = found.text;
+  if (!full.startsWith(leg.text.slice(0, -1))) return <>{leg.text}</>;
+  const matches = links.pieces(full).filter((one) => one.href.startsWith(prefix));
+  return matches.length === 1 ? <LinkedText printed text={full} /> : <>{leg.text}</>;
 }
 
 /** A line of no known form: as it was said. */
@@ -55,6 +69,7 @@ export function RoadFence({ road }: { road: Road }) {
   ]);
   const longest = Math.min(23, Math.max(short, ...signs));
   const long = longest > short;
+  const [project = "", slug = ""] = road.key.split("/");
   return (
     <figure
       data-road-fence
@@ -69,7 +84,7 @@ export function RoadFence({ road }: { road: Road }) {
           <LinkedText text={one} />
         </div>
       ))}
-      <RoadKey value={road.key}>
+      <PrintedRoad value={{ project, slug, when: road.when }}>
         <div role="list" className="relative border-t">
           <span
             aria-hidden="true"
@@ -94,7 +109,7 @@ export function RoadFence({ road }: { road: Road }) {
             </Fragment>
           ))}
         </div>
-      </RoadKey>
+      </PrintedRoad>
       {road.foot.length > 0 ? (
         <div data-foot className="border-t px-3 py-2">
           {road.foot.map((one) => (

@@ -435,6 +435,8 @@ export const paseoLinks = resource({
 
 /** The agent whose chat draws the links inside: a file link opens in its workspace, a sub-agent's over its chat. */
 export const LinkFrom = createContext("");
+/** The message dates a printed road whose header omits the year. */
+export const ReportTime = createContext("");
 
 /** The folder the links inside were said in, when it is not their agent's: a sub-agent's own worktree; "" for none. */
 export const LinkFolder = createContext("");
