@@ -103,6 +103,33 @@ test("a question, card, failure, permission or human words keep the entire turn 
   }
 });
 
+test("scheduled checks and completed jobs fold but a new request stays visible", async () => {
+  await page.viewport(390, 844);
+  const { element, close } = await open([
+    [human("Keep an eye on the preview."), reply("I’ll check it every hour.", "watch")],
+    [tool("heartbeat"), tool("Bash"), tool("Read"), reply("Nothing new for you.", "tick")],
+    [tool("task_notification"), reply("Noted.", "job")],
+    [{ ...tool("heartbeat"), callId: "later" }, reply("Can you approve the new preview?", "ask")],
+    [human("I’ll review it now.")],
+  ]);
+  try {
+    const summary = () => element.querySelector<HTMLElement>("[data-quiet] summary");
+    await expect.poll(() => summary()?.textContent).toContain("2 quiet updates");
+    expect(element.textContent).toContain("Can you approve the new preview?");
+    expect(element.textContent).not.toContain("Nothing new for you.");
+    if (import.meta.env.VITE_SHOT) {
+      await document.fonts.ready;
+      await page.screenshot({ path: "../../.shots/automatic-390.png" });
+    }
+
+    summary()?.click();
+    await expect.poll(() => element.textContent).toContain("3 steps · heartbeat, Bash, Read");
+    expect(element.textContent).toContain("a job finished");
+  } finally {
+    await close();
+  }
+});
+
 const sample = [
   [human("Check the preview on both screens."), reply("I’ll check the phone and desktop layouts.")],
   ...Array.from({ length: 6 }, (_, i) => [
