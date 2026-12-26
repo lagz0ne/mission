@@ -56,8 +56,9 @@ const schedule = resource({
         }
         live.set({ ...book, checking: true });
       },
-      run: async (attempt: number, refresh: boolean) => {
+      run: async (attempt: number, refresh: boolean, manual: boolean) => {
         if (refresh) await self.refresh(attempt);
+        if (manual) last = await rollout.recover(last);
         last = await rollout.tick(last, self.mark);
         await self.save(last);
       },
@@ -77,7 +78,7 @@ const schedule = resource({
 
         busy = true;
         void self
-          .run(now, refresh)
+          .run(now, refresh, manual)
           .catch(() => {
             if (closing.aborted) return;
             last = { ...last, attempt: now, checking: false, ...read.problem(last) };

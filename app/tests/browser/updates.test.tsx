@@ -294,7 +294,7 @@ test("More shows release news while Accounts only shows a long failure or mismat
     const time = new Date(attempt).toLocaleTimeString([], { timeStyle: "short" });
     await status("updated", "Updated " + time + " · was 2.1.354", "2.1.358");
     await status("untested", "Updated to 2.1.359 · not tested here yet", "2.1.359");
-    await status("failed", "Update failed · still 2.1.354", "2.1.354");
+    await status("failed", "Update failed · still 2.1.354 · Check now to try again", "2.1.354");
     await status("held", "Updates paused");
     await status("unknown", "Waiting for a reliable check");
     await status("release", "Cannot confirm which version would install");

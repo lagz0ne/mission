@@ -31,6 +31,8 @@ OTEL_SERVICE_NAME=mission-app VICTORIA_TRACES_URL=http://127.0.0.1:9/traces \
   Home is never updated. A successful home turn qualifies the installed Claude Code or Codex version.
   The worker checks idle twice, five minutes apart, then asks Paseo for latest again. A newer result
   after installation pauses rollout until tested at home. A failed update stops all links across restarts.
+  Only **Check now** can lift the stop after verifying the installation and models on that link.
+  If the old version is still installed, two fresh idle readings are required before another attempt.
 - The three telemetry keys are required by the template's telemetry (a missing one exits 78); an
   address that answers nothing is fine for dev.
 

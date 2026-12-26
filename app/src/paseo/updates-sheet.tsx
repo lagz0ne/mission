@@ -172,7 +172,7 @@ function RollLine({ row, name }: { row: Roll; name: string }) {
     updating: "Updating " + name,
     updated: "Updated" + time + old,
     untested: "Updated" + (installed ? " to " + installed : "") + " · not tested here yet",
-    failed: "Update failed" + old,
+    failed: "Update failed" + old + " · Check now to try again",
     held: "Updates paused",
   };
 

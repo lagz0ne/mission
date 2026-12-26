@@ -106,7 +106,10 @@ async function lab(flag?: string, tool = "claude") {
     }),
     getProvidersSnapshot: () => ({ entries: [{ provider: tool, status: "ready", enabled: true }] }),
     getDaemonConfig: () => ({ config: { providers: {} } }),
-    inspectProviderInstallation: inspect,
+    inspectProviderInstallation: (at) => {
+      if (at === "a" && problems.has("inspect")) throw Error("unavailable");
+      return inspect(at);
+    },
     checkProviderUpdates: lookup,
     fetchAgents: (_, args) => {
       expect(JSON.stringify(args)).toContain('"includeBackground":true');
@@ -468,9 +471,14 @@ test("a running operation excludes other work and an interrupted update stays st
 
     await w.restart();
     expect(w.book().rolls?.[0]?.state).toBe("failed");
+    w.problems.add("models");
     await w.check();
     expect(w.writes()).toEqual(["a updateProvider"]);
     expect(w.book().rolls?.[1]?.state).toBe("held");
+
+    w.problems.clear();
+    await w.check();
+    expect(w.book().rolls?.[0]).toMatchObject({ state: "updated" });
   } finally {
     await w.close();
   }
@@ -568,4 +576,85 @@ test("a saved rollout discards diagnostic text in versions while retaining the s
   });
   expect(saved.rolls?.[0]?.state).toBe("failed");
   expect(JSON.stringify(saved)).not.toContain("private");
+});
+
+test("only Check now can release an unchanged installation, with two new idle readings", async () => {
+  const w = await lab("1");
+  try {
+    await w.ready();
+    w.problems.add("unchanged");
+    await w.tick();
+    expect(w.book().rolls?.[0]?.state).toBe("failed");
+
+    w.problems.clear();
+    await w.restart();
+    await w.advance(24 * 60);
+    await expect.poll(() => w.book().checking).toBe(false);
+    w.turn();
+    await w.advance(5);
+    expect(w.book().rolls?.[0]?.state).toBe("failed");
+    expect(w.calls).not.toContain("a listProviderModels");
+
+    await w.check();
+    expect(w.calls).toContain("a listProviderModels");
+    expect(w.book().rolls?.[0]?.state).toBe("idle");
+    expect(w.writes()).toEqual(["a updateProvider"]);
+    await w.advance(5);
+    expect(w.writes()).toEqual(["a updateProvider", "a updateProvider"]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("manual recovery verifies the exact link, a fresh version and nonempty models", async () => {
+  const w = await lab("1", "codex");
+  try {
+    await w.ready();
+    w.problems.add("models");
+    await w.tick();
+    await w.restart();
+
+    for (const issue of ["models", "stale models", "inspect", "wrong route", "invalid"]) {
+      w.problems.clear();
+      w.problems.add(issue);
+      w.running.set("a", issue === "invalid" ? "diagnostic" : tested);
+      await w.check();
+      expect(w.book().rolls?.map((r) => r.state)).toEqual(["failed", "held"]);
+    }
+
+    w.running.set("a", tested);
+    w.problems.clear();
+    await w.check();
+    expect(w.book().rolls?.[0]).toMatchObject({
+      state: "updated",
+      installed: tested,
+      previous: before,
+    });
+    expect(w.book().rolls?.[1]?.state).toBe("wait");
+
+    await w.restart();
+    expect(w.book().rolls?.[0]).toMatchObject({ state: "updated" });
+    expect(w.writes()).toEqual(["a updateProvider"]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("Check now preserves the global hold on an unexpected working version", async () => {
+  const w = await lab("1");
+  try {
+    await w.ready();
+    w.problems.add("models");
+    w.problems.add("race");
+    await w.tick();
+    w.problems.clear();
+
+    await w.check();
+    expect(w.book().rolls?.[0]).toMatchObject({ state: "untested", installed: newer });
+    expect(w.book().rolls?.[1]?.state).toBe("held");
+    await w.tick();
+    expect(w.writes()).toEqual(["a updateProvider"]);
+  } finally {
+    await w.close();
+  }
 });

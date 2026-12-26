@@ -105,6 +105,37 @@ export const rollout = resource({
         if (["failed", "untested", "updated", "held"].includes(row.state)) return row;
         return { ...row, state: self.allows(row.server) ? "wait" : "preview" };
       },
+      // Only a manual round has permission to lift a stop. An inspection error
+      // retains old versions for display, so it cannot prove recovery.
+      recover: async (book: UpdateBook): Promise<UpdateBook> => {
+        const rows = book.rolls ?? [];
+        const failed = rows.find((row) => row.state === "failed");
+        if (!failed || book.error) return book;
+        const place = book.places.find((p) => p.id === failed.server);
+        if (!place || place.error) return book;
+
+        const item = place.items.find(
+          (i) => i.name === toolNames[failed.tool] && i.issue?.stage !== "inspect",
+        );
+        if (!item?.installed) return book;
+        return self.confirmRecovery(book, failed, item.installed);
+      },
+      confirmRecovery: async (
+        book: UpdateBook,
+        row: Roll,
+        installed: string,
+      ): Promise<UpdateBook> => {
+        if (!book.home || !(await port.linked(book.home, row.server))) return book;
+        const healthy = await port.verify(row).catch(() => false);
+        const others = book.rolls?.filter((one) => one.server !== row.server) ?? [];
+        const result = { ...row, installed };
+        if (!healthy) return { ...book, rolls: [result, ...others] };
+
+        first.clear();
+        if (installed === row.previous) return { ...book, rolls: others };
+        const state: Roll["state"] = installed === row.target ? "updated" : "untested";
+        return { ...book, rolls: [{ ...result, state }, ...others] };
+      },
       guarded: async (book: UpdateBook) => {
         const last = book.rolls ?? [];
         const failed = last.find((r) => r.state === "failed" || r.state === "updating");
