@@ -28,7 +28,7 @@ function Status({ row, detail = false }: { row: CloudRow; detail?: boolean }) {
         <ServiceWord
           word={row.works ? "Works" : "New key needed"}
           expires={row.expires}
-          detail={detail}
+          layout={detail ? "detail" : "list"}
         />
       </span>
     </RowEnd>

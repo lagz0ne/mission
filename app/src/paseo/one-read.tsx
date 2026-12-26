@@ -51,8 +51,14 @@ export const ages = resource({
     },
     limit: (at: number, now: number, { day, short }: ResetClock) =>
       "Resets " + (at - now < DAY_MS ? "" : day.format(at) + ", ") + short.format(at),
-    expiry: (at: number | undefined, now: number, detail: boolean, day: Intl.DateTimeFormat) => {
+    expiry: (
+      at: number | undefined,
+      now: number,
+      detail: boolean,
+      device: { day: Intl.DateTimeFormat; date: Intl.DateTimeFormat },
+    ) => {
       if (at === undefined || !Number.isFinite(at)) return "";
+      const day = Math.abs(at - now) > 180 * DAY_MS ? device.date : device.day;
       if (at <= now) return detail ? "Ended " + day.format(at) : "Ended";
       return detail || at - now <= 14 * DAY_MS ? "Ends " + day.format(at) : "";
     },
@@ -275,16 +281,16 @@ export function Reading({
 export function ServiceWord({
   word,
   expires,
-  detail = false,
+  layout = "list",
 }: {
   word: string;
   expires: number | undefined;
-  detail?: boolean;
+  layout?: "list" | "detail" | "inline";
 }) {
-  const { day } = useData(clock({}));
+  const device = useData(clock({}));
   const { expiry } = useResource(ages);
   const now = Date.now();
-  const when = expiry(expires, now, detail, day);
+  const when = expiry(expires, now, layout !== "list", device);
   if (!when) return <>{word}</>;
   if (word === "Works" && expires !== undefined && expires <= now) {
     return <span className="text-signal-text">{when}</span>;
@@ -293,7 +299,7 @@ export function ServiceWord({
   return (
     <>
       {word}
-      {detail ? " · " + when : <span className="block text-xs">{when}</span>}
+      {layout === "inline" ? " · " + when : <span className="block text-xs">{when}</span>}
     </>
   );
 }

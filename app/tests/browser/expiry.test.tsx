@@ -30,6 +30,7 @@ for (const width of [390, 1400]) {
       const date = (at: number) =>
         new Intl.DateTimeFormat([], { month: "short", day: "numeric" }).format(at);
 
+      const distant = new Intl.DateTimeFormat([], { dateStyle: "medium" });
       const key = (name: string, domain: string, expires: number): CloudRow => ({
         id: crypto.randomUUID(),
         name,
@@ -46,7 +47,7 @@ for (const width of [390, 1400]) {
       const keys = [
         key("Garden", "garden.example", soon),
         shop,
-        key("Archive", "old.example", now - day),
+        key("Archive", "old.example", now - 181 * day),
       ];
       cloudSide.answer = () => ({ keys, projects: {}, error: "" });
 
@@ -107,13 +108,23 @@ for (const width of [390, 1400]) {
           .toContain("Ends " + date(soon));
         expect
           .soft(one.main().querySelector('[data-github-place=""]')?.textContent)
-          .toContain("Ends " + date(later));
+          .toContain("Ends " + distant.format(later));
         await pictures("github");
 
         await one.atAccount("cloudflare:" + shop.id, shop.name);
         await expect.poll(() => one.main().textContent).toContain("Check again");
-        expect(one.main().textContent).toContain("Ends " + date(later));
+        expect(one.main().textContent).toContain("Ends " + distant.format(later));
+        const status = one.rowOf("Checked");
+        expect.soft(status.getBoundingClientRect().height).toBeLessThanOrEqual(60);
+        expect(status.scrollWidth).toBeLessThanOrEqual(status.clientWidth);
         await pictures("cloudflare");
+
+        await one.atAccount("cloudflare:" + keys[2]!.id, "Archive");
+        await expect
+          .poll(() => one.main().textContent)
+          .toContain("Ended " + distant.format(now - 181 * day));
+        expect(one.rowOf("Checked").getBoundingClientRect().height).toBeLessThanOrEqual(60);
+        await pictures("archive");
       } finally {
         delete cloudSide.answer;
         await one.close();

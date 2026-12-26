@@ -128,7 +128,7 @@ function PlaceRow({ login, place }: { login: string; place: GithubPlace }) {
           detail={
             <>
               <span className={works === false ? "text-signal-text" : undefined}>
-                <ServiceWord word={words.state(place)} expires={place.expires} detail />
+                <ServiceWord word={words.state(place)} expires={place.expires} layout="inline" />
               </span>
               <Ago at={Date.parse(at)} />
               {silent ? " · did not answer" : null}
