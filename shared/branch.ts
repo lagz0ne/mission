@@ -127,3 +127,21 @@ export function branchSays(now: BranchNow, x: { branch: string; dir: string; rep
     left !== "" && now.origin !== "no-remote" ? `${x.branch}${there}: only in ${x.dir}, not at origin: ${left}` : "",
   ].filter((t) => t !== "").join(". ") };
 }
+
+/** What is only in a worktree on a host, for a retire: its commits that no branch of origin has, by the last fetch there, and its
+ *  files that are not committed. It changes nothing. */
+export const ONLY_THERE = [
+  "r=yes; git remote get-url origin >/dev/null 2>&1 || r=no",
+  'c=$(git rev-list --count HEAD --not --remotes=origin 2>/dev/null) || c=unknown',
+  's=$(git status --porcelain 2>/dev/null) && d=$(printf "%s" "$s" | grep -c .) || [ "$d" = 0 ] || d=unknown',
+  "[ \"$r\" = no ] || git log --no-decorate --format='mission-only-commit %h %s' -n 5 HEAD --not --remotes=origin 2>/dev/null | cut -c1-120",
+  'echo "mission-only remote=$r commits=$c dirty=$d"',
+].join("\n");
+/** The line of a retire for it; "" when nothing is only there. A look that gives no answer is said too. */
+export function onlyThere(out: string, x: { dir: string; host: string; key: string }): string {
+  const m = /^mission-only remote=(yes|no) commits=(\d+|unknown) dirty=(\d+|unknown)\s*$/m.exec(out), at = `${x.dir} on host ${x.host}`;
+  if (!m || m[2] === "unknown" || m[3] === "unknown") return `mission could not look for work that is only in ${at}: look there before you take that machine away`;
+  const names = [...out.matchAll(/^mission-only-commit (.+?)\s*$/gm)].map((c) => c[1] ?? ""), n = Number(m[2]), dirty = Number(m[3]);
+  const what = [m[1] === "no" ? "its commits (that clone has no remote)" : n > 0 ? `${count(n, "commit")} (${names.join("; ")}${n > names.length ? "; ..." : ""})` : "", dirty > 0 ? count(dirty, "uncommitted file") : ""].filter((t) => t !== "").join(" and ");
+  return what === "" ? "" : `only in ${at}, not at origin: ${what}. They stay there: push them there, or start there again: mission start ${x.key} --host ${x.host}`;
+}

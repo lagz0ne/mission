@@ -1,4 +1,4 @@
-import { BRANCH_SYNC, branchNow, type BranchNow, branchSays, notOurs, ownerOf, unseen } from "../../shared/branch.ts";
+import { BRANCH_SYNC, branchNow, type BranchNow, branchSays, notOurs, ONLY_THERE, onlyThere, ownerOf, unseen } from "../../shared/branch.ts";
 import { cameHome, farLines, farSpace, farTrees, HERE } from "../../shared/far-lead.ts";
 import { homeLaunch, RELEASE_MS, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
@@ -1728,6 +1728,15 @@ export const cmdRetire = operation({
       if (w !== "") { h.say(t.table(TABLES.WS_ARCHIVE, { workspaceId: w, status: "archived", archivedAt: await P.archiveWorkspace(w) })); archived = true; }
     }
     h.say(`retired ${m.p}/${m.s}: ${n} open streams parked, claims freed: ${held || "none"}`);
+    // the worktree on a host stays there, and nothing here shows it: what only that machine has is named (host-ready)
+    const { termOn } = h, away = termOn && aways.some((x) => looks.has(x.serverId)) ? (await P.workspaces("all").catch(() => [])).filter((w) => w.metadata[ON_HOST] === key) : [];
+    if (termOn) for (const w of away) {
+      const x = aways.find((y) => y.serverId === w.metadata[HOST_KEY] && looks.has(y.serverId));
+      if (!x) continue;
+      const out = await termOn(x.serverId, w.dir, w.id).then(async (t) => { try { return (await t.run(ONLY_THERE, [], "")).out; } finally { await t.close().catch(() => {}); } }).catch(() => "");
+      const only = onlyThere(out, { dir: w.dir, host: x.name, key });
+      if (only !== "") h.say(only);
+    }
     if (termsEnded.length > 0) h.say(`terminals ended: ${termsEnded.join(" ")}`);
     if (m.wt) h.say(await d.git.retire(m, f, d.cfg.projects[m.p] ?? "", keep, archived, branch, (text) => d.append.run({ input: { file: f, line: { t: now, by, stream: "-", kind: "step", text } } })));
     if (dirty.length > 0) { h.say(`uncommitted files its leads edited (still in ${m.dir}; ship them, or a lead takes them):`); for (const x of dirty) h.say(`  ${x}`); }

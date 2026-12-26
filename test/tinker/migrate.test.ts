@@ -22,6 +22,7 @@ import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
 import type { Host, PortPlan, ReadyAsk } from "../../src/mission/types.ts";
+import { ONLY_THERE } from "../../shared/branch.ts";
 import type { ReadyRow } from "../../shared/ready.ts";
 import { fakePort, loadState } from "../fake-paseo.ts";
 
@@ -66,7 +67,7 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   const sh = (script: string, cwd: string, args: string[]) => { const r = spawnSync("sh", ["-c", script, "sh", ...args], { cwd, encoding: "utf8", env }); return { code: r.status, out: r.stdout + r.stderr }; };
   const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number), ready: undefined as Host["ready"] };
   const open = async (_serverId: string, cwd: string, _workspaceId: string) => ({
-    run: async (script: string, args: string[]) => (MIGRATE_SCRIPT.test(script) ? sh(script, cwd, args) : { code: 0, out: "mission-shim-ok" }),
+    run: async (script: string, args: string[]) => (MIGRATE_SCRIPT.test(script) || script === ONLY_THERE ? sh(script, cwd, args) : { code: 0, out: "mission-shim-ok" }),
     close: async () => {},
   });
   const term: TermOpen = open;
@@ -568,4 +569,16 @@ test("migrate to a host that is ready says so in one line", () => withWait0(asyn
   W.setAgents(W.bState, { status: "idle" });
   W.hooks.ready = { hosts: () => [], serverId: () => "srv-c", look: async (a) => [{ project: a.project, machine: a.host, kind: "git", name: "push", state: "ready", says: "Yes.", at: a.at }] };
   expect((await W.run("migrate", "gamma/far", "--host", "hostc")).out).toContain("preflight pass host hostc: ready for gamma (1 lines: mission ready gamma --host hostc)");
+}), 30000);
+
+test("retire names what is only on the host: the commit that its lead did not push, and its files", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  const at = W.bCwd();
+  writeFileSync(join(at, "work.txt"), "work\n"); W.git(at, "add", "."); W.git(at, "commit", "-q", "-m", "only on B"); writeFileSync(join(at, "loose"), "x");
+  const sha = W.git(at, "rev-parse", "--short", "HEAD").stdout.trim();
+  const r = await W.run("retire", "gamma/far");
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain(`only in ${at} on host hostb, not at origin: 1 commit (${sha} only on B) and 1 uncommitted file. They stay there: push them there, or start there again: mission start gamma/far --host hostb\n`);
 }), 30000);

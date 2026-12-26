@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { loadConfig } from "../server/core/config.ts";
 import { leadStateFile } from "../server/lead-mcp.ts";
 import { type ReadyLink, readyWords } from "../server/ready.ts";
+import { ONLY_THERE, onlyThere } from "../shared/branch.ts";
 import { atLeast, leadRow, needsOf, notReady, readyExit, type ReadyRow } from "../shared/ready.ts";
 import type { ReadyAsk } from "../src/mission/types.ts";
 
@@ -171,4 +172,23 @@ test("a script that ends early leaves its lines unknown, never ready", async () 
 
 test("versions are read as numbers", () => {
   expect([atLeast("1.10", "1.9"), atLeast("1.4.4", "1.5"), atLeast("2", "2.0.0"), atLeast("22.1", "22")]).toEqual([true, false, true, true]);
+});
+
+test("what is only in a worktree there: its commits by name and its files; nothing when origin has all", () => {
+  const w = world(), at = { dir: "/w", host: "far", key: "demo/a" };
+  const look = (): string => onlyThere(spawnSync("sh", ["-c", ONLY_THERE], { cwd: w.far, encoding: "utf8", env: { ...process.env, ...ID } }).stdout, at);
+  expect(look()).toBe("");
+  w.git(w.far, "checkout", "-qb", "m-a");
+  for (const n of ["1", "2"]) w.git(w.far, "commit", "-q", "--allow-empty", "-m", "far-" + n);
+  writeFileSync(join(w.far, "new"), "x");
+  expect(look()).toMatch(/^only in \/w on host far, not at origin: 2 commits \([0-9a-f]+ far-2; [0-9a-f]+ far-1\) and 1 uncommitted file\. They stay there: /);
+  w.git(w.far, "push", "-q", "origin", "m-a"); rmSync(join(w.far, "new"));
+  expect(look()).toBe("");
+  w.git(w.far, "remote", "remove", "origin");
+  expect(look()).toContain("not at origin: its commits (that clone has no remote)");
+  expect(onlyThere("", at)).toContain("could not look");
+  // a git that does not answer is not "nothing"
+  w.git(w.dir, "init", "-q", "bare-one");
+  expect(onlyThere(spawnSync("sh", ["-c", ONLY_THERE], { cwd: join(w.dir, "bare-one"), encoding: "utf8" }).stdout, at)).toContain("could not look");
+  expect(existsSync(w.far)).toBe(true);
 });
