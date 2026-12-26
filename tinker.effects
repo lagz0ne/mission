@@ -16,7 +16,7 @@ account.zone-time value writes{}
 agents.contextTokens value writes{}
 agents.keyOf value writes{}
 agents.lsRows value writes{}
-agents.spaceHere value writes{}
+agents.spaceAt value writes{}
 agents.spacesHere value writes{}
 agents.wsFind value writes{}
 board.cardState value writes{}
