@@ -345,8 +345,8 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     // No refresh, provider warm-up or credential lookup. Only Move requires a complete idle reading.
     moveAgents: async () => (await moveRoster()).map(e => e.agent).filter(a => !a.archivedAt).map(a => {
       const row = agentOf(a), info = a.runtimeInfo;
-      // waitingOn counts background jobs and other agents. A job count alone cannot prove idle.
-      if (!Array.isArray(a.pendingPermissions) || typeof a.nextTurnPending !== "boolean" || a.waitingOn !== 0 ||
+      // Paseo omits nextTurnPending until a turn is claimed. Its public roster always counts waitingOn, even at zero.
+      if (!Array.isArray(a.pendingPermissions) || (a.nextTurnPending !== undefined && typeof a.nextTurnPending !== "boolean") || a.waitingOn !== 0 ||
           (a.backgroundWork != null && typeof a.backgroundWork.count !== "number"))
         row.busy = true;
       if (row.status !== "idle" || row.busy || row.lastError || a.providerUnavailable || !(a.lastUsage?.outputTokens > 0) ||

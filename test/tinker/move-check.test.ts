@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
+import { PIN } from "../../cmds/daemon.ts";
+import { accountMemory, memoryFile } from "../../server/account-memory.ts";
+import { probeBook, probesOf } from "../../server/probe.ts";
 import { moveOwner } from "../../server/host-start.ts";
 import { portOn } from "../../server/daemon-port.ts";
 import { loadConfig } from "../../server/core/config.ts";
@@ -40,7 +43,7 @@ function facts() {
     files: [] as string[], fail: "", left: false, other: "", mirror: false, archived: false, changed: false };
 }
 type Facts = ReturnType<typeof facts>;
-async function run(f: Facts, args = [...argv, "--json"]) {
+async function run(f: Facts, args = [...argv, "--json"], actual?: { page: unknown; dir: string }) {
   const writes: string[] = [], reads: string[] = [];
   let out = "", err = "";
   const read = (name: string) => {
@@ -59,6 +62,7 @@ async function run(f: Facts, args = [...argv, "--json"]) {
     fetchAgents: async () => {
       const first = !reads.includes("agents");
       read("agents");
+      if (actual) return actual.page;
       return { entries: f.agents.map(a => ({ agent: first && a === f.agent && f.firstProvider ? { ...a, provider: f.firstProvider } : a })),
         pageInfo: first && f.firstTotal !== null ? { ...f.pageInfo, totalCount: f.firstTotal } : f.pageInfo };
     },
@@ -76,7 +80,7 @@ async function run(f: Facts, args = [...argv, "--json"]) {
     ".account-memory.json": f.memory };
   const backend = resource({ label: "test.move.host", factory: () => only<Host>({
     say: (line: string) => { out += line + "\n"; }, err: (text: string) => { err += text; },
-    read: (path: string) => { const name = path.split("/").at(-1)!; read(name); return JSON.stringify(files[name]) ?? null; },
+    read: (path: string) => { const name = path.split("/").at(-1)!; read(name); return actual ? readFileSync(join(actual.dir, name), "utf8") : JSON.stringify(files[name]) ?? null; },
     list: (path: string) => path.endsWith("/agents") ? ["day"] : path.endsWith("/day") ? (f.mirror ? [] : ["one.json"]) : f.files, leftBehind: () => f.left, exists: (p: string) => p.endsWith(".jsonl"), stat: () => null,
     farLeadOf: () => f.far ? { agentId: f.owner, serverId: "away", name: marker } : null, parkedOf: () => f.parked ? [{}] : [], heldOf: () => f.held ? [{}] : [],
   }) });
@@ -111,6 +115,41 @@ test("move checks the exact idle lead without writing and prints the v1 review",
   expect(plain.out).toContain(recentModel);
   expect(plain.out).toContain("stay");
 });
+
+test("an unclaimed turn has no nextTurnPending field", async () => {
+  const f = facts();
+  Reflect.deleteProperty(f.agent, "nextTurnPending");
+  expect(JSON.parse((await run(f)).out).canMove).toBe(true);
+});
+
+const installed = process.env.MISSION_TEST_PASEO_SERVER ?? join(homedir(), ".local/share/mission-daemon", "server-" + PIN);
+const server = join(installed, "node_modules/@getpaseo/server/dist/server/server");
+const haveWriters = existsSync(join(server, "session.js")) && existsSync(join(import.meta.dir, "../../app/node_modules/@tinkered/core"));
+test.skipIf(!haveWriters && process.env.MISSION_TEST_NEED_PASEO !== "1")(`move accepts Paseo ${PIN} live and stored lists with the app and controller files`, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "move-read-"));
+  try {
+    const env = { HOME: dir, MISSION_CONFIG: join(dir, "mission.json"), MISSION_LEDGER_DIR: dir, PASEO_HOME: dir,
+      CLAUDE_CONFIG_DIR: join(dir, "empty"), PATH: process.env.PATH, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
+    const result = spawnSync(process.execPath, ["--no-install", "--no-env-file", join(import.meta.dir, "../fixtures/move-read.ts"), dir, server, String(now)], { env, encoding: "utf8" });
+    expect(result.status, result.stderr).toBe(0);
+    const { live, stored, queue } = JSON.parse(readFileSync(join(dir, "answers.json"), "utf8"));
+    const ids = ["ink", "sky"];
+    const probes = probeBook({}, () => [], all => writeFileSync(join(dir, ".account-probes.json"), JSON.stringify(all), { mode: 0o600 }));
+    probes.put("home", probesOf("home", ids.map(id => ({ id, status: "available", error: "", windows: [] })), ids, ids, now), true);
+    accountMemory(() => now, memoryFile(join(dir, ".account-memory.json"))).limits("home", [], ids);
+    for (const page of [live, stored]) {
+      expect(page.pageInfo).toMatchObject({ totalCount: 2, hasMore: false, nextCursor: null });
+      const lead = page.entries.find(({ agent }: { agent: { id: string } }) => agent.id === "one").agent;
+      expect(lead).toMatchObject({ status: "idle", pendingPermissions: [], waitingOn: 0 });
+      expect(lead).not.toHaveProperty("nextTurnPending");
+      const f = facts();
+      f.queue = queue;
+      const reply = await run(f, [...argv, "--json"], { page, dir });
+      expect(JSON.parse(reply.out)).toMatchObject({ canMove: true });
+      expect(reply.reads.filter(x => x === "agents" || x === "queue")).toEqual(["agents", "queue", "agents"]);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 30_000);
 
 function linked() {
   const f = facts();
@@ -283,7 +322,7 @@ const blocked: Record<string, (f: Facts) => void> = {
   bornDoer: f => Object.assign(f.agent, { metadata: { mission: { role: "doer" } } }),
   bornReviewer: f => Object.assign(f.agent, { metadata: { mission: { role: "reviewer" } } }),
   pendingTurn: f => f.agent.nextTurnPending = true,
-  noPendingField: f => Object.assign(f.agent, { nextTurnPending: undefined }),
+  invalidPending: f => Object.assign(f.agent, { nextTurnPending: null }),
   wrongPendingField: f => Object.assign(f.agent, { nextTurnPending: "true" }),
   wrongCount: f => Object.assign(f.agent.backgroundWork, { count: "1" }),
   wrongWait: f => Object.assign(f.agent, { waitingOn: "0" }),
