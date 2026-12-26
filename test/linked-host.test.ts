@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { PIN } from "../cmds/daemon.ts";
+import { LEAD_PORT } from "../server/host-list.ts";
 
 const roots: string[] = [], stops: (() => void)[] = [];
 // a machine with no word starts a real controller: ended before its folder goes
@@ -159,6 +160,17 @@ test("install refuses at look when a disk has too little room, and says what it 
   const up = host(); writeFileSync(join(up.home, "big"), Buffer.alloc(200 * 1024 * 1024, 1)); const n = Number(/needs (\d+) MB/.exec(look(up, "look", [["/", 9_000_000]]).out)![1]); expect(n).toBeGreaterThan(2_850);
   const at = join(up.d, "server/node_modules/@getpaseo/server"); mkdirSync(join(at, "dist/server/server/plugins"), { recursive: true }); writeFileSync(join(at, "package.json"), JSON.stringify({ type: "module", version: PIN })); writeFileSync(join(at, "dist/server/server/plugins/compiler-build.js"), "export async function compileDirectoryPlugin() {}\n");
   const has = Number(/needs (\d+) MB/.exec(look(up, "look", [["/", 9_000_000]]).out)![1]); expect(n - has).toBeGreaterThan(1_100);
+}, 60_000);
+
+test("look says when the leads' port is in use there, for a new daemon: the broker of another Paseo may hold it", () => {
+  // a made-up table of the sockets: one that listens on 127.0.0.1:47100, then one that has a call from that port only
+  const look = (h: ReturnType<typeof host>, row: string) => { writeFileSync(join(h.d, "bin/cat"), `#!/bin/sh\n[ "$1" != /proc/net/tcp ] || { echo "   0: ${row} 00000000:00000000"; exit 0; }\nexec ${Bun.which("cat")} "$@"\n`, { mode: 0o755 });
+    return spawnSync("sh", [SCRIPT, "look", join(h.d, "settings")], { encoding: "utf8", env: { PATH: join(h.d, "bin") + ":" + process.env.PATH, HOME: h.d } }); };
+  const h = host(), says = "info port 47100 is in use here", listens = `0100007F:${LEAD_PORT.toString(16).toUpperCase()} 00000000:0000 0A`; rmSync(h.home, { recursive: true });
+  const r = look(h, listens); expect([r.status, r.stdout]).toEqual([0, expect.stringContaining(says + ' (the broker of another Paseo that home links to?): give this host a "port" of its own in home\'s config before it is linked')]);
+  expect(look(h, "0100007F:B7FC 0100007F:C350 01").stdout).not.toContain(says);
+  // on an update it is this daemon's own broker
+  expect(look(host(), listens).stdout).not.toContain(says);
 }, 60_000);
 
 test("install refuses, with nothing changed: a script in the command's place, a home that is not Mission's, a kit that is not whole, a command that this CPU cannot run", () => {
