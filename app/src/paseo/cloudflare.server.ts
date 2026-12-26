@@ -9,6 +9,8 @@ import {
 } from "@repo/shared/cloudflare.ts";
 import { operation, resource, transport } from "@tinkered/core";
 
+import { env, verified } from "@/gate.server";
+
 import { cloudChecks } from "./cloudflare-check.server";
 import { cloudAsk, type CloudAsk, type CloudBook } from "./cloudflare-contract";
 import { fsModule, stateFile } from "./own.server";
@@ -217,9 +219,10 @@ const store = resource({
 export const cloudflare = operation({
   label: "accounts.cloudflare",
   input: cloudAsk,
-  depends: { store, request: transport.request },
-  run: async ({ store, request }, { input }): Promise<CloudBook> => {
-    if (!request.headers.get("origin")?.startsWith("https://")) {
+  depends: { store, request: transport.request, env, verified },
+  run: async ({ store, request, env, verified }, { input }): Promise<CloudBook> => {
+    const proxy = env.NODE_ENV === "production" && env.APP_GATE === "off";
+    if (!request.headers.get("origin")?.startsWith("https://") || (proxy && !verified?.has(request))) {
       return { error: "Sign in over HTTPS to manage Cloudflare keys.", keys: [], projects: {} };
     }
     try {

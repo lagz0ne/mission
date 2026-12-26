@@ -78,7 +78,7 @@ test("PUBLIC_ORIGIN reaches rpc: a socket from the public origin passes behind a
 });
 
 test.each([
-  ["production", "off", "https://app.example", "open"],
+  ["production", "off", "https://app.example", "unconfigured"],
   ["development", "off", "http://app.example", "https"],
   ["production", "on", "https://app.example", "session"],
 ])("Cloudflare and strategy RPCs: %s, gate %s, origin %s", async (mode, gate, origin, want) => {
@@ -90,6 +90,7 @@ test.each([
       NODE_ENV: mode,
       PUBLIC_ORIGIN: origin,
       APP_GATE: gate,
+      ...(want === "unconfigured" ? {} : { APP_PROXY_SECRET_FILE: dir + "/missing" }),
       HOME: dir,
       APP_STATE_DIR: dir,
       APP_PASSWORD_FILE: dir + "/password",
@@ -115,12 +116,10 @@ test.each([
       expect(raw).toContain('"signIn":true');
     } else {
       expect(reply.ok).toBe(true);
-      expect(reply.value.error).toBe(
-        want === "open" ? "" : "Sign in over HTTPS to manage Cloudflare keys.",
-      );
+      expect(reply.value.error).toBe("Sign in over HTTPS to manage Cloudflare keys.");
     }
 
-    if (want === "open") {
+    if (want === "unconfigured") {
       const strategy = JSON.parse(await rpcOver(root, origin, "{}", "strategy.read"));
       expect(strategy).toMatchObject({
         ok: true,

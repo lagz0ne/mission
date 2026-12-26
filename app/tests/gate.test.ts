@@ -22,7 +22,7 @@ const pong = operation({
  * A built server's gate whose password file holds `password`; with null, a dev server's (no gate). `said` keeps what
  * the gate prints.
  */
-async function server(password: string | null, said: string[] = []) {
+async function server(password: string | null, said: string[] = [], verified: WeakSet<Request> | null = null) {
   const file = (await mkdtemp(tmpdir() + "/mission-gate-")) + "/app-password";
   if (password !== null) await Bun.write(file, password + "\n");
 
@@ -33,7 +33,7 @@ async function server(password: string | null, said: string[] = []) {
   return createScope({
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
-      gate({ env, say: { write: (line: string) => said.push(line) } }),
+      gate({ env, verified, say: { write: (line: string) => said.push(line) } }),
       ping({ implement: { "gate.test.ping": pong }, onStart: [guard] }),
       memory.server({ services: [ping] }),
     ],
@@ -94,6 +94,20 @@ test("the socket refuses a call with no session; with no password the gate is op
   expect(await inside.run(ping["gate.test.ping"], { input: "hi" })).toBe("hi");
   await inside.close();
   await open.close();
+});
+
+test("the socket guard rejects a request that never passed the proxy check", async () => {
+  const backend = await server(null, [], new WeakSet());
+  const tab = await createScope({
+    capsules: [memory.client({ peer: backend }), ping({ remote: memory.client })],
+  }).ready;
+
+  const refused = await tab
+    .run(ping["gate.test.ping"], { input: "hi" })
+    .catch((error: unknown) => error);
+  expect(ping.fault.is(refused) && refused.fault).toBe("refused");
+  await tab.close();
+  await backend.close();
 });
 
 test("the sign-in page shows the form, says a wrong password, and sends a signed-in tab to the app", async () => {

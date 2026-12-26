@@ -7,7 +7,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, transport } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
-import { env } from "@/gate.server";
+import { env, verified } from "@/gate.server";
 import { cloudRequest } from "@/paseo/cloudflare-check.server";
 import type { CloudAsk } from "@/paseo/cloudflare-contract";
 import { cloudflare } from "@/paseo/cloudflare.server";
@@ -101,19 +101,23 @@ async function setup(existing?: string) {
     },
   };
   const origin = "https://mission.test";
+  const admitted = new WeakSet<Request>();
   const scope = await createScope({
     tags: [
       daemonEnv({ APP_STATE_DIR: dir }),
       env({ NODE_ENV: "production", APP_GATE: "off", PUBLIC_ORIGIN: origin }),
+      verified(admitted),
       cloudRequest(api.send),
     ],
     observe: { export: (span) => events.push(span), log: (entry) => events.push(entry) },
     capsules: [exits({ file: process.env.TINKER_EXITS })],
   }).ready;
   const run = async (input: CloudAsk, from = origin) => {
+    const request = new Request(origin, { headers: { origin: from } });
+    admitted.add(request);
     const reply = await scope.run(cloudflare, {
       input,
-      tags: [transport.request(new Request(origin, { headers: { origin: from } }))],
+      tags: [transport.request(request)],
     });
     events.push(reply);
     return reply;

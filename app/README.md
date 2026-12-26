@@ -26,6 +26,11 @@ OTEL_SERVICE_NAME=mission-app VICTORIA_TRACES_URL=http://127.0.0.1:9/traces \
 - Set `APP_TOKEN_PROBES=1` only on the live server with `NODE_ENV=production`. Every 30 minutes it checks
   each distinct enabled Claude token login across Home and linked servers with a one-output-token request.
   A 401 or 403 delays the next automatic attempt for a day. A replacement token or **Probe now** skips the wait.
+- For a production sign-in proxy with `APP_GATE=off`, set `APP_PROXY_SECRET_FILE` to the path of a
+  private file owned by the app user (mode 0600). Have the proxy replace `x-mission-door` after
+  sign-in with the same random value. Restart the app after changing the file. An unreadable,
+  empty or shared file blocks protected requests. Cloudflare requires HTTPS and either this check
+  or the app's own sign-in. Keep the value out of environment variables and logs.
 - `APP_UPDATE_ROLL` is off by default. Updates previews eligible changes. On one production worker,
   set `APP_UPDATE_ROLL=server:<linked server ID>` for one link, or `APP_UPDATE_ROLL=1` for all links.
   Before setting `APP_UPDATE_ROLL=1`, check that no two linked Paseos share a Claude Code or Codex installation.
