@@ -318,17 +318,17 @@ for (const action of ["migrate", "retire"]) test(`${action}: the same slug in an
   own.status = "idle";
   b.plans!.push(...plans("gamma", own.id, own.cwd));
   await save(b);
-  // A path on another machine can spell exactly the same thing.
+  // Another machine can use the same path or agent id.
   const c = loadState(W.cState);
-  c.schedules = b.schedules.filter(s => s.id === "gamma-task").map(s => ({ ...s, id: "other-machine" }));
+  c.schedules = b.schedules.filter(s => s.id.startsWith("gamma-")).map(s => ({ ...s, id: "elsewhere-" + s.id }));
   writeFileSync(W.cState, JSON.stringify(c));
   expect((await W.run(action, mine, ...(action === "migrate" ? ["--host", "hostc"] : []))).code).toBe(0);
   intact();
   if (action === "migrate") {
     expect(loadState(W.cState).plans?.map(p => p.prompt)).toEqual(["gamma-lead", "gamma-task"]);
   } else {
-    expect(loadState(W.bState).schedules.find(s => s.id === "gamma-task")?.status).toBe("paused");
-    expect(loadState(W.cState).schedules[0]?.status).toBe("active");
+    expect(loadState(W.bState).schedules.filter(s => s.status === "paused").map(s => s.id)).toEqual(["gamma-lead", "gamma-task"]);
+    expect(loadState(W.cState).schedules.map(s => s.status)).toEqual(["active", "active"]);
     expect(W.ledger()).toContain('"kind":"free"');
   }
 }));

@@ -136,7 +136,11 @@ for (const core of ["command", "old"]) test(`${core}: retire at home keeps anoth
   expect((await run("start", KEY)).code).toBe(0);
   const rows = [w.proj, delta, undefined].map((cwd, i) => ({ id: "night" + i, name: "m: far · nightly", status: "active",
     cadence: { type: "every", everyMs: 60_000 }, target: { type: "new-agent", config: { provider: "claude", cwd } } }));
-  const schedules = await portOn({ scheduleList: async () => ({ schedules: rows, error: null }) }).schedules();
+  const lead = loadState(w.homeState).agents.find(a => a.labels.project === "gamma")!;
+  const aimed = (id: string, type: string, agentId: string, name: string | null) => ({ ...rows[0], id, name, target: { type, agentId } });
+  const extras = [aimed("own", "self", lead.id, null), aimed("check", "agent", lead.id, "review"),
+    aimed("other", "agent", other.agents[0]!.id, "m: far · nightly"), aimed("prefix", "self", lead.id + "-other", "m: far · nightly")];
+  const schedules = await portOn({ scheduleList: async () => ({ schedules: [...rows, ...extras], error: null }) }).schedules();
   w.edit(w.homeState, st => {
     st.schedules = schedules;
     for (const a of st.agents) if (a.labels.project === "gamma") a.status = "idle";
@@ -145,7 +149,8 @@ for (const core of ["command", "old"]) test(`${core}: retire at home keeps anoth
   const now = loadState(w.homeState);
   expect(now.agents[0]).toEqual(other.agents[0]);
   expect(now.workspaces[0]).toEqual(other.workspaces[0]);
-  expect(now.schedules.map(s => s.status)).toEqual(["paused", "active", "active"]);
+  expect(now.schedules.filter(s => s.status === "paused").map(s => s.id)).toEqual(["night0", "own", "check"]);
+  expect(now.schedules.filter(s => s.status === "active").map(s => s.id)).toEqual(["night1", "night2", "other", "prefix"]);
 }));
 
 // the lock: a start on a host makes the token before its lead runs, so a retire beside it took the token of a lead that

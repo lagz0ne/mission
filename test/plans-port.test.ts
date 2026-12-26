@@ -34,3 +34,19 @@ test("plans: a capped schedule whose inspect fails has no run count; the others 
   const plans = await portOn(c).plans?.();
   expect(plans?.map((x) => [x.id, "ran" in x ? x.ran : "unknown"])).toEqual([["gone", "unknown"], ["open", 0]]);
 });
+
+for (const type of ["self", "agent"]) test(`retire: pause a schedule targeting ${type} only while it targets the exact lead`, async () => {
+  const paused: string[] = [];
+  const row = { ...summary("watch", null), target: { type, agentId: "same-id-lead" } };
+  const p = portOn({
+    scheduleList: async () => ({ schedules: [row], error: null }),
+    scheduleInspect: async () => ({ schedule: row, error: null }),
+    schedulePause: async ({ id }: { id: string }) => { paused.push(id); return { schedule: row, error: null }; },
+  });
+  const [listed] = await p.schedules();
+  expect(listed?.agentId).toBe("same-id-lead");
+  await p.pauseSchedule("watch", listed!.agentId);
+  row.target.agentId = "same-id-elsewhere";
+  await expect(p.pauseSchedule("watch", listed!.agentId)).rejects.toThrow();
+  expect(paused).toEqual(["watch"]);
+});

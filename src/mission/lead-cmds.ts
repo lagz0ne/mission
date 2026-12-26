@@ -1534,7 +1534,7 @@ export const cmdRetire = operation({
     const own = scheduleOf(h, d.cfg, m);
     for (const s of await P.schedules()) {
       const dir = s.serverId ? listed.find(l => aways.some(x => x.serverId === s.serverId && x.agentId === l.id))?.cwd : m.dir;
-      if (own(s.name, s.cwd, dir ?? "")) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id) }));
+      if (s.agentId ? ids.includes(s.agentId) : own(s.name, s.cwd, dir ?? "")) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id, s.agentId) }));
     }
     for (const id of ids) {
       let at = "";

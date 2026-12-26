@@ -602,7 +602,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   const dirty = dirtyOf(c, m, ids), f = lfile(c, m);
   const { n, held } = await endLedger(c, m, now, dirty);
   const own = scheduleOf(nodeLook, c.cfg, m);
-  for (const s of await P.schedules()) if (own(s.name, s.cwd, s.serverId ? "" : m.dir)) c.w(table(SCHEDULE, await P.pauseSchedule(s.id)));
+  for (const s of await P.schedules()) if (s.agentId ? ids.includes(s.agentId) : own(s.name, s.cwd, s.serverId ? "" : m.dir)) c.w(table(SCHEDULE, await P.pauseSchedule(s.id, s.agentId)));
   for (const id of ids) {
     let at = "";
     try { at = await P.archiveAgent(id); } catch (err) { c.e(`Error: ${(err as Error).message}`); die(`could not archive lead ${short(id)}`); }
