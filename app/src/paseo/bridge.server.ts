@@ -1046,6 +1046,8 @@ type Held = {
   agents: { home: Map<string, Entry>; other: Map<string, Entry> };
   spaces: { home: Map<string, Space>; other: Map<string, Space> };
   labels: { home: Map<string, Label>; other: Map<string, Label> };
+  /** who hears of the workspaces and labels, while they are watched */
+  spacesTold: ((told: SpaceTold) => void) | null;
 };
 
 /**
@@ -1065,6 +1067,7 @@ export const link = resource({
       agents: { home: new Map(), other: new Map() },
       spaces: { home: new Map(), other: new Map() },
       labels: { home: new Map(), other: new Map() },
+      spacesTold: null,
     };
     const terminals = new Set<string>();
     const self = {
@@ -1106,7 +1109,10 @@ export const link = resource({
       },
       /** Every agent both told. */
       agents: () => [...held.agents.home.values(), ...held.agents.other.values()],
-      /** Home's reach is the link's; the other out of reach: its agents leave the list until it is back. */
+      /**
+       * Home's reach is the link's; the other out of reach: its agents, workspaces and labels leave the lists until it
+       * is back (a call that names one would only fail).
+       */
       reached: (side: "home" | "other", reach: "on" | "out", listener: (told: Told) => void) => {
         if (side === "home") {
           listener({ kind: "reach", reach });
@@ -1117,27 +1123,28 @@ export const link = resource({
 
         held.agents.other.clear();
         listener({ kind: "all", entries: self.agents() });
+
+        held.spaces.other.clear();
+        held.labels.other.clear();
+        held.spacesTold?.(self.spaces());
+        held.spacesTold?.(self.labels());
       },
+      /** Every workspace both told. */
+      spaces: (): SpaceTold => ({
+        kind: "spaces",
+        entries: [...held.spaces.home.values(), ...held.spaces.other.values()],
+      }),
+      /** Every label both told; one both have: home's. */
+      labels: (): SpaceTold => ({
+        kind: "labels",
+        labels: [...new Map([...held.labels.other, ...held.labels.home]).values()],
+      }),
       /** What one side told of its workspaces and labels, kept; whole lists go out as the union. */
       spacesHeard:
         (side: "home" | "other", listener: (told: SpaceTold) => void) => (told: SpaceTold) => {
           self.keep(side, told);
-          if (told.kind === "spaces") {
-            listener({
-              kind: "spaces",
-              entries: [...held.spaces.home.values(), ...held.spaces.other.values()],
-            });
-            return;
-          }
-
-          // a label both have: home's
-          if (told.kind === "labels") {
-            listener({
-              kind: "labels",
-              labels: [...new Map([...held.labels.other, ...held.labels.home]).values()],
-            });
-            return;
-          }
+          if (told.kind === "spaces") return listener(self.spaces());
+          if (told.kind === "labels") return listener(self.labels());
 
           listener(told);
         },
@@ -1171,11 +1178,15 @@ export const link = resource({
         return () => stops.forEach((stop) => stop());
       },
       watchSpaces: (listener: (told: SpaceTold) => void) => {
+        held.spacesTold = listener;
         const stops = [
           home.watchSpaces(self.spacesHeard("home", listener)),
           other.watchSpaces(self.spacesHeard("other", listener)),
         ];
-        return () => stops.forEach((stop) => stop());
+        return () => {
+          held.spacesTold = null;
+          stops.forEach((stop) => stop());
+        };
       },
       send: (agent: string, text: string, server?: string, id?: string) =>
         self.of(agent, server).send(agent, text, server, id),

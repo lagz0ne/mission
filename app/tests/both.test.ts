@@ -150,6 +150,36 @@ test("the workspaces and labels of both; a label both have is home's", async () 
   await close();
 });
 
+test("the other out of reach: its workspaces and labels leave with its agents, and a call that names one goes home", async () => {
+  // a normal Paseo switched off while the app runs (all-on-mission): its workspaces stayed in the list, and each call
+  // for one failed with "Transport not connected"
+  const home = daemon("home", ["a1"], ["w1"]);
+  const other = daemon("other", ["b1"], ["v1"]);
+  const { merged, close } = await both(home.link, other.link);
+  const heard: SpaceTold[] = [];
+  const stops = [merged.watch(() => undefined), merged.watchSpaces((told) => heard.push(told))];
+  const label = (name: string) => JSON.parse(JSON.stringify({ name, color: "red" }));
+  await settle();
+  home.tellSpaces({ kind: "labels", labels: [label("ui")] });
+  other.tellSpaces({ kind: "labels", labels: [label("api")] });
+
+  other.tell({ kind: "reach", reach: "out" });
+  const spaces = heard.findLast((told) => told.kind === "spaces");
+  const labels = heard.findLast((told) => told.kind === "labels");
+  expect(spaces?.kind === "spaces" ? spaces.entries.map((one) => one.id) : []).toEqual(["w1"]);
+  expect(labels?.kind === "labels" ? labels.labels.map((one) => one.name) : []).toEqual(["ui"]);
+  await merged.call("setWorkspaceTitle", ["v1", "two"]);
+  expect([home.asked.length, other.asked.length]).toEqual([1, 0]);
+
+  // back: its whole list brings them in again
+  other.tellSpaces({ kind: "spaces", entries: [space("v1")] });
+  const back = heard.at(-1);
+  expect(back?.kind === "spaces" ? back.entries.map((one) => one.id) : []).toEqual(["w1", "v1"]);
+
+  stops.forEach((stop) => stop());
+  await close();
+});
+
 test("each call goes to the daemon that holds what it names; a host's and a new agent go home", async () => {
   const home = daemon("home", ["a1"], ["w1"]);
   const other = daemon("other", ["b1"], ["v1"], {
