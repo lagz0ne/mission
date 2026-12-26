@@ -31,6 +31,7 @@ import { accountRetire } from "@/paseo/account-retire.server";
 import { accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
+import type { CloudAsk, CloudBook } from "@/paseo/cloudflare-contract";
 import { paseoApi, type ProfileTokenSaved } from "@/paseo/contract";
 import type { GithubFrame, GithubLogin } from "@/paseo/github-contract";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
@@ -335,6 +336,15 @@ const loginsCome = operation({
 });
 
 /** gh's logins as they come: a test's own frames, else all in one. */
+export const cloudSide: { answer?: (input: CloudAsk) => CloudBook } = {};
+
+const cloudAnswer = operation({
+  label: "test.side.cloudflare",
+  input: paseoApi["accounts.cloudflare"].input,
+  run: (_, { input }): CloudBook =>
+    cloudSide.answer?.(input) ?? { keys: [], projects: {}, error: "" },
+});
+
 const githubCome = operation({
   label: "test.side.github",
   input: paseoApi["accounts.github"].input,
@@ -528,6 +538,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "engines.set": enginesWrote,
           "accounts.book": loginsSaid,
           "accounts.follow": loginsCome,
+          "accounts.cloudflare": cloudAnswer,
           "accounts.github": githubCome,
           ...githubSide,
           "accounts.probe": probeSaid,

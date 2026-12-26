@@ -19,6 +19,7 @@ import { actionPlaces, actLogins, loginBook, loginsWait, readLogins } from "./ac
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
 import { clock } from "./chat-time";
+import { CloudRows } from "./cloudflare-accounts";
 import { readEngines } from "./engines";
 import { githubNow, type GithubRow } from "./github";
 import { openRemove, openSign } from "./github-acts";
@@ -855,38 +856,33 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
   const partial = book.servers.some((one) => one.note && !shown.has(one.server));
   return (
     <>
-      {services.length > 0 && (
-        <div className="divide-y overflow-hidden rounded-xl border bg-card">
-          {services.map(({ vendor, add, accounts }) => (
-            <section key={vendor}>
-              <h2 className="px-4 pt-3 pb-1">
-                <Service name={vendor} />
-              </h2>
-              <ul className="divide-y">
-                {accounts.map(({ key, link, menu, content }) => (
-                  <li key={key}>
-                    <Options row={key} menu={menu}>
-                      <Row link={link} mark={indent} menu={Boolean(menu)}>
-                        {content}
-                      </Row>
-                    </Options>
-                  </li>
-                ))}
-                {add ? (
-                  <li>
-                    <AddRow to={add} vendor={vendor} />
-                  </li>
-                ) : null}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
-      {partial ? (
-        <p className="mt-3 text-sm">Couldn’t read all accounts.</p>
-      ) : (
-        !services.length && !book.reading && <p>No accounts.</p>
-      )}
+      <div className="divide-y overflow-hidden rounded-xl border bg-card">
+        {services.map(({ vendor, add, accounts }) => (
+          <section key={vendor}>
+            <h2 className="px-4 pt-3 pb-1">
+              <Service name={vendor} />
+            </h2>
+            <ul className="divide-y">
+              {accounts.map(({ key, link, menu, content }) => (
+                <li key={key}>
+                  <Options row={key} menu={menu}>
+                    <Row link={link} mark={indent} menu={Boolean(menu)}>
+                      {content}
+                    </Row>
+                  </Options>
+                </li>
+              ))}
+              {add ? (
+                <li>
+                  <AddRow to={add} vendor={vendor} />
+                </li>
+              ) : null}
+            </ul>
+          </section>
+        ))}
+        <CloudRows />
+      </div>
+      {partial ? <p className="mt-3 text-sm">Couldn’t read all accounts.</p> : null}
     </>
   );
 }

@@ -29,6 +29,7 @@ import {
   type AccountArchived,
   type AccountRetired,
 } from "./account-retire-contract";
+import { cloudAsk, type CloudBook } from "./cloudflare-contract";
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farDoers, farLeads, farReach } from "./far";
 import { fileSend } from "./file-contract";
@@ -453,6 +454,7 @@ export const paseoApi = rpc({
   },
   "engines.read": { input: z.object({}), output: z.custom<EnginesRead>() },
   "engines.set": { input: enginesChange, output: z.custom<EnginesSaved>() },
+  "accounts.cloudflare": { input: cloudAsk, output: z.custom<CloudBook>() },
   "accounts.book": {
     input: z.object({ management: z.optional(z.boolean()) }),
     output: z.custom<LoginsRead>(),
