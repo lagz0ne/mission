@@ -49,6 +49,22 @@ export type EnginesRead =
 
 const account = z.string().check(z.regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/));
 
+/** What a change of Engines > Defaults writes, as the page read it: a file that says other words now changed since. */
+const enginesWords = z.object({
+  lead: z.object({ provider: z.string(), model: z.string() }),
+  mode: z.string(),
+  thinking: z.string(),
+  rotation: z.nullable(
+    z.object({
+      accounts: z.array(z.string()),
+      switchAt: z.number(),
+      fallback: z.array(z.string()),
+    }),
+  ),
+});
+
+export type EnginesWords = z.infer<typeof enginesWords>;
+
 /** Engines > Defaults, changed: what a new lead runs on, and its rolling (null: off). */
 export const enginesChange = z.object({
   lead: z.object({ provider: account, model: z.string() }),
@@ -62,6 +78,8 @@ export const enginesChange = z.object({
       fallback: z.optional(z.array(account)),
     }),
   ),
+  /** what the page read before it made the change; refused when the file says other words now */
+  was: z.optional(enginesWords),
 });
 
 export type EnginesChange = z.infer<typeof enginesChange>;
@@ -174,7 +192,8 @@ export type HarnessSaved =
   | { kind: "saved"; servers: HarnessSaid[] }
   | { kind: "refused"; why: string };
 
-export type EnginesSaved = { kind: "saved" } | { kind: "refused"; why: string };
+/** changed: the file says other words than the page read (another program or tab wrote it), so read them again. */
+export type EnginesSaved = { kind: "saved" } | { kind: "refused"; why: string; changed?: true };
 
 export type AccountBook = { server: string; entries: AccountEntry[]; models?: ModelRow[] };
 const id = z.string().check(z.regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/));

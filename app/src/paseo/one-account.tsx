@@ -575,7 +575,11 @@ function Rolling({ login, home }: { login: Login; home: string }) {
 
   const ids = got.rotation?.rooms.map((one) => one.id) ?? [];
   const at = local.filter((one) => ids.includes(one)).map((one) => ids.indexOf(one));
-  return <>{at.length ? "Place " + (Math.min(...at) + 1) : "Not in rolling"}</>;
+  if (at.length) return <>{"Place " + (Math.min(...at) + 1)}</>;
+
+  // only a fallback: a lead goes there when every rolling account is out
+  const fallback = got.rotation?.fallback.some((one) => local.includes(one));
+  return <>{fallback ? "Fallback" : "Not in rolling"}</>;
 }
 
 /** Pause or Remove: each asks first, in the dialog Manage accounts has. */

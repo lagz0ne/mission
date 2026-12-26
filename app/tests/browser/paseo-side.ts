@@ -215,6 +215,9 @@ export const enginesDown = { now: false };
 /** Each Engines change a test server was asked to write, in order. */
 export const enginesChanges: EnginesChange[] = [];
 
+/** A change another program writes just before the next one a tab asks for: that one is refused, as made from an old read. */
+export const enginesOther: { next: EnginesChange | null } = { next: null };
+
 /** Engines > Defaults, changed: kept in memory; a lead on "nobody" is refused, as the daemon offers no such account. */
 const enginesWrote = operation({
   label: "test.side.engines.set",
@@ -222,6 +225,12 @@ const enginesWrote = operation({
   run: (_, { input }): EnginesSaved => {
     if (input.lead.provider === "nobody") {
       return { kind: "refused", why: "nobody is no account that is on here" };
+    }
+
+    if (enginesOther.next) {
+      enginesChanges.push(enginesOther.next);
+      enginesOther.next = null;
+      return { kind: "refused", why: "The defaults changed in the meantime.", changed: true };
     }
 
     enginesChanges.push(input);

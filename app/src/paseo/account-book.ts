@@ -1,7 +1,7 @@
 import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import type { EnginesRead, Login } from "./account-contract";
+import type { EnginesRead, EnginesSaved } from "./account-contract";
 import { keepLogins, loginBook, readLogins } from "./account-logins";
 import { bridge } from "./bridge";
 import { knownEngines, saveEngines } from "./engines";
@@ -117,24 +117,27 @@ export const useInRolling = operation({
   }),
   depends: { knownEngines, saveEngines, rollingNext },
   run: async ({ knownEngines, saveEngines, rollingNext }, { input }) => {
-    const got = await knownEngines.run();
-    if (got.kind !== "read") {
-      return {
-        kind: "refused",
-        why: "The defaults are not read yet. Refresh to try again.",
-      } as const;
-    }
-
     const { lead, ...change } = input;
-    const rotation = rollingNext.run({ input: { rotation: got.rotation, ...change } });
-    return saveEngines.run({
-      input: {
-        lead: lead ? { ...got.lead, provider: lead } : got.lead,
-        mode: got.mode,
-        thinking: got.thinking,
-        rotation,
-      },
-    });
+    const put = async (): Promise<EnginesSaved> => {
+      const got = await knownEngines.run();
+      if (got.kind !== "read") {
+        return { kind: "refused", why: "The defaults are not read yet. Refresh to try again." };
+      }
+
+      const rotation = rollingNext.run({ input: { rotation: got.rotation, ...change } });
+      return saveEngines.run({
+        input: {
+          lead: lead ? { ...got.lead, provider: lead } : got.lead,
+          mode: got.mode,
+          thinking: got.thinking,
+          rotation,
+        },
+      });
+    };
+
+    // the file changed since the page read it: the same button once more, on what it says now
+    const said = await put();
+    return said.kind === "refused" && said.changed ? put() : said;
   },
 });
 

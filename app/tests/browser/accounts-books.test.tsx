@@ -4,6 +4,7 @@ import { page } from "vite-plus/test/browser/context";
 import type { Login, LoginBook, LoginPlace } from "@/paseo/account-contract";
 
 import { openAccounts, type Accounts } from "./accounts-place";
+import { enginesChanges } from "./paseo-side";
 
 import "@/style.css";
 
@@ -117,6 +118,44 @@ test("each login of the management book has exactly one row, in the list or in M
     const names = await namesOf(one, [...listed, ...more]);
     expect(names.toSorted()).toEqual(["Claude on A", "Work", "ann@example.com"]);
   } finally {
+    await one.close();
+  }
+});
+
+test("an account's page says its place in rolling: first, second, only a fallback, or none", async () => {
+  const kept = enginesChanges.length;
+  enginesChanges.push({
+    lead: { provider: "claude", model: "opus" },
+    mode: "auto",
+    thinking: "high",
+    rotation: { accounts: ["claude", "work"], switchAt: 95, fallback: ["spare"] },
+  });
+  const ids = ["claude", "work", "spare", "other"];
+  const logins = ids.map((id) => login("home/" + id, id, [place("home", id)]));
+  const one = await openAccounts({
+    book: { ...overview(), logins },
+    // this server's own id: the rolling holds this server's accounts
+    calls: {
+      getLastServerInfoMessage: () => ({ serverId: "home" }),
+      getDaemonConfig: () => ({ config: { providers: {} } }),
+      getProvidersSnapshot: () => ({ entries: [] }),
+      fetchAgents: () => ({ entries: [], pageInfo: { nextCursor: null } }),
+    },
+  });
+  const said = () =>
+    [...one.main().querySelectorAll("[data-row]")]
+      .map((row) => row.textContent ?? "")
+      .find((text) => text.startsWith("Use for new work"));
+
+  try {
+    const words = ["Place 1", "Place 2", "Fallback", "Not in rolling"];
+    for (const [index, word] of words.entries()) {
+      const to = { login: "home/" + ids[index] };
+      await one.router.navigate({ to: "/accounts/$login", params: to });
+      await expect.poll(said).toBe("Use for new work" + word);
+    }
+  } finally {
+    enginesChanges.length = kept;
     await one.close();
   }
 });
