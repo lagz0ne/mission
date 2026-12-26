@@ -668,9 +668,7 @@ export const githubRemove = operation({
     }
 
     await keptOnce.run();
-    if (
-      ask.machines.some(({ server, next }) => next && live.latest(server, next)?.works === false)
-    ) {
+    if (ask.machines.some(({ server, next }) => next && live.works(server, next) === false)) {
       return { kind: "refused", why: "Sign in again with the replacement login first." };
     }
 

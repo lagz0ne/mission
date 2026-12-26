@@ -195,9 +195,11 @@ export const startSign = operation({
 /** The machine a "Sign in again" is clearly for: the only one that refuses the login, else the only one it is on. */
 const signPlace = operation({
   label: "accounts.github.sign.place",
-  run: (_, { input: places }: { input: readonly GithubPlace[] }) =>
-    [places.filter((one) => one.works === false), places].find((some) => some.length === 1)?.[0]
-      ?.server,
+  depends: { check: newestGithubCheck },
+  run: ({ check }, { input: places }: { input: readonly GithubPlace[] }) =>
+    [places.filter((one) => check.works(one) === false), places].find(
+      (some) => some.length === 1,
+    )?.[0]?.server,
 });
 
 /** For a new login: each machine there is; the only one is no choice. */
@@ -350,9 +352,9 @@ const othersOf = operation({
     const checked = (login: string) => {
       const row = rows.find((r) => r.name.slice(1).toLowerCase() === login.toLowerCase());
       const places = row?.places.filter((place) => servers.has(place.server)) ?? [];
-      const last = newest(places);
-      if (last?.works && last.silent) return null;
-      return last?.works ?? null;
+      const last = newest.latest(places);
+      const works = newest.works(last);
+      return works && last?.silent ? null : works;
     };
 
     const others = one.logins

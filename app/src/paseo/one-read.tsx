@@ -1,6 +1,6 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useNavigate } from "@tanstack/react-router";
-import { operation, type Operation, resource } from "@tinkered/core";
+import { data, operation, type Operation, resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { Plus } from "lucide-react";
 import { useRef, type ReactNode } from "react";
@@ -23,7 +23,7 @@ import { openRetire } from "./account-retire";
 import { clock } from "./chat-time";
 import { CloudRows } from "./cloudflare-accounts";
 import { readEngines } from "./engines";
-import { githubNow, type GithubRow } from "./github";
+import { githubNow, githubRow, type GithubRow } from "./github";
 import { openRemove, openSign } from "./github-acts";
 import { Row, RowButton, RowEnd, RowText, type RowLink } from "./one-row";
 import { Service } from "./one-service";
@@ -36,10 +36,14 @@ type ResetClock = { day: Intl.DateTimeFormat; short: Intl.DateTimeFormat };
 /** A time alone is clear for a day; after that its date is said. */
 const DAY_MS = 24 * 60 * 60_000;
 
+/** Repaint dated service checks on the existing age tick. */
+export const serviceMinute = data<number>({ label: "accounts.serviceMinute", initial: 0 });
+
 /** An age and a reset in words, and what keeps them true while the page stays open. */
 export const ages = resource({
   label: "accounts.ages",
-  factory: () => ({
+  depends: { minute: serviceMinute.controller },
+  factory: ({ minute }) => ({
     /** Under 10% left show both day and time. Leave out a past or unknown reset. */
     resets: ({ left, resetsAt, of = "" }: LoginRoom, now: number, { day, short }: ResetClock) => {
       const at = Date.parse(resetsAt);
@@ -79,11 +83,16 @@ export const ages = resource({
     /** Runs `tick` now, each minute, and when the tab shows again; returns what ends it. */
     each: (tick: () => void) => {
       tick();
-      const timer = setInterval(tick, 60_000);
-      document.addEventListener("visibilitychange", tick);
+      const refresh = () => {
+        const now = Math.floor(Date.now() / 60_000);
+        if (minute.get() !== now) minute.set(now);
+        tick();
+      };
+      const timer = setInterval(refresh, 60_000);
+      document.addEventListener("visibilitychange", refresh);
       return () => {
         clearInterval(timer);
-        document.removeEventListener("visibilitychange", tick);
+        document.removeEventListener("visibilitychange", refresh);
       };
     },
   }),
@@ -277,7 +286,7 @@ export function Reading({
   );
 }
 
-/** Read once when drawn. An expiry belongs to the login on that machine. */
+/** An expiry belongs to the login on that machine. */
 export function ServiceWord({
   word,
   expires,
@@ -289,6 +298,7 @@ export function ServiceWord({
 }) {
   const device = useData(clock({}));
   const { expiry } = useResource(ages);
+  useData(serviceMinute);
   const now = Date.now();
   const when = expiry(expires, now, layout !== "list", device);
   if (!when) return <>{word}</>;
@@ -307,11 +317,12 @@ export function ServiceWord({
 /** A GitHub login: whether it works, and since when that is known. It fades as an account's number does. */
 export function GithubReading({ login, summary = false }: { login: GithubRow; summary?: boolean }) {
   const { ago, each } = useResource(ages);
-  const { name, end, where, at, note, silent } = login;
+  useData(serviceMinute);
+  const { name } = login;
+  const { end, where, at, note, silent, expires } = useResource(githubRow)(login);
 
   const timestamp = useRef<HTMLSpanElement>(null);
-  const bad = end === "Sign in again";
-  const first = Math.min(...login.places.map((one) => one.expires ?? Infinity));
+  const bad = end === "Sign in again" || end === "Ended";
   const key = [end, where, at, note].join();
   return (
     <>
@@ -337,7 +348,7 @@ export function GithubReading({ login, summary = false }: { login: GithubRow; su
             });
           }}
         >
-          <ServiceWord word={end} expires={summary && first > Date.now() ? undefined : first} />
+          <ServiceWord word={end} expires={summary || bad ? undefined : expires} />
         </span>
       </RowEnd>
     </>

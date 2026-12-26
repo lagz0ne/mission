@@ -58,6 +58,7 @@ const gh = [
   "if (args.startsWith('config get git_protocol')) out('https');",
   "if (args.startsWith('auth token')) out('tok-' + of);",
   "if (args.startsWith('api') && existsSync(home + '/refuse-' + process.env.GH_TOKEN.slice(4))) out('HTTP 401', 1);",
+  "if (args.startsWith('api') && existsSync(home + '/ended-' + process.env.GH_TOKEN.slice(4))) console.log('GitHub-Authentication-Token-Expiration: 2020-01-14 00:30:00 UTC');",
   "if (args.startsWith('api')) out('X-Oauth-Scopes: repo, read:org, gist, workflow\\n\\n' + process.env.GH_TOKEN.slice(4));",
   "if (args.startsWith('auth switch')) { if (!names.includes(of)) out('no account', 1); keep(of, names); out(); }",
   "if (args.startsWith('auth logout')) {",
@@ -626,4 +627,16 @@ test("a connecting link without an id is named but never becomes a GitHub target
 
   w.state.enabled = false;
   expect((await w.uses()).at(-1)).not.toHaveProperty("unanswered");
+});
+
+test("a stale Remove request cannot switch a project to an ended login", async () => {
+  const w = await world();
+  w.studio.logins("ann", "bob");
+  writeFileSync(w.studio.home + "/ended-bob", "");
+  const bob = (await w.look()).find((one) => one.name === "@bob");
+  expect(bob?.places[0]?.expires).toBe(Date.parse("2020-01-14T00:30:00Z"));
+
+  const reply = await w.remove("ann", { server: "srv", next: "bob" });
+  expect(reply.kind).toBe("refused");
+  expect(w.studio.now()).toBe("ann, bob");
 });

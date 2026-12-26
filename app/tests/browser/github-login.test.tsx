@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 
 import { farMirror } from "@/paseo/bridge.server";
@@ -774,26 +774,32 @@ test("Pushes follows Studio even before the login list knows Ann is there", asyn
   }
 });
 
-test("Remove cannot submit a refused replacement even from an old selection", async () => {
-  const one = await openAccounts({ github: [fakeGithub("@ann"), fakeGithub("@bo", false)] });
-  one.githubActs.uses = { done: true, machines: [fakeMachine("Loft", ["ann", "bo"])] };
-  one.githubActs.start = () => ({ kind: "refused", why: "Unexpected remove" });
+test.each(["refused", "ended"])(
+  "Remove cannot submit the %s replacement even from an old selection",
+  async (kind) => {
+    const bo = kind === "refused" ? on("Loft", false) : { ...on("Loft"), expires: Date.now() - 1 };
+    const one = await openAccounts({
+      github: [fakeGithub("@ann"), fakeGithub("@bo", true, 4, bo)],
+    });
+    one.githubActs.uses = { done: true, machines: [fakeMachine("Loft", ["ann", "bo"])] };
+    one.githubActs.start = () => ({ kind: "refused", why: "Unexpected remove" });
 
-  try {
-    await atLogin(one, "@ann");
-    await press("Remove");
-    await expect.poll(said).toContain("Then push as");
+    try {
+      await atLogin(one, "@ann");
+      await press("Remove");
+      await expect.poll(said).toContain("Then push as");
 
-    one.tab.run(setRemove, { input: { next: { server: "", login: "bo" } } });
-    await one.tab.run(runRemove);
+      one.tab.run(setRemove, { input: { next: { server: "", login: "bo" } } });
+      await one.tab.run(runRemove);
 
-    expect(one.githubActs.removes).toEqual([]);
-    expect(button("Remove from Loft").matches(":disabled")).toBe(true);
-    expect(said()).toContain("Sign in again with another login on Loft first.");
-  } finally {
-    await one.close();
-  }
-});
+      expect(one.githubActs.removes).toEqual([]);
+      expect(button("Remove from Loft").matches(":disabled")).toBe(true);
+      expect(said()).toContain("Sign in again with another login on Loft first.");
+    } finally {
+      await one.close();
+    }
+  },
+);
 
 test("a connecting server without an id keeps Pushes from reporting none", async () => {
   const one = await openAccounts({ github: [fakeGithub("@ann")] });
@@ -833,6 +839,63 @@ test("Remove can pick a login checked since another Paseo last refused it", asyn
     expect(need("select[data-next]")).toHaveProperty("value", "bo");
     expect(button("Remove from Loft").matches(":disabled")).toBe(false);
   } finally {
+    await one.close();
+  }
+});
+
+test("an ended login on silent Studio does not end the login on Loft", async () => {
+  const now = Date.now();
+  const github = [
+    fakeGithub(
+      "@ann",
+      true,
+      4,
+      { ...on("Loft"), expires: now + 10 * 86400000 },
+      { ...on("Studio", true, true), expires: now - 1 },
+    ),
+  ];
+  const one = await openAccounts({ github });
+  try {
+    await one.atList();
+    for (const name of ["@ann", "GitHub"]) {
+      if (name === "GitHub") await atLogin(one, "@ann");
+      const row = one.rowOf(name).textContent;
+
+      expect.soft(row).toContain("Studio");
+      expect.soft(row).toContain("Sign in again");
+      expect.soft(row).not.toContain("Ended");
+      expect.soft(row).not.toContain("Loft");
+    }
+
+    expect(words('[data-github-place=""]')).toContain("Works");
+    expect(words('[data-github-place="Studio"]')).toContain("Ended");
+    expect(one.main().textContent).toContain("Sign in again on Studio");
+  } finally {
+    await one.close();
+  }
+});
+
+test("the age tick updates an open login page when its last machine expires", async () => {
+  const loft = on("Loft");
+  const now = Date.parse(loft.at) + 240000;
+  const github = [fakeGithub("@ann", true, 4, { ...loft, expires: now + 60000 })];
+
+  const one = await openAccounts({ github });
+  const time = vi.spyOn(Date, "now");
+  try {
+    await atLogin(one, "@ann");
+    const head = () => one.rowOf("GitHub").textContent;
+    await expect.poll(head).toContain("Works");
+
+    time.mockReturnValue(now + 120000);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await expect.poll(head).toContain("6 min ago");
+
+    expect(head()).toContain("Ended");
+    expect(words('[data-github-place=""]')).toContain("Ended");
+    expect(one.main().textContent).not.toContain("Works");
+  } finally {
+    time.mockRestore();
     await one.close();
   }
 });

@@ -7,9 +7,9 @@ import { MenuItem, RowMenu } from "@/components/row-menu";
 
 import { githubNow, type GithubRow } from "./github";
 import { githubUses, githubWords, githubWorking, openRemove, openSign } from "./github-acts";
-import type { GithubMachine, GithubPlace } from "./github-contract";
+import { newestGithubCheck, type GithubMachine, type GithubPlace } from "./github-contract";
 import { GithubDialogs } from "./github-dialogs";
-import { Ago, GithubReading, ServiceWord } from "./one-read";
+import { Ago, GithubReading, serviceMinute, ServiceWord } from "./one-read";
 import { Column, group, link, title, Row, RowButton, RowText } from "./one-row";
 import { Vendor } from "./one-service";
 
@@ -56,7 +56,9 @@ function Parts({ row }: { row: GithubRow }) {
   const remove = useRun(openRemove);
   const { name, places } = row;
 
-  const refused = places.filter((one) => one.works === false);
+  useData(serviceMinute);
+  const check = useResource(newestGithubCheck);
+  const refused = places.filter((one) => check.works(one) === false);
   const far = places.some((one) => one.server);
   return (
     <>

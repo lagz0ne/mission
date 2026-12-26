@@ -25,8 +25,8 @@ type Check = Pick<GithubPlace, "at" | "works" | "expires"> & { silent?: boolean 
 /** One login on one machine. Unknown answers never replace a check. A tied refusal wins. */
 export const newestGithubCheck = resource({
   label: "accounts.github.newestCheck",
-  factory: () => {
-    return (checks: readonly Check[]) =>
+  factory: (_, { clock }) => ({
+    latest: (checks: readonly Check[]) =>
       checks
         .filter((one) => one.works !== null)
         .sort(
@@ -34,8 +34,15 @@ export const newestGithubCheck = resource({
             (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0) ||
             Number(a.works) - Number(b.works) ||
             Number(!!a.silent) - Number(!!b.silent),
-        )[0];
-  },
+        )[0],
+    /** A successful check lasts only until this machine's credential ends. */
+    works: (one: Check | undefined) => {
+      if (one?.works && one.expires !== undefined && one.expires <= clock.currentTimeMillis()) {
+        return false;
+      }
+      return one?.works ?? null;
+    },
+  }),
 });
 
 export type GithubLogin = { name: string; places: GithubPlace[] };

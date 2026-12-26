@@ -21,11 +21,6 @@ const place: GithubPlace = { server: "", serverName: "Studio", at: "", works: tr
 const login = (name: string, one: GithubPlace): GithubRow => ({
   name,
   places: [one],
-  end: one.works === null ? "Not checked" : one.works ? "Works" : "Sign in again",
-  at: NaN,
-  where: "",
-  note: "",
-  silent: !!one.silent,
 });
 
 async function wordsOf() {

@@ -71,9 +71,10 @@ export const githubLive = resource({
           ? [{ works: found.works, at: found.at, expires: found.expires, silent: one.silent }]
           : [];
       });
-      return newest(checks);
+      return newest.latest(checks);
     };
-    return { machines, turns, heard, loading, check, latest };
+    const works = (server: string, login: string) => newest.works(latest(server, login));
+    return { machines, turns, heard, loading, check, latest, works };
   },
 });
 

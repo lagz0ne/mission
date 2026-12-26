@@ -1,7 +1,7 @@
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource } from "@tinkered/core";
 
 import { bridge } from "./bridge";
-import { githubAsk, type GithubLogin, type GithubPlace } from "./github-contract";
+import { githubAsk, newestGithubCheck, type GithubPlace } from "./github-contract";
 
 // The GitHub logins on Accounts, as a tab reads them (github.server.ts): apart from the AI accounts' book, so neither
 // waits for the other.
@@ -10,14 +10,6 @@ import { githubAsk, type GithubLogin, type GithubPlace } from "./github-contract
 export type GithubRow = {
   name: string;
   places: readonly GithubPlace[];
-  end: "Works" | "Sign in again" | "Not checked";
-  /** its machines, when one is not this server */
-  where: string;
-  /** since when that is known, in ms; NaN when it is not */
-  at: number;
-  /** what else a machine has to say */
-  note: string;
-  silent: boolean;
 };
 
 /** The logins as last told; null until the server said them once, or could not. */
@@ -54,26 +46,34 @@ const noteOf = operation({
  * What a login's row says: the machines that refuse it come before all else, then the ones it works on, with the oldest
  * time of those. A machine it was never checked on, or that did not answer, is named after.
  */
-const githubRow = operation({
+export const githubRow = resource({
   label: "accounts.github.row",
-  depends: { namesOf, noteOf },
-  run: ({ namesOf, noteOf }, { input: { name, places } }: { input: GithubLogin }): GithubRow => {
-    const refused = places.filter((one) => one.works === false);
-    const works = places.filter((one) => one.works);
-    const unknown = places.filter((one) => one.works === null);
+  depends: { namesOf, noteOf, check: newestGithubCheck },
+  factory: ({ namesOf, noteOf, check }) => {
+    return ({ places }: GithubRow) => {
+      const grouped = Map.groupBy(places, check.works);
+      const refused = grouped.get(false) ?? [];
+      const works = grouped.get(true) ?? [];
+      const unknown = grouped.get(null) ?? [];
 
-    const end = refused.length ? "Sign in again" : works.length ? "Works" : "Not checked";
-    const shown = [refused, works, unknown].find((some) => some.length) ?? [];
-    const silent = shown.filter((one) => one.silent);
-    const unsure = works.length && !refused.length ? unknown : [];
-    return {
-      name,
-      places,
-      end,
-      where: places.some((one) => one.server) ? namesOf.run({ input: shown }) : "",
-      at: Math.min(...shown.map((one) => Date.parse(one.at))),
-      note: noteOf.run({ input: { shown, silent, unsure } }),
-      silent: silent.length > 0,
+      const status = () => {
+        if (!refused.length) return works.length ? "Works" : "Not checked";
+        // A previously good check can now fail here only because its date passed.
+        return !works.length && refused.some((one) => one.works) ? "Ended" : "Sign in again";
+      };
+
+      const end = status();
+      const shown = grouped.get(false) ?? grouped.get(true) ?? unknown;
+      const silent = shown.filter((one) => one.silent);
+      const unsure = end === "Works" ? unknown : [];
+      return {
+        end,
+        expires: Math.min(...works.map((one) => one.expires ?? Infinity)),
+        where: places.some((one) => one.server) ? namesOf.run({ input: shown }) : "",
+        at: Math.min(...shown.map((one) => Date.parse(one.at))),
+        note: noteOf.run({ input: { shown, silent, unsure } }),
+        silent: silent.length > 0,
+      };
     };
   },
 });
@@ -82,11 +82,11 @@ const githubRow = operation({
 export const readGithub = operation({
   label: "accounts.github.read",
   input: githubAsk,
-  depends: { follow: bridge.api["accounts.github"], now: githubNow.controller, githubRow },
-  run: async ({ follow, now, githubRow }, { input }) => {
+  depends: { follow: bridge.api["accounts.github"], now: githubNow.controller },
+  run: async ({ follow, now }, { input }) => {
     try {
       for await (const { logins } of await follow.run({ input })) {
-        now.set(logins.map((one) => githubRow.run({ input: one })));
+        now.set(logins);
       }
     } catch {
       now.set(now.get() ?? []);

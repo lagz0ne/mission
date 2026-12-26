@@ -9,7 +9,7 @@ import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/com
 
 import { cloudAction, cloudBook } from "./cloudflare";
 import type { CloudBook, CloudRow } from "./cloudflare-contract";
-import { ages, ServiceWord } from "./one-read";
+import { ages, serviceMinute, ServiceWord } from "./one-read";
 import { Column, group, link, title, Row, RowButton, RowEnd, RowText } from "./one-row";
 import { Service, Vendor } from "./one-service";
 
@@ -240,6 +240,10 @@ function Choices({
   missing: CloudRow | undefined;
 }) {
   const pick = book.projects[project];
+  useData(serviceMinute);
+  const now = Date.now();
+  const disabled = (key: CloudRow) => !key.works || (key.expires ?? Infinity) <= now;
+
   const tick = <Check aria-hidden="true" className="invisible size-4 peer-checked:visible" />;
   return (
     <Submit purpose={{ mode: "pick", project }} label="Save">
@@ -276,7 +280,7 @@ function Choices({
                   type="radio"
                   name="pick"
                   value={key.id + "/" + account.id}
-                  disabled={!key.works}
+                  disabled={disabled(key)}
                   defaultChecked={key.id === pick?.keyId && account.id === pick.accountId}
                 />
                 <RowText
@@ -286,7 +290,7 @@ function Choices({
                   }
                   detail={account.domains.join(", ") || account.name}
                 />
-                {!key.works ? <Status row={key} /> : null}
+                {disabled(key) ? <Status row={key} /> : null}
                 {tick}
               </label>
             ))

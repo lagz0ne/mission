@@ -24,7 +24,7 @@ import {
   startSign,
 } from "./github-acts";
 import type { GithubRemoved, GithubSignIn } from "./github-contract";
-import { ages } from "./one-read";
+import { ages, serviceMinute } from "./one-read";
 
 // The two dialogs of a GitHub login: sign in (again), and remove (services-accounts/step-2.md). On a phone each fills
 // the screen, with its one button at the foot, as Hand-over does (account-retire-dialog.tsx).
@@ -284,6 +284,7 @@ function SignFoot({ failed }: { failed: boolean }) {
 
 /** Remove: the machines, who pushes with it there, and who takes over; then what was done on each. */
 function RemoveDialog() {
+  useData(serviceMinute);
   const draft = useData(removeDraft);
   const words = useResource(githubWords);
   const open = useRun(openRemove);

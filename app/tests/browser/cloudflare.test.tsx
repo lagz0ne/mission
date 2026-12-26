@@ -242,3 +242,21 @@ test.each(["denied", "short"])(
     }
   },
 );
+
+test("an ended key cannot be picked even when its last check worked", async () => {
+  const { book, active } = fakeCloud();
+  book.keys[0] = { ...active, expires: Date.now() - 1 };
+  const one = await openAccounts();
+  try {
+    await one.atList();
+    await button("Cloudflare for mission").click();
+    const pick = page.getByRole("radio", { name: /Publishing · South/ });
+    await expect.element(pick).toBeVisible();
+
+    expect(pick.element().matches(":disabled")).toBe(true);
+    expect(pick.element().closest("label")?.textContent).toContain("Ended");
+  } finally {
+    delete cloudSide.answer;
+    await one.close();
+  }
+});
