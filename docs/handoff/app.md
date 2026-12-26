@@ -11,8 +11,9 @@ Before acting on streams, inspect their checks. `mission ledger mission/app --ve
 Private evidence paths below start at `$data/mission/evidence/app/`. Keep them out of Git.
 
 ## What is live and how to see it
-Release 32 is live and on main at `8e87725a`, build `2026.12.26-2118`. The full check passed on both machines.
-For rollback use `src-ff9a35de/app`. See `release-32/result.md` for the checks and rollback.
+Release 33 is live on main at `fae655ff`, build `2026.12.26-2206`.
+For rollback use `src-8e87725a/app`. See `release-33/result.md` for the checks and rollback.
+Accounts shows GitHub and Cloudflare end dates when supplied and warns in the list within 14 days.
 GitHub now names servers that could not be checked. Remove requires a choice for an unchecked replacement
 and excludes a refused one until a newer check succeeds on the same machine.
 Settings uses the Accounts layout. **When tokens run out** shows and edits the three rotation choices.
@@ -71,7 +72,7 @@ Use Bun 1.5 as above. Prepare dependencies with `bun install --frozen-lockfile` 
 Run `bun run typecheck`, `bun --bun vp lint` and `node_modules/.bin/tinker check --no-tests` in both.
 Regenerate graphs only with `node_modules/.bin/tinker graph --write` in app then root.
 Only `node_modules/.bin/tinker check --write` in app writes `app/tinker.effects`. Check `bun run stamp --check` at root.
-From `app/` check the release 33 expiry changes with fakes before running the full check.
+From `app/` check login expiry with fakes before running the full check.
 
 ```sh
 bun --bun vp test run --project server tests/github.test.ts tests/cloudflare.test.ts
@@ -87,6 +88,7 @@ bash "$cache/m-parts-gate-two.sh" "$tree" "$sha" "$sourceDir"
 
 `PARTS_HOST` selects one online link by exact label. The script has a private default.
 The peer gets a Git snapshot. Tests must load without ignored build files. Home runs static checks.
+The home static part also runs `bun test test/tla.test.ts` because the root host-list proof plants faults in `app/src/paseo/hosts.ts`.
 The two machines share the server tests and eight browser shards. Home verifies that each test file ran exactly once
 and joins the traces before staging. Check the log to see which machine ran each part.
 The final log names the parts accepted from each machine. A peer test failure stays red even if home passes.
@@ -133,9 +135,7 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
   Protect unrelated chats. Scan and back up outstanding branches with authorization. Keep doer worktrees.
   The old lead must end unregistered doers and checkers by hand. Retire misses them.
   Private identities and prior staffing are in `handoff-12-26.md`. Confirm registration on the new lead.
-- Release 33 adds login end dates to Accounts on `mission-app/expiry`. Show the date supplied by GitHub or Cloudflare
-  on the account page and warn in the list within 14 days. Leave the date out when the service gives none.
-  For `b-small` read `small-32/list.md`. Get a fresh trace before reopening a phone shift or `b-reconnect`.
+- For `b-small` read `small-32/list.md`. Get a fresh trace before reopening a phone shift or `b-reconnect`.
 - `eng-upd-roll` — `APP_UPDATE_ROLL` is off. Check the next daily failure reasons. Pilot one link per
   `app/README.md` and `eng-upd-roll/plan.md`. Check for shared installs before widening.
   After seeing the version at home, require a new successful turn. Check idle twice five minutes apart, then refresh latest.
