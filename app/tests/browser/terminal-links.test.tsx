@@ -300,10 +300,10 @@ test("a phone road wraps only linked rows and refuses to guess the end of a cut 
     "",
     `  ▶  build    ${cut}        ◀ now`,
     `              · build.1      ${cut}    [no check]`,
-    `  ○  stale    ${cut}`,
-    `  ○  edited    ${cut}`,
+    `  ○  stale    ${outside} ${cut}`,
+    `  ○  edited    ${outside} [Terminal](${cut}`,
     `  ○  undated    ${cut}`,
-    `  ○  two    ${cut}`,
+    `  ○  two    ${outside} ${cut}`,
     `  ○  whole    ${prefix}[Terminal](${url})`,
     `              · whole.1      ${prefix}${url}    [no check]`,
     `  ○  plain    ${prefix} words`,
@@ -316,9 +316,12 @@ test("a phone road wraps only linked rows and refuses to guess the end of a cut 
       mission("app", [
         { ...leg("build", "now", url), textAt: before },
         { ...leg("stale", "next", "Something else"), textAt: before },
-        { ...leg("edited", "next", next), textAt: "2026-12-11T10:31:00Z" },
+        {
+          ...leg("edited", "next", `${outside} [Terminal](${next})`),
+          textAt: "2026-12-11T10:31:00Z",
+        },
         leg("undated", "next", url),
-        { ...leg("two", "next", url + " or " + next), textAt: before },
+        { ...leg("two", "next", `${outside} ${url} or ${next}`), textAt: before },
       ]),
     ],
     leads: { app: "idle" },
@@ -335,15 +338,21 @@ test("a phone road wraps only linked rows and refuses to guess the end of a cut 
   expect
     .soft(row("build")?.querySelector("a")?.getAttribute("href"))
     .toBe("/terminals/t1?space=w1&host=away");
-  for (const node of [
-    row("build", "[data-step]"),
-    row("stale"),
-    row("edited"),
-    row("undated"),
-    row("two"),
-  ]) {
-    expect.soft(node?.textContent).toContain(cut);
-    expect.soft(node?.querySelector("a")).toBeNull();
+  for (const name of ["stale", "edited", "two"]) {
+    const node = row(name)!;
+    expect
+      .soft(
+        [...node.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+        name,
+      )
+      .toEqual([outside]);
+    expect
+      .soft(node.textContent)
+      .toBe(`${outside} ${name === "edited" ? "[Terminal](" : ""}${cut}`);
+  }
+  for (const node of [row("build", "[data-step]")!, row("undated")!]) {
+    expect.soft(node.textContent).toContain(cut);
+    expect.soft(node.querySelector("a")).toBeNull();
   }
 
   expect(getComputedStyle(row("plain")!).whiteSpace).toBe("nowrap");
@@ -356,17 +365,21 @@ test("a phone road wraps only linked rows and refuses to guess the end of a cut 
   }
 });
 
-test("a cut link without a report time stays plain", async () => {
+test("without a report time only the complete link before a cut address opens", async () => {
   const url = "https://app.paseo.sh/h/away/workspace/w1?open=terminal%3At1";
   const cut = url.slice(0, -10) + "…";
   const text = [
     fence,
     "mission/app · road · unknown",
-    `  ▶  build    ${cut}        ◀ now`,
+    `  ▶  build    ${outside} ${cut}        ◀ now`,
     fence,
   ].join("\n");
   const screen = await openMission("/m/mission/app", {
-    missions: [mission("app", [{ ...leg("build", "now", url), textAt: "2026-12-11T10:00:00Z" }])],
+    missions: [
+      mission("app", [
+        { ...leg("build", "now", `${outside} ${url}`), textAt: "2026-12-11T10:00:00Z" },
+      ]),
+    ],
     leads: { app: "idle" },
     fill: true,
     store: memoryStore(),
@@ -378,6 +391,6 @@ test("a cut link without a report time stays plain", async () => {
 
   const said = () => screen.element.querySelector("[data-fence-leg=build] [data-said]");
   await expect.poll(said).toBeTruthy();
-  expect(said()?.querySelector("a")).toBeNull();
+  expect([...said()!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([outside]);
   expect(said()?.textContent).toContain(cut);
 });

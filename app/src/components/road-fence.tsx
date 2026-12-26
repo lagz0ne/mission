@@ -30,7 +30,8 @@ function LegText({ leg }: { leg: RoadLeg }) {
   const shown = /^(\d\d-\d\d \d\d:\d\d) UTC$/.exec(when)?.[1];
   const sent = Date.parse(use(ReportTime));
   const printed = shown ? minuteOf(shown, sent) : null;
-  return printed === null ? <>{leg.text}</> : <CutLeg leg={leg} prefix={cut} printed={printed} />;
+  if (printed === null) return <LinkedText printed text={leg.text} />;
+  return <CutLeg leg={leg} prefix={cut} printed={printed} />;
 }
 
 // A header gives only the minute. Even a same-state edit later in that minute
@@ -41,13 +42,13 @@ function CutLeg({ leg, prefix, printed }: { leg: RoadLeg; prefix: string; printe
   const links = useResource(typedLinks);
   const found = mission?.legs.find((one) => one.leg === leg.name && one.state === leg.state);
   if (!found?.textAt || !(Date.parse(found.textAt) <= printed)) {
-    return <>{leg.text}</>;
+    return <LinkedText printed text={leg.text} />;
   }
 
   const full = found.text;
-  if (!full.startsWith(leg.text.slice(0, -1))) return <>{leg.text}</>;
+  if (!full.startsWith(leg.text.slice(0, -1))) return <LinkedText printed text={leg.text} />;
   const matches = links.pieces(full).filter((one) => one.href.startsWith(prefix));
-  return matches.length === 1 ? <LinkedText printed text={full} /> : <>{leg.text}</>;
+  return <LinkedText printed text={matches.length === 1 ? full : leg.text} />;
 }
 
 /** A line of no known form: as it was said. */
