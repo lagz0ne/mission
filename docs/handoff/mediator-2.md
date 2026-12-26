@@ -36,7 +36,7 @@ CLI output changed by one-lead (the human, 12-17: "one lead per mission, no matt
 
 | `mission retire`, when | Before | Now |
 |---|---|---|
-| The host did not answer, without the flag | The refusal below kept the lead | Unchanged |
+| Without the flag, the route did not open and no connected daemon identified itself as that host | The refusal below kept the lead | Exit 1 as before. The refusal adds `If the machine is gone for good: mission retire <key> --accept-late-risk. The old lead and its doers may still work there when the machine comes back.` No hint if the host answered, even if it failed to list its agents. |
 | The flag is given and the route failed, but another daemon identifies itself as that host | The lead stayed parked | Exit 1 before parking. `mission: a connected daemon identifies itself as host <name>. Nothing was retired.` A running lead still gets the usual running refusal first. |
 | The flag is given and the host is confirmed offline | The lead stayed parked | Before the retired line, `--accept-late-risk: leaving the lead <id> and its crew on host <name>. The old lead and its doers may still work there when the machine comes back.` |
 | The flag is given and the route did not open, but the evidence is incomplete | The lead stayed parked | Exit 1. The refusal adds `Could not confirm an enabled, configured host was offline on this try. Exactly one config entry must match exactly one host in the fresh list by server id or unique label.` |

@@ -1502,10 +1502,11 @@ export const cmdRetire = operation({
     for (const l of listed) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
     // A mirror can warn of a running lead, but cannot archive for an offline machine.
     // The route may have failed even though that very machine answered on a second local socket.
+    const connected = async (sid: string) => P.connected ? P.connected(sid) : await P.serverId?.() === sid;
     const missing = new Set<string>();
     if (a.includes(RISK)) for (const x of [...current, ...h.parkedOf?.(key) ?? []]) {
       if (!h.missedHost?.(x.serverId)) continue;
-      if (P.connected ? await P.connected(x.serverId) : await P.serverId?.() === x.serverId)
+      if (await connected(x.serverId))
         throw new Die(`a connected daemon identifies itself as host ${x.name}. Nothing was retired.`);
       for (const id of [x.agentId, ...x.crew ?? [], ...crewAt(x.serverId)]) missing.add(id);
     }
@@ -1553,7 +1554,8 @@ export const cmdRetire = operation({
     const looks = new Map<string, { B: PaseoPort; list: PortAgent[]; at: number }>();
     const [joined] = await Promise.all([P.agents("all"), ...[...new Set(aways.map((x) => x.serverId))].map(async (sid) => {
       const B = await P.host?.(sid).catch(() => null) ?? null, at = clock.currentTimeMillis(), list = await B?.agents("all").catch(() => null) ?? null;
-      if (B) answered.add(sid);
+      // An answer on either local socket also rules out suggesting the override.
+      if (B || (!a.includes(RISK) && await connected(sid))) answered.add(sid);
       if (B && list) looks.set(sid, { B, list, at });
     })]);
     const A = joined.filter((x) => !missing.has(x.id) && !missing.has(x.labels["paseo.parent-agent-id"] ?? "")), on = new Map<string, PaseoPort>(joined.map((x) => [x.id, P]));
@@ -1652,7 +1654,11 @@ export const cmdRetire = operation({
     }
     if (left.length > 0) throw new Die(left.map(({ x, why, when, done }) => {
       const kept = `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was ${done ? "archived, but" : "not archived:"} ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${key} again ${when} (start refuses until then).`;
-      if (!a.includes(RISK) || looks.has(x.serverId)) return kept;
+      if (!a.includes(RISK)) {
+        if (!h.missedHost?.(x.serverId) || answered.has(x.serverId)) return kept;
+        return kept + ` If the machine is gone for good: mission retire ${key} ${RISK}. ${risk}`;
+      }
+      if (looks.has(x.serverId)) return kept;
       if (answered.has(x.serverId)) return kept + " A release is unsafe.";
       return kept + " Could not confirm an enabled, configured host was offline on this try. Exactly one config entry must match exactly one host in the fresh list by server id or unique label.";
     }).join("\n"));

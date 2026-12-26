@@ -190,6 +190,7 @@ test("retire: B's list of agents fails after its link opened: the lead is kept, 
   const r = await w.run("retire", KEY);
   expect(r.code).toBe(1);
   expect(r.out).not.toContain("was not there to archive");
+  expect(r.out).not.toContain("--accept-late-risk");
   expect(r.out).toContain(`the lead on host hostb (${id.slice(0, 7)}) was not archived: that host did not answer`);
   expect(w.tokens()).toEqual({ leads: "", parked: [id], held: [] });
   w.k.bAgentsFail = false;
@@ -248,6 +249,17 @@ test("late risk: a connected target beside home rules out a release even with an
   expect(w.tokens().leads).toBe(id);
 }));
 
+test("late risk: no hint when the route fails but a connected daemon is the target", inWorld(async (w) => {
+  const id = await w.startB();
+  w.edit(w.bState, (st) => { st.agents = []; });
+  w.k.bDown = w.k.beside = true;
+  const r = await w.run("retire", KEY);
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("that host did not answer");
+  expect(r.out).not.toContain(risk);
+  expect(w.tokens().parked).toEqual([id]);
+}));
+
 test("late risk: a failed route frees only on a fresh try, and the lead that comes back stays retired", inWorld(async (w) => {
   const id = await w.startB();
   expect(await w.command(["doer", "start", KEY, "build it"], id)).toMatchObject({ code: 0 });
@@ -257,7 +269,7 @@ test("late risk: a failed route frees only on a fresh try, and the lead that com
   const refused = await w.run("retire", KEY);
   expect(refused.code).toBe(1);
   expect(refused.out).toContain("that host did not answer");
-  expect(refused.out).not.toContain(risk);
+  expect(refused.out.trimEnd()).toEndWith(`(start refuses until then). If the machine is gone for good: mission retire ${KEY} ${risk}. The old lead and its doers may still work there when the machine comes back.`);
   const tries = w.k.tries;
   const r = await w.run("retire", KEY, risk);
   expect(r.code).toBe(0);
