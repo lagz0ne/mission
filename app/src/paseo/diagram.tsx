@@ -75,7 +75,8 @@ function Stage({
       fit();
 
       const scaleTo = (value: number, ax = 0, ay = 0, from = { x: x - ax, y: y - ay, zoom }) => {
-        const next = Math.max(0.25, Math.min(8, value));
+        const ceiling = Math.max(8, 2 / base);
+        const next = Math.max(0.25, Math.min(ceiling, value));
         x = ax + (from.x * next) / from.zoom;
         y = ay + (from.y * next) / from.zoom;
 

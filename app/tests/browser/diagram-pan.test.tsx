@@ -319,3 +319,33 @@ for (const large of [false, true]) {
     },
   );
 }
+
+for (const large of [false, true]) {
+  test.each(genuis)(
+    `$version: forty boxes can reach twice natural size ${large ? "full" : "inline"}`,
+    async (genui) => {
+      const source =
+        "flowchart LR\n" +
+        Array.from(
+          { length: 40 },
+          (_, i) => "N" + i + "[" + (i === 0 ? "Plan" : "Step " + i) + "]",
+        ).join(" --> ");
+      const { scope } = await draw(genui, 390, large, source);
+      const { stage, canvas } = surface(scope);
+      const fitted = canvas.getBoundingClientRect().width;
+      const width = canvas instanceof HTMLElement ? canvas.offsetWidth : 0;
+      expect(width).toBeGreaterThan(fitted * 4);
+
+      await cdp().send("Input.dispatchMouseEvent", {
+        type: "mouseWheel",
+        ...middle(stage),
+        modifiers: 2,
+        deltaX: 0,
+        deltaY: -1600,
+      });
+      await expect.poll(() => canvas.getBoundingClientRect().width).toBeGreaterThan(fitted);
+      expect(canvas.getBoundingClientRect().width).toBeGreaterThanOrEqual(width * 2 - 0.5);
+      expect(pageScale()).toBe(1);
+    },
+  );
+}
