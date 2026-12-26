@@ -497,6 +497,7 @@ paseo.composer.files.read failed writes{}
 paseo.composer.unoffer value writes{paseo.composer.offer}
 paseo.far.entries value writes{}
 paseo.far.names value writes{}
+paseo.far.offPicked value writes{}
 paseo.github.ask value writes{}
 paseo.github.check value writes{}
 paseo.github.due value writes{}

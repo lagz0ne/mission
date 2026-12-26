@@ -11,9 +11,13 @@ import { daemonEnv, jsonOf, textOf } from "./own.server";
 /** The config's `hosts`, any shape inside: each entry is read alone, so one odd entry spoils no other. */
 const hostsWords = z.object({ hosts: z.record(z.string(), z.unknown()) });
 
-/** One entry's words: the server id it names; "" for none; and the day the server was switched off for good, if it was. */
+/**
+ * One entry's words: the server id it names; "" for none; each project's folder there; and the day the server was
+ * switched off for good, if it was.
+ */
 const entryWords = z.object({
   serverId: z.catch(z.string(), ""),
+  projects: z.catch(z.record(z.string(), z.unknown()), {}),
   switchedOff: z.optional(z.unknown()),
 });
 
@@ -53,15 +57,32 @@ export const hostEntries = operation({
     );
     return entries.map(([key, words]) => {
       const read = entryWords.safeParse(words).data;
+      // a folder is a whole path, as hostWordsOf takes it
+      const projects = Object.entries(read?.projects ?? {}).flatMap(([name, dir]) =>
+        typeof dir === "string" && dir.startsWith("/") ? [[name, dir] as const] : [],
+      );
       return {
         key,
         serverId: read?.serverId ?? "",
-        // the board needs only the names: the port and the projects are the CLI's
+        // the port is the CLI's
         port: 0,
-        projects: {},
+        projects: Object.fromEntries(projects),
         ...offEntry(key, read?.switchedOff),
       };
     });
+  },
+});
+
+/**
+ * The name of a server that was switched off while its entry still lists this project; "" for none. `mission new` with
+ * no --host can pick it, as the command does not read the day.
+ */
+export const offPicked = operation({
+  label: "paseo.far.offPicked",
+  depends: { hostEntries },
+  run: async ({ hostEntries }, { input: project }: Operation.Ctx<string>) => {
+    const entries = await hostEntries.run();
+    return entries.find((one) => one.off && Object.hasOwn(one.projects, project))?.key ?? "";
   },
 });
 
