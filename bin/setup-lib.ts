@@ -1,7 +1,11 @@
 // What mission-setup does on a machine: it puts two launchers on the PATH, and it puts the lead hooks into the
 // settings of Claude Code. It changes a file only after a copy of it is made, and it leaves alone what is not its own.
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as crypto from "node:crypto";
 import { createHash } from "node:crypto";
-import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { missionIntro } from "../shared/mission-skill.ts";
 
@@ -192,7 +196,10 @@ function put(file: string, text: string, mode: number): void {
 }
 
 /** Does the setup. Gives the lines to print, and the exit code: 0, or 1 when a part was refused. */
-export function setup(o: SetupOptions): { lines: string[]; code: number } {
+export function setup(o: SetupOptions): Result {
+  return store.locked(o.hooks === false ? undefined : o.list, !!o.dryRun, () => applySetup(o));
+}
+function applySetup(o: SetupOptions): Result {
   const lines: string[] = [], dry = o.dryRun === true, at = stampOfTime(o.now ?? new Date()), did = (text: string): void => { lines.push((dry ? "would: " : "") + text); };
   let code = 0;
   if (o.launchers !== false) {
@@ -286,57 +293,143 @@ export function setup(o: SetupOptions): { lines: string[]; code: number } {
       lines.push(`${o.remove ? "NOT taken out" : "NOT written"}: the mission skill in ${dir} (${(e as Error).message})`); code = 1;
     }
   }
-  if (o.hooks !== false) {
-    const wanted = wantedHooks(join(o.binDir, "mission-hook"), o.stop !== false, o.holdOnly === true);
-    let list: HookList | null = null;
-    if (o.list !== undefined) {
-      try { list = readHookList(o.list); }
-      catch (e) { lines.push(`NOT changed: the hooks. ${o.list} (what mission-setup put where) does not read (${(e as Error).message}): move it aside, then each hook goes in again`); return { lines, code: 1 }; }
-    }
-    const before = list?.files ?? {}, files: HookList["files"] = { ...before }, changed: Change[] = [], home = dirname(o.settings);
-    const save = (): void => {
-      if (o.list === undefined || dry) return;
-      // --remove is a way back of its own, with its copies
-      const undo = o.remove ? undefined : changed.length > 0 ? { files: changed, list: before } : list?.undo;
-      if (Object.keys(files).length === 0 && undo === undefined) { rmSync(o.list, { force: true }); return; }
-      mkdirSync(dirname(o.list), { recursive: true });
-      put(o.list, `${JSON.stringify({ by: "mission-setup", again: o.again ?? "", files, ...(undo ? { undo } : {}) }, null, 2)}\n`, 0o600);
-    };
-    // a file of the list that no config names any more: --remove takes it too
-    for (const file of new Set([o.settings, ...(o.accounts ?? []), ...(o.remove ? Object.keys(before) : [])])) {
-      if (dirname(file) !== home && !existsSync(dirname(file))) { if (o.remove) delete files[file]; else lines.push(`no folder ${dirname(file)}: left alone. Once Claude Code has made it, run mission-setup again`); continue; }
-      const kept = before[file];
-      try {
-        const r = hooksIn(file, { ...o, specs: wanted, kept, at, did, note: (l) => { lines.push(l); } });
-        if (r === "refused") { code = 1; continue; }
-        if (r) changed.push(r);
-        if (o.remove) delete files[file]; else if (o.list !== undefined) files[file] = { events: wanted.map((s) => s.event), made: kept?.made ?? r?.copy === null };
-        save();
-      } catch (e) { lines.push(`NOT changed: ${file} (${(e as Error).message})`); code = 1; }
-    }
-    save();
-  }
+  if (o.hooks !== false && setupHooks(o, at, lines, did)) code = 1;
   return { lines, code };
 }
 /** Is there a link of this name (also one that points to nothing)? */
 const existsSyncLink = (file: string): boolean => { try { return lstatSync(file).isSymbolicLink(); } catch { return false; } };
 
-/** One settings file that a run changed: its copy from before (null: there was none), and the hash of what the run wrote. */
-interface Change { file: string; copy: string | null; sha: string }
-/** What mission-setup put into which settings file of Claude Code (one file in the ledger folder). events: the hooks it put there, so
- *  that a later run knows one that a person took out; made: the file was not there before. again: the command to run for a new
- *  account. undo: the last run that changed something. */
-export interface HookList { again: string; files: Record<string, { events: string[]; made: boolean }>; undo?: { files: Change[]; list: HookList["files"] } }
-export const hookListFile = (ledgerDir: string): string => join(ledgerDir, ".claude-hooks.json");
-/** null: none yet. Throws when it is not such a file. */
-export function readHookList(file: string): HookList | null {
-  let text: string;
-  try { text = readFileSync(file, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
-  const v = JSON.parse(text), is = (x: unknown): boolean => x !== null && typeof x === "object" && !Array.isArray(x);
-  const files = (x: any): boolean => is(x) && Object.values(x).every((f: any) => is(f) && Array.isArray(f.events));
-  if (!is(v) || v.by !== "mission-setup" || !files(v.files) || (v.undo !== undefined && !(is(v.undo) && Array.isArray(v.undo.files) && files(v.undo.list)))) throw new Error("not a list of mission-setup");
-  return v;
+interface Change {
+  file: string; target: string; link: string | null; before: string | null; mode: number;
+  copy: string | null; copySha: string | null; sha: string | null;
 }
+interface Placement { events: string[]; made: boolean; removed?: string[] }
+export interface HookList { again: string; files: Record<string, Placement>; undo?: { files: Change[]; list: HookList["files"] } }
+export const hookListFile = (ledgerDir: string): string => join(ledgerDir, ".claude-hooks.json");
+type Snapshot = Pick<Change, "target" | "link" | "mode"> & { text: string | null };
+type Edit = { next: string | null; entry?: Placement };
+type Result = { lines: string[]; code: number };
+
+// Also sent to a linked host. Keep this function self-contained, with only built-in modules as arguments.
+export function hookFiles(fs: typeof import("node:fs"), path: typeof import("node:path"), crypto: typeof import("node:crypto"), spawn: typeof spawnSync) {
+  const digest = (text: string | null) => text === null ? null : crypto.createHash("sha256").update(text).digest("hex");
+  const key = (file: string) => {
+    const dir = path.dirname(file);
+    return path.join(fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir), path.basename(file));
+  };
+  // flock on an inherited descriptor locks our open file until close, even if the process is killed.
+  function locked(file: string | undefined, dry: boolean, run: () => Result): Result {
+    if (dry || !file) return run();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const fd = fs.openSync(file + ".lock", fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o600);
+    try {
+      if (spawn("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "ignore", fd] }).status !== 0)
+        return { code: 1, lines: ["NOT changed: cannot lock " + file + ". Check flock or retry when setup finishes."] };
+      return run();
+    } finally { fs.closeSync(fd); }
+  }
+  function readList(file: string): HookList | null {
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })) return null;
+    const v = JSON.parse(fs.readFileSync(file, "utf8"));
+    const entries = (x: any) => x && typeof x === "object" && !Array.isArray(x) &&
+      Object.values(x).every((f: any) => Array.isArray(f?.events) && (f.removed === undefined || Array.isArray(f.removed)));
+    if (v?.by !== "mission-setup" || !entries(v.files) || (v.undo !== undefined && !(Array.isArray(v.undo?.files) && entries(v.undo.list))))
+      throw new Error("not a list of mission-setup");
+    return v;
+  }
+  function snapshot(file: string): Snapshot {
+    const s = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!s) return { target: key(file), link: null, text: null, mode: 0o600 };
+    const link = s.isSymbolicLink() ? [s.dev, s.ino, s.ctimeMs, fs.readlinkSync(file)].join(":") : null;
+    const target = fs.realpathSync(file), t = fs.lstatSync(target);
+    if (!t.isFile()) throw new Error("not a file");
+    const body = fs.readFileSync(target), text = body.toString("utf8");
+    if (!body.equals(Buffer.from(text))) throw new Error("not UTF-8");
+    return { target, link, text, mode: t.mode & 0o777 };
+  }
+  function writable(s: Snapshot) {
+    if (s.text === null) return true;
+    if (!(s.mode & 0o222)) return false;
+    try { fs.accessSync(s.target, fs.constants.W_OK); return true; } catch { return false; }
+  }
+  function put(file: string, text: string | null, mode: number, check: () => void) {
+    if (text === null) { check(); fs.unlinkSync(file); return; }
+    const tmp = file + ".tmp-" + crypto.randomUUID();
+    fs.writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
+    try { fs.chmodSync(tmp, mode); check(); fs.renameSync(tmp, file); }
+    finally { fs.rmSync(tmp, { force: true }); }
+  }
+  function save(file: string, list: HookList) {
+    if (!Object.keys(list.files).length && !list.undo) { fs.rmSync(file, { force: true }); return; }
+    put(file, JSON.stringify({ by: "mission-setup", ...list }, null, 2) + "\n", 0o600, () => {});
+  }
+  function replace(file: string, old: Snapshot, next: string | null, mode = old.mode) {
+    put(old.target, next, mode, () => {
+      const now = snapshot(file);
+      if (now.target !== old.target || now.link !== old.link || now.mode !== old.mode || now.text !== old.text || !writable(now))
+        throw new Error("changed before replacement");
+    });
+  }
+  // Keep a removal apart from the current set of requested events. Disabling Stop is reversible.
+  function removed(kept: Placement | undefined, present: string[], again: boolean) {
+    if (again || !kept) return [];
+    return [...new Set([...(kept.removed ?? []), ...kept.events])].filter(e => !present.includes(e));
+  }
+  function batch(file: string | undefined, again: string, dry: boolean, remove: boolean) {
+    const list = file ? readList(file) : null, before: HookList["files"] = {};
+    for (const [name, entry] of Object.entries(list?.files ?? {})) before[key(name)] = entry;
+    const files = { ...before }, changes: Change[] = [];
+    const record = () => {
+      if (!file || dry) return;
+      const undo = changes.length ? { files: changes, list: before } : list?.undo;
+      save(file, { again, files, undo });
+    };
+    function write(name: string, old: Snapshot, edit: Edit, at: string): string | null {
+      const id = key(name), changed = old.text !== edit.next;
+      let copy: string | null = null;
+      if (changed && old.text !== null) {
+        const stem = id + ".bak-" + at;
+        copy = stem;
+        for (let i = 2; fs.lstatSync(copy, { throwIfNoEntry: false }); i++) copy = stem + "-" + i;
+        if (!dry) fs.writeFileSync(copy, old.text, { flag: "wx", mode: 0o600 });
+      }
+      if (dry) return copy;
+      const copySha = copy === null ? null : digest(snapshot(copy).text);
+      if (copySha !== (changed ? digest(old.text) : null)) throw new Error("copy changed");
+      if (edit.entry) files[id] = edit.entry; else delete files[id];
+      if (changed) changes.push({ file: id, target: old.target, link: old.link, mode: old.mode,
+        before: digest(old.text), copy, copySha, sha: digest(edit.next) });
+      try {
+        record(); // The way back must exist even when we die at the very next rename.
+        if (changed) replace(name, old, edit.next);
+      } catch (e) {
+        if (changed) changes.pop();
+        if (before[id]) files[id] = before[id]!; else delete files[id];
+        record();
+        throw e;
+      }
+      return copy;
+    }
+    // A completed --remove is itself a rollback. It leaves no installed hooks to undo.
+    function finish() { if (file && !dry && remove) save(file, { again, files }); }
+    return { files, write, finish };
+  }
+  function restore(c: Change, dry: boolean) {
+    const current = snapshot(c.file);
+    if (current.target !== c.target || current.link !== c.link) throw new Error("different link or file");
+    const original = c.copy === null ? null : snapshot(c.copy);
+    if (original?.link || digest(original?.text ?? null) !== c.copySha || c.copySha !== c.before ||
+        (c.copy !== null && original?.text === null)) throw new Error("bad copy");
+    const hash = digest(current.text);
+    if (hash === c.before) return; // Cut before the replacement or after undo restored this one.
+    if (hash !== c.sha || !writable(current)) throw new Error("changed after setup");
+    if (!dry) replace(c.file, current, original?.text ?? null, current.text === null ? c.mode : current.mode);
+  }
+  return { key, locked, readList, snapshot, writable, removed, batch, restore, save };
+}
+const store = hookFiles(fs, path, crypto, spawnSync);
+export const readHookList = store.readList;
+
 /** The events of these settings that have a hook of ours. */
 export const ownEvents = (settings: any): string[] => Object.keys(EVENTS).filter((e) => Array.isArray(settings?.hooks?.[e]) && settings.hooks[e].some((g: any) => Array.isArray(g?.hooks) && g.hooks.some((h: any) => isOurHook(h?.command))));
 
@@ -370,66 +463,83 @@ export function accountSettings(paseoHomes: string[], claudeHome: string, home: 
   return dirs.map((d) => join(d, "settings.json"));
 }
 
-/** The hooks into one settings file, or out of it. null: nothing to change. */
-function hooksIn(file: string, o: SetupOptions & { specs: HookSpec[]; kept?: { events: string[]; made: boolean }; at: string; did: (l: string) => void; note: (l: string) => void }): Change | "refused" | null {
-  const refuse = (why: string): "refused" => { o.note(`NOT changed: ${file} ${why}`); return "refused"; }, dry = o.dryRun === true;
-  // a settings file that is a link (kept in a folder of dotfiles) stays a link: its file is what changes
-  let target = file, had = true, text = "";
-  try { if (lstatSync(file).isSymbolicLink()) target = realpathSync(file); }
-  catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") return refuse(`cannot be read (${(e as Error).message})`); if (existsSyncLink(file)) return refuse("is a link to a file that is not there"); had = false; }
-  // only a file that is not there counts as "no settings yet": a file that cannot be read is never written over
-  if (had) { try { text = readFileSync(target, "utf8"); } catch (e) { return refuse(`cannot be read (${(e as Error).message})`); } }
-  let before: unknown = {};
-  if (had) { try { before = JSON.parse(text); } catch { return refuse("is not JSON"); } }
-  // one that this setup put there and that is gone: a person took it out
-  const own = ownEvents(before), out = o.remove || o.hooksAgain ? [] : o.specs.map((s) => s.event).filter((e) => o.kept?.events.includes(e) && !own.includes(e));
-  let merged: ReturnType<typeof mergeHooks>;
-  try { merged = mergeHooks(before, o.specs.filter((s) => !out.includes(s.event)), { remove: o.remove, replaceBash: o.replaceBash }); }
-  catch { return refuse("has hooks this setup cannot read"); }
-  for (const note of merged.notes) o.note(file + ": " + note);
-  if (out.length > 0) o.note(`left out of ${file}, as they were taken out by hand: ${out.join(", ")} (put them back with --hooks-again)`);
-  // the file keeps its own indent and its last line end
-  const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? "  ", next = JSON.stringify(merged.settings, null, indent) + (had && !text.endsWith("\n") ? "" : "\n");
-  if (had ? JSON.stringify(before) === JSON.stringify(merged.settings) : o.remove && o.list !== undefined) { o.note(`the hooks in ${file} are up to date`); return null; }
-  // this setup made the file, and nothing else is in it
-  if (o.remove && o.kept?.made && target === file && Object.keys(merged.settings).length === 0) {
-    if (!dry) rmSync(file);
-    o.did(`took out ${file}: mission-setup had made it, and it held nothing else`);
-    return null;
+/** Install or remove hooks under the same lock as undo. */
+function setupHooks(o: SetupOptions, at: string, lines: string[], did: (line: string) => void): number {
+  const specs = wantedHooks(join(o.binDir, "mission-hook"), o.stop !== false, o.holdOnly === true);
+  const dry = !!o.dryRun, remove = !!o.remove;
+  let batch: ReturnType<typeof store.batch>;
+  try { batch = store.batch(o.list, o.again ?? "", dry, remove); }
+  catch { lines.push("NOT changed: the hooks. " + o.list + " does not read. Check the list before trying again."); return 1; }
+  let code = 0;
+  const done = new Set<string>();
+  for (const file of [o.settings, ...(o.accounts ?? []), ...(remove && o.accounts ? Object.keys(batch.files) : [])]) {
+    const refuse = (why: string) => { lines.push("NOT changed: " + file + " " + why); code = 1; };
+    try {
+      if (!existsSync(dirname(file))) {
+        if (file !== o.settings) {
+          if (!remove) lines.push("no folder " + dirname(file) + ": left alone. Once Claude Code has made it, run mission-setup again");
+          continue;
+        }
+        if (!dry && !remove) mkdirSync(dirname(file), { recursive: true });
+      }
+      const id = store.key(file);
+      if (done.has(id)) continue;
+      done.add(id);
+      const kept = batch.files[id];
+      let old: Snapshot;
+      try { old = store.snapshot(file); }
+      catch { refuse(existsSyncLink(file) && !existsSync(file) ? "is a link to a file that is not there" : "cannot be read"); continue; }
+      if (!store.writable(old)) { refuse("is read-only"); continue; }
+      const text = old.text ?? "";
+      let before: unknown;
+      try { before = JSON.parse(old.text ?? "{}"); } catch { refuse("is not JSON"); continue; }
+      const out = store.removed(kept, ownEvents(before), !!o.hooksAgain);
+      const wanted = specs.filter(s => !out.includes(s.event));
+      let merged: ReturnType<typeof mergeHooks>;
+      try { merged = mergeHooks(before, wanted, { remove, replaceBash: o.replaceBash }); }
+      catch { refuse("has hooks this setup cannot read"); continue; }
+      for (const note of merged.notes) lines.push(file + ": " + note);
+      if (!remove && out.length) lines.push("left out of " + file + ", as they were taken out by hand: " + out.join(", ") + " (put them back with --hooks-again)");
+      const same = JSON.stringify(before) === JSON.stringify(merged.settings);
+      const erase = remove && kept?.made && !old.link && !Object.keys(merged.settings).length;
+      const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? "  ";
+      const next = erase ? null : same ? old.text : JSON.stringify(merged.settings, null, indent) + (old.text !== null && !text.endsWith("\n") ? "" : "\n");
+      const entry = remove && !out.length ? undefined : { events: remove ? [] : wanted.map(s => s.event),
+        made: kept?.made ?? old.text === null, ...(out.length ? { removed: out } : {}) };
+      const copy = batch.write(file, old, { next, entry }, at);
+      if (next === old.text) { lines.push("the hooks in " + file + " are up to date"); continue; }
+      if (copy) did("kept a copy: " + copy);
+      if (next === null) did("took out " + file + ": mission-setup had made it, and it held nothing else");
+      else did((remove ? "took the lead hooks out of " : "put the lead hooks into ") + file);
+    } catch { refuse("or its copy changed or could not be written. Check the file and retry."); }
   }
-  let copy: string | null = null;
-  if (had) {
-    copy = freeName(`${file}.bak-${o.at}`);
-    if (!dry) copyFileSync(target, copy, constants.COPYFILE_EXCL);
-    o.did(`kept a copy: ${copy}`);
-  }
-  if (!dry) { mkdirSync(dirname(target), { recursive: true }); put(target, next, had ? statSync(target).mode & 0o777 : 0o600); }
-  o.did(`${o.remove ? "took the lead hooks out of" : "put the lead hooks into"} ${file}`);
-  return { file, copy, sha: sha(next) };
+  batch.finish();
+  return code;
 }
 
-/** The settings files as they were before the last run that changed one, byte for byte: each from its copy, one that was not there is
- *  taken away. A file that was changed since stays, and is named with its copy. */
-export function undoHooks(listFile: string, dryRun = false): { lines: string[]; code: number } {
-  const lines: string[] = [], left: Change[] = [], list = readHookList(listFile);
-  if (!list?.undo) return { lines: ["nothing to put back: no run of mission-setup changed a settings file since the last way back"], code: 0 };
-  for (const c of list.undo.files) {
-    try {
-      let target = c.file, now = "";
-      try { target = realpathSync(c.file); now = readFileSync(target, "utf8"); } catch { /* gone: not what the run wrote */ }
-      if (sha(now) !== c.sha) { lines.push(`NOT put back: ${c.file} was changed after mission-setup wrote it. ${c.copy === null ? "It was not there before" : `As it was before: ${c.copy}`}`); left.push(c); continue; }
-      if (!dryRun) { if (c.copy === null) rmSync(target); else put(target, readFileSync(c.copy, "utf8"), statSync(target).mode & 0o777); }
-      lines.push(`${dryRun ? "would: " : ""}${c.copy === null ? `took away ${c.file}: it was not there before` : `put back ${c.file} from ${c.copy}`}`);
-    } catch (e) { lines.push(`NOT put back: ${c.file} (${(e as Error).message})`); left.push(c); }
-  }
-  if (!dryRun) {
+/** Restore only the last changed run. A conflict remains on the list for a later retry. */
+export function undoHooks(listFile: string, dryRun = false): Result {
+  return store.locked(listFile, dryRun, () => {
+    const lines: string[] = [], left: Change[] = [];
+    let list: HookList | null;
+    try { list = readHookList(listFile); }
+    catch { return { code: 1, lines: ["NOT put back: " + listFile + " does not read"] }; }
+    if (!list?.undo) return { lines: ["nothing to put back: no run of mission-setup changed a settings file since the last way back"], code: 0 };
     const files = { ...list.undo.list };
-    // one that stayed is still on the list
-    for (const c of left) if (list.files[c.file]) files[c.file] = list.files[c.file]!;
-    if (Object.keys(files).length === 0 && left.length === 0) rmSync(listFile);
-    else put(listFile, `${JSON.stringify({ by: "mission-setup", again: list.again, files, ...(left.length > 0 ? { undo: { files: left, list: list.undo.list } } : {}) }, null, 2)}\n`, 0o600);
-  }
-  return { lines, code: left.length > 0 ? 1 : 0 };
+    for (const c of list.undo.files) {
+      try {
+        store.restore(c, dryRun);
+        lines.push((dryRun ? "would: " : "") + (c.copy === null ? "took away " + c.file + ": it was not there before" : "put back " + c.file + " from " + c.copy));
+      } catch {
+        lines.push("NOT put back: " + c.file + " or its link or copy changed or cannot be read or written. " +
+          (c.copy === null ? "It was not there before" : "Copy: " + c.copy));
+        left.push(c);
+        if (list.files[c.file]) files[c.file] = list.files[c.file]!;
+      }
+    }
+    if (!dryRun) store.save(listFile, { again: list.again, files, undo: left.length ? { files: left, list: list.undo.list } : undefined });
+    return { lines, code: left.length > 0 ? 1 : 0 };
+  });
 }
 
 /** The lines of mission doctor on the Claude accounts here (crew-door): each folder that has none of our hooks, or not all that
@@ -446,7 +556,7 @@ export function hookRows(o: { settings: string[]; list: string }): string[] {
     if (!existsSync(dirname(file))) continue;
     let s: unknown = {};
     try { s = JSON.parse(readFileSync(file, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") { rows.push(`hooks    ${file} does not read: a session of this account may have no hooks of Mission`); continue; } }
-    const own = ownEvents(s), out = (list?.files[file]?.events ?? []).filter((e) => !own.includes(e));
+    const own = ownEvents(s), out = store.removed(list?.files[store.key(file)], own, false);
     if (out.length > 0) rows.push(`hooks    ${dirname(file)}: ${out.join(", ")} taken out by hand. To put back: ${again} --hooks-again`);
     else if (own.length === 0) rows.push(`hooks    ${dirname(file)}: a lead or a doer of this account has no hooks of Mission. Run: ${again}`);
   }

@@ -86,7 +86,7 @@ try {
   // what a later run needs to say again: where the launchers are, and what was left out
   const again = [join(checkout, "bin", "mission-setup"), "--no-launchers", ...(value("--bin-dir") === undefined ? [] : ["--bin-dir", resolve(value("--bin-dir")!)]), ...["--no-stop-hook", "--no-skill"].filter((a) => args.includes(a))].map((w) => (/^[\w./:@%+=-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`)).join(" ");
   const r = setup({
-    ...(all ? { accounts, list: hookListFile(cfg.ledgerDir), again } : {}), hooksAgain: args.includes("--hooks-again"),
+    list: hookListFile(cfg.ledgerDir), again, ...(all ? { accounts } : {}), hooksAgain: args.includes("--hooks-again"),
     checkout, bun: typeof Bun !== "undefined" ? process.execPath : undefined, binDir: resolve(value("--bin-dir") ?? join(cfg.home, ".local", "bin")), settings: resolve(settings ?? join(cfg.claudeHome, "settings.json")),
     launchers: !args.includes("--no-launchers"), hooks,
     skillDirs: args.includes("--no-skill") ? [] : [join(cfg.home, ".agents", "skills"), join(cfg.claudeHome, "skills")], replaceBash: args.includes("--replace-bash"), remove: args.includes("--remove"), dryRun: args.includes("--dry-run"), stop, holdOnly: plugin,

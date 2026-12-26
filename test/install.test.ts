@@ -2,7 +2,7 @@
 // folder of its own; no settings and no bin folder of this machine is read or written.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accountRows, accountSettings, checkoutFor, hookListFile, hookRows, launcherText, mergeHooks, missionPluginIn, oldClaude, readHookList, setup, undoHooks, wantedHooks } from "../bin/setup-lib.ts";
@@ -280,7 +280,10 @@ describe("the launchers", () => {
     expect({ stdout: hook.stdout, stderr: hook.stderr, code: hook.status }).toEqual({ stdout: "", stderr: "", code: 0 });
   });
   test("the command mission-setup itself: on made-up files, and it refuses what it does not know", () => {
-    const f = fresh(), bin = join(REPO, "bin", "mission-setup"), e = { PATH: process.env.PATH ?? "", HOME: f.home, MISSION_CONFIG: join(f.home, "config.json") };
+    const f = fresh(), bin = join(REPO, "bin", "mission-setup"), e = {
+      PATH: process.env.PATH ?? "", HOME: f.home, MISSION_CONFIG: join(f.home, "config.json"), MISSION_LEDGER_DIR: join(f.home, "ledger"),
+      PASEO_HOME: join(f.home, "paseo"), CLAUDE_CONFIG_DIR: join(f.home, ".claude"),
+    };
     const r = spawnSync(bin, ["--bin-dir", f.bin, "--settings", f.settings], { encoding: "utf8", env: e });
     expect({ code: r.status, err: r.stderr }).toEqual({ code: 0, err: "" });
     expect(r.stdout).toContain("no config file yet");
@@ -376,6 +379,98 @@ describe("the hooks in each Claude account of this machine", () => {
     HOME: home, CLAUDE_CONFIG_DIR: join(home, "claude"), PASEO_HOME: join(home, "paseo"),
     MISSION_CONFIG: join(home, "mission.json"), MISSION_LEDGER_DIR: join(home, "ledgers"), PATH: process.env.PATH, MISSION_TELEMETRY: "off",
   });
+  // Kill a child immediately after rename or change the file while it prepares the replacement.
+  const interrupt = (m: ReturnType<typeof machine>, fault: string, undo = false) => {
+    const code = `import {mock} from "bun:test";
+      import * as fs from "node:fs";
+      const real = {...fs}, [file, list, fault, op] = process.argv.slice(1);
+      mock.module("node:fs", () => ({...real,
+        renameSync(from, to) {
+          real.renameSync(from, to);
+          if (to === file && fault === "cut") process.exit(42);
+        },
+        chmodSync(tmp, bits) {
+          real.chmodSync(tmp, bits);
+          if (!tmp.startsWith(file + ".tmp-")) return;
+          if (fault === "edit") real.writeFileSync(file, '{"edit":1}');
+          if (fault === "link") { real.renameSync(file, file + ".moved"); real.symlinkSync(file + ".moved", file); }
+        },
+      }));
+      const {setup,undoHooks} = await import("./bin/setup-lib.ts");
+      const r = op === "undo" ? undoHooks(list) : setup({checkout:".",binDir:"bin",launchers:false,settings:file,list});
+      console.log(r.lines.join("\\n")); process.exit(r.code);`;
+    return spawnSync(process.execPath, ["--no-env-file", "-e", code, m.settings, m.list, fault, undo ? "undo" : "setup"], { cwd: REPO, env: fakeEnv(m.home), encoding: "utf8" });
+  };
+  test("crew: the first settings rename is recoverable even if setup dies there", () => {
+    const m = machine(), original = readFileSync(m.settings, "utf8");
+    expect(interrupt(m, "cut").status).toBe(42);
+    expect(ours(m.settings)).toHaveLength(4);
+    expect(undoHooks(m.list).code).toBe(0);
+    expect(readFileSync(m.settings, "utf8")).toBe(original);
+  });
+  test("crew: setup and undo both refuse while the list lock is held", () => {
+    const m = machine();
+    m.run();
+    const lock = openSync(m.list + ".lock", "a");
+    try {
+      expect(spawnSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "ignore", lock] }).status).toBe(0);
+      const before = readFileSync(m.list, "utf8");
+      expect([m.run({ stop: false }).code, undoHooks(m.list).code]).toEqual([1, 1]);
+      expect(readFileSync(m.list, "utf8")).toBe(before);
+      expect(ours(m.settings)).toHaveLength(4);
+    } finally { closeSync(lock); }
+  });
+  for (const undo of [false, true]) for (const change of ["edit", "link"]) {
+    test("crew: " + (undo ? "undo" : "setup") + " refuses a late " + change + " before rename", () => {
+      const m = machine();
+      if (undo) m.run({ accounts: [] });
+      const before = readFileSync(m.settings, "utf8"), r = interrupt(m, change, undo);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain(m.settings);
+      expect(lstatSync(m.settings).isSymbolicLink()).toBe(change === "link");
+      expect(readFileSync(m.settings, "utf8")).toBe(change === "edit" ? '{"edit":1}' : before);
+    });
+  }
+  test("crew: a damaged copy cannot be restored and both names are shown", () => {
+    const m = machine();
+    m.run();
+    const copy = readHookList(m.list)!.undo!.files[0]!.copy!, before = readFileSync(m.settings, "utf8");
+    writeFileSync(copy, "{");
+    const r = undoHooks(m.list);
+    expect(r.code).toBe(1);
+    expect(r.lines.join()).toContain(copy);
+    expect(r.lines.join()).toContain(m.settings);
+    expect(readFileSync(m.settings, "utf8")).toBe(before);
+  });
+  test("crew: undo refuses a link in place of a created file even with identical bytes", () => {
+    const m = machine(), f = m.acc("b");
+    m.run();
+    renameSync(f, f + ".moved"); symlinkSync(f + ".moved", f);
+    const r = undoHooks(m.list);
+    expect(r.code).toBe(1); expect(r.lines.join()).toContain(f);
+    expect(lstatSync(f).isSymbolicLink()).toBe(true); expect(ours(f)).toHaveLength(4);
+  });
+  test("crew: undo preserves the link itself and rejects a new destination with the same contents", () => {
+    const m = machine(), f = m.settings, target = f + ".original";
+    renameSync(f, target); symlinkSync(target, f);
+    const inode = lstatSync(f).ino;
+    m.run();
+    expect(undoHooks(m.list).code).toBe(0);
+    expect(lstatSync(f).isSymbolicLink()).toBe(true); expect(lstatSync(f).ino).toBe(inode);
+    expect(read(target)).toEqual(OLD);
+    m.run();
+    writeFileSync(f + ".other", readFileSync(target)); rmSync(f); symlinkSync(f + ".other", f);
+    expect(undoHooks(m.list).code).toBe(1);
+    expect(ours(f)).toHaveLength(4);
+  });
+  test("crew: no original settings text reaches the list or undo entries", () => {
+    const m = machine();
+    writeFileSync(m.settings, JSON.stringify({ language: "ORIGINAL_MARKER" }));
+    for (const stop of [true, false]) {
+      expect(m.run({ stop }).code).toBe(0);
+      expect(readFileSync(m.list, "utf8")).not.toContain("ORIGINAL_MARKER");
+    }
+  });
   test("crew: only provider env entries count, never MCP env or nested settings", () => {
     const m = machine(), env = { CLAUDE_CONFIG_DIR: join(m.home, "unrelated") };
     writeFileSync(join(m.home, "config.json"), JSON.stringify({ mcpServers: { other: { env } }, agents: { providers: { a: { nested: { env } } } } }));
@@ -390,6 +485,34 @@ describe("the hooks in each Claude account of this machine", () => {
       expect(r.lines.join()).not.toMatch(/HOOK_MARKER|JSON_MARKER|mission-guard\.sh|SyntaxError|position \d/);
       expect(r.lines.join()).toContain(m.acc("a"));
     }
+  });
+  test("crew: disabling Stop once preserves a prior manual removal", () => {
+    const m = machine(), f = m.settings;
+    m.run();
+    const cut = read(f); delete cut.hooks.Stop;
+    writeFileSync(f, JSON.stringify(cut));
+    m.run({ stop: false }); m.run();
+    expect(ours(f)).not.toContain("stop");
+  });
+  test("crew: a different folder link and a disabled Stop cannot erase a hand removal", () => {
+    const m = machine(), f = m.acc("b");
+    m.run();
+    const cut = read(f); delete cut.hooks.Stop; delete cut.hooks.PreToolUse;
+    writeFileSync(f, JSON.stringify(cut));
+    symlinkSync(join(m.home, "acc-b"), join(m.home, "alias"));
+    const accounts = [join(m.home, "alias", "settings.json")];
+    m.run({ accounts, stop: false }); m.run({ accounts });
+    expect(ours(f)).toEqual(["session-start", "prompt"]);
+    expect(hookRows({ settings: accounts, list: m.list }).join()).toContain("Stop");
+    m.run({ accounts, hooksAgain: true });
+    expect(ours(f)).toHaveLength(4);
+  });
+  test("crew: setup refuses a read-only additional account", () => {
+    const m = machine(), f = m.acc("a");
+    chmodSync(f, 0o444);
+    const r = m.run();
+    expect(r.code).toBe(1); expect(r.lines.join()).toContain(f);
+    expect(ours(f)).toEqual([]);
   });
   test("crew: doctor names an account without hooks before exiting for a missing daemon", () => {
     const m = machine(), env = fakeEnv(m.home);
@@ -479,7 +602,7 @@ describe("the hooks in each Claude account of this machine", () => {
     expect(r.code).toBe(1);
     expect(readFileSync(m.settings, "utf8")).toBe(before[0]!);
     expect(existsSync(m.acc("b"))).toBe(false);
-    expect(r.lines).toContain(`NOT put back: ${m.acc("a")} was changed after mission-setup wrote it. As it was before: ${m.acc("a")}.bak-20261201-040000`);
+    expect(r.lines).toContain(`NOT put back: ${m.acc("a")} or its link or copy changed or cannot be read or written. Copy: ${m.acc("a")}.bak-20261201-040000`);
     expect(ours(m.acc("a"))).toHaveLength(4);
     expect(Object.keys(readHookList(m.list)!.files)).toEqual([m.acc("a")]);
     writeFileSync(m.acc("a"), readFileSync(m.acc("a"), "utf8").slice(0, -1));
@@ -535,7 +658,9 @@ describe("the hooks in each Claude account of this machine", () => {
     expect(run("--settings", f.settings, "--no-launchers", "--no-skill").status).toBe(0);
     expect(readdirSync(acc)).toEqual([]);
     const list = hookListFile(join(f.home, ".local", "share", "mission"));
-    expect(existsSync(list)).toBe(false);
+    expect(Object.keys(readHookList(list)!.files)).toEqual([f.settings]);
+    expect(run("--undo").status).toBe(0);
+    expect(existsSync(f.settings)).toBe(false);
     const r = run("--no-skill", "--bin-dir", join(f.home, "my bin"));
     expect({ code: r.status, err: r.stderr }).toEqual({ code: 0, err: "" });
     expect(ours(join(acc, "settings.json"))).toEqual(ALL);
