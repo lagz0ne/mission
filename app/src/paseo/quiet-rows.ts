@@ -66,13 +66,13 @@ export const chatRuns = resource({
       const end =
         last && last.last !== one.first ? clock.instant(stamps.get(last.last) ?? "") : null;
       const across = first && end && first.toDateString() !== end.toDateString();
-      return [first, end]
-        .flatMap((date) => {
-          if (!date) return [];
-          const short = clock.short.format(date);
-          return [across ? clock.day.format(date) + " " + short : short];
-        })
-        .join(" to ");
+
+      const times = [first, end].flatMap((date) => {
+        if (!date) return [];
+        const short = clock.short.format(date);
+        return [across ? clock.day.format(date) + " " + short : short];
+      });
+      return [...new Set(times)].join(" to ");
     };
     const rows = all
       .get()

@@ -123,6 +123,9 @@ test("images from a file and a paste, and a text file, go on the message; while 
   await expect.poll(() => host.querySelectorAll("[data-picture]").length).toBe(1);
   await expect.poll(() => host.querySelector("[data-box-file=ready]")?.textContent).toContain("notes.txt");
 
+  expect(the(host, "[data-picture] img", HTMLImageElement).alt).toBe("dot.png");
+  expect(host.querySelector("[data-picture]")?.textContent).toContain("dot.png");
+
   const pasted = new DataTransfer();
   pasted.items.add(png);
   text.dispatchEvent(new ClipboardEvent("paste", { clipboardData: pasted, bubbles: true }));

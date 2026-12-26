@@ -39,6 +39,26 @@ const setup = async () => {
   };
 };
 
+for (const name of ["heartbeat", "task_notification"]) {
+  test(name + " can start a quiet turn but never makes a human turn quiet", async () => {
+    const { scope, folds } = await setup();
+    const start = tool(name);
+    const nothing = answer("Nothing new for you.");
+    try {
+      expect(folds(start, tool("Bash"), nothing)).toBe(true);
+      expect(folds({ type: "user_message", text: "Check this" }, start, nothing)).toBe(false);
+      expect(folds(start, tool("Bash", "failed"), nothing)).toBe(false);
+      expect(folds(tool(name, "failed"), nothing)).toBe(false);
+
+      for (const text of ["Can you help?", "\x60\x60\x60ui\nCard(1)\n\x60\x60\x60", "WAITING: human"]) {
+        expect(folds(start, answer("<!-- quiet -->\n" + text))).toBe(false);
+      }
+    } finally {
+      await scope.close();
+    }
+  });
+}
+
 test("questions, attachments, human messages and failed or interactive work always remain visible", async () => {
   const { scope, folds } = await setup();
   try {

@@ -543,11 +543,14 @@ const accountIndex = createRoute({
   path: "/",
   loader: async ({ context }) => {
     if (!onePlace) return;
-    const [{ readLogins }, { readGithub }, { readProjects }] = await Promise.all([
+    const [{ readLogins }, { readGithub }, { readProjects }, { cloudAction }] = await Promise.all([
       import("@/paseo/account-logins"),
       import("@/paseo/github"),
       import("@/board/project-list"),
+      import("@/paseo/cloudflare"),
     ]);
+
+    void context.scope.run(cloudAction, { input: { action: "list" } }).catch(() => undefined);
     // not awaited: the page shows the list it has, and each server's rows as they come
     void context.scope.run(readProjects, { input: {} }).catch(() => undefined);
     void context.scope.run(readGithub, { input: {} }).catch(() => undefined);
@@ -566,6 +569,11 @@ const accountsLogin = createRoute({
   path: "$login",
   loader: async ({ context, params }) => {
     if (!onePlace) return;
+    if (params.login.startsWith("cloudflare:")) {
+      const { cloudAction } = await import("@/paseo/cloudflare");
+      void context.scope.run(cloudAction, { input: { action: "list" } }).catch(() => undefined);
+      return;
+    }
     if (!params.login.startsWith("@")) return context.loadSetup();
 
     // a GitHub login: nothing of the AI accounts; not awaited, as the list

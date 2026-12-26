@@ -25,7 +25,16 @@ import { enginesDefaults } from "./engines";
 import { OldLogin } from "./old-login";
 import { Column, group, link, title } from "./one-live";
 import { accountRows, Ago, LimitRow, Reading, refusedOf, rowOpens, vendors } from "./one-read";
-import { Row, RowAway, RowButton, RowEnd, RowOpen, RowText, type RowLink } from "./one-row";
+import {
+  Row,
+  RowAway,
+  RowButton,
+  RowEnd,
+  RowOpen,
+  RowText,
+  serverNames,
+  type RowLink,
+} from "./one-row";
 import { Vendor } from "./one-service";
 import { profileList } from "./profiles";
 
@@ -236,8 +245,10 @@ const accountPage = resource({
     worst: worstSign,
     entryIn,
     machines: machineRows,
+    servers: serverNames,
   },
-  factory: ({ opens, rows, refused, said, probed, worst, entryIn, machines }) => ({
+  factory: ({ opens, rows, refused, said, probed, worst, entryIn, machines, servers }) => ({
+    side: servers.side,
     keyOf: (place: LoginPlace) => place.server + "/" + place.provider,
     /** Display only. Actions keep the key of the management login that owns each place. */
     together: (members: Login[]) => {
@@ -349,14 +360,11 @@ const accountPage = resource({
         const providers = linked.map((place) => place.provider);
         const unique = (words: string[]) => new Set(words).size === linked.length;
 
-        let size = 6;
-        const suffixes = () => linked.map((one) => one.server.slice(-size));
-        const distinct = () => {
-          while (!unique(suffixes())) size++;
-          return suffixes();
-        };
-
-        const words = unique(labels) ? labels : unique(providers) ? providers : distinct();
+        const words = unique(labels)
+          ? labels
+          : unique(providers)
+            ? providers
+            : servers.distinct(linked.map((one) => one.server));
         linked.forEach((place, index) => names.set(place, words[index] ?? place.provider));
       }
       return names;
@@ -394,7 +402,7 @@ function Parts({
   combined: boolean;
   row: Login | undefined;
 }) {
-  const { keyOf, rowsOf, qualifiers, together } = useResource(accountPage);
+  const { keyOf, rowsOf, qualifiers, together, side } = useResource(accountPage);
   const books = useData(profileList, (list) => [list.book, ...list.hosts.map((one) => one.book)]);
   const home = useData(profileList, (list) => list.book?.server ?? "");
 
@@ -408,9 +416,8 @@ function Parts({
   const targetsByName = Object.fromEntries(
     rows.flatMap(({ name, places }) =>
       places.map((one) => {
-        const side =
-          one.server === (own || home) ? "This server" : (linked.get(one) ?? "Linked server");
-        return [keyOf(one), places.length === 1 ? name : name + " · " + side];
+        const label = linked.get(one) ?? side(one.server === (own || home));
+        return [keyOf(one), places.length === 1 ? name : name + " · " + label];
       }),
     ),
   );
@@ -588,18 +595,12 @@ function Side({
   home: string;
   qualifier: string | undefined;
 }) {
-  const { wordsOf } = useResource(accountPage);
+  const { wordsOf, side } = useResource(accountPage);
 
   return (
     <div data-side-name className="text-sm">
       <RowText
-        name={
-          place.server === home
-            ? "This server"
-            : qualifier
-              ? "Linked server · " + qualifier
-              : "Linked server"
-        }
+        name={side(place.server === home, qualifier)}
         detail={
           <>
             <SignWord login={login} places={[place]} />

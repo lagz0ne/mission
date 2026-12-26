@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { onePlace } from "@/shell/one-place";
 
 import { AccountsSection } from "./accounts-tab";
+import { CloudAccount } from "./cloudflare-accounts";
 import { GithubAccount } from "./github-account";
 import { HarnessesSection } from "./harnesses";
 import { OneAccount } from "./one-account";
@@ -29,6 +30,7 @@ export function AccountsScreen() {
   const login = useParams({ strict: false }).login;
   if (!onePlace) return <AccountsSection />;
   if (!login) return <OneMore />;
+  if (login.startsWith("cloudflare:")) return <CloudAccount key={login} id={login.slice(11)} />;
 
   // a GitHub login is named by its sign; an AI account's key never starts so
   return login.startsWith("@") ? (

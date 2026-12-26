@@ -583,9 +583,14 @@ function Pictures({ agent }: { agent: string }) {
         <div key={at} data-picture className="relative">
           <img
             src={`data:${one.mimeType};base64,${one.data}`}
-            alt=""
+            alt={one.fileName ?? ""}
             className="size-14 rounded-md border object-cover"
           />
+          {one.fileName ? (
+            <span aria-hidden className="block w-14 truncate text-xs" title={one.fileName}>
+              {one.fileName}
+            </span>
+          ) : null}
           <button
             type="button"
             aria-label="Remove the image"

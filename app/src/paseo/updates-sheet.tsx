@@ -6,18 +6,30 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 import { bridge } from "./bridge";
-import { RowEnd } from "./one-row";
+import { RowEnd, serverNames } from "./one-row";
 import type { UpdateBook, UpdateItem, UpdatePlace } from "./updates";
 
 /** One line on Accounts, in order of urgency. A published release is only news. */
 const updateWords = resource({
   label: "updates.words",
-  factory: () => {
+  depends: { servers: serverNames },
+  factory: ({ servers }) => {
     const self = {
+      heading: (place: UpdatePlace, book: UpdateBook) => {
+        const same = book.places.filter((one) => one.name === place.name);
+        if (same.length < 2) return place.name;
+
+        // The check visits this server first, then its links.
+        const home = book.places[0]?.id;
+        const links = same.map((one) => one.id).filter((id) => id !== home);
+        const extra =
+          links.length > 1 ? servers.distinct(links)[links.indexOf(place.id)] : undefined;
+        return place.name + " · " + servers.side(place.id === home, extra);
+      },
       differs: (item: UpdateItem) =>
         item.running && item.installed && item.running !== item.installed,
       headline: (book: UpdateBook, more: boolean) => {
-        const items = book.places.flatMap((p) => p.items);
+        const items = book.places.flatMap((p) => p.items).filter((item) => !item.absent);
         if (more) {
           // The same release may be available on several servers.
           const releases = new Set(
@@ -41,7 +53,6 @@ const updateWords = resource({
         return { text: mismatch ? mismatch.name + " versions differ" : "", failed };
       },
       facts: (item: UpdateItem) => {
-        if (item.absent) return "Not installed";
         const disk = item.name === "Paseo client" ? "Bundled " : "Installed ";
         return [item.installed && disk + item.installed, item.running && "Running " + item.running]
           .filter(Boolean)
@@ -74,21 +85,24 @@ function Version({ item, stale }: { item: UpdateItem; stale: boolean }) {
 }
 
 function ServerUpdates({ place, book }: { place: UpdatePlace; book: UpdateBook }) {
+  const { heading } = useResource(updateWords);
+  const name = heading(place, book);
   const stale = !!(book.error || place.error);
   const items = place.items.filter(
-    (i) => i.absent || i.installed || i.running || i.out || i.checked || i.error,
+    (i) => !i.absent && (i.installed || i.running || i.out || i.checked || i.error),
   );
   if (!items.length) {
+    if (!place.error && place.items.some((i) => i.absent)) return null;
     return (
       <p className="wrap-anywhere">
-        {place.name} · {place.error || "Couldn’t read versions"}
+        {name} · {place.error || "Couldn’t read versions"}
       </p>
     );
   }
 
   return (
     <section className="space-y-2">
-      <h3 className="font-semibold wrap-anywhere">{place.name}</h3>
+      <h3 className="font-semibold wrap-anywhere">{name}</h3>
       {place.error ? <p>{place.error}</p> : null}
       <ul className="divide-y overflow-hidden rounded-xl border bg-card">
         {items.map((item) => (

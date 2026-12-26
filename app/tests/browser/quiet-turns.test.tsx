@@ -56,7 +56,9 @@ const open = (turns: object[][]) =>
     },
   });
 
-test("a question, card, failure, permission or human words keep the entire turn visible even with a mark", async () => {
+test("a question, card, failure, permission or human words keep the entire turn visible even with a mark", async ({
+  signal,
+}) => {
   const mark = "<!-- quiet -->\n";
   const unsafe = [
     [reply(mark + "Can you approve this?")],
@@ -85,7 +87,10 @@ test("a question, card, failure, permission or human words keep the entire turn 
     [human("Next")],
   ]);
   try {
-    await expect.poll(() => element.textContent).toContain("Can you approve this?");
+    // Long chats paint the newest rows first. Wait for the first turn, including a mistaken fold.
+    while (!signal.aborted && !element.querySelector("[data-at='1'], [data-quiet]")) await frame();
+
+    expect(element.textContent).toContain("Can you approve this?");
     expect(element.querySelector("[data-quiet]")).toBeNull();
     expect(element.textContent).toContain("Keep my words.");
 
@@ -93,6 +98,33 @@ test("a question, card, failure, permission or human words keep the entire turn 
     expect(element.textContent).toContain("Permission denied.");
     expect(element.textContent).toContain("Grant access");
     expect(element.textContent).not.toContain("<!-- quiet -->");
+  } finally {
+    await close();
+  }
+});
+
+test("scheduled checks and completed jobs fold but a new request stays visible", async () => {
+  await page.viewport(390, 844);
+  const { element, close } = await open([
+    [human("Keep an eye on the preview."), reply("I’ll check it every hour.", "watch")],
+    [tool("heartbeat"), tool("Bash"), tool("Read"), reply("Nothing new for you.", "tick")],
+    [tool("task_notification"), reply("Noted.", "job")],
+    [{ ...tool("heartbeat"), callId: "later" }, reply("Can you approve the new preview?", "ask")],
+    [human("I’ll review it now.")],
+  ]);
+  try {
+    const summary = () => element.querySelector<HTMLElement>("[data-quiet] summary");
+    await expect.poll(() => summary()?.textContent).toContain("2 quiet updates");
+    expect(element.textContent).toContain("Can you approve the new preview?");
+    expect(element.textContent).not.toContain("Nothing new for you.");
+    if (import.meta.env.VITE_SHOT) {
+      await document.fonts.ready;
+      await page.screenshot({ path: "../../.shots/automatic-390.png" });
+    }
+
+    summary()?.click();
+    await expect.poll(() => element.textContent).toContain("3 steps · heartbeat, Bash, Read");
+    expect(element.textContent).toContain("a job finished");
   } finally {
     await close();
   }
@@ -375,6 +407,29 @@ test("an open run keeps the same line when earlier history joins it", async () =
     await expect.poll(() => group()?.textContent).toContain("2 quiet updates");
     expect(group()).toBe(first);
     expect(group()?.textContent).toContain("Earlier.");
+  } finally {
+    await close();
+  }
+});
+
+test("a quiet turn within one displayed minute gives the time once", async () => {
+  const items = entries([[peer(), reply("Noted.")], [human("Next")]]);
+  const start = new Date(2026, 11, 22, 17, 5, 2);
+  for (const entry of items) {
+    entry.timestamp = new Date(start.getTime() + entry.seqStart * 1000).toISOString();
+  }
+
+  const { element, close } = await openMission("/m/mission/design", {
+    missions: [mission("design", [])],
+    leads: { design: "idle" },
+    fill: true,
+    timelines: { "lead-design": items },
+  });
+  try {
+    await expect.poll(() => element.textContent).toContain("1 quiet update");
+    expect(element.querySelector("[data-quiet] summary")?.textContent).toBe(
+      "1 quiet update · " + start.toLocaleTimeString([], { timeStyle: "short" }),
+    );
   } finally {
     await close();
   }

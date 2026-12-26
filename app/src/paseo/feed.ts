@@ -9,7 +9,7 @@ import { agents } from "./chat";
 import { chatPlace } from "./chat-place";
 import { firstItems, humanMessageId } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
-import { sentFile } from "./file-contract";
+import { picture, sentFile } from "./file-contract";
 import { finds } from "./find";
 import { agentCall, chatHost, homes } from "./homes";
 import { leadOf as leadPick } from "./lead-of";
@@ -78,8 +78,8 @@ const grows = new Set<TimelineItem["type"]>(["assistant_message", "reasoning"]);
 /** Stream events that end a turn: what streamed is complete. */
 const ends = new Set(["turn_completed", "turn_failed", "turn_canceled"]);
 
-/** An image on a message, as the daemon takes it: base64, with its type. */
-export type Picture = { data: string; mimeType: string };
+/** A picture in the composer and outbox. Its name stays in the tab. */
+export type Picture = z.infer<typeof picture>;
 
 /** The images each chat's next message carries, by agent: the composer shows them until the message goes. */
 export const pictures = data<Readonly<Record<string, readonly Picture[]>>>({
@@ -1426,7 +1426,7 @@ export const attach = operation({
       const file = await shrinkPicture.run({ input: given });
       const data = await readBase64.run({ input: file }).catch(() => undefined);
       if (data === undefined) failed.push(given);
-      else read.push({ mimeType: file.type || given.type, data });
+      else read.push({ mimeType: file.type || given.type, data, fileName: given.name });
     }
 
     const all = pictures.get();
@@ -1465,7 +1465,7 @@ export const turnOf = operation({
 // A submitted composer owns its snapshot. A road answer explicitly opts out of the chat's attachments. The composer
 // gives the message its id (humanMessageId, outbox.ts): its line comes back with it.
 const attachmentFields = {
-  images: z.optional(z.array(z.object({ mimeType: z.string(), data: z.string() }))),
+  images: z.optional(z.array(picture)),
   /** files its agent's Paseo has already (send-files.ts); none: left out */
   attachments: z.optional(z.array(sentFile)),
   messageId: z.optional(humanMessageId),
@@ -1488,7 +1488,8 @@ const outgoing = resource({
           [agent]: (all[agent] ?? []).filter((one) => !images.includes(one)),
         }));
       };
-      return { images, accepted };
+      // Both send paths use the same inline bytes on every try. Paseo takes no name here.
+      return { images: images.map(({ mimeType, data }) => ({ mimeType, data })), accepted };
     },
   }),
 });

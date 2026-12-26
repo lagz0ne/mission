@@ -6,7 +6,7 @@ import { sendsHeld } from "@/shell/update";
 
 import { humanMessageId } from "./contract";
 import type { Picture } from "./feed";
-import { sentFile } from "./file-contract";
+import { picture, sentFile } from "./file-contract";
 import { messageFiles, sweepFiles } from "./send-files";
 import { selection } from "./tune";
 
@@ -87,7 +87,7 @@ const saved = z.object({
   steer: z.optional(z.boolean()),
   profile: z.optional(selection),
   text: z.string(),
-  images: z.array(z.object({ mimeType: z.string(), data: z.string() })),
+  images: z.array(picture),
   /** its files, by name: one that was up, with where its Paseo has it; a file's content is never kept here */
   files: z.optional(
     z.array(

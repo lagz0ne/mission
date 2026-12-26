@@ -36,7 +36,10 @@ const forwarded =
 const markup =
   /[\x60|<>[\]]|(?:^|\n)(?: {4}|\t| *(?:[-+*]|\d+[.)]|#+)\s| *~~~)|(?:https?:\/\/|www\.|\b[\w.-]+\.[a-z]{2,}\b)/i;
 
-type Fact = { peer: boolean; safe: boolean; waits?: string[] };
+// Paseo projects a schedule fire as heartbeat and a completed background job as task_notification.
+const automaticCalls = new Set(["heartbeat", "task_notification"]);
+
+type Fact = { automatic: boolean; safe: boolean; waits?: string[] };
 type Turn = { first: number; last: number; waits: string[]; safe: boolean; replied: boolean };
 
 /** A decision on a completed line is reusable across later chunks and history pages. */
@@ -69,25 +72,29 @@ export const quietRules = resource({
         };
 
         const safe = routine() && ![question, ask, refusal, card].some((rule) => rule.test(plain));
-        return { peer: false, waits, safe };
+        return { automatic: false, waits, safe };
       },
       peer: (item: Line["item"]): Fact => {
         const from = peers.of(item);
-        if (!from) return { peer: false, safe: false };
+        if (!from) return { automatic: false, safe: false };
         const mail = /^(\d+) notes?$/.exec(from.kind);
         if (mail && (Number(mail[1]) !== from.notes.length || from.notes.some((n) => !n.meta))) {
-          return { peer: false, safe: false };
+          return { automatic: false, safe: false };
         }
 
         const routine = /^(?:message|finished|closed|coordination|\d+ notes?)$/.test(from.kind);
         const reporter = from.kind === "question" && from.from.startsWith("reporter of ");
         const human = from.notes.some((n) => n.meta.endsWith(", human") || forwarded.test(n.text));
-        return { peer: true, safe: (routine || reporter) && !human };
+        return { automatic: true, safe: (routine || reporter) && !human };
       },
       tool: (item: Extract<Line["item"], { type: "tool_call" }>): Fact => {
-        const no = { peer: false, safe: false };
+        const no = { automatic: false, safe: false };
         if (item.status !== "completed" || item.error) return no;
         if (peerCalls.has(item.name)) return self.peer(item);
+        // task_notification contains "ask", but is a report, not a request.
+        if (automaticCalls.has(item.name)) {
+          return { automatic: true, safe: item.detail.type === "plain_text" };
+        }
         if (/ask|permission|request.user.input|send.message.to.user|approval/i.test(item.name)) {
           return no;
         }
@@ -95,17 +102,17 @@ export const quietRules = resource({
         const detail = item.detail;
         if (detail.type === "shell" && detail.exitCode) return no;
         return {
-          peer: false,
+          automatic: false,
           safe: !["sub_agent", "plan", "worktree_setup"].includes(detail.type),
         };
       },
       other: (item: Line["item"]): Fact => {
         if (item.type === "tool_call") return self.tool(item);
         if (item.type === "user_message" && !item.images?.length) return self.peer(item);
-        return { peer: false, safe: item.type === "reasoning" };
+        return { automatic: false, safe: item.type === "reasoning" };
       },
       fact: (line: Line) => {
-        if (line.unsafe || line.phase !== "complete") return { peer: false, safe: false };
+        if (line.unsafe || line.phase !== "complete") return { automatic: false, safe: false };
         const fact = known.get(line) ?? self.read(line.item);
         known.set(line, fact);
         return fact;
@@ -136,7 +143,7 @@ export const quietRules = resource({
           const fact: Fact = self.fact(line);
           if (!turn || starts(line)) {
             finish();
-            turn = { first: line.at, last: line.at, safe: fact.peer, waits: [], replied: false };
+            turn = { first: line.at, last: line.at, safe: fact.automatic, waits: [], replied: false };
           }
 
           turn.last = line.at;

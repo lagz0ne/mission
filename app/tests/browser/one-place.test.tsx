@@ -237,6 +237,7 @@ test("the read-only list dates the last number, separates failure from unknown a
     expect([...host.querySelectorAll("button, input")].map((one) => one.textContent)).toEqual([
       "Add an account for Claude",
       "Add an account for GitHub",
+      "Add an account for Cloudflare",
     ]);
     // the only targets are the rows, each to its page
     expect([...host.querySelectorAll("a")].map((one) => one.getAttribute("href"))).toEqual([

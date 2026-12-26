@@ -1,6 +1,23 @@
 import { Link } from "@tanstack/react-router";
+import { resource } from "@tinkered/core";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import type { ReactNode, Ref } from "react";
+
+/** Accounts and Updates use the same names for Paseos on one machine. */
+export const serverNames = resource({
+  label: "accounts.serverNames",
+  factory: () => ({
+    side: (local: boolean, qualifier?: string) =>
+      local ? "This server" : qualifier ? "Linked server · " + qualifier : "Linked server",
+    distinct: (ids: string[]) => {
+      let size = 6;
+      const suffixes = () => ids.map((id) => id.slice(-size));
+      const count = new Set(ids).size;
+      while (new Set(suffixes()).size < count) size++;
+      return suffixes();
+    },
+  }),
+});
 
 /** Where a row goes: an account's page, a mission's, a harness's, or More. */
 export type RowLink =
