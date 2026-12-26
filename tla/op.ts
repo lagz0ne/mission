@@ -4,7 +4,7 @@
 
 interface Dep { depends?: unknown; run?: unknown; factory?: unknown }
 
-const depsOf = (x: Dep, given: Record<string, unknown> = {}): Record<string, unknown> =>
+export const depsOf = (x: Dep, given: Record<string, unknown> = {}): Record<string, unknown> =>
   Object.fromEntries(Object.entries((x.depends ?? {}) as Record<string, Dep>).map(([name, dep]) => [name, name in given ? given[name] : made(dep)]));
 
 const made = (dep: Dep): unknown => {

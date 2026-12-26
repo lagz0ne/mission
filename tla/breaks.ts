@@ -53,7 +53,7 @@ export const breaks: readonly Break[] = [
   { model: "mail", rule: "onceForOneLead", file: MAIL, old: "members: mode === \"on\" ? [] : state.pending.filter((n) => n.cls === \"fold\" || n.cls === \"fyi\")", next: "members: mode === \"on\" ? [] : [...state.pending, ...state.pending]" },
   { model: "mail", rule: "quietWhenOn", file: MAIL, old: "members: mode === \"on\" ? [] :", next: "members: mode === \"off\" ? [] :" },
   { model: "mail", rule: "takenNotSentAgain", file: MAIL, old: "open: unfinished.filter((b) => !took.has(b.id)), finish: unfinished.filter((b) => took.has(b.id))", next: "open: unfinished, finish: []" },
-  { model: "app/host-list", rule: "readEnds", file: HOSTS, old: 'state: "done",\n      self: read.self.label,', next: 'state: list.get().state,\n      self: read.self.label,' },
+  { model: "app/host-list", rule: "readEnds", file: HOSTS, old: 'state: "done",\n        self: read.self.label,', next: 'state: list.get().state,\n        self: read.self.label,' },
   { model: "app/host-list", rule: "pageIsTrue", file: HOSTS, old: "hosts: now.hosts.map((one) => (one.registrationId === registration ? turned : one)),", next: "hosts: [...now.hosts, turned]," },
   { model: "app/host-list", rule: "pageIsTrue", file: HOSTS, old: '{ method: "removeHost", args: [registration] }', next: '{ method: "removeHost", args: [list.get().hosts.at(-1)?.registrationId ?? registration] }' },
 ];

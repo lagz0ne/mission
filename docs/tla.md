@@ -130,6 +130,6 @@ The app's list of hosts while a read, a remove, an add and a turn cross on the w
 
 Bounds: 1 host at the start, 1 added; each op once.
 
-Leaves out: answers that fail; a second read; answers out of order. Paseo's daemon (0.22.3) lists from memory and answers at once, on one socket, so an answer lands in the order asked. Let `land` take any answer and pageIsTrue fails: a read answered before a remove, landing after it, brings the removed host back.
+Leaves out: answers that fail; a second read; answers out of order. Paseo's daemon (0.22.3) lists from memory and answers at once, on one socket, so an answer lands in the order asked.
 
-Last run: 602 states, 1206 steps, no rule broken; 3 planted bugs caught.
+Last run: 757 states, 1475 steps, no rule broken; 3 planted bugs caught.

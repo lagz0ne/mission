@@ -2,10 +2,9 @@
 // as shipped: each stops at its await until the answer lands, and the others go on.
 // Bounds: 1 host at the start, 1 added; each op once.
 // Leaves out: answers that fail; a second read; answers out of order. Paseo's daemon (0.22.3) lists from memory and answers
-// at once, on one socket, so an answer lands in the order asked. Let `land` take any answer and pageIsTrue fails: a read
-// answered before a remove, landing after it, brings the removed host back.
+// at once, on one socket, so an answer lands in the order asked.
 import { addHost, dropHost, loadHosts, turnHost } from "../../app/src/paseo/hosts.ts";
-import { wired } from "../op.ts";
+import { depsOf, wired } from "../op.ts";
 
 type Host = { registrationId: string; status: string };
 /** A call as the app asked it: the daemon does what its arguments say, not what the model thinks was meant. */
@@ -21,10 +20,11 @@ let list = { state: "idle", self: "", hosts: [] as Host[], error: "" };
 let wire: Asked[] = [];
 let did: string[] = [];
 
-const given = {
+// All four ops share the active read's edit map, as they do in one Tinker scope.
+const given = depsOf(loadHosts, {
   list: { get: () => list, set: (next: typeof list): void => { list = next; } },
   call: { run: ({ input }: { input: Call }) => new Promise((settle) => { wire = [...wire, { call: input, answer: null, served: false, settle }]; }) },
-};
+});
 const read = wired<object, unknown>(loadHosts, given), drop = wired<object, unknown>(dropHost, given);
 const connect = wired<object, unknown>(addHost, given), turn = wired<object, unknown>(turnHost, given);
 
