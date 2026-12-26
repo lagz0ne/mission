@@ -308,6 +308,10 @@ export const githubUses = operation({
   run: async ({ targetsNow, machineUses, machinesOf, channel }) => {
     const { targets, listed } = await targetsNow.run();
     const online = new Set(targets.map((one) => one.server));
+    const unanswered =
+      listed?.hosts.flatMap((host) =>
+        host.enabled && !host.serverId ? [host.label || "Linked server"] : [],
+      ) ?? [];
     const off = new Set<string>();
     const silent = new Map<string, GithubMachine>();
     listed?.hosts.forEach(({ serverId: server, enabled, label }) => {
@@ -338,7 +342,8 @@ export const githubUses = operation({
         machines: [...machinesOf.run({ input: read }), ...silent.values()],
         done,
         ...(off.size ? { off: [...off] } : {}),
-        ...(!listed ? { incomplete: true } : {}),
+        ...(unanswered.length ? { unanswered } : {}),
+        ...(!listed || unanswered.length ? { incomplete: true } : {}),
       };
       if (!channel.closed.aborted) channel.send(frame);
     };
@@ -663,7 +668,9 @@ export const githubRemove = operation({
     }
 
     await keptOnce.run();
-    if (ask.machines.some(({ server, next }) => next && live.refused(server, next))) {
+    if (
+      ask.machines.some(({ server, next }) => next && live.latest(server, next)?.works === false)
+    ) {
       return { kind: "refused", why: "Sign in again with the replacement login first." };
     }
 
