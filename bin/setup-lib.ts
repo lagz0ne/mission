@@ -27,7 +27,7 @@ for d in ${where}; do
   if [ -z "$best" ] || [ "$d" -nt "$best" ]; then best=$d; fi
 done
 if [ -n "$best" ]; then
-${bun ? `  if [ -x ${q(bun)} ]; then exec ${q(bun)} "$best/${name}.ts" "$@"; fi\n` : ""}  if command -v bun >/dev/null 2>&1; then exec bun "$best/${name}.ts" "$@"; fi
+${bun ? `  if [ -x ${q(bun)} ]; then exec ${q(bun)} --no-env-file "$best/${name}.ts" "$@"; fi\n` : ""}  if command -v bun >/dev/null 2>&1; then exec bun --no-env-file "$best/${name}.ts" "$@"; fi
 ${hook ? "  command -v node >/dev/null 2>&1 || exit 0\n" : ""}  exec node "$best/${name}.ts" "$@"
 fi
 ${none}

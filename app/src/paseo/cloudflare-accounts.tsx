@@ -293,7 +293,9 @@ function Choices({
           ),
         )}
       </div>
-      <p className={quiet}>Saved for later. Agents can’t use it yet. This machine only.</p>
+      <p className={quiet}>
+        On this machine, agents can run <code>mission cloudflare run -- cf tunnels list</code>.
+      </p>
     </Submit>
   );
 }

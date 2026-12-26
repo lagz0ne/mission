@@ -2,12 +2,14 @@
 // Paseo config, and no login of the shell. And scripts/linked-host.sh, which puts it on such a machine: what it refuses.
 import { afterEach, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { PIN } from "../cmds/daemon.ts";
+import { LEAD_PORT } from "../server/host-list.ts";
 
 const roots: string[] = [], stops: (() => void)[] = [];
 // a machine with no word starts a real controller: ended before its folder goes
@@ -114,6 +116,20 @@ test("the word is true or false; false, or none, is a machine as before", () => 
 });
 
 const SCRIPT = join(import.meta.dir, "..", "scripts", "linked-host.sh");
+type Disk = [folder: string, disk: number, freeMb: number];
+/** The real node with made-up facts of the machine: the disk and the free MB of each folder (the longest that fits
+ *  counts), and another port for the leads' one (0: any that is free). No test leans on the disk or the ports here. */
+function realNode(d: string, disks: Disk[] = [["/", 1, 9_000]], port = 0): string {
+  const at = join(d, "node"), sorted = [...disks].sort((a, b) => b[0].length - a[0].length); mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, "around.cjs"), `const fs = require("node:fs"), net = require("node:net"), stat = fs.statSync, listen = net.Server.prototype.listen;
+const of = (p) => ${JSON.stringify(sorted)}.find(([f]) => (fs.realpathSync(p) + "/").startsWith(f));
+fs.statSync = (p, ...a) => { const s = stat(p, ...a); if (s) s.dev = of(p)[1]; return s; };
+fs.statfsSync = (p) => ({ bsize: 4096, blocks: 1e9, bfree: 1e9, bavail: of(p)[2] * 256 });
+net.Server.prototype.listen = function (p, ...a) { return listen.call(this, p === ${LEAD_PORT} ? ${port} : p, ...a); };
+`);
+  writeFileSync(join(at, "node"), `#!/bin/sh\nexec ${Bun.which("node")} --require ${join(at, "around.cjs")} "$@"\n`, { mode: 0o755 });
+  return join(at, "node");
+}
 /** A machine for the script: a made-up kit whose command is a small script, a Mission home with a login, and settings. */
 function host(more: Record<string, string> = {}) {
   const d = mkdtempSync(join(tmpdir(), "linked-host-sh-")), kit = join(d, "kit"), home = join(d, "home"), sum = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -124,7 +140,7 @@ function host(more: Record<string, string> = {}) {
   writeFileSync(join(kit, "SHA256SUMS"), Object.entries(files).map(([n, t]) => sum(t) + "  " + n + "\n").join(""));
   writeFileSync(join(home, ".mission-daemon"), "");
   writeFileSync(join(home, "config.json"), JSON.stringify({ version: 1, daemon: { relay: { enabled: true } }, agents: { providers: { work: { env: { CLAUDE_CODE_OAUTH_TOKEN: "made-up-kept" } } } } }));
-  const settings: Record<string, string> = { KIT: kit, BIN: join(d, "bin/mission"), CONFIG: join(d, "config.json"), DAEMON_HOME: home, SERVER: join(d, "server"), PLUGIN: join(d, "plugin"), LEDGERS: join(d, "led"), BACKUP: join(d, "backup"), NODE: Bun.which("node") ?? "", UNIT: "", ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k, v.replaceAll("@", d)])) };
+  const settings: Record<string, string> = { KIT: kit, BIN: join(d, "bin/mission"), CONFIG: join(d, "config.json"), DAEMON_HOME: home, SERVER: join(d, "server"), PLUGIN: join(d, "plugin"), LEDGERS: join(d, "led"), BACKUP: join(d, "backup"), NODE: realNode(d), UNIT: "", ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k, v.replaceAll("@", d)])) };
   writeFileSync(join(d, "settings"), Object.entries(settings).map(([k, v]) => k + "=" + v + "\n").join(""));
   const all = (at = d): string[] => readdirSync(at, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(join(at, e.name)) : [join(at, e.name) + " " + sum(readFileSync(join(at, e.name), "utf8"))])).sort();
   return { d, kit, home, all, run: (step: string, ...a: string[]) => { const r = spawnSync("sh", [SCRIPT, step, join(d, "settings"), ...a], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: d, CLAUDE_CODE_OAUTH_TOKEN: "made-up-shell" } }); return { code: r.status, out: r.stdout + r.stderr }; } };
@@ -139,6 +155,112 @@ test("the script's look names the accounts that hold a login, shows no value and
   expect(r.code).toBe(0);
   expect(h.all()).toEqual(was);
 }, 30_000);
+
+/** That machine with other disks, or the leads' port moved to a given one; its npm writes down what it was asked, puts a marker in the
+ *  cache it was given, and fails. */
+function around(h: ReturnType<typeof host>, disks: Disk[], port = 0) {
+  const at = join(h.d, "node"), said = join(at, "npm-said"); realNode(h.d, disks, port);
+  writeFileSync(join(at, "npm"), `#!/bin/sh\nprintf '%s\\n' "$@" > ${said}\nmkdir -p "$3" && echo made-up > "$3/marker" || exit 9\necho wrote >> ${said}\nexit 1\n`, { mode: 0o755 });
+  return { npmSaid: () => readFileSync(said, "utf8").trim().split("\n"), run: (step: string, env: Record<string, string> = {}) => {
+    const r = spawnSync("sh", [SCRIPT, step, join(h.d, "settings")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: h.d, ...env } }), out = r.stdout + r.stderr;
+    return { code: r.status, out, room: out.split("\n").filter((l) => l.includes(" room on the disk of ")) }; } };
+}
+/** The room that look says a disk needs, in MB. */
+const needs = (room: string[], folder: string): number => Number(new RegExp(`room on the disk of ${folder}: an install needs (\\d+) MB`).exec(room.join("\n"))?.[1] ?? NaN);
+/** What a full kit weighs here: a command of 40 MB and a plugin of 30. */
+function heavy(h: ReturnType<typeof host>): void {
+  const bin = join(h.kit, "mission"), sums = join(h.kit, "SHA256SUMS"), was = readFileSync(bin), now = Buffer.concat([was, randomBytes(40 * 1024 * 1024)]), sum = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+  writeFileSync(bin, now); writeFileSync(sums, readFileSync(sums, "utf8").replace(sum(was), sum(now)));
+  mkdirSync(join(h.kit, "plugin")); writeFileSync(join(h.kit, "plugin", "x"), randomBytes(30 * 1024 * 1024));
+}
+
+test("each disk by itself: look counts what an install puts on it, and one that is too small refuses the install", () => {
+  // the backup, the plugin, the command, the server and /tmp: five disks
+  const h = host({ BACKUP: "@/b/backup", PLUGIN: "@/p/plugin", SERVER: "@/s/new/server" }); heavy(h); rmSync(h.home, { recursive: true });
+  for (const x of ["b", "p", "s"]) mkdirSync(join(h.d, x));
+  const on: Record<string, number> = { [join(h.d, "b")]: 977, [join(h.d, "p")]: 31, [join(h.d, "bin")]: 41, [join(h.d, "s")]: 1221, "/tmp": 98 };
+  // what is free there: 5 MB more than it takes, and 5 MB less on one of them
+  const run = (step: string, small = "") => around(h, [["/", 0, 9_000], ...Object.entries(on).map(([f, mb], i): [string, number, number] => [f + "/", i + 1, mb + (f === small ? -5 : 5)])]).run(step);
+  const good = run("look"); expect([good.code, good.room.length, good.room.every((l) => l.startsWith("ok   room on the disk of "))]).toEqual([0, 5, true]);
+  for (const [f, mb] of Object.entries(on)) { expect(needs(good.room, f)).toBeGreaterThanOrEqual(mb - 2); expect(needs(good.room, f)).toBeLessThanOrEqual(mb + 2); }
+  const was = h.all().filter((x) => !x.includes("/node/"));
+  for (const [f, mb] of Object.entries(on)) {
+    const r = run("install", f); expect([f, r.code, r.room.filter((l) => !l.startsWith("ok "))]).toEqual([f, 1, [expect.stringMatching(new RegExp(`^NO   too little room on the disk of ${f}: an install needs \\d+ MB there, and ${mb - 5} MB is free$`))]]);
+    expect(r.out).toContain("stop: not ready: nothing changed");
+  }
+  expect(h.all().filter((x) => !x.includes("/node/"))).toEqual(was);
+}, 60_000);
+
+test("one disk for all of it: the parts add up, an update counts its copies, and a server that is there takes no more room", () => {
+  const fresh = host(); heavy(fresh); rmSync(fresh.home, { recursive: true });
+  // the server with npm's cache of it, 1 GB to live, a trial, the new command and plugin
+  const n = needs(around(fresh, [["/", 1, 9_000]]).run("look").room, "\\S+"); expect(n).toBeGreaterThan(2_360); expect(n).toBeLessThan(2_375);
+  expect([around(fresh, [["/", 1, n + 1]]).run("look").code, around(fresh, [["/", 1, n - 1]]).run("look").code]).toEqual([0, 1]);
+  const up = host(); writeFileSync(join(up.home, "big"), randomBytes(200 * 1024 * 1024)); const u = around(up, [["/", 1, 9_000]]), all = needs(u.run("look").room, "\\S+"); expect(all).toBeGreaterThan(2_890); expect(all).toBeLessThan(2_905);
+  const at = join(up.d, "server/node_modules/@getpaseo/server"); mkdirSync(join(at, "dist/server/server/plugins"), { recursive: true }); writeFileSync(join(at, "package.json"), JSON.stringify({ type: "module", version: PIN })); writeFileSync(join(at, "dist/server/server/plugins/compiler-build.js"), "export async function compileDirectoryPlugin() {}\n");
+  const has = u.run("look"); expect([has.code, all - needs(has.room, "\\S+")]).toEqual([0, expect.closeTo(1_221, -1)]);
+}, 60_000);
+
+test("npm's cache goes where look counted it, beside the new server, whatever this machine says of npm's cache", () => {
+  const h = host({ SERVER: "@/s/server" }), far = join(h.d, "far away"), s = join(h.d, "s"); mkdirSync(far); mkdirSync(s); symlinkSync(far, join(h.d, ".npm"));
+  // the disk of the cache that npm would take has no room: nothing is put there
+  const envs: Record<string, string>[] = [{}, { npm_config_cache: join(far, "a b") }, { NPM_CONFIG_CACHE: join(far, "c") }];
+  for (const env of envs) {
+    const m = around(h, [["/", 1, 9_000], [far + "/", 2, 1], [s + "/", 3, 1_230]]), r = m.run("install", env), said = m.npmSaid();
+    expect([r.code, r.out]).toEqual([1, expect.stringContaining(`stop: npm cannot install @getpaseo/server@${PIN}: nothing changed`)]);
+    expect([r.room.length, needs(r.room, s)]).toEqual([2, 1_220]);
+    expect(said[said.indexOf("--cache") + 1]).toStartWith(join(s, "server.part.")); expect(said.at(-1)).toBe("wrote");
+    // npm failed: what it wrote is gone with it
+    expect([readdirSync(far), readdirSync(s)]).toEqual([[], []]);
+  }
+  // folders above the server that were not there are gone again too
+  const deep = host({ SERVER: "@/new/er/server" }), was = readdirSync(deep.d), r = around(deep, [["/", 1, 9_000]]).run("install");
+  expect([r.code, r.out, readdirSync(deep.d)]).toEqual([1, expect.stringContaining(`stop: npm cannot install @getpaseo/server@${PIN}: nothing changed\n`), was]);
+}, 60_000);
+
+test("what stands beside the new server's place already is named, not written in and not taken away: a link, a folder with a file, a file", () => {
+  // where the first script put npm's cache: a link to another disk there, a file there, and a file in the folder's own place
+  const puts: [string, (s: string, far: string) => void][] = [
+    ["a link", (s, far) => { mkdirSync(join(s, "server.part")); symlinkSync(far, join(s, "server.part/npm-cache")); }],
+    ["a link in place of the folder", (s, far) => symlinkSync(far, join(s, "server.part"))],
+    ["a link that leads nowhere", (s, far) => symlinkSync(join(far, "gone"), join(s, "server.part"))],
+    ["a folder with a file", (s) => { mkdirSync(join(s, "server.part/npm-cache"), { recursive: true }); writeFileSync(join(s, "server.part/npm-cache/mine"), "mine"); }],
+    ["a file", (s) => writeFileSync(join(s, "server.part"), "mine")],
+  ];
+  // npm fails, and npm puts a server there
+  for (const [what, put] of puts) for (const good of [false, true]) {
+    const h = host({ SERVER: "@/s/server" }), far = join(h.d, "far"), s = join(h.d, "s"); mkdirSync(far); writeFileSync(join(far, "theirs"), "theirs"); mkdirSync(s); put(s, far); mkdirSync(join(h.kit, "plugin"));
+    const list = (at: string): string[] => readdirSync(at, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? [e.name + "/", ...list(join(at, e.name)).map((x) => e.name + "/" + x)] : [e.name + (e.isFile() ? " " + readFileSync(join(at, e.name), "utf8") : " link")]).sort();
+    const was = [list(s), list(far)], m = around(h, [["/", 1, 9_000]]), npm = join(h.d, "node/npm");
+    if (good) writeFileSync(npm, readFileSync(npm, "utf8").replace(/exit 1\n$/, `at=$5/node_modules/@getpaseo/server; mkdir -p $at/dist/server/server/plugins && echo 'export async function compileDirectoryPlugin() { throw new Error("made-up") }' > $at/dist/server/server/plugins/compiler-build.js && echo '{"type":"module"}' > $at/package.json\n`));
+    const r = m.run("install"); expect([what, good, r.code, r.out]).toEqual([what, good, 1, expect.stringContaining(`info ${join(s, "server.part")} is there, maybe of an install that was ended: it is not used and stays\n`)]);
+    expect(r.out).toContain(good ? "stop: the new server does not build the kit's plugin, and would run without it: made-up. Nothing changed but the new folder " + join(s, "server") : `stop: npm cannot install @getpaseo/server@${PIN}: nothing changed\n`);
+    expect(m.npmSaid().at(-1)).toBe("wrote");
+    expect([what, good, list(s).filter((x) => !x.startsWith("server/")), list(far), existsSync(join(s, "server"))]).toEqual([what, good, ...was, good]);
+  }
+}, 120_000);
+
+test("look tries the leads' port for a new daemon, and says when another Paseo's broker may hold it", async () => {
+  const says = "info port 47100 is in use here", taken = async (host: string, port = 0) => { const s = createServer(); await new Promise<void>((ok, no) => { s.on("error", no); s.listen(port, host, ok); }); const a = s.address(); if (a === null || typeof a === "string") throw new Error("no port"); return { port: a.port, end: () => new Promise((ok) => s.close(ok)) }; };
+  const h = host(); rmSync(h.home, { recursive: true });
+  // what stops a broker there: one on the same address, on every address, or on every address of both families
+  for (const on of ["127.0.0.1", "0.0.0.0", "::"]) {
+    const s = await taken(on).catch(() => undefined); if (!s) { expect(on).toBe("::"); continue; }
+    try {
+      const r = around(h, [["/", 1, 9_000]], s.port).run("look"); expect([on, r.code, r.out]).toEqual([on, 0, expect.stringContaining(says + ' (the broker of another Paseo that home links to?): give this host a "port" of its own in home\'s config before it is linked')]);
+      // on an update it is this daemon's own broker
+      if (on === "::") expect(around(host(), [["/", 1, 9_000]], s.port).run("look").out).not.toContain(says);
+    } finally { await s.end(); }
+    expect(around(h, [["/", 1, 9_000]], s.port).run("look").out).not.toContain(says);
+  }
+  // another address of this machine is no matter to a broker
+  // (one that no program of this machine uses on 127.0.0.1 at the moment)
+  let s = await taken("127.0.0.2"); for (let i = 0; i < 20; i++) { const free = await taken("127.0.0.1", s.port).catch(() => undefined); if (free) { await free.end(); break; } await s.end(); s = await taken("127.0.0.2"); }
+  try { const r = around(h, [["/", 1, 9_000]], s.port).run("look"); expect([r.code, r.out.split("\n").filter((l) => l.includes("port 47100"))]).toEqual([0, []]); } finally { await s.end(); }
+  // a port that this user may not take at all: it is not "in use", and not free either
+  const a = around(h, [["/", 1, 9_000]]), cjs = join(h.d, "node/around.cjs"); writeFileSync(cjs, readFileSync(cjs, "utf8") + 'net.Server.prototype.listen = function () { process.nextTick(() => this.emit("error", Object.assign(new Error("no"), { code: "EACCES" }))); return this; };\n');
+  const no = a.run("look"); expect([no.code, no.out]).toEqual([0, expect.stringContaining("info port 47100 could not be tried here (EACCES): when another program holds it, give this host a \"port\" of its own")]); expect(no.out).not.toContain(says);
+}, 60_000);
 
 test("install refuses, with nothing changed: a script in the command's place, a home that is not Mission's, a kit that is not whole, a command that this CPU cannot run", () => {
   const shim = host(); writeFileSync(join(shim.d, "bin/mission"), "#!/bin/sh\necho calls home\n");
@@ -184,17 +306,17 @@ export async function compileDirectoryPlugin() { writeFileSync(${JSON.stringify(
 }, 60_000);
 
 test("install with no server there: the one that npm puts is asked before the trial daemon; one that does not build the plugin stops it there", () => {
-  const h = host({ NODE: "@/node/node" }), nodes = join(h.d, "node"), made = join(h.d, "server.part/node_modules/@getpaseo/server"); mkdirSync(nodes); mkdirSync(join(h.kit, "plugin"));
-  writeFileSync(join(nodes, "node"), `#!/bin/sh\nexec ${Bun.which("node")} "$@"\n`, { mode: 0o755 });
+  const h = host(), nodes = join(h.d, "node"), made = "$5/node_modules/@getpaseo/server"; mkdirSync(join(h.kit, "plugin"));
   // a made-up npm: its server has the builder that stands in the file "builder"
   const npm = (does: string) => { writeFileSync(join(h.d, "builder"), `export async function compileDirectoryPlugin() { ${does} }\n`);
-    writeFileSync(join(nodes, "npm"), `#!/bin/sh\n[ "$1 $2" = "install --prefix" ] || exit 1\nmkdir -p ${made}/dist/server/server/plugins && cp ${h.d}/builder ${made}/dist/server/server/plugins/compiler-build.js && echo '{"type":"module","version":"${PIN}"}' > ${made}/package.json\n`, { mode: 0o755 }); };
+    writeFileSync(join(nodes, "npm"), `#!/bin/sh\n[ "$1 $2 $4" = "install --cache --prefix" ] || exit 1\nmkdir -p "$3" ${made}/dist/server/server/plugins && cp ${h.d}/builder ${made}/dist/server/server/plugins/compiler-build.js && echo '{"type":"module","version":"${PIN}"}' > ${made}/package.json\n`, { mode: 0o755 }); };
   npm('throw new Error("Node module cannot be imported");');
   // the kit's command starts no daemon, so no install goes past the trial
   const sums = join(h.kit, "SHA256SUMS"), cmd = '#!/bin/sh\n[ "$1" = daemon ] && exit 1\n[ "$1" = road ] && echo "it runs here"\nexit 0\n'; writeFileSync(join(h.kit, "mission"), cmd);
   writeFileSync(sums, readFileSync(sums, "utf8").replace(/\S+(?=  mission\n)/, createHash("sha256").update(cmd).digest("hex")));
   const old = h.all(), r = h.run("install");
   expect([r.code, r.out]).toEqual([1, expect.stringContaining("stop: the new server does not build the kit's plugin, and would run without it: Node module cannot be imported. Nothing changed but the new folder " + join(h.d, "server") + "\n")]);
+  expect(readdirSync(join(h.d, "server"))).toEqual(["node_modules"]);
   expect(r.out).not.toContain("does not run here"); expect(h.all().filter((x) => !x.startsWith(join(h.d, "server") + "/"))).toEqual(old);
   // one that builds it: the install goes on to the trial daemon
   rmSync(join(h.d, "server"), { recursive: true }); npm("");
@@ -216,7 +338,9 @@ const command = (name: string, o: { start?: string; status?: string; lead?: stri
 h=$(sed -n 's/.*"daemonHome": *"\\([^"]*\\)".*/\\1/p' "$MISSION_CONFIG")
 case "$1 $2" in
   "daemon start") ${o.start ?? ""} [ -f $h/config.json ] || echo '{"version":1,"daemon":{"relay":{"enabled":true}}}' > $h/config.json
-    env -i PASEO_HOME=$h sleep 60 > /dev/null 2>&1 & echo '{"pid":'$!'}' > $h/paseo.pid ;;
+    env -i PASEO_HOME=$h sleep 60 > /dev/null 2>&1 & p=$!
+    # like Paseo, it has its number written only when it runs as itself
+    while kill -0 $p 2> /dev/null && ! grep -qz '^PASEO_HOME=' /proc/$p/environ; do sleep 0.01; done; echo '{"pid":'$p'}' > $h/paseo.pid ;;
   "daemon stop") kill $(sed 's/[^0-9]//g' $h/paseo.pid) ;;
   "daemon status") echo "${o.status ?? "controller: on the home machine"}" ;;
   "lead-mcp ") ${o.lead ?? "exit 3"} ;;
@@ -295,8 +419,14 @@ test("undo-stopped puts a standing container's files back from its machine, with
 
 /** In a shim of a command: ends linked-host.sh, which called it, and not the start script. */
 const KILL_STEP = "p=$PPID; l=; while tr '\\0' ' ' < /proc/$p/cmdline | grep -q '^sh .*linked-host.sh'; do l=\"$l $p\"; p=$(sed -n 's/^PPid:[^0-9]*//p' /proc/$p/status); done; kill -9 $l; exit 1";
-/** One more install on the same container, on top of what stands there, up to the wait for keep. */
-function second(c: ReturnType<typeof container>, n: number | string) {
+/** The end of a container ends its daemon too. One that lives on would be taken for the next start's, and nobody could stop it. */
+async function containerEnds(home: string) {
+  if (alive(home)) process.kill(JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")).pid, "SIGKILL");
+  expect(await upTo(() => !alive(home))).toBe(true);
+}
+/** One more install on the same container, at a new start of it, on top of what stands there, up to the wait for keep. */
+async function second(c: ReturnType<typeof container>, n: number | string) {
+  await containerEnds(c.home);
   const S = (f: string) => join(c.d, f), two = S("backup-" + n), state = () => readFileSync(join(two, "state"), "utf8").trim();
   const run = (step: string) => { const r = spawnSync("sh", [SCRIPT, step, S("settings-2")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: c.d } }); return { status: r.status, stdout: r.stdout }; };
   writeFileSync(S("settings-2"), readFileSync(S("settings"), "utf8").replace(/^BACKUP=.*$/m, "BACKUP=" + two).replace(/^PLUGIN=.*$/m, "PLUGIN=" + S("plugin-" + n)));
@@ -309,7 +439,7 @@ const upTo = async (f: () => boolean) => { for (const end = Date.now() + 60_000;
 
 test("undo of an install that a newer one stands on is refused and changes nothing; after the newer one's undo it goes", async () => {
   const c = container(); expect(c.run("boot").code).toBe(0); expect(c.run("keep").out).toContain("kept"); const first = c.read();
-  const b = second(c, "b"); expect(b.run("keep").stdout).toContain("kept"); const newer = c.read(); expect(newer).not.toEqual(first);
+  const b = await second(c, "b"); expect(b.run("keep").stdout).toContain("kept"); const newer = c.read(); expect(newer).not.toEqual(first);
   const no = c.run("undo"); expect(no.code).toBe(1); expect(no.out).toContain(`a newer install stands on this one (${b.two}): take that one back first`);
   expect([c.state(), b.state(), c.read()]).toEqual(["kept", "kept", newer]);
   expect(b.run("undo").status).toBe(0); const box = spawn("bash", [c.worker], { detached: true, stdio: "ignore", env: { PATH: process.env.PATH ?? "", HOME: c.d } });
@@ -318,9 +448,9 @@ test("undo of an install that a newer one stands on is refused and changes nothi
   expect(c.run("undo").code).toBe(0); expect(c.start()).toEqual({ code: 0, out: "the old start script its words\n" }); expect([c.state(), c.read()]).toEqual(["back", c.was]);
 }, 120_000);
 
-test("a folder above the copies became a link since the install: its undo goes, and that of an install under a newer one is still refused", () => {
+test("a folder above the copies became a link since the install: its undo goes, and that of an install under a newer one is still refused", async () => {
   const c = container(), real = c.d + "-moved"; roots.push(real); expect(c.run("boot").code).toBe(0); expect(c.run("keep").out).toContain("kept"); const first = c.read();
-  const b = second(c, "b"); expect(b.run("keep").stdout).toContain("kept"); renameSync(c.d, real); symlinkSync(real, c.d);
+  const b = await second(c, "b"); expect(b.run("keep").stdout).toContain("kept"); renameSync(c.d, real); symlinkSync(real, c.d);
   const no = c.run("undo"); expect(no.code).toBe(1); expect(no.out).toContain("a newer install stands on this one"); expect([c.state(), b.state()]).toEqual(["kept", "kept"]);
   expect(b.run("undo").status).toBe(0); expect(b.state()).toBe("undoing");
   const box = spawnSync("sh", [SCRIPT, "return", join(c.d, "settings-2")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: c.d } }); expect(box.status).toBe(10); expect([b.state(), c.read()]).toEqual(["back", first]);
@@ -372,9 +502,11 @@ exec ${Bun.which(x)} "$@"\n`, { mode: 0o755 });
   // start script's own), where the old start script is back
   const killed: string[] = []; let all = 0;
   for (let n = 0; n <= all; n = n === 0 && what === "step" ? all - 2 : n + 1) {
-    const { two, run, state } = second(c, n); expect(c.read()).not.toEqual(first);
+    const { two, run, state } = await second(c, n); expect(c.read()).not.toEqual(first);
     // no keep in time
     writeFileSync(join(two, "until"), "1\n"); rmSync(S("killed"), { force: true }); writeFileSync(S("n"), "0"); writeFileSync(S("armed"), String(n));
+    // the next start of the container: the daemon that lives after it is the new one, not one from before
+    await containerEnds(c.home); expect([n, alive(c.home)]).toEqual([n, false]);
     const over = () => state() === "stuck" || (state() === "back" && alive(c.home)), cut = start();
     expect([n, await upTo(() => cut.ended() || existsSync(S("killed")) || over())]).toEqual([n, true]); rmSync(S("armed"));
     const at = existsSync(S("killed")) ? readFileSync(S("killed"), "utf8").trim().replaceAll(two, "BACKUP").replaceAll(d, "").replace(/\.\d+\.new/, ".new") : "";

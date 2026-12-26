@@ -11,7 +11,7 @@ import { brokerMetadata } from "./terminal-visibility.ts";
 import { openTunnel, routedClient, type Tunnel } from "./tunnel-client.ts";
 
 /** sh on the host: node 18 or later, else bun, runs the code given as $1 with the two ports */
-export const LAUNCH = 'if command -v node >/dev/null 2>&1; then exec node -e "$1" -- "$2" "$3"; fi; if command -v bun >/dev/null 2>&1; then exec bun -e "$1" -- "$2" "$3"; fi; echo "' + BROKER_FAILED + ' node or bun is needed on this host"; exit 127';
+export const LAUNCH = 'if command -v node >/dev/null 2>&1; then exec node -e "$1" -- "$2" "$3"; fi; if command -v bun >/dev/null 2>&1; then exec bun --no-env-file -e "$1" -- "$2" "$3"; fi; echo "' + BROKER_FAILED + ' node or bun is needed on this host"; exit 127';
 /** The name of the broker's terminal and the title of its workspace. A name that only holds it, such as "tail mission broker log", is a person's. */
 const NAME = "mission broker";
 const isBroker = (t: any): boolean => String(t.name ?? t.title ?? "") === NAME;

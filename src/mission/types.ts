@@ -101,6 +101,7 @@ export interface HostLeadPlan {
 export interface CheckRun { rc: number; out: string; notRun?: string; evidence?: { path: string; sha256: string | null } }
 
 export interface Host {
+  cloudflare?: { hint(project: string): string; run(project: string, args: string[]): number };
   /** Supplement the chosen daemon's report with fresh, login-matched token windows. */
   tokenRoom?(port: PaseoPort, rotation: Rotation, usage: PortUsage[] | null, now: number): Promise<PortUsage[] | null>;
   launchStore: LaunchStore;

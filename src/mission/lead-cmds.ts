@@ -21,7 +21,7 @@ import { hasData, lstate, readLedger, readLines } from "./ledger.ts";
 import { append, holdLedger, missionPage } from "./ledger-cmds.ts";
 import { first } from "./first-doer.ts";
 import { ackOnly, mailBlock, mailOf, type Note, SEND_MAX } from "./mail.ts";
-import { rules, takeover } from "./rules.ts";
+import { type RuleMission, rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { pageText } from "./doer-cap.ts";
 import { canHost, placeHost, TAKES_SYSTEM } from "./place.ts";
@@ -495,7 +495,7 @@ export const ON_HOST = "mission.onHost", HOST_KEY = "mission.host";
 const newPrompt = operation({
   label: "lead.newPrompt",
   depends: { rules },
-  run: ({ rules }, { input: { m, goal, long } }: Operation.Ctx<{ m: Mission; goal: string; long: boolean }>): string => {
+  run: ({ rules }, { input: { m, goal, long } }: Operation.Ctx<{ m: RuleMission; goal: string; long: boolean }>): string => {
     return `${m.s}: ${goal}.
 ${long ? LONG_WORDS : ""}Write the mission page at the top of docs/handoff/${m.s}.md. Use docs/handoff/README.md for the rest.
 Get the human's yes before anyone builds.
@@ -581,7 +581,7 @@ export const hostStart = operation({
       const g0 = await d.nextGen.run({ input: m }), gen = String(Math.max(Number(g0.gen), d.hostNote.run({ input: m }).gen + 1)), prev = g0.prev;
       const labels: Record<string, string> = { project: m.p, mission: m.s, role: "lead", gen };
       if (prev !== "") labels.prev = prev.slice(0, 7);
-      const checkout: Mission = { p: m.p, s: m.s, dir, hd: dir, ...(inMain ? {} : { wt: dir, br: branch }) };
+      const checkout: RuleMission = { away: true, p: m.p, s: m.s, dir, hd: dir, ...(inMain ? {} : { wt: dir, br: branch }) };
       const rulesText = d.rules.run({ input: checkout });
       const prompt = input.fresh
         ? d.newPrompt.run({ input: { m: checkout, goal: input.fresh.goal, long: input.fresh.long } })

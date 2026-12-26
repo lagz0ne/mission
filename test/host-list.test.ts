@@ -54,7 +54,7 @@ describe("host list", () => {
 describe("a start on a host from the list (hostLead)", () => {
   const base = mkdtempSync(join(tmpdir(), "host-lead-")), ledgerDir = join(base, "led");
   mkdirSync(ledgerDir);
-  const configFile = conf({ box: { projects: { p: "/r/p" } }, viassh: { ssh: "u@h", serverId: "srv_s", projects: { p: "/r/p" } } });
+  const configFile = conf({ box: { port: 47300, projects: { p: "/r/p" } }, viassh: { ssh: "u@h", serverId: "srv_s", projects: { p: "/r/p" } } });
   const state = (hosts: unknown) => writeFileSync(leadStateFile(ledgerDir), JSON.stringify({ pid: process.pid, port: 1, hosts, paseo: [{ label: "box", serverId: "srv_1", online: true }, { label: "viassh", serverId: "srv_s", online: true }, { label: "Big Box", serverId: "srv_9", online: true }] }));
   const go = (host: string) => hostLead({ ledgerDir, configFile, mission: "p/m", project: "p", host, taken: [] });
 
@@ -78,9 +78,9 @@ describe("a start on a host from the list (hostLead)", () => {
 
   test("refusals: its link down, no clone, a label that is no name, an unknown host", () => {
     state({});
-    expect(() => go("box")).toThrow("the link to box is down");
+    expect(() => go("box")).toThrow("the link to box is down (the controller is trying again; mission daemon status shows the hosts it holds): start the lead again soon. If it stays down, port 47300 may be taken there: give it another one in the config (hosts.box.port)");
     expect(() => go("srv_9")).toThrow("has no clone of p");
-    expect(() => go("viassh")).toThrow("the link to viassh is down");
+    expect(() => go("viassh")).toThrow(`port ${LEAD_PORT} may be taken there: give it another one in the config (hosts.viassh.port)`);
     expect(() => go("nope")).toThrow("the hosts are Big Box, box, viassh");
   });
 });

@@ -61,7 +61,9 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     };
     const term: TermOpen = open;
     const hostTerm: HostTerm = (serverId) => open(serverId, "", "");
-    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, controllerVersion: () => controllerVersion(led), out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, term, hostTerm) });
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk,
+      cloudflare: { hint: () => "Home Cloudflare choice\n", run: () => 0 },
+      controllerVersion: () => controllerVersion(led), out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, term, hostTerm) });
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [{ name: "host hostb", port: fakePort(bState, NOW), strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
     const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
     const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -83,6 +85,8 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     said_all.push(s1.out);
     expect(s1.code).toBe(0);
     const bRun = loadState(bState).calls.find((c) => c.op === "run");
+    expect(bRun?.session?.systemPrompt).not.toContain("Home Cloudflare choice");
+    expect(bRun?.prompt).not.toContain("Home Cloudflare choice");
     const auth = String(bRun?.session?.mcpServers?.mission?.headers?.Authorization ?? "");
     expect(bRun?.session?.mcpServers?.mission).toMatchObject({ type: "http", url: "http://127.0.0.1:4567/mcp" });
     expect(auth).toMatch(/^Bearer [A-Za-z0-9_-]{40,}$/);
@@ -202,6 +206,8 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     const fresh = await run("new", "gamma/fresh", "Build a clock", "--long", "--host", "srv-b");
     expect(fresh.code).toBe(0);
     const remote = loadState(bState).calls.filter(c => c.op === "run").at(-1);
+    expect(remote?.session?.systemPrompt).not.toContain("Home Cloudflare choice");
+    expect(remote?.prompt).not.toContain("Home Cloudflare choice");
     expect(remote?.prompt).toContain("fresh: Build a clock");
     expect(remote?.prompt).toContain("Write the mission page");
     expect(remote?.session?.systemPrompt).toContain(`\nWork and test only in ${termCalls.at(-1)?.cwd} on m-fresh. Before each ship`);

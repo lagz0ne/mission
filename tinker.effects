@@ -45,6 +45,7 @@ cmd.adopt value writes{}
 cmd.board value writes{}
 cmd.card value writes{}
 cmd.claim value writes{}
+cmd.cloudflare value writes{}
 cmd.doctor value writes{}
 cmd.doer value writes{}
 cmd.free value writes{}

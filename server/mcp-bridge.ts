@@ -212,7 +212,7 @@ if (!stopping) server.listen(spec.port, "127.0.0.1", start);
 `;
 
 /** sh: node 18 or later, else bun, runs the code given as $1 with the spec as $2 */
-export const BRIDGE_LAUNCH = 'if command -v node >/dev/null 2>&1; then exec node -e "$1" -- "$2"; fi; if command -v bun >/dev/null 2>&1; then exec bun -e "$1" -- "$2"; fi; echo "' + BRIDGE_FAILED + ' node or bun is needed on this host"; exit 127';
+export const BRIDGE_LAUNCH = 'if command -v node >/dev/null 2>&1; then exec node -e "$1" -- "$2"; fi; if command -v bun >/dev/null 2>&1; then exec bun --no-env-file -e "$1" -- "$2"; fi; echo "' + BRIDGE_FAILED + ' node or bun is needed on this host"; exit 127';
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[()][0-9A-Za-z]/g;
 
 /** A bridge that is up: its port, its end (why), and a stop. */
