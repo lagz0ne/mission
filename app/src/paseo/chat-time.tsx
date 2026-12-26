@@ -1,11 +1,46 @@
-import { resource, tag } from "@tinkered/core";
+import { data, resource, tag } from "@tinkered/core";
 import { useResource } from "@tinkered/react";
 import { memo } from "react";
 import { z } from "zod/mini";
 
 import { marksOf } from "./feed";
+import { screen } from "./screen";
 
 const instant = z.iso.datetime({ offset: true });
+
+const calendar = data<Date | null>({ label: "paseo.chat.calendar", initial: null });
+
+// One timer for the tab. Local midnight can be 23 or 25 hours from the last one.
+const watchClock = resource({
+  label: "paseo.chat.watchClock",
+  depends: { screen, change: calendar.controller },
+  factory: ({ screen, change }, { defer }) => {
+    const initial = new Date();
+    let day = initial.toDateString();
+    let timer: ReturnType<typeof setTimeout>;
+
+    const check = (now = new Date()) => {
+      if (now.toDateString() !== day) {
+        day = now.toDateString();
+        change.set(now);
+      }
+
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      clearTimeout(timer);
+      timer = setTimeout(check, midnight.getTime() - now.getTime());
+    };
+
+    check(initial);
+    defer(
+      screen.watch(() => {
+        if (screen.visible()) check();
+      }),
+    );
+    defer(() => clearTimeout(timer));
+    return initial;
+  },
+});
 
 // One set of formatters per tab. Only the device knows its calendar, time zone and clock.
 const clock = resource({
@@ -29,10 +64,10 @@ const clock = resource({
 export const chatDays = resource({
   label: "paseo.chat.days",
   config: { agent: tag<string>({ label: "paseo.chat.days.agent" }).required },
-  depends: (c) => ({ marks: marksOf({ agent: c.agent }), clock }),
-  factory: ({ marks, clock }) => {
+  depends: (c) => ({ marks: marksOf({ agent: c.agent }), clock, calendar, watchClock }),
+  factory: ({ marks, clock, calendar, watchClock }) => {
     const days = new Map<string, string>();
-    const today = new Date();
+    const today = calendar ?? watchClock;
     const yesterday = new Date(today);
     yesterday.setDate(today.getDate() - 1);
 

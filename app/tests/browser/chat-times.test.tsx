@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import type {} from "vite-plus/test/browser-playwright";
 
@@ -160,5 +160,50 @@ test("today alone needs no day label", async () => {
     expect(element.querySelector("[data-chat-day]")).toBeNull();
   } finally {
     await close();
+  }
+});
+
+test("an open chat rolls over at local midnight and catches up after sleep", async () => {
+  const device = cdp();
+  await device.send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 2, 8));
+  const timers = vi.spyOn(window, "setTimeout");
+
+  try {
+    const last = new Date(2026, 2, 7, 23).toISOString();
+    const now = new Date().toISOString();
+    const { element, close } = await open([
+      [last, question("Before midnight")],
+      [now, answer("After midnight")],
+    ]);
+    try {
+      const days = () =>
+        [...element.querySelectorAll("[data-chat-day]")].map((one) => one.textContent);
+      await expect.poll(days).toEqual(["Yesterday", "Today"]);
+
+      // Spring forward. Exactly one wakeup for both messages, at the next local midnight.
+      const midnight = timers.mock.calls.filter(([, delay]) => delay === 23 * 3600_000);
+      expect(midnight).toHaveLength(1);
+      const tick = midnight[0]?.[0];
+      if (typeof tick !== "function") throw Error("no midnight callback");
+      vi.setSystemTime(new Date(2026, 2, 9));
+      tick();
+      const medium = (time: string) =>
+        new Date(time).toLocaleDateString([], { dateStyle: "medium" });
+      await expect.poll(days).toEqual([medium(last), "Yesterday"]);
+
+      // The laptop wakes on a 25-hour day, before its old timer ran.
+      vi.setSystemTime(new Date(2026, 10, 1));
+      document.dispatchEvent(new Event("visibilitychange"));
+      await expect.poll(days).toEqual([medium(last), medium(now)]);
+      expect(timers.mock.calls.filter(([, delay]) => delay === 25 * 3600_000)).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  } finally {
+    timers.mockRestore();
+    vi.useRealTimers();
+    await device.send("Emulation.setTimezoneOverride", { timezoneId: "" });
   }
 });
