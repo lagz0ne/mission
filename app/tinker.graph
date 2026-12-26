@@ -1286,6 +1286,7 @@ capsule menus.api exports{answer=rpc.answer,order.set=menus.api/order.set,plainR
 capsule menus.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,order=board.order,states=remoteData.states} governs{order} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
 capsule menus.live.wire exports{answer=remoteData.answer,order=menus.live.wire/order,plainRuns=remoteData.plainRuns,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule page exports{add=page.addProject,projects=page.projects,read=page.read} governs{} config{env,host,ledgers} hooks{}
+capsule pageZoom exports{} governs{} config{page} hooks{start}
 capsule paseo exports{agents=paseo.agents,approve=paseo.plugins.approve,approved=paseo.plugins.approved,daemon=paseo.daemon,failures=paseo.plugins.failures,host=paseo.host,installed=paseo.plugins.installed,launch=paseo.plugins.launch,reach=paseo.reach,revoke=paseo.plugins.revoke,running=paseo.plugins.running,sync=paseo.plugins.sync} governs{} config{go,seed,store} hooks{start}
 capsule paseo.accounts.probes exports{schedule=paseo.accounts.probe.schedule} governs{} config{} hooks{start}
 capsule paseo.bridge exports{api=paseo.bridge.api,live=paseo.bridge.live} governs{} config{} hooks{}
@@ -1388,4 +1389,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{294} lines{70223}
+outside tests files{295} lines{70498}

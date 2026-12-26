@@ -113,7 +113,7 @@ export const login = operation({
 
 /** The sign-in page: one password field, in the app's ink, with no script. */
 const form = `<!doctype html>
-<html lang="en" class="dark"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<html lang="en" class="dark"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
 <meta name="theme-color" content="#1a1a1a" /><link rel="icon" href="/icon.svg" type="image/svg+xml" /><title>mission</title>
 <style>
 body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#15171B;color:#FBF8EE;font:15px system-ui,sans-serif}
