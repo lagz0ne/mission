@@ -57,6 +57,7 @@ const gh = [
   "if (args === 'auth switch --help') out('', existsSync(home + '/old') ? 1 : 0);",
   "if (args.startsWith('config get git_protocol')) out('https');",
   "if (args.startsWith('auth token')) out('tok-' + of);",
+  "if (args.startsWith('api') && existsSync(home + '/refuse-' + process.env.GH_TOKEN.slice(4))) out('HTTP 401', 1);",
   "if (args.startsWith('api')) out('X-Oauth-Scopes: repo, read:org, gist, workflow\\n\\n' + process.env.GH_TOKEN.slice(4));",
   "if (args.startsWith('auth switch')) { if (!names.includes(of)) out('no account', 1); keep(of, names); out(); }",
   "if (args.startsWith('auth logout')) {",
@@ -137,6 +138,8 @@ async function world() {
   const state = {
     /** the servers linked: "srv" is Studio, "srv-2" a second Paseo there, "beside" one on this machine */
     linked: ["srv"],
+    enabled: true,
+    online: true,
     /** no terminal of Studio can be read */
     lost: false,
     /** ... and none can be made */
@@ -184,8 +187,8 @@ async function world() {
       hosts: state.linked.map((serverId) => ({
         serverId,
         label: label(serverId),
-        status: "online",
-        enabled: true,
+        status: state.online ? "online" : "offline",
+        enabled: state.enabled,
       })),
     }),
     createTerminal: (args, server) => terminal(args[3], server),
@@ -552,4 +555,31 @@ test("a link lost in the middle of a remove: what the machine has then says it, 
   w.fast(40);
   const next = started(await w.remove("bob", { server: "srv", alone: true }));
   expect(ended(await w.follow(next))).toEqual(["Studio | unsure | Studio did not answer."]);
+});
+
+test("GitHub usage distinguishes an unreachable server from one switched off", async () => {
+  const w = await world();
+  w.state.online = false;
+  const last = (await w.uses()).at(-1);
+  expect.soft(last?.machines.find((one) => one.server === "srv")?.state).toBe("silent");
+
+  w.state.enabled = false;
+  expect((await w.uses()).at(-1)).toMatchObject({ off: ["srv"] });
+});
+
+test("a stale Remove request cannot switch to a refused login before a good check", async () => {
+  const w = await world();
+  w.studio.logins("ann", "bob");
+  const refuse = w.studio.home + "/refuse-bob";
+  writeFileSync(refuse, "");
+  const bo = (await w.look()).find((one) => one.name === "@bob");
+  expect(bo?.places[0]?.works).toBe(false);
+
+  const ask = () => w.remove("ann", { server: "srv", next: "bob" });
+  expect(await ask()).toMatchObject({ kind: "refused" });
+  expect(w.studio.now()).toBe("ann, bob");
+
+  rmSync(refuse);
+  await w.look();
+  expect(ended(await w.follow(started(await ask())))).toEqual(["Studio | done | bob"]);
 });

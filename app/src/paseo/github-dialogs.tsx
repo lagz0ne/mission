@@ -420,12 +420,15 @@ function After({ row }: { row: RemoveRow }) {
           >
             {next ? null : <option value="">Pick a login</option>}
             {others.map((one) => (
-              <option key={one.login} value={one.login}>
+              <option key={one.login} value={one.login} disabled={one.works === false}>
                 {"@" + one.login + (one.works ? "" : " · " + words.state(one))}
               </option>
             ))}
           </select>
         </label>
+      ) : null}
+      {others.length && others.every((one) => one.works === false) ? (
+        <p role="status">Sign in again with another login on {serverName} first.</p>
       ) : null}
       {warn ? (
         <p role="status" data-warn={server} className="text-signal-text">

@@ -74,3 +74,40 @@ test("a missing GitHub usage answer stays unknown, even with a previous push on 
   ).toEqual([machine]);
   expect(words.pushesAs(machine, "@ann")).toBe(true);
 });
+
+test("Pushes includes machines outside the cached row, except a switched-off server", async () => {
+  const words = await wordsOf();
+  const loft = { ...machine, server: "loft", serverName: "Loft", active: "bo", also: [] };
+  const cached = { ...place, server: "loft", serverName: "Loft" };
+
+  for (const state of ["reading", "silent", "read"] as const) {
+    const studio = { ...machine, state };
+    const uses = { machines: [loft, studio], done: state !== "reading" };
+    expect.soft(words.on(uses, [cached])).toContainEqual(studio);
+  }
+
+  const off = { machines: [machine], done: true, off: ["loft"] };
+  expect(words.on(off, [place, cached])).toEqual([machine]);
+});
+
+test("a refused replacement cannot survive in a draft, even through a second Paseo", async () => {
+  const words = await wordsOf();
+  const draft = {
+    open: true,
+    login: "@ann",
+    ticks: null,
+    next: { "": "bo" },
+    began: false,
+    why: "",
+  };
+  const plan = (works: boolean | null) =>
+    words.plan(draft, { machines: [machine], done: true }, [
+      login("@ann", place),
+      login("@Bo", { ...place, server: "second", works }),
+    ]);
+
+  expect.soft(plan(false)[0]?.next).toBe("");
+  expect.soft(words.held(plan(false))).toBe("next");
+  expect(words.held(plan(null))).toBe("");
+  expect(words.held(plan(true))).toBe("");
+});

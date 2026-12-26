@@ -32,26 +32,30 @@ export const readUses = operation({
   run: async ({ follow, now, turns }) => {
     const mine = ++turns.last;
     const before = now.get()?.machines ?? [];
-    const set = ({ machines, done }: GithubUses) => {
+    const set = ({ machines, ...frame }: GithubUses) => {
       if (mine !== turns.last) return;
 
       const known = machines.map((one) => {
         const was = before.find(({ server }) => server === one.server);
         return one.state === "reading" ? { ...one, ...was, state: one.state } : one;
       });
-      now.set({ machines: known, done });
+      now.set({ machines: known, ...frame });
     };
 
     const end = (state: GithubMachine["state"]) =>
       (now.get()?.machines ?? []).map((one) => (one.state === "read" ? one : { ...one, state }));
     // asked again: each reads, until its answer
     if (before.length) {
-      set({ machines: before.map((one) => ({ ...one, state: "reading" })), done: false });
+      set({
+        ...now.get(),
+        machines: before.map((one) => ({ ...one, state: "reading" })),
+        done: false,
+      });
     }
     try {
       for await (const frame of await follow.run({ input: {} })) set(frame);
     } catch {
-      set({ machines: end("silent"), done: true });
+      set({ ...now.get(), machines: end("silent"), done: true, incomplete: true });
     }
   },
 });
@@ -377,7 +381,11 @@ export const removePlan = operation({
         uses,
         pushes: uses ? pushes : [],
         ticked: state !== "silent" && (ticks?.includes(server) ?? true),
-        next: next[server] ?? clear,
+        next:
+          next[server] === undefined
+            ? clear
+            : (others.find((other) => other.login === next[server] && other.works !== false)
+                ?.login ?? ""),
       };
     });
   },
@@ -435,44 +443,6 @@ export const setRemove = operation({
       ...(ticks ? { ticks } : {}),
       ...(next ? { next: { ...was.next, [next.server]: next.login } } : {}),
     })),
-});
-
-/** Asks for the sign-out on the ticked machines, each with who takes over there, and follows it. */
-export const runRemove = operation({
-  label: "accounts.github.remove.run",
-  depends: {
-    draft: removeDraft.controller,
-    uses: githubUses.controller,
-    rows: githubNow.controller,
-    followed: githubFollowed.controller,
-    ask: bridge.api["accounts.github.remove"],
-    removePlan,
-    followJob,
-    readUses,
-  },
-  run: async ({ draft, uses, rows, followed, ask, removePlan, followJob, readUses }) => {
-    const was = draft.get();
-    const plan = removePlan.run({
-      input: { draft: was, uses: uses.get(), rows: rows.get() ?? [] },
-    });
-    const machines = plan
-      .filter((one) => one.ticked)
-      .map(({ server, uses, next, others }) => ({
-        server,
-        ...(uses && next ? { next } : {}),
-        ...(uses && !others.length ? { alone: true } : {}),
-      }));
-    followed.set(null);
-    draft.set({ ...was, began: true, why: "" });
-
-    const said = await ask
-      .run({ input: { login: was.login.slice(1), machines } })
-      .catch(() => ({ kind: "refused", why: "No answer. Look again." }) as const);
-    if (said.kind === "started") return followJob.run({ input: said.id });
-
-    draft.update((now) => ({ ...now, began: false, why: said.why }));
-    await readUses.run();
-  },
 });
 
 /** Names in a sentence, each once: "Loft and Studio". */
@@ -588,21 +558,24 @@ export const githubWords = resource({
       /** Git pushes as the login there */
       pushesAs: (machine: GithubMachine, login: string) =>
         machine.state === "read" && machine.active.toLowerCase() === login.slice(1).toLowerCase(),
-      /** the machines of a login's places, each once */
+      /** Usage is fresher than the login list. Keep missing places until accounted for. */
       on: (uses: GithubUses | null, places: readonly GithubPlace[]) => {
-        const found = places.map(
-          ({ server, serverName }): GithubMachine =>
-            words.machine(uses, server) ?? {
-              server,
-              serverName,
-              also: [],
-              state: uses?.done ? "silent" : "reading",
-              active: "",
-              logins: [],
-              pushes: [],
-            },
+        const all = [...(uses?.machines ?? [])];
+        const missing = places.filter(
+          ({ server }) => !uses?.off?.includes(server) && !words.machine(uses, server),
         );
-        return [...new Set(found)];
+        for (const { server, serverName } of missing) {
+          all.push({
+            server,
+            serverName,
+            also: [],
+            active: "",
+            logins: [],
+            pushes: [],
+            state: uses?.done ? "silent" : "reading",
+          });
+        }
+        return all;
       },
       /** where a sign-in can run: the login's own machines; for a new one, every machine */
       picks: (login: string, uses: GithubUses | null, rows: readonly GithubRow[] | null) => {
@@ -625,7 +598,7 @@ export const githubWords = resource({
       warning: ({ serverName, others, next }: RemoveRow, { slugs, known }: Working) => {
         const alone = others.length
           ? ""
-          : "No other login is on " + serverName + ": Git cannot push there after this.";
+          : "To keep pushing on " + serverName + ", sign in with another login first.";
         const rest = known
           ? ""
           : "Not known if " + (slugs.length ? "another" : "a") + " mission works there now.";
@@ -658,5 +631,42 @@ export const githubWords = resource({
         place.works === null ? "Not checked" : place.works ? "Works" : "Sign in again",
     };
     return words;
+  },
+});
+
+/** Asks for the sign-out on the ticked machines, each with who takes over there, and follows it. */
+export const runRemove = operation({
+  label: "accounts.github.remove.run",
+  depends: {
+    draft: removeDraft.controller,
+    uses: githubUses.controller,
+    rows: githubNow.controller,
+    followed: githubFollowed.controller,
+    ask: bridge.api["accounts.github.remove"],
+    words: githubWords,
+    followJob,
+    readUses,
+  },
+  run: async ({ draft, uses, rows, followed, ask, words, followJob, readUses }) => {
+    const was = draft.get();
+    const plan = words.plan(was, uses.get(), rows.get());
+    if (words.held(plan)) return;
+    const machines = plan
+      .filter((one) => one.ticked)
+      .map(({ server, uses, next, others }) => ({
+        server,
+        ...(uses && next ? { next } : {}),
+        ...(uses && !others.length ? { alone: true } : {}),
+      }));
+    followed.set(null);
+    draft.set({ ...was, began: true, why: "" });
+
+    const said = await ask
+      .run({ input: { login: was.login.slice(1), machines } })
+      .catch(() => ({ kind: "refused", why: "No answer. Look again." }) as const);
+    if (said.kind === "started") return followJob.run({ input: said.id });
+
+    draft.update((now) => ({ ...now, began: false, why: said.why }));
+    await readUses.run();
   },
 });
