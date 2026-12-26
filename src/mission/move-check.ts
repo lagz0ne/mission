@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { operation, type Operation } from "@tinkered/core";
 import { z } from "zod";
+import { modelNow } from "../../shared/model-window.ts";
 import { PROBE_OUT_MS } from "../../shared/beat-pace.ts";
 import { roomsAt, turnLimits, MEMORY_FILE, PROBE_FILE } from "./accounts.ts";
 import { liveAgentFiles } from "./ctx.ts";
@@ -29,7 +30,7 @@ export const idleSays = operation({
 });
 
 export interface MoveRead {
-  moveAgents?(): Promise<(PortAgent & { used?: { model: string; mode: string; thinking: string | null } })[]>;
+  moveAgents?(): Promise<(PortAgent & { usedModel?: string })[]>;
   moveQueueClear?(id: string): Promise<boolean>;
   moveProfiles?(from: string, to: string): Promise<{
     family: string | null; separate: boolean; enabled: boolean;
@@ -41,10 +42,10 @@ const pct = z.number().min(0).max(100);
 // Keep labels, provider errors and login identifiers out of the result.
 const login = z.object({
   key: z.string().regex(/^sub:[a-f0-9]{12}$/), kind: z.literal("subscription"), named: z.literal(true), live: z.literal(true),
-  harness: z.string(), place: z.object({ server: z.string(), enabled: z.literal(true) }),
+  harness: z.string(), place: z.object({ server: z.string() }),
 });
 const signed = login.extend({
-  place: login.shape.place.extend({ signedIn: z.literal(true), signedAt: z.string() }),
+  place: login.shape.place.extend({ enabled: z.literal(true), signedIn: z.literal(true), signedAt: z.string() }),
   room: z.object({ at: z.string(), source: z.literal("usage"), failed: z.never().optional(), left: pct,
     windows: z.array(z.object({ name: z.string().min(1), left: pct, resetsAt: z.string() })).nonempty() }),
 });
@@ -87,9 +88,10 @@ export const cmdMove = operation({
       const stays = [{ kind: "workspace", name: machine, why }];
       const checkId = createHash("sha256").update(JSON.stringify([1, mission, part, from, to, checks, evidence])).digest("hex");
       if (json) h.say(JSON.stringify({ version: 1, mission, part, from, to, checks, stays, canMove, checkId, since }));
+      else if (!canMove) h.say(message);
       else {
-        h.say(message);
-        if (canMove) h.say("The chat stays. The new session gets the end of the conversation. " + why);
+        for (const row of checks) h.say(row.message);
+        h.say("The chat stays. The new session gets the end of the conversation. " + why);
       }
       return 0;
     };
@@ -97,7 +99,8 @@ export const cmdMove = operation({
     try {
       if (!Object.hasOwn(c.projects, project) || !h.exists(dir + "/" + mission + ".jsonl"))
         return finish("mission", "The mission could not be found.");
-      if (c.otherHome || !h.farLeadOf || !h.parkedOf || !h.heldOf ||
+      if (c.otherHome) return finish("host", "Two Paseos run on this machine, so one lead can not be confirmed.");
+      if (!h.farLeadOf || !h.parkedOf || !h.heldOf ||
           h.parkedOf(mission).length || h.heldOf(mission).length)
         return finish("host", "A single active machine could not be confirmed for the lead.");
       const launches = h.list(dir + "/" + project), intents = h.list(dir);
@@ -148,14 +151,15 @@ export const cmdMove = operation({
       checks.push({ code: "agent", ok: true, message: far ? "The lead is idle on its linked machine." : "The lead is idle on this machine." });
       const target = await p.moveProfiles(from, to);
       if (!target.family || !target.separate) return finish("tool", "Choose a separate login for the same tool.");
-      if (!target.enabled) return finish("disabled", "Both profiles must be enabled.");
+      if (!target.enabled) return finish("disabled", "The new profile must be enabled.");
       const now = clock.currentTimeMillis(), fresh = (at: number) => at <= now && now - at < PROBE_OUT_MS;
       const recent = (at: string) => fresh(Date.parse(at));
-      // A provider snapshot can start discovery. Require recent use of these exact settings on this daemon.
-      const usage = agents.find(a => a.provider === to && a.used && lead.model && lead.mode &&
-        a.used.model === lead.model && a.used.mode === lead.mode && a.used.thinking === lead.thinking &&
+      // Rotation checks the model’s limits. It does not need a prior session on the new account.
+      const model = modelNow(lead);
+      const usage = agents.find(a => a.provider === to && model && a.usedModel === model &&
         recent(a.lastUserMessageAt ?? "") && recent(a.updatedAt ?? ""));
-      if (!usage) return finish("model", "No recent session confirms the same model, mode and effort on that account.");
+      checks.push({ code: "model", ok: true, message: usage ? "This model ran on that account a short time ago."
+        : "No recent session shows this model on that account yet." });
 
       const accounts = book.safeParse(read(bookFile ?? c.home + "/.local/share/mission/account-book.json")).data;
       const matches = accounts?.home === here ? accounts.servers.filter(row => row.server === server) : [];
@@ -172,7 +176,8 @@ export const cmdMove = operation({
       if (!recent(next.place.signedAt) || !recent(room.at) || room.windows.some(w => w.resetsAt && !(Date.parse(w.resetsAt) > now)))
         return finish("room_old", "The last login or usage check is too old.");
       const last = probes.safeParse(read(dir + "/" + PROBE_FILE)).data;
-      const proofs = last?.[place]?.shown.filter(x => x.id === to && x.host === place);
+      // Rotation keys the book by server ID. The host on a probe is a display name.
+      const proofs = last?.[place]?.shown.filter(x => x.id === to);
       const proof = proofs?.length === 1 ? proofs[0] : undefined;
       if (!proof?.ok || !fresh(proof.at)) return finish("probe", "The controller has no recent successful login check.");
       const kept = memory.safeParse(read(dir + "/" + MEMORY_FILE)).data;
@@ -186,11 +191,11 @@ export const cmdMove = operation({
       // The saved window names are display labels. Count every one, including a model-specific window.
       const windows = [{ left: room.left, resetsAt: "" }, ...room.windows].map(w => ({ id: "all", usedPct: 100 - w.left, resetsAt: w.resetsAt }));
       const switchAt = c.rotation?.switchAt ?? 95;
-      const [result] = d.roomsAt.run({ input: { now, ids: [to], switchAt, limits, model: lead.model,
+      const [result] = d.roomsAt.run({ input: { now, ids: [to], switchAt, limits, model,
         usage: [{ id: to, status: "available", error: "", windows }] } });
       if (!result || result.out || result.room === null) return finish("room", "The new account has reached a usage limit.");
       return finish("account", "The lead can move to " + to + " with " + Math.floor(result.room) + "% left.", [
-        server, lead.id, lead.labels.gen, lead.workspaceId, lead.model, lead.mode, lead.thinking, usage.id, usage.updatedAt, old.key, next.key,
+        server, lead.id, lead.labels.gen, lead.workspaceId, lead.model, lead.mode, lead.thinking, model, usage?.id, usage?.updatedAt, old.key, next.key,
         local.at, next.place.signedAt, room, proof.at, switchAt, c.rotationStrategy,
       ]);
     } catch { return finish("read", "A required check did not answer. Check again."); }

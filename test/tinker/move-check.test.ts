@@ -33,7 +33,7 @@ function facts() {
       ink: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "ink" } }, sky: { extends: "claude", enabled: true, env: { CLAUDE_CONFIG_DIR: "sky" } } },
     book: { home: "local", servers: [{ server: "local", at, list: [login("ink", "1"), sky] }] },
     memory: { version: 1, asks: [] as unknown[], outs: [] as unknown[], refused: [] as unknown[], models: [] as unknown[] },
-    probe: { id: "sky", host: "home", at: now, ok: true, by: "usage" },
+    probePlace: "home", probe: { id: "sky", host: "home", at: now, ok: true, by: "usage" },
     queue: { held: false, items: [] as unknown[] }, support: true, pageInfo: { nextCursor: null, hasMore: false }, parked: false, far: false, held: false,
     firstProvider: "", routed: "away", owner: "one", homeAgents: [] as (typeof agent)[],
     files: [] as string[], fail: "", left: false, other: "", mirror: false, archived: false, changed: false };
@@ -70,7 +70,7 @@ async function run(f: Facts, args = [...argv, "--json"]) {
     host: async (id: string) => { read("route"); if (id !== "away") throw new Error(marker); return port; },
   } : port;
   const files: Record<string, unknown> = {
-    "one.json": { workspaceId: "work", id: f.agent.id, labels: f.agent.labels, lastStatus: "idle", archivedAt: f.archived ? at : null, provider: f.changed ? "other" : f.agent.provider }, "account-book.json": f.book, ".account-probes.json": { [f.probe.host]: { shown: [f.probe] } },
+    "one.json": { workspaceId: "work", id: f.agent.id, labels: f.agent.labels, lastStatus: "idle", archivedAt: f.archived ? at : null, provider: f.changed ? "other" : f.agent.provider }, "account-book.json": f.book, ".account-probes.json": { [f.probePlace]: { shown: [f.probe] } },
     ".account-memory.json": f.memory };
   const backend = resource({ label: "test.move.host", factory: () => only<Host>({
     say: (line: string) => { out += line + "\n"; }, err: (text: string) => { err += text; },
@@ -89,19 +89,24 @@ async function run(f: Facts, args = [...argv, "--json"]) {
   } finally { await scope.close(); expect(writes).toEqual([]); }
 }
 
+const recentModel = "This model ran on that account a short time ago.";
+const unseen = "No recent session shows this model on that account yet.";
+
 test("move checks the exact idle lead without writing and prints the v1 review", async () => {
   const f = facts(), reply = await run(f);
   expect(reply.code).toBe(0);
   expect(reply.err).toBe("");
   const result = JSON.parse(reply.out);
   expect(result).toEqual({ version: 1, mission: "journal/index", part: "lead", from: "ink", to: "sky",
-    checks: [ { code: "agent", ok: true, message: expect.any(String) }, { code: "account", ok: true, message: expect.stringContaining("60%") } ],
+    checks: [ { code: "agent", ok: true, message: expect.any(String) },
+      { code: "model", ok: true, message: recentModel }, { code: "account", ok: true, message: expect.stringContaining("60%") } ],
     stays: [{ kind: "workspace", name: expect.any(String), why: expect.any(String) }], canMove: true, checkId: expect.any(String), since: at });
   expect(JSON.parse((await run(f)).out).checkId).toBe(result.checkId);
   f.agent.labels.gen = "2";
   expect(JSON.parse((await run(f)).out).checkId).not.toBe(result.checkId);
   const plain = await run(f, argv);
   expect(plain.out).toContain("60%");
+  expect(plain.out).toContain(recentModel);
   expect(plain.out).toContain("stay");
 });
 
@@ -109,7 +114,8 @@ function linked() {
   const f = facts();
   f.far = true;
   const local = f.book.servers[0]!;
-  local.server = f.probe.host = "away";
+  local.server = f.probePlace = "away";
+  f.probe.host = "display name";
   for (const row of local.list) row.place.server = "away";
   return f;
 }
@@ -124,7 +130,7 @@ const remoteBlocks: Record<string, (f: Facts) => void> = {
   busy: f => f.agent.status = "running", lost: f => f.fail = "agents",
   switched: f => f.firstProvider = "other",
   conflict: f => f.homeAgents.push({ ...f.agent, id: "other" }),
-  homeProbe: f => f.probe.host = "home", waiting: f => f.memory.asks.push(["away\none", [{ at: now }]]),
+  homeProbe: f => f.probePlace = "home", waiting: f => f.memory.asks.push(["away\none", [{ at: now }]]),
   refused: f => f.memory.refused.push(["away\nsky", { at: now }]),
   out: f => f.memory.outs.push(["away", [["sky", { at: now, until: now + 1000 }]]]),
 };
@@ -140,11 +146,68 @@ test("move prints a plain reason for stale usage", async () => {
   expect((await run(f, argv)).out).toBe("The last login or usage check is too old.\n");
 });
 
+test("two home daemons say why the check cannot pick one lead", async () => {
+  const f = facts(); f.other = "beside";
+  expect((await run(f, argv)).out.trim()).toBe("Two Paseos run on this machine, so one lead can not be confirmed.");
+  expect(JSON.parse((await run(f)).out).checks).toEqual([
+    { code: "host", ok: false, message: "Two Paseos run on this machine, so one lead can not be confirmed." },
+  ]);
+});
+
+const noProof: Record<string, (f: Facts) => void> = {
+  noSession: f => f.agents.pop(), otherModel: f => f.used.runtimeInfo.model = "other",
+  failed: f => f.used.lastError = marker, unused: f => f.used.lastUsage.outputTokens = 0,
+  prior: f => f.used.lastUserMessageAt = stale, snapshot: f => f.used.updatedAt = stale,
+};
+for (const [name, change] of Object.entries(noProof)) test("model use is advisory: " + name, async () => {
+  const f = facts(); change(f);
+  const result = JSON.parse((await run(f)).out);
+  expect(result.canMove).toBe(true);
+  expect(result.checks).toContainEqual({ code: "model", ok: true, message: unseen });
+  expect((await run(f, argv)).out).toContain(unseen);
+});
+
+test("the same model counts across modes and efforts, even with no effort selected on the lead", async () => {
+  const f = facts();
+  Object.assign(f.agent, { thinkingOptionId: undefined });
+  f.used.runtimeInfo.modeId = "other";
+  f.used.runtimeInfo.thinkingOptionId = "low";
+  const result = JSON.parse((await run(f)).out);
+  expect(result.canMove).toBe(true);
+  expect(result.checks).toContainEqual({ code: "model", ok: true, message: recentModel });
+});
+
+test("with no target session, a model limit still blocks just that model, and a refusal blocks the login", async () => {
+  const f = facts(); f.agents.pop();
+  f.memory.models.push({ host: "home", id: "sky", model: "sonnet", at: now, until: now + 1000 });
+  const limited = JSON.parse((await run(f)).out);
+  expect(limited.canMove).toBe(false);
+  expect(limited.checks.at(-1).code).toBe("room");
+  f.agent.model = "opus";
+  expect(JSON.parse((await run(f)).out).canMove).toBe(true);
+  f.memory.refused.push(["home\nsky", { at: now }]);
+  expect(JSON.parse((await run(f)).out).canMove).toBe(false);
+});
+
+test("a session that hit the model limit blocks the target even without a successful run", async () => {
+  const f = facts();
+  f.used.lastError = "You've hit your Sonnet limit · resets 3pm (UTC)";
+  const result = JSON.parse((await run(f)).out);
+  expect(result.canMove).toBe(false);
+  expect(result.checks.at(-1).code).toBe("room");
+});
+
+test("a disabled source can leave for a different enabled login", async () => {
+  const f = facts();
+  Object.assign(f.config.ink, { enabled: false });
+  f.book.servers[0]!.list[0]!.place.enabled = false;
+  expect(JSON.parse((await run(f)).out).canMove).toBe(true);
+});
+
 const blocked: Record<string, (f: Facts) => void> = {
   mirror: f => f.mirror = true, archived: f => f.archived = true, changed: f => f.changed = true,
   incomplete: f => f.pageInfo.hasMore = true, noPage: f => Object.assign(f, { pageInfo: undefined }),
   noWaitCount: f => Object.assign(f.agent, { waitingOn: undefined }),
-  missingEffort: f => { Object.assign(f.agent, { thinkingOptionId: undefined }); Object.assign(f.used, { thinkingOptionId: null }); Object.assign(f.used.runtimeInfo, { thinkingOptionId: null }); },
   badEnabled: f => Object.assign(f.config.sky, { enabled: null }),
   unknownWork: f => Object.assign(f.agent, { pendingPermissions: undefined }),
   badReset: f => f.sky.room.windows[0]!.resetsAt = "unknown",
@@ -156,10 +219,7 @@ const blocked: Record<string, (f: Facts) => void> = {
   unsupported: f => f.support = false, unclear: f => Object.assign(f.queue, { items: null }),
   same: f => f.agent.provider = "sky", alias: f => f.sky.key = "sub:" + "1".repeat(12),
   shared: f => f.config.sky.env.CLAUDE_CONFIG_DIR = "ink", tool: f => f.config.sky.extends = "codex",
-  model: f => f.used.runtimeInfo.model = "other", mode: f => f.used.runtimeInfo.modeId = "other",
-  effort: f => f.used.runtimeInfo.thinkingOptionId = "low", failed: f => f.used.lastError = marker,
-  unused: f => f.used.lastUsage.outputTokens = 0, prior: f => f.used.lastUserMessageAt = stale,
-  disabled: f => f.config.sky.enabled = false, unavailable: f => f.agents.pop(), snapshot: f => f.used.updatedAt = stale,
+  disabled: f => f.config.sky.enabled = false, bookDisabled: f => f.sky.place.enabled = false,
   unknown: f => f.book.servers = [], wrong: f => f.book.home = "other", anonymous: f => f.sky.named = false,
   old: f => f.sky.room.at = stale, login: f => f.sky.place.signedIn = false, expired: f => f.sky.place.signedAt = stale,
   missingWindow: f => f.sky.room.windows = [], unknownWindow: f => Object.assign(f.sky.room.windows[0]!, { left: null }),

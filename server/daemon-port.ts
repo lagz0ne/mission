@@ -339,12 +339,11 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     moveAgents: async () => (await moveRoster()).map(e => e.agent).filter(a => !a.archivedAt).map(a => {
       const row = agentOf(a), info = a.runtimeInfo;
       // waitingOn counts background jobs and other agents. A job count alone cannot prove idle.
-      if (!Array.isArray(a.pendingPermissions) || a.waitingOn !== 0 || a.thinkingOptionId === undefined)
+      if (!Array.isArray(a.pendingPermissions) || a.waitingOn !== 0)
         row.busy = true;
       if (row.status !== "idle" || row.busy || row.lastError || a.providerUnavailable || !(a.lastUsage?.outputTokens > 0) ||
-          !info?.model || info.model !== row.model || !info.modeId || info.modeId !== row.mode ||
-          info.thinkingOptionId !== row.thinking) return row;
-      return { ...row, used: { model: info.model, mode: info.modeId, thinking: info.thinkingOptionId } };
+          !info?.model || info.model !== row.model) return row;
+      return { ...row, usedModel: info.model };
     }),
     moveQueueClear: async id => {
       const q = await c.listAgentQueue(id);
@@ -358,7 +357,7 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
       const a = folder(from), b = folder(to);
       return { family: family === providerFamily(to, bases) ? family : null,
         separate: typeof a === "string" && typeof b === "string" && !!a && !!b && resolve(a) !== resolve(b),
-        enabled: [from, to].every(id => providers[id] && (providers[id].enabled === undefined || providers[id].enabled === true)) };
+        enabled: !!providers[to] && (providers[to].enabled === undefined || providers[to].enabled === true) };
     },
     // whether messages wait in the agent's queue, or the queue is held (idle compaction sends nothing then)
     queued: (id) => as("Failed to list the agent queue", async () => {
