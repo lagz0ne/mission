@@ -60,10 +60,17 @@ The same for `who` and `doctor`, on a second branch (one-lead-2):
 | `who @paseo-<id>`, a lead on a host | nothing, exit 1 | `@paseo-<id>: live (the lead of <key>, on host <name>). Ask it before you take its work.` |
 | `who @paseo-<id>@<host>`, and this machine has a record of it too | `… no lead on another host has this name now. Its tasks and claims are free: …` | `… live (the lead of <key>, on another host). Ask it before you take its work.` (the known line) |
 | `who` by both names, a lead that a retire could not archive | nothing, or `… free: take them …` | `… parked (the lead of <key>, on host <name>, that a retire could not archive: it may still run there). Run mission retire <key> when that host answers, before you take its work.` |
-| `doctor`, a lead on a host and its workspace | `FIX … has no mission metadata`; `--fix` tagged it | no line |
+| `who <file>`, claimed by a mission whose lead is parked (a retire that stopped before it freed the claims) | `<file>: free (<key> claims <path>, but has no lead). Claim it: mission claim <mission> <file>` | `<file>: <key> claims <path>, and its lead <id> is parked on host <name>: it may still run there. Run mission retire <key> when that host answers, before you take its work.` The claim itself holds nobody, as before: `mission claim` takes the file |
+| `who` with no argument, the same | `<path> <key> no lead: free` | `<path> <key> lead <id>@<name>, parked` |
+| `who <file>`, `claim` and `terms --sweep`, a mission whose lead's token a stopped move holds | It had no lead: the file was free to claim | Its lead is live: the known lines with `(lead <id>@<name>, live)`, and `claim` refuses |
+| `doctor`, a lead on a host and its workspace, with its host tag | `FIX … has no mission metadata`; `--fix` tagged it | no line |
 | `doctor`, the workspace a retired lead left on a host | `WARN … is named like a mission but belongs to none`, with the advice to archive it | no line |
 | `doctor`, two workspaces of one mission on one host | no line | `CONFLICT <key> 2 workspaces on host <id>: …`, exit 1, with the one to use |
 | `doctor`, a workspace on a host with this machine's tag too | counted as one of this machine, with the advice to archive | `WARN <key> … also has the mission tag of this machine (an old mission doctor --fix)`, with `leave it: …` |
+
+Known and left:
+- `doctor --fix` still writes on a host when a workspace there has no host tag: it gives it this machine's mission tag and its name. It also writes the metadata of a lead there that has none, the same that a start writes. Main does both too.
+- The `who` of the old core (`server/core/claims.ts`) does not know a lead on a host: by both names it ends with exit 1, and a file that its mission claims reads as free. The `mission` command has the new one.
 
 The command as machine code (12-24, `mission-app/upgrade-command` `0c798157` joined; not installed). `bun run build` makes one file with Bun 1.5.0's `--aot`; it refuses another Bun. `--bytecode` is the way back. Two builds of one tree can differ (three digests of one source on 12-24, same size, the cause not found), so install the file that was proved, not a new build. An x86-64 without AVX, BMI or FMA runs it: the read commands, one write and the controller's start passed under an emulated CPU of 2008 that refuses those instructions. A linked host does not get this file: its `mission` is the small shim. Median against `ec108f7b`, rough numbers on a shared box at load 12 to 14: road 126 to 63 ms, status 1122 to 968 ms (most of it is the daemon's answer), the bare start 59 to 26 ms, the controller listens after 18 ms in place of 41, and holds 51 MB in place of 68.
 

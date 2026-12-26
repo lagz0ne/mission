@@ -570,6 +570,9 @@ export const cmdWho = operation({
       memo.cf = s === "" ? Promise.resolve({ found: [], failed: [] }) : git(base.p).then((got) => d.conflictsOf.run({ input: { p: base.p, s, got, live: L } }));
       return memo.cf;
     };
+    // a lead on a host that a retire or a start parked: it may still run there, so what its mission claims is not called
+    // free. Said here alone: for a claim it counts as none, or it would hold its files for good
+    const parkedLead = (key: string) => d.tokenLeads.run().find((l) => l.parked && l.mission === key);
     // Only read worker labels when a leg appears, once for all requested paths.
     let workers: Map<string, string> | undefined;
     const assignment = (key: string, leg: string): string => {
@@ -592,7 +595,8 @@ export const cmdWho = operation({
       const claims = d.claimsOf.run({ input: base.p });
       for (const [o, y, leg] of claims) {
         const k = `${base.p}/${o}`, lead = L.get(k);
-        h.say(`${t.padBytes(y, 48)} ${k} ${lead !== undefined ? `lead ${lead}, live` : "no lead: free"}${assignment(k, leg)}`);
+        const away = lead === undefined ? parkedLead(k) : undefined;
+        h.say(`${t.padBytes(y, 48)} ${k} ${lead !== undefined ? `lead ${lead}, live` : away ? `lead ${away.name}, parked` : "no lead: free"}${assignment(k, leg)}`);
       }
       // a file a worktree changes, and another live mission changes or claims it too
       const got = await git(base.p), ch = got.files, files = [...new Set(ch.map(([, f]) => f))].sort();
@@ -617,11 +621,12 @@ export const cmdWho = operation({
       for (const [o, y, leg] of d.claimsOf.run({ input: p })) {
         if (o === "" || !(x === y || x.startsWith(y + "/") || y.startsWith(x + "/"))) continue;
         hit = true;
-        const k = `${p}/${o}`, lead = L.get(k);
+        const k = `${p}/${o}`, lead = L.get(k), away = lead === undefined ? parkedLead(k) : undefined;
         const claim = `${k} claims ${y}${assignment(k, leg)}`;
         if (k === me) h.say(`${x}: yours (${claim})`);
         // the claim of a mission in another checkout (a worktree) is a notice: no ask (the human 12-16)
         else if (lead !== undefined) h.say(same(k, dir) ? `${x}: ${claim} (lead ${lead}, live). Ask it: mission send ${k} "..."` : `${x}: ${claim} too (lead ${lead}, live), in another checkout.`);
+        else if (away) h.say(`${x}: ${claim}, and its lead ${away.agentId.slice(0, 7)} is parked on host ${away.at}: it may still run there. Run mission retire ${k} when that host answers, before you take its work.`);
         else h.say(`${x}: free (${claim}, but has no lead). Claim it: mission claim ${me || "<project>/<mission>"} ${x}`);
       }
       const got = await git(p);

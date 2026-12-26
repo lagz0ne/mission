@@ -37,7 +37,9 @@ interface Knobs { bDown: boolean; bAgentsFail: boolean; bAgentsOnce: number; pla
   /** a run on B whose answer is lost, and made nothing yet; ms since NOW */
   runLost: boolean; later: number;
   /** which reads of B's agents fail (the first is 1), and an archive on B that fails for a doer or a reviewer alone */
-  readFails: (n: number) => boolean; reads: number; crewStays: boolean }
+  readFails: (n: number) => boolean; reads: number; crewStays: boolean;
+  /** the folder a command runs in; "" for the one above the project */
+  cwd: string }
 
 async function world(worktrees = false) {
   const dir = mkdtempSync(join(tmpdir(), "one-lead-")), proj = join(dir, "proj"), led = join(dir, "led"), origin = join(dir, "origin.git"), bRepo = join(dir, "b", "proj");
@@ -54,7 +56,7 @@ async function world(worktrees = false) {
   writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
   const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
   for (const f of [homeState, bState]) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
-  const k: Knobs = { bDown: false, bAgentsFail: false, bAgentsOnce: 0, plansFail: false, hold: null, atRun: () => {}, atRead: null, runLost: false, later: 0, readFails: () => false, reads: 0, crewStays: false };
+  const k: Knobs = { bDown: false, bAgentsFail: false, bAgentsOnce: 0, plansFail: false, hold: null, atRun: () => {}, atRead: null, runLost: false, later: 0, readFails: () => false, reads: 0, crewStays: false, cwd: "" };
   const bPort = (): PaseoPort => {
     const p = fakePort(bState, NOW);
     return { ...p,
@@ -86,7 +88,7 @@ async function world(worktrees = false) {
     const app = mission({ cfg, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
     const live = await createScope({ clock: makeTestClock({ now: NOW + k.later }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
     // the lead on B calls by its token, as server/lead-mcp.ts names it
-    const code = await live.run(app.main, { input: { argv, agentId: lead || chat, taskActor: "", cwd: dir, ...(lead === "" ? {} : { tty: false, tool: true, remote: { mission: KEY, host: "srv-b", name: "hostb" } }) } });
+    const code = await live.run(app.main, { input: { argv, agentId: lead || chat, taskActor: "", cwd: k.cwd || dir, ...(lead === "" ? {} : { tty: false, tool: true, remote: { mission: KEY, host: "srv-b", name: "hostb" } }) } });
     await live.close();
     return { code, out };
   };
@@ -543,6 +545,35 @@ test("who: a lead on B that a retire could not archive is parked by both its nam
   expect((await w.run("who", `@paseo-${id7}@hostb`)).out).toContain("no lead on another host has this name now");
 }));
 
+// who <file>: the claims of a mission whose lead is on a host. A retire that stopped after it parked the lead leaves them
+// in the ledger, so the file is not called free; the claim itself holds nobody, or it would for good
+test("who: a file claimed by a mission whose lead is parked names that lead, and another mission can still claim it", inWorld(async (w) => {
+  const lead = await w.startB(), id7 = lead.slice(0, 7), at = join(w.proj, "a.ts");
+  // the mission that asks: its lead is here, by its agent file
+  const rec = join(w.dir, "home", ".paseo", "agents", "proj");
+  mkdirSync(rec, { recursive: true });
+  writeFileSync(join(rec, "07e20001.json"), JSON.stringify({ id: "07e20001", title: "m: gamma/other", archivedAt: null, labels: { role: "lead", project: "gamma", mission: "other" } }));
+  w.k.cwd = w.proj;
+  expect((await w.command(["claim", KEY, "a.ts"], lead)).code).toBe(0);
+  const live = `a.ts: ${KEY} claims a.ts (lead ${id7}@hostb, live). Ask it: mission send ${KEY} "..."\n`;
+  expect(await w.run("who", at)).toEqual({ code: 0, out: live });
+  // a move that stopped half way holds the token of the lead: it may still run there
+  w.store.hold((x) => x.mission === KEY);
+  expect(await w.run("who", at)).toEqual({ code: 0, out: live });
+  const held = await w.run("claim", "gamma/other", "a.ts");
+  expect(held.code).toBe(1);
+  expect(held.out).toContain(`a.ts: ${KEY} claims a.ts (lead ${id7}@hostb, live).`);
+  w.store.release((x) => x.mission === KEY);
+  w.k.plansFail = true;
+  expect((await w.run("retire", KEY)).code).toBe(1);
+  expect(w.tokens().parked).toEqual([lead]);
+  expect(await w.run("who", at)).toEqual({ code: 0, out: `a.ts: ${KEY} claims a.ts, and its lead ${id7} is parked on host hostb: it may still run there. Run mission retire ${KEY} when that host answers, before you take its work.\n` });
+  expect(await w.run("who")).toEqual({ code: 0, out: `${"a.ts".padEnd(48)} ${KEY} lead ${id7}@hostb, parked\n` });
+  const took = await w.run("claim", "gamma/other", "a.ts");
+  expect(took.code).toBe(0);
+  expect(took.out).toContain(`${KEY}, which has no lead`);
+}));
+
 // doctor: the workspace of a lead on a host names its mission in mission.onHost. The tag of this machine is not missing
 // there, and its worktree holds the work of the lead there: no tag by --fix, no advice to archive it
 const writes = (w: World): unknown[] => ["ws-meta", "ws-title", "agent-meta", "ws-archive"].flatMap((op) => w.calls(w.bState, op));
@@ -601,6 +632,19 @@ test("doctor: a workspace on B with this machine's tag too is a warning, not one
   expect(d.out).not.toContain("paseo workspace archive");
   expect(await audit(fakePort(w.bState, NOW), true)).toEqual([row]);
   expect(writes(w)).toEqual(before);
+}));
+
+// one on a host with both tags, in the home's own list (that host is the other Paseo of this machine), renamed there by hand
+test("doctor, both cores: a workspace on a host with both tags is not renamed by --fix, nor counted with the one here", inWorld(async (w) => {
+  w.edit(w.homeState, (st) => { st.workspaces = [
+    { id: "wks_home", name: `m: ${KEY}`, dir: w.proj, createdAt: "2026-12-15T09:30:00Z", background: false, archivedAt: null, metadata: { mission: TAG } },
+    { id: "wks_far", name: "the work there", dir: w.bRepo, createdAt: "2026-12-15T09:00:00Z", background: false, archivedAt: null, metadata: { ...FAR_WS, mission: TAG } }]; });
+  const warn = `"the work there" (far) on host srv-b also has the mission tag of this machine (an old mission doctor --fix)`;
+  const d = await w.run("doctor", "--fix"), old = await audit(fakePort(w.homeState, NOW), true);
+  expect(d.out).toContain(warn);
+  expect(d.out).not.toContain("CONFLICT");
+  expect(old).toMatchObject([{ level: "warn", key: KEY, what: warn }]);
+  expect(w.calls(w.homeState, "ws-title")).toEqual([]);
 }));
 
 // adopt: a chat here becomes the lead. Its workspace gets the mission, and the next lead goes there
