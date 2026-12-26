@@ -28,6 +28,7 @@ OTEL_SERVICE_NAME=mission-app VICTORIA_TRACES_URL=http://127.0.0.1:9/traces \
   A 401 or 403 delays the next automatic attempt for a day. A replacement token or **Probe now** skips the wait.
 - `APP_UPDATE_ROLL` is off by default. Updates previews eligible changes. On one production worker,
   set `APP_UPDATE_ROLL=server:<linked server ID>` for one link, or `APP_UPDATE_ROLL=1` for all links.
+  Before setting `APP_UPDATE_ROLL=1`, check that no two linked Paseos share a Claude Code or Codex installation.
   Home is never updated. A successful home turn qualifies the installed Claude Code or Codex version.
   The worker checks idle twice, five minutes apart, then asks Paseo for latest again. A newer result
   after installation pauses rollout until tested at home. A failed update stops all links across restarts.

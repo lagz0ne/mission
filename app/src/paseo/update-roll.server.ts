@@ -200,6 +200,14 @@ export const rollout = resource({
           if (next.state !== "updating") continue;
 
           await publish({ ...book, rolls: [...rolls] });
+          // The release lookup can take a minute. Check the route and all work
+          // after saving the marker. ready has already consumed the idle readings.
+          const state = await port.idle(home, row.server).catch(() => "unknown" as const);
+          if (state !== "idle") {
+            rolls[i] = { ...row, state };
+            break;
+          }
+
           closing.throwIfAborted();
           const done = await port.apply(next);
           first.clear();

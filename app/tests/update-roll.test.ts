@@ -67,6 +67,10 @@ async function lab(flag?: string, tool = "claude") {
     },
   });
   const lookup = (at: string) => {
+    for (const change of ["busy", "queued", "permission", "wrong route"]) {
+      if (at === "a" && problems.has("during lookup " + change)) problems.add(change);
+    }
+
     if (problems.has("preflight") && at === "a") {
       return {
         provider: tool,
@@ -327,8 +331,17 @@ test("only one linked server updates, after five minutes and a fresh release che
     expect(w.writes()).toEqual(["a updateProvider"]);
 
     const i = w.calls.indexOf("a updateProvider");
-    expect(w.calls.slice(i - 1, i + 4)).toEqual([
+    const lookup = w.calls.lastIndexOf("a checkProviderUpdates");
+    expect(w.calls.slice(lookup, i)).toEqual([
       "a checkProviderUpdates",
+      "here listHosts",
+      "a getLastServerInfoMessage",
+      "a fetchAgents",
+      "a fetchAgents",
+      "a listAgentQueue",
+      "a listAgentQueue",
+    ]);
+    expect(w.calls.slice(i, i + 4)).toEqual([
       "a updateProvider",
       "a inspectProviderInstallation",
       "a refreshProvidersSnapshot",
@@ -658,3 +671,25 @@ test("Check now preserves the global hold on an unexpected working version", asy
     await w.close();
   }
 });
+
+for (const change of ["busy", "queued", "permission", "wrong route"]) {
+  test("a change during the last release lookup resets both idle readings: " + change, async () => {
+    const w = await lab("server:a");
+    try {
+      await w.ready();
+      w.problems.add("during lookup " + change);
+      await w.advance(6);
+      await expect.poll(() => w.book().checking).toBe(false);
+      expect(w.writes()).toEqual([]);
+      expect(w.book().rolls?.[0]?.state).toBe(change === "wrong route" ? "unknown" : "busy");
+
+      w.problems.clear();
+      await w.check();
+      expect(w.writes()).toEqual([]);
+      await w.tick();
+      expect(w.writes()).toEqual(["a updateProvider"]);
+    } finally {
+      await w.close();
+    }
+  });
+}
