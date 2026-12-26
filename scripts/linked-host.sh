@@ -165,9 +165,12 @@ first() {
 # the server's own builder is asked before anything is changed. It says why not, as the end of a sentence about the server. It took
 # 22 to 37 s on a loaded machine; one that stands still ends after 120 s, with what it started
 builds() {
+  since=$(date +%s)
   o=$(timeout -k 5 120 "$NODE" --input-type=module -e 'const [server, plugin, version] = process.argv.slice(1);
     try { await (await import(server + "/node_modules/@getpaseo/server/dist/server/server/plugins/compiler-build.js")).compileDirectoryPlugin(plugin, version); process.exit(0); }
     catch (e) { console.log(String(e?.message ?? e).split("\n").filter(Boolean).slice(0, 3).join(" ")); process.exit(1); }' "$SERVER" "$KIT/plugin" "$PIN" 2>&1); r=$?
+  # one that did not end by the signal was killed: 137 as well, but only after the 120 s
+  [ $r != 137 ] || [ $(($(date +%s) - since)) -lt 120 ] || r=124
   case $r in
     0) ;;
     124) echo "did not say in 120 s if it builds the kit's plugin (it stands still, or this machine is too loaded: try again)" ;;

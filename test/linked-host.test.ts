@@ -183,6 +183,17 @@ export async function compileDirectoryPlugin() { writeFileSync(${JSON.stringify(
   for (const pid of readFileSync(pids, "utf8").split(" ")) expect(existsSync("/proc/" + pid) && !/^\d+ \(.*\) Z/.test(readFileSync("/proc/" + pid + "/stat", "utf8"))).toBe(false);
 }, 60_000);
 
+test("a builder that stands still and does not end by the signal is killed, and the look says the same", () => {
+  const h = host(), at = join(h.d, "server/node_modules/@getpaseo/server"), plugins = join(at, "dist/server/server/plugins"); mkdirSync(plugins, { recursive: true }); mkdirSync(join(h.kit, "plugin"));
+  writeFileSync(join(at, "package.json"), JSON.stringify({ type: "module", version: PIN }));
+  writeFileSync(join(plugins, "compiler-build.js"), 'export async function compileDirectoryPlugin() { process.on("SIGTERM", () => {}); await new Promise((ok) => setTimeout(ok, 60_000)); }\n');
+  // 1 s and 1 s more in place of 120 and 5; each second of the clock counts as 100
+  writeFileSync(join(h.d, "bin/timeout"), `#!/bin/sh\n[ "$1 $2 $3" = "-k 5 120" ] || exec ${Bun.which("timeout")} "$@"\nshift 3; exec ${Bun.which("timeout")} -k 1 2 "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(h.d, "bin/date"), `#!/bin/sh\n[ "$*" = +%s ] || exec ${Bun.which("date")} "$@"\nexpr $(${Bun.which("date")} +%s) '*' 100\n`, { mode: 0o755 });
+  const r = spawnSync("sh", [SCRIPT, "look", join(h.d, "settings")], { encoding: "utf8", env: { PATH: join(h.d, "bin") + ":" + process.env.PATH, HOME: h.d } });
+  expect([r.status, r.stdout]).toEqual([1, expect.stringContaining("NO   that server did not say in 120 s if it builds the kit's plugin (it stands still, or this machine is too loaded: try again)\n")]);
+}, 60_000);
+
 test("install with no server there: the one that npm puts is asked before the trial daemon; one that does not build the plugin stops it there", () => {
   const h = host({ NODE: "@/node/node" }), nodes = join(h.d, "node"), made = join(h.d, "server.part/node_modules/@getpaseo/server"); mkdirSync(nodes); mkdirSync(join(h.kit, "plugin"));
   writeFileSync(join(nodes, "node"), `#!/bin/sh\nexec ${Bun.which("node")} "$@"\n`, { mode: 0o755 });
