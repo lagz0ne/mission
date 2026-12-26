@@ -1,4 +1,3 @@
-import type { HostWords } from "@repo/server/host-list.ts";
 import { terminalVisibility } from "@repo/server/terminal-visibility.ts";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { capsule, channel, operation, type Operation, resource, tag } from "@tinkered/core";
@@ -27,8 +26,16 @@ import {
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
 import { sentFile } from "./file-contract";
 import { hostRefusal } from "./host-rule";
-import { farDoers, farLeads, farReach, type FarLead, type FarReach } from "./far";
-import { hostEntries, hostNames } from "./far-names.server";
+import {
+  farDoers,
+  farLeads,
+  farReach,
+  type FarHost,
+  type FarLead,
+  type FarReach,
+  offWords,
+} from "./far";
+import { type HostEntry, hostEntries, hostNames } from "./far-names.server";
 import { daemonEnv, otherDaemon, ownDaemon, textOf } from "./own.server";
 import { peerOf } from "./peer";
 import { paseoApiModule } from "./paseo-api";
@@ -1064,12 +1071,12 @@ type Held = {
 };
 
 /**
- * The server's one link: the home daemon's; while another runs beside it (the trial, both at once), both, as one. Reads
+ * The daemons as one: the home daemon's link; while another runs beside it (the trial, both at once), both, as one. Reads
  * are the union of both (agents, workspaces, labels); each call goes to the daemon that holds the agent, workspace or
  * terminal it names, a host's to home; a new agent is home's (mission/embed's both-port.ts does the same for the CLI).
  */
-export const link = resource({
-  label: "paseo.server.link",
+const joinedLink = resource({
+  label: "paseo.server.joined",
   depends: { links: daemonLinks },
   factory: async ({ links }): Promise<Link> => {
     const { home, other } = links;
@@ -1275,6 +1282,130 @@ export const link = resource({
   },
 });
 
+/** What listHosts gives, as far as the switched-off servers need it: every other word of it stays. */
+const hostRows = z.looseObject({
+  hosts: z.array(
+    z.looseObject({
+      serverId: z.optional(z.nullable(z.string())),
+      label: z.optional(z.nullable(z.string())),
+      status: z.string(),
+    }),
+  ),
+});
+
+/**
+ * The server's one link (joinedLink), which never tries to reach a server that was switched off for good (the config's
+ * host entry says its day): each call to it says so at once, whoever asks. In the hosts it is off, so what reads every
+ * online host (the accounts, the GitHub checks) leaves it out. The days are read with the hosts, so a change in the
+ * config shows at their next read, with no restart.
+ */
+export const link = resource({
+  label: "paseo.server.link",
+  depends: { joined: joinedLink, hostEntries, hostNames, offWords },
+  factory: async ({ joined, hostEntries, hostNames, offWords }): Promise<Link> => {
+    // server id -> its day; before the hosts are read, the ones the config names by their server id
+    const days = new Map<string, string>();
+    const self = {
+      keep: (found: readonly { serverId: string; off?: string }[]) => {
+        days.clear();
+        for (const { serverId, off } of found) if (off) days.set(serverId, off);
+      },
+      /** Why a call to this server is not made; "" when it is. */
+      why: (server?: string) => {
+        const day = server === undefined ? undefined : days.get(server);
+        return day ? offWords(day) : "";
+      },
+      /** A call, unless its server was switched off. */
+      ask: async <Said>(server: string | undefined, call: () => Promise<Said>) => {
+        const why = self.why(server);
+        if (why) throw new Error(why);
+        return call();
+      },
+      /** A follow, unless its server was switched off: `told` then hears why, once, after the call; the stop ends that. */
+      follow: (server: string | undefined, open: () => () => void, told: (why: string) => void) => {
+        const why = self.why(server);
+        if (!why) return open();
+        const soon = setTimeout(() => told(why), 0);
+        return () => clearTimeout(soon);
+      },
+      /** The daemon's hosts, a switched-off one as disabled. */
+      hosts: async (read: () => Promise<unknown>) => {
+        const [answer, words] = await Promise.all([read(), hostEntries.run()]);
+        const listed = hostRows.safeParse(answer);
+        if (!listed.success) return answer;
+
+        const rows = listed.data.hosts.map((one) => ({
+          label: one.label ?? "",
+          serverId: one.serverId ?? "",
+          online: one.status === "online",
+        }));
+        self.keep(
+          hostNames.run({ input: { words, rows: rows.filter((one) => one.serverId !== "") } }),
+        );
+        return {
+          ...listed.data,
+          hosts: listed.data.hosts.map((one) =>
+            days.has(one.serverId ?? "") ? { ...one, enabled: false, status: "disabled", error: null } : one,
+          ),
+        };
+      },
+    };
+    self.keep(await hostEntries.run());
+
+    const { via } = joined;
+    return {
+      ...joined,
+      ...(via ? { via: (server: string) => self.ask(server, () => via(server)) } : {}),
+      send: (agent, text, server, id) =>
+        self.ask(server, () => joined.send(agent, text, server, id)),
+      upload: (agent, file, server) => self.ask(server, () => joined.upload(agent, file, server)),
+      timeline: (agent, limit, after, before, server) =>
+        self.ask(server, () => joined.timeline(agent, limit, after, before, server)),
+      permit: (agent, request, answer, server) =>
+        self.ask(server, () => joined.permit(agent, request, answer, server)),
+      call: (method, args, server) => {
+        const read = () => joined.call(method, args, server);
+        return method === "listHosts" && server === undefined
+          ? self.hosts(read)
+          : self.ask(server, read);
+      },
+      file: (dir, path, most, server) =>
+        self.ask(server, () => joined.file(dir, path, most, server)),
+      host: (server) => self.ask(server, () => joined.host(server)),
+      hosts: () => self.hosts(() => joined.hosts()),
+      follow: (agent, listener, server, ended) =>
+        self.follow(
+          server,
+          () => joined.follow(agent, listener, server, ended),
+          () => ended?.(),
+        ),
+      observe: (method, args, listener, server) =>
+        self.follow(
+          server,
+          () => joined.observe(method, args, listener, server),
+          (error) => listener({ kind: "error", error }),
+        ),
+      term: (terminal, listener, server, preferred) =>
+        self.follow(
+          server,
+          () => joined.term(terminal, listener, server, preferred),
+          (error) => listener({ kind: "end", error }),
+        ),
+      watchHost: (server, listener) =>
+        self.follow(
+          server,
+          () => joined.watchHost(server, listener),
+          () => listener({ kind: "reach", reach: "out" }),
+        ),
+      input: (terminal, message, server, told) => {
+        const why = self.why(server);
+        if (why) told?.(why);
+        else joined.input(terminal, message, server, told);
+      },
+    };
+  },
+});
+
 /** What a lead's `mission term` puts in its metadata while it waits on the human: the terminal to type in. */
 const termWait = z.object({
   terminal: z.object({ id: z.string(), workspace: z.string(), name: z.string() }),
@@ -1428,7 +1559,7 @@ type LinkedHost = z.infer<typeof linkedHosts>["hosts"][number];
 /**
  * Keeps `farLeads` and `farDoers`: the leads and doers of each online host the daemon links to, watched through its
  * route. The hosts are read again every 30 s; a host out of reach keeps its rows, stale, until it is back or the daemon
- * lists it no more.
+ * lists it no more. One that was switched off (the config's host entry) is not watched, and its rows go.
  */
 export const farMirror = resource({
   label: "paseo.server.far",
@@ -1535,20 +1666,24 @@ export const farMirror = resource({
         const entries = await hostEntries.run();
         if (!listed.success || closing.aborted) return false;
 
-        const hosts = listed.data.hosts.filter((one) => (one.serverId ?? "") !== "");
+        const all = listed.data.hosts.filter((one) => (one.serverId ?? "") !== "");
+        const named = self.named(all, entries);
+        const off = new Set(Object.values(named).flatMap((one) => (one.off ? [one.server] : [])));
+        const hosts = all.filter((one) => !off.has(one.serverId ?? ""));
         const known = new Set(hosts.map((one) => one.serverId ?? ""));
         self.sweep((one) => !known.has(one.server));
         for (const server of watched.keys()) if (!known.has(server)) self.drop(server);
-        reach.set(self.named(hosts, entries));
+        reach.set(named);
 
         for (const one of hosts) self.host(one);
         return true;
       },
       /**
        * The hosts as `farReach` keeps them: by each name `mission start --host` takes (joinHosts, in its order); a
-       * listed one's reach as it was (unread when it is new); one the config names that Paseo does not list: out.
+       * listed one's reach as it was (unread when it is new); one the config names that Paseo does not list, or that was
+       * switched off: out.
        */
-      named: (hosts: readonly LinkedHost[], entries: HostWords[]) => {
+      named: (hosts: readonly LinkedHost[], entries: HostEntry[]): Record<string, FarHost> => {
         const rows = hosts.map((one) => ({
           label: one.label ?? "",
           serverId: one.serverId ?? "",
@@ -1561,10 +1696,14 @@ export const farMirror = resource({
         return Object.fromEntries(
           names
             .filter((one, at) => names.findIndex((other) => other.name === one.name) === at)
-            .map(({ name, serverId, listed }) => {
-              const before = was.find((one) => one.server === serverId)?.reach ?? "unread";
-              const beside = serverId !== "" && serverId === link.besideId?.() ? { beside: true } : {};
-              return [name, { server: serverId, listed, reach: listed ? before : "out", ...beside }];
+            .map(({ name, serverId, listed, ...day }) => {
+              // one that was off is read anew when it is on again
+              const last = was.find((one) => one.server === serverId && !one.off);
+              const before = last?.reach ?? "unread";
+              const beside =
+                serverId !== "" && serverId === link.besideId?.() ? { beside: true } : {};
+              const reach = listed && !day.off ? before : "out";
+              return [name, { server: serverId, listed, reach, ...beside, ...day }];
             }),
         );
       },

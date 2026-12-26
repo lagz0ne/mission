@@ -1,4 +1,4 @@
-import { data } from "@tinkered/core";
+import { data, resource } from "@tinkered/core";
 
 import type { Agent } from "./contract";
 
@@ -32,8 +32,50 @@ export type FarReach = "unread" | "on" | "out";
 /**
  * A linked host as the board needs it: its server id, whether Paseo lists it now, and its reach (out when not).
  * `beside`: it is the daemon the server runs beside home (both.test.ts), so the agents here hold its agents too.
+ * `off`: the day it was switched off for good, YYYY-MM-DD, as the config's host entry says it ("switchedOff"): out, and
+ * nothing tries to reach it (bridge.server.ts, link). One that Paseo lists no more has its name as its server id.
  */
-export type FarHost = { server: string; listed: boolean; reach: FarReach; beside?: boolean };
+export type FarHost = {
+  server: string;
+  listed: boolean;
+  reach: FarReach;
+  beside?: boolean;
+  off?: string;
+};
+
+/** What the app says of a server that was switched off, by its day (YYYY-MM-DD, UTC). */
+export const offWords = resource({
+  label: "paseo.far.offWords",
+  factory: () => {
+    const day = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
+    return (off: string) => `This server was switched off on ${day.format(new Date(off))}.`;
+  },
+});
+
+/**
+ * The day a host was switched off, by the name a ledger gives it or by its server id, as hostRead finds it
+ * (lead-of.ts); "" while it is on, for a host not known, and for home.
+ */
+export const offDay = resource({
+  label: "paseo.far.offDay",
+  factory: () => (hosts: Readonly<Record<string, FarHost>>, host: string | null | undefined) => {
+    if (!host) return "";
+    const known = hosts[host] ?? Object.values(hosts).find((one) => one.server === host);
+    return known?.off ?? "";
+  },
+});
+
+/** What the app says of a host that was switched off (offWords), found as offDay finds it; "" while it is on. */
+export const offSaid = resource({
+  label: "paseo.far.offSaid",
+  depends: { offDay, offWords },
+  factory:
+    ({ offDay, offWords }) =>
+    (hosts: Readonly<Record<string, FarHost>>, host: string | null | undefined) => {
+      const off = offDay(hosts, host);
+      return off && offWords(off);
+    },
+});
 
 /**
  * Each linked host by its name as `mission start --host` takes it (joinHosts, in its order): whether its leads are

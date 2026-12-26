@@ -626,8 +626,8 @@ paseo.composer.files.read exits{failed,read} faults{decode,encode,failed,invalid
 paseo.composer.step exits{moved,none} faults{} reads{paseo.composer.offer.get} writes{paseo.composer.offer.set} calls{} uses{} needs{} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
 paseo.composer.unoffer exits{value} faults{} reads{} writes{paseo.composer.offer.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.doerRows exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{fn(&&) .map .filter fn(.filter .toSorted ??(.find)) .filter} own{1} depth{2} reach{0} weight{1}
-paseo.far.entries exits{value} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{} needs{await} tables{} tree{||(||(??)) paseo.own.json paseo.own.text ?: .filter(&&) .map(??)} own{4} depth{1} reach{2} weight{6}
-paseo.far.names exits{value} faults{} reads{} writes{} calls{} uses{} needs{given} tables{} tree{fn(.find(&&) if) for(take) .filter for(take(&& || &&)) .map(if || ?:(||)) .filter(&&) .map} own{15} depth{2} reach{0} weight{15}
+paseo.far.entries exits{value} faults{} reads{} writes{} calls{paseo.own.json,paseo.own.text} uses{paseo.far.offEntry} needs{await,given} tables{} tree{||(||(??)) paseo.own.json paseo.own.text ?: .filter(&&) .map(??)} own{4} depth{1} reach{2} weight{6}
+paseo.far.names exits{value} faults{} reads{} writes{} calls{} uses{} needs{given} tables{} tree{fn(.find(&&) if) for(take) .filter for(take(&& || &&)) .map .map(if || ?:(||)) .filter(&& || &&) .map(||)} own{18} depth{2} reach{0} weight{18}
 paseo.files.close exits{closed,none} faults{} reads{paseo.files.panel.get} writes{paseo.files.panel.set} calls{} uses{} needs{} tables{} tree{|| if} own{2} depth{1} reach{0} weight{2}
 paseo.files.folder exits{failed,read,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.files.folders.of} writes{paseo.files.folders.set} calls{paseo.bridge.api/daemon.call} uses{paseo.fault} needs{await,given} tables{} tree{?? paseo.bridge.api/daemon.call || || if(?:) if .sort(||)} own{7} depth{2} reach{1} weight{7}
 paseo.files.open exits{opened} faults{} reads{} writes{paseo.files.panel.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -1389,4 +1389,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{294} lines{70270}
+outside tests files{295} lines{70588}

@@ -69,7 +69,13 @@ const settle = () => new Promise((done) => setTimeout(done, 5));
 test("one daemon alone: the link is its own", async () => {
   const home = daemon("home", ["a1"], []);
   const { merged, close } = await both(home.link, null);
-  expect(merged).toBe(home.link);
+  // its calls to a linked host pass the switched-off check (switched-off.test.ts); its own watches are untouched
+  for (const watch of ["watch", "watchSpaces"]) {
+    expect(Reflect.get(merged, watch)).toBe(Reflect.get(home.link, watch));
+  }
+
+  await merged.call("getStatus", []);
+  expect(home.asked).toEqual(["home getStatus []"]);
   await close();
 });
 
