@@ -24,7 +24,8 @@ import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
 import { placeHost } from "../../src/mission/place.ts";
-import type { Host, HostLoad } from "../../src/mission/types.ts";
+import type { Host, HostLoad, ReadyAsk } from "../../src/mission/types.ts";
+import type { ReadyRow } from "../../shared/ready.ts";
 import { leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
 import type { Creation } from "../../shared/home-launch.ts";
 import { branchTerm } from "../branch-term.ts";
@@ -40,7 +41,7 @@ const madeNone: Creation = { phase: "failed", agentId: null, error: "Lead profil
 type Fault = "lost" | "empty" | "bogus" | "wrong" | "revoke" | "park" | "archived" | "before";
 async function world(place?: "home", lead?: string, fault?: Fault) {
   let loads: HostLoad[] = [];
-  let reads = 0;
+  let reads = 0, look: Host["ready"];
   const dir = mkdtempSync(join(tmpdir(), "remote-start-")), proj = join(dir, "proj"), led = join(dir, "led");
   const origin = join(dir, "origin.git"), bRepo = join(dir, "b", "proj");
 
@@ -75,7 +76,7 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
   let revoked = 0;
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => {
     const base = hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, term, hostTerm);
-    return { ...base, hostLoads: async (p: string) => { reads++; return p === "gamma" ? loads : []; }, allLoads: async () => { reads++; return loads; },
+    return { ...base, ...(look ? { ready: look } : {}), hostLoads: async (p: string) => { reads++; return p === "gamma" ? loads : []; }, allLoads: async () => { reads++; return loads; },
       hostLead: async opts => {
         if (fault === "before") throw Error("host unavailable before launch");
         const plan = await base.hostLead!(opts);
@@ -161,7 +162,7 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
   const plugin = async (...argv: string[]) => runCli(argv, { cfg, cwd: dir, agentId: caller, check: runCheckProcess, paseo: async () => homePort });
   /** the launch that waits, as its file says */
   const launch = (slug = "pin"): string => JSON.parse(readFileSync(join(led, "gamma", `.${slug}.home-launch`), "utf8")).launch;
-  return { launch, as: (id: string) => { caller = id; }, creations, onAsk: (f: () => void) => { onAsk = f; }, run, plugin, refuse: (reason: Refusal) => { refusal = reason; }, ledger, runs, led, dir, cfgFile, delay: (x?: "lost" | "reply") => { delay = x; }, archives, revoked: () => revoked, homeState, bState, git, proj, idle, setLoads: (x: HostLoad[]) => { loads = x; }, reads: () => reads, end: () => rmSync(dir, { recursive: true, force: true }) };
+  return { launch, as: (id: string) => { caller = id; }, creations, onAsk: (f: () => void) => { onAsk = f; }, run, plugin, refuse: (reason: Refusal) => { refusal = reason; }, ledger, runs, led, dir, cfgFile, delay: (x?: "lost" | "reply") => { delay = x; }, archives, revoked: () => revoked, homeState, bState, git, proj, idle, setReady: (x: Host["ready"]) => { look = x; }, setLoads: (x: HostLoad[]) => { loads = x; }, reads: () => reads, end: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 for (const cmd of ["new", "start"]) {
@@ -780,3 +781,99 @@ test("a daemon that surely has no creation record says none, and one that fails 
   const bare = { agents: async () => [], workspaces: async () => [] } as unknown as Parameters<typeof manyPort>[0];
   expect(await manyPort(bare, []).port.creation!("k")).toBeNull();
 });
+
+/** host-ready: hostb with no way to push; asked: what was looked at. */
+function pushless(asked: ReadyAsk[], state: "missing" | "unknown" = "missing"): NonNullable<Host["ready"]> {
+  const row = (a: ReadyAsk, name: string, s: ReadyRow["state"], says: string): ReadyRow => ({ project: a.project, machine: a.host, kind: "git", name, state: s, says, at: a.at });
+  return { hosts: () => ["hostb"], serverId: () => "srv-b", look: async (a) => { asked.push(a); return [row(a, "fetch", "ready", "Origin answers."), row(a, "push", a.host === "here" ? "ready" : state, "No right to push.")]; } };
+}
+
+test("start --host on a host that is not ready is refused with the reason, before the lead that runs is asked to go", async () => {
+  const w = await world(), asked: ReadyAsk[] = [];
+  try {
+    expect((await w.run("start", "gamma/far", "--host", "here")).code).toBe(0);
+    w.setReady(pushless(asked));
+    const ledger = w.ledger("far");
+    const no = await w.run("start", "gamma/far", "--host", "hostb");
+    expect(no.code).toBe(1);
+    expect(no.out).toContain("host hostb is not ready for gamma, so nothing was changed:\n  missing git push         No right to push.\n");
+    expect(no.out).toContain("mission ready gamma --host hostb");
+    expect(no.out).not.toContain("has a lead");
+    expect(w.ledger("far")).toBe(ledger);
+    expect(w.runs(w.bState)).toBe(0);
+    // what it looks for: home has the project with a remote and no list, and the lead's account
+    expect(asked).toEqual([{ project: "gamma", host: "hostb", dir: w.proj, wantsRemote: true, list: "", accounts: ["claude"], refused: [], at: "2026-12-22T10:00:00.000Z" }]);
+    // the machine is ready: now the lead that runs is what stands in the way
+    w.setReady({ ...pushless(asked), look: async () => [] });
+    expect((await w.run("start", "gamma/far", "--host", "hostb")).out).toContain("gamma/far has a lead");
+    // with no --host, a lead that runs is said at once, with no look
+    asked.length = 0; w.setReady(pushless(asked));
+    expect((await w.run("start", "gamma/far")).out).toContain("gamma/far has a lead");
+    expect(asked).toEqual([]);
+  } finally { w.end(); }
+}, 30000);
+
+test("a start that the ledger's note sends to a host, and new --host, are held back the same; unknown is not ready", async () => {
+  const w = await world(), asked: ReadyAsk[] = [];
+  try {
+    writeFileSync(join(w.led, "gamma", "far.jsonl"), JSON.stringify({ t: "2026-12-21T10:00:00Z", by: "t", stream: "-", kind: "step", text: "host: hostb (worktree /x there; gen 1)" }) + "\n");
+    w.setReady(pushless(asked, "unknown"));
+    const start = await w.run("start", "gamma/far"), fresh = await w.run("new", "gamma/fresh", "a goal", "--host", "hostb");
+    for (const r of [start, fresh]) { expect(r.code, r.out).toBe(1); expect(r.out).toContain("host hostb is not ready for gamma"); expect(r.out).toContain("unknown git push"); }
+    expect(w.ledger("fresh")).toBe("");
+    expect(w.runs(w.bState) + w.runs(w.homeState)).toBe(0);
+  } finally { w.end(); }
+}, 30000);
+
+test("--anyway goes on, says what is missing, and is only the human's", async () => {
+  const w = await world(), asked: ReadyAsk[] = [];
+  try {
+    w.setReady(pushless(asked));
+    for (const argv of [["start", "gamma/far", "--host", "hostb", "--anyway"], ["new", "gamma/fresh", "a goal", "--host", "hostb", "--anyway"]]) {
+      w.as("0123456789abcdef");
+      const agent = await w.run(...argv);
+      expect(agent.code, agent.out).toBe(1);
+      expect(agent.out).toContain("only the human may use --anyway");
+      w.as("");
+      const human = await w.run(...argv);
+      expect(human.code, human.out).toBe(0);
+      expect(human.out).toContain("it goes on all the same (--anyway):\n  missing git push");
+    }
+    expect(w.runs(w.bState)).toBe(2);
+  } finally { w.end(); }
+}, 30000);
+
+test("the pick passes over a host that is not ready, and looks no further than it takes", async () => {
+  const w = await world(), asked: ReadyAsk[] = [];
+  try {
+    w.setLoads([home(40), hostb(0.1)]);
+    w.setReady(pushless(asked));
+    const r = await w.run("start", "gamma/far");
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("host: hostb is not ready for gamma, passed over (missing git push No right to push.): mission ready gamma --host hostb\n");
+    expect(r.out).toContain("host: home (the least loaded)\n");
+    expect(w.runs(w.bState)).toBe(0);
+    expect(w.runs(w.homeState)).toBe(1);
+    // a host that has no more room than home is not looked at
+    asked.length = 0; w.setLoads([home(1), hostb(0.9)]);
+    expect((await w.run("start", "gamma/near")).code).toBe(0);
+    expect(asked).toEqual([]);
+  } finally { w.end(); }
+}, 30000);
+
+test("mission ready: every line of each machine, as text or JSON, and its exit code", async () => {
+  const w = await world(), asked: ReadyAsk[] = [];
+  try {
+    w.setReady(pushless(asked));
+    const all = await w.run("ready", "gamma");
+    expect(all.code).toBe(1);
+    expect(all.out).toBe("here: ready for gamma\n  ready   git fetch        Origin answers.\n  ready   git push         No right to push.\nhost hostb: not ready for gamma\n  ready   git fetch        Origin answers.\n  missing git push         No right to push.\n");
+    expect((await w.run("ready", "gamma", "--host", "here")).code).toBe(0);
+    const json = await w.run("ready", "gamma", "--host", "hostb", "--json");
+    expect(json.out.trim().split("\n").map((l) => JSON.parse(l))[1]).toEqual({ project: "gamma", machine: "hostb", kind: "git", name: "push", state: "missing", says: "No right to push.", at: "2026-12-22T10:00:00.000Z" });
+    w.setReady(pushless(asked, "unknown"));
+    expect((await w.run("ready", "gamma", "--host", "all")).code).toBe(2);
+    for (const bad of [["ready"], ["ready", "gamma", "--host"], ["ready", "gamma", "hostb"], ["ready", "nope"]]) expect((await w.run(...bad)).code).toBe(1);
+    expect(w.runs(w.bState) + w.runs(w.homeState)).toBe(0);
+  } finally { w.end(); }
+}, 30000);

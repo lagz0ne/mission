@@ -26,6 +26,8 @@ import { type RuleMission, rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { pageText } from "./doer-cap.ts";
 import { canHost, placeHost, TAKES_SYSTEM } from "./place.ts";
+import { readyGate, readyRows } from "./ready.ts";
+import { notReady, readyLine } from "../../shared/ready.ts";
 import { doersToRetire } from "./pair.ts";
 import { gate, whoCalls } from "./who.ts";
 import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PaseoPort, PortAgent, PortPlan, PortWorkspace } from "./types.ts";
@@ -826,15 +828,15 @@ export const startFresh = operation({
   },
 });
 
-/** start <project/slug> [--host <name>|here]: a new lead from the handoff file; on the host its mission note names, or
+/** start <project/slug> [--host <name>|here] [--anyway]: a new lead from the handoff file; on the host its mission note names, or
  *  the one given (here: this machine again, and the note says so). */
 export const cmdStart = operation({
   label: "cmd.start",
-  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, startFresh, first },
+  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, readyGate, startFresh, first },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
-    const rest = a.slice(1), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
-    if (given === "" || (at < 0 ? rest.length > 0 : rest.length !== 2)) throw new Die("start takes <project/slug> [--host <name>|here]");
+    const anyway = a.includes("--anyway"), rest = a.slice(1).filter((x) => x !== "--anyway"), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
+    if (given === "" || (at < 0 ? rest.length > 0 : rest.length !== 2)) throw new Die("start takes <project/slug> [--host <name>|here] [--anyway]");
     // startFresh reads the memoized lead list. Its first read must follow the lock.
     const free = await d.lock.run({ input: m });
     try {
@@ -845,7 +847,11 @@ export const cmdStart = operation({
       const place = await d.placeHost.run({ input: { m, pin, fresh } });
       const onHost = place.name;
       if (onHost !== "") {
-        if (await d.taken.run({ input: { m, me: "" } })) return 1;
+        // a host that is named is looked at first, also while the lead before still runs: the human hears that it cannot
+        // take the mission before that lead is retired for it (host-ready). The pick has looked at the one it chose
+        if (given === null && (await d.taken.run({ input: { m, me: "" } }))) return 1;
+        if (!place.picked) await d.readyGate.run({ input: { m, name: onHost, cmd: "start", anyway } });
+        if (given !== null && (await d.taken.run({ input: { m, me: "" } }))) return 1;
         const far = await d.placedLaunch.run({ input: { m, name: onHost, picked: place.picked } });
         if (far !== null) return far;
       }
@@ -892,14 +898,16 @@ const MCP_SECRET = /bearer|authorization|api[-_]?key|x-[a-z-]*token|[_-]token|to
  *  migrate <project/slug> --finish: step 4 again, when the command could not wait for that turn. */
 export const cmdMigrate = operation({
   label: "cmd.migrate",
-  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, farTree, hostNote, lfile, append, actor, lastLine, idleSays },
+  depends: { canHost, readyRows, cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, farTree, hostNote, lfile, append, actor, lastLine, idleSays },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     const m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, rest = a.slice(1), h = d.host.get(), c = d.cfg;
     // the human's word, as retire (src/mission/who.ts NEED)
     d.gate.run({ input: { m, a: { cmd: "migrate" } } });
+    const anyway = rest.includes("--anyway");
+    if (anyway) rest.splice(rest.indexOf("--anyway"), 1);
     const finishing = rest.length === 1 && rest[0] === "--finish";
     const to = rest.length === 2 && rest[0] === "--host" ? rest[1] ?? "" : "";
-    if (!finishing && (to === "" || to.startsWith("-"))) throw new Die("migrate takes <project/slug> --host <name>, or <project/slug> --finish");
+    if (!finishing && (to === "" || to.startsWith("-"))) throw new Die("migrate takes <project/slug> --host <name> [--anyway], or <project/slug> --finish");
     if (!h.farLeadOf || !h.hostTarget || !h.termOn || !h.checkOn || !h.holdLeads || !h.heldOf || !h.releaseLeads || !h.dropHeld || !h.park || !h.parkedOf || !h.unpark) throw new Die("this command line cannot move a lead between hosts");
     const { termOn, checkOn, holdLeads, releaseLeads, dropHeld, unpark } = h;
     // the branch goes into the scripts on the hosts: split gives a slug of these letters only, so this never fails
@@ -1049,6 +1057,12 @@ export const cmdMigrate = operation({
       catch (err) { row(`host ${to}`, err instanceof Error ? err.message : String(err)); }
       if (target && target.serverId === from.serverId) throw new Die(`the lead of ${key} is on host ${to} already`);
       row(`harness ${c.lead.split("/")[0]}: takes a system prompt and an HTTP MCP server`, await d.canHost.run({ input: to }) ? "" : `it is ${c.lead}; a lead on another host needs one of ${TAKES_SYSTEM.join(", ")}`);
+      // the new host, as a start asks it (host-ready): its remote, a push, an account for the lead, the project's list
+      if (target && h.ready) {
+        const all = await d.readyRows.run({ input: { p: m.p, dir: m.dir, name: target.name } }), no = notReady(all);
+        for (const r of no) if (anyway) note(`host ${to} is not ready, and it goes on all the same (--anyway): ${readyLine(r)}`); else row(`host ${to}: ready for ${m.p}`, `${readyLine(r)} (to go on all the same: --anyway)`);
+        if (no.length === 0) row(`host ${to}: ready for ${m.p} (${all.length} lines: mission ready ${m.p} --host ${to})`, "");
+      }
       const idle = (x: PortAgent | null | undefined): string => d.idleSays.run({ input: x });
       const old = await agentOn(from);
       row(`lead ${from.agentId.slice(0, 7)} on host ${from.name}: idle`, idle(old));
@@ -1285,7 +1299,7 @@ const LONG_WORDS = "Long run. Repeat until stopped.\n";
  *  before new-new (new-new). */
 export const cmdNew = operation({
   label: "cmd.new",
-  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, placedLaunch, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, startFresh, first, gate },
+  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, placedLaunch, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, readyGate, startFresh, first, gate },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const { rest: args, ask, no } = firstDoerAsk(a.slice(1), m.s, d.cfg.doerModes ?? DOER_MODES);
@@ -1298,15 +1312,16 @@ export const cmdNew = operation({
     const given = idx < 0 ? null : args.splice(idx, 2)[1];
     let target = given ?? "here";
     if (given !== null && (!given || given.startsWith("-"))) throw new Die("give the host after --host");
-    const flags: string[] = args.filter((x) => x === "--main" || x === "--long"), rest = args.filter((x) => !flags.includes(x));
+    const flags: string[] = args.filter((x) => x === "--main" || x === "--long" || x === "--anyway"), rest = args.filter((x) => !flags.includes(x));
     const main = flags.includes("--main"), long = flags.includes("--long"), odd = rest.find((x) => x.startsWith("--"));
     const free = await d.lock.run({ input: m });
     try {
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
-      if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main, --long and --host)`);
+      if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main, --long, --host and --anyway)`);
       if (!rest[0]) throw new Die("give the goal");
       // f-place: a new mission with no --host goes to the least-loaded host; one with a ledger stays where it is
       // --main, a project that works in its main folder, and the reporter stay home: their folder is the clone here
+      if (given !== null && target !== "here") await d.readyGate.run({ input: { m, name: target, cmd: "new", anyway: flags.includes("--anyway") } });
       const fresh = given === null && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && (await d.startFresh.run({ input: { m, isNew: true } }));
       const place = fresh ? await d.placeHost.run({ input: { m, pin: null, fresh } }) : null;
       if (place?.picked && place.name !== "") target = place.name;

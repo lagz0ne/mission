@@ -456,6 +456,38 @@ on a machine where the branch has work of its own. `host: here` is written once 
 depth one can stop with "unrelated histories"; `git fetch --unshallow` there. `start`
 does not make the mission's schedules again; `migrate` does. `mission daemon start` makes the ledger folder of a new home.
 
+## Is a machine ready for a project (12-26, leg host-ready; not installed)
+
+The new command, the flag and the lines below wait for the human's yes, with the install.
+
+`mission ready <project> [--host <name>|here|all] [--json]` looks at a machine and says for each thing: ready, missing or unknown. With no
+`--host`: each machine with a clone of the project. Exit 0: all ready; 1: something is missing; 2: something is unknown. `--json`: a line of
+`{project, machine, kind, name, state, says, at}` for each thing. It names things and never says what is in them: no value, no sign-in, no mail address.
+It changes nothing in the project or at origin. On a machine whose Paseo has no workspace it opens a hidden one for the look and takes it away again.
+
+It always looks at: Mission's Paseo there, the clone, its remote, a fetch, a push (`git push --dry-run`), 5 GB of free room, an account that
+a lead can run on. More when the project has a list, `mission-needs.json` at the top of its repo, on main. Names only:
+
+    { "tools": { "bun": "1.5", "gh": "" }, "env": ["NAME"], "secrets": ["NAME"], "signins": ["github", "claude or codex"], "setup": "bun install" }
+
+A tool has its lowest version, or "" for any. `setup` is for people and for a later leg; nothing runs it. A value or a secret counts when the
+environment of the machine's Paseo, `mission-values`, a login shell or `.env` in the clone has its name.
+
+| When | Before | Now |
+|---|---|---|
+| `start --host <name>`, `new --host <name>`, or a start that the ledger's note sends to a host, and it is not ready | The start failed late, or the lead's first push or turn did. By then the lead before could be gone | Exit 1, before a lead ends and before anything is made: `host <name> is not ready for <project>, so nothing was changed:`, a line for each thing, and `mission ready …` for all of them |
+| `start --host <name>` while the lead before still runs | `<key> has a lead …` | The look comes first, so the human reads what is missing before the lead is retired. Ready: the known line |
+| `migrate --host <name>`, not ready | Its check before the move did not look for these | `preflight FAIL …` for each thing; the lead stays and works on |
+| The pick finds the least loaded host not ready | The lead started there | `host: <name> is not ready for <project>, passed over (…)`; the next one is looked at, or home takes it |
+| `--anyway` with `start`, `new` or `migrate` | unknown | The human only. It says the same lines and goes on |
+| `retire` of a lead on a host | The worktree there was not named | `only in <dir> on host <name>, not at origin: <n> commits (<sha> <subject>; …) and <n> uncommitted files. They stay there: …`. No line when origin has all |
+
+A lead at home is never held back by it: `mission ready <project> --host here` only shows it. The plugin's own tools start no lead on a host and do not ask.
+
+What it cannot see: a stored sign-in can be out of date. For Claude and Codex it takes the word of the machine's Paseo about the account; another agent is
+tried there with an empty session and no turn. When neither says anything, the line says that only the first turn tells, and does not hold a start back. A dry-run push shows the right to push, not
+a rule of a branch or a hook at origin. A project with no remote at home may go to a host with none (the human, 12-16).
+
 ## Cloudflare for a project (12-26, cloudflare-use, awaiting install)
 
 Duke, 12-26: Q53 A, agents of the project use the key directly.

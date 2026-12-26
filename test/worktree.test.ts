@@ -825,7 +825,7 @@ describe("new: a worktree by default, or the main checkout (new-new)", () => {
       const env = { MISSION_CONFIG: f };
       const odd = await run(env, ["new", "delta/inner", "--lnog", "a goal"]);
       expect(odd.code).toBe(1);
-      const flags = name === "the binary" ? "--main, --long and --host" : "--main and --long";
+      const flags = name === "the binary" ? "--main, --long, --host and --anyway" : "--main and --long";
       expect(odd.stderr).toContain(`unknown flag: --lnog (new takes ${flags})`);
       const r = await run(env, ["new", "delta/inner", "a goal"]);
       expect(r.code).toBe(0);

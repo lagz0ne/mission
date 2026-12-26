@@ -188,7 +188,8 @@ gives neither yet: the lead runs `mission rules`. Other machines are hosts of Mi
 are (`scripts/hosts-smoke.ts` shows it). `mission start <mission> --host <label>` starts its lead on one, by its Paseo
 label; the config names only the project's clone there: `"hosts": { "<label>": { "projects": { "<project>": "<its path
 there>" } } }`, and `"port"` when 47100, the leads' port, is taken there. The controller keeps a link to each host
-that has a clone (`mission daemon status` lists them).
+that has a clone (`mission daemon status` lists them). `mission ready <project>` says whether each of them, and this one, has
+what a lead needs there; what the project itself needs, by names only, is in `mission-needs.json` at the top of its repo.
 
 ## Speed
 
