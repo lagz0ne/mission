@@ -81,7 +81,7 @@ test.each([
   ["production", "off", "https://app.example", "open"],
   ["development", "off", "http://app.example", "https"],
   ["production", "on", "https://app.example", "session"],
-])("Cloudflare over the app socket: %s, gate %s, origin %s", async (mode, gate, origin, want) => {
+])("Cloudflare and strategy RPCs: %s, gate %s, origin %s", async (mode, gate, origin, want) => {
   const dir = await mkdtemp(tmpdir() + "/mission-proxy-");
   const end = new AbortController();
   const root = (await server.default({
@@ -90,6 +90,7 @@ test.each([
       NODE_ENV: mode,
       PUBLIC_ORIGIN: origin,
       APP_GATE: gate,
+      HOME: dir,
       APP_STATE_DIR: dir,
       APP_PASSWORD_FILE: dir + "/password",
       PASEO_URL: "ws://127.0.0.1:1/ws",
@@ -117,6 +118,14 @@ test.each([
       expect(reply.value.error).toBe(
         want === "open" ? "" : "Sign in over HTTPS to manage Cloudflare keys.",
       );
+    }
+
+    if (want === "open") {
+      const strategy = JSON.parse(await rpcOver(root, origin, "{}", "strategy.read"));
+      expect(strategy).toMatchObject({
+        ok: true,
+        value: { current: {}, offered: { fallback: [] } },
+      });
     }
   } finally {
     end.abort();

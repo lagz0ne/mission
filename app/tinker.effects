@@ -792,6 +792,10 @@ shell.setTextFace value writes{shell.textFace}
 shell.setTip value writes{shell.tip}
 shell.showMission value writes{shell.chat,shell.menu,shell.recents}
 shell.toggleTheme value writes{shell.dark}
+strategy.of value writes{}
+strategy.read value writes{}
+strategy.set refused writes{}
+strategy.set saved writes{}
 telemetry.off value writes{}
 terms.end.do written writes{terms.owners}
 terms.file value writes{}
