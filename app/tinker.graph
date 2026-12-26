@@ -65,7 +65,7 @@ accounts.archive.why exits{value} faults{} reads{} writes{} calls{accounts.work.
 accounts.begin exits{value} faults{} reads{} writes{} calls{paseo.profiles.place} uses{accounts.process,accounts.sessions,paseo.server.link} needs{await,given,page} tables{} tree{?? paseo.profiles.place if fn(|| &&(?? .every)) if .some(&&) if setTimeout fn catch} own{7} depth{2} reach{1} weight{9}
 accounts.change exits{value} faults{} reads{} writes{} calls{accounts.defaults,accounts.inventory,accounts.login,accounts.toggle} uses{accounts.busy} needs{await} tables{} tree{if accounts.inventory .find if if(accounts.defaults) if(fn(accounts.login ?:(?:))) accounts.toggle catch} own{12} depth{5} reach{15} weight{201}
 accounts.change.tab exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.new.providers.set} calls{harness.rows.read,paseo.bridge.api/profiles.change,paseo.profiles.load} uses{} needs{await} tables{} tree{paseo.bridge.api/profiles.change if paseo.profiles.load harness.rows.read} own{1} depth{4} reach{6} weight{17}
-accounts.cloudflare exits{value} faults{} reads{} writes{} calls{} uses{cloudflare.store,gate.password} needs{await,given,page,state,tag:?} tables{} tree{|| if catch} own{3} depth{1} reach{0} weight{3}
+accounts.cloudflare exits{value} faults{} reads{} writes{} calls{} uses{cloudflare.store} needs{await,given,page,state,tag:?} tables{} tree{if catch} own{2} depth{1} reach{0} weight{2}
 accounts.defaults exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} needs{await,given} tables{} tree{fn(.find if && ||(.some)) if ?? .find .some(&&) if .filter if(||) fn(.find &&(?? ??)) if ?:} own{12} depth{2} reach{0} weight{12}
 accounts.eligible exits{value} faults{} reads{} writes{} calls{accounts.login} uses{paseo.server.link} needs{await,given} tables{} tree{fn(&&) || if .find ||(.some(??)) if accounts.login} own{5} depth{4} reach{6} weight{66}
 accounts.fix.signedout exits{signin,token,value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter || if .map switch(case case case)} own{3} depth{1} reach{0} weight{3}
@@ -1511,4 +1511,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{313} lines{78367}
+outside tests files{313} lines{78413}
