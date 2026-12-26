@@ -280,6 +280,18 @@ const routeModule = resource({
 });
 
 /**
+ * Why a call to Paseo failed, for a person: Paseo's own words, which its client's error keeps apart (`userMessage`); its
+ * message has the request's name and code after them ("requestType=hosts.route.open.request code=host_offline").
+ */
+const whyOf = operation({
+  label: "paseo.server.why",
+  run: (_, { input: failed }: Operation.Ctx<unknown>): string => {
+    if (!(failed instanceof Error)) return String(failed);
+    return "userMessage" in failed && typeof failed.userMessage === "string" ? failed.userMessage : failed.message;
+  },
+});
+
+/**
  * A terminal followed through a daemon's client, as the wire carries it: its bytes as base64, a replay that begins with
  * the screen's size and ends when the screen is live, and its end. A terminal that is not there ends with the daemon's
  * own words ("Terminal not found"): the client throws them as a DaemonRpcError, whose message adds its class and the
@@ -350,9 +362,9 @@ const reopenAfter = 500;
  */
 export const followVia = operation({
   label: "paseo.server.term.via",
-  depends: { followTerm },
+  depends: { followTerm, whyOf },
   run: (
-    { followTerm },
+    { followTerm, whyOf },
     {
       input: { via, terminal, listener, server, preferred },
       clock,
@@ -438,7 +450,7 @@ export const followVia = operation({
 
     void via(server).then(open, (failed: unknown) => {
       if (quit.signal.aborted) return;
-      const why = failed instanceof Error ? failed.message : String(failed);
+      const why = whyOf.run({ input: failed });
       listener({ kind: "end", error: `Host ${server ?? ""} out of reach: ${why}` });
     });
     return () => {
@@ -592,8 +604,9 @@ export const timelineVia = operation({
  */
 export const inputVia = operation({
   label: "paseo.server.term.input",
+  depends: { whyOf },
   run: async (
-    _,
+    { whyOf },
     {
       input: { via, terminal, message, server },
     }: Operation.Ctx<{
@@ -609,7 +622,7 @@ export const inputVia = operation({
     } catch (failed) {
       return {
         kind: "failed",
-        error: failed instanceof Error ? failed.message : String(failed),
+        error: whyOf.run({ input: failed }),
       } as const;
     }
   },
@@ -1688,11 +1701,11 @@ export const spaceMirror = resource({
 export const sendOf = operation({
   label: "paseo.server.send",
   input: paseoApi["agent.send"].input,
-  depends: { link },
-  run: async ({ link }, { input }) => {
+  depends: { link, whyOf },
+  run: async ({ link, whyOf }, { input }) => {
     const error = await link.send(input.agent, input.text, input.server, input.id).then(
       () => undefined,
-      (failed: unknown) => String(failed),
+      (failed: unknown) => whyOf.run({ input: failed }),
     );
     return error === undefined ? ({ kind: "sent" } as const) : ({ kind: "failed", error } as const);
   },
@@ -1713,8 +1726,8 @@ export const timelineOf = operation({
 export const fileSendOf = operation({
   label: "paseo.server.file.send",
   input: paseoApi["file.send"].input,
-  depends: { link },
-  run: async ({ link }, { input: { agent, server, name, mimeType, file } }) => {
+  depends: { link, whyOf },
+  run: async ({ link, whyOf }, { input: { agent, server, name, mimeType, file } }) => {
     try {
       const bytes = await file.bytes();
       // a file the browser knows no type for: Paseo takes none without one
@@ -1730,7 +1743,7 @@ export const fileSendOf = operation({
     } catch (failed) {
       return {
         kind: "failed",
-        error: failed instanceof Error ? failed.message : String(failed),
+        error: whyOf.run({ input: failed }),
       } as const;
     }
   },
@@ -1764,11 +1777,11 @@ export const followOf = operation({
 export const permitOf = operation({
   label: "paseo.server.permit",
   input: paseoApi["agent.permit"].input,
-  depends: { link },
-  run: async ({ link }, { input }) => {
+  depends: { link, whyOf },
+  run: async ({ link, whyOf }, { input }) => {
     const error = await link.permit(input.agent, input.request, input.answer, input.server).then(
       () => undefined,
-      (failed: unknown) => (failed instanceof Error ? failed.message : String(failed)),
+      (failed: unknown) => whyOf.run({ input: failed }),
     );
     return error === undefined ? ({ kind: "sent" } as const) : ({ kind: "failed", error } as const);
   },
@@ -2081,8 +2094,8 @@ const mostShown = 256 * 1024;
 export const fileReadOf = operation({
   label: "paseo.server.file.read",
   input: paseoApi["file.read"].input,
-  depends: { link, insideOf, knownOf },
-  run: async ({ link, insideOf, knownOf }, { input }): Promise<FileRead> => {
+  depends: { link, insideOf, knownOf, whyOf },
+  run: async ({ link, insideOf, knownOf, whyOf }, { input }): Promise<FileRead> => {
     const path = insideOf.run({ input });
     if (path === null) return { kind: "failed", error: outsideError };
     if (!(await knownOf.run({ input: { dir: input.dir, server: input.server } }))) {
@@ -2091,9 +2104,7 @@ export const fileReadOf = operation({
 
     const read = await link
       .file(input.dir, path, mostShown, input.server)
-      .catch((failed: unknown) => ({
-        error: failed instanceof Error ? failed.message : String(failed),
-      }));
+      .catch((failed: unknown) => ({ error: whyOf.run({ input: failed }) }));
     if ("error" in read) return { kind: "failed", error: read.error };
     if (read.size > mostShown || read.bytes.length < read.size) {
       return { kind: "large", size: read.size };
@@ -2107,8 +2118,8 @@ export const fileReadOf = operation({
 export const hostReadOf = operation({
   label: "paseo.server.host.read",
   input: paseoApi["host.read"].input,
-  depends: { link, agentOf, workspaceOf },
-  run: async ({ link, agentOf, workspaceOf }, { input }): Promise<HostRead> => {
+  depends: { link, agentOf, workspaceOf, whyOf },
+  run: async ({ link, agentOf, workspaceOf, whyOf }, { input }): Promise<HostRead> => {
     try {
       const read = await link.host(input.server);
       return {
@@ -2117,7 +2128,7 @@ export const hostReadOf = operation({
         agents: read.entries.map((entry) => agentOf.run({ input: entry })),
       };
     } catch (failed) {
-      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
+      return { kind: "failed", error: whyOf.run({ input: failed }) };
     }
   },
 });
@@ -2129,8 +2140,8 @@ export const hostReadOf = operation({
 export const termInputOf = operation({
   label: "paseo.server.terminal.input",
   input: paseoApi["terminal.input"].input,
-  depends: { link, terminalViews },
-  run: async ({ link, terminalViews }, { input }) => {
+  depends: { link, terminalViews, whyOf },
+  run: async ({ link, terminalViews, whyOf }, { input }) => {
     if (
       input.message.type === "resize" &&
       input.viewer !== undefined &&
@@ -2153,7 +2164,7 @@ export const termInputOf = operation({
     } catch (failed) {
       return {
         kind: "failed",
-        error: failed instanceof Error ? failed.message : String(failed),
+        error: whyOf.run({ input: failed }),
       } as const;
     }
   },
@@ -2291,9 +2302,9 @@ const visibleTerminals = resource({
 export const callOf = operation({
   label: "paseo.server.call",
   input: paseoApi["daemon.call"].input,
-  depends: { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals, sentFiles },
+  depends: { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals, sentFiles, whyOf },
   run: async (
-    { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals, sentFiles },
+    { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals, sentFiles, whyOf },
     { input: { method, args, server } },
   ) => {
     if (!calls.has(method)) {
@@ -2323,7 +2334,7 @@ export const callOf = operation({
       (failed: unknown) =>
         ({
           kind: "failed",
-          error: failed instanceof Error ? failed.message : String(failed),
+          error: whyOf.run({ input: failed }),
         }) as const,
     );
   },
