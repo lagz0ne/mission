@@ -161,6 +161,84 @@ test("an account's page says its place in rolling: first, second, only a fallbac
   }
 });
 
+/** a machine with two Paseos: this server and a linked one have one name */
+const twin = (provider: string, more: Partial<LoginPlace> = {}) =>
+  place("twin", provider, { serverName: "Home", ...more });
+
+/** the rows under "Signed in on", as a person reads them */
+const signedRows = (one: Accounts) =>
+  [...one.main().querySelectorAll("[data-place]")].map((row) => row.textContent);
+
+test("a machine with two Paseos is one row: its chats added up, the worse word, and each Paseo's own actions", async () => {
+  const signedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+  const ann = login("sub:ann", "ann@example.com", [
+    twin("claude-ann", { signedIn: false, signedAt, chats: 2 }),
+    place("home", "claude-ann", { signedIn: true, signedAt, chats: 1 }),
+    place("srv_a", "claude-ann", { signedIn: true, signedAt }),
+  ]);
+  const book = {
+    ...overview(),
+    logins: [ann],
+    servers: [...servers, { server: "twin", name: "Home", note: "" }],
+  };
+  const one = await openAccounts({ book, managed: book });
+
+  try {
+    await page.viewport(390, 844);
+    await one.router.navigate({ to: "/accounts/$login", params: { login: "sub:ann" } });
+    await expect
+      .poll(() => signedRows(one))
+      .toEqual(["HomeSigned out · 5 min ago · 3 chats", "Box ASigned in · 5 min ago · No work"]);
+
+    // each Paseo's own words and actions, this server's first
+    await page.elementLocator(one.main().querySelector("[data-place-menu]")!).click();
+    const sides = () => [
+      ...document.querySelectorAll<HTMLElement>("[data-place-sheet] [data-paseo]"),
+    ];
+    await expect
+      .poll(() => sides().map((side) => side.querySelector("[data-side-name]")?.textContent))
+      .toEqual([
+        "This serverSigned in · 5 min ago · 1 chat",
+        "Linked serverSigned out · 5 min ago · 2 chats",
+      ]);
+
+    // and a tap acts on the one it stands under
+    await expect.poll(() => sides()[1]!.querySelector("[data-take-off]")).not.toBeNull();
+    expect(
+      sides().map((side) => side.querySelector("[data-take-off]")?.getAttribute("data-take-off")),
+    ).toEqual(["home", "twin"]);
+    await page.elementLocator(sides()[1]!.querySelector("[data-action=signin]")!).click();
+    await expect.poll(() => document.querySelector("[data-fix-for]")).not.toBeNull();
+    expect(document.querySelector("[data-fix-for]")!.getAttribute("data-fix-for")).toBe("twin");
+    expect(sides().map((side) => side.dataset.paseo)).toEqual(["twin"]);
+  } finally {
+    await one.close();
+  }
+});
+
+test("two logins of one machine stay two rows, once each, also when it runs two Paseos", async () => {
+  const both = [
+    place("home", "codex", { chats: 1 }),
+    place("home", "mission"),
+    twin("codex", { chats: 1 }),
+    twin("mission", { enabled: false }),
+  ];
+  const book = {
+    ...overview(),
+    logins: [{ ...login("sub:cod", "ann@example.com", both), harness: "codex" }],
+  };
+  const one = await openAccounts({ book, managed: book });
+
+  try {
+    await one.router.navigate({ to: "/accounts/$login", params: { login: "sub:cod" } });
+    await expect
+      .poll(() => signedRows(one))
+      .toEqual(["Home · codexNot known · 2 chats", "Home · missionNot known · Off · No work"]);
+  } finally {
+    await one.close();
+  }
+});
+
 test("More names each other account by its own name", async () => {
   const one = await openAccounts({ book: overview(), managed: management() });
 

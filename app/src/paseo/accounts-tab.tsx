@@ -1,4 +1,5 @@
 import { Link, useParams } from "@tanstack/react-router";
+import { operation, resource } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { Activity, Ellipsis, ChevronRight, CircleAlert, RotateCw, Rocket } from "lucide-react";
 import type { ReactNode } from "react";
@@ -896,16 +897,61 @@ function PlaceRow({
   );
 }
 
-/** On a phone, the actions of the server row that is open, in a sheet from the bottom. */
-export function PlaceSheet({ login, names }: { login: Login; names: Record<string, string> }) {
+/** What names a server row in placeOpen. */
+const placeKey = operation({
+  label: "accounts.place.key",
+  run: (_, { input }: { input: LoginPlace }) => input.server + "/" + input.provider,
+});
+
+/**
+ * What the sheet of an open server row shows: its place; on a row of two servers, before an action is picked, the places
+ * of both. Only a server that answered has actions: `login` is without the others.
+ */
+const sheetPlaces = resource({
+  label: "accounts.place.sheet",
+  depends: { key: placeKey },
+  factory:
+    ({ key }) =>
+    (
+      login: Login,
+      rows: readonly (readonly LoginPlace[])[],
+      open: { key: string; sheet: boolean; action: PlaceAction } | null,
+    ) => {
+      const keyOf = (one: LoginPlace) => key.run({ input: one });
+      const place = login.places.find((one) => open?.sheet && keyOf(one) === open.key);
+      const row = rows.find(
+        (one) => one.length > 1 && one.some((each) => keyOf(each) === open?.key),
+      );
+      if (!place || !row) return { shown: place ? [place] : [], twin: false };
+
+      const keys = login.places.map(keyOf);
+      const both = row.filter((one) => keys.includes(keyOf(one)));
+      return { shown: open?.action === "menu" ? both : [place], twin: true };
+    },
+});
+
+/**
+ * On a phone, the actions of the server row that is open, in a sheet from the bottom. A row of two servers (one machine
+ * with two Paseos) has the actions of each, under its `side`; one action's form stands alone.
+ */
+export function PlaceSheet({
+  login,
+  names,
+  rows = [],
+  side,
+}: {
+  login: Login;
+  names: Record<string, string>;
+  /** the places of each row; none: each place is its own */
+  rows?: readonly (readonly LoginPlace[])[];
+  side?: (place: LoginPlace) => ReactNode;
+}) {
   const open = useData(placeOpen);
   const menu = useRun(openPlace);
-  const place = open?.sheet
-    ? login.places.find((one) => one.server + "/" + one.provider === open.key)
-    : undefined;
+  const { shown, twin } = useResource(sheetPlaces)(login, rows, open);
   return (
     <Sheet
-      open={Boolean(place)}
+      open={shown.length > 0}
       onOpenChange={(next) =>
         next ? undefined : menu.run({ input: { key: null, sheet: true, action: "menu" } })
       }
@@ -918,15 +964,22 @@ export function PlaceSheet({ login, names }: { login: Login; names: Record<strin
         <SheetHeader className="px-0">
           <SheetTitle>{open ? names[open.key] : ""}</SheetTitle>
         </SheetHeader>
-        {place && open ? (
-          <PlaceActions
-            login={login}
-            place={place}
-            name={names[open.key] ?? place.serverName}
-            sheet
-            action={open.action}
-          />
-        ) : null}
+        {shown.map((one) => (
+          <div
+            key={one.server + "/" + one.provider}
+            data-paseo={one.server}
+            className="flex flex-col gap-3"
+          >
+            {twin ? side?.(one) : null}
+            <PlaceActions
+              login={login}
+              place={one}
+              name={names[one.server + "/" + one.provider] ?? one.serverName}
+              sheet
+              action={open?.action ?? "menu"}
+            />
+          </div>
+        ))}
       </SheetContent>
     </Sheet>
   );
