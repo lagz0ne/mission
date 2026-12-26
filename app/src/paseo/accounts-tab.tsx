@@ -43,6 +43,7 @@ import { harnessRows, readHarnesses } from "./harness";
 import { natures } from "./harnesses";
 import { OldLogin } from "./old-login";
 import { accountRows } from "./one-read";
+import { TokenStrategy } from "./one-strategy";
 import { GuidedLogin } from "./pairing";
 import { profileList, readProfiles } from "./profiles";
 import { FarToken, SignIn, TokenFields } from "./sign-in";
@@ -195,6 +196,7 @@ function LoginMenu({ book }: { book: LoginBook }) {
       <ul>
         <RollingLine logins={book.logins} />
       </ul>
+      <TokenStrategy />
       <LoginList logins={enabled} />
       {book.servers
         .filter((one) => one.note)

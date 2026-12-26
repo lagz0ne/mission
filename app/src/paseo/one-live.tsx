@@ -34,6 +34,7 @@ import { hostRead, leadOf } from "./lead-of";
 import { accountRows, Reading, ReadAccounts } from "./one-read";
 import { Row, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
+import { TokenStrategy } from "./one-strategy";
 import { readProfiles } from "./profiles";
 import { models } from "./tune";
 import { Updates } from "./updates-sheet";
@@ -282,6 +283,7 @@ export function OneLive() {
       ) : (
         <>
           {book.kind === "read" ? <ReadAccounts book={book} /> : <p>Couldn’t read accounts.</p>}
+          <TokenStrategy />
           <Projects failed={failed} logins={book.kind === "read" ? book.logins : []} />
           <div className={group + " mt-5"}>
             <Row link={{ to: "/accounts/manage" }}>

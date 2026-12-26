@@ -10,6 +10,8 @@ import {
   type AccountResult,
   type EnginesRead,
   enginesChange,
+  strategyChange,
+  type StrategyBook,
   type EnginesSaved,
   type LoginsFrame,
   type LoginsRead,
@@ -453,6 +455,8 @@ export const paseoApi = rpc({
     output: z.custom<ProfilesRead>(),
   },
   "engines.read": { input: z.object({}), output: z.custom<EnginesRead>() },
+  "strategy.read": { input: z.object({}), output: z.custom<StrategyBook | null>() },
+  "strategy.set": { input: strategyChange, output: z.custom<EnginesSaved>() },
   "engines.set": { input: enginesChange, output: z.custom<EnginesSaved>() },
   "accounts.cloudflare": { input: cloudAsk, output: z.custom<CloudBook>() },
   "accounts.book": {

@@ -84,6 +84,20 @@ export const enginesChange = z.object({
 
 export type EnginesChange = z.infer<typeof enginesChange>;
 
+/** A change names only the one answer the person saw and changed. Null means absent. */
+export const strategyChange = z.object({
+  key: z.enum(["fallback", "running", "recover"]),
+  was: z.nullable(z.string()),
+  value: z.string(),
+});
+
+export type StrategyChange = z.infer<typeof strategyChange>;
+
+export type StrategyBook = {
+  current: Partial<Record<StrategyChange["key"], string>>;
+  offered: Record<StrategyChange["key"], string[]>;
+};
+
 /** When a harness's sessions compact (Claude Code's env, on its base provider). */
 export type HarnessCompact = {
   /** CLAUDE_CODE_AUTO_COMPACT_WINDOW: the tokens a session counts as its window; null: Claude Code's own */
