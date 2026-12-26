@@ -1,23 +1,58 @@
 import { Link } from "@tanstack/react-router";
-import { useData } from "@tinkered/react";
+import { useData, useResource } from "@tinkered/react";
 import { Bot, FolderGit2, FolderOpen } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Spinner } from "@/components/ui/spinner";
 import { TopBar } from "@/shell/top-bar";
 
+import { bridge } from "./bridge";
 import type { Agent, Workspace } from "./contract";
+import { offDay } from "./far";
 import { hostList, hostViews, watchHost, type HostView } from "./hosts";
 import { Heading } from "./screens";
+import { SwitchedOff } from "./switched-off";
 
 // One host added to the daemon, whole: its workspaces and agents, read through Mission's daemon (routed, as Paseo's
 // app reaches a host), never by a client of its own (docs/research/embed.md, Daemon to daemon). The route reads it.
 
-/** A host's page: its name, then what it has. */
+/** A host's page: its name, then what it has; one that was switched off says so, and nothing asks it. */
 export function HostScreen({ server }: { server: string }) {
+  const day = useResource(offDay);
+  const off = useData(bridge.live.farReach, (hosts) => day(hosts, server));
+  return off ? (
+    <>
+      <HostBar server={server} loading={false} />
+      <div className="min-h-0 flex-1" data-host-page={server}>
+        <SwitchedOff host={server} className="px-6 pt-5 max-sm:px-4" />
+      </div>
+    </>
+  ) : (
+    <HostLive server={server} />
+  );
+}
+
+/** The page's line: the way back to the hosts, and this one's name. */
+function HostBar({ server, loading }: { server: string; loading: boolean }) {
+  const host = useData(hostList).hosts.find((one) => one.serverId === server);
+  return (
+    <TopBar>
+      <Heading>
+        <Link to="/settings" className="text-muted-foreground hover:text-foreground">
+          Hosts
+        </Link>
+        <span className="text-muted-foreground">/</span>
+        {host ? (host.label ?? host.targetDescription) : server}
+        {loading ? <Spinner className="size-3" /> : null}
+      </Heading>
+    </TopBar>
+  );
+}
+
+/** A host that is on: what it has, live. */
+function HostLive({ server }: { server: string }) {
   // its agents, live while the page shows
   void useData(watchHost({ server }));
-  const host = useData(hostList).hosts.find((one) => one.serverId === server);
   // not read yet: the route's read is on its way
   const view = useData(hostViews)[server] ?? {
     state: "loading",
@@ -29,16 +64,7 @@ export function HostScreen({ server }: { server: string }) {
   };
   return (
     <>
-      <TopBar>
-        <Heading>
-          <Link to="/settings" className="text-muted-foreground hover:text-foreground">
-            Hosts
-          </Link>
-          <span className="text-muted-foreground">/</span>
-          {host ? (host.label ?? host.targetDescription) : server}
-          {view.state === "loading" ? <Spinner className="size-3" /> : null}
-        </Heading>
-      </TopBar>
+      <HostBar server={server} loading={view.state === "loading"} />
       <div className="min-h-0 flex-1 overflow-auto pb-6" data-host-page={server}>
         <Said state={view.state} out={view.out} error={view.error} />
         {/* the lists once a read has landed, both at once: nothing counts 0 before, nothing moves after */}

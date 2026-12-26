@@ -33,6 +33,7 @@ import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { chatPlace } from "./chat-place";
 import { Composer } from "./composer";
+import { offDay } from "./far";
 import { chatPlaces } from "./far-homes";
 import { FarOut, farServer, FarWaiting } from "./far-wait";
 import {
@@ -62,6 +63,7 @@ import { Heading } from "./screens";
 import { ShowDialog } from "./show-lead";
 import { ChatPanels, failures, installed, running, type Of, type Running } from "./state";
 import { subagentPanel } from "./subagents";
+import { SwitchedOff } from "./switched-off";
 import { Compaction, Notice, Switch, Todo, Tool } from "./timeline";
 import type { Work } from "./working";
 
@@ -563,13 +565,24 @@ type Body = {
 
 /**
  * A chat's lines, newest at the bottom, and the composer; `dock` lies over the composer (a mission's asks). `server`:
- * whose agent it is, "" for this daemon, as two servers can have an agent of one id; none: where the id goes now.
+ * whose agent it is, "" for this daemon, as two servers can have an agent of one id; none: where the id goes now. On a
+ * server that was switched off for good, only that: no line is read and nothing can be sent.
  */
 export function ChatBody({ server, ...body }: Body & { server?: string }) {
   const { agent } = body;
   const places = useResource(chatPlaces);
   const place = useResource(chatPlace);
   const now = useData(homes, (all) => (Object.hasOwn(all, agent) ? all[agent] : ""));
+  const day = useResource(offDay);
+  const at = server ?? now ?? "";
+  const off = useData(bridge.live.farReach, (hosts) => day(hosts, at));
+  if (off) {
+    return (
+      <div className="min-h-0 flex-1">
+        <SwitchedOff host={at} className="px-6 pt-5 max-sm:px-4" />
+      </div>
+    );
+  }
 
   // one shape for both: an old link's chat stays as its agent is found to be here
   const held = server === undefined ? [] : [{ agent, server }];

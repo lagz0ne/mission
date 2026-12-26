@@ -241,8 +241,8 @@ board.newMission exits{failed,ran} faults{} reads{board.making.get,board.newDraf
 board.newRefused exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{fn(if(&&) if(&&) &&) fn(if(?? &&(.every))) fn(if(&&) ||) fn(|| &&) fn(|| if if if if(&&)) if(if &&) if fn(||) if if .every(||)} own{35} depth{3} reach{0} weight{35}
 board.openAnyway exits{value} faults{} reads{board.making.get} writes{board.making.set,board.newOpen.set} calls{board.completeDraft} uses{} needs{given} tables{} tree{|| if fn(&&) && if board.completeDraft} own{5} depth{2} reach{1} weight{8}
 board.order.kept exits{value} faults{} reads{board.order.get} writes{board.order.set} calls{} uses{board.order.file} needs{await,node} tables{} tree{?:(.then .catch) if} own{2} depth{2} reach{0} weight{2}
-board.order.moveMission exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{?,board.order.get} writes{} calls{src/board/order.ts#orderApi/order.set} uses{board.order.view} needs{await,tag:?} tables{} tree{.map ?? .filter .map src/board/order.ts#orderApi/order.set} own{0} depth{1} reach{1} weight{0}
-board.order.moveProject exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{?,board.order.get} writes{} calls{src/board/order.ts#orderApi/order.set} uses{board.order.view} needs{await,tag:?} tables{} tree{.map .filter .map src/board/order.ts#orderApi/order.set} own{0} depth{1} reach{1} weight{0}
+board.order.moveMission exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{?,board.order.get} writes{} calls{src/board/order.ts#orderApi/order.set} uses{board.order.view} needs{await,given,tag:?} tables{} tree{.map ?? .filter .map src/board/order.ts#orderApi/order.set} own{0} depth{1} reach{1} weight{0}
+board.order.moveProject exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{?,board.order.get} writes{} calls{src/board/order.ts#orderApi/order.set} uses{board.order.view} needs{await,given,tag:?} tables{} tree{.map .filter .map src/board/order.ts#orderApi/order.set} own{0} depth{1} reach{1} weight{0}
 board.order.set exits{value} faults{} reads{} writes{board.order.set} calls{} uses{board.order.writer} needs{await,given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 board.page.again exits{value} faults{} reads{board.page.tries.get} writes{board.page.tries.update} calls{} uses{} needs{} tables{} tree{.update} own{0} depth{1} reach{0} weight{0}
 board.page.show exits{value} faults{} reads{} writes{board.page.shown.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -926,7 +926,8 @@ view src/board/life.tsx#StopAsk reads{board.stopAsked.get,paseo.agents.get,paseo
 view src/board/life.tsx#Worktree reads{} runs{board.api/mission.run}
 view src/board/mission-row.tsx#Key reads{board.missions.of,paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{}
 view src/board/mission-row.tsx#Marks reads{board.missions.of} runs{}
-view src/board/mission-row.tsx#MissionRow reads{?,board.missions.of,board.unsent.get} runs{}
+view src/board/mission-row.tsx#MissionRow reads{?,board.missions.of,board.unsent.get,paseo.live.farReach.get} runs{}
+view src/board/mission-row.tsx#Where reads{paseo.live.farReach.get} runs{}
 view src/board/new-project.tsx#NewProject reads{board.projects.get} runs{board.project.make}
 view src/board/row-menu.tsx#MoveItems reads{?} runs{board.order.moveMission}
 view src/board/row-menu.tsx#RowMenu reads{board.missions.of,paseo.agents.get,paseo.chat.finds.of,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get} runs{chats.showDoer,paseo.chat.find.toggle,shell.setChat}
@@ -968,10 +969,11 @@ view src/chats/mission-chat.tsx#MissionChat reads{board.formerNames.of} runs{}
 view src/chats/mission-chat.tsx#MissionPage reads{board.missions.of,board.retiring.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#OlderRow reads{?,shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
+view src/chats/mission-chat.tsx#ServerOff reads{board.missions.of} runs{}
 view src/chats/mission-chat.tsx#Strip reads{shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#TermWait reads{paseo.live.workspaces.where,paseo.terminals.get} runs{}
 view src/chats/mission-chat.tsx#WaitLeg reads{board.unsent.get} runs{}
-view src/chats/mission-chat.tsx#Waits reads{board.missions.of,board.unsent.get} runs{}
+view src/chats/mission-chat.tsx#Waits reads{board.missions.of,board.unsent.get,paseo.live.farReach.get} runs{}
 view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.providers.get,paseo.new.scratchForm.get,paseo.new.unprovided.get} runs{harness.rows.read,paseo.new.default,paseo.new.pick,paseo.new.providers.load}
 view src/chats/pin-bar.tsx#By reads{paseo.agents.get} runs{}
 view src/chats/pin-bar.tsx#PinChip reads{?} runs{board.unpin,chat.showPanel}
@@ -1066,7 +1068,7 @@ view src/paseo/changes-list.tsx#FileDiff reads{paseo.changes.open.get} runs{pase
 view src/paseo/chat-screen.tsx#AgentsScreen reads{paseo.agents.get,paseo.agents.held.get,paseo.live.reach.get} runs{}
 view src/paseo/chat-screen.tsx#CardText reads{?} runs{}
 view src/paseo/chat-screen.tsx#ChatActions reads{paseo.agents.get,paseo.plugins.running.get} runs{}
-view src/paseo/chat-screen.tsx#ChatBody reads{paseo.chat.homes.get} runs{}
+view src/paseo/chat-screen.tsx#ChatBody reads{paseo.chat.homes.get,paseo.live.farReach.get} runs{}
 view src/paseo/chat-screen.tsx#ChatEmpty reads{paseo.chat.outbox.where} runs{}
 view src/paseo/chat-screen.tsx#ChatFailure reads{?,paseo.bridge.live/faults.get,paseo.live.reach.get} runs{}
 view src/paseo/chat-screen.tsx#ChatLines reads{?,paseo.chat.feeds.of} runs{}
@@ -1126,11 +1128,14 @@ view src/paseo/harnesses.tsx#MyModels reads{} runs{paseo.profiles.harness}
 view src/paseo/harnesses.tsx#ReadFailed reads{harness.error.get} runs{}
 view src/paseo/harnesses.tsx#Turned reads{harness.turned.get} runs{}
 view src/paseo/harnesses.tsx#Unused reads{} runs{paseo.profiles.harness}
-view src/paseo/host-chat.tsx#HostChat reads{?,paseo.hosts.get,paseo.hosts.views.get} runs{}
-view src/paseo/host-screen.tsx#HostScreen reads{?,paseo.hosts.get,paseo.hosts.views.get} runs{}
+view src/paseo/host-chat.tsx#HostChat reads{paseo.hosts.get,paseo.hosts.views.get,paseo.live.farReach.get} runs{}
+view src/paseo/host-chat.tsx#HostWatch reads{?} runs{}
+view src/paseo/host-screen.tsx#HostBar reads{paseo.hosts.get} runs{}
+view src/paseo/host-screen.tsx#HostLive reads{?,paseo.hosts.views.get} runs{}
+view src/paseo/host-screen.tsx#HostScreen reads{paseo.live.farReach.get} runs{}
 view src/paseo/hosts-screen.tsx#AddHost reads{} runs{paseo.hosts.add}
 view src/paseo/hosts-screen.tsx#HostRow reads{} runs{paseo.hosts.remove,paseo.hosts.turn}
-view src/paseo/hosts-screen.tsx#HostsSection reads{paseo.hosts.get} runs{paseo.hosts.load}
+view src/paseo/hosts-screen.tsx#HostsSection reads{paseo.hosts.get,paseo.live.farReach.get} runs{paseo.hosts.load}
 view src/paseo/links.tsx#AttachmentUrl reads{paseo.chat.homes.get} runs{}
 view src/paseo/links.tsx#PaseoLink reads{paseo.chat.homes.get,paseo.hosts.views.get} runs{paseo.files.open,paseo.subagents.open}
 view src/paseo/model-picker.tsx#ModelPicker reads{paseo.chat.models.get,paseo.chat.picker.get,paseo.chat.pinned.get,paseo.chat.unlisted.get} runs{paseo.chat.picker.close,paseo.chat.picker.search}
@@ -1197,7 +1202,7 @@ view src/paseo/screens.tsx#PluginScreen reads{paseo.plugins.running.get} runs{}
 view src/paseo/screens.tsx#PluginSettingsScreen reads{paseo.plugins.running.get} runs{}
 view src/paseo/screens.tsx#SettingsScreen reads{paseo.plugins.installed.get,paseo.reach.get,shell.activeDays.get,shell.codeFace.get,shell.dark.get,shell.textFace.get} runs{shell.setActiveDays,shell.setCodeFace,shell.setTextFace,shell.toggleTheme,shell.update}
 view src/paseo/screens.tsx#TestPush reads{} runs{push.device.test}
-view src/paseo/server-field.tsx#ServerField reads{paseo.hosts.get} runs{}
+view src/paseo/server-field.tsx#ServerField reads{paseo.hosts.get,paseo.live.farReach.get} runs{}
 view src/paseo/show-lead.tsx#ShowDialog reads{paseo.show.get} runs{paseo.show.drop,paseo.show.put}
 view src/paseo/sign-in.tsx#MakeToken reads{} runs{paseo.profiles.signin.tab}
 view src/paseo/sign-in.tsx#SignIn reads{} runs{paseo.profiles.signin.tab}
@@ -1216,6 +1221,7 @@ view src/paseo/subagent-list.tsx#SubagentList reads{paseo.chat.homes.get} runs{}
 view src/paseo/subagent-list.tsx#WorkRows reads{?} runs{}
 view src/paseo/subagent-panel.tsx#Head reads{paseo.subagents.of} runs{}
 view src/paseo/subagent-panel.tsx#SubagentPanel reads{paseo.subagents.panel.get} runs{paseo.subagents.close}
+view src/paseo/switched-off.tsx#SwitchedOff reads{paseo.live.farReach.get} runs{}
 view src/paseo/terminal-screen.tsx#TermHeadAbout reads{paseo.terminals.get,terms.list.get} runs{}
 view src/paseo/terminal-screen.tsx#TermTitle reads{paseo.terminals.get,terms.list.get} runs{}
 view src/paseo/terminal-screen.tsx#TerminalScreen reads{paseo.hosts.get,paseo.live.workspaces.where,paseo.terminals.held.get,paseo.terminals.state.get} runs{paseo.terminals.hold,paseo.terminals.kill,paseo.terminals.type}
@@ -1389,4 +1395,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{295} lines{70588}
+outside tests files{296} lines{70783}
