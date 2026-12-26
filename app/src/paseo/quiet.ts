@@ -7,6 +7,9 @@ import { peerCalls, peerOf } from "./peer";
 /** Only a whole first line of the agent's reply is a mark. Keep it in the feed for classification. */
 export const quietMark = /^<!-- quiet -->[ \t]*(?:\r?\n|$)/;
 
+// Match waitsOn in server/core/hooks.ts. Keep the full line for the consecutive-wait comparison.
+const waiting = /^\W*WAITING:\s*(human|jobs|workers)/i;
+
 // Err on the side of showing requests, including those written as instructions without a question mark.
 const question =
   /[?？؟]|\b(?:please|you must|can you|could you|will you|would you|needs? (?:your|human)|waiting for you|waiting for your|(?:what|who|where|why|when|how|which) .{0,100}(?:should|can|would))\b/i;
@@ -42,7 +45,8 @@ export const quietRules = resource({
         if (item.type !== "assistant_message") return self.other(item);
         const text = item.text;
         const body = text.replace(quietMark, "").trimEnd();
-        const wait = /(?:^|\n)(WAITING:[^\n]*)$/.exec(body)?.[1] ?? "";
+        const last = body.slice(body.lastIndexOf("\n") + 1);
+        const wait = waiting.test(last) ? last : "";
         const words = body.slice(0, body.length - wait.length).trimEnd();
 
         const marked = quietMark.test(text);
@@ -104,7 +108,8 @@ export const quietRules = resource({
           if (!fact.safe || (line.item.type === "tool_call" && cards?.has(line.item.callId))) {
             return false;
           }
-          return !/^WAITING:\s*human\b/i.test(fact.wait ?? "") || fact.wait === prior;
+          if (!fact.wait || fact.wait === prior) return true;
+          return String(waiting.exec(fact.wait)?.[1]).toLowerCase() !== "human";
         };
         const finish = () => {
           if (!turn) return;

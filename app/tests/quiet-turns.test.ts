@@ -247,3 +247,36 @@ test("an explicit mark allows reports, but cannot hide an ask, a question, a car
     await scope.close();
   }
 });
+
+test("a decorated human wait is visible until the same last nonempty line repeats immediately", async () => {
+  const { scope, rules, first } = await setup();
+  try {
+    for (const mark of ["", "<!-- quiet -->\n"]) {
+      for (const wait of [
+        "**WAITING: human**",
+        "  WAITING: human",
+        "> Waiting: HUMAN",
+        "  - WAITING: human for review",
+      ]) {
+        const say = answer(mark + "Nothing new.\n" + wait + "\r\n   \n");
+        const next = [line(peer, 3, "two"), line(say, 4, "two"), line(peer, 5, "three")];
+        expect(rules.turns([...first([peer, say]), ...next]), wait).toEqual([[3, 4]]);
+        const other = answer("Nothing new.\nWAITING: human for another reason");
+        expect(rules.turns([...first([peer, other]), ...next]), wait).toEqual([]);
+
+        const gap = [line(peer, 5, "three"), line(say, 6, "three"), line(peer, 7, "four")];
+        expect(
+          rules.turns([
+            ...first([peer, say]),
+            line(peer, 3, "two"),
+            line(answer("Nothing new."), 4, "two"),
+            ...gap,
+          ]),
+          wait,
+        ).toEqual([[3, 4]]);
+      }
+    }
+  } finally {
+    await scope.close();
+  }
+});
