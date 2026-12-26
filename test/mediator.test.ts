@@ -9,6 +9,8 @@ import { join } from "node:path";
 
 import { loadConfig } from "../server/core/config.ts";
 import { flock } from "../server/core/lock.ts";
+import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
+import { missionPort } from "../server/mission-port.ts";
 import { keepMail, mailLock } from "../server/mediator.ts";
 import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
 
@@ -65,7 +67,7 @@ function world(o: { leads?: PortAgent[]; far?: PortAgent[] } = {}) {
       at: (d: string) => (d === "home" ? home : d === "srv-b" && w.hostUp ? host : undefined),
       // where the read of all listed an id (server/many-port.ts owner)
       owner: (id: string) => (!w.known ? undefined : w.leads.some((a) => a.id === id) ? "home" : w.hostUp && w.far.some((a) => a.id === id) ? "srv-b" : undefined) }; } });
-  return { ...w, w, keeper, note: (id: string, min: number, cls = "fold", from = "q/other") => appendFileSync(file, JSON.stringify({ t: iso(min), by: "paseo-lead-q-", kind: "msg", id, from, cls, text: `note ${id}` }) + "\n"),
+  return { ...w, w, keeper, daemon, note: (id: string, min: number, cls = "fold", from = "q/other") => appendFileSync(file, JSON.stringify({ t: iso(min), by: "paseo-lead-q-", kind: "msg", id, from, cls, text: `note ${id}` }) + "\n"),
     lines: () => readFileSync(file, "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => ["msg", "batch", "delivered", "void"].includes(String(l.kind))) };
 }
 
@@ -183,6 +185,35 @@ test("a lead is found over all the daemons, as mission send finds it: one on eac
   expect(x.sent).toEqual([]);
   expect(x.lines().filter((l) => l.kind === "batch")).toEqual([]);
   expect(x.said).toEqual(["mail: more than one lead for p/m: 1 held note waits"]);
+});
+
+for (const via of ["home", "beside"]) test(`a saved retry on ${via} skips a lead left behind even if still listed`, async () => {
+  const x = world(), other = join(x.dir, "other"), configFile = join(x.dir, "config.json");
+  mkdirSync(other);
+  writeFileSync(join(other, "paseo.pid"), "1");
+  const cfg = { ...loadConfig({ HOME: x.dir, MISSION_CONFIG: configFile }), cacheDir: x.dir };
+  const k = keepMail({ ledgerDir: x.dir, cfg: () => ({ mediator: "off" }), now: () => at(x.w.min), everyMs: 0,
+    port: async () => {
+      const p = await missionPort(cfg, other, {}, { ledgerDir: x.dir, configFile, argv: [], open: async (c) => {
+        const name = c.paseoHome === other ? "beside" : "home";
+        return { port: x.daemon(name, () => name === via ? x.w.leads : []), close: async () => {}, alive: () => true };
+      } });
+      if ("refused" in p) throw new Error(p.refused);
+      return p;
+    } });
+  x.note("a", 0); x.w.fail = true; x.w.min = 15;
+  expect(await k.look()).toBe(0);
+  expect(x.sent.map((s) => [s.to, s.via])).toEqual([["lead-m", via]]);
+  const store = tokenStore(leadTokensFile(x.dir));
+  store.park({ mission: "p/m", agentId: "lead-m", serverId: "srv-b" });
+  store.leaveBehind("p/m", "lead-m", "srv-b");
+  x.w.leads.push(lead("replacement", "p", "m"));
+  x.w.fail = false; x.w.min++;
+  expect(await k.look()).toBe(0);
+  expect(x.lines().at(-1)?.kind).toBe("void");
+  x.w.min++;
+  expect(await k.look()).toBe(1);
+  expect(x.sent.map((s) => s.to)).toEqual(["lead-m", "replacement"]);
 });
 
 test("a retry goes to the lead and the daemon the batch names, even when another lead holds the mission now", async () => {
