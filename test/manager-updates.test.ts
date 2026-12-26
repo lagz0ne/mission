@@ -202,6 +202,47 @@ test("a restart in the middle of a wait changes nothing, and a send that fails a
   expect(await x.wait(2*QUIET_MS)).toBe(0);
 });
 
+test("an ask is read while its wake could not go: ordinary news that came after it waits its half hour from there, with an id of its own", async()=>{
+  // no project chat for two hours, or a send whose reply is lost
+  for(const how of ["none","lost"]){
+    const x=world(), all=x.w.agents; await x.tick();
+    if(how==="none") x.w.agents=[]; else x.w.fail=true;
+    x.leg(); await x.wait(2*3_600_000);
+    const tried=x.calls.length, mark=x.w.now; x.w.now+=5000; x.leg("p/b","now"); await x.tick(); x.add("p/reporter",{kind:"seen",upto:new Date(mark).toISOString()});
+    x.w.agents=all; x.w.fail=false;
+    expect(await x.wait(QUIET_MS-30_000)).toBe(0);
+    x.restart();
+    expect(await x.wait(20_000)).toBe(1);
+    // Paseo takes the id of the first one as delivered already: this wake would not come
+    if(how==="lost"){ expect(tried).toBeGreaterThan(0); expect(x.calls.at(-1)!.how.messageId).not.toBe(x.calls[0]!.how.messageId); }
+    expect(await x.wait(2*QUIET_MS)).toBe(0);
+  }
+  // a new ask in the look that reads the first one goes at once
+  const y=world(); await y.tick(); y.w.fail=true; y.leg(); await y.tick(); y.read(); y.w.now+=5000; y.leg("p/b"); y.w.fail=false;
+  expect(await y.tick()).toBe(1);
+  expect(y.calls[1]!.how.messageId).not.toBe(y.calls[0]!.how.messageId);
+  // the mark is older than the ask: the wake whose reply was lost goes again as the same one
+  const z=world(); await z.tick(); const before=z.w.now-60_000; z.w.fail=true; z.leg(); await z.tick(); z.add("p/reporter",{kind:"seen",upto:new Date(before).toISOString()}); z.w.fail=false;
+  expect(await z.tick()).toBe(1);
+  expect(z.calls[1]).toEqual(z.calls[0]!);
+});
+
+test("a clock that went back is on disk at once, and a restart keeps the last wake and an ask that waits", async()=>{
+  const state=(x: ReturnType<typeof world>)=>JSON.parse(readFileSync(join(x.root,".manager-updates.json"),"utf8")).projects.p, HOURS=2*3_600_000;
+  // each time by itself: the file has it before anything else changes, and a new controller that starts later goes on from there
+  const a=world(); await a.tick(); a.leg("p/a","now"); await a.tick(); a.w.now-=HOURS; await a.tick();
+  expect(state(a).since).toBe(a.w.now);
+  a.restart(); expect(await a.wait(QUIET_MS-10_000)).toBe(0); expect(await a.wait(20_000)).toBe(1);
+  const b=world(); await b.tick(); b.leg(); await b.tick(); b.w.now-=HOURS; await b.tick();
+  expect([state(b).woke,state(b).unreadSince]).toEqual([b.w.now,b.w.now]);
+  // the second ask waits for its minute, over a restart
+  const c=world(); await c.tick(); c.leg(); expect(await c.tick()).toBe(1); c.leg(); await c.wait(20_000); c.restart();
+  expect(await c.wait(30_000)).toBe(0); expect(await c.tick()).toBe(1);
+  // an ordinary change five minutes after a wake that was read goes half an hour after the wake, over a restart
+  const d=world(); await d.tick(); d.leg(); expect(await d.tick()).toBe(1); d.read(); await d.wait(5*60_000); d.leg("p/b","now"); await d.wait(60_000); d.restart();
+  expect(await d.wait(QUIET_MS-6*60_000-10_000)).toBe(0); expect(await d.wait(20_000)).toBe(1);
+});
+
 test("news that the chat read by itself drops what waited, but not a change that came after it", async()=>{
   const x=world(); await x.tick();
   x.leg("p/a","done"); await x.wait(10*60_000); x.read();

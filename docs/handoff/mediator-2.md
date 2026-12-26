@@ -392,7 +392,9 @@ Slice quiet-reporter (12-26, not installed; server/manager-updates.ts). The proj
 failed check) once in 30 minutes at most. The first change after a quiet half hour starts the wait; it does not go at once. Each question to
 the human (a leg that becomes ask, or an open ask that gets other words), `mission doer stop` of a doer and `mission retire` wake at once, by the leg's
 state and words and by the line that the command itself writes. Such a wake carries what waited, and the 30 minutes start again. An unread wake holds the
-next one at once for a minute. News that the chat read by itself drops the wait. The wait, its start and the id of a wake are in
+next one at once for a minute. News that the chat read by itself drops the wait. When a wake could not go (no
+project chat, or its send failed) and the chat reads the question meanwhile, what came after it waits its half hour from there, as a wake with an id of its
+own: Paseo gives a second message with an id it has delivered to nobody. A wake whose reply was lost goes again with the same id. The wait, its start and the id of a wake are in
 `.manager-updates.json`, so a restart keeps them; an older file reads. The words of an ask are not in it. When the clock goes back, the wait starts
 again from the new time.
 
@@ -405,15 +407,17 @@ compare with the new one).
 chat itself, right after it: `mission send mission/reporter "<what was installed, its commit, what to look at>" --now`.
 
 The way back to an older controller. It reads the file. A batch that waits, with no wake before it or with the last wake read, goes at once. A batch
-that waits behind a wake nobody read goes with the next change, not by time. After the way forward again the first ordinary change goes at once, and one
+that waits behind a wake nobody read does not go by time: it goes with another change that comes a minute or more after that wake, or once the chat marks its
+news as read. A change inside that first minute waits with the batch, and with neither of the two all of it waits for good. After the way forward again the first ordinary change goes at once, and one
 more wake goes for the asks that the older one has told already. Switching the updates off (`mediator` not on) drops a batch that waits, up to 30 minutes of
 news; the news themselves stay in `mission news mission`.
 
 What it does not do:
 
 - An ask that is said again with the same words waits. The stop of a reviewer, a doer that ends by a fault or a limit, and a close by the controller wake nobody.
-- The first look after an update from the older version takes no old stop for a new one, but a ledger with both an ask and a new change since then
-  wakes at once, once.
+- At the install the state file of the older version does not say which changes were questions. So a change
+  that comes while the controller is swapped wakes at once, not after the half hour, when its ledger has an ask or a stop, also an old one. That is one wake for
+  a project at most, once. Without a change nobody is woken.
 
 The app owns the sidebar. Keep the project chevron and add button, remove the left selection stripe from the heading and pin **Project chat** first in each expanded group. Give it a conversation icon, message preview, time and unread state. Keep ordinary mission rows and their ordering. Opening a group alone must never start an agent.
 

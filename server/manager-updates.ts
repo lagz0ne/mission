@@ -158,6 +158,10 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
         if (s.later !== undefined && s.later <= seen.time) {
           delete s.later; delete s.since; delete s.urgent; delete s.pending;
         }
+        // what is left came after the mark, so its wait starts there
+        if (s.since !== undefined) s.since = Math.max(s.since, seen.time);
+        // a wake that could not go, for what was read meanwhile: the rest is a wake of its own. Not with its id: Paseo may have that one, its reply lost
+        if (!due(s, now())) delete s.pending;
         dirty = true;
       }
       const f = fresh.get(p), unread = (t: number): boolean => !seen?.count || !t || t > seen.time;
