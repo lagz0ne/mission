@@ -8,14 +8,17 @@ import { ledgerShow, roadLines } from "./ledger-cmds.ts";
 import { pinLines } from "./pins.ts";
 import { rulesLead, rulesReporter } from "./texts.ts";
 
+/** The home machine's Cloudflare choice does not follow a lead to a different host. */
+export type RuleMission = Mission & { away?: boolean };
+
 /** The rules of this mission, as a new lead gets them; with mediator on, a lead's rules have the mailbox lines. */
 export const rules = operation({
   label: "rules.text",
   depends: { cfg, host: host.required, rulesLead, rulesReporter },
-  run: ({ cfg, host, rulesLead, rulesReporter }, { input: m }: { input: Mission }): string => {
+  run: ({ cfg, host, rulesLead, rulesReporter }, { input: m }: { input: RuleMission }): string => {
     const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br, ...(cfg.mediator === "on" ? { mail: cfg.mediatorWindow ?? 10 } : {}) };
     const base = m.s === "reporter" ? rulesReporter.run({ input: v }) : rulesLead.run({ input: v });
-    const hint = host.get().cloudflare?.hint(m.p);
+    const hint = !m.away && host.get().cloudflare?.hint(m.p);
     return hint ? base.trimEnd() + "\n" + hint : base;
   },
 });
@@ -44,7 +47,7 @@ export const cmdRules = operation({
 export const takeover = operation({
   label: "rules.takeover",
   depends: { ledgerShow, roadLines, rules, pinLines },
-  run: ({ ledgerShow, roadLines, rules, pinLines }, { input: m }: { input: Mission }): string => {
+  run: ({ ledgerShow, roadLines, rules, pinLines }, { input: m }: { input: RuleMission }): string => {
     // the pins the last lead left: they stand, so they are not said again
     const pins = pinLines.run({ input: m }).join("\n"), pinned = /^Pins of \S+: \d/.test(pins) ? pins + "\n" : "";
     if (m.s === "reporter") return projectChatPrompt(m, true, pinned + rules.run({ input: m }));

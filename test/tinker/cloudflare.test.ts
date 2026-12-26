@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { cloudflareHost } from "../../server/cloudflare-run.ts";
 import type { CloudFile } from "../../shared/cloudflare.ts";
@@ -39,6 +39,12 @@ function setup() {
 printf x >> "$HOME/called"
 test "$PWD" = "$HOME/store" && test "$KEEP" = yes || exit 11
 test -z "\${CF_API_KEY+x}" && test -z "\${CLOUDFLARE_API_BASE_URL+x}" || exit 12
+if test "$3" = store; then
+  test "$CLOUDFLARE_ACCOUNT_ID" = "${south}" || exit 13
+  exit 0
+fi
+if test "$3" = overflow; then exec head -c 34603008 /dev/zero; fi
+if test "$3" = terminate; then kill -TERM $$; fi
 test "$CLOUDFLARE_ACCOUNT_ID" = "${north}" || exit 13
 test "$1" = tunnels && test "$2" = list || exit 14
 if test "$3" = echo; then
@@ -75,6 +81,50 @@ test("a lead and a doer run the home cf with their project's pick, even from ano
   expect(s.call("lead-0001", ["rules", "journal/site"]).out).not.toContain("Cloudflare");
 }, 30000);
 
+test("a second project uses its own key and account", () => {
+  const s = setup();
+  s.agent("other-lead", "lead", "store/site", { labels: { role: "lead", project: "store", mission: "site" } });
+  expect(s.call("other-lead", [...run, "store"])).toEqual({ code: 0, out: "", err: "store · Store · South\n" });
+});
+
+test("an unsafe keys folder refuses even a private file", () => {
+  const s = setup();
+  chmodSync(dirname(s.file), 0o755);
+  expect(s.call()).toEqual({ code: 1, out: "", err: "Couldn’t read the private Cloudflare keys. Check Accounts on this machine.\n" });
+  expect(existsSync(s.called)).toBe(false);
+});
+
+test.each([
+  "--account", "--account-id", "--profile", "--debug", "--token",
+  "--api-key", "--api-token", "--api-headers", "--api-base-url", "--base-url",
+])("refuses override %s before cf starts", (flag) => {
+  const s = setup();
+  for (const extra of [[flag, "other"], [flag + "=other"]]) {
+    const got = s.call("doer-0002", [...run, ...extra]);
+    expect(got.code).toBe(1);
+    expect(got.err).toContain("Leave out overrides and debug flags.");
+  }
+  expect(existsSync(s.called)).toBe(false);
+}, 30000);
+
+test("cf output over the limit is discarded with a specific explanation", () => {
+  const got = setup().call("lead-0001", [...run, "overflow"]);
+  expect(got.code).toBe(1);
+  expect(got.out.length).toBe(0);
+  expect(got.err).toBe("cf output exceeded 32 MiB. Ask for less output.\n");
+}, 30000);
+
+test("cf stopped by a signal names it and returns the shell exit code", () => {
+  const got = setup().call("lead-0001", [...run, "terminate"]);
+  expect(got.err).toContain("cf stopped by signal SIGTERM.");
+  expect(got.code).toBe(143);
+});
+
+test("cf usage warns against commands that never finish", () => {
+  const got = setup().call("lead-0001", ["cloudflare"]);
+  expect(got.err).toContain("Use only commands that finish. Leave out tail and tunnel run.");
+});
+
 test("a missing choice, key, account, invalid key and missing cf never fall through to the other pick", () => {
   const s = setup(), pick = s.book.projects.journal;
   delete s.book.projects.journal;
@@ -110,9 +160,7 @@ test("only an unambiguous, active local lead or doer may run cf, without overrid
     expect(s.call(id).code).toBe(1);
   }
   expect(s.call("doer-0002", run, { PASEO_HOST: "offline" }).code).toBe(1);
-  for (const argv of [run.slice(0, 3).concat("env"), [...run, "--account-id", south], [...run, "--profile=other"], [...run, "--debug"]]) {
-    expect(s.call("doer-0002", argv).code).toBe(1);
-  }
+  expect(s.call("doer-0002", run.slice(0, 3).concat("env")).code).toBe(1);
   expect(existsSync(s.called)).toBe(false);
 }, 40000);
 

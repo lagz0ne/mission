@@ -1,6 +1,7 @@
 // Only this host adapter sees the key. No operation, result or trace carries it.
 import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
+import { constants } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 
 import { cloudflareFile, cloudflarePath } from "../shared/cloudflare.ts";
@@ -58,8 +59,11 @@ export function cloudflareHost(dir: string, home: string, env: NodeJS.ProcessEnv
         // Bun can include the value of an invalid environment entry in the exception.
         return refuse(failed);
       }
-      if (result.error && "code" in result.error && result.error.code === "ENOENT") return refuse("cf is missing here. Install cf in ~/.local/bin.", 127);
+      const code = result.error && "code" in result.error ? result.error.code : undefined;
+      if (code === "ENOBUFS") return refuse("cf output exceeded 32 MiB. Ask for less output.");
+      if (code === "ENOENT") return refuse("cf is missing here. Install cf in ~/.local/bin.", 127);
       if (result.error) return refuse(failed);
+      if (result.signal) return refuse(`cf stopped by signal ${result.signal}.`, 128 + constants.signals[result.signal]);
       io.err(`${project} · ${pick.name} · ${pick.account}\n`);
       io.out(result.stdout.replaceAll(pick.token, "[redacted]"));
       io.err(result.stderr.replaceAll(pick.token, "[redacted]"));

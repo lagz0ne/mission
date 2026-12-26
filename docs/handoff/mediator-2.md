@@ -416,7 +416,7 @@ The controller writes `firstDoer: 1` in its state file, so v1 is on where this c
 
 Duke, 12-26: Q53 A, agents of the project use the key directly.
 
-A local lead or doer runs `mission cloudflare run -- cf tunnels list` in its working folder. Mission takes the project from the caller’s record. Set `appStateDir` in Mission config to the app’s absolute state directory. Accounts keeps the pick and key in `cloudflare/keys.json` there.
+A local lead or doer runs `mission cloudflare run -- cf tunnels list` in its working folder. Mission takes the project from the caller’s record. Set `appStateDir` in Mission config to the app’s absolute state directory. Accounts keeps the pick and key in `cloudflare/keys.json` there. A lead started on another machine gets no hint about this machine’s choice. Mission buffers output until cf exits.
 
 | Example for project journal | Stderr | Exit |
 | --- | --- | --- |
@@ -427,6 +427,9 @@ A local lead or doer runs `mission cloudflare run -- cf tunnels list` in its wor
 | Account gone | `Publishing can’t see the chosen account. Check again or choose an account in Accounts.` | 1 |
 | State directory unset | `Set appStateDir in Mission config.` | 1 |
 | No cf | `cf is missing here.` followed by the install location | 127 |
+| Wrong usage | `usage: mission cloudflare run -- cf tunnels list` then `Use only commands that finish. Leave out tail and tunnel run.` | 1 |
+| Output over 32 MiB | `cf output exceeded 32 MiB. Ask for less output.` | 1 |
+| Stopped by SIGTERM | `cf stopped by signal SIGTERM.` | 143 (128 plus the signal number) |
 | Launch throws | `Couldn’t run cf. Check the local installation.` | 1 |
 
 Mission gives `cf` the chosen `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in its environment and passes back its output and exit code. The account is a default. The key grants all its permissions, including on other accounts. A program can copy or disclose it. Mission masks the exact token in each output stream separately. That cannot hide an encoded token or one split across streams, or isolate programs running as the same user.

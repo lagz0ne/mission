@@ -13,7 +13,7 @@ export const cmdCloudflare = operation({
   label: "cmd.cloudflare",
   depends: { host: host.required, caller, callerMission, liveAgentFiles, recordOf, text, split, whoCalls, missionLeads, missionDoers },
   run: (d, { input: [action, sep, program, ...args] }: Operation.Ctx<string[]>): number => {
-    if (action !== "run" || sep !== "--" || program !== "cf") throw new Die("usage: mission cloudflare run -- cf tunnels list");
+    if (action !== "run" || sep !== "--" || program !== "cf") throw new Die("usage: mission cloudflare run -- cf tunnels list\nUse only commands that finish. Leave out tail and tunnel run.");
     if (args.some((a) => override.test(a))) throw new Die("Use the Cloudflare account chosen in Accounts. Leave out overrides and debug flags.");
     const cf = d.host.get().cloudflare, id = d.caller.agentId;
     if (!cf || d.caller.remote || d.caller.sender || !/^[\w-]+$/.test(id)) throw new Die(denied);
