@@ -4,7 +4,7 @@ import { page } from "vite-plus/test/browser/context";
 
 import "@/style.css";
 
-test("More always has Updates, Accounts only has the most important news, and a check never blocks the page", async () => {
+test("More shows release news while Accounts only shows a long failure or mismatched versions", async () => {
   document.documentElement.dataset.onePlace = "1";
   await page.viewport(390, 844);
   const { routeTree } = await import("@/routes");
@@ -73,9 +73,34 @@ test("More always has Updates, Accounts only has the most important news, and a 
       ],
     };
     set.set(news);
-    await expect.poll(() => trigger()?.textContent).toContain("2.1.360 is out");
-    expect(trigger()?.className).not.toContain("destructive");
+    await expect.poll(() => element.textContent).toContain("More");
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect.soft(trigger()).toBeNull();
+
+    await router.navigate({ to: "/accounts/manage" });
+    const end = () => trigger()?.querySelector<HTMLElement>("[data-end]");
+    await expect.poll(() => end()?.textContent).toBe("Claude Code 2.1.360 is out");
+    const summary = end();
+    if (!summary) throw Error("Expected the release on More");
+    expect(summary.className).toContain("text-muted-foreground");
+    expect(summary.scrollWidth).toBe(summary.clientWidth);
     await shot("available");
+
+    // The same release seen on a linked server is still one release.
+    const other = { ...place, id: "other", name: "Loft", items: [available] };
+    const releases = [
+      available,
+      { name: "Paseo server", out: "0.22.4" },
+      { name: "Codex", out: "1.6.5" },
+    ];
+    set.set({ ...quiet, places: [{ ...place, items: releases }, other] });
+    await expect.poll(() => end()?.textContent).toBe("3 are out");
+    await shot("several");
+
+    set.set(quiet);
+    await expect.poll(() => trigger()?.textContent).toBe("Updates");
+    expect(end()).toBeNull();
+    await router.navigate({ to: "/accounts" });
 
     const mismatch = {
       name: "Paseo server",

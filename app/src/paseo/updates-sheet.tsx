@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 import { bridge } from "./bridge";
+import { RowEnd } from "./one-row";
 import type { UpdateBook, UpdateItem, UpdatePlace } from "./updates";
 
 /** One line on Accounts, in order of urgency. A published release is only news. */
@@ -15,8 +16,21 @@ const updateWords = resource({
     const self = {
       differs: (item: UpdateItem) =>
         item.running && item.installed && item.running !== item.installed,
-      headline: (book: UpdateBook) => {
+      headline: (book: UpdateBook, more: boolean) => {
         const items = book.places.flatMap((p) => p.items);
+        if (more) {
+          // The same release may be available on several servers.
+          const releases = new Set(
+            items.flatMap(({ name, out }) => {
+              if (!out) return [];
+              return [name + " " + (out === "New version" ? "update" : out) + " is out"];
+            }),
+          );
+          const end =
+            releases.size > 1 ? releases.size + " are out" : releases.values().next().value;
+          return { text: "Updates", failed: false, end };
+        }
+
         const before = Date.now() - 2 * 86400000;
         const failed = [book, ...book.places, ...items].some(
           (one) => one.failed !== undefined && one.failed < before,
@@ -24,10 +38,7 @@ const updateWords = resource({
         if (failed) return { text: "Check failed for over two days", failed };
 
         const mismatch = items.find(self.differs);
-        if (mismatch) return { text: mismatch.name + " versions differ", failed };
-
-        const newest = items.find((i) => i.out);
-        return { text: newest ? newest.name + " · " + newest.out + " is out" : "", failed };
+        return { text: mismatch ? mismatch.name + " versions differ" : "", failed };
       },
       facts: (item: UpdateItem) => {
         if (item.absent) return "Not installed";
@@ -115,8 +126,7 @@ function Check({ book }: { book: UpdateBook }) {
 export function Updates({ more = false }: { more?: boolean }) {
   const book = useData(bridge.live.updates);
   const { headline } = useResource(updateWords);
-  const { text, failed } = headline(book);
-  const row = more ? "Updates" : text;
+  const { text: row, failed, end } = headline(book, more);
   const tone = more ? "" : " mb-4 rounded-xl border bg-card" + (failed ? " text-destructive" : "");
 
   return (
@@ -130,6 +140,11 @@ export function Updates({ more = false }: { more?: boolean }) {
           }
         >
           <span className="min-w-0 flex-1 truncate font-medium">{row}</span>
+          {end ? (
+            <RowEnd width="max-w-[65%]" className="truncate text-xs">
+              {end}
+            </RowEnd>
+          ) : null}
           <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         </SheetTrigger>
       ) : null}
