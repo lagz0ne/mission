@@ -269,6 +269,8 @@ export async function openMission(
     farDoers?: Record<string, string>;
     /** A retire (mission.run) answers only once this holds no more: a test sees the page while it runs. */
     runHold?: { held: Promise<void> };
+    /** Capture navigation when the test needs to inspect the page before it leaves. */
+    go?: (to: string) => void;
     /** An answer (ask.answer) answers only once this holds no more: a test types on while it runs. */
     answerHold?: { held: Promise<void> };
     /** An answer to an ask is refused with these words (ask.answer); none: it is noted. */
@@ -577,7 +579,7 @@ export async function openMission(
   const store = given.store ?? localStorage;
   keepBrief(store, given.brief);
   const history = createMemoryHistory({ initialEntries: [path] });
-  const backend = paseo({ store, go: (to) => history.push(to) });
+  const backend = paseo({ store, go: (to) => (given.go ? given.go(to) : history.push(to)) });
   const starting = createScope({
     clock: given.clock,
     capsules: [
