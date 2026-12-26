@@ -8,7 +8,7 @@ COPY container/versions /etc/mission-image/versions
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bash build-essential bzip2 ca-certificates coreutils curl file git iproute2 iputils-ping less \
     libatomic1 lsof make openssh-client patch procps python3 python3-pip python3-venv ripgrep rsync sqlite3 tini unzip util-linux xz-utils zip zstd \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* /usr/bin/*lto-dump*
 RUN . /etc/mission-image/versions; cd /tmp \
  && get() { curl -fsSL --retry 3 -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; } \
  && get "https://nodejs.org/dist/v$NODE/node-v$NODE-linux-x64.tar.xz" node.tar.xz "$NODE_SHA256" \
@@ -21,6 +21,7 @@ RUN . /etc/mission-image/versions; cd /tmp \
  && rm -rf /tmp/*
 RUN . /etc/mission-image/versions \
  && npm install -g --no-audit --no-fund "pnpm@$PNPM" "@anthropic-ai/claude-code@$CLAUDE" "@openai/codex@$CODEX" \
+ && rm -rf /usr/local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/*/codex-resources/voice \
  && npm cache clean --force >/dev/null 2>&1 && rm -rf /root/.npm /tmp/*
 # Mission's own Paseo starts from here (config word daemonServer), and its command line is there too. Its packages bring a second Claude
 # Code of 330 MB, for when none is on the PATH: that is the one above
@@ -30,18 +31,32 @@ RUN . /etc/mission-image/versions \
  && ln -sf /usr/local/bin/claude /opt/paseo-server/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude \
  && rm -rf /opt/paseo-server/node_modules/node-pty/prebuilds/{win32,darwin}-* \
  && rm -rf /root/.npm /tmp/*
-# the browser for tests, with its libraries and the fonts for Latin letters and emoji
+# the browser, with its libraries, the fonts for Latin letters and emoji, and a display in memory. Playwright's tests ask for a second, smaller
+# Chromium when there is no display: the whole one stands in for it. Mesa's own drawing goes (190 MB): Chromium brings one, and there is no
+# other program with 3D
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
 RUN . /etc/mission-image/versions \
  && apt-get update && apt-get install -y --no-install-recommends fontconfig fonts-liberation fonts-noto-color-emoji libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 \
     libatspi2.0-0t64 libcups2t64 libdbus-1-3 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
-    libxkbcommon0 libxrandr2 \
- && npx -y "playwright@$PLAYWRIGHT" install --only-shell chromium \
+    libxkbcommon0 libxrandr2 libcairo2 libpango-1.0-0 xvfb xauth scrot \
+ && npx -y "playwright@$PLAYWRIGHT" install --no-shell chromium \
+ && shell=$(npx -y "playwright@$PLAYWRIGHT" install --only-shell --dry-run chromium | sed -n 's/^ *Install location: *//p' | grep headless_shell) \
+ && mkdir -p "$shell/chrome-headless-shell-linux64" && printf '#!/bin/sh\nexec /opt/browsers/chromium-*/chrome-linux64/chrome "$@"\n' > "$shell/chrome-headless-shell-linux64/chrome-headless-shell" \
+ && chmod 755 "$shell/chrome-headless-shell-linux64/chrome-headless-shell" && touch "$shell/INSTALLATION_COMPLETE" && test -x /opt/browsers/chromium-*/chrome-linux64/chrome \
  && find /opt/browsers -path '*/locales/*' ! -name 'en-US*' -type f -delete \
+ && rm -f /usr/lib/x86_64-linux-gnu/{libLLVM.so.*,libgallium-*.so,libz3.so.*} \
  && rm -rf /root/.npm /root/.cache /tmp/* /var/lib/apt/lists/*
+# the gate beside the container (container/gate)
+RUN apt-get update && apt-get install -y --no-install-recommends dnsmasq-base haproxy nftables openssl && rm -rf /var/lib/apt/lists/*
 # the list of all that is in it, to compare two images
 RUN { dpkg-query -W -f '${Package} ${Version}\n'; npm ls -g --all --parseable --long 2>/dev/null | sed 's/^[^:]*://'; (cd /opt/paseo-server && npm ls --all --parseable --long 2>/dev/null | sed 's/^[^:]*://'); } | LC_ALL=C sort -u > /etc/mission-image/packages; rm -rf /root/.npm /tmp/*
 COPY container/start /usr/local/bin/mission-container
+COPY container/gate /usr/local/bin/mission-gate
+COPY container/browser /usr/local/bin/mission-browser
+COPY container/values /usr/local/bin/mission-values
+# claude and codex start with the values that are there at that moment, whoever starts them
+RUN chmod 755 /usr/local/bin/mission-*; ln -s mission-browser /usr/local/bin/mission-display; for c in claude codex; do real=$(readlink -f /usr/local/bin/$c); rm /usr/local/bin/$c; \
+    printf '#!/bin/sh\nexec mission-values run %s "$@"\n' "$real" > /usr/local/bin/$c; chmod 755 /usr/local/bin/$c; done
 # one user, no root: the container's rights come from container/run
 RUN useradd --uid 1000 --create-home --shell /bin/bash mission && chmod 755 /usr/local/bin/mission-container && rm -rf /var/log/*.log /var/log/apt /var/cache/ldconfig/aux-cache
 ENV LANG=C.UTF-8 DISABLE_AUTOUPDATER=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PATH=/home/mission/.local/bin:/usr/local/bin:/usr/bin:/bin
