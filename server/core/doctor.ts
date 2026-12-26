@@ -1,5 +1,6 @@
 // doctor [--fix]: each mission has one lead and one workspace; a conflict names the thing to use.
 import { doerSince, lineFor, MAX_DOERS } from "../../shared/doer-slots.ts";
+import { farKey, farRows, farSpace } from "../../shared/far-lead.ts";
 import { type Ctx, type Mission, die, split } from "./ctx.ts";
 import { tsvRead } from "./jq.ts";
 import { keyOf, lsRows, nameOf, short } from "./lead-cmds.ts";
@@ -33,21 +34,25 @@ export async function audit(P: PaseoPort, fix: boolean): Promise<AuditRow[]> {
 
   // 2. Two workspaces with one mission key: the one that holds the lead keeps it.
   const wsBy = new Map<string, PortWorkspace[]>();
-  for (const w of W) { const k = keyOf(wsMission(w)); if (k) wsBy.set(k, [...(wsBy.get(k) || []), w]); }
+  // one on another host is not of these: farRows counts those by their host, with no advice to archive
+  for (const w of W) { const k = farSpace(w) ? "" : keyOf(wsMission(w)); if (k) wsBy.set(k, [...(wsBy.get(k) || []), w]); }
   for (const [k, L] of wsBy) if (L.length > 1) {
     const lead = (leadsBy.get(k) || [])[0];
     const keep = L.find((w) => w.id === lead?.workspaceId) || L.sort((x, y) => x.createdAt.localeCompare(y.createdAt))[0];
     add("conflict", k, `${L.length} workspaces: ${L.map((w) => wsName(w.id)).join(", ")}`, `use ${wsName(keep.id)}; archive the others when empty: paseo workspace archive <id>`);
   }
 
+  rows.push(...farRows({ spaces: W, leads: leadsBy, wsName }));
+
   // 3. Each lead must sit in the workspace of its own mission.
   for (const a of leads) {
     const p = a.labels.project, s = a.labels.mission, k = `${p}/${s}`, w = a.workspaceId != null ? byId.get(a.workspaceId) : undefined;
     if (!w) { add("conflict", k, `lead ${short(a.id)} has no live workspace`, `mission retire ${k}, then mission start ${k}`); continue; }
-    const m = keyOf(wsMission(w));
+    // one on another host names its mission in mission.onHost: this machine's tag is not missing there, and fix gives it none
+    const far = farSpace(w), m = far ? farKey(w) : keyOf(wsMission(w));
     if (m && m !== k) { add("conflict", k, `lead ${short(a.id)} sits in the workspace of ${m}: ${wsName(w.id)}`, `the next lead of ${k} gets its own workspace (mission start makes it); do not rename ${wsName(w.id)}`); continue; }
     const others = A.filter((x) => x.workspaceId === w.id && x.id !== a.id && `${x.labels?.project}/${x.labels?.mission}` !== k);
-    if (!m) {
+    if (!m && !far) {
       const named = s !== "reporter" ? oldTitles(p, s).slice(0, 2).includes(w.name) : oldTitles(p, s).includes(w.name);
       if (others.length && !named) add("warn", k, `lead ${short(a.id)} shares ${wsName(w.id)} with ${others.map((x) => short(x.id)).join(", ")}`, `the next lead gets its own workspace "${titleOf(p, s)}"`);
       else if (fix) { await tagWs(w.id, p, s); if (w.name !== titleOf(p, s)) await P.setWorkspaceTitle(w.id, titleOf(p, s)); add("fixed", k, `tagged ${wsName(w.id)} as ${k}`, `"${titleOf(p, s)}"`); }
@@ -62,7 +67,7 @@ export async function audit(P: PaseoPort, fix: boolean): Promise<AuditRow[]> {
   // 4. A mission workspace keeps the name of its mission.
   for (const w of W) {
     const mm = wsMission(w), k = keyOf(mm);
-    if (!k) continue;
+    if (!k || farSpace(w)) continue;
     const want = titleOf(mm.project, mm.slug);
     if (w.name !== want) {
       if (fix) { await P.setWorkspaceTitle(w.id, want); add("fixed", k, `renamed ${wsName(w.id)} to "${want}"`, ""); }
@@ -75,7 +80,8 @@ export async function audit(P: PaseoPort, fix: boolean): Promise<AuditRow[]> {
 
   // 6. A workspace named like a mission, with no mission metadata and no lead.
   for (const w of W) {
-    if (wsMission(w) || !/^m: /.test(w.name)) continue;
+    // one on another host is kept for the next start there, with the work of the lead there in it
+    if (wsMission(w) || farSpace(w) || !/^m: /.test(w.name)) continue;
     if (leads.some((a) => a.workspaceId === w.id)) continue;
     add("warn", w.name.slice(3), `${wsName(w.id)} is named like a mission but belongs to none`, `rename it, or archive it when empty: paseo workspace archive ${w.id}`);
   }

@@ -3,6 +3,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { PaseoPort } from "./core/port.ts";
 import type { RemoteCheckout } from "mission-core/types.ts";
 
 /** A mission as a lead names it: <project>/<slug>, no path in it. */
@@ -14,7 +15,14 @@ export const SENDER = /^[a-z0-9-]{1,40}$/;
 /** What a token names. name: the host's name in the config, for the ledger lines (else the start of its serverId). at:
  *  when it was made. kind "sender": a plain process on that host (a timer script, not a lead) that only sends to the
  *  missions of to; its mission is "", so no read of a mission's lead finds it. A file with no kind names a lead. */
-export interface Lead { plugin?: string; mission: string; agentId: string; serverId: string; name?: string; at: string; kind?: "sender"; to?: string[]; checkout?: RemoteCheckout }
+export interface Lead { plugin?: string; mission: string; agentId: string; serverId: string; name?: string; at: string; kind?: "sender"; to?: string[]; checkout?: RemoteCheckout;
+  /** a parked one whose start lost its answer: when. Its host may still make it */
+  launched?: string;
+  /** a parked one that a retire archived, but whose doers it could not archive, or not see: when. None: the lead itself may
+   *  still run (an entry of an older build has none) */
+  archived?: string;
+  /** The crew known before a retire cleared its places. Left-behind agents cannot rejoin on reconnect. */
+  crew?: string[]; leftBehind?: boolean }
 export interface Tokens {
   /** a new token for this lead: it is given once; the file keeps only its hash. taken: the agent ids of this machine;
    *  an id among them, or one with the same first 7 signs (a ledger line names paseo-<id7>), is refused */
@@ -32,6 +40,8 @@ export interface Tokens {
   park(lead: Omit<Lead, "at">, opts?: { now?: Date }): void;
   parked(match: (l: Lead) => boolean): Lead[];
   unpark(agentId: string): void;
+  leaveBehind(mission: string, agentId: string, serverId: string): void;
+  leftBehind(): Set<string>;
   /** a migrate's cutover: the tokens of the leads that match stop working (find and has skip them), but they are kept, so
    *  release gives the same tokens back if the new host does not start; gives how many */
   hold(match: (l: Lead) => boolean): number;
@@ -49,8 +59,20 @@ export const leadTokensFile = (ledgerDir: string): string => `${ledgerDir}/.lead
 /** The server core's farLeadOf over the tokens file of ledgerDir: the id of a mission's lead on another host, null for none. */
 export const farLeadIdOf = (ledgerDir: string) => (mission: string): string | null => tokenStore(leadTokensFile(ledgerDir)).has((x) => x.mission === mission)?.agentId ?? null;
 
+/** Even a valid birth record cannot restore an id that retire excluded. */
+export const leftBehind = (ledgerDir: string, id: string): boolean => tokenStore(leadTokensFile(ledgerDir)).leftBehind().has(id);
+
+/** An old lead can still be listed by its host, or mirrored at home. Both command cores and the
+ * mediator read the same roster, excluding only the exact agent ids the human left behind. */
+export function activeRoster(ledgerDir: string, port: PaseoPort): PaseoPort {
+  const left = tokenStore(leadTokensFile(ledgerDir)).leftBehind();
+  return left.size === 0 ? port : {
+    ...port, agents: async (view) => (await port.agents(view)).filter((one) => !left.has(one.id)),
+  };
+}
+
 /** A lead on another host as the commands name it. */
-export const leadInfo = (l: Lead): { agentId: string; serverId: string; name: string } => ({ agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12) });
+export const leadInfo = (l: Lead): { agentId: string; serverId: string; name: string; launched?: string; archived?: string; crew?: string[] } => ({ agentId: l.agentId, serverId: l.serverId, name: l.name || l.serverId.slice(0, 12), ...(l.launched ? { launched: l.launched } : {}), ...(l.archived ? { archived: l.archived } : {}), ...(l.crew ? { crew: l.crew } : {}) });
 /** The leads of a mission on other hosts, as farLines takes them: the one of its token, else one a migrate holds; and
  *  the parked ones. A tokens file that does not read throws: it is never "no leads". */
 export function farLeads(ledgerDir: string, mission: string): { far: ReturnType<typeof leadInfo> | null; parked: ReturnType<typeof leadInfo>[] } {
@@ -146,9 +168,22 @@ export function tokenStore(file: string): Tokens {
     }),
     park: (lead, opts = {}) => locked(() => {
       const { leads, parked } = load();
-      save(leads, [...parked.filter((x) => x.agentId !== lead.agentId), { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), at: (opts.now ?? new Date()).toISOString() }]);
+      // a retire parks by the token, which does not say when a start of that lead lost its answer: the entry does
+      const crew = lead.crew ?? parked.find((x) => x.agentId === lead.agentId)?.crew;
+      const launched = lead.launched ?? parked.find((x) => x.agentId === lead.agentId)?.launched, archived = lead.archived;
+      save(leads, [...parked.filter((x) => x.agentId !== lead.agentId), { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), ...(launched ? { launched } : {}), ...(archived ? { archived } : {}), ...(crew?.length ? { crew } : {}), at: (opts.now ?? new Date()).toISOString() }]);
     }),
-    parked: (match) => load().parked.filter(match),
+    parked: (match) => load().parked.filter((x) => x.leftBehind !== true && match(x)),
+    // One locked write turns the hold into a permanent exclusion. Older readers keep the hold.
+    leaveBehind: (mission, agentId, serverId) => locked(() => {
+      const { leads, parked } = load();
+      const entry = parked.find((x) => x.agentId === agentId && x.mission === mission && x.serverId === serverId);
+      if (!entry) throw new Error("the parked lead changed during retire");
+      entry.leftBehind = true;
+      save(leads, parked);
+    }),
+    leftBehind: () => new Set(load().parked.filter((x) => x.leftBehind === true).flatMap((x) => [x.agentId, ...(x.crew ?? [])])),
+
     unpark: (agentId) => locked(() => {
       const { leads, parked } = load();
       if (parked.some((x) => x.agentId === agentId)) save(leads, parked.filter((x) => x.agentId !== agentId));

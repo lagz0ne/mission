@@ -73,7 +73,7 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
   const archives: string[] = [];
   let revoked = 0;
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => {
-    const base = hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, async () => !loadState(bState).fail?.read, term, hostTerm);
+    const base = hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; } }, led, cfgFile, term, hostTerm);
     return { ...base, hostLoads: async (p: string) => { reads++; return p === "gamma" ? loads : []; }, allLoads: async () => { reads++; return loads; },
       hostLead: async opts => {
         if (fault === "before") throw Error("host unavailable before launch");

@@ -101,26 +101,36 @@ function markShown(cfg: Config, key: string, shown: string, agentId: string, now
   const prints = printsAt(textAt(printsFile(cfg.home, agentId)), key, at);
   return prints.length > 0 ? (prints.length === 1 ? prints[0]?.mark ?? null : null) : road().last >= at - LOCK_WAIT ? null : markOf(road(), createHash);
 }
-/** When the turn before this one ended, in ms, as the one that sends the nudge saw it; null when it saw none, or one that
- *  lies ahead (the clock went back). It keeps the end of this one. The Stop hook that only holds (--hold-only) does not: it
- *  sees the same end as the plugin, just before. */
-function endBefore(cfg: Config, L: Lead, agentId: string, now: () => number): number | null {
+/** What is known of the turn before this one. end: when it ended, in ms, as the one that sends the nudge saw it; null
+ *  when it saw none, or one that lies ahead (the clock went back). shown: the time of the print it showed, or of the last
+ *  one a turn before it showed. */
+interface Before { end: number | null; shown: number | null }
+/** The one print of the road a turn shows; undefined when it is not known, or two prints of its minute differ. */
+function printOf(cfg: Config, key: string, facts: TurnFacts, agentId: string, now: number): { t: number; mark: string } | undefined {
+  const at = facts.shown === undefined ? null : minuteOf(facts.shown, now);
+  const prints = at === null ? [] : printsAt(textAt(printsFile(cfg.home, agentId)), key, at);
+  return prints.length === 1 ? prints[0] : undefined;
+}
+/** The turn before this one; it keeps this one for the next: "<end> <the print it showed>". The Stop hook that only holds
+ *  (--hold-only) does not: it sees the same end as the plugin, just before. So the print is kept here and not with the mark
+ *  of keepShown, which that hook writes too: the plugin would take the road of this turn for one of the turn before. */
+function turnBefore(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: () => number): Before {
   const file = leadFile(cfg, "turn-ended", agentId);
-  if (L.mission === "reporter" || file === "") return null;
-  const was = Number.parseInt(textAt(file) ?? "", 10);
-  try { putWhole(file, `${now()}\n`); } catch { /* no end known: a road counts as one of its own turn */ }
-  return Number.isNaN(was) || was > now() ? null : was;
+  if (L.mission === "reporter" || file === "") return { end: null, shown: null };
+  const [end, was] = (textAt(file) ?? "").split(" ").map((x) => Number.parseInt(x, 10) || null), shown = was ?? null;
+  const print = printOf(cfg, `${L.project}/${L.mission}`, facts, agentId, now())?.t ?? shown;
+  try { putWhole(file, `${now()}${print === null ? "" : ` ${print}`}\n`); } catch { /* no end known: a road counts as one of its own turn */ }
+  return { end: end == null || end > now() ? null : end, shown };
 }
 /** How much later than it was the end of a turn can be seen, in ms: Paseo can stand still, and a far lead's stop comes home. */
 const END_LATE = 60_000;
 /** Does a turn show an old road: a print of an earlier turn, and the road says something else now. Only a print that is
- *  known tells it, and one made less than END_LATE before that end counts as one of this turn. A road printed in this turn is good, also when a leg changed after it, by whoever: the lead cannot
+ *  known tells it. It is of an earlier turn when one showed it, or when it was made more than END_LATE before the end of
+ *  the turn before. A road printed in this turn is good, also when a leg changed after it, by whoever: the lead cannot
  *  know that, each new print could be late again, and the next quiet turn is asked for the road. */
-function oldRoad(cfg: Config, key: string, facts: TurnFacts, agentId: string, before: number | null, now: () => number, road: () => Road): boolean {
-  const at = facts.shown === undefined || before === null ? null : minuteOf(facts.shown, now());
-  if (at === null || before === null) return false;
-  const [p, ...more] = printsAt(textAt(printsFile(cfg.home, agentId)), key, at);
-  return p !== undefined && more.length === 0 && p.t < before - END_LATE && p.mark !== markOf(road(), createHash);
+function oldRoad(cfg: Config, key: string, facts: TurnFacts, agentId: string, before: Before, now: () => number, road: () => Road): boolean {
+  const p = printOf(cfg, key, facts, agentId, now());
+  return p !== undefined && (p.t === before.shown || (before.end !== null && p.t < before.end - END_LATE)) && p.mark !== markOf(road(), createHash);
 }
 /** Keeps the road a turn showed; one whose words are not known leaves no record. A new session of the agent showed none
  *  yet: the record of the one before it goes. A compaction keeps the session, so its record stays. The plugin knows no
@@ -207,22 +217,22 @@ function holdOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, homes: 
 export function roadNudge(cfg: Config, L: Lead, lastMessage: string, agentId: string, now: () => number = Date.now): string | null {
   const facts = turnFacts(lastMessage, `${L.project}/${L.mission}`), road = roadOnce(cfg, L, facts);
   keepShown(cfg, L, facts, agentId, now, road);
-  return nudgeOn(cfg, L, facts, agentId, now, road, endBefore(cfg, L, agentId, now));
+  return nudgeOn(cfg, L, facts, agentId, now, road, turnBefore(cfg, L, facts, agentId, now));
 }
 /** A turn that a nudge started: it is not judged, but the road it shows counts as shown. */
 export function roadSeen(cfg: Config, L: Lead, lastMessage: string, agentId: string, now: () => number = Date.now): void {
   const facts = turnFacts(lastMessage, `${L.project}/${L.mission}`);
   keepShown(cfg, L, facts, agentId, now, roadOnce(cfg, L, facts));
-  endBefore(cfg, L, agentId, now);
+  turnBefore(cfg, L, facts, agentId, now);
 }
-function nudgeOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: () => number, of: () => Road, before: number | null): string | null {
+function nudgeOn(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, now: () => number, of: () => Road, before: Before | null): string | null {
   const word = facts.end;
   if (word === null) return null;
   const kind = word.toLowerCase(), ps = `${L.project}/${L.mission}`, road = of().legs;
   const hasRoad = Object.keys(road).length > 0, asks = Object.keys(road).filter((k) => road[k].state === "ask");
   // A reporter shows the board of its project, not a road, and has no questions of its own.
   const rep = L.mission === "reporter", was = facts.alone !== true || rep || !hasRoad ? null : lastShown(cfg, agentId), same = was !== null && was.key === ps && was.road === markOf(of(), createHash);
-  const old = !rep && oldRoad(cfg, ps, facts, agentId, before, now, of), noRoad = old || (!facts.road && !(rep && facts.board) && !same), hidden = !rep && kind !== "human" && asks.length > 0;
+  const old = !rep && before !== null && oldRoad(cfg, ps, facts, agentId, before, now, of), noRoad = old || (!facts.road && !(rep && facts.board) && !same), hidden = !rep && kind !== "human" && asks.length > 0;
   if (!noRoad && !hidden) return null;
   try {
     const dir = join(cfg.home, ".cache", "lead-budget");
@@ -296,7 +306,7 @@ export function stopHook(cfg: Config, agentId: string, input: string, now: () =>
  *  not mend a report that it should not send yet), then the road nudge unless holdOnly. null: the turn may end. Home
  *  answers a lead on another host with this too (server/lead-mcp.ts mission/hold). */
 export function holdReason(cfg: Config, L: Lead, facts: TurnFacts, agentId: string, o: { homes?: readonly string[]; live?: (home: string) => boolean; holdOnly?: boolean; now?: () => number } = {}): string | null {
-  const now = o.now ?? Date.now, road = roadOnce(cfg, L, facts), before = o.holdOnly ? null : endBefore(cfg, L, agentId, now);
+  const now = o.now ?? Date.now, road = roadOnce(cfg, L, facts), before = o.holdOnly ? null : turnBefore(cfg, L, facts, agentId, now);
   keepShown(cfg, L, facts, agentId, now, road);
   if (facts.again === true) return null;
   return holdOn(cfg, L, facts, agentId, o.homes ?? [cfg.paseoHome], now, o.live ?? (() => true), road) ?? (o.holdOnly ? null : nudgeOn(cfg, L, facts, agentId, now, road, before));

@@ -67,6 +67,10 @@ export const take = (all: Places, p: Place, most: number): Places => (all.length
 export const change = (all: Places, request: string, x: Partial<Place>): Places => all.map((p) => (p.request === request ? { ...p, ...x } : p));
 export const leave = (all: Places, request: string): Places => all.filter((p) => p.request !== request);
 
+/** Paseo's word that it has no such agent: "Agent <id> not found" (the end of a turn), "Agent not found: <id>" (a change), "Unknown agent
+ *  '<id>'" (an archive). The first it says too of one it keeps a record of and has not loaded, so the word alone does not say that the agent is gone. */
+export const noAgent = (e: unknown): boolean => /\bAgent (?:\S+ )?not found\b|\bUnknown agent '/.test(e instanceof Error ? e.message : String(e));
+
 /** What the daemon says of a creation. none: surely no agent was made; over: it was made; runs: it is being made; unknown: the
  *  daemon has no record of it, so it never came there. */
 export type Word = "none" | "over" | "runs" | "unknown";

@@ -96,10 +96,8 @@ for (const [name, print, end] of [
     const road = await print(10);
     expect(end(15, road + QUIET)).toBe("");
     change(20, "build it, then ship");
-    // printed less than a minute before that end: it could be of this turn, so the next quiet turn is asked, not this one
-    expect(end(80, road + QUIET)).toBe("");
-    // soon after the print, and long after it
-    for (const s of [90, 400]) {
+    // in the same minute as the turn that showed it, soon after it, and long after it
+    for (const s of [25, 90, 400]) {
       expect(end(s, road + QUIET)).toStartWith(OLD);
       expect(end(s + 5, road + QUIET, true)).toBe("");
     }
@@ -124,6 +122,27 @@ for (const [name, print, end] of [
     expect(end(60, road + QUIET)).toBe("");
     expect(end(65, QUIET)).toStartWith(NUDGE);
   });
+  test("an end can be seen a minute late: a print from before that is of an earlier turn, also when no turn showed it", async () => {
+    for (const [at, says] of [[0, ""], [1000, OLD]] as const) {
+      const road = await print(at + 10);
+      end(at + (says === "" ? 70 : 71), "I look.");
+      change(at + 75, `build it, ${at}`);
+      expect(end(at + 80, road + QUIET).slice(0, OLD.length)).toBe(says);
+    }
+  });
+  test("a turn with no road between does not make a road that was shown new again", async () => {
+    const road = await print(10);
+    expect(end(15, road + QUIET)).toBe("");
+    end(20, "I look.");
+    change(25, "build it, then ship");
+    expect(end(30, road + QUIET)).toStartWith(OLD);
+  });
+  test("a road that was shown is old also when the end of that turn lies ahead", async () => {
+    const road = await print(10);
+    expect(end(50, road + QUIET)).toBe("");
+    change(20, "build it, then ship");
+    expect(end(30, road + QUIET)).toStartWith(OLD);
+  });
   test("an end that lies ahead (the clock went back) is no end that is known: the road is good", async () => {
     end(5000, "I look.");
     const road = await print(10);
@@ -134,8 +153,7 @@ for (const [name, print, end] of [
     expect(end(100, road + QUIET)).toStartWith(OLD);
   });
   test("the same road printed again in this turn, in the same minute, is of this turn", async () => {
-    await print(10);
-    end(15, "I look.");
+    expect(end(15, await print(10) + QUIET)).toBe("");
     const road = await print(20);
     change(25, "build it, then ship");
     expect(end(30, road + QUIET)).toBe("");
@@ -209,13 +227,14 @@ test("with the plugin, the hook and the plugin both see one turn end: a road of 
   const road = await app(10);
   change(20, "build it, then ship");
   expect(end(30, road + QUIET)).toBeNull();
+  expect(end(40, road + QUIET)).toStartWith(OLD);
   expect(end(90, "I look.")).toBeNull();
   expect(end(100, road + QUIET)).toStartWith(OLD);
   // the turn of the nudge is not judged, but its end counts: after it, its road is one of an earlier turn
   const next = await app(110);
-  roadSeen(cfg, L, next + QUIET, LEAD, at(180));
-  change(185, "ship it");
-  expect(end(190, next + QUIET)).toStartWith(OLD);
+  roadSeen(cfg, L, next + QUIET, LEAD, at(115));
+  change(120, "ship it");
+  expect(end(125, next + QUIET)).toStartWith(OLD);
 });
 
 test("only the lead of the mission leaves a print: no human, no doer, no other lead, no far doer, no list of the memory", async () => {

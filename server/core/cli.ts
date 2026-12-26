@@ -1,5 +1,6 @@
 // One entry for every surface: the bin, the agent tools and the tests give the arguments of a command and get its
 // output back, the same text the bash CLI prints.
+import { activeRoster, leftBehind } from "../lead-tokens.ts";
 import type { Config } from "./config.ts";
 import { type Ctx, Die } from "./ctx.ts";
 import { cmdBoard } from "./board.ts";
@@ -54,7 +55,7 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     cfg: deps.cfg, linkedMission: deps.linkedMission, ...(deps.farLeadOf !== undefined ? { farLeadOf: deps.farLeadOf } : {}), ...(deps.controllerVersion !== undefined ? { controllerVersion: deps.controllerVersion } : {}), ...(deps.tty !== undefined ? { tty: deps.tty } : {}), cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
     w: (text) => { stdout += text + "\n"; deps.onOut?.(text + "\n"); },
     e: (text) => { stderr += text + "\n"; deps.onErr?.(text + "\n"); },
-    check: deps.check, paseo: async () => (port ??= remember(await connect(deps.paseo))),
+    check: deps.check, paseo: async () => (port ??= remember(activeRoster(c.cfg.ledgerDir, await connect(deps.paseo)))),
     app: async (argv) => {
       const { runOnApp } = await import("../send-app.ts"), r = await runOnApp(argv, { ...deps, cfg: c.cfg }, { tool: c.agentId !== "" });
       stdout += r.stdout; stderr += r.stderr;
@@ -70,6 +71,8 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
       catch { throw new Die("the ledger folder cannot be resolved through .."); }
       c.cfg = { ...c.cfg, ledgerDir: dir };
     }
+    // Check before dispatch. Send and other commands can act without the level gate.
+    if (c.agentId && leftBehind(dir, c.agentId)) throw new Die("this agent was left behind by mission retire and cannot act here.");
     const file = namesFileAt(dir);
     if ("error" in file) throw new Die(file.error);
     const { text } = file;

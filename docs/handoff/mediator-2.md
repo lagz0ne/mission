@@ -32,6 +32,61 @@ A lead on another host. Both cores refuse `start`, `new` and `adopt` while the m
 
 CLI output added by launch-guards (the lead, 12-24: "the human needs one command to release it, with the risk named, like doer release"): the command `mission lead release`, the flag `--accept-late-risk` of `mission retire`, and the words of the refusals above. The other output is as before.
 
+CLI output changed by one-lead (the human, 12-17: "one lead per mission, no matter what"). It waits for the human's yes, with its install. Q47 reuses the flag and records a new ledger step. In the table `<lead>` stands for `the lead on host <name> (<id>)`, and `<kept>` for `Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire <key> again`; all other words are as printed.
+
+| `mission retire`, when | Before | Now |
+|---|---|---|
+| Without the flag, the route did not open and no connected daemon identified itself as that host | The refusal below kept the lead | Exit 1 as before. The refusal adds `If the machine is gone for good: mission retire <key> --accept-late-risk. The old lead and its doers may still work there when the machine comes back.` No hint if the host answered, even if it failed to list its agents. |
+| With or without the flag, the route failed but a connected daemon identifies itself as that host | Without the flag, an idle mirror could be archived and the claims freed while the lead ran | Exit 1 before any retirement changes. `mission: a connected daemon identifies itself as host <name>. Nothing was retired.` No hint. |
+| The flag is given and the host is confirmed offline | The lead stayed parked | Before the retired line, `--accept-late-risk: leaving the lead <id> and its crew on host <name>. The old lead and its doers may still work there when the machine comes back.` |
+| The flag is given and the route did not open, but the evidence is incomplete | The lead stayed parked | Exit 1. The refusal adds `Could not confirm an enabled, configured host was offline on this try. Exactly one config entry must match exactly one host in the fresh list by server id or unique label.` |
+| The flag is given and the host opens but never lists its agents | The refusal said the host did not answer | Exit 1. `mission: <lead> was not archived: that host answered but did not list its agents. <kept> when it can list them (start refuses until then). A release is unsafe.` For a previously archived lead the opening is `<lead> was archived, but`. When its list fails after archive in this run, the existing refusal below adds `A release is unsafe.` |
+| A left-behind agent later calls a command with its own record | Its birth record could authorize a write | Exit 1 in both command cores. `mission: this agent was left behind by mission retire and cannot act here.` |
+| Another command holds the lock of the mission | Retire took no lock, and said nothing. With a doer, a reviewer or a launch open: `mission: another start of <key> runs now. Wait a minute, then: mission status <key>` | First, on stderr: `mission: another command starts, moves, messages or retires <key> now: retire waits for it, 5 s at most`. Still held after 5 s, exit 1: `mission: <key> is still being started, moved, messaged or retired by another command. Nothing was retired. Run it again in a minute: mission retire <key>` |
+| The host does not list the lead, or its list fails after the link opened | `<lead> was not there to archive (archived or gone already); its token is taken back`, exit 0 | The same line and exit 0 only when the host's own list lacks the lead. A list that fails: `mission: <lead> was not archived: that host did not answer. <kept> when <name> is back, and it archives it there (start refuses until then).`, exit 1. That line is the old one of a host whose link did not open |
+| The lead is archived there, but the host's list then fails, so its doers and reviewers are not seen | `retired <key>: …`, exit 0. A doer there went on, and no later retire looked at that host | `mission: <lead> was archived, but that host did not list its agents after that, so a doer or a reviewer of the mission may still run there. <kept> when <name> is back (start refuses until then).`, exit 1. The next retire archives them |
+| A doer on that host cannot be archived | `mission: could not archive doer <id>`, exit 1. The next retire did not look at that host | `mission: could not archive doer <id> on host <name>. Archive it there, then retire again: mission retire <key> (start refuses until then)`, exit 1. The lead is archived and stays kept, so the next retire archives the doer, or ends when it is archived there by hand. A doer on this machine: the old line |
+| The lead was archived by a retire before (one of the two rows above), and the host does not answer now | That retire had let the lead go, so nothing was looked for there | `mission: <lead> was archived, but that host did not answer, so a doer or a reviewer of the mission may still run there. <kept> when <name> is back (start refuses until then).`, exit 1 |
+| The host lists the lead, but not by its labels, or only at the second look | `<lead> was not there to archive (archived or gone already); its token is taken back`, exit 0. The lead went on | It is archived by its id: the row `AGENT ID  STATUS  ARCHIVED AT`, exit 0 |
+| The same, and the lead is running | as above | `mission: <lead> was not archived: it is running there. <kept> when its turn has ended (start refuses until then).`, exit 1 |
+| The same, and its labels name another mission | as above | `mission: <lead> was not archived: its labels name <other key>. <kept> when you have archived it there by hand, or put its labels right (start refuses until then).`, exit 1 |
+| The same, and the archive there fails | as above | `mission: <lead> was not archived: that host could not archive it (<reason>). <kept> to try it again (start refuses until then).`, exit 1 |
+| A start there lost its answer less than 90 s ago, and the host does not list the lead yet | `<lead> was not there to archive (archived or gone already); its token is taken back`, exit 0 | `mission: <lead> was not archived: its start there lost its answer <n> s ago, so that host may still make it. <kept> in a minute or two (start refuses until then).`, exit 1. After 90 s: the old line, exit 0 |
+| A move (`migrate`) that stopped half way holds the lead's token | The token went. No line named the lead | The lead is archived with the same row, or kept with one of the lines above |
+| The mission's workspace is one on a host that has the mission's tag of this machine too | The row `WORKSPACE ID  STATUS  ARCHIVED AT`: it was archived there, and its worktree went | No row. It stays, with its worktree |
+| Another command of the mission runs while a retire holds the lock | It ran beside the retire | `start`, `new`, `adopt`, `migrate`, `worktree`, `lead release` and the `doer` commands wait 5 s, then: `mission: another start of <key> runs now. Wait a minute, then: mission status <key>`, exit 1. `send` waits 20 s, then: `mission: <key> is being started or moved now: nothing was sent. Send it again in a minute`, exit 1. Both are known lines: they say start or move, also when it is a retire |
+
+`mission start`, `new` and `adopt` refuse with the known `<key> has a lead on host <name> that a retire could not archive: …` in more cases: each time a retire above ends with exit 1 and did not archive the lead. When it did, they have two new lines: `<key> has a lead on host <name> that is archived (<id>), but a doer or a reviewer of it may still run there.` and `Run mission retire <key> first: it archives them there. When it says that it cannot, archive them on host <name> by hand, then retire again.` The app's New mission reads these lines, so it knows them too; an app from before this shows the start as not known, in place of refused. And they no longer take a workspace that a host holds, also one with no tag: then they make one here.
+
+The mark: the parked entry in `.lead-tokens.json` has a new field `archived`, the time a retire archived the lead itself. An entry without it reads as before: the lead may still run there. An older build reads an entry with it as one without.
+
+Q47, choice A, approved 12-26. For a machine gone for good, the human can run `mission retire <key> --accept-late-risk`. Retire tries the route again, ignoring the cached offline mark. Only a failed open and a fresh report from home of one enabled, offline link matching the configured machine allow release. A disabled or missing link, a missing config entry, a timeout alone or a failure at home leaves the lead parked. If the link opens but its agent list keeps failing, retire refuses even with the flag. A host that lists agents gets the usual retire.
+
+Mission takes back access here and leaves the unreachable machine alone. The ledger step records the actor, time, machine, lead and known crew. A prior retire may have cleared the crew before this change, so there can be other agents on that machine. The parked entry keeps known crew in `crew`. A locked write marks it `leftBehind`, freeing the mission. Older builds still see a hold. Current commands exclude those exact agents from the roster even when another mission opens that machine or home mirrors the old lead. The old lead and its doers may still work there when the machine comes back.
+
+Known and left, low: a clock that goes back. The 90 s after a start that lost its answer are counted with the clock of this machine. When it is set back in that time, a retire lets that lead go at once if its host does not list it yet.
+
+The same for `who` and `doctor`, on a second branch (one-lead-2):
+
+| Command, when | Before | Now |
+|---|---|---|
+| `who @paseo-<id>`, a lead on a host | nothing, exit 1 | `@paseo-<id>: live (the lead of <key>, on host <name>). Ask it before you take its work.` |
+| `who @paseo-<id>@<host>`, and this machine has a record of it too | `… no lead on another host has this name now. Its tasks and claims are free: …` | `… live (the lead of <key>, on another host). Ask it before you take its work.` (the known line) |
+| `who` by both names, a lead that a retire could not archive | nothing, or `… free: take them …` | `… parked (the lead of <key>, on host <name>, that a retire could not archive: it may still run there). Run mission retire <key> when that host answers, before you take its work.` |
+| The same, and a retire archived the lead itself | as above | `… archived, but parked (the lead of <key>, on host <name>: a doer or a reviewer of it may still run there). Run mission retire <key> before you take its work.` |
+| `who <file>`, claimed by a mission whose lead is parked (a retire that stopped before it freed the claims) | `<file>: free (<key> claims <path>, but has no lead). Claim it: mission claim <mission> <file>` | `<file>: <key> claims <path>, and its lead <id> is parked on host <name>: it may still run there. Run mission retire <key> when that host answers, before you take its work.` The claim itself holds nobody, as before: `mission claim` takes the file |
+| `who <file>`, the same, and a retire archived the lead itself | as above | `<file>: <key> claims <path>, and its lead <id> on host <name> is archived, but a doer or a reviewer of it may still run there. Run mission retire <key> before you take its work.` |
+| `who` with no argument, the same two | `<path> <key> no lead: free` | `<path> <key> lead <id>@<name>, parked`, or `<path> <key> lead <id>@<name>, archived; a doer may still run there` |
+| `who <file>`, `claim` and `terms --sweep`, a mission whose lead's token a stopped move holds | It had no lead: the file was free to claim | Its lead is live: the known lines with `(lead <id>@<name>, live)`, and `claim` refuses |
+| `doctor`, a lead on a host and its workspace, with its host tag | `FIX … has no mission metadata`; `--fix` tagged it | no line |
+| `doctor`, the workspace a retired lead left on a host | `WARN … is named like a mission but belongs to none`, with the advice to archive it | no line |
+| `doctor`, two workspaces of one mission on one host | no line | `CONFLICT <key> 2 workspaces on host <id>: …`, exit 1, with the one to use |
+| `doctor`, a workspace on a host with this machine's tag too | counted as one of this machine, with the advice to archive | `WARN <key> … also has the mission tag of this machine (an old mission doctor --fix)`, with `leave it: …` |
+
+Known and left:
+- `doctor --fix` still writes on a host when a workspace there has no host tag: it gives it this machine's mission tag and its name. It also writes the metadata of a lead there that has none, the same that a start writes. Main does both too.
+- The `who` of the old core (`server/core/claims.ts`) does not know a lead on a host: by both names it ends with exit 1, and a file that its mission claims reads as free. The `mission` command has the new one.
+
 The command as machine code (12-24, `mission-app/upgrade-command` `0c798157` joined; not installed). `bun run build` makes one file with Bun 1.5.0's `--aot`; it refuses another Bun. `--bytecode` is the way back. Two builds of one tree can differ (three digests of one source on 12-24, same size, the cause not found), so install the file that was proved, not a new build. An x86-64 without AVX, BMI or FMA runs it: the read commands, one write and the controller's start passed under an emulated CPU of 2008 that refuses those instructions. A linked host does not get this file: its `mission` is the small shim. Median against `ec108f7b`, rough numbers on a shared box at load 12 to 14: road 126 to 63 ms, status 1122 to 968 ms (most of it is the daemon's answer), the bare start 59 to 26 ms, the controller listens after 18 ms in place of 41, and holds 51 MB in place of 68.
 
 A linked host (12-24, the human wants Mission's own daemon on two linked hosts and one controller at home; not installed anywhere). `"linkedHost": true` in a machine's config: `mission daemon start|stop|status` act on the daemon only, status prints `controller: on the home machine (this machine is a linked host)`, and `mission lead-mcp` refuses with exit 3. Start copies nothing from a Paseo beside it and leaves an existing daemon config as it is, so accounts set from home and the relay stay; the shell's `CLAUDE_CODE_OAUTH_TOKEN` never goes on. Without the word all is as before: every start copies the whole provider part of `paseoHome`, tokens too. `scripts/linked-host.sh` (kit, look, install, keep, check, undo) puts it on a host or updates the daemon there. For a container whose start script watches the daemon and the controller (one of the two hosts), `WORKER=` in the settings names that script: install puts a start script for a linked host there and stops the old daemon, and the container's next start makes the change. `$BACKUP/state` says how far it came; an install that is killed at any step goes on or goes back by itself. In a container that is its next start. Elsewhere it is a watcher: a service of the user's systemd until the install is over, also after a reboot when linger is on; with no systemd a second process, and `resume` by hand after a reboot. The way back is made of renames, so a full disk does not stop it. `undo-stopped` takes all back from the machine while the container stands. With two installs on one container, the newer goes back first, and `undo` refuses the other order. Two do not know this: `undo-stopped`, and the copy of the script that `ea5d0fa9` put on a host. An install takes itself back when home does not say `keep` in time. An undo puts the daemon home back as it was at the install; what ran since is kept in the backup folder. The hosts get branch `host-daemon-only` (`ea5d0fa9`: ec108f7b, what runs at home, and this change only). Proof on scratch homes, with a Paseo 0.21.0 host updated over the link, and with a made-up container (bwrap, a copy of the real start script, a supervisor that starts it again after 20 s): `dist/host-proof/` of that worktree. Not proved: podman itself and the public relay.
@@ -156,6 +211,16 @@ lead): its three findings are fixed, none is left as a limit: a place file that 
 own worktree made gets none, whatever branch has it; an agent's shell gives none. The usage line of `mission doer` names `--reviewer` once,
 for start and adopt.
 
+Slice stop-gone (12-25, not installed; crew.md "A doer that is closed or gone"). `mission doer stop` frees the place of a doer that is closed
+or gone; before, Paseo's "Agent not found" ended it, and the place stayed taken (the live case: a doer of create/tool-max, closed since
+12-23). The old lines stay as they are. New ones, only in these cases: `Paseo has doer <id> closed: no turn to end`; `the place of doer <id> of <key> is free: Paseo lists it no more; N open streams logged` (the
+words crew-review has for a reviewer); `… revoked, closed in Paseo, which does not archive it`; and the refusals that name a daemon that did not answer, or more
+than one such place. A stop of a doer at rest no longer asks Paseo to end its turn.
+After its review (12-26): a stop also ends a doer that Paseo lists at rest or with an error and has not loaded (new line: `Paseo has doer <id> at rest: no
+turn to end`); the other Paseo of this machine is named (`the Paseo daemon in <home> does not answer`) when it is not reached and has a record of that
+doer (crew.md says what a person does when it is off for good); a short id that fits a doer and the reviewer asks for more of it. The plugin's socket speaks
+version 8: a command and a plugin of two builds do not talk, and the command opens its own link, as at each change of that number.
+
 ## Accounts in the daemon's config (12-25, leg keep-accounts; not installed)
 
 Until now each `mission daemon start`, also one with the daemon running, wrote the home's config.json anew from the live Paseo's. The
@@ -219,6 +284,10 @@ pictures). Now, file by file:
 - An older version's start still puts the live settings over all of them. Before a way back, copy `plugin-settings` away.
 - What cannot be cleaned up stays, and stops no start: a folder with no write right, an old copy. A settings file here that does not read is
   the human's own. A link at `carried-plugins`, or in it, is not followed when old copies go.
+- The copy that another start makes at the same time stays; one of a start that is over goes. A cut one whose process number another
+  program took since stays as long as that program runs.
+- A plugin's copy that is there but empty, or that lacks a file the live install has, is made again from that install; what the plugin wrote
+  in it goes then. So it is too when the plugin adds a file to its live install folder later. A file that is changed or cut short is not seen: only names are compared.
 
 The folder a plugin runs from: an install by the live Paseo is in `<live home>/plugins/<id>/<uuid>`, and its next update of that plugin removes
 the folder (Paseo 0.22.3, plugins/index.js updateSource, managed-source.js removeVersion; shown with that code in made-up homes). Mission's
@@ -240,14 +309,14 @@ new one. The old broker was looked for in the archived one only, so it was not f
 - A start ends the brokers on its folder in every workspace, and waits up to 8 s for the port. A list or a kill that fails is one line in
   the controller's log.
 - It uses the first workspace, else the oldest of the others there, else a new one. Once it is up, the other empty ones on the folder are
-  archived, one at a time and at most 20 at a start; the log line says how many are left ("20 archived, 128 left"; those in use count too),
+  archived, one at a time and at most 20 at a start; the log line says how many are left and how many of those are in use ("20 archived, 128 left, 3 of them in use"; one that was not looked at yet can be in use too),
   and the next start of the broker takes the next 20. Not measured: the time it takes on a real host, and the load on its Paseo.
 - One with another terminal or an agent stays: an archive ends both. The two lists are read again right before each archive: two
   more questions over the link for each. Something opened between that reading and the archive, a moment later, is still lost.
 - Paseo 0.21.1 answers a list of terminals that failed with an empty one. So a list without the broker's own new terminal archives nothing,
   and a round it happens in ends there. A failed list of agents is an error in 0.21.1 and in 0.22.3, with the same end.
 - A clone that is a git worktree is left alone, with all its old workspaces: Paseo runs the project's teardown commands when it archives a
-  workspace of a worktree it made, and its list does not say whether it or a person made one.
+  workspace of a worktree it made. Its list does say which one it made (worktreeSlug); the broker does not read that, and leaves both alone.
 - Only a terminal named exactly "mission broker" is a broker's. "tail mission broker log" is a person's.
 - LONE_MS stays 2 min: a shorter one would free the port in a standstill, and another user of that host could take it.
 - Two controllers that keep a broker on the same folder of the same host end each other's: that was so before.
@@ -277,6 +346,15 @@ word on 12-21 (docs/research/mediator-2/prompt-next.md), got one sentence for it
 short one. test/golden-new/short-road.json holds the short form of each road that the bash CLI's cases print, made by
 `scripts/golden-record-short.ts`.
 
+## Paseo's builder is asked before a plugin goes out (12-25 and 12-26)
+
+A plugin that does not build is left out by the daemon, which runs on with no Mission in it (12-25: 2380 tests were green on one).
+- `scripts/linked-host.sh` asks the builder of the host's own server, at look and right after an install put a new server. It gets 120 s.
+  One that stands still is said in its own words, as that says nothing of the plugin. An install that stops there leaves the new server's folder.
+- `test/client-imports.test.ts` reads our own files for what Paseo refuses, and asks its builder where that package is on this machine.
+  `MISSION_TEST_NEED_PASEO=1` makes a missing builder red, not a skip: for a build that goes to a host. Nothing sets it by itself.
+- Not seen: a plugin that builds and then fails when it starts; what a package of others takes, when the builder is not there.
+
 ## A slow link is not a host that is down (12-25, leg host-open; not installed)
 
 A command opens a link to each host it reads, 8 seconds at most, and one that took longer hid that host from every command for a minute.
@@ -297,9 +375,8 @@ Under load an open took up to 15 seconds while the host was up (found by mission
 - A host that missed the reads of a command stays unknown for that command, also when it answers a moment later. So a retire does not take a
   lead that lives there for one that is gone.
 
-Known, as before this change: a host whose link opened but whose list of agents then failed (server/many-port.ts `lists`) is not one that
-missed. A retire then asks it once more, and when it answers it says that the lead "was not there to archive (archived or gone already)", also of a
-lead that lives there (src/mission/lead-cmds.ts, `h.reachable` in the retire).
+Done by one-lead: a host whose link opened but whose list of agents then failed is no proof that its lead is gone. A retire asks that host for its
+own list, for its doers and reviewers as for its lead, and keeps the lead when the list fails (src/mission/lead-cmds.ts, cmdRetire).
 
 The lines the commands print did not change: a send that did not go says that the host does not answer and then `no lead for <key>`, and ends with 1.
 

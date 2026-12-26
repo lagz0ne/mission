@@ -10,7 +10,7 @@ import { ADOPT_USE, asked, doerSince, modelSays, remoteSlots, managementRefusal,
 // fifth in worktrees of their own there (site.ts). --reviewer: the mission's one reviewer, in a worktree of its own on <mission branch>-r; it counts as no
 // doer, and its one write is mission verdict (verdict.ts). Each start holds a place on disk first (shared/crew.ts). The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
 import { bornElsewhere, cutAdopt, judged, type Held, seenBook } from "../../shared/crew-see.ts";
-import { base, type CrewBook, crewBook, doersIn, type Hand, holders, leadsIn, mend, PARENT, type Place, placeOf as holds, PLACED, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
+import { base, type CrewBook, crewBook, doersIn, type Hand, holders, leadsIn, mend, noAgent, PARENT, type Place, placeOf as holds, PLACED, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE, hearSays, REVIEWER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
@@ -140,7 +140,9 @@ export const treeUsers = operation({
   label: "doer.treeUsers",
   depends: { keyOf },
   run: async (d, { input: { on, dir, skip } }: Operation.Ctx<{ on: Site; dir: string; skip: { agent: string; ws: string } }>): Promise<{ tag: string; agent?: PortAgent; ws: string }> => {
-    const spaces = await on.P.workspaces("all"), A = (await on.P.agents("all")).filter((a) => a.status !== "closed" && a.id !== skip.agent);
+    // one on another machine uses the same path there, not this folder
+    const all = await on.spaces(), spaces = all.filter((x) => x.at !== "away").map((x) => x.w), away = new Set(all.filter((x) => x.at === "away").map((x) => x.w.id));
+    const A = (await on.P.agents("all")).filter((a) => a.status !== "closed" && a.id !== skip.agent && !away.has(a.workspaceId ?? ""));
     const paths = [...new Set([dir, ...spaces.map((y) => y.dir), ...A.map((a) => a.cwd)])], found = await on.dirs(paths), real = new Map(paths.map((p, i) => [p, found[i] ?? p]));
     const root = real.get(dir) ?? dir, under = (p: string): boolean => { const x = real.get(p) ?? p; return x === root || x.startsWith(root + "/"); };
     const W = spaces.filter((y) => under(y.dir)), ids = new Set(W.map((y) => y.id));
@@ -199,7 +201,7 @@ export const treeFind = operation({
     await on.git(m.dir, ["worktree", "prune"]);
     const trees = d.doerTrees.run({ input: d.readLedger.run({ input: d.lfile.run({ input: m }) }) }), named = [...trees.keys()].filter((x) => trees.get(x)?.br === br0 && x !== m.dir), git = (await d.gitTrees.run({ input: { on, repo: m.dir } })).filter((x) => x.branch === br0).map((x) => x.dir);
     const all = [...new Set([...git, ...named])], real = all.length > 0 ? await on.dirs(all) : [], there = (x: string): boolean => (real[all.indexOf(x)] ?? null) !== null;
-    const at = git.find(there), onW = at !== undefined ? (await on.P.workspaces("all")).find((y) => y.dir === at) : undefined, off = named.filter(there).find((x) => x !== at), tag = d.treeKey.run({ input: onW });
+    const at = git.find(there), onW = at !== undefined ? (await on.spaces()).find((y) => y.w.dir === at && y.at === "here")?.w : undefined, off = named.filter(there).find((x) => x !== at), tag = d.treeKey.run({ input: onW });
     const mine = making && (tag === "" || tag === `${key} on ${br0}`);
     if (at !== undefined && mine && onW === undefined) throw new Die(`the worktree ${at} on ${br0} is there, and Paseo has no workspace of it yet: run the same start again in a minute`);
     if (at !== undefined && !mine && (trees.get(at)?.br !== br0 || tag !== `${key} on ${br0}`)) throw new Die(`the worktree ${at} on ${br0} is not one ${treeOf(br0).of} of ${key} left: ${treeOf(br0).who} does not go there. Move it, or remove it when nothing in it is needed`);
@@ -294,7 +296,7 @@ export const treeEnd = operation({
     // a reviewer may have put it on a commit without its branch: back on it, when that loses no commit
     if (br === reviewerBranch(m.br ?? "") && (await on.git(dir, ["symbolic-ref", "-q", "HEAD"])) === null && await d.ownCommits.run({ input: { on, dir, rev: br, br, head: true } }) === 0) await on.git(dir, ["switch", "-q", "-C", br]);
     // one commit for the merge check and for the delete: a commit after it moves the branch, and update-ref then leaves it
-    const tip = ((await on.git(dir, ["rev-parse", "--verify", "HEAD"])) ?? "").trim(), P = on.P, w = (await P.workspaces("all")).find((y) => y.dir === dir);
+    const tip = ((await on.git(dir, ["rev-parse", "--verify", "HEAD"])) ?? "").trim(), P = on.P, w = (await on.spaces()).find((y) => y.w.dir === dir && y.at === "here")?.w;
     const keep = await d.treeWhose.run({ input: { on, m, dir, br, w, doer } }) || await d.treeKeep.run({ input: { on, m, dir, br, tip } });
     if (keep !== "" || w === undefined) return h.say(`${treeOf(br).hand} worktree kept: ${dir} on ${br} ${keep}`);
     // the branch goes only while it still points at that commit (git branch -d would ask the mission's HEAD, and refuse
@@ -736,10 +738,50 @@ export const placeEnd = operation({
   },
 });
 
-/** doer stop: log each open stream of the doer's legs, end its turn, revoke it, archive it. */
+/** Does no daemon list the agent of a place? Every one that this command reaches must have answered, and the place's own host be one of
+ *  them: a doer that may live keeps its place, and the line names who did not answer. */
+export const nowhere = operation({
+  label: "doer.nowhere",
+  depends: { paseo: paseo.required },
+  run: async (d, { input: { key, hand, id, at } }: Operation.Ctx<{ key: string; hand: Hand; id: string; at: string }>): Promise<boolean> => {
+    const P = await d.paseo.get().open(), rows = await P.agents("all"), who = `${hand} ${id.slice(0, 7)} of ${key}`;
+    if (rows.some((a) => a.id === id)) return false;
+    const away = [...(await P.silent?.(id) ?? [])], own = at === "" || await Promise.resolve(P.host?.(at)).then((p) => p !== undefined, () => false);
+    if (away.length === 0 && !own) away.push(`host ${at}`);
+    if (away.length > 0) throw new Die(`${who} may still run: ${away.join(", ")} ${away.length === 1 ? "does" : "do"} not answer. Its place is kept: run the stop again when ${away.length === 1 ? "it answers" : "they answer"}`);
+    return true;
+  },
+});
+
+/** The end of an agent in Paseo: its turn ends, unless it is at rest (Paseo says closed), and it is archived. Paseo can say that it has no
+ *  such agent; then its list says what is so: gone, closed, or at rest and not loaded (a record that a restart of the daemon left), which an
+ *  archive takes. One that is there and runs, and any other error, ends the stop: the doer keeps its place. */
+export const agentEnd = operation({
+  label: "doer.agentEnd",
+  depends: { host: host.required, nowhere },
+  run: async (d, { input: { P, key, hand, x, at, relist } }: Operation.Ctx<{ P: PaseoPort; key: string; hand: Hand; x: PortAgent; at: string; relist: () => Promise<readonly PortAgent[]> }>): Promise<"archived" | "closed" | "gone"> => {
+    // fine: what it may be there as, for the stop to go on
+    const after = async (e: unknown, fine: readonly string[]): Promise<string> => {
+      const row = noAgent(e) ? (await relist()).find((a) => a.id === x.id) : x;
+      if (noAgent(e) && row !== undefined && fine.includes(row.status)) return row.status;
+      if (row !== undefined || !await d.nowhere.run({ input: { key, hand, id: x.id, at } })) throw new PaseoFail(e);
+      return "gone";
+    };
+    if (x.status !== "closed") {
+      if (P.cancelAgent === undefined) throw new Die("this link to Paseo cannot end a doer's turn");
+      const was = await P.cancelAgent(x.id).then(() => "", (e) => after(e, ["closed", "idle", "error"]));
+      if (was === "gone") return was;
+      if (was !== "") d.host.get().say(`Paseo has ${hand} ${x.id} ${was === "closed" ? was : "at rest"}: no turn to end`);
+    }
+    return P.archiveAgent(x.id).then(() => "archived" as const, async (e) => (await after(e, ["closed"]) === "gone" ? "gone" : "closed"));
+  },
+});
+
+/** doer stop: log each open stream of the doer's legs, end its turn, revoke it, archive it. One that no daemon lists any more leaves only
+ *  its place, its streams and its worktree: the same words, and no call to Paseo. */
 export const doerStop = operation({
   label: "doer.stop",
-  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickHand, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, doerTrees, treeEnd, farGone, farPlace, farMission, pageText, lock, cfg, first, crewOf, placeBack, placeEnd, siteHere, siteOn },
+  depends: { host: host.required, paseo: paseo.required, text, liveDoers, pickHand, lfile, readLedger, legs, lstate, legOf, ownerOf, append, actor, meta, decided, doerTrees, treeEnd, farGone, farPlace, farMission, pageText, lock, cfg, first, crewOf, placeBack, placeEnd, siteHere, siteOn, nowhere, agentEnd },
   run: async (d, { input: { m, id, why, far, port }, clock }: Operation.Ctx<{ m: Mission; id: string; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const free = await d.lock.run({ input: m });
     let on: Site | undefined;
@@ -757,36 +799,33 @@ export const doerStop = operation({
     };
     // a stop goes on with a lost file: it is written anew first
     const live = d.liveDoers.run({ input: { A, m } }), readers = reviewersIn(A, key), its = d.crewOf.run({ input: { ...m, hand: "reviewer" } }), had = its.look();
-    const hand: Hand = id !== "" && !live.some((a) => a.id.startsWith(id)) && [...readers.map((a) => a.id), ...(typeof had === "string" ? [] : had.map((p) => p.agentId))].some((x) => x.startsWith(id)) ? "reviewer" : "doer";
-    const book = hand === "reviewer" ? its : d.crewOf.run({ input: m });
+    const theirs = d.crewOf.run({ input: m }), named = (has: ReturnType<CrewBook["look"]>, listed: readonly PortAgent[]): string[] => (id === "" ? [] : [...listed.map((a) => a.id), ...(typeof has === "string" ? [] : has.map((p) => p.agentId))].filter((x) => x.startsWith(id)));
+    const reads = named(had, readers), works = named(theirs.look(), live).filter((x) => !reads.includes(x));
+    if (reads[0] !== undefined && works[0] !== undefined) throw new Die(`${id} fits a doer of ${key} (${works[0]}) and its reviewer (${reads[0]}): give more of the id`);
+    const hand: Hand = reads.length > 0 ? "reviewer" : "doer", book = hand === "reviewer" ? its : theirs;
     const was = d.readLedger.run({ input: d.lfile.run({ input: m }) }), lost = mend(book, far?.serverId ?? "", hand === "reviewer" ? reviewersBy(readers, was) : holders(A, live, key, pageIds(d.pageText.run({ input: m }))), d.doerTrees.run({ input: was }), far ? [far.lead] : leadsIn(A, key));
     if (lost !== "") h.err(`mission: ${lost}\n`);
     if (await d.placeEnd.run({ input: { m, hand, on: site, id, at: far?.serverId ?? "", A, relist: async () => (A = await list()), P } })) return;
-    const now = book.look(), cut = typeof now === "string" ? [] : now.filter((p) => p.how === "adopt" && p.agentId.startsWith(id) && A.some((a) => a.id === p.agentId));
-    if (cut[0] !== undefined && !(hand === "doer" ? live : readers).some((a) => a.id.startsWith(id))) throw new Die(cutAdopt(key, cut[0].agentId.slice(0, 7), hand));
-    // a reviewer that another hand archived: its place and its worktree are all that is left of it
-    const left = hand === "doer" || typeof now === "string" ? [] : now.filter((p) => p.agentId.startsWith(id) && p.serverId === (far?.serverId ?? "") && !A.some((a) => a.id === p.agentId));
-    if (left[0] !== undefined && left.length === 1) {
-      const p = left[0];
-      d.decided.run({ input: { m, said: `reviewer ${p.agentId} stop: ${why}` } });
-      d.placeBack.run({ input: { m, hand, p, came: true } });
-      h.say(`the place of reviewer ${p.agentId} of ${key} is free: Paseo lists it no more`);
-      if (p.dir !== "") await site().then((s) => d.treeEnd.run({ input: { ...s, doer: { id: p.agentId, workspaceId: p.workspaceId } } })).catch((e: unknown) => { h.say(`reviewer worktree kept: ${p.dir} on ${p.branch} (${e instanceof Error ? e.message : String(e)})`); });
-      return;
-    }
-    const { x: doer } = d.pickHand.run({ input: { A, m, id } });
-    if (!far && P.localAgent && !await P.localAgent(doer.id)) throw new Die(`manage a remote ${hand} on its own host`);
-    if (P.cancelAgent === undefined) throw new Die("this link to Paseo cannot end a doer's turn");
+    const at = far?.serverId ?? "", there = (hand === "doer" ? live : readers).some((a) => a.id.startsWith(id));
+    const now = book.look(), fits = there || typeof now === "string" ? [] : now.filter((p) => p.agentId.startsWith(id)), cut = fits.find((p) => p.how === "adopt" && A.some((a) => a.id === p.agentId));
+    if (cut !== undefined) throw new Die(cutAdopt(key, cut.agentId.slice(0, 7), hand));
+    // one that another hand archived, or that went with its daemon's record: its place is there still
+    const left = fits.filter((p) => p.state === "live" && !A.some((a) => a.id === p.agentId));
+    if (left.length > 1) throw new Die(`${key} has ${left.length} ${hand}s that Paseo lists no more (${left.map((p) => p.agentId.slice(0, 7)).join(", ")}): name one with --id <id>`);
+    const bare = left[0] !== undefined && await d.nowhere.run({ input: { key, hand, id: left[0].agentId, at: left[0].serverId } }) ? left[0] : undefined;
+    const x = bare === undefined ? d.pickHand.run({ input: { A, m, id } }).x : undefined, doer = x ?? { id: bare?.agentId ?? "", workspaceId: bare?.workspaceId ?? null };
+    if (x !== undefined && !far && P.localAgent && !await P.localAgent(x.id)) throw new Die(`manage a remote ${hand} on its own host`);
     // the ledger reads before Paseo changes: one it cannot read stops here, with the doer still live
     const f = d.lfile.run({ input: m });
     d.readLedger.run({ input: f });
     // its turn ends, then it is archived (who.ts reads an archived record as none: the page's Doer: line no longer gives it
     // writes), then its label and tag say retired, best effort. Paseo first: a failure there writes nothing, and a stop
     // again finds the doer (stop and revoke before replace: roles.md)
-    await P.cancelAgent(doer.id).catch((e: unknown) => { throw new PaseoFail(e); });
-    await P.archiveAgent(doer.id).catch((e: unknown) => { throw new PaseoFail(e); });
-    await P.updateAgent(doer.id, { labels: { role: "retired" } }).catch(() => undefined);
-    await d.meta.run({ input: { kind: "tagAgent", id: doer.id, metadata: { mission: { key, project: m.p, slug: m.s, role: "retired" } }, ...(port !== undefined ? { port } : {}) } });
+    const end = x === undefined ? "gone" : await d.agentEnd.run({ input: { P, key, hand, x, at, relist: list } });
+    if (end !== "gone") {
+      await P.updateAgent(doer.id, { labels: { role: "retired" } }).catch(() => undefined);
+      await d.meta.run({ input: { kind: "tagAgent", id: doer.id, metadata: { mission: { key, project: m.p, slug: m.s, role: "retired" } }, ...(port !== undefined ? { port } : {}) } });
+    }
     // no stream of the doer's legs is left without a word (the lead, 12-22 09:0x): a stream of a leg it owns, or one it opened
     const lines = d.readLedger.run({ input: f }), me = `paseo-${doer.id.slice(0, 7)}`;
     const owned = d.legs.run({ input: lines }).filter((g) => d.ownerOf.run({ input: { lines, id: g.leg } }).by === me).map((g) => g.leg);
@@ -795,13 +834,17 @@ export const doerStop = operation({
     for (const x of open) d.append.run({ input: { file: f, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: x.stream, kind: "step", text: `stopped by the lead: ${why}` } } });
     d.decided.run({ input: { m, said: `${hand} ${doer.id} stop: ${why}` } });
     if (hand === "doer") d.first.run({ input: m }).stopped([doer.id], new Date(clock.currentTimeMillis()).toISOString());
-    h.say(`${hand} ${doer.id} of ${key} stopped: ${hand === "doer" ? `${open.length} open ${open.length === 1 ? "stream" : "streams"} logged, ` : ""}revoked, archived`);
+    const logged = hand === "doer" ? `${open.length} open ${open.length === 1 ? "stream" : "streams"} logged` : "";
+    if (end === "gone") h.say(`the place of ${hand} ${doer.id} of ${key} is free: Paseo lists it no more${logged && "; "}${logged}`);
+    else h.say(`${hand} ${doer.id} of ${key} stopped: ${logged}${logged && ", "}revoked, ${end === "archived" ? end : "closed in Paseo, which does not archive it"}`);
     // its start may have been cut before the ledger named its worktree
     const held = holds(book.read(), doer.id);
     if (held) d.placeBack.run({ input: { m, hand, p: held, came: true } });
     // the doer is stopped whatever its worktree says: a host that goes away now leaves the tree as it is
     const tree = [...d.doerTrees.run({ input: d.readLedger.run({ input: f }) })].find(([, x]) => x.id === doer.id);
-    if (tree) await site().then((s) => d.treeEnd.run({ input: { ...s, doer } })).catch((e: unknown) => { if (far === null) throw e; h.say(`${hand} worktree kept: ${tree[0]} on ${tree[1].br} (${e instanceof Error ? e.message : String(e)})`); });
+    // the lead has moved since: its worktree is on the host it left
+    if (tree && held !== undefined && held.serverId !== at) h.say(`${hand} worktree kept: ${tree[0]} on ${tree[1].br} (host ${held.serverId || "home"}, where the lead was then)`);
+    else if (tree) await site().then((s) => d.treeEnd.run({ input: { ...s, doer } })).catch((e: unknown) => { if (far === null && end !== "gone") throw e; h.say(`${hand} worktree kept: ${tree[0]} on ${tree[1].br} (${e instanceof Error ? e.message : String(e)})`); });
     if (hand === "reviewer") return;
     h.say(`Take it off the page's Doer: line: ${doer.id}`);
     h.say(stopLine(d.liveDoers.run({ input: { A, m } }).filter(a => a.id !== doer.id), remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key), d.text.iso(clock.currentTimeMillis()).slice(0,10), d.pageText.run({ input: m }), d.readLedger.run({ input: f })));

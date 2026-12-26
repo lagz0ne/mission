@@ -4,7 +4,7 @@ import { BeforeCreate, OldHost } from "../shared/home-launch.ts";
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
 // command that needs Paseo, and only once for a call. The plugin keeps one open: the API a plugin gets from Paseo has
 // no schedules, no label change and no receipt for a message, so it cannot give what the paseo CLI gives.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { LEAD_POINTER } from "./both-port.ts";
@@ -97,12 +97,18 @@ export async function daemonPort(cfg: Config, env: Record<string, string | undef
 /** Mission's own daemon did not let hostLink in: that says nothing of the host behind it. */
 export class HomeSilent extends Error {}
 
+/** Only a failed attempt to open the route, confirmed offline by the same home connection. */
+export class OfflineRoute extends Error {
+  readonly hosts: readonly { serverId: string | null; label: string | null }[];
+  constructor(hosts: OfflineRoute["hosts"]) { super("the enabled route is offline"); this.hosts = hosts; }
+}
+
 /** A host that Mission's daemon is connected to (Settings > Hosts), through a client of that daemon: closing the link
  *  closes both. */
-export async function hostLink(cfg: Config, serverId: string, env: Record<string, string | undefined> = process.env): Promise<Awaited<ReturnType<typeof hostPort>>> {
+export async function hostLink(cfg: Config, serverId: string, env: Record<string, string | undefined> = process.env, confirm = false): Promise<Awaited<ReturnType<typeof hostPort>>> {
   const c = await daemonClient(cfg, env, 5000).catch((err: unknown) => { throw new HomeSilent(err instanceof Error ? err.message : String(err)); });
   try {
-    const l = await hostPort(c, serverId);
+    const l = await hostPort(c, serverId, confirm);
     return { ...l, close: async () => { await l.close(); await c.close().catch(() => {}); } };
   } catch (err) { await c.close().catch(() => {}); throw err; }
 }
@@ -418,14 +424,22 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
 /** The port of a host through the daemon of origin (a client of Mission's daemon): a whole DaemonClient over the host's
  *  route, as Paseo's hosts.client opens one (@getpaseo/client dist/hosts/index.js client), so every call of portOn works
  *  there, schedules too. These two imports are the package's internal paths: check them at a Paseo update. */
-export async function hostPort(origin: any, serverId: string): Promise<{ pluginCheck: (plugin: string, request: unknown) => Promise<unknown>; port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
+export async function hostPort(origin: any, serverId: string, confirm = false): Promise<{ pluginCheck: (plugin: string, request: unknown) => Promise<unknown>; port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
   const [{ DaemonClient }, { createHostChannelTransport }] = await Promise.all([import("@getpaseo/client/internal/daemon-client"), import("@getpaseo/client/internal/hosts")]);
   const scopeId = `mission-${crypto.randomUUID()}`;
   let routeId: string;
   const fail = (err: unknown): Error => new Error(`cannot reach host ${serverId}: ${err instanceof Error ? err.message : String(err)}`);
   // a route that was asked for and did not open is cancelled; one that opened is closed when no client takes it
   try { routeId = await origin.openHostRoute(serverId, scopeId); }
-  catch (err) { try { origin.cancelHostRoute?.(scopeId); } catch { /* gone */ } throw fail(err); }
+  catch (err) {
+    try { origin.cancelHostRoute?.(scopeId); } catch { /* gone */ }
+    if (confirm) {
+      const rows: { serverId: string | null; enabled: boolean; status: string; label: string | null }[] = (await origin.listHosts())?.hosts ?? [];
+      const linked = rows.filter((one) => one.serverId === serverId), one = linked[0];
+      if (linked.length === 1 && one?.enabled === true && one.status === "offline") throw new OfflineRoute(rows);
+    }
+    throw fail(err);
+  }
   let c: any;
   try {
     const codecs = origin.getFrameCodecs?.() ?? [];
@@ -503,6 +517,19 @@ export function noSession(p: PaseoPort): PaseoPort {
   };
 }
 
+/** May the daemon of a home that is not reached have this agent: its record there is not archived, or does not read. A home
+ *  with no record of it never had it, so a daemon that is off for good holds up no other doer. */
+export function mayHave(home: string, id: string): boolean {
+  const dir = join(home, "agents"), name = id + ".json";
+  if (!existsSync(dir)) return false;
+  try {
+    return [name, ...readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(e.name, name))].map((f) => join(dir, f)).filter((f) => existsSync(f)).some((f) => {
+      const r: unknown = JSON.parse(readFileSync(f, "utf8"));
+      return r === null || typeof r !== "object" || !("archivedAt" in r) || r.archivedAt == null;
+    });
+  } catch { return true; }
+}
+
 /** The port of the command line: the daemon of cfg.paseoHome, as daemonPort gives it, and with it the daemon in
  *  otherHome when that one runs and connects (server/both-port.ts; it gets 2 s to connect). PASEO_HOST names one daemon:
  *  no other. When the other is not there, or its socket refuses or is gone, the home alone, and nothing is said; when it
@@ -516,8 +543,13 @@ export async function bothDaemons(cfg: Config, otherHome: string, env: Record<st
   const owned = (h: string, p: PaseoPort): PaseoPort => (existsSync(join(h, ".mission-daemon")) ? p : noSession(p));
   const one = await open(cfg, env);
   const home = owned(cfg.paseoHome, one.port);
-  // alone: the home's reads are all there is, so what they list is the home's
-  const alone = { ...one, port: home, double: false, daemons: { home, owner: (): "home" => "home" } };
+  // alone: the home's reads are all there is, so what they list is the home's. The other daemon of this machine, not in the port
+  // whatever the reason, is named for an agent that it may have (config: it is known there also with no pid file)
+  const silent = async (id: string): Promise<string[]> => {
+    const own = daemonHomes(env), other = otherHome || otherHomeOf(cfg.paseoHome, own.live, own.own);
+    return [...(await home.silent?.(id) ?? []), ...(other !== "" && resolve(other) !== resolve(cfg.paseoHome) && mayHave(other, id) ? [`the Paseo daemon in ${other}`] : [])];
+  };
+  const alone = { ...one, port: { ...home, silent }, double: false, daemons: { home, owner: (): "home" => "home" } };
   if (env.PASEO_HOST || otherHome === "" || resolve(otherHome) === resolve(cfg.paseoHome) || !existsSync(join(otherHome, "paseo.pid"))) return alone;
   let two: Link;
   try { two = await open({ ...cfg, paseoHome: otherHome }, env, 2000); }

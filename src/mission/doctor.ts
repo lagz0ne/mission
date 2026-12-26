@@ -2,6 +2,7 @@
 import { type Operation, operation } from "@tinkered/core";
 
 import { doerSince, lineFor, MAX_DOERS } from "../../shared/doer-slots.ts";
+import { farKey, farRows, farSpace } from "../../shared/far-lead.ts";
 
 import { keyOf, lsRows } from "./agents.ts";
 import { type Mission, split } from "./ctx.ts";
@@ -126,7 +127,8 @@ export const audit = operation({
 
     // 2. Two workspaces with one mission key: the one that holds the lead keeps it.
     const wsBy = new Map<string, PortWorkspace[]>();
-    for (const w of W) { const k = d.keyOf.run({ input: t.get(w.metadata, "mission") }); if (k) wsBy.set(k, [...(wsBy.get(k) || []), w]); }
+    // one on another host is not of these: farRows counts those by their host, with no advice to archive
+    for (const w of W) { const k = farSpace(w) ? "" : d.keyOf.run({ input: t.get(w.metadata, "mission") }); if (k) wsBy.set(k, [...(wsBy.get(k) || []), w]); }
     for (const [k, L] of wsBy) {
       if (L.length <= 1) continue;
       const lead = (leadsBy.get(k) || [])[0];
@@ -135,15 +137,18 @@ export const audit = operation({
         use: `use ${d.wsName.run({ input: { byId, id: keep?.id ?? null } })}; archive the others when empty: paseo workspace archive <id>` });
     }
 
+    rows.push(...farRows({ spaces: W, leads: leadsBy, wsName: (id) => d.wsName.run({ input: { byId, id } }) }));
+
     // 3. Each lead must sit in the workspace of its own mission.
     for (const a of leads) {
       const p = a.labels.project ?? "", s = a.labels.mission ?? "", k = `${p}/${s}`, w = a.workspaceId != null ? byId.get(a.workspaceId) : undefined;
       const me = a.id.slice(0, 7), title = `m: ${p}/${s}`;
       if (!w) { rows.push({ level: "conflict", key: k, what: `lead ${me} has no live workspace`, use: `mission retire ${k}, then mission start ${k}` }); continue; }
-      const wn = d.wsName.run({ input: { byId, id: w.id } }), m = d.keyOf.run({ input: t.get(w.metadata, "mission") });
+      // one on another host names its mission in mission.onHost: this machine's tag is not missing there, and --fix gives it none
+      const far = farSpace(w), wn = d.wsName.run({ input: { byId, id: w.id } }), m = far ? farKey(w) : d.keyOf.run({ input: t.get(w.metadata, "mission") });
       if (m && m !== k) { rows.push({ level: "conflict", key: k, what: `lead ${me} sits in the workspace of ${m}: ${wn}`, use: `the next lead of ${k} gets its own workspace (mission start makes it); do not rename ${wn}` }); continue; }
       const others = A.filter((x) => x.workspaceId === w.id && x.id !== a.id && `${x.labels?.project}/${x.labels?.mission}` !== k);
-      if (!m) {
+      if (!m && !far) {
         const olds = [title, `m: ${s}`, `m: ${p} reporter`];
         const named = s !== "reporter" ? olds.slice(0, 2).includes(w.name) : olds.includes(w.name);
         if (others.length && !named) rows.push({ level: "warn", key: k, what: `lead ${me} shares ${wn} with ${others.map((x) => x.id.slice(0, 7)).join(", ")}`, use: `the next lead gets its own workspace "${title}"` });
@@ -164,7 +169,7 @@ export const audit = operation({
     // 4. A mission workspace keeps the name of its mission.
     for (const w of W) {
       const mm = t.get(w.metadata, "mission"), k = d.keyOf.run({ input: mm });
-      if (!k) continue;
+      if (!k || farSpace(w)) continue;
       const mp = t.get(mm, "project"), ms = t.get(mm, "slug"), want = `m: ${String(mp)}/${String(ms)}`, wn = d.wsName.run({ input: { byId, id: w.id } });
       if (w.name !== want) {
         if (fix) { await P.setWorkspaceTitle(w.id, want); rows.push({ level: "fixed", key: k, what: `renamed ${wn} to "${want}"`, use: "" }); }
@@ -177,7 +182,8 @@ export const audit = operation({
 
     // 6. A workspace named like a mission, with no mission metadata and no lead.
     for (const w of W) {
-      if (t.get(w.metadata, "mission") || !/^m: /.test(w.name)) continue;
+      // one on another host is kept for the next start there, with the work of the lead there in it
+      if (t.get(w.metadata, "mission") || farSpace(w) || !/^m: /.test(w.name)) continue;
       if (leads.some((a) => a.workspaceId === w.id)) continue;
       rows.push({ level: "warn", key: w.name.slice(3), what: `${d.wsName.run({ input: { byId, id: w.id } })} is named like a mission but belongs to none`, use: `rename it, or archive it when empty: paseo workspace archive ${w.id}` });
     }

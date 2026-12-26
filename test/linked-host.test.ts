@@ -165,6 +165,40 @@ test("a kit whose plugin the Paseo server does not build is refused, with nothin
     const was = h.all(), r = h.run(step); expect([step, r.code, h.all()]).toEqual([step, 1, was]);
     expect(r.out).toContain("that server does not build the kit's plugin, and would run without it: Build failed with 1 error: error: Node module cannot be imported into the plugin shared bundle: node:crypto"); expect(r.out).toContain("not ready");
   }
+  // killed, with no word of its own
+  builder('process.kill(process.pid, "SIGKILL"); await new Promise(() => {});');
+  expect(h.run("look").out).toContain("that server does not build the kit's plugin, and would run without it: its builder ended with 137 and no word\n");
+}, 60_000);
+
+test("a builder that stands still is ended after 120 s with what it started, and the look says so, not that the plugin is wrong", () => {
+  const h = host(), at = join(h.d, "server/node_modules/@getpaseo/server"), plugins = join(at, "dist/server/server/plugins"), pids = join(h.d, "pids"); mkdirSync(plugins, { recursive: true }); mkdirSync(join(h.kit, "plugin"));
+  writeFileSync(join(at, "package.json"), JSON.stringify({ type: "module", version: PIN }));
+  writeFileSync(join(plugins, "compiler-build.js"), `import { spawn } from "node:child_process"; import { writeFileSync } from "node:fs";
+export async function compileDirectoryPlugin() { writeFileSync(${JSON.stringify(pids)}, process.pid + " " + spawn("sleep", ["60"]).pid); await new Promise((ok) => setTimeout(ok, 60_000)); }\n`);
+  // the real timeout, with 2 s in place of the 120 that the script asks for
+  writeFileSync(join(h.d, "bin/timeout"), `#!/bin/sh\n[ "$1 $2 $3" = "-k 5 120" ] || exec ${Bun.which("timeout")} "$@"\nshift 3; exec ${Bun.which("timeout")} -k 5 2 "$@"\n`, { mode: 0o755 });
+  const from = Date.now(), r = spawnSync("sh", [SCRIPT, "look", join(h.d, "settings")], { encoding: "utf8", env: { PATH: join(h.d, "bin") + ":" + process.env.PATH, HOME: h.d } });
+  expect([r.status, r.stdout]).toEqual([1, expect.stringContaining("NO   that server did not say in 120 s if it builds the kit's plugin (it stands still, or this machine is too loaded: try again)\n")]);
+  expect(r.stdout).not.toContain("would run without it"); expect(Date.now() - from).toBeLessThan(30_000);
+  for (const pid of readFileSync(pids, "utf8").split(" ")) expect(existsSync("/proc/" + pid) && !/^\d+ \(.*\) Z/.test(readFileSync("/proc/" + pid + "/stat", "utf8"))).toBe(false);
+}, 60_000);
+
+test("install with no server there: the one that npm puts is asked before the trial daemon; one that does not build the plugin stops it there", () => {
+  const h = host({ NODE: "@/node/node" }), nodes = join(h.d, "node"), made = join(h.d, "server.part/node_modules/@getpaseo/server"); mkdirSync(nodes); mkdirSync(join(h.kit, "plugin"));
+  writeFileSync(join(nodes, "node"), `#!/bin/sh\nexec ${Bun.which("node")} "$@"\n`, { mode: 0o755 });
+  // a made-up npm: its server has the builder that stands in the file "builder"
+  const npm = (does: string) => { writeFileSync(join(h.d, "builder"), `export async function compileDirectoryPlugin() { ${does} }\n`);
+    writeFileSync(join(nodes, "npm"), `#!/bin/sh\n[ "$1 $2" = "install --prefix" ] || exit 1\nmkdir -p ${made}/dist/server/server/plugins && cp ${h.d}/builder ${made}/dist/server/server/plugins/compiler-build.js && echo '{"type":"module","version":"${PIN}"}' > ${made}/package.json\n`, { mode: 0o755 }); };
+  npm('throw new Error("Node module cannot be imported");');
+  // the kit's command starts no daemon, so no install goes past the trial
+  const sums = join(h.kit, "SHA256SUMS"), cmd = '#!/bin/sh\n[ "$1" = daemon ] && exit 1\n[ "$1" = road ] && echo "it runs here"\nexit 0\n'; writeFileSync(join(h.kit, "mission"), cmd);
+  writeFileSync(sums, readFileSync(sums, "utf8").replace(/\S+(?=  mission\n)/, createHash("sha256").update(cmd).digest("hex")));
+  const old = h.all(), r = h.run("install");
+  expect([r.code, r.out]).toEqual([1, expect.stringContaining("stop: the new server does not build the kit's plugin, and would run without it: Node module cannot be imported. Nothing changed but the new folder " + join(h.d, "server") + "\n")]);
+  expect(r.out).not.toContain("does not run here"); expect(h.all().filter((x) => !x.startsWith(join(h.d, "server") + "/"))).toEqual(old);
+  // one that builds it: the install goes on to the trial daemon
+  rmSync(join(h.d, "server"), { recursive: true }); npm("");
+  const good = h.run("install"); expect([good.code, good.out]).toEqual([1, expect.stringContaining("the new server does not run here: nothing changed")]);
 }, 60_000);
 
 test("a settings line that is not known, a path that is not full and one with shell signs are refused; undo and keep need an install", () => {

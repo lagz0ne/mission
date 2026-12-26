@@ -63,11 +63,13 @@ export const paseoLink = resource({
           workspacePort: p.workspacePort,
           workspaceHost: p.workspaceHost,
           serverId: p.serverId,
+          connected: p.connected,
           startsOnce: p.startsOnce,
           messageSeen: p.messageSeen?.bind(p),
           localAgent: p.localAgent,
           // a host's own daemon, for a start there (its reads are not kept: a start reads it once)
           host: p.host,
+          silent: p.silent,
           switchProvider: p.switchProvider,
         };
       },

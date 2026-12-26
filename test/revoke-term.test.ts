@@ -28,7 +28,7 @@ describe("revokeLeads", () => {
       opened.push(sid);
       return { run: async (script: string) => { scripts.push(script); return { code: 0, out: "mission-shim-ok" }; }, close: async () => { closed++; } };
     };
-    const h = hostLeads({} as Host, dir, cfg, undefined, undefined, hostTerm as never);
+    const h = hostLeads({} as Host, dir, cfg, undefined, hostTerm as never);
     expect(await h.revokeLeads?.("p/x")).toBe(2);
     expect(opened.sort()).toEqual(["srv_far", "srv_near"]);
     expect(scripts.length).toBe(2);
@@ -40,7 +40,7 @@ describe("revokeLeads", () => {
 
   test("a terminal that fails: the tokens are gone all the same, and the retire goes on", async () => {
     const { dir, cfg } = setup();
-    const h = hostLeads({} as Host, dir, cfg, undefined, undefined, (async () => { throw new Error("no workspace"); }) as never);
+    const h = hostLeads({} as Host, dir, cfg, undefined, (async () => { throw new Error("no workspace"); }) as never);
     expect(await h.revokeLeads?.("p/x")).toBe(2);
     expect(h.farLeadOf?.("p/x")).toBeNull();
   });
@@ -49,7 +49,7 @@ describe("revokeLeads", () => {
     const { dir, cfg } = setup();
     let closed = 0;
     const hostTerm = async () => ({ run: () => new Promise<never>(() => {}), close: async () => { closed++; } });
-    const h = hostLeads({} as Host, dir, cfg, undefined, undefined, hostTerm as never);
+    const h = hostLeads({} as Host, dir, cfg, undefined, hostTerm as never);
     const t0 = Date.now();
     expect(await h.revokeLeads?.("p/x")).toBe(2);
     expect(Date.now() - t0).toBeLessThan(17_000);

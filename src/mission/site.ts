@@ -2,14 +2,17 @@
 // doer-cmds.ts asks git, folders and Paseo only through it, so a doer on a linked host gets the checks of one at home.
 import { type Operation, operation } from "@tinkered/core";
 
+import { spaceAt, type SpaceAt } from "./agents.ts";
 import { host, paseo } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { worktreeGit } from "./lead-cmds.ts";
-import type { PaseoPort } from "./types.ts";
+import type { PaseoPort, PortWorkspace } from "./types.ts";
 
 export interface Site {
   /** the Paseo that has the workspaces and the doers there */
   P: PaseoPort;
+  /** every workspace P lists, and whether it is on this site's machine: a path alone is on two. "unknown": its daemon does not say */
+  spaces(): Promise<{ w: PortWorkspace; at: SpaceAt }[]>;
   /** git -C dir <args>: stdout; null when git fails. A host that does not answer throws: that is no answer of git's */
   git(dir: string, args: string[]): Promise<string | null>;
   /** each folder with its links resolved; null for one that is not there */
@@ -20,10 +23,12 @@ export interface Site {
 /** This machine, as every mission had it before. */
 export const siteHere = operation({
   label: "site.here",
-  depends: { host: host.required, paseo: paseo.required, git: worktreeGit },
+  depends: { host: host.required, paseo: paseo.required, git: worktreeGit, spaceAt },
   run: async (d, { input }: Operation.Ctx<{ P?: PaseoPort }>): Promise<Site> => {
-    const h = d.host.get();
-    return { P: input.P ?? await d.paseo.get().open(), git: (dir, args) => d.git.run(dir, args), dirs: async (paths) => paths.map((p) => h.realpath(p)), close: async () => {} };
+    const h = d.host.get(), P = input.P ?? await d.paseo.get().open();
+    // P lists the linked hosts' too
+    const spaces: Site["spaces"] = async () => Promise.all((await P.workspaces("all")).map(async (w) => ({ w, at: await d.spaceAt.run({ input: { P, id: w.id } }) })));
+    return { P, spaces, git: (dir, args) => d.git.run(dir, args), dirs: async (paths) => paths.map((p) => h.realpath(p)), close: async () => {} };
   },
 });
 
@@ -51,6 +56,8 @@ export const siteOn = operation({
     };
     return {
       P: x.P,
+      // that host's own daemon: it lists what is there
+      spaces: async () => (await x.P.workspaces("all")).map((w) => ({ w, at: "here" })),
       git: async (dir, args) => { const r = await run(GIT, [dir, ...args]); return r.code === 0 ? r.out : null; },
       dirs: async (paths) => {
         const out: (string | null)[] = [];

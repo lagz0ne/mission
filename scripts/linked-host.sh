@@ -162,11 +162,18 @@ first() {
   done
 }
 # Paseo builds a plugin when it loads it. One that does not build is left out, and the daemon runs on with no Mission in it:
-# the server's own builder is asked before anything is changed. It says why not
+# the server's own builder is asked before anything is changed. It says why not, as the end of a sentence about the server. It took
+# 22 to 37 s on a loaded machine; one that stands still ends after 120 s, with what it started
 builds() {
-  "$NODE" --input-type=module -e 'const [server, plugin, version] = process.argv.slice(1);
+  o=$(timeout -k 5 120 "$NODE" --input-type=module -e 'const [server, plugin, version] = process.argv.slice(1);
     try { await (await import(server + "/node_modules/@getpaseo/server/dist/server/server/plugins/compiler-build.js")).compileDirectoryPlugin(plugin, version); process.exit(0); }
-    catch (e) { console.log(String(e?.message ?? e).split("\n").filter(Boolean).slice(0, 3).join(" ")); process.exit(1); }' "$SERVER" "$KIT/plugin" "$PIN" 2>&1
+    catch (e) { console.log(String(e?.message ?? e).split("\n").filter(Boolean).slice(0, 3).join(" ")); process.exit(1); }' "$SERVER" "$KIT/plugin" "$PIN" 2>&1); r=$?
+  case $r in
+    0) ;;
+    124) echo "did not say in 120 s if it builds the kit's plugin (it stands still, or this machine is too loaded: try again)" ;;
+    *) echo "does not build the kit's plugin, and would run without it: ${o:-its builder ended with $r and no word}" ;;
+  esac
+  return $r
 }
 look() {
   bad=0
@@ -202,7 +209,7 @@ look() {
   else kind=; no "$DAEMON_HOME is there and is not Mission's"; fi
   if [ -e "$SERVER" ]; then
     [ "$(js 'try { console.log(require(process.argv[1] + "/node_modules/@getpaseo/server/package.json").version) } catch {}' "$SERVER")" = "$PIN" ] && say "ok   the Paseo server $PIN is in $SERVER" || no "$SERVER is there with another server: give a new folder"
-    b=$(builds) && say "ok   that server builds the kit's plugin" || no "that server does not build the kit's plugin, and would run without it: $b"
+    b=$(builds) && say "ok   that server builds the kit's plugin" || no "that server $b"
   else say "info the Paseo server $PIN is installed in $SERVER; then it is asked to build the kit's plugin"; fi
   [ ! -e "$PLUGIN" ] || no "$PLUGIN is there already: give a new folder"
   [ ! -e "$BACKUP" ] || no "$BACKUP is there already (an earlier install): give a new folder"
@@ -496,7 +503,7 @@ case $step in
     if [ ! -e "$SERVER" ]; then
       say "installing the Paseo server $PIN (some minutes)"
       mkdir -p "$SERVER.part" && (cd "$SERVER.part" && PATH="$(dirname "$NODE"):$PATH" "$npm" install --prefix "$SERVER.part" --no-audit --no-fund "@getpaseo/server@$PIN" >/dev/null) && mv "$SERVER.part" "$SERVER" || stop "npm cannot install @getpaseo/server@$PIN: nothing changed"
-      b=$(builds) || stop "the new server does not build the kit's plugin, and would run without it: $b. Nothing changed"
+      b=$(builds) || stop "the new server $b. Nothing changed but the new folder $SERVER"
     fi
     # the new parts, tried together with a daemon of their own, its relay off; the old daemon still runs
     T=$(mktemp -d /tmp/mlh.XXXXXX) || stop "no temporary folder"; mkdir "$T/h"; : > "$T/h/.mission-daemon"

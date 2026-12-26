@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { bothPort, halfWrite, LEAD_POINTER, LEAD_WORDS } from "../server/both-port.ts";
 import { type Config, loadConfig } from "../server/core/config.ts";
 import type { PaseoPort, RunRequest, TerminalRequest } from "../server/core/port.ts";
-import { bothDaemons, daemonHomes, noSession, otherHomeOf, running } from "../server/daemon-port.ts";
+import { bothDaemons, daemonHomes, mayHave, noSession, otherHomeOf, running } from "../server/daemon-port.ts";
 import { startMode } from "../shared/provider-mode.ts";
 import { startPlugin } from "../server/plugin.ts";
 import { socketPort } from "../server/socket.ts";
@@ -318,6 +318,30 @@ describe("bothDaemons (server/daemon-port.ts)", () => {
       }
     } finally { x.done(); }
   });
+  test("the other is not in the port, whatever the reason: it is named for an agent that it has a record of, not archived", async () => {
+    const x = homes(false);
+    try {
+      const put = (id: string, text: string, at = "w"): void => { mkdirSync(join(x.o, "agents", at), { recursive: true }); writeFileSync(join(x.o, "agents", at, id + ".json"), text); };
+      const env = { HOME: x.h, MISSION_CONFIG: join(x.h, "..", "config.json") }, line = [`the Paseo daemon in ${x.o}`];
+      writeFileSync(env.MISSION_CONFIG, JSON.stringify({ paseoHome: x.o, daemonHome: x.h }));
+      const refused = async (cfg: Config, e?: Record<string, string | undefined>, ms?: number) => { if (cfg.paseoHome === x.o) throw new Error("connect ECONNREFUSED /x/paseo.sock"); return x.open(false)(cfg, e, ms); };
+      const says = async (other: string, e: Record<string, string | undefined>, open: typeof refused, id = "one-1"): Promise<string[] | undefined> => (await bothDaemons(x.cfg, other, e, open)).port.silent?.(id);
+      // no agent was ever there
+      expect(await says("", env, refused)).toEqual([]);
+      put("one-1", JSON.stringify({ id: "one-1", archivedAt: null })); put("one-2", JSON.stringify({ id: "one-2", archivedAt: "2026-12-20T00:00:00Z" })); put("one-3", "{ cut");
+      // no pid file: the command knows of no daemon that runs (other: ""), and the config does. It is starting, it times out, or PASEO_HOST names one daemon
+      for (const [other, e, open] of [["", env, refused], [x.o, {}, refused], [x.o, {}, x.open(true)], [x.o, { ...env, PASEO_HOST: "unix:///x" }, x.open(false)]] as const) expect(await says(other, e, open)).toEqual(line);
+      // archived there, one it never had, and one whose record does not read
+      expect([await says("", env, refused, "one-2"), await says("", env, refused, "one-9"), await says("", env, refused, "one-3")]).toEqual([[], [], line]);
+      // it is in the port: its list says it
+      expect(await says(x.o, env, x.open(false))).toEqual([]);
+      // a scratch home has no other daemon
+      expect(await says("", { HOME: x.h, MISSION_CONFIG: join(x.h, "none.json") }, refused)).toEqual([]);
+      // a record right in the agents folder, as an old Paseo wrote it
+      writeFileSync(join(x.o, "agents", "one-4.json"), JSON.stringify({ id: "one-4" }));
+      expect([mayHave(x.o, "one-4"), mayHave(x.h, "one-4")]).toEqual([true, false]);
+    } finally { x.done(); }
+  });
   test("PASEO_HOST: one daemon, no merge, owned as well; no other: the same", async () => {
     const x = homes(false);
     try {
@@ -476,7 +500,7 @@ describe("the plugin's link (server/plugin.ts)", () => {
     writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { p: dir }, ledgerDir: join(dir, "led"), paseoHome: live, daemonHome: own }));
     const opened: string[] = [], closed: string[] = [];
     const gate = { wait: Promise.resolve(), free: (): void => {} };
-    const port: PaseoPort = { ...t.A, workspacePort: async (w) => ({ ...t.A, providerBases: async () => ({ review: w === "there" ? "codex" : "claude" }) }), agents: async (v) => { await gate.wait; return t.A.agents(v); } };
+    const port: PaseoPort = { ...t.A, workspacePort: async (w) => ({ ...t.A, providerBases: async () => ({ review: w === "there" ? "codex" : "claude" }) }), agents: async (v) => { await gate.wait; return t.A.agents(v); }, silent: async (id) => [`host far, asked of ${id}`] };
     const open = async (_cfg: Config, other: string) => {
       opened.push(other);
       const n = opened.length, d = double();
@@ -489,6 +513,10 @@ describe("the plugin's link (server/plugin.ts)", () => {
     const done = async (): Promise<void> => { await s.close(); stop(); rmSync(dir, { recursive: true, force: true }); rmSync(t.dir, { recursive: true }); };
     return { own, s, opened, closed, hold, gate, stop, done };
   }
+  test("the plugin's port says who did not answer, over its socket too", async () => {
+    const x = await plugin(() => true);
+    try { expect(await x.s.port.silent?.("one-1")).toEqual(["host far, asked of one-1"]); } finally { await x.done(); }
+  });
   test("the plugin socket resolves a start profile on its workspace daemon", async () => {
     const x = await plugin(() => true);
     try {

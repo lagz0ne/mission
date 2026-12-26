@@ -72,22 +72,23 @@ export async function tidyBrokerSpaces(rc: any, o: { cwd: string; keep: string; 
   try {
     const old = (await brokerSpaces(rc, o.cwd)).filter((w) => w.id !== o.keep && !w.worktree).map((w) => w.id);
     if (old.length === 0 || !o.on()) return;
-    // the workspaces with something in them, of all or of one. Paseo 0.21 answers a list of terminals that failed with an empty one, and
+    // the workspaces with something in them: of all, by the agents on the folder alone (a host can have many others), or of one, by every
+    // agent in it, whatever its folder. Paseo 0.21 answers a list of terminals that failed with an empty one, and
     // only a list of all of them has the broker's own: with that one missing, it says nothing. A list of agents that fails is an error
     const inUse = async (one?: string): Promise<Set<string>> => {
       const terms = (await rc.listTerminals())?.terminals ?? [];
       if (!terms.some((t: any) => String(t.id) === o.terminal)) throw new Error("the host's list of terminals has not the broker's own");
-      const agents = await all((page) => rc.fetchAgents({ filter: { includeBackground: true, ...(one === undefined ? {} : { workspaceId: one }) }, page }));
+      const agents = await all((page) => rc.fetchAgents({ filter: { includeBackground: true, ...(one === undefined ? { cwd: o.cwd } : { workspaceId: one }) }, page }));
       return new Set([...terms.filter((t: any) => !isBroker(t)), ...agents.map((e) => e.agent ?? e)].map((x: any) => String(x.workspaceId ?? "")));
     };
     let n = 0, bad = 0, last = "", stop = "";
-    const used = await inUse();
+    const used = await inUse(), busy = new Set(old.filter((x) => used.has(x)));
     for (const id of old.filter((x) => !used.has(x)).slice(0, TIDY_MOST)) {
-      try { if ((await inUse(id)).has(id)) continue; } catch (e) { if (o.on()) stop = why(e); break; }
+      try { if ((await inUse(id)).has(id)) { busy.add(id); continue; } } catch (e) { if (o.on()) stop = why(e); break; }
       if (!o.on()) break;
       try { const r = await rc.archiveWorkspace(id); if (r?.error) throw new Error(r.error); n++; } catch (e) { bad++; last = why(e); }
     }
-    if (n + bad > 0 || stop !== "") o.say?.("old broker workspaces: " + n + " archived" + (bad > 0 ? ", " + bad + " not (" + last + ")" : "") + ", " + (old.length - n) + " left" + (stop ? "; stopped (" + stop + ")" : ""));
+    if (n + bad > 0 || stop !== "") o.say?.("old broker workspaces: " + n + " archived" + (bad > 0 ? ", " + bad + " not (" + last + ")" : "") + ", " + (old.length - n) + " left" + (busy.size > 0 ? ", " + busy.size + " of them in use" : "") + (stop ? "; stopped (" + stop + ")" : ""));
   } catch (e) { if (o.on()) o.say?.("old broker workspaces: not tidied (" + why(e) + ")"); }
 }
 

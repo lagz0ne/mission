@@ -29,7 +29,8 @@ The command words stay the ones home has: `mission-hook stop`, `mission-hook ses
    to home first (`"again": true`), as home keeps the last road each chat showed (12-25). A
    road that home prints for the lead keeps what it said too, under its header's time, so home knows which road that was.
    A print of an earlier turn that is old now does not count as a road; one printed in the same turn does, also when a leg
-   changed after it. Home keeps the end of each turn that calls it, and so knows which turn a print is of.
+   changed after it. Home keeps the end of each turn that calls it and the print
+   it showed, and so knows which turn a print is of.
 2. No token file `~/.local/state/mission/leads/<PASEO_AGENT_ID>.json`: not a lead, exit (as isLeadAgent, hooks.ts:133-137).
 3. End word is human or none: read this host's doers and workers (section 3). None and one runs: exit, no call.
 4. Call home once: JSON-RPC `mission/hold` with facts only, never the turn text:

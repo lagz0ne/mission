@@ -19,6 +19,10 @@ export type HostWorktree = WorktreeRequest & { host?: string };
  *  when no read listed it (a member that did not answer lists none). */
 export interface Many { port: PaseoPort; offline: () => string[]; owner: (id: string) => string | undefined }
 
+/** The port with the hosts whose link did not open (by name): they are in no list of it, so silent names them too. */
+export const withUnopened = (p: PaseoPort, names: readonly string[]): PaseoPort =>
+  (names.length === 0 ? p : { ...p, silent: async (id: string) => [...(await p.silent?.(id) ?? []), ...names.map((n) => `host ${n}`)] });
+
 export function manyPort(home: PaseoPort, given: Member[]): Many {
   // a copy: a change of the caller's list after this cannot move an id to another daemon
   const members = [...given], all: PaseoPort[] = [home, ...members.map((m) => m.port)];
@@ -68,6 +72,10 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
   const noTerminals = (): Error => new Error("this daemon has no terminals");
   const uniquelyLocal = new Set<string>();
   const port: PaseoPort = {
+    connected: async (id) => {
+      for (const p of all) if (p.connected ? await p.connected(id) : await p.serverId?.() === id) return true;
+      return false;
+    },
     agents: async (view: View) => {
       // one agent can come from two members: the home lists it through its link to a host, and another member is that
       // host's own daemon (--host smith from smith's home). Keep it once, as the first member gives it (the home first).
@@ -129,6 +137,7 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
       return uniquelyLocal.has(id) && !!p && (p.localAgent ? p.localAgent(id) : true);
     },
     host: async (serverId) => hostAt(serverId),
+    silent: async (id) => [...(await home.silent?.(id) ?? []), ...down],
     // the daemon a run in a workspace goes to: a start picks its account there (src/mission/lead-cmds.ts spawnLead)
     // a member that is itself several daemons (the home and the one beside it) names its own
     workspacePort: async (id) => { const p = await spaceAt(id); return p.workspacePort ? p.workspacePort(id) : p; },
