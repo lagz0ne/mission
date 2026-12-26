@@ -412,6 +412,25 @@ After a rollback to a controller without v1 nothing serves an open request. A co
 
 The controller writes `firstDoer: 1` in its state file, so v1 is on where this command and controller run.
 
+## Cloudflare for a project (12-26, cloudflare-use, awaiting install)
+
+Duke, 12-26: Q53 A, agents of the project use the key directly.
+
+A local lead or doer runs `mission cloudflare run -- cf tunnels list` in its working folder. Mission takes the project from the caller’s record. Set `appStateDir` in Mission config to the app’s absolute state directory. Accounts keeps the pick and key in `cloudflare/keys.json` there.
+
+| Example for project journal | Stderr | Exit |
+| --- | --- | --- |
+| Works, no tunnels | `journal · Publishing · North` and `[]` on stdout | 0 |
+| No pick | `Choose a Cloudflare key for journal in Accounts.` | 1 |
+| Key gone | `The Cloudflare key for journal is missing. Choose a key in Accounts.` | 1 |
+| Key invalid | `Publishing needs a new key. Replace it in Accounts.` | 1 |
+| Account gone | `Publishing can’t see the chosen account. Check again or choose an account in Accounts.` | 1 |
+| State directory unset | `Set appStateDir in Mission config.` | 1 |
+| No cf | `cf is missing here.` followed by the install location | 127 |
+| Launch throws | `Couldn’t run cf. Check the local installation.` | 1 |
+
+Mission gives `cf` the chosen `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in its environment and passes back its output and exit code. The account is a default. The key grants all its permissions, including on other accounts. A program can copy or disclose it. Mission masks the exact token in each output stream separately. That cannot hide an encoded token or one split across streams, or isolate programs running as the same user.
+
 ## Mission
 The lead assigns the work, handles interruptions and checks the result. The doer builds, tests, commits and ships within the brief.
 
