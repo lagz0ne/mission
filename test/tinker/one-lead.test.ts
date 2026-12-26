@@ -69,8 +69,8 @@ async function world(worktrees = false) {
     return { code: g.status, out: g.stdout.split("\n").filter((l) => l !== "").join("\n") };
   }, close: async () => {} }), hostTerm: HostTerm = (serverId) => term(serverId, "", "");
   const cfg = { ...loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile }), cacheDir: join(dir, "cache"), configFile: cfgFile };
-  /** one command in a scope of its own, as the command line has */
-  const command = async (argv: string[], lead = ""): Promise<{ code: number; out: string }> => {
+  /** one command in a scope of its own, as the command line has. lead: from the lead on B; chat: from a chat here */
+  const command = async (argv: string[], lead = "", chat = ""): Promise<{ code: number; out: string }> => {
     let out = "";
     const missed = new Set<string>();
     const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host =>
@@ -83,7 +83,7 @@ async function world(worktrees = false) {
     const app = mission({ cfg, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
     const live = await createScope({ clock: makeTestClock({ now: NOW + k.later }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
     // the lead on B calls by its token, as server/lead-mcp.ts names it
-    const code = await live.run(app.main, { input: { argv, agentId: lead, taskActor: "", cwd: dir, ...(lead === "" ? {} : { tty: false, tool: true, remote: { mission: KEY, host: "srv-b", name: "hostb" } }) } });
+    const code = await live.run(app.main, { input: { argv, agentId: lead || chat, taskActor: "", cwd: dir, ...(lead === "" ? {} : { tty: false, tool: true, remote: { mission: KEY, host: "srv-b", name: "hostb" } }) } });
     await live.close();
     return { code, out };
   };
@@ -529,4 +529,45 @@ test("doctor: a workspace on B with this machine's tag too is a warning, not one
   expect(d.out).not.toContain("paseo workspace archive");
   expect(await audit(fakePort(w.bState, NOW), true)).toEqual([row]);
   expect(writes(w)).toEqual(before);
+}));
+
+// adopt: a chat here becomes the lead. Its workspace gets the mission, and the next lead goes there
+const chatHere = (w: World, metadata: Record<string, unknown> = {}): void => w.edit(w.homeState, (st) => {
+  st.workspaces.push({ id: "wks_chat", name: "a chat", dir: w.proj, createdAt: "2026-12-15T09:00:00Z", background: false, archivedAt: null, metadata });
+  st.agents.push({ id: "c4a70001", title: "a chat", status: "idle", cwd: w.proj, createdAt: "2026-12-15T09:00:00Z", workspaceId: "wks_chat", labels: {}, metadata: {}, background: false, archivedAt: null });
+});
+const adopt = (w: World) => w.command(["adopt", KEY], "", "c4a70001");
+/** the workspace that the lead's own tag names, and the mission of the chat's workspace */
+const adopted = (w: World) => { const st = loadState(w.homeState); return [st.agents.find((x) => x.id === "c4a70001")?.metadata.mission?.workspace, st.workspaces.find((x) => x.id === "wks_chat")?.metadata.mission?.key]; };
+const LEADS = { code: 0, out: `c4a7000 is the lead of ${KEY} (gen 1). Next: mission road ${KEY}\n` };
+
+for (const [what, metadata] of [["the mission's tag alone", { mission: TAG }], ["the mission's tag and a host tag", { ...FAR_WS, mission: TAG }]] as const)
+  test(`adopt: a workspace on B with ${what} is not taken; the chat's own gets the mission`, inWorld(async (w) => {
+    await onB(w, metadata, w.proj, `m: ${KEY}`);
+    chatHere(w);
+    expect(await adopt(w)).toEqual(LEADS);
+    expect(adopted(w)).toEqual(["wks_chat", KEY]);
+    expect(wksB(w)?.metadata).toEqual(metadata);
+    // the chat is the one lead, and after it the next one goes to its workspace, not to B
+    expect((await w.run(...HERE)).code).toBe(1);
+    w.idle();
+    w.edit(w.homeState, (st) => { for (const a of st.agents) a.archivedAt = "2026-12-15T10:00:00Z"; });
+    expect((await w.run(...HERE)).code).toBe(0);
+    expect(w.calls(w.homeState, "run").map((c) => c.workspace)).toEqual(["wks_chat"]);
+    expect(w.leads()).toEqual({ home: 1, b: 0 });
+  }));
+
+test("adopt: a chat that sits in the mission's workspace is its lead there, and nothing else is tagged", inWorld(async (w) => {
+  chatHere(w, { mission: TAG });
+  expect(await adopt(w)).toEqual(LEADS);
+  expect(adopted(w)).toEqual(["wks_chat", KEY]);
+  expect(w.calls(w.homeState, "ws-meta")).toEqual([]);
+  expect(w.leads()).toEqual({ home: 1, b: 0 });
+}));
+
+test("adopt: a chat here does not become the lead while the lead is on B", inWorld(async (w) => {
+  await w.startB();
+  chatHere(w);
+  expect((await adopt(w)).code).toBe(1);
+  expect(w.leads()).toEqual({ home: 0, b: 1 });
 }));
