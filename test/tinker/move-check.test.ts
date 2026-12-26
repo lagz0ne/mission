@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,7 +36,7 @@ function facts() {
     memory: { version: 1, asks: [] as unknown[], outs: [] as unknown[], refused: [] as unknown[], models: [] as unknown[] },
     probePlace: "home", probe: { id: "sky", host: "home", at: now, ok: true, by: "usage" },
     queue: { held: false, items: [] as unknown[] }, support: true, pageInfo: { nextCursor: null, hasMore: false }, parked: false, far: false, held: false,
-    firstProvider: "", routed: "away", owner: "one", homeAgents: [] as (typeof agent)[],
+    onQueue: () => {}, firstTotal: null as number | null, firstProvider: "", routed: "away", owner: "one", homeAgents: [] as (typeof agent)[],
     files: [] as string[], fail: "", left: false, other: "", mirror: false, archived: false, changed: false };
 }
 type Facts = ReturnType<typeof facts>;
@@ -58,9 +59,10 @@ async function run(f: Facts, args = [...argv, "--json"]) {
     fetchAgents: async () => {
       const first = !reads.includes("agents");
       read("agents");
-      return { entries: f.agents.map(a => ({ agent: first && a === f.agent && f.firstProvider ? { ...a, provider: f.firstProvider } : a })), pageInfo: f.pageInfo };
+      return { entries: f.agents.map(a => ({ agent: first && a === f.agent && f.firstProvider ? { ...a, provider: f.firstProvider } : a })),
+        pageInfo: first && f.firstTotal !== null ? { ...f.pageInfo, totalCount: f.firstTotal } : f.pageInfo };
     },
-    listAgentQueue: async () => { read("queue"); return f.queue; },
+    listAgentQueue: async (id: string) => { read("queue"); reads.push("queue/" + id); f.onQueue(); return f.queue; },
     getDaemonConfig: async () => { read("config"); return { config: { providers: f.config } }; },
   }), true);
   const home = f.far ? {
@@ -204,7 +206,97 @@ test("a disabled source can leave for a different enabled login", async () => {
   expect(JSON.parse((await run(f)).out).canMove).toBe(true);
 });
 
+const intent = (place: string, id: string) =>
+  ".move-" + createHash("sha256").update(place + "\n" + id).digest("hex").slice(0, 32) + ".json";
+
+test("an incomplete first linked roster cannot be repaired by a later read", async () => {
+  const f = linked(); f.firstTotal = 3;
+  expect(JSON.parse((await run(f)).out).canMove).toBe(false);
+});
+
+test("a newer login refusal stands even when a later idle session has no confirmed answer", async () => {
+  const f = facts();
+  f.probe.at = now - 3000;
+  f.used.lastError = "API Error: 401";
+  f.used.updatedAt = new Date(now - 2000).toISOString();
+  f.used.lastUserMessageAt = f.used.updatedAt;
+  const idle = { ...f.used, id: "three", lastError: "", updatedAt: at, lastUserMessageAt: at, lastUsage: { outputTokens: 0 } };
+  f.agents.push(idle);
+  const result = JSON.parse((await run(f)).out);
+  expect(result.canMove).toBe(false);
+  expect(result.checks.at(-1).code).toBe("refused");
+});
+
+test("only confirmed destination profiles are named", async () => {
+  const args = argv.map(x => x === "sky" ? "unknown-" + marker : x);
+  for (const fail of ["open", "config", ""]) {
+    const f = facts(); f.fail = fail;
+    const r = JSON.parse((await run(f, [...args, "--json"])).out);
+    expect(r.canMove).toBe(false);
+    expect(r.to).toBe("");
+    expect((await run(f, args)).out).not.toContain(marker);
+  }
+});
+
+test("other agents, other machines and temporary intents leave this lead free", async () => {
+  const f = facts();
+  f.files.push(intent("home", "other"), intent("away", "one"), intent("home", "one") + ".tmp");
+  expect(JSON.parse((await run(f)).out).canMove).toBe(true);
+});
+
+test("the six-hour hold names the move, expires on time and leaves open asks pending", async () => {
+  const f = facts(), ask = { from: "before", to: "ink", at: now - 7 * 3600000, failed: false };
+  f.memory.asks.push(["home\none", [ask]]);
+  expect(JSON.parse((await run(f)).out).canMove).toBe(true);
+  ask.at = now - 6 * 3600000;
+  expect(JSON.parse((await run(f)).out).canMove).toBe(true);
+  ask.at = now - 3600000;
+  expect((await run(f, argv)).out).toContain("moved at 2026-03-01T11:00Z and stays there for 6 h");
+  ask.failed = true;
+  expect((await run(f, argv)).out.trim()).toBe("Another account switch may still be in progress.");
+  ask.failed = false; ask.to = "sky";
+  expect((await run(f, argv)).out.trim()).toBe("Another account switch may still be in progress.");
+});
+
+test("only the selected lead’s queue is read", async () => {
+  const result = await run(facts(), argv);
+  expect(result.reads.filter(x => x.startsWith("queue/"))).toEqual(["queue/one"]);
+});
+
+test("the good answer only holds for this moment", async () => {
+  const result = await run(facts(), argv);
+  expect(result.out).toContain("The lead can move to sky now, with 60% left. This holds only for this moment: the move itself looks again.");
+});
+
+test("Codex compares its own login folders", async () => {
+  const f = facts();
+  for (const row of f.book.servers[0]!.list) row.harness = "codex";
+  const env = { CODEX_HOME: "other" };
+  Object.assign(f.config.ink, { extends: "codex", env: { CODEX_HOME: "first" } });
+  Object.assign(f.config.sky, { extends: "codex", env });
+  expect(JSON.parse((await run(f)).out).canMove).toBe(true);
+  env.CODEX_HOME = "first";
+  expect(JSON.parse((await run(f)).out).canMove).toBe(false);
+});
+
 const blocked: Record<string, (f: Facts) => void> = {
+  bornDoer: f => Object.assign(f.agent, { metadata: { mission: { role: "doer" } } }),
+  bornReviewer: f => Object.assign(f.agent, { metadata: { mission: { role: "reviewer" } } }),
+  pendingTurn: f => f.agent.nextTurnPending = true,
+  noPendingField: f => Object.assign(f.agent, { nextTurnPending: undefined }),
+  wrongPendingField: f => Object.assign(f.agent, { nextTurnPending: "true" }),
+  wrongCount: f => Object.assign(f.agent.backgroundWork, { count: "1" }),
+  wrongWait: f => Object.assign(f.agent, { waitingOn: "0" }),
+  waiting: f => f.agent.waitingOn = 1,
+  active: f => Object.assign(f.agent, { activeTurn: { turnId: "active" } }),
+  total: f => Object.assign(f.pageInfo, { totalCount: 3 }),
+  startsDuringQueue: f => f.onQueue = () => { f.agent.status = "running"; },
+  generationDuringQueue: f => f.onQueue = () => { f.agent.labels.gen = "2"; },
+  changesDuringQueue: f => f.onQueue = () => { f.agent.currentModeId = "other"; },
+  busyDuringQueue: f => f.onQueue = () => { f.agent.waitingOn++; },
+  newLeadDuringQueue: f => f.onQueue = () => { f.agents.push({ ...f.agent, id: "extra" }); },
+  future: f => f.probe.at = now + 1,
+  oldList: f => f.book.servers[0]!.at = stale,
   mirror: f => f.mirror = true, archived: f => f.archived = true, changed: f => f.changed = true,
   incomplete: f => f.pageInfo.hasMore = true, noPage: f => Object.assign(f, { pageInfo: undefined }),
   noWaitCount: f => Object.assign(f.agent, { waitingOn: undefined }),
@@ -228,7 +320,7 @@ const blocked: Record<string, (f: Facts) => void> = {
   refused: f => f.memory.refused.push(["home\nsky", { at: now }]),
   limit: f => f.memory.models.push({ host: "home", id: "sky", model: "sonnet", at: now, until: now + 1000 }),
   switch: f => f.memory.asks.push(["home\none", [{ from: "ink", to: "sky", at: now }]]),
-  interrupted: f => f.files.push(".move-" + "0".repeat(32) + ".json"),
+  interrupted: f => f.files.push(intent("home", "one")),
   launch: f => f.files.push(".index.home-launch"), malformed: f => f.memory.version = 2,
   raw: f => f.agent.provider = "/private/place",
 };
@@ -276,6 +368,21 @@ test("move at the CLI leaves the fake home unchanged even with telemetry configu
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+
+test("a broken far caller record gives only the fixed CLI error", () => {
+  const home = mkdtempSync(join(tmpdir(), "move-caller-"));
+  try {
+    writeFileSync(join(home, ".lead-tokens.json"), marker);
+    const env = { HOME: home, MISSION_CONFIG: join(home, "settings"), MISSION_LEDGER_DIR: home,
+      PASEO_HOME: join(home, "absent"), CLAUDE_CONFIG_DIR: join(home, "empty"), PATH: process.env.PATH,
+      MISSION_FAR_MISSION: "journal/index", MISSION_FAR_HOST: "away", PASEO_AGENT_ID: "one", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
+    const r = spawnSync(process.execPath, ["--no-install", "--no-env-file", "cmds/mission.ts", ...argv, "--json"], { encoding: "utf8", env });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr === "The move check could not finish.\n").toBe(true);
+    expect(readdirSync(home)).toEqual([".lead-tokens.json"]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
 
 test("a second active lead record prevents choosing a route", () => {
   const dir = mkdtempSync(join(tmpdir(), "move-owner-"));

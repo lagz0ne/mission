@@ -264,7 +264,15 @@ if (bad !== "") process.stderr.write(checkingMove ? "The mission settings could 
 else {
   // a lead on another host, as the lead MCP names it from its token (server/lead-mcp.ts): taken only when the tokens
   // file has that lead, so two words in the environment name no mission by themselves
-  const remote = env.MISSION_FAR_MISSION && env.MISSION_FAR_HOST ? (await import("../server/lead-mcp.ts")).remoteCaller(cfg.ledgerDir, env) : undefined;
+  let remote: ReturnType<typeof import("../server/lead-mcp.ts").remoteCaller>;
+  if (env.MISSION_FAR_MISSION && env.MISSION_FAR_HOST) {
+    try { remote = (await import("../server/lead-mcp.ts")).remoteCaller(cfg.ledgerDir, env); }
+    catch (err) {
+      if (!checkingMove) throw err;
+      process.stderr.write("The move check could not finish.\n");
+      await quit(1);
+    }
+  }
   // the checks of a mission whose lead is on another host run there, whoever asks (ledger.checkRoute says where, from
   // the tokens file; server/remote-check.ts runs them); a host's link opens in time or not at all, and one that did not
   // answer lately is not asked again for a minute, unless the controller's tunnel to it is up (server/host-start.ts linkAlone); one that

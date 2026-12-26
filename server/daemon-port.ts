@@ -155,9 +155,16 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
   const as = async <T>(what: string, call: () => Promise<T>): Promise<T> => { try { return await call(); } catch (err) { throw new Error(`${what}: ${(err as Error).message}`); } };
   const moveRoster = () => {
     const seen = new Set<string>();
+    let count = 0, total: number | undefined;
     return pages(async page => {
       const reply = await c.fetchAgents({ filter: { includeBackground: true }, page });
-      const { nextCursor, hasMore } = reply.pageInfo;
+      const { nextCursor, hasMore, totalCount } = reply.pageInfo;
+      count += reply.entries.length;
+      if (totalCount !== undefined) {
+        if (total !== undefined && totalCount !== total) throw new Error("Incomplete roster");
+        total = totalCount;
+      }
+      if (!hasMore && total !== undefined && count !== total) throw new Error("Incomplete roster");
       if (nextCursor !== null) {
         if (typeof nextCursor !== "string" || !nextCursor || seen.has(nextCursor)) throw new Error("Incomplete roster");
         seen.add(nextCursor);
@@ -339,7 +346,8 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     moveAgents: async () => (await moveRoster()).map(e => e.agent).filter(a => !a.archivedAt).map(a => {
       const row = agentOf(a), info = a.runtimeInfo;
       // waitingOn counts background jobs and other agents. A job count alone cannot prove idle.
-      if (!Array.isArray(a.pendingPermissions) || a.waitingOn !== 0)
+      if (!Array.isArray(a.pendingPermissions) || typeof a.nextTurnPending !== "boolean" || a.waitingOn !== 0 ||
+          (a.backgroundWork != null && typeof a.backgroundWork.count !== "number"))
         row.busy = true;
       if (row.status !== "idle" || row.busy || row.lastError || a.providerUnavailable || !(a.lastUsage?.outputTokens > 0) ||
           !info?.model || info.model !== row.model) return row;
@@ -351,13 +359,14 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     },
     moveProfiles: async (from, to) => {
       const providers = (await c.getDaemonConfig()).config.providers;
+      if (!Object.hasOwn(providers, to) || !providers[to]) return null;
       const bases = Object.fromEntries(Object.entries(providers).map(([id, p]: [string, any]) => [id, p.extends]));
       const family = providerFamily(from, bases);
       const folder = (id: string) => providers[id]?.env?.[family === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME"];
       const a = folder(from), b = folder(to);
       return { family: family === providerFamily(to, bases) ? family : null,
         separate: typeof a === "string" && typeof b === "string" && !!a && !!b && resolve(a) !== resolve(b),
-        enabled: !!providers[to] && (providers[to].enabled === undefined || providers[to].enabled === true) };
+        enabled: providers[to].enabled === undefined || providers[to].enabled === true };
     },
     // whether messages wait in the agent's queue, or the queue is held (idle compaction sends nothing then)
     queued: (id) => as("Failed to list the agent queue", async () => {
