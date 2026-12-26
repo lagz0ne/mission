@@ -15,9 +15,13 @@ at=${MISSION_VALUES:-/run/mission-values} wanted=${MISSION_VALUES_WANTED:-$HOME/
 stop() { echo "stop: $*" >&2; exit 2; }
 name='^[A-Z][A-Z0-9_]*$'
 # never: words that change how Mission, its Paseo, an agent, git or a shell itself runs, and where they go. A project has no say in these.
-# UID and the like: no shell can set them, and no agent would start
-own='^(PATH|HOME|ENV|IFS|UID|EUID|PPID|SHELLOPTS|BASHOPTS|NODE_OPTIONS|BASH_.*|LD_.*|GIT_.*|.*_PROXY|MISSION_.*|PASEO_.*|CLAUDE_.*|ANTHROPIC_.*|CODEX_.*|OPENAI_.*)$'
-names() { local f; for f in "$at"/*; do if [ -f "$f" ] && [[ ${f##*/} =~ $name && ! ${f##*/} =~ $own ]]; then printf '%s\n' "${f##*/}"; fi; done; }
+# One line each: where programs and their settings are; the shell's own; the languages'; certificates and keys; Mission's and the agents'
+own='^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|XDG_.*|GH_CONFIG_DIR|GH_HOST'
+own+='|ENV|IFS|CDPATH|GLOBIGNORE|EXECIGNORE|FUNCNEST|INPUTRC|HIST.*|OPTIND|OPTARG|OPTERR|POSIXLY_CORRECT|PROMPT_COMMAND|PS[0-4]|PWD|OLDPWD|SHLVL|UID|EUID|PPID|SHELLOPTS|TIMEFORMAT|BASHOPTS|BASH_.*|LANG|LANGUAGE|LC_.*'
+own+='|LD_.*|NODE_OPTIONS|NODE_PATH|NPM_CONFIG_.*|BUN_.*|PYTHON.*|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB'
+own+='|NODE_EXTRA_CA_CERTS|SSL_CERT_.*|CURL_CA_BUNDLE|SSH_.*|GIT_.*|.*_PROXY'
+own+='|MISSION_.*|PASEO_.*|CLAUDE_.*|ANTHROPIC_.*|CODEX_.*|OPENAI_.*)$'
+names() { local f; for f in "$at"/*; do if [ -f "$f" ] && [ ! -L "$f" ] && [[ ${f##*/} =~ $name && ! ${f##*/} =~ $own ]]; then printf '%s\n' "${f##*/}"; fi; done; }
 memory() { [ "$(stat -f -c %T "$at" 2>/dev/null)" = tmpfs ] || stop "$at is not in memory: the values would be on a disk"; }
 
 what=${1:-}; shift || true
@@ -25,14 +29,22 @@ case $what in
 put)
   memory; lines=()
   while IFS= read -r l || [ -n "$l" ]; do [[ $l == *=* && ${l%%=*} =~ $name ]] || stop "a line on stdin is not NAME=value: nothing is taken"
-    [[ ! ${l%%=*} =~ $own ]] || stop "${l%%=*} is not a name for a project's value: nothing is taken"; lines+=("$l"); done
+    [[ ! ${l%%=*} =~ $own ]] || stop "${l%%=*} is not a name for a project's value: nothing is taken"
+    f=$at/${l%%=*}; [ ! -L "$f" ] && { [ ! -e "$f" ] || [ -f "$f" ]; } || stop "${l%%=*} is there and is not a plain file: nothing is taken"; lines+=("$l"); done
   # each file is there whole or not at all: an agent can start at any moment
-  for l in "${lines[@]}"; do new=$(mktemp "$at/.new.XXXXXX"); printf %s "${l#*=}" >"$new"; mv "$new" "$at/${l%%=*}"; done
+  for l in "${lines[@]}"; do new=$(mktemp "$at/.new.XXXXXX"); printf %s "${l#*=}" >"$new"; mv -T "$new" "$at/${l%%=*}"; done
   names ;;
 run)
   [ $# -gt 0 ] || stop "run needs a command"
-  for n in $(names); do v=$(cat "$at/$n"; echo .); export "$n=${v%.}"; done
-  exec "$@" ;;
+  # not by this shell: none of them is ever a variable of it. Python turns into the command; its own SIGPIPE goes back to the usual
+  exec python3 -ISc 'import os, signal, sys
+at, names, *cmd = sys.argv[1:]; env = dict(os.environb)
+for n in names.split():
+    try: env[n.encode()] = open(at + "/" + n, "rb").read()
+    except FileNotFoundError: pass
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+try: os.execvpe(cmd[0], cmd, env)
+except OSError as e: print("mission-values:", cmd[0] + ":", e.strerror, file=sys.stderr); sys.exit(127 if isinstance(e, FileNotFoundError) else 126)' "$at" "$(names)" "$@" ;;
 missing | never)
   [ -f "$wanted" ] || exit 0
   bad=0
