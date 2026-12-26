@@ -362,9 +362,12 @@ function AccountActions({ row, listed }: { row: string; listed: Login }) {
   const move = useRun(openMove);
   const retire = useRun(openRetire);
 
-  // An unreachable place still counts when deciding if the row spans multiple keys.
-  const members = managed.kind === "read" ? membersOf(managed.logins, row, listed) : [];
-  const combined = members.length > 1;
+  // Count all places, including any that did not answer this time.
+  const { members, combined } = membersOf(
+    managed.kind === "read" ? managed.logins : [],
+    row,
+    listed,
+  );
   const login =
     book.kind === "read" ? book.logins.find((one) => one.key === members[0]?.key) : undefined;
   const now = login ? offers(login) : [];
@@ -625,8 +628,21 @@ export const accountRows = resource({
       },
       /** the login of the management book a list row opens */
       opened: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
-      membersOf: (logins: readonly Login[], key: string, row?: Login) =>
-        members.run({ input: { logins, key, row } }),
+      /** Page and hold menu share a scope. A key that also belongs to another row is never a whole account here. */
+      membersOf: (logins: readonly Login[], key: string, row?: Login) => {
+        const owners = members.run({ input: { logins, key, row } });
+        const shown = row?.key === key && row.kind === "subscription" ? row.places : null;
+        if (!shown) return { members: owners, combined: false };
+
+        const keys = new Set(shown.map((one) => one.server + "/" + one.provider));
+        const visible = owners.flatMap((owner) => {
+          const places = owner.places.filter((one) => keys.has(one.server + "/" + one.provider));
+          return places.length ? [{ ...owner, places }] : [];
+        });
+        const combined =
+          owners.length > 1 || visible[0]?.places.length !== owners[0]?.places.length;
+        return { members: visible, combined };
+      },
       /** the servers it is on that did not answer the last read, by name; "" when each did */
       silentOn: (book: LoginBook, login: Login) => {
         const silent = new Set(book.servers.filter((one) => one.note).map((one) => one.server));

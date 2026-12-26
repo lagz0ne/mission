@@ -26,6 +26,7 @@ import { keepLogins, loginBook, loginsWait, readLogins } from "@/paseo/account-l
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { readUses } from "@/paseo/mission-uses";
 import { missionUses } from "@/paseo/mission-uses.server";
+import { accountRows } from "@/paseo/one-read";
 import { daemonEnv, fsModule } from "@/paseo/own.server";
 import { readProfiles } from "@/paseo/profiles";
 
@@ -783,6 +784,50 @@ test("a Codex key kept in CODEX_HOME is its login; a report that proves nothing 
   } finally {
     await made.close();
   }
+});
+
+/** The old agent still reports Bea on both servers. Ann now owns the profile here. */
+async function handedOver() {
+  const live = (): Server => ({
+    entries: [{ provider: "claude", label: "Claude" }],
+    providers: {},
+    agents: [{ id: "a", provider: "claude" }],
+    reports: { a: [{ ...report("acct-1.org-1", 10), account: { label: "bea@example.com" } }] },
+  });
+  const away = live();
+  const made = await side(
+    (root) => {
+      writeFileSync(
+        root + "/.claude.json",
+        JSON.stringify({ oauthAccount: { emailAddress: "ann@example.com" } }),
+      );
+      return { home: live(), srv_a: away };
+    },
+    [online("srv_a", "Box A")],
+    true,
+  );
+  onTestFinished(made.close);
+
+  const list = await made.scope.run(accountBook, { input: {} });
+  const managed = await made.scope.run(accountBook, { input: { management: true } });
+  expect(managed.logins).toHaveLength(1);
+  expect(managed.logins[0]?.places.map((one) => one.server)).toEqual(["home", "srv_a"]);
+
+  const rows = made.scope.resolve(accountRows);
+  return { rows, list, logins: managed.logins };
+}
+
+test("a handover splits a single management key into two pages with only their own places", async () => {
+  const { rows, list, logins } = await handedOver();
+  expect(list.logins.map((one) => one.name)).toEqual(["ann@example.com", "bea@example.com"]);
+  for (const row of list.logins) {
+    const { members, combined } = rows.membersOf(logins, row.key, row);
+    expect(combined).toBe(true);
+    expect(members.flatMap((one) => one.places.map((place) => place.server))).toEqual([
+      row.places[0]!.server,
+    ]);
+  }
+  expect(rows.others(logins, list)).toEqual([]);
 });
 
 test("with APP_ONE_PLACE on, account reads keep the logins seen exactly as with it off, and ask Paseo nothing more", async () => {

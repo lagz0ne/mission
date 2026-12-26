@@ -48,7 +48,7 @@ function Card({ name, children }: { name?: string; children: ReactNode }) {
 export function OneAccount({ login }: { login: string }) {
   const kit = useResource(accountsKit);
   const got = useData(loginBook);
-  const { find, rowOf, together, onRow } = useResource(accountPage);
+  const { find, rowOf, together } = useResource(accountPage);
   const { membersOf } = useResource(accountRows);
   const overview = useData(overviewBook);
   const read = useRun(readLogins);
@@ -56,14 +56,10 @@ export function OneAccount({ login }: { login: string }) {
   const managed = got.kind === "read" ? got.logins : [];
   const first = find(managed, login);
   const row = rowOf(managed, overview.kind === "read" ? overview.logins : [], first, login);
-  const members = onRow(membersOf(managed, login, row), row, login);
+  const { members, combined } = membersOf(managed, login, row);
   const found = together(members);
   const active = useData(actLogins, (current) => (current.kind === "read" ? current.logins : []));
-  const targets = onRow(
-    active.filter((one) => members.some((member) => member.key === one.key)),
-    row,
-    login,
-  );
+  const { members: targets } = membersOf(active, login, row);
 
   return (
     <div ref={kit.shows} data-one-account={login} className="contents">
@@ -83,7 +79,7 @@ export function OneAccount({ login }: { login: string }) {
             <Title login={found} row={row} />
           </div>
           {found ? (
-            <Parts login={found} targets={targets} combined={members.length > 1} row={row} />
+            <Parts login={found} targets={targets} combined={combined} row={row} />
           ) : (
             <p role="status">
               {got.kind === "read" && !got.reading
@@ -240,15 +236,6 @@ const accountPage = resource({
   },
   factory: ({ opens, refused, said, probed, worst, entryIn, machines }) => ({
     keyOf: (place: LoginPlace) => place.server + "/" + place.provider,
-    /** A management key can span two different overview rows. Keep this row's places only. */
-    onRow: (members: Login[], row: Login | undefined, key: string) => {
-      if (!row || row.key !== key || row.kind !== "subscription") return members;
-      const shown = new Set(row.places.map((one) => one.server + "/" + one.provider));
-      return members.flatMap((member) => {
-        const places = member.places.filter((one) => shown.has(one.server + "/" + one.provider));
-        return places.length ? [{ ...member, places }] : [];
-      });
-    },
     /** Display only. Actions keep the key of the management login that owns each place. */
     together: (members: Login[]) => {
       const first = members[0];

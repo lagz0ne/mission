@@ -299,6 +299,68 @@ const retireRows = (one: Accounts) =>
     .map((row) => row.textContent)
     .filter((word) => /^(Pause|Remove)/.test(word ?? ""));
 
+/** The handover in account-book.test: the old usage key spans two owners. */
+function handedOver() {
+  const book = overview();
+  const managed = management();
+  const login = managed.logins[0]!;
+  const away = place("srv_a", "work", { chats: 2, signedIn: true });
+  managed.logins = [{ ...login, places: [...login.places, away] }];
+
+  const name = "bea@example.com";
+  book.logins.push({ ...login, name, places: [{ ...away, signInLabel: name }] });
+  return openAccounts({ book, managed, calls: workOn("claude", managed.logins[0]!.places) });
+}
+
+test("after a handover the hold menu cannot act on the other owner's place", async () => {
+  const one = await handedOver();
+  try {
+    await page.viewport(390, 844);
+    await one.atList();
+    await openFromMenu(one, 390, "ann@example.com", ["Open"]);
+    await expect.poll(() => signedRows(one)).toHaveLength(1);
+    expect(retireRows(one)).toEqual([]);
+    expect(one.main().textContent).not.toContain("Move work here");
+
+    await placeMenu(one, "Home", ["Sign in again", "Pause"]);
+    await page
+      .elementLocator(document.querySelector("[data-place-sheet] [data-retire=pause]")!)
+      .click();
+    await expect.poll(() => document.querySelectorAll("[data-run-row]")).toHaveLength(1);
+    expect(document.querySelector("[data-retire-dialog]")?.textContent).not.toContain("Box A");
+  } finally {
+    await one.close();
+  }
+});
+
+async function linkedOnly(one: Accounts, chats: number) {
+  await expect.poll(() => signedRows(one)).toHaveLength(1);
+  expect(signedRows(one)[0]).toContain("Box A");
+  expect(one.main().querySelector("h1")?.textContent).not.toContain("ann@example.com");
+  expect(retireRows(one)).toEqual([]);
+  expect(one.main().textContent).not.toContain("Move work here");
+
+  await placeMenu(one, "Box A", ["Sign in again", "Pause", "Remove"]);
+  await page
+    .elementLocator(document.querySelector("[data-place-sheet] [data-retire=remove]")!)
+    .click();
+  const question = () => document.querySelector("[data-retire-dialog]")?.textContent;
+  await expect.poll(question).toContain("Box A");
+  expect(question()).not.toContain("Home");
+  await expect.poll(() => document.querySelectorAll("[data-run-row]")).toHaveLength(chats);
+}
+
+test("after a handover the linked place opens alone from its own row", async () => {
+  const one = await handedOver();
+  try {
+    await one.atList();
+    await one.tap(one.rowOf("bea@example.com"), "left");
+    await linkedOnly(one, 2);
+  } finally {
+    await one.close();
+  }
+});
+
 for (const [width, height] of sizes) {
   test("one Codex key on five places has one set of account actions at " + width, async () => {
     const name = "river@example.com";
