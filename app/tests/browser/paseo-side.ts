@@ -353,6 +353,17 @@ export const probeNow: { answer: (ask: { server: string; provider: string }) => 
   answer: () => ({ kind: "refused", why: "not a token" }),
 };
 
+export const updateNow = { calls: 0 };
+
+const updateSaid = operation({
+  label: "test.side.updates",
+  input: paseoApi["updates.check"].input,
+  run: () => {
+    updateNow.calls++;
+    return true;
+  },
+});
+
 const probeSaid = operation({
   label: "test.side.probe",
   input: paseoApi["accounts.probe"].input,
@@ -527,6 +538,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "accounts.retire": accountRetire,
           "accounts.old": oldSaid,
           "accounts.reload": reloadSaid,
+          "updates.check": updateSaid,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.signin": profileSignIn,

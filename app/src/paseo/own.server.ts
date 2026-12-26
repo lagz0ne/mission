@@ -16,6 +16,7 @@ export const daemonEnv = tag<Record<string, string | undefined>>({
 const words = z.object({
   daemon: z.catch(z.string(), ""),
   daemonHome: z.catch(z.string(), ""),
+  daemonServer: z.catch(z.string(), ""),
   paseoHome: z.catch(z.string(), ""),
   /** Where profiles keep their folders (profiles.server.ts); "" for the system's own place. */
   profilesHome: z.catch(z.string(), ""),
@@ -108,7 +109,7 @@ export const configWords = operation({
     const read = words.safeParse(jsonOf.run({ input: await textOf.run({ input: file }) }));
     return read.success
       ? read.data
-      : { daemon: "", daemonHome: "", paseoHome: "", profilesHome: "" };
+      : { daemon: "", daemonServer: "", daemonHome: "", paseoHome: "", profilesHome: "" };
   },
 });
 

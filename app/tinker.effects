@@ -801,3 +801,4 @@ terms.own.do written writes{terms.owners}
 terms.read value writes{}
 terms.sync value writes{terms.owners}
 terms.write value writes{terms.owners}
+updates.check value writes{}

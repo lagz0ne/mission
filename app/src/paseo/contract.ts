@@ -42,6 +42,7 @@ import {
   type GithubStarted,
   type GithubUses,
 } from "./github-contract";
+import { updates } from "./updates";
 
 export type MissionUses = {
   project: string;
@@ -204,6 +205,7 @@ export const firstItems = 80;
  * served to each tab that reads them.
  */
 export const paseoLive = remoteData({
+  updates,
   agents,
   reach: daemonReach,
   workspaces,
@@ -497,6 +499,7 @@ export const paseoApi = rpc({
   "accounts.retire": { input: retireAsk, output: z.custom<AccountRetired>() },
   "accounts.old": { input: z.object({}), output: z.custom<OldRead>() },
   "accounts.reload": { input: reloadAsk, output: z.custom<Reloaded>() },
+  "updates.check": { input: z.object({}), output: z.boolean() },
   "harness.read": { input: z.object({}), output: z.custom<HarnessRead>() },
   "harness.set": { input: harnessChange, output: z.custom<HarnessSaved>() },
   "profiles.signin": {
