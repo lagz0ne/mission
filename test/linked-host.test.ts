@@ -140,6 +140,27 @@ test("the script's look names the accounts that hold a login, shows no value and
   expect(h.all()).toEqual(was);
 }, 30_000);
 
+test("install refuses at look when a disk has too little room, and says what it needs there and what is free; also for a new home", () => {
+  // a made-up df: the room that is free under each folder, in KB, the longest folder first
+  const look = (h: ReturnType<typeof host>, step: string, free: [string, number][]) => { const shim = join(h.d, "bin");
+    writeFileSync(join(shim, "df"), `#!/bin/sh\ncase "$2" in\n${free.map(([p, n]) => `  ${p}*) n=${n} ;;\n`).join("")}esac\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/x 9999999 1 $n 1% /x"\n`, { mode: 0o755 });
+    const r = spawnSync("sh", [SCRIPT, step, join(h.d, "settings")], { encoding: "utf8", env: { PATH: shim + ":" + process.env.PATH, HOME: h.d } }); return { code: r.status, out: r.stdout + r.stderr }; };
+  const fresh = () => { const h = host(); rmSync(h.home, { recursive: true }); return h; };
+  // the server, npm's cache of it, the new command and plugin, and 1 GB to live
+  const h = fresh(); mkdirSync(join(h.kit, "plugin")); writeFileSync(join(h.kit, "plugin", "x"), Buffer.alloc(30 * 1024 * 1024, 1)); look(h, "look", [["/", 9_000_000]]);
+  const was = h.all(), r = look(h, "install", [["/", 2_000_000]]), said = /NO   too little room on the disk of (\S+): an install needs (\d+) MB there, and 1953 MB is free/.exec(r.out);
+  expect([r.code, said?.[1]?.startsWith(h.d), h.all().filter((x) => !x.includes("/bin/df "))]).toEqual([1, true, was.filter((x) => !x.includes("/bin/df "))]);
+  expect(r.out).toContain("stop: not ready: nothing changed"); expect(Number(said![2])).toBeGreaterThan(2_300); expect(Number(said![2])).toBeLessThan(2_600);
+  const fits = look(h, "look", [["/", 2_700_000]]); expect([fits.code, fits.out]).toEqual([0, expect.stringMatching(/ok   room on the disk of \S+: an install needs \d+ MB there, and 2636 MB is free/)]);
+  // each disk by itself: the server's is another one here
+  const two = host({ SERVER: "/dev/shm/linked-host-none/server" }), t2 = look(two, "look", [["/dev/shm", 700_000], ["/", 9_000_000]]);
+  expect(t2.out).toMatch(/NO   too little room on the disk of \/dev\/shm: an install needs 732 MB there, and 683 MB is free/); expect(t2.out).toContain("ok   room on the disk of " + two.d);
+  // an update counts its copies too, and a server that is there takes no more room
+  const up = host(); writeFileSync(join(up.home, "big"), Buffer.alloc(200 * 1024 * 1024, 1)); const n = Number(/needs (\d+) MB/.exec(look(up, "look", [["/", 9_000_000]]).out)![1]); expect(n).toBeGreaterThan(2_850);
+  const at = join(up.d, "server/node_modules/@getpaseo/server"); mkdirSync(join(at, "dist/server/server/plugins"), { recursive: true }); writeFileSync(join(at, "package.json"), JSON.stringify({ type: "module", version: PIN })); writeFileSync(join(at, "dist/server/server/plugins/compiler-build.js"), "export async function compileDirectoryPlugin() {}\n");
+  const has = Number(/needs (\d+) MB/.exec(look(up, "look", [["/", 9_000_000]]).out)![1]); expect(n - has).toBeGreaterThan(1_100);
+}, 60_000);
+
 test("install refuses, with nothing changed: a script in the command's place, a home that is not Mission's, a kit that is not whole, a command that this CPU cannot run", () => {
   const shim = host(); writeFileSync(join(shim.d, "bin/mission"), "#!/bin/sh\necho calls home\n");
   const other = host(); rmSync(join(other.home, ".mission-daemon"));

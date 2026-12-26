@@ -152,8 +152,30 @@ config_says() {
     console.log("relay " + (c.daemon?.relay?.enabled ? "on" : "off") + "; plugins " + (Object.entries(c.plugins ?? {}).map(([id, p]) => id + (p.enabled ? "" : " (off)")).join(", ") || "none") + "; accounts " + (acc.join(", ") || "none"));' "$1"
 }
 
-# the disk of a path, or of the nearest folder that is there
-dev() { x=$1; while [ ! -e "$x" ]; do x=$(dirname "$x"); done; stat -c %d "$x"; }
+# what is there of a path: itself, or the nearest folder; and the disk of it
+near() { x=$1; while [ ! -e "$x" ]; do x=$(dirname "$x"); done; printf '%s\n' "$x"; }
+dev() { stat -c %d "$(near "$1")"; }
+# the room that an install takes, disk by disk, before anything is written. take <KB> <path> notes one part of it
+size() { s=0; for x in "$@"; do [ ! -e "$x" ] || s=$((s + $(du -sk "$x" 2>/dev/null | cut -f1))); done; echo $s; }
+take() { takes="$takes $(dev "$2"):$1:$2"; }
+rooms() {
+  takes=
+  # 1 GB for what the daemon writes until the install is kept, the kit's parts, and a trial daemon
+  take 1000000 "$BACKUP"; take "$(size "$KIT/plugin")" "$PLUGIN"; take "$(size "$KIT/mission")" "$BIN"; take 100000 /tmp
+  # an update: the copies, and as much as twice the old home again for what the daemon does with it (a database made anew)
+  old=$(js 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).plugins.mission.path) } catch {}' "$DAEMON_HOME/config.json")
+  take $(($(size "$DAEMON_HOME") * 3 + $(size "$BIN" "$CONFIG" ${old:+"$old"} $ALSO))) "$BACKUP"
+  # Paseo server 0.22.3 took 683 MB, and npm's cache of it 438 MB more (12-26, Linux x64)
+  # (npm is not asked where that cache is: each call of it writes a log there)
+  [ -e "$SERVER" ] || { take 750000 "$SERVER"; take 500000 "${npm_config_cache:-${HOME:-/tmp}/.npm}"; }
+  seen=
+  for t in $takes; do
+    d=${t%%:*}; case "$seen " in *" $d "*) continue ;; esac
+    seen="$seen $d"; need=0; for u in $takes; do [ "${u%%:*}" != "$d" ] || { u=${u#*:}; need=$((need + ${u%%:*})); }; done
+    x=$(near "${t#*:*:}"); free=$(df -Pk "$x" | sed -n '2s/  */ /gp' | cut -d' ' -f4); w="on the disk of $x: an install needs $((need / 1024)) MB there, and $((free / 1024)) MB is free"
+    [ "$free" -gt "$need" ] && say "ok   room $w" || no "too little room $w"
+  done
+}
 # the word of the first process that is the start script, as it stands there
 first() {
   tr '\0' '\n' 2>/dev/null < /proc/1/cmdline | while IFS= read -r x; do
@@ -203,14 +225,12 @@ look() {
     say "info an update: Mission's daemon home is there, $(alive "$p" && echo "pid $p runs" || echo "nothing runs"), $(du -sh "$DAEMON_HOME" 2>/dev/null | cut -f1)"
     say "info its config stays: $(config_says "$DAEMON_HOME/config.json")"
     alive "$p" && [ ! -x "$BIN" ] && no "a daemon runs in $DAEMON_HOME and $BIN, which would stop it, is not there"
-    need=$(du -sk "$DAEMON_HOME" | cut -f1); at=$BACKUP; while [ ! -d "$at" ]; do at=$(dirname "$at"); done
-    free=$(df -Pk "$at" | sed -n '2s/  */ /gp' | cut -d' ' -f4)
-    [ "$free" -gt $((need * 3 + 1000000)) ] && say "ok   room for the copy: $((free / 1048576)) GB free" || no "too little room for the copy in $at"
   else kind=; no "$DAEMON_HOME is there and is not Mission's"; fi
   if [ -e "$SERVER" ]; then
     [ "$(js 'try { console.log(require(process.argv[1] + "/node_modules/@getpaseo/server/package.json").version) } catch {}' "$SERVER")" = "$PIN" ] && say "ok   the Paseo server $PIN is in $SERVER" || no "$SERVER is there with another server: give a new folder"
     b=$(builds) && say "ok   that server builds the kit's plugin" || no "that server $b"
   else say "info the Paseo server $PIN is installed in $SERVER; then it is asked to build the kit's plugin"; fi
+  rooms
   [ ! -e "$PLUGIN" ] || no "$PLUGIN is there already: give a new folder"
   [ ! -e "$BACKUP" ] || no "$BACKUP is there already (an earlier install): give a new folder"
   for x in $ALSO; do [ -e "$x" ] || no "ALSO names $x, which is not there"; done
