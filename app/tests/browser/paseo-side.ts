@@ -38,6 +38,8 @@ import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
 import { termOwners, terms, termsApi } from "@/terms/contract";
 
+import { githubSide } from "./github-side";
+
 // Paseo's side of a test: Mission's server with its bridge on a fake daemon link, and what a tab
 // installs to reach it. Only the daemon is fake; the mirror, the calls and the wire are the app's.
 
@@ -506,6 +508,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "accounts.book": loginsSaid,
           "accounts.follow": loginsCome,
           "accounts.github": githubCome,
+          ...githubSide,
           "accounts.probe": probeSaid,
           "accounts.add": addSaid,
           "accounts.work": accountWork,

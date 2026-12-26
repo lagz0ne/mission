@@ -55,6 +55,7 @@ export const githubLive = resource({
     const machines = new Map<string, Machine>();
     // how often a login came or went on a machine: a check that began before that says nothing of now
     const turns = new Map<string, number>();
+
     const heard = new Set<() => void>();
     const loading: { now?: Promise<void> } = {};
     const check: { now?: { fresh: boolean; over: Promise<void> } } = {};
@@ -95,10 +96,21 @@ const keptWrite = operation({
 /** A right's name as GitHub writes it ("read:org"); nothing else is kept or asked for. */
 export const RIGHT = /^[a-z][a-z_:]{0,40}$/;
 
+/** The rights GitHub's answer says the token has; none when it does not say. */
+const rightsIn = operation({
+  label: "paseo.github.rights.in",
+  run: (_, { input }: { input: string }) =>
+    (/^x-oauth-scopes:(.*)$/im.exec(input)?.[1] ?? "")
+      .split(",")
+      .map((one) => one.trim())
+      .filter((one) => RIGHT.test(one)),
+});
+
 /** What gh's answer to "who am I" says of the login asked for: headers, an empty line, its name. */
 const wordOf = operation({
   label: "paseo.github.word",
-  run: (_, { input }: { input: { name: string; code: number; out: string } }): Said => {
+  depends: { rightsIn },
+  run: ({ rightsIn }, { input }: { input: { name: string; code: number; out: string } }): Said => {
     const { name, code, out } = input;
     if (/\bHTTP 401\b/.test(out)) return { name, works: false };
 
@@ -108,10 +120,7 @@ const wordOf = operation({
     // the token of another login: this one is not signed in here
     if (said !== name.toLowerCase()) return { name, works: false };
 
-    const rights = (/^x-oauth-scopes:(.*)$/im.exec(out)?.[1] ?? "")
-      .split(",")
-      .map((one) => one.trim())
-      .filter((one) => RIGHT.test(one));
+    const rights = rightsIn.run({ input: out });
     return { name, works: true, ...(rights.length ? { rights } : {}) };
   },
 });
@@ -376,7 +385,12 @@ export const githubChanged = operation({
   ) => {
     live.turns.set(server, (live.turns.get(server) ?? 0) + 1);
 
-    const was = live.machines.get(server) ?? { server, name: serverName, silent: false, logins: [] };
+    const was = live.machines.get(server) ?? {
+      server,
+      name: serverName,
+      silent: false,
+      logins: [],
+    };
     const others = was.logins.filter((one) => one.name.toLowerCase() !== login.toLowerCase());
     const at = new Date(clock.currentTimeMillis()).toISOString();
     const now = there ? [...others, { name: login, works: true, at }] : others;
@@ -505,19 +519,33 @@ const homeNames = operation({
   },
 });
 
+/** Each machine once: of two Paseos of one machine (by its mark) the one that answers, else the first. */
+const machinesApart = operation({
+  label: "paseo.github.apart",
+  depends: { live: githubLive },
+  run: ({ live }) => {
+    const all = [...live.machines.values()];
+    return all.filter(
+      (one) =>
+        !one.mark ||
+        one ===
+          (all.find((other) => other.mark === one.mark && !other.silent) ??
+            all.find((other) => other.mark === one.mark)),
+    );
+  },
+});
+
 /** Each login once, with its machines, as they are known now. */
 const githubNow = operation({
   label: "paseo.github.list",
-  depends: { live: githubLive },
-  run: ({ live }, { clock }: { clock: { currentTimeMillis: () => number } }): GithubLogin[] => {
+  depends: { machinesApart },
+  run: (
+    { machinesApart },
+    { clock }: { clock: { currentTimeMillis: () => number } },
+  ): GithubLogin[] => {
     const rows = new Map<string, GithubLogin>();
     const now = clock.currentTimeMillis();
-    // a second Paseo of a linked machine: its logins are the first one's
-    const marks = new Set<string>();
-    for (const { server, name: serverName, silent, logins, mark } of live.machines.values()) {
-      if (mark && marks.has(mark)) continue;
-      if (mark) marks.add(mark);
-
+    for (const { server, name: serverName, silent, logins } of machinesApart.run()) {
       for (const { name, works, at } of logins) {
         if (silent && !(now - Date.parse(at) < KEPT_MS)) continue;
 

@@ -32,7 +32,16 @@ import {
 import type { TimelineMessage, TimelinePage } from "./daemon";
 import { farDoers, farLeads, farReach } from "./far";
 import { fileSend } from "./file-contract";
-import { githubAsk, type GithubFrame } from "./github-contract";
+import {
+  githubAsk,
+  type GithubFrame,
+  githubJobAsk,
+  type GithubJobFrame,
+  githubRemoveAsk,
+  githubSignAsk,
+  type GithubStarted,
+  type GithubUses,
+} from "./github-contract";
 
 export type MissionUses = {
   project: string;
@@ -456,6 +465,21 @@ export const paseoApi = rpc({
     output: z.custom<GithubFrame>(),
     mode: "stream" as const,
   },
+  /** who pushes as whom on each machine, as each one answers */
+  "accounts.github.uses": {
+    input: z.object({}),
+    output: z.custom<GithubUses>(),
+    mode: "stream" as const,
+  },
+  "accounts.github.signin": { input: githubSignAsk, output: z.custom<GithubStarted>() },
+  "accounts.github.remove": { input: githubRemoveAsk, output: z.custom<GithubStarted>() },
+  /** a sign-in or a remove, until it is over */
+  "accounts.github.job": {
+    input: githubJobAsk,
+    output: z.custom<GithubJobFrame>(),
+    mode: "stream" as const,
+  },
+  "accounts.github.stop": { input: githubJobAsk, output: z.object({ stopped: z.boolean() }) },
   "accounts.probe": { input: probeAsk, output: z.custom<ProbeAnswer>() },
   "accounts.add": { input: accountAdd, output: z.custom<AccountAdded>() },
   "accounts.work": { input: workAsk, output: z.custom<WorkRead>() },

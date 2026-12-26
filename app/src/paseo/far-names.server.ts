@@ -20,7 +20,8 @@ export const hostEntries = operation({
   depends: { env: daemonEnv, textOf, jsonOf },
   run: async ({ env, textOf, jsonOf }): Promise<HostWords[]> => {
     const file =
-      env.MISSION_CONFIG || `${env.XDG_CONFIG_HOME || `${env.HOME ?? ""}/.config`}/mission/config.json`;
+      env.MISSION_CONFIG ||
+      `${env.XDG_CONFIG_HOME || `${env.HOME ?? ""}/.config`}/mission/config.json`;
     const read = hostsWords.safeParse(jsonOf.run({ input: await textOf.run({ input: file }) }));
     // an entry that is no object is skipped, as hostWordsOf skips it
     const entries = Object.entries(read.success ? read.data.hosts : {}).filter(
@@ -29,7 +30,7 @@ export const hostEntries = operation({
     return entries.map(([key, words]) => ({
       key,
       serverId: entryWords.safeParse(words).data?.serverId ?? "",
-      // the board needs only the names: the port and the projects are the CLI's
+      // the board needs only the names: the port and the projects are read by who needs them
       port: 0,
       projects: {},
     }));
@@ -53,7 +54,9 @@ export const hostNames = operation({
   label: "paseo.far.names",
   run: (
     _,
-    { input: { words, rows } }: Operation.Ctx<{ words: readonly HostWords[]; rows: readonly HostRow[] }>,
+    {
+      input: { words, rows },
+    }: Operation.Ctx<{ words: readonly HostWords[]; rows: readonly HostRow[] }>,
   ) => {
     const used = new Set<string>();
     const by = new Map<string, string>();
@@ -68,7 +71,9 @@ export const hostNames = operation({
     for (const row of rows.filter((one) => !by.has(one.serverId))) {
       take(
         row.serverId,
-        (one) => one.serverId === "" && (one.key === row.serverId || (row.label !== "" && one.key === row.label)),
+        (one) =>
+          one.serverId === "" &&
+          (one.key === row.serverId || (row.label !== "" && one.key === row.label)),
       );
     }
 
