@@ -504,7 +504,7 @@ function setupHooks(o: SetupOptions, at: string, lines: string[], did: (line: st
       for (const note of merged.notes) lines.push(file + ": " + note);
       if (!remove && out.length) lines.push("left out of " + file + ", as they were taken out by hand: " + out.join(", ") + " (put them back with --hooks-again)");
       const same = JSON.stringify(before) === JSON.stringify(merged.settings);
-      const erase = remove && kept?.made && !old.link && !Object.keys(merged.settings).length;
+      const erase = !same && remove && kept?.made && !old.link && !Object.keys(merged.settings).length;
       const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? "  ";
       const next = erase ? null : same ? old.text : JSON.stringify(merged.settings, null, indent) + (old.text !== null && !text.endsWith("\n") ? "" : "\n");
       const entry = remove && !out.length ? undefined : { events: remove ? [] : wanted.map(s => s.event),

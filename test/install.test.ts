@@ -507,6 +507,14 @@ describe("the hooks in each Claude account of this machine", () => {
     m.run({ accounts, hooksAgain: true });
     expect(ours(f)).toHaveLength(4);
   });
+  test("crew: remove keeps the empty settings file a person left after removing the hooks", () => {
+    const m = machine(), file = m.acc("b");
+    m.run();
+    writeFileSync(file, "{}\n");
+    expect(m.run({ remove: true }).code).toBe(0);
+    expect(existsSync(file)).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe("{}\n");
+  });
   test("crew: setup refuses a read-only additional account", () => {
     const m = machine(), f = m.acc("a");
     chmodSync(f, 0o444);
