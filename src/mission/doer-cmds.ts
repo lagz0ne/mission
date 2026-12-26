@@ -754,7 +754,7 @@ export const nowhere = operation({
     if (rows.some((a) => a.id === id)) return false;
     const away = [...(await P.silent?.(id) ?? [])], own = at === "" || await Promise.resolve(P.host?.(at)).then((p) => p !== undefined, () => false);
     if (away.length === 0 && !own) away.push(`host ${at}`);
-    if (away.length > 0) throw new Die(`${who} may still run: ${away.join(", ")} ${away.length === 1 ? "does" : "do"} not answer. Its place is kept: run the stop again when ${away.length === 1 ? "it answers" : "they answer"}`);
+    if (away.length > 0) throw new Die(`${who} may still run: ${away.join(", ")} ${away.length === 1 ? "does" : "do"} not answer. Its place is kept: run the stop again when ${away.length === 1 ? "it answers" : "they answer"}. Gone for good? A host: the human moves the mission with mission start. A Paseo daemon: start it once for this stop`);
     return true;
   },
 });

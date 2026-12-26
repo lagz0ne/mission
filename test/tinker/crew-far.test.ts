@@ -402,7 +402,7 @@ test("a doer there that Paseo lists no more: a stop frees its place and ends its
   // on a host that nothing reaches now it may live
   writeFileSync(w.book, JSON.stringify({ version: 1, mission: KEY, places: [w.places()[0], { ...old, serverId: "srv-old" }] }));
   const no = await w.stop(old.agentId);
-  expect([no.code, no.err, w.places().length]).toEqual([1, "mission: doer 0ld0000 of " + KEY + " may still run: host srv-old does not answer. Its place is kept: run the stop again when it answers\n", 2]);
+  expect([no.code, no.err, w.places().length]).toEqual([1, "mission: doer 0ld0000 of " + KEY + " may still run: host srv-old does not answer. Its place is kept: run the stop again when it answers. Gone for good? A host: the human moves the mission with mission start. A Paseo daemon: start it once for this stop\n", 2]);
 });
 
 test("the checks of home hold there: another mission's tree, a branch it did not make and a main checkout are refused", async () => {
@@ -474,6 +474,19 @@ test("a doer with a token of its own writes with no place in the file", async ()
   const r = await w.app(["note", KEY, "road", "hello"], id);
   expect(r.err).not.toContain("no place");
   expect(r.err).not.toContain("remote");
+});
+
+test("no file: a doer there that only its labels name writes until the controller has seen it without a place; a doer it has not seen as one goes on", async () => {
+  const w = world(), id = "abcdef02-0000-4000-8000-000000000002";
+  well(await w.start(1));
+  rmSync(w.book);
+  well(await w.app(["leg", KEY, "road", "now", "the work"]));
+  well(await w.app(["note", KEY, "road", "before the look"], id));
+  writeFileSync(w.book.replace(/crew$/, "strays"), JSON.stringify({ version: 1, mission: KEY, at: "2026-12-26T00:00:00Z", hosts: { far: "far" }, lost: [], doers: [{ id: w.doers()[0]!.id, host: "far", state: "idle" }],
+    strays: [{ id, host: "far", state: "idle", title: "", by: "", told: false }], chats: [], note: null }));
+  const lines = w.lines().length, no = await w.app(["note", KEY, "road", "after the look"], id);
+  expect([no.code, no.err, w.lines().length]).toEqual([1, `mission: ${KEY} gave agent abcdef0 no place: it writes nothing here. Its doers: ${w.doers()[0]!.id.slice(0, 7)}. Ask the lead\n`, lines]);
+  well(await w.app(["note", KEY, "road", "after the look"], w.doers()[0]!.id));
 });
 
 test("a mission from before the file: its doers are taken in by the first start, and nothing is refused", async () => {

@@ -187,7 +187,7 @@ test("a mode above the doer cap is the human's; the plugin's core starts no far 
   await said("one-lead", ["doer", "start", "proj/one", "b", "--mode", "bypassPermissions"], "mode bypassPermissions is above the doer cap (auto, acceptEdits, auto-review): it is the human's. Add an ask leg: mission leg proj/one ask-mode ask \"doer mode bypassPermissions: <why>\"");
   // the plugin's port has no host in it (doer-far): its core refuses, by the lead's token or its lead on another host here.
   // The mission command starts it there (the last test of this file)
-  const far = "mission: the lead of proj/two runs on another host: mission doer runs a doer at home only for now. Start the doer there with Paseo, and name it on the page's Doer: line.\n";
+  const far = "mission: the lead of proj/two runs on another host: from here mission doer runs a doer at home only. Its lead starts the doer there with its doer tool. Tell it: mission send proj/two \"<the work>\"\n";
   const at = log.length;
   expect(await core(["doer", "start", "proj/two", "b"], "far-lead", { remote: true })).toEqual({ code: 1, out: "", err: far });
   expect(await core(["doer", "start", "proj/two", "b"], "two-lead", { far: true })).toEqual({ code: 1, out: "", err: far });
@@ -628,11 +628,11 @@ test("stop: a place whose doer no daemon lists comes free, once every daemon has
   // a doer that may live keeps its place
   away = ["host far"];
   try {
-    await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far does not answer. Its place is kept: run the stop again when it answers");
+    await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far does not answer. Its place is kept: run the stop again when it answers. Gone for good? A host: the human moves the mission with mission start. A Paseo daemon: start it once for this stop");
     // the port is asked about that doer, so a daemon that never had it holds up nothing
     expect(asked.at(-1)).toBe("one-18a-aaaa");
     away = ["host far", "host two"];
-    await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far, host two do not answer. Its place is kept: run the stop again when they answer");
+    await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far, host two do not answer. Its place is kept: run the stop again when they answer. Gone for good? A host: the human moves the mission with mission start. A Paseo daemon: start it once for this stop");
   } finally { away = []; }
   expect([heldIn("one").length, lastOf("one-18a-aaaa")]).toEqual([5, ["its work", "its work"]]);
   // more than one, and none named
@@ -648,7 +648,7 @@ test("stop: a place whose doer no daemon lists comes free, once every daemon has
   await said("one-lead", stop(), "proj/one has no live doer");
   // a place on the host that the lead has left: that host is asked too, whoever else answers
   placed(["18f"], { there: false, serverId: "gone-srv" });
-  await said("one-lead", stop("--id", id("18f")), "doer one-18f of proj/one may still run: host gone-srv does not answer. Its place is kept: run the stop again when it answers");
+  await said("one-lead", stop("--id", id("18f")), "doer one-18f of proj/one may still run: host gone-srv does not answer. Its place is kept: run the stop again when it answers. Gone for good? A host: the human moves the mission with mission start. A Paseo daemon: start it once for this stop");
   placed(["18g"], { there: false, serverId: "srv" });
   expect((await both("one-lead", stop("--id", id("18g")))).out).toContain("the place of doer one-18g-aaaa of proj/one is free");
   // five that are closed, in a Paseo that has none of them loaded (the live case, 12-25): each stop frees its place, and a start fits
