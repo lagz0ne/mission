@@ -72,6 +72,27 @@ export const host = resource({
     // scope and keeps the plugin's own behavior. No other plugin uses this adapter.
     const agentScope = z.object({ scope: z.object({ agentId: z.string() }) });
     const { jsxRuntime } = rt.libs;
+    const child = (node: unknown) =>
+      rt.libs.React.isValidElement<{ children?: unknown }>(node) ? node.props.children : undefined;
+
+    // GenUI 0.3.3 and 0.4.1 wrap the drawing in ScrollView > size > scale.
+    // Keep its renderer, selection and source switch. Leave unfamiliar frames alone.
+    const diagram = (props: unknown) => {
+      if (!props || typeof props !== "object" || !("children" in props)) return;
+      if (!Array.isArray(props.children) || props.children.length !== 5) return;
+      const [bar, , scroll, details] = props.children;
+      const controls = child(bar);
+      if (!Array.isArray(controls)) return;
+
+      const drawing = child(child(child(scroll)));
+      const source = controls[3];
+      return isDrawing(drawing, source) ? { drawing, details, source } : undefined;
+    };
+    const isDrawing = (node: unknown, source: unknown) =>
+      child(child(source)) === "Mermaid" &&
+      rt.libs.React.isValidElement<{ parsed?: unknown; onSelectDetail?: unknown }>(node) &&
+      node.props.parsed &&
+      typeof node.props.onSelectDetail === "function";
     const chatJsx =
       (draw: typeof jsxRuntime.jsx): typeof jsxRuntime.jsx =>
       (part, props, key) => {
@@ -84,6 +105,8 @@ export const host = resource({
         ) {
           return jsxRuntime.jsx(rt.AgentBlock, { part, values: props }, key);
         }
+        const frame = part === rt.dressed.View && diagram(props);
+        if (frame) return jsxRuntime.jsx(rt.libs.Diagram, frame, key);
         return draw(part, props, key);
       };
     const genuiJsx = {
