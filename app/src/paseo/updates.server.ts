@@ -3,6 +3,7 @@ import { capsule, operation, resource } from "@tinkered/core";
 import { paseoApi } from "./contract";
 import { daemonEnv, jsonOf, stateFile, stateWrite, textOf } from "./own.server";
 import { updateRead } from "./update-read.server";
+import { rollout } from "./update-roll.server";
 import { updates, updateBook, type UpdateBook } from "./updates";
 
 const name = "updates.json";
@@ -20,9 +21,10 @@ const schedule = resource({
     textOf,
     jsonOf,
     read: updateRead,
+    rollout,
   },
   factory: async (
-    { live, env, stateFile, stateWrite, textOf, jsonOf, read },
+    { live, env, stateFile, stateWrite, textOf, jsonOf, read, rollout },
     { clock, closing },
   ) => {
     const input = stateFile.run({ input: name });
@@ -36,28 +38,46 @@ const schedule = resource({
     if (saved?.checking) {
       last = { ...last, error: "Check interrupted", failed: saved.failed ?? saved.attempt };
     }
+    if (last.rolls) last.rolls = last.rolls.map(rollout.restore);
     live.set(last);
     let busy = false;
 
     const self = {
       save: (value: UpdateBook) => stateWrite.run({ input: { name, text: JSON.stringify(value) } }),
-      run: async (attempt: number) => {
+      mark: async (book: UpdateBook) => {
+        last = book;
+        await self.save(book);
+        const saved = await load();
+        if (
+          !saved ||
+          JSON.stringify(saved.rolls) !== JSON.stringify(updateBook.parse(book).rolls)
+        ) {
+          throw Error("Roll was not saved");
+        }
+        live.set({ ...book, checking: true });
+      },
+      run: async (attempt: number, refresh: boolean) => {
+        if (refresh) await self.refresh(attempt);
+        last = await rollout.tick(last, self.mark);
+        await self.save(last);
+      },
+      refresh: async (attempt: number) => {
         const started = { ...last, attempt, checking: true };
         live.set(started);
         await self.save(started);
         if ((await load())?.attempt !== attempt) throw Error("No state file");
 
         last = await read.round(last, attempt, (places) => live.set({ ...started, places }));
-        await self.save(last);
       },
       start: (manual: boolean) => {
         const now = clock.currentTimeMillis();
         if (busy || closing.aborted) return false;
-        if (!manual && last.attempt && now - last.attempt < day) return false;
+        const refresh = manual || !last.attempt || now - last.attempt >= day;
+        if (!refresh && !rollout.enabled) return false;
 
         busy = true;
         void self
-          .run(now)
+          .run(now, refresh)
           .catch(() => {
             if (closing.aborted) return;
             last = { ...last, attempt: now, checking: false, ...read.problem(last) };

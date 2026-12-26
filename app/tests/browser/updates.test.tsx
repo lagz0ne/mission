@@ -2,6 +2,8 @@ import { Outlet } from "@tanstack/react-router";
 import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 
+import type { Roll } from "@/paseo/updates";
+
 import "@/style.css";
 
 test("More shows release news while Accounts only shows a long failure or mismatched versions", async () => {
@@ -237,6 +239,79 @@ test("More shows release news while Accounts only shows a long failure or mismat
     fits();
     set.set({ ...quiet, places: [{ ...place, items: [item] }] });
     await expect.poll(contents).not.toContain("Unreadable reply");
+
+    const rollItem = (roll: Roll) => ({
+      ...item,
+      installed: roll.installed ?? roll.previous,
+      was: roll.installed ? roll.previous : undefined,
+      out: roll.installed ? undefined : roll.target,
+    });
+    const status = async (state: Roll["state"], words: string, installed?: string) => {
+      const roll: Roll = {
+        state,
+        tool: "claude",
+        server: "other",
+        previous: "2.1.354",
+        target: "2.1.358",
+        at: attempt,
+        installed,
+      };
+      const remote = rollItem(roll);
+      set.set({
+        ...quiet,
+        home: "local",
+        checking: state === "updating",
+        places: [
+          { ...place, items: [{ ...item, installed: roll.target }] },
+          { ...other, items: [remote] },
+        ],
+        rolls: [roll],
+      });
+
+      const lines = () => sheet()?.querySelectorAll("[data-roll]");
+      await expect.poll(() => lines()?.[0]?.textContent).toContain(words);
+      expect(lines()).toHaveLength(1);
+      expect(lines()?.[0]?.textContent).toContain("Claude Code");
+      expect(lines()?.[0]?.className.includes("destructive")).toBe(state === "failed");
+
+      fits();
+      await shot("roll-" + state);
+      if (state === "failed") {
+        set.set({ ...quiet, rolls: [roll] });
+        await expect.poll(contents).toContain("Linked server unavailable");
+        expect(contents()).toContain("Update failed");
+        expect(contents()).toContain("2.1.354");
+      }
+    };
+    await status("preview", "Would update Loft when idle");
+    await status("wait", "2.1.358 is out · waits until it is used here");
+
+    await status("idle", "Waiting for a second idle check");
+    await status("busy", "2.1.358 is tested here · waits for a job on Loft");
+    expect.soft(contents()).not.toContain("2.1.358 is out");
+    await status("updating", "Updating Loft");
+    expect.soft(contents()).not.toContain("Checking…");
+    const time = new Date(attempt).toLocaleTimeString([], { timeStyle: "short" });
+    await status("updated", "Updated " + time + " · was 2.1.354", "2.1.358");
+    await status("untested", "Updated to 2.1.359 · not tested here yet", "2.1.359");
+    await status("failed", "Update failed · still 2.1.354", "2.1.354");
+    await status("held", "Updates paused");
+    await status("unknown", "Waiting for a reliable check");
+    await status("release", "Cannot confirm which version would install");
+
+    await page.getByRole("button", { name: "Close" }).click();
+    await router.navigate({ to: "/accounts/manage" });
+    const failureRow: Roll = {
+      server: "other",
+      tool: "codex",
+      previous: "1.0.0",
+      target: "1.0.1",
+      state: "failed",
+    };
+    set.set({ ...news, rolls: [failureRow] });
+    await expect.poll(() => end()?.textContent).toBe("Update failed");
+    expect(end()?.className).toContain("destructive");
+    await shot("roll-more");
   } finally {
     await close();
     routeTree.update({ component: frame });

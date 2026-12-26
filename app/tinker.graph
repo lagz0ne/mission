@@ -961,7 +961,7 @@ terms.scratch.open exits{value} faults{decode,encode,failed,invalid,link,missing
 terms.scratch.place exits{value} faults{} reads{terms.scratch.get} writes{terms.scratch.set} calls{terms.scratch.folder,terms.scratch.open} uses{} needs{await} tables{} tree{?? if terms.scratch.folder if terms.scratch.open if} own{3} depth{1} reach{3} weight{11}
 terms.sync exits{value} faults{} reads{terms.owners.get} writes{terms.owners.delete,terms.owners.set} calls{terms.read} uses{} needs{} tables{} tree{terms.read .map for(if) for} own{4} depth{3} reach{5} weight{32}
 terms.write exits{value} faults{} reads{} writes{} calls{ledger.append,terms.file,terms.sync} uses{} needs{clock} tables{} tree{ledger.append terms.file terms.sync} own{0} depth{3} reach{7} weight{32}
-updates.check exits{value} faults{} reads{} writes{} calls{} uses{updates.schedule} needs{@getpaseo/client,await,bun,given,page,state} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+updates.check exits{value} faults{} reads{} writes{} calls{} uses{updates.schedule} needs{@getpaseo/client,@getpaseo/protocol,await,bun,given,page,state} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 view src/board/answer-box.tsx#AnswerTo reads{board.answerDrafts.get,board.answerSending.get,board.kept.of,board.unsent.get} runs{board.answer.draft,board.answer.fromDraft}
 view src/board/answer-box.tsx#AnsweredMark reads{board.unsent.get} runs{}
 view src/board/doer-admin.tsx#DoerAsks reads{board.footAsked.get} runs{board.askFoot}
@@ -1503,4 +1503,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{310} lines{76783}
+outside tests files{311} lines{77357}

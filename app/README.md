@@ -26,6 +26,11 @@ OTEL_SERVICE_NAME=mission-app VICTORIA_TRACES_URL=http://127.0.0.1:9/traces \
 - Set `APP_TOKEN_PROBES=1` only on the live server with `NODE_ENV=production`. Every 30 minutes it checks
   each distinct enabled Claude token login across Home and linked servers with a one-output-token request.
   A 401 or 403 delays the next automatic attempt for a day. A replacement token or **Probe now** skips the wait.
+- `APP_UPDATE_ROLL` is off by default. Updates previews eligible changes. On one production worker,
+  set `APP_UPDATE_ROLL=server:<linked server ID>` for one link, or `APP_UPDATE_ROLL=1` for all links.
+  Home is never updated. A successful home turn qualifies the installed Claude Code or Codex version.
+  The worker checks idle twice, five minutes apart, then asks Paseo for latest again. A newer result
+  after installation pauses rollout until tested at home. A failed update stops all links across restarts.
 - The three telemetry keys are required by the template's telemetry (a missing one exits 78); an
   address that answers nothing is fine for dev.
 

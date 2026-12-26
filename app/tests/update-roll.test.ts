@@ -1,0 +1,557 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope } from "@tinkered/core";
+import { makeTestClock, preset } from "@tinkered/core/testing";
+import { expect, test } from "vite-plus/test";
+
+import { link, paseoServer, type Link } from "@/paseo/bridge.server";
+import type { Observed } from "@/paseo/contract";
+import { updateFetch } from "@/paseo/update-read.server";
+import { updates } from "@/paseo/updates";
+import { checkUpdates, updateWorker } from "@/paseo/updates.server";
+
+import { fakeLink } from "./browser/paseo-side";
+
+const minute = 60000;
+const tested = "2.1.358";
+const before = "2.1.354";
+const newer = "2.1.359";
+
+async function lab(flag?: string, tool = "claude") {
+  const root = mkdtempSync(tmpdir() + "/roll-");
+  const clock = makeTestClock({ now: Date.UTC(2026, 11, 26) });
+  const calls: string[] = [];
+  const problems = new Set<string>();
+  const running = new Map<string, string>([
+    ["here", tested],
+    ["a", before],
+    ["b", before],
+  ]);
+
+  const host = (serverId: string) => ({
+    serverId,
+    enabled: true,
+    status: "online",
+    label: serverId.toUpperCase(),
+  });
+  const pending = new Map<string, (seen: Observed) => void>();
+  const agent = {
+    id: "helper",
+    provider: tool,
+    status: "idle",
+    pendingPermissions: [],
+    activeTurn: null,
+  };
+
+  const readAgents = (after: boolean) => {
+    const pageInfo = { hasMore: !after, nextCursor: after ? null : "next" };
+    if (!after) return { entries: [{ agent: { ...agent, id: "first" } }], pageInfo };
+    if (problems.has("page")) return { entries: [], pageInfo: { hasMore: true, nextCursor: null } };
+
+    const status = problems.has("busy") ? "running" : "idle";
+    const permissions = problems.has("permission") ? [{}] : [];
+    return {
+      entries: [{ agent: { ...agent, status, pendingPermissions: permissions } }],
+      pageInfo,
+    };
+  };
+
+  const inspect = (at: string) => ({
+    provider: tool,
+    error: null,
+    installation: {
+      canUpdate: !problems.has("unsupported"),
+      inspection: { status: "installed", version: running.get(at) },
+    },
+  });
+  const lookup = (at: string) => {
+    if (problems.has("preflight") && at === "a") {
+      return {
+        provider: tool,
+        error: null,
+        updateCheck: { status: "available", versions: [newer] },
+      };
+    }
+    const version = problems.has("different") ? newer : tested;
+    const available = problems.has("ambiguous") ? [tested, newer] : [version];
+    const updateCheck =
+      running.get(at) === version
+        ? { status: "current" }
+        : { status: "available", versions: available };
+    return { provider: tool, updateCheck, error: null };
+  };
+
+  const update = (at: string) => {
+    if (problems.has("refused")) return { provider: tool, update: null, error: "private details" };
+    if (!problems.has("unchanged")) running.set(at, problems.has("race") ? newer : tested);
+    return {
+      provider: tool,
+      error: null,
+      update: { operation: { id: "step", status: "running" } },
+    };
+  };
+
+  const reads: Record<string, (at: string, args: readonly unknown[]) => unknown> = {
+    listHosts: () => ({ self: host("here"), hosts: [host("a"), host("b"), host("here")] }),
+    getLastServerInfoMessage: (at) => ({
+      serverId: problems.has("wrong route") && at === "a" ? "here" : at,
+      version: "0.22.3",
+      features: {
+        providerInstallation: true,
+        backgroundAgents: true,
+        agentMessageQueue: !problems.has("old"),
+      },
+    }),
+    getProvidersSnapshot: () => ({ entries: [{ provider: tool, status: "ready", enabled: true }] }),
+    getDaemonConfig: () => ({ config: { providers: {} } }),
+    inspectProviderInstallation: inspect,
+    checkProviderUpdates: lookup,
+    fetchAgents: (_, args) => {
+      expect(JSON.stringify(args)).toContain('"includeBackground":true');
+      return readAgents(JSON.stringify(args).includes('"cursor":"next"'));
+    },
+    listAgentQueue: (_, args) => {
+      if (problems.has("missing")) throw Error("unavailable");
+      const queued = args[0] === "helper" && problems.has("queued");
+      return { held: false, items: queued ? [{}] : [] };
+    },
+    updateProvider: update,
+    refreshProvidersSnapshot: (_, args) => {
+      expect(args).toEqual([{ providers: [tool] }]);
+      return { acknowledged: !problems.has("stale models") };
+    },
+    listProviderModels: () => ({
+      provider: tool,
+      error: null,
+      models: problems.has("models") ? [] : [{ id: "model" }],
+    }),
+  };
+
+  const call: Link["call"] = async (method, args, server) => {
+    const at = server ?? "here";
+    calls.push(at + " " + method);
+    if (method === "checkProviderUpdates") expect(args[1]).toMatchObject({ refresh: true });
+    if (method === "updateProvider") expect(args).toEqual([tool]);
+
+    const read = reads[method];
+    if (!read) throw Error(method);
+    return read(at, args);
+  };
+
+  const observe: Link["observe"] = (method, args, listener, server) => {
+    pending.set(method, listener);
+    if (method === "observeAgents") {
+      expect(server).toBe("here");
+      listener({
+        kind: "snapshot",
+        value: { entries: [{ agent: { ...agent, status: "running" } }] },
+      });
+    }
+    if (method === "observeProviderUpdates" && !problems.has("hold")) {
+      expect(server).toBeDefined();
+      listener({
+        kind: "snapshot",
+        value: {
+          provider: args[0],
+          error: null,
+          update: { operation: { id: "step", status: "succeeded" } },
+        },
+      });
+    }
+    return () => {
+      pending.delete(method);
+    };
+  };
+
+  const open = () =>
+    createScope({
+      clock,
+      capsules: [
+        exits({ file: process.env.TINKER_EXITS }),
+        paseoServer({
+          url: "ws://test/ws",
+          env: { NODE_ENV: "production", APP_UPDATE_ROLL: flag, APP_STATE_DIR: root, HOME: root },
+        }),
+        updateWorker(),
+      ],
+      presets: [
+        preset(link, async () => fakeLink([], false, { call, observe }).link),
+        preset(updateFetch, () => async () => ({ version: "0.22.3" })),
+      ],
+    }).ready;
+
+  let scope = await open();
+  const book = () => scope.resolve(updates);
+  const check = async () => {
+    expect(await scope.run(checkUpdates, { input: {} })).toBe(true);
+    await expect.poll(() => book().checking).toBe(false);
+  };
+
+  const turn = (
+    type: "turn_completed" | "turn_canceled" = "turn_completed",
+    at = clock.currentTimeMillis() + 1,
+    provider = tool,
+  ) => {
+    const stream = pending.get("observeTimeline");
+    if (!stream) throw Error("no active turn watch");
+    stream({
+      kind: "update",
+      message: {
+        type: "agent_stream",
+        payload: {
+          agentId: "helper",
+          timestamp: new Date(at).toISOString(),
+          event:
+            type === "turn_canceled"
+              ? { type, provider: tool, reason: "stopped" }
+              : { type, provider },
+        },
+      },
+    });
+  };
+
+  const tick = async () => {
+    clock.advance(5 * minute);
+    await check();
+  };
+  return {
+    clock,
+    advance: async (minutes: number) => {
+      const prior = book();
+      clock.advance(minutes * minute);
+      await expect.poll(() => book() !== prior).toBe(true);
+    },
+    book,
+    calls,
+    problems,
+    running,
+    check,
+    turn,
+    tick,
+    pending,
+    start: () => scope.run(checkUpdates, { input: {} }),
+    writes: () => calls.filter((c) => c.endsWith(" updateProvider")),
+    ready: async () => {
+      await check();
+      turn();
+      await check();
+    },
+    restart: async (next = flag) => {
+      flag = next;
+      await scope.close();
+      scope = await open();
+    },
+    close: async () => {
+      await scope.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+test("off by default only previews eligible links and never reads chats or mutates", async () => {
+  const w = await lab();
+  try {
+    await w.check();
+    expect(w.book()).toMatchObject({
+      rolls: [
+        { server: "a", state: "preview" },
+        { server: "b", state: "preview" },
+      ],
+    });
+    expect(w.writes()).toEqual([]);
+    expect(w.pending.size).toBe(0);
+  } finally {
+    await w.close();
+  }
+});
+
+test("home must finish a successful turn after installation, and changing that version clears proof", async () => {
+  const w = await lab("1");
+  try {
+    await w.check();
+    w.turn("turn_completed", w.clock.currentTimeMillis() - 1);
+    w.turn("turn_canceled");
+    await w.tick();
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+
+    w.turn();
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("idle");
+    expect(w.pending.size).toBe(0);
+
+    w.running.set("here", newer);
+    await w.tick();
+    expect(w.pending.has("observeTimeline")).toBe(true);
+    expect(w.writes()).toEqual([]);
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+  } finally {
+    await w.close();
+  }
+});
+
+for (const why of ["busy", "permission", "queued", "missing", "page", "unsupported", "ambiguous"]) {
+  test("a second observation blocks on " + why, async () => {
+    const w = await lab("server:a");
+    try {
+      await w.ready();
+      w.problems.add(why);
+      await w.tick();
+      expect(w.writes()).toEqual([]);
+
+      if (why === "ambiguous") expect(w.book().rolls?.[0]?.state).toBe("release");
+
+      w.problems.clear();
+      await w.check();
+      expect(w.writes()).toEqual([]);
+    } finally {
+      await w.close();
+    }
+  });
+}
+
+test("only one linked server updates, after five minutes and a fresh release check, then version and models", async () => {
+  const w = await lab("1", "codex");
+  try {
+    await w.ready();
+    w.clock.advance(5 * minute - 1);
+    await w.check();
+    expect(w.writes()).toEqual([]);
+
+    w.clock.advance(1);
+    await w.check();
+    expect(w.writes()).toEqual(["a updateProvider"]);
+
+    const i = w.calls.indexOf("a updateProvider");
+    expect(w.calls.slice(i - 1, i + 4)).toEqual([
+      "a checkProviderUpdates",
+      "a updateProvider",
+      "a inspectProviderInstallation",
+      "a refreshProvidersSnapshot",
+      "a listProviderModels",
+    ]);
+
+    expect(w.book().rolls?.[0]).toMatchObject({
+      state: "updated",
+      previous: before,
+      installed: tested,
+    });
+    expect(w.book().places[1]?.items.find((i) => i.name === "Codex")?.installed).toBe(tested);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a later release is announced without updating", async () => {
+  const w = await lab("server:a");
+  try {
+    await w.ready();
+    w.problems.add("different");
+    await w.tick();
+    expect(w.writes()).toEqual([]);
+
+    expect(w.book().rolls?.[0]).toMatchObject({ state: "wait", target: newer });
+  } finally {
+    await w.close();
+  }
+});
+
+test("a good unexpected version holds every link across restart until the same version is tested at home", async () => {
+  const w = await lab("1");
+  try {
+    await w.ready();
+    w.problems.add("race");
+    await w.tick();
+
+    expect(w.book().rolls?.[0]).toMatchObject({
+      state: "untested",
+      installed: newer,
+      previous: before,
+    });
+
+    await w.restart();
+    await w.tick();
+    expect(w.writes()).toEqual(["a updateProvider"]);
+
+    w.running.set("here", newer);
+    w.problems.add("different");
+    await w.check();
+
+    w.turn();
+    await w.check();
+    await w.tick();
+    expect(w.writes()).toEqual(["a updateProvider", "b updateProvider"]);
+  } finally {
+    await w.close();
+  }
+});
+
+for (const why of ["refused", "unchanged", "models", "stale models"]) {
+  test("a bad update stops all servers even after restart: " + why, async () => {
+    const w = await lab("1");
+    try {
+      await w.ready();
+      w.problems.add(why);
+      await w.tick();
+      expect(w.book().rolls?.[0]).toMatchObject({ state: "failed", previous: before });
+
+      await w.restart();
+      await w.tick();
+      expect(w.writes()).toEqual(["a updateProvider"]);
+      expect(JSON.stringify(w.book())).not.toContain("private details");
+    } finally {
+      await w.close();
+    }
+  });
+}
+
+test("an automatic pass targets only the selected link after two readings, without a tab", async () => {
+  const w = await lab("server:b");
+  try {
+    await w.check();
+    w.turn("turn_completed", w.clock.currentTimeMillis() + 1, "codex");
+    await w.advance(6);
+    expect(w.calls).not.toContain("b fetchAgents");
+
+    w.turn();
+    w.clock.advance(5 * minute);
+    await expect.poll(() => w.calls).toContain("b listAgentQueue");
+    await expect.poll(() => w.book().rolls?.[1]?.state).toBe("idle");
+    expect(w.writes()).toEqual([]);
+
+    w.clock.advance(5 * minute);
+    await expect.poll(() => w.book().rolls?.[1]?.state).toBe("updated");
+    expect(w.writes()).toEqual(["b updateProvider"]);
+    expect(w.calls.filter((c) => c === "b checkProviderUpdates")).toHaveLength(2);
+    expect(w.calls).not.toContain("a fetchAgents");
+  } finally {
+    await w.close();
+  }
+});
+
+for (const why of ["preflight", "wrong route", "old"]) {
+  test("a changed preflight blocks the automatic step: " + why, async () => {
+    const w = await lab("server:a");
+    try {
+      await w.ready();
+      w.problems.add(why);
+      w.clock.advance(6 * minute);
+      const state = why === "preflight" ? "wait" : "unknown";
+      await expect.poll(() => w.book().rolls?.[0]?.state).toBe(state);
+      expect(w.writes()).toEqual([]);
+
+      if (why === "preflight") {
+        expect(w.book().rolls?.[0]?.target).toBe(newer);
+        expect(w.book().places[1]?.items).toContainEqual(
+          expect.objectContaining({ name: "Claude Code", out: newer }),
+        );
+        await w.advance(5);
+        expect(w.book().rolls?.[0]?.target).toBe(newer);
+      }
+    } finally {
+      await w.close();
+    }
+  });
+}
+
+test("a running operation excludes other work and an interrupted update stays stopped", async () => {
+  const w = await lab("1");
+  try {
+    await w.ready();
+    w.problems.add("hold");
+    w.clock.advance(5 * minute);
+    expect(await w.start()).toBe(true);
+    await expect.poll(() => w.pending.has("observeProviderUpdates")).toBe(true);
+    expect(w.book().rolls?.[0]?.state).toBe("updating");
+    expect(await w.start()).toBe(false);
+
+    await w.restart();
+    expect(w.book().rolls?.[0]?.state).toBe("failed");
+    await w.check();
+    expect(w.writes()).toEqual(["a updateProvider"]);
+    expect(w.book().rolls?.[1]?.state).toBe("held");
+  } finally {
+    await w.close();
+  }
+});
+
+test("a matching progress event completes the step and keeps the previous version on later reads", async () => {
+  const w = await lab("1");
+  try {
+    await w.ready();
+    w.problems.add("hold");
+    w.clock.advance(5 * minute);
+    expect(await w.start()).toBe(true);
+    await expect.poll(() => w.pending.has("observeProviderUpdates")).toBe(true);
+
+    w.pending.get("observeProviderUpdates")?.({
+      kind: "update",
+      message: {
+        type: "provider.installation.update.progress",
+        payload: {
+          provider: "claude",
+          operation: { id: "step", status: "succeeded", startedAt: "now", finishedAt: "now" },
+          output: [],
+        },
+      },
+    });
+    await expect.poll(() => w.book().rolls?.[0]?.state).toBe("updated");
+    expect(w.pending.has("observeProviderUpdates")).toBe(false);
+    await w.check();
+    expect(w.book().places[1]?.items.find((i) => i.name === "Claude Code")?.was).toBe(before);
+  } finally {
+    await w.close();
+  }
+});
+
+test("switching off a worker clears an old idle reading from the saved sheet immediately", async () => {
+  const w = await lab("1");
+  try {
+    await w.ready();
+    expect(w.book().rolls?.[0]?.state).toBe("idle");
+
+    await w.restart("0");
+    expect(w.book().rolls?.[0]?.state).toBe("preview");
+    expect(w.pending.size).toBe(0);
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("an unexpected version stays held when home changed again after the last check", async () => {
+  const w = await lab("1");
+  try {
+    await w.ready();
+    w.problems.add("race");
+    await w.tick();
+    expect(w.book().rolls?.[0]?.state).toBe("untested");
+
+    w.problems.add("different");
+    w.running.set("here", newer);
+    await w.check();
+    w.turn();
+    w.running.set("here", tested);
+    await w.advance(1);
+    expect(w.book().rolls?.[0]?.state).toBe("untested");
+    expect(w.writes()).toEqual(["a updateProvider"]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("the home watch skips running agents of unrelated tools", async () => {
+  const w = await lab("1");
+  try {
+    await w.check();
+    expect(w.pending.has("observeTimeline")).toBe(true);
+    w.pending.get("observeAgents")?.({
+      kind: "snapshot",
+      value: { entries: [{ agent: { id: "other", provider: "opencode", status: "running" } }] },
+    });
+    expect(w.pending.has("observeTimeline")).toBe(false);
+  } finally {
+    await w.close();
+  }
+});

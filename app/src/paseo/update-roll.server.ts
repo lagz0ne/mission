@@ -1,0 +1,184 @@
+import { resource } from "@tinkered/core";
+
+import { daemonEnv } from "./own.server";
+import { rollPort } from "./update-port.server";
+import { homeUse } from "./update-proof.server";
+import {
+  toolNames,
+  type Tool,
+  type Roll,
+  type UpdateBook,
+  type UpdatePlace,
+  type UpdateItem,
+} from "./updates";
+
+const fiveMinutes = 300000;
+const version = /^\d+\.\d+\.\d+$/;
+const tools: Tool[] = ["claude", "codex"];
+
+/** The two idle readings are in memory. The stop and the version to restore
+ * are in the same durable snapshot as the displayed versions. */
+export const rollout = resource({
+  label: "updates.roll",
+  depends: { port: rollPort, use: homeUse, env: daemonEnv },
+  factory: async ({ port, use, env }, { clock, closing }) => {
+    const flag = env.NODE_ENV === "production" ? env.APP_UPDATE_ROLL : undefined;
+    const first = new Map<string, { key: string; since: number }>();
+    const self = {
+      enabled: flag === "1" || !!flag?.startsWith("server:"),
+      allows: (server: string) => flag === "1" || flag === "server:" + server,
+      candidate: (place: UpdatePlace, tool: Tool): Roll | undefined => {
+        const row = place.items.find((i) => i.name === toolNames[tool]);
+        if (!row || row.error || !row.installed || !row.out) return;
+
+        const previous = row.installed;
+        const target = row.out;
+        const server = place.id;
+        return self.offer({ tool, previous, target, server });
+      },
+      offer: (base: Pick<Roll, "tool" | "previous" | "target" | "server">): Roll | undefined => {
+        const { tool, previous, target, server } = base;
+        if (!version.test(previous) || !version.test(target)) return { ...base, state: "release" };
+        if (Bun.semver.order(target, previous) <= 0) return;
+        if (!self.allows(server)) return { ...base, state: "preview" };
+        return { ...base, state: use.tested(tool, target) ? "idle" : "wait" };
+      },
+      row: (place: UpdatePlace, prior?: Roll) => {
+        if (place.error) return;
+        const options = tools.flatMap((tool) => self.candidate(place, tool) ?? []);
+        const ready = options.find((r) => r.state === "idle");
+        if (options.length) return ready ?? options[0];
+
+        if (prior?.state === "updated") return prior;
+        if (prior?.state === "untested") return { ...prior, state: "updated" as const };
+        return;
+      },
+      plan: (book: UpdateBook) => {
+        const rows: Roll[] = [];
+        for (const place of book.places) {
+          if (place.id === book.home) continue;
+          const prior = book.rolls?.find((r) => r.server === place.id);
+          const row = self.row(place, prior);
+          if (row) rows.push(row);
+        }
+        for (const id of first.keys()) {
+          if (!rows.some((row) => row.server === id && row.state === "idle")) first.delete(id);
+        }
+        return rows;
+      },
+      ready: async (home: string, row: Roll) => {
+        const key = JSON.stringify([home, row.server, row.tool, row.previous, row.target]);
+        const state = await port.idle(home, row.server).catch(() => "unknown" as const);
+        if (state !== "idle") {
+          first.delete(row.server);
+          return { ...row, state };
+        }
+
+        const now = clock.currentTimeMillis();
+        const prior = first.get(row.server);
+        if (prior?.key !== key) {
+          first.set(row.server, { key, since: now });
+          return row;
+        }
+        if (now - prior.since < fiveMinutes) return row;
+        first.delete(row.server);
+        return self.confirm(home, row);
+      },
+      confirm: async (home: string, row: Roll): Promise<Roll> => {
+        const latest = await port.latest(home, row);
+        if (latest === undefined) return { ...row, state: "unknown" };
+        if (!version.test(latest)) return { ...row, state: "release" };
+
+        if (latest !== row.target) return { ...row, state: "wait", target: latest };
+        if (!use.tested(row.tool, latest)) return { ...row, state: "wait" };
+        return { ...row, state: "updating" };
+      },
+      block: (rows: Roll[], barrier: Roll) => {
+        first.clear();
+        const others = rows
+          .filter((r) => r.server !== barrier.server)
+          .map((r) => ({ ...r, state: "held" as const }));
+        return [barrier, ...others];
+      },
+      restore: (row: Roll): Roll => {
+        if (row.state === "updating") return { ...row, state: "failed", installed: undefined };
+        if (["failed", "untested", "updated", "held"].includes(row.state)) return row;
+        return { ...row, state: self.allows(row.server) ? "wait" : "preview" };
+      },
+      guarded: async (book: UpdateBook) => {
+        const last = book.rolls ?? [];
+        const failed = last.find((r) => r.state === "failed" || r.state === "updating");
+        if (failed) return self.block(last, { ...failed, state: "failed" });
+
+        const ahead = last.find((r) => r.state === "untested");
+        if (!ahead) return;
+        if (!ahead.installed || !use.tested(ahead.tool, ahead.installed)) {
+          return self.block(last, ahead);
+        }
+        if (!book.home || (await port.localVersion(book.home, ahead.tool)) !== ahead.installed) {
+          use.clear();
+          return self.block(last, ahead);
+        }
+        return;
+      },
+      reflect: (book: UpdateBook, row: Roll) => {
+        const replace = (item: UpdateItem): UpdateItem => {
+          if (item.name !== toolNames[row.tool]) return item;
+          if (row.state === "wait") {
+            return { ...item, out: row.target, checked: clock.currentTimeMillis() };
+          }
+          return {
+            name: item.name,
+            installed: row.installed,
+            was: row.previous,
+            previousCheck: item.checked,
+          };
+        };
+        book.places = book.places.map((p) =>
+          p.id === row.server ? { ...p, items: p.items.map(replace) } : p,
+        );
+      },
+      tick: async (
+        book: UpdateBook,
+        publish: (book: UpdateBook) => Promise<void>,
+      ): Promise<UpdateBook> => {
+        if (self.enabled) use.track(book);
+        const stopped = await self.guarded(book);
+        if (stopped) return { ...book, rolls: stopped };
+        if (!book.home || book.error) {
+          first.clear();
+          return book;
+        }
+
+        const rolls = self.plan(book);
+        const next = { ...book, rolls };
+        await self.visit(next, book.home, publish);
+        return next;
+      },
+      visit: async (
+        book: UpdateBook & { rolls: Roll[] },
+        home: string,
+        publish: (book: UpdateBook) => Promise<void>,
+      ) => {
+        const { rolls } = book;
+        for (const [i, row] of rolls.entries()) {
+          if (row.state !== "idle") continue;
+          const next = await self.ready(home, row);
+          rolls[i] = next;
+          if (next.state === "wait" && next.target !== row.target) self.reflect(book, next);
+          if (next.state !== "updating") continue;
+
+          await publish({ ...book, rolls: [...rolls] });
+          closing.throwIfAborted();
+          const done = await port.apply(next);
+          first.clear();
+          rolls[i] = done;
+          self.reflect(book, done);
+          if (done.state !== "updated") book.rolls = self.block(rolls, done);
+          break;
+        }
+      },
+    };
+    return self;
+  },
+});

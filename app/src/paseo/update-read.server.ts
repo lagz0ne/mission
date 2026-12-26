@@ -6,12 +6,24 @@ import { directorySaid } from "./account-book.server";
 import { link } from "./bridge.server";
 import { configWords, daemonEnv, jsonOf, textOf } from "./own.server";
 import { snapshotSaid } from "./profile-cli.server";
-import type { UpdateBook, UpdateItem, UpdatePlace, UpdateIssue } from "./updates";
+import {
+  toolNames,
+  type UpdateBook,
+  type UpdateItem,
+  type UpdatePlace,
+  type UpdateIssue,
+} from "./updates";
 
 const info = z.object({
   serverId: z.string(),
   version: z.nullish(z.string()),
-  features: z.optional(z.object({ providerInstallation: z.optional(z.boolean()) })),
+  features: z.optional(
+    z.object({
+      providerInstallation: z.optional(z.boolean()),
+      agentMessageQueue: z.optional(z.boolean()),
+      backgroundAgents: z.optional(z.boolean()),
+    }),
+  ),
 });
 
 const settings = z.object({
@@ -30,6 +42,7 @@ const inspection = z.object({
   error: z.nullable(z.string()),
   installation: z.nullable(
     z.object({
+      canUpdate: z.optional(z.boolean()),
       inspection: z.optional(
         z.object({
           status: z.enum(["installed", "not_installed", "error"]),
@@ -58,8 +71,7 @@ const manifest = z.object({
 });
 
 const names: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
+  ...toolNames,
   opencode: "OpenCode",
 };
 
@@ -115,7 +127,7 @@ const invalid = new Error("Invalid reply");
 const unanswered = new Error("Timed out");
 
 /** Only fixed codes cross the server boundary. Provider messages can contain commands and secrets. */
-const probes = resource({
+export const probes = resource({
   label: "updates.probes",
   depends: { link, send: updateFetch },
   factory: async ({ link, send }, { clock, closing }) => {
@@ -211,7 +223,7 @@ const probes = resource({
           if (read.error !== null) throw new Error(read.error, { cause: "provider" });
           const seen = read.installation?.inspection;
           if (seen?.status === "error") throw new Error(seen.message, { cause: "provider" });
-          return seen;
+          return seen && { ...seen, canUpdate: read.installation?.canUpdate };
         }),
       lookup: (at: string | undefined, id: string) =>
         self.within("lookup", 60000, async () => {
@@ -303,7 +315,7 @@ export const updateRead = resource({
         if (seen.issue) return { ...old, name, ...self.problem(old, "Check failed", seen.issue) };
         if (seen.data?.status === "not_installed") return { name, absent: true };
 
-        const one = { name, installed: seen.data?.version };
+        const one = { name, installed: seen.data?.version, was: old?.was };
         const reply = await probe.lookup(at, id);
         if (reply.issue) return self.missed(one, reply.issue, old);
         return self.checked(one, reply.data);
@@ -433,7 +445,13 @@ export const updateRead = resource({
           places.push(done);
         }
         const next = await self.retry(directory, versions, places, old);
-        const done = { places: next.places, attempt, checking: false };
+        const done = {
+          places: next.places,
+          attempt,
+          checking: false,
+          home: directory.targets.find((t) => !t.server)?.id,
+          rolls: old.rolls,
+        };
         if (!next.issue) return done;
 
         const kept = old.places.filter((p) => !done.places.some((one) => one.id === p.id));

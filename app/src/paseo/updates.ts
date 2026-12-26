@@ -30,6 +30,7 @@ const item = z.object({
   name: z.string(),
   absent: z.optional(z.boolean()),
   installed: z.optional(z.string()),
+  was: z.optional(z.string()),
   running: z.optional(z.string()),
   out: z.optional(z.string()),
   checked: z.optional(z.number()),
@@ -39,7 +40,36 @@ const item = z.object({
 
 const place = z.object({ id: z.string(), name: z.string(), items: z.array(item), ...problem });
 
+const rollout = z.object({
+  server: z.string(),
+  tool: z.enum(["claude", "codex"]),
+  state: z.enum([
+    "preview",
+    "wait",
+    "idle",
+    "busy",
+    "unknown",
+    "release",
+    "updating",
+    "updated",
+    "untested",
+    "failed",
+    "held",
+  ]),
+  previous: z.string(),
+  target: z.string(),
+  installed: z.optional(z.string()),
+  at: z.optional(z.number()),
+});
+
+export type Roll = z.infer<typeof rollout>;
+
+export const toolNames = { claude: "Claude Code", codex: "Codex" };
+export type Tool = Roll["tool"];
+
 export const updateBook = z.object({
+  home: z.optional(z.string()),
+  rolls: z.optional(z.array(rollout)),
   attempt: z.number(),
   places: z.array(place),
   checking: z.boolean(),
