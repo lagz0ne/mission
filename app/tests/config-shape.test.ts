@@ -423,6 +423,49 @@ test("the file stays 0600, a link stays a link, and nothing is left beside it", 
   }
 });
 
+test("a rotation with no accounts keeps its other keys when something else changes", async () => {
+  const rotation = { ...shape.rotation, accounts: [] };
+  const { scope, now, close } = await server({ ...shape, rotation });
+
+  try {
+    const off = { ...change, mode: "default", rotation: null };
+    expect(await scope.run(enginesSet, { input: off })).toEqual({ kind: "saved" });
+    expect(now()).toMatchObject({ mode: "default", rotation });
+  } finally {
+    await close();
+  }
+});
+
+test("a link to a file that is not there stays a link: the file is made where it names", async () => {
+  const { scope, root, file, now, close } = await server();
+  const dir = `${root}/new`;
+  mkdirSync(dir);
+  rmSync(file);
+  // one link names the next, by its place beside it
+  symlinkSync("next.json", file);
+  symlinkSync("../kept/config.json", `${root}/mission/next.json`);
+
+  try {
+    const added = await scope.run(missionPage.add, { input: { name: "new", dir } });
+    expect(added).toMatchObject({ kind: "added" });
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(statSync(`${root}/kept/config.json`).mode & 0o777).toBe(0o600);
+    expect(now()).toEqual({ projects: { new: dir } });
+
+    // links that name each other lead nowhere: nothing is written, and it says so
+    rmSync(`${root}/mission/next.json`);
+    symlinkSync("config.json", `${root}/mission/next.json`);
+    mkdirSync(`${root}/more`);
+    const lost = await scope.run(missionPage.add, {
+      input: { name: "more", dir: `${root}/more` },
+    });
+    expect(lost).toMatchObject({ kind: "failed", why: expect.stringContaining("Could not write") });
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+  } finally {
+    await close();
+  }
+});
+
 test("a write of another program between the app's read and its write is not lost", async () => {
   const { scope, root, file, now, close } = await server();
   const put = (text: object) => () => writeFileSync(file, JSON.stringify(text));

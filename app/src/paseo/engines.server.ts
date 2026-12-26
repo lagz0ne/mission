@@ -445,12 +445,18 @@ const offered = operation({
   },
 });
 
-/** The rotation a change writes: the file's other keys stay; a change that says no fallback keeps the file's, an empty one takes it out. */
+/** Whether a rotation of the file has no accounts: rolling is off there already, and what else it holds stays. */
+const rollingOff = z.looseObject({ accounts: z.optional(z.array(z.unknown()).check(z.length(0))) });
+
+/**
+ * The rotation a change writes: the file's other keys stay; a change that says no fallback keeps the file's, an empty
+ * one takes it out. Rolling off: null, so the key goes, but for one that was off with the key there.
+ */
 const rotationNext = operation({
   label: "engines.next.rotation",
   run: (_, { input }: { input: { old: unknown; change: EnginesChange } }) => {
     const { rotation } = input.change;
-    if (!rotation?.accounts.length) return null;
+    if (!rotation?.accounts.length) return rollingOff.safeParse(input.old).data ?? null;
 
     const { fallback: had, ...kept } = rotationSaid.parse(input.old);
     const { fallback = fallbackSaid.parse(had), ...said } = rotation;

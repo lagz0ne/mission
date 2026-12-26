@@ -159,9 +159,26 @@ export const processModule = resource({
 export const fsSyncModule = resource({
   label: "module:node:fs",
   factory: async () => {
-    const { chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } =
-      await import("node:fs");
-    return { chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync };
+    const {
+      chmodSync,
+      existsSync,
+      mkdirSync,
+      readlinkSync,
+      renameSync,
+      rmSync,
+      statSync,
+      writeFileSync,
+    } = await import("node:fs");
+    return {
+      chmodSync,
+      existsSync,
+      mkdirSync,
+      readlinkSync,
+      renameSync,
+      rmSync,
+      statSync,
+      writeFileSync,
+    };
   },
 });
 
