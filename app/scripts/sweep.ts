@@ -113,6 +113,7 @@ const reads = new Set([
   // Engines and its Auto compacting rows: the config file, the daemon's agents, usage and providers; nothing written
   // (src/paseo/engines.server.ts, compact.server.ts). Each is counted in the relay tally, so a sweep says how many went.
   "engines.read",
+  "strategy.read",
   "compact.read",
   "mission.read",
   "mission.page",
@@ -232,6 +233,7 @@ const writes = new Set([
   "accounts.retire",
   "harness.set",
   "engines.set",
+  "strategy.set",
 ]);
 
 /**

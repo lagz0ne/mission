@@ -47,6 +47,7 @@ import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { missionUses } from "@/paseo/mission-uses.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, usageRead } from "@/paseo/profiles.server";
+import { strategyRead, strategySet } from "@/paseo/strategy.server";
 import { checkUpdates, updateWorker } from "@/paseo/updates.server";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
@@ -56,6 +57,7 @@ import { terms } from "@/terms/contract";
 import { termsServer } from "@/terms/owners.server";
 
 import { files, pages, shellPage } from "./pages";
+import { entrance, protectedPages } from "./proxy";
 
 /**
  * The env's defaults: the dev port when `PORT` is unset, and the ledgers the board reads when
@@ -152,6 +154,29 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
     // a file for an agent (file-contract.ts) goes on to its host before the answer: a slow link takes its time
     uploadDeadline: 30 * 60_000,
   });
+  // All paths use the guarded handler when the sign-in proxy supplies a private header.
+  const accessFor = () => {
+    const file = env.APP_PROXY_SECRET_FILE;
+    if (env.NODE_ENV !== "production" || env.APP_GATE !== "off" || file === undefined) {
+      return {
+        entry: entrance({ socket, door: null }),
+        verified: null,
+        files: [],
+        pages,
+        paths: firstScreens.paths,
+      };
+    }
+
+    const verified = new WeakSet<Request>();
+    return {
+      entry: entrance({ socket, door: { file, stderr, passed: verified } }),
+      verified,
+      files: [protectedPages({ assets: pages })],
+      pages: {},
+      paths: [...firstScreens.paths, "/*"],
+    };
+  };
+  const access = accessFor();
   const table = routes({
     stop: signal,
     table: {
@@ -214,10 +239,10 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         port: Number({ ...defaults, ...env }.PORT),
         // The address it listens on: a hosted server listens where its proxy reaches it.
         hostname: { ...defaults, ...env }.HOST,
-        pages,
-        paths: firstScreens.paths,
-        websocket: socket,
-        handlers: [table],
+        pages: access.pages,
+        paths: access.paths,
+        websocket: access.entry,
+        handlers: [table, ...access.files],
         development: env.NODE_ENV !== "production",
         stdout,
       }),
@@ -272,6 +297,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "profiles.change": accountChange,
           "profiles.read": profilesRead,
           "engines.read": enginesRead,
+          "strategy.read": strategyRead,
+          "strategy.set": strategySet,
           "engines.set": enginesSet,
           "accounts.book": accountBook,
           "accounts.follow": accountFollow,
@@ -337,10 +364,12 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       // The socket's ping: a tab that woke asks it, and drops a socket with no answer (src/shell/wake.ts).
       link.api({ implement: { "link.ping": pong }, onStart }),
       // The gate: a password the server makes at the first start, kept in the machine's config.
-      gate({ env, say: stdout }),
+      gate({ env, say: stdout, verified: access.verified }),
       ...firstScreens.capsules,
+      access.entry,
       socket,
       table,
+      ...access.files,
     ],
   });
 

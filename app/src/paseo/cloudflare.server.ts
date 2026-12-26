@@ -9,6 +9,8 @@ import {
 } from "@repo/shared/cloudflare.ts";
 import { operation, resource, transport } from "@tinkered/core";
 
+import { password, verified } from "@/gate.server";
+
 import { cloudChecks } from "./cloudflare-check.server";
 import { cloudAsk, type CloudAsk, type CloudBook } from "./cloudflare-contract";
 import { fsModule, stateFile } from "./own.server";
@@ -217,9 +219,11 @@ const store = resource({
 export const cloudflare = operation({
   label: "accounts.cloudflare",
   input: cloudAsk,
-  depends: { store, request: transport.request },
-  run: async ({ store, request }, { input }): Promise<CloudBook> => {
-    if (!request.headers.get("origin")?.startsWith("https://")) {
+  depends: { store, request: transport.request, password, verified },
+  run: async ({ store, request, password, verified }, { input }): Promise<CloudBook> => {
+    // The socket guard checks the session when a password is active. Dev has no password.
+    const guarded = password !== null || verified?.has(request);
+    if (!request.headers.get("origin")?.startsWith("https://") || !guarded) {
       return { error: "Sign in over HTTPS to manage Cloudflare keys.", keys: [], projects: {} };
     }
     try {

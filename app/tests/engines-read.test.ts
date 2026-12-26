@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { disk } from "@repo/server/disk.ts";
+import { STRATEGY } from "@repo/shared/rotation-strategy.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
@@ -12,6 +13,7 @@ import { missionPage } from "@/board/page.server";
 import type { EnginesChange } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
+import { strategyRead, strategySet } from "@/paseo/strategy.server";
 
 import { fakeLink } from "./browser/paseo-side";
 
@@ -346,5 +348,88 @@ test("a rolling account without the lead's thinking level is refused: a lead kee
     });
   } finally {
     await close();
+  }
+});
+
+/** Only a controller advertising a choice can accept a change to it. */
+function controller(file: string, rotationStrategy: unknown = STRATEGY) {
+  const dir = file.slice(0, file.lastIndexOf("/")) + "/.local/share/mission";
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(dir + "/.lead-mcp.json", JSON.stringify({ rotationStrategy }));
+}
+
+test("a look keeps absent defaults absent and only offers what both sides know", async () => {
+  const { scope, file, close } = await server(null);
+  try {
+    controller(file, {
+      ...STRATEGY,
+      fallback: ["configured", "ask"],
+      recover: ["stay", "return-after-turn"],
+    });
+    expect(scope.run(strategyRead, { input: {} })).toEqual({
+      current: {},
+      offered: { ...STRATEGY, fallback: ["configured"] },
+    });
+    for (const value of ["ask", "same-family-first"]) {
+      expect(
+        await scope.run(strategySet, { input: { key: "fallback", value, was: null } }),
+      ).toMatchObject({ kind: "refused" });
+    }
+    expect(() => readFileSync(file)).toThrow();
+  } finally {
+    await close();
+  }
+});
+
+test("two tabs can choose different answers while a stale answer cannot replace another tab's", async () => {
+  const keep = { rotation: { accounts: ["first", "second"] }, projects: { journal: "~/journal" } };
+  const extra = { recover: "future", extra: 42 };
+  const { scope, file, close } = await server(JSON.stringify({ ...keep, rotationStrategy: extra }));
+  try {
+    controller(file);
+    expect(scope.run(strategyRead, { input: {} })).toEqual({
+      current: { recover: "future" },
+      offered: STRATEGY,
+    });
+
+    const changes = await Promise.all([
+      scope.run(strategySet, { input: { key: "fallback", value: "same-family-first", was: null } }),
+      scope.run(strategySet, { input: { key: "running", value: "interrupt", was: null } }),
+    ]);
+    expect(changes).toEqual([{ kind: "saved" }, { kind: "saved" }]);
+    expect(
+      await scope.run(strategySet, {
+        input: { key: "fallback", value: "same-family-only", was: null },
+      }),
+    ).toMatchObject({ kind: "refused", changed: true });
+
+    controller(file, {});
+    expect(
+      await scope.run(strategySet, {
+        input: { key: "running", value: "after-turn", was: "interrupt" },
+      }),
+    ).toMatchObject({ kind: "refused" });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+      ...keep,
+      rotationStrategy: { ...extra, fallback: "same-family-first", running: "interrupt" },
+    });
+  } finally {
+    await close();
+  }
+});
+
+test("an unreadable strategy or file is never replaced", async () => {
+  for (const original of ['{"rotationStrategy":"new format"}', "{"]) {
+    const { scope, file, close } = await server(original);
+    try {
+      controller(file);
+      expect(scope.run(strategyRead, { input: {} })).toBeNull();
+      expect(
+        await scope.run(strategySet, { input: { key: "running", value: "interrupt", was: null } }),
+      ).toMatchObject({ kind: "refused" });
+      expect(readFileSync(file, "utf8")).toBe(original);
+    } finally {
+      await close();
+    }
   }
 });

@@ -765,6 +765,7 @@ report.road.said value writes{}
 report.road.streams value writes{}
 report.road.under value writes{}
 serverHealth.check value writes{}
+shell.build.stamp value writes{shell.build}
 shell.flipPalette value writes{shell.palette}
 shell.keepChat kept writes{}
 shell.keepRecent value writes{shell.recents}
@@ -792,6 +793,11 @@ shell.setTextFace value writes{shell.textFace}
 shell.setTip value writes{shell.tip}
 shell.showMission value writes{shell.chat,shell.menu,shell.recents}
 shell.toggleTheme value writes{shell.dark}
+shell.wake.pong value writes{}
+strategy.of value writes{}
+strategy.read value writes{}
+strategy.set refused writes{}
+strategy.set saved writes{}
 telemetry.off value writes{}
 terms.end.do written writes{terms.owners}
 terms.file value writes{}
@@ -805,6 +811,7 @@ terms.own.do refused writes{}
 terms.own.do written writes{terms.owners}
 terms.read value writes{}
 terms.sync value writes{terms.owners}
+terms.sync value writes{}
 terms.write value writes{terms.owners}
 updates.check value writes{paseo.updates}
 updates.check value writes{}

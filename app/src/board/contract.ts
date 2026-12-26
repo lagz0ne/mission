@@ -15,6 +15,8 @@ export const leg = z.object({
   leg: z.string(),
   state: legState,
   text: z.string(),
+  /** Last leg entry, including edits that kept the state. */
+  textAt: z.optional(z.string()),
   since: z.string(),
   under: z.optional(z.string()),
   waits: z.optional(z.array(z.string())),

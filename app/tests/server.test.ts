@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 import { serve } from "@tinkered/bun";
@@ -55,9 +55,17 @@ const proxied = (path: string, body: unknown) =>
   });
 
 /** One call over the command's own port, on a socket that sends `origin`. */
-async function rpcOver(root: Root, origin: string, input = "{}", action = "board.read") {
+async function rpcOver(
+  root: Root,
+  origin: string,
+  input = "{}",
+  action = "board.read",
+  cookie = "",
+) {
   // Bun's WebSocket takes headers: a browser sets Origin itself.
-  const socket = new WebSocket(`ws://${urlOf(root).host}/rpc`, { headers: { origin } } as never);
+  const socket = new WebSocket(`ws://${urlOf(root).host}/rpc`, {
+    headers: { origin, cookie },
+  } as never);
   const reply = await new Promise<string>((done) => {
     socket.onopen = () => socket.send(JSON.stringify([{ i: 1, a: action, t: input }]));
     socket.onmessage = (e) => done(JSON.parse(String(e.data))[0].t);
@@ -78,18 +86,26 @@ test("PUBLIC_ORIGIN reaches rpc: a socket from the public origin passes behind a
 });
 
 test.each([
-  ["production", "off", "https://app.example", "open"],
+  ["production", "off", "https://app.example", "unconfigured"],
   ["development", "off", "http://app.example", "https"],
+  ["development", "off", "https://app.example", "unconfigured"],
+  ["development", "on", "https://app.example", "no gate"],
+  ["test", "off", "https://app.example", "no gate"],
   ["production", "on", "https://app.example", "session"],
-])("Cloudflare over the app socket: %s, gate %s, origin %s", async (mode, gate, origin, want) => {
+])("Cloudflare and strategy RPCs: %s, gate %s, origin %s", async (mode, gate, origin, want) => {
   const dir = await mkdtemp(tmpdir() + "/mission-proxy-");
   const end = new AbortController();
+  const password = crypto.randomUUID();
+  if (want === "session") await writeFile(dir + "/password", password, { mode: 0o600 });
+
   const root = (await server.default({
     env: {
       PORT: "0",
       NODE_ENV: mode,
       PUBLIC_ORIGIN: origin,
       APP_GATE: gate,
+      ...(want === "unconfigured" ? {} : { APP_PROXY_SECRET_FILE: dir + "/missing" }),
+      HOME: dir,
       APP_STATE_DIR: dir,
       APP_PASSWORD_FILE: dir + "/password",
       PASEO_URL: "ws://127.0.0.1:1/ws",
@@ -109,14 +125,30 @@ test.each([
       "accounts.cloudflare",
     );
     const reply = JSON.parse(raw);
+
     if (want === "session") {
       expect(reply.ok).toBe(false);
       expect(raw).toContain('"signIn":true');
+
+      const login = await fetch(new URL("/api/login", urlOf(root)), {
+        method: "POST",
+        body: new URLSearchParams({ password }),
+        redirect: "manual",
+      });
+      const cookie = login.headers.get("set-cookie")?.split(";")[0];
+      const list = await rpcOver(root, origin, '{"action":"list"}', "accounts.cloudflare", cookie);
+      expect(JSON.parse(list)).toMatchObject({ ok: true, value: { error: "" } });
     } else {
       expect(reply.ok).toBe(true);
-      expect(reply.value.error).toBe(
-        want === "open" ? "" : "Sign in over HTTPS to manage Cloudflare keys.",
-      );
+      expect(reply.value.error).toBe("Sign in over HTTPS to manage Cloudflare keys.");
+    }
+
+    if (want === "unconfigured") {
+      const strategy = JSON.parse(await rpcOver(root, origin, "{}", "strategy.read"));
+      expect(strategy).toMatchObject({
+        ok: true,
+        value: { current: {}, offered: { fallback: [] } },
+      });
     }
   } finally {
     end.abort();

@@ -7,10 +7,10 @@ import { Button } from "@/components/ui/button";
 
 import { Add, SignInStep } from "./one-add";
 import { project, work, type Account, type Snapshot } from "./one-fixtures";
-import { plan, type Panel, type Pick } from "./one-missions";
+import { plan, strategy, type Panel, type Pick } from "./one-missions";
 import { Move } from "./one-move";
 import { Service } from "./one-service";
-import { Strategy, strategy } from "./one-strategy";
+import { Strategy } from "./one-strategy";
 
 const row =
   "flex w-full min-h-12 cursor-pointer items-center gap-3 px-4 py-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2";
@@ -459,7 +459,13 @@ export function OnePlace({ snapshot, selector }: { snapshot: Snapshot; selector?
         </div>
         <Strategy
           row={row}
-          value={preferences.data}
+          value={
+            preferences.data ?? {
+              fallback: "same-family-first",
+              running: "interrupt",
+              recover: "stay",
+            }
+          }
           change={(input) => preferences.run({ input })}
         />
         <Project pick={pick} />

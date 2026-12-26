@@ -23,6 +23,9 @@ export const env = tag<Readonly<Record<string, string | undefined>>>({
 /** Where the gate says it made the password (the server's stdout). */
 const say = tag<{ write(chunk: string): unknown } | null>({ label: "gate.say", default: null });
 
+/** Only the request itself proves it entered through the configured proxy. */
+export const verified = tag<WeakSet<Request> | null>({ label: "gate.verified", default: null });
+
 /** The password's file, or null with no gate. */
 const fileOf = resource({
   label: "gate.file",
@@ -81,8 +84,9 @@ export const signedIn = operation({
 export const guard = operation({
   label: "gate.guard",
   input: transport.hook.start,
-  depends: { request: transport.request, signedIn },
-  run: async ({ request, signedIn }, { input }) => {
+  depends: { request: transport.request, signedIn, verified },
+  run: async ({ request, signedIn, verified }, { input }) => {
+    if (verified && !verified.has(request)) return input.refuse({ signIn: true });
     const ok = await signedIn.run({ input: request.headers.get("cookie") ?? "" });
     return ok ? undefined : input.refuse({ signIn: true });
   },
@@ -150,7 +154,7 @@ export const gateRoutes = { "GET /login": loginPage, "POST /api/login": login } 
 /** The gate: its password is made, or read, as the server starts. */
 export const gate = capsule({
   label: "gate",
-  config: { env, say },
+  config: { env, say, verified },
   exports: { guard, signedIn },
   hooks: {
     async start({ next, load }) {

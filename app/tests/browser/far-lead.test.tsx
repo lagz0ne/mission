@@ -254,12 +254,14 @@ test("a far lead retires from its foot: its turn stopped through its host, and t
   const held = new Promise<void>((done) => {
     open = done;
   });
+  const destinations: string[] = [];
   const screen = await openMission("/m/mission/zero-issues", {
     missions: [mission("zero-issues", [leg("build", "now")])],
     // an older lead here, closed: once the far one is archived, it must not take the page (codex, xr-s5)
     leads: { "zero-issues": "closed" },
     farLeads: { "zero-issues": "running" },
     runHold: { held },
+    go: (to) => destinations.push(to),
     timelines: {
       "far-zero-issues": [
         {
@@ -300,10 +302,10 @@ test("a far lead retires from its foot: its turn stopped through its host, and t
   await expect.poll(paneText).toContain("Built on far.");
   expect(footWord()).toBe("The mission retires");
 
-  // retired: it goes to / (go, which this test page leaves out); the chat stays until then
+  // Capture the move home so we can inspect the chat before the router unmounts it.
   open();
-  await expect.poll(() => screen.asked.filter((one) => one.startsWith("retire")).length).toBe(1);
-  await new Promise((done) => setTimeout(done, 100));
+  await expect.poll(() => destinations).toEqual(["/"]);
+  expect(screen.asked.filter((one) => one.startsWith("retire"))).toHaveLength(1);
   expect(paneText()).toContain("Built on far.");
 
   // the page goes: the hold is put away, so a lead of the mission started again is never the old one

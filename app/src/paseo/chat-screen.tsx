@@ -52,7 +52,7 @@ import { filePanel, fileHold } from "./files";
 import { find, finds, marks, step, toggleFind } from "./find";
 import { homes } from "./homes";
 import { hostViews } from "./hosts";
-import { FilePanelHere, LinkFrom } from "./links";
+import { FilePanelHere, LinkFrom, ReportTime } from "./links";
 import { NewAgent } from "./new-agent";
 import { outbox } from "./outbox";
 import { Mine, OutgoingRows } from "./outgoing";
@@ -976,7 +976,9 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
         >
           {/* a link in it opens in this agent's workspace, a sub-agent's over this chat (links.tsx) */}
           <LinkFrom value={agent}>
-            <Plain line={view.line} />
+            <ReportTime value={view.line.time}>
+              <Plain line={view.line} />
+            </ReportTime>
           </LinkFrom>
         </div>
       );
@@ -988,9 +990,11 @@ export const Row = memo(function Row({ agent, id }: { agent: string; id: string 
           className={`${gutter} group flex flex-col gap-2 [contain-intrinsic-size:auto_6rem] [content-visibility:auto] has-[details[open]]:[content-visibility:visible]`}
         >
           <LinkFrom value={agent}>
-            {view.blocks.map((block) => (
-              <PluginBlock key={block.key} agent={agent} line={view.line} block={block} />
-            ))}
+            <ReportTime value={view.line.time}>
+              {view.blocks.map((block) => (
+                <PluginBlock key={block.key} agent={agent} line={view.line} block={block} />
+              ))}
+            </ReportTime>
           </LinkFrom>
           <ReplyActions line={view.line} />
         </div>

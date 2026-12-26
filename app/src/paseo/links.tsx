@@ -435,6 +435,8 @@ export const paseoLinks = resource({
 
 /** The agent whose chat draws the links inside: a file link opens in its workspace, a sub-agent's over its chat. */
 export const LinkFrom = createContext("");
+/** The message dates a printed road whose header omits the year. */
+export const ReportTime = createContext("");
 
 /** The folder the links inside were said in, when it is not their agent's: a sub-agent's own worktree; "" for none. */
 export const LinkFolder = createContext("");
@@ -578,12 +580,12 @@ export const typedLinks = resource({
  * its links as a reply's (ChatLink), the rest as written, not as markdown. A markdown link to anywhere else (a script)
  * stays its text.
  */
-export function LinkedText({ text }: { text: string }) {
+export function LinkedText({ text, printed = false }: { text: string; printed?: boolean }) {
   const pieces = useResource(typedLinks).pieces(text);
   return (
     <>
       {pieces.map((one, at) =>
-        one.href ? (
+        one.href && !(printed && one.href.endsWith("…")) ? (
           <ChatLink key={at} href={one.href}>
             {one.text}
           </ChatLink>

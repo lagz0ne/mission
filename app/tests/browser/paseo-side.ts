@@ -19,6 +19,8 @@ import type {
   AccountAdd,
   AccountAdded,
   EnginesChange,
+  StrategyBook,
+  StrategyChange,
   EnginesRead,
   EnginesSaved,
   LoginBook,
@@ -207,6 +209,45 @@ const handedTerm = operation({
     else owners.set({ ...was, handedTo: input.to });
 
     return { kind: "written" } as const;
+  },
+});
+
+export const strategyNow: {
+  failRead?: boolean;
+  current: StrategyBook["current"];
+  changes: StrategyChange[];
+} = {
+  current: {},
+  changes: [],
+};
+
+const strategySaid = operation({
+  label: "test.strategy.read",
+  input: paseoApi["strategy.read"].input,
+  run: (): StrategyBook => {
+    if (strategyNow.failRead) throw Error("read lost");
+    return {
+      current: { ...strategyNow.current },
+      offered: {
+        fallback: ["configured", "same-family-first", "same-family-only"],
+        running: ["after-turn", "interrupt"],
+        recover: ["stay"],
+      },
+    };
+  },
+});
+
+const strategyWrote = operation({
+  label: "test.strategy.set",
+  input: paseoApi["strategy.set"].input,
+  run: (_, { input }): EnginesSaved => {
+    strategyNow.changes.push(input);
+    if ((strategyNow.current[input.key] ?? null) !== input.was) {
+      return { kind: "refused", changed: true, why: "Choice changed." };
+    }
+
+    strategyNow.current[input.key] = input.value;
+    return { kind: "saved" };
   },
 });
 
@@ -535,6 +576,8 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "profiles.change": accountChange,
           "profiles.read": profilesRead,
           "engines.read": enginesSaid,
+          "strategy.read": strategySaid,
+          "strategy.set": strategyWrote,
           "engines.set": enginesWrote,
           "accounts.book": loginsSaid,
           "accounts.follow": loginsCome,

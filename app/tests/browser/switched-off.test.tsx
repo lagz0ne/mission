@@ -206,10 +206,18 @@ test("Settings says it on the server's row, and the switch cannot connect it aga
   await tab.run(loadHosts, { input: {} });
 
   const drawn = await draw(tab, <HostsSection />);
-  await expect.poll(() => drawn.textContent, { timeout: 10_000 }).toContain(sentence);
-  const turn = drawn.querySelector("[aria-label='Connect to far']");
+  await expect
+    .poll(() => drawn.querySelector("[data-host='srv-far'] [data-host-status]")?.textContent)
+    .toContain("Off");
+  expect(drawn.querySelector("[data-host] [role=switch]")).toBeNull();
+  const detail = await draw(tab, <HostScreen server="srv-far" />);
+  expect(detail.textContent).toContain(sentence);
+  const turn = detail.querySelector("[aria-label='Connect to far']");
+  expect(turn).not.toBeNull();
   expect(turn?.getAttribute("aria-disabled") ?? turn?.getAttribute("disabled")).not.toBeNull();
-  expect(drawn.querySelector("[aria-label='Connect to two']")?.hasAttribute("aria-disabled")).toBe(
+
+  const other = await draw(tab, <HostScreen server="srv-two" />);
+  expect(other.querySelector("[aria-label='Connect to two']")?.hasAttribute("aria-disabled")).toBe(
     false,
   );
 });

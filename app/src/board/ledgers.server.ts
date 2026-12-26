@@ -263,6 +263,7 @@ export const missionOf = operation({
       leg: l.leg,
       state: d.stateOf.run({ input: l.state }),
       text: l.text == null ? "" : d.text.S(l.text),
+      textAt: l.at,
       since: l.since,
       // an ask with its answer on the leg (b-answered): when it came; it stays an ask until its lead moves it on
       ...(l.state === "ask" ? d.answeredOf.run({ input: { lines, leg: l.leg, asked: l.at } }) : {}),

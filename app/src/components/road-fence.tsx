@@ -1,9 +1,13 @@
+import { minuteOf } from "@repo/shared/road-mark.ts";
+import { useData, useResource } from "@tinkered/react";
 import { cn } from "cn";
 import { Flag, TriangleAlert } from "lucide-react";
-import { Fragment } from "react";
+import { createContext, Fragment, use } from "react";
 
+import { board } from "@/board";
 import { AskText } from "@/board/ask-view";
 import { LegIcon } from "@/board/road";
+import { LinkedText, LinkFrom, ReportTime, typedLinks } from "@/paseo/links";
 
 import { CopyButton } from "./copy";
 import type { Crew, Hand, Road, RoadLeg } from "./report-text";
@@ -14,6 +18,38 @@ import type { Crew, Hand, Road, RoadLeg } from "./report-text";
 // the source, so a terminal and an old chat read it as before; a line of no known form stands as text at its place.
 // Depth (12-14): legs under a leg print on a rail (`  │ `) between a fork (`  ├─╮`) and a merge (`  ├─╯`). Drawn as a git
 // graph: the trunk runs through the legs' icons, a branch forks off it to a lane of its own and merges back.
+
+const PrintedRoad = createContext({ project: "", slug: "", when: "" });
+
+function LegText({ leg }: { leg: RoadLeg }) {
+  const from = use(LinkFrom);
+  const cut = /((?:https?|paseo):\/\/\S*|(?<=\]\()\/\S*)…$/i.exec(leg.text)?.[1];
+  if (!from || !cut) return <LinkedText printed text={leg.text} />;
+
+  const { when } = use(PrintedRoad);
+  const shown = /^(\d\d-\d\d \d\d:\d\d) UTC$/.exec(when)?.[1];
+  const sent = Date.parse(use(ReportTime));
+  const printed = shown ? minuteOf(shown, sent) : null;
+  if (printed === null) return <LinkedText printed text={leg.text} />;
+  return <CutLeg leg={leg} prefix={cut} printed={printed} />;
+}
+
+// A header gives only the minute. Even a same-state edit later in that minute
+// could point to another terminal. Never guess a missing or ambiguous ending.
+function CutLeg({ leg, prefix, printed }: { leg: RoadLeg; prefix: string; printed: number }) {
+  const { project, slug } = use(PrintedRoad);
+  const mission = useData(board.live.missions.of({ project, slug }));
+  const links = useResource(typedLinks);
+  const found = mission?.legs.find((one) => one.leg === leg.name && one.state === leg.state);
+  if (!found?.textAt || !(Date.parse(found.textAt) <= printed)) {
+    return <LinkedText printed text={leg.text} />;
+  }
+
+  const full = found.text;
+  if (!full.startsWith(leg.text.slice(0, -1))) return <LinkedText printed text={leg.text} />;
+  const matches = links.pieces(full).filter((one) => one.href.startsWith(prefix));
+  return <LinkedText printed text={matches.length === 1 ? full : leg.text} />;
+}
 
 /** A line of no known form: as it was said. */
 const plain = "text-xs break-words text-muted-foreground";
@@ -34,10 +70,11 @@ export function RoadFence({ road }: { road: Road }) {
   ]);
   const longest = Math.min(23, Math.max(short, ...signs));
   const long = longest > short;
+  const [project = "", slug = ""] = road.key.split("/");
   return (
     <figure
       data-road-fence
-      className="@container my-2 overflow-hidden rounded-sm border bg-card"
+      className="@container my-2 overflow-hidden rounded-sm border bg-card [&_a]:underline [&_a]:underline-offset-2"
       // a sign of the names is 0.6 of their 12px
       ref={(figure) => figure?.style.setProperty("--name", `${longest * 0.45 + 0.15}rem`)}
     >
@@ -45,38 +82,40 @@ export function RoadFence({ road }: { road: Road }) {
       {road.crew ? <RoadCrew crew={road.crew} /> : null}
       {road.notes.map((one) => (
         <div key={one} data-note className="border-t px-3 py-2 text-sm break-words">
-          {one}
+          <LinkedText text={one} />
         </div>
       ))}
-      <div role="list" className="relative border-t">
-        <span
-          aria-hidden="true"
-          data-trunk
-          className={cn(
-            "absolute top-4 bottom-4 left-[18.5px] w-px bg-muted-foreground/30",
-            // the last icon is beside its name, a line over its text
-            long && "@max-md:bottom-9",
-          )}
-        />
-        {road.legs.map((one, at) => (
-          <Fragment key={at}>
-            <FenceLeg leg={one} long={long} />
-            {one.kids.length > 0 ? (
-              <div role="group" data-branch className="relative">
-                <FenceRail />
-                {one.kids.map((kid, at) => (
-                  <FenceLeg key={at} leg={kid} long={long} kid />
-                ))}
-              </div>
-            ) : null}
-          </Fragment>
-        ))}
-      </div>
+      <PrintedRoad value={{ project, slug, when: road.when }}>
+        <div role="list" className="relative border-t">
+          <span
+            aria-hidden="true"
+            data-trunk
+            className={cn(
+              "absolute top-4 bottom-4 left-[18.5px] w-px bg-muted-foreground/30",
+              // the last icon is beside its name, a line over its text
+              long && "@max-md:bottom-9",
+            )}
+          />
+          {road.legs.map((one, at) => (
+            <Fragment key={at}>
+              <FenceLeg leg={one} long={long} />
+              {one.kids.length > 0 ? (
+                <div role="group" data-branch className="relative">
+                  <FenceRail />
+                  {one.kids.map((kid, at) => (
+                    <FenceLeg key={at} leg={kid} long={long} kid />
+                  ))}
+                </div>
+              ) : null}
+            </Fragment>
+          ))}
+        </div>
+      </PrintedRoad>
       {road.foot.length > 0 ? (
         <div data-foot className="border-t px-3 py-2">
           {road.foot.map((one) => (
             <div key={one} className={plain}>
-              {one}
+              <LinkedText text={one} />
             </div>
           ))}
         </div>
@@ -167,7 +206,7 @@ function RoadCrew({ crew: { doers, reviewers, torn, strays, ways, said } }: { cr
       ))}
       {said.map((one) => (
         <div key={one} className="break-words">
-          {one}
+          <LinkedText text={one} />
         </div>
       ))}
     </div>
@@ -289,8 +328,11 @@ function FenceSaid({ leg, long, kid }: { leg: RoadLeg; long: boolean; kid?: bool
         kid={kid}
         className={cn("text-xs", now ? "font-medium text-foreground" : "text-muted-foreground")}
       />
-      <span data-said className="min-w-0 flex-1 truncate text-sm">
-        {text}
+      <span
+        data-said
+        className="min-w-0 flex-1 truncate text-sm has-[a]:whitespace-normal has-[a]:wrap-anywhere"
+      >
+        <LegText leg={leg} />
       </span>
       {tally ? (
         <span
@@ -367,7 +409,7 @@ function FenceUnder({
       ) : null}
       {loose.map((one, at) => (
         <div key={at} data-loose className={cn(plain, "mt-0.5 pl-6")}>
-          {one}
+          <LinkedText text={one} />
         </div>
       ))}
       {holds ? (
@@ -388,7 +430,9 @@ function FenceUnder({
           )}
         >
           <FenceName text={stream} long={long} kid={kid} />
-          <span className="min-w-0 flex-1 truncate">{last}</span>
+          <span className="min-w-0 flex-1 truncate has-[a]:whitespace-normal has-[a]:wrap-anywhere">
+            <LinkedText printed text={last} />
+          </span>
           <span className="shrink-0">{tag}</span>
         </span>
       ))}

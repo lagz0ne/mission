@@ -35,6 +35,8 @@ import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import { farLeads, farReach } from "@/paseo/far";
 import { chatOnHost } from "@/paseo/far-homes";
 import { hostEntries } from "@/paseo/far-names.server";
+import { PluginToasts } from "@/paseo/slots";
+import { TerminalScreen } from "@/paseo/terminal-screen";
 import { missionChat, routeTree } from "@/routes";
 import { shell } from "@/shell";
 import { PhonePlaces, Rail } from "@/shell/rail";
@@ -82,7 +84,7 @@ export const mission = (slug: string, legs: Leg[]): Mission => ({
 });
 
 /** A mission's lead as the daemon lists it, by its status ("running" or "idle"). */
-const lead = (id: string, slug: string, status: string) => ({
+export const lead = (id: string, slug: string, status: string) => ({
   agent: {
     id,
     title: `m: mission/${slug}`,
@@ -238,6 +240,7 @@ export async function openMission(
   path: string,
   given: {
     clock?: Clock.Handle;
+    term?: Link["term"];
     farDoer?: boolean;
     missions: Mission[];
     leads?: Record<string, string>;
@@ -266,6 +269,8 @@ export async function openMission(
     farDoers?: Record<string, string>;
     /** A retire (mission.run) answers only once this holds no more: a test sees the page while it runs. */
     runHold?: { held: Promise<void> };
+    /** Capture navigation when the test needs to inspect the page before it leaves. */
+    go?: (to: string) => void;
     /** An answer (ask.answer) answers only once this holds no more: a test types on while it runs. */
     answerHold?: { held: Promise<void> };
     /** An answer to an ask is refused with these words (ask.answer); none: it is noted. */
@@ -446,6 +451,7 @@ export async function openMission(
         if (!there) throw new Error(`no host ${server} in this test`);
         return JSON.parse(JSON.stringify(there));
       },
+      ...(given.term ? { term: given.term } : {}),
       ...timelinesOf(given, timelineReads, timelineFails),
     },
     given.spaces,
@@ -572,7 +578,8 @@ export async function openMission(
 
   const store = given.store ?? localStorage;
   keepBrief(store, given.brief);
-  const backend = paseo({ store, go: () => undefined });
+  const history = createMemoryHistory({ initialEntries: [path] });
+  const backend = paseo({ store, go: (to) => (given.go ? given.go(to) : history.push(to)) });
   const starting = createScope({
     clock: given.clock,
     capsules: [
@@ -619,6 +626,15 @@ export async function openMission(
     loader: ({ params }) => given.hold?.[params.slug]?.then(() => undefined),
     component: () => <MissionChat {...screen.useParams()} />,
   });
+  const terminal = createRoute({
+    getParentRoute: () => root,
+    path: "/terminals/$terminal",
+    validateSearch: (search: Record<string, unknown>) => ({
+      space: typeof search.space === "string" ? search.space : "",
+      host: typeof search.host === "string" ? search.host : "",
+    }),
+    component: () => <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />,
+  });
   const router = createRouter({
     routeTree: path.startsWith("/accounts")
       ? routeTree
@@ -642,9 +658,10 @@ export async function openMission(
             loader: ({ params }) => tab.run(chatOnHost, { input: params }),
             component: lazyRouteComponent(() => import("./chat-routes"), "HostPage"),
           }),
+          terminal,
           screen,
         ]),
-    history: createMemoryHistory({ initialEntries: [path] }),
+    history,
     context: { scope: starting },
     ...intentOf(given.intent === true),
     ...fadeOf(given.switchFade === true, (input) => tab.run(shell.switchTypes, { input })),
@@ -660,6 +677,7 @@ export async function openMission(
     page.render(
       <ScopeProvider scope={tab}>
         <RouterProvider router={router} />
+        <PluginToasts />
       </ScopeProvider>,
     );
   });

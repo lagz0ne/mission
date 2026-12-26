@@ -2,6 +2,8 @@ import { useResource } from "@tinkered/react";
 import { cn } from "cn";
 import { Fragment } from "react";
 
+import { LinkedText } from "@/paseo/links";
+
 import { askText } from "./ask-text";
 
 // An ask as the human reads it, wherever it shows (the asks, a brief, the bar over a lead's chat, a road in a reply):
@@ -20,12 +22,14 @@ const labelLook = "pt-0.5 font-mono text-xs leading-5";
 export function AskText({ text, small = false }: { text: string; small?: boolean }) {
   const read = useResource(askText).parts(text);
   return (
-    <div data-ask-text className="flex flex-col gap-2.5">
+    <div data-ask-text className="flex flex-col gap-2.5 [&_a]:underline [&_a]:underline-offset-2">
       <p className={cn("break-words", small ? "text-sm leading-5" : "text-[15px] leading-6")}>
         {read.said.map((one, i) => (
           <Fragment key={i}>
             {i > 0 ? " " : null}
-            <span className={one.asked ? "font-medium" : "text-muted-foreground"}>{one.text}</span>
+            <span className={one.asked ? "font-medium" : "text-muted-foreground"}>
+              <LinkedText text={one.text} />
+            </span>
           </Fragment>
         ))}
       </p>
@@ -40,7 +44,7 @@ export function AskText({ text, small = false }: { text: string; small?: boolean
                 {one.label}
               </dt>
               <dd className={cn("break-words", !one.pick && "text-muted-foreground")}>
-                {one.text}
+                <LinkedText text={one.text} />
               </dd>
             </Fragment>
           ))}
@@ -55,7 +59,9 @@ export function AnswerSaid({ text }: { text: string }) {
   return text ? (
     <dl data-answer-said className={rows}>
       <dt className={cn(labelLook, "text-muted-foreground")}>Answer</dt>
-      <dd className="break-words whitespace-pre-wrap">{text}</dd>
+      <dd className="break-words whitespace-pre-wrap [&_a]:underline [&_a]:underline-offset-2">
+        <LinkedText text={text} />
+      </dd>
     </dl>
   ) : null;
 }

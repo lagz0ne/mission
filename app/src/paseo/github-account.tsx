@@ -3,13 +3,14 @@ import { useData, useResource, useRun } from "@tinkered/react";
 import { ArrowLeft, Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { MenuItem, RowMenu } from "@/components/row-menu";
+
 import { githubNow, type GithubRow } from "./github";
 import { githubUses, githubWords, githubWorking, openRemove, openSign } from "./github-acts";
 import type { GithubMachine, GithubPlace } from "./github-contract";
 import { GithubDialogs } from "./github-dialogs";
-import { Column, group, link, title } from "./one-live";
-import { Ago, GithubReading, MenuItem, RowMenu } from "./one-read";
-import { Row, RowButton, RowText } from "./one-row";
+import { Ago, GithubReading } from "./one-read";
+import { Column, group, link, title, Row, RowButton, RowText } from "./one-row";
 import { Vendor } from "./one-service";
 
 const mark = <span aria-hidden="true" className="w-5 shrink-0" />;
