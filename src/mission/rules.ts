@@ -11,10 +11,12 @@ import { rulesLead, rulesReporter } from "./texts.ts";
 /** The rules of this mission, as a new lead gets them; with mediator on, a lead's rules have the mailbox lines. */
 export const rules = operation({
   label: "rules.text",
-  depends: { cfg, rulesLead, rulesReporter },
-  run: ({ cfg, rulesLead, rulesReporter }, { input: m }: { input: Mission }): string => {
+  depends: { cfg, host: host.required, rulesLead, rulesReporter },
+  run: ({ cfg, host, rulesLead, rulesReporter }, { input: m }: { input: Mission }): string => {
     const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br, ...(cfg.mediator === "on" ? { mail: cfg.mediatorWindow ?? 10 } : {}) };
-    return m.s === "reporter" ? rulesReporter.run({ input: v }) : rulesLead.run({ input: v });
+    const base = m.s === "reporter" ? rulesReporter.run({ input: v }) : rulesLead.run({ input: v });
+    const hint = host.get().cloudflare?.hint(m.p);
+    return hint ? base.trimEnd() + "\n" + hint : base;
   },
 });
 

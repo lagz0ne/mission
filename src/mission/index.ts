@@ -2,6 +2,7 @@
 import { capsule, type Operation, operation } from "@tinkered/core";
 
 import { cmdBoard, cmdList, cmdStatus } from "./board.ts";
+import { cmdCloudflare } from "./cloudflare.ts";
 import { cmdClaim, cmdFree, cmdWho } from "./claims.ts";
 import { type Caller, caller, cfg, host, names as namesData, paseo } from "./deps.ts";
 import { cmdDoer } from "./doer-cmds.ts";
@@ -29,7 +30,7 @@ const main = operation({
   label: "mission.main",
   depends: {
     caller: caller.controller, names: namesData.controller, host: host.required, cfg, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
-    cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead, cmdPin, cmdUnpin, cmdVerdict,
+    cmdCloudflare, cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdStart, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead, cmdPin, cmdUnpin, cmdVerdict,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
     d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}), ...(input.farReviewer ? { farReviewer: true } : {}), ...(input.tool ? { tool: true } : {}) });
@@ -66,6 +67,7 @@ const main = operation({
         case "pin": await d.cmdPin.run({ input: a }); break;
         case "unpin": await d.cmdUnpin.run({ input: a }); break;
         case "road": d.cmdRoad.run({ input: a }); break;
+        case "cloudflare": code = d.cmdCloudflare.run({ input: a }); break;
         case "rules": d.cmdRules.run({ input: a }); break;
         case "news": code = await d.cmdNews.run({ input: a }); break;
         case "card": code = await d.cmdCard.run({ input: a }); break;

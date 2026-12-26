@@ -9,6 +9,7 @@ import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
 import { loginsOf, rotationOf, workToolsOf } from "../server/core/config.ts";
+import { cloudflareHost } from "../server/cloudflare-run.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
 import { hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
@@ -282,11 +283,13 @@ else {
   const placed = resource({
     label: "host.placed",
     depends: { b: backend },
-    factory: ({ b }): Host => ({ ...b, ...liveLoads(cfg, env, cfg.ledgerDir, cfg.configFile ?? ""), controllerVersion: () => controllerVersion(cfg.ledgerDir) }),
+    factory: ({ b }): Host => ({ ...b,
+      ...(!env.PASEO_HOST && !remote && !env.MISSION_FAR_SENDER ? { cloudflare: cloudflareHost((words.appStateDir ?? "").replace(tilde, home), home, env, b) } : {}),
+      ...liveLoads(cfg, env, cfg.ledgerDir, cfg.configFile ?? ""), controllerVersion: () => controllerVersion(cfg.ledgerDir) }),
   });
   const app = mission({ cfg, host: hostOf({ backend: placed }), paseo: paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none
-  const t = tele === null ? null : telemetry({ conf: tele, spoolHost: spoolOf({ backend: spoolDisk }) });
+  const t = tele === null || argv[0] === "cloudflare" ? null : telemetry({ conf: tele, spoolHost: spoolOf({ backend: spoolDisk }) });
   // MISSION_NOW (seconds since 1970) fixes the clock, for the tests that run this program
   const clock = env.MISSION_NOW ? makeTestClock({ now: Number(env.MISSION_NOW) * 1000 }) : undefined;
   const live = await createScope({ clock, capsules: t === null ? [app] : [t, app] }).ready;

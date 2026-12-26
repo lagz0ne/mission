@@ -15,6 +15,7 @@
     "paths": {
       "~/*": ["../../app/tinker/*"],
       "@/*": ["../../app/src/*"],
+      "@repo/*": ["../../*"],
       "react": ["../../app/node_modules/@types/react"],
       "react/*": ["../../app/node_modules/@types/react/*"]
     }
