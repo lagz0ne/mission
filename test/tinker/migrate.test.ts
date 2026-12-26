@@ -65,7 +65,7 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   writeFileSync(join(stub, "logins"), "octo-user tok-octo\nghost\n");
   const env = { ...GIT_ENV, PATH: `${stub}:${process.env.PATH ?? ""}`, GH_STUB: join(stub, "logins") };
   const sh = (script: string, cwd: string, args: string[]) => { const r = spawnSync("sh", ["-c", script, "sh", ...args], { cwd, encoding: "utf8", env }); return { code: r.status, out: r.stdout + r.stderr }; };
-  const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number), ready: undefined as Host["ready"] };
+  const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number), ready: undefined as Host["ready"], bSpaces: () => {} };
   const open = async (_serverId: string, cwd: string, _workspaceId: string) => ({
     run: async (script: string, args: string[]) => (MIGRATE_SCRIPT.test(script) || script === ONLY_THERE ? sh(script, cwd, args) : { code: 0, out: "mission-shim-ok" }),
     close: async () => {},
@@ -83,7 +83,7 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
       ...(releaseLeads ? { releaseLeads: (k: string) => (hooks.release ? hooks.release() : releaseLeads(k)) } : {}) };
   } });
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [
-    { name: "host hostb", port: { ...fakePort(bState, NOW), providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-b" },
+    { name: "host hostb", port: { ...fakePort(bState, NOW), workspaces: async (v) => { hooks.bSpaces(); return fakePort(bState, NOW).workspaces(v); }, providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-b" },
     { name: "host hostc", port: { ...fakePort(cState, NOW), providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-c" }]).port, close: async () => {} }) }) });
   const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
   const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -581,4 +581,14 @@ test("retire names what is only on the host: the commit that its lead did not pu
   const r = await W.run("retire", "gamma/far");
   expect(r.code, r.out).toBe(0);
   expect(r.out).toContain(`only in ${at} on host hostb, not at origin: 1 commit (${sha} only on B) and 1 uncommitted file. They stay there: push them there, or start there again: mission start gamma/far --host hostb\n`);
+}), 30000);
+
+test("retire says so when the workspaces of the host do not read: what is only there was not looked at", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  W.hooks.bSpaces = () => { throw new Error("no answer"); };
+  const r = await W.run("retire", "gamma/far");
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain("mission could not look at what only host hostb has of gamma/far: the workspaces there do not read. Look there before you take that machine away.\n");
 }), 30000);

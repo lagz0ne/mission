@@ -802,7 +802,7 @@ test("start --host on a host that is not ready is refused with the reason, befor
     expect(w.ledger("far")).toBe(ledger);
     expect(w.runs(w.bState)).toBe(0);
     // what it looks for: home has the project with a remote and no list, and the lead's account
-    expect(asked).toEqual([{ project: "gamma", host: "hostb", dir: w.proj, wantsRemote: true, list: "", accounts: ["claude"], refused: [], at: "2026-12-22T10:00:00.000Z" }]);
+    expect(asked).toEqual([{ project: "gamma", host: "hostb", dir: w.proj, wantsRemote: true, list: { text: null, doubt: "" }, accounts: ["claude"], refused: [], at: "2026-12-22T10:00:00.000Z" }]);
     // the machine is ready: now the lead that runs is what stands in the way
     w.setReady({ ...pushless(asked), look: async () => [] });
     expect((await w.run("start", "gamma/far", "--host", "hostb")).out).toContain("gamma/far has a lead");
@@ -825,6 +825,26 @@ test("a start that the ledger's note sends to a host, and new --host, are held b
   } finally { w.end(); }
 }, 30000);
 
+test("the list at home: origin that does not answer, and a list that is empty, hold a start; what a look leaves behind is said", async () => {
+  const w = await world(), asked: ReadyAsk[] = [];
+  const git = (...a: string[]): void => { const r = spawnSync("git", ["-C", w.proj, "-c", "user.name=t", "-c", "user.email=t@invalid", ...a], { encoding: "utf8" }); if (r.status !== 0) throw Error(a.join(" ") + ": " + r.stderr); };
+  try {
+    const row = (a: ReadyAsk, kind: ReadyRow["kind"], name: string, state: ReadyRow["state"], says: string): ReadyRow => ({ project: a.project, machine: a.host, kind, name, state, says, at: a.at });
+    w.setReady({ ...pushless(asked), look: async (a) => { asked.push(a); return a.list === "there" || a.list.doubt === "" ? [row(a, "paseo", "workspace", "ready", "The hidden workspace w2 stays.")] : [row(a, "git", "list", "unknown", a.list.doubt)]; } });
+    const url = spawnSync("git", ["-C", w.proj, "remote", "get-url", "origin"], { encoding: "utf8" }).stdout.trim();
+    git("remote", "set-url", "origin", url + "-gone");
+    const no = await w.run("start", "gamma/far", "--host", "hostb");
+    expect([no.code, w.runs(w.bState)]).toEqual([1, 0]);
+    expect(no.out).toContain("unknown git list         Origin did not answer, so its list may be old.");
+    git("remote", "set-url", "origin", url);
+    writeFileSync(join(w.proj, "mission-needs.json"), "");
+    git("add", "mission-needs.json"); git("commit", "-qm", "an empty list"); git("push", "-q", "origin", "HEAD:main");
+    const go = await w.run("start", "gamma/far", "--host", "hostb");
+    expect(asked.at(-1)?.list).toEqual({ text: "", doubt: "" });
+    expect(go.out).toContain("host hostb: The hidden workspace w2 stays.\n");
+  } finally { w.end(); }
+}, 30000);
+
 test("--anyway goes on, says what is missing, and is only the human's", async () => {
   const w = await world(), asked: ReadyAsk[] = [];
   try {
@@ -840,6 +860,13 @@ test("--anyway goes on, says what is missing, and is only the human's", async ()
       expect(human.out).toContain("it goes on all the same (--anyway):\n  missing git push");
     }
     expect(w.runs(w.bState)).toBe(2);
+    // also where no host is looked at
+    w.as("0123456789abcdef");
+    for (const argv of [["start", "gamma/near", "--anyway"], ["start", "gamma/near", "--host", "here", "--anyway"], ["new", "gamma/near", "a goal", "--anyway"], ["new", "gamma/near", "a goal", "--host", "here", "--anyway"]]) {
+      const agent = await w.run(...argv);
+      expect([argv.join(" "), agent.code, agent.out.includes("only the human may use --anyway")]).toEqual([argv.join(" "), 1, true]);
+    }
+    expect([w.runs(w.bState), w.runs(w.homeState), w.ledger("near")]).toEqual([2, 0, ""]);
   } finally { w.end(); }
 }, 30000);
 

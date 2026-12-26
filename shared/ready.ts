@@ -19,6 +19,21 @@ export interface Needs { tools: { name: string; lowest: string }[]; env: string[
 /** The sign-ins the check can look at. */
 export const SIGNINS = ["github", "claude", "codex"];
 
+/** What a machine, git or Paseo said, fit to show: one line, without mail addresses, sign-ins or keys. All that this look
+ *  repeats goes by it. */
+export function tidy(text: string): string {
+  // one that was cut can end in half a key, which reads as a plain word
+  const t = text.length < SAID_MAX ? text : text.slice(0, SAID_MAX).replace(/\S*$/, "...");
+  return t.replace(/\S*@\S*/g, "...")
+    .replace(/\b(bearer)\s+\S+/gi, "$1 ...")
+    .replace(/(token|key|secret|password)(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, "$1$2...")
+    .replace(/[\w+-]{24,}/g, (w) => (/\d/.test(w) && /[A-Za-z]/.test(w) ? "..." : w))
+    .replace(/\s+/g, " ").trim().slice(0, 200);
+}
+const SAID_MAX = 400;
+
+/** A name that is a key by its look: somebody wrote the value in place of its name. */
+const KEYLIKE = /^(gh[a-z]_|github_pat_|sk-)|^.{65}/;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/, TOOL = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/, VERSION = /^\d+(\.\d+)*$/;
 
 /** The list as it is written. An Error for one that does not read; it never repeats an entry, which could be a value. */
@@ -30,14 +45,14 @@ export function needsOf(text: string): Needs {
   const names = (k: string, good: (x: string) => boolean, what: string): string[] => {
     const v = get(k) ?? [];
     if (!Array.isArray(v)) throw new Error(k + " is not a list of names");
-    return v.map((x: unknown, i) => { if (typeof x !== "string" || !good(x)) throw new Error("entry " + (i + 1) + " of " + k + " is not " + what); return x; });
+    return v.map((x: unknown, i) => { if (typeof x !== "string" || !good(x) || KEYLIKE.test(x)) throw new Error("entry " + (i + 1) + " of " + k + " is not " + what); return x; });
   };
   const tools = get("tools") ?? {}, setup = get("setup") ?? "";
   if (tools === null || typeof tools !== "object" || Array.isArray(tools)) throw new Error('tools is not an object of names and lowest versions ("" for any)');
   if (typeof setup !== "string") throw new Error("setup is not a command");
   return {
     tools: Object.entries(tools).map(([name, v]: [string, unknown], i) => {
-      if (!TOOL.test(name) || typeof v !== "string" || !(v === "" || VERSION.test(v))) throw new Error("entry " + (i + 1) + ' of tools is not a name and a lowest version ("" for any)');
+      if (!TOOL.test(name) || KEYLIKE.test(name) || typeof v !== "string" || !(v === "" || VERSION.test(v))) throw new Error("entry " + (i + 1) + ' of tools is not a name and a lowest version ("" for any)');
       return { name, lowest: v };
     }),
     env: names("env", (x) => NAME.test(x), "a name"),
@@ -47,115 +62,122 @@ export function needsOf(text: string): Needs {
   };
 }
 
-// What both scripts say with. No word with an @ in it goes out: a mail address, or a URL with a sign-in in it.
+/** The last line of a script. Without it, some of its lines did not come. */
+const END = "echo mission-ready-end";
+// What both scripts say with; the home side takes out what must not show (tidy). Their names begin with _, as no tool's can.
 const WORDS = [
-  "fact() { printf 'mission-ready|%s|%s|%s|%s\\n' \"$1\" \"$2\" \"$3\" \"$4\"; }",
-  't() { s=$1; shift; if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; else "$@"; fi; }',
-  "why() { l=$(printf '%s\\n' \"$1\" | grep -iE 'denied|fatal|error|refus|cannot|could not' | head -n 1); [ -n \"$l\" ] || l=$(printf '%s\\n' \"$1\" | grep -v '^ *$' | head -n 1); printf '%s' \"${l:-git gave no reason}\" | tr -d '\\r' | sed 's/[^ ]*@[^ ]*/.../g' | cut -c1-200; }",
+  "_fact() { printf 'mission-ready|%s|%s|%s|%s\\n' \"$1\" \"$2\" \"$3\" \"$4\"; }",
+  '_t() { s=$1; shift; if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"; else "$@"; fi; }',
+  "_why() { l=$(printf '%s\\n' \"$1\" | grep -iE 'denied|fatal|error|refus|cannot|could not' | head -n 1); [ -n \"$l\" ] || l=$(printf '%s\\n' \"$1\" | grep -v '^ *$' | head -n 1); printf '%s' \"${l:-git gave no reason}\" | tr -d '\\r' | cut -c1-" + SAID_MAX + "; }",
 ];
 
 /** The general lines, in the clone $1. $2 yes: the project has a remote at home, so a clone with none is not ready.
  *  $3 list: give the project's list as this clone has it (home has no clone of the project). */
 export const READY_LOOK = [
   ...WORDS,
-  'command -v git >/dev/null 2>&1 || { fact git clone missing "git is not there"; exit 0; }',
-  'cd "$1" 2>/dev/null || { fact git clone missing "the folder that the config names for its clone is not there"; exit 0; }',
-  'git rev-parse --git-dir >/dev/null 2>&1 || { fact git clone missing "the folder that the config names for its clone is no git clone"; exit 0; }',
-  'fact git clone ready "Its clone is there."',
+  'command -v git >/dev/null 2>&1 || { _fact git clone missing "git is not there"; ' + END + '; exit 0; }',
+  'cd "$1" 2>/dev/null || { _fact git clone missing "the folder that the config names for its clone is not there"; ' + END + '; exit 0; }',
+  'git rev-parse --git-dir >/dev/null 2>&1 || { _fact git clone missing "the folder that the config names for its clone is no git clone"; ' + END + '; exit 0; }',
+  '_fact git clone ready "Its clone is there."',
   "k=$(df -Pk . \"$HOME\" 2>/dev/null | awk 'NR > 1 && $4 ~ /^[0-9]+$/ { if (m == \"\" || $4 + 0 < m + 0) m = $4 } END { print m }')",
-  'fact room disk "${k:-?}" ""',
+  '_fact room disk "${k:-?}" ""',
   'if ! git remote get-url origin >/dev/null 2>&1; then',
-  '  if [ "$2" = yes ]; then fact git remote missing "Its clone has no remote: git remote add origin <url> in it."',
-  '  else fact git remote ready "Its clone has no remote: a lead works in its main folder, and its commits stay on this machine."; fi',
+  '  if [ "$2" = yes ]; then _fact git remote missing "Its clone has no remote: git remote add origin <url> in it."',
+  '  else _fact git remote ready "Its clone has no remote: a lead works in its main folder, and its commits stay on this machine."; fi',
   'else',
-  '  fact git remote ready "Its clone has a remote."',
+  '  _fact git remote ready "Its clone has a remote."',
   // no question on the terminal, of git or of ssh
   '  export GIT_TERMINAL_PROMPT=0',
   '  [ -n "${GIT_SSH:-}" ] || export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-$(git config core.sshCommand || echo ssh)} -o BatchMode=yes"',
-  '  out=$(t 20 git ls-remote --exit-code origin refs/heads/main </dev/null 2>&1); rc=$?',
+  '  out=$(_t 20 git ls-remote --exit-code origin refs/heads/main </dev/null 2>&1); rc=$?',
   '  case $rc in',
-  '    0) fact git fetch ready "Origin answers, and has main." ;;',
-  '    2) if [ "$2" = yes ]; then fact git fetch missing "Origin has no main, where a worktree starts."; else fact git fetch ready "Origin answers, with no main: a lead works in the main folder."; fi ;;',
-  '    124) fact git fetch unknown "Origin gave no answer in 20 s." ;;',
-  '    *) fact git fetch missing "Origin cannot be read: $(why "$out")" ;;',
+  '    0) _fact git fetch ready "Origin answers, and has main." ;;',
+  '    2) if [ "$2" = yes ]; then _fact git fetch missing "Origin has no main, where a worktree starts."; else _fact git fetch ready "Origin answers, with no main: a lead works in the main folder."; fi ;;',
+  '    124) _fact git fetch unknown "Origin gave no answer in 20 s." ;;',
+  '    *) _fact git fetch missing "Origin cannot be read: $(_why "$out")" ;;',
   '  esac',
   // a dry run: origin is asked for the right to push, and nothing goes there
-  '  out=$(t 30 git push --dry-run --no-verify --recurse-submodules=no origin HEAD:refs/heads/mission-ready </dev/null 2>&1); rc=$?',
+  '  out=$(_t 30 git push --dry-run --no-verify --recurse-submodules=no origin HEAD:refs/heads/mission-ready </dev/null 2>&1); rc=$?',
   '  case $rc in',
-  '    0) fact git push ready "Origin takes a push (a dry run; a rule of a branch does not show in it)." ;;',
-  '    124) fact git push unknown "Origin gave no answer to a push in 30 s." ;;',
-  '    *) fact git push missing "Origin takes no push from it: $(why "$out")" ;;',
+  '    0) _fact git push ready "Origin takes a push (a dry run; a rule of a branch does not show in it)." ;;',
+  '    124) _fact git push unknown "Origin gave no answer to a push in 30 s." ;;',
+  '    *) _fact git push missing "Origin takes no push from it: $(_why "$out")" ;;',
   '  esac',
   'fi',
   'if [ "$3" = list ]; then for r in origin/main HEAD; do',
-  '  if git cat-file -e "$r:' + NEEDS_FILE + "\" 2>/dev/null; then git show \"$r:" + NEEDS_FILE + "\" | head -c 20000 | base64 | while IFS= read -r l; do printf 'mission-needs|%s\\n' \"$l\"; done; break; fi",
+  '  if git cat-file -e "$r:' + NEEDS_FILE + "\" 2>/dev/null; then echo 'mission-needs|'; git show \"$r:" + NEEDS_FILE + "\" | head -c 20000 | base64 | while IFS= read -r l; do printf 'mission-needs|%s\\n' \"$l\"; done; break; fi",
   'done; fi',
+  END,
   'exit 0',
 ].join("\n");
 
-/** What the list asks, in the clone $1: "<kind> <name>" lines on stdin. there says where a name was found, or a version. */
+/** What the list asks, in the clone $1: "<kind> <name>" lines on stdin; "tool <name> version" also runs the tool for its
+ *  version, "tool <name>" runs nothing. there says where a name was found, or a version. */
 export const READY_ITEMS = [
   ...WORDS,
   'cd "$1" 2>/dev/null || exit 1',
   // an agent's shell reads the profile too, so what only a login shell has is there for it
-  'login() { t 10 "${SHELL:-sh}" -lc "$1" </dev/null 2>/dev/null; }',
-  "version() { printf '%s\\n' \"$1\" | grep -Eo '[0-9]+(\\.[0-9]+)+' | head -n 1; }",
-  'while read -r kind name; do case $kind in',
+  '_login() { _t 10 "${SHELL:-sh}" -lc "$1" </dev/null 2>/dev/null; }',
+  "_version() { printf '%s\\n' \"$1\" | grep -Eo '[0-9]+(\\.[0-9]+)+' | head -n 1; }",
+  // a file that runs, never a word of the shell itself or of this script
+  '_path() { ( IFS=:; for p in $PATH; do [ -f "$p/$1" ] && [ -x "$p/$1" ] && exit 0; done; exit 1 ); }',
+  "_far() { f=$(_login \"command -v $1\" | grep '^/' | tail -n 1); [ -f \"$f\" ] && [ -x \"$f\" ]; }",
+  'while read -r kind name ask; do case $kind in',
   // the few that say their version by a word; no other tool is called with a word, which it could take for work
   '  tool)',
   '    case $name in go|helm|openssl) w=version ;; kubectl) w="version --client" ;; *) w=--version ;; esac',
-  '    if command -v "$name" >/dev/null 2>&1; then',
-  '      v=$(version "$(t 10 "$name" $w </dev/null 2>&1)")',
-  '      fact tool "$name" there "$v"',
-  '    elif [ -n "$(login "command -v $name")" ]; then',
-  '      v=$(version "$(login "$name $w")")',
-  '      fact tool "$name" there "$v"',
-  '    else fact tool "$name" missing ""; fi ;;',
+  '    if _path "$name"; then v=; [ -z "$ask" ] || v=$(_version "$(_t 10 env "$name" $w </dev/null 2>&1)"); _fact tool "$name" there "$v"',
+  '    elif _far "$name"; then v=; [ -z "$ask" ] || v=$(_version "$(_login "$name $w")"); _fact tool "$name" there "$v"',
+  '    else _fact tool "$name" missing ""; fi ;;',
   '  env|secret)',
-  '    if [ -n "$(printenv "$name" 2>/dev/null)" ]; then fact "$kind" "$name" there "the environment of its Paseo has it"',
-  '    elif command -v mission-values >/dev/null 2>&1 && mission-values names 2>/dev/null </dev/null | grep -qxF "$name"; then fact "$kind" "$name" there "it is in the values that home sent"',
-  '    elif [ -n "$(login "printenv $name")" ]; then fact "$kind" "$name" there "a login shell has it"',
-  '    elif grep -qsE "^[[:space:]]*(export[[:space:]]+)?$name=." .env .env.local; then fact "$kind" "$name" there "a .env file of its clone has it"',
-  '    else fact "$kind" "$name" missing ""; fi ;;',
+  '    if [ -n "$(printenv "$name" 2>/dev/null)" ]; then _fact "$kind" "$name" there "the environment of its Paseo has it"',
+  '    elif _path mission-values && mission-values names 2>/dev/null </dev/null | grep -qxF "$name"; then _fact "$kind" "$name" there "it is in the values that home sent"',
+  '    elif [ -n "$(_login "printenv $name")" ]; then _fact "$kind" "$name" there "a login shell has it"',
+  '    elif grep -qsE "^[[:space:]]*(export[[:space:]]+)?$name=." .env .env.local; then _fact "$kind" "$name" there "a .env file of its clone has it"',
+  '    else _fact "$kind" "$name" missing ""; fi ;;',
   '  signin)',
   '    case $name in github) c=gh; set -- auth token ;; claude) c=claude; set -- auth status ;; codex) c=codex; set -- login status ;; *) continue ;; esac',
-  '    if ! command -v "$c" >/dev/null 2>&1; then fact signin "$name" missing "$c is not there"',
-  '    elif t 15 "$c" "$@" </dev/null >/dev/null 2>&1; then fact signin "$name" there ""',
-  '    else fact signin "$name" missing "$c has no sign-in"; fi ;;',
+  '    if ! _path "$c"; then _fact signin "$name" missing "$c is not there"',
+  '    elif _t 15 "$c" "$@" </dev/null >/dev/null 2>&1; then _fact signin "$name" there ""',
+  '    else _fact signin "$name" missing "$c has no sign-in"; fi ;;',
   'esac; done',
+  END,
   'exit 0',
 ].join("\n");
 
 /** The words READY_ITEMS reads for a list. */
-export const itemWords = (n: Needs): string => [...n.tools.map((x) => "tool " + x.name), ...n.env.map((x) => "env " + x), ...n.secrets.map((x) => "secret " + x), ...new Set(n.signins.flat().map((x) => "signin " + x))].map((x) => x + "\n").join("");
+export const itemWords = (n: Needs): string => [...n.tools.map((x) => "tool " + x.name + (x.lowest === "" ? "" : " version")), ...n.env.map((x) => "env " + x), ...n.secrets.map((x) => "secret " + x), ...new Set(n.signins.flat().map((x) => "signin " + x))].map((x) => x + "\n").join("");
 
 const KINDS: readonly string[] = ["git", "paseo", "room", "tool", "env", "secret", "signin"];
 const isKind = (x: string): x is ReadyKind => KINDS.includes(x);
 
 interface Said { kind: ReadyKind; name: string; state: string; says: string }
-/** The lines of a script; a list in base64 as its text. */
-export function saidOf(out: string): { said: Said[]; list: string | null } {
-  const said: Said[] = [];
-  let b64 = "";
-  for (const l of out.split("\n")) {
+/** The lines of a script; a list in base64 as its text, null for no list. whole: it ran to its end, so what it did not say
+ *  is not there; else that is not known, and a list can be cut. */
+export function saidOf(o: { code: number | null; out: string }): { said: Said[]; list: string | null; whole: boolean } {
+  const said: Said[] = [], lines = o.out.split("\n"), whole = o.code === 0 && lines.some((l) => l.trim() === "mission-ready-end");
+  let b64: string | null = null;
+  // the last line of one that was cut may be half a line
+  for (const l of whole ? lines : lines.slice(0, -1)) {
     const m = /^mission-ready\|([a-z]+)\|([^|]*)\|([^|]*)\|(.*)$/.exec(l), n = /^mission-needs\|([A-Za-z0-9+/=]*)\s*$/.exec(l);
-    if (m && isKind(m[1] ?? "")) said.push({ kind: m[1] as ReadyKind, name: m[2] ?? "", state: m[3] ?? "", says: (m[4] ?? "").trim() });
-    if (n) b64 += n[1] ?? "";
+    if (m && isKind(m[1] ?? "")) said.push({ kind: m[1] as ReadyKind, name: m[2] ?? "", state: m[3] ?? "", says: tidy(m[4] ?? "") });
+    if (n) b64 = (b64 ?? "") + (n[1] ?? "");
   }
-  return { said, list: b64 === "" ? null : new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))) };
+  return { said, whole, list: b64 === null || !whole ? null : new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))) };
 }
 
 /** Less than this is no room for a worktree, its modules and a build. */
 export const ROOM_KB = 5 * 1024 * 1024;
 
+const GENERAL: readonly { kind: "git" | "room"; name: string }[] = [{ kind: "git", name: "clone" }, { kind: "room", name: "disk" }, { kind: "git", name: "remote" }, { kind: "git", name: "fetch" }, { kind: "git", name: "push" }];
 /** The rows of the general lines. A script that ended early leaves the lines it did not say as unknown. */
-export function generalRows(said: readonly Said[]): Fact[] {
+export function generalRows({ said, whole }: { said: readonly Said[]; whole: boolean }): Fact[] {
   const rows = said.filter((x) => x.kind === "git" || x.kind === "room").map((x): Fact => {
     if (x.kind !== "room") return { kind: x.kind, name: x.name, state: x.state === "ready" || x.state === "missing" ? x.state : "unknown", says: x.says };
     const kb = /^\d+$/.test(x.state) ? Number(x.state) : null, gb = kb === null ? "" : (kb / 1024 / 1024).toFixed(1) + " GB free";
     return { kind: "room", name: "disk", ...(kb === null ? { state: "unknown", says: "How much room is free does not read." } : kb < ROOM_KB ? { state: "missing", says: gb + ", " + ROOM_KB / 1024 / 1024 + " GB is needed." } : { state: "ready", says: gb + "." }) };
   });
-  return rows.length > 0 ? rows : [{ kind: "git", name: "clone", state: "unknown", says: "The look at its clone gave no answer." }];
+  return whole ? rows : [...rows, ...GENERAL.filter((g) => !rows.some((r) => r.kind === g.kind && r.name === g.name)).map((g): Fact => ({ ...g, state: "unknown", says: "The look ended before it came to this." }))];
 }
 
 /** Is version a at least b? By numbers, a part that is not there is 0. */
@@ -165,16 +187,18 @@ export function atLeast(a: string, b: string): boolean {
   return true;
 }
 
-/** One account of a lead on the machine. good null: Mission cannot look at its sign-in. */
-export interface AccountLook { id: string; good: boolean | null; why: string }
+/** One account of a lead on the machine. good "unseen": its Paseo has no way to look at such a sign-in; "failed": the question
+ *  about it failed, why says how. */
+export interface AccountLook { id: string; good: boolean | "unseen" | "failed"; why: string }
 
-/** Can a lead be signed in there? One account that works is enough. One that cannot be looked at does not stop a start: the
- *  row says so, as the first turn is what tells then. */
+/** Can a lead be signed in there? One account that works is enough. One that its Paseo cannot look at does not stop
+ *  a start: the row says so, as the first turn is what tells then. A question that failed does stop it. */
 export function leadRow(all: readonly AccountLook[]): Fact {
-  const good = all.filter((x) => x.good === true), unseen = all.filter((x) => x.good === null), names = (l: readonly AccountLook[]): string => l.map((x) => x.id).join(", ");
+  const good = all.filter((x) => x.good === true), unseen = all.filter((x) => x.good === "unseen"), failed = all.filter((x) => x.good === "failed"), names = (l: readonly AccountLook[]): string => l.map((x) => x.id).join(", ");
   const row = (state: ReadyState, says: string): Fact => ({ kind: "signin", name: "lead", state, says });
   if (good.length > 0) return row("ready", "A lead can run on " + names(good) + " (a stored sign-in; it can be out of date).");
   if (unseen.length > 0) return row("ready", "A lead can run on " + names(unseen) + "; Mission cannot look at that sign-in, only its first turn tells.");
+  if (failed.length > 0) return row("unknown", "Whether a lead is signed in could not be asked: " + failed.map((x) => x.id + ": " + x.why).join("; ") + ".");
   return row("missing", all.length === 0 ? "The config names no account for a lead." : "No account for a lead is signed in: " + all.map((x) => x.id + ": " + (x.why || "no reason given")).join("; ") + ".");
 }
 

@@ -832,11 +832,12 @@ export const startFresh = operation({
  *  the one given (here: this machine again, and the note says so). */
 export const cmdStart = operation({
   label: "cmd.start",
-  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, readyGate, startFresh, first },
+  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, readyGate, startFresh, first, gate },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const anyway = a.includes("--anyway"), rest = a.slice(1).filter((x) => x !== "--anyway"), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
     if (given === "" || (at < 0 ? rest.length > 0 : rest.length !== 2)) throw new Die("start takes <project/slug> [--host <name>|here] [--anyway]");
+    if (anyway) d.gate.run({ input: { m, a: { cmd: "start", flags: ["--anyway"] } } });
     // startFresh reads the memoized lead list. Its first read must follow the lock.
     const free = await d.lock.run({ input: m });
     try {
@@ -850,7 +851,7 @@ export const cmdStart = operation({
         // a host that is named is looked at first, also while the lead before still runs: the human hears that it cannot
         // take the mission before that lead is retired for it (host-ready). The pick has looked at the one it chose
         if (given === null && (await d.taken.run({ input: { m, me: "" } }))) return 1;
-        if (!place.picked) await d.readyGate.run({ input: { m, name: onHost, cmd: "start", anyway } });
+        if (!place.picked) await d.readyGate.run({ input: { m, name: onHost, anyway } });
         if (given !== null && (await d.taken.run({ input: { m, me: "" } }))) return 1;
         const far = await d.placedLaunch.run({ input: { m, name: onHost, picked: place.picked } });
         if (far !== null) return far;
@@ -1314,6 +1315,7 @@ export const cmdNew = operation({
     if (given !== null && (!given || given.startsWith("-"))) throw new Die("give the host after --host");
     const flags: string[] = args.filter((x) => x === "--main" || x === "--long" || x === "--anyway"), rest = args.filter((x) => !flags.includes(x));
     const main = flags.includes("--main"), long = flags.includes("--long"), odd = rest.find((x) => x.startsWith("--"));
+    if (flags.includes("--anyway")) d.gate.run({ input: { m, a: { cmd: "new", flags: ["--anyway"] } } });
     const free = await d.lock.run({ input: m });
     try {
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
@@ -1321,7 +1323,7 @@ export const cmdNew = operation({
       if (!rest[0]) throw new Die("give the goal");
       // f-place: a new mission with no --host goes to the least-loaded host; one with a ledger stays where it is
       // --main, a project that works in its main folder, and the reporter stay home: their folder is the clone here
-      if (given !== null && target !== "here") await d.readyGate.run({ input: { m, name: target, cmd: "new", anyway: flags.includes("--anyway") } });
+      if (given !== null && target !== "here") await d.readyGate.run({ input: { m, name: target, anyway: flags.includes("--anyway") } });
       const fresh = given === null && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && (await d.startFresh.run({ input: { m, isNew: true } }));
       const place = fresh ? await d.placeHost.run({ input: { m, pin: null, fresh } }) : null;
       if (place?.picked && place.name !== "") target = place.name;
@@ -1729,13 +1731,17 @@ export const cmdRetire = operation({
     }
     h.say(`retired ${m.p}/${m.s}: ${n} open streams parked, claims freed: ${held || "none"}`);
     // the worktree on a host stays there, and nothing here shows it: what only that machine has is named (host-ready)
-    const { termOn } = h, away = termOn && aways.some((x) => looks.has(x.serverId)) ? (await P.workspaces("all").catch(() => [])).filter((w) => w.metadata[ON_HOST] === key) : [];
-    if (termOn) for (const w of away) {
-      const x = aways.find((y) => y.serverId === w.metadata[HOST_KEY] && looks.has(y.serverId));
+    // each host is asked by itself: the joined list leaves out one whose read failed, and does not say so
+    const { termOn } = h;
+    if (termOn) for (const [sid, { B }] of looks) {
+      const x = aways.find((y) => y.serverId === sid), spaces = await B.workspaces("all").catch(() => null);
       if (!x) continue;
-      const out = await termOn(x.serverId, w.dir, w.id).then(async (t) => { try { return (await t.run(ONLY_THERE, [], "")).out; } finally { await t.close().catch(() => {}); } }).catch(() => "");
-      const only = onlyThere(out, { dir: w.dir, host: x.name, key });
-      if (only !== "") h.say(only);
+      if (!spaces) h.say(`mission could not look at what only host ${x.name} has of ${key}: the workspaces there do not read. Look there before you take that machine away.`);
+      for (const w of (spaces ?? []).filter((y) => y.metadata[ON_HOST] === key && y.metadata[HOST_KEY] === sid)) {
+        const out = await termOn(x.serverId, w.dir, w.id).then(async (t) => { try { return (await t.run(ONLY_THERE, [], "")).out; } finally { await t.close().catch(() => {}); } }).catch(() => "");
+        const only = onlyThere(out, { dir: w.dir, host: x.name, key });
+        if (only !== "") h.say(only);
+      }
     }
     if (termsEnded.length > 0) h.say(`terminals ended: ${termsEnded.join(" ")}`);
     if (m.wt) h.say(await d.git.retire(m, f, d.cfg.projects[m.p] ?? "", keep, archived, branch, (text) => d.append.run({ input: { file: f, line: { t: now, by, stream: "-", kind: "step", text } } })));

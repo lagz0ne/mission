@@ -463,14 +463,21 @@ The new command, the flag and the lines below wait for the human's yes, with the
 `mission ready <project> [--host <name>|here|all] [--json]` looks at a machine and says for each thing: ready, missing or unknown. With no
 `--host`: each machine with a clone of the project. Exit 0: all ready; 1: something is missing; 2: something is unknown. `--json`: a line of
 `{project, machine, kind, name, state, says, at}` for each thing. It names things and never says what is in them: no value, no sign-in, no mail address.
-It changes nothing in the project or at origin. On a machine whose Paseo has no workspace it opens a hidden one for the look and takes it away again.
+It changes nothing in the project's files or at origin. It does fetch origin/main in the clone at home, as every start does. When origin does not
+answer that fetch, the row `git list` is unknown ("Origin did not answer, so its list may be old.") and a start on a host is held. When home has no
+clone, the list comes from the machine's own clone as it is there; that one is not fetched, so its list can be old.
+On a machine whose Paseo has no workspace it opens a hidden one for the look and takes it away again. One that could not be taken away is said with
+its id. It opens none in a worktree or a folder that the Paseo there made itself: the end of the last workspace in such a folder deletes the folder.
+The clone is then unknown. A Paseo keeps a project entry for a folder that had a workspace; Mission does not take that away.
+What did not come, because the look was cut, is unknown and never ready.
 
 It always looks at: Mission's Paseo there, the clone, its remote, a fetch, a push (`git push --dry-run`), 5 GB of free room, an account that
 a lead can run on. More when the project has a list, `mission-needs.json` at the top of its repo, on main. Names only:
 
     { "tools": { "bun": "1.5", "gh": "" }, "env": ["NAME"], "secrets": ["NAME"], "signins": ["github", "claude or codex"], "setup": "bun install" }
 
-A tool has its lowest version, or "" for any. `setup` is for people and for a later leg; nothing runs it. A value or a secret counts when the
+A tool has its lowest version, or "" for any; with "" the look only asks if it is there and does not run it. An entry that looks like a key
+(ghp_, github_pat_, sk-, or longer than 64) is refused by its number. `setup` is for people and for a later leg; nothing runs it. A value or a secret counts when the
 environment of the machine's Paseo, `mission-values`, a login shell or `.env` in the clone has its name.
 
 | When | Before | Now |
@@ -480,12 +487,12 @@ environment of the machine's Paseo, `mission-values`, a login shell or `.env` in
 | `migrate --host <name>`, not ready | Its check before the move did not look for these | `preflight FAIL …` for each thing; the lead stays and works on |
 | The pick finds the least loaded host not ready | The lead started there | `host: <name> is not ready for <project>, passed over (…)`; the next one is looked at, or home takes it |
 | `--anyway` with `start`, `new` or `migrate` | unknown | The human only. It says the same lines and goes on |
-| `retire` of a lead on a host | The worktree there was not named | `only in <dir> on host <name>, not at origin: <n> commits (<sha> <subject>; …) and <n> uncommitted files. They stay there: …`. No line when origin has all |
+| `retire` of a lead on a host | The worktree there was not named | `only in <dir> on host <name>, not at origin: <n> commits (<sha> <subject>; …) and <n> uncommitted files. They stay there: …`. No line when origin has all. When the workspaces of that host do not read: `mission could not look at what only host <name> has of <key>`, with the word to look there first |
 
 A lead at home is never held back by it: `mission ready <project> --host here` only shows it. The plugin's own tools start no lead on a host and do not ask.
 
 What it cannot see: a stored sign-in can be out of date. For Claude and Codex it takes the word of the machine's Paseo about the account; another agent is
-tried there with an empty session and no turn. When neither says anything, the line says that only the first turn tells, and does not hold a start back. A dry-run push shows the right to push, not
+tried there with an empty session and no turn. When that Paseo has no usage to ask for an agent, the line says that only the first turn tells, and does not hold a start back. A question that failed is unknown, and does. A dry-run push shows the right to push, not
 a rule of a branch or a hook at origin. A project with no remote at home may go to a host with none (the human, 12-16).
 
 ## Cloudflare for a project (12-26, cloudflare-use, awaiting install)

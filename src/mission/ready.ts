@@ -9,37 +9,39 @@ import { heartbeatOuts } from "./accounts.ts";
 import type { Mission } from "./ctx.ts";
 import { cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
-import { gate } from "./who.ts";
 
-/** The rows of a machine ("here", or a host's name) for a project; dir: its folder at home. */
+/** The rows of a machine ("here", or a host's name) for a project; dir: its folder at home; shown: the caller shows every row. */
 export const readyRows = operation({
   label: "ready.rows",
   depends: { cfg, host: host.required, heartbeatOuts },
-  run: async (d, { input, clock }: Operation.Ctx<{ p: string; dir: string; name: string }>): Promise<ReadyRow[]> => {
+  run: async (d, { input, clock }: Operation.Ctx<{ p: string; dir: string; name: string; shown?: boolean }>): Promise<ReadyRow[]> => {
     const h = d.host.get(), { p, dir, name } = input, c = d.cfg, now = clock.currentTimeMillis();
     if (!h.ready) throw new Die("this command line cannot look at a machine");
     // the clone at home, as a start on a host reads it: a git project of its own with origin/main
     const top = h.exists(dir + "/.git") ? await h.gitAsync(dir, ["rev-parse", "--show-prefix"]) : null;
-    if (top?.trim() === "") await h.gitAsync(dir, ["fetch", "-q", "origin", "main"]);
+    const fetched = top?.trim() === "" ? await h.gitAsync(dir, ["fetch", "-q", "origin", "main"]) : null;
     const home = top?.trim() === "" && (await h.gitAsync(dir, ["rev-parse", "--verify", "--quiet", "origin/main"])) !== null;
     // home's clone says whether there is a list; with no clone here, the one on the machine does
     const said = home ? await h.gitAsync(dir, ["ls-tree", "--name-only", "origin/main", "--", NEEDS_FILE]) : null;
-    const list = said === null ? null : said.trim() === "" ? "" : await h.gitAsync(dir, ["show", "origin/main:" + NEEDS_FILE]);
+    const list = said === null || said.trim() === "" ? null : await h.gitAsync(dir, ["show", "origin/main:" + NEEDS_FILE]);
+    const doubt = said === null || (said.trim() !== "" && list === null) ? "Git at home does not read whether the project has a list." : fetched === null ? "Origin did not answer, so its list may be old." : "";
     const accounts = [...new Set([c.lead.split("/")[0] ?? "", ...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])].map((x) => x.split("/")[0] ?? "").filter((x) => x !== ""))];
     const sid = name === "here" ? "home" : h.ready.serverId(name);
     const refused = sid === "" ? [] : d.heartbeatOuts.run({ input: { host: sid, now } }).map((x) => ({ id: x.id, why: x.why ?? "its last try failed" }));
-    return await h.ready.look({ project: p, host: name, dir, wantsRemote: home, list, accounts, refused, at: new Date(now).toISOString() });
+    const rows = await h.ready.look({ project: p, host: name, dir, wantsRemote: home, list: home ? { text: list, doubt } : "there", accounts, refused, at: new Date(now).toISOString() });
+    // what the look left on the machine is the human's to know, also when only what is not ready is shown
+    if (!input.shown) for (const x of rows) if (x.kind === "paseo" && x.name === "workspace") h.err("host " + name + ": " + x.says + "\n");
+    return rows;
   },
 });
 
-/** Stops a start, a new or a migrate on a host that is not ready, with what is missing. anyway: only the human's; it says
+/** Stops a start, a new or a migrate on a host that is not ready, with what is missing. anyway: only the human's (the commands ask who calls); it says
  *  the same and goes on. A command line that cannot look (the plugin's tools start no lead on a host) asks nothing. */
 export const readyGate = operation({
   label: "ready.gate",
-  depends: { host: host.required, readyRows, gate },
-  run: async (d, { input: { m, name, cmd, anyway } }: Operation.Ctx<{ m: Mission; name: string; cmd: string; anyway: boolean }>): Promise<void> => {
+  depends: { host: host.required, readyRows },
+  run: async (d, { input: { m, name, anyway } }: Operation.Ctx<{ m: Mission; name: string; anyway: boolean }>): Promise<void> => {
     const h = d.host.get();
-    if (anyway) d.gate.run({ input: { m, a: { cmd, flags: ["--anyway"] } } });
     if (!h.ready) return;
     const no = notReady(await d.readyRows.run({ input: { p: m.p, dir: m.dir, name } }));
     if (no.length === 0) return;
@@ -63,7 +65,7 @@ export const cmdReady = operation({
     // home counts as a machine of the project when its folder is here
     const names = name === "all" ? [...(h.exists(dir) ? ["here"] : []), ...h.ready.hosts(p)] : [name];
     if (names.length === 0) throw new Die("no machine has a clone of " + p);
-    const all = await Promise.all(names.map((x) => d.readyRows.run({ input: { p, dir, name: x } })));
+    const all = await Promise.all(names.map((x) => d.readyRows.run({ input: { p, dir, name: x, shown: true } })));
     for (const [i, rows] of all.entries()) {
       if (json) { for (const r of rows) h.say(JSON.stringify(r)); continue; }
       h.say((names[i] === "here" ? "here" : "host " + names[i]) + ": " + (notReady(rows).length === 0 ? "ready" : "not ready") + " for " + p);
