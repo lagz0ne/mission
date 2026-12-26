@@ -314,6 +314,26 @@ function handedOver(quiet = false) {
   return openAccounts({ book, managed, calls: workOn("claude", managed.logins[0]!.places) });
 }
 
+test("More opens the whole login when Accounts omits its unused Home row", async () => {
+  const home = place("home", "work");
+  const book = { ...overview(), logins: [login("home/work", "Work", [home])] };
+  const account = login("sub:work", "Work", [home, place("srv_a", "work")]);
+  const one = await openAccounts({ book, managed: { ...book, logins: [account] } });
+
+  try {
+    await one.atList();
+    expect(accountLinks(one)).toEqual([]);
+    await one.router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => accountLinks(one)).toEqual([account.key]);
+    await one.tap(one.rowOf("Work"), "left");
+
+    await expect.poll(() => signedRows(one)).toHaveLength(2);
+    expect(retireRows(one)).toEqual(["Pause", "Remove"]);
+  } finally {
+    await one.close();
+  }
+});
+
 test("an old link to Bea's key cannot borrow Ann's heading or act on both places", async () => {
   const one = await handedOver(true);
   try {
