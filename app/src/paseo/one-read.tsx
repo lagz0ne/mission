@@ -6,7 +6,7 @@ import { Plus } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 
 import { openAdd } from "./account-add";
-import type { Login, LoginRoom, LoginBook } from "./account-contract";
+import type { Login, LoginRoom, LoginBook, RoomWindow } from "./account-contract";
 import { actLogins, loginBook, loginsWait, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
@@ -18,19 +18,35 @@ import { readProfiles } from "./profiles";
 
 export const vendors: Record<string, string> = { claude: "Claude", codex: "Codex" };
 
-// The day and time a window comes back, in the viewer's own time zone: "Dec 26, 00:00".
-const backAt = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
+// When a limit resets, in the viewer's own time zone: "Dec 26, 00:00", "Dec 26" and "00:00".
+const day = { month: "short", day: "numeric" } as const;
+const time = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
+const backAt = new Intl.DateTimeFormat("en-US", { ...day, ...time });
+const backDay = new Intl.DateTimeFormat("en-US", day);
+const backTime = new Intl.DateTimeFormat("en-US", time);
 
-/** An age in words, and what keeps it true while the page stays open. */
+/** A time alone is clear for a day; after that its date is said. */
+const DAY_MS = 24 * 60 * 60_000;
+
+/** An age and a reset in words, and what keeps them true while the page stays open. */
 const ages = resource({
   label: "accounts.ages",
   factory: () => ({
+    /** when an account's number comes back: "Resets 04:30", "Week resets Dec 29"; under 10% left "Back Dec 27, 00:49"; "" when that has passed or was never said */
+    resets: ({ left, resetsAt, of = "" }: LoginRoom, now: number) => {
+      const at = Date.parse(resetsAt);
+      if (left === null || !(at > now)) return "";
+      if (left < 10) return "Back " + backAt.format(at);
+
+      const when = (at - now < DAY_MS ? backTime : backDay).format(at);
+      return (/\bWeek\b/.test(of) ? "Week resets " : "Resets ") + when;
+    },
+    /** when one limit resets: "Resets 04:30", "Resets Dec 29, 00:49" */
+    limit: (at: number, now: number) =>
+      "Resets " + (at - now < DAY_MS ? backTime : backAt).format(at),
+    /** the colour of what is left */
+    color: (left: number | null) =>
+      left === 0 ? "text-signal-text" : left !== null && left < 25 ? "text-working" : "",
     ago: (read: number, now: number) => {
       const minutes = Math.floor((now - read) / 60_000);
       if (minutes < 0) return "";
@@ -73,21 +89,97 @@ export function Ago({ at }: { at: number }) {
   ) : null;
 }
 
+/** What is left, as a thin bar under its number. */
+function LeftBar({ left }: { left: number }) {
+  const { color } = useResource(ages);
+  return (
+    <span data-bar className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
+      <span
+        className={"block h-full rounded-full bg-current " + color(left)}
+        style={{ width: Math.max(0, Math.min(100, left)) + "%" }}
+      />
+    </span>
+  );
+}
+
+/** When a room resets and how old its reading is, as a line of its own: "Week resets Dec 29 · 13 min ago". */
+export function RoomLine({ room, className }: { room: LoginRoom; className: string }) {
+  const { ago, each, resets } = useResource(ages);
+  const read = Date.parse(room.at);
+  return (
+    <span
+      key={room.at + room.resetsAt}
+      data-room-line
+      className={className}
+      ref={(line) => {
+        if (!line) return;
+
+        return each(() => {
+          const now = Date.now();
+          line.textContent = [resets(room, now), ago(read, now)].filter(Boolean).join(" · ");
+        });
+      }}
+    />
+  );
+}
+
+/**
+ * One limit of an account on its page: its name, when it resets, and what was left of it. Once it has reset neither is
+ * known any more, until the next reading.
+ */
+export function LimitRow({ limit, faded }: { limit: RoomWindow; faded: boolean }) {
+  const { each, limit: words, color } = useResource(ages);
+  const { name, left, resetsAt } = limit;
+  const at = Date.parse(resetsAt);
+  const when = useRef<HTMLSpanElement>(null);
+  return (
+    <Row mark={<span aria-hidden="true" className="w-5 shrink-0" />}>
+      <RowText key={resetsAt + left} name={name} detailRef={when} />
+      <RowEnd width="min-w-16 whitespace-nowrap sm:w-24">
+        <span
+          key={resetsAt + left}
+          className={"block " + color(left)}
+          ref={(number) => {
+            const line = when.current;
+            if (!number || !line) return;
+
+            return each(() => {
+              const now = Date.now();
+              const over = at <= now;
+              line.textContent = at > now ? words(at, now) : "";
+              number.textContent = over ? "Not known" : Math.round(left) + "% left";
+
+              number.classList.toggle("text-muted-foreground!", over);
+              number.classList.toggle("opacity-60", over || faded);
+              number.nextElementSibling?.classList.toggle("hidden", over);
+              number.nextElementSibling?.classList.toggle("opacity-60", faded);
+            });
+          }}
+        />
+        <LeftBar left={left} />
+      </RowEnd>
+    </Row>
+  );
+}
+
 // Age in place like the sample, even when the tab was left open. A reset
 // without another observation never makes the balance look freshly measured.
 export function Reading({
   room,
   name,
   where,
+  split = false,
 }: {
   room: LoginRoom;
   name: ReactNode;
   /** the machine, before the age, when two rows have one name */
   where?: string;
+  /** its limits follow, each with its own number and reset: only the age is here */
+  split?: boolean;
 }) {
   const { left, at, resetsAt, failed, missed } = room;
   const read = Date.parse(at);
-  const { ago, each } = useResource(ages);
+  const { ago, each, resets, color } = useResource(ages);
   const timestamp = useRef<HTMLSpanElement>(null);
   const issue = () => {
     if (!failed) return null;
@@ -102,8 +194,15 @@ export function Reading({
     return missed.kind === "silent" ? missed.servers + " did not answer" : "Token on no machine";
   };
   const why = reason();
-  const color = () =>
-    left === 0 ? "text-signal-text" : left !== null && left < 25 ? "text-working" : "";
+  const end = () => {
+    if (split && !problem) return "hidden";
+    return problem ? "whitespace-nowrap sm:w-24" : "w-16 sm:w-24";
+  };
+  // the line's own words: when it resets, but not beside a reading that is no longer read
+  const back = (now: number) => {
+    if (split || why) return "";
+    return problem && (left ?? 0) >= 10 ? "" : resets(room, now);
+  };
 
   return (
     <>
@@ -114,26 +213,23 @@ export function Reading({
         detailRef={timestamp}
       />
       {/* a number and bar: a fixed column, 64 px on a phone; words: their own width, on one line */}
-      <RowEnd width={problem ? "whitespace-nowrap sm:w-24" : "w-16 sm:w-24"}>
+      <RowEnd width={end()}>
         <span
           key={at + left}
-          className={"block " + color()}
+          className={"block " + color(left)}
           ref={(number) => {
             const node = timestamp.current;
             if (!node || left === null || !Number.isFinite(read)) return;
             if (!number) return;
 
-            // out or under 10%: when it comes back, in place of the reading's age
-            const back = (now: number) => {
-              const at = Date.parse(resetsAt);
-              return left < 10 && at > now ? "Back " + backAt.format(at) : "";
-            };
             const tick = () => {
               const now = Date.now();
               const minutes = Math.floor((now - read) / 60_000);
 
-              const when = why ? ago(read, now) : back(now) || ago(read, now);
-              node.textContent = [where, when, why].filter(Boolean).join(" · ");
+              const line = back(now);
+              // out or under 10%: when it comes back, in place of the reading's age
+              const age = line.startsWith("Back") ? "" : ago(read, now);
+              node.textContent = [where, line, age, why].filter(Boolean).join(" · ");
               number.textContent = minutes < 0 ? "Not known" : Math.round(left) + "% left";
               const old = Boolean(failed ?? missed) || minutes >= 60 || Date.parse(resetsAt) <= now;
 
@@ -147,15 +243,7 @@ export function Reading({
         >
           {problem ? "" : "Not known"}
         </span>
-        {left !== null && !problem && (
-          // the room left as a thin bar under its number
-          <span data-bar className="mt-1 block h-1 overflow-hidden rounded-full bg-muted">
-            <span
-              className={"block h-full rounded-full bg-current " + color()}
-              style={{ width: Math.max(0, Math.min(100, left)) + "%" }}
-            />
-          </span>
-        )}
+        {left !== null && !problem && <LeftBar left={left} />}
         {problem && <span className="block text-signal-text">{problem}</span>}
       </RowEnd>
     </>

@@ -47,7 +47,13 @@ export type MissionUses = {
       login: string | null;
       model: string | null;
       running: boolean;
-      room: { left: number | null; at: string; failed: boolean; resetsAt?: string } | null;
+      room: {
+        left: number | null;
+        at: string;
+        failed: boolean;
+        resetsAt?: string;
+        of?: string;
+      } | null;
     }[];
   }[];
   tools: { name: string; account?: string }[];

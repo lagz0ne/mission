@@ -444,6 +444,8 @@ paseo.accounts.probes.read value writes{}
 paseo.accounts.probes.room value writes{}
 paseo.accounts.probes.sent value writes{}
 paseo.accounts.scan value writes{}
+paseo.accounts.window.fullest value writes{}
+paseo.accounts.window.name value writes{}
 paseo.agent.fork failed writes{}
 paseo.agent.fork forked writes{}
 paseo.agent.resume failed writes{}

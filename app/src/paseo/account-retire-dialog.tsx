@@ -32,6 +32,7 @@ import {
   runRetire,
   setRetire,
 } from "./account-retire";
+import { RoomLine } from "./one-read";
 
 // Accounts > Hand-over (docs/research/horrible-account/ux.md 5.5): one screen with what moves and what is archived, each
 // with its state, and one button that says what it does; then what was done. On a phone the dialog fills the screen.
@@ -336,6 +337,10 @@ function Target() {
   const route = useRun(routeRetire);
   const fit = said.targets(draft);
   const nowhere = said.nowhere(draft);
+  const key = said.picked(draft);
+  const room = useData(actLogins, (book) =>
+    book.kind === "read" ? book.logins.find((one) => one.key === key)?.room : undefined,
+  );
   if (nowhere) {
     return (
       <p role="alert" data-nowhere className="text-xs text-destructive">
@@ -345,22 +350,25 @@ function Target() {
   }
 
   return fit.length ? (
-    <label className="flex items-center gap-3 text-sm">
-      To
-      <select
-        data-one
-        aria-label="Account for all moves"
-        className="h-11 min-w-0 flex-1 rounded-md border bg-background px-2"
-        value={said.picked(draft)}
-        onChange={(event) => route.run({ input: { one: event.currentTarget.value } })}
-      >
-        {fit.map((one) => (
-          <option key={one.key} value={one.key}>
-            {one.name + (one.room === null ? "" : " · " + Math.round(one.room) + "% left")}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div>
+      <label className="flex items-center gap-3 text-sm">
+        To
+        <select
+          data-one
+          aria-label="Account for all moves"
+          className="h-11 min-w-0 flex-1 rounded-md border bg-background px-2"
+          value={key}
+          onChange={(event) => route.run({ input: { one: event.currentTarget.value } })}
+        >
+          {fit.map((one) => (
+            <option key={one.key} value={one.key}>
+              {one.name + (one.room === null ? "" : " · " + Math.round(one.room) + "% left")}
+            </option>
+          ))}
+        </select>
+      </label>
+      {room?.resetsAt ? <RoomLine room={room} className={"mt-1 block pl-8 " + why} /> : null}
+    </div>
   ) : (
     <p data-each className={why}>
       Each to the account with most room on its server.

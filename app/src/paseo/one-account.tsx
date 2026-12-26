@@ -16,7 +16,7 @@ import { PlaceSheet, RollingSheet, UseFor } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
 import { OldLogin } from "./old-login";
 import { Column, group, link, title } from "./one-live";
-import { accountRows, Ago, Reading, refusedOf, rowOpens, vendors } from "./one-read";
+import { accountRows, Ago, LimitRow, Reading, refusedOf, rowOpens, vendors } from "./one-read";
 import { Row, RowButton, RowEnd, RowOpen, RowText, type RowLink } from "./one-row";
 import { Vendor } from "./one-service";
 import { profileList } from "./profiles";
@@ -300,12 +300,20 @@ function RoomCard({
   const vendor = vendors[login.harness] ?? login.harness;
   const { failed, place } = troubleOf(act ?? login, row, overview);
   const room = roomOf(row ?? login, failed);
+  const limits = room.windows ?? [];
 
   return (
     <div className={group}>
       <Row mark={<Vendor name={vendor} />}>
-        <Reading room={room} name={vendor} />
+        <Reading room={room} name={vendor} split={limits.length > 0} />
       </Row>
+      {limits.map((limit) => (
+        <LimitRow
+          key={limit.name + limit.resetsAt}
+          limit={limit}
+          faded={Boolean(room.failed ?? room.missed)}
+        />
+      ))}
       {act ? <RoomFixes login={act} failed={Boolean(failed)} place={place} /> : null}
     </div>
   );

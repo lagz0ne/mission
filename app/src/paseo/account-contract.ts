@@ -212,6 +212,9 @@ export type Pairing = {
 /** One login's word in Accounts: the first that holds, in this order. */
 export type LoginStatus = "signedout" | "off" | "out" | "low" | "notchecked" | "ready";
 
+/** One limit of a login: its name ("5 hours", "Week"), the room left in it then, and when it resets ("" when not said). */
+export type RoomWindow = { name: string; left: number; resetsAt: string };
+
 /**
  * How much room a login has: 100 - its most used live window (null: not known), when that window resets ("" when not
  * said), where it was read (Paseo's usage report, a probe, or none), and when.
@@ -221,6 +224,10 @@ export type LoginRoom = {
   resetsAt: string;
   source: "usage" | "probe" | "none";
   at: string;
+  /** the name of the limit `left` and `resetsAt` are of, when it has one */
+  of?: string;
+  /** each limit the reading gave, as it was then */
+  windows?: RoomWindow[];
   /** a token login whose last probe failed: why (a status code, never the token), and when; the room is the last good one */
   failed?: { why: string; at: string };
   /** a token login with no new number, though no probe was refused: why; the room is the last good one */

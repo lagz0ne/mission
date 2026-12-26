@@ -18,10 +18,12 @@ import type {
 } from "./account-contract";
 import {
   type Probe,
+  fullestOf,
   probeRoom,
   probesFile,
   probesMissed,
   probesRead,
+  windowName,
 } from "./account-probes.server";
 import { accountInventory, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
@@ -35,6 +37,8 @@ import { accountChecks } from "./profiles.server";
 // of it. Only the one-place option includes the sign-in label. Credentials never leave the server.
 
 const windowSaid = z.object({
+  id: z.nullish(z.string()),
+  label: z.nullish(z.string()),
   usedPct: z.nullish(z.number()),
   remainingPct: z.nullish(z.number()),
   resetsAt: z.nullish(z.string()),
@@ -100,9 +104,9 @@ export const HOST_MS = 5_000;
 /** The room a report gives: 100 - its most used window whose reset has not passed; none when there is no report. */
 export const roomOf = operation({
   label: "paseo.accounts.book.room",
-  depends: { usedOf },
+  depends: { usedOf, fullestOf, windowName },
   run: (
-    { usedOf },
+    { usedOf, fullestOf, windowName },
     { input }: { input: { report: Report | undefined; now: number; measured?: boolean } },
   ): LoginRoom => {
     const { report, now } = input;
@@ -143,23 +147,14 @@ export const roomOf = operation({
 
     // The original page estimates current room after a reset. The list shows the reading at its own time.
     const when = input.measured ? Date.parse(read.at) : now;
-    const skip = (pct: number, live: boolean) => input.measured && (!live || pct < 0 || pct > 100);
-    const used = read.windows.flatMap((one) => {
+    const windows = read.windows.flatMap((one) => {
       const pct = usedOf.run({ input: one });
-      if (pct === null) return [];
-      const live = !one.resetsAt || Date.parse(one.resetsAt) > when;
-      if (skip(pct, live)) return [];
-      return [{ pct: live ? pct : 0, resetsAt: live ? (one.resetsAt ?? "") : "" }];
+      const name = windowName.run({ input: one });
+      return pct === null ? [] : [{ name, pct, resetsAt: one.resetsAt ?? "" }];
     });
-    const most = used.reduce<{ pct: number; resetsAt: string } | null>(
-      (top, one) => (top === null || one.pct > top.pct ? one : top),
-      null,
-    );
-    if (!most) return { ...failed, left: null, resetsAt: "", source: "usage", at: read.at };
     return {
       ...failed,
-      left: Math.max(0, Math.min(100, 100 - most.pct)),
-      resetsAt: most.resetsAt,
+      ...fullestOf.run({ input: { windows, when, measured: input.measured } }),
       source: "usage",
       at: read.at,
     };

@@ -1294,6 +1294,93 @@ for (const state of ["normal", "old", "unknown", "shared", "failed"]) {
   });
 }
 
+test("a login says each limit Paseo or a probe gave, with its reset, and which one its number is of", async () => {
+  const session = {
+    id: "five_hour",
+    label: "Session",
+    usedPct: 50,
+    resetsAt: "2026-12-21T15:00:00Z",
+  };
+  const week = { id: "weekly", label: "Weekly", usedPct: 28, resetsAt: "2026-12-24T12:00:00Z" };
+  const model = { ...week, id: "weekly_model_opus", label: "Weekly · Opus", usedPct: 61 };
+  const made = await side(
+    (root) => {
+      const { home, host } = sample(root, "normal");
+      if (!home || !host) throw Error("incomplete fixture");
+      const claude = report("personal", 0);
+      const at = { fetchedAt: "2026-12-21T11:48:00Z", account: { label: "ann@example.com" } };
+      const said = (windows: unknown[]) => ({ report: { status: "available", windows } });
+
+      home.whole = [
+        { ...claude, ...at, ...said([session, week, model, { ...week, id: "bad", usedPct: 900 }]) },
+        {
+          ...claude,
+          ...at,
+          ...said([
+            { ...session, label: "5-hour", usedPct: 12 },
+            { ...week, label: "Code review · Weekly", usedPct: 4, resetsAt: null },
+          ]),
+          sourceId: "codex",
+          id: "codex:personal",
+        },
+      ];
+      writeFileSync(
+        root + "/account-probes.json",
+        JSON.stringify({
+          probes: [
+            {
+              key: "tok:" + hex("tok-test-2"),
+              at: "2026-12-21T11:52:00Z",
+              windows: [
+                { id: "5h", status: "allowed", usedPct: 10, resetsAt: session.resetsAt },
+                { id: "7d", status: "rejected", usedPct: null, resetsAt: week.resetsAt },
+              ],
+              failed: null,
+            },
+          ],
+        }),
+      );
+      return { home, host };
+    },
+    [],
+    true,
+  );
+  try {
+    const { logins } = await made.scope.run(accountBook, { input: {} });
+    expect(logins.map((one) => one.room)).toMatchObject([
+      {
+        left: 39,
+        resetsAt: week.resetsAt,
+        of: "Week · Opus",
+        windows: [
+          { name: "5 hours", left: 50, resetsAt: session.resetsAt },
+          { name: "Week", left: 72, resetsAt: week.resetsAt },
+          { name: "Week · Opus", left: 39, resetsAt: week.resetsAt },
+        ],
+      },
+      {
+        left: 88,
+        of: "5 hours",
+        windows: [
+          { name: "5 hours", left: 88, resetsAt: session.resetsAt },
+          { name: "Code review · Week", left: 96, resetsAt: "" },
+        ],
+      },
+      {
+        left: 0,
+        of: "Week",
+        windows: [
+          { name: "5 hours", left: 90, resetsAt: session.resetsAt },
+          { name: "Week", left: 0, resetsAt: week.resetsAt },
+        ],
+      },
+    ]);
+    expect(logins[0]?.room.windows).toHaveLength(3);
+  } finally {
+    await made.close();
+  }
+});
+
 test("mission uses only its labelled agents, a project groups missions across hosts without mistaking local gh for a project login", async () => {
   const made = await side(
     (root) => {
@@ -1718,6 +1805,51 @@ test("the list is there at once after a restart, from a file only its owner read
   } finally {
     await made.close();
   }
+});
+
+test("a kept list says each limit again after a restart; one from before limits were kept still shows", async () => {
+  const { servers, hosts, state } = apart();
+  const start = () =>
+    side(() => servers, hosts, false, {
+      APP_STATE_DIR: state,
+      APP_LEDGER_DIR: state,
+      APP_ONE_PLACE: "1",
+    });
+  const file = state + "/account-book.json";
+  const first = await start();
+  await follow(first).end;
+  await first.close();
+
+  /** the first list of a new start, before any server answers */
+  const opened = async () => {
+    const gate = gated();
+    for (const one of Object.values(servers)) one.gate = gate.promise;
+    const made = await start();
+    const seen = follow(made);
+    while (!seen.frames.length) await turn();
+
+    const room = seen.book(0).logins[0]?.room;
+    gate.resolve();
+    await seen.end;
+    await made.close();
+    return room;
+  };
+  expect(await opened()).toMatchObject({
+    left: 90,
+    of: "5 hours",
+    windows: [
+      { name: "5 hours", left: 90, resetsAt: "2026-12-21T15:00:00Z" },
+      { name: "Old", left: 1, resetsAt: "2026-12-01T00:00:00Z" },
+    ],
+  });
+
+  const old = JSON.parse(readFileSync(file, "utf8"), (key, value) =>
+    key === "of" || key === "windows" ? undefined : value,
+  );
+  writeFileSync(file, JSON.stringify(old));
+  const before = await opened();
+  expect(before).toMatchObject({ left: 90, resetsAt: "2026-12-21T15:00:00Z" });
+  expect(before?.windows).toBeUndefined();
 });
 
 test("a kept list with a time ahead of the clock holds back no fresh answer, and is not written back", async () => {

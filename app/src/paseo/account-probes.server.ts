@@ -252,6 +252,72 @@ export const forgetLogin = operation({
   },
 });
 
+/** The limits by the names a person knows: Paseo's report says Session, Weekly or 5-hour, a probe 5h or 7d. */
+const NAMES: Readonly<Record<string, string>> = {
+  five_hour: "5 hours",
+  Session: "5 hours",
+  "5-hour": "5 hours",
+  "5h": "5 hours",
+  weekly: "Week",
+  Weekly: "Week",
+  "7d": "Week",
+};
+
+/** A window's name for the page: "5 hours", "Week", "Week · Opus"; another one as Paseo names it. */
+export const windowName = operation({
+  label: "paseo.accounts.window.name",
+  run: (_, { input }: { input: { id?: string | null; label?: string | null } }) =>
+    (input.label || input.id || "")
+      .split(" · ")
+      .map((part) => NAMES[part] ?? part)
+      .join(" · "),
+});
+
+/**
+ * The room of a login's windows: 100 - the most used one whose reset has not passed. `measured`: as it was when read,
+ * with that window's name and each window; else a window that has reset since counts as empty.
+ */
+export const fullestOf = operation({
+  label: "paseo.accounts.window.fullest",
+  run: (
+    _,
+    {
+      input: { windows, when, measured },
+    }: {
+      input: {
+        windows: readonly { name: string; pct: number; resetsAt: string }[];
+        when: number;
+        measured?: boolean | undefined;
+      };
+    },
+  ): Pick<LoginRoom, "left" | "resetsAt" | "of" | "windows"> => {
+    const read = windows
+      .filter((one) => !measured || (one.pct >= 0 && one.pct <= 100))
+      .map((one) => ({ ...one, left: Math.max(0, Math.min(100, 100 - one.pct)) }));
+    const used = read.flatMap((one) => {
+      if (!one.resetsAt || Date.parse(one.resetsAt) > when) return [one];
+      return measured ? [] : [{ ...one, pct: 0, left: 100, resetsAt: "" }];
+    });
+    const [first, ...others] = used;
+    if (!first) return { left: null, resetsAt: "" };
+
+    const most = others.reduce((top, one) => (one.pct > top.pct ? one : top), first);
+    const room = { left: most.left, resetsAt: most.resetsAt };
+    if (!measured) return room;
+
+    const named = read.filter((one) => one.name);
+    return {
+      ...room,
+      ...(most.name ? { of: most.name } : {}),
+      ...(named.length
+        ? {
+            windows: named.map(({ name, left, resetsAt }) => ({ name, left, resetsAt })),
+          }
+        : {}),
+    };
+  },
+});
+
 /**
  * The room a probe gives: 100 - its most used window whose reset has not passed (a window the limiter "rejected" with
  * no figure counts as full), source "probe", at the probe's time; with why its last probe failed. A login that no
@@ -259,7 +325,11 @@ export const forgetLogin = operation({
  */
 export const probeRoom = operation({
   label: "paseo.accounts.probes.room",
-  run: (_, { input }: { input: { probe: Probe; now: number; measured?: boolean } }): LoginRoom => {
+  depends: { fullestOf, windowName },
+  run: (
+    { fullestOf, windowName },
+    { input }: { input: { probe: Probe; now: number; measured?: boolean } },
+  ): LoginRoom => {
     const { probe, now } = input;
     const failed = probe.failed ? { failed: probe.failed } : {};
     if (!probe.at) {
@@ -273,21 +343,13 @@ export const probeRoom = operation({
     }
 
     const when = input.measured ? Date.parse(probe.at) : now;
-    const skip = (pct: number, live: boolean) => input.measured && (!live || pct < 0 || pct > 100);
-    const used = probe.windows.flatMap((one) => {
+    const windows = probe.windows.flatMap((one) => {
       const pct = one.usedPct ?? (one.status === "rejected" ? 100 : null);
-      if (pct === null) return [];
-      const live = !one.resetsAt || Date.parse(one.resetsAt) > when;
-      if (skip(pct, live)) return [];
-      return [{ pct: live ? pct : 0, resetsAt: live ? one.resetsAt : "" }];
+      const name = windowName.run({ input: { id: one.id } });
+      return pct === null ? [] : [{ name, pct, resetsAt: one.resetsAt }];
     });
-    const most = used.reduce<{ pct: number; resetsAt: string } | null>(
-      (top, one) => (top === null || one.pct > top.pct ? one : top),
-      null,
-    );
     return {
-      left: most ? Math.max(0, Math.min(100, 100 - most.pct)) : null,
-      resetsAt: most ? most.resetsAt : "",
+      ...fullestOf.run({ input: { windows, when, measured: input.measured } }),
       source: "probe",
       at: probe.at,
       ...failed,

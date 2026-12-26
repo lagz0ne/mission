@@ -465,6 +465,16 @@ const last = {
   at: "2026-12-21T12:00:00.000Z",
 };
 
+/** the same with each limit, as the list has it */
+const shown = {
+  ...last,
+  of: "5 hours",
+  windows: [
+    { name: "5 hours", left: 70, resetsAt: new Date(resetsIn(3) * 1000).toISOString() },
+    { name: "Week", left: 90, resetsAt: new Date(resetsIn(48) * 1000).toISOString() },
+  ],
+};
+
 test("a server that does not answer: its login keeps its last number and time, and names the server", async () => {
   const made = await side();
   try {
@@ -477,7 +487,7 @@ test("a server that does not answer: its login keeps its last number and time, a
     made.servers.srv_a = "throw";
     made.clock.advance(40 * 60_000);
     const silent = { kind: "silent", servers: "Box A" };
-    const kept = [{ key: keyOf("tok-test-h"), name: "tokH", room: { ...last, missed: silent } }];
+    const kept = [{ key: keyOf("tok-test-h"), name: "tokH", room: { ...shown, missed: silent } }];
     let book = await made.book();
     expect(book.kept).toEqual(kept);
     // it is no login of the list: no move, pause or remove can take it
@@ -509,7 +519,7 @@ test("the link's list of hosts fails: Mission does not say that a token is on no
     made.listed.fails = true;
     const kept = async () => (await made.book()).kept;
     const silent = { kind: "silent", servers: "The linked servers" };
-    const login = { key: keyOf("tok-test-h"), name: "tokH", room: { ...last, missed: silent } };
+    const login = { key: keyOf("tok-test-h"), name: "tokH", room: { ...shown, missed: silent } };
     expect(await kept()).toEqual([login]);
 
     made.listed.fails = false;
@@ -532,7 +542,7 @@ test("a token on no machine now: its login keeps its last number and says so, fo
     home.providers.tokB = { extends: "claude", env: { CLAUDE_CODE_OAUTH_TOKEN: "tok-test-new" } };
     made.clock.advance(40 * 60_000);
     const key = keyOf("tok-test-b");
-    const kept = [{ key, name: "tokB", room: { ...last, missed: { kind: "nowhere" } } }];
+    const kept = [{ key, name: "tokB", room: { ...shown, missed: { kind: "nowhere" } } }];
     const book = await made.book();
     expect(book.kept).toEqual(kept);
     expect(JSON.stringify(book) + readFileSync(made.file, "utf8")).not.toContain("tok-test-");
