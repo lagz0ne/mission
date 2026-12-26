@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // mission-hook: the lead hooks of Claude Code, on the core of the mission tools. Claude gives the event as JSON on stdin.
 //   mission-hook guard          PreToolUse of Bash and of Paseo's send_terminal_keys, create_agent and get_agent_activity: no
-//                               lead is made by hand, a lead types into a terminal only through mission terms --keys and
-//                               reads no whole chat, and an agent of a mission starts others only through mission doer
+//                               lead is made by hand, a lead types into a terminal only through mission terms --keys, and
+//                               an agent of a mission reads no whole chat and starts others only through mission doer
 //                               start (a chat for the human may start)
 //   mission-hook session-start  SessionStart after a compaction: a lead gets its road, its ledger and its rules again
 //   mission-hook stop           Stop: a lead with a ready leg and nothing to wait on goes on (the goal loop), and a
@@ -29,8 +29,9 @@ try {
     if (deny) {
       const [{ loadConfig }, { crewAgent, isLeadAgent }, { besideRunning }] = await Promise.all([import("../server/core/config.ts"), import("../server/core/hooks.ts"), import("../server/daemon-port.ts")]);
       // a lead of the daemon beside this home has its record there (otherHome, while that daemon runs)
-      const base = loadConfig(process.env), is = deny === g.doorDeny ? crewAgent : isLeadAgent;
-      if (is({ ...base, otherHome: besideRunning(process.env, base.paseoHome) }, process.env.PASEO_AGENT_ID ?? "", process.env.HOME ?? "")) out = deny();
+      const base = loadConfig(process.env), who = [{ ...base, otherHome: besideRunning(process.env, base.paseoHome) }, process.env.PASEO_AGENT_ID ?? "", process.env.HOME ?? ""] as const;
+      // keys: a lead's. An agent started past Mission: one that works for a mission. A whole chat read: both, and the project's chat
+      if ((deny !== g.keysDeny && crewAgent(...who)) || (deny !== g.doorDeny && isLeadAgent(...who))) out = deny();
     }
   }
   else if (event === "prompt") {

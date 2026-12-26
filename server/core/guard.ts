@@ -4,7 +4,7 @@
 // send_terminal_keys, as a tool or as the paseo CLI, checks nothing, so a lead's is refused (mission/terminal paseo-keys).
 // And an agent that works for a mission gets its place from Mission (mission/mediator-2 crew-door): a lead's, a doer's or a
 // reviewer's own start of an agent (Paseo's create_agent, paseo run, paseo agent run) is refused, but for a chat for the human.
-// And a lead reads no whole chat with Paseo's get_agent_activity, which stops the daemon for everybody on a long one.
+// And none of them reads a whole chat with Paseo's get_agent_activity, which stops the daemon for everybody on a long one.
 // It reads what a command says: a script, bash -c or a program that starts an agent is not seen here (the controller sees it).
 // This file stands alone and loads nothing: Claude runs the guard before each shell command.
 
@@ -33,7 +33,7 @@ function guardKit() {
    *  a whole command of the shell tool, so a line end ends a command too, a line joined by a backslash is one, and a comment is none. */
   function commandsOf(line: string, script: boolean, depth = 0): string[][] {
     const inner: string[][] = [];
-    // A command substitution at j ($(...) or a backquote) runs: read it on its own, up to 8 deep, so the cost stays
+    // A command substitution at j ($(...) or a backquote; a process substitution, <(...) or >(...), is read by the same way) runs: read it on its own, up to 8 deep, so the cost stays
     // linear. Gives the index of its end.
     const substitution = (j: number): number => {
       const tick = line[j] === "`";
@@ -65,6 +65,8 @@ function guardKit() {
       else if (c === "\\") { word = (word ?? "") + (line[i + 1] ?? ""); i++; }
       // Unquoted, a substitution is part of the word it stands in (--host $(hostname):6767).
       else if (c === "$" && line[i + 1] === "(" || c === "`") { i = substitution(i); word = (word ?? "") + "$"; }
+      // A process substitution (cat <(...), tee >(...)) runs too: read it on its own; its name is part of a word.
+      else if ((c === "<" || c === ">") && line[i + 1] === "(") { i = substitution(i); word = (word ?? "") + "$"; }
       // A redirection (2>/dev/null, >>log, >&2, <in) is no word of the command: drop it and its target.
       else if (c === "<" || c === ">" || c === "&" && line[i + 1] === ">") {
         if (word !== null && /^\d+$/.test(word)) word = null; else end();
@@ -129,9 +131,9 @@ function guardKit() {
   /** Paseo's MCP tool that gives the last messages of an agent. It reads the whole chat first and cuts it to its limit after that, so on a
    *  long one it stops the daemon for everybody (mission/mediator-2 standstill). */
   const ACTIVITY_TOOL = "mcp__paseo__get_agent_activity";
-  const ACTIVITY_REASON = "Paseo's get_agent_activity reads the whole chat, whatever its limit: on a long one Paseo stands still for everybody. The last lines of an agent: paseo logs <id> --tail 20 --json (with --json, and with no --filter and no --since: else it reads the whole chat too). What a doer did is in its stream lines: mission ledger <project>/<slug>.";
+  const ACTIVITY_REASON = "Paseo's get_agent_activity reads the whole chat, whatever its limit: on a long one Paseo stands still for everybody. The last lines of an agent: paseo logs <id> --tail 20 --json (with --json, and with no --filter, --since or --follow: else it reads the whole chat too). It asks the Paseo of ~/.paseo or PASEO_HOME: an agent of Mission's own daemon needs --home ~/.local/share/mission-daemon/home too. What a doer did is in its stream lines: mission ledger <project>/<slug>.";
 
-  /** Is this PreToolUse event that tool? Then the hook asks whether the session is a lead. An event it cannot read: no. */
+  /** Is this PreToolUse event that tool? Then the hook asks whether the session is a lead or works for a mission. An event it cannot read: no. */
   function activityAsked(input: string): boolean {
     try { return JSON.parse(input)?.tool_name === ACTIVITY_TOOL; } catch { return false; }
   }
@@ -141,18 +143,18 @@ function guardKit() {
 
   /** Paseo's MCP tool that makes an agent. */
   const DOOR_TOOL = "mcp__paseo__create_agent";
-  const DOOR_REASON = "An agent that works for a mission gets its place from Mission, not from Paseo's create_agent or paseo run. A lead starts a doer with the mission_doer tool: mission doer start <project>/<slug> \"<brief>\", and its one reviewer with --reviewer. A doer or a reviewer asks its lead. A chat for the human that does no mission work may start with the label for=human and no project, mission or role label.";
+  const DOOR_REASON = "An agent that works for a mission gets its place from Mission, not from Paseo's create_agent or paseo run. A lead starts a doer with the doer tool of the mission server (mission_doer), action start, and its one reviewer with reviewer true; an agent's shell cannot. Your session has no such tool: put an ask leg for the human, who can run mission doer start <project>/<slug> \"<brief>\" in a terminal at home. A doer or a reviewer asks its lead. A chat for the human that does no mission work may start with the label for=human and no project, mission or role label.";
 
   /** Labels of a chat for the human: for=human, and nothing that names a mission. It holds no place, so it writes nothing. */
   const forHuman = (labels: readonly string[]): boolean => labels.includes("for=human") && !labels.some(l => /^(?:project|mission|role)=/.test(l));
 
   /** Does this shell command make an agent with the paseo CLI: paseo [options] run, or paseo [options] agent [options] run?
    *  paseo must be the command, maybe behind VAR=x or a word that runs one (sudo, env, timeout 60, xargs, do, if ...). Text in
-   *  quotes, in a comment or in a here-document only names the words, so it passes. */
+   *  quotes, in a comment or in a here-document only names the words, so it passes, and so does a call for its help. */
   function startsAgent(command: string): boolean {
     if (!command.includes("paseo") || !command.includes("run")) return false;
     const text = command.replace(/(?<!<)<<-?[^\S\n]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[^\S\n]*\2(?=[^\S\n]*(?:\n|$))/g, "$3");
-    const runs = /^(?:sudo|env|exec|command|builtin|time|nohup|nice|ionice|setsid|stdbuf|timeout|xargs|if|then|elif|else|while|until|do|!|\{)$/;
+    const runs = /^(?:.*\/)?(?:sudo|env|exec|command|builtin|time|nohup|nice|ionice|setsid|stdbuf|timeout|xargs|if|then|elif|else|while|until|do|!|\{)$/;
     return commandsOf(text, true).some(words => {
       let i = 0;
       for (let behind = false; i < words.length && !/^(?:.*\/)?paseo$/.test(words[i]!); i++) {
@@ -160,9 +162,12 @@ function guardKit() {
         // behind such a word stand its options, their values and a count or a time
         else if (!/^[A-Za-z_]\w*=/.test(words[i]!) && !(behind && (option(words[i]!) || option(words[i - 1]!) || /^\d+(?:\.\d+)?[smhd]?$/.test(words[i]!)))) return false;
       }
-      const after = (): string | undefined => { for (i++; i < words.length && option(words[i]!); i++) if (takes(words[i]!)) i++; return words[i]; };
+      const from = i, after = (): string | undefined => { for (i++; i < words.length && option(words[i]!); i++) if (takes(words[i]!)) i++; return words[i]; };
       const first = i < words.length ? after() : undefined, cmd = first === "agent" ? after() : first;
-      if (cmd !== "run" || words[i + 1] === "--help" || words[i + 1] === "-h") return false;
+      if (cmd !== "run") return false;
+      // --help anywhere among its options starts nothing; after -- it is the text for the agent
+      const opts = words.slice(from), stop = opts.indexOf("--");
+      if ((stop < 0 ? opts : opts.slice(0, stop)).some(w => w === "--help" || w === "-h")) return false;
       return !forHuman(words.flatMap((w, j) => (j > i && words[j - 1] === "--label" ? [w] : j > i && w.startsWith("--label=") ? [w.slice(8)] : [])));
     });
   }

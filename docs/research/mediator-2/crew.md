@@ -192,9 +192,12 @@ The hook of Claude Code (`mission-hook guard`, and `mission-guard.cjs` in a priv
 doer or a reviewer of a mission:
 
 - Paseo's tool `create_agent`;
-- `paseo run` and `paseo agent run` in the shell, also behind `sudo`, `env`, `timeout` and the like, and in `$(…)`.
+- `paseo run` and `paseo agent run` in the shell, also behind `sudo`, `env`, `timeout` and the like (with or without their folder), and in
+  `$(…)`, `<(…)` and `>(…)`. A call for its help (`--help`, `-h`) passes.
 
-The line it gives names the right way: `mission doer start <key> "<brief>"` for a lead, `--reviewer` for the reviewer, and "ask your lead" for a doer.
+The line it gives names a way for each place: the doer tool of the mission server (`mission_doer`), for a lead at home and on another host;
+an ask leg for the human when the session has no such tool (an older Mission), who runs `mission doer start <key> "<brief>"` in a terminal at
+home; and "ask your lead" for a doer or a reviewer. An agent's shell is refused `mission doer start` at home, and has no such command on a host.
 
 A chat for the human stays possible: the label `for=human`, with no project, mission or role label. It holds no place, so it writes nothing.
 A session that works for no mission, and the project's chat (reporter), start what they like.
@@ -202,14 +205,28 @@ A session that works for no mission, and the project's chat (reporter), start wh
 ### A whole chat read (get_agent_activity)
 
 Paseo's tool `get_agent_activity` reads the whole chat and cuts it to its limit afterwards; on a long chat Mission's Paseo stands still for
-everybody. The same hook refuses it, for a lead and for the project's chat. Its line names what to use: `paseo logs <id> --tail 20 --json`, and the
-doer's stream lines in `mission ledger <key>`. It does not refuse it for a doer, a reviewer or a session that works for no mission, nor for a Codex lead,
-which has no such hook. `paseo logs` without `--json`, or with `--filter` or `--since`, reads the whole chat too and is not refused.
+everybody. The same hook refuses it, for a lead, a doer, a reviewer and the project's chat. Its line names what to use:
+`paseo logs <id> --tail 20 --json`, and the doer's stream lines in `mission ledger <key>`. With no `--home` that command asks the Paseo of `~/.paseo`
+(or `PASEO_HOME`), so an agent of Mission's own daemon needs `--home ~/.local/share/mission-daemon/home`, or the `daemonHome` of the config. It
+does not refuse the tool for a session that works for no mission, nor for a Codex agent, which has no such hook. `paseo logs` without `--json`,
+or with `--filter`, `--since` or `--follow`, reads the whole chat too and is not refused.
 
 ### What it does not see
 
+The door is there against a mistake, not against an agent that wants past it.
+
 - A Codex lead or doer has no such hook. Nothing refuses its start.
-- A start inside a script, `bash -c "…"`, `eval` or another program: the hook reads the words of the command, not what a program does.
+- A Claude session whose account folder (`CLAUDE_CONFIG_DIR`) has no settings file with our hooks. Mission-setup writes them to `~/.claude` only,
+  so a lead or a doer on another account folder runs none of them: no guard, no Stop hook, no rules after a compaction, no held mail.
+- A Claude lead or doer on a linked host that uses the host's own settings: Mission puts the Stop and the compaction hook there, not the guard.
+- A start inside a script, `bash -c "…"`, `eval` or another program: the hook reads the words of the command, not what a program does. So also
+  `p=paseo; $p run`, `$(command -v paseo) run`, `npx` or `bunx paseo`, `find -exec`, `watch`, `flock`, `doas`, `coproc`, `ssh host paseo run` and `trap`.
+- A line that looks like the head of a here-document and is none (`echo "a <<X"`) hides what stands between it and its end word.
+- The other way round it refuses a harmless one now and then: a file written with `<<'END-NOTE'` or `<<\EOF` that has a line `paseo run x`, and
+  `sudo -u paseo run x`.
+- Any labels of the form `project/mission` with the role lead, doer or reviewer count, also when Mission does not know that project.
+- A lead whose label says retired while its birth tag still says lead is refused; the project's chat in a private home too.
+- A config file that does not parse lets everything pass, as each fault of the hook does.
 - `paseo import`, a schedule of Paseo and a script of a workspace. None of them is refused.
 - An agent with no birth tag and no mission labels. The hook takes it for a chat of the human's, also when a doer made it.
 - An agent that takes the `for=human` label and does mission work all the same. Status and road show such chats with their ids.

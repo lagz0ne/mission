@@ -168,11 +168,13 @@ version 8: a command and a plugin of two builds do not talk, and the command ope
 
 Slice crew-door (12-26, not installed; crew.md "The crew door" has the rules and what it does not see). Two things change. A lead, a doer and a
 reviewer in Claude Code start an agent only through Mission: Paseo's `create_agent`, `paseo run` and `paseo agent run` are refused with a line that
-names `mission doer start`. And a doer's labels alone give no place, also when its lead made it: only the birth tag, the page's Doer: line or an adopt
-does. A chat for the human (label `for=human`, no mission labels) may still be started. The same hook refuses Paseo's `get_agent_activity` for a lead
-and the project's chat, since it reads a whole chat and stops Paseo for everybody; its line names `paseo logs <id> --tail 20 --json`.
+names Mission's way for each place. And a doer's labels alone give no place, also when its lead made it: only the birth tag, the page's Doer: line or an adopt
+does. A chat for the human (label `for=human`, no mission labels) may still be started. The same hook refuses Paseo's `get_agent_activity` for a lead,
+a doer, a reviewer and the project's chat, since it reads a whole chat and stops Paseo for everybody; its line names `paseo logs <id> --tail 20 --json`.
 
-Output: no command and no form changes. One line has other words: `mission doer answer` for a doer with no place said "(no tag, no Doer: line, not made
+Output: no command and no form changes. Three lines have other words. The refusal of a stop whose daemon did not answer has one part more: "Gone for
+good? A host: the human moves the mission with mission start. A Paseo daemon: start it once for this stop". The plugin's refusal of a doer for a
+lead on another host names that lead, not Paseo. And `mission doer answer` for a doer with no place said "(no tag, no Doer: line, not made
 by its lead)" and says "(no tag, no Doer: line)" now. `mission doctor` has a new reason in its present row: "its lead <id> made it past mission doer
 start". An agent with only a doer's labels gets the present "read only. Ask its lead" line, and shows as "not registered" in status and road.
 

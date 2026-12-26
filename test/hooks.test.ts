@@ -221,17 +221,21 @@ describe("a lead does not read a whole chat with Paseo's get_agent_activity (mis
     expect(ACTIVITY_TOOL).toBe("mcp__paseo__get_agent_activity");
     expect(ACTIVITY_REASON).toContain("paseo logs <id> --tail 20 --json");
     expect(ACTIVITY_REASON).toContain("stream lines: mission ledger <project>/<slug>");
+    // the daemon it asks without a word is not Mission's own, and following a chat reads all of it
+    expect(ACTIVITY_REASON).toContain("--home ~/.local/share/mission-daemon/home"); expect(ACTIVITY_REASON).toContain("--follow");
   });
-  test("the hook bin refuses it for a lead and the project's chat; a doer's and each other session's pass", () => {
+  test("the hook bin refuses it for a lead, a doer, a reviewer and the project's chat; each other session's pass", () => {
     buildWorld();
-    const A = agents(fixtures()), dir = ROOT + "/home/.paseo/agents/activity", chat = "4".repeat(8) + "-0000-4000-8000-000000000000";
+    const A = agents(fixtures()), dir = ROOT + "/home/.paseo/agents/activity", chat = "4".repeat(8) + "-0000-4000-8000-000000000000", reads = "3".repeat(8) + "-0000-4000-8000-000000000000", human = "6".repeat(8) + "-0000-4000-8000-000000000000";
     const run = (agent: string, input: string) => { const r = spawnSync(BIN, ["guard"], { input, encoding: "utf8", cwd: ROOT, env: env(agent) }); expect(r.status).toBe(0); return r.stdout; };
     mkdirSync(dir, { recursive: true });
     writeFileSync(`${dir}/${id}.json`, JSON.stringify({ id, labels: { role: "doer", project: "alpha", mission: "x" } }));
+    writeFileSync(`${dir}/${reads}.json`, JSON.stringify({ id: reads, labels: {}, metadata: { mission: { key: "alpha/x", role: "reviewer" } } }));
+    writeFileSync(`${dir}/${human}.json`, JSON.stringify({ id: human, labels: { for: "human" } }));
     writeFileSync(`${dir}/${chat}.json`, JSON.stringify({ id: chat, labels: { role: "lead", project: "alpha", mission: "reporter" } }));
     try {
-      for (const lead of [A.l0.id, chat]) expect(JSON.parse(run(lead, tool(ACTIVITY_TOOL))).hookSpecificOutput).toEqual({ hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: ACTIVITY_REASON });
-      for (const other of [id, ""]) expect(run(other, tool(ACTIVITY_TOOL))).toBe("");
+      for (const who of [A.l0.id, chat, id, reads]) expect(JSON.parse(run(who, tool(ACTIVITY_TOOL))).hookSpecificOutput).toEqual({ hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: ACTIVITY_REASON });
+      for (const other of [human, ""]) expect(run(other, tool(ACTIVITY_TOOL))).toBe("");
       expect(run(A.l0.id, tool("mcp__paseo__get_agent_status"))).toBe("");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 30_000);
@@ -246,10 +250,12 @@ describe("an agent of a mission starts no agent past Mission (mission/mediator-2
     for (const c of ["paseo run 'fix it'", "paseo run", "paseo agent run x", "paseo --host h:1 run x", "paseo -qo json agent --home /x run x", "/opt/bin/paseo run x", "cd /w && paseo run x", "ls; paseo run x", "FOO=1 paseo run x", "sudo -u me paseo run x",
       "env -i A=1 paseo run x", "nohup paseo run x &", "timeout 60 paseo run x", "timeout -k 5 1m paseo run x", "id=$(paseo run -q x)", 'echo "made $(paseo run -q x)"', "for i in 1 2; do paseo run $i; done", "if paseo run x; then ls; fi", "{ paseo run x; }", "! paseo run x",
       "ls | xargs -n 1 paseo run", "paseo \\\n  run x", "ls\npaseo run x", "paseo run --title 'for=human' x", "paseo run --label for=humans x", "paseo run --label role=doer --label for=human x", "paseo run --label=project=p --label=for=human x", "paseo 'run' x",
-      "paseo run \"$(cat <<'EOF'\nthe brief\nEOF\n)\"", "cat <<EOF > brief\ntext\nEOF\npaseo run x", "# don't\npaseo run x"]) expect({ c, start: startsAgent(c) }).toEqual({ c, start: true });
+      "paseo run \"$(cat <<'EOF'\nthe brief\nEOF\n)\"", "cat <<EOF > brief\ntext\nEOF\npaseo run x", "# don't\npaseo run x",
+      "cat <(paseo run x)", "ls | tee >(paseo run x) >log", "diff <(ls) <(paseo agent run x)", "ls 2> >(paseo run x)", "/usr/bin/env A=1 paseo run x", "/usr/bin/timeout -k 5 60 paseo run x", "sudo /usr/bin/env paseo run x",
+      "paseo run -- --help", "paseo run x; paseo ls --help"]) expect({ c, start: startsAgent(c) }).toEqual({ c, start: true });
   });
   test("other words of paseo, and a text that only names the words, are none; a chat for the human may start", () => {
-    for (const c of ["paseo ls", "paseo agent ls", "paseo send a1 run", "paseo logs run", "paseo schedule run 1", "paseo runner x", "xpaseo run x", "paseo\nrun x", "paseo; run x", "paseo run --help", "paseo agent run -h", "echo paseo run x", "man paseo run", "grep -rn 'paseo run' src", 'mission send a/b "do not use paseo run here"',
+    for (const c of ["paseo ls", "paseo agent ls", "paseo send a1 run", "paseo logs run", "paseo schedule run 1", "paseo runner x", "xpaseo run x", "paseo\nrun x", "paseo; run x", "paseo run --help", "paseo agent run -h", "paseo run x --help", "paseo run --provider codex --help", "paseo --help run", "paseo agent --help run", "paseo agent run --title t x -h", "cat <(ls) paseo run", "cat <in paseo run", "/usr/bin/find paseo run", "echo paseo run x", "man paseo run", "grep -rn 'paseo run' src", 'mission send a/b "do not use paseo run here"',
       "mission note a/b x 'found: paseo run x'", 'git commit -m "guard: refuse paseo run"', "git commit -F - <<'EOF'\nThe guard doesn't let\npaseo run x\npass\nEOF", 'git commit -m "$(cat <<\'EOF\'\npaseo run x\nEOF\n)"', "cat > note.md <<-EOF\n\tpaseo run x\n\tEOF\nls", "ls # paseo run x", "# paseo run x\nls", 'mission send a/b "line one\npaseo run x"',
       "paseo run --label for=human 'a chat'", "paseo run --label=for=human x", "paseo agent run --title t --label 'for=human' --label owner=me x"]) expect({ c, start: startsAgent(c) }).toEqual({ c, start: false });
     const t = performance.now();
@@ -284,12 +290,27 @@ describe("an agent of a mission starts no agent past Mission (mission/mediator-2
       for (const bad of ["", "../x"]) expect(crewAgent(cfg, bad, ROOT + "/home")).toBe(false);
       for (const input of [tool(), shell("paseo run x"), shell("paseo run x", { agent_id: "sub-1" })]) for (const id of [A.l0.id, file(1), file(3)])
         expect(JSON.parse(run(id, input)).hookSpecificOutput).toEqual({ hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: DOOR_REASON });
-      expect(DOOR_REASON).toContain("mission_doer");
+      // a way for each place: the tool, at home and on another host; the human where the session has no such tool. No shell form for an agent
+      for (const way of ["the doer tool of the mission server (mission_doer)", "an agent's shell cannot", "no such tool: put an ask leg for the human"]) expect(DOOR_REASON).toContain(way);
       for (const id of [file(4), file(6), file(8), ""]) expect(run(id, tool())).toBe("");
       for (const input of [tool({ for: "human" }), shell("paseo run --label for=human x"), shell("ls")]) expect(run(A.l0.id, input)).toBe("");
       mkdirSync(join(farFile, ".."), { recursive: true });
       writeFileSync(farFile, "{}");
       expect(JSON.parse(run(FAR, tool())).hookSpecificOutput.permissionDecision).toBe("deny");
     } finally { rmSync(farFile, { force: true }); rmSync(dir, { recursive: true, force: true }); }
+  }, 30_000);
+  test("an agent whose record is in the daemon home beside the config's own is known by it while that daemon runs", () => {
+    buildWorld();
+    const beside = ROOT + "/home/beside", dir = beside + "/agents/door", lead = file(5), doer = file(6);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${dir}/${lead}.json`, JSON.stringify({ id: lead, labels: { role: "lead", project: "alpha", mission: "x" }, metadata: { mission: { key: "alpha/x" } } }));
+    writeFileSync(`${dir}/${doer}.json`, JSON.stringify({ id: doer, labels: { role: "doer", project: "alpha", mission: "x" } }));
+    const said = (agent: string, input: string) => { const r = spawnSync(BIN, ["guard"], { input, encoding: "utf8", cwd: ROOT, env: { ...env(agent), MISSION_DAEMON_HOME: beside } }); expect(r.status).toBe(0); return r.stdout === "" ? "" : JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason; };
+    const keys = JSON.stringify({ tool_name: KEYS_TOOL, tool_input: { terminalId: "t1", keys: "y" } }), chat = JSON.stringify({ tool_name: ACTIVITY_TOOL, tool_input: { agentId: "a1" } });
+    try {
+      expect([lead, doer].map((a) => said(a, tool()))).toEqual(["", ""]);
+      writeFileSync(beside + "/paseo.pid", JSON.stringify({ pid: process.pid, listen: "127.0.0.1:1" }));
+      expect([lead, doer].map((a) => [said(a, tool()), said(a, shell("paseo run x")), said(a, chat), said(a, keys)])).toEqual([[DOOR_REASON, DOOR_REASON, ACTIVITY_REASON, KEYS_REASON], [DOOR_REASON, DOOR_REASON, ACTIVITY_REASON, ""]]);
+    } finally { rmSync(beside, { recursive: true, force: true }); }
   }, 30_000);
 });
