@@ -78,7 +78,7 @@ const grows = new Set<TimelineItem["type"]>(["assistant_message", "reasoning"]);
 /** Stream events that end a turn: what streamed is complete. */
 const ends = new Set(["turn_completed", "turn_failed", "turn_canceled"]);
 
-/** An image on a message, as the daemon takes it: base64, with its type. */
+/** A picture in the composer and outbox. Its name stays in the tab. */
 export type Picture = z.infer<typeof picture>;
 
 /** The images each chat's next message carries, by agent: the composer shows them until the message goes. */
@@ -1488,7 +1488,8 @@ const outgoing = resource({
           [agent]: (all[agent] ?? []).filter((one) => !images.includes(one)),
         }));
       };
-      return { images, accepted };
+      // Both send paths use the same inline bytes on every try. Paseo takes no name here.
+      return { images: images.map(({ mimeType, data }) => ({ mimeType, data })), accepted };
     },
   }),
 });

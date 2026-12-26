@@ -13,6 +13,7 @@ import { ChatBody } from "@/paseo/chat-screen";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import { hostSaw } from "@/paseo/hosts";
 import { running } from "@/paseo/state";
+import { planProfile } from "@/paseo/tune";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -213,22 +214,11 @@ async function open(
       }),
     /** The daemon streams the line of send `at`, as Paseo has it: with no word of its files. */
     line: (at: number) => {
-      const images = sends[at]?.options.images;
       const item = {
         type: "user_message",
         text: sends[at]?.text,
         messageId: sends[at]?.options.messageId,
-        images: Array.isArray(images)
-          ? images.map((one: { fileName: string; mimeType: string }) => ({
-              id: "photo",
-              fileName: one.fileName,
-              mimeType: one.mimeType,
-              size: 4,
-              path: "/uploads/photo",
-            }))
-          : undefined,
       };
-
       const event = { type: "timeline", provider: "claude", item };
       const payload = {
         agentId: "a1",
@@ -293,14 +283,14 @@ test("+ takes any file: a picture stays a picture, the others go up at once and 
     expect(ui.sends[0]?.options.images).toHaveLength(1);
     expect(ui.chips()).toEqual([]);
 
-    // the same chips on the message and on its line, which Paseo sends with no word of the files
+    // The local row knows the picture name. Paseo need not return it.
     const all = ["shot.png", "plan.pdf", "logo.svg", "IMG_1.HEIC", "Makefile"].map(
       (one) => `Attached: ${one}`,
     );
     expect(ui.attached()).toEqual(all);
     await ui.line(0);
     await expect.poll(() => ui.host.querySelector("[data-outgoing]")).toBeNull();
-    expect(ui.attached()).toEqual(all);
+    expect(ui.attached()).toEqual(all.slice(1));
   } finally {
     await ui.close();
   }
@@ -464,6 +454,80 @@ test("Edit gives a failed message's files back to the box; Remove drops them; a 
     expect(ui.chips()).toEqual([]);
     // up once: an edit and a new send use the file that is there
     expect(ui.ups.filter((one) => one.file.fileName === "plan.pdf")).toHaveLength(1);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("a linked picture retries inline with the same id and lets the next message through", async () => {
+  let lost = true;
+  const ui = await open({
+    server: "srv-h1",
+    refuse: () => (lost ? new Error("No reply") : undefined),
+  });
+  try {
+    await ui.pick(png());
+    await expect.poll(() => ui.host.querySelector("[data-picture]")).not.toBeNull();
+    await ui.send("See this");
+    await expect.poll(() => ui.host.querySelector("[data-trouble=unclear]")).not.toBeNull();
+    expect(ui.attached()).toEqual(["Attached: shot.png"]);
+
+    await ui.send("Next");
+    expect(ui.sends).toHaveLength(1);
+    lost = false;
+    await ui.press("Send again");
+    await expect
+      .poll(() => ui.sends.map((one) => one.text))
+      .toEqual(["See this", "See this", "Next"]);
+
+    const [first, retry] = ui.sends;
+    expect(first?.options.messageId).toMatch(/^mission-human-/);
+    expect(retry).toEqual(first);
+    expect(first?.options.images).toEqual([{ mimeType: "image/png", data: "iVBORw==" }]);
+    expect(first?.options.attachments).toBeUndefined();
+    expect(ui.ups).toHaveLength(0);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("a profile switch keeps the picture name local too", async () => {
+  const ui = await open();
+  try {
+    ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "other" } } });
+    await ui.pick(png());
+    await expect.poll(() => ui.host.querySelector("[data-picture]")).not.toBeNull();
+    await ui.send("Switch");
+    await expect.poll(() => ui.sends[0]?.method).toBe("switchAgentProvider");
+
+    expect(ui.sends[0]?.options.images).toEqual([{ mimeType: "image/png", data: "iVBORw==" }]);
+    expect(ui.ups).toHaveLength(0);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("a restored outbox picture from before names still sends inline", async () => {
+  const id = "mission-human-" + crypto.randomUUID();
+  const images = [{ mimeType: "image/png", data: "iVBORw==" }];
+  const kept = {
+    id,
+    agent: "a1",
+    at: 1,
+    text: "Old",
+    images,
+    queue: false,
+    command: false,
+    uncertain: true,
+  };
+  sessionStorage.setItem("mission.pending-sends", JSON.stringify([kept]));
+
+  const ui = await open();
+  try {
+    expect(ui.attached()).toEqual(["Attached: image"]);
+    await ui.press("Send again");
+    await expect.poll(() => ui.sends[0]?.options).toMatchObject({ messageId: id, images });
+    expect(ui.ups).toHaveLength(0);
   } finally {
     await ui.close();
   }
