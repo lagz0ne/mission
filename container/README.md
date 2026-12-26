@@ -55,8 +55,9 @@ lines of the container's log say which are not there. `forget` takes them away.
 programs in the container run as one user: an agent of one project can read the values of another one there, and reach every name that
 is on any project's list. Projects that must not see each other need two machines.
 
-A value cannot have a name that changes how Mission, an agent, git or a shell runs: `PATH`, `HOME`, `NODE_OPTIONS`, `BASH_*`, `LD_*`,
-`GIT_*`, `*_PROXY`, `MISSION_*`, `PASEO_*`, `CLAUDE_*`, `ANTHROPIC_*`, `CODEX_*`, `OPENAI_*` and the shell's own. One such name on stdin and
+A value cannot have a name that changes how Mission, an agent, git, gh, a language or a shell runs: `PATH`, `HOME`, `XDG_*`, `TMPDIR`,
+`NODE_OPTIONS`, `PYTHON*`, `NPM_CONFIG_*`, `BUN_*`, `BASH_*`, `LC_*`, `LD_*`, `SSH_*`, `SSL_CERT_*`, `GIT_*`, `*_PROXY`, `MISSION_*`,
+`PASEO_*`, `CLAUDE_*`, `ANTHROPIC_*`, `CODEX_*`, `OPENAI_*` and more: the list is at the top of `values`. One such name on stdin and
 nothing is taken; one in `values-wanted` is told in the container's log.
 
 A login that Mission's accounts keep, or that Claude Code, Codex or gh writes, is a file in the home folder, on the disk of the machine.
@@ -70,21 +71,27 @@ program that knows nothing of a proxy. Podman only, no root. The folder:
     names/all     the names for every project; begin with a copy of names-all
     names/<one>   the names of one project: a name on a line, or .example.com for all below it
 
-The files must be readable for all, as the gate has no rights on the machine. After a change: `container/run <settings> gate again`.
+The files must be readable for all, as the gate has no rights on the machine. Put a list there whole: write it beside the old one with a dot
+before its name, which the gate does not read, then move it: `cp my-list names/.demo && chmod 644 names/.demo && mv names/.demo names/demo`.
+Then `container/run <settings> gate again`; connections that are open stay. What is wrong is closed: a line that is not a name, or a last line with no
+end, does not count, and until it is put right the mode is stop. `again` says which line, with exit 2.
 `podman logs <name>-gate` shows what was asked for: time, port, name, and yes, no or let through. No contents and no path.
 
-It passes names, not projects: all lists in the folder count for the whole container. It takes ports 80 and 443, by name, over TCP with
-IPv4. ssh, UDP, an address with no name and an address of a private network never go, in both modes. The names of the internet have a
-made-up address inside, 198.18.0.1. A name that is allowed can still be used to send data out.
+It passes names, not projects: all lists in the folder count for the whole container. It takes ports 80 and 443 and no other, by name,
+over TCP with IPv4; it goes on to the same port. Another port is refused at once and is not written down. ssh, UDP, an address with no
+name and an address of a private network never go, in both modes. The names of the internet have a made-up address inside, 198.18.0.1.
+A name that is allowed can still be used to send data out.
 
-**A key that stays outside.** `container/run <settings> key <name> <Header>` reads the key from stdin into the gate's memory. A program
-in the container calls `http://<name>/…` with no key; the gate adds the header and goes on by https. For a program that can only call
-https, the gate has a certificate of its own for these names alone: `container/run <settings> gate ca` prints it, and the program must
-be told to trust it. All other names keep their own certificates. Without that every program refuses such a name by https. Tried, with that
-certificate in a file: Node and Bun take it from `NODE_EXTRA_CA_CERTS`. curl, gh and Python want `SSL_CERT_FILE`, git `GIT_SSL_CAINFO`:
-a file with the usual certificates (`/etc/ssl/certs/ca-certificates.crt`) and this one. Chromium takes neither: let it call by http.
-A new start of the gate has no key: send it again. The answer of the service goes back as it is, so a service that repeats the key would
-show it.
+**A key that stays outside.** `container/run <settings> key <name> <Header>` reads the key from stdin into the gate's memory. The name
+must be on a list; when it goes off the lists, its key goes too. A program in the container calls `http://<name>/…` with no key; the
+gate adds the header and goes on by https. For a program that can only call https, the gate has a certificate of its own for these
+names alone: `container/run <settings> gate ca` prints it, and the program must be told to trust it. All other names keep their own
+certificates. Without that every program refuses such a name by https. Tried, with that certificate in a file: Node and Bun take it
+from `NODE_EXTRA_CA_CERTS`. curl, gh and Python want `SSL_CERT_FILE`, git `GIT_SSL_CAINFO`: a file with the usual certificates
+(`/etc/ssl/certs/ca-certificates.crt`) and this one. Chromium takes neither: let it call by http. A new start of the gate has no key:
+send it again. `forget` takes a key away, or all: when it comes back no request gets it, also on a connection that was open. For that
+it cuts the connections to names with a key, and no other one. A changed key does the same. The answer of the service goes back as it
+is, so a service that repeats the key would show it.
 
 ## Browser
 

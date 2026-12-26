@@ -12,7 +12,7 @@ if [ "$(basename "$0")" = mission-display ]; then
   [ $# -gt 0 ] || { sed -n '5,/^set /{/^#/p}' "$0" >&2; exit 2; }
   exec xvfb-run -a -s "-screen 0 1280x800x24 -nolisten tcp" "$@"
 fi
-chrome=$(echo /opt/browsers/chromium-*/chrome-linux*/chrome)
+chrome=${MISSION_CHROME:-$(echo /opt/browsers/chromium-*/chrome-linux*/chrome)}
 profile=$(mktemp -d /tmp/mission-browser.XXXXXX) pid=
 end() { trap - EXIT; if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; for i in 1 2 3 4 5; do rm -rf "$profile" 2>/dev/null && return; sleep 0.2; done; }
 trap end EXIT; trap 'exit 143' TERM INT HUP
