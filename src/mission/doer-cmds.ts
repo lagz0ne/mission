@@ -10,7 +10,7 @@ import { ADOPT_USE, asked, doerSince, modelSays, remoteSlots, managementRefusal,
 // fifth in worktrees of their own there (site.ts). --reviewer: the mission's one reviewer, in a worktree of its own on <mission branch>-r; it counts as no
 // doer, and its one write is mission verdict (verdict.ts). Each start holds a place on disk first (shared/crew.ts). The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
 import { bornElsewhere, cutAdopt, judged, type Held, seenBook } from "../../shared/crew-see.ts";
-import { base, type CrewBook, crewBook, doersIn, type Hand, holders, leadsIn, mend, noAgent, PARENT, type Place, placedDoer, placeOf as holds, PLACED, REST, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
+import { base, type CrewBook, crewBook, cutAdopts, doersIn, type Hand, holders, leadsIn, mend, noAgent, PARENT, type Place, placedDoer, placeOf as holds, PLACED, REST, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE, hearSays, REVIEWER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
@@ -418,12 +418,18 @@ export const placesNow = operation({
     let A = await list();
     let lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
     const page = d.pageText.run({ input: m });
-    const listed = (): PortAgent[] => (hand === "reviewer" ? reviewersIn(A, key) : d.liveDoers.run({ input: { A, m } }).filter((a) => placedDoer(a, key, pageIds(page))));
+    const book = d.crewOf.run({ input: { ...m, hand } }), at = far?.serverId ?? "";
+    // who has a place: also one whose adopt was cut after its place was written, before Paseo had its tag or its labels
+    const doers = (): PortAgent[] => [...holders(A, key, pageIds(page)), ...cutAdopts(A, book.look())];
+    const listed = (): PortAgent[] => {
+      if (hand === "reviewer") return [...reviewersIn(A, key), ...cutAdopts(A, book.look())];
+      const own = d.liveDoers.run({ input: { A, m } }).filter((a) => placedDoer(a, key, pageIds(page))), places = book.look();
+      return [...own, ...doers().filter((a) => typeof places !== "string" && holds(places, a.id)?.how === "adopt" && !own.some((x) => x.id === a.id))];
+    };
     if (hand === "doer" && remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key).some(({id}) => !listed().some(a => a.id === id))) throw new Die("remote doer roster unavailable");
     // what an earlier start left: its place, and a doer that came though that start did not say so
-    const book = d.crewOf.run({ input: { ...m, hand } }), at = far?.serverId ?? "";
     const leads = far ? [far.lead] : leadsIn(A, key);
-    const theirs = (): PortAgent[] => (hand === "reviewer" ? reviewersBy(listed(), lines) : holders(A, key, pageIds(page))), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }), leads);
+    const theirs = (): PortAgent[] => (hand === "reviewer" ? reviewersBy(listed(), lines) : doers()), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }), leads);
     if (lost !== "") throw new Die(`${lost}. Nothing was ${verb}ed. Look first: mission status ${key}. Then run the same ${verb} again`);
     const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of ${hand} ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. ${again}`); }), async () => { A = await list(); return theirs(); }, leads);
     if (left.busy) throw new Die(`${hand} ${left.open?.agentId.slice(0, 7)} of ${key} is starting now. ${again} in a minute${verb === "start" ? ": it makes no second one" : ""}`);

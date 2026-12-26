@@ -1152,6 +1152,10 @@ test("close: only an agent with no place; its turn ends and it is archived, its 
       calls: [`archive ${id}`, `update ${id} {"labels":{"role":"retired"}}`] });
     // one that runs is not archived on that word, and neither is one at rest on another error
     expect(await close("one-c8works")).toMatchObject({ code: 1, out: "", err: expect.stringContaining("Agent one-c8works not found"), calls: [] });
+    // it began to work while its turn was asked to end: the list is read again, and it is not archived
+    joins("cawakes", child, { status: "idle" }, true);
+    onCancel = (id) => { for (const [i, a] of agents.entries()) if (a.id === id) agents[i] = { ...a, status: "running" }; throw new Error(`Agent ${id} not found`); };
+    expect(await close("one-cawakes")).toMatchObject({ code: 1, out: "", err: expect.stringContaining("Agent one-cawakes not found"), calls: [] });
     onCancel = () => { throw new Error("the connection closed"); };
     joins("c0idle", child, { status: "idle" }, true);
     expect(await close("one-c0idle")).toMatchObject({ code: 1, out: "", err: expect.stringContaining("the connection closed"), calls: [] });
@@ -1237,6 +1241,28 @@ test("a far mission: close ends a labelled agent that a stop does not find, as i
       }
     }
   } finally { failOn.clear(); agents.splice(from); for (const id of [...onHost.keys()].filter((x) => /^(far|srv)-/.test(x))) onHost.delete(id); for (const f of [".one.crew", ".one.strays"]) rmSync(join(ledgers, "proj", f), { force: true }); }
+});
+
+test("an adopt that was cut keeps its place when another start comes: that start counts it, and the same adopt goes on with it", async () => {
+  const from = agents.length;
+  for (const s of ["one", "two"]) made[s] = 68;
+  try {
+    // one with a doer's labels (as a far lead's own start gives) and one with none; and an agent for the reviewer's place
+    const says = (s: string) => ({ ...child(s), project: "proj", mission: s, role: "doer" });
+    for (const [who, labels, hand, what] of [["g1says", says, "", "tag"], ["g2says", says, "", "labels"], ["g3bare", child, "", "tag"], ["g4bare", child, "", "labels"], ["g5reads", child, "--reviewer", "tag"], ["g6reads", child, "--reviewer", "labels"]] as const) {
+      joins(who, labels, {}, true);
+      const more = hand === "" ? [] : [hand], file = hand === "" ? "crew" : "reviewer", adopt = ["doer", "adopt", "proj/one", "it is good", "--id", `one-${who}`, ...more];
+      const places = (s: string): any[] => JSON.parse(readFileSync(join(ledgers, "proj", `.${s}.${file}`), "utf8")).places;
+      for (const run of [() => app(adopt, "one-lead"), () => core(adopt.map(twin), "two-lead")]) { failOn.add(what); expect((await run()).code).toBe(1); }
+      const was = ["one", "two"].map(places);
+      expect(was.map((p) => p.map((x) => [x.agentId, x.how]))).toEqual([[[`one-${who}`, "adopt"]], [[`two-${who}`, "adopt"]]]);
+      await said("one-lead", ["doer", "start", "proj/one", "build", ...more], hand === "" ? `proj/one has a doer (one-${who.slice(0, 3)}): stop it first: mission doer stop proj/one, or start a second with --second "<why>"` : `proj/one has a reviewer (one-${who.slice(0, 3)}): one at most. Give that one the work, or stop it first: mission doer stop proj/one --id one-${who.slice(0, 3)}`);
+      expect(["one", "two"].map(places)).toEqual(was);
+      const done = await both("one-lead", adopt); expect([done.code, done.err]).toEqual([0, ""]);
+      expect(["one", "two"].map(places)).toEqual(was);
+      expect((await both("one-lead", ["doer", "stop", "proj/one", "done", "--id", `one-${who}`])).code).toBe(0);
+    }
+  } finally { failOn.clear(); agents.splice(from); for (const s of ["one", "two"]) for (const f of ["crew", "reviewer"]) rmSync(join(ledgers, "proj", `.${s}.${f}`), { force: true }); }
 });
 
 test("an adopt that was cut: close and stop both say to run it again, and then a stop ends it", async () => {

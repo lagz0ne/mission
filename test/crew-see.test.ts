@@ -154,6 +154,15 @@ test("the lines of a mission's agents, as the human said yes to them", () => {
   expect(crewLines(KEY, [place(D1), place(X)], x, NOW).filter((l) => l.startsWith("not"))).toEqual([]);
 });
 
+test("a place that an older start gave for the labels alone holds no more: status says that its agent is not registered (crew-door)", () => {
+  const bare = doer(X, { metadata: {}, status: "running" }), places = [place(D1), place(X, { how: "old" })], x = seenNow(null, see([lead(), doer(D1), bare], held({ places })), {}, [], T);
+  expect(crewLines(KEY, places, x, NOW)).toEqual(["doers 1 of 5: bbbbbbb idle, home", "not registered: ddddddd running, home, made by aaaaaaa", 'adopt it: mission doer adopt app/one "<why>" --id ddddddd · or end it: mission doer close app/one "<why>" --id ddddddd']);
+  // one with Mission's tag has its place, and so has one of an adopt, whatever an old look says
+  const both = seenNow(null, see([lead(), doer(D1), doer(X)], held({ places })), {}, [], T);
+  expect(crewLines(KEY, places, both, NOW)).toEqual(["doers 2 of 5: bbbbbbb idle, home · ddddddd idle, home"]);
+  expect(crewLines(KEY, [place(D1), place(X, { how: "adopt" })], x, NOW)).toEqual(["doers 2 of 5: bbbbbbb idle, home · ddddddd, home"]);
+});
+
 test("many strays, chats, one that is to be closed, one at rest", () => {
   const base = seenNow(null, see([lead(), doer(D1), ...Array.from({ length: 12 }, (_, i) => child("abcdef" + String.fromCharCode(97 + i), LEAD)), child(X, LEAD, { labels: { for: "human" } })]), {}, [], T);
   const out = crewLines(KEY, [place(D1)], base, NOW);

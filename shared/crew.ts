@@ -61,6 +61,12 @@ export const holders = <A extends Listed>(all: readonly A[], key: string, named:
   })
     .sort(byAge);
 
+/** The agents whose adopt was cut between its place and its birth tag: they hold that place all the same, until the adopt is run again. */
+export const cutAdopts = <A extends Listed>(all: readonly A[], places: Places | "gone" | "bad"): A[] => (typeof places === "string" ? []
+  : all.filter((a) => bornAs(a).key === undefined && a.labels?.role !== "retired" && a.labels?.role !== "lead" && places.some((p) => p.agentId === a.id && p.how === "adopt")));
+/** The places without those that an older start gave for the labels alone ("old"), when their agent is found to have no more than that. */
+export const standing = (all: Places, bare: (agentId: string) => boolean): Places => all.filter((p) => p.how !== "old" || !bare(p.agentId));
+
 /** The place an agent holds. */
 export const placeOf = (all: Places, agentId: string): Place | undefined => all.find((p) => p.agentId === agentId);
 /** The place a start left unfinished; a next start goes on with it, so there is one at most. */

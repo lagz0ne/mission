@@ -263,6 +263,17 @@ test("an agent that has only a doer's labels takes no place, so the first doer c
   }
 });
 
+test("a place from before the crew door that its agent has for its labels alone does not hold up the first doer; one of an adopt does", async () => {
+  const labels = { project: "proj", mission: "one", role: "doer" }, id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  for (const how of ["old", "adopt"]) {
+    const w = await world();
+    w.set("home", (s) => { s.agents.push({ title: null, status: "idle", metadata: {}, cwd: "/x", createdAt: "2026-12-24T08:00:00Z", background: false, archivedAt: null, id, workspaceId: "x", labels }); });
+    writeFileSync(join(w.ledgers, "proj", ".one.crew"), JSON.stringify({ version: 1, mission: KEY, places: [{ request: id, agentId: id, state: "live", serverId: "", workspaceId: "x", dir: "", branch: "", reason: "", how, by: "", at: "2026-12-24T08:00:00Z" }] }));
+    await w.look();
+    expect([how, w.runs().length, (await w.status()).reason?.code ?? null]).toEqual(how === "old" ? ["old", 1, null] : ["adopt", 0, "slot_full"]);
+  }
+});
+
 test("a failure the daemon does not call final, or after the agent was there, stays uncertain", async () => {
   for (const said of [{ phase: "failed", failedStage: "agent", outcomeUnknown: true }, { phase: "failed", failedStage: "prompt" }, { phase: "accepted" }, { phase: "completed" }]) {
     const w = await world();
