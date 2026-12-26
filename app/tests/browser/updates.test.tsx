@@ -136,6 +136,27 @@ test("More shows release news while Accounts only shows a long failure or mismat
 
     await expect.poll(() => sheet()?.getBoundingClientRect().left).toBe(0);
     await shot("sheet");
+
+    const absent = { name: "Codex", absent: true };
+    set.set({
+      ...quiet,
+      places: [
+        { ...place, items: [mismatch, available, absent] },
+        {
+          ...other,
+          name: place.name,
+          items: [{ ...mismatch, running: mismatch.installed }, absent],
+        },
+      ],
+    });
+    const contents = () => sheet()?.textContent;
+    await expect.poll(contents).not.toContain("Offline");
+    expect.soft(contents()).not.toMatch(/Codex|Not installed/);
+    expect(
+      [...document.querySelectorAll("[data-updates-sheet] h3")].map((h) => h.textContent),
+    ).toEqual(["Studio · This server", "Studio · Linked server"]);
+    await shot("servers-390");
+
     await page.getByRole("button", { name: "Check now" }).click();
     await expect.poll(() => updateNow.calls).toBe(1);
     set.set({ ...mixed, checking: true });
