@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env -S bun --no-env-file
 // mission: the command line of the mission tools. This file is the seam: it reads the environment, the arguments and
 // the config file, gives the app its host and its way to Paseo, runs one command and exits with its code.
 import { existsSync, readdirSync, readFileSync } from "node:fs";

@@ -3,5 +3,5 @@
 self="$0"
 if [ -L "$self" ]; then self="$(readlink -f "$self" 2>/dev/null || readlink "$self")"; fi
 dir="$(cd "$(dirname "$self")" && pwd)"
-if command -v bun >/dev/null 2>&1; then exec bun "$dir/mission-hook.ts" "$@"; fi
+if command -v bun >/dev/null 2>&1; then exec bun --no-env-file "$dir/mission-hook.ts" "$@"; fi
 exec node "$dir/mission-hook.ts" "$@"
