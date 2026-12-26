@@ -30,7 +30,7 @@ symlinkSync(process.execPath, join(bunDir, "bun"));
 const put = (f: string, text: string): void => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
 /** a terminal on the host, here: sh with this HOME (home: another test host) */
 const termAt = (home: string): TermRun => async (script, args, input) => {
-  const r = spawnSync("sh", ["-c", script, "sh", ...args], { input, encoding: "utf8", env: { HOME: home, PATH: `${bunDir}:/usr/bin:/bin` } });
+  const r = spawnSync("sh", ["-c", script, "sh", ...args], { input, encoding: "utf8", env: { HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), PASEO_HOME: join(home, ".paseo"), MISSION_CONFIG: join(home, "mission.json"), MISSION_LEDGER_DIR: join(home, "ledgers"), PATH: `${bunDir}:/usr/bin:/bin` } });
   return { code: r.status, out: `${r.stdout}${r.stderr}`.trim() };
 };
 const tokens = tokenStore(join(dir, "tokens.json"));
@@ -317,6 +317,37 @@ describe("mission-setup --host: the command again, and the hooks in each setting
     mkdirSync(b2, { recursive: true });
     put(join(h, ".paseo", "config.json"), JSON.stringify({ providers: { b: { env: { CLAUDE_CONFIG_DIR: "~/.claude-b" } }, c: { env: { CLAUDE_CONFIG_DIR: "$HOME/.claude-c" } } } }));
   });
+  test("crew: linked setup checks both daemon homes, only for providers", async () => {
+    const home = join(dir, "both"), t = termAt(home), account = join(home, "extra"), other = join(home, "other");
+    for (const d of [account, other]) mkdirSync(d, { recursive: true });
+    put(join(home, ".paseo", "config.json"), JSON.stringify({ mcpServers: { tool: { env: { CLAUDE_CONFIG_DIR: other } } } }));
+    put(join(home, ".local", "share", "mission-daemon", "home", "config.json"), JSON.stringify({ agents: { providers: { a: { env: { CLAUDE_CONFIG_DIR: account } } } } }));
+    expect((await hostSetup(t, {})).code).toBe(0);
+    expect(existsSync(join(other, "settings.json"))).toBe(false);
+    expect(settings(account).hooks.PreToolUse).toHaveLength(1);
+  });
+  test("crew: a linked removal survives naming the same account by another link", async () => {
+    const home = join(dir, "removed"), t = termAt(home), account = join(home, "extra");
+    mkdirSync(account, { recursive: true });
+    const config = (d: string) => put(join(home, ".paseo", "config.json"), JSON.stringify({ providers: { a: { env: { CLAUDE_CONFIG_DIR: d } } } }));
+    config(account);
+    expect((await hostSetup(t, {})).code).toBe(0);
+    const cut = settings(account); delete cut.hooks.PreToolUse;
+    put(join(account, "settings.json"), JSON.stringify(cut));
+    symlinkSync(account, join(home, "alias")); config(join(home, "alias"));
+    expect((await hostSetup(t, {})).code).toBe(0);
+    expect(settings(account)).toEqual(cut);
+    expect((await hostSetup(t, { hooksAgain: true })).code).toBe(0);
+    expect(settings(account).hooks.PreToolUse).toHaveLength(1);
+  });
+  test("crew: linked diagnostics name a conflict without the hook text", async () => {
+    const home = join(dir, "quiet"), file = join(home, ".claude", "settings.json");
+    put(file, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ command: "MARKER/mission-hook guard" }] }] } }));
+    const r = await hostSetup(termAt(home), {});
+    expect(r.code).toBe(1);
+    expect(r.lines.join()).toContain("settings.json");
+    expect(r.lines.join()).not.toContain("MARKER");
+  });
   test("--dry-run says what it would do and changes nothing", async () => {
     const before = readFileSync(join(cb, "settings.json"), "utf8");
     const r = await hostSetup(term, { dryRun: true });
@@ -355,19 +386,20 @@ describe("mission-setup --host: the command again, and the hooks in each setting
     expect(copies(cb)).toHaveLength(1);
   });
   test("the hooks of a setup from before the guard, and a guard that does not say onFailure: put right, once", async () => {
-    const whole = settings(b2);
+    // A pre-guard installation has no record of ever installing the guard.
+    const legacy = join(dir, "legacy"), term = termAt(legacy), whole = settings(b2), account = join(legacy, ".claude");
     const { PreToolUse: _, ...before } = whole.hooks;
-    put(join(b2, "settings.json"), JSON.stringify({ hooks: before }));
+    put(join(account, "settings.json"), JSON.stringify({ hooks: before }));
     expect((await hostSetup(term, {})).code).toBe(0);
-    expect(settings(b2)).toEqual(whole);
+    expect(settings(account)).toEqual(whole);
     const old = structuredClone(whole);
     delete old.hooks.PreToolUse[0].hooks[0].onFailure;
-    put(join(b2, "settings.json"), JSON.stringify(old));
+    put(join(account, "settings.json"), JSON.stringify(old));
     expect((await hostSetup(term, {})).code).toBe(0);
-    expect(settings(b2)).toEqual(whole);
+    expect(settings(account)).toEqual(whole);
     // two copies in one second have names of their own
-    expect(copies(b2)).toHaveLength(2);
-    for (const c of copies(b2)) rmSync(join(b2, c));
+    expect(copies(account)).toHaveLength(2);
+    for (const c of copies(account)) rmSync(join(account, c));
   });
   test("a Claude Code there from before the word onFailure is named, not by --remove", async () => {
     const claude = join(bunDir, "claude"), named = async (v: string, o = {}): Promise<boolean> => { writeFileSync(claude, `#!/bin/sh\necho '${v} (Claude Code)'\n`, { mode: 0o755 }); return (await hostSetup(term, { dryRun: true, ...o })).lines.some((l) => l.startsWith(`Claude Code there is ${v}: before 2.1.295`)); };
@@ -383,7 +415,7 @@ describe("mission-setup --host: the command again, and the hooks in each setting
     put(join(b2, "settings.json"), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "'/opt/mission/bin/mission-hook' stop --hold-only" }] }] } }));
     const r = await hostSetup(term, { hooks: true });
     expect(r.code).toBe(1);
-    expect(r.lines).toContain("~/.claude-b/settings.json: it has the mission-hook of a checkout ('/opt/mission/bin/mission-hook' stop --hold-only); that one stays, left alone");
+    expect(r.lines).toContain("~/.claude-b/settings.json: it has the mission-hook of a checkout; that one stays, left alone");
     expect(readFileSync(join(cb, "settings.json"), "utf8")).toBe(mine);
     put(join(b2, "settings.json"), "[1]");
     expect((await hostSetup(term, {})).lines).toContain("~/.claude-b/settings.json: not a JSON object, left alone");
@@ -391,10 +423,11 @@ describe("mission-setup --host: the command again, and the hooks in each setting
     rmSync(join(b2, "settings.json"));
   });
   test("codex review: a settings.json that is a link stays a link; a hook that only looks like ours stays", async () => {
+    // Explicitly reapply after this fixture has removed the hooks installed earlier.
     const dot = join(h, "dotfiles", "claude-b.json"), custom = '"$HOME/.local/share/mission/bin/mission-hook-custom" stop';
     put(dot, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: custom }] }] } }));
     symlinkSync(dot, join(b2, "settings.json"));
-    const r = await hostSetup(term, {});
+    const r = await hostSetup(term, { hooksAgain: true });
     expect(r.code).toBe(0);
     expect(lstatSync(join(b2, "settings.json")).isSymbolicLink()).toBe(true);
     const s = JSON.parse(readFileSync(dot, "utf8"));
@@ -421,7 +454,7 @@ describe("mission-setup --host: the command again, and the hooks in each setting
     expect(r.lines.at(-1)).toBe("kept ~/.local/share/mission/bin/mission-hook: a settings file left alone may still name it");
     expect(existsSync(join(h, ".local", "share", "mission", "bin", "mission-hook"))).toBe(true);
   });
-  test("mission-setup: --host takes only --dry-run, --remove and --no-hooks", () => {
+  test("mission-setup: --host refuses local-only options", () => {
     for (const extra of [["--bin-dir", "/x"], ["--replace-bash"], ["--remove", "--no-hooks"]]) {
       const r = spawnSync(process.execPath, [join(import.meta.dir, "..", "bin", "mission-setup.ts"), "--host", "hostc", ...extra], { encoding: "utf8", env: { HOME: dir, PATH: "/usr/bin:/bin" } });
       expect({ extra, code: r.status }).toEqual({ extra, code: 2 });

@@ -4,6 +4,7 @@
 // (other users see those). The command sends the lead commands to the mission tools at home (server/lead-mcp.ts)
 // through the broker there (server/broker.ts). Retire takes the token back first, then removes the file, best effort
 // (a file left behind gets home's 401, and the command removes it).
+import { hookFiles } from "../bin/setup-lib.ts";
 import { guardText } from "./core/guard.ts";
 import type { TermRun } from "./term-run.ts";
 
@@ -153,48 +154,60 @@ const SPECS = JSON.parse(process.argv[3] || "[]"), mode = process.argv[2] || "",
 const home = os.homedir();
 const tilde = (p) => (p === "~" || p === "$HOME" ? home : p.startsWith("~/") ? path.join(home, p.slice(2)) : p.startsWith("$HOME/") ? path.join(home, p.slice(6)) : p);
 const show = (f) => (f.startsWith(home + "/") ? "~" + f.slice(home.length) : f);
-const dirs = [path.join(home, ".claude")];
-const walk = (v) => {
-  if (Array.isArray(v)) { v.forEach(walk); return; }
-  if (!v || typeof v !== "object") return;
-  for (const k of Object.keys(v)) {
-    const x = v[k];
-    if (k === "CLAUDE_CONFIG_DIR" && typeof x === "string" && x.trim() !== "") { const d = path.resolve(tilde(x.trim())); if (!dirs.includes(d)) dirs.push(d); }
-    else walk(x);
+const store = (${hookFiles.toString()})(fs, path, require("node:crypto"), require("node:child_process").spawnSync);
+const config = process.env.MISSION_CONFIG || path.join(process.env.XDG_CONFIG_HOME || path.join(home, ".config"), "mission", "config.json");
+const say = (l) => console.log(l);
+let bad = 0;
+const list = path.join(home, ".local", "share", "mission", ".claude-host-hooks.json");
+function apply() {
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(config, "utf8")); }
+  catch (e) { if (e.code !== "ENOENT") throw new Error("config"); }
+  const live = tilde(cfg.paseoHome || "~/.paseo");
+  const own = tilde(process.env.MISSION_DAEMON_HOME || cfg.daemonHome || path.join(process.env.XDG_DATA_HOME || path.join(home, ".local", "share"), "mission-daemon", "home"));
+  const main = tilde(cfg.claudeHome || "~/.claude");
+  const homes = [tilde(process.env.PASEO_HOME || live), live, own];
+  const batch = store.batch(list, "", dry, remove);
+  const files = [path.join(main, "settings.json"), ...store.accountSettings(homes, main, home)];
+  if (remove) files.push(...Object.keys(batch.files));
+  const seen = new Set();
+  for (const file of files) {
+    if (!fs.existsSync(path.dirname(file))) { say(show(file) + ": no such folder, left alone"); continue; }
+    const key = store.key(file);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    try { change(file, batch, batch.files[key]); }
+    catch { say(show(file) + ": changed or could not be written, left alone"); bad++; }
   }
-};
-const paseo = process.env.PASEO_HOME ? tilde(process.env.PASEO_HOME) : path.join(home, ".paseo");
-try { walk(JSON.parse(fs.readFileSync(path.join(paseo, "config.json"), "utf8"))); } catch (e) { /* no config there: ~/.claude alone */ }
+  batch.finish();
+  return { code: 0, lines: [] };
+}
 // ours: the hook launcher of this folder, by $HOME, ~ or a full path, with stop, session-start or guard and nothing else
 const ours = (c) => typeof c === "string" && /^\s*(["']?)(\$HOME|~|\/[^\s"']*)\/\.local\/share\/mission\/bin\/mission-hook\1\s+(stop|session-start|guard)\s*$/.test(c);
 const anyMissionHook = (c) => typeof c === "string" && /(^|[\s\/'"])mission-hook['"]?\s+(stop|session-start|guard)\b/.test(c);
 const EVENTS = ["Stop", "SessionStart", "PreToolUse"];
-let bad = 0;
-const say = (l) => console.log(l);
-for (const dir of dirs) {
-  const file = path.join(dir, "settings.json");
-  // a settings.json that is a link (dotfiles) stays a link: the copy and the write go to the file it names
-  let real = file;
-  try { real = fs.realpathSync(file); } catch (e) { /* none yet */ }
-  if (!fs.existsSync(dir)) { say(show(file) + ": no such folder, left alone"); continue; }
-  let text = null;
-  try { text = fs.readFileSync(real, "utf8"); } catch (e) { if (!e || e.code !== "ENOENT") { say(show(file) + ": not read (" + (e && e.code) + "), left alone"); bad++; continue; } }
+function change(file, batch, previous) {
+  const old = store.snapshot(file), text = old.text;
+  if (!store.writable(old)) { say(show(file) + ": read-only, left alone"); bad++; return; }
   let s = {};
-  if (text !== null) { try { s = JSON.parse(text); } catch (e) { say(show(file) + ": not JSON, left alone"); bad++; continue; } }
-  if (!s || typeof s !== "object" || Array.isArray(s)) { say(show(file) + ": not a JSON object, left alone"); bad++; continue; }
-  if (s.hooks !== undefined && (!s.hooks || typeof s.hooks !== "object" || Array.isArray(s.hooks))) { say(show(file) + ": hooks is not an object, left alone"); bad++; continue; }
+  if (text !== null) { try { s = JSON.parse(text); } catch (e) { say(show(file) + ": not JSON, left alone"); bad++; return; } }
+  if (!s || typeof s !== "object" || Array.isArray(s)) { say(show(file) + ": not a JSON object, left alone"); bad++; return; }
+  if (s.hooks !== undefined && (!s.hooks || typeof s.hooks !== "object" || Array.isArray(s.hooks))) { say(show(file) + ": hooks is not an object, left alone"); bad++; return; }
   const hooks = s.hooks || {};
   let why = "";
   for (const ev of EVENTS) {
     const g = hooks[ev];
     if (g === undefined) continue;
     if (!Array.isArray(g) || g.some((x) => !x || typeof x !== "object" || !Array.isArray(x.hooks))) { why = "hooks." + ev + " is not a list of hook groups"; break; }
-    for (const x of g) for (const h of x.hooks) if (h && anyMissionHook(h.command) && !ours(h.command)) why = "it has the mission-hook of a checkout (" + h.command + "); that one stays";
+    for (const x of g) for (const h of x.hooks) if (h && anyMissionHook(h.command) && !ours(h.command)) why = "it has the mission-hook of a checkout; that one stays";
   }
-  if (why !== "") { say(show(file) + ": " + why + ", left alone"); bad++; continue; }
+  if (why !== "") { say(show(file) + ": " + why + ", left alone"); bad++; return; }
+  const present = EVENTS.filter(ev => (hooks[ev] || []).some(g => g.hooks.some(h => h && ours(h.command))));
+  const out = store.removed(previous, present, mode.endsWith("again"));
+  if (!remove && out.length) say(show(file) + ": left out by hand: " + out.join(", "));
   const next = JSON.parse(JSON.stringify(s)), nh = next.hooks || {};
   for (const ev of EVENTS) {
-    const spec = remove ? undefined : SPECS.find((x) => x.event === ev), groups = nh[ev] || [];
+    const spec = remove || out.includes(ev) ? undefined : SPECS.find((x) => x.event === ev), groups = nh[ev] || [];
     const own = [];
     for (const g of groups) for (const h of g.hooks) if (h && ours(h.command)) own.push({ g, h });
     const right = spec !== undefined && own.length === 1 && own[0].g.matcher === spec.matcher && own[0].h.type === "command" && own[0].h.command === spec.command && own[0].h.timeout === spec.timeout && own[0].h.onFailure === spec.onFailure;
@@ -204,24 +217,20 @@ for (const dir of dirs) {
     if (kept.length > 0) nh[ev] = kept; else delete nh[ev];
   }
   if (Object.keys(nh).length > 0) next.hooks = nh; else delete next.hooks;
-  if (JSON.stringify(next) === JSON.stringify(s)) { say(show(file) + ": as is"); continue; }
+  const same = JSON.stringify(next) === JSON.stringify(s);
+  const entry = remove && !out.length ? undefined : { events: remove ? [] : EVENTS.filter(ev => !out.includes(ev)),
+    made: previous?.made ?? text === null, ...(out.length ? { removed: out } : {}) };
+  const copy = batch.write(file, old, { next: same ? text : JSON.stringify(next, null, 2) + "\n", entry }, new Date().toISOString().replace(/[:.]/g, "-"));
+  if (same) { say(show(file) + ": as is"); return; }
   const did = remove ? "took out the mission hooks" : "put in the mission hooks";
-  if (dry) { say(show(file) + ": would have " + did.replace(/^(took|put)/, (w) => (w === "took" ? "taken" : "put")) + (text === null ? " (a new file)" : " (a copy first)")); continue; }
-  try {
-    let copy = "";
-    if (text !== null) {
-      copy = file + ".bak-" + new Date().toISOString().replace(/[:.]/g, "-");
-      for (let i = 1; fs.existsSync(copy); i++) copy = file + ".bak-" + new Date().toISOString().replace(/[:.]/g, "-") + "-" + i;
-      fs.copyFileSync(real, copy, fs.constants.COPYFILE_EXCL);
-    }
-    let modeBits = 0o600;
-    try { modeBits = fs.statSync(real).mode & 0o777; } catch (e) { /* a new file */ }
-    const tmp = real + ".mission." + process.pid + ".tmp";
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: modeBits });
-    fs.renameSync(tmp, real);
-    say(show(file) + ": " + did + (copy !== "" ? "; copy: " + show(copy) : " (a new file)"));
-  } catch (e) { say(show(file) + ": not written (" + ((e && e.code) || String(e)) + ")"); bad++; }
+  if (dry) say(show(file) + ": would have " + did.replace(/^(took|put)/, (w) => (w === "took" ? "taken" : "put")) + (text === null ? " (a new file)" : " (a copy first)"));
+  else say(show(file) + ": " + did + (copy !== null ? "; copy: " + show(copy) : " (a new file)"));
 }
+try {
+  const result = store.locked(list, dry, apply);
+  for (const line of result.lines) say(line);
+  bad += result.code;
+} catch { say(show(list) + ": cannot read the account configuration or update the hook list"); bad++; }
 if (!remove) {
   // the guard's word onFailure came with 2.1.295
   let v = null;
@@ -247,7 +256,7 @@ export function settingsScript(): string {
  *  with remove, the hooks out and the hook launcher gone. dryRun: says what it would do and changes nothing (it reads the
  *  settings there). Lines to show; code 1 when a settings file was left alone or not written. Throws when the host
  *  did not answer as asked. */
-export async function hostSetup(term: TermRun, o: { dryRun?: boolean; remove?: boolean; hooks?: boolean } = {}): Promise<{ code: number; lines: string[] }> {
+export async function hostSetup(term: TermRun, o: { dryRun?: boolean; remove?: boolean; hooks?: boolean; hooksAgain?: boolean } = {}): Promise<{ code: number; lines: string[] }> {
   const lines: string[] = [], hooks = o.hooks !== false;
   let code = 0;
   if (o.remove && !hooks) throw new Error("--remove takes the hooks out: it does not go with --no-hooks");
@@ -260,7 +269,7 @@ export async function hostSetup(term: TermRun, o: { dryRun?: boolean; remove?: b
     }
   }
   if (hooks) {
-    const r = await term(settingsScript(), [`${o.dryRun ? "dry-" : ""}${o.remove ? "remove" : "add"}`], "");
+    const r = await term(settingsScript(), [`${o.dryRun ? "dry-" : ""}${o.remove ? "remove" : o.hooksAgain ? "again" : "add"}`], "");
     const m = /mission-settings-ok (\d+)/.exec(r.out);
     if (!m) throw new Error(`the settings there: ${r.out || `exit ${r.code}`}`);
     for (const l of r.out.split("\n")) if (l.trim() !== "" && !l.startsWith("mission-settings-ok")) lines.push(l);

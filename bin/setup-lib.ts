@@ -425,7 +425,29 @@ export function hookFiles(fs: typeof import("node:fs"), path: typeof import("nod
     if (hash !== c.sha || !writable(current)) throw new Error("changed after setup");
     if (!dry) replace(c.file, current, original?.text ?? null, current.text === null ? c.mode : current.mode);
   }
-  return { key, locked, readList, snapshot, writable, removed, batch, restore, save };
+  function accountSettings(paseoHomes: string[], claudeHome: string, home: string): string[] {
+    const { realpathSync, readFileSync } = fs, { resolve, join } = path;
+    const dirs: string[] = [], real = (d: string): string => { try { return realpathSync(d); } catch { return resolve(d); } };
+    const providers = (config: any): void => {
+      for (const group of [config?.agents?.providers, config?.providers]) {
+        for (const provider of Object.values(group ?? {})) {
+          const x = (provider as any)?.env?.CLAUDE_CONFIG_DIR;
+          if (typeof x !== "string") continue;
+          const d = x.trim().replace(/^(?:~|\$HOME)(?=\/|$)/, () => home);
+          if (d.startsWith("/") && ![claudeHome, ...dirs].some((e) => real(e) === real(d))) dirs.push(resolve(d));
+        }
+      }
+    };
+    for (const h of new Set(paseoHomes)) {
+      const f = join(h, "config.json");
+      let text: string;
+      try { text = readFileSync(f, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; throw e; }
+      try { providers(JSON.parse(text)); } catch { throw new Error(`${f} is not JSON`); }
+    }
+    return dirs.map((d) => join(d, "settings.json"));
+  }
+
+  return { key, locked, accountSettings, readList, snapshot, writable, removed, batch, restore, save };
 }
 const store = hookFiles(fs, path, crypto, spawnSync);
 export const readHookList = store.readList;
@@ -442,26 +464,7 @@ export function oldClaude(version: string): string {
 
 /** The settings files of the Claude accounts that the configs of these Paseo homes name (CLAUDE_CONFIG_DIR of a provider), but for
  *  the one of claudeHome. A config that does not read is an error: it may name one. */
-export function accountSettings(paseoHomes: string[], claudeHome: string, home: string): string[] {
-  const dirs: string[] = [], real = (d: string): string => { try { return realpathSync(d); } catch { return resolve(d); } };
-  const providers = (config: any): void => {
-    for (const group of [config?.agents?.providers, config?.providers]) {
-      for (const provider of Object.values(group ?? {})) {
-        const x = (provider as any)?.env?.CLAUDE_CONFIG_DIR;
-        if (typeof x !== "string") continue;
-        const d = x.trim().replace(/^(?:~|\$HOME)(?=\/|$)/, () => home);
-        if (d.startsWith("/") && ![claudeHome, ...dirs].some((e) => real(e) === real(d))) dirs.push(resolve(d));
-      }
-    }
-  };
-  for (const h of new Set(paseoHomes)) {
-    const f = join(h, "config.json");
-    let text: string;
-    try { text = readFileSync(f, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") continue; throw e; }
-    try { providers(JSON.parse(text)); } catch { throw new Error(`${f} is not JSON`); }
-  }
-  return dirs.map((d) => join(d, "settings.json"));
-}
+export const accountSettings = store.accountSettings;
 
 /** Install or remove hooks under the same lock as undo. */
 function setupHooks(o: SetupOptions, at: string, lines: string[], did: (line: string) => void): number {

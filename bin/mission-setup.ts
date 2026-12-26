@@ -2,7 +2,7 @@
 // mission-setup: puts the mission tools of this plugin to work on this machine.
 //   mission-setup [--bin-dir <folder>] [--settings <file>] [--checkout <folder>] [--no-launchers] [--no-hooks] [--no-skill] [--replace-bash] [--remove] [--dry-run] [--stop-hook | --no-stop-hook] [--hooks-again]
 //   mission-setup --undo [--dry-run]
-//   mission-setup --host <name> [--dry-run] [--remove] [--no-hooks]
+//   mission-setup --host <name> [--dry-run] [--remove] [--no-hooks] [--hooks-again]
 // It writes two launchers, "mission" and "mission-hook", into a folder on your PATH (default ~/.local/bin), and it puts
 // the lead hooks that Paseo has no hook for (the guard, the ledger after a compaction, the Stop hook) into the settings of Claude Code
 // (default ~/.claude/settings.json), after it made a copy of that file, and into the settings.json of each other Claude account
@@ -31,7 +31,7 @@ import { daemonHomes } from "../server/daemon-port.ts";
 import { accountSettings, checkoutFor, hookListFile, missionPluginIn, oldClaude, setup, undoHooks } from "./setup-lib.ts";
 
 const args = process.argv.slice(2), known = ["--bin-dir", "--settings", "--checkout", "--no-launchers", "--no-hooks", "--no-skill", "--replace-bash", "--remove", "--dry-run", "--stop-hook", "--no-stop-hook", "--host", "--hooks-again", "--undo"];
-const USE = "use: mission-setup [--bin-dir <folder>] [--settings <file>] [--checkout <folder>] [--no-launchers] [--no-hooks] [--no-skill] [--replace-bash] [--remove] [--dry-run] [--stop-hook | --no-stop-hook] [--hooks-again]\n     mission-setup --undo [--dry-run]\n     mission-setup --host <name> [--dry-run] [--remove] [--no-hooks]";
+const USE = "use: mission-setup [--bin-dir <folder>] [--settings <file>] [--checkout <folder>] [--no-launchers] [--no-hooks] [--no-skill] [--replace-bash] [--remove] [--dry-run] [--stop-hook | --no-stop-hook] [--hooks-again]\n     mission-setup --undo [--dry-run]\n     mission-setup --host <name> [--dry-run] [--remove] [--no-hooks] [--hooks-again]";
 const value = (n: string): string | undefined => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
 const odd = args.find((a, i) => !known.includes(a) && !["--bin-dir", "--settings", "--checkout", "--host"].includes(args[i - 1] ?? ""));
 const noValue = (n: string): boolean => args.includes(n) && (value(n) === undefined || value(n)!.startsWith("--"));
@@ -41,7 +41,7 @@ if (odd !== undefined || noValue("--bin-dir") || noValue("--settings") || noValu
 }
 const host = value("--host");
 if (host !== undefined) {
-  const not = args.find((a) => !["--host", host, "--dry-run", "--remove", "--no-hooks"].includes(a));
+  const not = args.find((a) => !["--host", host, "--dry-run", "--remove", "--no-hooks", "--hooks-again"].includes(a));
   if (not !== undefined || (args.includes("--remove") && args.includes("--no-hooks"))) {
     console.error(`mission-setup: ${not !== undefined ? `--host does not go with ${not}` : "--remove takes the hooks out: it does not go with --no-hooks"}\n${USE}`);
     process.exit(2);
@@ -54,7 +54,7 @@ if (host !== undefined) {
     const h = findHost(knownHosts(cfg.ledgerDir, configPath(process.env)), host, readLeadState(cfg.ledgerDir)?.paseo !== undefined);
     const t = await senderTerm(cfg as never, process.env)(h.serverId);
     try {
-      const r = await hostSetup(t.run, { dryRun: args.includes("--dry-run"), remove: args.includes("--remove"), hooks: !args.includes("--no-hooks") });
+      const r = await hostSetup(t.run, { dryRun: args.includes("--dry-run"), remove: args.includes("--remove"), hooks: !args.includes("--no-hooks"), hooksAgain: args.includes("--hooks-again") });
       for (const l of r.lines) console.log(`host ${h.name}: ${l}`);
       code = r.code;
     } finally { await t.close(); }
