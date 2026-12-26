@@ -31,7 +31,7 @@ import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import type { Link } from "@/paseo/bridge.server";
 import { agents, workspaces } from "@/paseo/contract";
-import type { Daemon } from "@/paseo/daemon";
+import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import { farLeads, farReach } from "@/paseo/far";
 import { chatOnHost } from "@/paseo/far-homes";
 import { hostEntries } from "@/paseo/far-names.server";
@@ -356,6 +356,7 @@ export async function openMission(
   // each watch of a linked host's agents, by its server id
   const watches: string[] = [];
   const endOf = new Map<string, () => void>();
+  const stream = new Map<string, (message: TimelineMessage) => void>();
   const listed = (leads: Record<string, string>) =>
     JSON.parse(
       JSON.stringify(
@@ -412,10 +413,13 @@ export async function openMission(
           ? farHosts
           : { self: { label: "home" }, hosts: [] },
       besideId: () => (given.beside ? "srv-far" : undefined),
-      follow: (agent, _listener, server, ended) => {
+      follow: (agent, listener, server, ended) => {
+        stream.set(agent, listener);
         follows.push(`${agent} ${server ?? "home"}`);
         if (ended) endOf.set(agent, ended);
-        return () => undefined;
+        return () => {
+          if (stream.get(agent) === listener) stream.delete(agent);
+        };
       },
       watchHost: (server, listener) => {
         watches.push(server);
@@ -700,6 +704,7 @@ export async function openMission(
     /** Each chat follow, as "<agent> <server>"; and a host's route that drops under one, as its follow hears. */
     follows,
     watches,
+    stream,
     dropRoute: (agent: string) => endOf.get(agent)?.(),
     /** The daemon lists these leads and doers now (a doer's status, and its change time: a new message). */
     pairNow: (
