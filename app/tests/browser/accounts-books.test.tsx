@@ -240,6 +240,66 @@ test("an unknown sign-in outweighs signed in on a machine and stays unknown in t
   }
 });
 
+test("two linked Paseos name the profile in the sheet and the take-off question", async () => {
+  const ann = login("sub:ann", "Ann", [
+    place("srv_a", "work", { profileLabel: "Studio" }),
+    twin("work", { serverName: "Box A", profileLabel: "Travel" }),
+  ]);
+  const book = {
+    ...overview(),
+    logins: [ann],
+    servers: [...servers, { server: "twin", name: "Box A", note: "" }],
+  };
+  const one = await openAccounts({ book, managed: book });
+
+  try {
+    await page.viewport(390, 844);
+    await one.router.navigate({ to: "/accounts/$login", params: { login: ann.key } });
+    await expect.poll(() => signedRows(one)).toEqual(["Box ANot known · No work"]);
+
+    await page.elementLocator(one.main().querySelector("[data-place-menu]")!).click();
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll("[data-side-name]")].map((side) => side.textContent),
+      )
+      .toEqual([
+        "Linked server · StudioNot known · No work",
+        "Linked server · TravelNot known · No work",
+      ]);
+
+    await page.elementLocator(document.querySelectorAll("[data-take-off]")[1]!).click();
+    await expect
+      .poll(() => document.querySelector("[data-retire-dialog]")?.textContent)
+      .toContain("Box A · Travel");
+  } finally {
+    await one.close();
+  }
+});
+
+test("linked Paseos with the same profile use distinct short names", async () => {
+  const places = ["first", "second"].map((word) => place(word + "-shared", "work"));
+  const ann = login("sub:ann", "Ann", places);
+  const book = { ...overview(), logins: [ann] };
+  const one = await openAccounts({ book, managed: book });
+
+  try {
+    await page.viewport(390, 844);
+    await one.router.navigate({ to: "/accounts/$login", params: { login: ann.key } });
+    await expect.poll(() => signedRows(one)).toEqual(["Box ANot known · No work"]);
+    await page.elementLocator(one.main().querySelector("[data-place-menu]")!).click();
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll("[data-side-name]")].map((side) => side.textContent),
+      )
+      .toEqual([
+        "Linked server · t-sharedNot known · No work",
+        "Linked server · d-sharedNot known · No work",
+      ]);
+  } finally {
+    await one.close();
+  }
+});
+
 test("two logins of one machine stay two rows, once each, also when it runs two Paseos", async () => {
   const both = [
     place("home", "codex", { chats: 1 }),

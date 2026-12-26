@@ -1234,12 +1234,11 @@ view src/paseo/old-login.tsx#Line reads{} runs{accounts.old.reload}
 view src/paseo/old-login.tsx#OldLogin reads{accounts.old.book.get} runs{}
 view src/paseo/one-account.tsx#CheckRow reads{} runs{accounts.probe.tab}
 view src/paseo/one-account.tsx#OneAccount reads{accounts.logins.act.get,accounts.logins.get,accounts.overview.get} runs{accounts.logins.read}
-view src/paseo/one-account.tsx#Parts reads{paseo.profiles.get} runs{}
+view src/paseo/one-account.tsx#Parts reads{accounts.logins.get,paseo.profiles.get} runs{}
 view src/paseo/one-account.tsx#PlacesCard reads{accounts.logins.get} runs{accounts.place.menu}
 view src/paseo/one-account.tsx#RetireRow reads{} runs{accounts.retire.open}
 view src/paseo/one-account.tsx#Rolling reads{engines.defaults.get} runs{}
 view src/paseo/one-account.tsx#RoomCard reads{accounts.overview.get} runs{}
-view src/paseo/one-account.tsx#Side reads{accounts.logins.get} runs{}
 view src/paseo/one-account.tsx#SignInRow reads{} runs{accounts.place.menu}
 view src/paseo/one-account.tsx#SilentCard reads{accounts.logins.get} runs{accounts.logins.read}
 view src/paseo/one-account.tsx#WorkCard reads{} runs{accounts.move.open}
@@ -1489,4 +1488,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{304} lines{73681}
+outside tests files{304} lines{73735}

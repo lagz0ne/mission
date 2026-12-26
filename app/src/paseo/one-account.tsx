@@ -304,6 +304,32 @@ const accountPage = resource({
       return [...state, work.join(" · ") || "No work"].join(" · ");
     },
     rowsOf: (books: Books, login: Login) => machines.run({ input: { books, login } }),
+    /** Only linked siblings need a qualifier. Prefer a profile name, then its provider, then a distinct server suffix. */
+    qualifiers: (books: Books, rows: Machine[], home: string) => {
+      const names = new Map<LoginPlace, string>();
+      for (const { places } of rows) {
+        const linked = places.filter((one) => one.server !== home);
+        if (linked.length < 2) continue;
+
+        const labels = linked.map(
+          (place) =>
+            place.profileLabel || entryIn.run({ input: { books, place } })?.label || place.provider,
+        );
+        const providers = linked.map((place) => place.provider);
+        const unique = (words: string[]) => new Set(words).size === linked.length;
+
+        let size = 6;
+        const suffixes = () => linked.map((one) => one.server.slice(-size));
+        const distinct = () => {
+          while (!unique(suffixes())) size++;
+          return suffixes();
+        };
+
+        const words = unique(labels) ? labels : unique(providers) ? providers : distinct();
+        linked.forEach((place, index) => names.set(place, words[index] ?? place.provider));
+      }
+      return names;
+    },
     worstOf: (signs: readonly (Sign | undefined)[]) => worst.run({ input: signs }),
     chatOf: (home: string, lead: Lead): RowLink =>
       lead.place.server === home
@@ -335,11 +361,13 @@ function Parts({
   act: Login | undefined;
   row: Login | undefined;
 }) {
-  const { keyOf, rowsOf } = useResource(accountPage);
+  const { keyOf, rowsOf, qualifiers } = useResource(accountPage);
   const books = useData(profileList, (list) => [list.book, ...list.hosts.map((one) => one.book)]);
   const home = useData(profileList, (list) => list.book?.server ?? "");
 
+  const own = useData(loginBook, (book) => (book.kind === "read" ? book.home : ""));
   const rows = rowsOf(books, login);
+  const linked = qualifiers(books, rows, own || home);
   const names = Object.fromEntries(
     rows.flatMap((row) => row.places.map((one) => [keyOf(one), row.name])),
   );
@@ -356,7 +384,16 @@ function Parts({
             login={act}
             names={names}
             rows={rows.map((row) => row.places)}
-            side={(place) => <Side login={login} place={place} books={books} home={home} />}
+            qualifiers={linked}
+            side={(place) => (
+              <Side
+                login={login}
+                place={place}
+                books={books}
+                home={own || home}
+                qualifier={linked.get(place)}
+              />
+            )}
           />
         </>
       ) : (
@@ -484,18 +521,26 @@ function Side({
   place,
   books,
   home,
+  qualifier,
 }: {
   login: Login;
   place: LoginPlace;
   books: Books;
   home: string;
+  qualifier: string | undefined;
 }) {
   const { wordsOf } = useResource(accountPage);
-  const own = useData(loginBook, (book) => (book.kind === "read" ? book.home : ""));
+
   return (
     <div data-side-name className="text-sm">
       <RowText
-        name={place.server === (own || home) ? "This server" : "Linked server"}
+        name={
+          place.server === home
+            ? "This server"
+            : qualifier
+              ? "Linked server · " + qualifier
+              : "Linked server"
+        }
         detail={
           <>
             <SignWord login={login} places={[place]} />

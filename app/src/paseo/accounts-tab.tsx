@@ -938,12 +938,14 @@ export function PlaceSheet({
   login,
   names,
   rows = [],
+  qualifiers,
   side,
 }: {
   login: Login;
   names: Record<string, string>;
   /** the places of each row; none: each place is its own */
   rows?: readonly (readonly LoginPlace[])[];
+  qualifiers?: ReadonlyMap<LoginPlace, string>;
   side?: (place: LoginPlace) => ReactNode;
 }) {
   const open = useData(placeOpen);
@@ -974,7 +976,11 @@ export function PlaceSheet({
             <PlaceActions
               login={login}
               place={one}
-              name={names[one.server + "/" + one.provider] ?? one.serverName}
+              name={
+                qualifiers?.has(one)
+                  ? one.serverName + " · " + qualifiers.get(one)
+                  : (names[one.server + "/" + one.provider] ?? one.serverName)
+              }
               sheet
               action={open?.action ?? "menu"}
             />
@@ -1028,7 +1034,7 @@ function PlaceActions({
         power={entry ? (entry.enabled ? "Turn off" : "Turn on") : ""}
       />
       <OtherLogin place={place} />
-      <TakeOffButton login={login} place={place} />
+      <TakeOffButton login={login} place={place} name={name} />
       <PlaceForm {...target} token={{ local, profile, base }} book={book} entry={entry} />
       <OldLogin places={[place]} />
     </div>
