@@ -244,7 +244,7 @@ async function makeTree(c: Ctx, P: PaseoPort, m: Mission): Promise<{ id: string;
 }
 /** Stops when another Paseo made the worktree `known` on this same clone (shared/branch.ts ownerOf). */
 function notFar(c: Ctx, m: Mission, known: { dir: string; branch: string }, every: readonly PortWorkspace[]): void {
-  const at = every.filter((y) => y.dir === known.dir), host = ownerOf({ dir: known.dir, home: c.cfg.paseoHome, beside: c.cfg.otherHome ?? "", mine: at.some((y) => !farSpace(y)),
+  const at = every.filter((y) => y.dir === known.dir), host = ownerOf({ dir: known.dir, home: c.cfg.paseoHome, beside: c.cfg.otherHome || c.cfg.pastHome || "", mine: at.some((y) => !farSpace(y)),
     names: [...at.filter(farSpace).map(() => ""), ...farTrees(readLedger(lfile(c, m))).filter((x) => x.dir === known.dir).map((x) => x.name)] });
   if (host !== null) die(notOurs({ branch: known.branch, dir: known.dir, repo: m.dir, host, key: `${m.p}/${m.s}` }));
 }
@@ -258,7 +258,16 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission, given?: { setup: strin
   const w = given ?? worktreeSetup(c, m), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
   // one from before is on the name that Paseo gave it then, m-<slug>-<n>
   const sync = async (dir: string, on: string): Promise<boolean> => onBranch(c, { branch: on.startsWith(`${branch0}-`) && /^\d+$/.test(on.slice(branch0.length + 1)) ? on : branch0, dir, repo: c.cfg.projects[m.p] ?? m.dir, key, made: false });
-  if (m.wt) await sync(m.wt, m.br ?? "");
+  // a workspace of another mission there: that one has the worktree, also when this ledger names it
+  const owned = (dir: string, on: string, W: readonly PortWorkspace[]): PortWorkspace | undefined => {
+    const at = W.find((y) => y.dir === dir), tag = keyOf(at?.metadata?.mission);
+    if (at && tag !== "" && tag !== key) die(`the worktree ${dir} on ${on || branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+    return at;
+  };
+  if (m.wt) {
+    owned(m.wt, m.br ?? "", (await P.workspaces("all")).filter((y) => !farSpace(y)));
+    await sync(m.wt, m.br ?? "");
+  }
   if (!w || m.s === "reporter" || m.wt) return m;
   gitOut(m.dir, ["worktree", "prune"]);
   const every = await P.workspaces("all"), W = every.filter((w) => !farSpace(w));
@@ -278,20 +287,15 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission, given?: { setup: strin
   if (!known) { const made1 = await makeTree(c, P, m); r = made1; how = made1.how; }
   try {
     if (known) {
-      const there = W.find((y) => y.dir === known.dir), tag = keyOf(there?.metadata?.mission);
-      if (there && tag !== "" && tag !== key) die(`the worktree ${known.dir} on ${branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
-      await sync(known.dir, known.branch);
-      r = { id: there?.id ?? "", dir: known.dir };
+      r = { id: owned(known.dir, known.branch, W)?.id ?? "", dir: known.dir };
       if (r.id === "") r.id = await P.createWorkspace(known.dir, title(m), tagOf(m));
       how = " (there already)";
     }
   } catch (err) { if (err instanceof Die) throw err; c.e(`Error: ${(err as Error).message}`); die(`could not make the worktree of ${key}`); }
   if (!await meta(c, async () => { await P.setWorkspaceMetadata(r.id, tagOf(m)); await P.setWorkspaceTitle(r.id, title(m)); }))
     die(`could not tag workspace ${r.id} of ${r.dir} with ${key}. Start again: it takes that worktree.`);
-  // a worktree with nothing of its own and nothing uncommitted catches up with origin/main, so the new lead reads the
-  // handoff shipped last (Fable 12-11); one with work of its own stays as it is
-  gitOut(r.dir, ["fetch", "-q", "origin", "main"], 20_000);
-  if (gitOut(r.dir, ["status", "--porcelain"]) === "") gitOut(r.dir, ["merge", "--ff-only", "-q", "origin/main"]);
+  // with the mission's tag on it, and not before: to where origin's branch is
+  if (known) await sync(known.dir, known.branch);
   const branch = (gitOut(r.dir, ["rev-parse", "--abbrev-ref", "HEAD"]) ?? "").trim() || branch0;
   append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `worktree: ${r.dir} on ${branch}` });
   c.e(`Made worktree ${r.dir} on ${branch}${how}`);

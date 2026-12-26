@@ -972,7 +972,7 @@ test("adopt: a chat here does not become the lead while the lead is on B", inWor
     const r = await w.run("start", KEY, "--host", "hostb");
     expect(r.code).toBe(1);
     expect(r.out).toContain(`m-far is taken on host hostb: ${w.bRepo} has it, so Paseo made m-far-1. That worktree is gone again.`);
-    expect(r.out).toContain(`git -C ${w.bRepo} switch main, then: mission start ${KEY} --host hostb`);
+    expect(r.out).toContain(`git -C '${w.bRepo}' switch main, then: mission start ${KEY} --host hostb`);
     expect(w.git(w.bRepo, "branch", "--list", "m-far-1").stdout).toBe("");
     expect(treeB(w)).toBe("");
     expect(w.leads()).toEqual({ home: 0, b: 0 });

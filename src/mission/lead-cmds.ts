@@ -513,9 +513,19 @@ export const worktree = operation({
       const branch = on.startsWith(branch0 + "-") && /^\d+$/.test(on.slice(branch0.length + 1)) ? on : branch0;
       await d.onBranch.run({ input: { look: () => d.git.sync(dir, branch, false), at: { branch, dir, repo: d.cfg.projects[m.p] ?? m.dir, key, made: false } } });
     };
-    if (m.wt) await there(m.wt, m.br ?? "");
-    if (!w || m.s === "reporter" || m.wt) return m;
+    // a workspace of another mission there: that one has the worktree, also when this ledger names it
+    const owned = (dir: string, on: string, W: readonly PortWorkspace[]): PortWorkspace | undefined => {
+      const at = W.find((y) => y.dir === dir), tag = at ? d.keyOf.run({ input: at.metadata.mission }) : "";
+      if (tag !== "" && tag !== key) throw new Die(`the worktree ${dir} on ${on || branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+      return at;
+    };
+    if (!m.wt && (!w || m.s === "reporter")) return m;
     const P = await d.paseo.get().open();
+    if (m.wt) {
+      owned(m.wt, m.br ?? "", (await P.workspaces("all")).filter((y) => !farSpace(y)));
+      await there(m.wt, m.br ?? "");
+    }
+    if (!w || m.s === "reporter" || m.wt) return m;
     await d.git.run(m.dir, ["worktree", "prune"]);
     const every = await P.workspaces("all"), W = (await d.spacesHere.run({ input: { P, W: every } })).filter((w) => !farSpace(w));
     // the worktrees git knows; not the repo's own folder (git lists it first)
@@ -538,19 +548,14 @@ export const worktree = operation({
     if (!known) { const made1 = await d.makeTree.run({ input: { P, m, key } }); r = made1; how = made1.how; }
     try {
       if (known) {
-        const there0 = W.find((y) => y.dir === known.dir), tag = there0 ? d.keyOf.run({ input: there0.metadata.mission }) : "";
-        if (tag !== "" && tag !== key) throw new Die(`the worktree ${known.dir} on ${branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
-        await there(known.dir, known.branch);
-        r = { id: there0?.id ?? "", dir: known.dir };
+        r = { id: owned(known.dir, known.branch, W)?.id ?? "", dir: known.dir };
         if (r.id === "") r.id = await P.createWorkspace(known.dir, `m: ${key}`, { mission: { key, project: m.p, slug: m.s } });
         how = " (there already)";
       }
     } catch (err) { if (err instanceof Die) throw err; h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`could not make the worktree of ${key}`); }
     if (!(await d.meta.run({ input: { kind: "tagWorkspace", m, w: r.id } })).ok) throw new Die(`could not tag workspace ${r.id} of ${r.dir} with ${key}. Start again: it takes that worktree.`);
-    // a worktree with nothing of its own and nothing uncommitted catches up with origin/main, so the new lead reads the
-    // handoff shipped last (Fable 12-11); one with work of its own stays as it is
-    await d.git.run(r.dir, ["fetch", "-q", "origin", "main"], "20");
-    if ((await d.git.run(r.dir, ["status", "--porcelain"])) === "") await d.git.run(r.dir, ["merge", "--ff-only", "-q", "origin/main"]);
+    // with the mission's tag on it, and not before: to where origin's branch is
+    if (known) await there(known.dir, known.branch);
     const branch = ((await d.git.run(r.dir, ["rev-parse", "--abbrev-ref", "HEAD"])) ?? "").trim() || branch0;
     d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `worktree: ${r.dir} on ${branch}` } } });
     h.err(`Made worktree ${r.dir} on ${branch}${how}\n`);
@@ -848,12 +853,12 @@ export const cmdStart = operation({
       if (no !== "") throw new Die(no);
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
       m = await d.worktree.run({ input: m });
-      // back to this machine: the note says so, so the next start stays here too. Only once it has its worktree here
-      if (given === "here") d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
       const { gen, prev } = await d.nextGen.run({ input: m });
-      await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }), placed: (x) => d.first.run({ input: m }).placed(x) } });
-      // home as the least loaded, once its lead is there: the note keeps the next start here too
-      if (place.picked) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
+      await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }), placed: (x) => {
+        // asked for here, or home as the least loaded: the note keeps the next start here too. Only once the lead is there, and before its doer
+        if (given === "here" || place.picked) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: HERE } } });
+        d.first.run({ input: m }).placed(x);
+      } } });
       return 0;
     } finally { await free(); }
   },

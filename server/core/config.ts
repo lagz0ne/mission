@@ -37,6 +37,8 @@ export interface Config {
    *  agents folder too, so who.ts knows an agent of either daemon (the plugin and the bin set it; src/mission's config
    *  has the same word). "" or left out: one home */
   otherHome?: string;
+  /** that other home once its daemon has stopped, as in src/mission's config: its worktrees are still not this daemon's */
+  pastHome?: string;
   claudeHome: string;
   /** the socket the running plugin listens on, for the bin */
   socket: string;

@@ -14,7 +14,7 @@ import { loginEnv } from "./shell-env.ts";
 import { isolatedOpen, needsClaudeExclusions } from "./isolated.ts";
 import { type Runner, serveSocket } from "./socket.ts";
 import { halfWrite, LEAD_WORDS } from "./both-port.ts";
-import { besideRunning } from "./daemon-port.ts";
+import { besideHomes } from "./daemon-port.ts";
 import { farLeadIdOf } from "./lead-tokens.ts";
 import { controllerVersion } from "./lead-state.ts";
 import { runTool, TOOLS } from "./tools.ts";
@@ -47,7 +47,7 @@ const TIMES: LinkTimes = { retryMs: 30_000, idleMs: 60_000, capMs: 600_000 };
 export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handle">, env: Record<string, string | undefined>, openLink?: Open, times: LinkTimes = TIMES): () => void {
   // read at each use: a change of the config file needs no reload of the plugin. otherHome: the daemon beside this one
   // while it runs, so who.ts finds the record of an agent of either daemon (the go-live blocker, 12-22)
-  const config = (): Config => { const c = loadConfig(env); return { ...c, otherHome: besideRunning(env, c.paseoHome) }; };
+  const config = (): Config => { const c = loadConfig(env); return { ...c, ...besideHomes(env, c.paseoHome) }; };
 
   // The connection to the daemon, made at the first call that needs Paseo. Its code is large (the checks of each
   // message of the daemon), so it loads then, not when the plugin starts. A connection that the client gave up

@@ -197,7 +197,12 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     expect(r2.code).toBe(0);
     expect(loadState(bState).calls.filter((c) => c.op === "archive").map((c) => c.id)).toContain(lastB);
 
-    // back to this machine
+    // back to this machine: only once its lead is there does the ledger say so
+    const stR = loadState(homeState); stR.fail = { run: "no such provider" }; writeFileSync(homeState, JSON.stringify(stR));
+    const sR = await run("start", "gamma/far", "--host", "here");
+    expect(sR.code).not.toBe(0);
+    expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).not.toContain('"text":"host: here"');
+    stR.fail = {}; writeFileSync(homeState, JSON.stringify({ ...loadState(homeState), fail: {} }));
     const s4 = await run("start", "gamma/far", "--host", "here");
     said_all.push(s4.out);
     expect(s4.code).toBe(0);
