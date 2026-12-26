@@ -178,11 +178,21 @@ lead on another host names that lead, not Paseo. And `mission doer answer` for a
 by its lead)" and says "(no tag, no Doer: line)" now. `mission doctor` has a new reason in its present row: "its lead <id> made it past mission doer
 start". An agent with only a doer's labels gets the present "read only. Ask its lead" line, and shows as "not registered" in status and road.
 
-Before the install: each doer that has only its labels is put on its page's Doer: line, adopted or stopped, or it cannot write afterwards. The
-installer runs `bun bin/mission-setup.ts` for the new matcher in `~/.claude/settings.json`: that file is the human's, so it needs the human's yes.
+`mission doctor` has new rows `hooks    <account folder>: …`, only for an account with no hooks or with one taken out, each with the command to run.
+`mission-setup` has two new words, `--hooks-again` and `--undo`, and one line for each settings file it changes (crew.md "Where the hooks are").
 
-Way back: the places and the tags read the same in the older command, and it lets the label-only doers write again. A private home that the new build
-opened has the new matcher in `.claude/settings.json`, and an older build refuses to open it. Take the key `hooks` out of that file: the older build
+Before the install: each doer that has only its labels is put on its page's Doer: line, adopted or stopped, or it cannot write afterwards. The
+installer runs `bun bin/mission-setup.ts`, which writes to the settings.json of every Claude account that the Paseo configs of this machine name.
+Those files are the human's, so it needs the human's yes. For a linked host: `mission-setup --host <name>`.
+
+Who changes at the install: a lead or a doer on `~/.claude` gets the new matcher only. One on another account folder gets hooks of Mission for the
+first time: the guard, and also Stop (the goal loop holds its turn), the rules after a compaction, and held mail. On the machine of this mission
+that was three accounts (12-26), and three of the ten sessions of missions ran on one of them. A running session reads the file at once, not at its next start,
+so do it at a quiet time. The install counts as kept only after one harmless refused start in a live lead and one in a doer: code mode was not tried.
+
+Way back: first `bun bin/mission-setup.ts --undo` with THIS release, before the older one is put back: the older setup knows only
+`~/.claude/settings.json` and would leave the hooks in the other accounts. The places and the tags read the same in the older command, and it lets the label-only doers
+write again. A private home that the new build opened has the new matcher in `.claude/settings.json`, and an older build refuses to open it. Take the key `hooks` out of that file: the older build
 writes its own at the next open. The older hook takes the new matcher in `~/.claude/settings.json` as it is and lets `create_agent` pass.
 
 ## Accounts in the daemon's config (12-25, leg keep-accounts; not installed)

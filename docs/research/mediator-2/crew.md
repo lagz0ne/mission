@@ -222,9 +222,10 @@ or with `--filter`, `--since` or `--follow`, reads the whole chat too and is not
 The door is there against a mistake, not against an agent that wants past it.
 
 - A Codex lead or doer has no such hook. Nothing refuses its start.
-- A Claude session whose account folder (`CLAUDE_CONFIG_DIR`) has no settings file with our hooks. Mission-setup writes them to `~/.claude` only,
-  so a lead or a doer on another account folder runs none of them: no guard, no Stop hook, no rules after a compaction, no held mail.
-- A Claude lead or doer on a linked host that uses the host's own settings: Mission puts the Stop and the compaction hook there, not the guard.
+- A Claude session whose account folder (`CLAUDE_CONFIG_DIR`) has no hooks of ours: no guard, no Stop hook, no rules after a compaction, no held
+  mail. An account that a person adds is such a one until that person runs `mission-setup` again (below).
+- A call while the machine is so slow that the guard does not answer in its 10 seconds: the door is open for that call. The hook says
+  `"onFailure": "continue"`, so a late guard never stops the work.
 - A start inside a script, `bash -c "…"`, `eval` or another program: the hook reads the words of the command, not what a program does. So also
   `p=paseo; $p run`, `$(command -v paseo) run`, `npx` or `bunx paseo`, `find -exec`, `watch`, `flock`, `doas`, `coproc`, `ssh host paseo run` and `trap`.
   And `env -S "paseo run x"`, and a command whose text it could not read for sure (above).
@@ -247,12 +248,36 @@ knows its parent or it has the mission's labels.
   the rights of their session, and its agent id: `mission` takes what they write as the word of that session's agent. They are no Paseo
   agents, so no look lists them. Their own `create_agent` or `paseo run` goes through the same hook and is refused.
 
+### Where the hooks are
+
+`mission-setup` puts them into `~/.claude/settings.json` and into the settings.json of each other Claude account that the Paseo configs of
+this machine name (`CLAUDE_CONFIG_DIR` of a provider). It merges: what stands there stays, a file that does not read is left alone and
+named, and each file it changes is copied first. What it put where is in `.claude-hooks.json` beside the ledgers.
+
+- The controller writes nothing into these files. No program changes a person's settings while nobody looks. The cost: a new account has no
+  hooks until the command runs. `mission doctor` names each such account, with the one command to run. A start says nothing of it.
+- A hook that a person took out later stays out. The next run names it, the doctor too, and `--hooks-again` puts it back.
+- `--undo` puts the files back as they were before the last run that changed one, byte for byte. One that was changed since stays, and is named.
+  `--remove` takes our hooks out of every file on the list. With `--settings <file>` only that file is changed.
+- On a linked host `mission-setup --host <name>` puts the guard there too, beside the Stop and the compaction hook, in each settings.json of
+  Claude Code it finds. The guard there asks nothing of home: it knows a lead by its token file, and a doer or a reviewer by the
+  record that the Paseo there keeps of it (the birth tag, else the labels). It refuses the same starts.
+
+What Claude Code does with them (a made-up API, versions 2.1.290 and 2.1.358, plain tools, 12-26):
+
+- A running session reads a changed settings.json at once, also one that was not there when it started.
+- A Stop or a SessionStart hook that is late waits its own time out and blocks nothing. A late guard lets the call run.
+- A Claude Code before 2.1.295 does not know `onFailure` and passes over it. The setup names a machine with such a version. A wrong value of
+  the word makes a newer one drop the hook and say nothing, so only the exact word is ours.
+- In code mode the calls are made by a script. Anthropic's documentation says that the hooks run there under the tool's usual name. That was
+  not tried here. So the install counts as kept only after one harmless refused start in a live lead and one in a doer.
+
 ### Before the install
 
 A doer that has only its labels loses its right to write at the install. So before it: find each one
 (`mission doctor` of the new build names it and changes nothing), then put it on the page's Doer: line, adopt it, or stop it.
 
-The personal hook file (`~/.claude/settings.json`) needs the new matcher, which `bun bin/mission-setup.ts` writes. Until then an ordinary lead's
+The hook files of the Claude accounts need the new matcher, which `bun bin/mission-setup.ts` writes. Until then an ordinary lead's
 `paseo run` is refused, since its hook already runs for shell commands, and `create_agent` is not. A private home gets it by itself at its next open.
 An older build refuses to open a private home that has the new matcher: before a way back, see docs/handoff/mediator-2.md, "Slice crew-door".
 

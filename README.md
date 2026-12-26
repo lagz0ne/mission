@@ -33,9 +33,12 @@ or later and npm.
    cp dist/mission ~/.local/bin/mission   # the compiled command line in place of the launcher
    ```
    The setup writes two launchers into `~/.local/bin` (which must be on your PATH), `mission` and `mission-hook`,
-   and puts two hooks of Claude Code into `~/.claude/settings.json` after it made a copy of that file: the guard (a
-   lead is made only by `mission start`, `new` or `adopt`) and the ledger after a compaction. The hooks run
-   `mission-hook` from the checkout with bun. It also writes a small `mission` skill, a pointer to the mission
+   and puts the hooks of Claude Code into `~/.claude/settings.json` after it made a copy of that file: the guard (a
+   lead is made only by `mission start`, `new` or `adopt`, a doer only by `mission doer start`), the ledger after a
+   compaction, and the Stop hook. It does the same in the folder of each other Claude account that your Paseo config
+   names (`CLAUDE_CONFIG_DIR`). After you add an account, run it again: `mission doctor` names an account that has no hooks.
+   A hook you take out stays out (`--hooks-again` puts it back), and `--undo` puts the files back as they were.
+   The hooks run `mission-hook` from the checkout with bun. It also writes a small `mission` skill, a pointer to the mission
    tools and `mission rules`, into `~/.agents/skills/mission` and `~/.claude/skills/mission`, with a manifest of
    what it wrote: it changes and takes out (`--remove`) only its own files, and leaves a skill you changed or one of
    another tool. `--no-skill` leaves the skill folders alone. The `cp` puts the compiled file in place of the `mission` launcher.
