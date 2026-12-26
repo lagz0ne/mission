@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   lstatSync,
@@ -28,6 +29,7 @@ import { hostEntries } from "@/paseo/far-names.server";
 import { homesOf } from "@/paseo/own.server";
 
 import { fakeLink } from "./browser/paseo-side";
+import { commandPick } from "./command-pick.mjs";
 
 // The app on the config file the controller and the command read (leg app-config): every key they use is there, made up
 // by hand. The app reads its own part of it, and a change leaves the rest as it was.
@@ -106,7 +108,10 @@ const sharedDisk = resource({
 });
 
 /** The app's server on a config file of the test's own, 0600 as the live one, and in a folder with nothing else. */
-async function server(config: unknown = shape) {
+async function server(
+  config: unknown = shape,
+  call: (method: string) => Promise<unknown> = async (method) => answers[method] ?? null,
+) {
   const root = mkdtempSync(`${tmpdir()}/config-shape-`);
   mkdirSync(`${root}/mission`);
   const file = `${root}/mission/config.json`;
@@ -115,7 +120,7 @@ async function server(config: unknown = shape) {
   const env = { HOME: root, MISSION_CONFIG: file };
   const sent: string[] = [];
   const fake = fakeLink([], false, {
-    call: async (method) => answers[method] ?? null,
+    call: async (method) => call(method),
     send: async (agent, text, at) => {
       sent.push(`${at ?? "home"} ${agent}: ${text}`);
     },
@@ -178,35 +183,138 @@ test("each reader takes its part of the controller's config", async () => {
   }
 });
 
-test("the next lead's account is the one the command picks: the most room, of the lead's harness", async () => {
-  const usageBefore = answers.listProviderUsage;
-  const room = (providerId: string, usedPct: number) => ({
+/** What the daemon and the controller's files say in one case, and the account a new lead starts on then. */
+type Facts = {
+  /** each account's fullest window, in %; "off": the usage does not read */
+  used: Record<string, number> | "off";
+  /** a call that fails */
+  fails?: string;
+  /** the controller's files in the ledger folder, and the app's token probes */
+  files?: Record<string, unknown>;
+  /** the token work signs in with */
+  token?: string;
+  account: string;
+};
+
+const later = "2999-01-01T00:00:00Z";
+
+const facts: Record<string, () => Facts> = {
+  "the most room, of the lead's harness": () => ({
+    used: { work: 95, home: 10, codex: 0 },
+    account: "home",
+  }),
+  "an account that is not on this daemon is passed over": () => ({
+    used: { work: 95, home: 96 },
+    account: "codex",
+  }),
+  "the list of accounts does not read: each may be on": () => ({
+    used: { work: 95, home: 96 },
+    fails: "getProvidersSnapshot",
+    account: "elsewhere",
+  }),
+  "an account that a heartbeat found out": () => {
+    const beat = { by: "heartbeat", ok: false, why: "Token expired", at: Date.now() };
+    return {
+      used: { work: 95 },
+      files: { ".account-probes.json": { home: { shown: [{ id: "home", ...beat }] } } },
+      account: "codex",
+    };
+  },
+  "an account whose limit of the lead's model the controller holds": () => {
+    const at = Date.now();
+    const limit = { host: "home", id: "work", model: "opus", until: at + 3_600_000, at };
+    return {
+      used: { work: 10, home: 40 },
+      files: { ".account-memory.json": { version: 1, models: [limit] } },
+      account: "home",
+    };
+  },
+  "a token's room, from the app's own probe": () => {
+    const key = `tok:${createHash("sha256").update("made-up").digest("hex").slice(0, 12)}`;
+    const windows = [{ id: "5h", usedPct: 97, resetsAt: later }];
+    const probe = { key, at: new Date().toISOString(), windows, failed: null };
+    return {
+      used: {},
+      token: "made-up",
+      files: { "account-probes.json": { probes: [probe] } },
+      account: "home",
+    };
+  },
+  "the usage does not read: the first that is on": () => ({ used: "off", account: "work" }),
+};
+
+/** The daemon of one case: what it answers to a call. */
+function daemonOf({ used, fails, token }: Facts) {
+  const env = token ? { env: { CLAUDE_CODE_OAUTH_TOKEN: token } } : {};
+  const providers = Object.entries(used === "off" ? {} : used).map(([providerId, usedPct]) => ({
     providerId,
     status: "available",
-    windows: [{ id: "weekly", usedPct, resetsAt: "2999-01-01T00:00:00Z" }],
-  });
-  answers.listProviderUsage = { providers: [room("work", 95), room("home", 10), room("codex", 0)] };
-  answers.getDaemonConfig = {
-    config: { providers: { work: { extends: "claude" }, home: { extends: "claude" } } },
+    windows: [{ id: "weekly", usedPct, resetsAt: later }],
+  }));
+  const said: Record<string, unknown> = {
+    ...answers,
+    listProviderUsage: { providers },
+    getDaemonConfig: {
+      config: {
+        providers: {
+          work: { extends: "claude", ...env },
+          home: { extends: "claude" },
+          elsewhere: { extends: "claude" },
+        },
+      },
+    },
   };
+  const off = new Set([fails, used === "off" ? "listProviderUsage" : ""]);
+  return async (method: string) => {
+    if (off.has(method)) throw new Error("no answer");
+    return said[method] ?? null;
+  };
+}
+
+test.each(Object.entries(facts))(
+  "the page and the command start a new lead on the same account: %s",
+  async (_, made) => {
+    const one = made();
+    const call = daemonOf(one);
+
+    // with the live strategy, and as a config with none
+    for (const config of [shape, { ...shape, rotationStrategy: undefined }]) {
+      const { scope, root, file, close } = await server(config, call);
+      const kept = `${root}/.local/share/mission`;
+      mkdirSync(kept, { recursive: true });
+      for (const [name, text] of Object.entries(one.files ?? {})) {
+        writeFileSync(`${kept}/${name}`, JSON.stringify(text));
+      }
+
+      try {
+        const page = await scope.run(enginesRead, { input: {} });
+        // the places stay: each account of the rolling, also one that is not on here
+        expect(page).toMatchObject({
+          rotation: {
+            next: { account: one.account },
+            rooms: shape.rotation.accounts.map((id) => ({ id })),
+          },
+        });
+
+        const command = await commandPick({ home: root, config: file, state: kept, call });
+        expect(command).toBe(one.account);
+      } finally {
+        await close();
+      }
+    }
+  },
+);
+
+test("what the accounts are built on does not read: the next lead stays on its own, and the page says why", async () => {
   const { scope, close } = await server();
-  const next = async () => {
-    const said = await scope.run(enginesRead, { input: {} });
-    return said.kind === "read" ? said.rotation?.next : said;
-  };
 
   try {
-    expect(await next()).toEqual({ account: "home", why: "" });
-
-    // what they are built on does not read: the lead stays, as in the command, and the page says why
-    answers.getDaemonConfig = null;
-    expect(await next()).toMatchObject({
-      account: "work",
-      why: expect.stringContaining("the lead stays on it"),
+    expect(await scope.run(enginesRead, { input: {} })).toMatchObject({
+      rotation: {
+        next: { account: "work", why: expect.stringContaining("the lead stays on it") },
+      },
     });
   } finally {
-    answers.listProviderUsage = usageBefore;
-    delete answers.getDaemonConfig;
     await close();
   }
 });
