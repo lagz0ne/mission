@@ -17,6 +17,7 @@ import { fsModule, stateFile } from "./own.server";
 const failed = "Couldn’t read or save Cloudflare keys on this machine.";
 const missing = "That key is gone. Open Accounts again.";
 const interval = 10 * 60_000;
+const spaces = /\s+/g;
 type Save = Extract<CloudAsk, { action: "save" }>;
 type PickAsk = Extract<CloudAsk, { action: "pick" }>;
 
@@ -93,6 +94,10 @@ const store = resource({
           }
           return lost;
         },
+        replace: (prior: CloudKey, next: CloudKey, complete: boolean) => {
+          file.keys[file.keys.indexOf(prior)] = next;
+          return complete ? self.prune(prior.id, next.accounts) : [];
+        },
         validate: (ask: Save) => {
           if (!/^\S{8,512}$/.test(ask.token)) return "Paste a scoped API token.";
           if ((ask.owned || ask.accountId) && !accountId.safeParse(ask.accountId).success) {
@@ -103,7 +108,7 @@ const store = resource({
           if (duplicate) return "Already saved as " + duplicate.name + ".";
 
           if (!/^.{1,80}$/.test(ask.name)) return "Enter a name for this key.";
-          if (file.keys.some((k) => k.id !== ask.id && k.name === ask.name)) {
+          if (file.keys.some((k) => k.id !== ask.id && k.name.replace(spaces, " ") === ask.name)) {
             return "Choose another name.";
           }
           return "";
@@ -112,7 +117,7 @@ const store = resource({
           const ask = {
             ...input,
             token: input.token.trim(),
-            name: input.name.trim(),
+            name: input.name.trim().replace(spaces, " "),
             accountId: input.accountId.trim(),
           };
           const problem = self.validate(ask);
@@ -120,7 +125,7 @@ const store = resource({
           const prior = file.keys.find((k) => k.id === ask.id);
           if (ask.id !== undefined && !prior) return missing;
 
-          const next = await checks.check({
+          const { key: next, complete } = await checks.check({
             id: prior?.id ?? random.uuid(),
             name: ask.name,
             token: ask.token,
@@ -133,10 +138,8 @@ const store = resource({
             issue: "",
           });
           if (!next.works) return next.issue;
-          if (prior) {
-            lostProjects = self.prune(prior.id, next.accounts);
-            file.keys[file.keys.indexOf(prior)] = next;
-          } else file.keys.push(next);
+          if (prior) lostProjects = self.replace(prior, next, complete);
+          else file.keys.push(next);
           return "";
         },
         pick: ({ project, pick }: PickAsk) => {
@@ -154,10 +157,8 @@ const store = resource({
           return "";
         },
         refresh: async (key: CloudKey) => {
-          const now = await checks.check(key);
-          file.keys[file.keys.indexOf(key)] = now;
-          if (!now.works || now.checked === key.checked) return;
-          self.prune(key.id, now.accounts);
+          const { key: now, complete } = await checks.check(key);
+          self.replace(key, now, complete);
         },
         apply: async (ask: CloudAsk) => {
           if (ask.action === "save") return self.save(ask);

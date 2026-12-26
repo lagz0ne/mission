@@ -61,19 +61,32 @@ async function setup(existing?: string) {
 
         return ok({ status: api.fail || "active", extra: auth });
       };
+      const second = () => {
+        if (api.zones === "short") return ok([], 2);
+        if (api.zones === "fewer") {
+          return ok([{ name: "other.example", account: { id: north, name: "North" } }], 1);
+        }
+        if (api.zones === "failed") return new Response(null, { status: 503 });
+        return ok([{ name: "south.example", account: { id: south, name: "South" } }], 2);
+      };
       const domains = () => {
         if (api.zones === "denied") return denied();
         if (api.zones === "empty") return ok([]);
         if (api.zones === "echo") {
           return ok([{ name: "example.org", account: { name: auth, id: north } }]);
         }
-        if (path.searchParams.get("page") === "2") {
-          return ok([{ name: "south.example", account: { id: south, name: "South" } }], 2);
+        if (path.searchParams.get("page") === "2") return second();
+
+        const result = [{ name: "north.example", account: { id: north, name: "North" } }];
+        if (api.zones === "unknown") return Response.json({ success: true, result });
+        if (api.zones === "missing") {
+          return Response.json({
+            success: true,
+            result,
+            result_info: { total_pages: 1, total_count: 2 },
+          });
         }
-        return ok(
-          [{ name: "north.example", account: { id: north, name: "North" } }],
-          api.zones === "both" ? 2 : 1,
-        );
+        return ok(result, ["both", "short", "fewer", "failed"].includes(api.zones) ? 2 : 1);
       };
       if (path.pathname.endsWith("/verify")) return verify();
       if (path.pathname.endsWith("/cfd_tunnel")) return api.tunnels ? ok([]) : denied();
@@ -344,3 +357,57 @@ for (const zones of ["both", "one"]) {
     },
   );
 }
+
+for (const action of ["check", "replace"]) {
+  test.each(["denied", "short", "fewer", "unknown", "missing", "failed"])(
+    action + " keeps a choice when the account list is incomplete (%s)",
+    async (zones) => {
+      const s = await setup();
+      try {
+        const key = (await s.run(add(fake()))).keys[0];
+        if (!key) throw Error("Missing key");
+        const pick = { keyId: key.id, accountId: south };
+        const choose = { action: "pick", project: "shop", pick } as const;
+        const check = { action: "check", id: key.id } as const;
+        expect((await s.run(choose)).error).toBe("");
+
+        s.api.zones = zones;
+        const next = { ...add(fake()), id: key.id };
+        const reply = await s.run(action === "check" ? check : next);
+        expect(reply.error).toBe("");
+        expect(reply.projects.shop, zones).toEqual(pick);
+        expect(reply.keys[0]?.lostProjects).toBeUndefined();
+        expect(reply.keys[0]?.issue).toBeTruthy();
+        expect((await s.run(choose)).error).toContain("available");
+        const disk = cloudflareFile.parse(JSON.parse(await readFile(s.file, "utf8")));
+        expect(disk.projects.shop).toEqual(pick);
+        if (action === "replace") expect(disk.keys[0]?.token === next.token).toBe(true);
+
+        s.api.zones = "both";
+        const restored = await s.run(check);
+        expect(restored.projects.shop).toEqual(pick);
+        expect(restored.keys[0]?.accounts.some((a) => a.id === south)).toBe(true);
+        s.api.zones = "empty";
+        expect((await s.run(check)).projects).toEqual({});
+      } finally {
+        await s.close();
+      }
+    },
+  );
+}
+
+test("key names use single spaces both on disk and when detecting duplicates", async () => {
+  const s = await setup();
+  try {
+    const first = await s.run(add(fake(), "  News   desk  "));
+    expect.soft(first.keys[0]?.name).toBe("News desk");
+    const before = s.calls.length;
+    expect.soft((await s.run(add(fake(), "News  desk"))).error).toBe("Choose another name.");
+    expect.soft(s.calls).toHaveLength(before);
+
+    const disk = cloudflareFile.parse(JSON.parse(await readFile(s.file, "utf8")));
+    expect(disk.keys.map((key) => key.name)).toEqual(["News desk"]);
+  } finally {
+    await s.close();
+  }
+});

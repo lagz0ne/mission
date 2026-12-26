@@ -225,7 +225,17 @@ function KeyForm({ row }: { row?: CloudRow }) {
   );
 }
 
-function Choices({ project, book }: { project: string; book: CloudBook }) {
+const unavailable = "Not available for now";
+
+function Choices({
+  project,
+  book,
+  missing,
+}: {
+  project: string;
+  book: CloudBook;
+  missing: CloudRow | undefined;
+}) {
   const pick = book.projects[project];
   const tick = <Check aria-hidden="true" className="invisible size-4 peer-checked:visible" />;
   return (
@@ -244,6 +254,13 @@ function Choices({ project, book }: { project: string; book: CloudBook }) {
           <RowText name="None" />
           {tick}
         </label>
+        {missing ? (
+          <label className={line}>
+            <input className="peer sr-only" type="radio" name="pick" disabled defaultChecked />
+            <RowText name={missing.name} detail={unavailable} />
+            {tick}
+          </label>
+        ) : null}
         {book.keys.map((key) =>
           key.accounts.length ? (
             key.accounts.map((account) => (
@@ -260,14 +277,17 @@ function Choices({ project, book }: { project: string; book: CloudBook }) {
                   defaultChecked={key.id === pick?.keyId && account.id === pick.accountId}
                 />
                 <RowText
-                  name={key.name + (key.accounts.length > 1 ? " · " + account.name : "")}
+                  name={
+                    key.name +
+                    (key.accounts.length > 1 || key === missing ? " · " + account.name : "")
+                  }
                   detail={account.domains.join(", ") || account.name}
                 />
                 {!key.works ? <Status row={key} /> : null}
                 {tick}
               </label>
             ))
-          ) : (
+          ) : key === missing ? null : (
             <Row key={key.id}>
               <RowText name={key.name} detail={key.issue} />
             </Row>
@@ -293,10 +313,15 @@ export function CloudProject({ project, used = false }: { project: string; used?
   const key = book.keys.find((k) => k.id === pick?.keyId);
   const account = key?.accounts.find((a) => a.id === pick?.accountId);
   const summary = () => {
-    if (!key || !account) return null;
-    const detail = [account.name, account.domains.join(", ")].filter(Boolean).join(" · ");
+    if (!key) return null;
+    const detail = account
+      ? [account.name, account.domains.join(", ")].filter(Boolean).join(" · ")
+      : unavailable;
     if (used) return <RowText name={project} detail={detail} />;
-    const label = key.name + (key.accounts.length > 1 ? " · " + account.name : "");
+    const label =
+      account && key.accounts.length === 1
+        ? key.name
+        : key.name + " · " + (account?.name ?? unavailable);
     return (
       <RowEnd width="max-w-[55%]" className="wrap-anywhere">
         {label}
@@ -312,7 +337,7 @@ export function CloudProject({ project, used = false }: { project: string; used?
         {arrow}
       </SheetTrigger>
       <Panel title={"Cloudflare for " + project}>
-        <Choices book={book} project={project} />
+        <Choices book={book} project={project} missing={account ? undefined : key} />
       </Panel>
     </Sheet>
   );

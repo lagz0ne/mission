@@ -27,12 +27,21 @@ const zone = z.object({ name: z.string(), account: z.object({ id: accountId, nam
 const page = z.object({
   success: z.literal(true),
   result: z.array(zone),
-  result_info: z.optional(z.object({ total_pages: z.optional(z.int()) })),
+  result_info: z.optional(
+    z.object({
+      page: z.optional(z.int()),
+      count: z.optional(z.int()),
+      per_page: z.optional(z.int()),
+      total_count: z.optional(z.int()),
+      total_pages: z.optional(z.int()),
+    }),
+  ),
 });
 
 const tunnels = z.object({ success: z.literal(true), result: z.array(z.unknown()) });
 const unavailable = "Couldn’t check now. Try again later.";
-type Seen = { accounts: CloudAccount[]; issue: string };
+type Seen = { accounts: CloudAccount[]; issue: string; complete: boolean };
+type Checked = { key: CloudKey; complete: boolean };
 type Reply = { status: number; body: unknown };
 
 /** No URL, error text or extra fields from a response are forwarded to the tab. */
@@ -77,16 +86,55 @@ export const cloudChecks = resource({
           }
         };
 
+        const partial = (issue = "Couldn’t list all domains"): Seen => ({
+          accounts: [...groups.values()],
+          issue,
+          complete: false,
+        });
+        // A missing account proves loss of access only after the whole list agrees.
+        let pages = 0;
+        let total: number | undefined;
+        let count = 0;
+        const fullPage = (
+          info: NonNullable<z.infer<typeof page>["result_info"]>,
+          n: number,
+          size: number,
+        ) => {
+          if ((info.page ?? n) !== n || (info.count ?? size) !== size) return false;
+          return n >= pages || (info.per_page ?? size) === size;
+        };
+        const read = (n: number, { result, result_info: info }: z.infer<typeof page>) => {
+          collect(result);
+          count += result.length;
+
+          if (!info || info.total_pages === undefined) return false;
+          if (n === 1) {
+            pages = info.total_pages;
+            total = info.total_count;
+          }
+          if (pages > 1 && result.length === 0) return false;
+          return (
+            info.total_pages === pages &&
+            info.total_count === total &&
+            fullPage(info, n, result.length)
+          );
+        };
+        const done = () =>
+          pages > 0 ? (total ?? count) === count : pages === 0 && total === 0 && count === 0;
+
         for (let n = 1; ; n++) {
           const { status, body } = await self.get(key, "zones?per_page=50&page=" + n);
-          if (status === 403) return { accounts: [], issue: "Can’t list domains" };
+          if (status === 403) return partial("Can’t list domains");
           if (status !== 200) throw Error(unavailable);
-          const { result, result_info } = page.parse(body);
-
-          collect(result);
-          if (n >= (result_info?.total_pages ?? 1)) break;
+          if (!read(n, page.parse(body))) return partial();
+          if (n >= pages) break;
         }
-        return { accounts: [...groups.values()], issue: groups.size ? "" : "No domains visible" };
+        if (!done()) return partial();
+        return {
+          accounts: [...groups.values()],
+          issue: groups.size ? "" : "No domains visible",
+          complete: true,
+        };
       },
       discover: async (key: CloudKey): Promise<Seen> => {
         const seen = await self.domains(key);
@@ -95,7 +143,11 @@ export const cloudChecks = resource({
 
         const reply = await self.get(key, "accounts/" + id + "/cfd_tunnel?per_page=1");
         if (reply.status === 403) {
-          return { ...seen, issue: [seen.issue, "Can’t read tunnels"].filter(Boolean).join(" · ") };
+          return {
+            ...seen,
+            complete: false,
+            issue: [seen.issue, "Can’t read tunnels"].filter(Boolean).join(" · "),
+          };
         }
         if (reply.status !== 200 || !tunnels.safeParse(reply.body).success) {
           throw Error(unavailable);
@@ -104,17 +156,24 @@ export const cloudChecks = resource({
         seen.accounts.push({ id, name: id, domains: [] });
         return seen;
       },
-      check: async (key: CloudKey): Promise<CloudKey> => {
+      check: async (key: CloudKey): Promise<Checked> => {
         const attempt = clock.currentTimeMillis();
         try {
           if (!(await self.verify(key))) {
-            return { ...key, works: false, checked: attempt, attempt, issue: "New key needed" };
+            return {
+              key: { ...key, works: false, checked: attempt, attempt, issue: "New key needed" },
+              complete: false,
+            };
           }
-          const seen = await self.discover(key);
+          const { complete, ...seen } = await self.discover(key).catch(() => ({
+            accounts: [],
+            issue: unavailable,
+            complete: false,
+          }));
           if (JSON.stringify(seen).includes(key.token)) throw Error(unavailable);
-          return { ...key, ...seen, works: true, checked: attempt, attempt };
+          return { key: { ...key, ...seen, works: true, checked: attempt, attempt }, complete };
         } catch {
-          return { ...key, attempt, issue: unavailable };
+          return { key: { ...key, accounts: [], attempt, issue: unavailable }, complete: false };
         }
       },
     };

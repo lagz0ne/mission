@@ -202,3 +202,41 @@ test("after replacement the page names the project that lost its account and kee
     await one.close();
   }
 });
+
+test.each(["denied", "short"])(
+  "a saved choice stays visible until its account returns (%s)",
+  async (list) => {
+    const { book, active, actions } = fakeCloud();
+    const partial = {
+      ...active,
+      accounts: list === "denied" ? [] : [south],
+      issue: "Couldn’t list all domains",
+    };
+    cloudSide.answer = (ask) => {
+      actions.push(ask.action);
+      return { ...book, keys: [ask.action === "check" ? active : partial] };
+    };
+    const one = await openAccounts({ book: { ...fakeBook(), logins: [] } });
+    try {
+      await one.atList();
+      const project = button("Cloudflare for mission");
+      const text = () => project.element().textContent;
+      await expect.poll(text).toMatch(/Publishing · Not available for now/);
+      await project.click();
+      const saved = page.getByRole("radio", { name: /Publishing.*Not available for now/ });
+      await expect.element(saved).toBeDisabled();
+      await expect.element(saved).toBeChecked();
+      await expect.element(page.getByRole("radio", { name: /None/ })).not.toBeChecked();
+      await button("Close").click();
+      await page.getByRole("link", { name: /Publishing/ }).click();
+      await expect.poll(text).toMatch(/mission.*Not available for now/);
+      expect(actions).not.toContain("pick");
+
+      await button("Check again").click();
+      await expect.poll(text).toMatch(/mission.*North · north[.]example/);
+    } finally {
+      delete cloudSide.answer;
+      await one.close();
+    }
+  },
+);
