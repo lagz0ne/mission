@@ -69,6 +69,10 @@ const daemon: Daemon = {
     JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
 };
 
+/** What the server says when the least busy pick can still land on a server that is switched off. */
+const switchedOff =
+  "Old Mac was switched off, but Mission can still pick it. Choose Home or a server.";
+
 const asked: string[] = [];
 
 /** What the doer commands were asked (doer.run, a stub). */
@@ -253,6 +257,7 @@ const api = board.api({
             out: 'mission/auto-taken has a lead: abc1234 (idle) in workspace "Roadmap".\nTalk to it: mission send mission/auto-taken "...". Do not start a second lead.\n',
           } as const;
         }
+        if (input.slug === "auto-off") return { kind: "failed", why: switchedOff } as const;
         if (input.slug === "boom") throw new Error("the server fell over");
 
         if (input.least) {
@@ -1716,6 +1721,28 @@ test("least busy server returns a refused mission to the filled form for a corre
       'new mission/auto-taken "Keep the brief" --main automatic',
       'new mission/auto-corrected "Keep the brief" --main automatic',
     ]);
+  } finally {
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("least busy server refused for a server that is switched off keeps the form, the server and Start", async () => {
+  const { server, tab, element, page } = await mount();
+  const count = asked.length;
+  try {
+    await automatic(element);
+    await fill(form(), "auto-off", "Keep the brief");
+    await expect.poll(() => dialog()?.textContent).toContain(switchedOff);
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+
+    expect(dialog()?.textContent).not.toContain("did not confirm");
+    expect(form()?.querySelector<HTMLInputElement>('[name="slug"]')?.value).toBe("auto-off");
+    expect(form()?.querySelector<HTMLInputElement>('[name="goal"]')?.value).toBe("Keep the brief");
+    expect(form()?.querySelector<HTMLSelectElement>('[name="host"]')?.value).toBe(":least");
+    expect(asked.length).toBe(count + 1);
   } finally {
     await act(async () => page.unmount());
     element.remove();

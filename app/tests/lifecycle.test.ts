@@ -320,8 +320,18 @@ test("Least busy is refused while a switched-off server lists the project, as th
   const why = "Old Mac was switched off, but Mission can still pick it. Choose Home or a server.";
   try {
     hosts({ ...projects, ...off });
-    expect(await least("mission")).toEqual({ kind: "failed", why });
+    const result = await least("mission");
+    expect(result).toEqual({ kind: "failed", why });
     expect(runs()).toEqual([]);
+
+    // the tab knows that nothing was made, so Start comes back; not with other words around it
+    const refused = (said: string) =>
+      tab.run(newRefused, {
+        input: { project: "mission", slug: "fresh", result: { kind: "failed", why: said } },
+      });
+    expect(result.kind === "failed" && refused(result.why)).toBe(true);
+    expect(refused("Lost. " + why + " Or not.")).toBe(false);
+    expect(refused(why.replace("Old Mac", "A\nB"))).toBe(false);
 
     // another project, Home and a named server go on
     expect(await least("shop")).toMatchObject({ kind: "ran", code: 0 });
@@ -823,7 +833,10 @@ async function pinned() {
   };
   const stub = new URL("./fixtures/fake-first.ts", import.meta.url).pathname;
   const bin = await program("cli-new", `exec "${process.execPath}" "${stub}" "$0" "$@"\n`);
-  const old = await program("cli-old", `${oldCommand}echo "$0 $*" >> "$HOME/old-calls"\necho lead-one\n`);
+  const old = await program(
+    "cli-old",
+    `${oldCommand}echo "$0 $*" >> "$HOME/old-calls"\necho lead-one\n`,
+  );
   const env = { HOME: dir, MISSION_LEDGER_DIR: dir, APP_LEDGER_DIR: dir, APP_FAR_DOER: "1" };
   const refuse = (line: string): never => {
     throw new Error(line);
