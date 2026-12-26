@@ -7,7 +7,7 @@ import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
 import { bridge } from "@/paseo/bridge";
-import type { UploadFile } from "@/paseo/bridge.server";
+import { humanSend, type UploadFile } from "@/paseo/bridge.server";
 import type { TimelineItem, TimelinePage } from "@/paseo/daemon";
 import { FILE_MAX } from "@/paseo/file-contract";
 
@@ -97,6 +97,52 @@ async function server(items: TimelineItem[] = [], env: Record<string, string> = 
     close: () => scope.close(),
   };
 }
+
+test("a named picture goes to Paseo once as an image on both send paths, inline on an older host", async () => {
+  const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
+  const send = scope.resolve(humanSend);
+  const fileName = "báo cáo.png";
+  const mimeType = "image/png";
+  const images = [{ mimeType, data: "AQI=", fileName }];
+  const pdf = kept("plan.pdf");
+  const file = { ...kept(fileName), id: "photo", mimeType, size: 2 };
+  const options = { messageId: id, images, attachments: [pdf], activeTurnBehavior: "queue" };
+  const uploads: UploadFile[] = [];
+  const client = {
+    isConnected: true,
+    getLastServerInfoMessage: () => ({ features: { uploadedImageAttachments: true } }),
+    uploadFile: async (one: UploadFile) => {
+      uploads.push(one);
+      return { requestId: "r", file, error: null };
+    },
+  };
+
+  try {
+    const args = ["a1", "See this", options];
+    const named = { ...options, images: [], attachments: [{ ...file, role: "image" }, pdf] };
+    expect(await send.forClient("sendAgentMessage", args, client)).toEqual([
+      "a1",
+      "See this",
+      named,
+    ]);
+    const change = { text: "See this", provider: "claude" };
+    expect(
+      await send.forClient("switchAgentProvider", ["a1", { ...change, ...options }], client),
+    ).toEqual(["a1", { ...change, ...named }]);
+
+    const older = { ...client, getLastServerInfoMessage: () => null };
+    expect(await send.forClient("sendAgentMessage", args, older)).toEqual(args);
+    const upload = { fileName, mimeType, bytes: Buffer.from([1, 2]) };
+    expect(uploads).toEqual([upload, upload]);
+    const full = {
+      ...client,
+      uploadFile: async () => ({ requestId: "r", file: null, error: "full" }),
+    };
+    await expect(send.forClient("sendAgentMessage", args, full)).rejects.toThrow("full");
+  } finally {
+    await scope.close();
+  }
+});
 
 test("a file goes whole to the daemon of the agent's own host, with its name and type; the answer says where it is", async () => {
   const live = await server();

@@ -213,11 +213,22 @@ async function open(
       }),
     /** The daemon streams the line of send `at`, as Paseo has it: with no word of its files. */
     line: (at: number) => {
+      const images = sends[at]?.options.images;
       const item = {
         type: "user_message",
         text: sends[at]?.text,
         messageId: sends[at]?.options.messageId,
+        images: Array.isArray(images)
+          ? images.map((one: { fileName: string; mimeType: string }) => ({
+              id: "photo",
+              fileName: one.fileName,
+              mimeType: one.mimeType,
+              size: 4,
+              path: "/uploads/photo",
+            }))
+          : undefined,
       };
+
       const event = { type: "timeline", provider: "claude", item };
       const payload = {
         agentId: "a1",
@@ -283,13 +294,13 @@ test("+ takes any file: a picture stays a picture, the others go up at once and 
     expect(ui.chips()).toEqual([]);
 
     // the same chips on the message and on its line, which Paseo sends with no word of the files
-    const all = ["image", "plan.pdf", "logo.svg", "IMG_1.HEIC", "Makefile"].map(
+    const all = ["shot.png", "plan.pdf", "logo.svg", "IMG_1.HEIC", "Makefile"].map(
       (one) => `Attached: ${one}`,
     );
     expect(ui.attached()).toEqual(all);
     await ui.line(0);
     await expect.poll(() => ui.host.querySelector("[data-outgoing]")).toBeNull();
-    expect(ui.attached()).toEqual(all.slice(1));
+    expect(ui.attached()).toEqual(all);
   } finally {
     await ui.close();
   }

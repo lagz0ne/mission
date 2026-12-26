@@ -10,6 +10,13 @@ export const FILE_MAX_MB = 100;
 
 export const FILE_MAX = FILE_MAX_MB * 1024 * 1024;
 
+/** A picture kept with the message until send. Older outbox entries have only pixels and type. */
+export const picture = z.object({
+  mimeType: z.string(),
+  data: z.string(),
+  fileName: z.optional(z.string()),
+});
+
 /** A file as Paseo has it: `path` is on the machine of the Paseo that took it. A send takes it as an attachment. */
 export const sentFile = z.object({
   type: z.literal("uploaded_file"),

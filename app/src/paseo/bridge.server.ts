@@ -24,7 +24,7 @@ import {
   workspaces,
 } from "./contract";
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
-import { sentFile } from "./file-contract";
+import { picture, sentFile } from "./file-contract";
 import { hostRefusal } from "./host-rule";
 import {
   farDoers,
@@ -635,6 +635,19 @@ export const inputVia = operation({
   },
 });
 
+type ImageClient = {
+  isConnected: boolean;
+  getLastServerInfoMessage(): {
+    features?: { uploadedImageAttachments?: boolean | undefined } | undefined;
+  } | null;
+  uploadFile(file: UploadFile): Promise<Uploaded>;
+};
+
+const withPictures = z.looseObject({
+  images: z.array(picture),
+  attachments: z.optional(z.array(z.unknown())),
+});
+
 /**
  * Keep the human's message human without changing its text: the tab's own id (humanMessageId, made in the tab), else
  * for a pasted peer prompt one minted here. Like Paseo, mint an id only if none was supplied. An id with the human mark
@@ -664,19 +677,51 @@ export const humanSend = resource({
       return id(text);
     };
 
-    return {
-      id,
-      args: (method: string, args: readonly unknown[]) => {
-        const at = positions[method];
-        if (!at) return args;
-        const raw = args[at] ?? {};
-        if (typeof raw !== "object") return args;
+    const marked = (method: string, args: readonly unknown[]) => {
+      const at = positions[method];
+      if (!at) return args;
+      const raw = args[at] ?? {};
+      if (typeof raw !== "object") return args;
 
-        const text = at === 2 ? args[1] : "text" in raw ? raw.text : undefined;
-        const mark = withId(raw, text);
-        return mark ? [...args.slice(0, at), { ...raw, ...mark }, ...args.slice(at + 1)] : args;
-      },
+      const text = at === 2 ? args[1] : "text" in raw ? raw.text : undefined;
+      const mark = withId(raw, text);
+      return mark ? [...args.slice(0, at), { ...raw, ...mark }, ...args.slice(at + 1)] : args;
     };
+
+    // Inline images have no name in Paseo's protocol. On hosts that take uploaded images,
+    // send each named picture once as an image attachment, preserving the human's words.
+    const forClient = async (method: string, args: readonly unknown[], on: ImageClient) => {
+      const ready = marked(method, args);
+      const at = positions[method];
+      if (!at || !on.getLastServerInfoMessage()?.features?.uploadedImageAttachments) return ready;
+      const read = withPictures.safeParse(ready[at]);
+      if (!read.success) return ready;
+
+      const { images, attachments = [], ...options } = read.data;
+      const upload = async () => {
+        const named = [];
+        for (const { fileName, mimeType, data } of images) {
+          if (!fileName) continue;
+          if (!on.isConnected) throw new Error("Paseo is not connected");
+          const sent = await on.uploadFile({
+            fileName,
+            mimeType,
+            bytes: Buffer.from(data, "base64"),
+          });
+          if (!sent.file) throw new Error(sent.error || "Could not upload the image.");
+          named.push({ ...sent.file, role: "image" });
+        }
+
+        return named;
+      };
+
+      const named = await upload();
+      if (!named.length) return ready;
+      const inline = images.filter((one) => !one.fileName);
+      const next = { ...options, images: inline, attachments: [...named, ...attachments] };
+      return [...ready.slice(0, at), next, ...ready.slice(at + 1)];
+    };
+    return { id, args: marked, forClient };
   },
 });
 
@@ -973,7 +1018,8 @@ export const daemonLinks = resource({
           // A method found by name: the server checked it is one a tab may call (`calls`, `watches`).
           call: async (method: string, args: readonly unknown[], server?: string) => {
             const on = await self.via(server);
-            return Reflect.apply(Reflect.get(on, method), on, humanSend.args(method, args));
+            const ready = await humanSend.forClient(method, args, on);
+            return Reflect.apply(Reflect.get(on, method), on, ready);
           },
           observe: (
             method: string,
