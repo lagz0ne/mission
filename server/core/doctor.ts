@@ -1,8 +1,11 @@
 // doctor [--fix]: each mission has one lead and one workspace; a conflict names the thing to use.
-import { doerSince, lineFor, MAX_DOERS } from "../../shared/doer-slots.ts";
+import { crewBook, placedDoer, placeOf } from "../../shared/crew.ts";
+import { doerSince, lineFor, MAX_DOERS, pageIds } from "../../shared/doer-slots.ts";
 import { type Ctx, type Mission, die, split } from "./ctx.ts";
 import { tsvRead } from "./jq.ts";
+import { launchStore } from "./launch-store.ts";
 import { keyOf, lsRows, nameOf, short } from "./lead-cmds.ts";
+import { pageText } from "./pair.ts";
 import type { PaseoPort, PortAgent, PortWorkspace } from "./port.ts";
 import { recordOf, whoIs } from "./who.ts";
 
@@ -83,8 +86,9 @@ export async function audit(P: PaseoPort, fix: boolean): Promise<AuditRow[]> {
 }
 
 /** What who.ts makes of a live doer: it knows it, it does not, or it finds no record of it here (a Doer: line cannot help);
- *  far: no record here, and its mission's lead is on another host (its token here): it calls by that token. */
-export type Known = "known" | "unknown" | "no record" | "far";
+ *  far: no record here, and its mission's lead is on another host (its token here): it calls by that token. far unknown: such
+ *  a one, with a doer's labels and nothing else, so that the crew door gives it no place. */
+export type Known = "known" | "unknown" | "no record" | "far" | "far unknown";
 /** The live doers who.ts would not know (roles-build.2b; live: not archived, one at rest too), each with the Doer: line that fixes it: the doer cap's order
  *  (oldest first, then id) says which place it takes on the line. known: what who.ts makes of each (doerFacts). A dry
  *  run: it writes nothing. The same as src/mission/doctor.ts. */
@@ -97,10 +101,11 @@ export function doerRows(o: { agents: readonly PortAgent[]; known: Readonly<Reco
     const l = a.labels, k = `${l.project ?? ""}/${l.mission ?? ""}`, state = o.known[a.id];
     if (state === undefined || state === "known" || state === "far") continue;
     if (state === "no record") { rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: who.ts finds no record of it in the Paseo homes here`, use: "check paseoHome in the mission config" }); continue; }
-    const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record" && o.known[b.id] !== "far")
+    const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record" && (state === "far unknown" || o.known[b.id] !== "far"))
       .sort((x, y) => (Date.parse(doerSince(x)) || 0) - (Date.parse(doerSince(y)) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
     const i = all.findIndex((b) => b.id === a.id), pid = l["paseo.parent-agent-id"] ?? "";
-    const why = pid === "" ? "no parent" : `its parent ${pid.slice(0, 7)} is not the tagged lead of ${k}`;
+    const lead = o.agents.some((b) => b.id === pid && b.labels?.role === "lead" && b.labels.project === l.project && b.labels.mission === l.mission);
+    const why = pid === "" ? "no parent" : lead ? `its lead ${pid.slice(0, 7)} made it past mission doer start` : `its parent ${pid.slice(0, 7)} is not the tagged lead of ${k}`;
     const handoff = `docs/handoff/${l.mission}.md`;
     const use = i === 0 ? `start the Doer: line in ${handoff} with "Doer: ${a.id} (<date>)"`
       : i < MAX_DOERS ? `write the Doer: line in ${handoff}: "${lineFor(all.slice(0, i + 1).map((b) => b.id))}"`
@@ -123,7 +128,9 @@ export function doerFacts(c: Ctx, agents: readonly PortAgent[]): Record<string, 
     // the tokens file is read only then (a bad one does not stop the audit of a doer with a record; codex 12-22)
     const none = recordOf(c, a.id) === null, pid = l["paseo.parent-agent-id"] ?? "";
     const far = none && pid !== "" && (c.farLeadOf?.(`${m.p}/${m.s}`) ?? null) === pid;
-    known[a.id] = far ? "far" : none ? "no record" : whoIs(c, m, { id: a.id, tty: false }).level >= 1 ? "known" : "unknown";
+    // who has the labels alone keeps no place that was given for them (server/crew-see.ts tells the lead of it as a stray)
+    const places = far ? crewBook(launchStore, c.cfg.ledgerDir, m, die).look() : [], alone = far && !placedDoer(a, `${m.p}/${m.s}`, pageIds(pageText(m))) && (typeof places === "string" || placeOf(places, a.id)?.how === "old");
+    known[a.id] = far ? (alone ? "far unknown" : "far") : none ? "no record" : whoIs(c, m, { id: a.id, tty: false }).level >= 1 ? "known" : "unknown";
   }
   return known;
 }

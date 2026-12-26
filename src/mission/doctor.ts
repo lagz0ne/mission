@@ -1,11 +1,13 @@
 // doctor [--fix]: each mission has one lead and one workspace; a conflict names the thing to use.
 import { type Operation, operation } from "@tinkered/core";
 
-import { doerSince, lineFor, MAX_DOERS } from "../../shared/doer-slots.ts";
+import { crewBook, placedDoer, placeOf } from "../../shared/crew.ts";
+import { doerSince, lineFor, MAX_DOERS, pageIds } from "../../shared/doer-slots.ts";
 
 import { keyOf, lsRows } from "./agents.ts";
 import { type Mission, split } from "./ctx.ts";
-import { caller, host, paseo } from "./deps.ts";
+import { caller, cfg, host, paseo } from "./deps.ts";
+import { pageText } from "./doer-cap.ts";
 import { Die } from "./fail.ts";
 import { text } from "./text.ts";
 import type { PaseoPort, PortAgent, PortWorkspace } from "./types.ts";
@@ -13,8 +15,9 @@ import { recordOf, whoIs } from "./who.ts";
 
 export interface AuditRow { level: string; key: string; what: string; use: string }
 /** What who.ts makes of a live doer: it knows it, it does not, or it finds no record of it here (a Doer: line cannot help);
- *  far: no record here, and its mission's lead is on another host (its token here): it calls by that token. */
-export type Known = "known" | "unknown" | "no record" | "far";
+ *  far: no record here, and its mission's lead is on another host (its token here): it calls by that token. far unknown: such
+ *  a one, with a doer's labels and nothing else, so that the crew door gives it no place. */
+export type Known = "known" | "unknown" | "no record" | "far" | "far unknown";
 
 /** How a workspace shows in a line: its name and the end of its id, or "archived" when Paseo no longer has it. */
 export const wsName = operation({
@@ -29,8 +32,8 @@ export const wsName = operation({
  *  of the mission's live doers (oldest first, then id); ids: the live doers up to it. */
 export const doerFix = operation({
   label: "doctor.doerFix",
-  run: (_, { input: x }: Operation.Ctx<{ key: string; id: string; parent: string; at: number; ids: readonly string[] }>): AuditRow => {
-    const why = x.parent === "" ? "no parent" : `its parent ${x.parent.slice(0, 7)} is not the tagged lead of ${x.key}`;
+  run: (_, { input: x }: Operation.Ctx<{ key: string; id: string; parent: string; lead: boolean; at: number; ids: readonly string[] }>): AuditRow => {
+    const why = x.parent === "" ? "no parent" : x.lead ? `its lead ${x.parent.slice(0, 7)} made it past mission doer start` : `its parent ${x.parent.slice(0, 7)} is not the tagged lead of ${x.key}`;
     const handoff = `docs/handoff/${x.key.split("/")[1]}.md`;
     const use = x.at === 0 ? `start the Doer: line in ${handoff} with "Doer: ${x.id} (<date>)"`
       : x.at < MAX_DOERS ? `write the Doer: line in ${handoff}: "${lineFor(x.ids)}"`
@@ -43,7 +46,7 @@ export const doerFix = operation({
  *  while there). A mission that does not resolve here (no such project) is left out, as no call reaches it. */
 export const doerFacts = operation({
   label: "doctor.doerFacts",
-  depends: { split, whoIs, recordOf, host: host.required },
+  depends: { split, whoIs, recordOf, host: host.required, cfg, pageText },
   run: (d, { input: agents }: Operation.Ctx<readonly PortAgent[]>): Record<string, Known> => {
     const known: Record<string, Known> = {};
     for (const a of agents) {
@@ -56,7 +59,10 @@ export const doerFacts = operation({
       // the tokens file is read only then (a bad one does not stop the audit of a doer with a record; codex 12-22)
       const none = d.recordOf.run({ input: a.id }) === null, pid = l["paseo.parent-agent-id"] ?? "";
       const far = none && pid !== "" && d.host.get().farLeadOf?.(`${m.p}/${m.s}`)?.agentId === pid;
-      known[a.id] = far ? "far" : none ? "no record" : d.whoIs.run({ input: { m, id: a.id, tty: false } }).level >= 1 ? "known" : "unknown";
+      // who has the labels alone keeps no place that was given for them (server/crew-see.ts tells the lead of it as a stray)
+      const places = far ? crewBook(d.host.get().launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }).look() : [];
+      const alone = far && !placedDoer(a, `${m.p}/${m.s}`, pageIds(d.pageText.run({ input: m }))) && (typeof places === "string" || placeOf(places, a.id)?.how === "old");
+      known[a.id] = far ? (alone ? "far unknown" : "far") : none ? "no record" : d.whoIs.run({ input: { m, id: a.id, tty: false } }).level >= 1 ? "known" : "unknown";
     }
     return known;
   },
@@ -200,10 +206,11 @@ export const doerRows = operation({
       const l = a.labels, k = `${l.project ?? ""}/${l.mission ?? ""}`, state = o.known[a.id];
       if (state === undefined || state === "known" || state === "far") continue;
       if (state === "no record") { rows.push({ level: "warn", key: k, what: `doer ${a.id.slice(0, 7)} would read only: who.ts finds no record of it in the Paseo homes here`, use: "check paseoHome in the mission config" }); continue; }
-      const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record" && o.known[b.id] !== "far")
+      const all = live.filter((b) => b.labels.project === l.project && b.labels.mission === l.mission && o.known[b.id] !== "no record" && (state === "far unknown" || o.known[b.id] !== "far"))
         .sort((x, y) => (Date.parse(doerSince(x)) || 0) - (Date.parse(doerSince(y)) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
-      const at = all.findIndex((b) => b.id === a.id);
-      rows.push(d.doerFix.run({ input: { key: k, id: a.id, parent: l["paseo.parent-agent-id"] ?? "", at, ids: all.slice(0, at + 1).map((b) => b.id) } }));
+      const at = all.findIndex((b) => b.id === a.id), parent = l["paseo.parent-agent-id"] ?? "";
+      const lead = o.agents.some((b) => b.id === parent && b.labels?.role === "lead" && b.labels.project === l.project && b.labels.mission === l.mission);
+      rows.push(d.doerFix.run({ input: { key: k, id: a.id, parent, lead, at, ids: all.slice(0, at + 1).map((b) => b.id) } }));
     }
     return rows;
   },

@@ -44,17 +44,20 @@ export function madeFor(all: readonly Listed[], a: Listed): string {
 /** Mission's word that it made this agent as a lead: its tag names the mission, and no other role. */
 export const bornLead = (a: Listed): boolean => { const t = bornAs(a); return typeof t.key === "string" && (t.role ?? "lead") === "lead"; };
 const byAge = (x: Listed, y: Listed): number => (Date.parse(doerSince(x)) || 0) - (Date.parse(doerSince(y)) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
-/** The doers of a mission by their labels, the oldest first. */
+/** Did Mission give this agent a doer's place: by its birth tag, which an adopt writes too, or by the page's Doer: line (named). What
+ *  its labels say is its own word, and who made it is no word at all: they give no place (crew-door). */
+export const placedDoer = (a: Pick<Listed, "id" | "metadata">, key: string, named: readonly string[]): boolean =>
+  (bornAs(a).key === key && bornAs(a).role === "doer") || named.some((n) => n.length >= 7 && a.id.startsWith(n));
+/** The agents labelled as doers of a mission, the oldest first: what a stop, a set or a retire finds. Those with a place: placedDoer. */
 export const doersIn = <A extends Listed>(all: readonly A[], key: string): A[] => uniqueDoers(all.filter((a) => labelled(a, "doer", key) && (bornAs(a).key ?? key) === key)).sort(byAge);
 /** The reviewers of a mission, the oldest first: by the birth tag, which only Mission gives. A label alone makes none. */
 export const reviewersIn = <A extends Listed>(all: readonly A[], key: string): A[] =>
   uniqueDoers(all.filter((a) => bornAs(a).key === key && bornAs(a).role === "reviewer" && a.labels?.role !== "retired")).sort(byAge);
-/** The agents that hold a doer's place of the mission: its live doers, and one that only its birth tag or the page's Doer: line
- *  still names (who.ts lets both write). The oldest first. */
-export const holders = <A extends Listed>(all: readonly A[], live: readonly A[], key: string, named: readonly string[]): A[] =>
+/** The agents that hold a doer's place of the mission, as who.ts lets them write, whatever their labels say now. The oldest first. */
+export const holders = <A extends Listed>(all: readonly A[], key: string, named: readonly string[]): A[] =>
   all.filter((a) => {
     const l = a.labels ?? {}, other = (l.project !== undefined && l.mission !== undefined && `${l.project}/${l.mission}` !== key) || l.role === "lead" || l.role === "retired" || bornAs(a).role === "reviewer";
-    return live.some((x) => x.id === a.id) || (!other && ((bornAs(a).key === key && bornAs(a).role === "doer") || named.some((n) => n.length >= 7 && a.id.startsWith(n))));
+    return !other && placedDoer(a, key, named);
   })
     .sort(byAge);
 
@@ -88,9 +91,15 @@ export function seen(p: Place, listed: boolean, word: Word): "live" | "free" | "
 }
 
 /** "" when an agent of the mission may write by its place; else the line that refuses it. No file, or one that does not read:
- *  the older rules say, so the doers there are go on with their work. */
-export const placeSays = (all: Places | "gone" | "bad", agentId: string, key: string): string => (typeof all === "string" || placeOf(all, agentId) ? ""
-  : `${key} gave agent ${agentId.slice(0, 7)} no place: it writes nothing here. Its doers: ${all.map((p) => p.agentId.slice(0, 7)).join(", ") || "none"}. Ask the lead`);
+ *  the older rules say, so the doers there are go on with their work; not one that the controller saw work without a place
+ *  (strays), nor who has only the labels, nor the reviewer it saw. doers: the ones it saw then. */
+export const placeSays = (all: Places | "gone" | "bad", agentId: string, key: string, look: { strays: readonly { id: string }[]; doers: readonly { id: string }[]; reviewer?: readonly { id: string }[] } | null = null): string => {
+  const stray = [...look?.strays ?? [], ...look?.reviewer ?? []].some((s) => s.id === agentId), p = typeof all === "string" ? undefined : placeOf(all, agentId);
+  // a place that a start before the crew door gave for labels alone is "old", and its agent a stray now
+  if (typeof all === "string" ? !stray : p !== undefined && !(stray && p.how === "old")) return "";
+  const ids = (typeof all === "string" ? look?.doers.map((d) => d.id) ?? [] : all.map((x) => x.agentId)).filter((i) => i !== agentId);
+  return `${key} gave agent ${agentId.slice(0, 7)} no place: it writes nothing here. Its doers: ${ids.map((i) => i.slice(0, 7)).join(", ") || "none"}. Ask the lead`;
+};
 
 export const VERDICT_USE = "mission verdict <project>/<slug> <leg> pass|return <sha> \"<why>\"";
 /** "" when a mission may get a reviewer: it has none. places: its file; one that is tagged as a reviewer and has no place there gives no verdict. */
@@ -209,7 +218,7 @@ export async function settle(book: CrewBook, at: string, has: readonly Listed[],
   const before = book.read(), words = new Map<string, Word>();
   for (const p of before) if (p.state === "starting" && p.serverId === at && !has.some((a) => a.id === p.agentId)) words.set(p.request, wordOf(await ask(p)));
   const list = words.size > 0 ? await relist() : has, { all: left, came, gone, busy } = looked(before, at, list, (p) => words.get(p.request) ?? "unknown", () => crypto.randomUUID());
-  // no file: a mission from before it. Its first start takes in all its doers (base), also those with no birth tag
+  // no file: a mission from before it. Its first start takes in all its doers (base), also those that only the page names
   const all = book.there() && book.hand !== "reviewer" ? older(left, at, list, book.key, leads) : left;
   if (JSON.stringify(all) !== JSON.stringify(before)) book.save(all);
   return { open: openPlace(all), came, gone, busy };

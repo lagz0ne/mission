@@ -344,9 +344,9 @@ test("review mode answer: the doer's open prompt, allowed or denied with a reaso
   await said("one-help", ["doer", "answer", "proj/one", "allow", "ok"], "only its lead may answer a doer's prompt of proj/one; agent one-hel is not the lead or a doer of proj/one: read only. Ask its lead: mission send proj/one \"...\"");
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "proj/one has no live doer");
   const asks = [{ id: "perm-a1", name: "Bash", kind: "tool", title: "bun test" }];
-  // labels say a doer of the mission, but no tag, no Doer: line and no lead made it: who.ts does not know it
+  // labels say a doer of the mission, but no tag and no Doer: line: who.ts does not know it
   for (const s of ["one", "two"]) agents.push({ ...ag(`${s}-4label-aaaa`, { project: "proj", mission: s, role: "doer" }), asks });
-  await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "agent one-4la of proj/one is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first");
+  await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "agent one-4la of proj/one is no doer who.ts knows (no tag, no Doer: line): name it on the page's Doer: line first");
   for (const a of agents) if (a.id.endsWith("-4label-aaaa")) a.status = "archived";
   // a doer tagged by birth (its record here says so)
   for (const s of ["one", "two"]) {
@@ -793,7 +793,7 @@ test("doer host: a far mission (doer-far): the mission command starts its doer o
   }
 }, 30_000);
 
-test("review mode on a far mission's doer (doer-far): answer finds it on the lead's host by its tag or its far lead as parent; the lead decides review file prompts; a doer here is not the far lead's", async () => {
+test("review mode on a far mission's doer (doer-far): answer finds it on the lead's host by its tag, not by its labels; the lead decides review file prompts; a doer here is not the far lead's", async () => {
   const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1" };
   agents.push(lead);
   onHost.set("far-lead", "far");
@@ -817,12 +817,14 @@ test("review mode on a far mission's doer (doer-far): answer finds it on the lea
     agents.push(here);
     expect(await app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-b1"])).toEqual({ code: 1, out: "", err: "mission: proj/one has no live doer\n" });
     here.status = "archived";
-    // no tag, no parent: who.ts here has no record of it, so it is no doer this command knows
-    const bare = doer("one-30far-aaaa", {}, {});
-    agents.push(bare);
-    expect((await app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-b1"])).err).toBe("mission: agent one-30f of proj/one is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first\n");
-    bare.status = "archived";
-    for (const [n, x] of [["31", doer("one-31far-aaaa", {}, { mission: { key: "proj/one", project: "proj", slug: "one", role: "doer", by: "far-lead" } })], ["32", doer("one-32far-aaaa", { "paseo.parent-agent-id": "far-lead" }, {})]] as const) {
+    // no tag: who.ts here has no record of it, so it is no doer this command knows, also when the far lead made it (crew-door)
+    for (const labels of [{}, { "paseo.parent-agent-id": "far-lead" }] as Record<string, string>[]) {
+      const bare = doer("one-30far-aaaa", labels, {});
+      agents.push(bare);
+      expect((await app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-b1"])).err).toBe("mission: agent one-30f of proj/one is no doer who.ts knows (no tag, no Doer: line): name it on the page's Doer: line first\n");
+      bare.status = "archived";
+    }
+    for (const [n, x] of [["31", doer("one-31far-aaaa", {}, { mission: { key: "proj/one", project: "proj", slug: "one", role: "doer", by: "far-lead" } })], ["32", doer("one-32far-aaaa", { "paseo.parent-agent-id": "far-lead" }, { mission: { key: "proj/one", role: "doer", place: true } })]] as const) {
       agents.push(x);
       x.mode = "auto";
       for (const provider of ["codex", "farCodex", "missing"]) {

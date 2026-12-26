@@ -8,17 +8,19 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Limit } from "mission-core/accounts.ts";
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
-import { crewBook, old, PLACED, placeOf as holds } from "../shared/crew.ts";
+import { crewBook, old, PLACED, placedDoer, placeOf as holds } from "../shared/crew.ts";
 import { DOER_ROLE } from "../shared/doer-brief.ts";
-import { MAX_DOERS, remoteSlots } from "../shared/doer-slots.ts";
+import { MAX_DOERS, pageIds, remoteSlots } from "../shared/doer-slots.ts";
 import { type Attempt, type FirstDoer, firstBrief, firstDoer, firstNotice, isDue, isPast, madeNone, type Reason } from "../shared/first-doer.ts";
 import { BeforeCreate, homeLaunch, OldHost } from "../shared/home-launch.ts";
 import { sameModel, windowCounts } from "../shared/model-window.ts";
 import { doerMode } from "../shared/provider-mode.ts";
 import { type Config, DOER_MODES } from "./core/config.ts";
+import { worktreeOf } from "./core/ctx.ts";
 import { launchStore } from "./core/launch-store.ts";
 import { append } from "./core/ledger-cmds.ts";
 import { tryFlock } from "./core/lock.ts";
+import { pageText } from "./core/pair.ts";
 import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
 
 type Route = { name: string; id?: string; port: PaseoPort } | { name: string; error: string };
@@ -146,7 +148,8 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
   async function plan(c: Config, w: Work, r: FirstDoer, at: Place): Promise<{ provider: string; thinking: string; mode: string } | { no: Reason } | { wait: Reason }> {
     const no = (code: string, message: string) => ({ no: { code, message } });
     const tokens = `${c.ledgerDir}/.doer-tokens.json`, held = remoteSlots(existsSync(tokens) ? readFileSync(tokens, "utf8") : null, w.key);
-    const team = new Set([...at.rows.filter((a) => a.labels.role === "doer" && a.labels.project === w.p && a.labels.mission === w.s).map((a) => a.id), ...held.map((a) => a.id), ...places(c, w).read().map((a) => a.agentId)]);
+    const named = pageIds(pageText({ hd: worktreeOf({ cfg: c }, w).dir || c.projects[w.p]!, s: w.s }));
+    const team = new Set([...at.rows.filter((a) => a.labels.role === "doer" && a.labels.project === w.p && a.labels.mission === w.s && placedDoer(a, w.key, named)).map((a) => a.id), ...held.map((a) => a.id), ...places(c, w).read().map((a) => a.agentId)]);
     if (team.size > 0) return no("slot_full", `${w.key} already has ${team.size} of at most ${MAX_DOERS} doers (${[...team].map((x) => x.slice(0, 7)).join(", ")}): the first place is taken`);
     // on a host: the account its lead runs on there (the config's doer may be an account of this machine only)
     const { lead, port } = at, own = at.far && lead.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";

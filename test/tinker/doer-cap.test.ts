@@ -110,7 +110,7 @@ const mission = async (argv: string[], id: string): Promise<{ status: number; st
 };
 const agent = (id: string, labels: Record<string, string>, createdAt: string, more: Record<string, unknown> = {}): void => {
   mkdirSync(join(lph, "agents", "w"), { recursive: true });
-  writeFileSync(join(lph, "agents", "w", id + ".json"), JSON.stringify({ id, labels, createdAt, lastStatus: "idle", archivedAt: null, ...more }));
+  writeFileSync(join(lph, "agents", "w", id + ".json"), JSON.stringify({ id, labels, createdAt, lastStatus: "idle", archivedAt: null, ...(labels.role === "doer" ? { metadata: { mission: { key: "proj/one", role: "doer" } } } : {}), ...more }));
 };
 const doer = { project: "proj", mission: "one", role: "doer", "paseo.parent-agent-id": "lead-one1" };
 const handoff = (line: string): void => writeFileSync(join(proj, "docs", "handoff", "one.md"), `# one\n\n${line}\n`);
@@ -213,6 +213,34 @@ test("a doer at rest (Paseo says closed: its turn ended) keeps its place until i
     expect(() => scope(ctx("doer-one1"), m)).not.toThrow();
     expect((await mission(["note", "proj/one", "build", "found: rest gone"], "doer-one1")).status).toBe(0);
   } finally { rmSync(join(lph, "agents", "w", "doer-rest.json"), { force: true }); }
+});
+
+test("an agent with a doer's labels alone takes no place from the doers there are, and writes nothing, in both cores (crew-door)", async () => {
+  const cfg = loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
+  const ctx = (agentId: string): Ctx => ({ cfg, cwd: proj, agentId, taskActor: "", now: () => 0, w: () => {}, e: () => {}, check: async () => ({ rc: 0, out: "" }), paseo: async () => { throw new Error("no Paseo here"); } });
+  const m = { p: "proj", s: "one", dir: proj, hd: proj }, act = { cmd: "note", leg: "build" } as const;
+  handoff("Doer: doer-one1 (2026-12-22).");
+  // older than each of them, so it was the first by the labels
+  agent("bare-one0", doer, "2026-12-20T00:00:00Z", { metadata: {} });
+  try {
+    expect(() => scope(ctx("doer-one1"), m)).not.toThrow();
+    expect((await mission(["note", "proj/one", "build", "found: a"], "doer-one1")).stderr).toBe("");
+    const no = 'only its lead or a doer may write a note of proj/one; agent bare-on is not the lead or a doer of proj/one: read only. Ask its lead: mission send proj/one "..."';
+    // the plugin's core has no note command: another write there
+    expect(gate(ctx("bare-one0"), m, act).level).toBe(0);
+    expect(() => gate(ctx("bare-one0"), m, { cmd: "claim", leg: "build" })).toThrow(no.replace("write a note", "claim files"));
+    expect((await mission(["note", "proj/one", "build", "found: a"], "bare-one0")).stderr).toBe(`mission: ${no}\n`);
+    // the page gives it the first place: it writes, and the one after it needs a reason
+    handoff("Doer: bare-one0 (2026-12-20).");
+    expect(gate(ctx("bare-one0"), m, act).level).toBe(1);
+    expect((await mission(["note", "proj/one", "build", "found: a"], "bare-one0")).stderr).toBe("");
+    expect(() => scope(ctx("doer-one1"), m)).toThrow("needs a reason on the page's Doer line");
+    // news and card of a project's chat ask only the scope: no place, no write there too
+    agent("bare-rep0", { ...doer, mission: "reporter" }, "2026-12-20T00:00:00Z", { metadata: {} });
+    const line = "proj/reporter gave agent bare-re no place: it writes nothing here. Its doers: none. Ask the lead";
+    expect(() => scope(ctx("bare-rep0"), { p: "proj", s: "reporter" })).toThrow(line);
+    expect((await mission(["news", "proj", "--mark"], "bare-rep0")).stderr).toContain(line);
+  } finally { for (const id of ["bare-one0", "bare-rep0"]) rmSync(join(lph, "agents", "w", id + ".json"), { force: true }); }
 });
 
 import { pageIds, priorReason, startRefusal, survivorLine } from "../../shared/doer-slots.ts";

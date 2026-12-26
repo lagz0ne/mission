@@ -4,7 +4,8 @@
 // The same as server/core/pair.ts doerOf.
 import { type Operation, operation } from "@tinkered/core";
 
-import { reviewersIn } from "../../shared/crew.ts";
+import { placedDoer, reviewersIn } from "../../shared/crew.ts";
+import { pageIds } from "../../shared/doer-slots.ts";
 import { contextTokens } from "./agents.ts";
 import { agentRecords } from "./ctx.ts";
 import type { PortAgent } from "./types.ts";
@@ -66,15 +67,17 @@ export const doersToRetire = operation({
   },
 });
 
-/** A mission's doer among the agents Paseo lists (A, not archived) and on its page; null when it has none. */
+/** A mission's doer among the agents Paseo lists (A, not archived) and on its page; null when it has none. One with a place goes
+ *  before one that has only the labels. */
 export const doerOf = operation({
   label: "pair.doerOf",
   depends: { contextTokens, agentRecords, pageDoer, only },
   run: (d, { input }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string }; page: string }>): Doer | null => {
     const { A, m, page } = input;
+    const named = pageIds(page), has = (a: PortAgent): boolean => placedDoer(a, `${m.p}/${m.s}`, named);
     const mine = A.map((a, i) => ({ a, i }))
       .filter(({ a }) => a.labels.role === "doer" && a.labels.project === m.p && a.labels.mission === m.s)
-      .sort((x, y) => Date.parse(y.a.createdAt) - Date.parse(x.a.createdAt) || x.i - y.i)[0]?.a;
+      .sort((x, y) => Number(has(y.a)) - Number(has(x.a)) || Date.parse(y.a.createdAt) - Date.parse(x.a.createdAt) || x.i - y.i)[0]?.a;
     const id = mine?.id ?? d.pageDoer.run({ input: page });
     if (id === "") return null;
     const a = mine ?? d.only.run({ input: { A, id } });

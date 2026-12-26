@@ -1,7 +1,7 @@
 // Who works for a mission without a place, and what status and road say of its agents (shared/crew-see.ts).
 import { expect, test } from "bun:test";
 
-import { farReviewer, holders, leadsIn, type Place, reviewerLost, reviewersBy } from "../shared/crew.ts";
+import { farReviewer, holders, leadsIn, type Place, placedDoer, placeSays, reviewerLost, reviewersBy } from "../shared/crew.ts";
 import { crewLines, cutAdopt, type Held, judged, nothingSeen, type Row, sameSeen, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
 import type { LaunchStore } from "../shared/home-launch.ts";
 
@@ -55,7 +55,32 @@ test("a chat that a lead started for the human is counted, not hidden, also with
   expect(has(see([lead(), doer(D1, { labels: { ...both, role: "doer" }, metadata: {} }), child(X, D1)]))).toEqual([[D1], [X], []]);
 });
 
-test("who holds a place: by the file; with no file the doers of before it, by labels, tag or the page; a grant; the first doer while it is made", () => {
+test("a place comes from the birth tag, the page or an adopt; a doer's labels and who made it give none (crew-door)", () => {
+  const bare = doer(D2, { metadata: {}, status: "running" }), rows = [lead(), doer(D1), bare];
+  expect([placedDoer(doer(D1), KEY, []), placedDoer(bare, KEY, []), placedDoer(bare, KEY, [D2.slice(0, 7)]), placedDoer(bare, KEY, ["", D2.slice(0, 6)]), placedDoer(doer(D1), "app/two", [])]).toEqual([true, false, true, false, false]);
+  expect(holders(rows, KEY, []).map((a) => a.id)).toEqual([D1]);
+  // no file; and a place that an older start gave for the labels alone: a stray both times. The page gives it a place
+  for (const places of [null, [place(D1), place(D2, { how: "old" })]]) {
+    expect(has(see(rows, held({ places })))).toEqual([[D1], [D2], []]);
+    expect(has(see(rows, held({ places, named: [D2.slice(0, 8)] })))).toEqual([[D1, D2], [], []]);
+  }
+  // an adopt wrote its place and was cut before the tag: it keeps the place
+  expect(has(see(rows, held({ places: [place(D1), place(D2, { how: "adopt" })] })))).toEqual([[D1, D2], [], []]);
+});
+
+test("the word on a write by place: with the file lost the doers go on, but not one that was seen without a place", () => {
+  const no = (i: string, others: string): string => `${KEY} gave agent ${i.slice(0, 7)} no place: it writes nothing here. Its doers: ${others}. Ask the lead`, look = { strays: [{ id: X }], doers: [{ id: D1 }], reviewer: [{ id: Y }] };
+  expect([placeSays([place(D1)], D1, KEY), placeSays([place(D1)], D2, KEY), placeSays([], D2, KEY)]).toEqual(["", no(D2, "bbbbbbb"), no(D2, "none")]);
+  for (const lost of ["gone", "bad"] as const) {
+    expect([placeSays(lost, D1, KEY), placeSays(lost, D1, KEY, look), placeSays(lost, D2, KEY, look)]).toEqual(["", "", ""]);
+    expect([placeSays(lost, X, KEY, look), placeSays(lost, Y, KEY, look)]).toEqual([no(X, "bbbbbbb"), no(Y, "bbbbbbb")]);
+  }
+  // a place for labels alone holds no more once it was seen; one from a start or an adopt does, whatever an old look says
+  expect([placeSays([place(D1), place(X, { how: "old" })], X, KEY, look), placeSays([place(X, { how: "old" })], X, KEY)]).toEqual([no(X, "bbbbbbb"), ""]);
+  for (const how of ["start", "adopt"] as const) expect(placeSays([place(X, { how })], X, KEY, look)).toBe("");
+});
+
+test("who holds a place: by the file; with no file the doers of before it, by tag or the page; a grant; the first doer while it is made", () => {
   const rows = [lead(), doer(D1), doer(D2)];
   expect(has(see(rows))).toEqual([[D1], [D2], []]);
   expect(has(see(rows, held({ places: null })))).toEqual([[D1, D2], [], []]);
@@ -205,7 +230,7 @@ test("the reviewer: its place makes it no stray and no doer; its label or its ta
 
 test("the reviewer holds no doer's place, also when the page's Doer: line names it", () => {
   const r = row(X, { metadata: { mission: { key: KEY, role: "reviewer", by: LEAD, place: true } } });
-  expect(holders([doer(D1), r, row(Y)], [doer(D1)], KEY, [X.slice(0, 8), Y.slice(0, 8)]).map((a) => a.id)).toEqual([D1, Y]);
+  expect(holders([doer(D1), r, row(Y)], KEY, [X.slice(0, 8), Y.slice(0, 8)]).map((a) => a.id)).toEqual([D1, Y]);
 });
 
 test("a caller on a linked host is the reviewer by its place here, and only by one that reads", () => {

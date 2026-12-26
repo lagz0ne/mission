@@ -1,4 +1,5 @@
-import { doerSince, pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
+import { placedDoer, placeSays } from "../../shared/crew.ts";
+import { doerSince, pageIds, pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
 // What each command needs to know: which mission a key names, who calls, which agent records Paseo keeps.
 import { type Operation, operation } from "@tinkered/core";
 
@@ -282,13 +283,14 @@ export const missionLeads = operation({
 export const missionDoers = operation({
   label: "ctx.missionDoers",
   depends: { host: host.required, agentIndex, liveAgentFiles, text },
-  run: ({ host, agentIndex, liveAgentFiles, text: t }, { input: m }: { input: { p: string; s: string } }): { id: string; created: string }[] => {
+  run: ({ host, agentIndex, liveAgentFiles, text: t }, { input: m }: { input: { p: string; s: string; named: readonly string[] } }): { id: string; created: string }[] => {
     const ours = (r: unknown): boolean => {
       const l = t.get(r, "labels"), mine = t.get(l, "role") === "doer" && t.str(t.get(l, "project")) === m.p && t.str(t.get(l, "mission")) === m.s;
       // a birth tag that names another mission wins over the labels (mission doer start's liveDoers reads it so)
       const born = t.get(t.get(t.get(r, "metadata"), "mission"), "key") ?? `${m.p}/${m.s}`;
-      // not archived; one at rest (Paseo says closed when its turn ended) counts: doer stop archives
-      return mine && born === `${m.p}/${m.s}` && t.get(r, "archivedAt") == null;
+      // not archived; one at rest (Paseo says closed when its turn ended) counts: doer stop archives. With a place by its tag or by
+      // named, the ids of the page's Doer: line: labels alone take none (shared/crew.ts placedDoer)
+      return mine && born === `${m.p}/${m.s}` && t.get(r, "archivedAt") == null && placedDoer({ id: t.str(t.get(r, "id")), metadata: { mission: t.get(t.get(r, "metadata"), "mission") } }, `${m.p}/${m.s}`, m.named);
     };
     // the records of the daemons that run, as server/core reads them; a file that is no JSON is no doer and hides none
     const out = new Map<string, string>();
@@ -309,10 +311,12 @@ export const doerGate = operation({
   label: "ctx.doerGate",
   depends: { cfg, host: host.required, missionDoers, doerCap, pageText },
   run: (d, { input }: { input: { m: { p: string; s: string; hd?: string }; key: string; me: string } }): string => {
-    const { m } = input, doers = d.missionDoers.run({ input: m });
+    const { m } = input;
     const hd = m.hd ?? (m.s === "reporter" ? `${d.cfg.ledgerDir}/_reporter/${m.p}` : d.cfg.projects[m.p] ?? "");
     const remote = remoteSlots(d.host.get().read(d.cfg.ledgerDir + "/.doer-tokens.json", true), input.key);
-    const page = d.pageText.run({ input: { hd, s: m.s } });
+    const page = d.pageText.run({ input: { hd, s: m.s } }), named = pageIds(page), doers = d.missionDoers.run({ input: { p: m.p, s: m.s, named } });
+    // a doer by its labels alone has no place, so none of the cap's either: who.ts refuses it. News and card ask nobody else
+    if (!doers.some(a => a.id === input.me) && !named.some(id => id !== "" && input.me.startsWith(id))) return m.s === "reporter" ? placeSays([], input.me, input.key) : "";
     if (!remote.length && !doers.some(a => a.id === input.me)) return pageOnlyCap(doers, page, input.me);
     return mixedCap(doers, remote, page, input.me) ?? d.doerCap.run({ input: { key: input.key, doers, me: input.me, page } });
   },

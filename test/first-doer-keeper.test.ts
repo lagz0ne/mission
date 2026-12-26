@@ -221,7 +221,7 @@ test("the notice is tried again alone, with its one id, and not after the daemon
 test("what cannot start is blocked with its reason and no doer; it waits for the human", async () => {
   const other = { title: null, status: "idle", metadata: {}, cwd: "/x", createdAt: "2026-12-24T08:00:00Z", background: false, archivedAt: null };
   const cases: [string, string[], (w: Awaited<ReturnType<typeof world>>) => void][] = [
-    ["slot_full", [], (w) => w.set("home", (s) => { s.agents.push({ ...other, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", workspaceId: "x", labels: { project: "proj", mission: "one", role: "doer" } }); })],
+    ["slot_full", [], (w) => w.set("home", (s) => { s.agents.push({ ...other, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", workspaceId: "x", labels: { project: "proj", mission: "one", role: "doer" }, metadata: { mission: { key: KEY, role: "doer" } } }); })],
     ["permission_refused", ["--doer-mode", "acceptEdits"], (w) => { w.cfg.doerModes = ["auto"]; }],
     ["account_out", ["--doer-model", "gone/model"], () => {}],
     ["account_out", [], (w) => { w.full = "claude"; }],
@@ -249,6 +249,17 @@ test("what cannot start is blocked with its reason and no doer; it waits for the
     // a click goes at once: what surely made nothing needs no other look
     expect(await w.can(), code).toEqual([true, true, false, false]);
     expect((await w.cli(["doer", "start", KEY, "brief"])).stderr).toContain("the first doer of proj/one is blocked");
+  }
+});
+
+test("an agent that has only a doer's labels takes no place, so the first doer comes; one that the page names has it (crew-door)", async () => {
+  const labels = { project: "proj", mission: "one", role: "doer" }, id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  for (const named of [false, true]) {
+    const w = await world();
+    w.set("home", (s) => { s.agents.push({ title: null, status: "idle", metadata: {}, cwd: "/x", createdAt: "2026-12-24T08:00:00Z", background: false, archivedAt: null, id, workspaceId: "x", labels }); });
+    if (named) writeFileSync(join(w.proj, "docs", "handoff", "one.md"), `# one\n\nDoer: ${id} (2026-12-24)\n`);
+    await w.look();
+    expect([named, w.runs().length, (await w.status()).reason?.code ?? null]).toEqual(named ? [true, 0, "slot_full"] : [false, 1, null]);
   }
 });
 

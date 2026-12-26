@@ -1,7 +1,7 @@
 // A lead started before the tag (the go-live blocker, 12-22: mission/app's install put who.ts live early, and its old
 // leads read only). A lead with no tag counts as born when it is its mission's only open lead here: labelled role=lead
 // and the mission (what mission status shows for LEAD), not archived, not closed. Two such leads: neither, until one is
-// kept and tagged (mission doctor --fix). A doer that lead made counts too. mission doctor lists each live lead who.ts
+// kept and tagged (mission doctor --fix). A doer that lead made past Mission has no place. mission doctor lists each live lead who.ts
 // would not know (a dry run). Both cores say the same.
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -38,11 +38,9 @@ test("roleOf: a lead with no tag is the lead when it is the only open one; a tag
     expect((await both({ ...base, sole: true, record: lead("old-0001", "one", { mission: { key: "proj/two" } }) })).level).toBe(0);
     expect((await both({ ...base, sole: true, record: lead("old-0001", "one", { mission: { role: "doer" } }) })).level).toBe(0);
     expect((await both({ ...base, sole: true, record: lead("old-0001", "two") })).level).toBe(0);
-    // its doer, made with create_agent: the parent counts as the lead when it is the only open one
+    // its doer, made with create_agent, has only labels: no place (crew-door)
     const made = ag("doer-0001", { project: "proj", mission: "one", role: "doer", "paseo.parent-agent-id": "old-0001" });
-    const d: Facts = { ...base, id: "doer-0001", record: made, parent: old };
-    expect(await both({ ...d, parentSole: true })).toEqual({ level: 1, role: "doer", why: "a doer of proj/one, made by its lead" });
-    expect((await both({ ...d, parentSole: false })).level).toBe(0);
+    expect((await both({ ...base, id: "doer-0001", record: made, sole: true })).level).toBe(0);
   } finally { await live.close(); }
 });
 
@@ -79,7 +77,7 @@ const world = [
 ];
 for (const a of world) writeFileSync(join(ph, "agents", "w", `${a.id}.json`), JSON.stringify({ archivedAt: null, ...a }));
 
-test("whoIs and the doctor: the only open lead with no tag is known, and its doer; two are not, and the doctor lists them", async () => {
+test("whoIs and the doctor: the only open lead with no tag is known, and not a doer it made past Mission; two are not, and the doctor lists them", async () => {
   const cfg = loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
   const c: Ctx = { cfg, cwd: proj, agentId: "", taskActor: "", now: () => 0, w: () => {}, e: () => {}, check: async () => ({ rc: 0, out: "" }), paseo: async () => { throw new Error("no Paseo here"); } };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }) => ({ ...disk, out: () => {}, say: () => {}, err: () => {} }) });
@@ -93,7 +91,7 @@ test("whoIs and the doctor: the only open lead with no tag is known, and its doe
       return core.level;
     };
     expect([await level("one", "old-0101"), await level("one", "doer-0101"), await level("two", "old-0201"), await level("two", "old-0202"),
-      await level("three", "old-0301"), await level("four", "new-0401"), await level("four", "old-0402"), await level("five", "old-0501"), await level("seven", "sam-0701")]).toEqual([2, 1, 0, 0, 2, 2, 0, 0, 0]);
+      await level("three", "old-0301"), await level("four", "new-0401"), await level("four", "old-0402"), await level("five", "old-0501"), await level("seven", "sam-0701")]).toEqual([2, 0, 0, 0, 2, 2, 0, 0, 0]);
     // a caller on a linked host: what its command says of the reviewer's label narrows it, in both cores; alone it says nothing
     for (const [more, role] of [[{ farDoer: true }, "doer"], [{ farDoer: true, farReviewer: true }, "reviewer"], [{ farReviewer: true }, "lead"]] as const) {
       const m = { p: "proj", s: "one" }, x = { id: "far-0999", tty: false, remote: "proj/one", ...more }, core = coreWhoIs(c, m, x);

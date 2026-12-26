@@ -10,7 +10,7 @@ import { ADOPT_USE, asked, doerSince, modelSays, remoteSlots, managementRefusal,
 // fifth in worktrees of their own there (site.ts). --reviewer: the mission's one reviewer, in a worktree of its own on <mission branch>-r; it counts as no
 // doer, and its one write is mission verdict (verdict.ts). Each start holds a place on disk first (shared/crew.ts). The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
 import { bornElsewhere, cutAdopt, judged, type Held, seenBook } from "../../shared/crew-see.ts";
-import { base, type CrewBook, crewBook, doersIn, type Hand, holders, leadsIn, mend, noAgent, PARENT, type Place, placeOf as holds, PLACED, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
+import { base, type CrewBook, crewBook, doersIn, type Hand, holders, leadsIn, mend, noAgent, PARENT, type Place, placedDoer, placeOf as holds, PLACED, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE, hearSays, REVIEWER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
@@ -66,8 +66,9 @@ export const doerArgs = operation({
   },
 });
 
-/** The live doers of a mission, in the doer cap's order: the oldest first, then by id. Live: not archived (Paseo lists no
- *  archived agent); a doer at rest is there too (Paseo says closed when its turn ended; doer stop archives). */
+/** The live doers of a mission by their labels, in the doer cap's order: the oldest first, then by id. Live: not archived (Paseo
+ *  lists no archived agent); a doer at rest is there too (Paseo says closed when its turn ended; doer stop archives). One of
+ *  them without a place (shared/crew.ts placedDoer) can be stopped, and takes no room. */
 export const liveDoers = operation({
   label: "doer.live",
   run: (_, { input: { A, m } }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string } }>): PortAgent[] => doersIn(A, `${m.p}/${m.s}`),
@@ -417,12 +418,12 @@ export const placesNow = operation({
     let A = await list();
     let lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
     const page = d.pageText.run({ input: m });
-    const listed = (): PortAgent[] => (hand === "reviewer" ? reviewersIn(A, key) : d.liveDoers.run({ input: { A, m } }));
+    const listed = (): PortAgent[] => (hand === "reviewer" ? reviewersIn(A, key) : d.liveDoers.run({ input: { A, m } }).filter((a) => placedDoer(a, key, pageIds(page))));
     if (hand === "doer" && remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key).some(({id}) => !listed().some(a => a.id === id))) throw new Die("remote doer roster unavailable");
     // what an earlier start left: its place, and a doer that came though that start did not say so
     const book = d.crewOf.run({ input: { ...m, hand } }), at = far?.serverId ?? "";
     const leads = far ? [far.lead] : leadsIn(A, key);
-    const theirs = (): PortAgent[] => (hand === "reviewer" ? reviewersBy(listed(), lines) : holders(A, listed(), key, pageIds(page))), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }), leads);
+    const theirs = (): PortAgent[] => (hand === "reviewer" ? reviewersBy(listed(), lines) : holders(A, key, pageIds(page))), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }), leads);
     if (lost !== "") throw new Die(`${lost}. Nothing was ${verb}ed. Look first: mission status ${key}. Then run the same ${verb} again`);
     const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of ${hand} ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. ${again}`); }), async () => { A = await list(); return theirs(); }, leads);
     if (left.busy) throw new Die(`${hand} ${left.open?.agentId.slice(0, 7)} of ${key} is starting now. ${again} in a minute${verb === "start" ? ": it makes no second one" : ""}`);
@@ -803,7 +804,7 @@ export const doerStop = operation({
     const reads = named(had, readers), works = named(theirs.look(), live).filter((x) => !reads.includes(x));
     if (reads[0] !== undefined && works[0] !== undefined) throw new Die(`${id} fits a doer of ${key} (${works[0]}) and its reviewer (${reads[0]}): give more of the id`);
     const hand: Hand = reads.length > 0 ? "reviewer" : "doer", book = hand === "reviewer" ? its : theirs;
-    const was = d.readLedger.run({ input: d.lfile.run({ input: m }) }), lost = mend(book, far?.serverId ?? "", hand === "reviewer" ? reviewersBy(readers, was) : holders(A, live, key, pageIds(d.pageText.run({ input: m }))), d.doerTrees.run({ input: was }), far ? [far.lead] : leadsIn(A, key));
+    const was = d.readLedger.run({ input: d.lfile.run({ input: m }) }), lost = mend(book, far?.serverId ?? "", hand === "reviewer" ? reviewersBy(readers, was) : holders(A, key, pageIds(d.pageText.run({ input: m }))), d.doerTrees.run({ input: was }), far ? [far.lead] : leadsIn(A, key));
     if (lost !== "") h.err(`mission: ${lost}\n`);
     if (await d.placeEnd.run({ input: { m, hand, on: site, id, at: far?.serverId ?? "", A, relist: async () => (A = await list()), P } })) return;
     const at = far?.serverId ?? "", there = (hand === "doer" ? live : readers).some((a) => a.id.startsWith(id));
@@ -847,7 +848,7 @@ export const doerStop = operation({
     else if (tree) await site().then((s) => d.treeEnd.run({ input: { ...s, doer } })).catch((e: unknown) => { if (far === null && end !== "gone") throw e; h.say(`${hand} worktree kept: ${tree[0]} on ${tree[1].br} (${e instanceof Error ? e.message : String(e)})`); });
     if (hand === "reviewer") return;
     h.say(`Take it off the page's Doer: line: ${doer.id}`);
-    h.say(stopLine(d.liveDoers.run({ input: { A, m } }).filter(a => a.id !== doer.id), remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key), d.text.iso(clock.currentTimeMillis()).slice(0,10), d.pageText.run({ input: m }), d.readLedger.run({ input: f })));
+    h.say(stopLine(d.liveDoers.run({ input: { A, m } }).filter(a => a.id !== doer.id && placedDoer(a, key, pageIds(d.pageText.run({ input: m })))), remoteSlots(h.read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key), d.text.iso(clock.currentTimeMillis()).slice(0,10), d.pageText.run({ input: m }), d.readLedger.run({ input: f })));
     } finally { await free().finally(() => on?.close()); }
   },
 });
@@ -940,7 +941,7 @@ export const allowSays = operation({
 /** doer answer: allow or deny the doer's open permission prompt. */
 export const doerAnswer = operation({
   label: "doer.answer",
-  depends: { host: host.required, paseo: paseo.required, text, pickHand, pickAsk, answerSays, allowSays, whoIs, decided, farGone },
+  depends: { host: host.required, paseo: paseo.required, text, pickHand, pickAsk, answerSays, allowSays, whoIs, decided, farGone, pageText },
   run: async (d, { input: { m, verdict, why, f, far, port } }: Operation.Ctx<{ m: Mission; verdict: string; why: string; f: Record<string, string>; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`;
     d.answerSays.run({ input: { key, verdict, why } });
@@ -949,10 +950,10 @@ export const doerAnswer = operation({
     const A = await P.agents("all").catch((e: unknown) => { throw far !== null ? new Die(d.farGone.run({ input: { key, name: far.name } })) : e; });
     const { x: doer, hand } = d.pickHand.run({ input: { A, m, id: f.id ?? "" } });
     if (!far && P.localAgent && !await P.localAgent(doer.id)) throw new Die(`manage a remote ${hand} on its own host`);
-    // labels are the agent's own to set: only a doer who.ts knows (its tag, the Doer: line, or its lead made it) gets an answer
-    // a far doer's record is on its host: what the port lists of it says, its birth tag or its far lead as its parent
-    const tag = d.text.get(doer.metadata, "mission"), farKnown = far !== null && ((d.text.get(tag, "key") === key && d.text.get(tag, "role") === hand) || doer.labels["paseo.parent-agent-id"] === far.lead);
-    if (!farKnown && d.whoIs.run({ input: { m, id: doer.id, tty: false } }).role !== hand) throw new Die(`agent ${doer.id.slice(0, 7)} of ${key} is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first`);
+    // labels are the agent's own to set: only a doer who.ts knows (its tag, or the Doer: line) gets an answer
+    // a far doer's record is on its host: what the port lists of it says, its birth tag, or the page
+    const tag = d.text.get(doer.metadata, "mission"), farKnown = far !== null && ((d.text.get(tag, "key") === key && d.text.get(tag, "role") === hand) || (hand === "doer" && placedDoer(doer, key, pageIds(d.pageText.run({ input: m })))));
+    if (!farKnown && d.whoIs.run({ input: { m, id: doer.id, tty: false } }).role !== hand) throw new Die(`agent ${doer.id.slice(0, 7)} of ${key} is no doer who.ts knows (no tag, no Doer: line): name it on the page's Doer: line first`);
     if (P.answerAgent === undefined) throw new Die("this link to Paseo cannot answer a doer's prompt");
     const ask = d.pickAsk.run({ input: { doer, ask: f.ask ?? "", key } }), name = ask.title ?? ask.name;
     if (verdict === "allow" && !await leadReviewsTool(P, doer, ask)) d.allowSays.run({ input: { key, ask, doer, far } });

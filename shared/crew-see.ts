@@ -2,7 +2,7 @@
 // daemon (server/crew-see.ts) and writes what it saw to one file beside the ledger, .<slug>.strays, changed only under the
 // mission lock. mission status and mission road read that file and the places (shared/crew.ts), so they wait for no daemon.
 // Nothing here stops an agent: the lead adopts a stray or closes it.
-import { bornLead, crewBook, doersIn, holders, madeFor, older, ownKey, parentOf, reviewerLost, STEPS, type Hand, type Listed, type Place, type Places } from "./crew.ts";
+import { bornLead, crewBook, holders, madeFor, older, ownKey, parentOf, placedDoer, reviewerLost, STEPS, type Hand, type Listed, type Place, type Places } from "./crew.ts";
 import { bornAs, MAX_DOERS } from "./doer-slots.ts";
 import type { LaunchStore } from "./home-launch.ts";
 
@@ -21,10 +21,11 @@ export interface Row extends Listed { title: string | null; status: string; host
 export interface Held { places: Places | null; reviewer: Places; named: readonly string[]; also: readonly string[]; leads: readonly string[] }
 export interface Sight { doers: Row[]; reviewer: Row[]; strays: { row: Row; by: string }[]; chats: Row[] }
 
-/** The agents that hold a doer's place in a mission, of those a look saw. */
+/** The agents that hold a doer's place in a mission, of those a look saw. A place that a start before the crew door gave for labels
+ *  alone ("old", with no tag and not on the page) is none: who.ts lets that agent write nothing, so the lead adopts it or ends it. */
 export function holdersOf(rows: readonly Row[], key: string, held: Held): Row[] {
-  const ids = held.places === null ? holders(rows, doersIn(rows, key), key, held.named).map((a) => a.id)
-    : older(held.places, "", rows, key, held.leads).map((p) => p.agentId);
+  const ids = held.places === null ? holders(rows, key, held.named).map((a) => a.id)
+    : older(held.places, "", rows, key, held.leads).filter((p) => p.how !== "old" || rows.some((a) => a.id === p.agentId && placedDoer(a, key, held.named))).map((p) => p.agentId);
   return rows.filter((a) => ids.includes(a.id) || held.also.includes(a.id));
 }
 
