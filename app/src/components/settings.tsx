@@ -1,6 +1,8 @@
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { group, rowBox, rowTap, SectionTitle } from "@/paseo/one-row";
+
 // Settings rows, one look for Mission's own settings and a plugin's (the kit's `Settings*`).
 
 type SectionProps = { title: string; info?: string; trailing?: ReactNode; children?: ReactNode };
@@ -8,12 +10,9 @@ type SectionProps = { title: string; info?: string; trailing?: ReactNode; childr
 /** A titled group of settings. */
 export function SettingsSection({ title, info, trailing, children }: SectionProps) {
   return (
-    <section data-settings-section className="flex min-w-0 flex-col gap-1 wrap-anywhere">
-      <div className="flex items-center justify-between gap-4">
-        <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
-        {trailing}
-      </div>
-      {info ? <p className="text-xs text-muted-foreground">{info}</p> : null}
+    <section data-settings-section className="min-w-0 wrap-anywhere">
+      <SectionTitle trailing={trailing}>{title}</SectionTitle>
+      {info ? <p className="mb-3 text-sm text-muted-foreground">{info}</p> : null}
       {children}
     </section>
   );
@@ -22,7 +21,7 @@ export function SettingsSection({ title, info, trailing, children }: SectionProp
 /** The rows of a group, in one bordered list. */
 export function SettingsCard({ children }: { children?: ReactNode }) {
   return (
-    <div data-settings-card className="divide-y rounded-md border bg-card">
+    <div data-settings-card className={group}>
       {children}
     </div>
   );
@@ -30,20 +29,23 @@ export function SettingsCard({ children }: { children?: ReactNode }) {
 
 export type SettingsRowProps = {
   label: string;
+  mark?: ReactNode;
   inline?: boolean;
-  hint?: string;
+  hint?: ReactNode;
   error?: string;
   children?: ReactNode;
 };
 
 /** Let wider controls move below the label when there isn't room to read both. */
-export function SettingsRow({ label, hint, error, children, inline }: SettingsRowProps) {
+export function SettingsRow({ label, mark, hint, error, children, inline }: SettingsRowProps) {
   return (
     <div
       data-settings-row
       data-inline={inline ? "" : undefined}
-      className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1 wrap-anywhere max-sm:[&>input]:max-w-full max-sm:[&_[data-slot=switch]]:after:-inset-y-3.5"
+      data-row
+      className={rowBox + " flex-wrap gap-y-1 py-1.5! wrap-anywhere max-sm:[&>input]:max-w-full"}
     >
+      {mark}
       <div className={inline ? "min-w-0 flex-1" : "min-w-0 flex-[1_1_10rem]"}>
         <div className="text-sm">{label}</div>
         {hint ? <div className="text-xs text-muted-foreground">{hint}</div> : null}
@@ -58,8 +60,14 @@ export function SettingsRow({ label, hint, error, children, inline }: SettingsRo
 export function AddSetting({ kind, children }: { kind: "host"; children: ReactNode }) {
   return (
     <details data-add={kind} className="group/add">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 min-h-10 text-sm text-primary hover:bg-accent focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-        <Plus aria-hidden="true" className="size-4 group-open/add:rotate-45" />
+      <summary
+        data-row
+        className={rowTap + " cursor-pointer list-none [&::-webkit-details-marker]:hidden"}
+      >
+        <Plus
+          aria-hidden="true"
+          className="size-5 text-muted-foreground group-open/add:rotate-45"
+        />
         Add {kind}
       </summary>
       {children}

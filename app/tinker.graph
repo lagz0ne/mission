@@ -1233,12 +1233,14 @@ view src/paseo/harnesses.tsx#Turned reads{harness.turned.get} runs{}
 view src/paseo/harnesses.tsx#Unused reads{} runs{paseo.profiles.harness}
 view src/paseo/host-chat.tsx#HostChat reads{paseo.hosts.get,paseo.hosts.views.get,paseo.live.farReach.get} runs{}
 view src/paseo/host-chat.tsx#HostWatch reads{?} runs{}
-view src/paseo/host-screen.tsx#HostBar reads{paseo.hosts.get} runs{}
-view src/paseo/host-screen.tsx#HostLive reads{?,paseo.hosts.views.get} runs{}
-view src/paseo/host-screen.tsx#HostScreen reads{paseo.live.farReach.get} runs{}
+view src/paseo/host-screen.tsx#HostContents reads{paseo.hosts.get} runs{}
+view src/paseo/host-screen.tsx#HostLive reads{?,paseo.hosts.views.get} runs{paseo.hosts.read}
+view src/paseo/host-screen.tsx#HostScreen reads{paseo.hosts.get} runs{}
+view src/paseo/host-screen.tsx#LinkedHost reads{paseo.live.farReach.get} runs{}
 view src/paseo/hosts-screen.tsx#AddHost reads{} runs{paseo.hosts.add}
-view src/paseo/hosts-screen.tsx#HostRow reads{} runs{paseo.hosts.remove,paseo.hosts.turn}
+view src/paseo/hosts-screen.tsx#HostEntry reads{} runs{paseo.hosts.remove,paseo.hosts.turn}
 view src/paseo/hosts-screen.tsx#HostsSection reads{paseo.hosts.get,paseo.live.farReach.get} runs{paseo.hosts.load}
+view src/paseo/hosts-screen.tsx#LocalStatus reads{paseo.live.reach.get,paseo.updates.get} runs{}
 view src/paseo/links.tsx#AttachmentUrl reads{paseo.chat.homes.get} runs{}
 view src/paseo/links.tsx#PaseoLink reads{paseo.chat.homes.get,paseo.hosts.views.get} runs{paseo.files.open,paseo.subagents.open}
 view src/paseo/model-picker.tsx#ModelPicker reads{paseo.chat.models.get,paseo.chat.picker.get,paseo.chat.pinned.get,paseo.chat.unlisted.get} runs{paseo.chat.picker.close,paseo.chat.picker.search}
@@ -1305,9 +1307,11 @@ view src/paseo/runtime.tsx#AgentBlock reads{} runs{paseo.files.open}
 view src/paseo/runtime.tsx#PluginFrame reads{shell.dark.get} runs{}
 view src/paseo/runtime.tsx#PluginLayer reads{shell.dark.get} runs{}
 view src/paseo/screens.tsx#NotifyRow reads{push.state.get} runs{push.device.disable,push.device.enable}
-view src/paseo/screens.tsx#PluginRow reads{paseo.plugins.approved.get,paseo.plugins.failures.get,paseo.plugins.installed.get,paseo.plugins.running.get} runs{paseo.plugins.approve,paseo.plugins.revoke}
+view src/paseo/screens.tsx#PluginLinks reads{paseo.plugins.running.get} runs{}
+view src/paseo/screens.tsx#PluginRow reads{paseo.plugins.failures.get,paseo.plugins.installed.get} runs{}
 view src/paseo/screens.tsx#PluginScreen reads{paseo.plugins.running.get} runs{}
 view src/paseo/screens.tsx#PluginSettingsScreen reads{paseo.plugins.running.get} runs{}
+view src/paseo/screens.tsx#PluginSwitch reads{paseo.plugins.approved.get} runs{paseo.plugins.approve,paseo.plugins.revoke}
 view src/paseo/screens.tsx#SettingsScreen reads{paseo.plugins.installed.get,paseo.reach.get,shell.activeDays.get,shell.codeFace.get,shell.dark.get,shell.textFace.get} runs{shell.setActiveDays,shell.setCodeFace,shell.setTextFace,shell.toggleTheme,shell.update}
 view src/paseo/screens.tsx#TestPush reads{} runs{push.device.test}
 view src/paseo/server-field.tsx#ServerField reads{paseo.hosts.get,paseo.live.farReach.get} runs{}
@@ -1520,4 +1524,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{316} lines{79342}
+outside tests files{317} lines{79574}

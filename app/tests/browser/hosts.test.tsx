@@ -100,7 +100,7 @@ const onHost = JSON.parse(
   }),
 );
 
-const setUp = async () => {
+const setUp = async (answer?: Promise<void>) => {
   const calls: string[] = [];
   const down = new Set<string>();
 
@@ -124,6 +124,7 @@ const setUp = async () => {
       calls.push(`host ${server}`);
       if (down.has("host")) throw new Error("Host srv-h1 is offline");
 
+      await answer;
       return onHost;
     },
   });
@@ -173,7 +174,7 @@ const setUp = async () => {
 const rows = (element: HTMLElement) =>
   [...element.querySelectorAll("[data-host]")].map(
     (one) =>
-      `${one.getAttribute("data-host")} ${one.querySelector("[data-host-status]")?.textContent}`,
+      `${one.getAttribute("data-host")} ${one.querySelector("[data-host-status]")?.getAttribute("data-host-status")}`,
   );
 
 async function openForm(element: HTMLElement) {
@@ -188,11 +189,19 @@ test("the hosts: this Paseo first, then each host with how it is; one added by i
   await live.run(loadHosts, { input: {} });
   await expect.poll(() => rows(element)).toEqual(["h1 online"]);
   expect(element.textContent).toContain("homeThis server");
-  expect(element.querySelector("[data-host='h1']")?.textContent).toContain(
-    "ssh://studio · Paseo 0.21.0",
-  );
+  expect(element.querySelector("[data-host='h1']")?.textContent).toContain("Online · Paseo 0.21.0");
 
-  // a host by its connection, no name: it shows as it connects, by where it is; the form empties
+  // The server running Mission can be opened, never disconnected or removed.
+  const local = element.querySelector<HTMLAnchorElement>("a[href='/hosts/srv-self']")!;
+  local.focus();
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  await expect
+    .poll(() => [...document.querySelectorAll("[role=menuitem]")].map((item) => item.textContent))
+    .toEqual(["Open"]);
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => document.querySelector("[role=menu]")).toBeNull();
+
+  // An unnamed host appears while connecting and the form empties.
   await openForm(element);
   const connection = element.querySelector("input[name='connection']");
   if (!(connection instanceof HTMLInputElement)) throw new Error("no connection box");
@@ -204,22 +213,34 @@ test("the hosts: this Paseo first, then each host with how it is; one added by i
   ]);
   expect(connection.value).toBe("");
 
+  const first = element.querySelector<HTMLAnchorElement>("[aria-label='Open studio']");
+  expect(first?.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
+  first?.focus();
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  const menu = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
+  await expect
+    .poll(() => menu().map((item) => item.textContent))
+    .toEqual(["Open", "Turn off", "Remove"]);
+  await userEvent.click(menu()[1]!);
   // the switch lets one go: it stays listed, off
-  await userEvent.click(element.querySelector("[aria-label='Connect to studio']") ?? element);
+
   await expect.poll(() => rows(element)).toEqual(["h1 disabled", "h2 connecting"]);
   expect(calls.filter((one) => one.startsWith("updateHost"))).toEqual([
     'updateHost ["h1",{"enabled":false}]',
   ]);
 
   // remove asks first, then forgets it
-  await userEvent.click(
-    element.querySelector("[aria-label='Remove ssh://box.example']") ?? element,
-  );
+  const second = element.querySelector<HTMLElement>("[data-host=h2] a")!;
+  await act(async () => {
+    second.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  });
+  await expect.poll(() => menu().at(-1)?.textContent).toBe("Remove");
+  await userEvent.click(menu().at(-1)!);
   const yes = [...document.querySelectorAll("[role='alertdialog'] button")].find(
     (one) => one.textContent === "Remove",
   );
   if (!(yes instanceof HTMLElement)) throw new Error("no Remove");
-  expect(yes.offsetHeight).toBe(28);
+  expect(yes.offsetHeight).toBeGreaterThanOrEqual(44);
   await userEvent.click(yes);
   await expect.poll(() => rows(element)).toEqual(["h1 disabled"]);
   expect(calls.filter((one) => one.startsWith("removeHost"))).toEqual(['removeHost ["h2"]']);
@@ -228,7 +249,7 @@ test("the hosts: this Paseo first, then each host with how it is; one added by i
 });
 
 test("a hosts call that fails says why where it was asked", async () => {
-  const { calls, down, live, element, close } = await setUp();
+  const { router, calls, down, live, element, close } = await setUp();
 
   await live.run(loadHosts, { input: {} });
   await expect.poll(() => rows(element)).toEqual(["h1 online"]);
@@ -255,10 +276,12 @@ test("a hosts call that fails says why where it was asked", async () => {
     .toBe("Paseo is down");
   expect(connection.value).toBe("ssh://box.example");
 
+  await userEvent.click(element.querySelector("[aria-label='Open studio']")!);
+  await expect.poll(() => element.querySelector("[data-host-page]")).toBeTruthy();
   down.add("updateHost");
   await userEvent.click(element.querySelector("[aria-label='Connect to studio']") ?? element);
   await expect
-    .poll(() => element.querySelector("[data-host='h1']")?.textContent)
+    .poll(() => element.querySelector("[data-host-page]")?.textContent)
     .toContain("Paseo is down");
 
   down.add("removeHost");
@@ -268,12 +291,15 @@ test("a hosts call that fails says why where it was asked", async () => {
     (one) => one.textContent === "Remove",
   );
   if (!(yes instanceof HTMLElement)) throw new Error("no Remove");
-  expect(yes.offsetHeight).toBe(28);
+  expect(yes.offsetHeight).toBeGreaterThanOrEqual(44);
   await userEvent.click(yes);
   await expect
-    .poll(() => element.querySelector("[data-host='h1']")?.textContent)
+    .poll(() => element.querySelector("[data-host-page]")?.textContent)
     .toContain("Paseo is down");
-  expect(rows(element)).toEqual(["h1 online"]);
+  await act(async () => {
+    await router.navigate({ to: "/" });
+  });
+  await expect.poll(() => rows(element)).toEqual(["h1 online"]);
 
   down.add("listHosts");
   await live.run(loadHosts, { input: {} });
@@ -285,32 +311,32 @@ test("a hosts call that fails says why where it was asked", async () => {
 });
 
 test("an online host opens whole: its workspaces and agents, read through the daemon; a host not reached says why", async () => {
-  const { calls, down, live, element, router, close } = await setUp();
+  const answer = Promise.withResolvers<void>();
+  const { calls, down, live, element, router, close } = await setUp(answer.promise);
 
   await live.run(loadHosts, { input: {} });
   await expect.poll(() => element.querySelector("[aria-label='Open studio']")).not.toBeNull();
   await userEvent.click(element.querySelector("[aria-label='Open studio']") ?? element);
   await expect.poll(() => router.state.location.pathname).toBe("/hosts/srv-h1");
 
-  // not read yet: a spinner, and no list counts 0; the agents' watch may answer first: still not read
+  await expect.poll(() => calls.includes("host srv-h1")).toBe(true);
+
+  // The watch can answer first. Keep the spinner and do not show zero counts before the read.
   expect(element.querySelector("[data-host-page] [data-slot=spinner]")).not.toBeNull();
   expect(
     await live.run(hostSaw, { input: { server: "srv-h1", seen: { kind: "all", agents: [] } } }),
   ).toEqual({ kind: "all", agents: 0 });
   expect(element.querySelector("[data-host-workspaces], [data-host-agents]")).toBeNull();
 
-  // the route reads it (its loader, src/routes.tsx); here the test does
-  expect(await live.run(readHost, { input: { server: "srv-h1" } })).toEqual({
-    kind: "read",
-    workspaces: 1,
-    agents: 1,
-  });
-  expect(calls).toContain("host srv-h1");
+  answer.resolve();
   await expect
     .poll(() => element.querySelector("[data-host-workspaces] li")?.textContent)
     .toBe("sitemain");
   expect(element.querySelector("[data-host-agents] li")?.textContent).toBe("deploy checkrunning");
-  expect(element.textContent).toContain("Hosts/studio");
+  expect(element.querySelector("h1")?.textContent).toBe("studio");
+  expect(element.textContent).toContain("ssh://studio");
+  expect(element.querySelector("[aria-label='Connect to studio']")).toBeTruthy();
+  expect(element.querySelector("[aria-label='Remove studio']")).toBeTruthy();
 
   // not reached: it says why, and what it read before stays
   down.add("host");

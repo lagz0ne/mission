@@ -1,6 +1,4 @@
-import { Link } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
-import { ArrowLeft } from "lucide-react";
 
 import { accountsKit, openRolling } from "./account-book";
 import type { Login } from "./account-contract";
@@ -8,14 +6,11 @@ import { loginBook, overviewBook, readLogins } from "./account-logins";
 import { RollingSheet } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
 import { harnessRows } from "./harness";
-import { Column, group, link, title } from "./one-live";
 import { accountRows, Reading, vendors } from "./one-read";
-import { Row, RowButton, RowEnd, RowText } from "./one-row";
+import { Column, group, PageTitle, SectionTitle, Row, RowButton, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
 import { profileList } from "./profiles";
 import { Updates } from "./updates-sheet";
-
-const head = "mt-5 mb-3 text-base font-semibold";
 
 /**
  * What only Manage accounts and Harnesses had, behind the last row of Accounts: where new leads go, the other
@@ -27,13 +22,8 @@ export function OneMore() {
   const logins = book.kind === "read" ? book.logins : [];
   return (
     <div ref={kit.shows} data-more className="contents">
-      <Column>
-        <div className="mb-4 flex items-center gap-2">
-          <Link to="/accounts" className={link} aria-label="Back to accounts">
-            <ArrowLeft className="size-5" />
-          </Link>
-          <h1 className={title + " min-w-0"}>More</h1>
-        </div>
+      <Column keep="more">
+        <PageTitle name="More" back="/accounts" />
         {book.kind === "loading" ? <p role="status">Loading…</p> : null}
         {book.kind === "failed" ? <p>Couldn’t read accounts.</p> : null}
         <div className={group}>
@@ -75,7 +65,7 @@ function Others({ logins }: { logins: readonly Login[] }) {
     >
       {rest.length ? (
         <>
-          <h2 className={head}>Other accounts</h2>
+          <SectionTitle>Other accounts</SectionTitle>
           <ul className={group}>
             {rest.map((one) => {
               const vendor = vendors[one.harness] ?? one.harness;
@@ -120,7 +110,7 @@ function Harnesses() {
 
   return (
     <>
-      <h2 className={head}>Harnesses</h2>
+      <SectionTitle>Harnesses</SectionTitle>
       <ul className={group}>
         {harnesses.harnesses.map((one) => (
           <li key={one.id}>

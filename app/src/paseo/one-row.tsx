@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
-import { ChevronRight, ExternalLink } from "lucide-react";
+import { ArrowLeft, ChevronRight, ExternalLink } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 
 /** Accounts and Updates use the same names for Paseos on one machine. */
@@ -19,8 +19,109 @@ export const serverNames = resource({
   }),
 });
 
+export const group = "divide-y overflow-hidden rounded-xl border bg-card";
+export const title = "text-xl font-semibold tracking-tight";
+
+export const link =
+  "rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground";
+
+/** Where each list was scrolled when it was left: Back, or the back arrow, finds it there again. */
+const scroll = { accounts: { top: 0 }, settings: { top: 0 }, more: { top: 0 } };
+
+export function Column({ children, keep }: { children: ReactNode; keep?: keyof typeof scroll }) {
+  return (
+    <div
+      className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+      ref={(box) => {
+        if (!box || !keep) return;
+        const listAt = scroll[keep];
+
+        // while it loads it is too short to reach that place: it goes on as it grows, until the human scrolls
+        let short = true;
+        const put = () => {
+          if (!short) return;
+          box.scrollTop = listAt.top;
+          short = box.scrollTop < listAt.top - 1;
+        };
+        put();
+        const grows = new ResizeObserver(put);
+        for (const part of box.children) grows.observe(part);
+
+        const gone = new AbortController();
+        const heard = { passive: true, signal: gone.signal };
+        for (const act of ["wheel", "touchmove", "pointerdown", "keydown"]) {
+          box.addEventListener(act, () => (short = false), heard);
+        }
+        box.addEventListener(
+          "scroll",
+          () => {
+            if (!short) listAt.top = box.scrollTop;
+          },
+          heard,
+        );
+
+        return () => {
+          gone.abort();
+          grows.disconnect();
+        };
+      }}
+    >
+      <div className="mx-auto w-full max-w-xl px-4 pt-3 pb-8 sm:px-6 sm:pt-6">{children}</div>
+    </div>
+  );
+}
+
+export function PageTitle({
+  name,
+  back,
+  children,
+}: {
+  name: ReactNode;
+  back?: "/settings" | "/accounts";
+  children?: ReactNode;
+}) {
+  return (
+    <header className="mb-4 flex items-center gap-1">
+      {back ? (
+        <Link
+          to={back}
+          aria-label={back === "/settings" ? "Back to settings" : "Back to accounts"}
+          className="-my-2 -ml-2 grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <ArrowLeft className="size-5" />
+        </Link>
+      ) : null}
+      <h1 className={title + " min-w-0 flex-1 wrap-anywhere"}>{name}</h1>
+      {children}
+    </header>
+  );
+}
+
+export function SectionTitle({
+  children,
+  trailing,
+}: {
+  children: ReactNode;
+  trailing?: ReactNode;
+}) {
+  return (
+    <div className="mt-5 mb-3 flex items-center gap-2">
+      <h2 className={title + " min-w-0 flex-1 wrap-anywhere"}>{children}</h2>
+      {trailing}
+    </div>
+  );
+}
+
 /** Where a row goes: an account's page, a mission's, a harness's, or More. */
 export type RowLink =
+  | { to: "/hosts/$server"; params: { server: string }; search?: { registration: string } }
+  | {
+      to: "/workspaces/$space/files";
+      params: { space: string };
+      search: { path: string; host: string };
+    }
+  | { to: "/workspaces" | "/chats" | "/terminals" }
+  | { to: "/settings/plugins/$plugin/$screen"; params: { plugin: string; screen: string } }
   | { to: "/accounts/$login"; params: { login: string } }
   | { to: "/accounts/$project/$slug"; params: { project: string; slug: string } }
   | { to: "/harnesses/$id"; params: { id: string } }
@@ -28,10 +129,10 @@ export type RowLink =
   | { to: "/agents/$agent"; params: { agent: string } }
   | { to: "/hosts/$server/a/$agent"; params: { server: string; agent: string } };
 
-const box = "flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left text-sm";
+export const rowBox = "flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left text-sm";
 
-const tap =
-  box +
+export const rowTap =
+  rowBox +
   " outline-none hover:bg-muted/60 active:bg-muted focus-visible:inset-ring-2 focus-visible:inset-ring-primary";
 
 /**
@@ -42,12 +143,16 @@ export function Row({
   link,
   mark,
   menu = false,
+  description,
+  label,
   children,
 }: {
   link?: RowLink | undefined;
   mark?: ReactNode;
   /** it has options on a hold, a right click and Shift+F10 (one-read.tsx) */
   menu?: boolean;
+  description?: string;
+  label?: string;
   children: ReactNode;
 }) {
   const body = (
@@ -65,15 +170,17 @@ export function Row({
     <Link
       {...link}
       preload={false}
+      aria-label={label}
+      aria-describedby={description}
       draggable={!menu}
       aria-keyshortcuts={menu ? "Shift+F10" : undefined}
       data-row
-      className={tap}
+      className={rowTap}
     >
       {body}
     </Link>
   ) : (
-    <div data-row className={box}>
+    <div data-row className={rowBox}>
       {body}
     </div>
   );
@@ -140,7 +247,7 @@ export function RowButton({
     <button
       type="button"
       data-row
-      className={tap + " disabled:opacity-50"}
+      className={rowTap + " disabled:opacity-50"}
       disabled={disabled}
       onClick={onClick}
     >
@@ -162,7 +269,7 @@ export function RowAway({
   href: string;
 }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer noopener" data-row className={tap}>
+    <a href={href} target="_blank" rel="noreferrer noopener" data-row className={rowTap}>
       {mark}
       {children}
       <ExternalLink aria-hidden="true" className={chevron} />
@@ -176,7 +283,7 @@ export function RowOpen({ head, children }: { head: ReactNode; children: ReactNo
     <details className="group/open">
       <summary
         data-row
-        className={tap + " cursor-pointer list-none [&::-webkit-details-marker]:hidden"}
+        className={rowTap + " cursor-pointer list-none [&::-webkit-details-marker]:hidden"}
       >
         {head}
         <ChevronRight aria-hidden="true" className={chevron + " group-open/open:rotate-90"} />
