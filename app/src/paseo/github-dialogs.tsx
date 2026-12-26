@@ -8,13 +8,12 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 
-import { bridge } from "./bridge";
-import { agents } from "./chat";
 import { githubNow } from "./github";
 import {
   githubFollowed,
   githubUses,
   githubWords,
+  githubWorking,
   openRemove,
   removeDraft,
   type RemoveRow,
@@ -375,24 +374,20 @@ function Tick({ row, plan }: { row: RemoveRow; plan: readonly RemoveRow[] }) {
 function After({ row }: { row: RemoveRow }) {
   const words = useResource(githubWords);
   const set = useRun(setRemove);
-  const here = useData(agents);
-  const far = [
-    ...useData(bridge.live.farLeads.where({})),
-    ...useData(bridge.live.farDoers.where({})),
-  ];
+  const working = useData(githubWorking);
 
   const { server, serverName, also, pushes, others, next } = row;
-  const projects = pushes.map((name) => ({
-    name,
-    slugs: words.working(name, [server, ...also], here, far),
-  }));
-  const warn = words.warning(row, [...new Set(projects.flatMap((one) => one.slugs))]);
+  const projects = pushes.map((name) => ({ name, ...working(name, [server, ...also]) }));
+  const warn = words.warning(row, {
+    slugs: [...new Set(projects.flatMap((one) => one.slugs))],
+    known: projects.every((one) => one.known),
+  });
   return (
     <section data-pushes-on={server} className="flex flex-col gap-3">
       <div>
         <h3 className="mb-2 font-medium">Pushes with it on {serverName}</h3>
         <div className={box}>
-          {projects.map(({ name, slugs }) => (
+          {projects.map(({ name, slugs, known }) => (
             <div key={name} className={line}>
               <span className="min-w-0 flex-1 wrap-anywhere">
                 {name}
@@ -401,7 +396,7 @@ function After({ row }: { row: RemoveRow }) {
                     "block text-xs " + (slugs.length ? "text-working" : "text-muted-foreground")
                   }
                 >
-                  {slugs.length ? words.list(slugs) + " · Working now" : "No mission runs"}
+                  {slugs.length ? words.list(slugs) + " · Working now" : words.noneOf(known)}
                 </span>
               </span>
             </div>

@@ -91,6 +91,7 @@ accounts.github.sign.place exits{value} faults{} reads{} writes{} calls{} uses{}
 accounts.github.sign.shut exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.github.job.get} writes{accounts.github.sign.draft.update} calls{accounts.github.job.over,paseo.bridge.api/accounts.github.stop} uses{} needs{await} tables{} tree{.update ?? ||(accounts.github.job.over) if paseo.bridge.api/accounts.github.stop .catch} own{2} depth{1} reach{2} weight{4}
 accounts.github.sign.start exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.github.sign.draft.get} writes{accounts.github.job.set,accounts.github.sign.draft.set} calls{accounts.github.job.follow,accounts.github.sign.ask,paseo.bridge.api/accounts.github.stop} uses{} needs{await} tables{} tree{accounts.github.sign.ask if(if(paseo.bridge.api/accounts.github.stop .catch)) if(??) accounts.github.job.follow} own{4} depth{4} reach{13} weight{69}
 accounts.github.uses.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.github.uses.get} writes{accounts.github.uses.set} calls{paseo.bridge.api/accounts.github.uses} uses{accounts.github.uses.turns} needs{await} tables{} tree{?? fn(if .map(.find ?:)) fn(?? .map(?:)) if(.map) paseo.bridge.api/accounts.github.uses for catch} own{11} depth{3} reach{1} weight{11}
+accounts.github.works exits{value} faults{} reads{} writes{} calls{accounts.github.list} uses{} needs{} tables{} tree{if accounts.github.list ?: if ?: ?:} own{5} depth{1} reach{1} weight{6}
 accounts.identity.display exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? && fn(||) && ?: || ?:} own{6} depth{1} reach{0} weight{6}
 accounts.identity.email exits{value} faults{} reads{} writes{} calls{} uses{module:node:fs/promises} needs{await,given} tables{} tree{&& && if fn(?:) fn(|| if if) if if catch} own{13} depth{2} reach{0} weight{13}
 accounts.identity.github exits{value} faults{} reads{} writes{} calls{accounts.identity.github.folder} uses{module:node:fs/promises} needs{await,bun,given} tables{} tree{accounts.identity.github.folder if ?? ?? fn(&&) for(if) catch} own{6} depth{2} reach{1} weight{10}
@@ -1166,9 +1167,9 @@ view src/paseo/files-screen.tsx#WorkspaceFile reads{paseo.hosts.views.get,paseo.
 view src/paseo/github-account.tsx#GithubAccount reads{accounts.github.get} runs{}
 view src/paseo/github-account.tsx#Parts reads{} runs{accounts.github.remove.open,accounts.github.sign.open}
 view src/paseo/github-account.tsx#PlaceRow reads{accounts.github.uses.get} runs{accounts.github.remove.open,accounts.github.sign.open}
-view src/paseo/github-account.tsx#PushRow reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
+view src/paseo/github-account.tsx#PushRow reads{?} runs{}
 view src/paseo/github-account.tsx#Pushes reads{accounts.github.uses.get} runs{}
-view src/paseo/github-dialogs.tsx#After reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{accounts.github.remove.set}
+view src/paseo/github-dialogs.tsx#After reads{?} runs{accounts.github.remove.set}
 view src/paseo/github-dialogs.tsx#Done reads{accounts.github.job.get} runs{}
 view src/paseo/github-dialogs.tsx#DoneFoot reads{accounts.github.job.get,accounts.github.remove.draft.get} runs{accounts.github.remove.open}
 view src/paseo/github-dialogs.tsx#Pick reads{accounts.github.get,accounts.github.sign.draft.get,accounts.github.uses.get} runs{accounts.github.sign.start}
@@ -1457,4 +1458,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{298} lines{71721}
+outside tests files{298} lines{71821}

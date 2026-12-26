@@ -2,8 +2,6 @@ import { data, operation, type Operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
-import type { Agent } from "./contract";
-import type { FarLead } from "./far";
 import { githubNow, readGithub, type GithubRow } from "./github";
 import type {
   GithubJob,
@@ -482,38 +480,96 @@ const listOf = operation({
   },
 });
 
+/** The missions that work now, and as whom they push next; next null: that is not said. */
+const worksNow = operation({
+  label: "accounts.github.works",
+  depends: { listOf },
+  run: ({ listOf }, { input }: { input: { slugs: readonly string[]; next: string | null } }) => {
+    const { slugs, next } = input;
+    if (!slugs.length) return "";
+
+    const many = slugs.length > 1;
+    const work = listOf.run({ input: slugs }) + (many ? " work now." : " works now.");
+    if (next === null) return work;
+    return (
+      work +
+      (many ? " Their" : " Its") +
+      " next push goes as " +
+      (next ? "@" + next : "the login you pick") +
+      "."
+    );
+  },
+});
+
+/** The missions that work on a machine now, by slug; known: every lead and doer there is told, so none is none. */
+export type Working = { slugs: readonly string[]; known: boolean };
+
+const hereRead = bridge.live.agents.where({});
+const leadsRead = bridge.live.farLeads.where({});
+const doersRead = bridge.live.farDoers.where({});
+
+/** The servers whose leads and doers are all told now; "" is this one. */
+const toldServers = resource({
+  label: "accounts.github.told",
+  config: {},
+  depends: {
+    reach: bridge.live.reach,
+    hosts: bridge.live.farReach,
+    here: bridge.live.status(hereRead),
+    leads: bridge.live.status(leadsRead),
+    doers: bridge.live.status(doersRead),
+  },
+  factory: ({ reach, hosts, here, leads, doers }) => {
+    const far = leads.get()?.status === "ready" && doers.get()?.status === "ready";
+    const on = Object.values(hosts.get()).filter((one) => far && one.listed && one.reach === "on");
+    const home = reach.get() === "on" && here.get()?.status === "ready" ? [""] : [];
+    return new Set([...home, ...on.map((one) => one.server)]);
+  },
+});
+
+/**
+ * Which missions work on a machine now, for who pushes with a login there. gh can answer on a machine whose leads are
+ * not known: after the app's start until its first list, or after a lost route until the next read. That is said, and
+ * never read as no mission.
+ */
+export const githubWorking = resource({
+  label: "accounts.github.working",
+  config: {},
+  depends: { here: hereRead, leads: leadsRead, doers: doersRead, told: toldServers },
+  factory: ({ here, leads, doers, told }) => {
+    const all = [
+      ...[...here.get()].map((agent) => ({ agent, server: "" })),
+      ...leads.get(),
+      ...doers.get(),
+      // the last rows of a server out of reach stay in the lists: they say nothing of now
+    ].filter((one) => told.get().has(one.server) && one.agent.status === "running");
+
+    /** a project's missions on a machine, by all the servers it is reached through */
+    return (project: string, servers: readonly string[]): Working => {
+      const slugs = all.flatMap(({ agent, server }) =>
+        servers.includes(server) && agent.labels.project === project && agent.labels.mission
+          ? [agent.labels.mission]
+          : [],
+      );
+      return { slugs: [...new Set(slugs)], known: servers.every((one) => told.get().has(one)) };
+    };
+  },
+});
+
 /** What the page and the two dialogs say. */
 export const githubWords = resource({
   label: "accounts.github.words",
-  depends: { machineOf, removePlan, listOf },
-  factory: ({ machineOf, removePlan, listOf }) => {
+  depends: { machineOf, removePlan, listOf, worksNow },
+  factory: ({ machineOf, removePlan, listOf, worksNow }) => {
     const words = {
       machine: (uses: GithubUses | null, server: string) =>
         machineOf.run({ input: { machines: uses?.machines ?? [], server } }),
       plan: (draft: RemoveDraft, uses: GithubUses | null, rows: readonly GithubRow[] | null) =>
         removePlan.run({ input: { draft, uses, rows: rows ?? [] } }),
       list: (names: readonly string[]) => listOf.run({ input: names }),
-      /** the missions of a project that work on a machine now: their slugs, with the link of the first */
-      working: (
-        project: string,
-        servers: readonly string[],
-        here: readonly Agent[],
-        far: readonly FarLead[],
-      ) => {
-        const all = [
-          ...here.map((agent) => ({ agent, server: "" })),
-          ...far.filter((one) => !one.stale),
-        ];
-        const slugs = all.flatMap(({ agent, server }) =>
-          agent.status === "running" &&
-          servers.includes(server) &&
-          agent.labels.project === project &&
-          agent.labels.mission
-            ? [agent.labels.mission]
-            : [],
-        );
-        return [...new Set(slugs)];
-      },
+      /** no mission to name on a machine: none runs, or its leads are not known now */
+      noneOf: (known: boolean) =>
+        known ? "No mission runs" : "Not known if a mission works there now",
       /** a machine by any of its servers, as gh there or the list names it */
       nameOf: (
         server: string | null,
@@ -554,22 +610,16 @@ export const githubWords = resource({
         return job?.kind === "signin" && job.state === "failed" ? job.why : "";
       },
       /** what the human must know of a machine where Git pushes as the login that goes */
-      warning: ({ serverName, others, next }: RemoveRow, slugs: readonly string[]) => {
+      warning: ({ serverName, others, next }: RemoveRow, { slugs, known }: Working) => {
         const alone = others.length
           ? ""
           : "No other login is on " + serverName + ": Git cannot push there after this.";
-        if (!slugs.length) return alone;
-
-        const many = slugs.length > 1;
-        const work = words.list(slugs) + (many ? " work now." : " works now.");
-        if (alone) return alone + " " + work;
-        return (
-          work +
-          (many ? " Their" : " Its") +
-          " next push goes as " +
-          (next ? "@" + next : "the login you pick") +
-          "."
-        );
+        const rest = known
+          ? ""
+          : "Not known if " + (slugs.length ? "another" : "a") + " mission works there now.";
+        return [alone, worksNow.run({ input: { slugs, next: alone ? null : next } }), rest]
+          .filter(Boolean)
+          .join(" ");
       },
       /** a remove that is over with a machine not signed out, or not known */
       unfinished: (followed: GithubFollowed | null) => {

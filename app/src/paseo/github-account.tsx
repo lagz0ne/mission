@@ -3,10 +3,8 @@ import { useData, useResource, useRun } from "@tinkered/react";
 import { ArrowLeft, Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { bridge } from "./bridge";
-import { agents } from "./chat";
 import { githubNow, type GithubRow } from "./github";
-import { githubUses, githubWords, openRemove, openSign } from "./github-acts";
+import { githubUses, githubWords, githubWorking, openRemove, openSign } from "./github-acts";
 import type { GithubMachine, GithubPlace } from "./github-contract";
 import { GithubDialogs } from "./github-dialogs";
 import { Column, group, link, title } from "./one-live";
@@ -188,17 +186,11 @@ function Pushes({ login, places }: { login: string; places: readonly GithubPlace
 /** A project that pushes with it on a machine; the mission that works there now opens. */
 function PushRow({ machine, project }: { machine: GithubMachine; project: string }) {
   const words = useResource(githubWords);
-  const here = useData(agents);
-  const far = [
-    ...useData(bridge.live.farLeads.where({})),
-    ...useData(bridge.live.farDoers.where({})),
-  ];
-
-  const slugs = words.working(project, [machine.server, ...machine.also], here, far);
+  const { slugs, known } = useData(githubWorking)(project, [machine.server, ...machine.also]);
   const [slug] = slugs;
   const state = slug
     ? words.list(slugs) + (slugs.length > 1 ? " work now" : " works now")
-    : "No mission runs";
+    : words.noneOf(known);
   return (
     <div data-pushes={project}>
       <Row link={slug ? { to: "/accounts/$project/$slug", params: { project, slug } } : undefined}>

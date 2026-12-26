@@ -1,6 +1,9 @@
 import { expect, test } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 
+import { farMirror } from "@/paseo/bridge.server";
+import { daemonReach } from "@/paseo/contract";
+import { farLeads, farReach } from "@/paseo/far";
 import type {
   GithubJob,
   GithubJobFrame,
@@ -568,6 +571,116 @@ test("signed out everywhere: Close goes back to the list; from a machine's optio
     await expect.poll(() => one.loginsNow.githubAsked.length).toBeGreaterThan(1);
     await press("Close");
     await expect.poll(one.at).toBe("/accounts");
+  } finally {
+    await one.close();
+  }
+});
+
+/** @ann on a linked server that pushes as her; @bo is there too. */
+const farAnn = (): Parameters<typeof openAccounts>[0] => ({
+  github: [fakeGithub("@ann", true, 4, { ...on("far"), server: "srv-far" })],
+  farLeads: { Stock: "running" },
+});
+
+const farUses = (): GithubUses => ({
+  done: true,
+  machines: [
+    { ...fakeMachine("far", ["ann", "bo"], "ann", ["mission", "shop"]), server: "srv-far" },
+  ],
+});
+
+const notKnown = "Not known if a mission works there now";
+
+test("a linked machine whose leads are not known says so, on the page and in Remove, and warns again when they are back", async () => {
+  await page.viewport(390, 844);
+  const one = await openAccounts(farAnn());
+  one.githubActs.uses = farUses();
+  jobs(one);
+  try {
+    await atLogin(one, "@ann");
+    const row = () => words('[data-pushes="mission"]');
+    const other = () => words('[data-pushes="shop"]');
+    await expect.poll(row).toBe("missionfar · Stock works now");
+    expect(other()).toBe("shopfar · No mission runs");
+
+    // its route is lost, gh there still answers: nothing says that no mission runs
+    one.farOut();
+    await expect.poll(row).toBe("missionfar · " + notKnown);
+    expect(other()).toBe("shopfar · " + notKnown);
+    await shot("not-known-page-390");
+
+    await press("Remove");
+    const box = () => words('[data-pushes-on="srv-far"]');
+    const warn = () => words("[data-warn]");
+    await expect.poll(warn).toBe(notKnown + ".");
+    expect(box()).toContain("mission" + notKnown);
+    expect(box()).toContain("shop" + notKnown);
+    // the human decides
+    expect(button("Remove from far").matches(":disabled")).toBe(false);
+    await shot("not-known-remove-390");
+
+    // the server reads its hosts again: the leads are back, with the dialog open
+    await (await one.server.resolve(farMirror)).read();
+    await expect.poll(warn).toBe("Stock works now. Its next push goes as @bo.");
+    expect(box()).toContain("missionStock · Working now");
+    expect(box()).toContain("shopNo mission runs");
+    await one.shut();
+    await expect.poll(row).toBe("missionfar · Stock works now");
+  } finally {
+    await one.close();
+  }
+});
+
+test("a linked machine whose leads have not come yet is not known, never without a mission", async () => {
+  await page.viewport(390, 844);
+  const one = await openAccounts(farAnn());
+  one.githubActs.uses = farUses();
+  try {
+    await atLogin(one, "@ann");
+    const row = () => words('[data-pushes="mission"]');
+    await expect.poll(row).toBe("missionfar · Stock works now");
+
+    // as after the app starts: the server is listed, its agents are not told yet
+    const leads = one.server.controller(farLeads);
+    const hosts = one.server.controller(farReach);
+    const [stock] = leads.get();
+    if (!stock) throw Error("no lead there");
+
+    hosts.set({ far: { server: "srv-far", listed: true, reach: "unread" } });
+    leads.delete({ id: stock.agent.id });
+    await expect.poll(row).toBe("missionfar · " + notKnown);
+
+    leads.set(stock);
+    hosts.set({ far: { server: "srv-far", listed: true, reach: "on" } });
+    await expect.poll(row).toBe("missionfar · Stock works now");
+  } finally {
+    await one.close();
+  }
+});
+
+test("this server with its Paseo out of reach is not known either, also with nobody left to push as", async () => {
+  await page.viewport(390, 844);
+  const one = await openAccounts({ github: [fakeGithub("@ann", true, 4, on("Loft"))] });
+  one.githubActs.uses = {
+    done: true,
+    machines: [fakeMachine("Loft", ["ann"], "ann", ["mission", "shop"])],
+  };
+  jobs(one);
+  try {
+    await atLogin(one, "@ann");
+    const row = () => words('[data-pushes="mission"]');
+    await expect.poll(row).toBe("missionLoft · Orders works now");
+
+    const reach = one.server.controller(daemonReach);
+    reach.set("out");
+    await expect.poll(row).toBe("missionLoft · " + notKnown);
+
+    await press("Remove");
+    const alone = "No other login is on Loft: Git cannot push there after this. ";
+    await expect.poll(() => words("[data-warn]")).toBe(alone + notKnown + ".");
+
+    reach.set("on");
+    await expect.poll(() => words("[data-warn]")).toBe(alone + "Orders works now.");
   } finally {
     await one.close();
   }
