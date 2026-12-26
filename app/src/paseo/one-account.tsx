@@ -262,7 +262,7 @@ const accountPage = resource({
       // borrow a row's name if that row opens only part of the login.
       if (login.kind === "subscription") {
         if (login.key !== key) return undefined;
-        const partial = overview.some((row) =>
+        const partial = overview.filter(rows.essential).some((row) =>
           rows
             .membersOf(managed, row.key, row)
             .members.some((one) => one.key === key && one.places.length < login.places.length),
