@@ -74,6 +74,10 @@ export const leave = (all: Places, request: string): Places => all.filter((p) =>
  *  '<id>'" (an archive). The first it says too of one it keeps a record of and has not loaded, so the word alone does not say that the agent is gone. */
 export const noAgent = (e: unknown): boolean => /\bAgent (?:\S+ )?not found\b|\bUnknown agent '/.test(e instanceof Error ? e.message : String(e));
 
+/** What Paseo lists an agent as that has no turn to end. One of these that a daemon says it does not have has not been loaded since that
+ *  daemon started; an archive takes its record. */
+export const REST: readonly string[] = ["closed", "idle", "error"];
+
 /** What the daemon says of a creation. none: surely no agent was made; over: it was made; runs: it is being made; unknown: the
  *  daemon has no record of it, so it never came there. */
 export type Word = "none" | "over" | "runs" | "unknown";

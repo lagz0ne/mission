@@ -6,7 +6,7 @@
 import { existsSync, readdirSync } from "node:fs";
 
 import type { PaseoPort } from "mission-core/types.ts";
-import { crewBook, leadsIn, older, ownKey, placeOf, reviewerPlace } from "../shared/crew.ts";
+import { crewBook, leadsIn, noAgent, older, ownKey, placeOf, REST, reviewerPlace } from "../shared/crew.ts";
 import { AGAIN_MS, type Held, holdersOf, nothingSeen, type Row, sameSeen, type Seen, seenBook, seenNow, type Sight, sightOf, strayNotice } from "../shared/crew-see.ts";
 import { pageIds } from "../shared/doer-slots.ts";
 import { firstDoer } from "../shared/first-doer.ts";
@@ -98,7 +98,11 @@ export function keepCrew(o: KeepCrew): { look: () => Promise<void>; close: () =>
       const port = s.end ? net.at.get(s.host) : undefined;
       if (!port || !net.rows.some((a) => a.id === s.id)) continue;
       try {
-        if (s.state !== "closed" && port.cancelAgent) await ask(net, s.host, () => port.cancelAgent!(s.id));
+        if (s.state !== "closed" && port.cancelAgent) await ask(net, s.host, () => port.cancelAgent!(s.id)).catch(async (e) => {
+          // at rest and not loaded: no turn to end, and the archive takes it
+          const row = noAgent(e) ? (await read(net, port, s.host)).find((a) => a.id === s.id) : undefined;
+          if (!row || !REST.includes(row.status)) throw e;
+        });
         await ask(net, s.host, () => port.archiveAgent(s.id));
         await ask(net, s.host, () => port.updateAgent(s.id, { labels: { role: "retired" } })).catch(() => undefined);
         say(s.id, `${w.key}: ${s.id.slice(0, 7)} is closed, as asked at ${s.end!.at}: ${s.end!.why}`);

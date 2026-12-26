@@ -68,7 +68,8 @@ controller never stops one by itself. The lead has two commands, each a decided:
   git checkout as another doer, a workspace of another mission or none, a birth tag of another mission, a mode above the doer cap or not known, an unfinished start, a places file that was lost. Mission
   tells the agent nothing: the lead gives it its leg and the doer rules. A stop of it leaves its folder. It is a doer from its adoption
   on, so it comes after the doers of that time, also when it is older than they are.
-- `mission doer close <key> "<why>" --id <id>`: its turn ends and it is archived; no file and no worktree is touched. Not for one with a
+- `mission doer close <key> "<why>" --id <id>`: its turn ends and it is archived; no file and no worktree is touched. One at rest that Paseo has
+  not loaded since it started has no turn to end, and is archived all the same (the controller's close does so too). Not for one with a
   birth tag of another mission, nor for one with a doer's labels where `mission doer stop` finds it (for a far mission: on the lead's own host; when that host
   does not answer, the close is refused): a stop ends its streams too. Agents that it
   started stay, and show as agents with no place of their own. When its host does not answer, the wish is in the file and the
@@ -284,8 +285,6 @@ the labels, the page's Doer: line and the worktrees the ledger names. A file tha
   an agent out of Paseo's archive later has a doer again: stop it once more.
 - A doer that Paseo has closed and does not archive stays in the list. When the write of its label fails too, a second stop logs its
   streams and the decision a second time.
-- `mission doer close` and the controller's own close still fail for an agent that Paseo lists at rest and has not loaded: they end its turn
-  first, and Paseo says that it has no such agent. Send it a message, so that Paseo loads it, or archive it in Paseo.
 - A start that was cut and then lost with the file is no longer known. When its doer comes after all, it has no place.
 - At home, the write check goes by the birth tag and the page's Doer: line, not by the file. The two differ when a place was given back and
   the tag stayed: a stop that was cut, or the list above that left a doer out. That doer still writes at home.

@@ -10,7 +10,7 @@ import { ADOPT_USE, asked, doerSince, modelSays, remoteSlots, managementRefusal,
 // fifth in worktrees of their own there (site.ts). --reviewer: the mission's one reviewer, in a worktree of its own on <mission branch>-r; it counts as no
 // doer, and its one write is mission verdict (verdict.ts). Each start holds a place on disk first (shared/crew.ts). The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
 import { bornElsewhere, cutAdopt, judged, type Held, seenBook } from "../../shared/crew-see.ts";
-import { base, type CrewBook, crewBook, doersIn, type Hand, holders, leadsIn, mend, noAgent, PARENT, type Place, placedDoer, placeOf as holds, PLACED, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
+import { base, type CrewBook, crewBook, doersIn, type Hand, holders, leadsIn, mend, noAgent, PARENT, type Place, placedDoer, placeOf as holds, PLACED, REST, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE, hearSays, REVIEWER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
@@ -585,8 +585,13 @@ export const strayClose = operation({
         if (is === "chat") throw new Die(`${id} is a chat for the human, or one that it started: the human closes it in Paseo`);
         if (is === "other") throw new Die(`${id} does not work for ${key}: not by its labels, and not by the agents that made it`);
         if (x.status !== "closed") {
-          if (on.cancelAgent === undefined) throw new Die("this link to Paseo cannot end an agent's turn");
-          await on.cancelAgent(full).catch((e: unknown) => { throw new PaseoFail(e); });
+          const there = on;
+          if (there.cancelAgent === undefined) throw new Die("this link to Paseo cannot end an agent's turn");
+          // at rest and not loaded: no turn to end, and the archive takes it (as agentEnd does for a stop)
+          await there.cancelAgent(full).catch(async (e: unknown) => {
+            const row = noAgent(e) ? (await there.agents("all")).find((a) => a.id === full) : undefined;
+            if (row === undefined || !REST.includes(row.status)) throw new PaseoFail(e);
+          });
         }
         await on.archiveAgent(full).catch((e: unknown) => { throw new PaseoFail(e); });
         await on.updateAgent(full, { labels: { role: "retired" } }).catch(() => undefined);
@@ -770,7 +775,7 @@ export const agentEnd = operation({
     };
     if (x.status !== "closed") {
       if (P.cancelAgent === undefined) throw new Die("this link to Paseo cannot end a doer's turn");
-      const was = await P.cancelAgent(x.id).then(() => "", (e) => after(e, ["closed", "idle", "error"]));
+      const was = await P.cancelAgent(x.id).then(() => "", (e) => after(e, REST));
       if (was === "gone") return was;
       if (was !== "") d.host.get().say(`Paseo has ${hand} ${x.id} ${was === "closed" ? was : "at rest"}: no turn to end`);
     }

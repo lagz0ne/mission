@@ -1143,6 +1143,19 @@ test("close: only an agent with no place; its turn ends and it is archived, its 
     expect((await close("one-c2r")).calls).toEqual(["archive one-c2rests", 'update one-c2rests {"labels":{"role":"retired"}}']);
     // also one that the controller did not see at work
     expect((await close("one-c5r")).code).toBe(0);
+    // at rest, and Paseo has not loaded it since it started: it says it has no such agent, and an archive takes its record
+    joins("c6idle", child, { status: "idle" }, true);
+    joins("c7error", child, { status: "error" }, true);
+    joins("c8works", child, { status: "running" }, true);
+    onCancel = (id) => { throw new Error(`Agent ${id} not found`); };
+    for (const id of ["one-c6idle", "one-c7error"]) expect(await close(id)).toEqual({ code: 0, err: "", out: `agent ${id} of proj/one closed: its turn ended, archived. Its files stay as they are: ${join(dir, id)}\n`,
+      calls: [`archive ${id}`, `update ${id} {"labels":{"role":"retired"}}`] });
+    // one that runs is not archived on that word, and neither is one at rest on another error
+    expect(await close("one-c8works")).toMatchObject({ code: 1, out: "", err: expect.stringContaining("Agent one-c8works not found"), calls: [] });
+    onCancel = () => { throw new Error("the connection closed"); };
+    joins("c0idle", child, { status: "idle" }, true);
+    expect(await close("one-c0idle")).toMatchObject({ code: 1, out: "", err: expect.stringContaining("the connection closed"), calls: [] });
+    onCancel = undefined;
     // it ended by itself since the controller saw it
     expect(await close("one-c9g")).toEqual({ code: 0, err: "", out: "agent one-c9gone of proj/one had ended already\n", calls: [] });
     expect(seenIds()).toEqual([]);
@@ -1152,7 +1165,7 @@ test("close: only an agent with no place; its turn ends and it is archived, its 
     expect(end).toMatchObject({ by: "one-lead", why: "not needed" });
     expect(decided("one").filter((l) => l.includes("one-d1far"))).toEqual(["decided: agent one-d1far close: not needed"]);
     expect((await both("one-lead", ["doer", "adopt", "proj/one", "it is good", "--id", "one-d1f"])).err).toBe('mission: one-d1f runs on another host than the lead of proj/one. A doer runs where its lead runs: let it end its work, close it (mission doer close proj/one "<why>" --id one-d1f), and start a doer\n');
-  } finally { for (const s of ["one", "two"]) { await app(["doer", "stop", `proj/${s}`], `${s}-lead`); rmSync(join(ledgers, "proj", `.${s}.strays`), { force: true }); } agents.splice(from); }
+  } finally { onCancel = undefined; for (const s of ["one", "two"]) { await app(["doer", "stop", `proj/${s}`], `${s}-lead`); rmSync(join(ledgers, "proj", `.${s}.strays`), { force: true }); } agents.splice(from); }
 });
 
 test("adopt and close leave another mission's agents alone, and an agent with no workspace; what they cannot end they point to", async () => {
