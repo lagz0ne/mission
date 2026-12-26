@@ -426,6 +426,26 @@ The human sees these after the install. All other words are as before.
 - `mission` no longer reads the `.env` of the folder it is called in. Who set `MISSION_CONFIG`, `MISSION_LEDGER_DIR` or the like there sees another ledger or the usual config now: set it in the shell. A check (`mission open --check`) that counted on its project's `.env` reads it itself, as in `set -a; . ./.env; set +a`.
 - `mission doctor` has no new line.
 
+## Which commit a start puts the lead on (12-26, leg start-branch; not installed)
+
+Each `mission start` asks origin for `m-<slug>` and brings the mission's worktree there, here and on a host (`shared/branch.ts`; one
+script for both cores and for a host's terminal). It throws no work away. New output, all of it before the lead starts:
+
+| When | What the start says | It goes on |
+|---|---|---|
+| Origin had more | `m-<slug> is at origin's <sha> now: <n> commits that this worktree did not have` | yes |
+| Work that is only here | `m-<slug>: only in <dir>, not at origin: <n> commits and <n> uncommitted files` | yes |
+| Origin does not answer | `origin does not answer: m-<slug> is as the last fetch left it` | yes |
+| Both sides have work | `m-<slug> went two ways: <dir> has … that origin does not have, and origin's … Bring them together there …` | no |
+| Uncommitted files in the way | `origin's m-<slug> (<sha>) is <n> commits further than <dir>, and files there that are not committed are in the way …` | no |
+| Another worktree has the branch | `m-<slug> is taken: <dir> has it, so Paseo made m-<slug>-1. That worktree is gone again. …` and the command that frees it | no |
+| The other Paseo's worktree, same clone | `m-<slug> is taken: the worktree <dir> of host <name> has it, on this same clone. …` and that command | no |
+
+On a host each line says `on host <name>`. A start that stops writes no ledger line and leaves no lead and no token. A mission that worked in a worktree on a
+host gets one here too, also with no `worktrees` in the config. A branch that landed squashed gets main merged on top, so the lead
+reads the newest handoff and its push still goes. A worktree that an older start put on `m-<slug>-<n>` stays on it. `start`
+does not make the mission's schedules again; `migrate` does. `mission daemon start` makes the ledger folder of a new home.
+
 ## Cloudflare for a project (12-26, cloudflare-use, awaiting install)
 
 Duke, 12-26: Q53 A, agents of the project use the key directly.
