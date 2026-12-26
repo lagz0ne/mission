@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
-import { DOOR_REASON, DOOR_TOOL, doorAsked, guardHook, KEYS_REASON, KEYS_TOOL, keysAsked, makesLead, sendsKeys, startsAgent } from "../server/core/guard.ts";
+import { ACTIVITY_REASON, ACTIVITY_TOOL, activityAsked, DOOR_REASON, DOOR_TOOL, doorAsked, guardHook, KEYS_REASON, KEYS_TOOL, keysAsked, makesLead, sendsKeys, startsAgent } from "../server/core/guard.ts";
 import { agentRecords } from "../server/core/ctx.ts";
 import { crewAgent, isLeadAgent, leadOf, roadNudge, sessionStartHook, stopHook } from "../server/core/hooks.ts";
 import { fakePort } from "./fake-paseo.ts";
@@ -208,6 +208,32 @@ describe("a lead types into a terminal only through mission terms (mission/termi
     try { expect(JSON.parse(run(FAR, tool).stdout).hookSpecificOutput.permissionDecision).toBe("deny"); } finally { rmSync(farFile, { force: true }); }
     // a lead's other shell commands pass, with nothing loaded for them
     expect(run(A.l0.id, shell("paseo terminal ls"))).toMatchObject({ stdout: "", status: 0 });
+  }, 30_000);
+});
+
+describe("a lead does not read a whole chat with Paseo's get_agent_activity (mission/mediator-2 crew-door)", () => {
+  const BIN = join(import.meta.dir, "..", "bin", "mission-hook"), id = "1".repeat(8) + "-0000-4000-8000-000000000000";
+  const env = (agent: string): Record<string, string> => ({ PATH: process.env.PATH ?? "", HOME: ROOT + "/home", PASEO_HOME: ROOT + "/home/.paseo", MISSION_CONFIG: ROOT + "/config.json", MISSION_SOCKET: "off", PASEO_AGENT_ID: agent });
+  const tool = (name: string, more: object = {}) => JSON.stringify({ hook_event_name: "PreToolUse", tool_name: name, tool_input: { agentId: id, ...more } });
+  test("only that tool asks; its line names what to use instead", () => {
+    for (const x of [tool(ACTIVITY_TOOL), tool(ACTIVITY_TOOL, { limit: 1 }), JSON.stringify({ tool_name: ACTIVITY_TOOL })]) expect(activityAsked(x)).toBe(true);
+    for (const x of ["", "not json", "null", tool("mcp__paseo__get_agent_status"), tool("Bash", { command: "paseo logs x --tail 20 --json" }), tool("Bash", { command: "echo mcp__paseo__get_agent_activity" })]) expect({ x, asked: activityAsked(x) }).toEqual({ x, asked: false });
+    expect(ACTIVITY_TOOL).toBe("mcp__paseo__get_agent_activity");
+    expect(ACTIVITY_REASON).toContain("paseo logs <id> --tail 20 --json");
+    expect(ACTIVITY_REASON).toContain("stream lines: mission ledger <project>/<slug>");
+  });
+  test("the hook bin refuses it for a lead and the project's chat; a doer's and each other session's pass", () => {
+    buildWorld();
+    const A = agents(fixtures()), dir = ROOT + "/home/.paseo/agents/activity", chat = "4".repeat(8) + "-0000-4000-8000-000000000000";
+    const run = (agent: string, input: string) => { const r = spawnSync(BIN, ["guard"], { input, encoding: "utf8", cwd: ROOT, env: env(agent) }); expect(r.status).toBe(0); return r.stdout; };
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${dir}/${id}.json`, JSON.stringify({ id, labels: { role: "doer", project: "alpha", mission: "x" } }));
+    writeFileSync(`${dir}/${chat}.json`, JSON.stringify({ id: chat, labels: { role: "lead", project: "alpha", mission: "reporter" } }));
+    try {
+      for (const lead of [A.l0.id, chat]) expect(JSON.parse(run(lead, tool(ACTIVITY_TOOL))).hookSpecificOutput).toEqual({ hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: ACTIVITY_REASON });
+      for (const other of [id, ""]) expect(run(other, tool(ACTIVITY_TOOL))).toBe("");
+      expect(run(A.l0.id, tool("mcp__paseo__get_agent_status"))).toBe("");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 30_000);
 });
 

@@ -4,6 +4,7 @@
 // send_terminal_keys, as a tool or as the paseo CLI, checks nothing, so a lead's is refused (mission/terminal paseo-keys).
 // And an agent that works for a mission gets its place from Mission (mission/mediator-2 crew-door): a lead's, a doer's or a
 // reviewer's own start of an agent (Paseo's create_agent, paseo run, paseo agent run) is refused, but for a chat for the human.
+// And a lead reads no whole chat with Paseo's get_agent_activity, which stops the daemon for everybody on a long one.
 // It reads what a command says: a script, bash -c or a program that starts an agent is not seen here (the controller sees it).
 // This file stands alone and loads nothing: Claude runs the guard before each shell command.
 
@@ -125,6 +126,19 @@ function guardKit() {
   /** The answer that refuses a lead's keys. */
   const keysDeny = (): string => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: KEYS_REASON } }) + "\n";
 
+  /** Paseo's MCP tool that gives the last messages of an agent. It reads the whole chat first and cuts it to its limit after that, so on a
+   *  long one it stops the daemon for everybody (mission/mediator-2 standstill). */
+  const ACTIVITY_TOOL = "mcp__paseo__get_agent_activity";
+  const ACTIVITY_REASON = "Paseo's get_agent_activity reads the whole chat, whatever its limit: on a long one Paseo stands still for everybody. The last lines of an agent: paseo logs <id> --tail 20 --json (with --json, and with no --filter and no --since: else it reads the whole chat too). What a doer did is in its stream lines: mission ledger <project>/<slug>.";
+
+  /** Is this PreToolUse event that tool? Then the hook asks whether the session is a lead. An event it cannot read: no. */
+  function activityAsked(input: string): boolean {
+    try { return JSON.parse(input)?.tool_name === ACTIVITY_TOOL; } catch { return false; }
+  }
+
+  /** The answer that refuses it. */
+  const activityDeny = (): string => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: ACTIVITY_REASON } }) + "\n";
+
   /** Paseo's MCP tool that makes an agent. */
   const DOOR_TOOL = "mcp__paseo__create_agent";
   const DOOR_REASON = "An agent that works for a mission gets its place from Mission, not from Paseo's create_agent or paseo run. A lead starts a doer with the mission_doer tool: mission doer start <project>/<slug> \"<brief>\", and its one reviewer with --reviewer. A doer or a reviewer asks its lead. A chat for the human that does no mission work may start with the label for=human and no project, mission or role label.";
@@ -180,18 +194,18 @@ function guardKit() {
     return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: GUARD_REASON } }) + "\n";
   }
 
-  return { makesLead, GUARD_REASON, KEYS_TOOL, KEYS_REASON, sendsKeys, keysAsked, keysDeny, DOOR_TOOL, DOOR_REASON, startsAgent, doorAsked, doorDeny, guardHook };
+  return { makesLead, GUARD_REASON, KEYS_TOOL, KEYS_REASON, sendsKeys, keysAsked, keysDeny, ACTIVITY_TOOL, ACTIVITY_REASON, activityAsked, activityDeny, DOOR_TOOL, DOOR_REASON, startsAgent, doorAsked, doorDeny, guardHook };
 }
 
-export const { makesLead, GUARD_REASON, KEYS_TOOL, KEYS_REASON, sendsKeys, keysAsked, keysDeny, DOOR_TOOL, DOOR_REASON, startsAgent, doorAsked, doorDeny, guardHook } = guardKit();
+export const { makesLead, GUARD_REASON, KEYS_TOOL, KEYS_REASON, sendsKeys, keysAsked, keysDeny, ACTIVITY_TOOL, ACTIVITY_REASON, activityAsked, activityDeny, DOOR_TOOL, DOOR_REASON, startsAgent, doorAsked, doorDeny, guardHook } = guardKit();
 
 /** The guard of a lead in a private home, as a script that loads nothing: Claude runs it before each shell command and
- *  each Paseo send_terminal_keys and create_agent. It is a lead by its launch, so these are refused with no config read. An event it
+ *  each Paseo send_terminal_keys, create_agent and get_agent_activity. It is a lead by its launch, so these are refused with no config read. An event it
  *  cannot read passes, as in mission-hook. */
 export const leadGuardScript = (): string => `"use strict";
 const g = (${guardKit.toString()})();
 let input = "", out = "";
 try { input = require("node:fs").readFileSync(0, "utf8"); } catch {}
-try { out = g.guardHook(input) || (g.keysAsked(input) ? g.keysDeny() : g.doorAsked(input) ? g.doorDeny() : ""); } catch {}
+try { out = g.guardHook(input) || (g.keysAsked(input) ? g.keysDeny() : g.activityAsked(input) ? g.activityDeny() : g.doorAsked(input) ? g.doorDeny() : ""); } catch {}
 if (out !== "") process.stdout.write(out);
 `;

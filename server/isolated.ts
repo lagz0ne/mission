@@ -192,10 +192,10 @@ function checkInputs(home: string) {
 
 // The lead hooks of Claude Code, as the personal settings give an ordinary lead (bin/setup-lib.ts wantedHooks): the
 // lead guard (bin/mission-hook.ts guard-lead: no lead made by hand, no keys to a terminal but through mission terms
-// --keys, no agent started past Mission), and the context after a compaction (mission-hook session-start: road, ledger, rules). A private home has no
+// --keys, no agent started past Mission, no whole chat read with get_agent_activity), and the context after a compaction (mission-hook session-start: road, ledger, rules). A private home has no
 // personal settings, so Mission writes these hooks there itself.
 // The last matcher is of a lead from before the crew door: its next open gets the new one.
-const GUARD_MATCHER = "Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent", OLD_MATCHER = "Bash|mcp__paseo__send_terminal_keys";
+const GUARD_MATCHER = "Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent|mcp__paseo__get_agent_activity", OLD_MATCHER = "Bash|mcp__paseo__send_terminal_keys";
 export const guardHookSettings = (command: string, matcher = GUARD_MATCHER) =>
   ({ PreToolUse: [{ matcher, hooks: [{ type: "command", command, timeout: 10 }] }] });
 // The scripts beside the settings, each run by a runtime (the plugin's, which an upgrade may move).

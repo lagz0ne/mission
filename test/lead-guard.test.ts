@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DOOR_TOOL, doorAsked, doorDeny, guardHook, KEYS_TOOL, keysAsked, keysDeny, leadGuardScript } from "../server/core/guard.ts";
+import { ACTIVITY_TOOL, activityAsked, activityDeny, DOOR_TOOL, doorAsked, doorDeny, guardHook, KEYS_TOOL, keysAsked, keysDeny, leadGuardScript } from "../server/core/guard.ts";
 import { compactScript, compactText } from "../server/core/hooks.ts";
 import { guardHookSettings, isolatedOpen, leadHookSettings, quoteArg } from "../server/isolated.ts";
 
@@ -13,6 +13,7 @@ const EVENTS = [
   bash("paseo terminal send-keys t1 y"), bash("PASEO_HOST=x paseo --host h terminal send-keys t1 y"), bash("mission terms --keys t1 y"),
   JSON.stringify({ tool_name: KEYS_TOOL, tool_input: { terminalId: "t1", keys: "y" } }), JSON.stringify({ tool_name: "Read" }), "not json", "",
   bash("paseo run 'look at x'"), bash("paseo run --label for=human 'a chat'"), JSON.stringify({ tool_name: DOOR_TOOL, tool_input: { initialPrompt: "x" } }), JSON.stringify({ tool_name: DOOR_TOOL, tool_input: { labels: { for: "human" } } }),
+  JSON.stringify({ tool_name: ACTIVITY_TOOL, tool_input: { agentId: "a1", limit: 5 } }), JSON.stringify({ tool_name: "mcp__paseo__get_agent_status", tool_input: { agentId: "a1" } }),
 ];
 
 function fixture(provider = "claude") {
@@ -33,13 +34,13 @@ test("the lead guard script runs alone, with no environment, and answers as the 
     let denied = 0;
     for (const input of EVENTS) {
       const run = spawnSync(process.execPath, [script], { input, env: {}, encoding: "utf8" });
-      const want = guardHook(input) || (keysAsked(input) ? keysDeny() : doorAsked(input) ? doorDeny() : "");
+      const want = guardHook(input) || (keysAsked(input) ? keysDeny() : activityAsked(input) ? activityDeny() : doorAsked(input) ? doorDeny() : "");
       expect(run.status).toBe(0);
       expect(run.stdout).toBe(want);
       if (want) denied++;
     }
-    // two hand-made leads, two CLI keys and Paseo's tool; two agents started past Mission
-    expect(denied).toBe(7);
+    // two hand-made leads, two CLI keys and Paseo's tool; two agents started past Mission; one read of a whole chat
+    expect(denied).toBe(8);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -51,7 +52,7 @@ test("a Claude lead in a private home gets Mission's guard hook, and a reopen ke
     const settings = join(env.CLAUDE_CONFIG_DIR!, "settings.json"), script = join(env.CLAUDE_CONFIG_DIR!, "mission-guard.cjs");
     const command = () => JSON.parse(readFileSync(settings, "utf8")).hooks.PreToolUse[0].hooks[0].command as string;
     expect(command()).toBe([...runtime, script].map(quoteArg).join(" "));
-    expect(JSON.parse(readFileSync(settings, "utf8")).hooks.PreToolUse[0].matcher).toBe("Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent");
+    expect(JSON.parse(readFileSync(settings, "utf8")).hooks.PreToolUse[0].matcher).toBe("Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent|mcp__paseo__get_agent_activity");
     expect(readFileSync(script, "utf8")).toBe(leadGuardScript());
     expect(lstatSync(script).mode & 0o077).toBe(0);
     // What Claude writes there itself stays; the same open changes nothing.
@@ -102,7 +103,7 @@ test("only Mission's own guard hook may stand in the private Claude settings", (
     // the matcher from before the crew door is Mission's own too, and the open puts the new one there
     writeFileSync(settings, hook([process.execPath, script].map(quoteArg).join(" ")));
     expect(() => f.open([process.execPath])).not.toThrow();
-    expect(JSON.parse(readFileSync(settings, "utf8")).hooks.PreToolUse[0].matcher).toBe("Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent");
+    expect(JSON.parse(readFileSync(settings, "utf8")).hooks.PreToolUse[0].matcher).toBe("Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent|mcp__paseo__get_agent_activity");
     const home = join(config, ".."), words = quoteArg(process.execPath);
     writeFileSync(settings, JSON.stringify({ ...base, hooks: leadHookSettings(words, home, "Bash|mcp__paseo__send_terminal_keys") }));
     f.open([process.execPath]);

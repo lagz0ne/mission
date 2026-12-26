@@ -169,7 +169,8 @@ version 8: a command and a plugin of two builds do not talk, and the command ope
 Slice crew-door (12-26, not installed; crew.md "The crew door" has the rules and what it does not see). Two things change. A lead, a doer and a
 reviewer in Claude Code start an agent only through Mission: Paseo's `create_agent`, `paseo run` and `paseo agent run` are refused with a line that
 names `mission doer start`. And a doer's labels alone give no place, also when its lead made it: only the birth tag, the page's Doer: line or an adopt
-does. A chat for the human (label `for=human`, no mission labels) may still be started.
+does. A chat for the human (label `for=human`, no mission labels) may still be started. The same hook refuses Paseo's `get_agent_activity` for a lead
+and the project's chat, since it reads a whole chat and stops Paseo for everybody; its line names `paseo logs <id> --tail 20 --json`.
 
 Output: no command and no form changes. One line has other words: `mission doer answer` for a doer with no place said "(no tag, no Doer: line, not made
 by its lead)" and says "(no tag, no Doer: line)" now. `mission doctor` has a new reason in its present row: "its lead <id> made it past mission doer

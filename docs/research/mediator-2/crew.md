@@ -199,6 +199,13 @@ The line it gives names the right way: `mission doer start <key> "<brief>"` for 
 A chat for the human stays possible: the label `for=human`, with no project, mission or role label. It holds no place, so it writes nothing.
 A session that works for no mission, and the project's chat (reporter), start what they like.
 
+### A whole chat read (get_agent_activity)
+
+Paseo's tool `get_agent_activity` reads the whole chat and cuts it to its limit afterwards; on a long chat Mission's Paseo stands still for
+everybody. The same hook refuses it, for a lead and for the project's chat. Its line names what to use: `paseo logs <id> --tail 20 --json`, and the
+doer's stream lines in `mission ledger <key>`. It does not refuse it for a doer, a reviewer or a session that works for no mission, nor for a Codex lead,
+which has no such hook. `paseo logs` without `--json`, or with `--filter` or `--since`, reads the whole chat too and is not refused.
+
 ### What it does not see
 
 - A Codex lead or doer has no such hook. Nothing refuses its start.
