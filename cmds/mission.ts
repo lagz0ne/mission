@@ -11,9 +11,9 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { loginsOf, rotationOf, workToolsOf } from "../server/core/config.ts";
 import { cloudflareHost } from "../server/cloudflare-run.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
-import { hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
+import { daemonClient, hostPort, portOn, hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
-import { hostLeads, linkAgain, linkAlone, managedVerifier, termOpener } from "../server/host-start.ts";
+import { hostLeads, linkAgain, linkAlone, managedVerifier, moveOwner, termOpener } from "../server/host-start.ts";
 import { senderTerm } from "../server/host-sender.ts";
 import { liveLoads } from "../server/host-load.ts";
 import { controllerVersion } from "../server/lead-state.ts";
@@ -138,7 +138,9 @@ const cfg: Config = { ...base, otherHome, pastHome };
 // Telemetry is on when the config names a sink: "telemetry": { "logs": <url>, "metrics": <url>, "traces": <url> }.
 const tr: Record<string, unknown> = {};
 if (raw.telemetry !== null && typeof raw.telemetry === "object") for (const [k, v] of Object.entries(raw.telemetry)) tr[k] = v;
-const tele: TeleConfig | null = env.MISSION_TELEMETRY === "off" || !(tr.logs || tr.metrics || tr.traces) ? null : {
+const argv = process.argv.slice(2);
+const checkingMove = argv[0] === "move";
+const tele: TeleConfig | null = checkingMove || env.MISSION_TELEMETRY === "off" || !(tr.logs || tr.metrics || tr.traces) ? null : {
   spool: (typeof tr.spool === "string" && tr.spool !== "" ? tr.spool : join(env.XDG_STATE_HOME || join(home, ".local", "state"), "mission", "telemetry")).replace(tilde, home),
   logs: typeof tr.logs === "string" ? tr.logs : "", metrics: typeof tr.metrics === "string" ? tr.metrics : "", traces: typeof tr.traces === "string" ? tr.traces : "",
   service: typeof tr.service === "string" && /^[\w.-]+$/.test(tr.service) ? tr.service : "mission", keepDays: typeof tr.keepDays === "number" ? tr.keepDays : 7,
@@ -248,7 +250,6 @@ const daemon = resource({
 });
 
 let code = 1, failed = false;
-const argv = process.argv.slice(2);
 // names.json, read once (rename): the command and its port see the same names; the port gets the argv the command ran with
 const namesFile = namesFileAt(cfg.ledgerDir);
 let portArgv = argv;
@@ -259,7 +260,7 @@ if (bad === "" && argv[0] === "doctor") {
   const missing = missingDeps(where, machineProbe(env));
   if (missing.length > 0) { process.stdout.write(`${depLines(missing).join("\n")}\n`); await quit(2); }
 }
-if (bad !== "") process.stderr.write(`mission: ${bad}\n`);
+if (bad !== "") process.stderr.write(checkingMove ? "The mission settings could not be read.\n" : `mission: ${bad}\n`);
 else {
   // a lead on another host, as the lead MCP names it from its token (server/lead-mcp.ts): taken only when the tokens
   // file has that lead, so two words in the environment name no mission by themselves
@@ -285,9 +286,21 @@ else {
     depends: { b: backend },
     factory: ({ b }): Host => ({ ...b,
       ...(!env.PASEO_HOST && !remote && !env.MISSION_FAR_SENDER ? { cloudflare: cloudflareHost((words.appStateDir ?? "").replace(tilde, home), home, env, b) } : {}),
+      ...(checkingMove ? moveOwner(cfg.ledgerDir) : {}),
       ...liveLoads(cfg, env, cfg.ledgerDir, cfg.configFile ?? ""), controllerVersion: () => controllerVersion(cfg.ledgerDir) }),
   });
-  const app = mission({ cfg, host: hostOf({ backend: placed }), paseo: paseoLink({ opener: daemon }) });
+  // The joined port records offline marks. Open only the one route named by the active lead.
+  const review = resource({ label: "host.move", config: {}, factory: (_, ctx) => ({ open: async () => {
+    if (env.PASEO_HOST || linkedHost) throw new Error("not home");
+    const client = await daemonClient({ ...cfg, socket: "" }, env, 5000);
+    ctx.defer(() => client.close().catch(() => {}));
+    return { ...portOn(client), host: async (id: string) => {
+      const peer = await hostPort(client, id);
+      ctx.defer(() => peer.close());
+      return peer.port;
+    } };
+  } }) })({});
+  const app = mission({ cfg, host: hostOf({ backend: placed }), paseo: checkingMove ? review : paseoLink({ opener: daemon }) });
   // with telemetry on, its capsule taps the spans of the scope; without it the scope makes none
   const t = tele === null || argv[0] === "cloudflare" ? null : telemetry({ conf: tele, spoolHost: spoolOf({ backend: spoolDisk }) });
   // MISSION_NOW (seconds since 1970) fixes the clock, for the tests that run this program
@@ -303,13 +316,14 @@ else {
   const keysOnly = env.MISSION_VIA === "mcp", keysCaller = Boolean((farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "") || remote !== undefined || farDoer || viaTool || Boolean(env.MISSION_FAR_SENDER);
   portArgv = portArgvOf(argv, namesFile, cfg.ledgerDir, cfg.projects, { agent: keysCaller, keysOnly });
   try {
-    code = await live.run(app.main, { input: { argv, namesFile, ...(keysOnly ? { keysOnly: true } : {}), agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(farDoer && env.MISSION_FAR_ROLE === "reviewer" ? { farReviewer: true } : {}), ...(viaTool ? { tool: true } : {}),
+    code = await live.run(app.main, { input: { argv, namesFile,
+      ...(checkingMove ? { bookFile: join(env.APP_STATE_DIR || words.appStateDir?.replace(tilde, home) || join(env.XDG_DATA_HOME || join(home, ".local/share"), "mission"), "account-book.json") } : {}), ...(keysOnly ? { keysOnly: true } : {}), agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(farDoer && env.MISSION_FAR_ROLE === "reviewer" ? { farReviewer: true } : {}), ...(viaTool ? { tool: true } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues
       ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}),
       // only a real terminal is the human when no agent id is set (roles.md); a script, a pipe or a hook is not, unless
       // it says so with MISSION_HUMAN=1 (the human's own script, the tests); an agent has an id, so it never counts
       tty: process.stdin.isTTY === true || (env.MISSION_HUMAN === "1" && !env.PASEO_AGENT_ID && !remote) } });
-  } catch (e) { failed = true; process.stderr.write(`mission: ${e instanceof Error ? e.message : String(e)}\n`); }
+  } catch (e) { failed = true; process.stderr.write(checkingMove ? "The move check could not finish.\n" : `mission: ${e instanceof Error ? e.message : String(e)}\n`); }
   // one line to the spool (ms: since this process started). Telemetry never fails a command.
   if (t !== null) {
     const ms = performance.now();

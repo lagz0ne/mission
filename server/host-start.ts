@@ -307,6 +307,19 @@ export function linkAgain(cfg: Config, env: Record<string, string | undefined>, 
   return linkWithin(cfg, env, ledgerDir, { fresh: () => true, alone: () => true });
 }
 
+/** A review must not pick the first of two active records, even if one host answers. */
+export function moveOwner(dir: string): Pick<Host, "farLeadOf"> {
+  return { farLeadOf(mission) {
+    const matches: FarLeadInfo[] = [];
+    tokenStore(leadTokensFile(dir)).has(l => {
+      if (l.mission === mission && l.kind !== "sender") matches.push(leadInfo(l));
+      return false;
+    });
+    if (matches.length > 1) throw new Error("More than one lead");
+    return matches[0] ?? null;
+  } };
+}
+
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
  *  hosts of the config file. missed: the hosts that did not open for this command: no wait for a terminal there. */
 export function hostLeads(base: Host, ledgerDir: string, configFile: string, term?: TermOpen, hostTerm?: HostTerm, verify?: Verify, missed: ReadonlySet<string> = new Set(), unanswered: ReadonlySet<string> = new Set()): Host {

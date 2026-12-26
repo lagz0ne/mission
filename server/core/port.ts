@@ -1,5 +1,6 @@
 // The port to Paseo: the few things the mission tools ask of it. The plugin gives it its own Paseo API;
 // the bin gives it the running plugin (a local socket) or a daemon connection. It gives data; the core makes the text.
+import type { MoveRead } from "mission-core/move-check.ts";
 import type { Birth } from "../../shared/first-doer.ts";
 import type { Creation } from "../../shared/home-launch.ts";
 
@@ -79,7 +80,7 @@ export interface WorktreeRequest { repo: string; branch: string; base: string; f
 export interface PortTerminal { id: string; name: string; workspaceId: string; cwd: string; createdAt: string }
 export interface TerminalRequest { cwd: string; workspaceId: string; name: string; command: string; args: string[] }
 
-export interface PaseoPort {
+export interface PaseoPort extends MoveRead {
   agents(view: View): Promise<PortAgent[]>;
   workspaces(view: View): Promise<PortWorkspace[]>;
   /** starts an agent as the human (no parent, no caller workspace), does not wait for it; gives the new id */

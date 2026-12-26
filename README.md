@@ -106,6 +106,7 @@ or later and npm.
 | Part | Where | What it does |
 |---|---|---|
 | `mission <command>` | `dist/mission`, built from `cmds/` and `src/mission/` | Every command. It reads the ledgers and the config itself, and the agent records in the Paseo home (`paseoHome`, or `PASEO_HOME`), so it runs on the daemon's machine as its user; a command that needs agents or schedules opens one connection to the Paseo daemon, as the `paseo` command line does. |
+| `mission move <project/slug> --part lead --to <profile> --check [--json]` | Read only | Checks another account of the same tool on the lead’s current machine. Missing or old readings block the move. No account changes. |
 | the Mission app | `app/`: a server and a web page (a PWA) | The board, the road and ledger of each mission, the asks, and the agents' chats. It reads the ledgers itself; its server talks to the Paseo daemon for the agents and their chats, reads and writes. |
 | rules of a lead | `mission start`, `new` | A lead gets its rules in its first prompt (on Mission's own daemon: as its system prompt, see below); after a compaction the hook gives them again. `mission adopt` gives none: the lead runs `mission rules`. |
 | lead guard | Claude Code (`mission-hook guard`; a lead in a private home: `.claude/mission-guard.cjs`, which Mission writes there) | `paseo run` or `paseo agent update` with `role=lead` is refused. |
