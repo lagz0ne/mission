@@ -66,6 +66,7 @@ accounts.archive.one value writes{}
 accounts.archive.why value writes{}
 accounts.begin value writes{}
 accounts.change value writes{}
+accounts.cloudflare value writes{}
 accounts.defaults value writes{}
 accounts.eligible value writes{}
 accounts.identity.display value writes{}

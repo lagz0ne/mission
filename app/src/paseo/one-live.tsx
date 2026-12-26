@@ -4,7 +4,6 @@ import { useData, useResource, useRun } from "@tinkered/react";
 import {
   ArrowLeft,
   CircleDot,
-  Folder,
   Laptop,
   Plus,
   RotateCw,
@@ -26,6 +25,7 @@ import { retireDraft } from "./account-retire";
 import { RetireDialog } from "./account-retire-dialog";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
+import { CloudProject } from "./cloudflare-accounts";
 import type { MissionUses } from "./contract";
 import type { FarHost, FarLead } from "./far";
 import { githubNow, readGithub } from "./github";
@@ -144,10 +144,7 @@ function Projects({ failed, logins }: { failed: readonly string[]; logins: reado
       <h2 className={"mt-5 mb-3 " + title}>Projects</h2>
       {[...names].map(([project, missions]) => (
         <section className={group + " mb-3"} key={project}>
-          <h3 className="flex min-h-12 items-center gap-3 px-4 py-2 font-medium wrap-anywhere">
-            <Folder className="size-5 shrink-0" />
-            {project}
-          </h3>
+          <CloudProject project={project} />
           {missions.map((slug) => {
             const host = ledger.get(project + "/" + slug);
             const last = lastPlace(roster, project, slug, host);

@@ -33,6 +33,7 @@ import { accountChange } from "@/paseo/accounts.server";
 import { attachment, attachmentPicture } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
+import { cloudflare } from "@/paseo/cloudflare.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
 import {
   githubJob,
@@ -274,6 +275,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "engines.set": enginesSet,
           "accounts.book": accountBook,
           "accounts.follow": accountFollow,
+          "accounts.cloudflare": cloudflare,
           "accounts.github": githubFollow,
           "accounts.github.uses": githubUses,
           "accounts.github.signin": githubSign,
