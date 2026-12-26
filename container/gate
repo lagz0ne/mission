@@ -15,6 +15,9 @@
 # stop; "names/*" are the lists, one for all and one for each project: a name on a line, or .example.com for all below it.
 set -euo pipefail
 umask 077
+# the image's PATH is a plain user's: nft, dnsmasq and haproxy are not on it
+PATH=$PATH:/usr/sbin:/sbin
+cd / # its folder is one that it may not read
 lists=${MISSION_GATE_LISTS:-/etc/mission-gate} at=${MISSION_GATE:-/run/mission-gate}
 stop() { echo "mission-gate: stop: $*" >&2; exit 2; }
 name='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
@@ -40,6 +43,8 @@ table inet gate {
     type filter hook output priority filter; policy drop;
     ct state established,related accept
     oifname "lo" accept
+    # what "lead" above has turned to the gate still has the name of the old interface here
+    ip daddr 127.0.0.0/8 accept
     meta skuid != 0 counter reject
     ip daddr $dns udp dport 53 accept
     ip daddr $dns tcp dport 53 accept
@@ -89,7 +94,7 @@ frontend tls
   log-format "%[date,utime(%Y-%m-%dT%H:%M:%SZ)] tls %[var(sess.port)] %[var(txn.name)] %[var(txn.say)]"
   tcp-request connection set-var(sess.port) dst_port
   tcp-request inspect-delay 3s
-  tcp-request content set-var(txn.say) str(NO,no-name)
+  tcp-request content set-var(txn.say) str(NO:no-name)
   tcp-request content set-var(txn.name) str(-)
   tcp-request content reject if !{ req.ssl_hello_type 1 }
   tcp-request content reject if !{ req.ssl_sni -m found }
@@ -99,13 +104,13 @@ frontend tls
   acl listed var(txn.name) -m end -f $at/below
   tcp-request content set-var(txn.say) str(key) if keyed
   tcp-request content accept if keyed
-  tcp-request content set-var(txn.say) str($( [ $mode = stop ] && echo NO,not-listed || echo not-listed,let-through )) if !listed
+  tcp-request content set-var(txn.say) str($( [ $mode = stop ] && echo NO:not-listed || echo not-listed:let-through )) if !listed
   $([ $mode = stop ] || echo '#') tcp-request content reject if !listed
   tcp-request content do-resolve(txn.ip,net,ipv4) var(txn.name)
-  tcp-request content set-var(txn.say) str(NO,no-address) if !{ var(txn.ip) -m found }
+  tcp-request content set-var(txn.say) str(NO:no-address) if !{ var(txn.ip) -m found }
   tcp-request content reject if !{ var(txn.ip) -m found }
   acl closed var(txn.ip) -m ip $closed
-  tcp-request content set-var(txn.say) str(NO,closed-address) if closed
+  tcp-request content set-var(txn.say) str(NO:closed-address) if closed
   tcp-request content reject if closed
   tcp-request content set-dst var(txn.ip)
   tcp-request content set-var(txn.say) str(yes) if listed
@@ -125,22 +130,22 @@ frontend web
   log-format "%[date,utime(%Y-%m-%dT%H:%M:%SZ)] web %[var(txn.port)] %[var(txn.name)] %[var(txn.say)] %ST"
   http-request set-var(txn.port) int(80)
   http-request set-var(txn.port) int(443) if { ssl_fc }
-  http-request set-var(txn.say) str(NO,no-name)
+  http-request set-var(txn.say) str(NO:no-name)
   http-request set-var(txn.name) req.hdr(host),host_only,lower
   http-request deny deny_status 403 content-type text/plain string "mission gate: no name" if !{ var(txn.name) -m found }
   acl keyed var(txn.name) -m str -f $at/key-names
   acl listed var(txn.name) -m str -f $at/exact
   acl listed var(txn.name) -m end -f $at/below
-  http-request set-var(txn.say) str(NO,not-listed)
+  http-request set-var(txn.say) str(NO:not-listed)
   http-request deny deny_status 403 content-type text/plain string "mission gate: this name is not on the list" if !keyed { ssl_fc }
   $([ $mode = stop ] || echo '#') http-request deny deny_status 403 content-type text/plain string "mission gate: this name is not on the list" if !keyed !listed
   http-request do-resolve(txn.ip,net,ipv4) var(txn.name)
-  http-request set-var(txn.say) str(NO,no-address)
+  http-request set-var(txn.say) str(NO:no-address)
   http-request deny deny_status 502 content-type text/plain string "mission gate: no address for this name" if !{ var(txn.ip) -m found }
-  http-request set-var(txn.say) str(NO,closed-address)
+  http-request set-var(txn.say) str(NO:closed-address)
   http-request deny deny_status 403 content-type text/plain string "mission gate: a closed address" if { var(txn.ip) -m ip $closed }
   http-request set-dst var(txn.ip)
-  http-request set-var(txn.say) str(not-listed,let-through)
+  http-request set-var(txn.say) str(not-listed:let-through)
   http-request set-var(txn.say) str(yes) if listed
   http-request set-var(txn.say) str(key) if keyed
   use_backend keyed if keyed
@@ -157,7 +162,7 @@ $(cat "$at/headers")
   server any 0.0.0.0:443 ssl verify required ca-file /etc/ssl/certs/ca-certificates.crt sni var(txn.name) alpn h2,http/1.1
 END
   own
-  haproxy -c -q -f "$at/haproxy.cfg" || stop "HAProxy does not take its settings"
+  haproxy -c -f "$at/haproxy.cfg" >/dev/null || stop "HAProxy does not take its settings"
 }
 # the gate's own certificate, for the names with a key only
 own() {

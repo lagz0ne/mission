@@ -79,6 +79,8 @@ test.skipIf(!Bun.which("openssl"))("the gate joins the lists; in the mode stop a
     const g = gate(mode, { ...names, one: "registry.npmjs.org\n" }); expect(g.run(["again"])).toEqual({ code: 0, out: "" });
     expect([g.at("exact"), g.at("below")]).toEqual(["github.com\nregistry.npmjs.org\n", ".example.com\n"]);
     expect(refuse.map((r) => lines(g).includes(r))).toEqual([mode === "stop", mode === "stop"]);
+    // the real HAProxy reads a comma in str() as a second word and refuses the file
+    expect(g.at("haproxy.cfg")).not.toMatch(/\bstr\([^)]*,/);
   }
   expect(gate("off", {}).run(["again"]).out).toContain("mode is write or stop");
 });
