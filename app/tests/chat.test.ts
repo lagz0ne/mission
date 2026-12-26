@@ -1641,3 +1641,49 @@ test("a switch's page goes once its hold ends: it keeps no chat, and the chat's 
     await live.close();
   }
 });
+
+test("one bulk write replaces a chat page, retaining identical rows and the first position of each repeated item", async () => {
+  const { live, tab } = await start(fakeDaemon());
+  const held = live.resolve(follow({ agent: "a1" }));
+  const release = held.watch(() => undefined);
+  await tab.draw();
+  const feed = await held.get();
+  const rows = live.resolve(lines.where({ agent: "a1" }));
+  const before = rows.get().find((row) => row.id === "11");
+
+  const many = vi.spyOn(live.controller(lines), "setMany");
+  const single = vi.spyOn(live.controller(lines), "set");
+  const message = { type: "user_message", text: "Go", messageId: "u2" };
+  const next = pageOf(
+    [
+      [11, { type: "assistant_message", text: "Hello." }],
+      [12, message],
+      [13, { ...step(13), status: "running" }],
+      [14, { ...message, text: "Go now" }],
+      [15, step(13)],
+      [16, { type: "assistant_message", text: "Done." }],
+    ],
+    false,
+  );
+  try {
+    expect(feed.replace(next)).toBe(true);
+    expect(rows.get().map(({ id, time, item }) => [id, time, item])).toEqual([
+      ["11", "t11", { type: "assistant_message", text: "Hello." }],
+      ["12", "t12", { ...message, text: "Go now" }],
+      ["13", "t15", step(13)],
+      ["16", "t16", { type: "assistant_message", text: "Done." }],
+    ]);
+
+    expect(rows.get()[0]).toBe(before);
+    expect(many).toHaveBeenCalledTimes(1);
+    expect(many.mock.calls[0]?.[0].map((row) => row.id)).toEqual(["12", "13", "16"]);
+    expect(feed.replace(structuredClone(next))).toBe(true);
+    expect(many).toHaveBeenCalledTimes(1);
+    expect(single).not.toHaveBeenCalled();
+  } finally {
+    single.mockRestore();
+    many.mockRestore();
+    release();
+    await live.close();
+  }
+});
