@@ -5,9 +5,10 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import type { Config, FarLeadInfo, Host, HostLeadPlan } from "mission-core/types.ts";
-import { daemonClient, HomeSilent, hostLink } from "./daemon-port.ts";
+import type { PaseoPort } from "./core/port.ts";
+import { daemonClient, HomeSilent, OfflineRoute, hostLink } from "./daemon-port.ts";
 import { readLeadState } from "./lead-mcp.ts";
-import { leadInfo, leadTokensFile, tokenStore } from "./lead-tokens.ts";
+import { activeRoster, leadInfo, leadTokensFile, tokenStore } from "./lead-tokens.ts";
 import { installShimVia, removeLeadFilesVia, SHIM_PATH } from "./lead-shim.ts";
 import { type TermRun, termRunOn } from "./term-run.ts";
 import { routedClient } from "./tunnel-client.ts";
@@ -256,7 +257,7 @@ function tunnelUp(ledgerDir: string, sid: string): boolean {
  *  do: the human said it is back. alone: the command is about this one host (a send to its lead, a start there), not a read over all: when
  *  the controller's tunnel to it is up, it is asked in any case and may take ALONE_MS. missed: the hosts that did not open for this command
  *  already, each to fail at once; one that does not open now goes in. open: hostLink, or a test's. */
-export interface LinkWords { fresh?: (serverId: string) => boolean; alone?: (serverId: string) => boolean; missed?: Set<string>; open?: typeof hostLink }
+export interface LinkWords { confirm?: boolean; fresh?: (serverId: string) => boolean; alone?: (serverId: string) => boolean; missed?: Set<string>; open?: typeof hostLink }
 
 /** A link to a host's daemon through the home's (hostLink) that opens within LINK_MS, else fails, and a host that did not
  *  answer lately fails at once. A slow open is not a host that is down: while the controller's tunnel to it is up, one that took too long
@@ -268,19 +269,20 @@ export function linkWithin(cfg: Config, env: Record<string, string | undefined>,
     if (o.missed?.has(sid)) throw new Error(`host ${sid} does not answer`);
     const alone = (o.alone?.(sid) ?? false) && tunnelUp(ledgerDir, sid), began = Date.now();
     if (!alone && !(o.fresh?.(sid) ?? false) && marks.down(sid)) throw new Error(`host ${sid} did not answer in the last minute`);
-    const link = (o.open ?? hostLink)({ ...cfg, socket: "" }, sid, env);
+    const link = (o.open ?? hostLink)({ ...cfg, socket: "" }, sid, env, o.confirm);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"slow">((done) => { timer = setTimeout(() => done("slow"), alone ? ALONE_MS : LINK_MS); });
     // when it said no, taken as it says it
     let after = 0;
     link.catch(() => { after = Date.now() - began; });
-    const l = await Promise.race([link, late]).catch((err: unknown) => (err instanceof HomeSilent ? "home" : after < LINK_MS ? "refused" : "slow"));
+    const l = await Promise.race([link, late]).catch((err: unknown) => (err instanceof OfflineRoute ? err : err instanceof HomeSilent ? "home" : after < LINK_MS ? "refused" : "slow"));
     clearTimeout(timer);
-    if (typeof l === "string") {
+    if (typeof l === "string" || l instanceof OfflineRoute) {
       if (l === "slow" && tunnelUp(ledgerDir, sid)) marks.slow(sid, began); else if (l !== "home") marks.mark(sid);
       o.missed?.add(sid);
       // one that opens after this is closed, unused
       void link.then((x) => x.close(), () => {});
+      if (l instanceof OfflineRoute) throw l;
       throw new Error(`host ${sid} does not answer`);
     }
     marks.clear(sid);
@@ -301,7 +303,7 @@ export function linkAgain(cfg: Config, env: Record<string, string | undefined>, 
 
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the
  *  hosts of the config file. missed: the hosts that did not open for this command: no wait for a terminal there. */
-export function hostLeads(base: Host, ledgerDir: string, configFile: string, term?: TermOpen, hostTerm?: HostTerm, verify?: Verify, missed: ReadonlySet<string> = new Set()): Host {
+export function hostLeads(base: Host, ledgerDir: string, configFile: string, term?: TermOpen, hostTerm?: HostTerm, verify?: Verify, missed: ReadonlySet<string> = new Set(), unanswered: ReadonlySet<string> = new Set()): Host {
   const store = (): ReturnType<typeof tokenStore> => tokenStore(leadTokensFile(ledgerDir));
   const silent = (sid: string): boolean => missed.has(sid) || offlineMarks(ledgerDir).down(sid);
   return {
@@ -322,7 +324,10 @@ export function hostLeads(base: Host, ledgerDir: string, configFile: string, ter
       if (hostTerm && !silent(far.serverId)) await removeVia(hostTerm, far.serverId, [...new Set([far.agentId, ...ids])]);
       return n;
     },
-    park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name, ...(far.launched ? { launched: far.launched } : {}), ...(far.archived ? { archived: far.archived } : {}) }); },
+    park: (mission, far) => { store().park({ mission, agentId: far.agentId, serverId: far.serverId, name: far.name, ...(far.launched ? { launched: far.launched } : {}), ...(far.archived ? { archived: far.archived } : {}), ...(far.crew ? { crew: far.crew } : {}) }); },
+    missedHost: (sid) => missed.has(sid),
+    unanswered: (sid) => unanswered.has(sid),
+    leaveBehind: (mission, far) => store().leaveBehind(mission, far.agentId, far.serverId),
     unpark: (agentId) => { store().unpark(agentId); },
     // the tokens first (home stops answering them), then their files on each host, best effort: a file left behind gets
     // 401 and the mission command there removes it. By a terminal there (hostTerm), 15 s at most
@@ -394,7 +399,7 @@ export function placementHosts(cfg: Pick<Config, "lead" | "place">, argv: readon
 /** The hosts a command's Paseo port takes beside the home (server/many-port.ts): those with a lead now (a token), and the
  *  one a start goes to (--host <name>, else the mission's host note). Each a lenient member, by a link of its own; a host
  *  whose link does not open in time is left out and named. A command with none of these opens no route. */
-export async function hostMembers(cfg: Config, env: Record<string, string | undefined>, o: { ledgerDir: string; configFile: string; argv: string[]; also?: string[]; open?: typeof hostLink }): Promise<{ members: Member[]; offline: string[]; missed: string[]; close: () => Promise<void> }> {
+export async function hostMembers(cfg: Config, env: Record<string, string | undefined>, o: { ledgerDir: string; configFile: string; argv: string[]; also?: string[]; unanswered?: Set<string>; open?: typeof hostLink }): Promise<{ active: (port: PaseoPort) => PaseoPort; members: Member[]; offline: string[]; missed: string[]; close: () => Promise<void> }> {
   // also: hosts a caller must read though no lead there has a token now (the mediator: a host its unfinished deliveries name)
   const conf = knownHosts(o.ledgerDir, o.configFile), want = new Set([...hostsWithLeads(o.ledgerDir), ...(o.also ?? [])]);
   const alone = new Set<string>(), key = o.argv[o.argv[0] === "doer" ? 2 : 1] ?? "";
@@ -418,15 +423,23 @@ export async function hostMembers(cfg: Config, env: Record<string, string | unde
     const h = named === "" || named === "here" ? undefined : conf.find((x) => x.name === named) ?? conf.find((x) => x.serverId === named);
     if (h) { want.add(h.serverId); alone.add(h.serverId); fresh = (sid) => sid === h.serverId; }
   }
+  const active = (port: PaseoPort): PaseoPort => activeRoster(o.ledgerDir, port);
   const members: Member[] = [], offline: string[] = [], missed: string[] = [], closers: (() => Promise<void>)[] = [];
-  const open = linkWithin(cfg, env, o.ledgerDir, { fresh, alone: (sid) => alone.has(sid), ...(o.open ? { open: o.open } : {}) });
+  const confirm = o.argv[0] === "retire" && o.argv.includes("--accept-late-risk");
+  const open = linkWithin(cfg, env, o.ledgerDir, { confirm, fresh, alone: (sid) => alone.has(sid), ...(o.open ? { open: o.open } : {}) });
   await Promise.all([...want].map(async (sid) => {
     const name = conf.find((h) => h.serverId === sid)?.name ?? sid.slice(0, 12);
     try {
       const l = await open(sid);
-      members.push({ name: `host ${name}`, port: l.port, strict: false, serverId: sid });
+      members.push({ name: `host ${name}`, port: active(l.port), strict: false, serverId: sid });
       closers.push(l.close);
-    } catch { offline.push(name); missed.push(sid); }
+    } catch (err) {
+      offline.push(name); missed.push(sid);
+      if (confirm && err instanceof OfflineRoute && alone.has(sid)) {
+        const matches = hostWordsOf(o.configFile).filter((w) => w.serverId ? w.serverId === sid : w.key === sid || w.key === err.label);
+        if (matches.length === 1) o.unanswered?.add(sid);
+      }
+    }
   }));
-  return { members, offline, missed, close: async () => { await Promise.all(closers.map((c) => c().catch(() => {}))); } };
+  return { active, members, offline, missed, close: async () => { await Promise.all(closers.map((c) => c().catch(() => {}))); } };
 }

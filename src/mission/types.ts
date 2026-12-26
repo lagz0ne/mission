@@ -76,7 +76,7 @@ export interface FarLeadInfo { agentId: string; serverId: string; name: string;
   /** a parked one whose start lost its answer: when. Its host may still make it (retire waits RELEASE_MS for that) */
   launched?: string;
   /** a parked one that a retire archived, but whose doers it could not archive, or not see: when */
-  archived?: string }
+  archived?: string; crew?: string[] }
 /** The lead's directory on its host. An empty branch means the main checkout. */
 export interface RemoteCheckout { dir: string; branch: string }
 /** A start on another host: where (its serverId, the project's clone there), the lead's id and its MCP entry (the token in
@@ -169,6 +169,10 @@ export interface Host {
   dropHeld?(mission: string, far: FarLeadInfo): Promise<number>;
   park?(mission: string, far: FarLeadInfo): void;
   unpark?(agentId: string): void;
+  missedHost?(serverId: string): boolean;
+  /** This command tried the enabled, configured route and home confirmed it offline. */
+  unanswered?(serverId: string): boolean;
+  leaveBehind?(mission: string, far: FarLeadInfo): void;
   /** what a start of mission on host needs, its token minted (taken: this machine's agent ids); throws what to do when a
    *  piece is missing. revoke takes the token back when the start fails after. */
   hostServer?(name: string): string;
