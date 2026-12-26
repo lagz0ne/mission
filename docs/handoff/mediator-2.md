@@ -32,20 +32,26 @@ A lead on another host. Both cores refuse `start`, `new` and `adopt` while the m
 
 CLI output added by launch-guards (the lead, 12-24: "the human needs one command to release it, with the risk named, like doer release"): the command `mission lead release`, the flag `--accept-late-risk` of `mission retire`, and the words of the refusals above. The other output is as before.
 
-CLI output changed by one-lead (the human, 12-17: "one lead per mission, no matter what"). It waits for the human's yes, with its install. No command, flag or ledger line is new. In each `…` stands: `Its token is taken back, so it reaches no ledger here. Mission keeps it:`.
+CLI output changed by one-lead (the human, 12-17: "one lead per mission, no matter what"). It waits for the human's yes, with its install. No command, flag or ledger line is new. In the table `<lead>` stands for `the lead on host <name> (<id>)`, and `<kept>` for `Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire <key> again`; all other words are as printed.
 
 | `mission retire`, when | Before | Now |
 |---|---|---|
 | Another command holds the lock of the mission | Retire took no lock, and said nothing. With a doer, a reviewer or a launch open: `mission: another start of <key> runs now. Wait a minute, then: mission status <key>` | First, on stderr: `mission: another command starts, moves, messages or retires <key> now: retire waits for it, 5 s at most`. Still held after 5 s, exit 1: `mission: <key> is still being started, moved, messaged or retired by another command. Nothing was retired. Run it again in a minute: mission retire <key>` |
-| The host does not list the lead, or its list fails after the link opened | `the lead on host <name> (<id>) was not there to archive (archived or gone already); its token is taken back`, exit 0 | The same line and exit 0 only when the host's own list lacks the lead. A list that fails: `mission: the lead on host <name> (<id>) was not archived: that host did not answer. …`, exit 1. That line is the old one of a host whose link did not open |
-| The host lists the lead, but not by its labels, or only at the second look | `… was not there to archive …`, exit 0. The lead went on | It is archived by its id: the row `AGENT ID  STATUS  ARCHIVED AT`, exit 0 |
-| The same, and the lead is running | as above | `… was not archived: it is running there. … run mission retire <key> again when its turn has ended (start refuses until then).`, exit 1 |
-| The same, and its labels name another mission | as above | `… was not archived: its labels name <other key>. … again when you have archived it there by hand, or put its labels right (start refuses until then).`, exit 1 |
-| The same, and the archive there fails | as above | `… was not archived: that host could not archive it (<reason>). … again to try it again (start refuses until then).`, exit 1 |
-| A start there lost its answer less than 90 s ago, and the host does not list the lead yet | `… was not there to archive …`, exit 0 | `… was not archived: its start there lost its answer <n> s ago, so that host may still make it. … again in a minute or two (start refuses until then).`, exit 1. After 90 s: the old line, exit 0 |
+| The host does not list the lead, or its list fails after the link opened | `<lead> was not there to archive (archived or gone already); its token is taken back`, exit 0 | The same line and exit 0 only when the host's own list lacks the lead. A list that fails: `mission: <lead> was not archived: that host did not answer. <kept> when <name> is back, and it archives it there (start refuses until then).`, exit 1. That line is the old one of a host whose link did not open |
+| The lead is archived there, but the host's list then fails, so its doers and reviewers are not seen | `retired <key>: …`, exit 0. A doer there went on, and no later retire looked at that host | `mission: <lead> was archived, but that host did not list its agents after that, so a doer or a reviewer of the mission may still run there. <kept> when <name> is back (start refuses until then).`, exit 1. The next retire archives them |
+| A doer on that host cannot be archived | `mission: could not archive doer <id>`, exit 1. The next retire did not look at that host | The same line. The lead stays kept, so the next retire archives the doer, and `start` refuses until then |
+| The host lists the lead, but not by its labels, or only at the second look | `<lead> was not there to archive (archived or gone already); its token is taken back`, exit 0. The lead went on | It is archived by its id: the row `AGENT ID  STATUS  ARCHIVED AT`, exit 0 |
+| The same, and the lead is running | as above | `mission: <lead> was not archived: it is running there. <kept> when its turn has ended (start refuses until then).`, exit 1 |
+| The same, and its labels name another mission | as above | `mission: <lead> was not archived: its labels name <other key>. <kept> when you have archived it there by hand, or put its labels right (start refuses until then).`, exit 1 |
+| The same, and the archive there fails | as above | `mission: <lead> was not archived: that host could not archive it (<reason>). <kept> to try it again (start refuses until then).`, exit 1 |
+| A start there lost its answer less than 90 s ago, and the host does not list the lead yet | `<lead> was not there to archive (archived or gone already); its token is taken back`, exit 0 | `mission: <lead> was not archived: its start there lost its answer <n> s ago, so that host may still make it. <kept> in a minute or two (start refuses until then).`, exit 1. After 90 s: the old line, exit 0 |
 | A move (`migrate`) that stopped half way holds the lead's token | The token went. No line named the lead | The lead is archived with the same row, or kept with one of the lines above |
+| The mission's workspace is one on a host that has the mission's tag of this machine too | The row `WORKSPACE ID  STATUS  ARCHIVED AT`: it was archived there, and its worktree went | No row. It stays, with its worktree |
+| Another command of the mission runs while a retire holds the lock | It ran beside the retire | `start`, `new`, `adopt`, `migrate`, `lead release` and the `doer` commands wait 5 s, then: `mission: another start of <key> runs now. Wait a minute, then: mission status <key>`, exit 1. `send` waits 20 s, then: `mission: <key> is being started or moved now: nothing was sent. Send it again in a minute`, exit 1. Both are known lines: they say start or move, also when it is a retire |
 
 `mission start`, `new` and `adopt` have no new line. They refuse with the known `<key> has a lead on host <name> that a retire could not archive: …` in more cases: each time a retire above ends with exit 1. And they no longer take a workspace that a host holds, also one with no tag: then they make one here.
+
+Known and left, low: a clock that goes back. The 90 s after a start that lost its answer are counted with the clock of this machine. When it is set back in that time, a retire lets that lead go at once if its host does not list it yet.
 
 The same for `who` and `doctor`, on a second branch (one-lead-2):
 
@@ -325,7 +331,7 @@ Under load an open took up to 15 seconds while the host was up (found by mission
   lead that lives there for one that is gone.
 
 Done by one-lead: a host whose link opened but whose list of agents then failed is no proof that its lead is gone. A retire asks that host for its
-own list, and keeps the lead when the list fails (src/mission/lead-cmds.ts, cmdRetire).
+own list, for its doers and reviewers as for its lead, and keeps the lead when the list fails (src/mission/lead-cmds.ts, cmdRetire).
 
 The lines the commands print did not change: a send that did not go says that the host does not answer and then `no lead for <key>`, and ends with 1.
 

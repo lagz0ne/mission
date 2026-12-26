@@ -1524,22 +1524,33 @@ export const cmdRetire = operation({
         throw new Die(`could not archive lead ${id.slice(0, 7)}`);
       }
       h.say(t.table(TABLES.ARCHIVE, { agentId: id, status: "archived", archivedAt: at }));
-      if (aways.some((x) => x.agentId === id)) h.unpark?.(id);
       try { await P.updateAgent(id, { labels: { role: "retired" } }); } catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
     }
     // the doer goes with its lead (the pair, mission/mediator-2): Paseo's archive ends its turn, as a lead's
     // background doers too (view all), and the one the page names (pair.ts doersToRetire)
     const ofMission = (pid: string): boolean => { const l = t.get(d.agentRecords.run({ input: { id: pid, exact: true } })[0] ?? null, "labels"); return t.S(t.get(l, "project")) === m.p && t.S(t.get(l, "mission")) === m.s; };
+    // the crew of a lead on a host runs on that host. The joined list leaves out a host whose read failed, and does not say
+    // so: each such host is asked by itself too, beside that list. Only its own list says that its doers were looked for
+    const looks = new Map<string, { B: PaseoPort; list: PortAgent[]; at: number }>();
+    const [joined] = await Promise.all([P.agents("all"), ...[...new Set(aways.map((x) => x.serverId))].map(async (sid) => {
+      const B = await P.host?.(sid).catch(() => null) ?? null, at = clock.currentTimeMillis(), list = await B?.agents("all").catch(() => null) ?? null;
+      if (B && list) looks.set(sid, { B, list, at });
+    })]);
+    const A = [...joined], on = new Map<string, PaseoPort>(joined.map((x) => [x.id, P]));
+    for (const { B, list } of looks.values()) for (const x of list) if (!on.has(x.id)) { A.push(x); on.set(x.id, B); }
     const went: string[] = [];
-    for (const x of d.doersToRetire.run({ input: { A: await P.agents("all"), m, page: d.pageText.run({ input: m }), leads: ids, ours: ofMission } })) {
+    for (const x of d.doersToRetire.run({ input: { A, m, page: d.pageText.run({ input: m }), leads: [...new Set([...ids, ...aways.map((y) => y.agentId)])], ours: ofMission } })) {
       let at = "";
-      try { at = await P.archiveAgent(x.id); } catch (err) {
+      try { at = await (on.get(x.id) ?? P).archiveAgent(x.id); } catch (err) {
         h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
         throw new Die(`could not archive doer ${x.id.slice(0, 7)}`);
       }
       h.say(t.table(TABLES.ARCHIVE, { agentId: x.id, status: "archived", archivedAt: at }));
       went.push(x.id);
     }
+    // only now is a lead that is archived let go: while it is parked its host is read, so a retire run again finds a doer
+    // that this one could not archive, or could not see
+    for (const x of aways) if (ids.includes(x.agentId) && looks.has(x.serverId)) h.unpark?.(x.agentId);
     for (const x of crews) x.end();
     asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
     // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
@@ -1569,16 +1580,20 @@ export const cmdRetire = operation({
     const st = pg && pg.text !== "" ? (/(?:^|[^A-Za-z])[*_]{0,2}State[*_]{0,2}:[*_]{0,2}\s*[*_]{0,2}([A-Za-z]+)/i.exec(head)?.[1] ?? "").toLowerCase() : null;
     if (st === "open") h.say(`page ${pg?.path} still says State: open: write State: done <date> there when Done when is met, or leave it open for a start again`);
     else if (st === "") h.say(`page ${pg?.path} has no State line: write State: done <date> there when Done when is met`);
-    // a lead the reads above did not show: let go only on proof, a list of its host now that does not have it (archived
-    // there already). A host that opens a link is no proof: its list can still fail. Else it stays parked: its host stays
+    // a lead the reads above did not show: let go only on proof, the list of its host that does not have it (archived
+    // there already), the same one that said which doers are there. A host that opens a link is no proof: its list can still fail. Else it stays parked: its host stays
     // in the reads, start refuses, and the next retire archives it. Say so, and end as a retire that did not finish
-    const key = `${m.p}/${m.s}`, left: { x: FarLeadInfo; why: string; when: string }[] = [];
-    for (const x of aways.filter((y) => !ids.includes(y.agentId))) {
-      const B = await P.host?.(x.serverId).catch(() => null) ?? null, seen = await B?.agents("all").catch(() => null) ?? null, it = seen?.find((y) => y.id === x.agentId);
-      if (!B || !seen) { left.push({ x, why: "that host did not answer", when: `when ${x.name} is back, and it archives it there` }); continue; }
+    const key = `${m.p}/${m.s}`, left: { x: FarLeadInfo; why: string; when: string; done?: boolean }[] = [];
+    for (const x of aways) {
+      const look = looks.get(x.serverId), it = look?.list.find((y) => y.id === x.agentId);
+      if (ids.includes(x.agentId)) {
+        if (!look) left.push({ x, done: true, why: "that host did not list its agents after that, so a doer or a reviewer of the mission may still run there", when: `when ${x.name} is back` });
+        continue;
+      }
+      if (!look) { left.push({ x, why: "that host did not answer", when: `when ${x.name} is back, and it archives it there` }); continue; }
       if (!it) {
         // a start that lost its answer may still land there: one list without it is no proof until that host had its time
-        const ago = clock.currentTimeMillis() - Date.parse(x.launched ?? "");
+        const ago = look.at - Date.parse(x.launched ?? "");
         if (ago >= 0 && ago < RELEASE_MS) { left.push({ x, why: `its start there lost its answer ${Math.floor(ago / 1000)} s ago, so that host may still make it`, when: "in a minute or two" }); continue; }
         h.say(`the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`); h.unpark?.(x.agentId);
         continue;
@@ -1587,10 +1602,10 @@ export const cmdRetire = operation({
       const theirs = `${it.labels.project ?? ""}/${it.labels.mission ?? ""}`;
       if (it.status === "running") { left.push({ x, why: "it is running there", when: "when its turn has ended" }); continue; }
       if (it.labels.mission && theirs !== key) { left.push({ x, why: `its labels name ${theirs}`, when: "when you have archived it there by hand, or put its labels right" }); continue; }
-      try { h.say(t.table(TABLES.ARCHIVE, { agentId: x.agentId, status: "archived", archivedAt: await B.archiveAgent(x.agentId) })); h.unpark?.(x.agentId); }
+      try { h.say(t.table(TABLES.ARCHIVE, { agentId: x.agentId, status: "archived", archivedAt: await look.B.archiveAgent(x.agentId) })); h.unpark?.(x.agentId); }
       catch (err) { left.push({ x, why: `that host could not archive it (${err instanceof Error ? err.message : String(err)})`, when: "to try it again" }); }
     }
-    if (left.length > 0) throw new Die(left.map(({ x, why, when }) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not archived: ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${key} again ${when} (start refuses until then).`).join("\n"));
+    if (left.length > 0) throw new Die(left.map(({ x, why, when, done }) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was ${done ? "archived, but" : "not archived:"} ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${key} again ${when} (start refuses until then).`).join("\n"));
     } finally { await free(); }
   },
 });
