@@ -772,3 +772,31 @@ test("a running agent snapshot can prove the start missed before timeline subscr
     await w.close();
   }
 });
+
+test("an interrupted update keeps only the former version until a successful inspection", async () => {
+  const w = await lab("server:a");
+  const item = () => w.book().places[1]?.items.find((i) => i.name === "Claude Code");
+  try {
+    await w.ready();
+    w.problems.add("hold");
+    w.clock.advance(5 * minute);
+    expect(await w.start()).toBe(true);
+    await expect.poll(() => w.pending.has("observeProviderUpdates")).toBe(true);
+
+    await w.restart();
+    expect(item()?.installed).toBeUndefined();
+    expect(item()?.out).toBeUndefined();
+    expect(item()?.was).toBe(before);
+    expect(w.book().rolls?.[0]).toMatchObject({ state: "failed", previous: before });
+
+    w.problems.add("inspect");
+    await w.check();
+    expect(item()?.installed).toBeUndefined();
+    expect(item()?.was).toBe(before);
+    w.problems.clear();
+    await w.check();
+    expect(item()).toMatchObject({ installed: tested, was: before });
+  } finally {
+    await w.close();
+  }
+});

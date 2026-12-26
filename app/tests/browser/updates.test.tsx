@@ -277,6 +277,14 @@ test("More shows release news while Accounts only shows a long failure or mismat
       fits();
       await shot("roll-" + state);
       if (state === "failed") {
+        set.set({
+          ...quiet,
+          places: [place, { ...other, items: [{ name: item.name, was: roll.previous }] }],
+          rolls: [{ ...roll, installed: undefined }],
+        });
+        await expect.poll(contents).toContain("Update failed · was 2.1.354");
+        expect(contents()).not.toContain("Installed 2.1.354");
+
         set.set({ ...quiet, rolls: [roll] });
         await expect.poll(contents).toContain("Linked server unavailable");
         expect(contents()).toContain("Update failed");

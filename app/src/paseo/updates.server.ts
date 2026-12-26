@@ -38,7 +38,7 @@ const schedule = resource({
     if (saved?.checking) {
       last = { ...last, error: "Check interrupted", failed: saved.failed ?? saved.attempt };
     }
-    if (last.rolls) last.rolls = last.rolls.map(rollout.restore);
+    if (last.rolls) last.rolls = last.rolls.map((row) => rollout.restore(last, row));
     live.set(last);
     let busy = false;
 

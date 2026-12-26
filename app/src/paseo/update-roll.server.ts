@@ -100,8 +100,12 @@ export const rollout = resource({
           .map((r) => ({ ...r, state: "held" as const }));
         return [barrier, ...others];
       },
-      restore: (row: Roll): Roll => {
-        if (row.state === "updating") return { ...row, state: "failed", installed: undefined };
+      restore: (book: UpdateBook, row: Roll): Roll => {
+        if (row.state === "updating") {
+          const failed: Roll = { ...row, state: "failed", installed: undefined };
+          self.reflect(book, failed);
+          return failed;
+        }
         if (["failed", "untested", "updated", "held"].includes(row.state)) return row;
         return { ...row, state: self.allows(row.server) ? "wait" : "preview" };
       },
