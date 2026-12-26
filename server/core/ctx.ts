@@ -1,10 +1,12 @@
 import { doerSince, pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
 // What a command needs from the outside: the config, the clock, who calls, how to run a check, how to reach Paseo.
+import { farTrees } from "../../shared/far-lead.ts";
 import type { Names } from "../../shared/names.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { collate } from "./jq.ts";
+import { readLedger } from "./ledger.ts";
 import { doerCapSays, pageText } from "./pair.ts";
 import type { PaseoPort } from "./port.ts";
 
@@ -139,12 +141,13 @@ export function checkoutOf(c: Ctx, m: { p: string; s: string }): "main" | "workt
   return "";
 }
 /** The setup of a mission's worktree, or null when it works in the project folder. Its ledger decides first (a mission
- *  stays where it started), then the config. The reporter works in its own folder. */
+ *  stays where it started, and one that worked in a worktree on a host gets one here), then the config. The reporter works in
+ *  its own folder. */
 export function worktreeSetup(c: Ctx, m: { p: string; s: string }): { setup: string } | null {
   if (m.s === "reporter") return null;
   const at = checkoutOf(c, m);
   if (at === "main") return null;
-  return c.cfg.worktrees?.[m.p] ?? (at === "worktree" ? { setup: "" } : null);
+  return c.cfg.worktrees?.[m.p] ?? (at === "worktree" || farTrees(readLedger(lfile(c, m))).length > 0 ? { setup: "" } : null);
 }
 /** The mission as it works now: in its worktree while that is there (its own page and handoff too: MT3). */
 function inWorktree(c: Ctx, m: Mission): Mission {

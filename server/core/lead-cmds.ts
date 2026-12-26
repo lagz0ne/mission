@@ -1,4 +1,5 @@
-import { cameHome, farLines, farSpace, HERE, notedHost } from "../../shared/far-lead.ts";
+import { BRANCH_SYNC, branchNow, branchSays, notOurs, ownerOf } from "../../shared/branch.ts";
+import { cameHome, farLines, farSpace, farTrees, HERE, notedHost } from "../../shared/far-lead.ts";
 import { homeLaunch, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { farLeads } from "../lead-tokens.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
@@ -22,7 +23,7 @@ import { hasData, legs, lstate, readLedger } from "./ledger.ts";
 import { append, crewOut, holdLedger, roadShort } from "./ledger-cmds.ts";
 import { flock } from "./lock.ts";
 import { gate, whoCalls } from "./who.ts";
-import { PaseoFail, type PaseoPort, type PortAgent } from "./port.ts";
+import { PaseoFail, type PaseoPort, type PortAgent, type PortWorkspace } from "./port.ts";
 import { rules, takeover } from "./rules.ts";
 import { ARCHIVE, SCHEDULE, SEND, table, WS_ARCHIVE } from "./table.ts";
 import { doerCell, doerK, doerOf, doersToRetire, pageText } from "./pair.ts";
@@ -209,16 +210,58 @@ export function unlanded(c: Ctx, dir: string): string {
   const n = nonEmpty(st).length, e = nonEmpty(ig).filter((f) => !/(^|\/)node_modules\//.test(f)).length;
   return [n > 0 ? `${n} uncommitted files` : "", k > 0 ? `${k} commits not on origin/main` : "", e > 0 ? `${e} .env files` : ""].filter((x) => x !== "").join(", ");
 }
+/** origin's branch, fetched now; "" when origin has none, or does not answer. */
+const atOrigin = (dir: string, branch: string): string =>
+  gitOut(dir, ["fetch", "-q", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], 20_000) === null ? "" : `origin/${branch}`;
+/** Puts the worktree x.dir where origin's branch is (shared/branch.ts): the line for the human is printed; a reason to stop ends the
+ *  command. gone: takes a worktree away again that Paseo made on another name; true: the name is free now, ask Paseo once more. */
+async function onBranch(c: Ctx, x: { branch: string; dir: string; repo: string; key: string; made: boolean }, gone?: () => Promise<unknown>, again = false): Promise<boolean> {
+  const r = spawnSync("sh", ["-c", BRANCH_SYNC, "sh", x.branch, x.made ? "made" : "there"], { cwd: x.dir, encoding: "utf8", timeout: 90_000 });
+  let now: ReturnType<typeof branchNow>;
+  try { now = branchNow(`${r.stdout ?? ""}${r.stderr ?? ""}`); } catch (err) { return die(`could not look at ${x.branch} in ${x.dir}: ${(err as Error).message}`); }
+  let stays = "";
+  if (now.did === "other" && x.made) {
+    try { await gone?.(); } catch (err) { stays = (err as Error).message; }
+    if (again && now.at === "" && stays === "") return true;
+  }
+  const { stop, say } = branchSays(now, { ...x, stays });
+  if (stop !== "") die(stop);
+  if (say !== "") c.e(say);
+  return false;
+}
+/** The worktree of a mission, made by Paseo on m-<slug>: that branch when the clone or origin has it, else a new one from origin/main.
+ *  Paseo gives a branch that is taken another name: then the worktree goes again, and this says who has the branch. */
+async function makeTree(c: Ctx, P: PaseoPort, m: Mission): Promise<{ id: string; dir: string; how: string }> {
+  const branch = `m-${m.s}`, key = `${m.p}/${m.s}`;
+  for (let left = 1; ; left--) {
+    const mine = (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) ?? "").trim() !== "";
+    const from = mine ? "" : atOrigin(m.dir, branch) || "origin/main";
+    let r = { id: "", dir: "" };
+    try { r = await P.createWorktree({ repo: m.dir, branch, base: "origin/main", fresh: from === "origin/main" }); }
+    catch (err) { if (err instanceof Die) throw err; c.e(`Error: ${(err as Error).message}`); die(`could not make the worktree of ${key}`); }
+    if (!await onBranch(c, { branch, dir: r.dir, repo: m.dir, key, made: true }, () => P.archiveWorkspace(r.id), left > 0)) return { ...r, how: from === "" ? "" : ` from ${from}` };
+  }
+}
+/** Stops when another Paseo made the worktree `known` on this same clone (shared/branch.ts ownerOf). */
+function notFar(c: Ctx, m: Mission, known: { dir: string; branch: string }, every: readonly PortWorkspace[]): void {
+  const at = every.filter((y) => y.dir === known.dir), host = ownerOf({ dir: known.dir, home: c.cfg.paseoHome, beside: c.cfg.otherHome ?? "", mine: at.some((y) => !farSpace(y)),
+    names: [...at.filter(farSpace).map(() => ""), ...farTrees(readLedger(lfile(c, m))).filter((x) => x.dir === known.dir).map((x) => x.name)] });
+  if (host !== null) die(notOurs({ branch: known.branch, dir: known.dir, repo: m.dir, host, key: `${m.p}/${m.s}` }));
+}
 /** A mission of a project with worktrees works in its own (create's spec T1502, MT1): Paseo makes it from origin/main on
- *  branch m-<slug>, or checks out m-<slug> again when that branch is there. A worktree on m-<slug> that git knows and the
+ *  branch m-<slug>, or checks out m-<slug> again when that branch is there. Each start puts it where origin's m-<slug> is, also
+ *  one that is there (the rehearsal of a move, 12-26). A worktree on m-<slug> that git knows and the
  *  ledger does not (a start that stopped half way) is taken as it is, with the workspace there. Its workspace gets the
  *  mission's tag, the ledger names it, the setup of the config readies it. A mission that has one keeps it. given: the
  *  setup mission new picked; else as the ledger and the config say (worktreeSetup). */
 async function worktree(c: Ctx, P: PaseoPort, m: Mission, given?: { setup: string }): Promise<Mission> {
-  const w = given ?? worktreeSetup(c, m);
+  const w = given ?? worktreeSetup(c, m), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
+  // one from before is on the name that Paseo gave it then, m-<slug>-<n>
+  const sync = async (dir: string, on: string): Promise<boolean> => onBranch(c, { branch: on.startsWith(`${branch0}-`) && /^\d+$/.test(on.slice(branch0.length + 1)) ? on : branch0, dir, repo: c.cfg.projects[m.p] ?? m.dir, key, made: false });
+  if (m.wt) await sync(m.wt, m.br ?? "");
   if (!w || m.s === "reporter" || m.wt) return m;
   gitOut(m.dir, ["worktree", "prune"]);
-  const W = (await P.workspaces("all")).filter((w) => !farSpace(w)), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
+  const every = await P.workspaces("all"), W = every.filter((w) => !farSpace(w));
   // a workspace with the mission's tag: its own worktree (on m-<slug>, or m-<slug>-<n> that Paseo made), taken again;
   // anything else would make a second one, and every later lookup fail (Fable 12-11)
   const held = await wsFind(P, m), heldDir = W.find((y) => y.id === held)?.dir, all = gitWorktrees(m.dir);
@@ -230,18 +273,17 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission, given?: { setup: strin
     const x = W.find((y) => y.id === held);
     die(`${key} has a workspace already: "${S(x?.name)}" (${held}) in ${S(x?.dir)}. A worktree needs a workspace of its own. Archive that one when nothing in it is needed (paseo workspace archive ${held}; for a worktree this deletes its folder), then start again.`);
   }
+  if (known) notFar(c, m, known, every);
   let r = { id: "", dir: "" }, how = "";
+  if (!known) { const made1 = await makeTree(c, P, m); r = made1; how = made1.how; }
   try {
     if (known) {
       const there = W.find((y) => y.dir === known.dir), tag = keyOf(there?.metadata?.mission);
       if (there && tag !== "" && tag !== key) die(`the worktree ${known.dir} on ${branch0} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+      await sync(known.dir, known.branch);
       r = { id: there?.id ?? "", dir: known.dir };
       if (r.id === "") r.id = await P.createWorkspace(known.dir, title(m), tagOf(m));
       how = " (there already)";
-    } else {
-      const fresh = (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch0}`]) ?? "").trim() === "";
-      r = await P.createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh });
-      how = fresh ? " from origin/main" : "";
     }
   } catch (err) { if (err instanceof Die) throw err; c.e(`Error: ${(err as Error).message}`); die(`could not make the worktree of ${key}`); }
   if (!await meta(c, async () => { await P.setWorkspaceMetadata(r.id, tagOf(m)); await P.setWorkspaceTitle(r.id, title(m)); }))
@@ -266,7 +308,8 @@ function noHandoff(c: Ctx, m: Mission): string {
     const no = mine ? "" : freshMain(c, m.dir);
     if (no !== "") return no;
     const ref = mine ? branch : "origin/main";
-    return (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `${ref}:docs/handoff/${m.s}.md`]) ?? "").trim() !== "" ? ""
+    const has = (at: string): boolean => at !== "" && (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `${at}:docs/handoff/${m.s}.md`]) ?? "").trim() !== "";
+    return has(ref) || has(atOrigin(m.dir, branch)) ? ""
       : `docs/handoff/${m.s}.md is not on ${ref}, where the worktree of ${m.p}/${m.s} starts. Ship it first.`;
   }
   return existsSync(`${m.hd}/docs/handoff/${m.s}.md`) ? "" : `no ${m.hd}/docs/handoff/${m.s}.md`;
@@ -322,15 +365,11 @@ export async function cmdWorktree(c: Ctx, a: string[]): Promise<number> {
     gitOut(m.dir, ["worktree", "prune"]);
     const made = worktreeMade(c, m), all = gitWorktrees(m.dir), P = await c.paseo();
     const known = all.find((x) => x.branch === branch0 && existsSync(x.dir)) ?? (made !== "" ? all.find((x) => x.dir === made && existsSync(x.dir)) : undefined);
-    const tag = known ? keyOf((await P.workspaces("all")).find((y) => !farSpace(y) && y.dir === known.dir)?.metadata?.mission) : "";
+    const every = await P.workspaces("all"), tag = known ? keyOf(every.find((y) => !farSpace(y) && y.dir === known.dir)?.metadata?.mission) : "";
     if (known && tag !== "" && tag !== key) die(`the worktree ${known.dir} on ${known.branch} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+    if (known) notFar(c, m, known, every);
     let dir = known?.dir ?? "", how = " (there already)";
-    if (!known) {
-      const fresh = (gitOut(m.dir, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch0}`]) ?? "").trim() === "";
-      try { dir = (await P.createWorktree({ repo: m.dir, branch: branch0, base: "origin/main", fresh })).dir; }
-      catch (err) { if (err instanceof Die) throw err; c.e(`Error: ${(err as Error).message}`); die(`could not make the worktree of ${key}`); }
-      how = fresh ? " from origin/main" : "";
-    }
+    if (!known) ({ dir, how } = await makeTree(c, P, m));
     const branch = (gitOut(dir, ["rev-parse", "--abbrev-ref", "HEAD"]) ?? "").trim() || branch0;
     if (!known) append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `worktree made: ${dir} on ${branch}; the next lead starts there` });
     c.e(`Made worktree ${dir} on ${branch}${how}`);

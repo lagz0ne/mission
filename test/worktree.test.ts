@@ -45,6 +45,12 @@ function idle(): void {
   }
   writeFileSync(STATE, JSON.stringify(st, null, 1));
 }
+/** The lead that start made is archived, as a retire that keeps the worktree leaves it. */
+function archived(): void {
+  const st = JSON.parse(readFileSync(STATE, "utf8"));
+  for (const a of st.agents) if (a.labels?.mission === "wtm") a.archivedAt = "2026-12-01T03:00:00.000Z";
+  writeFileSync(STATE, JSON.stringify(st, null, 1));
+}
 
 describe("worktrees: one per mission", () => {
   test("the config takes a list or a map of projects", () => {
@@ -170,16 +176,68 @@ describe("worktrees: the cases the cross-review found (Fable 12-11)", () => {
       expect(readFileSync(LEDGER, "utf8")).toContain(`"worktree: ${WT} on m-wtm"`);
     });
 
-    test(`${name}: the ledger names the branch the worktree is really on (Paseo's m-<slug>-1)`, async () => {
+    test(`${name}: Mission does not go on with Paseo's m-<slug>-1: the worktree goes again, and the start says who has the branch`, async () => {
       const env = world();
       // m-wtm is checked out in a worktree that git keeps listing (locked) while its folder is gone: Paseo makes m-wtm-1
       git(G, "worktree", "add", "-q", "-b", "m-wtm", join(ROOT, "elsewhere"), "origin/main");
       git(G, "worktree", "lock", join(ROOT, "elsewhere"));
       rmSync(join(ROOT, "elsewhere"), { recursive: true });
       const r = await run(env, ["start", K]);
-      expect(r.code).toBe(0);
-      expect(r.stderr).toContain(`Made worktree ${WT}-1 on m-wtm-1`);
-      expect(readFileSync(LEDGER, "utf8")).toContain(`"worktree: ${WT}-1 on m-wtm-1"`);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain(`m-wtm is taken: ${join(ROOT, "elsewhere")} has it, so Paseo made m-wtm-1. That worktree is gone again.`);
+      expect(r.stderr).toContain(`git -C ${G} worktree remove -f -f ${join(ROOT, "elsewhere")}, then: mission start ${K}`);
+      expect(existsSync(`${WT}-1`)).toBe(false);
+      expect(git(G, "branch", "--list", "m-wtm-1")).toBe("");
+      expect(existsSync(LEDGER) ? readFileSync(LEDGER, "utf8") : "").not.toContain("worktree:");
+      // the command that it names frees the branch, and the next start goes
+      git(G, "worktree", "remove", "-f", "-f", join(ROOT, "elsewhere"));
+      expect((await run(env, ["start", K])).stderr).toContain(`Made worktree ${WT} on m-wtm`);
+    });
+
+    test(`${name}: start goes on from origin's m-<slug>, which another machine pushed: here no such branch, an old one, or a worktree`, async () => {
+      for (const from of ["none", "old branch", "worktree"] as const) {
+        const env = world(from !== "none"), other = join(ROOT, "other");
+        git(ROOT, "clone", "-q", join(ROOT, "origin.git"), other);
+        if (from === "old branch") git(G, "branch", "m-wtm", "origin/main");
+        if (from === "worktree") { expect((await run(env, ["start", K])).code).toBe(0); archived(); }
+        git(other, "checkout", "-q", "-b", "m-wtm");
+        // with no handoff on main, the one on the branch counts
+        writeFileSync(join(other, "docs", "handoff", "wtm.md"), "# Handoff: wtm, from the other machine\n");
+        git(other, "add", "."); git(other, "commit", "-q", "-m", "far"); git(other, "push", "-q", "origin", "m-wtm");
+        const r = await run(env, ["start", K]);
+        expect([from, r.code, r.stderr]).toEqual([from, 0, expect.any(String)]);
+        if (from !== "none") expect(r.stderr).toContain(`m-wtm is at origin's ${git(other, "rev-parse", "HEAD").slice(0, 8)} now: 1 commit that this worktree did not have`);
+        else expect(r.stderr).toContain(`Made worktree ${WT} on m-wtm from origin/m-wtm`);
+        expect(git(WT, "rev-parse", "HEAD")).toBe(git(other, "rev-parse", "HEAD"));
+      }
+    });
+
+    test(`${name}: start stops when the worktree and origin's m-<slug> both have work of their own`, async () => {
+      const env = world(), other = join(ROOT, "other");
+      expect((await run(env, ["start", K])).code).toBe(0);
+      archived();
+      git(ROOT, "clone", "-q", join(ROOT, "origin.git"), other);
+      git(other, "checkout", "-q", "-b", "m-wtm"); writeFileSync(join(other, "far"), "x"); git(other, "add", "."); git(other, "commit", "-q", "-m", "far"); git(other, "push", "-q", "origin", "m-wtm");
+      writeFileSync(join(WT, "mine"), "x"); git(WT, "add", "mine"); git(WT, "commit", "-q", "-m", "mine");
+      const was = git(WT, "rev-parse", "HEAD"), before = JSON.parse(readFileSync(STATE, "utf8")).agents.length, r = await run(env, ["start", K]);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain(`m-wtm went two ways: ${WT} has 1 commit that origin does not have`);
+      expect(git(WT, "rev-parse", "HEAD")).toBe(was);
+      expect(JSON.parse(readFileSync(STATE, "utf8")).agents.length).toBe(before);
+    });
+
+    test(`${name}: start does not take the worktree that a host, another Paseo on this same clone, made for the mission`, async () => {
+      const env = world(), far = join(ROOT, "beside", "worktrees", "a1", "m-wtm");
+      git(G, "worktree", "add", "-q", "-b", "m-wtm", far, "origin/main");
+      mkdirSync(join(ROOT, "ledgers", "gamma"), { recursive: true });
+      writeFileSync(LEDGER, JSON.stringify({ t: "2026-12-10T00:00:00Z", by: "paseo-aaaaaaa", stream: "-", kind: "step", text: `host: sm (worktree ${far} there; gen 1)` }) + "\n");
+      for (const argv of [["start", K, ...(name === "the binary" ? ["--host", "here"] : [])], ["worktree", K]]) {
+        const r = await run(env, argv);
+        expect(r.code).toBe(1);
+        expect(r.stderr).toContain(`m-wtm is taken: the worktree ${far} of host sm has it, on this same clone.`);
+        expect(r.stderr).toContain(`paseo worktree archive ${far} --cwd ${G} --home ${join(ROOT, "beside")}, then: mission start ${K} --host here`);
+        expect(readFileSync(LEDGER, "utf8").trim().split("\n")).toHaveLength(1);
+      }
     });
 
     test(`${name}: start fetches origin/main first: a handoff that landed on the remote counts`, async () => {
@@ -271,12 +329,10 @@ describe("worktrees: the leftovers of the second confirm pass", () => {
   for (const [name, run] of [["the binary", (env: Record<string, string>, argv: string[]) => runApp({ argv, env }, NOW)], ["the plugin core", core]] as const) {
     test(`${name}: a start that stopped half way on m-<slug>-1 is taken again`, async () => {
       const env = world();
-      git(G, "checkout", "-q", "-b", "m-wtm");
-      const first = await run(env, ["start", K]);
-      expect(first.stderr).toContain(`Made worktree ${WT}-1 on m-wtm-1`);
-      writeFileSync(LEDGER, readFileSync(LEDGER, "utf8").split("\n").filter((l) => !l.includes('"worktree: ')).join("\n"));
+      // a start before 12-26 took what Paseo made: such a worktree has the mission's tag
+      git(G, "checkout", "-q", "-b", "m-wtm"); git(G, "worktree", "add", "-q", "-b", "m-wtm-1", `${WT}-1`, "m-wtm");
       const st = JSON.parse(readFileSync(STATE, "utf8"));
-      for (const a of st.agents) if (a.labels?.mission === "wtm") a.archivedAt = "2026-12-01T03:00:00.000Z";
+      st.workspaces.push({ id: "wks_old1", name: "m: wtm", dir: `${WT}-1`, createdAt: "2026-12-01T03:00:00.000Z", metadata: { mission: { key: K, project: "gamma", slug: "wtm" } }, background: false, archivedAt: null, worktree: true });
       writeFileSync(STATE, JSON.stringify(st, null, 1));
       const r = await run(env, ["start", K]);
       expect(r.code).toBe(0);

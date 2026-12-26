@@ -5,6 +5,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import type { Config, FarLeadInfo, Host, HostLeadPlan } from "mission-core/types.ts";
+import { BRANCH_MS, BRANCH_SYNC, branchNow } from "../shared/branch.ts";
 import { crewBook } from "../shared/crew.ts";
 import type { PaseoPort } from "./core/port.ts";
 import { launchStore } from "./core/launch-store.ts";
@@ -178,6 +179,9 @@ export function hostLead(o: StartOptions & { managed?: { serverId: string; plugi
   const handoff = term ? { handoff: async (cwd: string, workspaceId: string, slug: string) => {
     const t = await term(h.serverId, cwd, workspaceId);
     try { return handoffOf((await t.run(HANDOFF_PROBE, [slug], "")).out); } finally { await t.close(); }
+  }, branch: async (cwd: string, workspaceId: string, branch: string, how: "made" | "there") => {
+    const t = await term(h.serverId, cwd, workspaceId);
+    try { return branchNow((await t.run(BRANCH_SYNC, [branch, how], "", BRANCH_MS)).out); } finally { await t.close(); }
   } } : {};
   // each MCP server of the config granted to the mission, at the controller's door with the same token (part 6)
   const servers: Record<string, HttpMcp> = {};

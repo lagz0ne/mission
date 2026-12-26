@@ -1,3 +1,4 @@
+import type { BranchNow } from "../../shared/branch.ts";
 import type { Birth } from "../../shared/first-doer.ts";
 import type { Creation, LaunchStore } from "../../shared/home-launch.ts";
 import type { ReviewerWord } from "../../shared/provider-mode.ts";
@@ -96,6 +97,9 @@ export interface HostLeadPlan {
    *  clone that has it ("" none); remote: the clone there has origin/main. Throws when the host does not answer. None:
    *  this command line cannot look there. */
   handoff?: (cwd: string, workspaceId: string, slug: string) => Promise<{ at: "" | "file" | "origin/main" | "main"; remote: boolean }>;
+  /** puts the worktree cwd there at origin's branch, or says why not (shared/branch.ts); how: made just now, or there from before.
+   *  None: as handoff. */
+  branch?: (cwd: string, workspaceId: string, branch: string, how: "made" | "there") => Promise<BranchNow>;
 }
 
 export interface CheckRun { rc: number; out: string; notRun?: string; evidence?: { path: string; sha256: string | null } }

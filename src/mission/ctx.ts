@@ -2,6 +2,7 @@ import { doerSince, pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer
 // What each command needs to know: which mission a key names, who calls, which agent records Paseo keeps.
 import { type Operation, operation } from "@tinkered/core";
 
+import { farTrees } from "../../shared/far-lead.ts";
 import { caller, cfg, host } from "./deps.ts";
 import { doerCap, pageText } from "./doer-cap.ts";
 import { Die } from "./fail.ts";
@@ -121,15 +122,16 @@ export const checkoutOf = operation({
 });
 
 /** The setup of a mission's worktree, or null when it works in the project folder. Its ledger decides first (a mission
- *  stays where it started), then the config. The reporter works in its own folder. */
+ *  stays where it started, and one that worked in a worktree on a host gets one here), then the config. The reporter works in
+ *  its own folder. */
 export const worktreeSetup = operation({
   label: "ctx.worktreeSetup",
-  depends: { cfg, checkoutOf },
-  run: ({ cfg, checkoutOf }, { input: m }: { input: { p: string; s: string } }): { setup: string } | null => {
+  depends: { cfg, checkoutOf, readLedger, lfile },
+  run: ({ cfg, checkoutOf, readLedger, lfile }, { input: m }: { input: { p: string; s: string } }): { setup: string } | null => {
     if (m.s === "reporter") return null;
     const at = checkoutOf.run({ input: m });
     if (at === "main") return null;
-    return cfg.worktrees?.[m.p] ?? (at === "worktree" ? { setup: "" } : null);
+    return cfg.worktrees?.[m.p] ?? (at === "worktree" || farTrees(readLedger.run({ input: lfile.run({ input: m }) })).length > 0 ? { setup: "" } : null);
   },
 });
 

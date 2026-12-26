@@ -27,6 +27,7 @@ import { placeHost } from "../../src/mission/place.ts";
 import type { Host, HostLoad } from "../../src/mission/types.ts";
 import { leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
 import type { Creation } from "../../shared/home-launch.ts";
+import { branchTerm } from "../branch-term.ts";
 import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-22T10:00:00Z");
@@ -66,7 +67,7 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
   let closed = 0;
   const open = async (serverId: string, cwd: string, workspaceId: string) => {
     if (loadState(bState).fail?.read) throw new Error("host srv-b does not answer");
-    return { run: async (script: string, _args: string[], input: string) => { termCalls.push({ serverId, cwd, workspaceId, script, input }); return { code: 0, out: "mission-shim-ok" }; }, close: async () => { closed++; } };
+    return { run: async (script: string, args: string[], input: string) => { const b = branchTerm(script, args, cwd); if (b) return b; termCalls.push({ serverId, cwd, workspaceId, script, input }); return { code: 0, out: "mission-shim-ok" }; }, close: async () => { closed++; } };
   };
   const term: TermOpen = open;
   const hostTerm: HostTerm = (serverId) => open(serverId, "", "");

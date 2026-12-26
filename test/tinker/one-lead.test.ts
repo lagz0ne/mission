@@ -28,6 +28,7 @@ import { runTool, TOOLS } from "../../server/tools.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
 import type { Host } from "../../src/mission/types.ts";
+import { branchTerm } from "../branch-term.ts";
 import { type FakeState, fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z"), KEY = "gamma/far";
@@ -78,7 +79,9 @@ async function world(worktrees = false) {
     }, serverId, confirm);
     return { port: bPort(), close: async () => {} }; }) as unknown as NonNullable<LinkWords["open"]>;
   // a terminal on B: the mission command and the token go there at start (made up), the git of its worktrees is real
-  const term: TermOpen = async () => ({ run: async (script, args) => {
+  const term: TermOpen = async (_serverId, cwd) => ({ run: async (script, args) => {
+    const b = branchTerm(script, args, cwd);
+    if (b) return b;
     if (!/\bgit\b/.test(script) || script.includes("mission-shim-ok")) return { code: 0, out: "mission-shim-ok" };
     const g = spawnSync("sh", ["-c", script, "sh", ...args], { encoding: "utf8" });
     return { code: g.status, out: g.stdout.split("\n").filter((l) => l !== "").join("\n") };
@@ -923,3 +926,76 @@ test("adopt: a chat here does not become the lead while the lead is on B", inWor
   expect((await adopt(w)).code).toBe(1);
   expect(w.leads()).toEqual({ home: 0, b: 1 });
 }));
+
+// the branch of a mission on a host (shared/branch.ts): a start there went on from origin/main, without what the last lead had pushed
+// from another machine, on a branch m-far-1 when the clone there had m-far (the rehearsal of a move, 12-26)
+{
+  /** another machine that pushes a commit to origin's m-far; gives its sha */
+  const pushed = (w: World, file = "far.txt"): string => {
+    const at = join(w.dir, "elsewhere");
+    if (!existsSync(at)) { spawnSync("git", ["clone", "-q", join(w.dir, "origin.git"), at]); w.git(at, "checkout", "-q", "-b", "m-far"); }
+    writeFileSync(join(at, file), "x"); w.git(at, "add", "."); w.git(at, "commit", "-q", "-m", file); w.git(at, "push", "-q", "origin", "m-far");
+    return w.git(at, "rev-parse", "HEAD").stdout.trim();
+  };
+  const treeB = (w: World): string => loadState(w.bState).workspaces.filter((x) => !x.archivedAt).at(-1)?.dir ?? "";
+  const headB = (w: World): string => w.git(treeB(w), "rev-parse", "HEAD").stdout.trim();
+
+  test("start on a host goes on from origin's m-<slug>, also when the clone there has an old one", inWorld(async (w) => {
+    w.git(w.bRepo, "branch", "m-far", "origin/main");
+    const sha = pushed(w), r = await w.run("start", KEY, "--host", "hostb");
+    expect(r).toMatchObject({ code: 0, out: expect.stringContaining(`m-far on host hostb is at origin's ${sha.slice(0, 8)} now: 1 commit that this worktree did not have`) });
+    expect(headB(w)).toBe(sha);
+    expect(w.git(treeB(w), "branch", "--show-current").stdout.trim()).toBe("m-far");
+  }));
+
+  test("the next start on a host fetches the branch again; when both sides have work of their own it stops, and no lead starts", inWorld(async (w) => {
+    await w.startB();
+    expect((await w.run("retire", KEY)).code).toBe(0);
+    const sha = pushed(w);
+    await w.startB();
+    expect(headB(w)).toBe(sha);
+    expect((await w.run("retire", KEY)).code).toBe(0);
+    writeFileSync(join(treeB(w), "mine"), "x"); w.git(treeB(w), "add", "mine"); w.git(treeB(w), "commit", "-q", "-m", "mine");
+    const mine = headB(w), runs = w.calls(w.bState, "run").length;
+    pushed(w, "more.txt");
+    const r = await w.run("start", KEY, "--host", "hostb");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`m-far went two ways on host hostb: ${treeB(w)} has 1 commit that origin does not have`);
+    expect(r.out).toContain(`then: mission start ${KEY} --host hostb`);
+    expect(headB(w)).toBe(mine);
+    expect(w.calls(w.bState, "run").length).toBe(runs);
+    expect(w.tokens()).toEqual({ leads: "", parked: [], held: [] });
+  }));
+
+  test("m-<slug> is checked out elsewhere on the host: the worktree on m-<slug>-1 goes again, and the start names the folder", inWorld(async (w) => {
+    w.git(w.bRepo, "checkout", "-q", "-b", "m-far");
+    const r = await w.run("start", KEY, "--host", "hostb");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`m-far is taken on host hostb: ${w.bRepo} has it, so Paseo made m-far-1. That worktree is gone again.`);
+    expect(r.out).toContain(`git -C ${w.bRepo} switch main, then: mission start ${KEY} --host hostb`);
+    expect(w.git(w.bRepo, "branch", "--list", "m-far-1").stdout).toBe("");
+    expect(treeB(w)).toBe("");
+    expect(w.leads()).toEqual({ home: 0, b: 0 });
+    expect(w.tokens()).toEqual({ leads: "", parked: [], held: [] });
+    // the branch is free again: the same start goes
+    w.git(w.bRepo, "switch", "-q", "main");
+    expect((await w.run("start", KEY, "--host", "hostb")).code).toBe(0);
+  }));
+
+  test("back here from a host: a worktree here too, at what the lead there pushed; a start that stops leaves the ledger as it was", inWorld(async (w) => {
+    await w.startB();
+    expect((await w.run("retire", KEY)).code).toBe(0);
+    const sha = pushed(w), ledger = () => readFileSync(join(w.led, "gamma", "far.jsonl"), "utf8"), was = ledger();
+    w.git(w.proj, "checkout", "-q", "-b", "m-far", "origin/main");
+    const no = await w.run(...HERE);
+    expect(no.code).toBe(1);
+    expect(no.out).toContain(`m-far is taken: ${w.proj} has it, so Paseo made m-far-1.`);
+    expect(ledger()).toBe(was);
+    w.git(w.proj, "switch", "-q", "main");
+    expect((await w.run(...HERE)).code).toBe(0);
+    const here = loadState(w.homeState).workspaces.filter((x) => !x.archivedAt).at(-1)?.dir ?? "";
+    expect(here).toEndWith("/m-far");
+    expect(w.git(here, "rev-parse", "HEAD").stdout.trim()).toBe(sha);
+    expect(ledger()).toContain('"text":"host: here"');
+  }));
+}
