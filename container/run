@@ -1,0 +1,85 @@
+#!/bin/bash
+# The container of Mission on one machine (container/README.md). It needs podman with no root rights, or docker.
+#
+#   container/run <settings> up            runs it, until it ends (the unit does this)
+#   container/run <settings> stop          ends it: Mission's Paseo gets a minute to stop
+#   container/run <settings> in <command>  runs a command in it
+#   container/run <settings> values        reads lines NAME=value from stdin into the memory of the machine; needs a new start
+#   container/run <settings> forget        takes the values out of the memory
+#   container/run <settings> unit          prints the unit for systemd --user, so that it starts by itself
+#
+# The settings file holds plain lines KEY=value; no value for a program goes in there:
+#   IMAGE=     the id of the image, sha256 and all: a name could be another image tomorrow
+#   NAME=      the name of the container, and its host name
+#   HOME_DIR=  the folder of this machine that is its home. All that has to stay is there. (docker: or the name of a volume)
+#   VALUES=    a folder in memory for the values, such as one under $XDG_RUNTIME_DIR
+#   INNER=     that home's path in the container (/home/mission). A home from another container keeps the path it had
+#   CPUS= MEMORY= PIDS=   its limits (3, 12g, 2048)
+#   ENGINE=    podman or docker (podman)
+set -euo pipefail
+stop() { echo "stop: $*" >&2; exit 2; }
+settings=${1:-} what=${2:-}
+[ -f "$settings" ] || { sed -n '3,20p' "$0" >&2; exit 2; }
+IMAGE= NAME= HOME_DIR= VALUES= INNER=/home/mission CPUS=3 MEMORY=12g PIDS=2048 ENGINE=podman
+while IFS= read -r l || [ -n "$l" ]; do
+  case $l in '' | '#'*) continue ;; esac
+  k=${l%%=*} v=${l#*=}
+  case $k in IMAGE | NAME | HOME_DIR | VALUES | INNER | CPUS | MEMORY | PIDS | ENGINE) ;; *) stop "a line of the settings is not known: $k" ;; esac
+  [[ $v =~ ^[A-Za-z0-9/._:@+-]+$ ]] || stop "$k is empty or has a sign this script does not take"
+  printf -v "$k" %s "$v"
+done <"$settings"
+for k in IMAGE NAME HOME_DIR VALUES; do [ -n "${!k}" ] || stop "the settings have no $k"; done
+[[ $IMAGE =~ ^(sha256:)?[0-9a-f]{64}$ ]] || stop "IMAGE is a name, not the id of an image"
+case $ENGINE in podman | docker) ;; *) stop "ENGINE is podman or docker" ;; esac
+case $VALUES in /*) ;; *) stop "VALUES is not a full path" ;; esac
+memory() { [ "$(stat -f -c %T "$VALUES")" = tmpfs ] || stop "$VALUES is not in memory: the values would be on a disk"; }
+
+case $what in
+up)
+  mkdir -p -m 700 "$VALUES"; memory
+  case $HOME_DIR in /*) [ -d "$HOME_DIR" ] || stop "no folder $HOME_DIR" ;; *) [ "$ENGINE" = docker ] || stop "HOME_DIR is not a full path" ;; esac
+  # its file system is read-only but for the home and three folders in memory (they count for MEMORY); no rights beyond a plain
+  # user's, no engine socket, nothing else of the machine
+  o=(--rm --name "$NAME" --hostname "$NAME" --stop-timeout 60 --read-only --cap-drop=ALL --security-opt=no-new-privileges
+    --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" --pids-limit "$PIDS" --shm-size 1g
+    --tmpfs /tmp:rw,exec,mode=1777,size=6g --tmpfs /var/tmp:rw,exec,mode=1777,size=2g --tmpfs /run:rw,mode=755,size=64m
+    -v "$HOME_DIR:$INNER" -v "$VALUES:/run/mission-values:ro" --workdir "$INNER"
+    -e "HOME=$INNER" -e "PATH=$INNER/.local/bin:/usr/local/bin:/usr/bin:/bin")
+  if [ "$ENGINE" = podman ]; then
+    # keep-id: the user of the machine is the user inside. slirp4netns with no way to the machine's own loopback
+    o+=(--replace --pull=never --http-proxy=false --read-only-tmpfs=false --userns=keep-id:uid=1000,gid=1000 --user 1000:1000 --network=slirp4netns:allow_host_loopback=false
+      --passwd-entry "mission:*:1000:1000::$INNER:/bin/bash")
+  else
+    o+=(--pull=never --user 1000:1000)
+  fi
+  exec "$ENGINE" run "${o[@]}" "$IMAGE"
+  ;;
+stop) exec "$ENGINE" stop -t 60 "$NAME" ;;
+in) shift 2; [ $# -gt 0 ] || stop "in needs a command"; exec "$ENGINE" exec -i "$NAME" "$@" ;;
+values)
+  umask 077; mkdir -p -m 700 "$VALUES"; memory
+  while IFS= read -r l || [ -n "$l" ]; do
+    [[ $l =~ ^[A-Z][A-Z0-9_]*= ]] || stop "a line on stdin is not NAME=value"
+    printf %s "${l#*=}" >"$VALUES/${l%%=*}"
+  done
+  ls "$VALUES"
+  ;;
+forget) if [ -d "$VALUES" ]; then memory; find "$VALUES" -mindepth 1 -maxdepth 1 -type f -delete; fi ;;
+unit)
+  here=$(cd "$(dirname "$0")" && pwd)/$(basename "$0") file=$(cd "$(dirname "$settings")" && pwd)/$(basename "$settings")
+  cat <<END
+[Unit]
+Description=Mission in a container: $NAME
+After=network-online.target
+[Service]
+ExecStart=$here $file up
+ExecStop=$here $file stop
+TimeoutStopSec=90
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=default.target
+END
+  ;;
+*) sed -n '3,20p' "$0" >&2; exit 2 ;;
+esac

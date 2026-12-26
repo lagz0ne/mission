@@ -1,0 +1,41 @@
+#!/bin/bash
+# What the container runs: the values that came in, then Mission's own Paseo, as long as that lives. container/run starts it; the
+# engine or systemd starts the container again when it ends. Nothing here is of one machine.
+set -euo pipefail
+umask 077
+cd "$HOME"
+say() { printf 'mission-container: %s\n' "$*"; }
+
+# One file for each value, its name is the name of the value. They are in the memory of the machine, so none is in the image, in what
+# the engine tells of the container, or on a disk. Everything Mission starts here can read them. Only names are printed.
+names=()
+for f in "${MISSION_VALUES:-/run/mission-values}"/*; do
+  [ -f "$f" ] || continue
+  n=$(basename "$f")
+  [[ $n =~ ^[A-Z][A-Z0-9_]*$ ]] || { say "left out, not a name for a value: $n"; continue; }
+  export "$n=$(cat "$f")"
+  names+=("$n")
+done
+say "values: ${names[*]:-none}"
+
+# a start script of this home goes before this one: that of a container from before this image, or the one linked-host.sh puts there
+if [ -f "$HOME/start-worker" ]; then say "goes on with ~/start-worker"; exec bash "$HOME/start-worker"; fi
+
+if ! command -v mission >/dev/null; then
+  say "no Mission in this home yet (~/.local/bin/mission). Put it there and its config, then stop the container: it starts with it"
+  exec sleep infinity
+fi
+
+daemon="$HOME/.local/share/mission-daemon/home/paseo.pid" control="$HOME/.local/share/mission/.lead-mcp.json"
+# the process numbers of the container before mean nothing in this one
+for f in "$daemon" "$control"; do if [ -f "$f" ]; then mv "$f" "$f.previous"; fi; done
+trap 'mission daemon stop; exit 0' TERM INT
+mission daemon start
+pid() { node -e 'const {pid} = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); if (!(Number.isSafeInteger(pid) && pid > 1)) process.exit(1); console.log(pid)' "$1"; }
+watch=("$(pid "$daemon")")
+# a linked host has no controller: that one is at home
+if [ -f "$control" ]; then watch+=("$(pid "$control")"); fi
+say "Mission's Paseo runs"
+while kill -0 "${watch[@]}" 2>/dev/null; do sleep 5 & wait $! || true; done
+say "Mission's Paseo or its controller has ended"
+exit 1

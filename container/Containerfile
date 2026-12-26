@@ -1,0 +1,49 @@
+# The image of Mission's container: the tools a lead and its doers work with, the same on each machine. No Mission, no clone
+# and no secret is in it: those are in the home folder that the container gets, and in memory. For x86-64, also with no AVX2.
+# container/build makes it: it reads container/versions and gives BASE from there.
+ARG BASE
+FROM ${BASE}
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+COPY container/versions /etc/mission-image/versions
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends bash build-essential bzip2 ca-certificates coreutils curl file git iproute2 iputils-ping less \
+    libatomic1 lsof make openssh-client patch procps python3 python3-pip python3-venv ripgrep rsync sqlite3 tini unzip util-linux xz-utils zip zstd \
+ && rm -rf /var/lib/apt/lists/*
+RUN . /etc/mission-image/versions; cd /tmp \
+ && get() { curl -fsSL --retry 3 -o "$2" "$1"; echo "$3  $2" | sha256sum -c -; } \
+ && get "https://nodejs.org/dist/v$NODE/node-v$NODE-linux-x64.tar.xz" node.tar.xz "$NODE_SHA256" \
+ && tar -xJf node.tar.xz -C /usr/local --strip-components=1 --exclude='*.md' --exclude='*/include/node' \
+ && get "https://github.com/oven-sh/bun/releases/download/bun-v$BUN/bun-linux-x64-baseline.zip" bun.zip "$BUN_SHA256" \
+ && unzip -q bun.zip && install -m 755 bun-linux-x64-baseline/bun /usr/local/bin/bun && ln -s bun /usr/local/bin/bunx \
+ && get "https://github.com/cli/cli/releases/download/v$GH/gh_${GH}_linux_amd64.tar.gz" gh.tar.gz "$GH_SHA256" \
+ && tar -xzf gh.tar.gz && install -m 755 "gh_${GH}_linux_amd64/bin/gh" /usr/local/bin/gh \
+ && get "https://github.com/jqlang/jq/releases/download/jq-$JQ/jq-linux-amd64" jq "$JQ_SHA256" && install -m 755 jq /usr/local/bin/jq \
+ && rm -rf /tmp/*
+RUN . /etc/mission-image/versions \
+ && npm install -g --no-audit --no-fund "pnpm@$PNPM" "@anthropic-ai/claude-code@$CLAUDE" "@openai/codex@$CODEX" \
+ && npm cache clean --force >/dev/null 2>&1 && rm -rf /root/.npm /tmp/*
+# Mission's own Paseo starts from here (config word daemonServer), and its command line is there too. Its packages bring a second Claude
+# Code of 330 MB, for when none is on the PATH: that is the one above
+RUN . /etc/mission-image/versions \
+ && mkdir -p /opt/paseo-server && npm install --no-audit --no-fund --prefix /opt/paseo-server "@getpaseo/server@$PASEO" "@getpaseo/cli@$PASEO" \
+ && ln -s /opt/paseo-server/node_modules/.bin/paseo /usr/local/bin/paseo \
+ && ln -sf /usr/local/bin/claude /opt/paseo-server/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude \
+ && rm -rf /root/.npm /tmp/*
+# the browser for tests, with its libraries and the fonts for Latin letters and emoji
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+RUN . /etc/mission-image/versions \
+ && apt-get update && apt-get install -y --no-install-recommends fonts-liberation fonts-noto-color-emoji libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 \
+    libatspi2.0-0t64 libcups2t64 libdbus-1-3 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
+    libxkbcommon0 libxrandr2 \
+ && npx -y "playwright@$PLAYWRIGHT" install --only-shell chromium \
+ && rm -rf /root/.npm /root/.cache /tmp/* /var/lib/apt/lists/*
+# the list of all that is in it, to compare two images
+RUN { dpkg-query -W -f '${Package} ${Version}\n'; npm ls -g --all --parseable --long 2>/dev/null | sed 's/^[^:]*://'; (cd /opt/paseo-server && npm ls --all --parseable --long 2>/dev/null | sed 's/^[^:]*://'); } | LC_ALL=C sort -u > /etc/mission-image/packages; rm -rf /root/.npm /tmp/*
+COPY container/start /usr/local/bin/mission-container
+# one user, no root: the container's rights come from container/run
+RUN useradd --uid 1000 --create-home --shell /bin/bash mission && chmod 755 /usr/local/bin/mission-container && rm -rf /var/log/*.log /var/log/apt /var/cache/ldconfig/aux-cache
+ENV LANG=C.UTF-8 DISABLE_AUTOUPDATER=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PATH=/home/mission/.local/bin:/usr/local/bin:/usr/bin:/bin
+USER 1000:1000
+WORKDIR /home/mission
+ENTRYPOINT ["/usr/bin/tini", "-g", "--"]
+CMD ["/usr/local/bin/mission-container"]

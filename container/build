@@ -1,0 +1,21 @@
+#!/bin/bash
+# container/build <file>: makes the image from container/versions, looks through it (container/check) and writes it to <file>, to be
+# sent to each machine: "podman load -i <file>" gives the same image id there. ENGINE=docker for docker. It needs the network.
+# CPUS (2) and MEMORY (6g) are the limits of the build.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+file=${1:-} engine=${ENGINE:-podman}
+[ -n "$file" ] && [ ! -e "$file" ] || { echo "use: container/build <new file>" >&2; exit 2; }
+BASE=$(sed -n 's/^BASE=//p' container/versions)
+ids=$(mktemp)
+trap 'rm -f "$ids"' EXIT
+o=(--build-arg "BASE=$BASE" -f container/Containerfile --iidfile "$ids" --cpu-period 100000 --cpu-quota "$((${CPUS:-2} * 100000))" --cpu-shares 128 --memory "${MEMORY:-6g}")
+if [ "$engine" = podman ]; then o+=(--format docker); fi
+# only these files go to the engine, so nothing else of the checkout can get in
+tar -c container/Containerfile container/versions container/start | DOCKER_BUILDKIT=0 "$engine" build "${o[@]}" -
+id=$(cat "$ids")
+if [ "$engine" = podman ]; then podman save --format docker-archive -o "$file.new" "$id"; else docker save -o "$file.new" "$id"; fi
+bash container/check "$file.new"
+mv "$file.new" "$file"
+echo "image $id"
+echo "file $file $(stat -c %s "$file") bytes $(sha256sum "$file" | cut -d' ' -f1)"
