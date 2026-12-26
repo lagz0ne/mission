@@ -59,6 +59,9 @@
   }
   html {
     @apply font-sans font-normal;
+    /* A finger scrolls the page; two never zoom it, also from a frame in it (the human, 12-26; cmds/page-zoom.ts). A
+       part that takes its own pinch reads the pointers, as the picture viewer does. */
+    touch-action: pan-x pan-y;
   }
 }
 
