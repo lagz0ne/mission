@@ -220,6 +220,8 @@ look() {
   if [ -e "$CONFIG" ]; then js 'const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!c || typeof c !== "object" || Array.isArray(c)) throw 1;' "$CONFIG" 2>/dev/null && say "info $CONFIG is there: linkedHost and the daemon words are set in it, the rest stays" || no "$CONFIG is not a JSON object"; else say "info $CONFIG is new"; fi
   v=$(js 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).daemonHome ?? "") } catch {}' "$CONFIG"); case $v in /*) [ "$(plain "$v")" = "$DAEMON_HOME" ] || no "$CONFIG names another daemon home: $v" ;; esac
   if [ ! -e "$DAEMON_HOME" ]; then kind=new; say "info a new daemon home: Mission's own config, relay on, no account"
+    # 47100 (B7FC), as LEAD_PORT in server/host-list.ts; 0A: it listens. Two brokers on one machine need two ports
+    cat /proc/net/tcp 2>/dev/null | grep -q ':B7FC 00000000:0000 0A ' && say "info port 47100 is in use here (the broker of another Paseo that home links to?): give this host a \"port\" of its own in home's config before it is linked"
   elif [ -e "$DAEMON_HOME/.mission-daemon" ]; then
     kind=update; p=$(pid_of "$DAEMON_HOME")
     say "info an update: Mission's daemon home is there, $(alive "$p" && echo "pid $p runs" || echo "nothing runs"), $(du -sh "$DAEMON_HOME" 2>/dev/null | cut -f1)"
