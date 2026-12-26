@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -6,7 +6,7 @@ import { disk as machine } from "@repo/server/disk.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
-import { preset } from "@tinkered/core/testing";
+import { makeTestClock, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
@@ -138,8 +138,10 @@ async function servers(version: keyof typeof versions = "0.22.4") {
   });
 
   const run = async () => ({ code: 0, out: "" });
+  const clock = makeTestClock({ now: Date.parse("2026-12-24T12:00:00Z") });
   const scope = await createScope({
-    tags: [daemonEnv({ HOME: home, APP_STATE_DIR: home })],
+    clock,
+    tags: [daemonEnv({ HOME: home, APP_STATE_DIR: home, APP_LEDGER_DIR: home })],
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       paseoServer({ url: "ws://test/ws" }),
@@ -178,7 +180,63 @@ async function servers(version: keyof typeof versions = "0.22.4") {
     await scope.close();
     rmSync(home, { recursive: true, force: true });
   };
-  return { memory, disk, patched, state, set, answers, scope, save, place, files, old, close };
+  return {
+    home,
+    clock,
+    memory,
+    disk,
+    patched,
+    state,
+    set,
+    answers,
+    scope,
+    save,
+    place,
+    files,
+    old,
+    close,
+  };
+}
+
+for (const server of ["home", "lab"]) {
+  test(
+    "saving the same token on " + server + " keeps its ended plan until a real replacement",
+    async () => {
+      const lab = await servers();
+      try {
+        const id = "claude";
+        lab.memory.home!.claude = { env: { CLAUDE_CONFIG_DIR: lab.home } };
+        const save = (token: string) =>
+          lab.scope.run(tokenSave, {
+            input: { id, token, ...(server === "home" ? {} : { server }) },
+          });
+        const status = async () => {
+          const book = await lab.scope.run(accountBook, { input: { management: true } });
+          return book.logins.find((one) =>
+            one.places.some((place) => place.server === server && place.provider === id),
+          )?.status;
+        };
+        expect(await save(NEW)).toEqual({ kind: "saved" });
+        lab.clock.advance(1000);
+        const why = "Claude Code can't use your Claude subscription";
+        const shown = [{ id, by: "heartbeat", ok: false, why, at: lab.clock.currentTimeMillis() }];
+        writeFileSync(
+          join(lab.home, ".account-probes.json"),
+          JSON.stringify({ [server]: { shown } }),
+        );
+        expect(await status()).toBe("unpaid");
+
+        lab.clock.advance(1000);
+        expect(await save(` ${NEW} `)).toEqual({ kind: "saved" });
+        expect(await status()).toBe("unpaid");
+
+        expect(await save(OTHER)).toEqual({ kind: "saved" });
+        expect(await status()).not.toBe("unpaid");
+      } finally {
+        await lab.close();
+      }
+    },
+  );
 }
 
 for (const version of ["0.21.0", "0.22.4"] as const) {

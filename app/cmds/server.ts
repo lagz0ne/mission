@@ -46,6 +46,7 @@ import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { missionUses } from "@/paseo/mission-uses.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, usageRead } from "@/paseo/profiles.server";
+import { checkUpdates, updateWorker } from "@/paseo/updates.server";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
 import { buildServer, builds } from "@/shell/build";
@@ -250,6 +251,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
       // Paseo: the server's one link to the daemon; its agents live for each tab, and its calls.
       daemonSide,
       probes,
+      updateWorker(),
       bridge.api({
         implement: {
           "agent.send": daemonSide.send,
@@ -287,6 +289,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "accounts.retire": accountRetire,
           "accounts.old": oldChats,
           "accounts.reload": reloadChats,
+          "updates.check": checkUpdates,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.signin": profileSignIn,

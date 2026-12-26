@@ -42,13 +42,14 @@ const watchClock = resource({
 });
 
 // One set of formatters per tab. Only the device knows its calendar, time zone and clock.
-const clock = resource({
+export const clock = resource({
   label: "paseo.chat.clock",
   config: {},
   depends: { calendar, watchClock },
   factory: ({ calendar, watchClock }) => ({
     today: calendar ?? watchClock,
     short: new Intl.DateTimeFormat([], { timeStyle: "short" }),
+    day: new Intl.DateTimeFormat([], { month: "short", day: "numeric" }),
     full: new Intl.DateTimeFormat([], { dateStyle: "full", timeStyle: "long" }),
     date: new Intl.DateTimeFormat([], { dateStyle: "medium" }),
     instant: (time: string) => {

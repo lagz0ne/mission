@@ -211,6 +211,7 @@ const handedTerm = operation({
 
 /** Set it and the test server's Engines read fails, as a server whose config file does not read. */
 export const enginesDown = { now: false };
+export const firstRolling = { id: "claude" };
 
 /** Each Engines change a test server was asked to write, in order. */
 export const enginesChanges: EnginesChange[] = [];
@@ -258,7 +259,7 @@ export const enginesSaid = operation({
             fallback: enginesChanges.at(-1)?.rotation?.fallback ?? [],
             rooms: [
               {
-                id: "claude",
+                id: firstRolling.id,
                 out: true,
                 room: 0,
                 back: "2026-12-21T07:00:00Z",
@@ -352,6 +353,17 @@ const githubCome = operation({
 export const probeNow: { answer: (ask: { server: string; provider: string }) => ProbeAnswer } = {
   answer: () => ({ kind: "refused", why: "not a token" }),
 };
+
+export const updateNow = { calls: 0 };
+
+const updateSaid = operation({
+  label: "test.side.updates",
+  input: paseoApi["updates.check"].input,
+  run: () => {
+    updateNow.calls++;
+    return true;
+  },
+});
 
 const probeSaid = operation({
   label: "test.side.probe",
@@ -527,6 +539,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "accounts.retire": accountRetire,
           "accounts.old": oldSaid,
           "accounts.reload": reloadSaid,
+          "updates.check": updateSaid,
           "harness.read": harnessRead,
           "harness.set": harnessSet,
           "profiles.signin": profileSignIn,

@@ -45,6 +45,7 @@ import { accountRows } from "./one-read";
 import { GuidedLogin } from "./pairing";
 import { profileList, readProfiles } from "./profiles";
 import { FarToken, SignIn, TokenFields } from "./sign-in";
+import { Updates } from "./updates-sheet";
 
 // Engines > Accounts (docs/research/horrible-account/ux.md 5.0 and 5.8): each login once, however many servers it is
 // on, with one status word, its room, when it resets and its servers. "Needs you" sits on top with each fix in its
@@ -103,10 +104,19 @@ export function AccountsSection() {
   const key = useParams({ strict: false }).login;
   return (
     <div ref={kit.shows} data-accounts-tab className="contents">
-      <PlacePanes title="Accounts" action={<AccountsAction />} list={<AccountsRead />}>
+      <PlacePanes
+        title="Accounts"
+        action={<AccountsAction />}
+        list={
+          <>
+            <Updates />
+            <AccountsRead />
+          </>
+        }
+      >
         {key ? <LoginPage login={key} /> : null}
       </PlacePanes>
-      <RollingSheet />
+      <RollingSheet updates />
       <AddAccountDialog />
       <MoveWorkDialog />
       <RetireDialog />
@@ -384,7 +394,7 @@ export function RollingLine({ logins }: { logins: readonly Login[] }) {
 }
 
 /** The rolling and what a new lead runs on: a side sheet on a desktop, the whole screen on a phone. */
-export function RollingSheet() {
+export function RollingSheet({ updates = false }: { updates?: boolean }) {
   const open = useData(rollingOpen);
   const sheet = useRun(openRolling);
   return (
@@ -399,6 +409,7 @@ export function RollingSheet() {
         </SheetHeader>
         <div className="flex flex-col gap-4">
           <DefaultsSection />
+          {updates ? <Updates more /> : null}
         </div>
       </SheetContent>
     </Sheet>
@@ -938,14 +949,17 @@ export function PlaceSheet({
   login,
   names,
   rows = [],
-  qualifiers,
+  owners,
+  actionNames = names,
   side,
 }: {
   login: Login;
   names: Record<string, string>;
   /** the places of each row; none: each place is its own */
   rows?: readonly (readonly LoginPlace[])[];
-  qualifiers?: ReadonlyMap<LoginPlace, string>;
+  /** A joined row has separate owners, so it offers Pause and Remove per place. */
+  owners?: ReadonlyMap<string, Login> | undefined;
+  actionNames?: Record<string, string>;
   side?: (place: LoginPlace) => ReactNode;
 }) {
   const open = useData(placeOpen);
@@ -974,14 +988,11 @@ export function PlaceSheet({
           >
             {twin ? side?.(one) : null}
             <PlaceActions
-              login={login}
+              login={owners?.get(one.server + "/" + one.provider) ?? login}
               place={one}
-              name={
-                qualifiers?.has(one)
-                  ? one.serverName + " · " + qualifiers.get(one)
-                  : (names[one.server + "/" + one.provider] ?? one.serverName)
-              }
+              name={actionNames[one.server + "/" + one.provider] ?? one.serverName}
               sheet
+              retireHere={Boolean(owners)}
               action={open?.action ?? "menu"}
             />
           </div>
@@ -993,12 +1004,14 @@ export function PlaceSheet({
 
 /** A server row's actions: sign in again, a token or key, turn on or off; then the form of the one picked. */
 function PlaceActions({
+  retireHere,
   login,
   place,
   name,
   sheet,
   action,
 }: {
+  retireHere?: boolean;
   login: Login;
   place: LoginPlace;
   /** the row's name: the server's, and the profile's when the login is on that server twice */
@@ -1017,11 +1030,16 @@ function PlaceActions({
     const one = list.profiles.find((profile) => profile.id === place.provider);
     return one?.custom && (one.base === "claude" || one.base === "codex") ? one.base : null;
   });
-  const book = useData(profileList, (list) =>
-    [list.book, ...list.hosts.map((host) => host.book)].find((one) => one?.server === place.server),
-  );
+  const { book, entry, enabled, power } = useData(profileList, (list) => {
+    const book = [list.book, ...list.hosts.map((host) => host.book)].find(
+      (one) => one?.server === place.server,
+    );
+    const entry = book?.entries.find((one) => one.id === place.provider);
+    const enabled = entry?.enabled ?? place.enabled;
+    const off = retireHere ? "" : "Turn off";
+    return { book, entry, enabled, power: entry ? (enabled ? off : "Turn on") : "" };
+  });
 
-  const entry = book?.entries.find((one) => one.id === place.provider);
   const target = { login, place, sheet, action };
   return (
     <div className="flex flex-col gap-3">
@@ -1031,12 +1049,15 @@ function PlaceActions({
         signs={!local || Boolean(profile)}
         local={local}
         tokens={Boolean(base)}
-        power={entry ? (entry.enabled ? "Turn off" : "Turn on") : ""}
+        power={power}
       />
       <OtherLogin place={place} />
-      <TakeOffButton login={login} place={place} name={name} />
+      {retireHere ? null : <TakeOffButton login={login} place={place} name={name} />}
+      {retireHere && action === "menu" ? (
+        <RetireButtons login={login} at={{ place, name, enabled }} />
+      ) : null}
       <PlaceForm {...target} token={{ local, profile, base }} book={book} entry={entry} />
-      <OldLogin places={[place]} />
+      {retireHere ? null : <OldLogin places={[place]} />}
     </div>
   );
 }

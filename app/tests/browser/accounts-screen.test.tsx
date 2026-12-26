@@ -924,3 +924,23 @@ test("a login on one server twice: each server row and its actions name the prof
     await close();
   }
 });
+
+test("the layout without More keeps Updates inside the existing settings sheet", async () => {
+  await page.viewport(390, 844);
+  const { host, close } = await mount();
+  try {
+    await expect.poll(() => host.querySelector("[data-rolling-line]")).not.toBeNull();
+    expect(host.querySelector("[data-updates]")).toBeNull();
+    await click(host.querySelector("[data-rolling-line]"));
+    await expect
+      .poll(() => document.querySelector("[data-rolling-sheet] [data-updates]"))
+      .not.toBeNull();
+
+    await click(document.querySelector("[data-rolling-sheet] [data-updates]"));
+    await expect
+      .poll(() => document.querySelector("[data-updates-sheet]")?.textContent)
+      .toContain("Check now");
+  } finally {
+    await close();
+  }
+});

@@ -15,6 +15,7 @@ import { agentCall, chatHost, homes } from "./homes";
 import { leadOf as leadPick } from "./lead-of";
 import { outbox } from "./outbox";
 import { peerCalls } from "./peer";
+import { openedQuiet, quietMark } from "./quiet";
 import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
 import { running, seed, type Running } from "./state";
@@ -34,6 +35,9 @@ export type Line = {
   item: TimelineItem;
   phase: Phase;
   time: string;
+  turn?: string;
+  ended?: boolean;
+  unsafe?: boolean;
 };
 
 export const lines = data({
@@ -98,6 +102,7 @@ export const forget = resource({
   label: "paseo.chat.forget",
   depends: {
     lines: lines.controller,
+    openedQuiet: openedQuiet.controller,
     feeds: feeds.controller,
     finds: finds.controller,
     slashes: slashes.controller,
@@ -182,6 +187,7 @@ export const forget = resource({
         const mine = <T extends { agent: string }>(all: Iterable<T>) =>
           Array.from(all).filter((one) => one.agent === agent);
 
+        for (const key of mine(cells.openedQuiet.get())) cells.openedQuiet.delete(key);
         for (const line of mine(cells.lines.get())) cells.lines.delete({ agent, id: line.id });
         for (const one of mine(cells.subagents.get())) {
           cells.subagents.delete({ agent, id: one.id });
@@ -293,6 +299,7 @@ const following = resource({
       item: entry.item,
       phase: "complete",
       time: entry.timestamp,
+      turn: entry.turnId,
     });
 
     // The feed's steps, as members: each runs on its own, and the factory hands some of them on.
@@ -510,7 +517,7 @@ const following = resource({
         };
       },
 
-      place: (item: TimelineItem, seq: number, time: string) => {
+      place: (item: TimelineItem, seq: number, time: string, turn?: string) => {
         if (feed.think(item, time) || feed.reply(item) || feed.again(item, time)) return;
 
         feed.settle();
@@ -520,6 +527,7 @@ const following = resource({
           agent,
           id: String(seq),
           at: seq,
+          turn,
           item,
           phase: busy ? "streaming" : "complete",
           time,
@@ -527,6 +535,26 @@ const following = resource({
         feed.trim();
       },
 
+      // A page ends the tail only when it reaches an idle agent. A partial Find window proves no ending.
+      endOf: (page: TimelinePage) => {
+        const a = page.agent;
+        const tail = shown.at(-1);
+        if (!tail || !a || page.hasNewer) return;
+
+        const unsafe = [
+          tail.unsafe,
+          a.pendingPermissions?.length,
+          a.status === "error",
+          a.attentionReason === "permission",
+          a.attentionReason === "error",
+        ].some(Boolean);
+        return { ...tail, ended: a.status === "idle", unsafe };
+      },
+      mark: (change: Pick<Line, "ended" | "unsafe">, turn?: string) => {
+        const line = shown.at(-1);
+        if (!line || (turn && line.turn && line.turn !== turn)) return;
+        feed.put({ ...line, ...change, unsafe: line.unsafe || change.unsafe });
+      },
       replace: (page: TimelinePage) => {
         const wrote = feed.together(() => {
           const was = new Map(shown.splice(0).map((line) => [line.id, line]));
@@ -534,6 +562,9 @@ const following = resource({
           for (const entry of page.entries) {
             index.put(index.again(entry.item, entry.timestamp) ?? lineOf(entry));
           }
+
+          const tail = feed.endOf(page);
+          if (tail) shown[shown.length - 1] = tail;
 
           // a line that comes back the same keeps its row: no write, so its readers and React keep it; only the lines
           // the page lost go. The rest land in one write with one copy of the cell (setMany, Core ADR 0211): a first
@@ -567,10 +598,12 @@ const following = resource({
             if (twin) {
               feed.put({ ...feed.repeated(twin, entry.item, entry.timestamp), phase: "complete" });
             } else {
-              feed.place(entry.item, entry.seqStart, entry.timestamp);
+              feed.place(entry.item, entry.seqStart, entry.timestamp, entry.turnId);
             }
           }
           if (page.agent?.status !== "running") feed.settle();
+          const tail = feed.endOf(page);
+          if (tail && !feed.same(tail, shown.at(-1))) feed.put(tail);
         });
 
         last = page.endCursor?.seq ?? last;
@@ -612,13 +645,23 @@ const following = resource({
         return true;
       },
 
+      event: (event: Extract<TimelineMessage, { type: "agent_stream" }>["payload"]["event"]) => {
+        if (away) return;
+        if (event.type === "permission_requested") return feed.mark({ unsafe: true });
+        if (!ends.has(event.type)) return;
+        feed.settle();
+        feed.mark(
+          { ended: true, unsafe: event.type !== "turn_completed" },
+          "turnId" in event ? event.turnId : undefined,
+        );
+      },
       streamed: (payload: Extract<TimelineMessage, { type: "agent_stream" }>["payload"]) => {
         const { event, seq, timestamp } = payload;
-        if (event.type !== "timeline") return ends.has(event.type) ? feed.settle() : undefined;
+        if (event.type !== "timeline") return feed.event(event);
         if (away || (seq !== undefined && seq <= last)) return undefined;
 
         last = seq ?? last + 1;
-        return feed.place(event.item, last, timestamp);
+        return feed.place(event.item, last, timestamp, event.turnId);
       },
 
       take: (message: TimelineMessage) => {
@@ -1212,7 +1255,13 @@ export const shown = resource({
   depends: (c) => ({ line: lines.of({ agent: c.agent, id: c.id }), drawn, running }),
   factory: ({ line, drawn, running }): Shown => {
     const one = line.get();
-    return one ? drawn.of(one, running) : { kind: "gone" };
+    if (!one) return { kind: "gone" };
+    const item = one.item;
+    if (item.type !== "assistant_message") return drawn.of(one, running);
+
+    const partial = one.phase === "streaming" && "<!-- quiet -->".startsWith(item.text);
+    const text = partial ? "" : item.text.replace(quietMark, "");
+    return drawn.of(text === item.text ? one : { ...one, item: { ...item, text } }, running);
   },
 });
 

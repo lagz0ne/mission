@@ -10,11 +10,12 @@ import {
   type AccountEntry,
   type Login,
   type LoginPlace,
+  type LoginsRead,
   UNPAID,
   unpaidWords,
 } from "./account-contract";
 import { DefaultsForm } from "./account-controls";
-import { actLogins, loginBook, overviewBook, readLogins } from "./account-logins";
+import { actionPlaces, actLogins, loginBook, overviewBook, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { MoveWorkDialog } from "./account-move-dialog";
 import { openRetire } from "./account-retire";
@@ -48,17 +49,19 @@ function Card({ name, children }: { name?: string; children: ReactNode }) {
 export function OneAccount({ login }: { login: string }) {
   const kit = useResource(accountsKit);
   const got = useData(loginBook);
-  const { find, rowOf } = useResource(accountPage);
+  const { find, rowOf, together } = useResource(accountPage);
+  const { membersOf } = useResource(accountRows);
   const overview = useData(overviewBook);
   const read = useRun(readLogins);
 
   const managed = got.kind === "read" ? got.logins : [];
-  const found = find(managed, login);
-  // what its actions go by: with no server that did not answer
-  const act = useData(actLogins, (book) =>
-    book.kind === "read" ? find(book.logins, found?.key ?? login) : undefined,
-  );
-  const row = rowOf(managed, overview.kind === "read" ? overview.logins : [], found, login);
+  const first = find(managed, login);
+  const match = rowOf(managed, overview, first, login);
+  const row = match ?? undefined;
+  const { members, combined } = membersOf(managed, login, row);
+  const found = match === null ? undefined : together(members);
+  const active = useData(actLogins, (current) => (current.kind === "read" ? current.logins : []));
+  const { members: targets } = membersOf(active, login, row);
 
   return (
     <div ref={kit.shows} data-one-account={login} className="contents">
@@ -78,7 +81,7 @@ export function OneAccount({ login }: { login: string }) {
             <Title login={found} row={row} />
           </div>
           {found ? (
-            <Parts login={found} act={act} row={row} />
+            <Parts login={found} targets={targets} combined={combined} row={row} />
           ) : (
             <p role="status">
               {got.kind === "read" && !got.reading
@@ -197,9 +200,14 @@ const machineRows = operation({
         .map((one) => one.serverName),
     );
 
+    const profile = (place: LoginPlace) =>
+      entryIn.run({ input: { books, place } })?.label || place.provider;
     const rows: Machine[] = [];
     for (const place of places) {
-      const label = entryIn.run({ input: { books, place } })?.label ?? place.provider;
+      const same = places.some(
+        (one) => one !== place && one.server === place.server && profile(one) === profile(place),
+      );
+      const label = same ? place.provider : profile(place);
       const name = place.serverName + (twice.has(place.serverName) ? " · " + label : "");
       const row = rows.find(
         (one) => one.name === name && !one.places.some((each) => each.server === place.server),
@@ -221,6 +229,7 @@ const accountPage = resource({
   label: "accounts.one.page",
   depends: {
     opens: rowOpens,
+    rows: accountRows,
     refused: refusedOf,
     said: placeSigns,
     probed: probeSigns,
@@ -228,21 +237,43 @@ const accountPage = resource({
     entryIn,
     machines: machineRows,
   },
-  factory: ({ opens, refused, said, probed, worst, entryIn, machines }) => ({
+  factory: ({ opens, rows, refused, said, probed, worst, entryIn, machines }) => ({
     keyOf: (place: LoginPlace) => place.server + "/" + place.provider,
+    /** Display only. Actions keep the key of the management login that owns each place. */
+    together: (members: Login[]) => {
+      const first = members[0];
+      if (!first || members.length === 1) return first;
+      return { ...first, places: members.flatMap((one) => one.places) };
+    },
     /** the login a row opened, by the rule More uses too */
     find: (logins: readonly Login[], key: string) => opens.run({ input: { logins, key } }),
     /** the list's row that opens this login: the page shows its name, age, number and problem */
     rowOf: (
       managed: readonly Login[],
-      overview: readonly Login[],
+      book: LoginsRead | { kind: "loading" },
       login: Login | undefined,
       key: string,
-    ) =>
-      login
-        ? (overview.find((row) => row.key === key) ??
-          overview.find((row) => opens.run({ input: { logins: managed, key: row.key } }) === login))
-        : undefined,
+    ) => {
+      const overview = book.kind === "read" ? book.logins : [];
+      const exact = overview.find((row) => row.key === key);
+      if (exact || !login) return exact;
+
+      // More links to an uncovered subscription by place. A saved management key cannot
+      // borrow a row's name if that row opens only part of the login.
+      if (login.kind === "subscription") {
+        if (login.key !== key) return undefined;
+        const partial = overview.filter(rows.essential).some((row) =>
+          rows
+            .membersOf(managed, row.key, row)
+            .members.some((one) => one.key === key && one.places.length < login.places.length),
+        );
+        if (partial) return null;
+      }
+
+      return overview.find(
+        (row) => opens.run({ input: { logins: managed, key: row.key } }) === login,
+      );
+    },
     /**
      * A sign-in that failed, and the login's own place a "Sign in again" opens: refused on the login, or in this page's
      * list row (with no row of its own: any list row) on a place the login holds; or a usage read refused.
@@ -351,40 +382,62 @@ const accountPage = resource({
   }),
 });
 
-/** `act`: the login its actions go by, with only the servers that answer; none when none of its servers did. */
+/** Each action uses the management login of the selected profile on a server that answered. */
 function Parts({
   login,
-  act,
+  targets,
+  combined,
   row,
 }: {
   login: Login;
-  act: Login | undefined;
+  targets: Login[];
+  combined: boolean;
   row: Login | undefined;
 }) {
-  const { keyOf, rowsOf, qualifiers } = useResource(accountPage);
+  const { keyOf, rowsOf, qualifiers, together } = useResource(accountPage);
   const books = useData(profileList, (list) => [list.book, ...list.hosts.map((one) => one.book)]);
   const home = useData(profileList, (list) => list.book?.server ?? "");
 
   const own = useData(loginBook, (book) => (book.kind === "read" ? book.home : ""));
+  const act = together(targets);
   const rows = rowsOf(books, login);
   const linked = qualifiers(books, rows, own || home);
   const names = Object.fromEntries(
     rows.flatMap((row) => row.places.map((one) => [keyOf(one), row.name])),
   );
+  const targetsByName = Object.fromEntries(
+    rows.flatMap(({ name, places }) =>
+      places.map((one) => {
+        const side =
+          one.server === (own || home) ? "This server" : (linked.get(one) ?? "Linked server");
+        return [keyOf(one), places.length === 1 ? name : name + " · " + side];
+      }),
+    ),
+  );
+  const owners = new Map(
+    targets.flatMap((one) => one.places.map((place) => [keyOf(place), one] as const)),
+  );
   return (
     <>
-      <RoomCard login={login} act={act} row={row} />
+      <RoomCard login={login} act={act} row={row} names={targetsByName} />
       <PlacesCard login={login} act={act} books={books} rows={rows} />
-      <WorkCard login={login} act={act} books={books} home={home} />
+      <WorkCard
+        login={login}
+        names={targetsByName}
+        act={combined ? undefined : act}
+        books={books}
+        home={home}
+      />
       {act ? (
         <>
-          <SettingsCard login={act} books={books} home={home} names={names} />
-          <RetireCard login={act} />
+          <SettingsCard login={act} books={books} home={own || home} names={targetsByName} />
+          {combined ? null : <RetireCard login={act} />}
           <PlaceSheet
             login={act}
+            owners={combined ? owners : undefined}
             names={names}
             rows={rows.map((row) => row.places)}
-            qualifiers={linked}
+            actionNames={targetsByName}
             side={(place) => (
               <Side
                 login={login}
@@ -407,11 +460,13 @@ function Parts({
 function RoomCard({
   login,
   act,
+  names,
   row,
 }: {
   login: Login;
   act: Login | undefined;
   row: Login | undefined;
+  names: Record<string, string>;
 }) {
   const { troubleOf, roomOf } = useResource(accountPage);
   const overview = useData(overviewBook, (book) => (book.kind === "read" ? book.logins : []));
@@ -438,27 +493,31 @@ function RoomCard({
           <RowText name="Pay or renew" />
         </RowAway>
       ) : null}
-      {act ? <RoomFixes login={act} failed={Boolean(failed)} place={place} /> : null}
+      {act ? <RoomFixes names={names} login={act} failed={Boolean(failed)} place={place} /> : null}
     </div>
   );
 }
 
 /** What can be done about its room, on the servers that answer: sign in again, check a token, reload its old chats. */
 function RoomFixes({
+  names,
   login,
   failed,
   place,
 }: {
   login: Login;
+  names: Record<string, string>;
   failed: boolean;
   place: LoginPlace | undefined;
 }) {
-  const { outOf } = useResource(accountPage);
+  const { outOf, keyOf } = useResource(accountPage);
   const out = place ?? outOf(login);
 
   return (
     <>
-      {failed && out ? <SignInRow place={out} /> : null}
+      {failed && out ? (
+        <SignInRow place={out} name={login.places.length > 1 ? names[keyOf(out)] : undefined} />
+      ) : null}
       {login.kind === "token" && out ? <CheckRow login={login} place={out} /> : null}
       <OldLogin places={login.places} className="px-4" />
     </>
@@ -466,7 +525,7 @@ function RoomFixes({
 }
 
 /** Opens the sign-in of a server row, in the sheet Manage accounts has. */
-function SignInRow({ place }: { place: LoginPlace }) {
+function SignInRow({ place, name }: { place: LoginPlace; name: string | undefined }) {
   const { keyOf } = useResource(accountPage);
   const open = useRun(openPlace);
   return (
@@ -474,7 +533,7 @@ function SignInRow({ place }: { place: LoginPlace }) {
       mark={mark}
       onClick={() => open.run({ input: { key: keyOf(place), sheet: true, action: "signin" } })}
     >
-      <RowText name={<span className="text-signal-text">Sign in again</span>} />
+      <RowText detail={name} name={<span className="text-signal-text">Sign in again</span>} />
     </RowButton>
   );
 }
@@ -613,21 +672,27 @@ function PlacesCard({
 
 /** Each lead on it, a tap to its chat, and "Move work here"; nothing to show: no card. */
 function WorkCard({
+  names,
   login,
   act,
   books,
   home,
 }: {
+  names: Record<string, string>;
   login: Login;
   act: Login | undefined;
   books: Books;
   home: string;
 }) {
-  const { leadsOf, chatOf } = useResource(accountPage);
+  const { leadsOf, chatOf, keyOf } = useResource(accountPage);
   const move = useRun(openMove);
+  const { pick } = useResource(actionPlaces);
   const leads = leadsOf(books, login);
   const { offers } = useResource(accountRows);
-  const to = act && offers(act).some((one) => !one.mode) ? act.key : undefined;
+  const to =
+    act && offers(act).some((one) => !one.mode)
+      ? { key: act.key, selected: pick(act.places) }
+      : undefined;
   if (!leads.length && !to) return null;
 
   const many = login.places.length > 1;
@@ -635,11 +700,11 @@ function WorkCard({
     <Card name="Work">
       {leads.map((lead) => (
         <Row key={lead.place.server + "/" + lead.id} link={chatOf(home, lead)}>
-          <RowText name={lead.name} detail={many ? lead.place.serverName : undefined} />
+          <RowText name={lead.name} detail={many ? names[keyOf(lead.place)] : undefined} />
         </Row>
       ))}
       {to ? (
-        <RowButton onClick={() => move.run({ input: { key: to } })}>
+        <RowButton onClick={() => move.run({ input: to })}>
           <RowText name="Move work here" />
         </RowButton>
       ) : null}
@@ -659,21 +724,42 @@ function SettingsCard({
   home: string;
   names: Record<string, string>;
 }) {
-  const { modelOf } = useResource(accountPage);
+  const { modelOf, keyOf } = useResource(accountPage);
+  const local = login.places.filter((one) => one.server === home);
+  const choices = local.length > 1 ? local.map((one) => ({ ...login, places: [one] })) : [login];
   return (
     <Card name="Settings">
-      <RowOpen
-        head={
-          <>
-            <RowText name="Use for new work" />
-            <RowEnd className="text-xs">
-              <Rolling login={login} home={home} />
-            </RowEnd>
-          </>
-        }
-      >
-        <UseFor login={login} />
-      </RowOpen>
+      {choices.map((choice) => {
+        const place = choice.places[0];
+        if (!place) return null;
+        const label = choices.length > 1 ? names[keyOf(place)] : undefined;
+        return (
+          <RowOpen
+            key={keyOf(place)}
+            head={
+              <>
+                <RowText
+                  name="Use for new work"
+                  detail={
+                    label ? (
+                      <>
+                        {label} · <Rolling login={choice} home={home} />
+                      </>
+                    ) : undefined
+                  }
+                />
+                {!label ? (
+                  <RowEnd className="text-xs">
+                    <Rolling login={choice} home={home} />
+                  </RowEnd>
+                ) : null}
+              </>
+            }
+          >
+            <UseFor login={choice} />
+          </RowOpen>
+        );
+      })}
       <RowOpen
         head={
           <>
@@ -775,8 +861,10 @@ function RetireRow({
   children: ReactNode;
 }) {
   const retire = useRun(openRetire);
+  const { pick } = useResource(actionPlaces);
+  const selected = pick(login.places);
   return (
-    <RowButton onClick={() => retire.run({ input: { key: login.key, mode } })}>
+    <RowButton onClick={() => retire.run({ input: { key: login.key, mode, selected } })}>
       <RowText name={children} />
     </RowButton>
   );

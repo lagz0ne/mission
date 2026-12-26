@@ -95,6 +95,8 @@ accounts.move.one value writes{}
 accounts.move.switch value writes{}
 accounts.move.verify value writes{}
 accounts.old.load read writes{accounts.old.book}
+accounts.one.members value writes{}
+accounts.one.opens subscription writes{}
 accounts.pair value writes{}
 accounts.plan.alive value writes{}
 accounts.plan.picks value writes{}
@@ -507,6 +509,7 @@ paseo.chat.picks.said value writes{}
 paseo.chat.picks.send sent writes{}
 paseo.chat.picks.sendOne done writes{}
 paseo.chat.picks.settle value writes{paseo.chat.picks}
+paseo.chat.quiet.fold value writes{paseo.chat.quiet.open}
 paseo.chat.routeChats value writes{paseo.chat.homes}
 paseo.chat.routeChats value writes{}
 paseo.chat.say command writes{}
@@ -581,6 +584,7 @@ paseo.own.state.file value writes{}
 paseo.own.state.write value writes{}
 paseo.own.text value writes{}
 paseo.own.words value writes{}
+paseo.peer.call value writes{}
 paseo.peer.mail value writes{}
 paseo.peer.send value writes{}
 paseo.peer.sent value writes{}
@@ -801,3 +805,5 @@ terms.own.do written writes{terms.owners}
 terms.read value writes{}
 terms.sync value writes{terms.owners}
 terms.write value writes{terms.owners}
+updates.check value writes{paseo.updates}
+updates.check value writes{}
