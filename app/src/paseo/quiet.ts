@@ -39,7 +39,7 @@ const markup =
 // Paseo projects a schedule fire as heartbeat and a completed background job as task_notification.
 const automaticCalls = new Set(["heartbeat", "task_notification"]);
 
-type Fact = { automatic: boolean; safe: boolean; waits?: string[] };
+type Fact = { automatic: boolean; safe: boolean; failed?: boolean; waits?: string[] };
 type Turn = { first: number; last: number; waits: string[]; safe: boolean; replied: boolean };
 
 /** A decision on a completed line is reusable across later chunks and history pages. */
@@ -89,21 +89,25 @@ export const quietRules = resource({
       },
       tool: (item: Extract<Line["item"], { type: "tool_call" }>): Fact => {
         const no = { automatic: false, safe: false };
-        if (item.status !== "completed" || item.error) return no;
-        if (peerCalls.has(item.name)) return self.peer(item);
+        if (item.status !== "completed" && item.status !== "failed") return no;
+        const failed = () =>
+          item.status === "failed" ||
+          !!item.error ||
+          (item.detail.type === "shell" && !!item.detail.exitCode);
+
+        if (peerCalls.has(item.name)) return failed() ? no : self.peer(item);
         // task_notification contains "ask", but is a report, not a request.
         if (automaticCalls.has(item.name)) {
-          return { automatic: true, safe: item.detail.type === "plain_text" };
+          return { automatic: true, safe: !failed() && item.detail.type === "plain_text" };
         }
         if (/ask|permission|request.user.input|send.message.to.user|approval/i.test(item.name)) {
           return no;
         }
 
-        const detail = item.detail;
-        if (detail.type === "shell" && detail.exitCode) return no;
         return {
           automatic: false,
-          safe: !["sub_agent", "plan", "worktree_setup"].includes(detail.type),
+          failed: failed(),
+          safe: !["sub_agent", "plan", "worktree_setup"].includes(item.detail.type),
         };
       },
       other: (item: Line["item"]): Fact => {
@@ -133,6 +137,16 @@ export const quietRules = resource({
           }
           return !fact.waits || fact.waits.every((wait) => prior.includes(wait));
         };
+        const include = (turn: Turn, line: Line, fact: Fact) => {
+          turn.last = line.at;
+          turn.safe &&= accept(line, fact);
+          // A failed step needs a later quiet answer. An earlier reply cannot hide a final error.
+          if (fact.failed) turn.replied = false;
+          if (fact.waits) {
+            turn.waits.push(...fact.waits);
+            turn.replied = true;
+          }
+        };
         const finish = () => {
           if (!turn) return;
           if (turn.safe && turn.replied) folded.push([turn.first, turn.last]);
@@ -146,13 +160,7 @@ export const quietRules = resource({
             turn = { first: line.at, last: line.at, safe: fact.automatic, waits: [], replied: false };
           }
 
-          turn.last = line.at;
-          turn.safe &&= accept(line, fact);
-          if (fact.waits) {
-            turn.waits.push(...fact.waits);
-            turn.replied = true;
-          }
-
+          include(turn, line, fact);
           before = line;
         }
         if (before?.ended) finish();

@@ -47,10 +47,14 @@ for (const name of ["heartbeat", "task_notification"]) {
     try {
       expect(folds(start, tool("Bash"), nothing)).toBe(true);
       expect(folds({ type: "user_message", text: "Check this" }, start, nothing)).toBe(false);
-      expect(folds(start, tool("Bash", "failed"), nothing)).toBe(false);
+      expect(folds(start, tool("Bash", "failed"), nothing)).toBe(true);
       expect(folds(tool(name, "failed"), nothing)).toBe(false);
 
-      for (const text of ["Can you help?", "\x60\x60\x60ui\nCard(1)\n\x60\x60\x60", "WAITING: human"]) {
+      for (const text of [
+        "Can you help?",
+        "\x60\x60\x60ui\nCard(1)\n\x60\x60\x60",
+        "WAITING: human",
+      ]) {
         expect(folds(start, answer("<!-- quiet -->\n" + text))).toBe(false);
       }
     } finally {
@@ -59,7 +63,7 @@ for (const name of ["heartbeat", "task_notification"]) {
   });
 }
 
-test("questions, attachments, human messages and failed or interactive work always remain visible", async () => {
+test("questions, attachments, human messages and failed turns or interactive work always remain visible", async () => {
   const { scope, folds } = await setup();
   try {
     for (const item of [
@@ -83,16 +87,43 @@ test("questions, attachments, human messages and failed or interactive work alwa
       tool("agent_errored"),
       tool("agent_needs_permission"),
       tool("ask_user"),
-      tool("Shell", "failed"),
       tool("Shell", "canceled"),
       tool("Shell", "running"),
-      { ...tool("Shell"), detail: { type: "shell", exitCode: 1 } },
       { type: "user_message", text: "From the reporter of case (the human's word): Go ahead" },
       { type: "user_message", text: "Mailbox: 1 note (1 human)\nlead, 4 min ago, human: Stop." },
     ]) {
       expect(folds(peer, item, answer("Noted.")), JSON.stringify(item)).toBe(false);
     }
     expect(folds({ type: "user_message", text: "Hi" }, peer, answer("Noted."))).toBe(false);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a failed step needs a quiet reply after it and cannot hide a request or a failed turn", async () => {
+  const { scope, folds, first, rules } = await setup();
+  const quiet = answer("Nothing new for you.");
+  try {
+    for (const step of [
+      { ...tool("Read", "failed"), error: "Missing file" },
+      { ...tool("Bash"), detail: { type: "shell", command: "grep missing notes", exitCode: 1 } },
+    ]) {
+      expect.soft(folds(peer, step, quiet)).toBe(true);
+      expect(folds(peer, step)).toBe(false);
+      expect(folds(peer, quiet, step)).toBe(false);
+      expect(folds(peer, step, answer("Please confirm."))).toBe(false);
+
+      expect(folds(peer, step, tool("AskUserQuestion", "failed"), quiet)).toBe(false);
+      expect(folds(peer, step, tool("agent_needs_permission"), quiet)).toBe(false);
+      expect(folds(peer, step, { type: "user_message", text: "Stop." }, quiet)).toBe(false);
+      expect(folds(peer, step, quiet, { type: "error", message: "Failed" })).toBe(false);
+
+      const turn = [...first([peer, step]), { ...line(quiet, 3), ended: true }];
+      expect(rules.turns(turn, new Set([step.callId]))).toEqual([]);
+      expect(
+        rules.turns([...first([peer, step]), { ...line(quiet, 3), ended: true, unsafe: true }]),
+      ).toEqual([]);
+    }
   } finally {
     await scope.close();
   }

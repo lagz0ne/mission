@@ -67,7 +67,7 @@ test("a question, card, failure, permission or human words keep the entire turn 
     [reply("Permission denied. Deployment stopped.")],
     [reply(mark + "Nothing new.\n**WAITING: human**")],
     [reply(mark + "\x60\x60\x60ui\nCard(1)\n\x60\x60\x60")],
-    [tool("Read", "failed"), reply("Noted.")],
+    [tool("Read", "failed")],
     [tool("agent_needs_permission"), reply("Noted.")],
     [human("Keep my words."), reply(mark + "Understood.")],
     [{ type: "error", message: "build failed" }, reply("Noted.")],
@@ -107,7 +107,12 @@ test("scheduled checks and completed jobs fold but a new request stays visible",
   await page.viewport(390, 844);
   const { element, close } = await open([
     [human("Keep an eye on the preview."), reply("I’ll check it every hour.", "watch")],
-    [tool("heartbeat"), tool("Bash"), tool("Read"), reply("Nothing new for you.", "tick")],
+    [
+      tool("heartbeat"),
+      { ...tool("Bash"), detail: { type: "shell", command: "grep missing notes", exitCode: 1 } },
+      tool("Read", "failed"),
+      reply("Nothing new for you.", "tick"),
+    ],
     [tool("task_notification"), reply("Noted.", "job")],
     [{ ...tool("heartbeat"), callId: "later" }, reply("Can you approve the new preview?", "ask")],
     [human("I’ll review it now.")],
