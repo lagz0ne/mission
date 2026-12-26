@@ -107,6 +107,7 @@ async function draw(genui: Genui, width: number, large: boolean, source = flow) 
     await move(touch, middle(leaf(scope, name)));
     await frame();
   };
+  await document.fonts.ready;
   await frame();
   return { scope, touch, tap, chat };
 }
@@ -253,3 +254,68 @@ test.each(genuis)("$version: Ctrl-wheel holds the point under the pointer", asyn
   await expect.poll(() => canvas.getBoundingClientRect().width).toBeGreaterThan(before);
   expect(middle(leaf(scope, "Review")).x).toBeCloseTo(pivot.x, 0);
 });
+
+const touchPoints = (
+  type: "touchStart" | "touchMove" | "touchEnd",
+  points: (Point & { id: number })[],
+) => cdp().send("Input.dispatchTouchEvent", { type, touchPoints: points });
+
+// A pinch starts 20px left and 12px below centre. Triple the gap and
+// finish at (+8, +24), so the drawing's centre ends at (+68, -12).
+for (const large of [false, true]) {
+  const mode = large ? "full" : "inline";
+  test.each(genuis)(`$version: pinch and continue with one finger ${mode}`, async (genui) => {
+    const { scope } = await draw(genui, 390, large, branched);
+    const { stage, canvas } = surface(scope);
+    const mid = middle(stage);
+    const before = canvas.getBoundingClientRect();
+    const fingers = (i: number) =>
+      [
+        { id: 1, x: mid.x - 50 - 4 * i, y: mid.y + 12 + 1.5 * i },
+        { id: 2, x: mid.x + 10 + 11 * i, y: mid.y + 12 + 1.5 * i },
+      ] as const;
+
+    await touchPoints("touchStart", [...fingers(0)]);
+    for (let i = 1; i <= 8; i++) {
+      await touchPoints("touchMove", [...fingers(i)]);
+      expect(pageScale()).toBe(1);
+    }
+    await frame();
+    expect(canvas.getBoundingClientRect().width / before.width).toBeCloseTo(3, 1);
+    expect(middle(canvas).x - mid.x).toBeCloseTo(68, 0);
+    expect(middle(canvas).y - mid.y).toBeCloseTo(-12, 0);
+
+    const [first, second] = fingers(8);
+    await touchPoints("touchEnd", [first]);
+    await touchPoints("touchMove", [{ ...second, x: second.x - 22, y: second.y + 30 }]);
+    await touchPoints("touchEnd", []);
+    await frame();
+    expect(middle(canvas).x - mid.x).toBeCloseTo(46, 0);
+    expect(middle(canvas).y - mid.y).toBeCloseTo(18, 0);
+    expect(pageScale()).toBe(1);
+  });
+
+  test.each(genuis)(
+    `$version: a pinch across the ${mode} diagram edge leaves page scale at one`,
+    async (genui) => {
+      const { scope } = await draw(genui, 390, large, branched);
+      const { y } = middle(surface(scope).stage);
+      for (const outsideFirst of [true, false]) {
+        const points = (x: number) => {
+          const outside = { x: 5, y, id: outsideFirst ? 1 : 2 };
+          const inside = { x, y, id: outsideFirst ? 2 : 1 };
+          return outsideFirst ? [outside, inside] : [inside, outside];
+        };
+
+        await touchPoints("touchStart", points(85));
+        for (let x = 115; x < 360; x += 30) {
+          await touchPoints("touchMove", points(x));
+          expect(pageScale()).toBe(1);
+        }
+        await touchPoints("touchEnd", []);
+        await frame();
+        expect(pageScale()).toBe(1);
+      }
+    },
+  );
+}

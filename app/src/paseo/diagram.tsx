@@ -72,13 +72,14 @@ function Stage({
       resize.observe(canvas);
       fit();
 
-      const scaleTo = (value: number, ax = 0, ay = 0) => {
+      const scaleTo = (value: number, ax = 0, ay = 0, from = { x: x - ax, y: y - ay, zoom }) => {
         const next = Math.max(0.25, Math.min(8, value));
-        x = ax + ((x - ax) * next) / zoom;
-        y = ay + ((y - ay) * next) / zoom;
+        x = ax + (from.x * next) / from.zoom;
+        y = ay + (from.y * next) / from.zoom;
 
         zoom = next;
-        reset.textContent = Math.round(zoom * 100) + "%";
+        const label = Math.round(zoom * 100) + "%";
+        if (reset.textContent !== label) reset.textContent = label;
         paint();
       };
       root
@@ -116,35 +117,48 @@ function Stage({
         { passive: false, signal },
       );
 
-      // Capture only a drag. A tap still belongs to the drawing's detail button.
-      let start: { id: number; left: number; top: number; x: number; y: number } | undefined;
+      // Rebase when a finger lands or lifts. The surviving finger continues the pan.
+      const fingers = new Map<number, PointerEvent>();
       let moved = false;
-      // A vertical start belongs to chat. Once dragging, follow both axes.
+      const position = (event: PointerEvent) => {
+        const [a = event, b = a] = fingers.values();
+        const box = stage.getBoundingClientRect();
+        return {
+          cx: (a.clientX + b.clientX) / 2 - box.left - w / 2,
+          cy: (a.clientY + b.clientY) / 2 - box.top - h / 2,
+          gap: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+        };
+      };
+      let start = { cx: 0, cy: 0, gap: 1, x, y, zoom };
+      const count = (event: PointerEvent) => {
+        if (event.type === "pointerdown") {
+          if (event.button !== 0) return;
+          fingers.set(event.pointerId, event);
+          moved = fingers.size > 1;
+        } else fingers.delete(event.pointerId);
+
+        const point = position(event);
+        start = { ...point, x: x - point.cx, y: y - point.cy, zoom };
+      };
+      stage.addEventListener("pointerdown", count, { signal });
+      stage.addEventListener("pointerup", count, { signal });
+      stage.addEventListener("pointercancel", count, { signal });
+
+      // A vertical start belongs to chat. A pinch or a drag follows both axes.
       const canDrag = (e: PointerEvent, dx: number, dy: number) =>
         Math.hypot(dx, dy) >= 5 &&
         (full || e.pointerType !== "touch" || Math.abs(dx) >= Math.abs(dy));
       stage.addEventListener(
-        "pointerdown",
-        (e) => {
-          if (!e.isPrimary || e.button !== 0) return;
-          start = { id: e.pointerId, left: e.clientX, top: e.clientY, x, y };
-          moved = false;
-        },
-        { signal },
-      );
-      stage.addEventListener(
         "pointermove",
         (e) => {
-          if (!e.buttons || !start || start.id !== e.pointerId) return;
-          const dx = e.clientX - start.left,
-            dy = e.clientY - start.top;
-          if (!moved && !canDrag(e, dx, dy)) return;
+          if (!e.buttons || !fingers.has(e.pointerId)) return;
+          fingers.set(e.pointerId, e);
+          const { cx, cy, gap } = position(e);
+          if (!moved && !canDrag(e, cx - start.cx, cy - start.cy)) return;
 
           if (!moved) stage.setPointerCapture(e.pointerId);
           moved = true;
-          x = start.x + dx;
-          y = start.y + dy;
-          paint();
+          scaleTo((start.zoom * gap) / start.gap, cx, cy, start);
         },
         { signal },
       );
@@ -156,11 +170,6 @@ function Stage({
         },
         { passive: false, signal },
       );
-      const end = (e: PointerEvent) => {
-        if (start?.id === e.pointerId) start = undefined;
-      };
-      stage.addEventListener("pointerup", end, { signal });
-      stage.addEventListener("pointercancel", end, { signal });
       stage.addEventListener(
         "click",
         (e) => {
