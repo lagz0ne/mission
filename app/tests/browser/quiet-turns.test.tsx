@@ -60,23 +60,38 @@ test("a question, card, failure, permission or human words keep the entire turn 
   const mark = "<!-- quiet -->\n";
   const unsafe = [
     [reply(mark + "Can you approve this?")],
+    [reply(mark + "**Approve the deployment.**")],
+    [reply("Grant access to the repository so I can continue.")],
+    [reply("Permission denied. Deployment stopped.")],
+    [reply(mark + "Nothing new.\n**WAITING: human**")],
     [reply(mark + "\x60\x60\x60ui\nCard(1)\n\x60\x60\x60")],
-    [tool("Read", "failed"), reply("Done.")],
-    [tool("agent_needs_permission"), reply("Done.")],
+    [tool("Read", "failed"), reply("Noted.")],
+    [tool("agent_needs_permission"), reply("Noted.")],
     [human("Keep my words."), reply(mark + "Understood.")],
-    [{ type: "error", message: "build failed" }, reply("Done.")],
-    [tool("AskUserQuestion"), reply("Done.")],
+    [{ type: "error", message: "build failed" }, reply("Noted.")],
+    [tool("AskUserQuestion"), reply("Noted.")],
     [reply("One."), tool("Check"), reply("What now?")],
     [peer("<!-- quiet -->\nAgent note."), reply("Please confirm.")],
   ];
   const { element, close } = await open([
-    ...unsafe.map((items) => [peer(), ...items]),
+    ...unsafe.map((items, n) => [
+      peer(),
+      ...items.map((item, i) =>
+        "messageId" in item && item.type === "assistant_message"
+          ? { ...item, messageId: "a" + n + "-" + i }
+          : item,
+      ),
+    ]),
     [human("Next")],
   ]);
   try {
-    await expect.poll(() => element.textContent).toContain("Next");
+    await expect.poll(() => element.textContent).toContain("Can you approve this?");
     expect(element.querySelector("[data-quiet]")).toBeNull();
     expect(element.textContent).toContain("Keep my words.");
+
+    expect(element.textContent).toContain("Approve the deployment.");
+    expect(element.textContent).toContain("Permission denied.");
+    expect(element.textContent).toContain("Grant access");
     expect(element.textContent).not.toContain("<!-- quiet -->");
   } finally {
     await close();
@@ -215,7 +230,7 @@ test("a live answer stays visible until completion, joins an open fold and never
     first?.querySelector("summary")?.click();
     await expect.poll(() => element.textContent).toContain("Working.");
     send("timeline", peer(), "next");
-    send("timeline", reply("Ready.", "another"), "next");
+    send("timeline", reply("Noted.", "another"), "next");
     send("turn_completed", undefined, "next");
     await expect.poll(() => fold()?.textContent).toContain("2 quiet updates");
     expect(fold()).toBe(first);
@@ -223,7 +238,7 @@ test("a live answer stays visible until completion, joins an open fold and never
 
     for (const reason of ["permission_requested", "turn_failed", "turn_canceled"]) {
       send("timeline", peer(), reason);
-      send("timeline", reply("Visible " + reason, reason), reason);
+      send("timeline", reply("Noted. Visible " + reason, reason), reason);
       send(reason, undefined, reason);
       if (reason === "permission_requested") send("turn_completed", undefined, reason);
 
@@ -259,7 +274,7 @@ test("closed history mounts only the human rows and the two runs on different da
 test("finishing while reading inside leaves the turn open and the same words in place", async () => {
   await page.viewport(390, 844);
   const messages = Array.from({ length: 22 }, (_, n) =>
-    reply("Update " + n + " is ready for review on the phone and the desktop.", "r" + n),
+    reply("Noted. Update " + n + " is ready for review on the phone and the desktop.", "r" + n),
   );
   const { element, close, send, done } = await streaming([[peer(), ...messages]]);
   const anchor = () => element.querySelector<HTMLElement>("[data-at='11']");
@@ -288,7 +303,7 @@ test("a linked lead, a doer and a project chat fold the same coordination turn",
         type: "user_message",
         text: "Coordination from the lead of design/web for design/test (plain, no human mandate).\nReady.",
       },
-      reply("All done."),
+      reply("Nothing new."),
     ],
     [human("Next")],
   ]);
@@ -333,7 +348,7 @@ test("a linked lead, a doer and a project chat fold the same coordination turn",
 });
 
 test("an open run keeps the same line when earlier history joins it", async () => {
-  const { element, close, tab } = await open([[peer(), reply("Later.")], [human("Next")]]);
+  const { element, close, tab } = await open([[peer(), reply("Noted. Later.")], [human("Next")]]);
   const group = () => element.querySelector<HTMLDetailsElement>("[data-quiet]");
   try {
     await expect.poll(group).not.toBeNull();
@@ -342,7 +357,7 @@ test("an open run keeps the same line when earlier history joins it", async () =
     await expect.poll(() => element.textContent).toContain("Later.");
 
     tab.controller(lines).setMany(
-      [peer(), reply("Earlier.")].map((item, i) =>
+      [peer(), reply("Noted. Earlier.")].map((item, i) =>
         JSON.parse(
           JSON.stringify({
             agent: "lead-design",
@@ -366,7 +381,7 @@ test("an open run keeps the same line when earlier history joins it", async () =
 });
 
 test("a quiet turn that crosses local midnight names both days even with a trailing step", async () => {
-  const items = entries([[peer(), reply("Ready."), tool("Read")], [human("Next")]]);
+  const items = entries([[peer(), reply("Noted."), tool("Read")], [human("Next")]]);
   const start = new Date(2026, 11, 22, 23, 58);
   const end = new Date(2026, 11, 23, 0, 2);
   for (const entry of items) entry.timestamp = (entry.seqStart === 1 ? start : end).toISOString();
@@ -398,8 +413,8 @@ test("quiet summaries follow the shared clock when a zone change joins two days 
   const first = "2026-03-01T23:56:00Z";
   const last = "2026-03-02T00:03:00Z";
   const items = entries([
-    [peer(), reply("Done.", "first")],
-    [peer(), reply("Ready.", "second")],
+    [peer(), reply("Noted.", "first")],
+    [peer(), reply("Noted.", "second")],
     [human("Next")],
   ]);
   for (const entry of items) entry.timestamp = entry.seqStart < 3 ? first : last;

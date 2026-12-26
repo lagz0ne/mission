@@ -70,20 +70,20 @@ test("questions, attachments, human messages and failed or interactive work alwa
       { type: "user_message", text: "From the reporter of case (the human's word): Go ahead" },
       { type: "user_message", text: "Mailbox: 1 note (1 human)\nlead, 4 min ago, human: Stop." },
     ]) {
-      expect(folds(peer, item, answer("Done.")), JSON.stringify(item)).toBe(false);
+      expect(folds(peer, item, answer("Noted.")), JSON.stringify(item)).toBe(false);
     }
-    expect(folds({ type: "user_message", text: "Hi" }, peer, answer("Done."))).toBe(false);
+    expect(folds({ type: "user_message", text: "Hi" }, peer, answer("Noted."))).toBe(false);
   } finally {
     await scope.close();
   }
 });
 
-test("only plain short answers or explicit quiet prose, and every answer must qualify", async () => {
+test("only short acknowledgments or explicit quiet prose, and every answer must qualify", async () => {
   const { scope, rules, first, folds } = await setup();
   try {
     for (const text of [
-      "A".repeat(121),
-      "First.\n\nSecond.",
+      "Noted. " + "A".repeat(114),
+      "Noted.\n\nSecond.",
       "- list",
       "1. list",
       "\x60code\x60",
@@ -94,25 +94,25 @@ test("only plain short answers or explicit quiet prose, and every answer must qu
       "[a](x)",
       "https://example.test",
     ]) {
-      expect(folds(peer, answer(text), tool("Read"), answer("Done.")), text).toBe(false);
+      expect(folds(peer, answer(text), tool("Read"), answer("Noted.")), text).toBe(false);
     }
 
-    expect(folds(peer, answer("A".repeat(120)))).toBe(true);
+    expect(folds(peer, answer("Noted. " + "A".repeat(113)))).toBe(true);
     expect(folds(peer, answer("<!-- quiet -->\r\n" + "A".repeat(140)))).toBe(true);
-    expect(folds(peer, answer("Done.\nWAITING: doer"))).toBe(true);
+    expect(folds(peer, answer("Noted.\nWAITING: workers"))).toBe(true);
 
     expect(
       rules.turns(
-        [...first([peer, tool("Run"), answer("Done.")]), line(peer, 4, "next")],
+        [...first([peer, tool("Run"), answer("Noted.")]), line(peer, 4, "next")],
         new Set(["Run"]),
       ),
     ).toEqual([]);
-    expect(folds(tool("agent_finished"), tool("Read"), answer("Done."))).toBe(true);
-    expect(folds(tool("agent_message"), answer("Done."))).toBe(true);
+    expect(folds(tool("agent_finished"), tool("Read"), answer("Noted."))).toBe(true);
+    expect(folds(tool("agent_message"), answer("Noted."))).toBe(true);
     expect(
       folds(
         { type: "user_message", text: "Mailbox: 1 note (1 fold)\nlead, 4 min ago: Done." },
-        answer("Done."),
+        answer("Noted."),
       ),
     ).toBe(true);
   } finally {
@@ -123,13 +123,13 @@ test("only plain short answers or explicit quiet prose, and every answer must qu
 test("WAITING for the human must repeat the immediately preceding turn, and a live tail cannot fold", async () => {
   const { scope, rules, first } = await setup();
   try {
-    const wait = answer("Done.\nWAITING: human");
+    const wait = answer("Noted.\nWAITING: human");
     const two = [line(peer, 3, "two"), line(wait, 4, "two"), line(peer, 5, "three")];
-    expect(rules.turns(first([peer, answer("Done.")]))).toEqual([]);
+    expect(rules.turns(first([peer, answer("Noted.")]))).toEqual([]);
 
     expect(rules.turns([...first([peer, wait]), ...two])).toEqual([[3, 4]]);
     expect(rules.turns([...first([peer, answer("WAITING: human tomorrow")]), ...two])).toEqual([]);
-    expect(rules.turns([...first([peer, answer("Done.")]), ...two])).toEqual([[1, 2]]);
+    expect(rules.turns([...first([peer, answer("Noted.")]), ...two])).toEqual([[1, 2]]);
   } finally {
     await scope.close();
   }
@@ -235,7 +235,6 @@ test("an explicit mark allows reports, but cannot hide an ask, a question, a car
       "Answer recorded.",
       "The answer has no error.",
       "Tests failed: 0.",
-      "No reply needed.",
       "[link](x)",
       "- done\n- verified",
       "\x60code\x60",
@@ -275,6 +274,70 @@ test("a decorated human wait is visible until the same last nonempty line repeat
           wait,
         ).toEqual([[3, 4]]);
       }
+    }
+  } finally {
+    await scope.close();
+  }
+});
+
+test("only a no-news opening or a jobs wait can fold without a mark", async () => {
+  const { scope, folds } = await setup();
+  try {
+    for (const text of [
+      "Permission denied. Deployment stopped.",
+      "Grant access to the repository so I can continue.",
+      "Shipped.",
+      "Noteworthy.",
+      "No changes?",
+      "Nothing new. Please confirm.",
+      "No reply needed. Reply YES.",
+      "Noted. Error on the server.",
+      "No change. **Approve** the deployment.",
+      "Nothing new. [Review](x)",
+      "Noted.\n\nMore.",
+      "Noted.\n- item",
+      "WAITING: workers",
+      "",
+      "Some news.\nWAITING: jobs",
+    ]) {
+      expect.soft(folds(peer, answer(text)), text).toBe(false);
+    }
+
+    for (const text of [
+      "**Nothing new** today.",
+      "No change.",
+      "No changes needed.",
+      "Nothing to do.",
+      "No response requested.",
+      "No reply needed.",
+      "_Noted._",
+      "WAITING: jobs",
+      "**WAITING: jobs**",
+    ]) {
+      expect.soft(folds(peer, answer(text)), text).toBe(true);
+    }
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a quiet mark cannot hide a formatted ask, card or refusal", async () => {
+  const { scope, folds } = await setup();
+  try {
+    for (const text of [
+      "**Approve the deployment.**",
+      "  _Approve_ the deployment.",
+      "> **Approve** the deployment.",
+      "- Grant access to the repository so I can continue.",
+      "  1. *Choose* one.",
+      "  + **Reply YES**",
+      "Permission denied. Deployment stopped.",
+      "Permission was **refused**.",
+      "Permission **denied**.",
+      "> \x60\x60\x60ui\nCard(1)\n\x60\x60\x60",
+      "- ~~~app\n<div/>\n~~~",
+    ]) {
+      expect.soft(folds(peer, answer("<!-- quiet -->\n" + text)), text).toBe(false);
     }
   } finally {
     await scope.close();

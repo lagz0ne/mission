@@ -14,12 +14,17 @@ const waiting = /^\W*WAITING:\s*(human|jobs|workers)/i;
 const question =
   /[?？؟]|\b(?:please|you must|can you|could you|will you|would you|needs? (?:your|human)|waiting for you|waiting for your|(?:what|who|where|why|when|how|which) .{0,100}(?:should|can|would))\b/i;
 
+const notice =
+  /^(?:nothing new|no changes?|nothing to do|no response requested|no reply needed|noted)\b/i;
+
+const refusal = /\b(?:permission|access)\s+(?:(?:was|is|has been)\s+)?(?:denied|refused)\b/i;
+
 const action =
   /\b(?:(?:permission|approval|action|input|decision|confirmation) (?:needed|required)|confirm|choose|select|decide|approve|reply|answer|blocked|failed|failure|error)\b/i;
 
 // A marked report can discuss failures or include Markdown. Keep direct asks and rendered cards visible.
 const ask =
-  /(?:^|[.!:]\s+)\s*(?:confirm|choose|select|decide|approve|(?:reply|answer)(?=\s+(?:yes|no|with|the|this|to|me)\b|[.!]?$)|ask|pick)\b|\b(?:permission|approval|action|input|decision|confirmation) (?:needed|required)\b/im;
+  /(?:^|[.!:]\s+)\s*(?:grant (?:access|permission)|confirm|choose|select|decide|approve|(?:reply|answer)(?=\s+(?:yes|no|with|the|this|to|me)\b|[.!]?$)|ask|pick)\b|\b(?:permission|approval|action|input|decision|confirmation) (?:needed|required)\b/im;
 
 const card = /(?:^|\n)\s*(?:\x60{3,}|~{3,})\s*(?:ui|app)\b/i;
 
@@ -46,13 +51,20 @@ export const quietRules = resource({
         const text = item.text;
         const body = text.replace(quietMark, "").trimEnd();
         const last = body.slice(body.lastIndexOf("\n") + 1);
-        const wait = waiting.test(last) ? last : "";
-        const words = body.slice(0, body.length - wait.length).trimEnd();
+        const kind = waiting.exec(last.replace(/[*_]/g, ""))?.[1]?.toLowerCase();
+        const wait = kind === "human" ? last : "";
 
-        const marked = quietMark.test(text);
-        const report = words.length <= 120 && ![markup, /\n\s*\n/].some((rule) => rule.test(words));
-        const veto = marked ? [question, ask, card] : [question, action];
-        const safe = (marked || report) && !veto.some((rule) => rule.test(body));
+        // Keep fences for the card check, but expose instructions hidden by Markdown decoration.
+        const plain = body.replace(/[*_]/g, "").replace(/^(?:[ \t>]|[-+] |\d+[.)] )+/gm, "");
+        const routine = () => {
+          if (quietMark.test(text)) return true;
+          const words = kind ? body.slice(0, -last.length).trimEnd() : body;
+          if (!words) return kind === "jobs";
+          if (words.length > 120 || markup.test(words) || /\n\s*\n/.test(words)) return false;
+          return notice.test(plain) && !action.test(plain.replace(notice, ""));
+        };
+
+        const safe = routine() && ![question, ask, refusal, card].some((rule) => rule.test(plain));
         return { peer: false, wait, safe };
       },
       peer: (item: Line["item"]): Fact => {
@@ -108,8 +120,7 @@ export const quietRules = resource({
           if (!fact.safe || (line.item.type === "tool_call" && cards?.has(line.item.callId))) {
             return false;
           }
-          if (!fact.wait || fact.wait === prior) return true;
-          return String(waiting.exec(fact.wait)?.[1]).toLowerCase() !== "human";
+          return !fact.wait || fact.wait === prior;
         };
         const finish = () => {
           if (!turn) return;
