@@ -16,7 +16,8 @@ chrome=$(echo /opt/browsers/chromium-*/chrome-linux*/chrome)
 profile=$(mktemp -d /tmp/mission-browser.XXXXXX) pid=
 end() { trap - EXIT; if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; for i in 1 2 3 4 5; do rm -rf "$profile" 2>/dev/null && return; sleep 0.2; done; }
 trap end EXIT; trap 'exit 143' TERM INT HUP
-words=(--user-data-dir="$profile" --no-first-run --no-default-browser-check --disable-background-networking --disable-sync --disable-component-update --password-store=basic --no-sandbox)
+# with these two features on it refuses a page by plain http, and so gets none through a key of the gate nor from a test server with a name
+words=(--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable --user-data-dir="$profile" --no-first-run --no-default-browser-check --disable-background-networking --disable-sync --disable-component-update --password-store=basic --no-sandbox)
 if [ -n "${DISPLAY:-}" ]; then words+=(--window-position=0,0 --window-size=1280,800); else words+=(--headless --window-size=1280,800); fi
 "$chrome" "${words[@]}" "$@" &
 pid=$!; r=0; wait $pid || r=$?; pid=

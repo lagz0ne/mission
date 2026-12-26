@@ -80,7 +80,9 @@ made-up address inside, 198.18.0.1. A name that is allowed can still be used to 
 **A key that stays outside.** `container/run <settings> key <name> <Header>` reads the key from stdin into the gate's memory. A program
 in the container calls `http://<name>/…` with no key; the gate adds the header and goes on by https. For a program that can only call
 https, the gate has a certificate of its own for these names alone: `container/run <settings> gate ca` prints it, and the program must
-be told to trust it. All other names keep their own certificates. A new start of the gate has no key: send it again. The answer
+be told to trust it. All other names keep their own certificates. Without that every program refuses such a name by https. Tried, with that
+certificate in a file: Node and Bun take it from `NODE_EXTRA_CA_CERTS`. curl, gh and Python want `SSL_CERT_FILE`, git `GIT_SSL_CAINFO`:
+a file with the usual certificates (`/etc/ssl/certs/ca-certificates.crt`) and this one. Chromium takes neither: let it call by http. A new start of the gate has no key: send it again. The answer
 of the service goes back as it is, so a service that repeats the key would show it.
 
 ## Browser
