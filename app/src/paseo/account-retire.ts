@@ -5,7 +5,14 @@ import { board } from "@/board";
 
 import { useInRolling } from "./account-book";
 import type { EnginesRead, Login, LoginBook, LoginsRead } from "./account-contract";
-import { actLogins, readLogins, silentPlaces } from "./account-logins";
+import {
+  actionPlaces,
+  actLogins,
+  readLogins,
+  selection,
+  type Selection,
+  silentPlaces,
+} from "./account-logins";
 import { followWord, type MoveView, serverMove } from "./account-move";
 import type { Work, WorkRead } from "./account-move-contract";
 import { movesOf, picksOf, planWords, type Seen, targetsOf, wordOf } from "./account-plan";
@@ -74,6 +81,7 @@ export type RetireChange = {
  * the hand-over runs.
  */
 export type RetireDraft = {
+  selected: Selection;
   open: boolean;
   gen: number;
   key: string;
@@ -100,6 +108,7 @@ export type RetireDraft = {
 };
 
 const closed: RetireDraft = {
+  selected: [],
   open: false,
   gen: 0,
   key: "",
@@ -126,17 +135,27 @@ export const retireDraft = data<RetireDraft>({ label: "accounts.retire.draft", i
 /** The places a hand-over changes: takeoff, the ones on its server; else every one. */
 export const placesOf = operation({
   label: "accounts.retire.places",
+  depends: { actionPlaces },
   run: (
-    _,
+    { actionPlaces },
     {
       input,
-    }: { input: { login: Login; mode: RetireMode; server: string; provider?: string | undefined } },
+    }: {
+      input: {
+        selected?: Selection | undefined;
+        login: Login;
+        mode: RetireMode;
+        server: string;
+        provider?: string | undefined;
+      };
+    },
   ) => {
     const { login, mode, server, provider } = input;
+    const places = actionPlaces.within(login.places, input.selected);
     if (provider !== undefined) {
-      return login.places.filter((one) => one.server === server && one.provider === provider);
+      return places.filter((one) => one.server === server && one.provider === provider);
     }
-    return mode === "takeoff" ? login.places.filter((one) => one.server === server) : login.places;
+    return mode === "takeoff" ? places.filter((one) => one.server === server) : places;
   },
 });
 
@@ -155,6 +174,7 @@ export const retireTarget = operation({
       input: {
         book: LoginBook;
         key: string;
+        selected?: Selection | undefined;
         mode?: RetireMode | undefined;
         server?: string | undefined;
         provider?: string | undefined;
@@ -165,7 +185,9 @@ export const retireTarget = operation({
     const mode = input.mode ?? "pause";
     const server = input.server ?? "";
     const places = login
-      ? placesOf.run({ input: { login, mode, server, provider: input.provider } })
+      ? placesOf.run({
+          input: { login, mode, server, provider: input.provider, selected: input.selected },
+        })
       : [];
     if (!login || !places.length) return { kind: "missing" } as const;
 
@@ -298,6 +320,7 @@ const handOn = operation({
 });
 
 type RetireBegin = {
+  selected?: Selection | undefined;
   gen: number;
   key: string;
   mode?: RetireMode | undefined;
@@ -313,10 +336,11 @@ const beginRetire = operation({
     draft: retireDraft.controller,
     book: actLogins.controller,
     retireTarget,
+    actionPlaces,
     takersOf,
   },
   run: (
-    { draft, book, retireTarget, takersOf },
+    { draft, book, retireTarget, takersOf, actionPlaces },
     { input: { gen, ...ask } }: { input: RetireBegin },
   ) => {
     const got = book.get();
@@ -339,7 +363,10 @@ const beginRetire = operation({
       harness: login.harness,
       mode,
       server,
-      serverName: ask.serverName ?? (scope.length > 1 ? scope.join(", ") : undefined),
+      selected: actionPlaces.pick(places, ask.selected),
+      serverName:
+        ask.serverName ??
+        (scope.length > 1 || places.length < login.places.length ? scope.join(", ") : undefined),
       provider: ask.provider,
       own,
       takers,
@@ -349,7 +376,7 @@ const beginRetire = operation({
 });
 
 /**
- * The same once each server has answered: one that has not yet may have the login too. stale: the human closed the
+ * Recheck only the places the dialog opened on once both books have answered. stale: the human closed the
  * dialog, or opened another, while the read ran.
  */
 const beginWhole = operation({
@@ -357,14 +384,16 @@ const beginWhole = operation({
   depends: { draft: retireDraft.controller, turns: readTurns, beginRetire },
   run: async ({ draft, turns, beginRetire }, { input }: { input: RetireBegin }) => {
     const target = beginRetire.run({ input });
-    if (!turns.running("logins")) return target;
+    if (target.kind === "missing" || (!turns.running("logins") && !turns.running("overview"))) {
+      return target;
+    }
 
     const begun = draft.get();
-    await turns.over("logins");
+    await Promise.all([turns.over("logins"), turns.over("overview")]);
     const now = draft.get();
     if (now.gen !== begun.gen || now.open !== begun.open) return { kind: "stale" } as const;
 
-    const whole = beginRetire.run({ input });
+    const whole = beginRetire.run({ input: { ...input, selected: begun.selected } });
     if (whole.kind === "missing") draft.set({ ...now, open: false });
     return whole;
   },
@@ -379,6 +408,7 @@ export const openRetire = operation({
   label: "accounts.retire.open",
   input: z.object({
     key: z.nullable(z.string()),
+    selected: z.optional(selection),
     mode: z.optional(z.enum(["pause", "remove", "takeoff"])),
     server: z.optional(z.string()),
     serverName: z.optional(z.string()),
@@ -802,7 +832,13 @@ export const runRetire = operation({
     if (!login || !d.mayRun.run({ input: was })) return { kind: "none" } as const;
 
     const places = d.placesOf.run({
-      input: { login, mode: was.mode, server: was.server, provider: was.provider },
+      input: {
+        login,
+        mode: was.mode,
+        server: was.server,
+        provider: was.provider,
+        selected: was.selected,
+      },
     });
     if (!places.length) return { kind: "none" } as const;
     d.draft.set({ ...was, busy: true, changed: [] });
@@ -901,6 +937,7 @@ export const checkRetire = operation({
 export const retireWords = resource({
   label: "accounts.retire.words",
   depends: {
+    actionPlaces,
     seenNow,
     wordOf,
     planWords,
@@ -909,7 +946,7 @@ export const retireWords = resource({
     mayRun,
     draft: retireDraft.controller,
   },
-  factory: ({ seenNow, wordOf, planWords, movesOf, targetsOf, mayRun, draft }) => {
+  factory: ({ actionPlaces, seenNow, wordOf, planWords, movesOf, targetsOf, mayRun, draft }) => {
     const ends = { pause: "pause", remove: "remove", takeoff: "take off" };
     const targets = (was: RetireDraft) =>
       targetsOf.run({
@@ -933,16 +970,15 @@ export const retireWords = resource({
       /** the login folder may be deleted: a remove, on this server too */
       here: (was: RetireDraft, book: LoginsRead | { kind: "loading" }) => {
         if (was.mode === "pause" || book.kind !== "read") return false;
-        const login = book.logins.find((one) => one.key === was.key);
-        return was.provider !== undefined || was.mode === "takeoff"
-          ? was.server === book.home
-          : Boolean(login?.places.some((one) => one.server === book.home));
+        return was.selected.some((one) => one.server === book.home);
       },
       /** the login of the dialog is on somewhere, so it can pause */
       on: (book: LoginsRead | { kind: "loading" }) =>
         book.kind === "read" &&
         book.logins.some(
-          (one) => one.key === draft.get().key && one.places.some((place) => place.enabled),
+          (one) =>
+            one.key === draft.get().key &&
+            actionPlaces.within(one.places, draft.get().selected).some((place) => place.enabled),
         ),
       vendor: (harness: string) => ({ claude: "Claude", codex: "Codex" })[harness] ?? harness,
     };

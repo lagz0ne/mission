@@ -2,6 +2,8 @@ import { expect, test } from "vite-plus/test";
 import { cdp, page } from "vite-plus/test/browser/context";
 
 import type { Login, LoginBook, LoginPlace } from "@/paseo/account-contract";
+import { moveDraft, runMove, tickMove } from "@/paseo/account-move";
+import { retireDraft, runRetire } from "@/paseo/account-retire";
 
 import { openAccounts, sizes, type Accounts } from "./accounts-place";
 import { enginesChanges, firstRolling } from "./paseo-side";
@@ -310,6 +312,92 @@ function handedOver(quiet = false) {
   const name = "bea@example.com";
   if (!quiet) book.logins.push({ ...login, name, places: [{ ...away, signInLabel: name }] });
   return openAccounts({ book, managed, calls: workOn("claude", managed.logins[0]!.places) });
+}
+
+test("an old link to Bea's key cannot borrow Ann's heading or act on both places", async () => {
+  const one = await handedOver(true);
+  try {
+    await one.atList();
+    const key = management().logins[0]!.key;
+    await one.router.navigate({ to: "/accounts/$login", params: { login: key } });
+    await expect
+      .poll(() => one.main().querySelector("[data-one-account]")?.getAttribute("data-one-account"))
+      .toBe(key);
+
+    expect(one.main().querySelector("h1")?.textContent).not.toContain("ann@example.com");
+    expect(retireRows(one)).toEqual([]);
+    expect(one.main().textContent).toContain("No such account.");
+  } finally {
+    await one.close();
+  }
+});
+
+/** The overview knows the mail, management only the shared key. The second answer arrives after the tap. */
+async function latePlace(word: string, changed = false) {
+  const ann = "ann@example.com";
+  const bea = "bea@example.com";
+  const home = place("home", "work");
+  const away = place("srv_a", "work");
+  const book = management();
+  const owner = book.logins[0]!;
+
+  const row = login("home/work", ann, [{ ...home, signInLabel: ann }]);
+  const later = login(owner.key, bea, [{ ...(changed ? home : away), signInLabel: bea }]);
+  const release = Promise.withResolvers<void>();
+  const other = (at: LoginPlace) => ({ ...at, provider: "other", chats: 1 });
+  const one = await openAccounts({
+    calls: workOn("claude", [home, away, other(home), other(away)]),
+    follow: async (send, managed) => {
+      const first = managed ? { ...owner, places: [home] } : row;
+      send({ book: { ...book, logins: [first], reading: ["srv_a"] }, done: false });
+      await release.promise;
+
+      const places = changed ? [home] : [home, away];
+      const logins = managed ? [{ ...owner, places }] : changed ? [later] : [row, later];
+      send({ book: { ...book, logins }, done: true });
+    },
+  });
+  try {
+    await one.atList();
+    await expect.poll(() => one.main().textContent).toContain(ann);
+    if (word === "Pause") {
+      await page.elementLocator(one.rowOf(ann)).click({ button: "right" });
+      await page.getByRole("menuitem", { name: word }).click();
+    } else {
+      await one.atAccount(row.key, ann);
+      await expect.poll(() => signedRows(one)).toHaveLength(1);
+      await page.getByRole("main").getByRole("button", { name: word, exact: true }).click();
+    }
+
+    const moving = word === "Move work here";
+    const draft = () => (moving ? one.tab.resolve(moveDraft) : one.tab.resolve(retireDraft));
+    await expect.poll(() => draft().open).toBe(true);
+    expect(draft().rows).toBeNull();
+    release.resolve();
+    await expect.poll(() => !draft().open || draft().rows !== null).toBe(true);
+    if (changed) {
+      expect(draft().open).toBe(false);
+    } else if (moving) {
+      expect(one.tab.resolve(moveDraft).servers).toBe("Home");
+      one.tab.run(tickMove, { input: { pick: "all" } });
+      expect(await one.tab.run(runMove, { input: {} })).toMatchObject({
+        lines: [{ server: "home", to: "work" }],
+      });
+    } else {
+      expect(await one.tab.run(runRetire, { input: {} })).toMatchObject({
+        changes: [{ server: "home", provider: "work" }],
+      });
+      expect(one.tab.resolve(retireDraft).serverName).toBe("Home");
+    }
+  } finally {
+    release.resolve();
+    await one.close();
+  }
+}
+
+for (const word of ["Pause", "Remove", "Move work here"]) {
+  test(word + " cannot take a late place of another owner", () => latePlace(word));
+  test(word + " closes if the only place changed owners", () => latePlace(word, true));
 }
 
 test("after a handover the hold menu cannot act on the other owner's place", async () => {

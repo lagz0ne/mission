@@ -1,4 +1,4 @@
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import {
@@ -36,6 +36,50 @@ export const actLogins = data<LoginsRead | { kind: "loading" }>({
 export const overviewBook = data<LoginsRead | { kind: "loading" }>({
   label: "accounts.overview",
   initial: { kind: "loading" },
+});
+
+export const selection = z.array(
+  z.object({ server: z.string(), provider: z.string(), mail: z.string() }),
+);
+
+export type Selection = z.infer<typeof selection>;
+
+/** A key can gain places or change hands during a read. Keep the places chosen at the tap and
+ * the mail the overview showed there (management often has no mail). Later reads can only narrow it. */
+export const actionPlaces = resource({
+  label: "accounts.logins.selection",
+  depends: { overview: overviewBook.controller },
+  factory: ({ overview }) => {
+    const email = z.email();
+    const identity = (at: LoginPlace) => {
+      const same = (one: Pick<LoginPlace, "server" | "provider">) =>
+        one.server === at.server && one.provider === at.provider;
+      const mail = (one?: LoginPlace) =>
+        email.safeParse(one?.signInLabel?.trim().toLowerCase()).data ?? "";
+
+      const book = overview.get();
+      const rows = book.kind === "read" ? book.logins : [];
+      const shown = rows.flatMap((one) => one.places).find(same);
+      return { same, shown: mail(shown), managed: mail(at) };
+    };
+
+    const pick = (places: Login["places"], previous?: Selection) =>
+      places.map((at) => {
+        const { same, shown, managed } = identity(at);
+        const mail = previous?.find(same)?.mail || shown || managed;
+        return { server: at.server, provider: at.provider, mail };
+      });
+    const within = (places: Login["places"], selected?: Selection) => {
+      if (!selected) return places;
+      return places.filter((at) => {
+        const { same, shown, managed } = identity(at);
+        const before = selected.find(same);
+        if (!before) return false;
+        return !before.mail || [managed, shown].every((now) => !now || now === before.mail);
+      });
+    };
+    return { pick, within };
+  },
 });
 
 /** Whether the newest read of the overview still runs: its rows show meanwhile, as each server answers. */

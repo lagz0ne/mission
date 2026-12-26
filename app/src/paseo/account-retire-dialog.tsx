@@ -17,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Spinner } from "@/components/ui/spinner";
 
 import type { Login, LoginPlace } from "./account-contract";
-import { actLogins } from "./account-logins";
+import { actionPlaces, actLogins } from "./account-logins";
 import type { MoveView } from "./account-move";
 import {
   checkRetire,
@@ -70,14 +70,20 @@ export function RetireButtons({
   at?: { place: LoginPlace; name: string; enabled: boolean };
 }) {
   const open = useRun(openRetire);
+  const { pick } = useResource(actionPlaces);
   const on = at ? at.enabled : login.places.some((one) => one.enabled);
   const own = at?.place.provider === login.harness;
   const style = at
     ? { pause: "flex-1 max-lg:h-10", remove: "flex-1 text-destructive max-lg:h-10" }
     : {};
   const target = at
-    ? { server: at.place.server, provider: at.place.provider, serverName: at.name }
-    : {};
+    ? {
+        server: at.place.server,
+        provider: at.place.provider,
+        serverName: at.name,
+        selected: pick([at.place]),
+      }
+    : { selected: pick(login.places) };
 
   const buttons = (
     <span className="flex flex-wrap gap-2 empty:hidden">
@@ -128,7 +134,9 @@ export function TakeOffButton({
   name: string;
 }) {
   const open = useRun(openRetire);
+  const { pick } = useResource(actionPlaces);
   if (place.provider === login.harness) return null;
+  const selected = pick([place]);
 
   return (
     <Button
@@ -141,6 +149,7 @@ export function TakeOffButton({
           input: {
             key: login.key,
             mode: "takeoff",
+            selected,
             server: place.server,
             provider: place.provider,
             serverName: name,
@@ -584,6 +593,7 @@ function RetireFooter() {
             open.run({
               input: {
                 key: draft.key,
+                selected: draft.selected,
                 mode: "pause",
                 server: draft.server,
                 provider: draft.provider,

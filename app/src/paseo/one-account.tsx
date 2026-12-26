@@ -10,11 +10,12 @@ import {
   type AccountEntry,
   type Login,
   type LoginPlace,
+  type LoginsRead,
   UNPAID,
   unpaidWords,
 } from "./account-contract";
 import { DefaultsForm } from "./account-controls";
-import { actLogins, loginBook, overviewBook, readLogins } from "./account-logins";
+import { actionPlaces, actLogins, loginBook, overviewBook, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { MoveWorkDialog } from "./account-move-dialog";
 import { openRetire } from "./account-retire";
@@ -55,9 +56,10 @@ export function OneAccount({ login }: { login: string }) {
 
   const managed = got.kind === "read" ? got.logins : [];
   const first = find(managed, login);
-  const row = rowOf(managed, overview.kind === "read" ? overview.logins : [], first, login);
+  const match = rowOf(managed, overview, first, login);
+  const row = match ?? undefined;
   const { members, combined } = membersOf(managed, login, row);
-  const found = together(members);
+  const found = match === null ? undefined : together(members);
   const active = useData(actLogins, (current) => (current.kind === "read" ? current.logins : []));
   const { members: targets } = membersOf(active, login, row);
 
@@ -227,6 +229,7 @@ const accountPage = resource({
   label: "accounts.one.page",
   depends: {
     opens: rowOpens,
+    rows: accountRows,
     refused: refusedOf,
     said: placeSigns,
     probed: probeSigns,
@@ -234,7 +237,7 @@ const accountPage = resource({
     entryIn,
     machines: machineRows,
   },
-  factory: ({ opens, refused, said, probed, worst, entryIn, machines }) => ({
+  factory: ({ opens, rows, refused, said, probed, worst, entryIn, machines }) => ({
     keyOf: (place: LoginPlace) => place.server + "/" + place.provider,
     /** Display only. Actions keep the key of the management login that owns each place. */
     together: (members: Login[]) => {
@@ -247,14 +250,26 @@ const accountPage = resource({
     /** the list's row that opens this login: the page shows its name, age, number and problem */
     rowOf: (
       managed: readonly Login[],
-      overview: readonly Login[],
+      book: LoginsRead | { kind: "loading" },
       login: Login | undefined,
       key: string,
     ) => {
+      const overview = book.kind === "read" ? book.logins : [];
       const exact = overview.find((row) => row.key === key);
       if (exact || !login) return exact;
-      // More links to an uncovered subscription by place. A token form uses a place to follow its changing key.
-      if (login.kind === "subscription" && login.key !== key) return undefined;
+
+      // More links to an uncovered subscription by place. A saved management key cannot
+      // borrow a row's name if that row opens only part of the login.
+      if (login.kind === "subscription") {
+        if (login.key !== key) return undefined;
+        const partial = overview.some((row) =>
+          rows
+            .membersOf(managed, row.key, row)
+            .members.some((one) => one.key === key && one.places.length < login.places.length),
+        );
+        if (partial) return null;
+      }
+
       return overview.find(
         (row) => opens.run({ input: { logins: managed, key: row.key } }) === login,
       );
@@ -671,9 +686,13 @@ function WorkCard({
 }) {
   const { leadsOf, chatOf, keyOf } = useResource(accountPage);
   const move = useRun(openMove);
+  const { pick } = useResource(actionPlaces);
   const leads = leadsOf(books, login);
   const { offers } = useResource(accountRows);
-  const to = act && offers(act).some((one) => !one.mode) ? act.key : undefined;
+  const to =
+    act && offers(act).some((one) => !one.mode)
+      ? { key: act.key, selected: pick(act.places) }
+      : undefined;
   if (!leads.length && !to) return null;
 
   const many = login.places.length > 1;
@@ -685,7 +704,7 @@ function WorkCard({
         </Row>
       ))}
       {to ? (
-        <RowButton onClick={() => move.run({ input: { key: to } })}>
+        <RowButton onClick={() => move.run({ input: to })}>
           <RowText name="Move work here" />
         </RowButton>
       ) : null}
@@ -842,8 +861,10 @@ function RetireRow({
   children: ReactNode;
 }) {
   const retire = useRun(openRetire);
+  const { pick } = useResource(actionPlaces);
+  const selected = pick(login.places);
   return (
-    <RowButton onClick={() => retire.run({ input: { key: login.key, mode } })}>
+    <RowButton onClick={() => retire.run({ input: { key: login.key, mode, selected } })}>
       <RowText name={children} />
     </RowButton>
   );
