@@ -32,6 +32,7 @@
 # An install in order: the binary, the server and the plugin are put beside the old ones and tried with a daemon of their
 # own; then the old daemon and its controller stop, all is copied, the new parts take their place, the daemon starts and
 # is checked. A step that fails, or no "keep" in time, takes everything back: by renames, so a full disk does not stop it.
+# Two installs at once on one machine are not supported, also of two daemons: nothing here stops them. One, then the other.
 # Agents that run on this daemon are stopped by it: see from home that none does. $BACKUP/state says how far it came: an
 # install that is killed at any step goes on from there; the third time it does not come through, it goes back.
 #
@@ -154,27 +155,23 @@ config_says() {
 
 # what is there of a path: itself, or the nearest folder; and the disk of it
 near() { x=$1; while [ ! -e "$x" ]; do x=$(dirname "$x"); done; printf '%s\n' "$x"; }
-dev() { stat -c %d "$(near "$1")"; }
-# the room that an install takes, disk by disk, before anything is written. take <KB> <path> notes one part of it
+dev() { stat -L -c %d "$(near "$1")"; }
 size() { s=0; for x in "$@"; do [ ! -e "$x" ] || s=$((s + $(du -sk "$x" 2>/dev/null | cut -f1))); done; echo $s; }
-take() { takes="$takes $(dev "$2"):$1:$2"; }
+# the room that an install takes, disk by disk, before anything is written: KB and path, one pair for each part of it
 rooms() {
-  takes=
   # 1 GB for what the daemon writes until the install is kept, the kit's parts, and a trial daemon
-  take 1000000 "$BACKUP"; take "$(size "$KIT/plugin")" "$PLUGIN"; take "$(size "$KIT/mission")" "$BIN"; take 100000 /tmp
+  set -- 1000000 "$BACKUP" "$(size "$KIT/plugin")" "$PLUGIN" "$(size "$KIT/mission")" "$BIN" 100000 /tmp
   # an update: the copies, and as much as twice the old home again for what the daemon does with it (a database made anew)
   old=$(js 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).plugins.mission.path) } catch {}' "$DAEMON_HOME/config.json")
-  take $(($(size "$DAEMON_HOME") * 3 + $(size "$BIN" "$CONFIG" ${old:+"$old"} $ALSO))) "$BACKUP"
-  # Paseo server 0.22.3 took 683 MB, and npm's cache of it 438 MB more (12-26, Linux x64)
-  # (npm is not asked where that cache is: each call of it writes a log there)
-  [ -e "$SERVER" ] || { take 750000 "$SERVER"; take 500000 "${npm_config_cache:-${HOME:-/tmp}/.npm}"; }
-  seen=
-  for t in $takes; do
-    d=${t%%:*}; case "$seen " in *" $d "*) continue ;; esac
-    seen="$seen $d"; need=0; for u in $takes; do [ "${u%%:*}" != "$d" ] || { u=${u#*:}; need=$((need + ${u%%:*})); }; done
-    x=$(near "${t#*:*:}"); free=$(df -Pk "$x" | sed -n '2s/  */ /gp' | cut -d' ' -f4); w="on the disk of $x: an install needs $((need / 1024)) MB there, and $((free / 1024)) MB is free"
-    [ "$free" -gt "$need" ] && say "ok   room $w" || no "too little room $w"
-  done
+  set -- "$@" $(($(size "$DAEMON_HOME") * 3 + $(size "$BIN" "$CONFIG" ${old:+"$old"} $ALSO))) "$BACKUP"
+  # Paseo server 0.22.3 took 683 MB, and npm's cache of it 438 MB more (12-26, Linux x64); the cache is beside it, see install
+  [ -e "$SERVER" ] || set -- "$@" 750000 "$SERVER" 500000 "$SERVER"
+  js 'const fs = require("fs"), up = (p) => (fs.existsSync(p) ? p : up(require("path").dirname(p))), disks = new Map(), mb = (kb) => Math.floor(kb / 1024);
+    for (let a = process.argv.slice(1); a.length; a = a.slice(2)) { const at = up(a[1]), id = fs.statSync(at).dev, d = disks.get(id) ?? { at, need: 0 }; d.need += Number(a[0]); disks.set(id, d); }
+    for (const { at, need } of disks.values()) {
+      const f = fs.statfsSync(at), free = (f.bavail * f.bsize) / 1024, fits = free > need; if (!fits) process.exitCode = 1;
+      console.log((fits ? "ok   " : "NO   too little ") + "room on the disk of " + at + ": an install needs " + mb(need) + " MB there, and " + mb(free) + " MB is free");
+    }' "$@" || bad=1
 }
 # the word of the first process that is the start script, as it stands there
 first() {
@@ -203,7 +200,7 @@ look() {
   "$NODE" -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 16) ? 0 : 1)' 2>/dev/null && say "ok   node $("$NODE" --version)" || no "node at $NODE is missing or older than 22.16"
   npm=$(dirname "$NODE")/npm; [ -x "$npm" ] || npm=$(command -v npm) || npm=
   [ -n "$npm" ] && say "ok   npm" || no "npm is missing"
-  for c in sha256sum tar cp mv df du sed tr cut head stat realpath timeout sync ${WORKER:-flock}; do [ "$c" != "$WORKER" ] || continue; command -v "$c" >/dev/null 2>&1 || no "$c is missing"; done
+  for c in sha256sum tar cp mv du sed tr cut head stat realpath timeout sync ${WORKER:-flock}; do [ "$c" != "$WORKER" ] || continue; command -v "$c" >/dev/null 2>&1 || no "$c is missing"; done
   if [ -n "$PIN" ] && (cd "$KIT" && sha256sum --quiet -c SHA256SUMS >/dev/null 2>&1); then say "ok   the kit is whole: commit $(cut -c1-8 "$KIT/COMMIT"), Paseo $PIN, mission $(sum "$KIT/mission" | cut -c1-12)"; else no "the kit in $KIT is not whole"; fi
   if [ -r /proc/cpuinfo ]; then f=" $(sed -n '/^flags/{p;q;}' /proc/cpuinfo) "; miss=; for x in avx2 bmi1 bmi2 fma; do case $f in *" $x "*) ;; *) miss="$miss $x" ;; esac; done; say "info the CPU $([ -n "$miss" ] && echo "has no$miss" || echo "has avx2, bmi and fma")"; fi
   # the binary is tried with a write and plain reads, in a folder of its own
@@ -220,8 +217,9 @@ look() {
   if [ -e "$CONFIG" ]; then js 'const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!c || typeof c !== "object" || Array.isArray(c)) throw 1;' "$CONFIG" 2>/dev/null && say "info $CONFIG is there: linkedHost and the daemon words are set in it, the rest stays" || no "$CONFIG is not a JSON object"; else say "info $CONFIG is new"; fi
   v=$(js 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).daemonHome ?? "") } catch {}' "$CONFIG"); case $v in /*) [ "$(plain "$v")" = "$DAEMON_HOME" ] || no "$CONFIG names another daemon home: $v" ;; esac
   if [ ! -e "$DAEMON_HOME" ]; then kind=new; say "info a new daemon home: Mission's own config, relay on, no account"
-    # 47100 (B7FC), as LEAD_PORT in server/host-list.ts; 0A: it listens. Two brokers on one machine need two ports
-    cat /proc/net/tcp 2>/dev/null | grep -q ':B7FC 00000000:0000 0A ' && say "info port 47100 is in use here (the broker of another Paseo that home links to?): give this host a \"port\" of its own in home's config before it is linked"
+    # LEAD_PORT in server/host-list.ts, taken for a moment as a broker does. Two brokers on one machine need two ports
+    js 'require("net").createServer().on("error", (e) => process.exit(e.code === "EADDRINUSE" ? 0 : 1)).listen(47100, "127.0.0.1", () => process.exit(1))' &&
+      say "info port 47100 is in use here (the broker of another Paseo that home links to?): give this host a \"port\" of its own in home's config before it is linked"
   elif [ -e "$DAEMON_HOME/.mission-daemon" ]; then
     kind=update; p=$(pid_of "$DAEMON_HOME")
     say "info an update: Mission's daemon home is there, $(alive "$p" && echo "pid $p runs" || echo "nothing runs"), $(du -sh "$DAEMON_HOME" 2>/dev/null | cut -f1)"
@@ -524,7 +522,9 @@ case $step in
     look || stop "not ready: nothing changed"
     if [ ! -e "$SERVER" ]; then
       say "installing the Paseo server $PIN (some minutes)"
-      mkdir -p "$SERVER.part" && (cd "$SERVER.part" && PATH="$(dirname "$NODE"):$PATH" "$npm" install --prefix "$SERVER.part" --no-audit --no-fund "@getpaseo/server@$PIN" >/dev/null) && mv "$SERVER.part" "$SERVER" || stop "npm cannot install @getpaseo/server@$PIN: nothing changed"
+      # npm's cache is beside the server until it is there: so the room for it is where look counted it, and none of it stays
+      cache=$SERVER.part/npm-cache
+      mkdir -p "$SERVER.part" && (cd "$SERVER.part" && PATH="$(dirname "$NODE"):$PATH" "$npm" install --cache "$cache" --prefix "$SERVER.part" --no-audit --no-fund "@getpaseo/server@$PIN" >/dev/null) && rm -rf "$cache" && mv "$SERVER.part" "$SERVER" || stop "npm cannot install @getpaseo/server@$PIN: nothing changed"
       b=$(builds) || stop "the new server $b. Nothing changed but the new folder $SERVER"
     fi
     # the new parts, tried together with a daemon of their own, its relay off; the old daemon still runs

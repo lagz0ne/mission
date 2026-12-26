@@ -2,8 +2,9 @@
 // Paseo config, and no login of the shell. And scripts/linked-host.sh, which puts it on such a machine: what it refuses.
 import { afterEach, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -115,6 +116,20 @@ test("the word is true or false; false, or none, is a machine as before", () => 
 });
 
 const SCRIPT = join(import.meta.dir, "..", "scripts", "linked-host.sh");
+type Disk = [folder: string, disk: number, freeMb: number];
+/** The real node with made-up facts of the machine: the disk and the free MB of each folder (the longest that fits
+ *  counts), and another port for the leads' one (0: any that is free). No test leans on the disk or the ports here. */
+function realNode(d: string, disks: Disk[] = [["/", 1, 9_000]], port = 0): string {
+  const at = join(d, "node"), sorted = [...disks].sort((a, b) => b[0].length - a[0].length); mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, "around.cjs"), `const fs = require("node:fs"), net = require("node:net"), stat = fs.statSync, listen = net.Server.prototype.listen;
+const of = (p) => ${JSON.stringify(sorted)}.find(([f]) => (fs.realpathSync(p) + "/").startsWith(f));
+fs.statSync = (p, ...a) => { const s = stat(p, ...a); if (s) s.dev = of(p)[1]; return s; };
+fs.statfsSync = (p) => ({ bsize: 4096, blocks: 1e9, bfree: 1e9, bavail: of(p)[2] * 256 });
+net.Server.prototype.listen = function (p, ...a) { return listen.call(this, p === ${LEAD_PORT} ? ${port} : p, ...a); };
+`);
+  writeFileSync(join(at, "node"), `#!/bin/sh\nexec ${Bun.which("node")} --require ${join(at, "around.cjs")} "$@"\n`, { mode: 0o755 });
+  return join(at, "node");
+}
 /** A machine for the script: a made-up kit whose command is a small script, a Mission home with a login, and settings. */
 function host(more: Record<string, string> = {}) {
   const d = mkdtempSync(join(tmpdir(), "linked-host-sh-")), kit = join(d, "kit"), home = join(d, "home"), sum = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -125,7 +140,7 @@ function host(more: Record<string, string> = {}) {
   writeFileSync(join(kit, "SHA256SUMS"), Object.entries(files).map(([n, t]) => sum(t) + "  " + n + "\n").join(""));
   writeFileSync(join(home, ".mission-daemon"), "");
   writeFileSync(join(home, "config.json"), JSON.stringify({ version: 1, daemon: { relay: { enabled: true } }, agents: { providers: { work: { env: { CLAUDE_CODE_OAUTH_TOKEN: "made-up-kept" } } } } }));
-  const settings: Record<string, string> = { KIT: kit, BIN: join(d, "bin/mission"), CONFIG: join(d, "config.json"), DAEMON_HOME: home, SERVER: join(d, "server"), PLUGIN: join(d, "plugin"), LEDGERS: join(d, "led"), BACKUP: join(d, "backup"), NODE: Bun.which("node") ?? "", UNIT: "", ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k, v.replaceAll("@", d)])) };
+  const settings: Record<string, string> = { KIT: kit, BIN: join(d, "bin/mission"), CONFIG: join(d, "config.json"), DAEMON_HOME: home, SERVER: join(d, "server"), PLUGIN: join(d, "plugin"), LEDGERS: join(d, "led"), BACKUP: join(d, "backup"), NODE: realNode(d), UNIT: "", ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k, v.replaceAll("@", d)])) };
   writeFileSync(join(d, "settings"), Object.entries(settings).map(([k, v]) => k + "=" + v + "\n").join(""));
   const all = (at = d): string[] => readdirSync(at, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(join(at, e.name)) : [join(at, e.name) + " " + sum(readFileSync(join(at, e.name), "utf8"))])).sort();
   return { d, kit, home, all, run: (step: string, ...a: string[]) => { const r = spawnSync("sh", [SCRIPT, step, join(d, "settings"), ...a], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: d, CLAUDE_CODE_OAUTH_TOKEN: "made-up-shell" } }); return { code: r.status, out: r.stdout + r.stderr }; } };
@@ -141,36 +156,78 @@ test("the script's look names the accounts that hold a login, shows no value and
   expect(h.all()).toEqual(was);
 }, 30_000);
 
-test("install refuses at look when a disk has too little room, and says what it needs there and what is free; also for a new home", () => {
-  // a made-up df: the room that is free under each folder, in KB, the longest folder first
-  const look = (h: ReturnType<typeof host>, step: string, free: [string, number][]) => { const shim = join(h.d, "bin");
-    writeFileSync(join(shim, "df"), `#!/bin/sh\ncase "$2" in\n${free.map(([p, n]) => `  ${p}*) n=${n} ;;\n`).join("")}esac\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/x 9999999 1 $n 1% /x"\n`, { mode: 0o755 });
-    const r = spawnSync("sh", [SCRIPT, step, join(h.d, "settings")], { encoding: "utf8", env: { PATH: shim + ":" + process.env.PATH, HOME: h.d } }); return { code: r.status, out: r.stdout + r.stderr }; };
-  const fresh = () => { const h = host(); rmSync(h.home, { recursive: true }); return h; };
-  // the server, npm's cache of it, the new command and plugin, and 1 GB to live
-  const h = fresh(); mkdirSync(join(h.kit, "plugin")); writeFileSync(join(h.kit, "plugin", "x"), Buffer.alloc(30 * 1024 * 1024, 1)); look(h, "look", [["/", 9_000_000]]);
-  const was = h.all(), r = look(h, "install", [["/", 2_000_000]]), said = /NO   too little room on the disk of (\S+): an install needs (\d+) MB there, and 1953 MB is free/.exec(r.out);
-  expect([r.code, said?.[1]?.startsWith(h.d), h.all().filter((x) => !x.includes("/bin/df "))]).toEqual([1, true, was.filter((x) => !x.includes("/bin/df "))]);
-  expect(r.out).toContain("stop: not ready: nothing changed"); expect(Number(said![2])).toBeGreaterThan(2_300); expect(Number(said![2])).toBeLessThan(2_600);
-  const fits = look(h, "look", [["/", 2_700_000]]); expect([fits.code, fits.out]).toEqual([0, expect.stringMatching(/ok   room on the disk of \S+: an install needs \d+ MB there, and 2636 MB is free/)]);
-  // each disk by itself: the server's is another one here
-  const two = host({ SERVER: "/dev/shm/linked-host-none/server" }), t2 = look(two, "look", [["/dev/shm", 700_000], ["/", 9_000_000]]);
-  expect(t2.out).toMatch(/NO   too little room on the disk of \/dev\/shm: an install needs 732 MB there, and 683 MB is free/); expect(t2.out).toContain("ok   room on the disk of " + two.d);
-  // an update counts its copies too, and a server that is there takes no more room
-  const up = host(); writeFileSync(join(up.home, "big"), Buffer.alloc(200 * 1024 * 1024, 1)); const n = Number(/needs (\d+) MB/.exec(look(up, "look", [["/", 9_000_000]]).out)![1]); expect(n).toBeGreaterThan(2_850);
-  const at = join(up.d, "server/node_modules/@getpaseo/server"); mkdirSync(join(at, "dist/server/server/plugins"), { recursive: true }); writeFileSync(join(at, "package.json"), JSON.stringify({ type: "module", version: PIN })); writeFileSync(join(at, "dist/server/server/plugins/compiler-build.js"), "export async function compileDirectoryPlugin() {}\n");
-  const has = Number(/needs (\d+) MB/.exec(look(up, "look", [["/", 9_000_000]]).out)![1]); expect(n - has).toBeGreaterThan(1_100);
+/** That machine with other disks, or the leads' port moved to a given one; its npm writes down what it was asked, and fails. */
+function around(h: ReturnType<typeof host>, disks: Disk[], port = 0) {
+  const at = join(h.d, "node"), said = join(at, "npm-said"); realNode(h.d, disks, port);
+  writeFileSync(join(at, "npm"), `#!/bin/sh\nprintf '%s\\n' "$@" > ${said}\nexit 1\n`, { mode: 0o755 });
+  return { npmSaid: () => readFileSync(said, "utf8").trim().split("\n"), run: (step: string, env: Record<string, string> = {}) => {
+    const r = spawnSync("sh", [SCRIPT, step, join(h.d, "settings")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: h.d, ...env } }), out = r.stdout + r.stderr;
+    return { code: r.status, out, room: out.split("\n").filter((l) => l.includes(" room on the disk of ")) }; } };
+}
+/** The room that look says a disk needs, in MB. */
+const needs = (room: string[], folder: string): number => Number(new RegExp(`room on the disk of ${folder}: an install needs (\\d+) MB`).exec(room.join("\n"))?.[1] ?? NaN);
+/** What a full kit weighs here: a command of 40 MB and a plugin of 30. */
+function heavy(h: ReturnType<typeof host>): void {
+  const bin = join(h.kit, "mission"), sums = join(h.kit, "SHA256SUMS"), was = readFileSync(bin), now = Buffer.concat([was, randomBytes(40 * 1024 * 1024)]), sum = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+  writeFileSync(bin, now); writeFileSync(sums, readFileSync(sums, "utf8").replace(sum(was), sum(now)));
+  mkdirSync(join(h.kit, "plugin")); writeFileSync(join(h.kit, "plugin", "x"), randomBytes(30 * 1024 * 1024));
+}
+
+test("each disk by itself: look counts what an install puts on it, and one that is too small refuses the install", () => {
+  // the backup, the plugin, the command, the server and /tmp: five disks
+  const h = host({ BACKUP: "@/b/backup", PLUGIN: "@/p/plugin", SERVER: "@/s/new/server" }); heavy(h); rmSync(h.home, { recursive: true });
+  for (const x of ["b", "p", "s"]) mkdirSync(join(h.d, x));
+  const on: Record<string, number> = { [join(h.d, "b")]: 977, [join(h.d, "p")]: 31, [join(h.d, "bin")]: 41, [join(h.d, "s")]: 1221, "/tmp": 98 };
+  // what is free there: 5 MB more than it takes, and 5 MB less on one of them
+  const run = (step: string, small = "") => around(h, [["/", 0, 9_000], ...Object.entries(on).map(([f, mb], i): [string, number, number] => [f + "/", i + 1, mb + (f === small ? -5 : 5)])]).run(step);
+  const good = run("look"); expect([good.code, good.room.length, good.room.every((l) => l.startsWith("ok   room on the disk of "))]).toEqual([0, 5, true]);
+  for (const [f, mb] of Object.entries(on)) { expect(needs(good.room, f)).toBeGreaterThanOrEqual(mb - 2); expect(needs(good.room, f)).toBeLessThanOrEqual(mb + 2); }
+  const was = h.all().filter((x) => !x.includes("/node/"));
+  for (const [f, mb] of Object.entries(on)) {
+    const r = run("install", f); expect([f, r.code, r.room.filter((l) => !l.startsWith("ok "))]).toEqual([f, 1, [expect.stringMatching(new RegExp(`^NO   too little room on the disk of ${f}: an install needs \\d+ MB there, and ${mb - 5} MB is free$`))]]);
+    expect(r.out).toContain("stop: not ready: nothing changed");
+  }
+  expect(h.all().filter((x) => !x.includes("/node/"))).toEqual(was);
 }, 60_000);
 
-test("look says when the leads' port is in use there, for a new daemon: the broker of another Paseo may hold it", () => {
-  // a made-up table of the sockets: one that listens on 127.0.0.1:47100, then one that has a call from that port only
-  const look = (h: ReturnType<typeof host>, row: string) => { writeFileSync(join(h.d, "bin/cat"), `#!/bin/sh\n[ "$1" != /proc/net/tcp ] || { echo "   0: ${row} 00000000:00000000"; exit 0; }\nexec ${Bun.which("cat")} "$@"\n`, { mode: 0o755 });
-    return spawnSync("sh", [SCRIPT, "look", join(h.d, "settings")], { encoding: "utf8", env: { PATH: join(h.d, "bin") + ":" + process.env.PATH, HOME: h.d } }); };
-  const h = host(), says = "info port 47100 is in use here", listens = `0100007F:${LEAD_PORT.toString(16).toUpperCase()} 00000000:0000 0A`; rmSync(h.home, { recursive: true });
-  const r = look(h, listens); expect([r.status, r.stdout]).toEqual([0, expect.stringContaining(says + ' (the broker of another Paseo that home links to?): give this host a "port" of its own in home\'s config before it is linked')]);
-  expect(look(h, "0100007F:B7FC 0100007F:C350 01").stdout).not.toContain(says);
-  // on an update it is this daemon's own broker
-  expect(look(host(), listens).stdout).not.toContain(says);
+test("one disk for all of it: the parts add up, an update counts its copies, and a server that is there takes no more room", () => {
+  const fresh = host(); heavy(fresh); rmSync(fresh.home, { recursive: true });
+  // the server with npm's cache of it, 1 GB to live, a trial, the new command and plugin
+  const n = needs(around(fresh, [["/", 1, 9_000]]).run("look").room, "\\S+"); expect(n).toBeGreaterThan(2_360); expect(n).toBeLessThan(2_375);
+  expect([around(fresh, [["/", 1, n + 1]]).run("look").code, around(fresh, [["/", 1, n - 1]]).run("look").code]).toEqual([0, 1]);
+  const up = host(); writeFileSync(join(up.home, "big"), randomBytes(200 * 1024 * 1024)); const u = around(up, [["/", 1, 9_000]]), all = needs(u.run("look").room, "\\S+"); expect(all).toBeGreaterThan(2_890); expect(all).toBeLessThan(2_905);
+  const at = join(up.d, "server/node_modules/@getpaseo/server"); mkdirSync(join(at, "dist/server/server/plugins"), { recursive: true }); writeFileSync(join(at, "package.json"), JSON.stringify({ type: "module", version: PIN })); writeFileSync(join(at, "dist/server/server/plugins/compiler-build.js"), "export async function compileDirectoryPlugin() {}\n");
+  const has = u.run("look"); expect([has.code, all - needs(has.room, "\\S+")]).toEqual([0, expect.closeTo(1_221, -1)]);
+}, 60_000);
+
+test("npm's cache goes where look counted it, beside the new server, whatever this machine says of npm's cache", () => {
+  const h = host({ SERVER: "@/s/server" }), far = join(h.d, "far away"), s = join(h.d, "s"); mkdirSync(far); mkdirSync(s); symlinkSync(far, join(h.d, ".npm"));
+  // the disk of the cache that npm would take has no room: nothing is put there
+  const envs: Record<string, string>[] = [{}, { npm_config_cache: join(far, "a b") }, { NPM_CONFIG_CACHE: join(far, "c") }];
+  for (const env of envs) {
+    const m = around(h, [["/", 1, 9_000], [far + "/", 2, 1], [s + "/", 3, 1_230]]), r = m.run("install", env), said = m.npmSaid();
+    expect([r.code, r.out]).toEqual([1, expect.stringContaining(`stop: npm cannot install @getpaseo/server@${PIN}: nothing changed`)]);
+    expect([r.room.length, needs(r.room, s)]).toEqual([2, 1_220]);
+    expect(said[said.indexOf("--cache") + 1]).toStartWith(join(s, "server.part") + "/");
+    expect(readdirSync(far)).toEqual([]); rmSync(join(s, "server.part"), { recursive: true });
+  }
+}, 60_000);
+
+test("look tries the leads' port for a new daemon, and says when another Paseo's broker may hold it", async () => {
+  const says = "info port 47100 is in use here", taken = async (host: string) => { const s = createServer(); await new Promise<void>((ok, no) => { s.on("error", no); s.listen(0, host, ok); }); const a = s.address(); if (a === null || typeof a === "string") throw new Error("no port"); return { port: a.port, end: () => new Promise((ok) => s.close(ok)) }; };
+  const h = host(); rmSync(h.home, { recursive: true });
+  // what stops a broker there: one on the same address, on every address, or on every address of both families
+  for (const on of ["127.0.0.1", "0.0.0.0", "::"]) {
+    const s = await taken(on).catch(() => undefined); if (!s) { expect(on).toBe("::"); continue; }
+    const r = around(h, [["/", 1, 9_000]], s.port).run("look"); expect([on, r.code, r.out]).toEqual([on, 0, expect.stringContaining(says + ' (the broker of another Paseo that home links to?): give this host a "port" of its own in home\'s config before it is linked')]);
+    // on an update it is this daemon's own broker
+    if (on === "::") expect(around(host(), [["/", 1, 9_000]], s.port).run("look").out).not.toContain(says);
+    await s.end();
+    expect(around(h, [["/", 1, 9_000]], s.port).run("look").out).not.toContain(says);
+  }
+  // another address of this machine is no matter to a broker
+  const s = await taken("127.0.0.2"); const r = around(h, [["/", 1, 9_000]], s.port).run("look"); await s.end();
+  expect([r.code, r.out.includes(says)]).toEqual([0, false]);
 }, 60_000);
 
 test("install refuses, with nothing changed: a script in the command's place, a home that is not Mission's, a kit that is not whole, a command that this CPU cannot run", () => {
@@ -217,17 +274,17 @@ export async function compileDirectoryPlugin() { writeFileSync(${JSON.stringify(
 }, 60_000);
 
 test("install with no server there: the one that npm puts is asked before the trial daemon; one that does not build the plugin stops it there", () => {
-  const h = host({ NODE: "@/node/node" }), nodes = join(h.d, "node"), made = join(h.d, "server.part/node_modules/@getpaseo/server"); mkdirSync(nodes); mkdirSync(join(h.kit, "plugin"));
-  writeFileSync(join(nodes, "node"), `#!/bin/sh\nexec ${Bun.which("node")} "$@"\n`, { mode: 0o755 });
+  const h = host(), nodes = join(h.d, "node"), made = join(h.d, "server.part/node_modules/@getpaseo/server"); mkdirSync(join(h.kit, "plugin"));
   // a made-up npm: its server has the builder that stands in the file "builder"
   const npm = (does: string) => { writeFileSync(join(h.d, "builder"), `export async function compileDirectoryPlugin() { ${does} }\n`);
-    writeFileSync(join(nodes, "npm"), `#!/bin/sh\n[ "$1 $2" = "install --prefix" ] || exit 1\nmkdir -p ${made}/dist/server/server/plugins && cp ${h.d}/builder ${made}/dist/server/server/plugins/compiler-build.js && echo '{"type":"module","version":"${PIN}"}' > ${made}/package.json\n`, { mode: 0o755 }); };
+    writeFileSync(join(nodes, "npm"), `#!/bin/sh\n[ "$1 $2 $4" = "install --cache --prefix" ] || exit 1\nmkdir -p "$3" ${made}/dist/server/server/plugins && cp ${h.d}/builder ${made}/dist/server/server/plugins/compiler-build.js && echo '{"type":"module","version":"${PIN}"}' > ${made}/package.json\n`, { mode: 0o755 }); };
   npm('throw new Error("Node module cannot be imported");');
   // the kit's command starts no daemon, so no install goes past the trial
   const sums = join(h.kit, "SHA256SUMS"), cmd = '#!/bin/sh\n[ "$1" = daemon ] && exit 1\n[ "$1" = road ] && echo "it runs here"\nexit 0\n'; writeFileSync(join(h.kit, "mission"), cmd);
   writeFileSync(sums, readFileSync(sums, "utf8").replace(/\S+(?=  mission\n)/, createHash("sha256").update(cmd).digest("hex")));
   const old = h.all(), r = h.run("install");
   expect([r.code, r.out]).toEqual([1, expect.stringContaining("stop: the new server does not build the kit's plugin, and would run without it: Node module cannot be imported. Nothing changed but the new folder " + join(h.d, "server") + "\n")]);
+  expect(readdirSync(join(h.d, "server"))).toEqual(["node_modules"]);
   expect(r.out).not.toContain("does not run here"); expect(h.all().filter((x) => !x.startsWith(join(h.d, "server") + "/"))).toEqual(old);
   // one that builds it: the install goes on to the trial daemon
   rmSync(join(h.d, "server"), { recursive: true }); npm("");
