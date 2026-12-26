@@ -754,25 +754,26 @@ export const nowhere = operation({
 });
 
 /** The end of an agent in Paseo: its turn ends, unless it is at rest (Paseo says closed), and it is archived. Paseo can say that it has no
- *  such agent; then its list says what is so: gone, or closed. One that is there and runs, and any other error, ends the stop: the doer
- *  keeps its place. */
+ *  such agent; then its list says what is so: gone, closed, or at rest and not loaded (a record that a restart of the daemon left), which an
+ *  archive takes. One that is there and runs, and any other error, ends the stop: the doer keeps its place. */
 export const agentEnd = operation({
   label: "doer.agentEnd",
   depends: { host: host.required, nowhere },
   run: async (d, { input: { P, key, hand, x, at, relist } }: Operation.Ctx<{ P: PaseoPort; key: string; hand: Hand; x: PortAgent; at: string; relist: () => Promise<readonly PortAgent[]> }>): Promise<"archived" | "closed" | "gone"> => {
-    const after = async (e: unknown): Promise<"closed" | "gone"> => {
+    // fine: what it may be there as, for the stop to go on
+    const after = async (e: unknown, fine: readonly string[]): Promise<string> => {
       const row = noAgent(e) ? (await relist()).find((a) => a.id === x.id) : x;
-      if (noAgent(e) && row?.status === "closed") return "closed";
+      if (noAgent(e) && row !== undefined && fine.includes(row.status)) return row.status;
       if (row !== undefined || !await d.nowhere.run({ input: { key, hand, id: x.id, at } })) throw new PaseoFail(e);
       return "gone";
     };
     if (x.status !== "closed") {
       if (P.cancelAgent === undefined) throw new Die("this link to Paseo cannot end a doer's turn");
-      const was = await P.cancelAgent(x.id).then(() => "", after);
+      const was = await P.cancelAgent(x.id).then(() => "", (e) => after(e, ["closed", "idle", "error"]));
       if (was === "gone") return was;
-      if (was === "closed") d.host.get().say(`Paseo has ${hand} ${x.id} closed: no turn to end`);
+      if (was !== "") d.host.get().say(`Paseo has ${hand} ${x.id} ${was === "closed" ? was : "at rest"}: no turn to end`);
     }
-    return P.archiveAgent(x.id).then(() => "archived" as const, after);
+    return P.archiveAgent(x.id).then(() => "archived" as const, async (e) => (await after(e, ["closed"]) === "gone" ? "gone" : "closed"));
   },
 });
 

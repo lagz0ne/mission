@@ -569,6 +569,8 @@ const close = (id: string): void => { for (const a of agents) if (a.id === id) a
 
 test("stop: Paseo says it has no such agent. Its list says what is so: closed or gone frees the place, one that runs keeps it", async () => {
   const none = (id: string): never => { throw new Error(`Agent ${id} not found`); }, other = (id: string): never => { throw new Error(`Agent not found: ${id}`); };
+  // the words of an archive (Paseo 0.21.0 and 0.22.3)
+  const unknown = (id: string): never => { throw new Error(`Unknown agent '${id}'`); };
   const stop = (id: string) => both("one-lead", ["doer", "stop", "proj/one", "it is over", "--id", id]);
   try {
     // it was closed after the list: no turn to end, and the rest as ever
@@ -583,7 +585,7 @@ test("stop: Paseo says it has no such agent. Its list says what is so: closed or
     for (const how of ["cancel", "archive"]) {
       placed(["17b"]);
       onCancel = how === "cancel" ? (id) => { drop(id); other(id); } : undefined;
-      onArchive = how === "archive" ? (id) => { drop(id); none(id); } : undefined;
+      onArchive = how === "archive" ? (id) => { drop(id); unknown(id); } : undefined;
       const gone = await stop("one-17b");
       expect({ how, err: gone.err, first: gone.out.split("\n")[0], calls: gone.calls }).toEqual({ how, err: "", first: "the place of doer one-17b-aaaa of proj/one is free: Paseo lists it no more; 1 open stream logged", calls: how === "cancel" ? [] : ["cancel one-17b-aaaa"] });
       expect(heldIn("one")).toEqual([]);
@@ -592,16 +594,26 @@ test("stop: Paseo says it has no such agent. Its list says what is so: closed or
     }
     // closed, and Paseo does not archive it: revoked, and the line does not say archived
     placed(["17c"], { status: "closed" });
-    onCancel = undefined; onArchive = none;
+    onCancel = undefined; onArchive = unknown;
     expect((await stop("one-17c")).out.split("\n")[0]).toBe("doer one-17c-aaaa of proj/one stopped: 1 open stream logged, revoked, closed in Paseo, which does not archive it");
     expect(heldIn("one")).toEqual([]);
     for (const s of ["one", "two"]) drop(`${s}-17c-aaaa`);
-    // it runs, or the error is another one: nothing changed
+    // Paseo keeps a record of it at rest, or of its error, and has not loaded it since a restart: the archive takes it
+    for (const status of ["idle", "error"]) {
+      placed(["17e"], { status });
+      onCancel = none; onArchive = undefined;
+      const rest = await stop("one-17e");
+      expect({ status, err: rest.err, out: rest.out.split("\n").slice(0, 2), first: rest.calls[0] }).toEqual({ status, err: "", first: "archive one-17e-aaaa", out: ["Paseo has doer one-17e-aaaa at rest: no turn to end", "doer one-17e-aaaa of proj/one stopped: 1 open stream logged, revoked, archived"] });
+      expect(heldIn("one")).toEqual([]);
+      for (const s of ["one", "two"]) drop(`${s}-17e-aaaa`);
+    }
+    // it runs, or the error is another one: nothing changed. So too one at rest that the archive does not know
     placed(["17d"]);
-    const failing: [string, (id: string) => void, string][] = [["runs", none, "Agent one-17d-aaaa not found"], ["no answer, and not in the list", (id) => { drop(id); throw new Error("timeout: no answer"); }, "timeout: no answer"]];
+    const failing: [string, (id: string) => void, string][] = [["runs", none, "Agent one-17d-aaaa not found"], ["at rest, and the archive does not know it", unknown, "Unknown agent 'one-17d-aaaa'"], ["no answer, and not in the list", (id) => { drop(id); throw new Error("timeout: no answer"); }, "timeout: no answer"]];
     for (const [how, fail, line] of failing) for (const at of ["cancel", "archive"]) {
+      if (fail === unknown && at === "cancel") continue;
       for (const s of ["one", "two"]) drop(`${s}-17d-aaaa`);
-      placed(["17d"]);
+      placed(["17d"], { status: how === "runs" ? "running" : "idle" });
       onCancel = at === "cancel" ? fail : undefined; onArchive = at === "archive" ? fail : undefined;
       const r = await stop("one-17d");
       expect({ how, at, code: r.code, out: r.out, err: r.err }).toEqual({ how, at, code: 1, out: "", err: `Error: ${line}\n` });
