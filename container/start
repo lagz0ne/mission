@@ -1,22 +1,15 @@
 #!/bin/bash
-# What the container runs: the values that came in, then Mission's own Paseo, as long as that lives. container/run starts it; the
+# What the container runs: Mission's own Paseo, as long as that lives. container/run starts it; the
 # engine or systemd starts the container again when it ends. Nothing here is of one machine.
 set -euo pipefail
 umask 077
 cd "$HOME"
 say() { printf 'mission-container: %s\n' "$*"; }
 
-# One file for each value, its name is the name of the value. They are in the memory of the machine, so none is in the image, in what
-# the engine tells of the container, or on a disk. Everything Mission starts here can read them. Only names are printed.
-names=()
-for f in "${MISSION_VALUES:-/run/mission-values}"/*; do
-  [ -f "$f" ] || continue
-  n=$(basename "$f")
-  [[ $n =~ ^[A-Z][A-Z0-9_]*$ ]] || { say "left out, not a name for a value: $n"; continue; }
-  export "$n=$(cat "$f")"
-  names+=("$n")
-done
-say "values: ${names[*]:-none}"
+# The projects' values are not here yet: their folder is in this container's memory. Home sends them when the link is up, and each
+# agent takes what is there when it starts (container/values)
+if m=$(mission-values missing); then say "values: none are wanted"; else say "values: wanted, not here until home sends them: $(echo $m)"; fi
+if m=$(mission-values never) && [ -n "$m" ]; then say "values: never taken, so not in the wanted ones either: $(echo $m)"; fi
 
 # a start script of this home goes before this one: that of a container from before this image, or the one linked-host.sh puts there
 if [ -f "$HOME/start-worker" ]; then say "goes on with ~/start-worker"; exec bash "$HOME/start-worker"; fi

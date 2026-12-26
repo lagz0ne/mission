@@ -4,70 +4,87 @@
 #   container/run <settings> up            runs it, until it ends (the unit does this)
 #   container/run <settings> stop          ends it: Mission's Paseo gets a minute to stop
 #   container/run <settings> in <command>  runs a command in it
-#   container/run <settings> values        reads lines NAME=value from stdin into the memory of the machine; needs a new start
-#   container/run <settings> forget        takes the values out of the memory
+#   container/run <settings> values        reads lines NAME=value from stdin into the memory of the container; the next agent has them
+#   container/run <settings> forget        takes them away; a new start of the container does too
+#   container/run <settings> key <name> <Header>   reads a key from stdin for the gate: a request to that name gets it there
+#   container/run <settings> gate <word…>  asks the gate something else: again, forget, ca (container/gate)
 #   container/run <settings> unit          prints the unit for systemd --user, so that it starts by itself
 #
 # The settings file holds plain lines KEY=value; no value for a program goes in there:
 #   IMAGE=     the id of the image, sha256 and all: a name could be another image tomorrow
 #   NAME=      the name of the container, and its host name
 #   HOME_DIR=  the folder of this machine that is its home. All that has to stay is there. (docker: or the name of a volume)
-#   VALUES=    a folder in memory for the values, such as one under $XDG_RUNTIME_DIR
 #   INNER=     that home's path in the container (/home/mission). A home from another container keeps the path it had
+#   GATE=      the folder with the lists of the gate: then the container reaches the internet only through it (podman only)
 #   CPUS= MEMORY= PIDS=   its limits (3, 12g, 2048)
 #   ENGINE=    podman or docker (podman)
 set -euo pipefail
 stop() { echo "stop: $*" >&2; exit 2; }
 settings=${1:-} what=${2:-}
-[ -f "$settings" ] || { sed -n '3,20p' "$0" >&2; exit 2; }
-IMAGE= NAME= HOME_DIR= VALUES= INNER=/home/mission CPUS=3 MEMORY=12g PIDS=2048 ENGINE=podman
+[ -f "$settings" ] || { sed -n '3,/^set /{/^#/p}' "$0" >&2; exit 2; }
+IMAGE= NAME= HOME_DIR= GATE= INNER=/home/mission CPUS=3 MEMORY=12g PIDS=2048 ENGINE=podman
 while IFS= read -r l || [ -n "$l" ]; do
   case $l in '' | '#'*) continue ;; esac
   k=${l%%=*} v=${l#*=}
-  case $k in IMAGE | NAME | HOME_DIR | VALUES | INNER | CPUS | MEMORY | PIDS | ENGINE) ;; *) stop "a line of the settings is not known: $k" ;; esac
+  case $k in IMAGE | NAME | HOME_DIR | GATE | INNER | CPUS | MEMORY | PIDS | ENGINE) ;; *) stop "a line of the settings is not known: $k" ;; esac
   [[ $v =~ ^[A-Za-z0-9/._:@+-]+$ ]] || stop "$k is empty or has a sign this script does not take"
   printf -v "$k" %s "$v"
 done <"$settings"
-for k in IMAGE NAME HOME_DIR VALUES; do [ -n "${!k}" ] || stop "the settings have no $k"; done
+for k in IMAGE NAME HOME_DIR; do [ -n "${!k}" ] || stop "the settings have no $k"; done
 [[ $IMAGE =~ ^(sha256:)?[0-9a-f]{64}$ ]] || stop "IMAGE is a name, not the id of an image"
 case $ENGINE in podman | docker) ;; *) stop "ENGINE is podman or docker" ;; esac
-case $VALUES in /*) ;; *) stop "VALUES is not a full path" ;; esac
-memory() { [ "$(stat -f -c %T "$VALUES")" = tmpfs ] || stop "$VALUES is not in memory: the values would be on a disk"; }
+
+gate() { exec "$ENGINE" exec -i "$NAME-gate" mission-gate "$@"; }
 
 case $what in
 up)
-  mkdir -p -m 700 "$VALUES"; memory
   case $HOME_DIR in /*) [ -d "$HOME_DIR" ] || stop "no folder $HOME_DIR" ;; *) [ "$ENGINE" = docker ] || stop "HOME_DIR is not a full path" ;; esac
-  # its file system is read-only but for the home and three folders in memory (they count for MEMORY); no rights beyond a plain
-  # user's, no engine socket, nothing else of the machine
-  o=(--rm --name "$NAME" --hostname "$NAME" --stop-timeout 60 --read-only --cap-drop=ALL --security-opt=no-new-privileges
+  # its file system is read-only but for the home and folders in memory (they count for MEMORY, and none of it goes to swap); no
+  # rights beyond a plain user's, no engine socket, nothing else of the machine
+  o=(--rm --name "$NAME" --stop-timeout 60 --read-only --cap-drop=ALL --security-opt=no-new-privileges
     --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" --pids-limit "$PIDS" --shm-size 1g
     --tmpfs /tmp:rw,exec,mode=1777,size=6g --tmpfs /var/tmp:rw,exec,mode=1777,size=2g --tmpfs /run:rw,mode=755,size=64m
-    -v "$HOME_DIR:$INNER" -v "$VALUES:/run/mission-values:ro" --workdir "$INNER"
+    --tmpfs /run/mission-values:rw,noexec,nosuid,nodev,mode=1777,size=1m -v "$HOME_DIR:$INNER" --workdir "$INNER"
     -e "HOME=$INNER" -e "PATH=$INNER/.local/bin:/usr/local/bin:/usr/bin:/bin")
+  [ -n "$GATE" ] || o+=(--hostname "$NAME")
   if [ "$ENGINE" = podman ]; then
     # keep-id: the user of the machine is the user inside. Its network goes out by the interface that leads to the internet and by no
     # other: so no way to the machine's own loopback, nor to the private networks it is in
     out=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
     [ -n "$out" ] || stop "this machine has no way out: ip -4 route show default"
-    o+=(--replace --pull=never --http-proxy=false --hosts-file=none --userns=keep-id:uid=1000,gid=1000 --user 1000:1000 "--network=pasta:--ipv4-only,--outbound-if4,$out,--map-guest-addr,none"
-      --passwd-entry "mission:*:1000:1000::$INNER:/bin/bash")
+    net=(--userns=keep-id:uid=1000,gid=1000 "--network=pasta:--ipv4-only,--outbound-if4,$out,--map-guest-addr,none")
+    o+=(--replace --pull=never --http-proxy=false --hosts-file=none --user 1000:1000 --passwd-entry "mission:*:1000:1000::$INNER:/bin/bash")
+    # what a start before this one left: the gate and its network
+    podman pod rm -f -i -t 5 "$NAME-pod" >/dev/null
+    if [ -z "$GATE" ]; then o+=("${net[@]}")
+    else
+      # one network for two containers: its rules are set first, then the gate is there, and Mission's container comes last. When the
+      # gate ends, the rules stay, so there is no way out until the engine has started it again
+      [ -d "$GATE/names" ] || stop "no lists for the gate in $GATE"
+      [ -z "$(find "$GATE" ! -perm -o=r)" ] || stop "a file in $GATE is not readable for all: the gate has no rights on this machine"
+      g=(--pod "$NAME-pod" --pull=never --http-proxy=false --hosts-file=none --user 0:0 --read-only --read-only-tmpfs=false --cap-drop=ALL --security-opt=no-new-privileges)
+      podman pod create --name "$NAME-pod" --hostname "$NAME" --share net,uts "${net[@]}" >/dev/null
+      podman run --rm "${g[@]}" --cap-add NET_ADMIN "$IMAGE" mission-gate walls || stop "no walls: nothing is started"
+      podman run -d --name "$NAME-gate" "${g[@]}" --restart=on-failure --memory 512m --memory-swap 512m --pids-limit 256 --tmpfs /run/mission-gate:rw,noexec,nosuid,nodev,mode=700,size=16m \
+        -v "$GATE:/etc/mission-gate:ro" "$IMAGE" mission-gate up >/dev/null
+      for i in $(seq 60); do podman exec "$NAME-gate" bash -c ': </dev/tcp/127.0.0.1/10443 && : </dev/tcp/127.0.0.1/10053' 2>/dev/null && break; [ "$i" -lt 60 ] || stop "the gate does not answer: podman logs $NAME-gate"; sleep 0.5; done
+      o+=(--pod "$NAME-pod")
+    fi
   else
+    [ -z "$GATE" ] || stop "GATE needs podman"
     o+=(--pull=never --user 1000:1000)
   fi
   exec "$ENGINE" run "${o[@]}" "$IMAGE"
   ;;
-stop) exec "$ENGINE" stop -t 60 "$NAME" ;;
-in) shift 2; [ $# -gt 0 ] || stop "in needs a command"; exec "$ENGINE" exec -i "$NAME" "$@" ;;
-values)
-  umask 077; mkdir -p -m 700 "$VALUES"; memory
-  while IFS= read -r l || [ -n "$l" ]; do
-    [[ $l =~ ^[A-Z][A-Z0-9_]*= ]] || stop "a line on stdin is not NAME=value"
-    printf %s "${l#*=}" >"$VALUES/${l%%=*}"
-  done
-  ls "$VALUES"
+stop)
+  "$ENGINE" stop -t 60 "$NAME"
+  if [ -n "$GATE" ]; then podman pod rm -f -i -t 5 "$NAME-pod" >/dev/null; fi
   ;;
-forget) if [ -d "$VALUES" ]; then memory; find "$VALUES" -mindepth 1 -maxdepth 1 -type f -delete; fi ;;
+in) shift 2; [ $# -gt 0 ] || stop "in needs a command"; exec "$ENGINE" exec -i "$NAME" "$@" ;;
+values) exec "$ENGINE" exec -i "$NAME" mission-values put ;;
+forget) exec "$ENGINE" exec "$NAME" mission-values forget ;;
+key) [ -n "$GATE" ] || stop "a key needs a gate: GATE in the settings"; gate key "${3:-}" "${4:-}" ;;
+gate) [ -n "$GATE" ] || stop "the settings have no GATE"; shift 2; gate "$@" ;;
 unit)
   here=$(cd "$(dirname "$0")" && pwd)/$(basename "$0") file=$(cd "$(dirname "$settings")" && pwd)/$(basename "$settings")
   cat <<END
@@ -84,5 +101,5 @@ RestartSec=10
 WantedBy=default.target
 END
   ;;
-*) sed -n '3,20p' "$0" >&2; exit 2 ;;
+*) sed -n '3,/^set /{/^#/p}' "$0" >&2; exit 2 ;;
 esac

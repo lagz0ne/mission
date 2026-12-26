@@ -1,0 +1,51 @@
+#!/bin/bash
+# The values that a project's programs need, in the container: one file for each, named as the value. The folder is in the memory of the
+# container, which has no swap: so no value is in the image, in what the engine tells of the container, or on a disk. A new start of
+# the container has none of them, and home sends them again. Only names are ever printed.
+#
+#   mission-values put             reads lines NAME=value from stdin; the next agent has them, with no new start of anything
+#   mission-values run <command>   runs a command with all of them; claude and codex in this image go by it
+#   mission-values missing         the names in ~/.config/mission/values-wanted (one on a line) that are not there; exit 1 when there is one
+#   mission-values never           the names in that file that this never takes
+#   mission-values names
+#   mission-values forget [name…]  all, or these
+set -euo pipefail
+umask 077
+at=${MISSION_VALUES:-/run/mission-values} wanted=${MISSION_VALUES_WANTED:-$HOME/.config/mission/values-wanted}
+stop() { echo "stop: $*" >&2; exit 2; }
+name='^[A-Z][A-Z0-9_]*$'
+# never: words that change how Mission, its Paseo, an agent, git or a shell itself runs, and where they go. A project has no say in these.
+# UID and the like: no shell can set them, and no agent would start
+own='^(PATH|HOME|ENV|IFS|UID|EUID|PPID|SHELLOPTS|BASHOPTS|NODE_OPTIONS|BASH_.*|LD_.*|GIT_.*|.*_PROXY|MISSION_.*|PASEO_.*|CLAUDE_.*|ANTHROPIC_.*|CODEX_.*|OPENAI_.*)$'
+names() { local f; for f in "$at"/*; do if [ -f "$f" ] && [[ ${f##*/} =~ $name && ! ${f##*/} =~ $own ]]; then printf '%s\n' "${f##*/}"; fi; done; }
+memory() { [ "$(stat -f -c %T "$at" 2>/dev/null)" = tmpfs ] || stop "$at is not in memory: the values would be on a disk"; }
+
+what=${1:-}; shift || true
+case $what in
+put)
+  memory; lines=()
+  while IFS= read -r l || [ -n "$l" ]; do [[ $l == *=* && ${l%%=*} =~ $name ]] || stop "a line on stdin is not NAME=value: nothing is taken"
+    [[ ! ${l%%=*} =~ $own ]] || stop "${l%%=*} is not a name for a project's value: nothing is taken"; lines+=("$l"); done
+  # each file is there whole or not at all: an agent can start at any moment
+  for l in "${lines[@]}"; do new=$(mktemp "$at/.new.XXXXXX"); printf %s "${l#*=}" >"$new"; mv "$new" "$at/${l%%=*}"; done
+  names ;;
+run)
+  [ $# -gt 0 ] || stop "run needs a command"
+  for n in $(names); do v=$(cat "$at/$n"; echo .); export "$n=${v%.}"; done
+  exec "$@" ;;
+missing | never)
+  [ -f "$wanted" ] || exit 0
+  bad=0
+  while read -r n _ || [ -n "$n" ]; do
+    case $n in '' | '#'*) continue ;; esac
+    [[ $n =~ $name ]] || stop "$wanted has a line that is not a name"
+    [[ ! $n =~ $own ]] || { [ "$what" = missing ] || printf '%s\n' "$n"; continue; }
+    [ "$what" = never ] || [ -f "$at/$n" ] || { printf '%s\n' "$n"; bad=1; }
+  done <"$wanted"
+  exit $bad ;;
+names) names ;;
+forget)
+  if [ $# = 0 ]; then find "$at" -mindepth 1 -maxdepth 1 -type f -delete
+  else for n; do [[ $n =~ $name ]] || stop "not a name"; rm -f "$at/$n"; done; fi ;;
+*) sed -n '6,/^set /{/^#/p}' "$0" >&2; exit 2 ;;
+esac
