@@ -799,8 +799,10 @@ export const doerStop = operation({
     };
     // a stop goes on with a lost file: it is written anew first
     const live = d.liveDoers.run({ input: { A, m } }), readers = reviewersIn(A, key), its = d.crewOf.run({ input: { ...m, hand: "reviewer" } }), had = its.look();
-    const hand: Hand = id !== "" && !live.some((a) => a.id.startsWith(id)) && [...readers.map((a) => a.id), ...(typeof had === "string" ? [] : had.map((p) => p.agentId))].some((x) => x.startsWith(id)) ? "reviewer" : "doer";
-    const book = hand === "reviewer" ? its : d.crewOf.run({ input: m });
+    const theirs = d.crewOf.run({ input: m }), named = (has: ReturnType<CrewBook["look"]>, listed: readonly PortAgent[]): string[] => (id === "" ? [] : [...listed.map((a) => a.id), ...(typeof has === "string" ? [] : has.map((p) => p.agentId))].filter((x) => x.startsWith(id)));
+    const reads = named(had, readers), works = named(theirs.look(), live).filter((x) => !reads.includes(x));
+    if (reads[0] !== undefined && works[0] !== undefined) throw new Die(`${id} fits a doer of ${key} (${works[0]}) and its reviewer (${reads[0]}): give more of the id`);
+    const hand: Hand = reads.length > 0 ? "reviewer" : "doer", book = hand === "reviewer" ? its : theirs;
     const was = d.readLedger.run({ input: d.lfile.run({ input: m }) }), lost = mend(book, far?.serverId ?? "", hand === "reviewer" ? reviewersBy(readers, was) : holders(A, live, key, pageIds(d.pageText.run({ input: m }))), d.doerTrees.run({ input: was }), far ? [far.lead] : leadsIn(A, key));
     if (lost !== "") h.err(`mission: ${lost}\n`);
     if (await d.placeEnd.run({ input: { m, hand, on: site, id, at: far?.serverId ?? "", A, relist: async () => (A = await list()), P } })) return;
@@ -809,7 +811,7 @@ export const doerStop = operation({
     if (cut !== undefined) throw new Die(cutAdopt(key, cut.agentId.slice(0, 7), hand));
     // one that another hand archived, or that went with its daemon's record: its place is there still
     const left = fits.filter((p) => p.state === "live" && !A.some((a) => a.id === p.agentId));
-    if (left.length > 1) throw new Die(`${key} has ${left.length} doers that Paseo lists no more (${left.map((p) => p.agentId.slice(0, 7)).join(", ")}): name one with --id <id>`);
+    if (left.length > 1) throw new Die(`${key} has ${left.length} ${hand}s that Paseo lists no more (${left.map((p) => p.agentId.slice(0, 7)).join(", ")}): name one with --id <id>`);
     const bare = left[0] !== undefined && await d.nowhere.run({ input: { key, hand, id: left[0].agentId, at: left[0].serverId } }) ? left[0] : undefined;
     const x = bare === undefined ? d.pickHand.run({ input: { A, m, id } }).x : undefined, doer = x ?? { id: bare?.agentId ?? "", workspaceId: bare?.workspaceId ?? null };
     if (x !== undefined && !far && P.localAgent && !await P.localAgent(x.id)) throw new Die(`manage a remote ${hand} on its own host`);
