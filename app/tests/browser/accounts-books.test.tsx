@@ -182,11 +182,11 @@ function workOn(harness: string, places: LoginPlace[]) {
       },
     }),
     getProvidersSnapshot: (_: readonly unknown[], server?: string) => ({
-      entries: here(server).map(({ provider }) => ({
+      entries: here(server).map(({ provider, enabled }) => ({
         provider,
         label: provider,
         status: "ready",
-        enabled: true,
+        enabled,
         source: "custom",
         models: [],
       })),
@@ -251,6 +251,48 @@ async function openFromMenu(one: Accounts, width: number, name: string, expected
   await page.elementLocator(items()[0]!).click();
 }
 
+async function placeMenu(one: Accounts, row: string, words: string[]) {
+  await page.elementLocator(one.rowOf(row).querySelector("[data-place-menu]")!).click();
+  const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("[data-paseo] button")];
+  await expect.poll(() => buttons().map((button) => button.textContent)).toEqual(words);
+}
+
+test("a joined row only offers actions the server's own and disabled profiles can take", async () => {
+  const email = "ann@example.com";
+  const places = [place("home", "work", { enabled: false }), place("srv_a", "claude")];
+  const row = login(
+    "home/work",
+    email,
+    places.map((one) => ({ ...one, signInLabel: email })),
+  );
+  const book = { ...overview(), logins: [row] };
+  const logins = places.map((one) => login(one.provider, one.provider, [one]));
+  const one = await openAccounts({
+    book,
+    managed: { ...book, logins },
+    calls: workOn("claude", places),
+  });
+
+  try {
+    await page.viewport(390, 844);
+    await one.atList();
+    await one.tap(one.rowOf(email), "left");
+    await expect.poll(() => signedRows(one)).toHaveLength(2);
+    await placeMenu(one, "Box A", ["Sign in again", "Pause"]);
+    await one.shut();
+
+    await placeMenu(one, "Home", ["Sign in again", "Paste a token or key", "Turn on", "Remove"]);
+    await page
+      .elementLocator(document.querySelector("[data-place-sheet] [data-action=power]")!)
+      .click();
+    await expect
+      .poll(() => document.querySelector("[data-place-sheet]")?.textContent)
+      .toContain("Enable profile");
+  } finally {
+    await one.close();
+  }
+});
+
 const retireRows = (one: Accounts) =>
   one
     .rows()
@@ -293,6 +335,17 @@ for (const [width, height] of sizes) {
         one.rowOf("Remove").scrollIntoView({ block: "end" });
         await picture("codex-actions", width);
       }
+
+      await placeMenu(one, "Home", [
+        "Sign in again",
+        "Paste a token or key",
+        "Turn off",
+        "Take off this server",
+      ]);
+      await picture("codex-place", width);
+      const takeOff = document.querySelector("[data-place-sheet] [data-take-off]")!;
+      if (width === 390) expect(takeOff.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+      await one.shut();
 
       for (const mode of ["Pause", "Remove"]) {
         await one.tap(one.rowOf(mode), "left");
@@ -359,12 +412,13 @@ for (const [width, height] of sizes) {
       await picture("login", width);
 
       expect(retireRows(one)).toEqual([]);
-      await page
-        .elementLocator(one.rowOf("Home · work").querySelector("[data-place-menu]")!)
-        .click();
+      await placeMenu(one, "Home · work", [
+        "Sign in again",
+        "Paste a token or key",
+        "Pause",
+        "Remove",
+      ]);
       const sheet = () => document.querySelector("[data-place-sheet]");
-      await expect.poll(() => sheet()?.textContent).toContain("Pause");
-      expect(sheet()?.textContent).toContain("Remove");
       await picture("place", width);
       const mode = width === 390 ? "Pause" : "Remove";
       const button = [...sheet()!.querySelectorAll("button")].find(

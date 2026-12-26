@@ -1019,11 +1019,16 @@ function PlaceActions({
     const one = list.profiles.find((profile) => profile.id === place.provider);
     return one?.custom && (one.base === "claude" || one.base === "codex") ? one.base : null;
   });
-  const book = useData(profileList, (list) =>
-    [list.book, ...list.hosts.map((host) => host.book)].find((one) => one?.server === place.server),
-  );
+  const { book, entry, enabled, power } = useData(profileList, (list) => {
+    const book = [list.book, ...list.hosts.map((host) => host.book)].find(
+      (one) => one?.server === place.server,
+    );
+    const entry = book?.entries.find((one) => one.id === place.provider);
+    const enabled = entry?.enabled ?? place.enabled;
+    const off = retireHere ? "" : "Turn off";
+    return { book, entry, enabled, power: entry ? (enabled ? off : "Turn on") : "" };
+  });
 
-  const entry = book?.entries.find((one) => one.id === place.provider);
   const target = { login, place, sheet, action };
   return (
     <div className="flex flex-col gap-3">
@@ -1033,15 +1038,15 @@ function PlaceActions({
         signs={!local || Boolean(profile)}
         local={local}
         tokens={Boolean(base)}
-        power={entry ? (entry.enabled ? "Turn off" : "Turn on") : ""}
+        power={power}
       />
       <OtherLogin place={place} />
-      <TakeOffButton login={login} place={place} name={name} />
+      {retireHere ? null : <TakeOffButton login={login} place={place} name={name} />}
       {retireHere && action === "menu" ? (
-        <RetireButtons login={login} at={{ place, name }} />
+        <RetireButtons login={login} at={{ place, name, enabled }} />
       ) : null}
       <PlaceForm {...target} token={{ local, profile, base }} book={book} entry={entry} />
-      <OldLogin places={[place]} />
+      {retireHere ? null : <OldLogin places={[place]} />}
     </div>
   );
 }

@@ -67,38 +67,44 @@ export function RetireButtons({
   at,
 }: {
   login: Login;
-  at?: { place: LoginPlace; name: string };
+  at?: { place: LoginPlace; name: string; enabled: boolean };
 }) {
   const open = useRun(openRetire);
-  const on = at ? at.place.enabled : login.places.some((one) => one.enabled);
+  const on = at ? at.enabled : login.places.some((one) => one.enabled);
+  const own = at?.place.provider === login.harness;
+  const style = at
+    ? { pause: "flex-1 max-lg:h-10", remove: "flex-1 text-destructive max-lg:h-10" }
+    : {};
   const target = at
     ? { server: at.place.server, provider: at.place.provider, serverName: at.name }
     : {};
 
   const buttons = (
-    <span className="flex flex-wrap gap-2">
+    <span className="flex flex-wrap gap-2 empty:hidden">
       {on ? (
         <Button
           size="sm"
           variant="plain"
           data-retire="pause"
-          className={at ? "flex-1 max-lg:h-10" : undefined}
+          className={style.pause}
           onClick={() => open.run({ input: { key: login.key, mode: "pause", ...target } })}
         >
           <Pause aria-hidden="true" />
           Pause
         </Button>
       ) : null}
-      <Button
-        size="sm"
-        variant="plain"
-        data-retire="remove"
-        className={at ? "flex-1 text-destructive max-lg:h-10" : undefined}
-        onClick={() => open.run({ input: { key: login.key, mode: "remove", ...target } })}
-      >
-        <Trash2 aria-hidden="true" />
-        Remove
-      </Button>
+      {own ? null : (
+        <Button
+          size="sm"
+          variant="plain"
+          data-retire="remove"
+          className={style.remove}
+          onClick={() => open.run({ input: { key: login.key, mode: "remove", ...target } })}
+        >
+          <Trash2 aria-hidden="true" />
+          Remove
+        </Button>
+      )}
     </span>
   );
   if (at) return buttons;
@@ -129,7 +135,7 @@ export function TakeOffButton({
       size="sm"
       variant="plain"
       data-take-off={place.server}
-      className="max-lg:h-10 max-lg:flex-1"
+      className="max-lg:h-10"
       onClick={() =>
         open.run({
           input: {
