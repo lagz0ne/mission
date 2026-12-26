@@ -81,7 +81,9 @@ async function paste(width: number) {
 async function choose(width: number) {
   await button("Cloudflare for mission").click();
   await expect.element(page.getByText(/everything it may do at Cloudflare/)).toBeVisible();
-  await expect.element(page.getByText(/Saved for later/)).toBeVisible();
+  expect(page.getByRole("dialog").element().textContent).toContain(
+    "mission cloudflare run -- cf tunnels list",
+  );
   await expect.element(page.getByRole("radio", { name: /Store/ })).toBeDisabled();
   await shot("project", width);
 
