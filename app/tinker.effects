@@ -768,6 +768,16 @@ report.road.reviewer value writes{}
 report.road.said value writes{}
 report.road.streams value writes{}
 report.road.under value writes{}
+roles.book value writes{}
+roles.catalogue value writes{}
+roles.read value writes{}
+roles.set refused writes{}
+roles.set saved writes{}
+roles.support value writes{}
+roles.text value writes{}
+roles.updates value writes{}
+roles.write refused writes{}
+roles.write value writes{}
 serverHealth.check value writes{}
 shell.build.stamp value writes{shell.build}
 shell.flipPalette value writes{shell.palette}

@@ -39,6 +39,7 @@ import type { GithubFrame, GithubLogin } from "@/paseo/github-contract";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
+import type { RoleBook, RoleChange } from "@/paseo/roles-contract";
 import { termOwners, terms, termsApi } from "@/terms/contract";
 
 import { githubSide } from "./github-side";
@@ -209,6 +210,26 @@ const handedTerm = operation({
     else owners.set({ ...was, handedTo: input.to });
 
     return { kind: "written" } as const;
+  },
+});
+
+export const roleSide: { book: RoleBook | null; changes: RoleChange[] } = {
+  book: null,
+  changes: [],
+};
+
+const rolesSaid = operation({
+  label: "test.roles.read",
+  input: paseoApi["roles.read"].input,
+  run: () => roleSide.book,
+});
+
+const rolesWrote = operation({
+  label: "test.roles.set",
+  input: paseoApi["roles.set"].input,
+  run: (_, { input }): EnginesSaved => {
+    roleSide.changes.push(input);
+    return { kind: "saved" };
   },
 });
 
@@ -576,6 +597,8 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "profiles.change": accountChange,
           "profiles.read": profilesRead,
           "engines.read": enginesSaid,
+          "roles.read": rolesSaid,
+          "roles.set": rolesWrote,
           "strategy.read": strategySaid,
           "strategy.set": strategyWrote,
           "engines.set": enginesWrote,

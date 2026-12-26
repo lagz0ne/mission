@@ -47,6 +47,7 @@ import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { missionUses } from "@/paseo/mission-uses.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, usageRead } from "@/paseo/profiles.server";
+import { rolesRead, rolesSet } from "@/paseo/roles.server";
 import { strategyRead, strategySet } from "@/paseo/strategy.server";
 import { checkUpdates, updateWorker } from "@/paseo/updates.server";
 import { push } from "@/push";
@@ -297,6 +298,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "profiles.change": accountChange,
           "profiles.read": profilesRead,
           "engines.read": enginesRead,
+          "roles.read": rolesRead,
+          "roles.set": rolesSet,
           "strategy.read": strategyRead,
           "strategy.set": strategySet,
           "engines.set": enginesSet,

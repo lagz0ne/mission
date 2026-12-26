@@ -84,7 +84,7 @@ const linkEnd = operation({
  * Puts a new text in the config file's place, in one step: it keeps its mode (0600 for a new one), and a link still
  * names it. "moved": the file is no longer what the change was made from (another program wrote it), so nothing is put.
  */
-const configPut = operation({
+export const configPut = operation({
   label: "page.config.put",
   depends: { host: host.required, fs: fsSyncModule, linkEnd },
   run: async (
