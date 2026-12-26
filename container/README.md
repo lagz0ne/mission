@@ -42,7 +42,8 @@ that gives the user cpu, memory and pids.
 
 `container/run <settings> values` reads lines `NAME=value` from stdin into a folder in memory. At its next start the container gives
 them to all it runs. They are not in the image, not in what `podman inspect` tells, and not on a disk. So after a start of the
-machine they are gone: somebody has to bring them again. `forget` takes them away.
+machine they are gone: somebody has to bring them again. `forget` takes them away. A machine with swap can write memory to that disk
+(`swapon --show`).
 
 A login that Mission's accounts keep, or that Claude Code or Codex writes, is a file in the home folder, on the disk of the machine.
 
