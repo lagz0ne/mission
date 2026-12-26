@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
-import { page as browser, userEvent } from "vite-plus/test/browser";
+import { cdp, page as browser, userEvent } from "vite-plus/test/browser";
+import type {} from "vite-plus/test/browser-playwright";
 
 import { click, leg, memoryStore, mission, openMission, type DoerGiven } from "./mission-screen";
 
@@ -463,18 +464,38 @@ const openAsk = async (within: ParentNode | null | undefined) => {
 };
 
 test("an answer typed over the doer's box is kept by its ask: the lead's box and Blockers show it after a switch", async () => {
+  const device = cdp();
+  await device.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  onTestFinished(async () => {
+    await device.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  });
   await browser.viewport(1440, 900);
   const { element, close } = await open({ status: "running" });
   onTestFinished(close);
 
   await expect.poll(() => row(element), { timeout: 10_000 }).not.toBeNull();
+  // Open the ask on the first visible frame, before the message box gets its visibility callback.
+  let focused = false;
+  const first = new MutationObserver(() => {
+    const ask = main(element)?.querySelector<HTMLButtonElement>("[data-ask-bar] button");
+    if (!ask?.checkVisibility()) return;
+    if (ask.getAttribute("aria-expanded") === "false") ask.click();
+
+    const answer = answerBox(main(element));
+    if (!answer?.checkVisibility()) return;
+    first.disconnect();
+    answer.focus();
+    focused = document.activeElement === answer;
+  });
+  first.observe(element, { attributes: true, subtree: true, childList: true });
+  onTestFinished(() => first.disconnect());
   await click(row(element));
-  await expect
-    .poll(() => main(element)?.querySelector("[data-ask-bar]"), { timeout: 10_000 })
-    .not.toBeNull();
-  await openAsk(main(element));
-  answerBox(main(element))?.focus();
+  await expect.poll(() => focused, { timeout: 10_000 }).toBe(true);
+  await new Promise<void>((done) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => done())),
+  );
   await userEvent.keyboard("the round one");
+  expect(mainBox(element)?.value).toBe("");
 
   await click(toLead(element));
   await expect.poll(() => main(element)).toBeNull();
