@@ -2,6 +2,7 @@ import {
   accountId,
   cloudflareFile,
   cloudflarePath,
+  cloudToken,
   projectKey,
   type CloudFile,
   type CloudKey,
@@ -99,7 +100,7 @@ const store = resource({
           return complete ? self.prune(prior.id, next.accounts) : [];
         },
         validate: (ask: Save) => {
-          if (!/^\S{8,512}$/.test(ask.token)) return "Paste a scoped API token.";
+          if (!cloudToken.safeParse(ask.token).success) return "Paste a scoped API token.";
           if ((ask.owned || ask.accountId) && !accountId.safeParse(ask.accountId).success) {
             return "Enter the Cloudflare account ID.";
           }
@@ -116,7 +117,7 @@ const store = resource({
         save: async (input: Save) => {
           const ask = {
             ...input,
-            token: input.token.trim(),
+            token: input.token.replace(/^ +| +$/g, ""),
             name: input.name.trim().replace(spaces, " "),
             accountId: input.accountId.trim(),
           };
