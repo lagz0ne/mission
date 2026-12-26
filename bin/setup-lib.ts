@@ -35,7 +35,10 @@ ${none}
 }
 const isOurs = (file: string): boolean => { try { return readFileSync(file, "utf8").split("\n")[1]?.startsWith(MARK) === true; } catch { return false; } };
 
-export interface HookSpec { event: string; matcher?: string; command: string; timeout: number }
+/** onFailure: a call that a session makes from its code is refused when this hook gives no answer in its time, unless the hook says
+ *  "continue" (Claude Code 2.1.295 and later; an older one passes over the word). Any other value there makes Claude Code drop the hook. */
+export interface HookSpec { event: string; matcher?: string; command: string; timeout: number; onFailure?: "continue" }
+const entryOf = (s: HookSpec): Record<string, unknown> => ({ type: "command", command: s.command, timeout: s.timeout, ...(s.onFailure ? { onFailure: s.onFailure } : {}) });
 /** The word that mission-hook gets for each event of Claude Code. */
 const EVENTS: Record<string, string> = { PreToolUse: "guard", SessionStart: "session-start", Stop: "stop", UserPromptSubmit: "prompt" };
 /**
@@ -47,8 +50,9 @@ const EVENTS: Record<string, string> = { PreToolUse: "guard", SessionStart: "ses
  * stop: false leaves the hook out (--no-stop-hook).
  */
 export const wantedHooks = (hookBin: string, stop = true, holdOnly = false): HookSpec[] => [
-  // Bash, and Paseo's tools that type into a terminal, make an agent and read a whole chat (server/core/guard.ts)
-  { event: "PreToolUse", matcher: "Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent|mcp__paseo__get_agent_activity", command: `${q(hookBin)} guard`, timeout: 10 },
+  // Bash, and Paseo's tools that type into a terminal, make an agent and read a whole chat (server/core/guard.ts). A guard that is
+  // late on a busy machine must not stop the work: the call goes on, and the guard is open for it
+  { event: "PreToolUse", matcher: "Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent|mcp__paseo__get_agent_activity", command: `${q(hookBin)} guard`, timeout: 10, onFailure: "continue" },
   { event: "SessionStart", matcher: "compact", command: `${q(hookBin)} session-start`, timeout: 90 },
   ...(stop ? [{ event: "Stop", command: `${q(hookBin)} stop${holdOnly ? " --hold-only" : ""}`, timeout: 30 }] : []),
   // a lead's held mail goes with its next turn, whatever started it (quiet-mail: the human, 12-23); Paseo's turn hook
@@ -108,7 +112,7 @@ export function mergeHooks(settings: unknown, specs: HookSpec[], opts: { remove?
     const groups = hooks[event] ?? [], spec = opts.remove ? undefined : specs.find((s) => s.event === event);
     if (!Array.isArray(groups) || groups.some((g) => typeof g !== "object" || g === null || !Array.isArray(g.hooks))) throw new Error(`"hooks.${event}" in the settings is not a list of hook groups`);
     const own: { g: any; h: any }[] = groups.flatMap((g: any) => g.hooks.filter((h: any) => isOurHook(h?.command)).map((h: any) => ({ g, h })));
-    const right = spec !== undefined && own.length === 1 && own[0].g.matcher === spec.matcher && own[0].h.type === "command" && own[0].h.command === spec.command && own[0].h.timeout === spec.timeout;
+    const right = spec !== undefined && own.length === 1 && own[0].g.matcher === spec.matcher && own[0].h.type === "command" && own[0].h.command === spec.command && own[0].h.timeout === spec.timeout && own[0].h.onFailure === spec.onFailure;
     const kept: any[] = [];
     for (const g of groups) {
       const left = g.hooks.filter((h: any) => {
@@ -119,7 +123,7 @@ export function mergeHooks(settings: unknown, specs: HookSpec[], opts: { remove?
       });
       if (left.length === g.hooks.length) kept.push(g); else if (left.length > 0) kept.push({ ...g, hooks: left });
     }
-    if (spec !== undefined && !right) kept.push({ ...(spec.matcher ? { matcher: spec.matcher } : {}), hooks: [{ type: "command", command: spec.command, timeout: spec.timeout }] });
+    if (spec !== undefined && !right) kept.push({ ...(spec.matcher ? { matcher: spec.matcher } : {}), hooks: [entryOf(spec)] });
     if (kept.length > 0) hooks[event] = kept; else delete hooks[event];
   }
   if (Object.keys(hooks).length > 0) out.hooks = hooks; else delete out.hooks;

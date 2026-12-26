@@ -12,8 +12,10 @@ import { dirname, join } from "node:path";
 import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 
+import { wantedHooks } from "../bin/setup-lib.ts";
 import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { loadConfig } from "../server/core/config.ts";
+import { leadGuardScript } from "../server/core/guard.ts";
 import { sessionStartHook, stopHook, turnFacts, type TurnFacts } from "../server/core/hooks.ts";
 import { holdAtHome, type Lead, type LeadMcp, serveLeadMcp, tokenStore } from "../server/lead-mcp.ts";
 import { FAR_HOOKS, hostSetup, installShimVia, SHIM } from "../server/lead-shim.ts";
@@ -257,11 +259,54 @@ describe("mission-hook session-start on the far host", () => {
   });
 });
 
+describe("mission-hook guard on the far host", () => {
+  const bash = (command: string): string => JSON.stringify({ tool_name: "Bash", tool_input: { command } }), tool = (name: string, input: unknown = {}): string => JSON.stringify({ tool_name: name, tool_input: input });
+  const make = tool("mcp__paseo__create_agent", { prompt: "x" }), chat = tool("mcp__paseo__get_agent_activity", { agentId: "a" }), keys = tool("mcp__paseo__send_terminal_keys", { terminalId: "t" });
+  const same = [make, chat, keys, bash("paseo run x"), bash("paseo terminal send-keys t ls"), bash("paseo run --label role=lead x"), bash("git commit -m 'use paseo run'"), bash("ls"), tool("mcp__paseo__create_agent", { labels: { for: "human" } }), "not json"];
+  const said = async (input: string, env: Record<string, string> = {}): Promise<string> => { const r = await hook("guard", input, env); expect(r).toMatchObject({ code: 0, err: "" }); return r.out; };
+  test("a lead there gets the words of home's guard for each event, and home is asked nothing", async () => {
+    asked.length = 0;
+    const lead = spawnSync(process.execPath, ["-e", leadGuardScript()], { input: "", encoding: "utf8" });
+    expect(lead.status).toBe(0);
+    for (const input of same) {
+      const home = spawnSync(process.execPath, ["-e", leadGuardScript()], { input, encoding: "utf8" }).stdout;
+      expect({ input, out: await said(input) }).toEqual({ input, out: home });
+    }
+    expect((await said(make)).includes("mission_doer")).toBe(true);
+    expect(asked).toHaveLength(0);
+  });
+  test("a doer and a reviewer there start no agent and read no whole chat; keys are theirs, as at home; any other session: only no lead by hand", async () => {
+    const at = async (id: string): Promise<boolean[]> => Promise.all([make, chat, keys, bash("paseo run x"), bash("paseo run --label role=lead x")].map(async (x) => (await said(x, { PASEO_AGENT_ID: id })) !== ""));
+    const crew = [true, true, false, true, true], other = [false, false, false, false, true];
+    expect(await at(agent({ project: "proj", mission: "remote", role: "doer" }, "running"))).toEqual(crew);
+    expect(await at(agent({}, "running", { metadata: { mission: { key: "proj/remote", role: "reviewer" } } }))).toEqual(crew);
+    // the birth tag goes before the labels
+    expect(await at(agent({ project: "proj", mission: "remote", role: "doer" }, "running", { metadata: { mission: { key: "proj/remote", role: "retired" } } }))).toEqual(other);
+    expect(await at(agent({ project: "proj", mission: "reporter", role: "lead" }, "running"))).toEqual(other);
+    expect(await at(agent({ topic: "x" }, "running"))).toEqual(other);
+    for (const id of ["nobody", "", "../x"]) expect(await at(id)).toEqual(other);
+  });
+  test("a project's chat with a token there starts agents, as at home, and reads no whole chat", async () => {
+    writeFileSync(join(leads, "rep-1.json"), JSON.stringify({ url, token: "x", mission: "proj/reporter", cwd: wt }));
+    expect(await said(make, { PASEO_AGENT_ID: "rep-1" })).toBe("");
+    expect(await said(chat, { PASEO_AGENT_ID: "rep-1" })).not.toBe("");
+    rmSync(join(leads, "rep-1.json"));
+  });
+  test("a doer of Mission's own daemon there has its record in that daemon's folder; a home that the session names is read too", async () => {
+    const rec = JSON.stringify({ labels: { project: "proj", mission: "remote", role: "doer" } });
+    put(join(dir, ".local", "share", "mission-daemon", "home", "agents", "d2", "own-1.json"), rec);
+    put(join(dir, "else", "agents", "d3", "else-1.json"), rec);
+    expect(await said(make, { PASEO_AGENT_ID: "own-1" })).not.toBe("");
+    expect(await said(make, { PASEO_AGENT_ID: "else-1" })).toBe("");
+    expect(await said(make, { PASEO_AGENT_ID: "else-1", PASEO_HOME: join(dir, "else") })).not.toBe("");
+  });
+});
+
 describe("mission-setup --host: the command again, and the hooks in each settings.json there", () => {
   const h = join(dir, "hostc"), term = termAt(h), cb = join(h, ".claude"), b2 = join(h, ".claude-b");
   const settings = (d: string): any => JSON.parse(readFileSync(join(d, "settings.json"), "utf8"));
   const copies = (d: string): string[] => readdirSync(d).filter((x) => x.startsWith("settings.json.bak-"));
-  const OTHER = { type: "command", command: "other-tool stop" };
+  const OTHER = { type: "command", command: "other-tool stop" }, GUARD = FAR_HOOKS[2];
   beforeAll(() => {
     put(join(cb, "settings.json"), JSON.stringify({ model: "x", hooks: { Stop: [{ hooks: [OTHER] }], PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "guard-x" }] }] } }));
     mkdirSync(b2, { recursive: true });
@@ -289,10 +334,10 @@ describe("mission-setup --host: the command again, and the hooks in each setting
     expect(existsSync(join(h, ".local", "state"))).toBe(false);
     const s = settings(cb);
     expect(s.model).toBe("x");
-    expect(s.hooks.PreToolUse).toEqual([{ matcher: "Bash", hooks: [{ type: "command", command: "guard-x" }] }]);
+    expect(s.hooks.PreToolUse).toEqual([{ matcher: "Bash", hooks: [{ type: "command", command: "guard-x" }] }, { matcher: GUARD.matcher, hooks: [{ type: "command", command: GUARD.command, timeout: 10, onFailure: "continue" }] }]);
     expect(s.hooks.Stop).toEqual([{ hooks: [OTHER] }, { hooks: [{ type: "command", command: FAR_HOOKS[0].command, timeout: 15 }] }]);
     expect(s.hooks.SessionStart).toEqual([{ matcher: "compact", hooks: [{ type: "command", command: FAR_HOOKS[1].command, timeout: 60 }] }]);
-    expect(settings(b2)).toEqual({ hooks: { Stop: [s.hooks.Stop[1]], SessionStart: s.hooks.SessionStart } });
+    expect(settings(b2)).toEqual({ hooks: { Stop: [s.hooks.Stop[1]], SessionStart: s.hooks.SessionStart, PreToolUse: [s.hooks.PreToolUse[1]] } });
     expect(copies(cb)).toHaveLength(1);
     expect(JSON.parse(readFileSync(join(cb, copies(cb)[0]), "utf8")).hooks.Stop).toEqual([{ hooks: [OTHER] }]);
     expect(r.lines.slice(1)).toEqual([
@@ -303,6 +348,30 @@ describe("mission-setup --host: the command again, and the hooks in each setting
     const again = await hostSetup(term, { hooks: true });
     expect(again.lines.slice(1, 3)).toEqual(["~/.claude/settings.json: as is", "~/.claude-b/settings.json: as is"]);
     expect(copies(cb)).toHaveLength(1);
+  });
+  test("the hooks of a setup from before the guard, and a guard that does not say onFailure: put right, once", async () => {
+    const whole = settings(b2);
+    const { PreToolUse: _, ...before } = whole.hooks;
+    put(join(b2, "settings.json"), JSON.stringify({ hooks: before }));
+    expect((await hostSetup(term, {})).code).toBe(0);
+    expect(settings(b2)).toEqual(whole);
+    const old = structuredClone(whole);
+    delete old.hooks.PreToolUse[0].hooks[0].onFailure;
+    put(join(b2, "settings.json"), JSON.stringify(old));
+    expect((await hostSetup(term, {})).code).toBe(0);
+    expect(settings(b2)).toEqual(whole);
+    // two copies in one second have names of their own
+    expect(copies(b2)).toHaveLength(2);
+    for (const c of copies(b2)) rmSync(join(b2, c));
+  });
+  test("a Claude Code there from before the word onFailure is named, not by --remove", async () => {
+    const claude = join(bunDir, "claude"), named = async (v: string, o = {}): Promise<boolean> => { writeFileSync(claude, `#!/bin/sh\necho '${v} (Claude Code)'\n`, { mode: 0o755 }); return (await hostSetup(term, { dryRun: true, ...o })).lines.some((l) => l.startsWith(`Claude Code there is ${v}: before 2.1.295`)); };
+    try { expect([await named("2.1.290"), await named("2.0.999"), await named("2.1.295"), await named("2.2.0"), await named("3.0.0"), await named("2.1.290", { remove: true })]).toEqual([true, true, false, false, false, false]); }
+    finally { rmSync(claude, { force: true }); }
+  });
+  test("the matcher and the words of the guard there are home's", () => {
+    const home = wantedHooks("/b/mission-hook").find((h) => h.event === "PreToolUse");
+    expect({ ...GUARD, command: "" }).toEqual({ ...home, command: "" } as never);
   });
   test("left alone and counted: a mission-hook of a checkout, a file that is no JSON object", async () => {
     const mine = readFileSync(join(cb, "settings.json"), "utf8");
@@ -333,6 +402,7 @@ describe("mission-setup --host: the command again, and the hooks in each setting
     const s = settings(cb);
     expect(s.hooks.Stop).toEqual([{ hooks: [OTHER] }]);
     expect(s.hooks.SessionStart).toBeUndefined();
+    expect(s.hooks.PreToolUse).toEqual([{ matcher: "Bash", hooks: [{ type: "command", command: "guard-x" }] }]);
     expect(existsSync(join(h, ".local", "share", "mission", "bin", "mission-hook"))).toBe(false);
     expect(existsSync(join(h, ".local", "share", "mission", "bin", "mission"))).toBe(true);
     expect(JSON.parse(readFileSync(join(h, "dotfiles", "claude-b.json"), "utf8")).hooks).toEqual({ Stop: [{ hooks: [{ type: "command", command: '"$HOME/.local/share/mission/bin/mission-hook-custom" stop' }] }] });

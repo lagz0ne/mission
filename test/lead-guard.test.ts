@@ -181,6 +181,8 @@ test("a Claude lead in a private home gets the compaction hook beside the guard,
     const home = env.HOME!, words = runtime.map(quoteArg).join(" ");
     const hooks = () => JSON.parse(readFileSync(settings, "utf8")).hooks;
     expect(hooks()).toEqual(leadHookSettings(words, home));
+    // a guard that is late does not stop the work (crew-door)
+    expect(hooks().PreToolUse[0].hooks[0]).toEqual({ type: "command", command: words + " " + quoteArg(join(config, "mission-guard.cjs")), timeout: 10, onFailure: "continue" });
     expect(hooks().SessionStart).toEqual([{ matcher: "compact", hooks: [{ type: "command", timeout: 90,
       command: words + " " + quoteArg(join(config, "mission-compact.cjs")) }] }]);
     expect(readFileSync(join(config, "mission-compact.cjs"), "utf8")).toBe(compactScript());

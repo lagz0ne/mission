@@ -359,11 +359,14 @@ function guardKit() {
 
 export const { makesLead, GUARD_REASON, KEYS_TOOL, KEYS_REASON, sendsKeys, keysAsked, keysDeny, ACTIVITY_TOOL, ACTIVITY_REASON, activityAsked, activityDeny, DOOR_TOOL, DOOR_REASON, startsAgent, doorAsked, doorDeny, guardHook } = guardKit();
 
+/** The same functions as text, for a script that loads nothing: the hooks on a linked host (server/lead-shim.ts), and the next one. */
+export const guardText = (): string => `(${guardKit.toString()})()`;
+
 /** The guard of a lead in a private home, as a script that loads nothing: Claude runs it before each shell command and
  *  each Paseo send_terminal_keys, create_agent and get_agent_activity. It is a lead by its launch, so these are refused with no config read. An event it
  *  cannot read passes, as in mission-hook. */
 export const leadGuardScript = (): string => `"use strict";
-const g = (${guardKit.toString()})();
+const g = ${guardText()};
 let input = "", out = "";
 try { input = require("node:fs").readFileSync(0, "utf8"); } catch {}
 try { out = g.guardHook(input) || (g.keysAsked(input) ? g.keysDeny() : g.activityAsked(input) ? g.activityDeny() : g.doorAsked(input) ? g.doorDeny() : ""); } catch {}

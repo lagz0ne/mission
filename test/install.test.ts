@@ -37,7 +37,7 @@ describe("the hooks in the settings of Claude Code", () => {
     expect(commands(settings)).toEqual([GATE, GUARD_SH, "'/b/mission-hook' guard", BUDGET, OTHER, EFFORT, "'/b/mission-hook' stop", LEDGER_SH, "'/b/mission-hook' session-start", NOTIFY, "'/b/mission-hook' prompt"]);
     // a lead's held mail goes with its next turn (quiet-mail)
     expect(settings.hooks.UserPromptSubmit).toEqual([{ hooks: [{ type: "command", command: "'/b/mission-hook' prompt", timeout: 10 }] }]);
-    expect(settings.hooks.PreToolUse.at(-1)).toEqual({ matcher: "Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent|mcp__paseo__get_agent_activity", hooks: [{ type: "command", command: "'/b/mission-hook' guard", timeout: 10 }] });
+    expect(settings.hooks.PreToolUse.at(-1)).toEqual({ matcher: "Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent|mcp__paseo__get_agent_activity", hooks: [{ type: "command", command: "'/b/mission-hook' guard", timeout: 10, onFailure: "continue" }] });
     expect(settings.hooks.SessionStart.at(-1)).toEqual({ matcher: "compact", hooks: [{ type: "command", command: "'/b/mission-hook' session-start", timeout: 90 }] });
     // the Stop hook goes in after the Stop hooks of other tools, in a group of its own (the goal loop: mission/mediator-2 12-21)
     expect(settings.hooks.Stop).toEqual([...OLD.hooks.Stop, { hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 30 }] }]);
@@ -57,6 +57,10 @@ describe("the hooks in the settings of Claude Code", () => {
   test("a hook of ours in an old form is put right, not doubled: with words after it, with another timeout, or the Stop hook of an older setup", () => {
     const old = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "'/b/mission-hook' guard 2>/dev/null", timeout: 10 }] }], SessionStart: [{ matcher: "compact", hooks: [{ type: "command", command: "'/b/mission-hook' session-start", timeout: 60 }] }],
       Stop: [{ hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 20 }, { type: "command", command: OTHER }] }] } };
+    // a guard that does not say what to do when it is late (crew-door)
+    const quiet = mergeHooks({}, wantedHooks("/b/mission-hook")).settings, whole = structuredClone(quiet);
+    delete quiet.hooks.PreToolUse[0].hooks[0].onFailure;
+    expect(mergeHooks(quiet, wantedHooks("/b/mission-hook")).settings).toEqual(whole);
     const got = mergeHooks(old, wantedHooks("/b/mission-hook")).settings;
     expect(commands(got)).toEqual(["'/b/mission-hook' guard", "'/b/mission-hook' session-start", OTHER, "'/b/mission-hook' stop", "'/b/mission-hook' prompt"]);
     expect(got.hooks.SessionStart[0].hooks[0].timeout).toBe(90);
