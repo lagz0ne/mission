@@ -1486,30 +1486,29 @@ export const cmdRetire = operation({
     const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, hand)), free = await d.retireLock.run({ input: m });
     try {
     const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open();
-    // before the leads are read, and before an archive makes one invisible: a late registration may be in that list
-    const at = await launch.settle(P);
-    if (at !== "free") {
-      if (!a.includes(RISK)) throw new Die(launch.refusal(at, true));
-      await d.releaseLaunch.run({ input: m });
-    }
     const key = `${m.p}/${m.s}`, far = h.farLeadOf?.(key) ?? null, helds = h.heldOf?.(key) ?? [], held1 = helds[0];
     const current = [...(far ? [far] : []), ...helds];
     const crewAt = (sid: string): string[] => crews.flatMap((book) => {
       const places = book.look();
       return typeof places === "string" ? [] : places.filter((one) => one.serverId === sid).map((one) => one.agentId);
     });
+    // A home mirror can hide a running lead on the second socket. Check the daemon's identity
+    // before even settling a pending launch, regardless of the flag.
+    const missing = new Set<string>();
+    for (const x of [...current, ...h.parkedOf?.(key) ?? []]) {
+      if (!h.missedHost?.(x.serverId)) continue;
+      if (P.connected ? await P.connected(x.serverId) : await P.serverId?.() === x.serverId)
+        throw new Die(`a connected daemon identifies itself as host ${x.name}. Nothing was retired.`);
+      if (a.includes(RISK)) for (const id of [x.agentId, ...x.crew ?? [], ...crewAt(x.serverId)]) missing.add(id);
+    }
+    // before the leads are read, and before an archive makes one invisible: a late registration may be in that list
+    const at = await launch.settle(P);
+    if (at !== "free") {
+      if (!a.includes(RISK)) throw new Die(launch.refusal(at, true));
+      await d.releaseLaunch.run({ input: m });
+    }
     const listed = await d.leadsOf.run({ input: m });
     for (const l of listed) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
-    // A mirror can warn of a running lead, but cannot archive for an offline machine.
-    // The route may have failed even though that very machine answered on a second local socket.
-    const connected = async (sid: string) => P.connected ? P.connected(sid) : await P.serverId?.() === sid;
-    const missing = new Set<string>();
-    if (a.includes(RISK)) for (const x of [...current, ...h.parkedOf?.(key) ?? []]) {
-      if (!h.missedHost?.(x.serverId)) continue;
-      if (await connected(x.serverId))
-        throw new Die(`a connected daemon identifies itself as host ${x.name}. Nothing was retired.`);
-      for (const id of [x.agentId, ...x.crew ?? [], ...crewAt(x.serverId)]) missing.add(id);
-    }
     const ids = listed.filter((l) => !missing.has(l.id)).map((l) => l.id);
     // a lead on another host is parked first, then its token goes, before anything that can fail. So a half retire leaves
     // no lead that counts as live here and holds its claims for good, and none that a start does not know: start refuses
@@ -1554,8 +1553,7 @@ export const cmdRetire = operation({
     const looks = new Map<string, { B: PaseoPort; list: PortAgent[]; at: number }>();
     const [joined] = await Promise.all([P.agents("all"), ...[...new Set(aways.map((x) => x.serverId))].map(async (sid) => {
       const B = await P.host?.(sid).catch(() => null) ?? null, at = clock.currentTimeMillis(), list = await B?.agents("all").catch(() => null) ?? null;
-      // An answer on either local socket also rules out suggesting the override.
-      if (B || (!a.includes(RISK) && await connected(sid))) answered.add(sid);
+      if (B) answered.add(sid);
       if (B && list) looks.set(sid, { B, list, at });
     })]);
     const A = joined.filter((x) => !missing.has(x.id) && !missing.has(x.labels["paseo.parent-agent-id"] ?? "")), on = new Map<string, PaseoPort>(joined.map((x) => [x.id, P]));

@@ -225,39 +225,56 @@ test("retire: the link of B does not open: the lead is kept, as before", inWorld
 }));
 
 const risk = "--accept-late-risk";
-for (const flag of [[], [risk]]) test(`late risk: a running lead beside home keeps its claim with ${flag[0] ?? "no flag"}`, inWorld(async (w) => {
-  const id = await w.startB();
-  expect((await w.command(["claim", KEY, "a.ts"], id)).code).toBe(0);
-  w.edit(w.bState, (st) => { for (const a of st.agents) a.status = "running"; });
-  w.k.bDown = w.k.beside = true;
-  const file = join(w.led, "gamma/far.jsonl"), before = readFileSync(file, "utf8");
-  const r = await w.run("retire", KEY, ...flag);
-  expect(r.code).toBe(1);
-  expect(r.out).toContain("is running");
-  expect(r.out).not.toContain("retired " + KEY);
-  expect(readFileSync(file, "utf8") === before).toBe(true);
-  expect(w.tokens().leads).toBe(id);
-}));
+for (const flag of [[], [risk]]) {
+  test(`late risk: an idle mirror cannot hide a running lead beside home with ${flag[0] ?? "no flag"}`, inWorld(async (w) => {
+    const id = await w.startB();
+    expect((await w.command(["claim", KEY, "a.ts"], id)).code).toBe(0);
+    w.edit(w.homeState, (st) => { st.agents.push(...loadState(w.bState).agents); });
+    w.edit(w.bState, (st) => { for (const a of st.agents) a.status = "running"; });
+    w.k.bDown = w.k.beside = true;
+    const file = join(w.led, "gamma/far.jsonl"), before = readFileSync(file, "utf8");
+    const r = await w.run("retire", KEY, ...flag);
+    expect(r.code).toBe(1);
+    expect(r.out).not.toContain("retired " + KEY);
+    expect(r.out).toContain("a connected daemon identifies itself as host hostb. Nothing was retired.");
+    expect(r.out).not.toContain(risk);
+    expect(readFileSync(file, "utf8") === before).toBe(true);
+    expect(w.tokens()).toEqual({ leads: id, parked: [], held: [] });
+    expect(w.calls(w.homeState, "archive")).toEqual([]);
+    expect(w.calls(w.bState, "archive")).toEqual([]);
+  }));
 
-test("late risk: a connected target beside home rules out a release even with an empty roster", inWorld(async (w) => {
+  test(`late risk: a connected target with an empty roster refuses ${flag[0] ?? "no flag"}`, inWorld(async (w) => {
+    const id = await w.startB();
+    w.edit(w.bState, (st) => { st.agents = []; });
+    w.k.bDown = w.k.beside = true;
+    const r = await w.run("retire", KEY, ...flag);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("connected daemon");
+    expect(r.out).not.toContain(risk);
+    expect(w.tokens().leads).toBe(id);
+  }));
+}
+
+test("late risk: a running mirror still vetoes release when no local daemon identifies as the host", inWorld(async (w) => {
   const id = await w.startB();
-  w.edit(w.bState, (st) => { st.agents = []; });
-  w.k.bDown = w.k.beside = true;
+  w.edit(w.homeState, (st) => { st.agents.push(...loadState(w.bState).agents.map((a) => ({ ...a, status: "running" }))); });
+  w.k.bDown = true;
   const r = await w.run("retire", KEY, risk);
   expect(r.code).toBe(1);
-  expect(r.out).toContain("connected daemon");
+  expect(r.out).toContain("is running");
   expect(w.tokens().leads).toBe(id);
 }));
 
-test("late risk: no hint when the route fails but a connected daemon is the target", inWorld(async (w) => {
+test("retire: a working route beside home still checks the running lead and archives it once idle", inWorld(async (w) => {
   const id = await w.startB();
-  w.edit(w.bState, (st) => { st.agents = []; });
-  w.k.bDown = w.k.beside = true;
-  const r = await w.run("retire", KEY);
-  expect(r.code).toBe(1);
-  expect(r.out).toContain("that host did not answer");
-  expect(r.out).not.toContain(risk);
-  expect(w.tokens().parked).toEqual([id]);
+  w.k.beside = true;
+  w.edit(w.bState, (st) => { for (const a of st.agents) a.status = "running"; });
+  expect((await w.run("retire", KEY)).out).toContain("is running");
+  expect(w.tokens().leads).toBe(id);
+  w.idle();
+  expect((await w.run("retire", KEY)).code).toBe(0);
+  expect(w.calls(w.bState, "archive")).toHaveLength(1);
 }));
 
 test("late risk: a failed route frees only on a fresh try, and the lead that comes back stays retired", inWorld(async (w) => {
