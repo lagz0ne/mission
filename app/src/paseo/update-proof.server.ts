@@ -5,8 +5,21 @@ import { link } from "./bridge.server";
 import type { Observed } from "./contract";
 import { toolNames, type Tool, type UpdateBook, type UpdateItem } from "./updates";
 
-const running = z.object({ id: z.string(), status: z.string(), provider: z.string() });
+const running = z.object({
+  id: z.string(),
+  status: z.string(),
+  provider: z.string(),
+  activeTurn: z.nullish(z.object({ turnId: z.string(), startedAt: z.nullable(z.string()) })),
+});
+
 const listed = z.object({ entries: z.array(z.object({ agent: running })) });
+
+type Proof = {
+  version: string;
+  since: number;
+  tested: boolean;
+  pending: Map<string, { turnId: string | undefined; start: number }>;
+};
 
 /** A cancellation can also look like running → idle. Only a live completion from
  * home counts. No chat history, content, agent ids or provider output is saved. */
@@ -14,7 +27,7 @@ export const homeUse = resource({
   label: "updates.homeUse",
   depends: { link },
   factory: async ({ link }, { clock, defer }) => {
-    const seen = new Map<string, { version: string; since: number; tested: boolean }>();
+    const seen = new Map<string, Proof>();
     const streams = new Map<string, () => void>();
     let home: string | undefined;
     let stop: (() => void) | undefined;
@@ -25,28 +38,40 @@ export const homeUse = resource({
         stop = undefined;
         for (const close of streams.values()) close();
         streams.clear();
+        for (const proof of seen.values()) proof.pending.clear();
       },
       clear: () => {
         self.disconnect();
         seen.clear();
       },
-      complete: (id: string, event: Observed) => {
+      forget: (id: string) => {
+        for (const proof of seen.values()) proof.pending.delete(id);
+      },
+      begin: (id: string, provider: string, turnId: string | undefined, timestamp: string) => {
+        self.forget(id);
+        const proof = seen.get(provider);
+        const start = Date.parse(timestamp);
+        if (proof && start > proof.since && start <= clock.currentTimeMillis() + 1000) {
+          proof.pending.set(id, { turnId, start });
+        }
+      },
+      stream: (id: string, event: Observed) => {
         if (event.kind !== "update" || event.message.type !== "agent_stream") return;
         const { agentId, timestamp, event: turn } = event.message.payload;
-        if (agentId !== id || turn.type !== "turn_completed") return;
-        const time = Date.parse(timestamp);
-        self.finish(turn.provider, time);
+        if (agentId !== id) return;
+        if (turn.type === "turn_canceled" || turn.type === "turn_failed") return self.forget(id);
+
+        if (turn.type === "turn_started") self.begin(id, turn.provider, turn.turnId, timestamp);
+        if (turn.type === "turn_completed") self.finish(id, turn.provider, turn.turnId, timestamp);
       },
-      finish: (provider: string, time: number) => {
+      finish: (id: string, provider: string, turnId: string | undefined, timestamp: string) => {
         const proof = seen.get(provider);
-        if (
-          !proof ||
-          !Number.isFinite(time) ||
-          time <= proof.since ||
-          time > clock.currentTimeMillis() + 1000
-        ) {
-          return;
-        }
+        const pending = proof?.pending.get(id);
+        if (!proof || !pending || pending.turnId !== turnId) return;
+
+        proof.pending.delete(id);
+        const end = Date.parse(timestamp);
+        if (!(end >= pending.start && end <= clock.currentTimeMillis() + 1000)) return;
         proof.tested = true;
         if (self.enough()) self.disconnect();
       },
@@ -56,10 +81,16 @@ export const homeUse = resource({
         if (agent.status !== "running" || seen.get(agent.provider)?.tested !== false) {
           streams.get(id)?.();
           streams.delete(id);
-        } else if (!streams.has(id)) {
+          return self.forget(id);
+        }
+
+        // Subscription can start after turn_started. Paseo also identifies the live turn.
+        const turn = agent.activeTurn;
+        if (turn?.startedAt) self.begin(id, agent.provider, turn.turnId, turn.startedAt);
+        if (!streams.has(id)) {
           streams.set(
             id,
-            link.observe("observeTimeline", [[id]], (event) => self.complete(id, event), home),
+            link.observe("observeTimeline", [[id]], (event) => self.stream(id, event), home),
           );
         }
       },
@@ -78,6 +109,7 @@ export const homeUse = resource({
       snapshot: (value: unknown) => {
         for (const close of streams.values()) close();
         streams.clear();
+        for (const proof of seen.values()) proof.pending.clear();
         for (const { agent } of listed.safeParse(value).data?.entries ?? []) {
           self.watch(agent);
         }
@@ -107,7 +139,12 @@ export const homeUse = resource({
         const version = item?.error ? undefined : item?.installed;
         if (!version) seen.delete(tool);
         else if (seen.get(tool)?.version !== version) {
-          seen.set(tool, { version, since: clock.currentTimeMillis(), tested: false });
+          seen.set(tool, {
+            version,
+            since: clock.currentTimeMillis(),
+            tested: false,
+            pending: new Map(),
+          });
         }
       },
       tested: (tool: Tool, version: string) => {

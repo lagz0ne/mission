@@ -67,9 +67,10 @@ async function lab(flag?: string, tool = "claude") {
     },
   });
   const lookup = (at: string) => {
-    for (const change of ["busy", "queued", "permission", "wrong route"]) {
-      if (at === "a" && problems.has("during lookup " + change)) problems.add(change);
-    }
+    const change = ["busy", "queued", "permission", "wrong route"].find((one) =>
+      problems.has("during lookup " + one),
+    );
+    if (at === "a" && change) problems.add(change);
 
     if (problems.has("preflight") && at === "a") {
       return {
@@ -196,10 +197,11 @@ async function lab(flag?: string, tool = "claude") {
     await expect.poll(() => book().checking).toBe(false);
   };
 
-  const turn = (
-    type: "turn_completed" | "turn_canceled" = "turn_completed",
+  const event = (
+    type: "turn_started" | "turn_completed" | "turn_canceled",
     at = clock.currentTimeMillis() + 1,
     provider = tool,
+    turnId = "next",
   ) => {
     const stream = pending.get("observeTimeline");
     if (!stream) throw Error("no active turn watch");
@@ -212,11 +214,20 @@ async function lab(flag?: string, tool = "claude") {
           timestamp: new Date(at).toISOString(),
           event:
             type === "turn_canceled"
-              ? { type, provider: tool, reason: "stopped" }
-              : { type, provider },
+              ? { type, provider, turnId, reason: "stopped" }
+              : { type, provider, turnId },
         },
       },
     });
+  };
+
+  const turn = (
+    type: "turn_completed" | "turn_canceled" = "turn_completed",
+    at = clock.currentTimeMillis() + 1,
+    provider = tool,
+  ) => {
+    event("turn_started", at, provider);
+    event(type, at + 1, provider);
   };
 
   const tick = async () => {
@@ -236,6 +247,7 @@ async function lab(flag?: string, tool = "claude") {
     running,
     check,
     turn,
+    event,
     tick,
     pending,
     start: () => scope.run(checkUpdates, { input: {} }),
@@ -693,3 +705,70 @@ for (const change of ["busy", "queued", "permission", "wrong route"]) {
     }
   });
 }
+
+test("a completion alone or a start from the previous installation proves nothing", async () => {
+  const w = await lab("1");
+  try {
+    await w.check();
+    w.event("turn_started");
+    w.clock.advance(10);
+    w.running.set("here", newer);
+    w.problems.add("different");
+    await w.check();
+
+    w.event("turn_completed");
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    w.turn();
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("idle");
+  } finally {
+    await w.close();
+  }
+});
+
+test("home proof needs a matching fresh start, with no cancellation", async () => {
+  const w = await lab("1");
+  try {
+    await w.check();
+    const now = w.clock.currentTimeMillis();
+    w.event("turn_started", now - 5);
+    w.event("turn_completed");
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+
+    w.event("turn_started");
+    w.event("turn_completed", now + 3, "claude", "other");
+    w.event("turn_canceled");
+    w.event("turn_completed", now + 5);
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+  } finally {
+    await w.close();
+  }
+});
+
+test("a running agent snapshot can prove the start missed before timeline subscription", async () => {
+  const w = await lab("1", "codex");
+  try {
+    await w.check();
+    const snapshot = (at: number) => {
+      const activeTurn = { turnId: "next", startedAt: new Date(at).toISOString() };
+      const agent = { id: "helper", status: "running", provider: "codex", activeTurn };
+      w.pending.get("observeAgents")?.({ kind: "snapshot", value: { entries: [{ agent }] } });
+    };
+
+    snapshot(w.clock.currentTimeMillis() - 1);
+    w.event("turn_completed");
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+
+    w.clock.advance(5);
+    snapshot(w.clock.currentTimeMillis());
+    w.event("turn_completed");
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("idle");
+  } finally {
+    await w.close();
+  }
+});
