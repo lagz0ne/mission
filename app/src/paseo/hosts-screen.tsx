@@ -84,6 +84,11 @@ function LocalRow({ name, server }: { name: string; server?: string }) {
 export const hostNames = resource({
   label: "hosts.names",
   factory: () => ({
+    // Keep pasted addresses and names intact. Translate only the daemon's own wording.
+    problem: (message = "") =>
+      message
+        .replace(/^Host (?=.+ is offline$)/, "Server ")
+        .replace(/^Cannot reach host\.$/, "Cannot reach the server."),
     nameOf: (host: Host) => host.label || "Linked server · " + host.registrationId.slice(-6),
   }),
 });
@@ -96,7 +101,7 @@ export function HostEntry({ host, off, page }: { host: Host; off: string; page?:
   const navigate = useNavigate();
 
   const registration = host.registrationId;
-  const { nameOf } = useResource(hostNames);
+  const { nameOf, problem } = useResource(hostNames);
   const name = nameOf(host);
   const busy = turn.isPending || drop.isPending;
   const change = (on: boolean) => turn.run({ input: { registration, on } });
@@ -124,7 +129,7 @@ export function HostEntry({ host, off, page }: { host: Host; off: string; page?:
       )}
       {error ? (
         <p role="alert" className="px-4 py-2 text-sm text-destructive">
-          {error}
+          {problem(error)}
         </p>
       ) : null}
       <AlertDialogContent size="sm">
@@ -155,6 +160,7 @@ type HostActions = {
 };
 
 function HostControls({ host, off, busy, change, name }: HostActions) {
+  const { problem } = useResource(hostNames);
   return (
     <SettingsCard>
       <SettingsRow
@@ -174,7 +180,7 @@ function HostControls({ host, off, busy, change, name }: HostActions) {
         label="Address"
         mark={<Globe className={icon} />}
         hint={host.targetDescription}
-        error={host.error?.message}
+        error={problem(host.error?.message)}
       />
       <AlertDialogTrigger
         className={rowTap + " text-destructive"}
@@ -238,10 +244,11 @@ function HostRow({ host, off, busy, change, name, ask }: HostActions & { ask: ()
 /** A host by its connection, and a name for it if you like; the daemon connects to it. */
 function AddHost() {
   const add = useRun(addHost);
+  const { problem } = useResource(hostNames);
   const failed = add.data?.kind === "failed" ? add.data.error : "";
   return (
     <form
-      aria-label="Add a host"
+      aria-label="Add a server"
       className="flex flex-col gap-2 px-3 py-3"
       onSubmit={(event) => {
         event.preventDefault();
@@ -288,7 +295,7 @@ function AddHost() {
       </div>
       {failed ? (
         <p role="alert" className="text-xs text-destructive">
-          {failed}
+          {problem(failed)}
         </p>
       ) : null}
     </form>
@@ -299,6 +306,7 @@ function AddHost() {
 export function HostsSection() {
   const list = useData(hostList);
   const read = useRun(loadHosts);
+  const { problem } = useResource(hostNames);
   const offIn = useResource(offSaid);
   const known = useData(bridge.live.farReach);
 
@@ -306,12 +314,12 @@ export function HostsSection() {
     <SettingsSection
       title="Servers"
       trailing={
-        <Tip label="Read the hosts again">
+        <Tip label="Read the servers again">
           <Button
             size="icon"
             className="-my-2 size-11 min-h-11 min-w-11"
             variant="ghost"
-            aria-label="Read the hosts again"
+            aria-label="Read the servers again"
             disabled={list.state === "loading"}
             onClick={() => read.run({ input: {} })}
           >
@@ -322,7 +330,7 @@ export function HostsSection() {
     >
       {list.state === "failed" ? (
         <p role="alert" className="text-xs text-destructive">
-          Could not read the hosts: {list.error}
+          Could not read the servers: {problem(list.error)}
         </p>
       ) : null}
       <SettingsCard>
@@ -332,7 +340,7 @@ export function HostsSection() {
         ))}
         <AddSetting kind="host">
           <p className="px-3 text-xs text-muted-foreground">
-            Use ssh://host or a pairing link from <code>paseo pair</code>.
+            Use ssh://server or a pairing link from <code>paseo pair</code>.
           </p>
           <AddHost />
         </AddSetting>

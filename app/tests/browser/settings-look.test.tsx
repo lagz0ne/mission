@@ -1,6 +1,6 @@
 import { act } from "react";
 import { expect, test } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { page, userEvent } from "vite-plus/test/browser/context";
 
 import "@/style.css";
 
@@ -81,7 +81,8 @@ for (const width of [390, 1400]) {
 
     const description =
       "Browse folders outside the current workspace and choose which files to show in the project tree.";
-    const hosts = ["Studio", "Garden", "Cabin"].map((label, i) => ({
+    const longName = "Studio workbench for the editorial teams";
+    const hosts = ["Studio", "Garden", longName].map((label, i) => ({
       label,
       registrationId: "link" + i,
       serverId: i === 2 ? null : "place" + i,
@@ -102,6 +103,13 @@ for (const width of [390, 1400]) {
         ...daemon,
         catalog: async () => [
           {
+            id: "notes",
+            clientBundle:
+              '(function () { return { default: function () { throw new Error("Notes needs a folder to save to.") } } })',
+            clientBundleHash: "notes",
+            version: "1.0.0",
+          },
+          {
             id: "folders",
             clientBundle: samplePlugin,
             clientBundleHash: "folders",
@@ -109,13 +117,13 @@ for (const width of [390, 1400]) {
           },
         ],
         plugins: async () =>
-          ["Folders", "Search"].map((name, i) => ({
+          ["Folders", "Search", "Notes"].map((name, i) => ({
             id: name.toLowerCase(),
             name,
             path: "/p/" + name,
             enabled: true,
             status: "running" as const,
-            description: i ? "Find text in files." : description,
+            description: [description, "Find text in files.", "Keep project notes."][i]!,
           })),
       },
     });
@@ -130,6 +138,10 @@ for (const width of [390, 1400]) {
         );
         expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
         if (import.meta.env.VITE_SHOT) {
+          const dialog = document.querySelector("[role=dialog]");
+          if (dialog) {
+            await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+          }
           await page.screenshot({ path: "../../.shots/look-" + name + "-" + width + ".png" });
         }
       };
@@ -177,12 +189,17 @@ for (const width of [390, 1400]) {
       scroll().scrollTop = scroll().scrollHeight;
       await both("servers");
 
+      const row = find("[data-host=link2] a")!;
+      expect(longName).toHaveLength(40);
+      expect(row.getBoundingClientRect().height).toBe(56);
+      expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+
       const top = scroll().scrollTop;
       expect(top).toBeGreaterThan(0);
       await click(find("[data-host=link2] a"));
-      await expect.poll(() => find("h1")?.textContent).toBe("Cabin");
+      await expect.poll(() => find("h1")?.textContent).toBe(longName);
       expect(main.textContent).toContain(address);
-      expect(find("[aria-label='Connect to Cabin']")).toBeTruthy();
+      expect(find("[aria-label='Connect to " + longName + "']")).toBeTruthy();
       expect(find("[data-host-agents]")).toBeNull();
       await both("server");
 
@@ -216,6 +233,36 @@ for (const width of [390, 1400]) {
 
       await click(toggle());
       await expect.poll(() => toggle()?.getAttribute("aria-checked")).toBe("false");
+
+      await click(find("[aria-label='Run Notes in Mission']"));
+      const notes = find("[data-plugin=notes] [data-row]")!;
+      await expect.poll(() => notes.textContent).toContain("Couldn’t start");
+      expect(notes.getBoundingClientRect().height).toBe(56);
+
+      await click(notes);
+      const message = () => document.querySelector("[role=dialog] [role=alert]")?.textContent;
+      await expect.poll(message).toContain("Notes needs a folder");
+      await shot("failure");
+      await click(document.querySelector("[data-slot=dialog-close]"));
+
+      const add = find("[data-add=host] summary")!;
+      await click(add);
+      const field = find("[name=connection]")!;
+      await userEvent.fill(field, "example.invalid:6767");
+      await click(find("[data-add=host] button[type=submit]"));
+
+      const error = () => find("[data-add=host] [role=alert]");
+      await expect.poll(() => error()?.textContent).toContain("ssh://");
+      expect(error()!.getBoundingClientRect().top).toBeGreaterThan(
+        field.getBoundingClientRect().bottom,
+      );
+      scroll().scrollTop = scroll().scrollHeight;
+      await shot("add-error");
+
+      expect(add.textContent).toBe("Add a server");
+      expect(find("form[aria-label='Add a server']")).toBeTruthy();
+      expect(find("[aria-label='Read the servers again']")).toBeTruthy();
+      expect(main.textContent).not.toMatch(/\bhosts?\b/i);
     } finally {
       await close();
       routeTree.update({ component: frame });

@@ -12,7 +12,7 @@ const added = z.object({ connection: z.string() });
 
 /** The refusal of a plain address, in the words the add form shows. */
 export const plainRefused =
-  "Mission adds a host by ssh:// or by the link `paseo pair` prints on it: both prove which Paseo answers. A plain address (host:port, tcp://, ws://) does not, so it is refused. unix:// is for a Paseo on this machine.";
+  "A plain address can’t verify which server answers. Use ssh:// or a pairing link from paseo pair. Use unix:// for a server on this machine.";
 
 /** A connection as Paseo reads it; null when Paseo cannot read it (the daemon says why). */
 export const targetOf = operation({

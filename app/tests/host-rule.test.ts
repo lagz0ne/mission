@@ -38,6 +38,7 @@ test("a plain address is refused before the daemon sees it", async () => {
   ]) {
     expect(await add([{ connection: plain }])).toEqual({ kind: "failed", error: plainRefused });
   }
+  expect(plainRefused).not.toMatch(/\bhosts?\b/i);
   expect(asked).toEqual([]);
 
   await live.close();

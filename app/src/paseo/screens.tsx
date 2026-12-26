@@ -151,7 +151,7 @@ function PluginRow({ id }: { id: string }) {
   if (!plugin) return null;
 
   const detail = !plugin.client
-    ? "Runs on the host only"
+    ? "Runs on the server only"
     : failed
       ? "Couldn’t start"
       : plugin.description;
@@ -170,7 +170,7 @@ function PluginRow({ id }: { id: string }) {
           <DialogTitle className={title + " pr-8"}>{plugin.name}</DialogTitle>
           <DialogDescription>
             {plugin.description}
-            {plugin.client ? "" : " Runs on the host only."}
+            {plugin.client ? "" : " Runs on the server only."}
           </DialogDescription>
           {failed ? (
             <p role="alert" className="text-sm text-destructive">

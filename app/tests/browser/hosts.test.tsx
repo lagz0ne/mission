@@ -108,7 +108,9 @@ const setUp = async (answer?: Promise<void>) => {
     call: async (method, args) => {
       calls.push(`${method} ${JSON.stringify(args)}`);
 
-      if (down.has(method)) throw new Error("Paseo is down");
+      if (down.has(method)) {
+        throw new Error(method === "addHost" ? "Cannot reach host." : "Paseo is down");
+      }
 
       const answers: Record<string, unknown> = {
         listHosts: {
@@ -179,7 +181,7 @@ const rows = (element: HTMLElement) =>
 
 async function openForm(element: HTMLElement) {
   const summary = element.querySelector("[data-add=host] summary");
-  if (!summary) throw new Error("missing Add host");
+  if (!summary) throw new Error("missing Add a server");
   await userEvent.click(summary);
 }
 
@@ -273,7 +275,7 @@ test("a hosts call that fails says why where it was asked", async () => {
   await userEvent.click(element.querySelector("button[type='submit']") ?? element);
   await expect
     .poll(() => element.querySelector("form [role='alert']")?.textContent)
-    .toBe("Paseo is down");
+    .toBe("Cannot reach the server.");
   expect(connection.value).toBe("ssh://box.example");
 
   await userEvent.click(element.querySelector("[aria-label='Open studio']")!);
@@ -305,7 +307,7 @@ test("a hosts call that fails says why where it was asked", async () => {
   await live.run(loadHosts, { input: {} });
   await expect
     .poll(() => element.querySelector(":scope > section > [role='alert']")?.textContent)
-    .toBe("Could not read the hosts: Paseo is down");
+    .toBe("Could not read the servers: Paseo is down");
 
   await close();
 });
@@ -346,7 +348,7 @@ test("an online host opens whole: its workspaces and agents, read through the da
   });
   await expect
     .poll(() => element.querySelector("[role=alert]")?.textContent)
-    .toBe("Host srv-h1 is offline");
+    .toBe("Server srv-h1 is offline");
   expect(element.querySelector("[data-host-agents] li")?.textContent).toBe("deploy checkrunning");
 
   // read again: a host with no agents says so in words; out of reach it says so, and in reach again it does not
@@ -361,14 +363,14 @@ test("an online host opens whole: its workspaces and agents, read through the da
   ).toEqual({ kind: "all", agents: 0 });
   await expect
     .poll(() => element.querySelector("[data-host-agents] p")?.textContent)
-    .toBe("No agents on this host.");
+    .toBe("No agents on this server.");
   expect(element.querySelector("[data-host-agents] ul")?.checkVisibility()).toBe(false);
   expect(await live.run(hostSaw, { input: { server: "srv-h1", seen: { kind: "out" } } })).toEqual({
     kind: "out",
   });
   await expect
     .poll(() => element.querySelector("[role=alert]")?.textContent)
-    .toBe("The host is out of reach. This is what it said last.");
+    .toBe("The server is out of reach. This is what it said last.");
   expect(
     await live.run(hostSaw, { input: { server: "srv-h1", seen: { kind: "all", agents: [] } } }),
   ).toEqual({ kind: "all", agents: 0 });

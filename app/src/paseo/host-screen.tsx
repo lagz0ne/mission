@@ -66,9 +66,12 @@ function LinkedHost({ host, id }: { host: Host | undefined; id: string }) {
 
 function HostContents({ host, id }: { host: Host | undefined; id: string }) {
   const list = useData(hostList);
+  const { problem } = useResource(hostNames);
   if (!host) {
     if (["loading", "idle"].includes(list.state)) return <Spinner />;
-    if (!id) return <p role="status">{list.error || "This server is no longer linked."}</p>;
+    if (!id) {
+      return <p role="status">{problem(list.error) || "This server is no longer linked."}</p>;
+    }
   } else if (!host.enabled || host.status !== "online") return null;
 
   return id ? <HostLive key={id} server={id} /> : null;
@@ -98,11 +101,14 @@ function HostLive({ server }: { server: string }) {
 }
 
 function Said({ state, out, error }: { state: HostView["state"]; out: boolean; error: string }) {
+  const { problem } = useResource(hostNames);
   if (state !== "failed" && !out) return null;
   return (
     <Alert className="mt-4" role="alert">
       <AlertDescription>
-        {state === "failed" ? error : "The host is out of reach. This is what it said last."}
+        {state === "failed"
+          ? problem(error)
+          : "The server is out of reach. This is what it said last."}
       </AlertDescription>
     </Alert>
   );
@@ -113,7 +119,7 @@ function SpaceRows({ server, spaces }: { server: string; spaces: readonly Worksp
     <div data-host-workspaces>
       <SettingsSection title={`Workspaces · ${spaces.length}`}>
         {spaces.length ? null : (
-          <p className="text-sm text-muted-foreground">No workspaces on this host.</p>
+          <p className="text-sm text-muted-foreground">No workspaces on this server.</p>
         )}
         <ul className={group + " empty:hidden"}>
           {spaces.map((one) => (
@@ -142,7 +148,7 @@ function AgentRows({ server, agents }: { server: string; agents: readonly Agent[
     <div data-host-agents>
       <SettingsSection title={`Agents · ${agents.length}`}>
         {agents.length ? null : (
-          <p className="text-sm text-muted-foreground">No agents on this host.</p>
+          <p className="text-sm text-muted-foreground">No agents on this server.</p>
         )}
         <ul className={group + " empty:hidden"}>
           {agents.map((one) => (

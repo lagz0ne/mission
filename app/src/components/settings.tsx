@@ -68,7 +68,7 @@ export function AddSetting({ kind, children }: { kind: "host"; children: ReactNo
           aria-hidden="true"
           className="size-5 text-muted-foreground group-open/add:rotate-45"
         />
-        Add {kind}
+        Add a server
       </summary>
       {children}
     </details>
