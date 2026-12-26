@@ -343,6 +343,18 @@ test("retire just after a start on B lost its answer: the lead is kept until B h
   expect([w.leads(), w.tokens()]).toEqual([{ home: 0, b: 0 }, { leads: "", parked: [], held: [] }]);
 }));
 
+test("retire just after a start on B lost its answer, with a token of that lead still there: the lead is kept too", inWorld(async (w) => {
+  w.k.runLost = true;
+  expect((await w.run("start", KEY, "--host", "hostb")).code).toBe(1);
+  w.k.runLost = false;
+  const [id = ""] = w.tokens().parked;
+  w.store.mint({ mission: KEY, agentId: id, serverId: "srv-b", name: "hostb" });
+  w.k.later = 30_000;
+  expect([(await w.run("retire", KEY)).code, w.tokens()]).toEqual([1, { leads: "", parked: [id], held: [] }]);
+  w.k.later = 90_000;
+  expect([(await w.run("retire", KEY)).code, w.tokens()]).toEqual([0, { leads: "", parked: [], held: [] }]);
+}));
+
 test("retire 90 s after a start on B lost its answer: B does not list the lead, so it is let go", inWorld(async (w) => {
   w.k.runLost = true;
   expect((await w.run("start", KEY, "--host", "hostb")).code).toBe(1);

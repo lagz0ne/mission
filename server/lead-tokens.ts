@@ -148,7 +148,9 @@ export function tokenStore(file: string): Tokens {
     }),
     park: (lead, opts = {}) => locked(() => {
       const { leads, parked } = load();
-      save(leads, [...parked.filter((x) => x.agentId !== lead.agentId), { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), ...(lead.launched ? { launched: lead.launched } : {}), at: (opts.now ?? new Date()).toISOString() }]);
+      // a retire parks by the token, which does not say when a start of that lead lost its answer: the entry does
+      const launched = lead.launched ?? parked.find((x) => x.agentId === lead.agentId)?.launched;
+      save(leads, [...parked.filter((x) => x.agentId !== lead.agentId), { mission: lead.mission, agentId: lead.agentId, serverId: lead.serverId, ...(lead.name ? { name: lead.name } : {}), ...(launched ? { launched } : {}), at: (opts.now ?? new Date()).toISOString() }]);
     }),
     parked: (match) => load().parked.filter(match),
     unpark: (agentId) => locked(() => {
