@@ -389,15 +389,29 @@ On 2026-12-23 the human asked to build one primary conversation per project, sta
 The talker answers from project evidence, asks when the destination is unclear, and queues work to the owning mission lead. Only the human's instructions travel as their word. A question from the talker uses `--ask`. A successful queue means the message was accepted. Check the receiving mission's evidence before reporting progress or completion. The mission lead assigns implementation to its Mission doers.
 
 Slice quiet-reporter (12-26, not installed; server/manager-updates.ts). The project chat is woken for an ordinary change (a leg now or done, a close, a
-failed check) once in 30 minutes at most. The first change after a quiet half hour starts the wait; it does not go at once. A leg that becomes ask,
-`mission doer stop` of a doer and `mission retire` wake at once, by the leg's state and by the line that the command itself writes. Such a wake
-carries what waited, and the 30 minutes start again. An unread wake holds the next one at once for a minute. News that the chat read by itself drops the
-wait. The wait, its start and the id of a wake are in `.manager-updates.json`, so a restart keeps them; an older file reads, and an older
-controller reads the new one. Replay of the recorded ledgers (12-24 00:00 to 12-25 03:55 UTC): 508 wakes before, 137 now; 152 if the first
-change went at once. 12-25, 24 hours: 521, 124 and 131. What it does not do:
+failed check) once in 30 minutes at most. The first change after a quiet half hour starts the wait; it does not go at once. Each question to
+the human (a leg that becomes ask, or an open ask that gets other words), `mission doer stop` of a doer and `mission retire` wake at once, by the leg's
+state and words and by the line that the command itself writes. Such a wake carries what waited, and the 30 minutes start again. An unread wake holds the
+next one at once for a minute. News that the chat read by itself drops the wait. The wait, its start and the id of a wake are in
+`.manager-updates.json`, so a restart keeps them; an older file reads. The words of an ask are not in it. When the clock goes back, the wait starts
+again from the new time.
 
-- An install writes no line in a ledger, so it wakes nobody at once. Its leg going to done waits like any other.
-- An ask that is said again while it is open waits. The stop of a reviewer, a doer that ends by a fault or a limit, and a close by the controller wake nobody.
+Replay of the recorded ledgers, with the news marked as long after each wake as it took in the record (8 and 9 s, the median). 12-24 00:00 to 12-25
+03:55 UTC: 596 wakes before, 162 now. 12-25, 24 hours: 621 before, 143 now. With an open ask's other words left to wait, as the human's yes does not
+want it: 137 and 124. With the marks as they were recorded the older version gives 508 and 521 (the marks belong to its own wakes, so they do not
+compare with the new one).
+
+**An install** writes no line in a ledger and has no signal: its leg going to done waits like any other change. So the lead of an install tells the project
+chat itself, right after it: `mission send mission/reporter "<what was installed, its commit, what to look at>" --now`.
+
+The way back to an older controller. It reads the file. A batch that waits, with no wake before it or with the last wake read, goes at once. A batch
+that waits behind a wake nobody read goes with the next change, not by time. After the way forward again the first ordinary change goes at once, and one
+more wake goes for the asks that the older one has told already. Switching the updates off (`mediator` not on) drops a batch that waits, up to 30 minutes of
+news; the news themselves stay in `mission news mission`.
+
+What it does not do:
+
+- An ask that is said again with the same words waits. The stop of a reviewer, a doer that ends by a fault or a limit, and a close by the controller wake nobody.
 - The first look after an update from the older version takes no old stop for a new one, but a ledger with both an ask and a new change since then
   wakes at once, once.
 
