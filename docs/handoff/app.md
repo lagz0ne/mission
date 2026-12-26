@@ -148,7 +148,8 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
 ## What waits for mission/mediator-2
 - Coordinate root work and any command, controller or daemon install. Verify the installed revision before closing
   `one-lead`, `dead-host-retire` and `old-print`. Keep `540a981e` frozen. See `docs/handoff/mediator-2.md`.
-  Check `cloudflare-use` at `439735c4` with mediator-2 before assuming a project command uses the app’s choice.
+- `cloudflare-use` is on main at `5b1436f5`. The command is not installed yet.
+  After mediator-2 installs it, verify that local leads and doers use the project’s choice in Accounts.
 - `role-defaults` awaits Q54 (`ask-role-defaults`, `role-defaults/plan.md`) and shared fields.
   `model-map`, `default-claude-usage` and `iso-creds` need controller or daemon support.
 - `tinker-059` — app 0.59.0, root 0.58.1. Coordinate root `47d96164` after 27 Dec 10:00 UTC.
