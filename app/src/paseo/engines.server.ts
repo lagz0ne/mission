@@ -1,17 +1,16 @@
 import { loadConfig } from "@repo/server/core/config.ts";
 import { accountRooms, pickAccount, turnLimits } from "@repo/src/mission/accounts.ts";
 import { cfg } from "@repo/src/mission/deps.ts";
-import { host } from "@repo/src/mission/deps.ts";
 import type { PortAgent } from "@repo/src/mission/types.ts";
 import { capsule, createScope, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { configOf } from "@/board/page.server";
+import { configChange, configOf } from "@/board/page.server";
 
-import type { EnginesChange, EnginesRead, EnginesSaved } from "./account-contract";
+import type { EnginesChange, EnginesRead, EnginesSaved, EnginesWords } from "./account-contract";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
-import { snapshotSaid } from "./profile-cli.server";
+import { settingsSaid, snapshotSaid } from "./profile-cli.server";
 
 // Engines > Defaults and Rolling: the lead's engine as `mission` reads the config file (server/core/config.ts of the
 // repo), and rolling as its keeper judges each account (src/mission/accounts.ts), so the page cannot tell another story.
@@ -41,20 +40,36 @@ const usageSaid = z.object({
   ),
 });
 
-/** The config file as a whole: any JSON object. */
-const fileSaid = z.record(z.string(), z.unknown());
+/** The rotation of the file, as far as a change keeps it: its other keys, and its fallback. */
+const rotationSaid = z.catch(z.record(z.string(), z.unknown()), {});
 
-/** The fallback of the file's rotation, as far as a change keeps it. */
-const fallbackOf = z.object({ fallback: z.catch(z.array(z.string()), []) });
+const fallbackSaid = z.catch(z.array(z.string()), []);
 
-/** The config file's text as an object; null when it is not there to read or is not a JSON object. */
-const rawOf = operation({
-  label: "engines.raw",
-  run: (_, { input }: { input: string | null }) => {
-    if (input === null) return null;
+/** A lead as the config names it ("account/model", or an account alone), in its two parts. */
+const leadParts = operation({
+  label: "engines.lead",
+  run: (_, { input }: { input: string }) => {
+    const cut = input.indexOf("/");
+    return cut > 0
+      ? { provider: input.slice(0, cut), model: input.slice(cut + 1) }
+      : { provider: input, model: "" };
+  },
+});
 
+/** What a change writes, as the config file has it now, with the loader's defaults; null when the file does not read. */
+const fileWords = operation({
+  label: "engines.words",
+  depends: { configOf, leadParts },
+  run: ({ configOf, leadParts }): EnginesWords | null => {
+    const { file, home } = configOf.run();
     try {
-      return fileSaid.safeParse(JSON.parse(input)).data ?? null;
+      const { lead, mode, thinking, rotation } = loadConfig({ HOME: home }, file);
+      return {
+        lead: leadParts.run({ input: lead }),
+        mode,
+        thinking,
+        rotation: rotation ? { ...rotation, fallback: rotation.fallback ?? [] } : null,
+      };
     } catch {
       return null;
     }
@@ -144,13 +159,43 @@ const usageOf = operation({
   },
 });
 
+/**
+ * What each account is built on, as the daemon's config says it: a rolling that stays with one harness (its strategy)
+ * asks for it. undefined with no strategy, or when it does not read, as the command has it.
+ * Only that is taken: the config holds sign-ins too.
+ */
+const basesOf = operation({
+  label: "engines.bases",
+  depends: { link },
+  run: async (
+    { link },
+    { input: strategy }: { input: string | undefined },
+  ): Promise<Record<string, string> | undefined> => {
+    if (!strategy) return undefined;
+
+    const said = settingsSaid.safeParse(await link.call("getDaemonConfig", []).catch(() => null));
+    if (!said.success) return undefined;
+
+    const sets = Object.entries(said.data.config.providers ?? {});
+    return Object.fromEntries(
+      sets.flatMap(([id, set]) => (set.extends === undefined ? [] : [[id, set.extends]])),
+    );
+  },
+});
+
 /** What a new lead runs on, and its rolling; `failed` when the config file does not read. */
 export const enginesRead = operation({
   label: "engines.read",
   input: paseoApi["engines.read"].input,
-  depends: { configOf, usageOf, turnAgents },
-  run: async ({ configOf, usageOf, turnAgents }, { clock }): Promise<EnginesRead> => {
-    const { file, home } = configOf.run();
+  depends: { configOf, leadParts, usageOf, turnAgents, basesOf },
+  run: async (
+    { configOf, leadParts, usageOf, turnAgents, basesOf },
+    { clock },
+  ): Promise<EnginesRead> => {
+    const { file, home, raw } = configOf.run();
+    // not the parser's own word: it can hold a piece of the file, and a tab gets no key of it that is not shown here
+    if (!raw) return { kind: "failed", error: `${file} is no JSON object` };
+
     let config;
     try {
       config = loadConfig({ HOME: home }, file);
@@ -158,14 +203,9 @@ export const enginesRead = operation({
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }
 
-    const cut = config.lead.indexOf("/");
-    const lead = {
-      provider: cut > 0 ? config.lead.slice(0, cut) : config.lead,
-      model: cut > 0 ? config.lead.slice(cut + 1) : "",
-    };
     const base = {
       kind: "read",
-      lead,
+      lead: leadParts.run({ input: config.lead }),
       mode: config.mode,
       thinking: config.thinking,
       ctxMax: config.ctxMax,
@@ -174,7 +214,10 @@ export const enginesRead = operation({
     } as const;
     if (!config.rotation) return { ...base, rotation: null };
 
-    const usage = await usageOf.run();
+    const [usage, bases] = await Promise.all([
+      usageOf.run(),
+      basesOf.run({ input: config.rotationStrategy?.fallback }),
+    ]);
     const now = clock.currentTimeMillis();
     const scope = await createScope({ capsules: [judges({ cfg: { ...config, cacheDir: "" } })] })
       .ready;
@@ -185,7 +228,7 @@ export const enginesRead = operation({
 
       const rooms = await scope.run(judges.accountRooms, { input: { usage, now, limits } });
       const next = await scope.run(judges.pickAccount, {
-        input: { lead: config.lead, usage, now, limits },
+        input: { lead: config.lead, usage, now, limits, bases },
       });
 
       const slash = next.provider.indexOf("/");
@@ -209,12 +252,16 @@ export const enginesRead = operation({
 
 type Entry = z.infer<typeof snapshotSaid>["entries"][number];
 
+/** The accounts that are on, the change, and the account ids the file names now: those may stay when they are off here. */
+type Offer = { on: Entry[]; change: EnginesChange; named: { lead: string; roll: string[] } };
+
 /** Why the lead's account and model are not what the daemon offers ("" when they are). */
 const leadWhy = operation({
   label: "engines.offered.lead",
-  run: (_, { input }: { input: { on: Entry[]; change: EnginesChange } }) => {
+  run: (_, { input }: { input: Offer }) => {
     const { provider, model } = input.change.lead;
     const entry = input.on.find((one) => one.provider === provider);
+    if (!entry && provider === input.named.lead) return "";
     if (!entry) return `${provider} is no account that is on here`;
 
     const has = !model || entry.models.some((one) => one.id === model);
@@ -237,14 +284,24 @@ const levelWhy = operation({
   },
 });
 
+/** The first of these ids that is no account of this daemon, and not one the file names already. */
+const strayOf = operation({
+  label: "engines.offered.stray",
+  run: (_, { input: { ids, offer } }: { input: { ids: readonly string[]; offer: Offer } }) =>
+    ids.find(
+      (id) => !offer.named.roll.includes(id) && !offer.on.some((one) => one.provider === id),
+    ),
+});
+
 /** Why the rolling is not a list of this daemon's accounts, each once ("" when it is). */
 const rollWhy = operation({
   label: "engines.offered.roll",
-  run: (_, { input }: { input: { on: Entry[]; change: EnginesChange } }) => {
+  depends: { strayOf },
+  run: ({ strayOf }, { input }: { input: Offer }) => {
     const roll = input.change.rotation?.accounts ?? [];
     if (new Set(roll).size !== roll.length) return "An account is in the rolling twice";
 
-    const stray = roll.find((id) => !input.on.some((one) => one.provider === id));
+    const stray = strayOf.run({ input: { ids: roll, offer: input } });
     if (stray) return `${stray} is no account that is on here`;
 
     // a lead keeps its model when it rolls: each account of the rolling must have it
@@ -262,7 +319,7 @@ const rollWhy = operation({
 const rollLevelWhy = operation({
   label: "engines.offered.rollLevel",
   depends: { levelWhy },
-  run: ({ levelWhy }, { input }: { input: { on: Entry[]; change: EnginesChange } }) => {
+  run: ({ levelWhy }, { input }: { input: Offer }) => {
     const roll = input.change.rotation?.accounts ?? [];
     const whys = input.on
       .filter((one) => roll.includes(one.provider))
@@ -277,7 +334,8 @@ const rollLevelWhy = operation({
 /** Why the fallback is not a list of this daemon's accounts outside the rolling, each once ("" when it is). */
 const fallbackWhy = operation({
   label: "engines.offered.fallback",
-  run: (_, { input }: { input: { on: Entry[]; change: EnginesChange } }) => {
+  depends: { strayOf },
+  run: ({ strayOf }, { input }: { input: Offer }) => {
     const roll = input.change.rotation?.accounts ?? [];
     const fallback = input.change.rotation?.fallback ?? [];
     if (new Set(fallback).size !== fallback.length) return "An account is in the fallback twice";
@@ -286,49 +344,59 @@ const fallbackWhy = operation({
     if (both) return `${both} is in the rolling: a fallback is an account outside it`;
 
     // the lead takes the fallback's own defaults there, so its model need not match
-    const stray = fallback.find((id) => !input.on.some((one) => one.provider === id));
+    const stray = strayOf.run({ input: { ids: fallback, offer: input } });
     return stray ? `${stray} is no account that is on here` : "";
+  },
+});
+
+/** The account ids the config file names now: the lead's, and those of the rolling and its fallback. */
+const namedIds = operation({
+  label: "engines.offered.named",
+  depends: { fileWords },
+  run: ({ fileWords }): Offer["named"] => {
+    const now = fileWords.run();
+    if (!now) return { lead: "", roll: [] };
+
+    const { accounts = [], fallback = [] } = now.rotation ?? {};
+    return { lead: now.lead.provider, roll: [...accounts, ...fallback] };
   },
 });
 
 /** Why a change is not what this server's daemon offers ("" when it is). */
 const offered = operation({
   label: "engines.offered",
-  depends: { link, leadWhy, levelWhy, rollWhy, rollLevelWhy, fallbackWhy },
+  depends: { link, namedIds, leadWhy, levelWhy, rollWhy, rollLevelWhy, fallbackWhy },
   run: async (
-    { link, leadWhy, levelWhy, rollWhy, rollLevelWhy, fallbackWhy },
+    { link, namedIds, leadWhy, levelWhy, rollWhy, rollLevelWhy, fallbackWhy },
     { input }: { input: EnginesChange },
   ) => {
     const { entries } = snapshotSaid.parse(await link.call("getProvidersSnapshot", [{}]));
     const on = entries.filter((one) => one.enabled !== false);
-    const lead = leadWhy.run({ input: { on, change: input } });
+    const offer = { on, change: input, named: namedIds.run() };
+    const lead = leadWhy.run({ input: offer });
     if (lead) return lead;
 
     const entry = on.find((one) => one.provider === input.lead.provider);
     const level = entry ? levelWhy.run({ input: { entry, change: input } }) : "";
     const checks = [rollWhy, rollLevelWhy, fallbackWhy];
-    return (
-      level ||
-      checks.map((check) => check.run({ input: { on, change: input } })).find(Boolean) ||
-      ""
-    );
+    return level || checks.map((check) => check.run({ input: offer })).find(Boolean) || "";
   },
 });
 
-/** The rotation a change writes: a change that says no fallback keeps the file's; an empty one takes it out. */
+/** The rotation a change writes: the file's other keys stay; a change that says no fallback keeps the file's, an empty one takes it out. */
 const rotationNext = operation({
   label: "engines.next.rotation",
   run: (_, { input }: { input: { old: unknown; change: EnginesChange } }) => {
     const { rotation } = input.change;
     if (!rotation?.accounts.length) return null;
 
-    const fallback = rotation.fallback ?? fallbackOf.safeParse(input.old).data?.fallback ?? [];
-    const { fallback: _said, ...rest } = rotation;
-    return fallback.length ? { ...rest, fallback } : rest;
+    const { fallback: had, ...kept } = rotationSaid.parse(input.old);
+    const { fallback = fallbackSaid.parse(had), ...said } = rotation;
+    return { ...kept, ...said, ...(fallback.length ? { fallback } : {}) };
   },
 });
 
-/** The config file's text with a change in it: lead, mode, thinking and rotation; the rest as it was. */
+/** What the config file holds with a change in it: lead, mode, thinking and rotation; the rest as it was, in its order. */
 const nextConfig = operation({
   label: "engines.next",
   depends: { rotationNext },
@@ -338,17 +406,33 @@ const nextConfig = operation({
   ) => {
     const { raw, change } = input;
     const { rotation: old, ...rest } = raw;
-    const lead = change.lead.provider + (change.lead.model ? "/" + change.lead.model : "");
-    const rotation = rotationNext.run({ input: { old, change } });
-
-    const next = {
-      ...rest,
-      lead,
+    const said = {
+      lead: change.lead.provider + (change.lead.model ? "/" + change.lead.model : ""),
       mode: change.mode,
       thinking: change.thinking,
-      ...(rotation ? { rotation } : {}),
     };
-    return `${JSON.stringify(next, null, 2)}\n`;
+
+    // rolling off: the key goes, so mission reads no rotation
+    const rotation = rotationNext.run({ input: { old, change } });
+    return rotation ? { ...raw, ...said, rotation } : { ...rest, ...said };
+  },
+});
+
+/** Whether the file still says what the page read before the change; a change that does not name that is taken as it is. */
+const stillSaid = operation({
+  label: "engines.still",
+  depends: { fileWords },
+  run: ({ fileWords }, { input: was }: { input: EnginesWords | undefined }) => {
+    if (!was) return true;
+
+    const now = fileWords.run();
+    if (!now) return false;
+
+    const [says, said] = [now, was].map(({ lead, mode, thinking, rotation }) => {
+      const roll = rotation && [rotation.switchAt, rotation.accounts, rotation.fallback];
+      return JSON.stringify([lead.provider, lead.model, mode, thinking, roll]);
+    });
+    return says === said;
   },
 });
 
@@ -359,29 +443,27 @@ const nextConfig = operation({
 export const enginesSet = operation({
   label: "engines.set",
   input: paseoApi["engines.set"].input,
-  depends: { host: host.required, configOf, offered, nextConfig, rawOf },
-  run: async ({ host, configOf, offered, nextConfig, rawOf }, { input }): Promise<EnginesSaved> => {
+  depends: { configChange, offered, nextConfig, stillSaid },
+  run: async (
+    { configChange, offered, nextConfig, stillSaid },
+    { input },
+  ): Promise<EnginesSaved> => {
+    const changed = {
+      kind: "refused",
+      why: "The defaults changed in the meantime. Try again.",
+      changed: true,
+    } as const;
+    if (!stillSaid.run({ input: input.was })) return changed;
+
     const why = await offered.run({ input });
     if (why) return { kind: "refused", why };
 
-    const { file } = configOf.run();
-    const disk = host.get();
-    // one read, and the change goes into what it read: a file that is there but does not read is no empty config,
-    // and writing would lose the rest of it
-    const before = disk.exists(file) ? disk.read(file) : "{}";
-    const raw = rawOf.run({ input: before });
-    if (!raw) {
-      return {
-        kind: "refused",
-        why: `${file} does not read as a JSON object; it is left as it is`,
-      };
-    }
-
-    const text = nextConfig.run({ input: { raw, change: input } });
-    disk.replace(file, text);
-    // the disk says nothing when a write fails: read it back
-    if (disk.read(file) !== text) return { kind: "refused", why: `Could not write ${file}` };
-
-    return { kind: "saved" };
+    const said = await configChange.run({
+      input: (raw) =>
+        stillSaid.run({ input: input.was })
+          ? { next: nextConfig.run({ input: { raw, change: input } }) }
+          : changed,
+    });
+    return said.kind === "refused" ? said : { kind: "saved" };
   },
 });

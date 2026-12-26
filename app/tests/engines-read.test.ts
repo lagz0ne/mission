@@ -95,7 +95,8 @@ const oddDisk = resource({
   factory: ({ real }) => ({
     ...real,
     read: (p: string) => (odd.unread ? null : real.read(p)),
-    replace: (p: string, text: string) => (odd.unwritten ? undefined : real.replace(p, text)),
+    // a place where no process can write, root or not
+    realpath: (p: string) => (odd.unwritten ? "/proc/none/config.json" : real.realpath(p)),
   }),
 });
 
