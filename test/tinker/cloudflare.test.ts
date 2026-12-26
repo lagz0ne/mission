@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { cloudflareHost } from "../../server/cloudflare-run.ts";
 import type { CloudFile } from "../../shared/cloudflare.ts";
 
 const cli = resolve(import.meta.dir, "../../cmds/mission.ts");
@@ -127,6 +128,30 @@ test("missing machine setting and unsafe or broken files fail closed", () => {
   expect(s.call().code).toBe(1);
   expect(existsSync(s.called)).toBe(false);
 }, 30000);
+
+test("a thrown cf launch error reports only fixed words", () => {
+  const s = setup();
+  let out = "", err = "";
+  const host = cloudflareHost(s.settings.appStateDir, s.home, { BAD: "invalid\0value" }, {
+    out: (line) => { out += line; }, err: (line) => { err += line; },
+  });
+  expect(host.run("journal", ["tunnels", "list"])).toBe(1);
+  expect(out).toBe("");
+  expect(err).toBe("Couldn’t run cf. Check the local installation.\n");
+  expect(existsSync(s.called)).toBe(false);
+});
+
+test("a malformed saved token never reaches a launch diagnostic", () => {
+  const s = setup(), prefix = s.key.token;
+  s.key.token += "\0suffix";
+  s.save();
+  const result = s.call();
+  expect((result.out + result.err).includes(prefix)).toBe(false);
+  expect(result.code).toBe(1);
+  expect(result.out).toBe("");
+  expect(result.err).toBe("Couldn’t read the private Cloudflare keys. Check Accounts on this machine.\n");
+  expect(existsSync(s.called)).toBe(false);
+});
 
 test("cf exit and output survive rotation, with the exact key masked across writes and on stderr", () => {
   const s = setup();

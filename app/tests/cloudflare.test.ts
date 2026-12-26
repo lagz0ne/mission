@@ -173,6 +173,37 @@ test("one private copy only, even when a response or failure echoes the paste", 
   }
 });
 
+test("a token with a control character is refused before verification or replacement", async () => {
+  const s = await setup();
+  try {
+    const saved = await s.run(add(fake()));
+    const id = saved.keys[0]?.id;
+    const before = await readFile(s.file, "utf8");
+    s.calls.length = 0;
+
+    for (const control of ["\0", "\x1f", "\x7f", "\u0085", "\n"]) {
+      const answer = await s.run({ ...add(fake() + control), id });
+      expect(answer.error).toBe("Paste a scoped API token.");
+    }
+    expect(s.calls).toEqual([]);
+    expect((await readFile(s.file, "utf8")) === before).toBe(true);
+  } finally {
+    await s.close();
+  }
+});
+
+test("the private file schema rejects controls in a saved token", async () => {
+  const s = await setup();
+  try {
+    await s.run(add(fake()));
+    const book = cloudflareFile.parse(JSON.parse(await readFile(s.file, "utf8")));
+    for (const key of book.keys) key.token += "\0suffix";
+    expect(cloudflareFile.safeParse(book).success).toBe(false);
+  } finally {
+    await s.close();
+  }
+});
+
 test("choices are explicit per project, key and account, and never follow changed access", async () => {
   const s = await setup();
   const original = fake();

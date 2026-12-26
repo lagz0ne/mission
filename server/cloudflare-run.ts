@@ -48,11 +48,18 @@ export function cloudflareHost(dir: string, home: string, env: NodeJS.ProcessEnv
       child.CLOUDFLARE_ACCOUNT_ID = pick.id;
       child.DO_NOT_TRACK = "1";
       // Inherit the actual working directory. Capture both pipes so a key split over writes is still masked.
-      const result = spawnSync(join(home, ".local/bin/cf"), args, {
-        env: child, encoding: "utf8", stdio: ["inherit", "pipe", "pipe"], maxBuffer: 32 * 1024 * 1024,
-      });
+      const failed = "Couldn’t run cf. Check the local installation.";
+      let result;
+      try {
+        result = spawnSync(join(home, ".local/bin/cf"), args, {
+          env: child, encoding: "utf8", stdio: ["inherit", "pipe", "pipe"], maxBuffer: 32 * 1024 * 1024,
+        });
+      } catch {
+        // Bun can include the value of an invalid environment entry in the exception.
+        return refuse(failed);
+      }
       if (result.error && "code" in result.error && result.error.code === "ENOENT") return refuse("cf is missing here. Install cf in ~/.local/bin.", 127);
-      if (result.error) return refuse("Couldn’t run cf. Check the local installation.");
+      if (result.error) return refuse(failed);
       io.err(`${project} · ${pick.name} · ${pick.account}\n`);
       io.out(result.stdout.replaceAll(pick.token, "[redacted]"));
       io.err(result.stderr.replaceAll(pick.token, "[redacted]"));
