@@ -156,10 +156,11 @@ test("the script's look names the accounts that hold a login, shows no value and
   expect(h.all()).toEqual(was);
 }, 30_000);
 
-/** That machine with other disks, or the leads' port moved to a given one; its npm writes down what it was asked, and fails. */
+/** That machine with other disks, or the leads' port moved to a given one; its npm writes down what it was asked, puts a marker in the
+ *  cache it was given, and fails. */
 function around(h: ReturnType<typeof host>, disks: Disk[], port = 0) {
   const at = join(h.d, "node"), said = join(at, "npm-said"); realNode(h.d, disks, port);
-  writeFileSync(join(at, "npm"), `#!/bin/sh\nprintf '%s\\n' "$@" > ${said}\nexit 1\n`, { mode: 0o755 });
+  writeFileSync(join(at, "npm"), `#!/bin/sh\nprintf '%s\\n' "$@" > ${said}\nmkdir -p "$3" && echo made-up > "$3/marker" || exit 9\necho wrote >> ${said}\nexit 1\n`, { mode: 0o755 });
   return { npmSaid: () => readFileSync(said, "utf8").trim().split("\n"), run: (step: string, env: Record<string, string> = {}) => {
     const r = spawnSync("sh", [SCRIPT, step, join(h.d, "settings")], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: h.d, ...env } }), out = r.stdout + r.stderr;
     return { code: r.status, out, room: out.split("\n").filter((l) => l.includes(" room on the disk of ")) }; } };
@@ -208,26 +209,57 @@ test("npm's cache goes where look counted it, beside the new server, whatever th
     const m = around(h, [["/", 1, 9_000], [far + "/", 2, 1], [s + "/", 3, 1_230]]), r = m.run("install", env), said = m.npmSaid();
     expect([r.code, r.out]).toEqual([1, expect.stringContaining(`stop: npm cannot install @getpaseo/server@${PIN}: nothing changed`)]);
     expect([r.room.length, needs(r.room, s)]).toEqual([2, 1_220]);
-    expect(said[said.indexOf("--cache") + 1]).toStartWith(join(s, "server.part") + "/");
-    expect(readdirSync(far)).toEqual([]); rmSync(join(s, "server.part"), { recursive: true });
+    expect(said[said.indexOf("--cache") + 1]).toStartWith(join(s, "server.part.")); expect(said.at(-1)).toBe("wrote");
+    // npm failed: what it wrote is gone with it
+    expect([readdirSync(far), readdirSync(s)]).toEqual([[], []]);
   }
+  // folders above the server that were not there are gone again too
+  const deep = host({ SERVER: "@/new/er/server" }), was = readdirSync(deep.d), r = around(deep, [["/", 1, 9_000]]).run("install");
+  expect([r.code, r.out, readdirSync(deep.d)]).toEqual([1, expect.stringContaining(`stop: npm cannot install @getpaseo/server@${PIN}: nothing changed\n`), was]);
 }, 60_000);
 
+test("what stands beside the new server's place already is named, not written in and not taken away: a link, a folder with a file, a file", () => {
+  // where the first script put npm's cache: a link to another disk there, a file there, and a file in the folder's own place
+  const puts: [string, (s: string, far: string) => void][] = [
+    ["a link", (s, far) => { mkdirSync(join(s, "server.part")); symlinkSync(far, join(s, "server.part/npm-cache")); }],
+    ["a link in place of the folder", (s, far) => symlinkSync(far, join(s, "server.part"))],
+    ["a link that leads nowhere", (s, far) => symlinkSync(join(far, "gone"), join(s, "server.part"))],
+    ["a folder with a file", (s) => { mkdirSync(join(s, "server.part/npm-cache"), { recursive: true }); writeFileSync(join(s, "server.part/npm-cache/mine"), "mine"); }],
+    ["a file", (s) => writeFileSync(join(s, "server.part"), "mine")],
+  ];
+  // npm fails, and npm puts a server there
+  for (const [what, put] of puts) for (const good of [false, true]) {
+    const h = host({ SERVER: "@/s/server" }), far = join(h.d, "far"), s = join(h.d, "s"); mkdirSync(far); writeFileSync(join(far, "theirs"), "theirs"); mkdirSync(s); put(s, far); mkdirSync(join(h.kit, "plugin"));
+    const list = (at: string): string[] => readdirSync(at, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? [e.name + "/", ...list(join(at, e.name)).map((x) => e.name + "/" + x)] : [e.name + (e.isFile() ? " " + readFileSync(join(at, e.name), "utf8") : " link")]).sort();
+    const was = [list(s), list(far)], m = around(h, [["/", 1, 9_000]]), npm = join(h.d, "node/npm");
+    if (good) writeFileSync(npm, readFileSync(npm, "utf8").replace(/exit 1\n$/, `at=$5/node_modules/@getpaseo/server; mkdir -p $at/dist/server/server/plugins && echo 'export async function compileDirectoryPlugin() { throw new Error("made-up") }' > $at/dist/server/server/plugins/compiler-build.js && echo '{"type":"module"}' > $at/package.json\n`));
+    const r = m.run("install"); expect([what, good, r.code, r.out]).toEqual([what, good, 1, expect.stringContaining(`info ${join(s, "server.part")} is there, maybe of an install that was ended: it is not used and stays\n`)]);
+    expect(r.out).toContain(good ? "stop: the new server does not build the kit's plugin, and would run without it: made-up. Nothing changed but the new folder " + join(s, "server") : `stop: npm cannot install @getpaseo/server@${PIN}: nothing changed\n`);
+    expect(m.npmSaid().at(-1)).toBe("wrote");
+    expect([what, good, list(s).filter((x) => !x.startsWith("server/")), list(far), existsSync(join(s, "server"))]).toEqual([what, good, ...was, good]);
+  }
+}, 120_000);
+
 test("look tries the leads' port for a new daemon, and says when another Paseo's broker may hold it", async () => {
-  const says = "info port 47100 is in use here", taken = async (host: string) => { const s = createServer(); await new Promise<void>((ok, no) => { s.on("error", no); s.listen(0, host, ok); }); const a = s.address(); if (a === null || typeof a === "string") throw new Error("no port"); return { port: a.port, end: () => new Promise((ok) => s.close(ok)) }; };
+  const says = "info port 47100 is in use here", taken = async (host: string, port = 0) => { const s = createServer(); await new Promise<void>((ok, no) => { s.on("error", no); s.listen(port, host, ok); }); const a = s.address(); if (a === null || typeof a === "string") throw new Error("no port"); return { port: a.port, end: () => new Promise((ok) => s.close(ok)) }; };
   const h = host(); rmSync(h.home, { recursive: true });
   // what stops a broker there: one on the same address, on every address, or on every address of both families
   for (const on of ["127.0.0.1", "0.0.0.0", "::"]) {
     const s = await taken(on).catch(() => undefined); if (!s) { expect(on).toBe("::"); continue; }
-    const r = around(h, [["/", 1, 9_000]], s.port).run("look"); expect([on, r.code, r.out]).toEqual([on, 0, expect.stringContaining(says + ' (the broker of another Paseo that home links to?): give this host a "port" of its own in home\'s config before it is linked')]);
-    // on an update it is this daemon's own broker
-    if (on === "::") expect(around(host(), [["/", 1, 9_000]], s.port).run("look").out).not.toContain(says);
-    await s.end();
+    try {
+      const r = around(h, [["/", 1, 9_000]], s.port).run("look"); expect([on, r.code, r.out]).toEqual([on, 0, expect.stringContaining(says + ' (the broker of another Paseo that home links to?): give this host a "port" of its own in home\'s config before it is linked')]);
+      // on an update it is this daemon's own broker
+      if (on === "::") expect(around(host(), [["/", 1, 9_000]], s.port).run("look").out).not.toContain(says);
+    } finally { await s.end(); }
     expect(around(h, [["/", 1, 9_000]], s.port).run("look").out).not.toContain(says);
   }
   // another address of this machine is no matter to a broker
-  const s = await taken("127.0.0.2"); const r = around(h, [["/", 1, 9_000]], s.port).run("look"); await s.end();
-  expect([r.code, r.out.includes(says)]).toEqual([0, false]);
+  // (one that no program of this machine uses on 127.0.0.1 at the moment)
+  let s = await taken("127.0.0.2"); for (let i = 0; i < 20; i++) { const free = await taken("127.0.0.1", s.port).catch(() => undefined); if (free) { await free.end(); break; } await s.end(); s = await taken("127.0.0.2"); }
+  try { const r = around(h, [["/", 1, 9_000]], s.port).run("look"); expect([r.code, r.out.split("\n").filter((l) => l.includes("port 47100"))]).toEqual([0, []]); } finally { await s.end(); }
+  // a port that this user may not take at all: it is not "in use", and not free either
+  const a = around(h, [["/", 1, 9_000]]), cjs = join(h.d, "node/around.cjs"); writeFileSync(cjs, readFileSync(cjs, "utf8") + 'net.Server.prototype.listen = function () { process.nextTick(() => this.emit("error", Object.assign(new Error("no"), { code: "EACCES" }))); return this; };\n');
+  const no = a.run("look"); expect([no.code, no.out]).toEqual([0, expect.stringContaining("info port 47100 could not be tried here (EACCES): when another program holds it, give this host a \"port\" of its own")]); expect(no.out).not.toContain(says);
 }, 60_000);
 
 test("install refuses, with nothing changed: a script in the command's place, a home that is not Mission's, a kit that is not whole, a command that this CPU cannot run", () => {
@@ -274,7 +306,7 @@ export async function compileDirectoryPlugin() { writeFileSync(${JSON.stringify(
 }, 60_000);
 
 test("install with no server there: the one that npm puts is asked before the trial daemon; one that does not build the plugin stops it there", () => {
-  const h = host(), nodes = join(h.d, "node"), made = join(h.d, "server.part/node_modules/@getpaseo/server"); mkdirSync(join(h.kit, "plugin"));
+  const h = host(), nodes = join(h.d, "node"), made = "$5/node_modules/@getpaseo/server"; mkdirSync(join(h.kit, "plugin"));
   // a made-up npm: its server has the builder that stands in the file "builder"
   const npm = (does: string) => { writeFileSync(join(h.d, "builder"), `export async function compileDirectoryPlugin() { ${does} }\n`);
     writeFileSync(join(nodes, "npm"), `#!/bin/sh\n[ "$1 $2 $4" = "install --cache --prefix" ] || exit 1\nmkdir -p "$3" ${made}/dist/server/server/plugins && cp ${h.d}/builder ${made}/dist/server/server/plugins/compiler-build.js && echo '{"type":"module","version":"${PIN}"}' > ${made}/package.json\n`, { mode: 0o755 }); };
