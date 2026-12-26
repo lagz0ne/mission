@@ -1,6 +1,13 @@
 import { operation } from "@tinkered/core";
 
+import type { StrategyBook } from "./account-contract";
 import { additions, serviceChoices, type Account } from "./one-fixtures";
+
+// Only the static Accounts sample owns this selection. No config or account calls.
+export const strategy = operation({
+  label: "accounts.preview.strategy",
+  run: (_, { input }: { input: StrategyBook["current"] }) => input,
+});
 
 type Intent =
   | "Check"

@@ -46,18 +46,12 @@ type Choices = StrategyBook["current"];
 
 type Key = StrategyChange["key"];
 
-// Only the static Accounts sample owns this selection. No config or account calls.
-export const strategy = operation({
-  label: "accounts.preview.strategy",
-  run: (_, { input }: { input: Choices }) => input,
-});
-
 export function Strategy({
-  value = { fallback: "same-family-first", running: "interrupt", recover: "stay" },
+  value,
   change,
   row,
 }: {
-  value?: Choices;
+  value: Choices;
   change: (next: Choices) => void;
   row: string;
 }) {

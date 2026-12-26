@@ -7,7 +7,7 @@ const metafiles = Bun.argv.slice(2);
 
 // The separately built Accounts preview contains fictional logins and simulated actions.
 const test = [
-  /(?:^|\/)src\/paseo\/one-(?:fixtures|place|missions|move|add|strategy)\.tsx?$/,
+  /(?:^|\/)src\/paseo\/one-(?:fixtures|place|missions|move|add)\.tsx?$/,
   /(?:^|\/)preview\/preview\.tsx$/,
   /@tinkered\/core\/dist\/testing\./,
   /\.testing\.tsx?$/,
