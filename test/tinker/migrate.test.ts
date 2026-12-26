@@ -12,6 +12,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
+import { portOn } from "../../server/daemon-port.ts";
 import { disk } from "../../server/disk.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { loadConfig } from "../../server/core/config.ts";
@@ -50,8 +51,8 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
   for (const r of [bRepo, cRepo]) spawnSync("git", ["clone", "-q", origin, r]);
   const cfgFile = join(dir, "config.json");
-  writeFileSync(cfgFile, JSON.stringify({ ...extra, projects: { gamma: proj }, ledgerDir: led, hosts: {
-    hostb: { serverId: "srv-b", port: 4567, projects: { gamma: bRepo } }, hostc: { serverId: "srv-c", port: 4568, projects: { gamma: cRepo } } } }));
+  writeFileSync(cfgFile, JSON.stringify({ ...extra, projects: { gamma: proj, delta: join(dir, "delta") }, ledgerDir: led, hosts: {
+    hostb: { serverId: "srv-b", port: 4567, projects: { gamma: bRepo, delta: join(dir, "b", "delta") } }, hostc: { serverId: "srv-c", port: 4568, projects: { gamma: cRepo } } } }));
   writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 }, hostc: { serverId: "srv-c", remotePort: 4568 } } }));
   const homeState = join(dir, "home.json"), bState = join(dir, "b.json"), cState = join(dir, "c.json");
   // each fake numbers its own ids: C starts at 100, so its ids are not B's (real ids are unique)
@@ -74,7 +75,7 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   const bCwd = () => loadState(bState).agents.find((x) => !x.archivedAt)?.cwd ?? "";
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => {
     const base = hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; },
-      checkOn: async (_far, cmd) => { const r = sh(cmd, bCwd(), []); if (cmd.includes("pushed $b")) hooks.afterPush(); return { rc: r.code ?? 127, out: r.out }; } }, led, cfgFile, term, hostTerm);
+      checkOn: async (far, cmd) => { const r = sh(cmd, loadState(bState).agents.find(a => a.id === far.agentId)?.cwd ?? "", []); if (cmd.includes("pushed $b")) hooks.afterPush(); return { rc: r.code ?? 127, out: r.out }; } }, led, cfgFile, term, hostTerm);
     const { park, releaseLeads } = base;
     // the hooks a test breaks the cutover with: a park that throws, a release that gives nothing back
     return { ...base, ...(park ? { park: (k: string, f: Parameters<typeof park>[1]) => { hooks.beforePark(); park(k, f); } } : {}),
@@ -278,6 +279,58 @@ test("migrate: no handoff at the sha stops it before the cutover; a start on C t
   expect(ok.code).toBe(0);
   expect(W.tokens()).toEqual([expect.objectContaining({ serverId: "srv-c" })]);
   expect(W.held()).toBeDefined();
+}));
+
+for (const action of ["migrate", "retire"]) test(`${action}: the same slug in another project keeps its lead, workspace, claims and schedules`, () => withWait0(async (dir) => {
+  const W = await world(dir);
+  const other = "delta/far", mine = "gamma/far";
+  W.git(dir, "clone", "-q", W.origin, "delta");
+  W.git(dir, "clone", "-q", W.origin, "b/delta");
+  expect((await W.run("start", other, "--host", "hostb")).code).toBe(0);
+  expect((await W.run("claim", other, "shared.ts")).code).toBe(0);
+  const ledger = () => readFileSync(join(W.led, "delta", "far.jsonl"), "utf8");
+  const before = ledger();
+  const state = loadState(W.bState), lead = state.agents[0]!, space = state.workspaces[0]!;
+  const plan = (id: string, target: PortPlan["target"]): PortPlan => ({ id, name: "m: far · nightly", status: "active", prompt: id,
+    cadence: { type: "every", everyMs: 60_000 }, target, maxRuns: null, expiresAt: null });
+  const plans = (project: string, id: string, cwd: string) => [
+    plan(project + "-lead", { type: "agent", agentId: id }),
+    plan(project + "-task", { type: "new-agent", config: { provider: "claude", cwd: join(cwd, "sub") } }),
+  ];
+  const save = async (st: typeof state) => {
+    st.schedules = await portOn({ scheduleList: async () => ({ schedules: st.plans, error: null }) }).schedules();
+    writeFileSync(W.bState, JSON.stringify(st));
+  };
+  state.plans = plans("delta", lead.id, lead.cwd);
+  await save(state);
+  const intact = () => {
+    const b = loadState(W.bState);
+    expect(b.agents.find(a => a.id === lead.id)).toEqual(lead);
+    expect(b.workspaces.find(w => w.id === space.id)).toEqual(space);
+    expect(W.tokens().find(t => t.mission === other)?.agentId).toBe(lead.id);
+    expect(ledger()).toBe(before);
+    expect(b.calls.filter(c => ["pause", "plan-set"].includes(c.op) && c.id.startsWith("delta")).map(c => c.id)).toEqual([]);
+  };
+  expect((await W.run("start", mine, "--host", "hostb")).code).toBe(0);
+  intact();
+  expect((await W.run("claim", mine, "shared.ts")).code).toBe(0);
+  const b = loadState(W.bState), own = b.agents.find(a => a.labels.project === "gamma")!;
+  own.status = "idle";
+  b.plans!.push(...plans("gamma", own.id, own.cwd));
+  await save(b);
+  // A path on another machine can spell exactly the same thing.
+  const c = loadState(W.cState);
+  c.schedules = b.schedules.filter(s => s.id === "gamma-task").map(s => ({ ...s, id: "other-machine" }));
+  writeFileSync(W.cState, JSON.stringify(c));
+  expect((await W.run(action, mine, ...(action === "migrate" ? ["--host", "hostc"] : []))).code).toBe(0);
+  intact();
+  if (action === "migrate") {
+    expect(loadState(W.cState).plans?.map(p => p.prompt)).toEqual(["gamma-lead", "gamma-task"]);
+  } else {
+    expect(loadState(W.bState).schedules.find(s => s.id === "gamma-task")?.status).toBe("paused");
+    expect(loadState(W.cState).schedules[0]?.status).toBe("active");
+    expect(W.ledger()).toContain('"kind":"free"');
+  }
 }));
 
 test("migrate: the old lead's schedules are paused for the move, resumed when it stops, made again for the new lead when it goes", () => withWait0(async (dir) => {

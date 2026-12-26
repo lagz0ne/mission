@@ -48,7 +48,7 @@ export interface PortWorkspace {
   background: boolean;
 }
 /** A schedule that starts a new agent, as "paseo schedule ls" shows it. */
-export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
+export interface PortSchedule { id: string; cwd?: string; serverId?: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
 /** A schedule with all a copy of it needs, any target, as Paseo stores it (a migrate moves a lead's schedules) */
 export interface PortPlan {
   id: string; name: string | null; status: string; prompt: string;

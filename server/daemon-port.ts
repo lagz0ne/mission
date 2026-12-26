@@ -26,7 +26,7 @@ function scheduleRow(s: any): PortSchedule {
   const cadence = s.cadence.type === "cron" ? `cron:${s.cadence.expression}${s.cadence.timezone ? ` (${s.cadence.timezone})` : ""}` : `every:${hours(s.cadence.everyMs)}`;
   const target = s.target.type === "self" ? `self:${s.target.agentId.slice(0, 7)}` : s.target.type === "agent" ? `agent:${s.target.agentId.slice(0, 7)}`
     : `new-agent:${s.target.config.provider}${s.target.config.model ? `/${s.target.config.model}` : ""}`;
-  return { id: s.id, name: s.name ?? null, cadence, target, status: s.status, nextRunAt: s.nextRunAt ?? null };
+  return { id: s.id, name: s.name ?? null, cadence, target, cwd: s.target.config?.cwd, status: s.status, nextRunAt: s.nextRunAt ?? null };
 }
 /** The files of a unified diff: its headers (diff --git, ---, +++, rename and copy from/to), never a line of a hunk (a
  *  hunk's own counts say where it ends). unsure: a name Git quoted (an escape, a space), which this does not decode. */

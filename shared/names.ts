@@ -115,3 +115,22 @@ export function missionCheck(look: { exists(p: string): boolean; list(p: string)
     return maybeThere(look, `${dir}/${p}/${s}.jsonl`) || (pd !== "" && maybeThere(look, `${pd}/docs/handoff/${s}.md`));
   };
 }
+
+/** A new-agent schedule's old name has only the slug. If two projects use it, require the
+ *  target folder to be in this mission's checkout on the machine that owns the schedule. */
+export function scheduleOf(look: Parameters<typeof missionCheck>[0], cfg: { ledgerDir: string; projects: Record<string, string> }, m: { p: string; s: string }) {
+  const has = missionCheck(look, cfg.ledgerDir, cfg.projects);
+  let shared: boolean | undefined;
+  return (name: string | null, cwd: string | undefined, dir: string): boolean => {
+    if (!name?.startsWith(`m: ${m.s} ·`)) return false;
+    shared ??= Object.keys(cfg.projects).some(p => p !== m.p && has(`${p}/${m.s}`))
+      || (look.list(cfg.ledgerDir)?.some(p => p !== m.p && look.exists(`${cfg.ledgerDir}/${p}/${m.s}.jsonl`)) ?? true);
+    if (!shared) return true;
+    if (!dir || !cwd?.startsWith("/") || cwd.split("/").includes("..")) return false;
+    const at = "/" + cwd.split("/").filter(part => part && part !== ".").join("/");
+    const inside = (root: string) => at === root || at.startsWith(root + "/");
+    // A project can itself be a subfolder of another project.
+    return inside(dir) && !Object.entries(cfg.projects).some(([p, root]) =>
+      p !== m.p && (root === dir || root.startsWith(dir + "/")) && inside(root));
+  };
+}

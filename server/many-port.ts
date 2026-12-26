@@ -100,7 +100,10 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     // a workspace or a schedule comes from two members the same way an agent does (above): keep each id once, as the
     // first member gives it. Twice, a mission's one workspace read as two, and retire stopped (mission/bugee, b-retire-dup)
     workspaces: async (view) => once((await read(spacesAt, (p) => p.workspaces(view))).flat()),
-    schedules: async () => once((await read(plansAt, allPlans)).flat()),
+    schedules: async () => once((await read(plansAt, allPlans)).flatMap((rows, i) => {
+      const serverId = members[i - 1]?.serverId;
+      return serverId ? rows.map(s => ({ ...s, serverId })) : rows;
+    })),
     // the whole request goes on: a lead on Mission's daemon carries its session in it (server/daemon-port.ts)
     run: async (req) => {
       const p = await spaceAt(req.workspace).catch(err => { throw new BeforeCreate(err instanceof Error ? err.message : String(err)); });
