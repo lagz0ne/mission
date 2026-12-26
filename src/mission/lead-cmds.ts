@@ -1268,8 +1268,8 @@ export const cmdWorktree = operation({
       const made = d.worktreeMade.run({ input: m }), P = await d.paseo.get().open();
       const known = all.find((x) => x.branch === branch0 && h.exists(x.dir)) ?? (made !== "" ? all.find((x) => x.dir === made && h.exists(x.dir)) : undefined);
       const every = await P.workspaces("all");
-      const there = known ? (await d.spacesHere.run({ input: { P, W: every } })).find((y) => !farSpace(y) && y.dir === known.dir) : undefined, tag = there ? d.keyOf.run({ input: there.metadata.mission }) : "";
-      if (known && tag !== "" && tag !== key) throw new Die(`the worktree ${known.dir} on ${known.branch} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+      const tags = known ? (await d.spacesHere.run({ input: { P, W: every } })).filter((y) => !farSpace(y) && y.dir === known.dir).map((y) => d.keyOf.run({ input: y.metadata.mission })) : [], tag = tags.find((x) => x !== "" && x !== key);
+      if (known && tag !== undefined) throw new Die(`the worktree ${known.dir} on ${known.branch} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
       const far = known ? d.farOwner.run({ input: { m, dir: known.dir, every } }) : null;
       if (known && far !== null) throw new Die(notOurs({ branch: known.branch, dir: known.dir, repo: m.dir, host: far, key }));
       let dir = known?.dir ?? "", how = " (there already)";

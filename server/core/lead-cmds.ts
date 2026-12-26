@@ -369,8 +369,8 @@ export async function cmdWorktree(c: Ctx, a: string[]): Promise<number> {
     gitOut(m.dir, ["worktree", "prune"]);
     const made = worktreeMade(c, m), all = gitWorktrees(m.dir), P = await c.paseo();
     const known = all.find((x) => x.branch === branch0 && existsSync(x.dir)) ?? (made !== "" ? all.find((x) => x.dir === made && existsSync(x.dir)) : undefined);
-    const every = await P.workspaces("all"), tag = known ? keyOf(every.find((y) => !farSpace(y) && y.dir === known.dir)?.metadata?.mission) : "";
-    if (known && tag !== "" && tag !== key) die(`the worktree ${known.dir} on ${known.branch} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
+    const every = await P.workspaces("all"), tag = known ? every.filter((y) => !farSpace(y) && y.dir === known.dir).map((y) => keyOf(y.metadata?.mission)).find((x) => x !== "" && x !== key) : undefined;
+    if (known && tag !== undefined) die(`the worktree ${known.dir} on ${known.branch} has the workspace of ${tag}. Retire that, or move the worktree, then start again.`);
     if (known) notFar(c, m, known, every);
     let dir = known?.dir ?? "", how = " (there already)";
     if (!known) ({ dir, how } = await makeTree(c, P, m));

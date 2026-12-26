@@ -654,6 +654,17 @@ describe("worktrees: the move of a live lead (MT7)", () => {
       expect((await run(env, ["worktree", K])).stderr).toContain(`${K} works in its worktree already: ${WT}`);
     });
 
+    test(`${name}: worktree sees the workspace of another mission also when it is not the first on that folder`, async () => {
+      const env = world(); expect((await run({ MISSION_CONFIG: join(ROOT, "config.json") }, ["start", K])).code).toBe(0); expect((await run(env, ["worktree", K])).code).toBe(0);
+      const st = JSON.parse(readFileSync(STATE, "utf8")), made = st.workspaces.find((w: any) => w.dir === WT), tag = (slug: string) => ({ mission: { key: `gamma/${slug}`, project: "gamma", slug } });
+      const beside = (first: object, second: object): void => { writeFileSync(STATE, JSON.stringify({ ...st, workspaces: [...st.workspaces.filter((w: any) => w !== made), { ...made, metadata: first }, { ...made, id: "wks_second0000000", metadata: second }] })); };
+      for (const first of [{}, tag("wtm")]) {
+        beside(first, tag("two")); const ledger = readFileSync(LEDGER, "utf8"), no = await run(env, ["worktree", K]);
+        expect([no.code, no.stderr]).toEqual([1, `mission: the worktree ${WT} on m-wtm has the workspace of gamma/two. Retire that, or move the worktree, then start again.\n`]); expect(readFileSync(LEDGER, "utf8")).toBe(ledger);
+        beside(first, {}); expect((await run(env, ["worktree", K])).stderr).toContain(`Made worktree ${WT} on m-wtm (there already)`);
+      }
+    });
+
     test(`${name}: a handoff the old lead shipped from the main folder reaches the new lead; no worktree for a mission that is not there`, async () => {
       const env = world(), before = { MISSION_CONFIG: join(ROOT, "config.json") };
       expect((await run(env, ["worktree", "gamma/nosuch"])).stderr).toContain("no mission gamma/nosuch: it has no ledger and no handoff");
