@@ -508,3 +508,51 @@ test("quiet summaries follow the shared clock when a zone change joins two days 
     await device.send("Emulation.setTimezoneOverride", { timezoneId: "" });
   }
 });
+
+test.each(["heartbeat", "task_notification"])(
+  "%s starts a new fold at the first timed row",
+  async (name) => {
+    const today = new Date();
+    today.setHours(0, 3, 0, 0);
+    const earlier = new Date(today);
+    earlier.setMinutes(-2);
+    const later = new Date(today);
+    later.setMinutes(12);
+    const items = entries([
+      [peer(), reply("Noted.", "before")],
+      [tool(name), tool("Read"), reply("Nothing new.", "first")],
+      [peer(), reply("Noted.", "last")],
+      [human("Next")],
+    ]);
+    for (const item of items) {
+      item.timestamp = (
+        item.seqStart < 3 ? earlier : item.seqStart < 6 ? today : later
+      ).toISOString();
+    }
+
+    const { element, close } = await openMission("/m/mission/design", {
+      missions: [mission("design", [])],
+      leads: { design: "idle" },
+      fill: true,
+      timelines: { "lead-design": items },
+    });
+    try {
+      const days = () =>
+        [...element.querySelectorAll("[data-chat-day]")].map((day) => day.textContent);
+      await expect.poll(() => element.querySelector("[data-quiet]")).toBeTruthy();
+      expect(days()).toEqual(["Yesterday", "Today"]);
+      const summaries = element.querySelectorAll<HTMLElement>("[data-quiet] summary");
+      expect(summaries).toHaveLength(2);
+      const time = (date: Date) => date.toLocaleTimeString([], { timeStyle: "short" });
+      expect(summaries.item(1).textContent).toBe(
+        "2 quiet updates · " + time(today) + " to " + time(later),
+      );
+
+      summaries.item(1).click();
+      await expect.poll(() => element.textContent).toContain("Nothing new.");
+      expect(days()).toEqual(["Yesterday", "Today"]);
+    } finally {
+      await close();
+    }
+  },
+);
