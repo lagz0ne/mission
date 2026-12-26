@@ -36,6 +36,7 @@ import { Row, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
 import { readProfiles } from "./profiles";
 import { models } from "./tune";
+import { Updates } from "./updates-sheet";
 
 const icon = "size-5 shrink-0 text-muted-foreground";
 export const group = "divide-y overflow-hidden rounded-xl border bg-card";
@@ -277,6 +278,7 @@ export function OneLive() {
       </div>
       <AddAccountDialog />
       <RowDialogs />
+      <Updates />
       {first || waits ? (
         // the rest waits too: it would jump down when the first accounts come
         <p role="status">Loading accounts…</p>

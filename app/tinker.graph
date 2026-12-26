@@ -1316,6 +1316,8 @@ view src/paseo/terminal-screen.tsx#TerminalsScreen reads{paseo.live.workspaces.w
 view src/paseo/timeline.tsx#Launched reads{?,paseo.subagents.of} runs{}
 view src/paseo/timeline.tsx#Opener reads{} runs{paseo.subagents.open}
 view src/paseo/timeline.tsx#SubagentTimeline reads{paseo.subagents.of,paseo.subagents.views.of} runs{}
+view src/paseo/updates-sheet.tsx#Check reads{} runs{paseo.bridge.api/updates.check}
+view src/paseo/updates-sheet.tsx#Updates reads{paseo.updates.get} runs{}
 view src/paseo/working.tsx#AccountRing reads{} runs{paseo.bridge.api/profiles.usage}
 view src/shell/connection-bar.tsx#ConnectionBar reads{connection.status.get} runs{}
 view src/shell/connection-bar.tsx#Line reads{connection.detail.get} runs{connection.showDetail}
@@ -1492,4 +1494,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{306} lines{74247}
+outside tests files{307} lines{74394}

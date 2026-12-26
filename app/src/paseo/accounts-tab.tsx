@@ -45,6 +45,7 @@ import { accountRows } from "./one-read";
 import { GuidedLogin } from "./pairing";
 import { profileList, readProfiles } from "./profiles";
 import { FarToken, SignIn, TokenFields } from "./sign-in";
+import { Updates } from "./updates-sheet";
 
 // Engines > Accounts (docs/research/horrible-account/ux.md 5.0 and 5.8): each login once, however many servers it is
 // on, with one status word, its room, when it resets and its servers. "Needs you" sits on top with each fix in its
@@ -103,10 +104,19 @@ export function AccountsSection() {
   const key = useParams({ strict: false }).login;
   return (
     <div ref={kit.shows} data-accounts-tab className="contents">
-      <PlacePanes title="Accounts" action={<AccountsAction />} list={<AccountsRead />}>
+      <PlacePanes
+        title="Accounts"
+        action={<AccountsAction />}
+        list={
+          <>
+            <Updates />
+            <AccountsRead />
+          </>
+        }
+      >
         {key ? <LoginPage login={key} /> : null}
       </PlacePanes>
-      <RollingSheet />
+      <RollingSheet updates />
       <AddAccountDialog />
       <MoveWorkDialog />
       <RetireDialog />
@@ -384,7 +394,7 @@ export function RollingLine({ logins }: { logins: readonly Login[] }) {
 }
 
 /** The rolling and what a new lead runs on: a side sheet on a desktop, the whole screen on a phone. */
-export function RollingSheet() {
+export function RollingSheet({ updates = false }: { updates?: boolean }) {
   const open = useData(rollingOpen);
   const sheet = useRun(openRolling);
   return (
@@ -399,6 +409,7 @@ export function RollingSheet() {
         </SheetHeader>
         <div className="flex flex-col gap-4">
           <DefaultsSection />
+          {updates ? <Updates more /> : null}
         </div>
       </SheetContent>
     </Sheet>
