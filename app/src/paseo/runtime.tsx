@@ -33,7 +33,7 @@ import { clientState } from "./client-state";
 import { Diagram } from "./diagram";
 import { openFile } from "./files";
 import { GenuiLinks } from "./genui-links";
-import { FilePanelHere, LinkFolder, LinkFrom, paseoLinks } from "./links";
+import { ChatLink, FilePanelHere, LinkFolder, LinkFrom, paseoLinks } from "./links";
 import { dress, type Kind } from "./look";
 import type { Installation } from "./state";
 
@@ -307,14 +307,9 @@ function ComposerPill({ icon, label, title, disabled, onPress }: PillProps) {
 
 function ExternalLink({ href, children }: { href: string; children?: React.ReactNode }) {
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener external"
-      className="underline underline-offset-2"
-    >
-      {children}
-    </a>
+    <span className="underline underline-offset-2">
+      <ChatLink href={href}>{children}</ChatLink>
+    </span>
   );
 }
 

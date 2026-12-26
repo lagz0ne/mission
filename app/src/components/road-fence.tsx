@@ -4,6 +4,7 @@ import { Fragment } from "react";
 
 import { AskText } from "@/board/ask-view";
 import { LegIcon } from "@/board/road";
+import { LinkedText } from "@/paseo/links";
 
 import { CopyButton } from "./copy";
 import type { Crew, Hand, Road, RoadLeg } from "./report-text";
@@ -37,7 +38,7 @@ export function RoadFence({ road }: { road: Road }) {
   return (
     <figure
       data-road-fence
-      className="@container my-2 overflow-hidden rounded-sm border bg-card"
+      className="@container my-2 overflow-hidden rounded-sm border bg-card [&_a]:underline [&_a]:underline-offset-2"
       // a sign of the names is 0.6 of their 12px
       ref={(figure) => figure?.style.setProperty("--name", `${longest * 0.45 + 0.15}rem`)}
     >
@@ -45,7 +46,7 @@ export function RoadFence({ road }: { road: Road }) {
       {road.crew ? <RoadCrew crew={road.crew} /> : null}
       {road.notes.map((one) => (
         <div key={one} data-note className="border-t px-3 py-2 text-sm break-words">
-          {one}
+          <LinkedText text={one} />
         </div>
       ))}
       <div role="list" className="relative border-t">
@@ -76,7 +77,7 @@ export function RoadFence({ road }: { road: Road }) {
         <div data-foot className="border-t px-3 py-2">
           {road.foot.map((one) => (
             <div key={one} className={plain}>
-              {one}
+              <LinkedText text={one} />
             </div>
           ))}
         </div>
@@ -167,7 +168,7 @@ function RoadCrew({ crew: { doers, reviewers, torn, strays, ways, said } }: { cr
       ))}
       {said.map((one) => (
         <div key={one} className="break-words">
-          {one}
+          <LinkedText text={one} />
         </div>
       ))}
     </div>
@@ -290,7 +291,7 @@ function FenceSaid({ leg, long, kid }: { leg: RoadLeg; long: boolean; kid?: bool
         className={cn("text-xs", now ? "font-medium text-foreground" : "text-muted-foreground")}
       />
       <span data-said className="min-w-0 flex-1 truncate text-sm">
-        {text}
+        <LinkedText text={text} />
       </span>
       {tally ? (
         <span
@@ -367,7 +368,7 @@ function FenceUnder({
       ) : null}
       {loose.map((one, at) => (
         <div key={at} data-loose className={cn(plain, "mt-0.5 pl-6")}>
-          {one}
+          <LinkedText text={one} />
         </div>
       ))}
       {holds ? (
@@ -388,7 +389,9 @@ function FenceUnder({
           )}
         >
           <FenceName text={stream} long={long} kid={kid} />
-          <span className="min-w-0 flex-1 truncate">{last}</span>
+          <span className="min-w-0 flex-1 truncate">
+            <LinkedText text={last} />
+          </span>
           <span className="shrink-0">{tag}</span>
         </span>
       ))}

@@ -44,6 +44,7 @@ import { chatPlaces } from "@/paseo/far-homes";
 import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
 import { leadOf } from "@/paseo/lead-of";
+import { LinkedText } from "@/paseo/links";
 import { peerCalls } from "@/paseo/peer";
 import { Subject } from "@/paseo/permits";
 import { MissionSpace } from "@/paseo/spaces-screen";
@@ -378,11 +379,11 @@ function RoadLeg({ leg, all, branch }: { leg: Leg; all: Leg[]; branch: boolean }
           <span
             data-leg-text
             className={cn(
-              "min-w-16 flex-1 truncate text-sm group-open/leg:whitespace-normal group-open/leg:wrap-anywhere",
+              "min-w-16 flex-1 truncate text-sm [&_a]:underline [&_a]:underline-offset-2 group-open/leg:whitespace-normal group-open/leg:wrap-anywhere",
               leg.state === "next" && "text-muted-foreground",
             )}
           >
-            {leg.text}
+            <LinkedText text={leg.text} />
           </span>
           <LegMarks leg={leg} all={all} branch={branch} />
           {now ? (

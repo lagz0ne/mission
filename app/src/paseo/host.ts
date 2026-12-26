@@ -12,6 +12,7 @@ import { resource } from "@tinkered/core";
 import type { ComponentType } from "react";
 
 import { daemon } from "./daemon";
+import { paseoLinks } from "./links";
 import {
   ChatPanels,
   go,
@@ -62,8 +63,8 @@ const panels = resource({
  */
 export const host = resource({
   label: "paseo.host",
-  depends: { rt: runtime, panels, daemon, go, running: running.controller },
-  factory: async ({ rt, daemon, go, running }, { defer }): Promise<Host> => {
+  depends: { rt: runtime, panels, daemon, go, links: paseoLinks, running: running.controller },
+  factory: async ({ rt, daemon, go, links, running }, { defer }): Promise<Host> => {
     const { z } = rt.libs.zod;
     const cleanups = new Map<string, () => Promise<void>>();
     const hashes = new Map<string, string>();
@@ -354,7 +355,17 @@ export const host = resource({
         useActionScope: () => undefined,
         useActionHandler: () => undefined,
         openExternalUrl: (href: string) => {
-          if (/^https?:\/\//.test(href)) globalThis.open(href, "_blank", "noopener,noreferrer");
+          if (!/^(?:https?|paseo):\/\//i.test(href)) return;
+
+          // The SDK gives actions an address without a chat. Workspace links name their own host.
+          const place = links.place(href, "", location.origin);
+          if (place.kind === "none") {
+            rt.libs.toast.error(place.note);
+          } else if (place.kind === "web") {
+            globalThis.open(href, "_blank", "noopener,noreferrer");
+          } else {
+            go(place.to);
+          }
         },
         getPaseoClient: () => installation.paseo,
         useHosts: () => [{ serverId: "local", label: "Paseo", status: "online" }],
