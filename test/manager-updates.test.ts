@@ -202,7 +202,7 @@ test("a restart in the middle of a wait changes nothing, and a send that fails a
   expect(await x.wait(2*QUIET_MS)).toBe(0);
 });
 
-test("an ask is read while its wake could not go: ordinary news that came after it waits its half hour from there, with an id of its own", async()=>{
+test("an ask is read while its wake could not go: ordinary news that came after it waits, with an id of its own", async()=>{
   // no project chat for two hours, or a send whose reply is lost
   for(const how of ["none","lost"]){
     const x=world(), all=x.w.agents; await x.tick();
@@ -221,10 +221,21 @@ test("an ask is read while its wake could not go: ordinary news that came after 
   const y=world(); await y.tick(); y.w.fail=true; y.leg(); await y.tick(); y.read(); y.w.now+=5000; y.leg("p/b"); y.w.fail=false;
   expect(await y.tick()).toBe(1);
   expect(y.calls[1]!.how.messageId).not.toBe(y.calls[0]!.how.messageId);
-  // the mark is older than the ask: the wake whose reply was lost goes again as the same one
+  // the mark is older than the ask, which is still due: one wake more than needed when the first one came after all, and none is lost
   const z=world(); await z.tick(); const before=z.w.now-60_000; z.w.fail=true; z.leg(); await z.tick(); z.add("p/reporter",{kind:"seen",upto:new Date(before).toISOString()}); z.w.fail=false;
   expect(await z.tick()).toBe(1);
-  expect(z.calls[1]).toEqual(z.calls[0]!);
+  expect([z.calls[1]!.text,z.calls[1]!.how.messageId===z.calls[0]!.how.messageId]).toEqual([z.calls[0]!.text,false]);
+});
+
+test("a wake whose reply was lost, a mark that reads its ask, news after it, and a controller that comes back when the wait is over: the wake goes with an id of its own", async()=>{
+  const x=world(); await x.tick();
+  x.w.fail=true; x.leg(); await x.tick(); expect(x.calls).toHaveLength(1);
+  const mark=x.w.now; x.w.now+=5000; x.leg("p/b","now"); await x.tick(); x.add("p/reporter",{kind:"seen",upto:new Date(mark).toISOString()});
+  // the controller is away until the news is due: its first look reads the mark and sends
+  x.w.now+=QUIET_MS; x.w.fail=false; x.restart();
+  const before=x.calls.length; expect(await x.tick()).toBe(1); expect(x.calls).toHaveLength(before+1);
+  expect(x.calls.at(-1)!.how.messageId).not.toBe(x.calls[0]!.how.messageId);
+  expect(await x.wait(2*QUIET_MS)).toBe(0);
 });
 
 test("a clock that went back is on disk at once, and a restart keeps the last wake and an ask that waits", async()=>{

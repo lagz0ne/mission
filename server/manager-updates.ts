@@ -156,12 +156,12 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
         delete s.unreadSince;
         if (s.urgent !== undefined && s.urgent <= seen.time) delete s.urgent;
         if (s.later !== undefined && s.later <= seen.time) {
-          delete s.later; delete s.since; delete s.urgent; delete s.pending;
+          delete s.later; delete s.since; delete s.urgent;
         }
-        // what is left came after the mark, so its wait starts there
+        // what is left came after the mark, so it has waited since then at most: it goes 30 minutes after that, or after the last wake (due)
         if (s.since !== undefined) s.since = Math.max(s.since, seen.time);
-        // a wake that could not go, for what was read meanwhile: the rest is a wake of its own. Not with its id: Paseo may have that one, its reply lost
-        if (!due(s, now())) delete s.pending;
+        // it gets an id of its own when it goes: Paseo may have the wake that could not go, its reply lost, and gives no second one with that id
+        delete s.pending;
         dirty = true;
       }
       const f = fresh.get(p), unread = (t: number): boolean => !seen?.count || !t || t > seen.time;

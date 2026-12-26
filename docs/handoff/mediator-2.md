@@ -393,8 +393,10 @@ failed check) once in 30 minutes at most. The first change after a quiet half ho
 the human (a leg that becomes ask, or an open ask that gets other words), `mission doer stop` of a doer and `mission retire` wake at once, by the leg's
 state and words and by the line that the command itself writes. Such a wake carries what waited, and the 30 minutes start again. An unread wake holds the
 next one at once for a minute. News that the chat read by itself drops the wait. When a wake could not go (no
-project chat, or its send failed) and the chat reads the question meanwhile, what came after it waits its half hour from there, as a wake with an id of its
-own: Paseo gives a second message with an id it has delivered to nobody. A wake whose reply was lost goes again with the same id. The wait, its start and the id of a wake are in
+project chat, or its send failed) and the chat reads the question meanwhile, what came after it goes 30 minutes after the last wake, or
+30 minutes after that reading when there was no wake in the last half hour. A reading always ends the id of the wake that could not go, and what goes later has one of its
+own: Paseo gives a second message with an id it has delivered to nobody. So one wake too many can come when a reply was lost, and none is lost. With no reading, a wake
+whose reply was lost goes again with the same id. The wait, its start and the id of a wake are in
 `.manager-updates.json`, so a restart keeps them; an older file reads. The words of an ask are not in it. When the clock goes back, the wait starts
 again from the new time.
 
