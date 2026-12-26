@@ -180,8 +180,9 @@ not registered, and the lead adopts or closes it. `mission doer stop` still find
 
 One function says it, `placedDoer` in shared/crew.ts. The command, the plugin's core and the controller all read that one.
 
-A place that an older start wrote for labels alone has `how: "old"` in the file. It holds no more: the look calls that agent a stray. A place from a start or
-an adopt is never undone by a look.
+A place that an older start wrote for labels alone has `how: "old"` in the file. It holds no more: the look calls that agent a stray, status and road
+show it as not registered, and the first doer does not wait for it. A place from a start or an adopt is never undone by a look. An adopt that was cut between its
+place and the tag keeps the place: another start counts that agent, and the same adopt goes on with it.
 
 When the places file is lost, the doers go on by the tag and the page, as before. One that the controller had already seen without a place
 does not: its last look is kept in `.<slug>.strays`, and the refusal reads it. A reviewer cannot pass as a doer in that time.
@@ -193,7 +194,12 @@ doer or a reviewer of a mission:
 
 - Paseo's tool `create_agent`;
 - `paseo run` and `paseo agent run` in the shell, also behind `sudo`, `env`, `timeout` and the like (with or without their folder), and in
-  `$(…)`, `<(…)` and `>(…)`. A call for its help (`--help`, `-h`) passes.
+  `$(…)`, `<(…)` and `>(…)`, and in a `$(…)` of a here-document whose end word stands without quotes, as the shell runs that. A call for its
+  help (`--help`, `-h`) passes, and so does `command -v paseo run`. What stands after `--` are the words for the agent, no labels.
+
+Text that only names the words passes: quotes (also `$'…'`), comments, a here-document, the elements of an array. The reader follows the
+shell's own rules for them. When it cannot say for sure what a text is (a quote or a bracket with no end, a `'` inside `"${…}"`), it lets the whole
+command pass: the door is a help against a slip, and a refusal of harmless text costs more than a slip that the controller sees a minute later.
 
 The line it gives names a way for each place: the doer tool of the mission server (`mission_doer`), for a lead at home and on another host;
 an ask leg for the human when the session has no such tool (an older Mission), who runs `mission doer start <key> "<brief>"` in a terminal at
@@ -221,9 +227,10 @@ The door is there against a mistake, not against an agent that wants past it.
 - A Claude lead or doer on a linked host that uses the host's own settings: Mission puts the Stop and the compaction hook there, not the guard.
 - A start inside a script, `bash -c "…"`, `eval` or another program: the hook reads the words of the command, not what a program does. So also
   `p=paseo; $p run`, `$(command -v paseo) run`, `npx` or `bunx paseo`, `find -exec`, `watch`, `flock`, `doas`, `coproc`, `ssh host paseo run` and `trap`.
-- A line that looks like the head of a here-document and is none (`echo "a <<X"`) hides what stands between it and its end word.
-- The other way round it refuses a harmless one now and then: a file written with `<<'END-NOTE'` or `<<\EOF` that has a line `paseo run x`, and
-  `sudo -u paseo run x`.
+  And `env -S "paseo run x"`, and a command whose text it could not read for sure (above).
+- The other way round it refuses a start that stands in the command and would not run this time: in a function that nobody calls, or in the
+  branch of an `if` or a `case` that is not taken. The older rule against a lead made by hand reads words only, so it still refuses
+  `grep 'paseo run --label role=lead' a`.
 - Any labels of the form `project/mission` with the role lead, doer or reviewer count, also when Mission does not know that project.
 - A lead whose label says retired while its birth tag still says lead is refused; the project's chat in a private home too.
 - A config file that does not parse lets everything pass, as each fault of the hook does.

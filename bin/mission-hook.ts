@@ -25,13 +25,15 @@ try {
     out = g.guardHook(input);
     // keys to a terminal, a whole chat read, or an agent started past Mission: only then is the session asked what it is (the rest of
     // the guard loads nothing)
-    const deny = out !== "" ? undefined : g.keysAsked(input) ? g.keysDeny : g.activityAsked(input) ? g.activityDeny : g.doorAsked(input) ? g.doorDeny : undefined;
-    if (deny) {
+    const keys = g.keysAsked(input), chat = g.activityAsked(input), door = g.doorAsked(input);
+    if (out === "" && (keys || chat || door)) {
       const [{ loadConfig }, { crewAgent, isLeadAgent }, { besideRunning }] = await Promise.all([import("../server/core/config.ts"), import("../server/core/hooks.ts"), import("../server/daemon-port.ts")]);
       // a lead of the daemon beside this home has its record there (otherHome, while that daemon runs)
       const base = loadConfig(process.env), who = [{ ...base, otherHome: besideRunning(process.env, base.paseoHome) }, process.env.PASEO_AGENT_ID ?? "", process.env.HOME ?? ""] as const;
-      // keys: a lead's. An agent started past Mission: one that works for a mission. A whole chat read: both, and the project's chat
-      if ((deny !== g.keysDeny && crewAgent(...who)) || (deny !== g.doorDeny && isLeadAgent(...who))) out = deny();
+      // each for itself, as one command may hold two. Keys: a lead's. An agent started past Mission: one that works for a mission. A
+      // whole chat read: both, and the project's chat
+      const lead = (keys || chat) && isLeadAgent(...who), crew = (chat || door) && crewAgent(...who);
+      out = keys && lead ? g.keysDeny() : chat && (lead || crew) ? g.activityDeny() : door && crew ? g.doorDeny() : "";
     }
   }
   else if (event === "prompt") {

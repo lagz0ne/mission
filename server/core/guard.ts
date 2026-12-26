@@ -29,9 +29,8 @@ function guardKit() {
   const takes = (w: string) => w === "--host" || w === "--home" || w === "--format" || /^-[A-Za-z]*o$/.test(w);
   const is = (w: string | undefined, name: string) => w !== undefined && new RegExp("^" + name + "(?![\\p{L}\\p{N}_])", "u").test(w);
 
-  /** The commands of a text in shell words, quotes taken off; a shell control character ends a command. script: the text is
-   *  a whole command of the shell tool, so a line end ends a command too, a line joined by a backslash is one, and a comment is none. */
-  function commandsOf(line: string, script: boolean, depth = 0): string[][] {
+  /** The commands of one line in shell words, quotes taken off; a shell control character ends a command. */
+  function commandsOf(line: string, depth = 0): string[][] {
     const inner: string[][] = [];
     // A command substitution at j ($(...) or a backquote; a process substitution, <(...) or >(...), is read by the same way) runs: read it on its own, up to 8 deep, so the cost stays
     // linear. Gives the index of its end.
@@ -40,7 +39,7 @@ function guardKit() {
       let k = j + (tick ? 1 : 2), open = 1;
       if (tick) { k = line.indexOf("`", k); if (k < 0) k = line.length; }
       else for (; k < line.length; k++) { if (line[k] === "(") open++; else if (line[k] === ")" && --open === 0) break; }
-      if (depth < 8) inner.push(...commandsOf(line.slice(j + (tick ? 1 : 2), k), script, depth + 1));
+      if (depth < 8) inner.push(...commandsOf(line.slice(j + (tick ? 1 : 2), k), depth + 1));
       return k;
     };
     const commands: string[][] = [[]];
@@ -49,10 +48,7 @@ function guardKit() {
     const end = () => { if (word !== null) { if (skip) skip = false; else commands[commands.length - 1]!.push(word); } word = null; };
     for (let i = 0; i < line.length; i++) {
       const c = line[i]!;
-      if (script && c === "\n") { end(); commands.push([]); }
-      else if (script && c === "\\" && line[i + 1] === "\n") i++;
-      else if (script && c === "#" && word === null) { const j = line.indexOf("\n", i); i = j < 0 ? line.length : j - 1; }
-      else if (c === "'") { const j = line.indexOf("'", i + 1); word = (word ?? "") + line.slice(i + 1, j < 0 ? line.length : j); i = j < 0 ? line.length : j; }
+      if (c === "'") { const j = line.indexOf("'", i + 1); word = (word ?? "") + line.slice(i + 1, j < 0 ? line.length : j); i = j < 0 ? line.length : j; }
       else if (c === '"') {
         let j = i + 1, text = "";
         // A command inside the quotes ($(...) or a backquote) runs: read it on its own, then go on in the quotes.
@@ -84,7 +80,7 @@ function guardKit() {
   /** For each word of a line, from the end, the first word after it that is no option: an option that takes a value skips
    *  that value too. */
   function optionsBeforeRun(line: string, lead: boolean): boolean {
-    for (const words of commandsOf(line, false)) {
+    for (const words of commandsOf(line)) {
       if (!lead && !words.some(w => w.includes("role=lead"))) continue;
       const next: number[] = new Array(words.length + 2).fill(words.length);
       for (let i = words.length - 1; i >= 0; i--) {
@@ -148,27 +144,186 @@ function guardKit() {
   /** Labels of a chat for the human: for=human, and nothing that names a mission. It holds no place, so it writes nothing. */
   const forHuman = (labels: readonly string[]): boolean => labels.includes("for=human") && !labels.some(l => /^(?:project|mission|role)=/.test(l));
 
+  /** The commands that a shell runs for this text, each in its words with the quotes taken off: also those in $(...), in backquotes, in
+   *  <(...) and in a here-document that is read by the shell. What only is text (a quote, a comment, another here-document, the
+   *  elements of an array, a pattern of case) is none. It throws when it cannot say for sure what the text is. */
+  function commandsRun(text: string): string[][] {
+    const out: string[][] = [], open = /^(?:if|then|elif|else|while|until|do|!|\{)$/;
+    const unsure = (): never => { throw new Error("not read for sure"); };
+    // what is read twice costs; a text made to be read again and again is given up
+    let left = 100_000 + 20 * text.length;
+    const again = (s: string): string => { left -= s.length; return left < 0 ? unsure() : s; };
+    const reader = (s: string) => {
+      let i = 0;
+      const at = (x: string): boolean => s.startsWith(x, i), char = (): string => s[i] ?? unsure();
+      const until = (x: string, from: number): number => { const j = s.indexOf(x, from); return j < 0 ? unsure() : j; };
+      const single = (): string => { const j = until("'", i + 1), t = s.slice(i + 1, j); i = j + 1; return t; };
+      const ansi = (): string => { let t = ""; for (i += 2; char() !== "'"; i++) { if (char() === "\\") i++; t += char(); } i++; return t; };
+      const double = (): string => {
+        let t = "";
+        for (i++; char() !== '"';) {
+          if (char() === "\\") { i++; t += '$`"\\'.includes(char()) ? char() : char() === "\n" ? "" : "\\" + char(); i++; }
+          else if (expands(true)) t += "$";
+          else { t += char(); i++; }
+        }
+        i++; return t;
+      };
+      /** $((...)) or ((...)) from its first bracket: a sum, and no command but in a $(...) of its own. false: it is none. */
+      const sum = (): boolean => {
+        let j = i, depth = 0, second = 0;
+        do { depth += s[j] === "(" ? 1 : s[j] === ")" ? -1 : 0; j++; if (second === 0 && s[j - 1] === ")" && depth === 1) second = j; } while (depth > 0 && j < s.length);
+        const inner = again(s.slice(i + 2, j - 2));
+        // its two last brackets stand together: else it is a command in brackets in a $(...)
+        if (depth > 0 || second !== j - 1) return false;
+        reader(inner).textOnly(); i = j; return true;
+      };
+      /** What the shell puts in at i, also in double quotes: read, with the commands in it. false: nothing. */
+      const expands = (quoted: boolean): boolean => {
+        if (at("`")) {
+          let t = "";
+          for (i++; char() !== "`"; i++) { if (char() === "\\" && "$`\\".includes(s[i + 1] ?? " ")) i++; t += char(); }
+          i++; reader(again(t)).commands(false, false);
+        }
+        else if (at("$(")) { i++; if (!(at("((") && sum())) { i++; commands(true, false); } }
+        else if (at("${")) {
+          for (i += 2; char() !== "}";) {
+            if (at("\\")) i += 2;
+            else if (at('"')) double();
+            // in double quotes it is a sign or a quote, by what stands before it
+            else if (at("'")) { if (quoted) unsure(); single(); }
+            else if (!quoted && at("$'")) ansi();
+            else if (!expands(quoted)) i++;
+          }
+          i++;
+        }
+        else return false;
+        return true;
+      };
+      /** A text that the shell reads but does not run: a here-document, a sum. */
+      const textOnly = (): void => { while (i < s.length) { if (at("\\")) i += 2; else if (!expands(true)) i++; } };
+      /** Commands up to the end, or up to the bracket that closes them. data: words of an array or a pattern, no commands. */
+      const commands = (closed: boolean, data: boolean): void => {
+        let words: string[] = [], word: string | null = null, target = false;
+        const docs: { end: string; tabs: boolean; plain: boolean }[] = [], cases: ("pattern" | "body")[] = [];
+        const endWord = (): void => {
+          if (word === null) return;
+          if (target) target = false; else words.push(word);
+          word = null;
+          // a word that opens a command stands before one
+          if (words.length === 1 && open.test(words[0]!)) words = [];
+          if (words.length === 3 && words[0] === "case" && words[2] === "in") { cases.push("pattern"); words = []; }
+        };
+        const endCommand = (): void => {
+          endWord();
+          if (cases.length > 0 && words[0] === "esac") cases.pop();
+          else if (words.length > 0 && !data && cases.at(-1) !== "pattern") out.push(words);
+          words = []; target = false;
+        };
+        const redirect = (): void => { if (word !== null && /^\d+$/.test(word)) word = null; else endWord(); };
+        for (;;) {
+          const c = s[i];
+          if (c === undefined) { endCommand(); if (closed || cases.length > 0) unsure(); return; }
+          if (c === "\n") {
+            endCommand(); i++;
+            for (const d of docs.splice(0)) {
+              const from = i;
+              for (let last = i;; last = i) {
+                const j = s.indexOf("\n", i), line = s.slice(i, j < 0 ? s.length : j), end = (d.tabs ? line.replace(/^\t+/, "") : line) === d.end;
+                i = j < 0 ? s.length : j + 1;
+                if (end || j < 0) { if (!d.plain) reader(again(s.slice(from, end ? last : i))).textOnly(); break; }
+              }
+            }
+          }
+          else if (c === "\\") { if (s[i + 1] !== "\n") word = (word ?? "") + (s[i + 1] ?? ""); i += 2; }
+          else if (c === "#" && word === null) { const j = s.indexOf("\n", i); i = j < 0 ? s.length : j; }
+          else if (c === "'") word = (word ?? "") + single();
+          else if (at("$'")) word = (word ?? "") + ansi();
+          else if (c === '"' || at('$"')) { if (c === "$") i++; const t: string = double(); word = (word ?? "") + t; }
+          // what the shell puts in is part of the word it stands in (--host $(hostname):6767)
+          else if (expands(false)) word = (word ?? "") + "$";
+          else if (at("<(") || at(">(")) { i += 2; commands(true, false); word = (word ?? "") + "$"; }
+          else if (at("<<<")) { redirect(); i += 3; target = true; }
+          else if (at("<<")) {
+            redirect(); i += 2;
+            const tabs = at("-"); if (tabs) i++;
+            while (at(" ") || at("\t")) i++;
+            const from = i; let end = "";
+            while (i < s.length && !/[\s;&|<>()]/.test(char())) end += at("'") ? single() : at('"') ? double() : at("\\") ? s[++i, i++] ?? "" : s[i++]!;
+            if (i === from) unsure();
+            docs.push({ end, tabs, plain: /['"\\]/.test(s.slice(from, i)) });
+          }
+          // a redirection (2>/dev/null, >>log, >&2, <in) is no word of the command: it goes, with its target
+          else if (c === "<" || c === ">" || at("&>")) { redirect(); i++; while (s[i] === ">" || s[i] === "&" || s[i] === "|") i++; target = true; }
+          else if (c === ";" || c === "&" || c === "|") {
+            endCommand(); i++;
+            if (c === ";" && (at(";") || at("&"))) { if (cases.length === 0) unsure(); cases[cases.length - 1] = "pattern"; i++; if (at("&")) i++; }
+          }
+          else if (c === "(") {
+            if (word !== null && open.test(word)) endWord();
+            const fn = /\(\s*\)/y; fn.lastIndex = i;
+            if (cases.at(-1) === "pattern" && word === null && words.length === 0) i++;
+            else if (fn.test(s)) { i = fn.lastIndex; word = null; words = []; }
+            else if (word === null && at("((") && sum()) { /* read */ }
+            else { i++; commands(true, data || word !== null || words.length > 0); if (word !== null) word += "$"; }
+          }
+          else if (c === ")") {
+            endWord();
+            if (cases.at(-1) === "pattern" && words[0] !== "esac") { cases[cases.length - 1] = "body"; words = []; i++; continue; }
+            endCommand();
+            if (!closed || cases.length > 0 || docs.length > 0) unsure();
+            i++; return;
+          }
+          else if (/\s/u.test(c)) { endWord(); i++; }
+          else { word = (word ?? "") + c; i++; }
+        }
+      };
+      return { commands, textOnly };
+    };
+    reader(text).commands(false, false);
+    return out;
+  }
+
+  /** The words of a command from its paseo on, when that is what it runs: maybe behind VAR=x, and behind programs that run another
+   *  one (sudo, env, timeout 60, xargs) with their options. null: it runs something else. */
+  function paseoOf(words: string[]): string[] | null {
+    // the short options of each that take the word after them; the long ones are of one list
+    const takers: Record<string, string> = { sudo: "ughpCTUrtDR", env: "uCS", exec: "a", command: "", builtin: "", nohup: "", setsid: "", time: "fo", nice: "n", ionice: "cnpPu", stdbuf: "ioe", timeout: "ks", xargs: "adEILnPs" };
+    const long = /^--(?:user|group|host|prompt|chdir|chroot|role|type|close-from|other-user|command-timeout|unset|split-string|format|output|adjustment|class|classdata|input|error|signal|kill-after|arg-file|delimiter|max-lines|max-args|max-procs|max-chars)$/;
+    for (let i = 0;;) {
+      while (/^[A-Za-z_]\w*\+?=/.test(words[i] ?? "")) i++;
+      const name = (words[i] ?? "").replace(/^[\s\S]*\//, ""), short = Object.hasOwn(takers, name) ? takers[name]! : null;
+      if (name === "paseo") return words.slice(i);
+      if (short === null) return null;
+      for (i++; i < words.length && words[i]!.startsWith("-"); i++) {
+        const w = words[i]!;
+        if (w === "--") { i++; break; }
+        // command -v paseo: it only says where that is
+        if (name === "command" && /^-[^-]*[vV]/.test(w)) return null;
+        const first = w.startsWith("--") ? -1 : [...w].findIndex((c, k) => k > 0 && short.includes(c));
+        if (long.test(w) || (first > 0 && first === w.length - 1)) i++;
+      }
+      // its time
+      if (name === "timeout") i++;
+    }
+  }
+
   /** Does this shell command make an agent with the paseo CLI: paseo [options] run, or paseo [options] agent [options] run?
-   *  paseo must be the command, maybe behind VAR=x or a word that runs one (sudo, env, timeout 60, xargs, do, if ...). Text in
-   *  quotes, in a comment or in a here-document only names the words, so it passes, and so does a call for its help. */
+   *  Text that only names the words passes, and so does a call for its help. A text that cannot be read for sure passes too. */
   function startsAgent(command: string): boolean {
     if (!command.includes("paseo") || !command.includes("run")) return false;
-    const text = command.replace(/(?<!<)<<-?[^\S\n]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:[\s\S]*?\n)?[^\S\n]*\2(?=[^\S\n]*(?:\n|$))/g, "$3");
-    const runs = /^(?:.*\/)?(?:sudo|env|exec|command|builtin|time|nohup|nice|ionice|setsid|stdbuf|timeout|xargs|if|then|elif|else|while|until|do|!|\{)$/;
-    return commandsOf(text, true).some(words => {
+    let all: string[][];
+    try { all = commandsRun(command); } catch { return false; }
+    return all.some(line => {
+      const words = paseoOf(line);
+      if (words === null) return false;
       let i = 0;
-      for (let behind = false; i < words.length && !/^(?:.*\/)?paseo$/.test(words[i]!); i++) {
-        if (runs.test(words[i]!)) behind = true;
-        // behind such a word stand its options, their values and a count or a time
-        else if (!/^[A-Za-z_]\w*=/.test(words[i]!) && !(behind && (option(words[i]!) || option(words[i - 1]!) || /^\d+(?:\.\d+)?[smhd]?$/.test(words[i]!)))) return false;
-      }
-      const from = i, after = (): string | undefined => { for (i++; i < words.length && option(words[i]!); i++) if (takes(words[i]!)) i++; return words[i]; };
-      const first = i < words.length ? after() : undefined, cmd = first === "agent" ? after() : first;
+      const after = (): string | undefined => { for (i++; i < words.length && option(words[i]!); i++) if (takes(words[i]!)) i++; return words[i]; };
+      const first = after(), cmd = first === "agent" ? after() : first;
       if (cmd !== "run") return false;
-      // --help anywhere among its options starts nothing; after -- it is the text for the agent
-      const opts = words.slice(from), stop = opts.indexOf("--");
-      if ((stop < 0 ? opts : opts.slice(0, stop)).some(w => w === "--help" || w === "-h")) return false;
-      return !forHuman(words.flatMap((w, j) => (j > i && words[j - 1] === "--label" ? [w] : j > i && w.startsWith("--label=") ? [w.slice(8)] : [])));
+      // after -- stand the words for the agent. --help anywhere before it starts nothing
+      const stop = words.indexOf("--"), opts = stop < 0 ? words : words.slice(0, stop);
+      if (opts.some(w => w === "--help" || w === "-h")) return false;
+      return !forHuman(opts.flatMap((w, j) => (j > i && opts[j - 1] === "--label" ? [w] : j > i && w.startsWith("--label=") ? [w.slice(8)] : [])));
     });
   }
 

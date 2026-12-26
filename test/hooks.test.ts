@@ -252,14 +252,27 @@ describe("an agent of a mission starts no agent past Mission (mission/mediator-2
       "ls | xargs -n 1 paseo run", "paseo \\\n  run x", "ls\npaseo run x", "paseo run --title 'for=human' x", "paseo run --label for=humans x", "paseo run --label role=doer --label for=human x", "paseo run --label=project=p --label=for=human x", "paseo 'run' x",
       "paseo run \"$(cat <<'EOF'\nthe brief\nEOF\n)\"", "cat <<EOF > brief\ntext\nEOF\npaseo run x", "# don't\npaseo run x",
       "cat <(paseo run x)", "ls | tee >(paseo run x) >log", "diff <(ls) <(paseo agent run x)", "ls 2> >(paseo run x)", "/usr/bin/env A=1 paseo run x", "/usr/bin/timeout -k 5 60 paseo run x", "sudo /usr/bin/env paseo run x",
-      "paseo run -- --help", "paseo run x; paseo ls --help"]) expect({ c, start: startsAgent(c) }).toEqual({ c, start: true });
+      "paseo run -- --help", "paseo run x; paseo ls --help",
+      // a here-document whose word stands without quotes is read by the shell: what is in $(...) runs. The word ends it only when it stands alone in its line
+      "cat <<EOF\n$(paseo run x)\nEOF", "cat <<EOF\ntext `paseo run x`\nEOF", "cat <<-EOF > f\n\tit's $(paseo run -q x)\n\tEOF", "cat <<'A' <<B\n$(ls)\nA\n$(paseo run x)\nB", "cat <<'EOF'\n  EOF\nEOF\npaseo run x", "cat <<EOF\n1) one\nEOF\npaseo run x",
+      "cat <<'END-NOTE'\ntext\nEND-NOTE\npaseo run x", "echo \"a <<X\"\npaseo run x\nX", "echo $((1<<2))\npaseo run x", "((i=1<<2)); paseo run x", "cat <<<EOF; paseo run x\nEOF",
+      // after -- stand the words for the agent, not options
+      "paseo run -- --label=for=human", "paseo run --title t -- --label for=human",
+      "echo $'it\\'s'; paseo run x", 'x="${a:-"b"}"; paseo run x', "x=${a#*(}; paseo run x", "case $1 in a) paseo run x ;; esac", "x=$(case $1 in (a|b) ls ;; *) paseo run -q x;; esac)", "f() { paseo run x; }; f", "if (paseo run x); then ls; fi", "while ! paseo run x; do sleep 1; done",
+      "a=($(paseo run -q x))", "env - A=1 paseo run x", "command -p paseo run x", "command -- paseo run x", "exec -a me paseo run x", "nice -n 5 paseo run x", "sudo -u me -- paseo run x", "sudo --user me paseo run x", "sudo -nu me paseo run x", "ls | xargs -I{} paseo run {}", "stdbuf -oL paseo run x", "paseo run x <<A"]) expect({ c, start: startsAgent(c) }).toEqual({ c, start: true });
   });
   test("other words of paseo, and a text that only names the words, are none; a chat for the human may start", () => {
     for (const c of ["paseo ls", "paseo agent ls", "paseo send a1 run", "paseo logs run", "paseo schedule run 1", "paseo runner x", "xpaseo run x", "paseo\nrun x", "paseo; run x", "paseo run --help", "paseo agent run -h", "paseo run x --help", "paseo run --provider codex --help", "paseo --help run", "paseo agent --help run", "paseo agent run --title t x -h", "cat <(ls) paseo run", "cat <in paseo run", "/usr/bin/find paseo run", "echo paseo run x", "man paseo run", "grep -rn 'paseo run' src", 'mission send a/b "do not use paseo run here"',
       "mission note a/b x 'found: paseo run x'", 'git commit -m "guard: refuse paseo run"', "git commit -F - <<'EOF'\nThe guard doesn't let\npaseo run x\npass\nEOF", 'git commit -m "$(cat <<\'EOF\'\npaseo run x\nEOF\n)"', "cat > note.md <<-EOF\n\tpaseo run x\n\tEOF\nls", "ls # paseo run x", "# paseo run x\nls", 'mission send a/b "line one\npaseo run x"',
-      "paseo run --label for=human 'a chat'", "paseo run --label=for=human x", "paseo agent run --title t --label 'for=human' --label owner=me x"]) expect({ c, start: startsAgent(c) }).toEqual({ c, start: false });
+      "paseo run --label for=human 'a chat'", "paseo run --label=for=human x", "paseo agent run --title t --label 'for=human' --label owner=me x",
+      "git commit -m $'Don\\'t use this; paseo run x; update docs'", "cat > f <<'EOF'\n  EOF\npaseo run x\nEOF", "cat > f <<EOF\nEOF \npaseo run x\nEOF", "cat > f <<'END-NOTE'\npaseo run x\nEND-NOTE", "cat > f <<\\EOF\n$(paseo run x)\nEOF", "cat > f <<'EOF'\n$(paseo run x)\nEOF", "cat > f <<EOF\n\\$(paseo run x)\nEOF", "cat <<-'EOF'\n\t  EOF\npaseo run x\n\tEOF",
+      'git commit -m "$(cat <<\'EOF\'\n1) don\'t: paseo run x\n2) "b\nEOF\n)"', 'git commit -m "$(cat <<EOF\n:( it\'s\npaseo run x\nEOF\n)"',
+      "command -v paseo run", "command -V paseo run", "command -pv paseo run", "sudo -u paseo run x", "ls | xargs -n1 echo paseo run", "timeout 60 echo paseo run", "env A=1 echo paseo run", "a=(paseo run x)", "a=(\n paseo run\n)", "for c in paseo run; do echo $c; done", "case paseo in\n paseo) ls;; esac", "[[ $a =~ (x|paseo run) ]]", 'echo "${a:-paseo run x}"', "echo ${a:-; paseo run x}", "ls # it's\n# paseo run x",
+      // no end to a quote or a bracket: nobody knows what it says, so it passes
+      "echo 'a; paseo run x", 'echo "a; paseo run x', "echo $(ls; paseo run x", "ls ); paseo run x", "echo `paseo run x"]) expect({ c, start: startsAgent(c) }).toEqual({ c, start: false });
     const t = performance.now();
     startsAgent("paseo run <<A " .repeat(3000)); startsAgent(('echo "$('.repeat(500) + "paseo run ".repeat(50000) + ')"').repeat(2)); startsAgent("sudo " + "-x ".repeat(50000) + "paseo run");
+    for (const x of ["(", "((", "$((", "$(", "${", "`", "\\`", "<<A\n", "case x in a) ", "a=(", '"$(', "<(", "'"]) startsAgent("paseo run " + x.repeat(50000));
     expect(performance.now() - t).toBeLessThan(2000);
   });
   test("Paseo's create_agent is a start, but for a chat for the human, which names no mission", () => {
@@ -288,8 +301,12 @@ describe("an agent of a mission starts no agent past Mission (mission/mediator-2
     try {
       for (const [id, , is] of rows) expect({ id, is: crewAgent(cfg, id, ROOT + "/home") }).toEqual({ id, is });
       for (const bad of ["", "../x"]) expect(crewAgent(cfg, bad, ROOT + "/home")).toBe(false);
-      for (const input of [tool(), shell("paseo run x"), shell("paseo run x", { agent_id: "sub-1" })]) for (const id of [A.l0.id, file(1), file(3)])
+      for (const input of [tool(), shell("paseo run x"), shell("paseo run x", { agent_id: "sub-1" }), shell("paseo terminal ls; paseo run x")]) for (const id of [A.l0.id, file(1), file(3)])
         expect(JSON.parse(run(id, input)).hookSpecificOutput).toEqual({ hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: DOOR_REASON });
+      // keys to a terminal and a start in one command: a lead's keys are refused first, and what is no matter for a doer does not hide its start
+      const two = shell("paseo terminal send-keys t1 ls; paseo run x");
+      expect([A.l0.id, file(1), file(3)].map((id) => JSON.parse(run(id, two)).hookSpecificOutput.permissionDecisionReason)).toEqual([KEYS_REASON, DOOR_REASON, DOOR_REASON]);
+      expect(run(file(8), two)).toBe(""); expect(run(file(1), shell("paseo terminal send-keys t1 ls"))).toBe("");
       // a way for each place: the tool, at home and on another host; the human where the session has no such tool. No shell form for an agent
       for (const way of ["the doer tool of the mission server (mission_doer)", "an agent's shell cannot", "no such tool: put an ask leg for the human"]) expect(DOOR_REASON).toContain(way);
       for (const id of [file(4), file(6), file(8), ""]) expect(run(id, tool())).toBe("");
