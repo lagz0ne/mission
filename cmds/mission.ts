@@ -224,7 +224,7 @@ if (env.MISSION_SHIP === "1") {
 }
 
 // the hosts whose link did not open for this command, in its reads or a check
-const missed = new Set<string>();
+const missed = new Set<string>(), unanswered = new Set<string>();
 // The daemon, reached as the paseo CLI reaches it; the link opens it on the first call that needs Paseo. daemon-port.ts
 // is small: the Paseo client it uses loads only when it opens.
 const daemon = resource({
@@ -237,7 +237,7 @@ const daemon = resource({
       // the same port)
       // a command that makes or ends a lead, with the other daemon running but timed out: refused (server/both-port.ts)
       // the port reads the host of the mission the command runs on: the argv the command ran with (names.json, rename)
-      const l = await missionPort(cfg, otherHome, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: portArgv, say: process.stderr.write.bind(process.stderr) });
+      const l = await missionPort(cfg, otherHome, env, { ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", argv: portArgv, unanswered, say: process.stderr.write.bind(process.stderr) });
       if ("refused" in l) { process.stderr.write(`mission: ${l.refused}\n`); process.exit(1); }
       for (const sid of l.missed) missed.add(sid);
       for (const n of l.offline) process.stderr.write(`mission: host ${n} does not answer: its leads are not in the reads\n`);
@@ -276,7 +276,7 @@ else {
     factory: ({ b }) => hostLeads(remoteChecks(b, within, remote ? env : {},
       { ms: 90_000, pauseMs: 1000, open: withinAgain }), cfg.ledgerDir, cfg.configFile ?? "", termOpener(cfg, env),
       // a retire's token files on a host go by a terminal there (server/host-sender.ts senderTerm)
-      senderTerm(cfg, env), managedVerifier(cfg, env), missed),
+      senderTerm(cfg, env), managedVerifier(cfg, env), missed, unanswered),
   });
   // f-place: a start with no pin picks the least-loaded host (src/mission/place.ts), read as server/host-load.ts does
   const placed = resource({

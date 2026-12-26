@@ -38,6 +38,8 @@ const main = operation({
       const h = d.host.get(), dir = d.cfg.ledgerDir;
       let names: Names = {};
       if (dir.split("/").includes("..") && !h.isDir(dir)) throw new Die("the ledger folder cannot be resolved through ..");
+      // Check before dispatch. Send and other commands can act without the level gate.
+      if (input.agentId && h.leftBehind(dir, input.agentId)) throw new Die("this agent was left behind by mission retire and cannot act here.");
       const given = input.namesFile;
       if (given && "error" in given) throw new Die(given.error);
       let text: string | null;

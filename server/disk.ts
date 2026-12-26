@@ -1,4 +1,5 @@
 import { startRoom } from "./token-room.ts";
+import { leftBehind } from "./lead-tokens.ts";
 import { launchStore } from "./core/launch-store.ts";
 // The host of the mission tools on this machine: the disk, processes and the terminal. The bin gives it to the app
 // (cmds/mission.ts), and so does the plugin for the commands it runs on the app (server/send-app.ts).
@@ -18,6 +19,7 @@ export const disk = resource({
   label: "host.disk",
   factory: (): Host => ({
     launchStore,
+    leftBehind,
     tokenRoom: startRoom,
     read: (p, strict) => {
       try { return readFileSync(p, "utf8"); }

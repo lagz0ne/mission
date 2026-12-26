@@ -1486,20 +1486,35 @@ export const cmdRetire = operation({
     const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, hand)), free = await d.retireLock.run({ input: m });
     try {
     const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open();
+    const key = `${m.p}/${m.s}`, far = h.farLeadOf?.(key) ?? null, helds = h.heldOf?.(key) ?? [], held1 = helds[0];
+    const current = [...(far ? [far] : []), ...helds];
+    const crewAt = (sid: string): string[] => crews.flatMap((book) => {
+      const places = book.look();
+      return typeof places === "string" ? [] : places.filter((one) => one.serverId === sid).map((one) => one.agentId);
+    });
+    // A home mirror can hide a running lead on the second socket. Check the daemon's identity
+    // before even settling a pending launch, regardless of the flag.
+    const missing = new Set<string>();
+    for (const x of [...current, ...h.parkedOf?.(key) ?? []]) {
+      if (!h.missedHost?.(x.serverId)) continue;
+      if (P.connected ? await P.connected(x.serverId) : await P.serverId?.() === x.serverId)
+        throw new Die(`a connected daemon identifies itself as host ${x.name}. Nothing was retired.`);
+      if (a.includes(RISK)) for (const id of [x.agentId, ...x.crew ?? [], ...crewAt(x.serverId)]) missing.add(id);
+    }
     // before the leads are read, and before an archive makes one invisible: a late registration may be in that list
     const at = await launch.settle(P);
     if (at !== "free") {
       if (!a.includes(RISK)) throw new Die(launch.refusal(at, true));
       await d.releaseLaunch.run({ input: m });
     }
-    const leads = await d.leadsOf.run({ input: m }), ids = leads.map((l) => l.id);
-    for (const l of leads) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
+    const listed = await d.leadsOf.run({ input: m });
+    for (const l of listed) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
+    const ids = listed.filter((l) => !missing.has(l.id)).map((l) => l.id);
     // a lead on another host is parked first, then its token goes, before anything that can fail. So a half retire leaves
     // no lead that counts as live here and holds its claims for good, and none that a start does not know: start refuses
     // while one is parked, and only its archive, or a list of its host without it, lets it go. The same for a lead whose
     // token a migrate held and never gave back (stopped in its cutover): that token ends too, with its file on that host
-    const far = h.farLeadOf?.(`${m.p}/${m.s}`) ?? null, helds = h.heldOf?.(`${m.p}/${m.s}`) ?? [], held1 = helds[0];
-    for (const x of [...(far !== null ? [far] : []), ...helds]) h.park?.(`${m.p}/${m.s}`, x);
+    for (const x of current) h.park?.(key, x);
     if (far !== null) await h.revokeLeads?.(`${m.p}/${m.s}`);
     if (held1) await h.dropHeld?.(`${m.p}/${m.s}`, held1);
     // these, and the ones a retire before could not archive (their host did not answer): this one tries again
@@ -1534,12 +1549,14 @@ export const cmdRetire = operation({
     const ofMission = (pid: string): boolean => { const l = t.get(d.agentRecords.run({ input: { id: pid, exact: true } })[0] ?? null, "labels"); return t.S(t.get(l, "project")) === m.p && t.S(t.get(l, "mission")) === m.s; };
     // the crew of a lead on a host runs on that host. The joined list leaves out a host whose read failed, and does not say
     // so: each such host is asked by itself too, beside that list. Only its own list says that its doers were looked for
+    const answered = new Set<string>();
     const looks = new Map<string, { B: PaseoPort; list: PortAgent[]; at: number }>();
     const [joined] = await Promise.all([P.agents("all"), ...[...new Set(aways.map((x) => x.serverId))].map(async (sid) => {
       const B = await P.host?.(sid).catch(() => null) ?? null, at = clock.currentTimeMillis(), list = await B?.agents("all").catch(() => null) ?? null;
+      if (B) answered.add(sid);
       if (B && list) looks.set(sid, { B, list, at });
     })]);
-    const A = [...joined], on = new Map<string, PaseoPort>(joined.map((x) => [x.id, P]));
+    const A = joined.filter((x) => !missing.has(x.id) && !missing.has(x.labels["paseo.parent-agent-id"] ?? "")), on = new Map<string, PaseoPort>(joined.map((x) => [x.id, P]));
     for (const { B, list } of looks.values()) for (const x of list) if (!on.has(x.id)) { A.push(x); on.set(x.id, B); }
     const went: string[] = [];
     for (const x of d.doersToRetire.run({ input: { A, m, page: d.pageText.run({ input: m }), leads: [...new Set([...ids, ...aways.map((y) => y.agentId)])], ours: ofMission } })) {
@@ -1556,6 +1573,23 @@ export const cmdRetire = operation({
     // only now is a lead that is archived let go: while it is parked its host is read, so a retire run again finds a doer
     // that this one could not archive, or could not see
     for (const x of aways) if (ids.includes(x.agentId) && looks.has(x.serverId)) h.unpark?.(x.agentId);
+    // Keep the known crew through an unsuccessful retire, before their places go away.
+    const risk = "The old lead and its doers may still work there when the machine comes back.";
+    const leftBehind = new Set<string>();
+    for (const x of aways) {
+      if (looks.has(x.serverId)) continue;
+      const known = crewAt(x.serverId);
+      const crew = [...new Set([...(x.crew ?? []), ...known])];
+      if (known.length) h.park?.(key, { ...x, crew, ...(ids.includes(x.agentId) ? { archived: now } : {}) });
+      if (!a.includes(RISK) || answered.has(x.serverId) || !h.unanswered?.(x.serverId) || !h.leaveBehind) continue;
+
+      // Record the human's choice before releasing the hold. No call to the missing host.
+      const text = `${RISK}: leaving the lead ${x.agentId.slice(0, 7)} and its crew on host ${x.name}. ${risk}`;
+      h.say(text);
+      d.append.run({ input: { file: f, line: { t: t.iso(clock.currentTimeMillis()), by, stream: "-", kind: "step", text, host: x.serverId, lead: x.agentId, crew } } });
+      h.leaveBehind(key, x);
+      leftBehind.add(x.agentId);
+    }
     for (const x of crews) x.end();
     asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
     // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
@@ -1588,11 +1622,16 @@ export const cmdRetire = operation({
     // a lead the reads above did not show: let go only on proof, the list of its host that does not have it (archived
     // there already), the same one that said which doers are there. A host that opens a link is no proof: its list can still fail. Else it stays parked: its host stays
     // in the reads, start refuses, and the next retire archives it. Say so, and end as a retire that did not finish
-    const key = `${m.p}/${m.s}`, left: { x: FarLeadInfo; why: string; when: string; done?: boolean }[] = [];
+    const left: { x: FarLeadInfo; why: string; when: string; done?: boolean }[] = [];
     for (const x of aways) {
+      if (leftBehind.has(x.agentId)) continue;
       const look = looks.get(x.serverId), it = look?.list.find((y) => y.id === x.agentId);
       if (ids.includes(x.agentId)) {
         if (!look) left.push({ x, done: true, why: "that host did not list its agents after that, so a doer or a reviewer of the mission may still run there", when: `when ${x.name} is back` });
+        continue;
+      }
+      if (!look && answered.has(x.serverId) && a.includes(RISK)) {
+        left.push({ x, done: !!x.archived, why: "that host answered but did not list its agents", when: "when it can list them" });
         continue;
       }
       if (!look && x.archived) { left.push({ x, done: true, why: "that host did not answer, so a doer or a reviewer of the mission may still run there", when: `when ${x.name} is back` }); continue; }
@@ -1611,7 +1650,16 @@ export const cmdRetire = operation({
       try { h.say(t.table(TABLES.ARCHIVE, { agentId: x.agentId, status: "archived", archivedAt: await look.B.archiveAgent(x.agentId) })); h.unpark?.(x.agentId); }
       catch (err) { left.push({ x, why: `that host could not archive it (${err instanceof Error ? err.message : String(err)})`, when: "to try it again" }); }
     }
-    if (left.length > 0) throw new Die(left.map(({ x, why, when, done }) => `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was ${done ? "archived, but" : "not archived:"} ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${key} again ${when} (start refuses until then).`).join("\n"));
+    if (left.length > 0) throw new Die(left.map(({ x, why, when, done }) => {
+      const kept = `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was ${done ? "archived, but" : "not archived:"} ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${key} again ${when} (start refuses until then).`;
+      if (!a.includes(RISK)) {
+        if (!h.missedHost?.(x.serverId) || answered.has(x.serverId)) return kept;
+        return kept + ` If the machine is gone for good: mission retire ${key} ${RISK}. ${risk}`;
+      }
+      if (looks.has(x.serverId)) return kept;
+      if (answered.has(x.serverId)) return kept + " A release is unsafe.";
+      return kept + " Could not confirm an enabled, configured host was offline on this try. Exactly one config entry must match exactly one host in the fresh list by server id or unique label.";
+    }).join("\n"));
     } finally { await free(); }
   },
 });
