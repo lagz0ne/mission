@@ -27,6 +27,7 @@ import "@/style.css";
 import {
   enginesChanges,
   enginesDown,
+  enginesOther,
   fakeLink,
   joined,
   loginsNow,
@@ -625,19 +626,30 @@ test("the menu has no chips; Use for puts an account in the rolling", async () =
     });
     await live.run(readEngines, { input: {} });
 
-    // Pro is not in the rolling: Put in rolling writes it last, and takes it out of the fallback
+    // Pro is only a fallback: Put in rolling writes it last, and takes it out of the fallback
     await follow(host.querySelector("[data-login='sub-pro']"));
     await expect
       .poll(() => text(host, "[data-login-detail='sub-pro'] [data-use-for]"))
-      .toBe("Not in rolling");
+      .toBe("Fallback");
+    // another program gives new leads another model at that moment: the button's change is made again, on top of it
+    enginesOther.next = {
+      lead: { provider: "claude", model: "sonnet" },
+      mode: "auto",
+      thinking: "high",
+      rotation: { accounts: ["claude", "work"], switchAt: 95, fallback: ["codex"] },
+    };
     await click(host.querySelector("[data-login-detail='sub-pro'] [data-rolling-in='codex']"));
     await expect
       .poll(() => enginesChanges.at(-1)?.rotation?.accounts)
       .toEqual(["claude", "work", "codex"]);
     expect(enginesChanges.at(-1)).toMatchObject({
-      lead: { provider: "claude", model: "opus" },
+      lead: { provider: "claude", model: "sonnet" },
       mode: "auto",
       rotation: { fallback: [] },
+      was: {
+        lead: { provider: "claude", model: "sonnet" },
+        rotation: { accounts: ["claude", "work"], switchAt: 95, fallback: ["codex"] },
+      },
     });
 
     // one login on two profiles here: its place is the one in the rolling, and it comes out whole

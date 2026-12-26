@@ -209,6 +209,8 @@ connection.socketOpened value writes{connection.facts}
 connection.socketOpened value writes{}
 connection.starts value writes{}
 engines.agents value writes{}
+engines.bases value writes{}
+engines.lead value writes{}
 engines.models value writes{}
 engines.next value writes{}
 engines.next.rotation value writes{}
@@ -216,14 +218,17 @@ engines.offered value writes{}
 engines.offered.fallback value writes{}
 engines.offered.lead value writes{}
 engines.offered.level value writes{}
+engines.offered.named value writes{}
 engines.offered.roll value writes{}
 engines.offered.rollLevel value writes{}
-engines.raw value writes{}
+engines.offered.stray value writes{}
 engines.read failed writes{}
 engines.read read writes{}
 engines.set refused writes{}
 engines.set saved writes{}
+engines.still value writes{}
 engines.usage value writes{}
+engines.words value writes{}
 first.page value writes{}
 first.screen value writes{}
 gate.guard refused writes{}
@@ -342,6 +347,9 @@ missions.uses.unavailable value writes{}
 page.addProject added writes{}
 page.addProject failed writes{}
 page.config value writes{}
+page.config.change refused writes{}
+page.config.change written writes{}
+page.config.put value writes{}
 page.projects value writes{}
 page.read value writes{}
 page.step value writes{}
