@@ -168,15 +168,7 @@ function Pushes({ login, places }: { login: string; places: readonly GithubPlace
   const rows = machines
     .filter((one) => words.pushesAs(one, login))
     .flatMap((machine) => machine.pushes.map((project) => ({ machine, project })));
-  const reading = () => !uses?.done || machines.some((one) => one.state === "reading");
-  const silent = machines.filter((one) => one.state === "silent").map((one) => one.serverName);
-  const note = silent.length
-    ? "Couldn’t check " + words.list(silent)
-    : uses?.incomplete
-      ? "Couldn’t check all servers"
-      : reading()
-        ? "Reading…"
-        : "";
+  const note = words.usageNote(uses, machines);
   return (
     <Card name="Pushes with it">
       {rows.map(({ machine, project }) => (

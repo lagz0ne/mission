@@ -111,3 +111,24 @@ test("a refused replacement cannot survive in a draft, even through a second Pas
   expect(words.held(plan(null))).toBe("");
   expect(words.held(plan(true))).toBe("");
 });
+
+test("Remove compares the newest definite checks on one machine in either order", async () => {
+  const words = await wordsOf();
+  const draft = { open: true, login: "@ann", ticks: null, next: {}, began: false, why: "" };
+  const earlier = "2026-12-25T15:00:00Z";
+  const later = "2026-12-26T15:00:00Z";
+  const refused = { ...place, works: false, at: earlier, server: "second", silent: true as const };
+  const good = { ...place, at: later };
+
+  const plan = (...places: GithubPlace[]) =>
+    words.plan(draft, { machines: [machine], done: true }, [
+      login("@ann", place),
+      { ...login("@Bo", place), places },
+    ])[0]?.others[0]?.works;
+
+  expect.soft(plan(refused, good)).toBe(true);
+  expect.soft(plan(good, refused)).toBe(true);
+  expect(plan({ ...good, at: earlier }, { ...refused, at: later })).toBe(false);
+  expect(plan(refused, { ...good, works: null })).toBe(false);
+  expect(plan(good, { ...refused, at: later })).toBe(false);
+});

@@ -140,6 +140,8 @@ async function world() {
     linked: ["srv"],
     enabled: true,
     online: true,
+    offline: "",
+    connecting: false,
     /** no terminal of Studio can be read */
     lost: false,
     /** ... and none can be made */
@@ -185,9 +187,9 @@ async function world() {
     listHosts: () => ({
       self: { serverId: "id", label: "Loft" },
       hosts: state.linked.map((serverId) => ({
-        serverId,
+        serverId: state.connecting ? null : serverId,
         label: label(serverId),
-        status: state.online ? "online" : "offline",
+        status: state.online && serverId !== state.offline ? "online" : "offline",
         enabled: state.enabled,
       })),
     }),
@@ -582,4 +584,33 @@ test("a stale Remove request cannot switch to a refused login before a good chec
   rmSync(refuse);
   await w.look();
   expect(ended(await w.follow(started(await ask())))).toEqual(["Studio | done | bob"]);
+});
+
+test("a fresh check wins over an old refusal on another offline Paseo of this machine", async () => {
+  const w = await world();
+  w.studio.logins("ann", "bob");
+  const refuse = w.studio.home + "/refuse-bob";
+  writeFileSync(refuse, "");
+  w.state.linked = ["srv-2"];
+
+  const bob = async () => (await w.look()).find((row) => row.name === "@bob")?.places;
+  expect(await bob()).toMatchObject([{ server: "srv-2", works: false }]);
+  w.state.linked.push("srv");
+  w.state.offline = "srv-2";
+  rmSync(refuse);
+  expect(await bob()).toMatchObject([{ server: "srv", works: true }]);
+
+  const id = started(await w.remove("ann", { server: "srv", next: "bob" }));
+  expect(ended(await w.follow(id))).toEqual(["Studio | done | bob"]);
+});
+
+test("a connecting link without an id is named but never becomes a GitHub target", async () => {
+  const w = await world();
+  w.state.connecting = true;
+  const last = (await w.uses()).at(-1);
+  expect(last?.machines.map((m) => m.serverName)).toEqual(["Loft"]);
+  expect(last).toMatchObject({ done: true, unanswered: ["Studio"] });
+
+  w.state.enabled = false;
+  expect((await w.uses()).at(-1)).not.toHaveProperty("unanswered");
 });

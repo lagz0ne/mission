@@ -3,13 +3,14 @@ import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
 import { githubNow, readGithub, type GithubRow } from "./github";
-import type {
-  GithubJob,
-  GithubMachine,
-  GithubPlace,
-  GithubRemove,
-  GithubSignIn,
-  GithubUses,
+import {
+  newestGithubCheck,
+  type GithubJob,
+  type GithubMachine,
+  type GithubPlace,
+  type GithubRemove,
+  type GithubSignIn,
+  type GithubUses,
 } from "./github-contract";
 
 // What a tap on a GitHub login does, as a tab asks for it (github-acts.server.ts): who pushes with it, sign in, sign in
@@ -338,15 +339,20 @@ const machinesWith = operation({
 /** Who can push on a machine after a login goes there, and whether GitHub takes each one; clear: the only one, when it does. */
 const othersOf = operation({
   label: "accounts.github.others",
-  run: (_, { input }: { input: { one: GithubMachine; name: string; rows: PlanAsk["rows"] } }) => {
+  depends: { newest: newestGithubCheck },
+  run: (
+    { newest },
+    { input }: { input: { one: GithubMachine; name: string; rows: PlanAsk["rows"] } },
+  ) => {
     const { one, name, rows } = input;
     const servers = new Set([one.server, ...one.also]);
 
     const checked = (login: string) => {
       const row = rows.find((r) => r.name.slice(1).toLowerCase() === login.toLowerCase());
       const places = row?.places.filter((place) => servers.has(place.server)) ?? [];
-      if (places.some((place) => place.works === false)) return false;
-      return places.some((place) => place.works && !place.silent) ? true : null;
+      const last = newest(places);
+      if (last?.works && last.silent) return null;
+      return last?.works ?? null;
     };
 
     const others = one.logins
@@ -558,6 +564,17 @@ export const githubWords = resource({
       /** Git pushes as the login there */
       pushesAs: (machine: GithubMachine, login: string) =>
         machine.state === "read" && machine.active.toLowerCase() === login.slice(1).toLowerCase(),
+      usageNote: (uses: GithubUses | null, machines: readonly GithubMachine[]): string => {
+        if (!uses) return "Reading…";
+        const silent = machines
+          .filter((one) => one.state === "silent")
+          .map((one) => one.serverName);
+        const missed = [...silent, ...(uses.unanswered ?? [])];
+
+        if (missed.length) return "Couldn’t check " + words.list(missed);
+        if (uses.incomplete) return "Couldn’t check all servers";
+        return !uses.done || machines.some((one) => one.state === "reading") ? "Reading…" : "";
+      },
       /** Usage is fresher than the login list. Keep missing places until accounted for. */
       on: (uses: GithubUses | null, places: readonly GithubPlace[]) => {
         const all = [...(uses?.machines ?? [])];

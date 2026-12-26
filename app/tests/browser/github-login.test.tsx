@@ -794,3 +794,45 @@ test("Remove cannot submit a refused replacement even from an old selection", as
     await one.close();
   }
 });
+
+test("a connecting server without an id keeps Pushes from reporting none", async () => {
+  const one = await openAccounts({ github: [fakeGithub("@ann")] });
+  one.githubActs.uses = {
+    machines: [fakeMachine("Loft", ["ann"])],
+    done: true,
+    unanswered: ["Studio"],
+  };
+
+  try {
+    await atLogin(one, "@ann");
+    await expect.poll(() => one.main().textContent).toContain("Couldn’t check Studio");
+    expect(one.main().textContent).not.toContain("No project pushes with it");
+  } finally {
+    await one.close();
+  }
+});
+
+test("Remove can pick a login checked since another Paseo last refused it", async () => {
+  const github = [
+    fakeGithub("@ann"),
+    fakeGithub("@bo", true, 4, on("Studio", false, true), {
+      ...on("Loft"),
+      at: new Date().toISOString(),
+    }),
+  ];
+  const one = await openAccounts({ github });
+  one.githubActs.uses = {
+    machines: [{ ...fakeMachine("Loft", ["ann", "bo"]), also: ["Studio"] }],
+    done: true,
+  };
+
+  try {
+    await atLogin(one, "@ann");
+    await press("Remove");
+    await expect.poll(() => words("select[data-next]")).toContain("@bo");
+    expect(need("select[data-next]")).toHaveProperty("value", "bo");
+    expect(button("Remove from Loft").matches(":disabled")).toBe(false);
+  } finally {
+    await one.close();
+  }
+});

@@ -1,3 +1,4 @@
+import { resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 // GitHub logins on Accounts: gh's logins on each machine, and whether GitHub still takes each one (github.server.ts).
@@ -17,6 +18,24 @@ export type GithubPlace = {
   /** the machine did not answer the last time it was asked */
   silent?: true;
 };
+
+type Check = Pick<GithubPlace, "at" | "works"> & { silent?: boolean };
+
+/** One login on one machine. Unknown answers never replace a check. A tied refusal wins. */
+export const newestGithubCheck = resource({
+  label: "accounts.github.newestCheck",
+  factory: () => {
+    return (checks: readonly Check[]) =>
+      checks
+        .filter((one) => one.works !== null)
+        .sort(
+          (a, b) =>
+            (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0) ||
+            Number(a.works) - Number(b.works) ||
+            Number(!!a.silent) - Number(!!b.silent),
+        )[0];
+  },
+});
 
 export type GithubLogin = { name: string; places: GithubPlace[] };
 
@@ -45,6 +64,8 @@ export type GithubUses = {
   done: boolean;
   /** Do not mistake a disabled server in a cached row for a lost answer. */
   off?: string[];
+  /** Enabled registrations still waiting for an id. Names only, never action targets. */
+  unanswered?: string[];
   incomplete?: boolean;
 };
 

@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import { directorySaid, targetsOf } from "./account-book.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
-import type { GithubLogin, GithubPlace } from "./github-contract";
+import { newestGithubCheck, type GithubLogin, type GithubPlace } from "./github-contract";
 import { loginTerminal } from "./login-terminal.server";
 import { githubFolder, githubLogins } from "./one-identity.server";
 import { daemonEnv, fsModule, jsonOf, stateFile, stateWrite, textOf } from "./own.server";
@@ -51,7 +51,8 @@ type Said = { name: string; works: boolean | null; rights?: string[] };
 /** What each machine said last, for all who look. This server is "", and comes first. */
 export const githubLive = resource({
   label: "paseo.github.live",
-  factory: () => {
+  depends: { newest: newestGithubCheck },
+  factory: ({ newest }) => {
     const machines = new Map<string, Machine>();
     // how often a login came or went on a machine: a check that began before that says nothing of now
     const turns = new Map<string, number>();
@@ -59,18 +60,17 @@ export const githubLive = resource({
     const heard = new Set<() => void>();
     const loading: { now?: Promise<void> } = {};
     const check: { now?: { fresh: boolean; over: Promise<void> } } = {};
-    // A stale dialog must not switch Git to a login the last check refused.
-    const refused = (server: string, login: string) => {
+    // Keep the machine's current login list, but use the last check across all its Paseos.
+    const latest = (server: string, login: string) => {
       const mark = machines.get(server)?.mark;
-      return [...machines.values()].some(
-        (machine) =>
-          (machine.server === server || (mark && machine.mark === mark)) &&
-          machine.logins.some(
-            (one) => one.name.toLowerCase() === login.toLowerCase() && one.works === false,
-          ),
-      );
+      const checks = [...machines.values()].flatMap((one) => {
+        if (one.server !== server && !(mark && mark === one.mark)) return [];
+        const found = one.logins.find((item) => item.name.toLowerCase() === login.toLowerCase());
+        return found ? [{ works: found.works, at: found.at, silent: one.silent }] : [];
+      });
+      return newest(checks);
     };
-    return { machines, turns, heard, loading, check, refused };
+    return { machines, turns, heard, loading, check, latest };
   },
 });
 
@@ -549,15 +549,17 @@ const machinesApart = operation({
 /** Each login once, with its machines, as they are known now. */
 const githubNow = operation({
   label: "paseo.github.list",
-  depends: { machinesApart },
+  depends: { machinesApart, live: githubLive },
   run: (
-    { machinesApart },
+    { machinesApart, live },
     { clock }: { clock: { currentTimeMillis: () => number } },
   ): GithubLogin[] => {
     const rows = new Map<string, GithubLogin>();
     const now = clock.currentTimeMillis();
     for (const { server, name: serverName, silent, logins } of machinesApart.run()) {
-      for (const { name, works, at } of logins) {
+      for (const login of logins) {
+        const { name } = login;
+        const { works, at } = live.latest(server, name) ?? login;
         if (silent && !(now - Date.parse(at) < KEPT_MS)) continue;
 
         const place: GithubPlace = { server, serverName, works, at };
