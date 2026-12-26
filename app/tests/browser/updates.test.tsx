@@ -1,0 +1,152 @@
+import { Outlet } from "@tanstack/react-router";
+import { expect, test } from "vite-plus/test";
+import { page } from "vite-plus/test/browser/context";
+
+import "@/style.css";
+
+test("More always has Updates, Accounts only has the most important news, and a check never blocks the page", async () => {
+  document.documentElement.dataset.onePlace = "1";
+  await page.viewport(390, 844);
+  const { routeTree } = await import("@/routes");
+  const { Rail, PhonePlaces } = await import("@/shell/rail");
+  const frame = routeTree.options.component;
+  routeTree.update({
+    component: () => (
+      <div data-frame className="group/frame flex h-dvh flex-col bg-background text-foreground">
+        <div className="flex min-h-0 flex-1">
+          <Rail />
+          <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+            <Outlet />
+          </main>
+        </div>
+        <PhonePlaces />
+      </div>
+    ),
+  });
+
+  const { openMission } = await import("./mission-screen");
+  const { updates } = await import("@/paseo/updates");
+  const { updateNow } = await import("./paseo-side");
+  const { element, router, server, close } = await openMission("/accounts", {
+    fill: true,
+    missions: [],
+    calls: {
+      getLastServerInfoMessage: () => ({ serverId: "local" }),
+      getProvidersSnapshot: () => ({
+        entries: [{ provider: "codex", status: "unavailable", enabled: true }],
+      }),
+      getDaemonConfig: () => ({ config: { providers: {} } }),
+    },
+  });
+  const shot = async (name: string) => {
+    await document.fonts.ready;
+    if (import.meta.env.VITE_SHOT) {
+      await page.screenshot({ path: "../../.shots/updates-" + name + ".png" });
+    }
+  };
+  const trigger = () => element.querySelector<HTMLButtonElement>("[data-updates]");
+  const attempt = Date.now();
+  const installed = "2.1.359";
+  const item = { name: "Claude Code", installed, checked: attempt };
+  const place = { id: "local", name: "Studio", items: [item] };
+  const set = server.controller(updates);
+  const quiet = { attempt, places: [place], checking: false };
+  try {
+    set.set(quiet);
+    await expect.poll(() => element.textContent).toContain("More");
+    expect(trigger()).toBeNull();
+    await shot("quiet");
+
+    await router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => trigger()?.textContent).toBe("Updates");
+    await shot("more");
+    expect(updateNow.calls).toBe(0);
+
+    await router.navigate({ to: "/accounts" });
+
+    const available = { ...item, out: "2.1.360" };
+    const news = {
+      ...quiet,
+      places: [
+        { ...place, items: [available] },
+        { id: "other", name: "Loft", error: "Offline", failed: attempt, items: [] },
+      ],
+    };
+    set.set(news);
+    await expect.poll(() => trigger()?.textContent).toContain("2.1.360 is out");
+    expect(trigger()?.className).not.toContain("destructive");
+    await shot("available");
+
+    const mismatch = {
+      name: "Paseo server",
+      installed: "0.22.4",
+      running: "0.22.3",
+      checked: attempt,
+    };
+    const mixed = {
+      ...news,
+      places: [
+        {
+          ...place,
+          items: [
+            mismatch,
+            available,
+            { name: "Paseo client", installed: "0.22.3", checked: attempt },
+            { name: "Codex", installed: "1.6.4", checked: attempt },
+          ],
+        },
+        ...news.places.slice(1),
+      ],
+    };
+
+    set.set(mixed);
+    await expect.poll(() => trigger()?.textContent).toContain("versions differ");
+    await shot("accounts");
+
+    await page.getByRole("button", { name: /versions differ/ }).click();
+    const sheet = () => document.querySelector<HTMLElement>("[data-updates-sheet]");
+    await expect.poll(() => sheet()?.textContent).toContain("2.1.360 is out");
+    expect(sheet()?.textContent).toContain("Offline");
+    expect(sheet()?.textContent).not.toMatch(/unknown|App pin|Update now|restart/i);
+
+    await expect.poll(() => sheet()?.getBoundingClientRect().left).toBe(0);
+    await shot("sheet");
+    await page.getByRole("button", { name: "Check now" }).click();
+    await expect.poll(() => updateNow.calls).toBe(1);
+    set.set({ ...mixed, checking: true });
+    await expect.poll(() => sheet()?.textContent).toContain("Checking");
+    expect(sheet()?.textContent).not.toContain("Last check");
+    expect(sheet()?.scrollWidth).toBe(sheet()?.clientWidth);
+
+    await shot("checking");
+    set.set(quiet);
+    await expect.poll(trigger).toBeNull();
+    expect(sheet()).toBeTruthy();
+
+    await page.getByRole("button", { name: "Close" }).click();
+
+    const recent = { ...item, error: "Check failed", failed: attempt - 86400000 };
+    set.set({ ...quiet, places: [{ ...place, items: [recent] }] });
+    await expect.poll(() => sheet()).toBeNull();
+    expect(trigger()).toBeNull();
+
+    const failure = {
+      ...item,
+      checked: attempt - 3 * 86400000,
+      error: "Check failed",
+      failed: attempt - 2 * 86400000 - 1000,
+    };
+    set.set({ ...quiet, places: [{ ...place, items: [failure] }] });
+    await expect.poll(() => trigger()?.textContent).toContain("Check failed");
+    expect(trigger()?.className).toContain("destructive");
+    await shot("failed");
+    await page.getByRole("button", { name: /Check failed/ }).click();
+    await expect.poll(() => sheet()?.textContent).toContain("Last known");
+    await expect.poll(() => sheet()?.getBoundingClientRect().left).toBe(0);
+    await shot("failed-sheet");
+  } finally {
+    await close();
+    routeTree.update({ component: frame });
+    delete document.documentElement.dataset.onePlace;
+  }
+});

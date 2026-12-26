@@ -13,6 +13,7 @@ import { accountRows, Reading, vendors } from "./one-read";
 import { Row, RowButton, RowEnd, RowText } from "./one-row";
 import { Vendor } from "./one-service";
 import { profileList } from "./profiles";
+import { Updates } from "./updates-sheet";
 
 const head = "mt-5 mb-3 text-base font-semibold";
 
@@ -37,6 +38,7 @@ export function OneMore() {
         {book.kind === "failed" ? <p>Couldn’t read accounts.</p> : null}
         <div className={group}>
           <NewLeads logins={logins} />
+          <Updates more />
         </div>
         <Others logins={logins} />
         <Harnesses />
