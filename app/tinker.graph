@@ -137,7 +137,7 @@ accounts.one.opens exits{apikey,subscription,token,value} faults{} reads{} write
 accounts.one.refused exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if .flatMap(.filter .map) ??(.find .find)} own{1} depth{2} reach{0} weight{1}
 accounts.one.signs exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:(?:) ?:(?:(?:))} own{9} depth{3} reach{0} weight{9}
 accounts.one.signs.probe exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& ?:} own{2} depth{1} reach{0} weight{2}
-accounts.one.signs.worst exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.toSorted(||(|| ||))} own{3} depth{1} reach{0} weight{3}
+accounts.one.signs.worst exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map(??) .sort(||(|| ||)) ??} own{3} depth{1} reach{0} weight{3}
 accounts.pair exits{value} faults{} reads{} writes{} calls{accounts.begin,accounts.reload.note,accounts.verify} uses{accounts.sessions} needs{await,given} tables{} tree{if(accounts.begin) || if if if accounts.verify if(accounts.reload.note) catch} own{7} depth{4} reach{14} weight{112}
 accounts.place.key exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 accounts.place.menu exits{closed,open} faults{} reads{} writes{accounts.place.open.set} calls{} uses{} needs{} tables{} tree{?: ?:} own{2} depth{1} reach{0} weight{2}
@@ -1489,4 +1489,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{304} lines{73659}
+outside tests files{304} lines{73681}

@@ -155,12 +155,13 @@ const probeSigns = operation({
 const worstSign = operation({
   label: "accounts.one.signs.worst",
   run: (_, { input }: { input: readonly (Sign | undefined)[] }) => {
+    // Sort skips undefined, so represent missing readings with null while comparing them.
     const order = [false, undefined, true];
-    const [first] = input.toSorted(
-      (a, b) => order.indexOf(a?.ok) - order.indexOf(b?.ok) || (a?.at || 0) - (b?.at || 0),
-    );
+    const [first] = input
+      .map((sign) => sign ?? null)
+      .sort((a, b) => order.indexOf(a?.ok) - order.indexOf(b?.ok) || (a?.at || 0) - (b?.at || 0));
 
-    return first;
+    return first ?? undefined;
   },
 });
 

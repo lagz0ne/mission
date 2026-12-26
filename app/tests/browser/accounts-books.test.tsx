@@ -216,6 +216,30 @@ test("a machine with two Paseos is one row: its chats added up, the worse word, 
   }
 });
 
+test("an unknown sign-in outweighs signed in on a machine and stays unknown in the sheet", async () => {
+  const signedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+  const ann = login("sub:ann", "Ann", [
+    place("home", "work", { signedIn: true, signedAt }),
+    twin("work"),
+  ]);
+  const book = { ...overview(), logins: [ann] };
+  const one = await openAccounts({ book, managed: book });
+
+  try {
+    await page.viewport(390, 844);
+    await one.router.navigate({ to: "/accounts/$login", params: { login: ann.key } });
+    await expect.poll(() => signedRows(one)).toEqual(["HomeNot known · No work"]);
+    await page.elementLocator(one.main().querySelector("[data-place-menu]")!).click();
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll("[data-side-name]")].map((side) => side.textContent),
+      )
+      .toEqual(["This serverSigned in · 5 min ago · No work", "Linked serverNot known · No work"]);
+  } finally {
+    await one.close();
+  }
+});
+
 test("two logins of one machine stay two rows, once each, also when it runs two Paseos", async () => {
   const both = [
     place("home", "codex", { chats: 1 }),
