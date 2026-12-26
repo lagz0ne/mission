@@ -1,6 +1,7 @@
 import { watch } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
+import { parseNames } from "@repo/shared/names.ts";
 import { cardPath, PIN_CARD, pinsOf, standing } from "@repo/shared/pins.ts";
 import { transition } from "@repo/shared/review.ts";
 import { accountWait } from "@repo/src/mission/account-wait.ts";
@@ -15,6 +16,8 @@ import { z } from "zod/mini";
 import {
   boardApi,
   type ChatPins,
+  type FormerName,
+  formerNames,
   landedMax,
   leg,
   type Leg,
@@ -554,6 +557,35 @@ export const unpinOf = operation({
   },
 });
 
+/**
+ * The old names of the missions, from names.json beside the ledgers, as the mission command reads it. The command stops
+ * on a file that is not right; the board goes on with no names.
+ */
+export const formerNamesOf = operation({
+  label: "ledgers.formerNames",
+  depends: { dir: ledgerDir, host: host.required },
+  run: ({ dir, host }): FormerName[] => {
+    const h = host.get();
+    try {
+      return Object.entries(parseNames(h.read(`${dir}/names.json`))).map(([name, { key }]) => {
+        const [project = "", slug = ""] = name.split("/");
+        const [toProject = "", toSlug = ""] = key.split("/");
+        return {
+          project,
+          slug,
+          to: { project: toProject, slug: toSlug },
+          own: h.exists(`${dir}/${name}.jsonl`),
+        };
+      });
+    } catch {
+      return [];
+    }
+  },
+});
+
+/** The files of the ledger folder itself that the board reads. */
+const boardFiles = new Set([".account-waits.json", "names.json"]);
+
 /** A lead writes lines in bursts: a ledger is read again this long after its last change. */
 const settle = 150;
 
@@ -569,10 +601,15 @@ export const follow = resource({
     readBoard,
     missionOf,
     pinsIn,
+    formerNamesOf,
     missions: missions.controller,
     pins: pins.controller,
+    names: formerNames.controller,
   },
-  factory: ({ dir, host, readBoard, missions, missionOf, pinsIn, pins }, { defer, closing }) => {
+  factory: (
+    { dir, host, readBoard, missions, missionOf, pinsIn, pins, formerNamesOf, names },
+    { defer, closing },
+  ) => {
     const waiting = new Map<string, ReturnType<typeof setTimeout>>();
     const self = {
       /** Setting an identical row would make every tab request the whole board again. */
@@ -592,8 +629,22 @@ export const follow = resource({
         const one: ChatPins = { project, slug, pins: now };
         if (!isDeepStrictEqual(before, one)) pins.set(one);
       },
+      /** The old names, as names.json and the ledgers are now. */
+      named: () => {
+        const now = formerNamesOf.run();
+        for (const { project, slug } of names.get()) {
+          const stays = now.some((one) => one.project === project && one.slug === slug);
+          if (!stays) names.delete({ project, slug });
+        }
+
+        for (const one of now) {
+          const before = names.of({ project: one.project, slug: one.slug }).get();
+          if (!isDeepStrictEqual(before, one)) names.set(one);
+        }
+      },
       /** Every mission of the folder; one that left it leaves the board. */
       all: () => {
+        self.named();
         const projects = readBoard.run({ input: {} }).projects;
         const found = projects.flatMap((p) => p.missions);
         const kept = new Set(found.map((m) => `${m.project}/${m.slug}`));
@@ -618,6 +669,8 @@ export const follow = resource({
         self.pin(project, slug);
         if (slug === "reporter") return;
 
+        // a ledger that comes or goes changes what its name does
+        self.named();
         const there = host.get().list(`${dir}/${project}`)?.includes(`${slug}.jsonl`) ?? false;
         if (!there) return missions.delete({ project, slug });
 
@@ -628,13 +681,14 @@ export const follow = resource({
       /**
        * Whether a change can change the board. A ledger's (it has a slug) can. The folder also
        * holds agent profiles, evidence and state files, and those change all the time: a read of every ledger for each
-       * kept the server busy. The board (readBoard) reads the project folders, their ledgers and the account waits, so
-       * of the rest only a folder that comes, a project that goes and the waits count. No name can be any of them:
+       * kept the server busy. The board (readBoard) reads the project folders, their ledgers, the account waits and the
+       * names, so of the rest only a folder that comes, a project that goes and those two files count. No name can be any of them:
        * Bun gives undefined, not null, for a change of the ledger folder itself.
        */
       counts: (name: string | null | undefined, slug: string) => {
         if (slug !== "") return true;
-        if (name === null || name === undefined || name === ".account-waits.json") return true;
+        if (name === null || name === undefined) return true;
+        if (boardFiles.has(name)) return true;
         if (name.includes("/") || name.startsWith("_")) return false;
         return (
           host.get().isDir(`${dir}/${name}`) || missions.get().some((one) => one.project === name)

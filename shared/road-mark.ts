@@ -1,8 +1,8 @@
 // What a road says, as one short mark, and the prints of it that a lead made. The Stop hook asks a lead for its road only
 // when something the short road shows changed since the road its chat showed last (server/core/hooks.ts). The header of a road names a minute, and
 // a lead changes a leg and prints its road in one: so each print keeps the mark of what it showed. Both cores keep it
-// (src/mission/road-print.ts, server/core/road-print.ts), and the hook reads it.
-import { createHash } from "node:crypto";
+// (src/mission/road-print.ts, server/core/road-print.ts), and the hook reads it. The hash comes from the caller: Paseo loads no
+// plugin with a node module in shared/ (test/client-imports.test.ts).
 
 import { countLine, type RoadText, shortRoad } from "./road-short.ts";
 
@@ -10,6 +10,8 @@ type Line = Readonly<Record<string, unknown>>;
 /** A leg as its last lines leave it. first: the leg it was put after ("" for none). waits: the last --waits wins, "" clears
  *  it, a cut ends it. asked, answered: how often it became an ask, and got a word of the human as one. at: when its last line was written. */
 export interface LegNow { state: string; waits: string[]; text: string; under: string; first: string; asked: number; answered: number; at: string }
+/** What is used of node:crypto's createHash. */
+export type CreateHash = (name: "sha256") => { update(text: string): { digest(as: "hex"): string } };
 /** legs: in the order of their first lines. last: when the newest leg line or word of the human was written, in ms;
  *  Infinity when one of them has no time that reads. */
 export interface Road { legs: Record<string, LegNow>; last: number }
@@ -41,7 +43,7 @@ const NONE: ReadonlySet<string> = new Set();
 /** What the human reads of the legs on the short road (road-short.ts itself says it): the asks and the legs in work whole, with what waits on
  *  them, the last 3 done, the counts; and how often each of these was asked and answered. So a new text of a next leg asks for no road: it
  *  would look the same. Left out is what the leg lines do not say: the streams, what proves a done leg, how long an ask waits. */
-export function markOf(road: Road): string {
+export function markOf(road: Road, createHash: CreateHash): string {
   const all = Object.entries(road.legs), x = { proven: NONE, word: NONE };
   const every = all.map(([leg, g]) => ({ leg, state: g.state, text: g.text, at: g.at, since: "", waits: g.waits, under: g.under === "" ? null : g.under }));
   const busy = all.filter(([, g]) => g.state === "ask" || g.state === "now").map(([leg, g]) => [leg, g.first, g.asked, g.answered]);
@@ -76,12 +78,12 @@ function printsOf(text: string | null): Print[] {
 export const printsAt = (text: string | null, key: string, at: number): Print[] => printsOf(text).filter((p) => p.key === key && p.at === at);
 /** The text of the file with one print more; one of its minute that said the same goes. null: the print has no
  *  road. head: the first line of the print. lines: the ledger as that print read it. */
-export function withPrint(text: string | null, p: { key: string; head: string; now: number; lines: readonly Line[] }): string | null {
+export function withPrint(text: string | null, p: { key: string; head: string; now: number; lines: readonly Line[]; createHash: CreateHash }): string | null {
   const shown = / · road · (\d\d-\d\d \d\d:\d\d) UTC$/.exec(p.head)?.[1], at = shown === undefined ? null : minuteOf(shown, p.now);
   if (at === null) return null;
   const road = newRoad();
   for (const l of p.lines) takeLine(road, l);
-  const mark = markOf(road);
+  const mark = markOf(road, p.createHash);
   const others = printsOf(text).filter((x) => x.key !== p.key || x.at !== at || x.mark !== mark);
   return JSON.stringify({ prints: [...others, { key: p.key, at, mark, t: p.now }].slice(-PRINTS) }) + "\n";
 }

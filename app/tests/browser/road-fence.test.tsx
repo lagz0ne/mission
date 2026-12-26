@@ -8,7 +8,8 @@ import { page } from "vite-plus/test/browser/context";
 
 import { Markdown } from "@/components/markdown";
 
-import { crewRoads } from "./crew-road";
+import { crewRoads, reviewerRoad } from "./crew-road";
+import { shortRoads } from "./short-road";
 
 import "@/style.css";
 
@@ -99,6 +100,33 @@ test("a road says its mission's agents: the doers counted, the ones not register
   ]);
   await close();
 });
+
+test.each([390, 1280])(
+  "a road says the mission's reviewer under its doers, and what the lead runs when its place is lost: %i",
+  async (width) => {
+    await page.viewport(width, 844);
+    const { host, close } = await draw(`${fence}\n${reviewerRoad}\n${fence}`);
+    const crew = host.querySelector("[data-crew]") ?? expect.fail("no agents");
+
+    expect(host.querySelector("[data-note]")).toBeNull();
+    expect([...crew.children].slice(0, 4).map((one) => one.textContent)).toEqual([
+      "doers1 of 5",
+      "bbbbbbbrunning, home",
+      "reviewer",
+      "2222222running, hosta",
+    ]);
+    const torn = crew.querySelector<HTMLElement>("[data-torn]") ?? expect.fail("not said");
+    expect(torn.textContent).toContain('mission doer start acme/site "<brief>" --reviewer');
+    expect(torn.scrollWidth).toBeLessThanOrEqual(torn.clientWidth);
+
+    if (import.meta.env.VITE_SHOT) {
+      const figure = host.querySelector("figure");
+      const path = `__shots__/reviewer-${width}.png`;
+      if (figure) await page.screenshot({ path, element: figure });
+    }
+    await close();
+  },
+);
 
 test("a mission road fence draws as Mission's road: the key and when, the bar, a line a leg with its state; no legend", async () => {
   const { host, close } = await draw(
@@ -316,6 +344,48 @@ test.each([390, 1280])(
     const [text = 0] = lefts("[role='list'] > [data-fence-leg]");
     expect(lefts("[role='list'] > [data-fence-leg]")).toEqual([text]);
     expect(lefts("[data-branch] > [data-fence-leg]")).toEqual([width < 640 ? text + 20 : text]);
+    await close();
+  },
+);
+
+// 12-25, the human: "make it short". A leg shows its 3 newest streams and counts the others, after what it blocks.
+test.each([390, 1280])(
+  "a short road: what a leg blocks, its newest streams, then how many more, as quiet as they are: %i",
+  async (width) => {
+    await page.viewport(width, 844);
+    const { host, close } = await draw(`${fence}\n${shortRoads[0]}\n${fence}`);
+    const at = (selector: string) =>
+      host.querySelector<HTMLElement>(`[data-fence-leg='build'] ${selector}`) ??
+      expect.fail(selector);
+    const [holds, more] = [at("[data-holds='blocks']"), at("[data-more]")];
+    const steps = [...host.querySelectorAll("[data-fence-leg='build'] [data-step]")];
+
+    expect(host.querySelector("[data-loose]")).toBeNull();
+    expect(holds.textContent).toBe("blocks: ship (next)");
+    expect(steps).toHaveLength(3);
+    expect(more.textContent).toBe("2 more open streams");
+
+    // one under the other, and the count looks as a stream does
+    const tops = [holds, ...steps, more].map((one) => one.getBoundingClientRect().top);
+    expect(tops).toEqual([...tops].sort((a, b) => a - b));
+    const look = (one: Element = more) => {
+      const { color, fontSize, fontFamily, paddingLeft } = getComputedStyle(one);
+      return { color, fontSize, fontFamily, paddingLeft };
+    };
+    expect(look()).toEqual(look(steps[0]));
+
+    const folds = [...host.querySelectorAll<HTMLElement>("[data-fence-leg='…']")];
+    expect(folds.map((one) => one.textContent)).toEqual([
+      "3 more done legs, 1 open stream on them",
+      "1 more next leg",
+    ]);
+    expect(folds.filter((one) => one.scrollWidth > one.clientWidth)).toEqual([]);
+
+    if (import.meta.env.VITE_SHOT) {
+      const figure = host.querySelector("figure");
+      const path = `__shots__/short-road-${width}.png`;
+      if (figure) await page.screenshot({ path, element: figure });
+    }
     await close();
   },
 );

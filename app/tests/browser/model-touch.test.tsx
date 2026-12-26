@@ -164,7 +164,8 @@ async function opened() {
     a1: { model: "m1", thinkingOptionId: "high", currentModeId: "default", fast: false },
     a2: { model: "m1", thinkingOptionId: "high", currentModeId: "default", fast: false },
   };
-  const state = { refuse: "", pressed: 0 };
+  // late: the daemon takes a set, and its word on the agent waits until the test tells it
+  const state = { refuse: "", pressed: 0, late: false };
 
   const entryOf = (id: string) => {
     const now = said[id] ?? said.a1;
@@ -200,7 +201,7 @@ async function opened() {
     const now = said[id];
     if (now) apply[method]?.(now, args);
     calls.push(`answered ${method}`);
-    fake.tell({ kind: "upsert", entry: entryOf(id) });
+    if (!state.late) fake.tell({ kind: "upsert", entry: entryOf(id) });
     return null;
   };
   const fake = fakeLink([entryOf("a1"), entryOf("a2")], false, {
@@ -405,6 +406,34 @@ test("thinking, a mode and a feature show at once on a tap; a refusal puts the o
     .poll(() => sheet.querySelector('button[aria-label="Model"]')?.nextElementSibling?.textContent)
     .toContain("Not changed:");
 
+  await t.close();
+});
+
+test("a mode the daemon took stays pressed while its word on the agent is late: the old one never comes back for a moment", async () => {
+  await page.viewport(390, 844);
+  const t = await opened();
+  t.state.late = true;
+  await tap(t.summary("a1"));
+  const sheet = t.sheet("a1");
+  if (!sheet) throw new Error("no settings");
+
+  const pressed = () =>
+    ["Default", "Plan"].filter((one) => button(sheet, one).getAttribute("aria-pressed") === "true");
+  await tap(button(sheet, "Plan"));
+  await expect.poll(() => t.calls).toContain("answered setAgentMode");
+  await expect.poll(() => quiet(t.summary("a1"))).toBe(false);
+
+  // each mode the settings show, from the daemon's answer to well after its word: over the short while a pick is held
+  const seen = new Set<string>();
+  const look = setInterval(() => seen.add(pressed().join()), 20);
+  try {
+    await new Promise((done) => setTimeout(done, 2_500));
+    t.fake.tell({ kind: "upsert", entry: t.entryOf("a1") });
+    await new Promise((done) => setTimeout(done, 1_000));
+  } finally {
+    clearInterval(look);
+  }
+  expect([...seen]).toEqual(["Plan"]);
   await t.close();
 });
 

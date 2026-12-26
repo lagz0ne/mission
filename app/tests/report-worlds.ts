@@ -182,8 +182,7 @@ const crewDoers = [
 
 /**
  * A road with every line on the mission's agents: more than one doer, agents with no place, the commands for them, the
- * human's chats, an old look. This branch's command does not print them yet (branch crew-see does): once it does, the
- * drift test reads its own words here, beside the sample of tests/browser/crew-road.ts.
+ * human's chats, an old look. The browser tests draw the copies of tests/browser/crew-road.ts.
  */
 export const crews: { name: string; world: World; argv: string[] }[] = [
   {
@@ -237,6 +236,41 @@ export const crews: { name: string; world: World; argv: string[] }[] = [
     argv: ["road", "acme/site"],
   },
 ];
+
+/** What the controller saw with a reviewer at work on `hosta`. */
+const seenReviewer = (host = "srv-a") =>
+  seen("2026-12-25T04:59:00.000Z", {
+    doers: crewDoers.slice(0, 1),
+    reviewer: [{ id: idOf("2"), host, state: "running" }],
+  });
+
+/** A mission's reviewer (12-25: a place for one agent that can only give a verdict): how its place and its host can stand. */
+export const reviewers: { name: string; world: World; argv: string[] }[] = [
+  {
+    name: "a reviewer at work on a linked host",
+    crew: { reviewer: [place("2", "srv-a", "site-r")], seen: seenReviewer() },
+  },
+  {
+    name: "a reviewer that starts",
+    crew: { reviewer: [place("2", "", "site-r", "making")], seen: seenReviewer() },
+  },
+  {
+    name: "a reviewer whose host does not answer",
+    crew: { reviewer: [place("2", "srv-b", "site-r")], seen: seenReviewer("srv-b") },
+  },
+  { name: "a reviewer whose place is gone", crew: { seen: seenReviewer() } },
+  {
+    name: "a reviewer's place that does not read, and no reviewer seen",
+    crew: { reviewer: "torn", seen: seen("2026-12-25T04:59:00.000Z", {}) },
+  },
+].map(({ name, crew }) => ({
+  name,
+  world: {
+    ledgers: { "acme/site": plain },
+    crews: { "acme/site": { places: [place("b")], ...crew } },
+  },
+  argv: ["road", "acme/site"],
+}));
 
 /** Each report a chat can hold: a name, the world, and the command. */
 export const reports: { name: string; world: World; argv: string[] }[] = [

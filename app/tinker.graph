@@ -407,6 +407,7 @@ ledgers.answered exits{value} faults{} reads{} writes{} calls{} uses{mission.tex
 ledgers.card exits{value} faults{} reads{?} writes{} calls{} uses{?} needs{given} tables{} tree{|| ?:} own{2} depth{1} reach{0} weight{2}
 ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledgers.host,ledgers.lines,ledgers.stateOf} uses{?,mission.text} needs{given} tables{} tree{?? || if ledgers.lines ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? ?: ?: .map .filter(ledger.legOf) .map) ledgers.host ?:} own{7} depth{2} reach{7} weight{19}
 ledgers.focus exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter .find .findLast if if(||) ?? ??} own{3} depth{1} reach{0} weight{3}
+ledgers.formerNames exits{value} faults{} reads{?} writes{} calls{} uses{?} needs{given} tables{} tree{.map catch} own{1} depth{1} reach{0} weight{1}
 ledgers.host exits{value} faults{} reads{} writes{} calls{} uses{mission.text} needs{} tables{} tree{.findLast(&&) ??(?:)} own{2} depth{1} reach{0} weight{2}
 ledgers.landed exits{value} faults{} reads{} writes{} calls{ledger.lstate} uses{mission.text} needs{} tables{} tree{ledger.lstate .filter(&&) .map(|| .findLast(&&) ||) .filter(&&) .map .map .filter(&&) .map .sort(?:)} own{8} depth{2} reach{1} weight{8}
 ledgers.leadState exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter .find(.some) if ?:} own{2} depth{2} reach{0} weight{2}
@@ -572,16 +573,19 @@ paseo.chat.landed exits{value} faults{decode,encode,failed,invalid,link,missing,
 paseo.chat.leadOf exits{value} faults{} reads{paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where} writes{} calls{} uses{paseo.chat.place,paseo.leadOf} needs{given} tables{} tree{?: if ?? ?:} own{3} depth{1} reach{0} weight{3}
 paseo.chat.loaded exits{value} faults{} reads{paseo.chat.outbox.of} writes{} calls{paseo.chat.answered,paseo.chat.files.up,paseo.chat.turnFor} uses{} needs{await} tables{} tree{paseo.chat.turnFor if paseo.chat.files.up if if(?:) paseo.chat.answered} own{5} depth{5} reach{10} weight{108}
 paseo.chat.mark exits{value} faults{} reads{paseo.chat.feeds.get,paseo.chat.lines.get} writes{} calls{} uses{paseo.chat.forget} needs{state} tables{} tree{.find || if .filter .map} own{2} depth{1} reach{0} weight{2}
-paseo.chat.model.choose exits{chosen,failed} faults{} reads{paseo.chat.picker.get} writes{paseo.chat.picker.set} calls{paseo.chat.pick} uses{} needs{} tables{} tree{if ?: paseo.chat.pick} own{2} depth{4} reach{8} weight{47}
+paseo.chat.model.choose exits{chosen,failed} faults{} reads{paseo.chat.picker.get} writes{paseo.chat.picker.set} calls{paseo.chat.pick} uses{} needs{} tables{} tree{if ?: paseo.chat.pick} own{2} depth{4} reach{11} weight{57}
 paseo.chat.models.key exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 paseo.chat.models.load exits{failed,kept,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.chat.models.get,paseo.chat.pinned.get,paseo.chat.unlisted.get} writes{paseo.chat.models.set,paseo.chat.pinned.set,paseo.chat.unlisted.set} calls{paseo.bridge.api/daemon.call,paseo.chat.models.key,paseo.chat.models.pins,paseo.chat.models.pinsOf} uses{} needs{@getpaseo/protocol,await} tables{} tree{paseo.chat.models.key if && if paseo.bridge.api/daemon.call paseo.bridge.api/daemon.call switch(case case(?: paseo.chat.models.pinsOf paseo.chat.models.pins ??))} own{6} depth{3} reach{4} weight{9}
 paseo.chat.models.pins exits{value} faults{} reads{} writes{} calls{} uses{} needs{@getpaseo/protocol} tables{} tree{.flatMap(.filter) .filter} own{0} depth{2} reach{0} weight{0}
 paseo.chat.models.pinsOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? ?? ??(??) ??} own{0} depth{0} reach{0} weight{0}
 paseo.chat.parseSlash exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
-paseo.chat.pick exits{chosen,failed} faults{} reads{paseo.chat.pickTurn.get} writes{paseo.chat.pickTurn.set,paseo.chat.picks.update} calls{paseo.chat.picks.send,paseo.chat.picks.settle} uses{paseo.chat.pickWaits} needs{await,clock,state} tables{} tree{.update(.map(?:)) .then(paseo.chat.picks.send) if(paseo.chat.picks.settle) paseo.chat.picks.settle paseo.chat.picks.settle} own{4} depth{4} reach{7} weight{45}
+paseo.chat.pick exits{chosen,failed} faults{} reads{paseo.chat.pickTurn.get} writes{paseo.chat.pickTurn.set,paseo.chat.picks.update} calls{paseo.chat.picks.own,paseo.chat.picks.said,paseo.chat.picks.send,paseo.chat.picks.settle} uses{paseo.chat.pickWaits,paseo.fault} needs{await,clock,given,state} tables{} tree{paseo.chat.picks.own .update(.map(?:)) .then(paseo.chat.picks.send) if(paseo.chat.picks.settle) paseo.chat.picks.settle paseo.chat.picks.said paseo.chat.picks.settle} own{4} depth{4} reach{10} weight{55}
 paseo.chat.picker.close exits{value} faults{} reads{} writes{paseo.chat.picker.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.chat.picker.open exits{failed,kept,read} faults{} reads{} writes{paseo.chat.picker.set} calls{paseo.chat.models.load} uses{} needs{} tables{} tree{paseo.chat.models.load} own{0} depth{3} reach{5} weight{9}
 paseo.chat.picker.search exits{value} faults{} reads{paseo.chat.picker.get} writes{paseo.chat.picker.set} calls{} uses{} needs{} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+paseo.chat.picks.listed exits{value} faults{} reads{paseo.agents.get,paseo.chat.homes.get,paseo.hosts.views.get,paseo.live.farDoers.where,paseo.live.farLeads.where} writes{} calls{} uses{} needs{} tables{} tree{?: if(.find) .filter .map ?? .find} own{2} depth{2} reach{0} weight{2}
+paseo.chat.picks.own exits{value} faults{} reads{} writes{} calls{paseo.chat.picks.listed} uses{} needs{@getpaseo/protocol} tables{} tree{paseo.chat.picks.listed ?:(.map(?:(.find)))} own{4} depth{4} reach{1} weight{6}
+paseo.chat.picks.said exits{value} faults{} reads{} writes{} calls{paseo.chat.picks.own} uses{} needs{await,clock,given} tables{} tree{fn(paseo.chat.picks.own &&(.some(&&))) && for} own{4} depth{5} reach{2} weight{16}
 paseo.chat.picks.send exits{failed,sent} faults{} reads{} writes{} calls{paseo.chat.picks.sendOne} uses{} needs{await} tables{} tree{for(paseo.chat.picks.sendOne if)} own{3} depth{3} reach{5} weight{22}
 paseo.chat.picks.sendOne exits{done,failed,skipped} faults{} reads{paseo.chat.picks.get} writes{} calls{paseo.chat.feature,paseo.chat.tune} uses{} needs{} tables{} tree{?: ?? if ?:(paseo.chat.feature paseo.chat.tune)} own{3} depth{2} reach{4} weight{10}
 paseo.chat.picks.settle exits{value} faults{} reads{} writes{paseo.chat.picks.update} calls{} uses{} needs{} tables{} tree{.update(?? .flatMap(?:(?:)))} own{7} depth{4} reach{0} weight{7}
@@ -792,15 +796,18 @@ report.board exits{value} faults{} reads{} writes{} calls{report.board.parts,rep
 report.board.parts exits{value} faults{} reads{} writes{} calls{report.parts} uses{} needs{} tables{} tree{.filter for(|| if(.some) report.parts && if else)} own{8} depth{3} reach{1} weight{11}
 report.board.row exits{value} faults{} reads{} writes{} calls{report.parts} uses{} needs{} tables{} tree{report.parts if if ?:} own{3} depth{1} reach{1} weight{4}
 report.parts exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
-report.road exits{value} faults{} reads{} writes{} calls{report.parts,report.road.legs} uses{} needs{} tables{} tree{report.parts if report.parts report.road.legs ?:} own{2} depth{3} reach{9} weight{58}
-report.road.crew exits{value} faults{} reads{} writes{} calls{report.road.crew.line} uses{} needs{} tables{} tree{.filter(report.road.crew.line) ?:} own{1} depth{2} reach{4} weight{21}
-report.road.crew.line exits{value} faults{} reads{} writes{} calls{report.parts,report.road.doers,report.road.hand} uses{} needs{} tables{} tree{report.road.doers if report.road.hand if report.parts if if ||} own{5} depth{1} reach{3} weight{9}
-report.road.doers exits{value} faults{} reads{} writes{} calls{report.parts,report.road.hand} uses{} needs{} tables{} tree{report.parts if .flatMap(??(report.road.hand)) ?:} own{2} depth{1} reach{2} weight{5}
+report.road exits{value} faults{} reads{} writes{} calls{report.parts,report.road.legs} uses{} needs{} tables{} tree{report.parts if report.parts report.road.legs ?:} own{2} depth{3} reach{12} weight{67}
+report.road.crew exits{value} faults{} reads{} writes{} calls{report.road.crew.line} uses{} needs{} tables{} tree{.filter(report.road.crew.line) ?:} own{1} depth{2} reach{6} weight{28}
+report.road.crew.line exits{value} faults{} reads{} writes{} calls{report.parts,report.road.doers,report.road.hand,report.road.reviewer} uses{} needs{} tables{} tree{report.road.doers if report.road.reviewer if report.road.hand if report.parts if if} own{5} depth{1} reach{5} weight{11}
+report.road.doers exits{value} faults{} reads{} writes{} calls{report.parts,report.road.hands} uses{} needs{} tables{} tree{report.parts if report.road.hands ?:} own{2} depth{1} reach{3} weight{6}
 report.road.hand exits{value} faults{} reads{} writes{} calls{report.parts} uses{} needs{} tables{} tree{report.parts &&} own{1} depth{1} reach{1} weight{2}
+report.road.hands exits{value} faults{} reads{} writes{} calls{report.road.hand} uses{} needs{} tables{} tree{.flatMap(??(report.road.hand)) ?:} own{1} depth{2} reach{2} weight{6}
 report.road.leg exits{value} faults{} reads{} writes{} calls{report.parts,report.road.said} uses{} needs{} tables{} tree{report.parts if report.road.said} own{1} depth{1} reach{2} weight{4}
-report.road.legs exits{value} faults{} reads{} writes{} calls{report.road.crew,report.road.leg,report.road.under} uses{} needs{} tables{} tree{.filter(&&) for(report.road.leg if else else else) for(report.road.under && if else) report.road.crew} own{12} depth{3} reach{8} weight{58}
+report.road.legs exits{value} faults{} reads{} writes{} calls{report.road.crew,report.road.leg,report.road.under} uses{} needs{} tables{} tree{.filter(&&) for(report.road.leg if else else else) for(report.road.under && if else) report.road.crew} own{12} depth{3} reach{11} weight{67}
+report.road.reviewer exits{value} faults{} reads{} writes{} calls{report.parts,report.road.hands} uses{} needs{} tables{} tree{report.parts ?:(report.road.hands)} own{1} depth{2} reach{3} weight{8}
 report.road.said exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: ?? ?:} own{2} depth{1} reach{0} weight{2}
-report.road.under exits{value} faults{} reads{} writes{} calls{report.parts} uses{} needs{} tables{} tree{for(report.parts if else) .findLastIndex ?: ?: ?: ?: ?:} own{9} depth{2} reach{1} weight{12}
+report.road.streams exits{value} faults{} reads{} writes{} calls{report.parts} uses{} needs{} tables{} tree{for(report.parts report.parts if else else)} own{5} depth{2} reach{1} weight{8}
+report.road.under exits{value} faults{} reads{} writes{} calls{report.road.streams} uses{} needs{} tables{} tree{report.road.streams .findLastIndex ?: ?: ?: ?: ?:} own{5} depth{2} reach{2} weight{13}
 serverHealth.check exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,page} tables{} tree{?: catch} own{2} depth{1} reach{0} weight{2}
 shell.build.stamp exits{value} faults{} reads{shell.build.get} writes{shell.build.set} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
 shell.flipPalette exits{value} faults{} reads{shell.palette.get} writes{shell.palette.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -935,6 +942,8 @@ view src/chats/mission-chat.tsx#DoerScreen reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#DoerWords reads{paseo.live.farReach.get,paseo.live.reach.get} runs{}
 view src/chats/mission-chat.tsx#Head reads{board.making.get,board.missions.of} runs{shell.setBrief}
 view src/chats/mission-chat.tsx#Menu reads{?,shell.menu.get} runs{chats.openReporter}
+view src/chats/mission-chat.tsx#MergedInto reads{board.formerNames.of} runs{}
+view src/chats/mission-chat.tsx#MissionChat reads{board.formerNames.of} runs{}
 view src/chats/mission-chat.tsx#MissionPage reads{board.missions.of,board.retiring.get,paseo.agents.get,paseo.chat.homes.get,paseo.live.farLeads.where,paseo.live.farReach.get,paseo.live.reach.get,shell.chat.get} runs{shell.setChat}
 view src/chats/mission-chat.tsx#OlderRow reads{?,shell.activeDays.get,shell.older.get} runs{shell.setOlder}
 view src/chats/mission-chat.tsx#Road reads{board.missions.of} runs{}
@@ -1226,8 +1235,8 @@ view src/terms/terms-screen.tsx#TermList reads{terms.list.get,terms.owners.where
 view src/terms/terms-screen.tsx#TermRow reads{paseo.agents.get,paseo.hosts.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
 capsule board exports{api=board.api,live=board.live,pins=board.pins} governs{} config{} hooks{}
 capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,doer.run=board.api/doer.run,first.move=board.api/first.move,first.read=board.api/first.read,mission.page=board.api/mission.page,mission.read=board.api/mission.read,mission.run=board.api/mission.run,plainRuns=rpc.plainRuns,project.add=board.api/project.add,projects.read=board.api/projects.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
-capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,firstStarts=board.firstStarts,invalidate=remoteData.invalidate,missions=board.missions,pins=board.pins,states=remoteData.states} governs{firstStarts,missions,pins} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
-capsule board.live.wire exports{answer=remoteData.answer,firstStarts.ask=board.live.wire/firstStarts.ask,firstStarts=board.live.wire/firstStarts,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,pins.ask=board.live.wire/pins.ask,pins=board.live.wire/pins,plainRuns=remoteData.plainRuns,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,firstStarts=board.firstStarts,formerNames=board.formerNames,invalidate=remoteData.invalidate,missions=board.missions,pins=board.pins,states=remoteData.states} governs{firstStarts,formerNames,missions,pins} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
+capsule board.live.wire exports{answer=remoteData.answer,firstStarts.ask=board.live.wire/firstStarts.ask,firstStarts=board.live.wire/firstStarts,formerNames.ask=board.live.wire/formerNames.ask,formerNames=board.live.wire/formerNames,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,pins.ask=board.live.wire/pins.ask,pins=board.live.wire/pins,plainRuns=remoteData.plainRuns,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.order.server exports{follow=board.order.follow,kept=board.order.kept,set=board.order.set} governs{} config{env} hooks{start}
 capsule board.pins exports{answer=rpc.answer,pin.off=board.pins/pin.off,plainRuns=rpc.plainRuns,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule browser.offlineSocket exports{} governs{call,watch} config{link} hooks{run,start}
@@ -1357,4 +1366,4 @@ copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{288} lines{68857}
+outside tests files{291} lines{69533}
