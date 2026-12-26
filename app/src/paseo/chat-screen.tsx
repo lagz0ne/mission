@@ -32,6 +32,7 @@ import { agentsGlide, agentsHeld } from "./agents-order";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { chatPlace } from "./chat-place";
+import { chatDays, ChatTime } from "./chat-time";
 import { Composer } from "./composer";
 import { offDay } from "./far";
 import { chatPlaces } from "./far-homes";
@@ -642,6 +643,12 @@ function ChatLines({ agent, dock, phoneAction, to, focus }: Body) {
             <Newest agent={agent} away={away} />
           </div>
         </div>
+        <div
+          data-full-time
+          popover="auto"
+          role="status"
+          className="m-auto max-w-[90vw] rounded-lg border bg-popover px-4 py-3 text-center text-sm text-popover-foreground shadow-overlay"
+        />
         <Tip label="Go to the newest" side="top">
           <button
             type="button"
@@ -838,6 +845,7 @@ const steps = new Set<Line["item"]["type"]>(["tool_call", "reasoning"]);
 function ChatRows({ agent, ids, away }: { agent: string; ids: string; away: boolean }) {
   const finding = Boolean(useData(finds.of({ agent })));
   const ready = usePainted();
+  const days = useData(chatDays({ agent }));
   const runs = ids.split(" ");
   const all = ready || finding || away || runs.length <= 24;
 
@@ -855,6 +863,11 @@ function ChatRows({ agent, ids, away }: { agent: string; ids: string; away: bool
         const [key = "", list = ""] = run.startsWith("~") ? run.split(":") : [run];
         return (
           <Suspense key={key} fallback={null}>
+            {days.has(run) ? (
+              <div data-chat-day className="text-center text-xs text-muted-foreground">
+                {days.get(run)}
+              </div>
+            ) : null}
             {run.startsWith("~") ? (
               <Steps agent={agent} ids={list} />
             ) : (
@@ -944,7 +957,9 @@ export const Steps = memo(function Steps({ agent, ids }: { agent: string; ids: s
 /** A message from the human (outgoing.tsx): the same look as one still on its way, which it takes the place of. */
 function You({ line }: { line: Line }) {
   const item = line.item;
-  return item.type === "user_message" ? <Mine agent={line.agent} item={item} /> : null;
+  return item.type === "user_message" ? (
+    <Mine agent={line.agent} item={item} time={line.time} />
+  ) : null;
 }
 
 /** A sender by its name; one Paseo named only by its id, by what the tab knows of it, here or on a linked server. */
@@ -976,7 +991,7 @@ function Peer({ line }: { line: Line }) {
       data-peer={peer.kind}
       className="group/peer mr-auto w-full max-w-[85%] rounded-lg border bg-muted/40 text-sm"
     >
-      <summary className="flex min-w-0 cursor-pointer items-center gap-2 px-3 py-2 select-none focus-visible:outline-2 focus-visible:outline-ring">
+      <summary className="flex min-h-9 min-w-0 cursor-pointer items-center gap-2 px-3 select-none focus-visible:outline-2 focus-visible:outline-ring">
         <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         {/* a long name is cut at the box; open, it shows whole */}
         <span
@@ -989,6 +1004,7 @@ function Peer({ line }: { line: Line }) {
         <span className="min-w-0 flex-1 truncate text-muted-foreground group-open/peer:hidden">
           {first ? first.text.trim().split("\n")[0] : ""}
         </span>
+        <ChatTime time={line.time} />
       </summary>
       <div className="flex flex-col gap-3 border-t px-3 py-2 wrap-anywhere [&_table]:block [&_table]:overflow-x-auto [&_table]:wrap-normal">
         {peer.notes.map((note, at) => (
@@ -1013,15 +1029,18 @@ function Peer({ line }: { line: Line }) {
 function ReplyActions({ line }: { line: Line }) {
   const item = line.item;
   return item.type === "assistant_message" ? (
-    <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
-      {item.messageId ? <Fork agent={line.agent} message={item.messageId} /> : null}
-      {item.text ? (
-        <CopyButton
-          label="Copy reply"
-          text={() => item.text}
-          className="min-w-6 cursor-pointer justify-center px-1 focus-visible:-outline-offset-2 max-sm:h-9 max-sm:min-w-9 pointer-coarse:h-9 pointer-coarse:min-w-9"
-        />
-      ) : null}
+    <div className="flex items-center">
+      <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
+        {item.messageId ? <Fork agent={line.agent} message={item.messageId} /> : null}
+        {item.text ? (
+          <CopyButton
+            label="Copy reply"
+            text={() => item.text}
+            className="min-w-6 cursor-pointer justify-center px-1 focus-visible:-outline-offset-2 max-sm:h-9 max-sm:min-w-9 pointer-coarse:h-9 pointer-coarse:min-w-9"
+          />
+        ) : null}
+      </div>
+      <ChatTime time={line.time} />
     </div>
   ) : null;
 }

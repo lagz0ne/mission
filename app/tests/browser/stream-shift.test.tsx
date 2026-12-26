@@ -115,7 +115,7 @@ function streaming() {
         payload: {
           agentId: "a1",
           event: { type: "timeline", provider: "claude", item },
-          timestamp: `t${at.seq}`,
+          timestamp: new Date(Date.UTC(2025, 0, 1, 23, at.seq + 10)).toISOString(),
           seq: at.seq,
           epoch: "e1",
         },
@@ -295,11 +295,16 @@ test("a run of steps and a reply stream in with no layout shift, at the bottom a
   // the reply streams in, chunk by chunk, after a long start
   await side.emit(call("c3", "Edit", "completed"));
   await side.emit({ type: "assistant_message", text: long });
+  const reply = () => chat.column.querySelector("[data-item=assistant_message] time");
+  expect(reply()?.getAttribute("datetime")).toBe("2025-01-01T23:59:00.000Z");
   const before = { ...chat.drawn };
   const chunks = 24;
   for (let at = 0; at < chunks; at++) {
     await side.emit({ type: "assistant_message", text: chunk(at) });
   }
+  expect(reply()?.getAttribute("datetime")).toBe("2025-01-01T23:59:00.000Z");
+  expect(chat.column.querySelectorAll("[data-chat-time]")).toHaveLength(2);
+  expect(chat.column.querySelector("[data-chat-day]")).toBeNull();
   const perChunk = (chat.drawn.commits - before.commits) / chunks;
   const msPerChunk = (chat.drawn.ms - before.ms) / chunks;
 

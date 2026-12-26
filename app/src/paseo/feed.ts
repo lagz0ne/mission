@@ -207,6 +207,15 @@ export const forget = resource({
   },
 });
 
+/** Only messages have a sent time. Some of Paseo's tool calls carry a peer's message. */
+const isMessage = resource({
+  label: "paseo.chat.isMessage",
+  factory: () => (item: TimelineItem) =>
+    item.type === "user_message" ||
+    item.type === "assistant_message" ||
+    (item.type === "tool_call" && peerCalls.has(item.name)),
+});
+
 /**
  * Follows one agent while a chat on screen reads it: the newest items first, then each stream event, drawn once a
  * frame. Paseo's own reducer joins chunks the same way (APP/types/stream.ts, appendAssistantMessage). Built at once,
@@ -216,6 +225,7 @@ const following = resource({
   label: "paseo.chat.following",
   config: { agent: agentId.required },
   depends: (c) => ({
+    isMessage,
     timeline: bridge.api["agent.timeline"],
     stream: bridge.api["agent.follow"],
     rounds: linkRounds.controller,
@@ -230,7 +240,20 @@ const following = resource({
     outbox: outbox.controller,
   }),
   factory: (
-    { timeline, stream, rounds, pongs, screen, seed, lines, feeds, home, forget, outbox },
+    {
+      isMessage,
+      timeline,
+      stream,
+      rounds,
+      pongs,
+      screen,
+      seed,
+      lines,
+      feeds,
+      home,
+      forget,
+      outbox,
+    },
     { config, defer },
   ) => {
     const agent = config.agent;
@@ -376,7 +399,7 @@ const following = resource({
       },
 
       // A chunk of the reply at the end joins that line, unless it names another message.
-      reply: (item: TimelineItem, time: string) => {
+      reply: (item: TimelineItem) => {
         const tail = shown.at(-1);
         if (tail?.item.type !== "assistant_message" || item.type !== "assistant_message") {
           return false;
@@ -384,8 +407,19 @@ const following = resource({
         if (item.messageId !== undefined && item.messageId !== tail.item.messageId) return false;
 
         const text = tail.item.text + item.text;
-        feed.put({ ...tail, item: { ...tail.item, text }, phase: "streaming", time });
+        feed.put({ ...tail, item: { ...tail.item, text }, phase: "streaming" });
         return true;
+      },
+
+      // Acknowledgements and later chunks change the content, never when the message was sent.
+      repeated: (kept: Line, item: TimelineItem, time: string): Line => {
+        const busy = item.type === "tool_call" && item.status === "running";
+        return {
+          ...kept,
+          item,
+          phase: busy ? "streaming" : "complete",
+          time: isMessage(item) ? kept.time : time,
+        };
       },
 
       // A tool call comes again as it runs and ends; a sent message comes back with its id; a compaction that ends
@@ -403,8 +437,7 @@ const following = resource({
         );
         if (!twin) return false;
 
-        const busy = item.type === "tool_call" && item.status === "running";
-        feed.put({ ...twin, item, phase: busy ? "streaming" : "complete", time });
+        feed.put(feed.repeated(twin, item, time));
         return true;
       },
 
@@ -465,8 +498,7 @@ const following = resource({
             const kept = twin(item);
             if (!kept) return undefined;
 
-            const busy = item.type === "tool_call" && item.status === "running";
-            return { ...kept, item, phase: busy ? "streaming" : "complete", time };
+            return feed.repeated(kept, item, time);
           },
 
           // places the line in the shown lines; the caller writes them
@@ -479,7 +511,7 @@ const following = resource({
       },
 
       place: (item: TimelineItem, seq: number, time: string) => {
-        if (feed.think(item, time) || feed.reply(item, time) || feed.again(item, time)) return;
+        if (feed.think(item, time) || feed.reply(item) || feed.again(item, time)) return;
 
         feed.settle();
         const busy =
@@ -533,7 +565,7 @@ const following = resource({
           for (const entry of page.entries) {
             const twin = shown.find((kept) => kept.id === String(entry.seqStart));
             if (twin) {
-              feed.put({ ...twin, item: entry.item, phase: "complete", time: entry.timestamp });
+              feed.put({ ...feed.repeated(twin, entry.item, entry.timestamp), phase: "complete" });
             } else {
               feed.place(entry.item, entry.seqStart, entry.timestamp);
             }
@@ -878,14 +910,14 @@ const steps = new Set<string>(["tool_call", "reasoning"]);
 
 /**
  * A chat's lines as their order, the steps' runs and the sub-agents need them, one line each: its id, sequence number,
- * type, and for a tool call its name, state, whether it launched a sub-agent, and its call id. A chunk of a reply or a
+ * type, sent time for messages, and for a tool call its name, state, sub-agent flag and call id. A chunk of a reply or a
  * call's output leaves this text the same, so what reads it does not run again (Tinker stops at an equal value).
  */
 export const outline = resource({
   label: "paseo.chat.outline",
   config: { agent: agentId.required },
-  depends: (c) => ({ part: lines.where({ agent: c.agent }) }),
-  factory: ({ part }) =>
+  depends: (c) => ({ part: lines.where({ agent: c.agent }), isMessage }),
+  factory: ({ part, isMessage }) =>
     [...part.get()]
       .sort((a, b) => a.at - b.at)
       .map((line) => {
@@ -894,7 +926,13 @@ export const outline = resource({
           item.type === "tool_call"
             ? [item.name, item.status, item.detail.type === "sub_agent" ? "1" : "", item.callId]
             : [];
-        return [line.id, String(line.at), item.type, ...call].join("\x1f");
+        return [
+          line.id,
+          String(line.at),
+          item.type,
+          isMessage(item) ? line.time : "",
+          ...call,
+        ].join("\x1f");
       })
       .join("\x1e"),
 });
@@ -904,6 +942,7 @@ export type Mark = {
   id: string;
   at: number;
   type: string;
+  time?: string;
   name: string;
   status: string;
   sub: boolean;
@@ -921,9 +960,9 @@ export const marksOf = resource({
       .split("\x1e")
       .filter(Boolean)
       .map((row) => {
-        const [id = "", at = "", type = "", name = "", status = "", sub = "", call = ""] =
+        const [id = "", at = "", type = "", time, name = "", status = "", sub = "", call = ""] =
           row.split("\x1f");
-        return { id, at: Number(at), type, name, status, sub: sub === "1", call };
+        return { id, at: Number(at), type, time, name, status, sub: sub === "1", call };
       }),
 });
 

@@ -1141,7 +1141,7 @@ view src/paseo/chat-screen.tsx#ChatBody reads{paseo.chat.homes.get,paseo.live.fa
 view src/paseo/chat-screen.tsx#ChatEmpty reads{paseo.chat.outbox.where} runs{}
 view src/paseo/chat-screen.tsx#ChatFailure reads{?,paseo.bridge.live/faults.get,paseo.live.reach.get} runs{}
 view src/paseo/chat-screen.tsx#ChatLines reads{?,paseo.chat.feeds.of} runs{}
-view src/paseo/chat-screen.tsx#ChatRows reads{paseo.chat.finds.of} runs{}
+view src/paseo/chat-screen.tsx#ChatRows reads{?,paseo.chat.finds.of} runs{}
 view src/paseo/chat-screen.tsx#ChatScreen reads{paseo.agents.get} runs{}
 view src/paseo/chat-screen.tsx#FeedError reads{?} runs{}
 view src/paseo/chat-screen.tsx#FilesBeside reads{?,paseo.files.panel.get} runs{}
@@ -1489,4 +1489,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{205}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{304} lines{73659}
+outside tests files{305} lines{73802}

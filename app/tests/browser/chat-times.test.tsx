@@ -1,0 +1,139 @@
+import { expect, test } from "vite-plus/test";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
+import type {} from "vite-plus/test/browser-playwright";
+
+import { leg, mission, openMission } from "./mission-screen";
+
+const question = (text: string) => ({ type: "user_message", text });
+const answer = (text: string) => ({ type: "assistant_message", text });
+
+const open = (rows: [string, object][]) =>
+  openMission("/m/mission/design", {
+    missions: [mission("design", [leg("preview", "now")])],
+    leads: { design: "idle" },
+    fill: true,
+    timelines: {
+      "lead-design": rows.map(([timestamp, item], at) => ({ seqStart: at + 1, timestamp, item })),
+    },
+  });
+
+async function reveal(time: HTMLButtonElement, width: number) {
+  if (width !== 390) return userEvent.click(time);
+
+  const box = time.getBoundingClientRect();
+  const device = cdp();
+  await device.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: box.left + box.width / 2, y: box.top + box.height / 2 }],
+  });
+  await device.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+async function shots(width: number) {
+  if (!import.meta.env.VITE_SHOT) return;
+
+  for (const theme of ["light", "dark"]) {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    await document.fonts.ready;
+    await page.screenshot({ path: `../../.shots/chat-times/${width}-${theme}.png` });
+  }
+}
+
+for (const [zone, locale, width, clock, breaks] of [
+  ["America/New_York", "en-US", 390, "11:58 PM", 1],
+  ["Europe/Paris", "fr-FR", 1280, "05:58", 0],
+] as const) {
+  test(`message times follow ${zone} and ${locale}, including after a fresh read`, async () => {
+    await page.viewport(width, 844);
+    const device = cdp();
+    await device.send("Emulation.setTimezoneOverride", { timezoneId: zone });
+    try {
+      await device.send("Emulation.setLocaleOverride", { locale });
+      const rows: [string, object][] = [
+        ["2025-01-02T04:58:00Z", question("Can we preview the new layout on a phone?")],
+        ["2025-01-02T04:59:00Z", answer("I’ll check the narrow layout first.")],
+        ["2025-01-02T05:00:00Z", { type: "reasoning", text: "Reading the layout" }],
+        [
+          "2025-01-02T05:02:00Z",
+          question("(from the lead of design) The preview is ready to check on both screens."),
+        ],
+        [
+          "2025-01-02T05:05:00Z",
+          answer(
+            "The preview fits at **390 px**. All the actions are visible without scrolling sideways.",
+          ),
+        ],
+      ];
+      for (const reload of [false, true]) {
+        const { element, close } = await open(rows);
+        try {
+          const times = () => [...element.querySelectorAll<HTMLButtonElement>("[data-chat-time]")];
+          await expect.poll(() => times().length).toBe(4);
+          const [sent, reply, peer] = times();
+          if (!sent || !reply || !peer) throw new Error("missing message time");
+
+          expect(sent.textContent?.replace(/\s/g, " ")).toBe(clock);
+          expect(sent.closest("[data-you]")).toBeTruthy();
+          expect(sent.closest("[data-said]")).toBeNull();
+          expect(reply.checkVisibility({ checkOpacity: true })).toBe(true);
+
+          expect(element.querySelectorAll("[data-chat-day]")).toHaveLength(breaks);
+          expect(element.querySelector("[data-steps] [data-chat-time]")).toBeNull();
+          expect(peer.closest("summary")).toBeTruthy();
+          expect(peer.getBoundingClientRect().right).toBeLessThanOrEqual(width);
+          expect(peer.scrollWidth).toBeLessThanOrEqual(peer.clientWidth);
+          expect(document.documentElement.scrollWidth).toBe(width);
+
+          if (!reload) await shots(width);
+
+          await reveal(peer, width);
+
+          const full = new Date("2025-01-02T05:02:00Z").toLocaleString([], {
+            dateStyle: "full",
+            timeStyle: "long",
+          });
+          await expect
+            .poll(() => document.querySelector("[data-full-time]:popover-open")?.textContent)
+            .toBe(full);
+          expect(peer.closest("details")?.open).toBe(false);
+          await userEvent.keyboard("{Escape}");
+        } finally {
+          document.documentElement.classList.remove("dark");
+          await close();
+        }
+      }
+    } finally {
+      await device.send("Emulation.setLocaleOverride", {});
+      await device.send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    }
+  });
+}
+
+test("invalid times are skipped between local calendar days", async () => {
+  const day = (offset: number) => {
+    const when = new Date();
+    when.setHours(12, 0, 0, 0);
+    when.setDate(when.getDate() + offset);
+    return when.toISOString();
+  };
+  const { element, close } = await open([
+    [day(-3), question("Start")],
+    ["2025-02-30T00:00:00Z", question("Impossible")],
+    ["bad", answer("No timestamp")],
+    [day(-1), question("Again")],
+    ["", answer("Missing")],
+    [day(0), question("Today")],
+    [day(0), answer("Done")],
+  ]);
+  try {
+    await expect.poll(() => element.textContent).toContain("Done");
+    expect([...element.querySelectorAll("[data-chat-day]")].map((one) => one.textContent)).toEqual([
+      "Yesterday",
+      "Today",
+    ]);
+    expect(element.querySelectorAll("[data-chat-time]")).toHaveLength(4);
+    expect(element.textContent).not.toContain("Invalid Date");
+  } finally {
+    await close();
+  }
+});
