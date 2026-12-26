@@ -134,12 +134,16 @@ export const updateRead = resource({
         error,
         failed: old?.failed ?? clock.currentTimeMillis(),
       }),
-      // A failed read never advances a successful check's date or erases its result.
-      missed: (one: UpdateItem, old?: UpdateItem): UpdateItem => ({
-        ...old,
-        ...one,
-        ...self.problem(old),
-      }),
+      // A lookup belongs to the version checked. Linked Paseo only reports the running version.
+      missed: (one: UpdateItem, old?: UpdateItem): UpdateItem => {
+        const same =
+          old &&
+          (one.installed
+            ? one.installed === old.installed
+            : !old.installed && one.running && one.running === old.running);
+        const lookup = same ? { out: old.out, checked: old.checked } : {};
+        return { ...one, ...lookup, ...self.problem(old) };
+      },
       paseo: (one: UpdateItem, latest: string | undefined, old?: UpdateItem): UpdateItem => {
         if (!latest) return self.missed(one, old);
         const version = manifest.safeParse({ version: one.installed || one.running }).data?.version;
@@ -204,7 +208,7 @@ export const updateRead = resource({
       ): Promise<UpdateItem> => {
         const name = names[id] ?? id;
         const seen = await self.inspect(at, id);
-        if (!seen) return self.missed({ name }, old);
+        if (!seen) return { ...old, name, ...self.problem(old) };
         if (seen.status === "not_installed") return { name, absent: true };
 
         const one = { name, installed: seen.version };

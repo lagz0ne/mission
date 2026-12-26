@@ -19,10 +19,10 @@ async function world() {
   const root = mkdtempSync(tmpdir() + "/updates-");
   const dir = root + "/packages/node_modules/@getpaseo/server";
   mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    dir + "/package.json",
-    JSON.stringify({ name: "@getpaseo/server", version: "0.22.4" }),
-  );
+  const install = (version: string) =>
+    writeFileSync(dir + "/package.json", JSON.stringify({ name: "@getpaseo/server", version }));
+  install("0.22.4");
+  const versions = { running: "0.22.3", harness: "1.2.3", status: "installed" };
 
   const clock = makeTestClock({ now: Date.UTC(2026, 11, 25) });
   const calls: string[] = [];
@@ -55,7 +55,7 @@ async function world() {
     if (method === "getLastServerInfoMessage") {
       return {
         serverId: at === "wrong" ? "another" : at,
-        version: failures.has("version") ? null : "0.22.3",
+        version: failures.has("version") ? null : versions.running,
         features: { providerInstallation: at !== "old" },
       };
     }
@@ -92,7 +92,7 @@ async function world() {
     if (method === "inspectProviderInstallation") {
       return {
         provider,
-        installation: { inspection: { status: "installed", version: "1.2.3" } },
+        installation: { inspection: { status: versions.status, version: versions.harness } },
         error: null,
       };
     }
@@ -143,6 +143,8 @@ async function world() {
 
   return {
     calls,
+    install,
+    versions,
     failures,
     clock,
     read,
@@ -328,6 +330,82 @@ test("a restart mid-check preserves its attempt and does not run another automat
     w.clock.advance(300000);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(w.calls.filter((c) => c.startsWith("https://"))).toHaveLength(2);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a new inspection replaces absence and an older release even when the lookup fails", async () => {
+  const w = await world();
+  const claude = () => w.read().places[0]?.items.find((i) => i.name === "Claude Code");
+  const check = async () => {
+    w.clock.advance(1000);
+    expect(await w.check()).toBe(true);
+    await w.done();
+  };
+  try {
+    w.versions.status = "not_installed";
+    await check();
+    expect(claude()?.absent).toBe(true);
+    w.versions.status = "installed";
+    w.failures.add("error");
+    await check();
+    expect.soft(claude()).toMatchObject({ installed: "1.2.3", error: "Check failed" });
+    expect.soft(claude()?.absent).toBeUndefined();
+
+    w.failures.clear();
+    await check();
+    const checked = claude()?.checked;
+    expect(claude()?.out).toBe("2.1.360");
+    w.failures.add("here inspectProviderInstallation");
+    await check();
+    expect(claude()).toMatchObject({
+      installed: "1.2.3",
+      out: "2.1.360",
+      checked,
+      error: "Check failed",
+    });
+
+    w.failures.clear();
+    w.failures.add("here checkProviderUpdates");
+    w.versions.harness = "2.1.361";
+    await check();
+    expect(claude()).toMatchObject({ installed: "2.1.361", error: "Check failed" });
+    expect.soft(claude()?.out).toBeUndefined();
+    expect.soft(claude()?.checked).toBeUndefined();
+  } finally {
+    await w.close();
+  }
+});
+
+test("an npm failure retains results only for the same local or linked Paseo version", async () => {
+  const w = await world();
+  try {
+    expect(await w.check()).toBe(true);
+    await w.done();
+    const first = w.read().attempt;
+    const servers = () =>
+      w
+        .read()
+        .places.slice(0, 2)
+        .map((p) => p.items[0]);
+    for (const row of servers()) expect(row).toMatchObject({ out: "0.22.5", checked: first });
+
+    w.install("0.22.6");
+    w.versions.running = "0.22.7";
+    w.failures.add("npm");
+    w.clock.advance(1000);
+    expect(await w.check()).toBe(true);
+    await w.done();
+
+    expect(servers()[0]).toMatchObject({ installed: "0.22.6", running: "0.22.7" });
+    expect(servers()[1]).toMatchObject({ running: "0.22.7" });
+    for (const row of servers()) {
+      expect(row).toMatchObject({ error: "Check failed" });
+      expect.soft(row?.out).toBeUndefined();
+      expect.soft(row?.checked).toBeUndefined();
+    }
+    expect(w.read().places[0]?.items[1]?.checked).toBe(first);
   } finally {
     await w.close();
   }
