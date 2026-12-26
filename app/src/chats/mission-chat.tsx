@@ -39,6 +39,7 @@ import { chatPlace } from "@/paseo/chat-place";
 import { ChatBody } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
 import { doerOf, type DoerCard } from "@/paseo/doer-of";
+import { offDay } from "@/paseo/far";
 import { chatPlaces } from "@/paseo/far-homes";
 import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
@@ -46,6 +47,7 @@ import { leadOf } from "@/paseo/lead-of";
 import { peerCalls } from "@/paseo/peer";
 import { Subject } from "@/paseo/permits";
 import { MissionSpace } from "@/paseo/spaces-screen";
+import { SwitchedOff } from "@/paseo/switched-off";
 import { listKit, terminalList } from "@/paseo/terminals";
 import { Working, type Work } from "@/paseo/working";
 import { keys } from "@/shell/keys";
@@ -144,6 +146,10 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
   const asksIn = useResource(asksOf);
   const open = useData(unsent);
   const asks = mission ? asksIn(mission, open) : [];
+  // retired, or its server switched off for good: its asks wait for its next lead
+  const day = useResource(offDay);
+  const off = useData(bridge.live.farReach, (hosts) => day(hosts, mission?.host));
+  const quiet = !!(mission?.retired || off);
   if (asks.length === 0) return null;
 
   return (
@@ -157,7 +163,7 @@ function Waits({ project, slug, lead }: Key & { lead: string }) {
             className="flex flex-col gap-2.5 px-6 py-3 max-sm:px-4"
           >
             <span className="flex items-center gap-3 text-xs">
-              <WaitLeg project={project} slug={slug} leg={leg} quiet={!!mission?.retired} />
+              <WaitLeg project={project} slug={slug} leg={leg} quiet={quiet} />
               <span className="ml-auto flex shrink-0 items-baseline gap-1 text-muted-foreground">
                 asked <Age at={leg.since} />
               </span>
@@ -1517,6 +1523,7 @@ function BriefPane({ project, slug, lead }: Key & { lead: string }) {
       <div data-brief className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-2xl pb-6">
           <MergedInto project={project} slug={slug} />
+          <ServerOff project={project} slug={slug} lead={lead} />
           <MissionSpace project={project} slug={slug}>
             <HowItRuns project={project} slug={slug} />
           </MissionSpace>
@@ -1730,6 +1737,12 @@ function MergedInto({ project, slug }: Key) {
       </Link>
     </p>
   );
+}
+
+/** A mission whose server was switched off for good says so over its brief; with a lead, its chat's place says it. */
+function ServerOff({ project, slug, lead }: Key & { lead: string }) {
+  const host = useData(board.live.missions.of({ project, slug }))?.host;
+  return lead ? null : <SwitchedOff host={host} className="px-6 pt-5 max-sm:px-4" />;
 }
 
 function ProjectPage({ project }: { project: string }) {

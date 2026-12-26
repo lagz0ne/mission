@@ -143,8 +143,13 @@ async function servers(start: Record<string, Record<string, Set>>) {
   writeFileSync(config, JSON.stringify({ profilesHome: "~/profiles" }));
   const env = daemonEnv({ HOME: home, MISSION_CONFIG: config });
   const add = (ask: AccountAdd) => scope.run(accountAdd, { input: ask, tags: [env] });
-  const seen = (): { server: string; provider: string; key: string }[] =>
-    JSON.parse(readFileSync(seenPath(home), "utf8")).seen;
+  const seen = (): {
+    server: string;
+    provider: string;
+    key: string;
+    at: string;
+    set?: { key: string; at: string };
+  }[] => JSON.parse(readFileSync(seenPath(home), "utf8")).seen;
   const print = scope.run(printOf, { input: { prefix: "tok", secret: TOKEN } });
   const folder = (id: string) => `${home}/profiles/${id}`;
   return {
@@ -324,9 +329,15 @@ test("a token and a key: kept in the profile's folder here (before Paseo shows i
     });
     expect(made.patched.join("\n")).not.toContain(TOKEN);
     // where it runs is kept, for the guard while this server is offline
-    expect(made.seen()).toEqual([
-      expect.objectContaining({ server: "home", provider: "claude-longterm", key: made.print }),
-    ]);
+    expect(made.seen()).toHaveLength(1);
+    const [added] = made.seen();
+    expect(added).toMatchObject({
+      server: "home",
+      provider: "claude-longterm",
+      key: made.print,
+      set: { key: made.print, at: added?.at },
+    });
+    expect(Date.parse(added!.at)).toBeGreaterThan(0);
 
     const key = "key-test-1-abcdefgh";
     expect(
@@ -941,6 +952,15 @@ test("Replace token: the login of the token before does not show as one that wen
   expect(JSON.parse(readFileSync(`${data}/account-probes.json`, "utf8")).probes).toEqual([
     { ...probe, removed: true },
   ]);
+
+  const [saved] = existsSync(seenPath(made.home)) ? made.seen() : [];
+  expect(saved).toMatchObject({
+    server: on.server,
+    provider: on.provider,
+    key: made.print,
+    set: { key: made.print, at: saved?.at },
+  });
+  expect(Date.parse(saved!.at)).toBeGreaterThan(0);
   await made.scope.close();
 });
 

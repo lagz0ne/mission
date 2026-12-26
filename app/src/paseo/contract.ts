@@ -60,6 +60,8 @@ export type MissionUses = {
         left: number | null;
         at: string;
         failed: boolean;
+        /** it failed as its plan ended or a payment is due */
+        unpaid?: true;
         resetsAt?: string;
         of?: string;
       } | null;

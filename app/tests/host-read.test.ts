@@ -77,3 +77,30 @@ test("a host's workspaces and agents come mapped as rows; a host not reached say
   expect(asked).toEqual(["srv-b", "srv-x"]);
   await live.close();
 });
+
+test("a linked server that is off: each call says Paseo's own words, not its request's name and code", async () => {
+  // what Paseo's client throws (its DaemonRpcError): the words for a person, and a message with the call's name after
+  const off = Object.assign(new Error("Cannot reach host. requestType=hosts.route.open.request code=host_offline"), {
+    userMessage: "Cannot reach host.",
+  });
+  const refuse = async () => Promise.reject(off);
+  const fake = fakeLink([], false, { host: refuse, call: refuse, send: refuse, permit: refuse });
+  const live = await joined(fake.link, {
+    first: () => exits({ file: process.env.TINKER_EXITS }),
+    capsules: [],
+  });
+
+  const why = { kind: "failed", error: "Cannot reach host." };
+  const server = "srv-off";
+  expect(await live.run(bridge.api["host.read"], { input: { server } })).toEqual(why);
+  expect(
+    await live.run(bridge.api["daemon.call"], { input: { method: "listTerminals", args: [], server } }),
+  ).toEqual(why);
+  expect(await live.run(bridge.api["agent.send"], { input: { agent: "ra1", text: "hi", server } })).toEqual(why);
+  expect(
+    await live.run(bridge.api["agent.permit"], {
+      input: { agent: "ra1", request: "r1", answer: { behavior: "allow" }, server },
+    }),
+  ).toEqual(why);
+  await live.close();
+});

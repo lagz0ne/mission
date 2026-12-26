@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { ChevronRight, RotateCw, Trash2 } from "lucide-react";
 
@@ -20,6 +20,8 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 
+import { bridge } from "./bridge";
+import { offSaid } from "./far";
 import { addHost, dropHost, hostList, loadHosts, turnHost, type Host } from "./hosts";
 
 // Settings > Hosts: the machines this Paseo reaches, as `paseo host ls` lists them (src/paseo/hosts.ts). Each says how
@@ -34,15 +36,18 @@ const dots = {
   disabled: "border border-leg-next",
 } as const;
 
-/** One host: its name, where it is, how it is now; a switch connects it or lets it go; remove forgets it. */
-function HostRow({ host, hint }: { host: Host; hint: string }) {
+/**
+ * One host: its name, where it is, how it is now; a switch connects it or lets it go; remove forgets it. `off`: it was
+ * switched off for good, so nothing connects it: the config's word would have to go first.
+ */
+function HostRow({ host, hint, off }: { host: Host; hint: string; off: boolean }) {
   const turn = useRun(turnHost);
   const drop = useRun(dropHost);
 
   const name = host.label ?? host.targetDescription;
   // what a turn or a remove said, when it failed; else what the daemon says of the host
   const said = turn.data?.kind === "failed" ? turn.data : drop.data;
-  const busy = turn.status === "pending" || drop.status === "pending";
+  const busy = [turn.status, drop.status].includes("pending");
   return (
     <div data-host={host.registrationId}>
       <SettingsRow
@@ -63,7 +68,7 @@ function HostRow({ host, hint }: { host: Host; hint: string }) {
             size="sm"
             aria-label={`Connect to ${name}`}
             checked={host.enabled}
-            disabled={busy}
+            disabled={busy || off}
             onCheckedChange={(on) => turn.run({ input: { registration: host.registrationId, on } })}
           />
           <AlertDialog>
@@ -186,6 +191,9 @@ function AddHost() {
 export function HostsSection() {
   const list = useData(hostList);
   const read = useRun(loadHosts);
+  const offIn = useResource(offSaid);
+  const known = useData(bridge.live.farReach);
+
   return (
     <SettingsSection
       title="Hosts"
@@ -221,10 +229,14 @@ export function HostsSection() {
           <HostRow
             key={one.registrationId}
             host={one}
-            // where it is, when it has a name of its own; its Paseo's version
-            hint={[one.label && one.targetDescription, one.version && `Paseo ${one.version}`]
-              .filter(Boolean)
-              .join(" · ")}
+            off={offIn(known, one.serverId) !== ""}
+            // that it was switched off; else where it is, when it has a name of its own, and its Paseo's version
+            hint={
+              offIn(known, one.serverId) ||
+              [one.label && one.targetDescription, one.version && `Paseo ${one.version}`]
+                .filter(Boolean)
+                .join(" · ")
+            }
           />
         ))}
         <AddSetting kind="host">

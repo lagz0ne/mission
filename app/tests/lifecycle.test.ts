@@ -1,4 +1,12 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 
 import { launchStore } from "@repo/server/core/launch-store.ts";
@@ -21,6 +29,7 @@ import { awaitingDoer, doerCommand, newMission, newRefused } from "@/board/new-m
 import { bridge } from "@/paseo/bridge";
 import { agents, type Agent } from "@/paseo/contract";
 import { farLeads } from "@/paseo/far";
+import { daemonEnv } from "@/paseo/own.server";
 
 import { listen, wsClient, wsServer } from "./support/ws";
 
@@ -107,6 +116,8 @@ async function joined(cli: Partial<Cli>, socket = false) {
         ? wsServer.server({ path: "/rpc", services: [board.api] })
         : memory.server({ services: [board.api] }),
     ],
+    // as the paseo server's env in the app: the same words
+    tags: [daemonEnv(env)],
   }).ready;
   const http = socket ? listen(server, [wsServer.server]) : undefined;
 
@@ -282,6 +293,68 @@ test("only Least busy server leaves a new lead unpinned", async () => {
   } finally {
     await tab.close();
     await server.close();
+  }
+});
+
+test("Least busy is refused while a switched-off server lists the project, as the command could still pick it", async () => {
+  const dir = mkdtempSync(`${tmpdir()}/least-off-`);
+  const config = `${dir}/config.json`;
+  const ran = `${dir}/ran`;
+  const hosts = (one: Record<string, unknown>) =>
+    writeFileSync(config, JSON.stringify({ hosts: { "Old Mac": one, "New Mac": projects } }));
+  const projects = { projects: { mission: "/src/mission" } };
+  const off = { switchedOff: "2027-01-31" };
+  const script = `${dir}/mission`;
+  writeFileSync(script, `#!/bin/sh\necho "$2" >> ${ran}\n`);
+  chmodSync(script, 0o755);
+
+  const { server, tab } = await joined({
+    argv: [script],
+    env: { ...process.env, APP_LEAST_BUSY: "1", APP_FAR_DOER: "1", MISSION_CONFIG: config },
+  });
+  const least = (project: string, more: Record<string, unknown> = { least: true }) =>
+    tab.run(board.api["mission.run"], {
+      input: { ...call, project, command: "new", goal: "a goal", ...more },
+    });
+  const runs = () => (existsSync(ran) ? readFileSync(ran, "utf8").trim().split("\n") : []);
+  const why = "Old Mac was switched off, but Mission can still pick it. Choose Home or a server.";
+  try {
+    hosts({ ...projects, ...off });
+    const result = await least("mission");
+    expect(result).toEqual({ kind: "failed", why });
+    expect(runs()).toEqual([]);
+
+    // the tab knows that nothing was made, so Start comes back; not with other words around it
+    const refused = (said: string) =>
+      tab.run(newRefused, {
+        input: { project: "mission", slug: "fresh", result: { kind: "failed", why: said } },
+      });
+    expect(result.kind === "failed" && refused(result.why)).toBe(true);
+    expect(refused("Lost. " + why + " Or not.")).toBe(false);
+    expect(refused(why.replace("Old Mac", "A\nB"))).toBe(false);
+
+    // another project, Home and a named server go on
+    expect(await least("shop")).toMatchObject({ kind: "ran", code: 0 });
+    expect(await least("mission", {})).toMatchObject({ kind: "ran", code: 0 });
+    expect(await least("mission", { host: "srv-new" })).toMatchObject({ kind: "ran", code: 0 });
+
+    // so does the project when the entry does not list it (or not as the command reads it), or is on
+    const others = [
+      off,
+      { projects: {}, ...off },
+      { projects: { mission: 7 }, ...off },
+      projects,
+      { ...projects, switchedOff: "soon" },
+    ];
+    for (const one of others) {
+      hosts(one);
+      expect(await least("mission"), JSON.stringify(one)).toMatchObject({ kind: "ran", code: 0 });
+    }
+    expect(runs()).toHaveLength(8);
+  } finally {
+    await tab.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -760,7 +833,10 @@ async function pinned() {
   };
   const stub = new URL("./fixtures/fake-first.ts", import.meta.url).pathname;
   const bin = await program("cli-new", `exec "${process.execPath}" "${stub}" "$0" "$@"\n`);
-  const old = await program("cli-old", `${oldCommand}echo "$0 $*" >> "$HOME/old-calls"\necho lead-one\n`);
+  const old = await program(
+    "cli-old",
+    `${oldCommand}echo "$0 $*" >> "$HOME/old-calls"\necho lead-one\n`,
+  );
   const env = { HOME: dir, MISSION_LEDGER_DIR: dir, APP_LEDGER_DIR: dir, APP_FAR_DOER: "1" };
   const refuse = (line: string): never => {
     throw new Error(line);

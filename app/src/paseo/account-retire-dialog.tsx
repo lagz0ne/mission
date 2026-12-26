@@ -96,7 +96,15 @@ export function RetireButtons({ login }: { login: Login }) {
 }
 
 /** "Take off this server" on one server row: the account stays on its other servers. */
-export function TakeOffButton({ login, place }: { login: Login; place: LoginPlace }) {
+export function TakeOffButton({
+  login,
+  place,
+  name,
+}: {
+  login: Login;
+  place: LoginPlace;
+  name: string;
+}) {
   const open = useRun(openRetire);
   // as retireTarget does: every profile of this login on that server comes off, and the harness's own cannot
   const own = login.places.some(
@@ -110,7 +118,11 @@ export function TakeOffButton({ login, place }: { login: Login; place: LoginPlac
       variant="plain"
       data-take-off={place.server}
       className="max-lg:h-10 max-lg:flex-1"
-      onClick={() => open.run({ input: { key: login.key, mode: "takeoff", server: place.server } })}
+      onClick={() =>
+        open.run({
+          input: { key: login.key, mode: "takeoff", server: place.server, serverName: name },
+        })
+      }
     >
       Take off this server
     </Button>
@@ -164,6 +176,7 @@ export function RetireDialog() {
         >
           <div className="px-6 pt-5 max-sm:px-4 max-sm:pt-4">
             <DialogTitle className="truncate pr-8 text-lg">{title}</DialogTitle>
+            {draft.serverName ? <p className="wrap-anywhere">{draft.serverName}</p> : null}
             <DialogDescription className="sr-only">
               What moves to another account, and what is archived
             </DialogDescription>

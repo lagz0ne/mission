@@ -4,6 +4,7 @@ import { page } from "vite-plus/test/browser/context";
 import type { Login, LoginBook, LoginPlace } from "@/paseo/account-contract";
 
 import { openAccounts, type Accounts } from "./accounts-place";
+import { enginesChanges } from "./paseo-side";
 
 import "@/style.css";
 
@@ -116,6 +117,207 @@ test("each login of the management book has exactly one row, in the list or in M
 
     const names = await namesOf(one, [...listed, ...more]);
     expect(names.toSorted()).toEqual(["Claude on A", "Work", "ann@example.com"]);
+  } finally {
+    await one.close();
+  }
+});
+
+test("an account's page says its place in rolling: first, second, only a fallback, or none", async () => {
+  const kept = enginesChanges.length;
+  enginesChanges.push({
+    lead: { provider: "claude", model: "opus" },
+    mode: "auto",
+    thinking: "high",
+    rotation: { accounts: ["claude", "work"], switchAt: 95, fallback: ["spare"] },
+  });
+  const ids = ["claude", "work", "spare", "other"];
+  const logins = ids.map((id) => login("home/" + id, id, [place("home", id)]));
+  const one = await openAccounts({
+    book: { ...overview(), logins },
+    // this server's own id: the rolling holds this server's accounts
+    calls: {
+      getLastServerInfoMessage: () => ({ serverId: "home" }),
+      getDaemonConfig: () => ({ config: { providers: {} } }),
+      getProvidersSnapshot: () => ({ entries: [] }),
+      fetchAgents: () => ({ entries: [], pageInfo: { nextCursor: null } }),
+    },
+  });
+  const said = () =>
+    [...one.main().querySelectorAll("[data-row]")]
+      .map((row) => row.textContent ?? "")
+      .find((text) => text.startsWith("Use for new work"));
+
+  try {
+    // the made-up rolling: claude is full, so a new lead passes it by
+    const words = ["Place 1 · out now", "Place 2", "Fallback", "Not in rolling"];
+    for (const [index, word] of words.entries()) {
+      const to = { login: "home/" + ids[index] };
+      await one.router.navigate({ to: "/accounts/$login", params: to });
+      await expect.poll(said).toBe("Use for new work" + word);
+    }
+  } finally {
+    enginesChanges.length = kept;
+    await one.close();
+  }
+});
+
+/** a machine with two Paseos: this server and a linked one have one name */
+const twin = (provider: string, more: Partial<LoginPlace> = {}) =>
+  place("twin", provider, { serverName: "Home", ...more });
+
+/** the rows under "Signed in on", as a person reads them */
+const signedRows = (one: Accounts) =>
+  [...one.main().querySelectorAll("[data-place]")].map((row) => row.textContent);
+
+test("a machine with two Paseos is one row: its chats added up, the worse word, and each Paseo's own actions", async () => {
+  const signedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+  const ann = login("sub:ann", "ann@example.com", [
+    twin("claude-ann", { signedIn: false, signedAt, chats: 2 }),
+    place("home", "claude-ann", { signedIn: true, signedAt, chats: 1 }),
+    place("srv_a", "claude-ann", { signedIn: true, signedAt }),
+  ]);
+  const book = {
+    ...overview(),
+    logins: [ann],
+    servers: [...servers, { server: "twin", name: "Home", note: "" }],
+  };
+  const one = await openAccounts({ book, managed: book });
+
+  try {
+    await page.viewport(390, 844);
+    await one.router.navigate({ to: "/accounts/$login", params: { login: "sub:ann" } });
+    await expect
+      .poll(() => signedRows(one))
+      .toEqual(["HomeSigned out · 5 min ago · 3 chats", "Box ASigned in · 5 min ago · No work"]);
+
+    // each Paseo's own words and actions, this server's first
+    await page.elementLocator(one.main().querySelector("[data-place-menu]")!).click();
+    const sides = () => [
+      ...document.querySelectorAll<HTMLElement>("[data-place-sheet] [data-paseo]"),
+    ];
+    await expect
+      .poll(() => sides().map((side) => side.querySelector("[data-side-name]")?.textContent))
+      .toEqual([
+        "This serverSigned in · 5 min ago · 1 chat",
+        "Linked serverSigned out · 5 min ago · 2 chats",
+      ]);
+
+    // and a tap acts on the one it stands under
+    await expect.poll(() => sides()[1]!.querySelector("[data-take-off]")).not.toBeNull();
+    expect(
+      sides().map((side) => side.querySelector("[data-take-off]")?.getAttribute("data-take-off")),
+    ).toEqual(["home", "twin"]);
+    await page.elementLocator(sides()[1]!.querySelector("[data-action=signin]")!).click();
+    await expect.poll(() => document.querySelector("[data-fix-for]")).not.toBeNull();
+    expect(document.querySelector("[data-fix-for]")!.getAttribute("data-fix-for")).toBe("twin");
+    expect(sides().map((side) => side.dataset.paseo)).toEqual(["twin"]);
+  } finally {
+    await one.close();
+  }
+});
+
+test("an unknown sign-in outweighs signed in on a machine and stays unknown in the sheet", async () => {
+  const signedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+  const ann = login("sub:ann", "Ann", [
+    place("home", "work", { signedIn: true, signedAt }),
+    twin("work"),
+  ]);
+  const book = { ...overview(), logins: [ann] };
+  const one = await openAccounts({ book, managed: book });
+
+  try {
+    await page.viewport(390, 844);
+    await one.router.navigate({ to: "/accounts/$login", params: { login: ann.key } });
+    await expect.poll(() => signedRows(one)).toEqual(["HomeNot known · No work"]);
+    await page.elementLocator(one.main().querySelector("[data-place-menu]")!).click();
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll("[data-side-name]")].map((side) => side.textContent),
+      )
+      .toEqual(["This serverSigned in · 5 min ago · No work", "Linked serverNot known · No work"]);
+  } finally {
+    await one.close();
+  }
+});
+
+test("two linked Paseos name the profile in the sheet and the take-off question", async () => {
+  const ann = login("sub:ann", "Ann", [
+    place("srv_a", "work", { profileLabel: "Studio" }),
+    twin("work", { serverName: "Box A", profileLabel: "Travel" }),
+  ]);
+  const book = {
+    ...overview(),
+    logins: [ann],
+    servers: [...servers, { server: "twin", name: "Box A", note: "" }],
+  };
+  const one = await openAccounts({ book, managed: book });
+
+  try {
+    await page.viewport(390, 844);
+    await one.router.navigate({ to: "/accounts/$login", params: { login: ann.key } });
+    await expect.poll(() => signedRows(one)).toEqual(["Box ANot known · No work"]);
+
+    await page.elementLocator(one.main().querySelector("[data-place-menu]")!).click();
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll("[data-side-name]")].map((side) => side.textContent),
+      )
+      .toEqual([
+        "Linked server · StudioNot known · No work",
+        "Linked server · TravelNot known · No work",
+      ]);
+
+    await page.elementLocator(document.querySelectorAll("[data-take-off]")[1]!).click();
+    await expect
+      .poll(() => document.querySelector("[data-retire-dialog]")?.textContent)
+      .toContain("Box A · Travel");
+  } finally {
+    await one.close();
+  }
+});
+
+test("linked Paseos with the same profile use distinct short names", async () => {
+  const places = ["first", "second"].map((word) => place(word + "-shared", "work"));
+  const ann = login("sub:ann", "Ann", places);
+  const book = { ...overview(), logins: [ann] };
+  const one = await openAccounts({ book, managed: book });
+
+  try {
+    await page.viewport(390, 844);
+    await one.router.navigate({ to: "/accounts/$login", params: { login: ann.key } });
+    await expect.poll(() => signedRows(one)).toEqual(["Box ANot known · No work"]);
+    await page.elementLocator(one.main().querySelector("[data-place-menu]")!).click();
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll("[data-side-name]")].map((side) => side.textContent),
+      )
+      .toEqual([
+        "Linked server · t-sharedNot known · No work",
+        "Linked server · d-sharedNot known · No work",
+      ]);
+  } finally {
+    await one.close();
+  }
+});
+
+test("two logins of one machine stay two rows, once each, also when it runs two Paseos", async () => {
+  const both = [
+    place("home", "codex", { chats: 1 }),
+    place("home", "mission"),
+    twin("codex", { chats: 1 }),
+    twin("mission", { enabled: false }),
+  ];
+  const book = {
+    ...overview(),
+    logins: [{ ...login("sub:cod", "ann@example.com", both), harness: "codex" }],
+  };
+  const one = await openAccounts({ book, managed: book });
+
+  try {
+    await one.router.navigate({ to: "/accounts/$login", params: { login: "sub:cod" } });
+    await expect
+      .poll(() => signedRows(one))
+      .toEqual(["Home · codexNot known · 2 chats", "Home · missionNot known · Off · No work"]);
   } finally {
     await one.close();
   }

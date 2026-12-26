@@ -341,7 +341,7 @@ test("a chat's feed through the server: the newest items, then streamed chunks o
   expect(chat.order()).toBe("10 11 12 13");
   expect(chat.line("13")).toMatchObject({
     kind: "plain",
-    line: { item: { type: "assistant_message", text: "Hello" }, phase: "streaming" },
+    line: { item: { type: "assistant_message", text: "Hello" }, phase: "streaming", time: "t13" },
   });
 
   // A tool call ends the reply's streaming; its second event changes its own line.
@@ -1240,7 +1240,12 @@ test("reconnect backs off while each read fails, whatever its stream says", asyn
     { type: "agent.timeline.error", payload: { agentId: "a1", error: "stream down" } },
     {
       type: "agent_stream",
-      payload: { agentId: "a1", seq: 12, timestamp: "t12", event: { type: "timeline", provider: "claude", item: event } },
+      payload: {
+        agentId: "a1",
+        seq: 12,
+        timestamp: "t12",
+        event: { type: "timeline", provider: "claude", item: event },
+      },
     },
   ];
   for (const message of said) {

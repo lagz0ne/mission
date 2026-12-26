@@ -34,6 +34,7 @@ import { agents, workspaces } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { farLeads, farReach } from "@/paseo/far";
 import { chatOnHost } from "@/paseo/far-homes";
+import { hostEntries } from "@/paseo/far-names.server";
 import { missionChat, routeTree } from "@/routes";
 import { shell } from "@/shell";
 import { PhonePlaces, Rail } from "@/shell/rail";
@@ -207,6 +208,12 @@ const farHosts = {
   ],
 };
 
+/** The config's host entry that says the linked host was switched off; no day, no entry. */
+const offOf = (off?: string) =>
+  off
+    ? [preset(hostEntries, async () => [{ key: "far", serverId: "", port: 0, projects: {}, off }])]
+    : [];
+
 const daemon: Daemon = {
   catalog: async () => [],
   plugins: async () => [],
@@ -253,6 +260,8 @@ export async function openMission(
     onHosts?: Record<string, object>;
     /** Leads on a linked host ("far", online), by slug: their status, as that host's daemon lists them. */
     farLeads?: Record<string, string>;
+    /** That linked host was switched off for good on this day (YYYY-MM-DD), as the config's host entry says it. */
+    farOff?: string;
     /** Doers on that linked host, by slug: their status (id `doer-<slug>`), as its daemon lists them. */
     farDoers?: Record<string, string>;
     /** A retire (mission.run) answers only once this holds no more: a test sees the page while it runs. */
@@ -344,6 +353,8 @@ export async function openMission(
   const farTell: { listener?: Parameters<Link["watchHost"]>[1] } = {};
   // each chat follow as "<agent> <server>" ("home" for none), and how to end it as a lost route does
   const follows: string[] = [];
+  // each watch of a linked host's agents, by its server id
+  const watches: string[] = [];
   const endOf = new Map<string, () => void>();
   const listed = (leads: Record<string, string>) =>
     JSON.parse(
@@ -406,7 +417,8 @@ export async function openMission(
         if (ended) endOf.set(agent, ended);
         return () => undefined;
       },
-      watchHost: (_server, listener) => {
+      watchHost: (server, listener) => {
+        watches.push(server);
         farTell.listener = listener;
         const far = [
           ...Object.entries(given.farLeads ?? {}).map(([slug, status]) => {
@@ -548,7 +560,7 @@ export async function openMission(
       ...paseoSide.capsules,
       memory.server({ services: [board.live, board.api, board.pins, ...paseoSide.services] }),
     ],
-    presets: paseoSide.presets,
+    presets: [...paseoSide.presets, ...offOf(given.farOff)],
   }).ready;
   const write = server.controller(missions);
   for (const one of given.missions) write.set(one);
@@ -687,6 +699,7 @@ export async function openMission(
       }),
     /** Each chat follow, as "<agent> <server>"; and a host's route that drops under one, as its follow hears. */
     follows,
+    watches,
     dropRoute: (agent: string) => endOf.get(agent)?.(),
     /** The daemon lists these leads and doers now (a doer's status, and its change time: a new message). */
     pairNow: (

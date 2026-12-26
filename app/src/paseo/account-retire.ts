@@ -81,6 +81,7 @@ export type RetireDraft = {
   harness: string;
   mode: RetireMode;
   server: string;
+  serverName?: string | undefined;
   own: string[];
   began: boolean;
   rows: RetireRow[] | null;
@@ -289,6 +290,7 @@ type RetireBegin = {
   key: string;
   mode?: RetireMode | undefined;
   server?: string | undefined;
+  serverName?: string | undefined;
 };
 
 /** The dialog of one ask as the logins read so far have it: its login, the places it changes and the accounts to move to. */
@@ -320,6 +322,7 @@ const beginRetire = operation({
       harness: login.harness,
       mode,
       server,
+      serverName: ask.serverName,
       own,
       takers,
     });
@@ -360,6 +363,7 @@ export const openRetire = operation({
     key: z.nullable(z.string()),
     mode: z.optional(z.enum(["pause", "remove", "takeoff"])),
     server: z.optional(z.string()),
+    serverName: z.optional(z.string()),
   }),
   depends: {
     draft: retireDraft.controller,

@@ -1172,6 +1172,8 @@ test("a short answer is asked for again while the profiles still read; a read th
   }
 });
 
+const studioKey = "tok:" + hex("tok-test-2");
+
 function sample(root: string, state: string): Record<string, Server> {
   const email = "ann@example.com";
   const old = state === "old";
@@ -1220,8 +1222,10 @@ function sample(root: string, state: string): Record<string, Server> {
     whole: [observed, code],
   };
 
-  const failure =
-    state === "failed" ? { why: "request failed: status 403", at: "2026-12-21T11:59:00Z" } : null;
+  const refused = { failed: 403, revoked: 401, first: 403 }[state];
+  const failure = refused
+    ? { why: "request failed: status " + refused, at: "2026-12-21T11:59:00Z" }
+    : null;
   const at = old ? readAt : "2026-12-21T11:52:00Z";
   const windows = [
     { id: "week", status: "ok", usedPct: 7, resetsAt: "" },
@@ -1231,7 +1235,15 @@ function sample(root: string, state: string): Record<string, Server> {
     writeFileSync(
       root + "/account-probes.json",
       JSON.stringify({
-        probes: [{ key: "tok:" + hex("tok-test-2"), at, windows, failed: failure }],
+        // "first": its first probe was refused, so it never gave a number
+        probes: [
+          {
+            key: studioKey,
+            at,
+            windows: windows.filter(() => state !== "first"),
+            failed: failure,
+          },
+        ],
       }),
     );
   }
@@ -1293,6 +1305,148 @@ for (const state of ["normal", "old", "unknown", "shared", "failed"]) {
     }
   });
 }
+
+// what Claude Code says when the plan ended (the repo's test/fixtures/claude-login-words.txt)
+const ended =
+  "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly)";
+
+/** The token "Studio" (last probe 11:59: refused with 403, last number 81 from 11:52) and Ann's subscription, each with its last heartbeat. */
+async function beaten(
+  state: string,
+  checks: { id: string; ok: boolean; why: string; at: string; by?: string }[],
+  replacement?: { at: string; provider?: string; server?: string; key?: string },
+) {
+  const labels = { project: "market", mission: "orders", role: "lead" };
+  const build = (root: string) => {
+    const made = sample(root, state);
+    made.home?.agents.push({ id: "lead", provider: "kept", labels });
+    return made;
+  };
+  const made = await side(build, [], true);
+  try {
+    mkdirSync(`${made.root}/ledgers`, { recursive: true });
+    const shown = checks.map((one) => ({ by: "heartbeat", ...one, at: Date.parse(one.at) }));
+    writeFileSync(`${made.root}/ledgers/.account-probes.json`, JSON.stringify({ home: { shown } }));
+
+    if (replacement) {
+      const { at, server = "home", provider = "kept", key = studioKey } = replacement;
+      const seen = [{ server, provider, key, at, seq: 0, set: { key, at } }];
+      writeFileSync(made.root + "/account-logins.json", JSON.stringify({ seen }));
+    }
+
+    const env = { APP_ONE_PLACE: "1", APP_STATE_DIR: made.root, HOME: made.root };
+    const tags = [daemonEnv({ ...env, APP_LEDGER_DIR: `${made.root}/ledgers` })];
+    const list = await made.scope.run(accountBook, { input: {}, tags });
+    const pages = await made.scope.run(accountBook, { input: { management: true }, tags });
+    const uses = await made.scope.run(missionUses, { input: { project: "market" }, tags });
+    return { list, pages, lead: uses.missions[0]?.agents[0] };
+  } finally {
+    await made.close();
+  }
+}
+
+test("a heartbeat that says the plan ended: the login says so, with no number and no room for work, in the list and on its page", async () => {
+  const { list, pages, lead } = await beaten("failed", [
+    { id: "kept", ok: false, why: ended, at: "2026-12-21T11:57:00Z" },
+    { id: "claude", ok: false, why: ended, at: "2026-12-21T11:58:00Z" },
+  ]);
+  for (const one of [list.logins[2]!, list.logins[0]!, named(pages.logins, "Studio")!]) {
+    expect(one.status).toBe("unpaid");
+    expect(one.room).toMatchObject({ left: null, failed: { why: "Plan ended or unpaid" } });
+    expect(one.room.windows).toBeUndefined();
+  }
+  expect(list.logins[2]?.room.failed?.at).toBe("2026-12-21T11:57:00.000Z");
+  // the mission whose lead works on it says it too
+  expect(lead).toMatchObject({ login: "Studio", room: { left: null, failed: true, unpaid: true } });
+});
+
+test("only its own words say that a plan ended, and what is newer ends it", async () => {
+  const why = "request failed: status 403";
+  const beat = (ok: boolean, at: string, said = ended) => ({
+    id: "kept",
+    ok,
+    why: ok ? "" : said,
+    at: `2026-12-21T${at}:00Z`,
+  });
+  const cases = [
+    // a 403 with other words, or with none, asks for a sign-in as before
+    ["other words", "failed", [beat(false, "11:58", "Invalid API key")], why],
+    ["no heartbeat", "failed", [], why],
+    ["a usage read's words", "failed", [{ ...beat(false, "11:58"), by: "usage" }], why],
+    // the token was refused as such after the heartbeat
+    ["a newer 401", "revoked", [beat(false, "11:58")], "request failed: status 401"],
+    ["an older 401", "revoked", [beat(false, "12:00")], "Plan ended or unpaid"],
+    // a number read after the heartbeat: it was paid
+    ["a newer probe", "normal", [beat(false, "11:50")], undefined],
+    ["an older probe", "normal", [beat(false, "11:55")], "Plan ended or unpaid"],
+    // a good heartbeat after the refused probe ends the refusal, though the next probe is a day off
+    ["a newer good heartbeat", "failed", [beat(true, "12:00")], undefined],
+    ["an older good heartbeat", "failed", [beat(true, "11:58")], why],
+  ] as const;
+  for (const [name, state, checks, failed] of cases) {
+    const { list, pages } = await beaten(state, [...checks]);
+    for (const one of [list.logins[2], named(pages.logins, "Studio")]) {
+      expect([name, one?.room.failed?.why]).toEqual([name, failed]);
+      expect([name, one?.room.left === null]).toEqual([name, failed === "Plan ended or unpaid"]);
+    }
+  }
+});
+
+test("a token that no probe has read yet does not take the ended plan of the profile's last heartbeat", async () => {
+  const checks = [
+    { id: "kept", ok: false, why: ended, at: "2026-12-21T11:58:00Z" },
+    { id: "claude", ok: false, why: ended, at: "2026-12-21T11:58:00Z" },
+  ];
+  const { list, pages, lead } = await beaten("unknown", checks);
+  for (const one of [list.logins[2], named(pages.logins, "Studio")]) {
+    expect(one).toMatchObject({ kind: "token", status: "notchecked", room: { source: "none" } });
+    expect(one?.room.failed).toBeUndefined();
+    expect(one?.places[0]?.check).toBeUndefined();
+  }
+  expect(lead?.room).not.toMatchObject({ unpaid: true });
+
+  // a subscription there still says it, and so does a token whose first probe was refused
+  expect(list.logins[0]?.status).toBe("unpaid");
+  const first = await beaten("first", checks);
+  expect(first.list.logins[2]).toMatchObject({
+    status: "unpaid",
+    room: { left: null, failed: { why: "Plan ended or unpaid" } },
+  });
+});
+
+for (const [state, time, unpaid] of [
+  ["first", "11:56", false],
+  ["unknown", "11:58", true],
+  ["unknown", "11:57", true],
+] as const) {
+  test(
+    "a replacement at 11:57 dates the ended plan at " + time + " with probe " + state,
+    async () => {
+      const beat = { id: "kept", ok: false, why: ended, at: "2026-12-21T" + time + ":00Z" };
+      const { list, pages, lead } = await beaten(state, [beat], { at: "2026-12-21T11:57:00Z" });
+      const logins = [list.logins[2], named(pages.logins, "Studio")];
+      const why = unpaid ? "Plan ended or unpaid" : "request failed: status 403";
+      const word = unpaid ? ended : undefined;
+
+      expect(logins.map((login) => login?.status === "unpaid")).toEqual([unpaid, unpaid]);
+      expect(logins.map((login) => login?.places[0]?.check?.why)).toEqual([word, word]);
+      expect(logins.map((login) => login?.room.failed?.why)).toEqual([why, why]);
+      expect(Boolean(lead?.room?.unpaid)).toBe(unpaid);
+    },
+  );
+}
+
+test("a replacement of another profile, server or token leaves the first-probe rule alone", async () => {
+  const beat = { id: "kept", ok: false, why: ended, at: "2026-12-21T11:58:00Z" };
+  for (const other of [
+    { provider: "other" },
+    { server: "other" },
+    { key: "tok:" + hex("other") },
+  ]) {
+    const { list } = await beaten("unknown", [beat], { at: "2026-12-21T11:57:00Z", ...other });
+    expect(list.logins[2]?.status).toBe("notchecked");
+  }
+});
 
 test("a login says each limit Paseo or a probe gave, with its reset, and which one its number is of", async () => {
   const session = {

@@ -11,6 +11,7 @@ import { answerSays } from "@/board/answered";
 import { type Mission, missions } from "@/board/contract";
 import { groupsOf, menus, moveMission, moveProject } from "@/board/order";
 import { orderServer } from "@/board/order.server";
+import { bridge } from "@/paseo/bridge";
 import { shell } from "@/shell";
 
 const mission = (project: string, slug: string, last = "2026-12-14T06:00:00Z"): Mission => ({
@@ -41,7 +42,8 @@ async function joined(env: Record<string, string>) {
       board.live({ serve: true }),
       menus.live({ serve: true }),
       menus.api({ implement: { "order.set": kept.set } }),
-      memory.server({ services: [board.live, menus.live, menus.api] }),
+      bridge.live({ serve: true }),
+      memory.server({ services: [board.live, menus.live, menus.api, bridge.live] }),
     ],
   }).ready;
   await server.run(
@@ -61,6 +63,7 @@ async function joined(env: Record<string, string>) {
       board.live({ read: memory.client }),
       menus.live({ read: memory.client }),
       menus.api({ remote: memory.client }),
+      bridge.live({ read: memory.client }),
       frame,
     ],
   }).ready;

@@ -1063,6 +1063,10 @@ const notMade = [
   "Least busy server is off. Choose Home or a named server.",
 ];
 
+/** One more of them, with the server's name in it (lifecycle.server.ts): the least busy pick can land on it. */
+const switchedOff =
+  /^.+ was switched off, but Mission can still pick it\. Choose Home or a server\.$/;
+
 /** Like the doer preflight, accept only complete refusals before any launch.
  * lead.taken writes pairs to stdout. Worktree creation and tagging failures print two lines to stderr. */
 export const newRefused = operation({
@@ -1189,7 +1193,7 @@ export const newRefused = operation({
     };
 
     if (result.kind === "failed") {
-      if (notMade.includes(result.why)) return true;
+      if (notMade.includes(result.why) || switchedOff.test(result.why)) return true;
       return (
         slug === "reporter" && result.why === "The reporter name is reserved for Project chat."
       );

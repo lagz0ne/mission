@@ -155,12 +155,30 @@ export const processModule = resource({
   },
 });
 
-/** A path's presence, loaded at first use. */
+/** The disk's calls that answer at once, loaded at first use: a path's presence, and what a change of the config file takes. */
 export const fsSyncModule = resource({
   label: "module:node:fs",
   factory: async () => {
-    const { existsSync } = await import("node:fs");
-    return { existsSync };
+    const {
+      chmodSync,
+      existsSync,
+      mkdirSync,
+      readlinkSync,
+      renameSync,
+      rmSync,
+      statSync,
+      writeFileSync,
+    } = await import("node:fs");
+    return {
+      chmodSync,
+      existsSync,
+      mkdirSync,
+      readlinkSync,
+      renameSync,
+      rmSync,
+      statSync,
+      writeFileSync,
+    };
   },
 });
 

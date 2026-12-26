@@ -1,4 +1,3 @@
-import type { HostWords } from "@repo/server/host-list.ts";
 import { terminalVisibility } from "@repo/server/terminal-visibility.ts";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { capsule, channel, operation, type Operation, resource, tag } from "@tinkered/core";
@@ -27,8 +26,16 @@ import {
 import type { TimelineCursor, TimelineMessage, TimelinePage } from "./daemon";
 import { sentFile } from "./file-contract";
 import { hostRefusal } from "./host-rule";
-import { farDoers, farLeads, farReach, type FarLead, type FarReach } from "./far";
-import { hostEntries, hostNames } from "./far-names.server";
+import {
+  farDoers,
+  farLeads,
+  farReach,
+  type FarHost,
+  type FarLead,
+  type FarReach,
+  offWords,
+} from "./far";
+import { type HostEntry, hostEntries, hostNames } from "./far-names.server";
 import { daemonEnv, otherDaemon, ownDaemon, textOf } from "./own.server";
 import { peerOf } from "./peer";
 import { paseoApiModule } from "./paseo-api";
@@ -280,6 +287,18 @@ const routeModule = resource({
 });
 
 /**
+ * Why a call to Paseo failed, for a person: Paseo's own words, which its client's error keeps apart (`userMessage`); its
+ * message has the request's name and code after them ("requestType=hosts.route.open.request code=host_offline").
+ */
+const whyOf = operation({
+  label: "paseo.server.why",
+  run: (_, { input: failed }: Operation.Ctx<unknown>): string => {
+    if (!(failed instanceof Error)) return String(failed);
+    return "userMessage" in failed && typeof failed.userMessage === "string" ? failed.userMessage : failed.message;
+  },
+});
+
+/**
  * A terminal followed through a daemon's client, as the wire carries it: its bytes as base64, a replay that begins with
  * the screen's size and ends when the screen is live, and its end. A terminal that is not there ends with the daemon's
  * own words ("Terminal not found"): the client throws them as a DaemonRpcError, whose message adds its class and the
@@ -350,9 +369,9 @@ const reopenAfter = 500;
  */
 export const followVia = operation({
   label: "paseo.server.term.via",
-  depends: { followTerm },
+  depends: { followTerm, whyOf },
   run: (
-    { followTerm },
+    { followTerm, whyOf },
     {
       input: { via, terminal, listener, server, preferred },
       clock,
@@ -438,7 +457,7 @@ export const followVia = operation({
 
     void via(server).then(open, (failed: unknown) => {
       if (quit.signal.aborted) return;
-      const why = failed instanceof Error ? failed.message : String(failed);
+      const why = whyOf.run({ input: failed });
       listener({ kind: "end", error: `Host ${server ?? ""} out of reach: ${why}` });
     });
     return () => {
@@ -592,8 +611,9 @@ export const timelineVia = operation({
  */
 export const inputVia = operation({
   label: "paseo.server.term.input",
+  depends: { whyOf },
   run: async (
-    _,
+    { whyOf },
     {
       input: { via, terminal, message, server },
     }: Operation.Ctx<{
@@ -609,7 +629,7 @@ export const inputVia = operation({
     } catch (failed) {
       return {
         kind: "failed",
-        error: failed instanceof Error ? failed.message : String(failed),
+        error: whyOf.run({ input: failed }),
       } as const;
     }
   },
@@ -1046,15 +1066,17 @@ type Held = {
   agents: { home: Map<string, Entry>; other: Map<string, Entry> };
   spaces: { home: Map<string, Space>; other: Map<string, Space> };
   labels: { home: Map<string, Label>; other: Map<string, Label> };
+  /** who hears of the workspaces and labels, while they are watched */
+  spacesTold: ((told: SpaceTold) => void) | null;
 };
 
 /**
- * The server's one link: the home daemon's; while another runs beside it (the trial, both at once), both, as one. Reads
+ * The daemons as one: the home daemon's link; while another runs beside it (the trial, both at once), both, as one. Reads
  * are the union of both (agents, workspaces, labels); each call goes to the daemon that holds the agent, workspace or
  * terminal it names, a host's to home; a new agent is home's (mission/embed's both-port.ts does the same for the CLI).
  */
-export const link = resource({
-  label: "paseo.server.link",
+const joinedLink = resource({
+  label: "paseo.server.joined",
   depends: { links: daemonLinks },
   factory: async ({ links }): Promise<Link> => {
     const { home, other } = links;
@@ -1065,6 +1087,7 @@ export const link = resource({
       agents: { home: new Map(), other: new Map() },
       spaces: { home: new Map(), other: new Map() },
       labels: { home: new Map(), other: new Map() },
+      spacesTold: null,
     };
     const terminals = new Set<string>();
     const self = {
@@ -1106,7 +1129,10 @@ export const link = resource({
       },
       /** Every agent both told. */
       agents: () => [...held.agents.home.values(), ...held.agents.other.values()],
-      /** Home's reach is the link's; the other out of reach: its agents leave the list until it is back. */
+      /**
+       * Home's reach is the link's; the other out of reach: its agents, workspaces and labels leave the lists until it
+       * is back (a call that names one would only fail).
+       */
       reached: (side: "home" | "other", reach: "on" | "out", listener: (told: Told) => void) => {
         if (side === "home") {
           listener({ kind: "reach", reach });
@@ -1117,27 +1143,28 @@ export const link = resource({
 
         held.agents.other.clear();
         listener({ kind: "all", entries: self.agents() });
+
+        held.spaces.other.clear();
+        held.labels.other.clear();
+        held.spacesTold?.(self.spaces());
+        held.spacesTold?.(self.labels());
       },
+      /** Every workspace both told. */
+      spaces: (): SpaceTold => ({
+        kind: "spaces",
+        entries: [...held.spaces.home.values(), ...held.spaces.other.values()],
+      }),
+      /** Every label both told; one both have: home's. */
+      labels: (): SpaceTold => ({
+        kind: "labels",
+        labels: [...new Map([...held.labels.other, ...held.labels.home]).values()],
+      }),
       /** What one side told of its workspaces and labels, kept; whole lists go out as the union. */
       spacesHeard:
         (side: "home" | "other", listener: (told: SpaceTold) => void) => (told: SpaceTold) => {
           self.keep(side, told);
-          if (told.kind === "spaces") {
-            listener({
-              kind: "spaces",
-              entries: [...held.spaces.home.values(), ...held.spaces.other.values()],
-            });
-            return;
-          }
-
-          // a label both have: home's
-          if (told.kind === "labels") {
-            listener({
-              kind: "labels",
-              labels: [...new Map([...held.labels.other, ...held.labels.home]).values()],
-            });
-            return;
-          }
+          if (told.kind === "spaces") return listener(self.spaces());
+          if (told.kind === "labels") return listener(self.labels());
 
           listener(told);
         },
@@ -1171,11 +1198,15 @@ export const link = resource({
         return () => stops.forEach((stop) => stop());
       },
       watchSpaces: (listener: (told: SpaceTold) => void) => {
+        held.spacesTold = listener;
         const stops = [
           home.watchSpaces(self.spacesHeard("home", listener)),
           other.watchSpaces(self.spacesHeard("other", listener)),
         ];
-        return () => stops.forEach((stop) => stop());
+        return () => {
+          held.spacesTold = null;
+          stops.forEach((stop) => stop());
+        };
       },
       send: (agent: string, text: string, server?: string, id?: string) =>
         self.of(agent, server).send(agent, text, server, id),
@@ -1248,6 +1279,130 @@ export const link = resource({
       hosts: () => home.hosts(),
     };
     return self;
+  },
+});
+
+/** What listHosts gives, as far as the switched-off servers need it: every other word of it stays. */
+const hostRows = z.looseObject({
+  hosts: z.array(
+    z.looseObject({
+      serverId: z.optional(z.nullable(z.string())),
+      label: z.optional(z.nullable(z.string())),
+      status: z.string(),
+    }),
+  ),
+});
+
+/**
+ * The server's one link (joinedLink), which never tries to reach a server that was switched off for good (the config's
+ * host entry says its day): each call to it says so at once, whoever asks. In the hosts it is off, so what reads every
+ * online host (the accounts, the GitHub checks) leaves it out. The days are read with the hosts, so a change in the
+ * config shows at their next read, with no restart.
+ */
+export const link = resource({
+  label: "paseo.server.link",
+  depends: { joined: joinedLink, hostEntries, hostNames, offWords },
+  factory: async ({ joined, hostEntries, hostNames, offWords }): Promise<Link> => {
+    // server id -> its day; before the hosts are read, the ones the config names by their server id
+    const days = new Map<string, string>();
+    const self = {
+      keep: (found: readonly { serverId: string; off?: string }[]) => {
+        days.clear();
+        for (const { serverId, off } of found) if (off) days.set(serverId, off);
+      },
+      /** Why a call to this server is not made; "" when it is. */
+      why: (server?: string) => {
+        const day = server === undefined ? undefined : days.get(server);
+        return day ? offWords(day) : "";
+      },
+      /** A call, unless its server was switched off. */
+      ask: async <Said>(server: string | undefined, call: () => Promise<Said>) => {
+        const why = self.why(server);
+        if (why) throw new Error(why);
+        return call();
+      },
+      /** A follow, unless its server was switched off: `told` then hears why, once, after the call; the stop ends that. */
+      follow: (server: string | undefined, open: () => () => void, told: (why: string) => void) => {
+        const why = self.why(server);
+        if (!why) return open();
+        const soon = setTimeout(() => told(why), 0);
+        return () => clearTimeout(soon);
+      },
+      /** The daemon's hosts, a switched-off one as disabled. */
+      hosts: async (read: () => Promise<unknown>) => {
+        const [answer, words] = await Promise.all([read(), hostEntries.run()]);
+        const listed = hostRows.safeParse(answer);
+        if (!listed.success) return answer;
+
+        const rows = listed.data.hosts.map((one) => ({
+          label: one.label ?? "",
+          serverId: one.serverId ?? "",
+          online: one.status === "online",
+        }));
+        self.keep(
+          hostNames.run({ input: { words, rows: rows.filter((one) => one.serverId !== "") } }),
+        );
+        return {
+          ...listed.data,
+          hosts: listed.data.hosts.map((one) =>
+            days.has(one.serverId ?? "") ? { ...one, enabled: false, status: "disabled", error: null } : one,
+          ),
+        };
+      },
+    };
+    self.keep(await hostEntries.run());
+
+    const { via } = joined;
+    return {
+      ...joined,
+      ...(via ? { via: (server: string) => self.ask(server, () => via(server)) } : {}),
+      send: (agent, text, server, id) =>
+        self.ask(server, () => joined.send(agent, text, server, id)),
+      upload: (agent, file, server) => self.ask(server, () => joined.upload(agent, file, server)),
+      timeline: (agent, limit, after, before, server) =>
+        self.ask(server, () => joined.timeline(agent, limit, after, before, server)),
+      permit: (agent, request, answer, server) =>
+        self.ask(server, () => joined.permit(agent, request, answer, server)),
+      call: (method, args, server) => {
+        const read = () => joined.call(method, args, server);
+        return method === "listHosts" && server === undefined
+          ? self.hosts(read)
+          : self.ask(server, read);
+      },
+      file: (dir, path, most, server) =>
+        self.ask(server, () => joined.file(dir, path, most, server)),
+      host: (server) => self.ask(server, () => joined.host(server)),
+      hosts: () => self.hosts(() => joined.hosts()),
+      follow: (agent, listener, server, ended) =>
+        self.follow(
+          server,
+          () => joined.follow(agent, listener, server, ended),
+          () => ended?.(),
+        ),
+      observe: (method, args, listener, server) =>
+        self.follow(
+          server,
+          () => joined.observe(method, args, listener, server),
+          (error) => listener({ kind: "error", error }),
+        ),
+      term: (terminal, listener, server, preferred) =>
+        self.follow(
+          server,
+          () => joined.term(terminal, listener, server, preferred),
+          (error) => listener({ kind: "end", error }),
+        ),
+      watchHost: (server, listener) =>
+        self.follow(
+          server,
+          () => joined.watchHost(server, listener),
+          () => listener({ kind: "reach", reach: "out" }),
+        ),
+      input: (terminal, message, server, told) => {
+        const why = self.why(server);
+        if (why) told?.(why);
+        else joined.input(terminal, message, server, told);
+      },
+    };
   },
 });
 
@@ -1404,7 +1559,7 @@ type LinkedHost = z.infer<typeof linkedHosts>["hosts"][number];
 /**
  * Keeps `farLeads` and `farDoers`: the leads and doers of each online host the daemon links to, watched through its
  * route. The hosts are read again every 30 s; a host out of reach keeps its rows, stale, until it is back or the daemon
- * lists it no more.
+ * lists it no more. One that was switched off (the config's host entry) is not watched, and its rows go.
  */
 export const farMirror = resource({
   label: "paseo.server.far",
@@ -1511,20 +1666,24 @@ export const farMirror = resource({
         const entries = await hostEntries.run();
         if (!listed.success || closing.aborted) return false;
 
-        const hosts = listed.data.hosts.filter((one) => (one.serverId ?? "") !== "");
+        const all = listed.data.hosts.filter((one) => (one.serverId ?? "") !== "");
+        const named = self.named(all, entries);
+        const off = new Set(Object.values(named).flatMap((one) => (one.off ? [one.server] : [])));
+        const hosts = all.filter((one) => !off.has(one.serverId ?? ""));
         const known = new Set(hosts.map((one) => one.serverId ?? ""));
         self.sweep((one) => !known.has(one.server));
         for (const server of watched.keys()) if (!known.has(server)) self.drop(server);
-        reach.set(self.named(hosts, entries));
+        reach.set(named);
 
         for (const one of hosts) self.host(one);
         return true;
       },
       /**
        * The hosts as `farReach` keeps them: by each name `mission start --host` takes (joinHosts, in its order); a
-       * listed one's reach as it was (unread when it is new); one the config names that Paseo does not list: out.
+       * listed one's reach as it was (unread when it is new); one the config names that Paseo does not list, or that was
+       * switched off: out.
        */
-      named: (hosts: readonly LinkedHost[], entries: HostWords[]) => {
+      named: (hosts: readonly LinkedHost[], entries: HostEntry[]): Record<string, FarHost> => {
         const rows = hosts.map((one) => ({
           label: one.label ?? "",
           serverId: one.serverId ?? "",
@@ -1537,10 +1696,14 @@ export const farMirror = resource({
         return Object.fromEntries(
           names
             .filter((one, at) => names.findIndex((other) => other.name === one.name) === at)
-            .map(({ name, serverId, listed }) => {
-              const before = was.find((one) => one.server === serverId)?.reach ?? "unread";
-              const beside = serverId !== "" && serverId === link.besideId?.() ? { beside: true } : {};
-              return [name, { server: serverId, listed, reach: listed ? before : "out", ...beside }];
+            .map(({ name, serverId, listed, ...day }) => {
+              // one that was off is read anew when it is on again
+              const last = was.find((one) => one.server === serverId && !one.off);
+              const before = last?.reach ?? "unread";
+              const beside =
+                serverId !== "" && serverId === link.besideId?.() ? { beside: true } : {};
+              const reach = listed && !day.off ? before : "out";
+              return [name, { server: serverId, listed, reach, ...beside, ...day }];
             }),
         );
       },
@@ -1677,11 +1840,11 @@ export const spaceMirror = resource({
 export const sendOf = operation({
   label: "paseo.server.send",
   input: paseoApi["agent.send"].input,
-  depends: { link },
-  run: async ({ link }, { input }) => {
+  depends: { link, whyOf },
+  run: async ({ link, whyOf }, { input }) => {
     const error = await link.send(input.agent, input.text, input.server, input.id).then(
       () => undefined,
-      (failed: unknown) => String(failed),
+      (failed: unknown) => whyOf.run({ input: failed }),
     );
     return error === undefined ? ({ kind: "sent" } as const) : ({ kind: "failed", error } as const);
   },
@@ -1702,8 +1865,8 @@ export const timelineOf = operation({
 export const fileSendOf = operation({
   label: "paseo.server.file.send",
   input: paseoApi["file.send"].input,
-  depends: { link },
-  run: async ({ link }, { input: { agent, server, name, mimeType, file } }) => {
+  depends: { link, whyOf },
+  run: async ({ link, whyOf }, { input: { agent, server, name, mimeType, file } }) => {
     try {
       const bytes = await file.bytes();
       // a file the browser knows no type for: Paseo takes none without one
@@ -1719,7 +1882,7 @@ export const fileSendOf = operation({
     } catch (failed) {
       return {
         kind: "failed",
-        error: failed instanceof Error ? failed.message : String(failed),
+        error: whyOf.run({ input: failed }),
       } as const;
     }
   },
@@ -1753,11 +1916,11 @@ export const followOf = operation({
 export const permitOf = operation({
   label: "paseo.server.permit",
   input: paseoApi["agent.permit"].input,
-  depends: { link },
-  run: async ({ link }, { input }) => {
+  depends: { link, whyOf },
+  run: async ({ link, whyOf }, { input }) => {
     const error = await link.permit(input.agent, input.request, input.answer, input.server).then(
       () => undefined,
-      (failed: unknown) => (failed instanceof Error ? failed.message : String(failed)),
+      (failed: unknown) => whyOf.run({ input: failed }),
     );
     return error === undefined ? ({ kind: "sent" } as const) : ({ kind: "failed", error } as const);
   },
@@ -2070,8 +2233,8 @@ const mostShown = 256 * 1024;
 export const fileReadOf = operation({
   label: "paseo.server.file.read",
   input: paseoApi["file.read"].input,
-  depends: { link, insideOf, knownOf },
-  run: async ({ link, insideOf, knownOf }, { input }): Promise<FileRead> => {
+  depends: { link, insideOf, knownOf, whyOf },
+  run: async ({ link, insideOf, knownOf, whyOf }, { input }): Promise<FileRead> => {
     const path = insideOf.run({ input });
     if (path === null) return { kind: "failed", error: outsideError };
     if (!(await knownOf.run({ input: { dir: input.dir, server: input.server } }))) {
@@ -2080,9 +2243,7 @@ export const fileReadOf = operation({
 
     const read = await link
       .file(input.dir, path, mostShown, input.server)
-      .catch((failed: unknown) => ({
-        error: failed instanceof Error ? failed.message : String(failed),
-      }));
+      .catch((failed: unknown) => ({ error: whyOf.run({ input: failed }) }));
     if ("error" in read) return { kind: "failed", error: read.error };
     if (read.size > mostShown || read.bytes.length < read.size) {
       return { kind: "large", size: read.size };
@@ -2096,8 +2257,8 @@ export const fileReadOf = operation({
 export const hostReadOf = operation({
   label: "paseo.server.host.read",
   input: paseoApi["host.read"].input,
-  depends: { link, agentOf, workspaceOf },
-  run: async ({ link, agentOf, workspaceOf }, { input }): Promise<HostRead> => {
+  depends: { link, agentOf, workspaceOf, whyOf },
+  run: async ({ link, agentOf, workspaceOf, whyOf }, { input }): Promise<HostRead> => {
     try {
       const read = await link.host(input.server);
       return {
@@ -2106,7 +2267,7 @@ export const hostReadOf = operation({
         agents: read.entries.map((entry) => agentOf.run({ input: entry })),
       };
     } catch (failed) {
-      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
+      return { kind: "failed", error: whyOf.run({ input: failed }) };
     }
   },
 });
@@ -2118,8 +2279,8 @@ export const hostReadOf = operation({
 export const termInputOf = operation({
   label: "paseo.server.terminal.input",
   input: paseoApi["terminal.input"].input,
-  depends: { link, terminalViews },
-  run: async ({ link, terminalViews }, { input }) => {
+  depends: { link, terminalViews, whyOf },
+  run: async ({ link, terminalViews, whyOf }, { input }) => {
     if (
       input.message.type === "resize" &&
       input.viewer !== undefined &&
@@ -2142,7 +2303,7 @@ export const termInputOf = operation({
     } catch (failed) {
       return {
         kind: "failed",
-        error: failed instanceof Error ? failed.message : String(failed),
+        error: whyOf.run({ input: failed }),
       } as const;
     }
   },
@@ -2280,9 +2441,9 @@ const visibleTerminals = resource({
 export const callOf = operation({
   label: "paseo.server.call",
   input: paseoApi["daemon.call"].input,
-  depends: { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals, sentFiles },
+  depends: { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals, sentFiles, whyOf },
   run: async (
-    { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals, sentFiles },
+    { link, hostRefusal, patchRefusal, configShown, dirRefusal, visibleTerminals, sentFiles, whyOf },
     { input: { method, args, server } },
   ) => {
     if (!calls.has(method)) {
@@ -2312,7 +2473,7 @@ export const callOf = operation({
       (failed: unknown) =>
         ({
           kind: "failed",
-          error: failed instanceof Error ? failed.message : String(failed),
+          error: whyOf.run({ input: failed }),
         }) as const,
     );
   },

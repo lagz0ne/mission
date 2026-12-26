@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ExternalLink } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 
 /** Where a row goes: an account's page, a mission's, a harness's, or More. */
@@ -131,6 +131,25 @@ export function RowButton({
       {children}
       <ChevronRight aria-hidden="true" className={chevron} />
     </button>
+  );
+}
+
+/** A row that opens a page outside Mission, in a tab of its own. */
+export function RowAway({
+  mark,
+  children,
+  href,
+}: {
+  mark?: ReactNode;
+  children: ReactNode;
+  href: string;
+}) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer noopener" data-row className={tap}>
+      {mark}
+      {children}
+      <ExternalLink aria-hidden="true" className={chevron} />
+    </a>
   );
 }
 
