@@ -134,9 +134,10 @@ test("the owners read as the file says: the last own holds, hand sets, end remov
 
 test("the human's lines: an owner made or adopted, a hand-over and back, an end; each refusal says why", async () => {
   const dir = mkdtempSync(`${tmpdir()}/terms-`);
-  const { tab, live, close } = await joined(dir);
+  const { owners, server, tab, live, close } = await joined(dir);
 
-  // no file yet: none
+  // Exercise an empty sync even when the server closes before the startup timer fires.
+  expect(server.run(owners.sync)).toBe(0);
   expect(live.get()).toEqual([]);
 
   const own = (id: string, owner: string, made: boolean) =>
