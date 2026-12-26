@@ -1,10 +1,10 @@
 import { expect, test } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { cdp, page } from "vite-plus/test/browser/context";
 
 import type { Login, LoginBook, LoginPlace } from "@/paseo/account-contract";
 
-import { openAccounts, type Accounts } from "./accounts-place";
-import { enginesChanges } from "./paseo-side";
+import { openAccounts, sizes, type Accounts } from "./accounts-place";
+import { enginesChanges, firstRolling } from "./paseo-side";
 
 import "@/style.css";
 
@@ -168,6 +168,351 @@ const twin = (provider: string, more: Partial<LoginPlace> = {}) =>
 /** the rows under "Signed in on", as a person reads them */
 const signedRows = (one: Accounts) =>
   [...one.main().querySelectorAll("[data-place]")].map((row) => row.textContent);
+
+/** The confirmation reads the actual work at each selected place, including an idle profile. */
+function workOn(harness: string, places: LoginPlace[]) {
+  const here = (server = "home") => places.filter((one) => one.server === server);
+  return {
+    getLastServerInfoMessage: (_: readonly unknown[], server = "home") => ({ serverId: server }),
+    getDaemonConfig: (_: readonly unknown[], server?: string) => ({
+      config: {
+        providers: Object.fromEntries(
+          here(server).map(({ provider }) => [provider, { extends: harness }]),
+        ),
+      },
+    }),
+    getProvidersSnapshot: (_: readonly unknown[], server?: string) => ({
+      entries: here(server).map(({ provider, enabled }) => ({
+        provider,
+        label: provider,
+        status: "ready",
+        enabled,
+        source: "custom",
+        models: [],
+      })),
+    }),
+    fetchAgents: (_: readonly unknown[], server?: string) => ({
+      entries: here(server).flatMap(({ provider, chats }) =>
+        Array.from({ length: chats }, (_, i) => ({
+          agent: {
+            id: provider + i,
+            provider,
+            status: "idle",
+            title: "Notes " + (i + 1),
+            labels: {},
+          },
+        })),
+      ),
+      pageInfo: { nextCursor: null },
+    }),
+  };
+}
+
+async function picture(name: string, width: number) {
+  if (!import.meta.env.VITE_SHOT) return;
+  await document.fonts.ready;
+  await Promise.allSettled(
+    document
+      .getAnimations()
+      .filter((one) => one.effect?.getTiming().iterations !== Infinity)
+      .map((one) => one.finished),
+  );
+  await page.screenshot({ path: "../../.shots/" + name + "-" + width + ".png" });
+}
+
+/** Hold on a phone or right-click on desktop, then open the row from its menu. */
+async function openFromMenu(one: Accounts, width: number, name: string, expected: string[]) {
+  const row = one.rowOf(name);
+  const items = () => [
+    ...document.querySelectorAll<HTMLElement>('[role="menu"]:not([data-closed]) [role="menuitem"]'),
+  ];
+
+  if (width === 390) {
+    const box = row.getBoundingClientRect();
+    const touch = cdp();
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: box.left + 64, y: box.top + box.height / 2 }],
+    });
+    try {
+      await expect.poll(items).not.toHaveLength(0);
+    } finally {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+  } else {
+    await page.elementLocator(row).click({ button: "right" });
+  }
+
+  await expect.poll(() => items().map((item) => item.textContent)).toEqual(expected);
+  await expect
+    .poll(() => items().some((item) => item.getAttribute("aria-disabled") === "true"))
+    .toBe(false);
+  await picture(expected.length === 1 ? "login-menu" : "codex-menu", width);
+  await page.elementLocator(items()[0]!).click();
+}
+
+async function placeMenu(one: Accounts, row: string, words: string[]) {
+  await page.elementLocator(one.rowOf(row).querySelector("[data-place-menu]")!).click();
+  const buttons = () => [...document.querySelectorAll<HTMLButtonElement>("[data-paseo] button")];
+  await expect.poll(() => buttons().map((button) => button.textContent)).toEqual(words);
+}
+
+test("a joined row only offers actions the server's own and disabled profiles can take", async () => {
+  const email = "ann@example.com";
+  const places = [place("home", "work", { enabled: false }), place("srv_a", "claude")];
+  const row = login(
+    "home/work",
+    email,
+    places.map((one) => ({ ...one, signInLabel: email })),
+  );
+  const book = { ...overview(), logins: [row] };
+  const logins = places.map((one) => login(one.provider, one.provider, [one]));
+  const one = await openAccounts({
+    book,
+    managed: { ...book, logins },
+    calls: workOn("claude", places),
+  });
+
+  try {
+    await page.viewport(390, 844);
+    await one.atList();
+    await one.tap(one.rowOf(email), "left");
+    await expect.poll(() => signedRows(one)).toHaveLength(2);
+    await placeMenu(one, "Box A", ["Sign in again", "Pause"]);
+    await one.shut();
+
+    await placeMenu(one, "Home", ["Sign in again", "Paste a token or key", "Turn on", "Remove"]);
+    await page
+      .elementLocator(document.querySelector("[data-place-sheet] [data-action=power]")!)
+      .click();
+    await expect
+      .poll(() => document.querySelector("[data-place-sheet]")?.textContent)
+      .toContain("Enable profile");
+  } finally {
+    await one.close();
+  }
+});
+
+const retireRows = (one: Accounts) =>
+  one
+    .rows()
+    .map((row) => row.textContent)
+    .filter((word) => /^(Pause|Remove)/.test(word ?? ""));
+
+/** The handover in account-book.test: the old usage key spans two owners. */
+function handedOver(quiet = false) {
+  const book = overview();
+  const managed = management();
+  const login = managed.logins[0]!;
+  const away = place("srv_a", "work", { chats: quiet ? 0 : 2, signedIn: quiet ? null : true });
+  managed.logins = [{ ...login, places: [...login.places, away] }];
+
+  const name = "bea@example.com";
+  if (!quiet) book.logins.push({ ...login, name, places: [{ ...away, signInLabel: name }] });
+  return openAccounts({ book, managed, calls: workOn("claude", managed.logins[0]!.places) });
+}
+
+test("after a handover the hold menu cannot act on the other owner's place", async () => {
+  const one = await handedOver();
+  try {
+    await page.viewport(390, 844);
+    await one.atList();
+    await openFromMenu(one, 390, "ann@example.com", ["Open"]);
+    await expect.poll(() => signedRows(one)).toHaveLength(1);
+    expect(retireRows(one)).toEqual([]);
+    expect(one.main().textContent).not.toContain("Move work here");
+
+    await placeMenu(one, "Home", ["Sign in again", "Paste a token or key", "Pause"]);
+    await page
+      .elementLocator(document.querySelector("[data-place-sheet] [data-retire=pause]")!)
+      .click();
+    await expect.poll(() => document.querySelectorAll("[data-run-row]")).toHaveLength(1);
+    expect(document.querySelector("[data-retire-dialog]")?.textContent).not.toContain("Box A");
+  } finally {
+    await one.close();
+  }
+});
+
+async function linkedOnly(one: Accounts, chats: number) {
+  await expect.poll(() => signedRows(one)).toHaveLength(1);
+  expect(signedRows(one)[0]).toContain("Box A");
+  expect(one.main().querySelector("h1")?.textContent).not.toContain("ann@example.com");
+  expect(retireRows(one)).toEqual([]);
+  expect(one.main().textContent).not.toContain("Move work here");
+
+  await placeMenu(one, "Box A", ["Sign in again", "Pause", "Remove"]);
+  await page
+    .elementLocator(document.querySelector("[data-place-sheet] [data-retire=remove]")!)
+    .click();
+  const question = () => document.querySelector("[data-retire-dialog]")?.textContent;
+  await expect.poll(question).toContain("Box A");
+  expect(question()).not.toContain("Home");
+  await expect.poll(() => document.querySelectorAll("[data-run-row]")).toHaveLength(chats);
+}
+
+test("after a handover the linked place opens alone from its own row", async () => {
+  const one = await handedOver();
+  try {
+    await one.atList();
+    await one.tap(one.rowOf("bea@example.com"), "left");
+    await linkedOnly(one, 2);
+  } finally {
+    await one.close();
+  }
+});
+
+test("after a handover More opens just the quiet linked place with its own actions", async () => {
+  const one = await handedOver(true);
+  try {
+    await one.atList();
+    await one.router.navigate({ to: "/accounts/manage" });
+    await expect.poll(() => accountLinks(one)).toHaveLength(1);
+    await one.tap(one.rowOf("Claude on Box A"), "left");
+    await linkedOnly(one, 0);
+  } finally {
+    await one.close();
+  }
+});
+
+for (const [width, height] of sizes) {
+  test("one Codex key on five places has one set of account actions at " + width, async () => {
+    const name = "river@example.com";
+    const locations = ["Home", "Box A", "Box B", "Box C", "Box D"];
+    const places = locations.map((serverName, i) =>
+      place(i ? "linked-" + i : "home", "work", { serverName, signedIn: true, signInLabel: name }),
+    );
+
+    const account: Login = {
+      ...login("sub:river", name, places),
+      harness: "codex",
+      status: "ready",
+      room: { left: 80, resetsAt: "", source: "usage", at: new Date().toISOString() },
+    };
+    const book = {
+      ...overview(),
+      servers: places.map(({ server, serverName }) => ({ server, name: serverName, note: "" })),
+      logins: [account],
+    };
+    const one = await openAccounts({ book, managed: book, calls: workOn("codex", places) });
+
+    try {
+      await page.viewport(width, height);
+      await one.atList();
+      await openFromMenu(one, width, name, ["Open", "Move work here", "Pause", "Remove"]);
+
+      await expect.poll(() => signedRows(one)).toHaveLength(5);
+      expect(retireRows(one)).toEqual(["Pause", "Remove"]);
+      expect(
+        one.rows().filter((row) => row.textContent?.startsWith("Use for new work")),
+      ).toHaveLength(1);
+      await picture("codex", width);
+      if (import.meta.env.VITE_SHOT && width === 390) {
+        one.rowOf("Remove").scrollIntoView({ block: "end" });
+        await picture("codex-actions", width);
+      }
+
+      await placeMenu(one, "Home", [
+        "Sign in again",
+        "Paste a token or key",
+        "Turn off",
+        "Take off this server",
+      ]);
+      await picture("codex-place", width);
+      const takeOff = document.querySelector("[data-place-sheet] [data-take-off]")!;
+      if (width === 390) expect(takeOff.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+      await one.shut();
+
+      for (const mode of ["Pause", "Remove"]) {
+        await one.tap(one.rowOf(mode), "left");
+        await expect.poll(() => one.dialog()?.textContent).toContain(locations.join(", "));
+        await expect.poll(() => one.dialog()?.querySelector("[data-retire-empty]")).toBeTruthy();
+        if (mode === "Pause") await picture("codex-confirm", width);
+        await one.shut();
+      }
+    } finally {
+      await one.close();
+    }
+  });
+
+  test("one mail opens all four places and names the rolling profile at " + width, async () => {
+    firstRolling.id = "other";
+    const kept = enginesChanges.length;
+    enginesChanges.push({
+      lead: { provider: "work", model: "opus" },
+      mode: "auto",
+      thinking: "high",
+      rotation: { accounts: ["other", "work"], switchAt: 95, fallback: [] },
+    });
+    const email = "ann@example.com";
+    const places = [
+      place("home", "claude"),
+      place("home", "work", { chats: 3 }),
+      place("srv_a", "work", { chats: 1 }),
+      place("srv_b", "travel", { serverName: "Box B", chats: 2 }),
+    ];
+    const row = login(
+      "home/claude",
+      email,
+      places.map((one) => ({ ...one, signInLabel: email })),
+    );
+    const book = {
+      ...overview(),
+      servers: [...servers, { server: "srv_b", name: "Box B", note: "" }],
+      logins: [row],
+    };
+    const managed = {
+      ...book,
+      logins: places.map((one, index) => login("sub:" + index, one.provider, [one])),
+    };
+    const one = await openAccounts({
+      book,
+      managed,
+      calls: workOn("claude", places),
+    });
+
+    try {
+      await page.viewport(width, height);
+      await one.atList();
+      await openFromMenu(one, width, email, ["Open"]);
+      await expect
+        .poll(() => signedRows(one))
+        .toEqual([
+          "Home · claudeNot known · No work",
+          "Home · workNot known · 3 chats",
+          "Box ANot known · 1 chat",
+          "Box BNot known · 2 chats",
+        ]);
+      await expect.poll(() => one.main().textContent).toContain("work · Place 2");
+      expect(one.main().textContent).toContain("claude · Not in rolling");
+      await picture("login", width);
+
+      expect(retireRows(one)).toEqual([]);
+      await placeMenu(one, "Home · work", [
+        "Sign in again",
+        "Paste a token or key",
+        "Pause",
+        "Remove",
+      ]);
+      const sheet = () => document.querySelector("[data-place-sheet]");
+      await picture("place", width);
+      const mode = width === 390 ? "Pause" : "Remove";
+      const button = [...sheet()!.querySelectorAll("button")].find(
+        (one) => one.textContent === mode,
+      );
+      await page.elementLocator(button!).click();
+      const question = () => document.querySelector("[data-retire-dialog]")?.textContent;
+      await expect.poll(question).toContain("Home · work");
+      expect(question()).toContain(mode + " work");
+      expect(question()).not.toContain("Box A");
+      await expect.poll(() => document.querySelectorAll("[data-run-row]")).toHaveLength(3);
+      await picture("place-confirm", width);
+    } finally {
+      firstRolling.id = "claude";
+      enginesChanges.length = kept;
+      await one.close();
+    }
+  });
+}
 
 test("a machine with two Paseos is one row: its chats added up, the worse word, and each Paseo's own actions", async () => {
   const signedAt = new Date(Date.now() - 5 * 60_000).toISOString();

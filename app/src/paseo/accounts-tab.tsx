@@ -949,14 +949,17 @@ export function PlaceSheet({
   login,
   names,
   rows = [],
-  qualifiers,
+  owners,
+  actionNames = names,
   side,
 }: {
   login: Login;
   names: Record<string, string>;
   /** the places of each row; none: each place is its own */
   rows?: readonly (readonly LoginPlace[])[];
-  qualifiers?: ReadonlyMap<LoginPlace, string>;
+  /** A joined row has separate owners, so it offers Pause and Remove per place. */
+  owners?: ReadonlyMap<string, Login> | undefined;
+  actionNames?: Record<string, string>;
   side?: (place: LoginPlace) => ReactNode;
 }) {
   const open = useData(placeOpen);
@@ -985,14 +988,11 @@ export function PlaceSheet({
           >
             {twin ? side?.(one) : null}
             <PlaceActions
-              login={login}
+              login={owners?.get(one.server + "/" + one.provider) ?? login}
               place={one}
-              name={
-                qualifiers?.has(one)
-                  ? one.serverName + " · " + qualifiers.get(one)
-                  : (names[one.server + "/" + one.provider] ?? one.serverName)
-              }
+              name={actionNames[one.server + "/" + one.provider] ?? one.serverName}
               sheet
+              retireHere={Boolean(owners)}
               action={open?.action ?? "menu"}
             />
           </div>
@@ -1004,12 +1004,14 @@ export function PlaceSheet({
 
 /** A server row's actions: sign in again, a token or key, turn on or off; then the form of the one picked. */
 function PlaceActions({
+  retireHere,
   login,
   place,
   name,
   sheet,
   action,
 }: {
+  retireHere?: boolean;
   login: Login;
   place: LoginPlace;
   /** the row's name: the server's, and the profile's when the login is on that server twice */
@@ -1028,11 +1030,16 @@ function PlaceActions({
     const one = list.profiles.find((profile) => profile.id === place.provider);
     return one?.custom && (one.base === "claude" || one.base === "codex") ? one.base : null;
   });
-  const book = useData(profileList, (list) =>
-    [list.book, ...list.hosts.map((host) => host.book)].find((one) => one?.server === place.server),
-  );
+  const { book, entry, enabled, power } = useData(profileList, (list) => {
+    const book = [list.book, ...list.hosts.map((host) => host.book)].find(
+      (one) => one?.server === place.server,
+    );
+    const entry = book?.entries.find((one) => one.id === place.provider);
+    const enabled = entry?.enabled ?? place.enabled;
+    const off = retireHere ? "" : "Turn off";
+    return { book, entry, enabled, power: entry ? (enabled ? off : "Turn on") : "" };
+  });
 
-  const entry = book?.entries.find((one) => one.id === place.provider);
   const target = { login, place, sheet, action };
   return (
     <div className="flex flex-col gap-3">
@@ -1042,12 +1049,15 @@ function PlaceActions({
         signs={!local || Boolean(profile)}
         local={local}
         tokens={Boolean(base)}
-        power={entry ? (entry.enabled ? "Turn off" : "Turn on") : ""}
+        power={power}
       />
       <OtherLogin place={place} />
-      <TakeOffButton login={login} place={place} name={name} />
+      {retireHere ? null : <TakeOffButton login={login} place={place} name={name} />}
+      {retireHere && action === "menu" ? (
+        <RetireButtons login={login} at={{ place, name, enabled }} />
+      ) : null}
       <PlaceForm {...target} token={{ local, profile, base }} book={book} entry={entry} />
-      <OldLogin places={[place]} />
+      {retireHere ? null : <OldLogin places={[place]} />}
     </div>
   );
 }

@@ -95,6 +95,8 @@ accounts.move.one value writes{}
 accounts.move.switch value writes{}
 accounts.move.verify value writes{}
 accounts.old.load read writes{accounts.old.book}
+accounts.one.members value writes{}
+accounts.one.opens subscription writes{}
 accounts.pair value writes{}
 accounts.plan.alive value writes{}
 accounts.plan.picks value writes{}

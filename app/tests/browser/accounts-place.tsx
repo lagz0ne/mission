@@ -122,7 +122,7 @@ export async function openAccounts(
     /** the reads of the logins, as each server answers; none: the book, whole */
     follow?: Follow;
     /** the daemon's answers a dialog's run needs, by method */
-    calls?: Record<string, (args: readonly unknown[]) => unknown>;
+    calls?: Record<string, (args: readonly unknown[], server?: string) => unknown>;
     /** the leads on a linked server ("srv-far", named far), by slug: their status */
     farLeads?: Record<string, string>;
   } = {},
