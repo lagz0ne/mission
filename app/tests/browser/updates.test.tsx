@@ -130,6 +130,7 @@ test("More shows release news while Accounts only shows a long failure or mismat
 
     await page.getByRole("button", { name: /versions differ/ }).click();
     const sheet = () => document.querySelector<HTMLElement>("[data-updates-sheet]");
+    const fits = () => expect(sheet()?.scrollWidth).toBe(sheet()?.clientWidth);
     await expect.poll(() => sheet()?.textContent).toContain("2.1.360 is out");
     expect(sheet()?.textContent).toContain("Offline");
     expect(sheet()?.textContent).not.toMatch(/unknown|App pin|Update now|restart/i);
@@ -162,7 +163,7 @@ test("More shows release news while Accounts only shows a long failure or mismat
     set.set({ ...mixed, checking: true });
     await expect.poll(() => sheet()?.textContent).toContain("Checking");
     expect(sheet()?.textContent).not.toContain("Last check");
-    expect(sheet()?.scrollWidth).toBe(sheet()?.clientWidth);
+    fits();
 
     await shot("checking");
     set.set(quiet);
@@ -187,9 +188,55 @@ test("More shows release news while Accounts only shows a long failure or mismat
     expect(trigger()?.className).toContain("destructive");
     await shot("failed");
     await page.getByRole("button", { name: /Check failed/ }).click();
-    await expect.poll(() => sheet()?.textContent).toContain("Last known");
+    await expect.poll(() => sheet()?.textContent).toContain("Last checked");
     await expect.poll(() => sheet()?.getBoundingClientRect().left).toBe(0);
     await shot("failed-sheet");
+
+    const codex = {
+      name: "Codex",
+      installed: "1.3.1",
+      checked: attempt - 60000,
+      issue: { stage: "inspect", reason: "timeout", elapsedMs: 20123 } as const,
+      error: "Check failed",
+      failed: attempt,
+    };
+    const checked = new Date(codex.checked).toLocaleString([], {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+    set.set({ ...quiet, places: [{ ...place, items: [codex] }] });
+    await expect.poll(contents).toContain("No answer in 20 s");
+    expect(contents()).toContain("Installed version");
+    expect(contents()).toContain("Last checked " + checked);
+    expect(contents()).not.toContain("Check failed");
+    fits();
+
+    const denied = {
+      ...codex,
+      checked: undefined,
+      previousCheck: codex.checked,
+      issue: { stage: "lookup", reason: "denied", elapsedMs: 503 } as const,
+    };
+    set.set({ ...quiet, places: [{ ...place, items: [denied] }] });
+    await expect.poll(contents).toContain("Release lookup");
+    expect(contents()).toContain("Access denied");
+    expect(contents()).not.toContain("No answer");
+    expect(contents()).toContain("Last checked " + checked + " · previous version");
+
+    const missed = { error: "Check failed", failed: attempt };
+    set.set({
+      ...quiet,
+      ...missed,
+      issue: { stage: "directory", reason: "timeout", elapsedMs: 5000 },
+      places: [
+        { ...place, ...missed, issue: { stage: "providers", reason: "invalid", elapsedMs: 4 } },
+      ],
+    });
+    await expect.poll(contents).toContain("Server list · No answer in 5 s");
+    expect(contents()).toContain("Provider list · Unreadable reply");
+    fits();
+    set.set({ ...quiet, places: [{ ...place, items: [item] }] });
+    await expect.poll(contents).not.toContain("Unreadable reply");
   } finally {
     await close();
     routeTree.update({ component: frame });

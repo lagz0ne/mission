@@ -71,8 +71,12 @@ const schedule = resource({
         return true;
       },
       daily: async () => {
+        // The optional login probes also wake every five minutes. Offset the first
+        // wake by a minute so the daily check does not start alongside them.
+        let wait = delay + 60000;
         while (!closing.aborted) {
-          await clock.sleep(delay, closing).catch(() => undefined);
+          await clock.sleep(wait, closing).catch(() => undefined);
+          wait = delay;
           self.start(false);
         }
       },

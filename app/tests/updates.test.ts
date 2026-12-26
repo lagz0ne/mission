@@ -8,7 +8,7 @@ import { expect, test } from "vite-plus/test";
 
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { updateFetch } from "@/paseo/update-read.server";
-import { updates } from "@/paseo/updates";
+import { updateBook, updates } from "@/paseo/updates";
 import { checkUpdates, updateWorker } from "@/paseo/updates.server";
 
 import { fakeLink } from "./browser/paseo-side";
@@ -26,6 +26,7 @@ async function world() {
 
   const clock = makeTestClock({ now: Date.UTC(2026, 11, 25) });
   const calls: string[] = [];
+  const delays = new Map<string, number>();
   const failures = new Set<string>();
   const host = (serverId: string, status = "online", enabled = true) => ({
     serverId,
@@ -46,6 +47,7 @@ async function world() {
   const send = async (url: string, signal: AbortSignal) => {
     calls.push(url);
     if (failures.has("npm")) throw Error("private diagnostics");
+    if (failures.has("slow registry") && url.includes("client")) throw Error("ETIMEDOUT");
     expect(signal).toBeDefined();
     return { version: url.includes("client") ? "0.20.2" : "0.22.5" };
   };
@@ -79,6 +81,9 @@ async function world() {
   };
 
   const updateOf = (provider: string) => {
+    if (failures.has("denied")) {
+      return { status: "error", message: "permission denied at /secret: private diagnostics" };
+    }
     if (failures.has("no number")) return { status: "available" };
     if (failures.has("error")) return { status: "error", message: "private diagnostics" };
     return provider === "claude"
@@ -103,12 +108,38 @@ async function world() {
     return { provider, updateCheck, error: null };
   };
 
+  const simulate = (key: string, provider: string) => {
+    if (key === "here inspectProviderInstallation codex" && failures.has("slow inspection")) {
+      clock.advance(20123);
+      const inspection = {
+        status: "error",
+        message: "Timed out after 20000ms: private diagnostics /secret",
+      };
+      return { provider, error: null, installation: { inspection } };
+    }
+    if (key === "here checkProviderUpdates claude" && failures.has("slow lookup")) {
+      clock.advance(25000);
+      return {
+        provider,
+        error: null,
+        updateCheck: { status: "error", message: "Timed out after 25000ms" },
+      };
+    }
+    return null;
+  };
+
+  const elapse = (key: string) => clock.advance(delays.get(key) ?? 0);
   const call = async (method: string, args: readonly unknown[] = [], at = "here") => {
     const provider = String(args[0]);
     const key = at + " " + method;
     calls.push(key + (method.endsWith("Updates") ? " " + provider : ""));
+    if (method === "inspectProviderInstallation") calls.push(at + " inspect " + provider);
+
+    elapse(key);
     if (failures.has(key)) throw Error("private diagnostics");
-    return directory(method, at) ?? release(method, provider);
+    return (
+      simulate(key + " " + provider, provider) ?? directory(method, at) ?? release(method, provider)
+    );
   };
 
   const open = () =>
@@ -143,6 +174,7 @@ async function world() {
 
   return {
     calls,
+    delays,
     install,
     versions,
     failures,
@@ -150,6 +182,23 @@ async function world() {
     read,
     check,
     done,
+    timeOutTwice: async () => {
+      clock.advance(60000);
+      await expect.poll(() => calls).toContain("old getLastServerInfoMessage");
+      expect(read().places[0]?.items[2]?.error).toBeUndefined();
+      clock.advance(60000);
+      await expect
+        .poll(() => calls.filter((c) => c === "here checkProviderUpdates claude"))
+        .toHaveLength(2);
+
+      clock.advance(60000);
+      await done();
+      expect(read().places[0]?.items[2]?.issue).toEqual({
+        stage: "lookup",
+        reason: "timeout",
+        elapsedMs: 60000,
+      });
+    },
     restart: async () => {
       await scope.close();
       scope = await open();
@@ -167,6 +216,9 @@ test("one delayed daily pass survives restart and checks only enabled, identifie
     w.clock.advance(120000);
     expect(w.calls).toEqual([]);
     w.clock.advance(180000);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(w.calls).toEqual([]);
+    w.clock.advance(60000);
     await w.done();
     expect(w.calls.filter((c) => c.startsWith("https://"))).toHaveLength(2);
     expect(w.calls.filter((c) => c.includes("checkProviderUpdates"))).toEqual([
@@ -238,8 +290,7 @@ test("Check now joins a busy pass, preserves last success through failures and c
     expect(w.read().checking).toBe(true);
     expect(await w.check()).toBe(false);
 
-    w.clock.advance(61000);
-    await w.done();
+    await w.timeOutTwice();
 
     const [home, away] = w.read().places;
     if (!home || !away) throw Error("Missing server");
@@ -278,8 +329,7 @@ test("a slow provider leaves completed checks visible and failure to list server
     expect(await w.check()).toBe(true);
     await expect.poll(() => w.calls).toContain("here checkProviderUpdates claude");
     expect(w.read().places[0]?.items[0]?.out).toBe("0.22.5");
-    w.clock.advance(61000);
-    await w.done();
+    await w.timeOutTwice();
 
     const first = w.read();
     w.failures.clear();
@@ -373,6 +423,7 @@ test("a new inspection replaces absence and an older release even when the looku
     expect(claude()).toMatchObject({ installed: "2.1.361", error: "Check failed" });
     expect.soft(claude()?.out).toBeUndefined();
     expect.soft(claude()?.checked).toBeUndefined();
+    expect(claude()?.previousCheck).toBe(checked);
   } finally {
     await w.close();
   }
@@ -404,8 +455,189 @@ test("an npm failure retains results only for the same local or linked Paseo ver
       expect(row).toMatchObject({ error: "Check failed" });
       expect.soft(row?.out).toBeUndefined();
       expect.soft(row?.checked).toBeUndefined();
+      expect(row?.previousCheck).toBe(first);
     }
     expect(w.read().places[0]?.items[1]?.checked).toBe(first);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a slow inspection stays quiet until a single later retry and never exposes the diagnostic", async () => {
+  const w = await world();
+  const item = () => w.read().places[0]?.items.find((i) => i.name === "Codex");
+  const count = () => w.calls.filter((c) => c === "here inspect codex").length;
+  try {
+    expect(await w.check()).toBe(true);
+    await w.done();
+    const checked = item()?.checked;
+    w.calls.length = 0;
+    w.failures.add("slow inspection");
+    expect(await w.check()).toBe(true);
+    await expect.poll(() => w.calls).toContain("away checkProviderUpdates codex");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(w.read().checking).toBe(true);
+    expect(item()?.error).toBeUndefined();
+    expect(item()?.checked).toBe(checked);
+    expect(await w.check()).toBe(false);
+
+    w.clock.advance(59000);
+    expect(count()).toBe(1);
+    w.clock.advance(1000);
+    await w.done();
+    expect(count()).toBe(2);
+    expect(w.calls.filter((c) => c.includes("checkProviderUpdates"))).toEqual([
+      "here checkProviderUpdates claude",
+      "here checkProviderUpdates custom",
+      "away checkProviderUpdates codex",
+    ]);
+    expect(w.calls.filter((c) => c.startsWith("https://"))).toHaveLength(2);
+    expect(item()).toMatchObject({
+      checked,
+      installed: "1.2.3",
+      issue: { stage: "inspect", reason: "timeout", elapsedMs: 20123 },
+    });
+    expect(JSON.stringify(w.read())).not.toMatch(/private|diagnostics|\/secret/);
+
+    await w.restart();
+    expect(item()).toMatchObject({
+      checked,
+      issue: { stage: "inspect", reason: "timeout", elapsedMs: 20123 },
+    });
+    w.failures.clear();
+    expect(await w.check()).toBe(true);
+    await w.done();
+    expect(item()?.issue).toBeUndefined();
+    expect(item()?.failed).toBeUndefined();
+    expect(item()?.checked).toBeGreaterThan(checked ?? 0);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a second release lookup can recover without ever showing a failure", async () => {
+  const w = await world();
+  try {
+    w.failures.add("slow lookup");
+    expect(await w.check()).toBe(true);
+    await expect.poll(() => w.calls).toContain("away checkProviderUpdates codex");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const claude = () => w.read().places[0]?.items.find((i) => i.name === "Claude Code");
+    expect(claude()?.error).toBeUndefined();
+    expect(w.read().checking).toBe(true);
+    w.failures.clear();
+    w.clock.advance(60000);
+    await w.done();
+
+    expect(w.calls.filter((c) => c === "here checkProviderUpdates claude")).toHaveLength(2);
+    expect(claude()?.out).toBe("2.1.360");
+    expect(w.read().places[0]?.items[0]?.checked).toBe(w.read().attempt);
+    expect(claude()?.failed).toBeUndefined();
+    expect(claude()?.issue).toBeUndefined();
+  } finally {
+    await w.close();
+  }
+});
+
+test("lookup, registry, identity and inventory errors have safe distinct reasons", async () => {
+  const w = await world();
+  try {
+    expect(await w.check()).toBe(true);
+    await w.done();
+    const prior = w.read().attempt;
+    w.failures.add("npm");
+    w.failures.add("error");
+    w.failures.add("away getProvidersSnapshot");
+    w.delays.set("wrong getLastServerInfoMessage", 121);
+    w.clock.advance(3000);
+    expect(await w.check()).toBe(true);
+    await w.done();
+
+    const [home, away, wrong] = w.read().places;
+    expect(home?.items[0]).toMatchObject({
+      checked: prior,
+      issue: { stage: "registry", reason: "unavailable" },
+    });
+    expect(home?.items[2]).toMatchObject({
+      checked: prior,
+      issue: { stage: "lookup", reason: "failed" },
+    });
+    expect(away?.issue).toMatchObject({ stage: "providers", reason: "unavailable" });
+    expect(wrong?.issue).toMatchObject({ stage: "server", reason: "mismatch", elapsedMs: 121 });
+    expect(JSON.stringify(w.read())).not.toContain("private diagnostics");
+  } finally {
+    await w.close();
+  }
+});
+
+test("a slow registry retries only the missed package, without a second provider inventory", async () => {
+  const w = await world();
+  try {
+    w.failures.add("slow registry");
+    expect(await w.check()).toBe(true);
+    await expect.poll(() => w.calls).toContain("old getLastServerInfoMessage");
+    expect(w.read().places[0]?.items[1]?.error).toBeUndefined();
+    w.failures.clear();
+    w.clock.advance(60000);
+    await w.done();
+
+    expect(w.calls.filter((c) => c.includes("https://"))).toHaveLength(3);
+    expect(w.calls.filter((c) => c === "here getProvidersSnapshot")).toHaveLength(1);
+    expect(w.read().places[0]?.items[1]?.checked).toBe(w.read().attempt + 60000);
+    expect(w.read().places[0]?.items[0]?.checked).toBe(w.read().attempt);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a denied lookup keeps its category and duration without provider text", async () => {
+  const w = await world();
+  try {
+    w.failures.add("denied");
+    expect(await w.check()).toBe(true);
+    await w.done();
+
+    expect(w.read().places[1]?.items[1]?.issue).toEqual({
+      stage: "lookup",
+      reason: "denied",
+      elapsedMs: 0,
+    });
+    await w.restart();
+    expect(JSON.stringify(w.read())).not.toMatch(/private|secret|diagnostics/);
+  } finally {
+    await w.close();
+  }
+});
+
+test("unrecognized diagnostics never cross from saved failures to the tab", () => {
+  const error = "private diagnostics /secret";
+  const saved = updateBook.parse({
+    attempt: 123,
+    checking: false,
+    error,
+    places: [
+      { id: "test", name: "Studio", error, items: [{ name: "Codex", error, checked: 100 }] },
+    ],
+  });
+  expect(JSON.stringify(saved)).not.toMatch(/private|secret/);
+  expect(saved.places[0]?.items[0]).toMatchObject({ error: "Check failed", checked: 100 });
+});
+
+test("missing provider settings do not suppress a separate retry for the bundled client", async () => {
+  const w = await world();
+  try {
+    w.failures.add("slow registry");
+    w.failures.add("here getDaemonConfig");
+    expect(await w.check()).toBe(true);
+    await expect.poll(() => w.calls).toContain("old getLastServerInfoMessage");
+    w.failures.delete("slow registry");
+    w.clock.advance(60000);
+    await w.done();
+
+    expect(w.calls.filter((c) => c.includes("https://"))).toHaveLength(3);
+    expect(w.calls.filter((c) => c === "here getDaemonConfig")).toHaveLength(1);
+    expect(w.read().places[0]?.issue?.stage).toBe("settings");
+    expect(w.read().places[0]?.items[1]?.checked).toBe(w.read().attempt + 60000);
   } finally {
     await w.close();
   }
