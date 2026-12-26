@@ -158,9 +158,10 @@ export interface PaseoPort {
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   localAgent?(id: string): Promise<boolean>;
   host?(serverId: string): Promise<PaseoPort>;
-  /** the daemons of this port whose agents its last list does not have: a host that did not answer (server/many-port.ts), or whose link did
-   *  not open (server/mission-port.ts). None given: the port cannot say */
-  silent?(): Promise<string[]>;
+  /** the daemons that this agent may be on and the last list does not have: a host that did not answer (server/many-port.ts), or whose link did
+   *  not open (server/mission-port.ts), and the other daemon of this machine that is not reached and has a record of the agent
+   *  (server/daemon-port.ts). None given: the port cannot say */
+  silent?(id: string): Promise<string[]>;
   /** the serverId of the daemon behind this port, as Paseo names it (null: it did not say) */
   serverId?(): Promise<string | null>;
   /** the daemon that holds a workspace, where a run in it goes (a port of several daemons; one daemon: none) */

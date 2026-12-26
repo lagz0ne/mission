@@ -24,12 +24,14 @@ export interface MissionPort { port: PaseoPort; hosts: Member[]; offline: string
  *  lead (server/both-port.ts halfWrite), or any when strict (the mediator: a lead there would not be seen). */
 export async function missionPort(cfg: Cfg, otherHome: string, env: Record<string, string | undefined>, o: {
   ledgerDir: string; configFile: string; argv: string[]; say?: (line: string) => void; strict?: boolean; also?: string[];
+  /** for the tests: how this machine's daemons and the hosts open */
+  open?: { daemons: typeof bothDaemons; hosts: typeof hostMembers };
 }): Promise<MissionPort | { refused: string }> {
   let slow = false;
-  const d = await bothDaemons({ ...cfg, socket: "" }, otherHome, env, undefined, (line) => { slow = true; o.say?.(line); });
+  const d = await (o.open?.daemons ?? bothDaemons)({ ...cfg, socket: "" }, otherHome, env, undefined, (line) => { slow = true; o.say?.(line); });
   const half = o.strict && slow ? `the Paseo daemon in ${otherHome} runs but does not answer, so its leads are not seen` : halfWrite(o.argv[0] ?? "", slow ? otherHome : "", d.double);
   if (half !== "") { await d.close(); return { refused: half }; }
-  const hm = await hostMembers(cfg, env, { ledgerDir: o.ledgerDir, configFile: o.configFile, argv: o.argv, ...(o.also ? { also: o.also } : {}) });
+  const hm = await (o.open?.hosts ?? hostMembers)(cfg, env, { ledgerDir: o.ledgerDir, configFile: o.configFile, argv: o.argv, ...(o.also ? { also: o.also } : {}) });
   const withLeads = new Set(hostsWithLeads(o.ledgerDir)), tokened = (sid: string): boolean => withLeads.has(sid);
   const at = (daemon: string): PaseoPort | undefined => daemon === "home" ? d.daemons.home : daemon === "beside" ? d.daemons.beside : hm.members.find((m) => m.serverId === daemon)?.port;
   if (hm.members.length === 0) return { port: withUnopened(d.port, hm.offline), hosts: [], offline: hm.offline, missed: hm.missed, owner: d.daemons.owner, at, tokened, close: d.close };

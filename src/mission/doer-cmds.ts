@@ -746,7 +746,7 @@ export const nowhere = operation({
   run: async (d, { input: { key, hand, id, at } }: Operation.Ctx<{ key: string; hand: Hand; id: string; at: string }>): Promise<boolean> => {
     const P = await d.paseo.get().open(), rows = await P.agents("all"), who = `${hand} ${id.slice(0, 7)} of ${key}`;
     if (rows.some((a) => a.id === id)) return false;
-    const away = [...(await P.silent?.() ?? [])], own = at === "" || await Promise.resolve(P.host?.(at)).then((p) => p !== undefined, () => false);
+    const away = [...(await P.silent?.(id) ?? [])], own = at === "" || await Promise.resolve(P.host?.(at)).then((p) => p !== undefined, () => false);
     if (away.length === 0 && !own) away.push(`host ${at}`);
     if (away.length > 0) throw new Die(`${who} may still run: ${away.join(", ")} ${away.length === 1 ? "does" : "do"} not answer. Its place is kept: run the stop again when ${away.length === 1 ? "it answers" : "they answer"}`);
     return true;

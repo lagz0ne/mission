@@ -33,6 +33,8 @@ const made: Record<string, number> = {};
 let canSet = true, canCancel = true, canAnswer = true;
 /** what Paseo does on the end of an agent's turn, or on its archive: it throws. And the daemons that did not answer the last list */
 let onCancel: ((id: string) => void) | undefined, onArchive: ((id: string) => void) | undefined, away: string[] = [];
+/** the agents that silent was asked about */
+const asked: string[] = [];
 /** Which daemon holds a workspace, for a port of several. */
 let atHost: ((id: string) => Promise<string>) | null = null;
 /** git in a folder of the test; it throws on a failure. */
@@ -74,7 +76,7 @@ const fake = (): PaseoPort => ({
   send: async () => ({}),
   updateAgent: async (id, ch) => { if (failOn.delete("labels")) throw new Error("the daemon is busy"); log.push(`update ${id} ${JSON.stringify(ch)}`); for (const a of agents) if (a.id === id) a.labels = { ...a.labels, ...ch.labels }; },
   setAgentMetadata: async (id, md) => { if (failOn.delete("tag")) throw new Error("the daemon is away"); log.push(`tag ${id} ${JSON.stringify(md)}`); for (const a of agents) if (a.id === id) a.metadata = md; },
-  silent: async () => [...away],
+  silent: async (id) => { asked.push(back(id)); return [...away]; },
   archiveAgent: async (id) => { onArchive?.(id); log.push(`archive ${id}`); const a = agents.find((x) => x.id === id); if (a) a.status = "archived"; return "2026-12-22T01:00:00Z"; },
   ...(canCancel ? { cancelAgent: async (id: string) => { onCancel?.(id); log.push(`cancel ${id}`); } } : {}),
   ...(atHost ? { workspaceHost: atHost } : {}),
@@ -615,6 +617,8 @@ test("stop: a place whose doer no daemon lists comes free, once every daemon has
   away = ["host far"];
   try {
     await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far does not answer. Its place is kept: run the stop again when it answers");
+    // the port is asked about that doer, so a daemon that never had it holds up nothing
+    expect(asked.at(-1)).toBe("one-18a-aaaa");
     away = ["host far", "host two"];
     await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far, host two do not answer. Its place is kept: run the stop again when they answer");
   } finally { away = []; }
