@@ -9,6 +9,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 
+import { GenuiLinks } from "./genui-links";
+
 const button =
   "flex h-8 min-w-8 items-center justify-center rounded bg-muted px-2 text-xs text-muted-foreground hover:text-foreground";
 
@@ -240,7 +242,7 @@ export function Diagram({
       >
         <DialogTitle className="sr-only">Diagram</DialogTitle>
         <Stage full drawing={drawing} />
-        {details && <div className="max-h-2/5 overflow-auto">{details}</div>}
+        {details && <GenuiLinks className="max-h-2/5 overflow-auto">{details}</GenuiLinks>}
       </DialogContent>
     </Dialog>
   );

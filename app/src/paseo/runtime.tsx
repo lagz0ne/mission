@@ -32,6 +32,7 @@ import { dark } from "@/shell/state";
 import { clientState } from "./client-state";
 import { Diagram } from "./diagram";
 import { openFile } from "./files";
+import { GenuiLinks } from "./genui-links";
 import { FilePanelHere, LinkFolder, LinkFrom, paseoLinks } from "./links";
 import { dress, type Kind } from "./look";
 import type { Installation } from "./state";
@@ -63,26 +64,10 @@ export function AgentBlock({ part: Part, values }: { part: React.ElementType; va
     show.run({ input: { agent, space, host, path, line } });
   };
 
-  // GenUI's web File wraps a Pressable in a display:contents link. The button
-  // stops bubbling, so route the click through the link's own file callback
-  // before React Native Web consumes it. A direct link click passes through.
-  const fileClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-
-    const link = target.closest('[role="button"]')?.parentElement;
-    if (!(link instanceof HTMLAnchorElement) || link.style.display !== "contents") return;
-    if (!event.currentTarget.contains(link)) return;
-
-    event.preventDefault();
-    event.stopPropagation();
-    link.click();
-  };
-
   return (
-    <div className="contents" onClickCapture={fileClick}>
+    <GenuiLinks>
       <Part {...values} openFile={open} />
-    </div>
+    </GenuiLinks>
   );
 }
 
