@@ -776,7 +776,7 @@ export const placedKeep = operation({
       input,
       clock,
     }: {
-      /** set: Replace token put this login there; else what one set before is no longer waited for */
+      /** set: a verified save put this login there; else what one set before is no longer waited for */
       input: readonly { server: string; provider: string; key: string; set?: boolean }[];
       clock: { currentTimeMillis: () => number };
     },
@@ -885,7 +885,7 @@ export const savedHere = operation({
     }
     if (one.state === "failed") return { kind: "added", servers: [one] };
 
-    await placedKeep.run({ input: [{ server: here.id, provider: one.id, key: print }] });
+    await placedKeep.run({ input: [{ server: here.id, provider: one.id, key: print, set: true }] });
     return { kind: "added", servers: [one] };
   },
 });
@@ -1042,6 +1042,7 @@ export const tokenReplace = operation({
     profileToken,
     unguarded,
     forgetLogin,
+    placedKeep,
   },
   run: async (
     {
@@ -1055,6 +1056,7 @@ export const tokenReplace = operation({
       profileToken,
       unguarded,
       forgetLogin,
+      placedKeep,
     },
     { input },
   ): Promise<ProfileTokenSaved> => {
@@ -1084,7 +1086,9 @@ export const tokenReplace = operation({
       const saved = await profileToken.run({ input });
       // the token before it is replaced on the human's word: its login did not go missing
       if (saved.kind === "saved") {
-        await forgetLogin.run({ input: { server: here.id, provider: input.id } });
+        const place = { server: here.id, provider: input.id };
+        await forgetLogin.run({ input: place });
+        await placedKeep.run({ input: [{ ...place, key: print, set: true }] });
       }
       return saved;
     });
