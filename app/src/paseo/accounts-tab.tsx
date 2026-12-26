@@ -35,6 +35,7 @@ import { Availability, DefaultsForm, RemoteLogin } from "./account-controls";
 import { actLogins, loginBook, loginFixes, type LoginFix } from "./account-logins";
 import { MoveWorkButton, MoveWorkDialog } from "./account-move-dialog";
 import { RetireButtons, RetireDialog, TakeOffButton } from "./account-retire-dialog";
+import { clock } from "./chat-time";
 import type { Profile } from "./contract";
 import { enginesDefaults, readEngines } from "./engines";
 import { DefaultsSection } from "./engines-defaults";
@@ -520,13 +521,13 @@ function Word({ status }: { status: LoginStatus }) {
  * then, "check failed" with its words when not; nothing while it is not known. An older check shows its day.
  */
 function CheckWords({ check }: { check: LoginPlace["check"] }) {
+  const device = useData(clock({}));
   if (!check || check.ok === null) return null;
 
   const day = new Date(check.at);
-  const when =
-    day.toDateString() === new Date().toDateString()
-      ? day.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      : day.toLocaleDateString([], { month: "short", day: "numeric" });
+  const when = (
+    day.toDateString() === device.today.toDateString() ? device.short : device.day
+  ).format(day);
   return check.ok ? (
     <span data-check="ok"> · checked {when}</span>
   ) : (
@@ -602,13 +603,14 @@ function HarnessName({ id, first, letter }: { id: string; first?: boolean; lette
 
 /** "resets 15:00" today, else with its day; nothing when not said. */
 function Reset({ at, lead = "" }: { at: string; lead?: string }) {
+  const device = useData(clock({}));
   const when = Date.parse(at);
   if (Number.isNaN(when)) return null;
 
   const date = new Date(when);
-  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = device.short.format(date);
   const day =
-    date.toDateString() === new Date().toDateString()
+    date.toDateString() === device.today.toDateString()
       ? ""
       : date.toLocaleDateString([], { weekday: "short" }) + " ";
   return <span>{lead + "resets " + day + time}</span>;

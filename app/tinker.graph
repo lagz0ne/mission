@@ -1105,6 +1105,7 @@ view src/paseo/account-retire-dialog.tsx#TakeOffButton reads{} runs{accounts.ret
 view src/paseo/account-retire-dialog.tsx#Target reads{accounts.logins.act.get,accounts.retire.draft.get} runs{accounts.retire.where}
 view src/paseo/account-retire-dialog.tsx#Wipe reads{accounts.logins.act.get,accounts.retire.draft.get} runs{accounts.retire.set}
 view src/paseo/accounts-tab.tsx#AccountsRead reads{accounts.logins.get} runs{}
+view src/paseo/accounts-tab.tsx#CheckWords reads{?} runs{}
 view src/paseo/accounts-tab.tsx#HarnessName reads{harness.rows.get} runs{}
 view src/paseo/accounts-tab.tsx#HomeSignIn reads{paseo.profiles.get} runs{}
 view src/paseo/accounts-tab.tsx#LoginDetail reads{accounts.fixes.get} runs{}
@@ -1118,6 +1119,7 @@ view src/paseo/accounts-tab.tsx#PlaceSheet reads{accounts.place.open.get} runs{a
 view src/paseo/accounts-tab.tsx#PlaceSignIn reads{paseo.profiles.get} runs{}
 view src/paseo/accounts-tab.tsx#ProbeButton reads{} runs{accounts.probe.tab}
 view src/paseo/accounts-tab.tsx#ReadAgain reads{} runs{engines.defaults.read,harness.rows.read,paseo.profiles.load}
+view src/paseo/accounts-tab.tsx#Reset reads{?} runs{}
 view src/paseo/accounts-tab.tsx#RollingLine reads{engines.defaults.get,paseo.profiles.get} runs{accounts.rolling.sheet}
 view src/paseo/accounts-tab.tsx#RollingSheet reads{accounts.rolling.open.get} runs{accounts.rolling.sheet}
 view src/paseo/accounts-tab.tsx#RollingSwitch reads{paseo.profiles.get} runs{accounts.rolling.use}
@@ -1264,8 +1266,11 @@ view src/paseo/one-read.tsx#AccountActions reads{accounts.logins.act.get,account
 view src/paseo/one-read.tsx#AccountMenu reads{} runs{engines.defaults.read,paseo.profiles.load}
 view src/paseo/one-read.tsx#AddRow reads{} runs{accounts.add.open,accounts.github.sign.open,paseo.profiles.load}
 view src/paseo/one-read.tsx#GithubMenu reads{} runs{accounts.github.remove.open,accounts.github.sign.open}
+view src/paseo/one-read.tsx#LimitRow reads{?} runs{}
 view src/paseo/one-read.tsx#MenuWait reads{accounts.logins.get,accounts.logins.wait.get} runs{accounts.logins.read}
 view src/paseo/one-read.tsx#ReadAccounts reads{accounts.github.get} runs{}
+view src/paseo/one-read.tsx#Reading reads{?} runs{}
+view src/paseo/one-read.tsx#RoomLine reads{?} runs{}
 view src/paseo/outgoing.tsx#Mend reads{paseo.chat.drafts.get,paseo.chat.files.where,paseo.chat.pictures.get} runs{paseo.chat.editBack,paseo.chat.sendAgain,paseo.chat.takeBack}
 view src/paseo/outgoing.tsx#Mine reads{paseo.chat.outbox.of} runs{}
 view src/paseo/outgoing.tsx#OutgoingRow reads{paseo.chat.files.where} runs{}
@@ -1498,4 +1503,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4231}
-outside tests files{309} lines{76064}
+outside tests files{309} lines{76093}

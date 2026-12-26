@@ -1,16 +1,51 @@
 import { Outlet } from "@tanstack/react-router";
 import { expect, test } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { cdp, page } from "vite-plus/test/browser/context";
 
 import type { Login, LoginPlace } from "@/paseo/account-contract";
 import type { MissionUses } from "@/paseo/contract";
+
+import { fakeBook, openAccounts } from "./accounts-place";
 
 import "@/style.css";
 
 // one-place-tidy (the human, 12-24: "clean clutter ... what are those there, keep only essentials"; an account is
 // known by its service and its sign-in). Fake accounts only: none is a real login.
-const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const two = (n: number) => String(n).padStart(2, "0");
+const time = (at: Date) => at.toLocaleTimeString([], { timeStyle: "short" });
+
+const dated = (at: Date) =>
+  at.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + time(at);
+
+test("Accounts and the account page use the device clock for resets, even after a zone change", async () => {
+  const book = fakeBook();
+  if (book.kind !== "read") throw Error("missing book");
+  const login = book.logins[0]!;
+  const soon = new Date(Date.now() + 2 * 3600_000);
+  const later = new Date(Date.now() + 2 * 86400_000);
+  login.room.resetsAt = soon.toISOString();
+  login.room.windows = [
+    { name: "Session", left: 12, resetsAt: soon.toISOString() },
+    { name: "Week", left: 50, resetsAt: later.toISOString() },
+  ];
+
+  const device = cdp();
+  const one = await openAccounts({ book });
+  try {
+    await one.atList();
+    expect.soft(one.rowOf("12% left").textContent).toContain("Resets " + time(soon));
+    await one.atAccount(login.key, "ann@example.com");
+    await expect.poll(() => one.main().textContent).toContain("Session");
+    expect.soft(one.main().textContent).toContain("Resets " + time(soon));
+    expect.soft(one.main().textContent).toContain("Resets " + dated(later));
+
+    await device.send("Emulation.setTimezoneOverride", { timezoneId: "Asia/Tokyo" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await expect.poll(() => one.main().textContent).toContain("Resets " + time(soon));
+  } finally {
+    await device.send("Emulation.setTimezoneOverride", { timezoneId: "" });
+    await one.close();
+  }
+});
 
 test("Accounts keeps only the essentials, names each by its sign-in or machine, and says when an empty one comes back", async () => {
   document.documentElement.dataset.onePlace = "1";
@@ -32,8 +67,7 @@ test("Accounts keeps only the essentials, names each by its sign-in or machine, 
   // a window that comes back in two days, on the hour, in the viewer's own time
   const back = new Date(Date.now() + 2 * 86_400_000);
   back.setMinutes(0, 0, 0);
-  const backWords =
-    "Back " + months[back.getMonth()] + " " + back.getDate() + ", " + two(back.getHours()) + ":00";
+  const backWords = "Back " + dated(back);
 
   const place = (more: Partial<LoginPlace>): LoginPlace => ({
     server: "home",

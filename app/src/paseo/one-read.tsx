@@ -18,6 +18,7 @@ import {
 import { actionPlaces, actLogins, loginBook, loginsWait, readLogins } from "./account-logins";
 import { openMove } from "./account-move";
 import { openRetire } from "./account-retire";
+import { clock } from "./chat-time";
 import { readEngines } from "./engines";
 import { githubNow, type GithubRow } from "./github";
 import { openRemove, openSign } from "./github-acts";
@@ -27,12 +28,7 @@ import { readProfiles } from "./profiles";
 
 export const vendors: Record<string, string> = { claude: "Claude", codex: "Codex" };
 
-// When a limit resets, in the viewer's own time zone: "Dec 26, 00:00", "Dec 26" and "00:00".
-const day = { month: "short", day: "numeric" } as const;
-const time = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
-const backAt = new Intl.DateTimeFormat("en-US", { ...day, ...time });
-const backDay = new Intl.DateTimeFormat("en-US", day);
-const backTime = new Intl.DateTimeFormat("en-US", time);
+type ResetClock = { day: Intl.DateTimeFormat; short: Intl.DateTimeFormat };
 
 /** A time alone is clear for a day; after that its date is said. */
 const DAY_MS = 24 * 60 * 60_000;
@@ -41,18 +37,17 @@ const DAY_MS = 24 * 60 * 60_000;
 export const ages = resource({
   label: "accounts.ages",
   factory: () => ({
-    /** when an account's number comes back: "Resets 04:30", "Week resets Dec 29"; under 10% left "Back Dec 27, 00:49"; "" when that has passed or was never said */
-    resets: ({ left, resetsAt, of = "" }: LoginRoom, now: number) => {
+    /** Under 10% left show both day and time. Leave out a past or unknown reset. */
+    resets: ({ left, resetsAt, of = "" }: LoginRoom, now: number, { day, short }: ResetClock) => {
       const at = Date.parse(resetsAt);
       if (left === null || !(at > now)) return "";
-      if (left < 10) return "Back " + backAt.format(at);
+      if (left < 10) return "Back " + day.format(at) + ", " + short.format(at);
 
-      const when = (at - now < DAY_MS ? backTime : backDay).format(at);
+      const when = (at - now < DAY_MS ? short : day).format(at);
       return (/\bWeek\b/.test(of) ? "Week resets " : "Resets ") + when;
     },
-    /** when one limit resets: "Resets 04:30", "Resets Dec 29, 00:49" */
-    limit: (at: number, now: number) =>
-      "Resets " + (at - now < DAY_MS ? backTime : backAt).format(at),
+    limit: (at: number, now: number, { day, short }: ResetClock) =>
+      "Resets " + (at - now < DAY_MS ? "" : day.format(at) + ", ") + short.format(at),
     /** the colour of what is left */
     color: (left: number | null) =>
       left === 0 ? "text-signal-text" : left !== null && left < 25 ? "text-working" : "",
@@ -114,6 +109,7 @@ function LeftBar({ left }: { left: number }) {
 /** When a room resets and how old its reading is, as a line of its own: "Week resets Dec 29 · 13 min ago". */
 export function RoomLine({ room, className }: { room: LoginRoom; className: string }) {
   const { ago, each, resets } = useResource(ages);
+  const device = useData(clock({}));
   const read = Date.parse(room.at);
   return (
     <span
@@ -125,7 +121,9 @@ export function RoomLine({ room, className }: { room: LoginRoom; className: stri
 
         return each(() => {
           const now = Date.now();
-          line.textContent = [resets(room, now), ago(read, now)].filter(Boolean).join(" · ");
+          line.textContent = [resets(room, now, device), ago(read, now)]
+            .filter(Boolean)
+            .join(" · ");
         });
       }}
     />
@@ -138,9 +136,11 @@ export function RoomLine({ room, className }: { room: LoginRoom; className: stri
  */
 export function LimitRow({ limit, faded }: { limit: RoomWindow; faded: boolean }) {
   const { each, limit: words, color } = useResource(ages);
+  const device = useData(clock({}));
   const { name, left, resetsAt } = limit;
   const at = Date.parse(resetsAt);
   const when = useRef<HTMLSpanElement>(null);
+
   return (
     <Row mark={<span aria-hidden="true" className="w-5 shrink-0" />}>
       <RowText key={resetsAt + left} name={name} detailRef={when} />
@@ -155,7 +155,7 @@ export function LimitRow({ limit, faded }: { limit: RoomWindow; faded: boolean }
             return each(() => {
               const now = Date.now();
               const over = at <= now;
-              line.textContent = at > now ? words(at, now) : "";
+              line.textContent = at > now ? words(at, now, device) : "";
               number.textContent = over ? "Not known" : Math.round(left) + "% left";
 
               number.classList.toggle("text-muted-foreground!", over);
@@ -189,6 +189,7 @@ export function Reading({
   const { left, at, resetsAt, failed, missed } = room;
   const read = Date.parse(at);
   const { ago, each, resets, color } = useResource(ages);
+  const device = useData(clock({}));
   const timestamp = useRef<HTMLSpanElement>(null);
   const issue = () => {
     if (!failed) return null;
@@ -213,7 +214,7 @@ export function Reading({
   // the line's own words: when it resets, but not beside a reading that is no longer read
   const back = (now: number) => {
     if (split || why) return "";
-    return problem && (left ?? 0) >= 10 ? "" : resets(room, now);
+    return problem && (left ?? 0) >= 10 ? "" : resets(room, now, device);
   };
 
   return (
