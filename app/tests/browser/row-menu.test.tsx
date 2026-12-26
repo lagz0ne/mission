@@ -50,7 +50,10 @@ const sure = () =>
 const asking = () => document.querySelector("[data-slot='alert-dialog-content']");
 
 test("a mission's held menu has its admin: a lead's stop and retire; with none, start a lead and retire", async () => {
+  // Keep the fixture's rows available after the successful retire asks to go home.
+  const destinations: string[] = [];
   const { element, asked, stopped, close } = await openMission("/m/mission/busy", {
+    go: (to) => destinations.push(to),
     missions: [
       mission("busy", [leg("build", "now")]),
       mission("calm", [leg("build", "now")]),
@@ -106,7 +109,8 @@ test("a mission's held menu has its admin: a lead's stop and retire; with none, 
   await expect.poll(shut).toBe(true);
   expect(sure().textContent).toContain("Retire mission/alone?");
   await click(named(sure(), "Retire"));
-  await expect.poll(() => asked).toContain("retire mission/alone");
+  await expect.poll(() => destinations).toEqual(["/"]);
+  expect(asked).toContain("retire mission/alone");
 
   const again = await hold(element, "alone");
   await click(named(again(), "Start a lead"));
