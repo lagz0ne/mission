@@ -109,10 +109,14 @@ const page = JSON.parse(
     entries: [
       {
         seqStart: 1,
-        timestamp: "t1",
+        timestamp: "2025-01-02T01:00:00+03:00",
         item: { type: "user_message", text: "Check it", messageId: "u1" },
       },
-      { seqStart: 2, timestamp: "t2", item: { type: "assistant_message", text: "All green." } },
+      {
+        seqStart: 2,
+        timestamp: "2025-01-02T01:01:00+03:00",
+        item: { type: "assistant_message", text: "All green." },
+      },
     ],
     endCursor: { epoch: "e1", seq: 2 },
     hasOlder: false,
@@ -245,6 +249,9 @@ test("a host's agent opens as a chat: its lines and its stream come from that ho
 
   // its lines, read and followed on the host
   await expect.poll(() => element.textContent).toContain("All green.");
+  expect(element.querySelector("[data-chat-time]")?.textContent).toBe(
+    new Intl.DateTimeFormat([], { timeStyle: "short" }).format(new Date("2025-01-01T22:00:00Z")),
+  );
   expect(calls).toContain("timeline ra1 srv-h1");
   await expect.poll(() => calls).toContain("follow ra1 srv-h1");
 

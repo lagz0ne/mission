@@ -310,6 +310,7 @@ test("the message stands in the chat at once; its line takes its place, one copy
         .querySelector("[data-sending]"),
     ).not.toBeNull();
 
+    expect(ui.host.querySelector("[data-you]:has([data-sending]) [data-chat-time]")).toBeNull();
     await ui.answer(0);
     await expect.poll(() => ui.host.querySelector("[data-sending]")).toBeNull();
     expect(
