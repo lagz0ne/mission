@@ -945,6 +945,49 @@ test("a kept limit of a model is read as the controller reads it, on the daemon 
   } finally { atHost = null; rmSync(file, { force: true }); }
 });
 
+test("a workspace of a linked host on the same path: a second doer's start and its stop at home take home's own", async () => {
+  for (const s of ["one", "two"]) made[s] = 140;
+  const d2 = join(dir, "one-br-d2"), start = () => both("one-lead", ["doer", "start", "proj/one", "the phone app", "--second", "the phone app is its own leg"]);
+  // that host lists first, with a tag of its own mission, an agent and a tag that looks like this mission's
+  const twins = (id: string, metadata: (s: string) => Record<string, unknown>): void => { for (const s of ["one", "two"]) spaces.unshift({ id: `far-${s}-${id}`, name: "x", dir: join(dir, `${s}-br-d2`), createdAt: "", metadata: metadata(s), background: false }); };
+  const rid = (): void => { for (let i = spaces.length - 1; i >= 0; i--) if (spaces[i]!.id.startsWith("far-")) spaces.splice(i, 1); for (let i = agents.length - 1; i >= 0; i--) if (agents[i]!.workspaceId?.startsWith("far-")) agents.splice(i, 1); };
+  atHost = async (id) => { if (id.endsWith("-mute")) throw new Error("no answer"); return id.startsWith("far-") ? "srv" : "home"; };
+  try {
+    await both("one-lead", ["doer", "start", "proj/one", "lead work"]);
+    twins("m", () => ({ mission: { key: "proj/other" } }));
+    twins("d", (s) => ({ doerTree: { key: `proj/${s}`, branch: `${s}-br-d2` } }));
+    for (const s of ["one", "two"]) agents.push({ ...ag(`${s}-far-aaaa`, {}, {}, "2026-12-22T00:00:00Z"), workspaceId: `far-${s}-m`, cwd: join(dir, `${s}-br-d2`) });
+    const first = await start();
+    expect([first.code, first.err]).toEqual([0, ""]);
+    // kept with a change, so the next start looks for it by its path
+    for (const s of ["one", "two"]) writeFileSync(join(dir, `${s}-br-d2`, "left.txt"), "x\n");
+    expect((await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-142"])).out).toContain(`doer worktree kept: ${d2} on one-br-d2 (1 uncommitted change)`);
+    const again = await start();
+    expect(again.out).toContain(`its worktree: ${d2} on one-br-d2 (there already)`);
+    expect(again.calls[0]).toStartWith("run ws-one-br-d2 ");
+    for (const s of ["one", "two"]) rmSync(join(dir, `${s}-br-d2`, "left.txt"));
+    // a workspace whose daemon does not say where it is counts as one that uses the folder
+    twins("mute", () => ({}));
+    expect((await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-143"])).out).toContain(`doer worktree kept: ${d2} on one-br-d2 (workspace far-one-mute is there too)`);
+    rid();
+    twins("m", () => ({ mission: { key: "proj/other" } }));
+    expect((await start()).out).toContain("(there already)");
+    const gone = await both("one-lead", ["doer", "stop", "proj/one", "--id", "one-144"]);
+    expect(gone.out).toContain(`doer worktree removed: ${d2} and its branch one-br-d2`);
+    expect(gone.calls.filter((c) => c.startsWith("archive-ws"))).toEqual(["archive-ws ws-one-br-d2"]);
+    // the branch there with home's own workspace gone: the far one is not taken for it
+    for (const s of ["one", "two"]) git(proj, "worktree", "add", "-q", "-b", `${s}-br-d2`, join(dir, `${s}-br-d2`), `${s}-br`);
+    rid();
+    twins("d", (s) => ({ doerTree: { key: `proj/${s}`, branch: `${s}-br-d2` } }));
+    for (const s of ["one", "two"]) appendFileSync(join(ledgers, "proj", s + ".jsonl"), JSON.stringify({ t: "2026-12-22T03:00:00Z", by: "human", stream: "-", kind: "step", text: `doer worktree: ${join(dir, `${s}-br-d2`)} on ${s}-br-d2 for ${s}-144doer-aaaa` }) + "\n");
+    await said("one-lead", ["doer", "start", "proj/one", "x", "--second", "a leg of its own"], `the worktree ${d2} on one-br-d2 is not one a doer of proj/one left: a second doer does not go there. Move it, or remove it when nothing in it is needed`);
+  } finally {
+    atHost = null; rid();
+    for (const s of ["one", "two"]) if (existsSync(join(dir, `${s}-br-d2`))) { git(proj, "worktree", "remove", "--force", join(dir, `${s}-br-d2`)); git(proj, "branch", "-D", `${s}-br-d2`); }
+    await both("one-lead", ["doer", "stop", "proj/one"]);
+  }
+});
+
 /** An agent in both missions, with the ids of its mission; its folder and workspace are its own when own is given. */
 const joins = (name: string, labels: (s: string) => Record<string, string>, x: Partial<PortAgent> = {}, own = false): void => {
   for (const s of ["one", "two"]) {

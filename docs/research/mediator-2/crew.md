@@ -179,6 +179,10 @@ not, the stop is refused and names who did not answer: that doer may live. The c
 also the hosts of the places. When the lead has moved to another host, the worktree of the old place stays on the host that it left. The same
 rules hold for the reviewer.
 
+The worktree of a doer is found by its path, and two machines can have the same path. So a start and a stop at home take only a workspace
+that a daemon of this machine holds. One of a linked host on that path, and the agents in it, do not count. A workspace whose daemon does
+not say where it is counts as one that uses the folder: the worktree stays.
+
 ## A host that never comes back
 
 The places of its doers stay taken: no time limit frees them. They come free only by an explicit act of the lead or the human:

@@ -140,7 +140,9 @@ export const treeUsers = operation({
   label: "doer.treeUsers",
   depends: { keyOf },
   run: async (d, { input: { on, dir, skip } }: Operation.Ctx<{ on: Site; dir: string; skip: { agent: string; ws: string } }>): Promise<{ tag: string; agent?: PortAgent; ws: string }> => {
-    const spaces = await on.P.workspaces("all"), A = (await on.P.agents("all")).filter((a) => a.status !== "closed" && a.id !== skip.agent);
+    // one on another machine uses the same path there, not this folder
+    const all = await on.spaces(), spaces = all.filter((x) => x.at !== "away").map((x) => x.w), away = new Set(all.filter((x) => x.at === "away").map((x) => x.w.id));
+    const A = (await on.P.agents("all")).filter((a) => a.status !== "closed" && a.id !== skip.agent && !away.has(a.workspaceId ?? ""));
     const paths = [...new Set([dir, ...spaces.map((y) => y.dir), ...A.map((a) => a.cwd)])], found = await on.dirs(paths), real = new Map(paths.map((p, i) => [p, found[i] ?? p]));
     const root = real.get(dir) ?? dir, under = (p: string): boolean => { const x = real.get(p) ?? p; return x === root || x.startsWith(root + "/"); };
     const W = spaces.filter((y) => under(y.dir)), ids = new Set(W.map((y) => y.id));
@@ -199,7 +201,7 @@ export const treeFind = operation({
     await on.git(m.dir, ["worktree", "prune"]);
     const trees = d.doerTrees.run({ input: d.readLedger.run({ input: d.lfile.run({ input: m }) }) }), named = [...trees.keys()].filter((x) => trees.get(x)?.br === br0 && x !== m.dir), git = (await d.gitTrees.run({ input: { on, repo: m.dir } })).filter((x) => x.branch === br0).map((x) => x.dir);
     const all = [...new Set([...git, ...named])], real = all.length > 0 ? await on.dirs(all) : [], there = (x: string): boolean => (real[all.indexOf(x)] ?? null) !== null;
-    const at = git.find(there), onW = at !== undefined ? (await on.P.workspaces("all")).find((y) => y.dir === at) : undefined, off = named.filter(there).find((x) => x !== at), tag = d.treeKey.run({ input: onW });
+    const at = git.find(there), onW = at !== undefined ? (await on.spaces()).find((y) => y.w.dir === at && y.at === "here")?.w : undefined, off = named.filter(there).find((x) => x !== at), tag = d.treeKey.run({ input: onW });
     const mine = making && (tag === "" || tag === `${key} on ${br0}`);
     if (at !== undefined && mine && onW === undefined) throw new Die(`the worktree ${at} on ${br0} is there, and Paseo has no workspace of it yet: run the same start again in a minute`);
     if (at !== undefined && !mine && (trees.get(at)?.br !== br0 || tag !== `${key} on ${br0}`)) throw new Die(`the worktree ${at} on ${br0} is not one ${treeOf(br0).of} of ${key} left: ${treeOf(br0).who} does not go there. Move it, or remove it when nothing in it is needed`);
@@ -294,7 +296,7 @@ export const treeEnd = operation({
     // a reviewer may have put it on a commit without its branch: back on it, when that loses no commit
     if (br === reviewerBranch(m.br ?? "") && (await on.git(dir, ["symbolic-ref", "-q", "HEAD"])) === null && await d.ownCommits.run({ input: { on, dir, rev: br, br, head: true } }) === 0) await on.git(dir, ["switch", "-q", "-C", br]);
     // one commit for the merge check and for the delete: a commit after it moves the branch, and update-ref then leaves it
-    const tip = ((await on.git(dir, ["rev-parse", "--verify", "HEAD"])) ?? "").trim(), P = on.P, w = (await P.workspaces("all")).find((y) => y.dir === dir);
+    const tip = ((await on.git(dir, ["rev-parse", "--verify", "HEAD"])) ?? "").trim(), P = on.P, w = (await on.spaces()).find((y) => y.w.dir === dir && y.at === "here")?.w;
     const keep = await d.treeWhose.run({ input: { on, m, dir, br, w, doer } }) || await d.treeKeep.run({ input: { on, m, dir, br, tip } });
     if (keep !== "" || w === undefined) return h.say(`${treeOf(br).hand} worktree kept: ${dir} on ${br} ${keep}`);
     // the branch goes only while it still points at that commit (git branch -d would ask the mission's HEAD, and refuse
