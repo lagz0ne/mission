@@ -61,10 +61,10 @@ export const chatRuns = resource({
     const labels = days.get();
     const stamps = new Map(marks.get().map((m) => [m.at, m.time]));
     const span = (one: QuietRun) => {
-      const first = clock.instant(stamps.get(one.first) ?? "");
+      const begin = one.rows.find((row) => stamps.get(row.first));
+      const first = begin && clock.instant(stamps.get(begin.first) ?? "");
       const last = one.rows.findLast((row) => stamps.get(row.last));
-      const end =
-        last && last.last !== one.first ? clock.instant(stamps.get(last.last) ?? "") : null;
+      const end = last && clock.instant(stamps.get(last.last) ?? "");
       const across = first && end && first.toDateString() !== end.toDateString();
 
       const times = [first, end].flatMap((date) => {
@@ -95,6 +95,20 @@ export const chatRuns = resource({
       const [first, last] = pair.split(",");
       if (last) turns.set(Number(first), Number(last));
     }
+    // A timer or job can start with untimed steps. Lift the first message's day
+    // above the fold before adjoining turns are joined. Keep later days inside.
+    const liftDay = (row: ChatRun, at: number, last: number) => {
+      for (let i = at; i < rows.length; i++) {
+        const part = rows[i];
+        if (!part || part.first > last) return;
+        if (!stamps.get(part.first)) continue;
+
+        row.day = part.day;
+        if (part !== row) delete part.day;
+        return;
+      }
+    };
+
     const was = homes.get();
     const result: (ChatRun | QuietRun)[] = [];
     const append = (row: ChatRun, last: number) => {
@@ -119,10 +133,12 @@ export const chatRuns = resource({
     };
 
     let group: QuietRun | undefined;
-    rows.forEach((row) => {
+    rows.forEach((row, at) => {
       const last = turns.get(row.first);
-      if (last !== undefined) group = append(row, last);
-      else if (group && row.last <= group.last) group.rows.push(row);
+      if (last !== undefined) {
+        liftDay(row, at, last);
+        group = append(row, last);
+      } else if (group && row.last <= group.last) group.rows.push(row);
       else result.push(row);
     });
     const now = new Map<number, string>();

@@ -24,8 +24,6 @@ async function setup(existing?: string) {
   const dir = existing ?? (await mkdtemp(join(tmpdir(), "mission-cloud-")));
   const file = join(dir, "cloudflare", "keys.json");
 
-  const password = join(dir, "gate");
-  await writeFile(password, "test only");
   const events: unknown[] = [];
 
   const calls: string[] = [];
@@ -106,7 +104,7 @@ async function setup(existing?: string) {
   const scope = await createScope({
     tags: [
       daemonEnv({ APP_STATE_DIR: dir }),
-      env({ NODE_ENV: "production", APP_PASSWORD_FILE: password, PUBLIC_ORIGIN: origin }),
+      env({ NODE_ENV: "production", APP_GATE: "off", PUBLIC_ORIGIN: origin }),
       cloudRequest(api.send),
     ],
     observe: { export: (span) => events.push(span), log: (entry) => events.push(entry) },

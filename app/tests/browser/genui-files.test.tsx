@@ -255,3 +255,48 @@ for (const server of ["far", ""]) {
     },
   );
 }
+
+test.each(genuis)(
+  "$version: a full-screen diagram opens File in the linked chat panel",
+  async (genui) => {
+    const chat = await open(
+      genui,
+      'Diagram("flowchart LR\\n A[Plan] --> B[Build]", details: { A: File("src/app.ts", 2) })',
+    );
+    try {
+      const expand = () =>
+        chat.host.querySelector<HTMLElement>(".lucide-maximize-2")?.closest("button");
+      await expect.poll(expand).toBeTruthy();
+      expand()?.click();
+      const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
+      const plan = () =>
+        [...(dialog()?.querySelectorAll<HTMLElement>("[role=button]") ?? [])].find(
+          (el) => el.textContent === "Plan",
+        );
+      await expect.poll(plan).toBeTruthy();
+      plan()?.click();
+
+      const button = () => dialog()?.querySelector<HTMLElement>('a [role="button"]');
+      await expect.poll(button).toBeTruthy();
+      // Prevent a broken link from navigating the test runner away.
+      const chip = button();
+      chip?.closest("a")?.addEventListener(
+        "click",
+        (e) => {
+          if (e.target !== e.currentTarget) e.preventDefault();
+        },
+        true,
+      );
+      chip?.click();
+      await expect
+        .poll(chat.panel)
+        .toMatchObject({ host: "far", space: "w1", path: "src/app.ts", line: 2 });
+      await expect
+        .poll(() => document.querySelector("[data-file-panel] [data-line='2']")?.textContent)
+        .toBe("second");
+      expect(chat.calls).toEqual(["far file /srv/site src/app.ts"]);
+    } finally {
+      await chat.close();
+    }
+  },
+);

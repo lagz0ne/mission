@@ -30,7 +30,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { dark } from "@/shell/state";
 
 import { clientState } from "./client-state";
+import { Diagram } from "./diagram";
 import { openFile } from "./files";
+import { GenuiLinks } from "./genui-links";
 import { FilePanelHere, LinkFolder, LinkFrom, paseoLinks } from "./links";
 import { dress, type Kind } from "./look";
 import type { Installation } from "./state";
@@ -38,7 +40,7 @@ import type { Installation } from "./state";
 // The plugin runtime: this file and all it imports load when the first plugin starts, never at start.
 
 /** The modules a plugin's `require` hands out: Mission's own copies, so React and the SDK are one each. */
-export const libs = { React, jsxRuntime, rnw, zod, query, sdk, sdkClient, sdkHost, toast };
+export const libs = { React, jsxRuntime, rnw, zod, query, sdk, sdkClient, sdkHost, toast, Diagram };
 
 /** GenUI's web block assumes a Paseo workspace URL. Give its file callback the same
  * chat, folder, panel and host as a Markdown link, even on a mission page. */
@@ -62,26 +64,10 @@ export function AgentBlock({ part: Part, values }: { part: React.ElementType; va
     show.run({ input: { agent, space, host, path, line } });
   };
 
-  // GenUI's web File wraps a Pressable in a display:contents link. The button
-  // stops bubbling, so route the click through the link's own file callback
-  // before React Native Web consumes it. A direct link click passes through.
-  const fileClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-
-    const link = target.closest('[role="button"]')?.parentElement;
-    if (!(link instanceof HTMLAnchorElement) || link.style.display !== "contents") return;
-    if (!event.currentTarget.contains(link)) return;
-
-    event.preventDefault();
-    event.stopPropagation();
-    link.click();
-  };
-
   return (
-    <div className="contents" onClickCapture={fileClick}>
+    <GenuiLinks>
       <Part {...values} openFile={open} />
-    </div>
+    </GenuiLinks>
   );
 }
 

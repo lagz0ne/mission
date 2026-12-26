@@ -67,7 +67,7 @@ test("a question, card, failure, permission or human words keep the entire turn 
     [reply("Permission denied. Deployment stopped.")],
     [reply(mark + "Nothing new.\n**WAITING: human**")],
     [reply(mark + "\x60\x60\x60ui\nCard(1)\n\x60\x60\x60")],
-    [tool("Read", "failed"), reply("Noted.")],
+    [tool("Read", "failed")],
     [tool("agent_needs_permission"), reply("Noted.")],
     [human("Keep my words."), reply(mark + "Understood.")],
     [{ type: "error", message: "build failed" }, reply("Noted.")],
@@ -107,7 +107,12 @@ test("scheduled checks and completed jobs fold but a new request stays visible",
   await page.viewport(390, 844);
   const { element, close } = await open([
     [human("Keep an eye on the preview."), reply("I’ll check it every hour.", "watch")],
-    [tool("heartbeat"), tool("Bash"), tool("Read"), reply("Nothing new for you.", "tick")],
+    [
+      tool("heartbeat"),
+      { ...tool("Bash"), detail: { type: "shell", command: "grep missing notes", exitCode: 1 } },
+      tool("Read", "failed"),
+      reply("Nothing new for you.", "tick"),
+    ],
     [tool("task_notification"), reply("Noted.", "job")],
     [{ ...tool("heartbeat"), callId: "later" }, reply("Can you approve the new preview?", "ask")],
     [human("I’ll review it now.")],
@@ -508,3 +513,51 @@ test("quiet summaries follow the shared clock when a zone change joins two days 
     await device.send("Emulation.setTimezoneOverride", { timezoneId: "" });
   }
 });
+
+test.each(["heartbeat", "task_notification"])(
+  "%s starts a new fold at the first timed row",
+  async (name) => {
+    const today = new Date();
+    today.setHours(0, 3, 0, 0);
+    const earlier = new Date(today);
+    earlier.setMinutes(-2);
+    const later = new Date(today);
+    later.setMinutes(12);
+    const items = entries([
+      [peer(), reply("Noted.", "before")],
+      [tool(name), tool("Read"), reply("Nothing new.", "first")],
+      [peer(), reply("Noted.", "last")],
+      [human("Next")],
+    ]);
+    for (const item of items) {
+      item.timestamp = (
+        item.seqStart < 3 ? earlier : item.seqStart < 6 ? today : later
+      ).toISOString();
+    }
+
+    const { element, close } = await openMission("/m/mission/design", {
+      missions: [mission("design", [])],
+      leads: { design: "idle" },
+      fill: true,
+      timelines: { "lead-design": items },
+    });
+    try {
+      const days = () =>
+        [...element.querySelectorAll("[data-chat-day]")].map((day) => day.textContent);
+      await expect.poll(() => element.querySelector("[data-quiet]")).toBeTruthy();
+      expect(days()).toEqual(["Yesterday", "Today"]);
+      const summaries = element.querySelectorAll<HTMLElement>("[data-quiet] summary");
+      expect(summaries).toHaveLength(2);
+      const time = (date: Date) => date.toLocaleTimeString([], { timeStyle: "short" });
+      expect(summaries.item(1).textContent).toBe(
+        "2 quiet updates · " + time(today) + " to " + time(later),
+      );
+
+      summaries.item(1).click();
+      await expect.poll(() => element.textContent).toContain("Nothing new.");
+      expect(days()).toEqual(["Yesterday", "Today"]);
+    } finally {
+      await close();
+    }
+  },
+);

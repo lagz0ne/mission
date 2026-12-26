@@ -1,5 +1,5 @@
-import { expect, test } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { afterEach, expect, test } from "vite-plus/test";
+import { cdp, page } from "vite-plus/test/browser/context";
 
 import type { Login, LoginRoom } from "@/paseo/account-contract";
 
@@ -14,14 +14,10 @@ const hour = 60 * 60_000;
 
 const from = (hours: number) => new Date(Date.now() + hours * hour).toISOString();
 
-const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { timeStyle: "short" });
 
-const two = (n: number) => String(n).padStart(2, "0");
-
-const clock = (iso: string) =>
-  two(new Date(iso).getHours()) + ":" + two(new Date(iso).getMinutes());
-
-const day = (iso: string) => months[new Date(iso).getMonth()] + " " + new Date(iso).getDate();
+const day = (iso: string) =>
+  new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
 
 /** an account with this room, read that many minutes ago */
 const account = (
@@ -87,9 +83,16 @@ function fits(one: Accounts) {
   expect(one.main().scrollWidth).toBeLessThanOrEqual(one.main().clientWidth);
 }
 
+afterEach(async () => {
+  await cdp().send("Emulation.setLocaleOverride", {});
+});
+
 for (const [width, height] of sizes) {
+  const locale = width === 390 ? "en-US" : "fr-FR";
+
   test("each row says when it resets, and how old the reading is — " + width, async () => {
     await page.viewport(width, height);
+    await cdp().send("Emulation.setLocaleOverride", { locale });
     const one = await openAccounts({ book: book() });
     try {
       await one.atList();
@@ -112,6 +115,7 @@ for (const [width, height] of sizes) {
     "an account's page has each limit with its bar, what is left and its reset — " + width,
     async () => {
       await page.viewport(width, height);
+      await cdp().send("Emulation.setLocaleOverride", { locale });
       const one = await openAccounts({ book: book() });
       try {
         await one.atList();

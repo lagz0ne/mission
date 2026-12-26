@@ -1,3 +1,6 @@
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+
 import { serve } from "@tinkered/bun";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
@@ -51,12 +54,12 @@ const proxied = (path: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
-/** One `board.read` over the command's own port, on a socket that sends `origin`. */
-async function boardOver(root: Root, origin: string, input = "{}") {
+/** One call over the command's own port, on a socket that sends `origin`. */
+async function rpcOver(root: Root, origin: string, input = "{}", action = "board.read") {
   // Bun's WebSocket takes headers: a browser sets Origin itself.
   const socket = new WebSocket(`ws://${urlOf(root).host}/rpc`, { headers: { origin } } as never);
   const reply = await new Promise<string>((done) => {
-    socket.onopen = () => socket.send(JSON.stringify([{ i: 1, a: "board.read", t: input }]));
+    socket.onopen = () => socket.send(JSON.stringify([{ i: 1, a: action, t: input }]));
     socket.onmessage = (e) => done(JSON.parse(String(e.data))[0].t);
     socket.onclose = (e) => done(`closed ${e.code}`);
     socket.onerror = () => done("refused");
@@ -68,15 +71,62 @@ async function boardOver(root: Root, origin: string, input = "{}") {
 
 test("PUBLIC_ORIGIN reaches rpc: a socket from the public origin passes behind a TLS proxy", async () => {
   // Unset APP_LEDGER_DIR: the board of the repo's fixture ledgers.
-  const reply = JSON.parse(await boardOver(started, "https://app.example"));
+  const reply = JSON.parse(await rpcOver(started, "https://app.example"));
   expect(reply.ok).toBe(true);
   expect(reply.value.projects.map((p: { name: string }) => p.name)).toEqual(["alpha", "beta"]);
-  expect(await boardOver(started, "https://evil.example")).not.toContain("alpha");
+  expect(await rpcOver(started, "https://evil.example")).not.toContain("alpha");
+});
+
+test.each([
+  ["production", "off", "https://app.example", "open"],
+  ["development", "off", "http://app.example", "https"],
+  ["production", "on", "https://app.example", "session"],
+])("Cloudflare over the app socket: %s, gate %s, origin %s", async (mode, gate, origin, want) => {
+  const dir = await mkdtemp(tmpdir() + "/mission-proxy-");
+  const end = new AbortController();
+  const root = (await server.default({
+    env: {
+      PORT: "0",
+      NODE_ENV: mode,
+      PUBLIC_ORIGIN: origin,
+      APP_GATE: gate,
+      APP_STATE_DIR: dir,
+      APP_PASSWORD_FILE: dir + "/password",
+      PASEO_URL: "ws://127.0.0.1:1/ws",
+    },
+    args: [],
+    cwd: dir,
+    signal: end.signal,
+    stdout: { write: () => true },
+    stderr: { write: () => true },
+    exit: (code, reason) => end.abort(reason ?? code),
+  })) as Root;
+  try {
+    const raw = await rpcOver(
+      root,
+      origin,
+      JSON.stringify({ action: "list" }),
+      "accounts.cloudflare",
+    );
+    const reply = JSON.parse(raw);
+    if (want === "session") {
+      expect(reply.ok).toBe(false);
+      expect(raw).toContain('"signIn":true');
+    } else {
+      expect(reply.ok).toBe(true);
+      expect(reply.value.error).toBe(
+        want === "open" ? "" : "Sign in over HTTPS to manage Cloudflare keys.",
+      );
+    }
+  } finally {
+    end.abort();
+    await root.closed;
+  }
 });
 
 test("a message with a phone photo in it (2 MiB) gets its answer: the socket takes what Paseo's daemon takes", async () => {
   const photo = "x".repeat(2 * 1024 * 1024);
-  const reply = await boardOver(started, "https://app.example", JSON.stringify({ photo }));
+  const reply = await rpcOver(started, "https://app.example", JSON.stringify({ photo }));
   expect(reply).not.toMatch(/^closed/);
   expect(JSON.parse(reply).ok).toBe(true);
 });
@@ -113,7 +163,7 @@ test("an empty PUBLIC_ORIGIN counts as unset: rpc and telemetry take the request
     });
 
   // The socket's request URL is http://localhost:<port>, so that is the origin it takes.
-  const local = await boardOver(plain, "http://localhost");
+  const local = await rpcOver(plain, "http://localhost");
   expect(local).toBe("refused"); // port differs: not the request URL's origin
   expect((await post("/api/telemetry", { logs: [], traces: [] }))?.status).toBe(202);
   quiet.abort();

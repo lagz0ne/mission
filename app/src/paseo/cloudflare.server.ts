@@ -9,8 +9,6 @@ import {
 } from "@repo/shared/cloudflare.ts";
 import { operation, resource, transport } from "@tinkered/core";
 
-import { password } from "@/gate.server";
-
 import { cloudChecks } from "./cloudflare-check.server";
 import { cloudAsk, type CloudAsk, type CloudBook } from "./cloudflare-contract";
 import { fsModule, stateFile } from "./own.server";
@@ -215,13 +213,13 @@ const store = resource({
   },
 });
 
-/** The socket checks the origin and Mission session on every call. Disallow ungated or insecure forms. */
+/** The socket applies the same gate as account saves. Behind a sign-in proxy the public Origin still needs HTTPS. */
 export const cloudflare = operation({
   label: "accounts.cloudflare",
   input: cloudAsk,
-  depends: { store, request: transport.request, password },
-  run: async ({ store, request, password }, { input }): Promise<CloudBook> => {
-    if (!password || !request.headers.get("origin")?.startsWith("https://")) {
+  depends: { store, request: transport.request },
+  run: async ({ store, request }, { input }): Promise<CloudBook> => {
+    if (!request.headers.get("origin")?.startsWith("https://")) {
       return { error: "Sign in over HTTPS to manage Cloudflare keys.", keys: [], projects: {} };
     }
     try {

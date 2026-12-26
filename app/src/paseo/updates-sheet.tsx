@@ -7,7 +7,24 @@ import { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle } from "@/co
 
 import { bridge } from "./bridge";
 import { RowEnd, serverNames } from "./one-row";
-import type { UpdateBook, UpdateItem, UpdatePlace } from "./updates";
+import {
+  toolNames,
+  type Roll,
+  type UpdateBook,
+  type UpdateIssue,
+  type UpdateItem,
+  type UpdatePlace,
+} from "./updates";
+
+const stages = {
+  inspect: "Installed version",
+  lookup: "Release lookup",
+  registry: "npm",
+  server: "Server",
+  providers: "Provider list",
+  settings: "Provider settings",
+  directory: "Server list",
+};
 
 /** One line on Accounts, in order of urgency. A published release is only news. */
 const updateWords = resource({
@@ -29,8 +46,13 @@ const updateWords = resource({
       differs: (item: UpdateItem) =>
         item.running && item.installed && item.running !== item.installed,
       headline: (book: UpdateBook, more: boolean) => {
-        const items = book.places.flatMap((p) => p.items).filter((item) => !item.absent);
+        const items = book.places
+          .flatMap((p) => p.items)
+          .filter((item) => !item.absent || item.error);
         if (more) {
+          if (book.rolls?.some((r) => r.state === "failed")) {
+            return { text: "Updates", failed: true, end: "Update failed" };
+          }
           // The same release may be available on several servers.
           const releases = new Set(
             items.flatMap(({ name, out }) => {
@@ -58,6 +80,27 @@ const updateWords = resource({
           .filter(Boolean)
           .join(" · ");
       },
+      failure: ({
+        issue,
+        error,
+      }: {
+        issue?: UpdateIssue | undefined;
+        error?: string | undefined;
+      }) => {
+        if (!issue) return error;
+        const { stage, reason, elapsedMs } = issue;
+        const seconds = Math.round(elapsedMs / 1000);
+        const reasons = {
+          timeout: seconds > 0 ? "No answer in " + seconds + " s" : "Timed out",
+          denied: "Access denied",
+          unavailable: "Unavailable",
+          failed: "Provider reported an error",
+          invalid: "Unreadable reply",
+          mismatch: "Different server answered",
+          offline: "Offline",
+        };
+        return stages[stage] + " · " + reasons[reason];
+      },
       stamp: (at: number) =>
         new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }),
     };
@@ -65,50 +108,129 @@ const updateWords = resource({
   },
 });
 
-function Version({ item, stale }: { item: UpdateItem; stale: boolean }) {
-  const { differs, stamp, facts } = useResource(updateWords);
+function LastCheck({ item }: { item: UpdateItem }) {
+  const { stamp } = useResource(updateWords);
+  const at = item.checked ?? item.previousCheck;
+  if (!at) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      Last checked {stamp(at)}
+      {item.previousCheck ? " · previous version" : ""}
+    </p>
+  );
+}
+
+function Release({ item, row }: { item: UpdateItem; row?: Roll | undefined }) {
+  const known = row && ["wait", "busy", "updating", "release"].includes(row.state);
+  const stated = row && ["failed", "updated"].includes(row.state);
+  return (
+    <>
+      {!known && item.out ? <p>{item.out} is out</p> : null}
+      {!stated && item.was && item.was !== item.installed ? (
+        <p className="text-xs text-muted-foreground">Was {item.was}</p>
+      ) : null}
+    </>
+  );
+}
+
+function Version({
+  item,
+  stale,
+  row,
+}: {
+  item: UpdateItem;
+  stale: boolean;
+  row?: Roll | undefined;
+}) {
+  const { differs, facts, failure } = useResource(updateWords);
   const versions = facts(item);
-  const last = stale || item.error;
 
   return (
     <li className="space-y-1 px-4 py-3 wrap-anywhere">
       <div className="font-medium">{item.name}</div>
       {versions ? <p className="text-muted-foreground">{versions}</p> : null}
       {differs(item) ? <p>Installed and running versions differ</p> : null}
-      {item.out ? <p>{item.out} is out</p> : null}
-      {item.error ? <p className="text-destructive">{item.error}</p> : null}
-      {item.checked && last ? (
-        <p className="text-xs text-muted-foreground">Last known {stamp(item.checked)}</p>
-      ) : null}
+      <Release item={item} row={row} />
+      {item.error ? <p className="text-destructive">{failure(item)}</p> : null}
+      {stale || item.error ? <LastCheck item={item} /> : null}
     </li>
   );
 }
 
+/** One outcome per server. Never describe the checked release as the one installed. */
+function RollLine({ row, name }: { row: Roll; name: string }) {
+  const { target, installed, previous, at, state } = row;
+  const old = previous ? (installed === previous ? " · still " : " · was ") + previous : "";
+  const time = at ? " " + new Date(at).toLocaleTimeString([], { timeStyle: "short" }) : "";
+  const labels: Record<Roll["state"], string> = {
+    preview: "Would update " + name + " when idle",
+    wait: target ? target + " is out · waits until it is used here" : "Waiting for a release check",
+    idle: "Waiting for a second idle check",
+    busy: target + " is tested here · waits for a job on " + name,
+    unknown: "Waiting for a reliable check",
+    release: "Cannot confirm which version would install",
+    updating: "Updating " + name,
+    updated: "Updated" + time + old,
+    untested: "Updated" + (installed ? " to " + installed : "") + " · not tested here yet",
+    failed: "Update failed" + old + " · Check now to try again",
+    held: "Updates paused",
+  };
+
+  return (
+    <p
+      data-roll=""
+      className={
+        "text-xs leading-5 wrap-anywhere " +
+        (state === "failed" ? "text-destructive" : "text-muted-foreground")
+      }
+    >
+      {toolNames[row.tool]} · {labels[state]}
+    </p>
+  );
+}
+
+function MissingRoll({ book }: { book: UpdateBook }) {
+  const stopped = book.rolls?.find((r) => r.state === "failed" || r.state === "untested");
+  if (!stopped || book.places.some((p) => p.id === stopped.server)) return null;
+  return (
+    <section>
+      <h3 className="font-semibold">Linked server unavailable</h3>
+      <RollLine row={stopped} name="Linked server" />
+    </section>
+  );
+}
+
+function EmptyServer({ place, name }: { place: UpdatePlace; name: string }) {
+  const { failure } = useResource(updateWords);
+  if (!place.error && place.items.some((i) => i.absent)) return null;
+  return (
+    <p className="wrap-anywhere">
+      {name} · {failure(place) || "Couldn’t read versions"}
+    </p>
+  );
+}
+
 function ServerUpdates({ place, book }: { place: UpdatePlace; book: UpdateBook }) {
-  const { heading } = useResource(updateWords);
+  const { heading, failure } = useResource(updateWords);
   const name = heading(place, book);
+  const roll = book.rolls?.find((r) => r.server === place.id);
   const stale = !!(book.error || place.error);
   const items = place.items.filter(
-    (i) => !i.absent && (i.installed || i.running || i.out || i.checked || i.error),
+    (i) => i.error || (!i.absent && (i.installed || i.running || i.out || i.checked)),
   );
-  if (!items.length) {
-    if (!place.error && place.items.some((i) => i.absent)) return null;
-    return (
-      <p className="wrap-anywhere">
-        {name} · {place.error || "Couldn’t read versions"}
-      </p>
-    );
-  }
+  if (!items.length && !roll) return <EmptyServer place={place} name={name} />;
 
   return (
     <section className="space-y-2">
       <h3 className="font-semibold wrap-anywhere">{name}</h3>
-      {place.error ? <p>{place.error}</p> : null}
-      <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+      {roll ? <RollLine row={roll} name={name} /> : null}
+      {place.error ? <p>{failure(place)}</p> : null}
+      <ul className="divide-y overflow-hidden rounded-xl border bg-card empty:hidden">
         {items.map((item) => (
           <Version
             key={item.name}
             item={item}
+            row={roll && item.name === toolNames[roll.tool] ? roll : undefined}
             stale={stale || (item.checked ?? book.attempt) < book.attempt}
           />
         ))}
@@ -118,9 +240,10 @@ function ServerUpdates({ place, book }: { place: UpdatePlace; book: UpdateBook }
 }
 
 function Check({ book }: { book: UpdateBook }) {
-  const { stamp } = useResource(updateWords);
+  const { stamp, failure } = useResource(updateWords);
   const check = useRun(bridge.api["updates.check"]);
-  const label = book.checking ? "Started" : "Last check";
+  const updating = book.rolls?.some((r) => r.state === "updating");
+  const label = book.checking && !updating ? "Started" : "Last attempt";
   return (
     <>
       <div className="flex items-center justify-between gap-2">
@@ -128,10 +251,10 @@ function Check({ book }: { book: UpdateBook }) {
           {book.attempt ? label + " · " + stamp(book.attempt) : "Not checked yet"}
         </span>
         <Button variant="plain" disabled={book.checking} onClick={() => check.run({ input: {} })}>
-          {book.checking ? "Checking…" : "Check now"}
+          {updating ? "Updating…" : book.checking ? "Checking…" : "Check now"}
         </Button>
       </div>
-      {book.error ? <p className="text-destructive">{book.error}</p> : null}
+      {book.error ? <p className="text-destructive">{failure(book)}</p> : null}
     </>
   );
 }
@@ -155,7 +278,10 @@ export function Updates({ more = false }: { more?: boolean }) {
         >
           <span className="min-w-0 flex-1 truncate font-medium">{row}</span>
           {end ? (
-            <RowEnd width="max-w-[65%]" className="truncate text-xs">
+            <RowEnd
+              width="max-w-[65%]"
+              className={failed ? "truncate text-xs text-destructive!" : "truncate text-xs"}
+            >
               {end}
             </RowEnd>
           ) : null}
@@ -171,6 +297,7 @@ export function Updates({ more = false }: { more?: boolean }) {
           <SheetTitle>Updates</SheetTitle>
         </SheetHeader>
         <Check book={book} />
+        <MissingRoll book={book} />
         {book.places.map((place) => (
           <ServerUpdates key={place.id} place={place} book={book} />
         ))}

@@ -11,7 +11,7 @@ import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
-import { page } from "vite-plus/test/browser/context";
+import { cdp, page } from "vite-plus/test/browser/context";
 import { z } from "zod/mini";
 
 import type { Login, LoginBook } from "@/paseo/account-contract";
@@ -882,7 +882,13 @@ test("phone: what is alive moves, the rest is archived; each says its state, and
   }
 });
 
-test("the picked account says when it resets; one with no known time says nothing", async () => {
+test("the picked account says when it resets; one with no known time says nothing", async ({
+  onTestFinished,
+}) => {
+  onTestFinished(async () => {
+    await cdp().send("Emulation.setLocaleOverride", {});
+  });
+  await cdp().send("Emulation.setLocaleOverride", { locale: "fr-FR" });
   await page.viewport(390, 844);
   const { live, close, agents } = await mount();
 
@@ -901,10 +907,8 @@ test("the picked account says when it resets; one with no known time says nothin
     await live.run(readLogins, { input: {} });
 
     await live.run(openRetire, { input: { key: "sub-max", mode: "remove" } });
-    await expect
-      .poll(() => words("[data-room-line]"))
-      .toMatch(/^Week resets [A-Z][a-z]{2} \d+ · just now$/);
-    expect(words("[data-room-line]")).toContain(" " + back.getDate() + " ");
+    const day = back.toLocaleDateString([], { month: "short", day: "numeric" });
+    await expect.poll(() => words("[data-room-line]")).toBe("Week resets " + day + " · just now");
     await faded();
     await shot("account-retire-reset-390");
 
