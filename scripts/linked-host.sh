@@ -218,8 +218,12 @@ look() {
   v=$(js 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).daemonHome ?? "") } catch {}' "$CONFIG"); case $v in /*) [ "$(plain "$v")" = "$DAEMON_HOME" ] || no "$CONFIG names another daemon home: $v" ;; esac
   if [ ! -e "$DAEMON_HOME" ]; then kind=new; say "info a new daemon home: Mission's own config, relay on, no account"
     # LEAD_PORT in server/host-list.ts, taken for a moment as a broker does. Two brokers on one machine need two ports
-    js 'require("net").createServer().on("error", (e) => process.exit(e.code === "EADDRINUSE" ? 0 : 1)).listen(47100, "127.0.0.1", () => process.exit(1))' &&
-      say "info port 47100 is in use here (the broker of another Paseo that home links to?): give this host a \"port\" of its own in home's config before it is linked"
+    p=$(js 'const end = (word) => { console.log(word); process.exit(0); }; require("net").createServer().on("error", (e) => end(e.code)).listen(47100, "127.0.0.1", () => end("free"))')
+    case $p in
+      free) ;;
+      EADDRINUSE) say "info port 47100 is in use here (the broker of another Paseo that home links to?): give this host a \"port\" of its own in home's config before it is linked" ;;
+      *) say "info port 47100 could not be tried here (${p:-node said nothing}): when another program holds it, give this host a \"port\" of its own in home's config before it is linked" ;;
+    esac
   elif [ -e "$DAEMON_HOME/.mission-daemon" ]; then
     kind=update; p=$(pid_of "$DAEMON_HOME")
     say "info an update: Mission's daemon home is there, $(alive "$p" && echo "pid $p runs" || echo "nothing runs"), $(du -sh "$DAEMON_HOME" 2>/dev/null | cut -f1)"
@@ -230,6 +234,8 @@ look() {
     [ "$(js 'try { console.log(require(process.argv[1] + "/node_modules/@getpaseo/server/package.json").version) } catch {}' "$SERVER")" = "$PIN" ] && say "ok   the Paseo server $PIN is in $SERVER" || no "$SERVER is there with another server: give a new folder"
     b=$(builds) && say "ok   that server builds the kit's plugin" || no "that server $b"
   else say "info the Paseo server $PIN is installed in $SERVER; then it is asked to build the kit's plugin"; fi
+  # what an install that was killed left there, or somebody else put there: never used again, never taken away
+  for x in "$SERVER".part*; do [ ! -e "$x" ] && [ ! -L "$x" ] || say "info $x is there, maybe of an install that was ended: it is not used and stays"; done
   rooms
   [ ! -e "$PLUGIN" ] || no "$PLUGIN is there already: give a new folder"
   [ ! -e "$BACKUP" ] || no "$BACKUP is there already (an earlier install): give a new folder"
@@ -522,9 +528,16 @@ case $step in
     look || stop "not ready: nothing changed"
     if [ ! -e "$SERVER" ]; then
       say "installing the Paseo server $PIN (some minutes)"
-      # npm's cache is beside the server until it is there: so the room for it is where look counted it, and none of it stays
-      cache=$SERVER.part/npm-cache
-      mkdir -p "$SERVER.part" && (cd "$SERVER.part" && PATH="$(dirname "$NODE"):$PATH" "$npm" install --cache "$cache" --prefix "$SERVER.part" --no-audit --no-fund "@getpaseo/server@$PIN" >/dev/null) && rm -rf "$cache" && mv "$SERVER.part" "$SERVER" || stop "npm cannot install @getpaseo/server@$PIN: nothing changed"
+      # the server and npm's cache are made in a new folder beside its place, so the room for them is where look counted it. Only that
+      # folder is written in and taken away, with the folders above it that this step made when npm fails
+      was=$(near "$SERVER") up=$(dirname "$SERVER") part=
+      mkdir -p "$up" && part=$(mktemp -d "$SERVER.part.XXXXXX") && mkdir "$part/server" && (cd "$part/server" && PATH="$(dirname "$NODE"):$PATH" "$npm" install --cache "$part/npm-cache" --prefix "$part/server" --no-audit --no-fund "@getpaseo/server@$PIN" >/dev/null) && mv "$part/server" "$SERVER"; r=$?
+      [ -z "$part" ] || rm -rf "$part" || say "info $part could not be taken away: it is of this install, and of no use"
+      if [ $r != 0 ]; then
+        while [ "$up" != "$was" ] && rmdir "$up" 2>/dev/null; do up=$(dirname "$up"); done
+        [ -n "$part" ] && [ -e "$part" ] && stop "npm cannot install @getpaseo/server@$PIN: nothing changed but $part"
+        stop "npm cannot install @getpaseo/server@$PIN: nothing changed"
+      fi
       b=$(builds) || stop "the new server $b. Nothing changed but the new folder $SERVER"
     fi
     # the new parts, tried together with a daemon of their own, its relay off; the old daemon still runs
