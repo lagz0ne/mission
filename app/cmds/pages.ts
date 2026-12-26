@@ -1,10 +1,6 @@
-/**
- * The client files of the build, by their paths in dist/client (scripts/embed-client.ts). `NODE_ENV` here is the
- * build's `define`, not the runtime env: only the built server loads them. Dev and tests have none (Vite serves the
- * page).
- */
-export const files: Record<string, string> =
-  process.env.NODE_ENV === "production" ? (await import("./client-files.gen")).default : {};
+import { clientFiles } from "./client-files";
+
+export const files: Record<string, string> = clientFiles ?? {};
 
 /** Hashed assets never change; the page itself is read fresh, so a deploy reaches the next load. */
 const immutable = { "cache-control": "public, max-age=31536000, immutable" };

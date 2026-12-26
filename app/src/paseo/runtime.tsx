@@ -33,6 +33,7 @@ import { clientState } from "./client-state";
 import { Diagram } from "./diagram";
 import { openFile } from "./files";
 import { GenuiLinks } from "./genui-links";
+import { homes } from "./homes";
 import { ChatLink, FilePanelHere, LinkFolder, LinkFrom, paseoLinks } from "./links";
 import { dress, type Kind } from "./look";
 import type { Installation } from "./state";
@@ -69,6 +70,33 @@ export function AgentBlock({ part: Part, values }: { part: React.ElementType; va
       <Part {...values} openFile={open} />
     </GenuiLinks>
   );
+}
+
+/** Attach the chat host to Mission URLs while the card still knows its agent.
+ * Keep each action in its original sequence, including a link after an async action. */
+export function CardLinks({ part: Part, values }: { part: React.ElementType; values: object }) {
+  const from = React.use(LinkFrom);
+  const host = useData(homes, (all) => all[from]);
+  const links = useResource(paseoLinks);
+  const scoped = (item: unknown) => {
+    if (!item || typeof item !== "object" || !("url" in item)) return item;
+    const href = item.url;
+    if (typeof href !== "string" || !href.startsWith(location.origin + "/")) return item;
+    const place = links.place(href, from, location.origin);
+    return place.kind === "route" ? { ...item, url: location.origin + place.to } : item;
+  };
+
+  if (!host) return <Part {...values} />;
+  if ("content" in values && Array.isArray(values.content)) {
+    return <Part {...values} content={values.content.map(scoped)} />;
+  }
+  const value = "value" in values && values.value;
+  if (!value || typeof value !== "object" || !("run" in value)) return <Part {...values} />;
+
+  const run = value.run;
+  const bound = (actions: unknown[]) =>
+    typeof run === "function" && Reflect.apply(run, value, [actions.map(scoped)]);
+  return <Part {...values} value={{ ...value, run: bound }} />;
 }
 
 type IconProps = { name?: string; icon?: unknown; size?: number; color?: string };

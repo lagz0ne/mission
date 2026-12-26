@@ -1,10 +1,12 @@
+import { useData } from "@tinkered/react";
 import { cn } from "cn";
 import { Flag, TriangleAlert } from "lucide-react";
-import { Fragment } from "react";
+import { createContext, Fragment, use } from "react";
 
+import { board } from "@/board";
 import { AskText } from "@/board/ask-view";
 import { LegIcon } from "@/board/road";
-import { LinkedText } from "@/paseo/links";
+import { LinkedText, LinkFrom } from "@/paseo/links";
 
 import { CopyButton } from "./copy";
 import type { Crew, Hand, Road, RoadLeg } from "./report-text";
@@ -15,6 +17,24 @@ import type { Crew, Hand, Road, RoadLeg } from "./report-text";
 // the source, so a terminal and an old chat read it as before; a line of no known form stands as text at its place.
 // Depth (12-14): legs under a leg print on a rail (`  │ `) between a fork (`  ├─╮`) and a merge (`  ├─╯`). Drawn as a git
 // graph: the trunk runs through the legs' icons, a branch forks off it to a lane of its own and merges back.
+
+const RoadKey = createContext("");
+
+function LegText({ leg }: { leg: RoadLeg }) {
+  const from = use(LinkFrom);
+  if (from && /(?:(?:https?|paseo):\/\/|\]\(\/)\S*…$/i.test(leg.text)) return <CutLeg leg={leg} />;
+  return <LinkedText printed text={leg.text} />;
+}
+
+// Only the printer shortens these lines. A stream's last words are absent from the
+// brief. A leg can supply the full address if its text still starts exactly this way.
+function CutLeg({ leg }: { leg: RoadLeg }) {
+  const [project = "", slug = ""] = use(RoadKey).split("/");
+  const mission = useData(board.live.missions.of({ project, slug }));
+  const full = mission?.legs.find((one) => one.leg === leg.name && one.state === leg.state)?.text;
+  const text = full?.startsWith(leg.text.slice(0, -1)) ? full : leg.text;
+  return <LinkedText printed text={text} />;
+}
 
 /** A line of no known form: as it was said. */
 const plain = "text-xs break-words text-muted-foreground";
@@ -49,30 +69,32 @@ export function RoadFence({ road }: { road: Road }) {
           <LinkedText text={one} />
         </div>
       ))}
-      <div role="list" className="relative border-t">
-        <span
-          aria-hidden="true"
-          data-trunk
-          className={cn(
-            "absolute top-4 bottom-4 left-[18.5px] w-px bg-muted-foreground/30",
-            // the last icon is beside its name, a line over its text
-            long && "@max-md:bottom-9",
-          )}
-        />
-        {road.legs.map((one, at) => (
-          <Fragment key={at}>
-            <FenceLeg leg={one} long={long} />
-            {one.kids.length > 0 ? (
-              <div role="group" data-branch className="relative">
-                <FenceRail />
-                {one.kids.map((kid, at) => (
-                  <FenceLeg key={at} leg={kid} long={long} kid />
-                ))}
-              </div>
-            ) : null}
-          </Fragment>
-        ))}
-      </div>
+      <RoadKey value={road.key}>
+        <div role="list" className="relative border-t">
+          <span
+            aria-hidden="true"
+            data-trunk
+            className={cn(
+              "absolute top-4 bottom-4 left-[18.5px] w-px bg-muted-foreground/30",
+              // the last icon is beside its name, a line over its text
+              long && "@max-md:bottom-9",
+            )}
+          />
+          {road.legs.map((one, at) => (
+            <Fragment key={at}>
+              <FenceLeg leg={one} long={long} />
+              {one.kids.length > 0 ? (
+                <div role="group" data-branch className="relative">
+                  <FenceRail />
+                  {one.kids.map((kid, at) => (
+                    <FenceLeg key={at} leg={kid} long={long} kid />
+                  ))}
+                </div>
+              ) : null}
+            </Fragment>
+          ))}
+        </div>
+      </RoadKey>
       {road.foot.length > 0 ? (
         <div data-foot className="border-t px-3 py-2">
           {road.foot.map((one) => (
@@ -290,8 +312,11 @@ function FenceSaid({ leg, long, kid }: { leg: RoadLeg; long: boolean; kid?: bool
         kid={kid}
         className={cn("text-xs", now ? "font-medium text-foreground" : "text-muted-foreground")}
       />
-      <span data-said className="min-w-0 flex-1 truncate text-sm">
-        <LinkedText text={text} />
+      <span
+        data-said
+        className="min-w-0 flex-1 truncate text-sm has-[a]:whitespace-normal has-[a]:wrap-anywhere"
+      >
+        <LegText leg={leg} />
       </span>
       {tally ? (
         <span
@@ -389,8 +414,8 @@ function FenceUnder({
           )}
         >
           <FenceName text={stream} long={long} kid={kid} />
-          <span className="min-w-0 flex-1 truncate">
-            <LinkedText text={last} />
+          <span className="min-w-0 flex-1 truncate has-[a]:whitespace-normal has-[a]:wrap-anywhere">
+            <LinkedText printed text={last} />
           </span>
           <span className="shrink-0">{tag}</span>
         </span>

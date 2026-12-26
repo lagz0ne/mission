@@ -94,18 +94,34 @@ export const host = resource({
       rt.libs.React.isValidElement<{ parsed?: unknown; onSelectDetail?: unknown }>(node) &&
       node.props.parsed &&
       typeof node.props.onSelectDetail === "function";
+    // GenUI 0.3.3 and 0.4.1 pass links to Spans and actions to their runtime provider.
+    // Bind the caller here, before the SDK reduces either to a URL without an agent.
+    const spanPart = (spans: unknown[]) =>
+      spans.some(
+        (span) => span && typeof span === "object" && "kind" in span && span.kind === "link",
+      )
+        ? rt.CardLinks
+        : undefined;
+    const cardPart = (props: object) => {
+      if ("content" in props && Array.isArray(props.content)) return spanPart(props.content);
+      if (!("value" in props)) return;
+
+      const value = props.value;
+      return value && typeof value === "object" && "run" in value && "openFile" in value
+        ? rt.CardLinks
+        : undefined;
+    };
+    const isBlock = (props: object) =>
+      "openFile" in props &&
+      typeof props.openFile === "function" &&
+      agentScope.safeParse(props).success;
     const chatJsx =
       (draw: typeof jsxRuntime.jsx): typeof jsxRuntime.jsx =>
       (part, props, key) => {
-        if (
-          props &&
-          typeof props === "object" &&
-          "openFile" in props &&
-          typeof props.openFile === "function" &&
-          agentScope.safeParse(props).success
-        ) {
-          return jsxRuntime.jsx(rt.AgentBlock, { part, values: props }, key);
-        }
+        if (!props || typeof props !== "object") return draw(part, props, key);
+        const adapter = isBlock(props) ? rt.AgentBlock : cardPart(props);
+        if (adapter) return jsxRuntime.jsx(adapter, { part, values: props }, key);
+
         const frame = part === rt.dressed.View && diagram(props);
         if (frame) return jsxRuntime.jsx(rt.libs.Diagram, frame, key);
         return draw(part, props, key);
@@ -357,7 +373,7 @@ export const host = resource({
         openExternalUrl: (href: string) => {
           if (!/^(?:https?|paseo):\/\//i.test(href)) return;
 
-          // The SDK gives actions an address without a chat. Workspace links name their own host.
+          // CardLinks has already supplied the host for links that inherit it from a chat.
           const place = links.place(href, "", location.origin);
           if (place.kind === "none") {
             rt.libs.toast.error(place.note);

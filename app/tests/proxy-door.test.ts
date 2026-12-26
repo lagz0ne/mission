@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { serve } from "@tinkered/bun";
 import { exits } from "@tinkered/cli/test";
 import type { Scope, transport } from "@tinkered/core";
-import { afterEach, expect, test, vi } from "vite-plus/test";
+import { afterAll, afterEach, expect, test, vi } from "vite-plus/test";
 
 import { fakeLink, serverSide } from "./browser/paseo-side";
 
@@ -31,7 +31,7 @@ const fixture = vi.hoisted(() => ({
 }));
 
 // Capture the actual dispatch tables. Keep the app and its transports, replace only the daemon and built files.
-vi.mock("../cmds/client-files.gen", async () => {
+vi.mock("../cmds/client-files", async () => {
   const dir = await mkdtemp(tmpdir() + "/test-static-");
   const large = new Uint8Array(1024 * 1024);
   for (let offset = 0; offset < large.length; offset += 65536) {
@@ -43,20 +43,14 @@ vi.mock("../cmds/client-files.gen", async () => {
   fixture.staticDir = dir;
   const paths = fixture.pages.filter((p) => !p.endsWith("*"));
   return {
-    default: Object.fromEntries(
+    clientFiles: Object.fromEntries(
       paths.map((p) => [p, dir + (p.startsWith("/assets/") ? "/large" : "/small")]),
     ),
   };
 });
 
-vi.mock("../cmds/pages", async (original) => {
-  vi.stubEnv("NODE_ENV", "production");
-  try {
-    return await original();
-  } finally {
-    vi.unstubAllEnvs();
-    if (fixture.staticDir) await rm(fixture.staticDir, { recursive: true });
-  }
+afterAll(async () => {
+  if (fixture.staticDir) await rm(fixture.staticDir, { recursive: true });
 });
 
 vi.mock("@tinkered/core", async (original) => {

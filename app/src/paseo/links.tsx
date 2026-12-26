@@ -578,12 +578,12 @@ export const typedLinks = resource({
  * its links as a reply's (ChatLink), the rest as written, not as markdown. A markdown link to anywhere else (a script)
  * stays its text.
  */
-export function LinkedText({ text }: { text: string }) {
+export function LinkedText({ text, printed = false }: { text: string; printed?: boolean }) {
   const pieces = useResource(typedLinks).pieces(text);
   return (
     <>
       {pieces.map((one, at) =>
-        one.href ? (
+        one.href && !(printed && one.href.endsWith("…")) ? (
           <ChatLink key={at} href={one.href}>
             {one.text}
           </ChatLink>

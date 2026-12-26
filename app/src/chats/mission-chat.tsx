@@ -44,7 +44,7 @@ import { chatPlaces } from "@/paseo/far-homes";
 import { marks, toggleFind } from "@/paseo/find";
 import { homes } from "@/paseo/homes";
 import { leadOf } from "@/paseo/lead-of";
-import { LinkedText } from "@/paseo/links";
+import { LinkedText, LinkFrom } from "@/paseo/links";
 import { peerCalls } from "@/paseo/peer";
 import { Subject } from "@/paseo/permits";
 import { MissionSpace } from "@/paseo/spaces-screen";
@@ -1859,8 +1859,10 @@ function MissionPage({ project, slug }: Key) {
         {/* keyed by the mission: what a command said there stays there */}
         <AdminSpot key={`${project}/${slug}`} project={project} slug={slug} />
         <div className="relative flex min-h-0 flex-1">
-          {lead ? <ChatPane project={project} slug={slug} lead={lead} /> : null}
-          <BriefPane project={project} slug={slug} lead={lead} />
+          <LinkFrom value={lead}>
+            {lead ? <ChatPane project={project} slug={slug} lead={lead} /> : null}
+            <BriefPane project={project} slug={slug} lead={lead} />
+          </LinkFrom>
         </div>
       </Paged>
     </>

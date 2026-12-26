@@ -1069,6 +1069,7 @@ view src/chats/splitter.tsx#Splitter reads{shell.panes.get} runs{shell.setPane}
 view src/chats/start.tsx#Start reads{?} runs{}
 view src/components/chat-image.tsx#ChatImage reads{paseo.chat.homes.get,paseo.plugins.approved.get} runs{}
 view src/components/chat-image.tsx#Loaded reads{} runs{paseo.chat.agentCall}
+view src/components/road-fence.tsx#CutLeg reads{board.missions.of} runs{}
 view src/paseo/account-add-dialog.tsx#AddAccountButton reads{} runs{accounts.add.open}
 view src/paseo/account-add-dialog.tsx#AddAccountDialog reads{accounts.add.draft.get} runs{accounts.add.open}
 view src/paseo/account-add-dialog.tsx#AddSaid reads{accounts.add.draft.get} runs{}
@@ -1302,6 +1303,7 @@ view src/paseo/resume-screen.tsx#ArchivedScreen reads{paseo.archived.get,paseo.b
 view src/paseo/resume-screen.tsx#ImportSession reads{paseo.import.sessions.get} runs{paseo.import.find}
 view src/paseo/resume-screen.tsx#SessionRow reads{} runs{paseo.import}
 view src/paseo/runtime.tsx#AgentBlock reads{} runs{paseo.files.open}
+view src/paseo/runtime.tsx#CardLinks reads{paseo.chat.homes.get} runs{}
 view src/paseo/runtime.tsx#PluginFrame reads{shell.dark.get} runs{}
 view src/paseo/runtime.tsx#PluginLayer reads{shell.dark.get} runs{}
 view src/paseo/screens.tsx#NotifyRow reads{push.state.get} runs{push.device.disable,push.device.enable}
@@ -1520,4 +1522,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{316} lines{79363}
+outside tests files{316} lines{79463}

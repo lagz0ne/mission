@@ -224,3 +224,115 @@ for (const width of [390, 1400]) {
     );
   }
 }
+
+// The plugin needs an absolute URL. Test the same Mission link with and without a named host.
+test.each(genuis)(
+  "$version: a linked lead's card, question and road inherit its server",
+  async (genui) => {
+    await page.viewport(390, 844);
+    const path = "/terminals/t1?space=w1";
+    const url = location.origin + path;
+    const namedHost = url + "&host=another";
+    const link = `[Terminal](${path}) [Elsewhere](${path}&host=another)`;
+    const text = [
+      link,
+      "",
+      fence + "ui",
+      "$x = 0",
+      `Card("Shell", [Text("[Card](${url})"), Button("Go there",OpenUrl("${url}")),Button("Other", OpenUrl("${namedHost}")), Button("After",[Set($x,1),OpenUrl("${url}")])])`,
+      fence,
+    ].join("\n");
+
+    const screen = await openMission("/m/mission/app", {
+      missions: [mission("app", [leg("build", "now", link), leg("run", "ask", link)])],
+      farLeads: { app: "idle" },
+      fill: true,
+      store: memoryStore(),
+      daemon: offered(genui),
+      timelines: {
+        "far-app": [{ seqStart: 1, timestamp: at, item: { type: "assistant_message", text } }],
+      },
+    });
+    onTestFinished(screen.close);
+    const { element, router } = screen;
+    await expect.poll(() => named(element, "Go there"), { timeout: 8000 }).toBeTruthy();
+    await click(element.querySelector("[data-ask-bar] button"));
+    const targets = [path + "&host=srv-far", path + "&host=another"];
+    for (const part of [
+      "[data-chat-scroll]",
+      "[data-ask-panel] [data-ask-text]",
+      "[data-brief] [data-ask-text]",
+      '[data-leg="build"] [data-leg-text]',
+    ]) {
+      const row = element.querySelector(part);
+      expect
+        .soft(
+          [...(row?.querySelectorAll("a") ?? [])].map((a) => a.getAttribute("href")),
+          part,
+        )
+        .toEqual(targets);
+    }
+
+    const pushed = vi.spyOn(router.history, "push").mockImplementation(() => undefined);
+    onTestFinished(() => pushed.mockRestore());
+    for (const label of ["Card", "Go there", "Other", "After"]) {
+      pushed.mockClear();
+      await click(named(element, label));
+      expect
+        .soft(
+          pushed.mock.calls.map((call) => call[0]),
+          label,
+        )
+        .toEqual([label === "Other" ? targets[1] : targets[0]]);
+    }
+  },
+);
+
+test("a phone road wraps only linked rows and refuses to guess the end of a cut address", async () => {
+  await page.viewport(390, 844);
+  const url = "https://app.paseo.sh/h/away/workspace/w1?open=terminal%3At1";
+  const cut = url.slice(0, -10) + "…";
+  const prefix = "This is a long explanation that takes more than a line before the link ";
+  const text = [
+    fence,
+    "mission/app · road · 12-25 05:00 UTC",
+    "██████░░░  6 of 9 legs done · 0 proven by a run · now: build",
+    "",
+    `  ▶  build    ${cut}        ◀ now`,
+    `              · build.1      ${cut}    [no check]`,
+    `  ○  stale    ${cut}`,
+    `  ○  whole    ${prefix}[Terminal](${url})`,
+    `              · whole.1      ${prefix}${url}    [no check]`,
+    `  ○  plain    ${prefix} words`,
+    fence,
+  ].join("\n");
+  const screen = await openMission("/m/mission/app", {
+    missions: [mission("app", [leg("build", "now", url), leg("stale", "next", "Something else")])],
+    leads: { app: "idle" },
+    fill: true,
+    store: memoryStore(),
+    timelines: {
+      "lead-app": [{ seqStart: 1, timestamp: at, item: { type: "assistant_message", text } }],
+    },
+  });
+  onTestFinished(screen.close);
+  const row = (name: string, part = "[data-said]") =>
+    screen.element.querySelector<HTMLElement>(`[data-fence-leg="${name}"] ${part}`);
+  await expect.poll(() => row("whole")?.querySelector("a")).toBeTruthy();
+  expect
+    .soft(row("build")?.querySelector("a")?.getAttribute("href"))
+    .toBe("/terminals/t1?space=w1&host=away");
+  for (const node of [row("build", "[data-step]"), row("stale")]) {
+    expect.soft(node?.textContent).toContain(cut);
+    expect.soft(node?.querySelector("a")).toBeNull();
+  }
+
+  expect(getComputedStyle(row("plain")!).whiteSpace).toBe("nowrap");
+  for (const node of [row("whole"), row("whole", "[data-step]")]) {
+    const a = node?.querySelector("a");
+    expect(a).toBeTruthy();
+    const box = a!.parentElement!;
+    expect.soft(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth + 1);
+    expect.soft(a!.getBoundingClientRect().right).toBeLessThanOrEqual(390);
+  }
+});
