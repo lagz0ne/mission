@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { launcherText } from "../bin/setup-lib.ts";
+import { LAUNCH } from "../server/host-broker.ts";
+import { BRIDGE_LAUNCH } from "../server/mcp-bridge.ts";
 
 const REPO = join(import.meta.dir, ".."), dir = mkdtempSync(join(tmpdir(), "no-dotenv-")), proj = join(dir, "proj"), mine = join(dir, "mine"), theirs = join(dir, "theirs");
 const AGENT = "0badc0de-0000-4000-8000-000000000000";
@@ -54,4 +56,10 @@ describe("a project's .env gives the mission command no word", () => {
     for (const f of ["bin/mission-hook", "bin/mission-setup"]) expect(readFileSync(join(REPO, f), "utf8")).toContain("exec bun --no-env-file ");
     expect(launcherText("mission-hook", REPO, "/x/bun")).not.toMatch(/exec \S*bun\S* "/);
   }, 60_000);
+  test("the broker and the bridge on a host that has bun and no node: they start in the project's folder there", () => {
+    const code = 'process.stdout.write(String(process.env.PASEO_AGENT_ID) + " " + process.argv.slice(-2).join())', env = { PATH: join(dir, "bin") };
+    const say = (launch: string, more: Record<string, string> = {}) => { const r = spawnSync("/bin/sh", ["-c", launch, "x", code, "1", "2"], { cwd: proj, encoding: "utf8", env: { ...env, ...more } }); return r.stdout + r.stderr; };
+    expect(say(LAUNCH)).toBe("undefined 1,2"); expect(say(BRIDGE_LAUNCH)).toStartWith("undefined "); expect(say(BRIDGE_LAUNCH)).toEndWith(",1");
+    expect(say(LAUNCH, { PASEO_AGENT_ID: "real" })).toBe("real 1,2");
+  });
 });
