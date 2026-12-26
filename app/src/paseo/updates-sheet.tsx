@@ -160,19 +160,19 @@ function Version({
 /** One outcome per server. Never describe the checked release as the one installed. */
 function RollLine({ row, name }: { row: Roll; name: string }) {
   const { target, installed, previous, at, state } = row;
-  const old = installed === previous ? "still " + previous : "was " + previous;
+  const old = previous ? (installed === previous ? " · still " : " · was ") + previous : "";
   const time = at ? " " + new Date(at).toLocaleTimeString([], { timeStyle: "short" }) : "";
   const labels: Record<Roll["state"], string> = {
     preview: "Would update " + name + " when idle",
-    wait: target + " is out · waits until it is used here",
+    wait: target ? target + " is out · waits until it is used here" : "Waiting for a release check",
     idle: "Waiting for a second idle check",
     busy: target + " is tested here · waits for a job on " + name,
     unknown: "Waiting for a reliable check",
     release: "Cannot confirm which version would install",
     updating: "Updating " + name,
-    updated: "Updated" + time + " · was " + previous,
-    untested: "Updated to " + installed + " · not tested here yet",
-    failed: "Update failed · " + old,
+    updated: "Updated" + time + old,
+    untested: "Updated" + (installed ? " to " + installed : "") + " · not tested here yet",
+    failed: "Update failed" + old,
     held: "Updates paused",
   };
 

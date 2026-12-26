@@ -26,13 +26,20 @@ const problem = {
   issue: z.optional(issue),
 };
 
+// Provider version fields can contain diagnostics. Apply the same rule to saved checks.
+export const versionNumber = z
+  .string()
+  .check(z.regex(/^\d+\.\d+\.\d+(?:-[a-z0-9-]+(?:\.[a-z0-9-]+)*)?$/i));
+
+export const reportedVersion = z.catch(z.optional(versionNumber), undefined);
+
 const item = z.object({
   name: z.string(),
   absent: z.optional(z.boolean()),
-  installed: z.optional(z.string()),
-  was: z.optional(z.string()),
-  running: z.optional(z.string()),
-  out: z.optional(z.string()),
+  installed: reportedVersion,
+  was: reportedVersion,
+  running: reportedVersion,
+  out: z.catch(z.optional(z.union([versionNumber, z.literal("New version")])), undefined),
   checked: z.optional(z.number()),
   previousCheck: z.optional(z.number()),
   ...problem,
@@ -56,9 +63,10 @@ const rollout = z.object({
     "failed",
     "held",
   ]),
-  previous: z.string(),
-  target: z.string(),
-  installed: z.optional(z.string()),
+  // A bad saved version must not erase a stop on the other servers.
+  previous: z.catch(versionNumber, ""),
+  target: z.catch(versionNumber, ""),
+  installed: reportedVersion,
   at: z.optional(z.number()),
 });
 

@@ -9,7 +9,7 @@ import { expect, test } from "vite-plus/test";
 import { link, paseoServer, type Link } from "@/paseo/bridge.server";
 import type { Observed } from "@/paseo/contract";
 import { updateFetch } from "@/paseo/update-read.server";
-import { updates } from "@/paseo/updates";
+import { updateBook, updates } from "@/paseo/updates";
 import { checkUpdates, updateWorker } from "@/paseo/updates.server";
 
 import { fakeLink } from "./browser/paseo-side";
@@ -554,4 +554,18 @@ test("the home watch skips running agents of unrelated tools", async () => {
   } finally {
     await w.close();
   }
+});
+
+test("a saved rollout discards diagnostic text in versions while retaining the stop", () => {
+  const bad = "1.2.3 private diagnostics";
+  const saved = updateBook.parse({
+    attempt: 123,
+    checking: false,
+    places: [{ id: "a", name: "Loft", items: [{ name: "Codex", was: bad }] }],
+    rolls: [
+      { server: "a", tool: "codex", state: "failed", previous: bad, installed: bad, target: bad },
+    ],
+  });
+  expect(saved.rolls?.[0]?.state).toBe("failed");
+  expect(JSON.stringify(saved)).not.toContain("private");
 });
