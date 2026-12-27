@@ -564,6 +564,10 @@ const withChecks = operation({
     placed.map((one) => {
       const { place, kind } = one;
       const raw = checks[place.server === home ? "home" : place.server]?.[place.provider];
+      // Only Claude and Codex have known usage and refusal signals. A successful
+      // heartbeat still proves that another tool actually ran.
+      const supported = ["claude", "codex"].includes(one.harness);
+      if (raw && !supported && (raw.by === "usage" || raw.ok === false)) return one;
       const check = profileCheck.run({
         input: { rows: placed, server: place.server, id: place.provider, kind, check: raw },
       });

@@ -2606,3 +2606,38 @@ for (const answer of [true, false, null]) {
     expect(made.status.asked).toHaveLength(1);
   });
 }
+
+for (const [by, ok] of [
+  ["usage", true],
+  ["usage", false],
+  ["heartbeat", false],
+] as const) {
+  test("unsupported sign-in check by " + by + ", ok " + ok, async () => {
+    const state = mkdtempSync(tmpdir() + "/book-usage-");
+    onTestFinished(() => rmSync(state, { recursive: true, force: true }));
+    const shown = [{ id: "copilot", by, ok, at: now, why: ok ? "" : usageWords.rejected }];
+    writeFileSync(state + "/.account-probes.json", JSON.stringify({ home: { shown } }));
+    const made = await side(
+      () => ({
+        home: {
+          entries: [{ provider: "copilot", enabled: !ok }],
+          providers: {},
+          agents: [],
+          reports: {},
+        },
+      }),
+      [],
+      true,
+      { APP_LEDGER_DIR: state },
+    );
+    onTestFinished(made.close);
+
+    const seen = follow(made);
+    await seen.end;
+    expect(seen.book().logins.map((login) => login.harness)).not.toContain("copilot");
+    const managed = await made.scope.run(accountBook, { input: { management: true } });
+    const place = managed.logins.find((login) => login.harness === "copilot")?.places[0];
+    expect(place?.signedIn).toBeNull();
+    expect(place?.check).toBeUndefined();
+  });
+}

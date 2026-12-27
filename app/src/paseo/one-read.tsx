@@ -224,7 +224,19 @@ export function Reading({
       ? "Sign in again"
       : "Try again later";
   };
-  const problem = issue();
+  const partialRefusal = () => {
+    if (failed?.why === UNPAID || !places?.some((place) => place.signedIn === true)) return "";
+    const refused = places.filter((place) => place.signedIn === false);
+    const first = refused[0];
+    if (!first) return "";
+
+    const count = new Set(refused.map((place) => place.server)).size;
+    return "Sign in again on " + (count === 1 ? first.serverName : count + " servers");
+  };
+  const partial = partialRefusal();
+  const problem = partial ? null : issue();
+  const faded = (minutes: number, now: number) =>
+    !partial && (Boolean(failed ?? missed) || minutes >= 60 || Date.parse(resetsAt) <= now);
   // A subscription may be verified even though Paseo has no usage to measure.
   const unread = () =>
     places?.length && places.every((place) => place.signedIn === true && !place.old)
@@ -240,6 +252,7 @@ export function Reading({
   const why = reason();
   const end = () => {
     if (split && !problem) return "hidden";
+    if (!problem && left === null) return partial ? "hidden" : "whitespace-nowrap";
     // two short lines on a phone, so the name keeps its room
     if (problem === UNPAID) return "w-20 sm:w-auto sm:whitespace-nowrap";
     return problem ? "whitespace-nowrap sm:w-24" : "w-16 sm:w-24";
@@ -253,9 +266,11 @@ export function Reading({
   return (
     <>
       <RowText
-        key={at + left}
+        key={at + left + partial}
         name={<span className="block truncate">{name}</span>}
-        detail={where}
+        detail={
+          partial ? <span className="block truncate text-signal-text">{partial}</span> : where
+        }
         detailRef={timestamp}
       />
       {/* a number and bar: a fixed column, 64 px on a phone; words: their own width, on one line */}
@@ -275,9 +290,9 @@ export function Reading({
               const line = back(now);
               // out or under 10%: when it comes back, in place of the reading's age
               const age = line.startsWith("Back") ? "" : ago(read, now);
-              node.textContent = [where, line, age, why].filter(Boolean).join(" · ");
+              if (!partial) node.textContent = [where, line, age, why].filter(Boolean).join(" · ");
               number.textContent = minutes < 0 ? "Not known" : Math.round(left) + "% left";
-              const old = Boolean(failed ?? missed) || minutes >= 60 || Date.parse(resetsAt) <= now;
+              const old = faded(minutes, now);
 
               // the number and its bar fade together; a "Sign in again" under them stays bright
               number.classList.toggle("opacity-60", old);
