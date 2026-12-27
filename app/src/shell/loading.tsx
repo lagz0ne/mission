@@ -1,17 +1,33 @@
 import { useCallback } from "react";
 import { createPortal } from "react-dom";
 
-type Place = "Terminals" | "Server" | "Settings" | "Accounts" | "Harnesses" | "Chats";
+// Vite reports a failed import first. Let stale.ts own the one automatic reload.
+// A fresh error keeps the router from also reloading for each missing file.
+export class PageMissing extends Error {}
+
 type Shape = "accounts" | "rows" | "menu" | "chat" | "strategy";
 
-export const places: Partial<Record<string, Place>> = {
+// First matching path, shared by the first HTML and the page during a reload.
+export const places = {
+  "terminals/[^/]+": "Terminal",
+  "workspaces/[^/]+/terminals": "Terminals",
+  "workspaces/[^/]+/file": "File",
+  "workspaces/[^/]+/files": "Files",
+  workspaces: "Workspaces",
+  "agents/archived": "Archived agents",
+  "agents/[^/]+": "Chat",
+  "hosts/[^/]+/a/[^/]+": "Chat",
+  agents: "Agents",
+  plugins: "Plugin",
   accounts: "Accounts",
   settings: "Settings",
   hosts: "Server",
   terminals: "Terminals",
   chats: "Chats",
   harnesses: "Harnesses",
-};
+} as const;
+
+type Place = (typeof places)[keyof typeof places];
 
 function UpdateNote() {
   return (
@@ -167,6 +183,40 @@ export function LoadingMissions({
 }
 
 export function LoadingPlace({ name, updating }: { name: Place; updating?: boolean }) {
+  if (name === "Chat") return <LoadingMissions updating={updating} />;
+  if (name === "Terminal" || name === "File") {
+    return (
+      <div data-loading={name.toLowerCase()} className="flex min-h-0 flex-1 flex-col">
+        {updating ? (
+          createPortal(<UpdateNote />, document.body)
+        ) : (
+          <span role="status" className="sr-only">
+            Loading {name.toLowerCase()}…
+          </span>
+        )}
+        <div aria-hidden className="flex h-12 items-center border-b px-4 sm:h-11">
+          <i className="w-32" />
+        </div>
+        {name === "Terminal" ? (
+          <div aria-hidden className="min-h-0 flex-1 bg-card/60 p-3">
+            <div className="h-4 w-2 bg-muted-foreground/20" />
+          </div>
+        ) : (
+          <div aria-hidden className="max-w-3xl space-y-3 overflow-hidden p-4">
+            <i className="w-1/3" />
+            <i className="w-2/3" />
+            <i className="ml-4 w-1/2" />
+            <i className="ml-4 w-3/4" />
+            <i className="w-1/4" />
+          </div>
+        )}
+      </div>
+    );
+  }
+  return <LoadingList name={name} updating={updating} />;
+}
+
+function LoadingList({ name, updating }: { name: Place; updating?: boolean }) {
   const big = name === "Accounts" || name === "Settings" || name === "Server";
   return (
     <div

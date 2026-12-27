@@ -237,6 +237,7 @@ export default defineConfig({
               ? ["preact/compat", "preact/compat/client", "preact/jsx-runtime", "preact/test-utils"]
               : ["react-dom/client"]),
             "@tanstack/react-router",
+            "@tanstack/router-core",
             "react-spinners/esm/PacmanLoader",
           ],
         },

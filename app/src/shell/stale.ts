@@ -7,17 +7,8 @@ import { ownBuild } from "./build";
 // broken shows its error instead of a loop. The event reaches the operation through this capsule's start hook (the
 // capsule skill's "A foreign callback lives in a capsule").
 //
-// No import needs a wrapper: the build wraps every dynamic import in Vite's preload helper, which fires
-// `vite:preloadError` when the file does not load (seen in the built page: each `import()` goes through it, with deps or
-// `[]`). So the lazy screens, the route loaders and the lazy modules of resource factories (paseo/host.ts,
-// paseo/paseo-api.ts, paseo/terminals.ts, shell/fonts.ts, whose shape tinker/module fixes) all come here. The event is
-// not prevented: the import fails on, and the error page (stale-error.tsx) says the new version loads while the tab
-// reloads, and shows the error once it does not.
-//
-// TanStack's lazyRouteComponent (routes.tsx MissionChat, ChatScreen, HostChat; paseo/state.ts ChatPanels;
-// paseo/chat-screen.tsx SubagentPanel) also reloads by itself when its import fails: once per error message, which
-// names the file, kept in sessionStorage. Accepted: it is bounded (one reload per missing file, then the error shows),
-// and those screens keep it for `.preload()`, which their loaders call so the chat draws at once; React.lazy has none.
+// Vite fires the event before rejecting a dynamic import. Page imports in routes.tsx replace the error afterwards
+// so TanStack does not also reload for the missing file. The remaining dynamic imports report their own failures.
 
 /** The page that fires Vite's `vite:preloadError`: `window`, or a test's target. */
 const page = tag<EventTarget>({ label: "shell.stale.page" });

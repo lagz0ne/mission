@@ -6,7 +6,7 @@ import {
   Outlet,
 } from "@tanstack/react-router";
 import { isError, type Scope } from "@tinkered/core";
-import { lazy, useRef } from "react";
+import { useRef } from "react";
 import { z } from "zod/mini";
 
 import { baseVersion } from "~/components/health";
@@ -16,7 +16,7 @@ import { chatOnHost } from "@/paseo/far-homes";
 import { readPush } from "@/push/device";
 import { shell } from "@/shell";
 import { Frame } from "@/shell/frame";
-import { LoadingMissions, LoadingPlace } from "@/shell/loading";
+import { LoadingMissions, LoadingPlace, PageMissing } from "@/shell/loading";
 import { onePlace } from "@/shell/one-place";
 
 /**
@@ -34,75 +34,114 @@ function useHeld<T>(now: T): NonNullable<T> {
 
 // Settings, plugin, agent and not-yet-built screens are not start code: each loads with its route.
 // Accounts, a mission in it, one account, More and Harnesses: one file.
-const Overview = lazyRouteComponent(() => import("@/paseo/profiles-screen"), "OneLive");
-const Assignments = lazyRouteComponent(() => import("@/paseo/profiles-screen"), "OneMission");
+const Overview = lazyRouteComponent(
+  () => import("@/paseo/profiles-screen").catch(() => Promise.reject(new PageMissing())),
+  "OneLive",
+);
+
+const Assignments = lazyRouteComponent(
+  () => import("@/paseo/profiles-screen").catch(() => Promise.reject(new PageMissing())),
+  "OneMission",
+);
 
 const AccountsScreen = lazyRouteComponent(
-  () => import("@/paseo/profiles-screen"),
+  () => import("@/paseo/profiles-screen").catch(() => Promise.reject(new PageMissing())),
   "AccountsScreen",
 );
 
 const HarnessesScreen = lazyRouteComponent(
-  () => import("@/paseo/profiles-screen"),
+  () => import("@/paseo/profiles-screen").catch(() => Promise.reject(new PageMissing())),
   "HarnessesScreen",
 );
 
-const SettingsScreen = lazyRouteComponent(() => import("@/paseo/screens"), "SettingsScreen");
+const SettingsScreen = lazyRouteComponent(
+  () => import("@/paseo/screens").catch(() => Promise.reject(new PageMissing())),
+  "SettingsScreen",
+);
 
 const PluginSettingsScreen = lazyRouteComponent(
-  () => import("@/paseo/screens"),
+  () => import("@/paseo/screens").catch(() => Promise.reject(new PageMissing())),
   "PluginSettingsScreen",
 );
 
 // "/" goes to a mission (src/chats/start.tsx): the missions menu is the app's one list.
-const Start = lazyRouteComponent(() => import("@/chats/start"), "Start");
+const Start = lazyRouteComponent(
+  () => import("@/chats/start").catch(() => Promise.reject(new PageMissing())),
+  "Start",
+);
 
 // A chat's code loads before its route shows (its loader waits on it), so it draws at once: React.lazy would show
 // it blank for 300 ms on the first open (React shows a part that waited on a file only then).
-const MissionChat = lazyRouteComponent(() => import("@/chats/mission-chat"), "MissionChat");
-
-const AgentsScreen = lazy(() =>
-  import("@/paseo/chat-screen").then((m) => ({ default: m.AgentsScreen })),
+const MissionChat = lazyRouteComponent(
+  () => import("@/chats/mission-chat").catch(() => Promise.reject(new PageMissing())),
+  "MissionChat",
 );
 
-const ChatScreen = lazyRouteComponent(() => import("@/paseo/chat-screen"), "ChatScreen");
+const AgentsScreen = lazyRouteComponent(
+  () => import("@/paseo/chat-screen").catch(() => Promise.reject(new PageMissing())),
+  "AgentsScreen",
+);
+
+const ChatScreen = lazyRouteComponent(
+  () => import("@/paseo/chat-screen").catch(() => Promise.reject(new PageMissing())),
+  "ChatScreen",
+);
 
 // The chats on no mission, by project, beside the chat on screen (src/chats/chats-screen.tsx).
-const ChatsScreen = lazyRouteComponent(() => import("@/chats/chats-screen"), "ChatsScreen");
-
-const WorkspacesScreen = lazy(() =>
-  import("@/paseo/spaces-screen").then((m) => ({ default: m.WorkspacesScreen })),
+const ChatsScreen = lazyRouteComponent(
+  () => import("@/chats/chats-screen").catch(() => Promise.reject(new PageMissing())),
+  "ChatsScreen",
 );
 
-const HostScreen = lazyRouteComponent(() => import("@/paseo/host-screen"), "HostScreen");
-
-const FilesScreen = lazy(() =>
-  import("@/paseo/files-screen").then((m) => ({ default: m.FilesScreen })),
+const WorkspacesScreen = lazyRouteComponent(
+  () => import("@/paseo/spaces-screen").catch(() => Promise.reject(new PageMissing())),
+  "WorkspacesScreen",
 );
 
-const FileScreen = lazy(() =>
-  import("@/paseo/files-screen").then((m) => ({ default: m.FileScreen })),
+const HostScreen = lazyRouteComponent(
+  () => import("@/paseo/host-screen").catch(() => Promise.reject(new PageMissing())),
+  "HostScreen",
 );
 
-const HostChat = lazyRouteComponent(() => import("@/paseo/host-chat"), "HostChat");
-
-const TerminalsScreen = lazy(() =>
-  import("@/paseo/terminal-screen").then((m) => ({ default: m.TerminalsScreen })),
+const FilesScreen = lazyRouteComponent(
+  () => import("@/paseo/files-screen").catch(() => Promise.reject(new PageMissing())),
+  "FilesScreen",
 );
 
-const TerminalScreen = lazy(() =>
-  import("@/paseo/terminal-screen").then((m) => ({ default: m.TerminalScreen })),
+const FileScreen = lazyRouteComponent(
+  () => import("@/paseo/files-screen").catch(() => Promise.reject(new PageMissing())),
+  "FileScreen",
+);
+
+const HostChat = lazyRouteComponent(
+  () => import("@/paseo/host-chat").catch(() => Promise.reject(new PageMissing())),
+  "HostChat",
+);
+
+const TerminalsScreen = lazyRouteComponent(
+  () => import("@/paseo/terminal-screen").catch(() => Promise.reject(new PageMissing())),
+  "TerminalsScreen",
+);
+
+const TerminalScreen = lazyRouteComponent(
+  () => import("@/paseo/terminal-screen").catch(() => Promise.reject(new PageMissing())),
+  "TerminalScreen",
 );
 
 // Every live terminal in one flat list, with its owner (src/terms/terms-screen.tsx): the Rail's Terminals.
-const TermsScreen = lazyRouteComponent(() => import("@/terms/terms-screen"), "TermsScreen");
-
-const ArchivedScreen = lazy(() =>
-  import("@/paseo/resume-screen").then((m) => ({ default: m.ArchivedScreen })),
+const TermsScreen = lazyRouteComponent(
+  () => import("@/terms/terms-screen").catch(() => Promise.reject(new PageMissing())),
+  "TermsScreen",
 );
 
-const PluginScreen = lazy(() =>
-  import("@/paseo/screens").then((m) => ({ default: m.PluginScreen })),
+const ArchivedScreen = lazyRouteComponent(
+  () => import("@/paseo/resume-screen").catch(() => Promise.reject(new PageMissing())),
+  "ArchivedScreen",
+);
+
+const PluginScreen = lazyRouteComponent(
+  () => import("@/paseo/screens").catch(() => Promise.reject(new PageMissing())),
+  "PluginScreen",
 );
 
 // Every place sits in the frame: the Rail (the bottom bar on a phone), the ⌘K palette and the toasts.
@@ -217,23 +256,30 @@ const asks = createRoute({
   },
 });
 
+// A wrapped page needs its own preload: the router only sees the outer component.
+const pending = { pendingMs: 150, pendingMinMs: 0 };
+
 // Agents: the daemon's list, live from Mission's server.
 const agents = createRoute({
   getParentRoute: () => root,
   path: "/agents",
+  ...pending,
+  pendingComponent: () => <LoadingPlace name="Agents" />,
   // entered, its rows keep the list's order until it opens again: a working agent does not jump (agents-order.ts)
   onEnter: ({ context }) =>
     void import("@/paseo/agents-order")
       .then((m) => context.scope.run(m.holdAgents))
       .catch(() => undefined),
-  component: () => <AgentsScreen />,
+  component: AgentsScreen,
 });
 
 // Workspaces: Paseo's, by project, with their labels; the screen holds their stream while it shows.
 const spaces = createRoute({
   getParentRoute: () => root,
   path: "/workspaces",
-  component: () => <WorkspacesScreen />,
+  ...pending,
+  pendingComponent: () => <LoadingPlace name="Workspaces" />,
+  component: WorkspacesScreen,
 });
 
 // A workspace's terminals, and one terminal whole (src/paseo/terminal-screen.tsx): its workspace in the search, for the
@@ -241,6 +287,9 @@ const spaces = createRoute({
 const spaceTerminals = createRoute({
   getParentRoute: () => root,
   path: "/workspaces/$space/terminals",
+  ...pending,
+  pendingComponent: () => <LoadingPlace name="Terminals" />,
+  loader: () => TerminalsScreen.preload?.(),
   component: () => (
     <TerminalsScreen {...useHeld(spaceTerminals.useParams({ shouldThrow: false }))} />
   ),
@@ -251,6 +300,8 @@ const spaceTerminals = createRoute({
 const spaceFiles = createRoute({
   getParentRoute: () => root,
   path: "/workspaces/$space/files",
+  ...pending,
+  pendingComponent: () => <LoadingPlace name="Files" />,
   validateSearch: (search: Record<string, unknown>) => ({
     path:
       typeof search.path === "number"
@@ -268,16 +319,17 @@ const spaceFiles = createRoute({
   // a workspace on another host: its host is read, for the workspace's folder
   loaderDeps: ({ search }) => ({ host: search.host }),
   loader: ({ context, deps }) => {
-    if (!deps.host) return;
-
-    void import("@/paseo/hosts")
-      .then((m) =>
-        Promise.all([
-          context.scope.run(m.loadHosts, { input: {} }),
-          context.scope.run(m.readHost, { input: { server: deps.host } }),
-        ]),
-      )
-      .catch(() => undefined);
+    if (deps.host) {
+      void import("@/paseo/hosts")
+        .then((m) =>
+          Promise.all([
+            context.scope.run(m.loadHosts, { input: {} }),
+            context.scope.run(m.readHost, { input: { server: deps.host } }),
+          ]),
+        )
+        .catch(() => undefined);
+    }
+    return FilesScreen.preload?.();
   },
   component: () => (
     <FilesScreen
@@ -296,6 +348,8 @@ const wayBack = z.object({
 const spaceFile = createRoute({
   getParentRoute: () => root,
   path: "/workspaces/$space/file",
+  ...pending,
+  pendingComponent: () => <LoadingPlace name="File" />,
   // the line to mark, when there is one (a file link's, Open full's): a whole number above 0; "12" too, as the router
   // reads a quoted number
   validateSearch: (
@@ -329,16 +383,17 @@ const spaceFile = createRoute({
   }),
   loaderDeps: ({ search }) => ({ host: search.host }),
   loader: ({ context, deps }) => {
-    if (!deps.host) return;
-
-    void import("@/paseo/hosts")
-      .then((m) =>
-        Promise.all([
-          context.scope.run(m.loadHosts, { input: {} }),
-          context.scope.run(m.readHost, { input: { server: deps.host } }),
-        ]),
-      )
-      .catch(() => undefined);
+    if (deps.host) {
+      void import("@/paseo/hosts")
+        .then((m) =>
+          Promise.all([
+            context.scope.run(m.loadHosts, { input: {} }),
+            context.scope.run(m.readHost, { input: { server: deps.host } }),
+          ]),
+        )
+        .catch(() => undefined);
+    }
+    return FileScreen.preload?.();
   },
   component: () => {
     const { line = 0, ...search } = useHeld(spaceFile.useSearch({ shouldThrow: false }));
@@ -364,6 +419,8 @@ const terminals = createRoute({
 const terminal = createRoute({
   getParentRoute: () => root,
   path: "/terminals/$terminal",
+  ...pending,
+  pendingComponent: () => <LoadingPlace name="Terminal" />,
   // `host`: the linked host a far lead's terminal is on (mission/bugee S7), so a reload follows it there
   validateSearch: (search: Record<string, unknown>) => ({
     space:
@@ -379,6 +436,7 @@ const terminal = createRoute({
         ? { host: search.host }
         : {}),
   }),
+  loader: () => Promise.all([TermsScreen.preload?.(), TerminalScreen.preload?.()]),
   component: () => (
     <TermsScreen>
       <TerminalScreen
@@ -393,18 +451,22 @@ const terminal = createRoute({
 const archived = createRoute({
   getParentRoute: () => root,
   path: "/agents/archived",
+  ...pending,
+  pendingComponent: () => <LoadingPlace name="Archived agents" />,
   loader: ({ context }) => {
     void import("@/paseo/resume")
       .then((m) => context.scope.run(m.loadArchived, { input: { search: "" } }))
       .catch(() => undefined);
   },
-  component: () => <ArchivedScreen />,
+  component: ArchivedScreen,
 });
 
 // One agent's chat: it follows the agent while it shows. The list gives its name.
 const chat = createRoute({
   getParentRoute: () => root,
   path: "/agents/$agent",
+  ...pending,
+  pendingComponent: () => <LoadingPlace name="Chat" />,
   // Shown, it is the chat the tab opens on next: kept as it shows, not by its loader (a preloaded match skips it).
   onEnter: ({ context, pathname }) => void context.scope.run(shell.keepChat, { input: pathname }),
   onStay: ({ context, pathname }) => void context.scope.run(shell.keepChat, { input: pathname }),
@@ -486,6 +548,8 @@ const hostPage = createRoute({
 const hostChat = createRoute({
   getParentRoute: () => root,
   path: "/hosts/$server/a/$agent",
+  ...pending,
+  pendingComponent: () => <LoadingPlace name="Chat" />,
   loader: ({ context, params }) =>
     import("@/paseo/hosts")
       .then((m) => {
@@ -495,8 +559,8 @@ const hostChat = createRoute({
         ]).catch(() => undefined);
         return context.scope.run(chatOnHost, { input: params });
       })
-      .then(() => HostChat.preload?.())
-      .catch(() => undefined),
+      .catch(() => undefined)
+      .then(() => HostChat.preload?.()),
   component: () => <HostChat {...useHeld(hostChat.useParams({ shouldThrow: false }))} />,
 });
 
@@ -620,11 +684,13 @@ const accountMission = createRoute({
     if (!onePlace) throw redirect({ to: "/accounts", replace: true });
   },
   // not awaited: the page draws its title at once and its rows when the read comes (one-live.tsx OneMission)
-  loader: ({ context, params }) => ({
-    usage: import("@/paseo/mission-uses").then(({ readUses }) =>
+  loader: async ({ context, params }) => {
+    const usage = import("@/paseo/mission-uses").then(({ readUses }) =>
       context.scope.run(readUses, { input: { project: params.project, mission: params.slug } }),
-    ),
-  }),
+    );
+    await Assignments.preload?.();
+    return { usage };
+  },
   component: () => (
     <Assignments
       {...useHeld(accountMission.useParams({ shouldThrow: false }))}
@@ -684,8 +750,11 @@ const pluginSettings = createRoute({
 const pluginScreen = createRoute({
   getParentRoute: () => root,
   path: "/plugins/$plugin/$screen",
+  ...pending,
+  pendingComponent: () => <LoadingPlace name="Plugin" />,
   validateSearch: (search: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(search).map(([key, value]) => [key, String(value)])),
+  loader: () => PluginScreen.preload?.(),
   component: () => (
     <PluginScreen
       {...useHeld(pluginScreen.useParams({ shouldThrow: false }))}

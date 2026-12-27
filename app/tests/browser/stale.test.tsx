@@ -211,3 +211,33 @@ test("on Accounts the update line stays at the foot of the viewport during a tra
   await act(async () => root.unmount());
   host.remove();
 });
+
+test("a missing page file offers Reload when the automatic reload is spent", async () => {
+  const store = session();
+  store.setItem("mission.reloaded", "2026.12.14-1700");
+  const tab = await page("2026.12.14-1700", { store });
+  expect(await tab.scope.run(check, {})).toEqual({ kind: "spent" });
+
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={tab.scope}>
+          <AppError
+            error={new TypeError("Failed to fetch dynamically imported module: example.js")}
+            reset={() => undefined}
+          />
+        </ScopeProvider>,
+      ),
+    );
+    expect(host.querySelector("button")?.textContent).toBe("Reload");
+    expect(host.textContent).not.toContain("example.js");
+    expect(tab.seen.reloads).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    await tab.scope.close();
+  }
+});

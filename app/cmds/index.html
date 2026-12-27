@@ -63,7 +63,9 @@
         }
 
         const route = location.pathname.split("/")[1];
-        const place = Array.from(splash.querySelectorAll("template")).find(t => t.dataset.path === route);
+        const place = Array.from(splash.querySelectorAll("template[data-path]")).find(t =>
+          new RegExp("^/" + t.dataset.path + "(/|$)").test(location.pathname)
+        );
         const opening = document.getElementById("opening");
         opening.append((place || document.getElementById("missions")).content);
         if (route === "m" && !location.pathname.endsWith("/reporter")) {
