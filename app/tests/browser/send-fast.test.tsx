@@ -795,6 +795,14 @@ for (const width of [390, 1280]) {
     const ui = await open({ width });
     const text =
       "Do the same for the page of one mission: first the road, then the chat, and keep the place where I was reading when I come back to it from another page.";
+    const controls = () =>
+      [
+        ...ui
+          .must(text)
+          .querySelectorAll("[data-chat-time], [aria-label='Copy message'], [aria-label^=Rewind]"),
+      ].filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+        .length;
+
     const boxes = () =>
       ["[data-said]", "[aria-label='Copy message']"].map((part) => {
         const box = ui.must(text).querySelector(part)?.getBoundingClientRect();
@@ -804,6 +812,7 @@ for (const width of [390, 1280]) {
       await ui.send(text);
       await expect.poll(() => ui.held.length).toBe(1);
       const going = boxes();
+      expect(controls()).toBe(0);
       expect(ui.must(text).querySelector("[data-sending]")).not.toBeNull();
       expect(going[0]?.[2]).toBeGreaterThan(0.93 * ui.must(text).getBoundingClientRect().width);
 
@@ -811,10 +820,12 @@ for (const width of [390, 1280]) {
       await expect.poll(() => ui.row(text)?.matches("[data-at]")).toBe(true);
       expect(ui.must(text).querySelector("[aria-label^=Rewind]")).not.toBeNull();
       expect(boxes()).toEqual(going);
+      expect(controls()).toBe(0);
 
       await ui.answer(0);
       await expect.poll(() => ui.must(text).querySelector("[data-sending]")).toBeNull();
       expect(boxes()).toEqual(going);
+      expect(controls()).toBe(3);
     } finally {
       await ui.close();
     }

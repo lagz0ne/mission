@@ -503,7 +503,11 @@ test("a standalone chat copies each message, including a reply without a fork id
     const bar = response.parentElement;
     if (!bar) throw new Error("missing reply bar");
     await userEvent.hover(element.querySelector("header") ?? element);
-    expect(getComputedStyle(bar).opacity).toBe("0");
+    for (const button of [message, response]) {
+      expect(button.checkVisibility({ visibilityProperty: true, opacityProperty: true })).toBe(
+        true,
+      );
+    }
     response.focus();
     expect(getComputedStyle(bar).opacity).toBe("1");
 

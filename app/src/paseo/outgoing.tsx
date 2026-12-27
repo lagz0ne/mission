@@ -67,7 +67,7 @@ function SentFiles({ files = [] }: { files?: readonly Sent[] }) {
  * A message from the human, as written, its links live (links.tsx). A long one takes nearly the whole column, with a
  * small step on the left (the human, 12-25: "slightly bigger, ... a little bit more space in the left"). A fork's first
  * message folds its history. Under it, a chip for each file it carried, then where it stands while it is on its way
- * (`state`), then on hover its actions.
+ * (`state`), then its actions.
  */
 export function Said({
   agent,
@@ -99,13 +99,19 @@ export function Said({
       </div>
       <SentFiles files={files} />
       {state ? <Where one={state.one} blocked={state.blocked} /> : null}
-      <SaidActions agent={agent} said={said} message={message} going={!!state} time={time} />
+      <SaidActions
+        agent={agent}
+        said={said}
+        message={message}
+        going={!!state && !stuck.has(state.one.stand)}
+        time={time}
+      />
     </div>
   );
 }
 
 /**
- * Under the human's message on hover, always on a touch screen: copy, and rewind to before it once the daemon has it.
+ * Keep the room for copy, rewind and time until the message lands. A failed send can still be copied.
  * They take none of its width, and little height: the row reaches into the gap to the next line. Under the last line
  * of the chat that gap is 4 px, then comes the working band (working.tsx).
  */
@@ -123,8 +129,10 @@ function SaidActions({
   time?: string;
 }) {
   return (
-    <div className="-mt-1 -mb-2.5 ml-auto [[data-chat-column]>:last-child_&]:-mb-1 flex h-6 items-center max-sm:h-11 pointer-coarse:h-11">
-      <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
+    <div
+      className={`${going ? "invisible" : ""} -mt-1 -mb-2.5 ml-auto [[data-chat-column]>:last-child_&]:-mb-1 flex h-6 items-center max-sm:h-11 pointer-coarse:h-11`}
+    >
+      <div className="flex items-center">
         {said ? (
           // Feedback grows to the left, without changing the width of the message.
           <div className="relative size-6 max-sm:size-11 pointer-coarse:size-11">

@@ -1098,22 +1098,43 @@ function Peer({ line }: { line: Line }) {
   );
 }
 
-/** One set of actions for the entire reply, even when a plugin splits it into several blocks. */
+/** Keep the controls laid out but out of sight and out of the tab order while the reply grows. */
+function writing(box: HTMLDivElement | null) {
+  if (box) box.style.visibility = "hidden";
+}
+
+/** Only a mounted row that was hidden can fade in. History and a return by scroll show it at once. */
+function finished(box: HTMLDivElement | null) {
+  if (!box?.style.visibility) return;
+  box.style.removeProperty("visibility");
+  if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  const scroller = box.closest("[data-scroller]");
+  if (!scroller) return;
+  const view = scroller.getBoundingClientRect();
+  const row = box.getBoundingClientRect();
+  if (row.bottom > view.top && row.top < view.bottom) {
+    box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+  }
+}
+
+/** The feed settles a reply at the next item or the end of the turn. A fork id is optional. */
 function ReplyActions({ line }: { line: Line }) {
   const item = line.item;
   return item.type === "assistant_message" ? (
-    <div className="flex items-center [&>[data-chat-time]]:-ml-1">
+    <div
+      ref={line.phase === "streaming" ? writing : finished}
+      className="flex min-h-6 items-center max-sm:min-h-9 pointer-coarse:min-h-9 [&>[data-chat-time]]:-ml-1"
+    >
       <ChatTime time={line.time} />
-      <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 has-[details[open]]:opacity-100 has-[[data-copied]]:opacity-100 has-[[data-failed]]:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
-        {item.text ? (
-          <CopyButton
-            label="Copy reply"
-            text={() => item.text}
-            className="min-w-6 cursor-pointer justify-center px-1 focus-visible:-outline-offset-2 max-sm:h-9 max-sm:min-w-9 pointer-coarse:h-9 pointer-coarse:min-w-9"
-          />
-        ) : null}
-        {item.messageId ? <Fork agent={line.agent} message={item.messageId} /> : null}
-      </div>
+      {item.text ? (
+        <CopyButton
+          label="Copy reply"
+          text={() => item.text}
+          className="min-w-6 cursor-pointer justify-center px-1 focus-visible:-outline-offset-2 max-sm:h-9 max-sm:min-w-9 pointer-coarse:h-9 pointer-coarse:min-w-9"
+        />
+      ) : null}
+      {item.messageId ? <Fork agent={line.agent} message={item.messageId} /> : null}
     </div>
   ) : null;
 }
