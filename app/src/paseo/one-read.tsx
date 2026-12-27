@@ -581,27 +581,31 @@ export const rowMembers = operation({
   },
 });
 
-/**
- * The place of a login whose sign-in failed: refused on the login itself, else refused in a list row on a place the
- * login holds. One row can hold places of two logins of one e-mail: each login says only its own.
- */
-export const refusedOf = operation({
-  label: "accounts.one.refused",
+/** The books can arrive in either order. Match answers by server and profile,
+ * keeping the management book's places and reachability. An unknown is no answer. */
+export const currentPlaces = operation({
+  label: "accounts.one.currentPlaces",
   run: (_, { input: { login, rows } }: Operation.Ctx<{ login: Login; rows: readonly Login[] }>) => {
-    // a new sign-in pays no plan
-    if (login.room.failed?.why === UNPAID) return undefined;
-
-    const refused = new Set(
-      rows.flatMap((row) =>
-        row.places
-          .filter((place) => place.signedIn === false)
-          .map((place) => place.server + "/" + place.provider),
-      ),
-    );
-    return (
-      login.places.find((place) => place.signedIn === false) ??
-      login.places.find((place) => refused.has(place.server + "/" + place.provider))
-    );
+    const listed = rows.flatMap((row) => row.places);
+    return login.places.map((place) => {
+      const same = listed.filter(
+        (one) => one.server === place.server && one.provider === place.provider,
+      );
+      const newest = [place, ...same]
+        .filter((one) => one.signedIn !== null)
+        .sort(
+          (a, b) =>
+            (Date.parse(b.signedAt ?? "") || 0) - (Date.parse(a.signedAt ?? "") || 0) ||
+            Number(a.signedIn) - Number(b.signedIn),
+        )[0];
+      if (!newest || newest === place) return place;
+      const { signedAt: _before, ...kept } = place;
+      return {
+        ...kept,
+        signedIn: newest.signedIn,
+        ...(newest.signedAt ? { signedAt: newest.signedAt } : {}),
+      };
+    });
   },
 });
 
@@ -612,8 +616,8 @@ export const refusedOf = operation({
  */
 export const accountRows = resource({
   label: "accounts.one.rows",
-  depends: { opens: rowOpens, members: rowMembers, refused: refusedOf },
-  factory: ({ opens, members, refused }) => {
+  depends: { opens: rowOpens, members: rowMembers, currentPlaces },
+  factory: ({ opens, members, currentPlaces }) => {
     const rows = {
       essential: (one: Login) => {
         const signedIn = one.places.some(
@@ -732,7 +736,10 @@ export const accountRows = resource({
       },
       /** a login More lists whose sign-in failed, there or in a list row on a place it holds */
       refusedIn: (login: Login, overview: readonly Login[]) =>
-        Boolean(refused.run({ input: { login, rows: overview } })),
+        login.room.failed?.why !== UNPAID &&
+        currentPlaces
+          .run({ input: { login, rows: overview } })
+          .some((one) => one.signedIn === false),
       /** the service of a lead's provider: a profile ("claude-work") is its login's harness, else its own name */
       serviceOf: (provider: string, logins: readonly Login[]) => {
         const harness =

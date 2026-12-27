@@ -25,7 +25,7 @@ import { RetireDialog } from "./account-retire-dialog";
 import { PlaceSheet, RollingSheet, UseFor } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
 import { OldLogin } from "./old-login";
-import { accountRows, Ago, LimitRow, Reading, refusedOf, rowOpens, vendors } from "./one-read";
+import { accountRows, Ago, LimitRow, Reading, currentPlaces, rowOpens, vendors } from "./one-read";
 import {
   Column,
   group,
@@ -245,7 +245,7 @@ const accountPage = resource({
   depends: {
     opens: rowOpens,
     rows: accountRows,
-    refused: refusedOf,
+    currentPlaces,
     said: placeSigns,
     probed: probeSigns,
     worst: worstSign,
@@ -253,7 +253,7 @@ const accountPage = resource({
     machines: machineRows,
     servers: serverNames,
   },
-  factory: ({ opens, rows, refused, said, probed, worst, entryIn, machines, servers }) => ({
+  factory: ({ opens, rows, currentPlaces, said, probed, worst, entryIn, machines, servers }) => ({
     side: servers.side,
     keyOf: (place: LoginPlace) => place.server + "/" + place.provider,
     /** Display only. Actions keep the key of the management login that owns each place. */
@@ -293,50 +293,56 @@ const accountPage = resource({
         (row) => opens.run({ input: { logins: managed, key: row.key } }) === login,
       );
     },
-    /**
-     * A sign-in that failed, and the login's own place a "Sign in again" opens: refused on the login, or in this page's
-     * list row (with no row of its own: any list row) on a place the login holds; or a usage read refused.
-     */
-    troubleOf: (
-      login: Login,
-      row: Login | undefined,
-      overview: readonly Login[],
-      book: LoginsRead | { kind: "loading" },
-    ) => {
+    // The heading, server rows and sign-in button use the same answers.
+    current: (login: Login, row: Login | undefined, overview: readonly Login[]) => ({
+      ...login,
+      places: currentPlaces.run({ input: { login, rows: row ? [row] : overview } }),
+    }),
+    /** A refusal of a named place never transfers to another place. Only a
+     * refusal of the login alone can point to its single unanswered profile. */
+    troubleOf: (login: Login, row: Login | undefined, book: LoginsRead | { kind: "loading" }) => {
+      const { places } = login;
       const reachable = (one: LoginPlace) =>
         !one.old &&
         book.kind === "read" &&
         !book.reading?.includes(one.server) &&
         book.servers.some((server) => server.server === one.server && !server.note);
-      const rows = row ? [row] : overview;
-      const available =
-        login.kind === "subscription"
-          ? { ...login, places: login.places.filter(reachable) }
-          : login;
-      const place = refused.run({ input: { login: available, rows } });
-      const offline = () => {
-        if (place || login.kind !== "subscription") return;
-        return refused.run({ input: { login: row ?? login, rows } })?.serverName;
-      };
-      const refusals = [login, ...(row ? [row] : [])].map((one) => one.room.failed?.why);
-      const failed =
-        Boolean(place) ||
-        refusals.some((why) =>
-          /^(expired|rejected|request failed: status (401|403))$/.test(why ?? ""),
-        );
+      const room = (row ?? login).room;
+      const rejection = /^(expired|rejected|request failed: status (401|403))$/;
+      const failed = [room, login.room].some((one) => rejection.test(one.failed?.why ?? ""));
+      const unpaid = [room, login.room].some((one) => one.failed?.why === UNPAID);
 
-      return { failed, place, offline: offline() };
+      const live = places.filter(reachable);
+      const refused = places.filter((one) => one.signedIn === false);
+      const refusedHere = refused.find(reachable);
+      const target = () => {
+        if (unpaid) return {};
+        if (refused.length) {
+          return refusedHere ? { place: refusedHere } : { offline: refused[0]?.serverName };
+        }
+        if (failed && live.length === 1 && !places.some((one) => one.signedIn === true)) {
+          return { place: live[0] };
+        }
+        return {};
+      };
+      // A token still needs a place for Check now, even when the plan is unpaid.
+      const choose = () => {
+        if (login.kind === "subscription") {
+          const { place, offline } = target();
+          return { place, offline, prompt: Boolean(place || offline) };
+        }
+        const place = refusedHere ?? live.find((one) => one.enabled) ?? live[0];
+        return { place, offline: undefined, prompt: !unpaid && Boolean(failed || refusedHere) };
+      };
+      const { place, offline, prompt } = choose();
+      const reading = (): Login["room"] => {
+        if (prompt && !room.failed) return { ...room, failed: { why: "expired", at: room.at } };
+        if (prompt || !rejection.test(room.failed?.why ?? "")) return room;
+        const { failed: _stale, ...rest } = room;
+        return rest;
+      };
+      return { failed: prompt, place, offline, room: reading() };
     },
-    /** its room as the list's row reads it; a failed sign-in asks for a new one */
-    roomOf: (shown: Login, failed: boolean) =>
-      failed && !shown.room.failed
-        ? { ...shown.room, failed: { why: "expired", at: shown.room.at } }
-        : shown.room,
-    /** Tokens and keys have a default place. A subscription needs a specific refusal. */
-    outOf: (login: Login) =>
-      login.kind === "subscription"
-        ? undefined
-        : (login.places.find((one) => one.enabled) ?? login.places[0]),
     entryOf: (books: Books, place: LoginPlace) => entryIn.run({ input: { books, place } }),
     /** the leads on it, from each server's own list: the count and the rows always agree */
     leadsOf: (books: Books, login: Login): Lead[] =>
@@ -422,7 +428,7 @@ const accountPage = resource({
 
 /** Each action uses the management login of the selected profile on a server that answered. */
 function Parts({
-  login,
+  login: held,
   targets,
   combined,
   row,
@@ -432,7 +438,9 @@ function Parts({
   combined: boolean;
   row: Login | undefined;
 }) {
-  const { keyOf, rowsOf, qualifiers, together, side } = useResource(accountPage);
+  const { current, keyOf, rowsOf, qualifiers, together, side } = useResource(accountPage);
+  const overview = useData(overviewBook, (book) => (book.kind === "read" ? book.logins : []));
+  const login = current(held, row, overview);
   const books = useData(profileList, (list) => [list.book, ...list.hosts.map((one) => one.book)]);
   const home = useData(profileList, (list) => list.book?.server ?? "");
 
@@ -505,20 +513,18 @@ function RoomCard({
   row: Login | undefined;
   names: Record<string, string>;
 }) {
-  const { troubleOf, roomOf } = useResource(accountPage);
-  const overview = useData(overviewBook, (book) => (book.kind === "read" ? book.logins : []));
+  const { troubleOf } = useResource(accountPage);
 
   const vendor = vendors[login.harness] ?? login.harness;
   const book = useData(loginBook);
-  const { failed, place, offline } = troubleOf(act ?? login, row, overview, book);
+  const { failed, place, offline, room } = troubleOf(login, row, book);
   const shown = row ?? login;
-  const room = roomOf(shown, failed);
   const limits = room.windows ?? [];
 
   return (
     <div className={group}>
       <Row mark={<Vendor name={vendor} />}>
-        <Reading room={room} name={vendor} split={limits.length > 0} places={shown.places} />
+        <Reading room={room} name={vendor} split={limits.length > 0} places={login.places} />
       </Row>
       {shown.places.map((place) =>
         place.unchecked && !place.old ? (
@@ -562,7 +568,7 @@ function RoomFixes({
   names,
   login,
   failed,
-  place,
+  place: out,
   offline,
 }: {
   offline: string | undefined;
@@ -571,8 +577,7 @@ function RoomFixes({
   failed: boolean;
   place: LoginPlace | undefined;
 }) {
-  const { outOf, keyOf } = useResource(accountPage);
-  const out = place ?? outOf(login);
+  const { keyOf } = useResource(accountPage);
 
   return (
     <>
@@ -918,7 +923,13 @@ function SilentCard({ login }: { login: Login }) {
 function RetryRow({ servers }: { servers: string }) {
   const read = useRun(readLogins);
   return (
-    <RowButton disabled={read.status === "pending"} onClick={() => read.run({ input: {} })}>
+    <RowButton
+      disabled={read.status === "pending"}
+      onClick={() => {
+        read.run({ input: { overview: true } });
+        read.run({ input: {} });
+      }}
+    >
       <RowText name="Try again" detail={servers && servers + " did not answer"} />
     </RowButton>
   );

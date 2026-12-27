@@ -165,3 +165,94 @@ test("a refused place goes offline: retry there, never start on a working server
     await one.close();
   }
 });
+
+test("retry reads both books and a newer sign-in beats Studio's old refusal", async () => {
+  const book = mixedBook();
+  const login = book.logins[0]!;
+  login.places[1]!.signedAt = login.room.at;
+  login.room.failed = { why: "rejected", at: login.room.at };
+  const one = await openAccounts({ book, managed: silentBook(book, "away") });
+
+  try {
+    await one.atList();
+    await one.tap(one.rowOf(login.name), "left");
+    await expect.poll(() => one.main().textContent).toContain("Studio did not answer");
+    const answered = mixedBook();
+    const studio = answered.logins[0]!.places[1]!;
+    studio.signedIn = true;
+    studio.signedAt = new Date().toISOString();
+
+    one.loginsNow.managed = answered;
+    one.loginsNow.asked.length = 0;
+    await one.tap(one.rowOf("Try again"), "left");
+    await expect
+      .poll(() =>
+        one.main().querySelector('[data-place="away"] [data-sign]')?.getAttribute("data-sign"),
+      )
+      .toBe("in");
+    expect.soft(one.main().textContent).not.toContain("Sign in again");
+    expect.soft(one.loginsNow.asked).toContainEqual({ fresh: true });
+    expect(one.loginsNow.asked).toContainEqual({ management: true, fresh: true });
+  } finally {
+    await one.close();
+  }
+});
+
+for (const [label, listed, managed, count, offer, managedAge = 1] of [
+  ["one unknown place with a usage refusal", null, null, 1, true],
+  ["one working place with a usage refusal", null, true, 1, false],
+  ["two unknown places with a usage refusal", null, null, 2, false],
+  ["a newer refusal of one of two places", true, false, 2, true],
+  ["a newer positive answer on the one place", false, true, 1, false],
+  ["the overview has the newer positive answer", true, false, 2, false, 8],
+] as const) {
+  test("subscription sign-in target: " + label, async () => {
+    const account = (signedIn: boolean | null, age: number) => {
+      const book = fakeBook();
+      const login = fakeLogin("claude", "pat@example.com", null, age);
+      Object.assign(login.places[0]!, { signedIn, signedAt: login.room.at });
+
+      if (count === 2) {
+        book.servers.push({ server: "away", name: "Studio", note: "" });
+        login.places.push({
+          ...login.places[0]!,
+          server: "away",
+          serverName: "Studio",
+          signedIn: null,
+        });
+      }
+      if (age === 5) login.room.failed = { why: "request failed: status 401", at: login.room.at };
+      book.logins = [login];
+      return book;
+    };
+    const started: string[] = [];
+    pairNow.answer = (req) => {
+      if (req.action === "start") started.push(req.server ?? "home");
+      return { phase: "waiting", attempt: "fake", message: "Getting the link…" };
+    };
+    const one = await openAccounts({
+      book: account(listed, 5),
+      managed: account(managed, managedAge),
+    });
+    try {
+      await one.atList();
+      await one.tap(one.rowOf("pat@example.com"), "left");
+      await expect.poll(() => one.main().querySelector("[data-place]")).toBeTruthy();
+      const sign = one
+        .rows()
+        .find((row) => row.matches("button") && row.textContent?.startsWith("Sign in again"));
+      expect(Boolean(sign)).toBe(offer);
+      if (!sign) {
+        expect(one.main().querySelector('[data-sign="out"]')).toBeNull();
+        return;
+      }
+
+      await one.tap(sign, "bottom");
+      await expect.poll(() => started).toEqual(["home"]);
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    } finally {
+      delete pairNow.answer;
+      await one.close();
+    }
+  });
+}
