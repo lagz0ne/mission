@@ -34,7 +34,7 @@ import type { AccountCheck } from "./contract";
 import { displayIdentity, localEmail } from "./one-identity.server";
 import { daemonEnv, fsModule, jsonOf, ownDaemon, stateFile, textOf } from "./own.server";
 import { type CheckedPlace, loginChecks } from "./profile-cli.server";
-import { accountChecks } from "./profiles.server";
+import { accountChecks, linkedSettings } from "./profiles.server";
 import { targetName } from "./server-names";
 
 // Accounts as logins (the human, 12-21: "Accounts lists each login once"): every server Mission sees, each profile on
@@ -867,6 +867,7 @@ export const serverLogins = operation({
   label: "paseo.accounts.book.server",
   depends: {
     accountInventory,
+    linkedSettings,
     placedOf,
     reportOf,
     wholeReports,
@@ -874,7 +875,7 @@ export const serverLogins = operation({
     env: daemonEnv,
   },
   run: async (
-    { accountInventory, placedOf, reportOf, wholeReports, seenTick, env },
+    { accountInventory, linkedSettings, placedOf, reportOf, wholeReports, seenTick, env },
     {
       input,
       clock,
@@ -892,6 +893,7 @@ export const serverLogins = operation({
       input: input.server === undefined ? {} : { server: input.server },
     });
     if (!book.server) throw new Error(noServer);
+    if (input.server) linkedSettings.keep(input.server, name, config.providers ?? {});
 
     // each agent's report once, though both books ask; the whole list too, and only when a profile has no report
     const reports = new Map<string, Promise<Report | undefined>>();

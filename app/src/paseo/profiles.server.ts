@@ -1,4 +1,4 @@
-import { operation, resource } from "@tinkered/core";
+import { operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { accountReasons } from "./account-reasons.server";
@@ -519,14 +519,38 @@ const pointsTo = resource({
   },
 });
 
-/** One short deadline for the list and all linked reads together. An absent
- * server says nothing about this disk. Keep every answer that did arrive. */
-const linkedSettings = resource({
+/** Only the internal token guard can supply this: it already read the linked configs. */
+export const foldersChecked = tag<boolean>({
+  label: "paseo.profiles.foldersChecked",
+  default: false,
+});
+
+/** Remember only Claude folder names and labels, never a provider's environment.
+ * Re-evaluate their links on this disk even when the server goes offline. */
+export const linkedSettings = resource({
   label: "paseo.profiles.settings.linked",
-  depends: { link },
-  factory:
-    async ({ link }) =>
-    async () => {
+  depends: { link, path: pathModule },
+  factory: async ({ link, path }) => {
+    const folders = (providers: Record<string, Provider>, local: boolean) => {
+      const first = providers.claude?.env?.CLAUDE_CONFIG_DIR || (local && "~/.claude");
+      const all: Record<string, Provider> = { claude: {}, ...providers };
+      const onDisk = (dir: string) => local || path.isAbsolute(dir);
+      const folderOf = (profile: Provider) => profile.env?.CLAUDE_CONFIG_DIR || first;
+      return Object.entries(all).flatMap(([id, profile]) => {
+        if ((profile.extends ?? id) !== "claude") return [];
+        const dir = folderOf(profile);
+        if (!dir || !onDisk(dir)) return [];
+        return [{ id, dir, name: profile.label?.trim() || id }];
+      });
+    };
+    const known = new Map<string, { name: string; profiles: ReturnType<typeof folders> }>();
+    const keep = (server: string, name: string, providers: Record<string, Provider>) => {
+      const local = server === link.besideId?.();
+      known.set(server, { name, profiles: folders(providers, local) });
+    };
+
+    // One deadline for the directory and all the linked reads together.
+    const refresh = async () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const late = new Promise<null>((done) => {
         timer = setTimeout(() => done(null), 2_000);
@@ -536,40 +560,35 @@ const linkedSettings = resource({
 
       try {
         const list = hostsSaid.safeParse(await ask("listHosts"));
-        if (!list.success) return { linked: [], missed: ["Server list"] };
+        if (!list.success) return ["Server list"];
         const missed: string[] = [];
+        const here = link.localId?.();
 
-        const online = list.data.hosts.flatMap(({ enabled, serverId, status, label }) => {
-          if (!enabled || !serverId || status !== "online" || serverId === link.localId?.()) {
-            return [];
-          }
-          return [{ serverId, name: label || "Linked server" }];
-        });
-        const linked = await Promise.all(
-          online.map(async ({ serverId, name }) => {
+        await Promise.all(
+          list.data.hosts.map(async ({ enabled, serverId, status, label }) => {
+            if (!enabled || !serverId || status !== "online" || serverId === here) return;
+            const name = label || "Linked server";
             const reply = settingsSaid.safeParse(await ask("getDaemonConfig", serverId));
-            if (!reply.success) {
-              missed.push(name);
-              return [];
-            }
-            const local = serverId === link.besideId?.();
-            return [{ name, local, providers: reply.data.config.providers ?? {} }];
+            if (reply.success) keep(serverId, name, reply.data.config.providers ?? {});
+            else missed.push(name);
           }),
         );
-        return { linked: linked.flat(), missed };
+        return missed;
       } finally {
         clearTimeout(timer);
       }
-    },
+    };
+    return { folders, keep, refresh, servers: () => [...known.values()] };
+  },
 });
 
 /** Check the readers as well as the writer. A private file may have other
  * profiles pointing at it, even before the file itself exists. */
 export const settingsReaders = operation({
   label: "paseo.profiles.settings.private",
-  depends: { fs: fsModule, path: pathModule, env: daemonEnv, pointsTo, linkedSettings },
+  depends: { fs: fsModule, env: daemonEnv, pointsTo, linkedSettings, foldersChecked },
   run: async (
-    { fs, path, env, pointsTo, linkedSettings },
+    { fs, env, pointsTo, linkedSettings, foldersChecked },
     { input }: { input: { folder: string; providers: Record<string, Provider>; id?: string } },
   ) => {
     const home = env.HOME || env.USERPROFILE;
@@ -588,34 +607,27 @@ export const settingsReaders = operation({
       return "";
     };
 
-    const { linked, missed } = await linkedSettings();
-    const readers: { name: string; what: string }[] = [];
-    const here = { name: "Home", local: true, providers: input.providers };
-    for (const server of [here, ...linked]) {
-      const providers: Record<string, Provider> = { claude: {}, ...server.providers };
-      // Only a daemon known to run here can inherit this user's home.
-      const first = () =>
-        providers.claude?.env?.CLAUDE_CONFIG_DIR || (server.local && home && home + "/.claude");
-      const reader = (provider: Provider) => {
-        const other = provider.env?.CLAUDE_CONFIG_DIR || first();
-        if (!other) return;
-        if (server.local) return expand(other);
-        return path.isAbsolute(other) ? other : undefined;
-      };
-
-      const profiles = Object.entries(providers).flatMap(([id, provider]) => {
-        if (server === here && id === input.id) return [];
-        if ((provider.extends ?? id) !== "claude") return [];
-        const dir = reader(provider);
-        const name = (provider.label?.trim() || id) + " on " + server.name;
-        return dir ? [{ dir, name }] : [];
-      });
-      for (const { dir, name } of profiles) {
-        const what = await sharing(dir);
-        if (what) readers.push({ name, what });
+    const missed = foldersChecked ? [] : await linkedSettings.refresh();
+    const readers: { name: string; what: string; home: boolean }[] = [];
+    const here = { name: "Home", profiles: linkedSettings.folders(input.providers, true) };
+    for (const server of [here, ...linkedSettings.servers()]) {
+      for (const { id, dir, name } of server.profiles) {
+        if (server === here && id === input.id) continue;
+        const what = await sharing(expand(dir));
+        if (what) readers.push({ name: name + " on " + server.name, what, home: server === here });
       }
     }
-    return { file, readers, missed };
+    // Two Paseos can use one login folder. A settings link from a different
+    // folder would give a separate login the token too.
+    const conflict = () => {
+      const reader = readers.find((one) => one.home || one.what === "settings file");
+      if (!reader) return "";
+      const { name, what } = reader;
+      return (
+        name + " shares this " + what + ". Give it its own " + what + " before saving a token."
+      );
+    };
+    return { file, readers, missed, why: conflict() };
   },
 });
 
@@ -655,14 +667,8 @@ export const claudeToken = operation({
         input.providers ??
         settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers ??
         {};
-      const { file, readers } = await settingsReaders.run({ input: { folder, id, providers } });
-      const [reader] = readers;
-      if (!reader) return { file };
-
-      const { name: who, what } = reader;
-      return {
-        why: who + " shares this " + what + ". Give it its own " + what + " before saving a token.",
-      };
+      const { file, why } = await settingsReaders.run({ input: { folder, id, providers } });
+      return why ? { why } : { file };
     };
     const checked = await target().catch(() => unread);
     if ("why" in checked) return { kind: "refused", why: checked.why } as const;
