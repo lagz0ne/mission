@@ -83,6 +83,12 @@ test("Accounts shows defaults, keeps unknown answers, and changes only a support
     await expect.element(radio("The account with the most room, from my list")).toBeChecked();
 
     expect(element.querySelectorAll("[data-strategy] fieldset")).toHaveLength(3);
+    expect(element.querySelector("[data-strategy]")?.textContent).toContain(
+      "Which account should Mission try when tokens run out?",
+    );
+    expect(element.querySelector("[data-strategy]")?.textContent).toContain(
+      "If work can move, when should it move?",
+    );
     expect(element.querySelectorAll("[data-strategy] input")).toHaveLength(6);
     expect(element.querySelector("[data-strategy]")?.textContent).not.toMatch(
       /Ask me|Go back after/,
@@ -94,7 +100,7 @@ test("Accounts shows defaults, keeps unknown answers, and changes only a support
     await radio("Stop and move at once").click();
     await expect
       .poll(() => summary()?.textContent)
-      .toContain("Same kind first · move at once · stay");
+      .toContain("Same kind first · try to move now · stay");
     expect(strategyNow.changes).toEqual([
       { key: "fallback", was: null, value: "same-family-first" },
       { key: "running", was: null, value: "interrupt" },
@@ -115,7 +121,7 @@ test("Accounts shows defaults, keeps unknown answers, and changes only a support
       [1400, 900],
     ] as const) {
       await page.viewport(width, height);
-      expect(title()).toContain("Same kind first · move at once · stay");
+      expect(title()).toContain("Same kind first · try to move now · stay");
       await shot("accounts", width);
       toggle();
       await expect.element(radio("Stop and move at once")).toBeChecked();
@@ -151,7 +157,7 @@ test("Accounts shows defaults, keeps unknown answers, and changes only a support
     const again = page.getByRole("button", { name: "Read again" });
     strategyNow.failRead = false;
     await again.click();
-    await expect.poll(title).toContain("move at once");
+    await expect.poll(title).toContain("try to move now");
     expect(element.textContent).not.toContain("Couldn’t read what happens when tokens run out");
 
     // A second tab has since changed the choice.

@@ -74,7 +74,7 @@ function Rolling({ rotation }: { rotation: Read["rotation"] }) {
   return (
     <SettingsSection
       title="Rolling"
-      info="A new lead starts on the account with the most room. A lead whose account is out moves to the one with the most room, after its turn. The order breaks ties."
+      info="A new lead starts on the account with the most room. The order breaks ties. When tokens run out, the lead normally moves after its turn. If Mission can’t match its permission on the other account, the lead stays where it is."
     >
       <div data-rolling className="contents">
         {rotation ? (

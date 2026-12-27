@@ -14,7 +14,7 @@ const questions = [
   {
     key: "fallback",
     icon: Route,
-    title: "Where does the work go when its account runs out?",
+    title: "Which account should Mission try when tokens run out?",
     choices: [
       ["configured", "The account with the most room, from my list", "Most room"],
       ["same-family-first", "Same kind of account first, then my list", "Same kind first"],
@@ -25,10 +25,10 @@ const questions = [
   {
     key: "running",
     icon: ArrowRightLeft,
-    title: "What happens to the work that runs at that moment?",
+    title: "If work can move, when should it move?",
     choices: [
       ["after-turn", "Finish this turn, then move", "finish this turn"],
-      ["interrupt", "Stop and move at once", "move at once"],
+      ["interrupt", "Stop and move at once", "try to move now"],
     ],
   },
   {
