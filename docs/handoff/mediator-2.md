@@ -447,7 +447,58 @@ After a rollback to a controller without v1 nothing serves an open request. A co
 
 The controller writes `firstDoer: 1` in its state file, so v1 is on where this command and controller run.
 
-## What the output says that is new (12-26, next-join-2; not installed)
+## What the output says that is new (12-27, join-3; not installed)
+
+Before is 5b1436f5, the build that runs since 12-27. Each row is a thing that a person sees. All other words are as before. The parts below have the details:
+"Which commit a start puts the lead on", "Is a machine ready for a project", "Slice crew-door" and "Slice quiet-reporter".
+
+New commands and new flags:
+
+| Command | Before | Now |
+|---|---|---|
+| `mission ready <project> [--host <name>, here or all] [--json]` | No such command | Says for each thing a project needs on a machine: ready, missing or unknown. Names only, never a value. Exit 0 all ready, 1 something is missing, 2 something is unknown |
+| `mission move <key> --part lead --to <account> --check [--json]` | No such command | Says if the lead can change its account now, and if not, one reason. It changes nothing. Without `--check`: "Moving is not available yet, only the check.", exit 2 |
+| `mission start`, `new` and `migrate` with `--anyway` | Unknown flag | Goes on with a host that is not ready. Only the human may use it; an agent is refused |
+| `mission-setup` | Hooks for the one usual Claude account | Hooks for each Claude account that this machine's Paseo knows, one line for each file it changes. New: `--hooks-again` puts back a hook that somebody took out, `--undo` takes back the last run |
+
+New refusals. Only the first two rows can be passed with `--anyway`, and only by the human:
+
+| Command | Before | Now |
+|---|---|---|
+| `mission start --host`, `new --host`, and a start that goes back to its host | It began, and failed late: at the first push or the first turn | It stops before anything changes, and says what the host lacks: `host <name> is not ready for <project>, so nothing was changed:` |
+| `mission migrate --host` | It did not look at sign-ins, tools or the right to push | `preflight FAIL …` for each thing the host lacks. The lead stays and works on |
+| `mission start`: origin and this machine both have work | The lead started on the old commit | It stops and says which commits are where. Bring them together, then start again |
+| `mission start`: files that are not committed are in the way | The lead started on the old commit | It stops and names a file |
+| `mission start`: another worktree has the branch, or this worktree has another mission's workspace | The lead got a branch with a number, or the wrong place | It stops and gives the command that frees it |
+| `mission start`: git gives no answer, or a merge or rebase is open and origin has more | The lead started on what was there | It stops and says where to look |
+| A lead, doer or reviewer starts an agent with Paseo's own `create_agent` or `paseo run` | It worked, and Mission did not know that agent | Refused. The line names Mission's way. A chat for the human, label `for=human`, may still start |
+| The same agents, and the project chat, read a whole chat with `get_agent_activity` | It worked, and Paseo stood still for everybody on a long chat | Refused. The line names `paseo logs <id> --tail 20 --json` |
+| A doer that has only a doer's labels (Mission did not start it, the page does not name it, nobody adopted it) | It could write when its lead had made it | It can only read. `status` and `road` say "not registered", `mission doctor` says "its lead <id> made it past mission doer start" |
+
+Other words in commands that people know:
+
+| Command | Before | Now |
+|---|---|---|
+| `mission start` | The lead got the worktree as it was, also an old commit | It takes origin's newest first and says so: `m-<slug> is at origin's <sha> now: <n> commits …`. It throws nothing away: `Commits that no other branch has are kept: refs/mission/kept/…` |
+| `mission start` with work that is not at origin | Nothing | `only in <dir>, not at origin: <n> commits and <n> uncommitted files` |
+| `mission start` at home, for a mission that worked on a host | The lead could land in the project's main folder | It gets a worktree here |
+| `mission start` picks the machine, and one is not ready | The lead started there | `host: <name> is not ready for <project>, passed over (…)`, then the next one |
+| `mission start --host` while the lead still runs | "has a lead" at once | It looks at the host first, so you read what is missing before you retire the lead |
+| `mission retire` of a lead on a host | The work there was not named | `only in <dir> on host <name>, not at origin: …`, or that it could not look |
+| `mission retire` and `mission migrate` | They could pause a schedule of a mission with the same name in another project | They pause only their own mission's schedules, also those aimed at the lead itself. One they are not sure of stays on |
+| `mission status` and `mission board`, column CTX | 0k for Codex and for an account with a folder of its own; `-` for a doer on a host | The true number, for each agent Paseo has one for |
+| `mission doctor` | Nothing about other accounts | A row `hooks    <account folder>: …` for each Claude account without Mission's hooks, with the command to run |
+| `mission doer stop`, when a Paseo does not answer | Its place is kept | The same, and what to do when that machine is gone for good |
+| `mission doer answer` for an agent that is no doer | "(no tag, no Doer: line, not made by its lead)" | "(no tag, no Doer: line)" |
+| `scripts/linked-host.sh`, when the builder stood still so firmly that it had to be killed | "its builder ended with 137 and no word" | "did not say in 120 s if it builds the kit's plugin (… try again)" |
+
+What people notice without a command:
+
+- The project chat speaks of ordinary changes once in 30 minutes at most. A question to you, a stopped doer and a retired mission come at once.
+- Leads and doers on the other Claude accounts get Mission's hooks for the first time: a goal can hold a turn open, the rules come back after a compaction, and held mail arrives.
+- The folder `container/` builds and starts one image of Mission's machine. No command uses it yet.
+
+## What the output says that is new (12-26, next-join-2; installed 12-27)
 
 The human sees these after the install. All other words are as before.
 
