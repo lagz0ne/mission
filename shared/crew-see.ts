@@ -2,7 +2,7 @@
 // daemon (server/crew-see.ts) and writes what it saw to one file beside the ledger, .<slug>.strays, changed only under the
 // mission lock. mission status and mission road read that file and the places (shared/crew.ts), so they wait for no daemon.
 // Nothing here stops an agent: the lead adopts a stray or closes it.
-import { bornLead, crewBook, doersIn, holders, madeFor, older, ownKey, parentOf, reviewerLost, STEPS, type Hand, type Listed, type Place, type Places } from "./crew.ts";
+import { bornLead, crewBook, holders, madeFor, older, ownKey, parentOf, placedDoer, reviewerLost, standing, STEPS, type Hand, type Listed, type Place, type Places } from "./crew.ts";
 import { bornAs, MAX_DOERS } from "./doer-slots.ts";
 import type { LaunchStore } from "./home-launch.ts";
 
@@ -21,10 +21,11 @@ export interface Row extends Listed { title: string | null; status: string; host
 export interface Held { places: Places | null; reviewer: Places; named: readonly string[]; also: readonly string[]; leads: readonly string[] }
 export interface Sight { doers: Row[]; reviewer: Row[]; strays: { row: Row; by: string }[]; chats: Row[] }
 
-/** The agents that hold a doer's place in a mission, of those a look saw. */
+/** The agents that hold a doer's place in a mission, of those a look saw. A place that a start before the crew door gave for labels
+ *  alone ("old", with no tag and not on the page) is none: who.ts lets that agent write nothing, so the lead adopts it or ends it. */
 export function holdersOf(rows: readonly Row[], key: string, held: Held): Row[] {
-  const ids = held.places === null ? holders(rows, doersIn(rows, key), key, held.named).map((a) => a.id)
-    : older(held.places, "", rows, key, held.leads).map((p) => p.agentId);
+  const ids = held.places === null ? holders(rows, key, held.named).map((a) => a.id)
+    : standing(older(held.places, "", rows, key, held.leads), (i) => !rows.some((a) => a.id === i && placedDoer(a, key, held.named))).map((p) => p.agentId);
   return rows.filter((a) => ids.includes(a.id) || held.also.includes(a.id));
 }
 
@@ -155,7 +156,8 @@ export function crewSays(store: LaunchStore, dir: string, m: { p: string; s: str
 export function crewLines(key: string, places: Places | null, x: Seen | null, now: number, reviewer: Places | "gone" | "bad" = "gone"): string[] {
   const at = new Map([...(x?.doers ?? []), ...(x?.reviewer ?? [])].map((d) => [d.id, d])), lost = (h: string): boolean => x?.lost.includes(h) === true, word = (s: string): string => (s === "closed" ? "at rest" : s);
   const ofFile = (p: Place) => ({ id: p.agentId, host: p.serverId, branch: p.branch, state: p.state !== "live" ? "starting" : word(at.get(p.agentId)?.state ?? "") }), ofLook = (d: Seen["doers"][number]) => ({ id: d.id, host: d.host, branch: "", state: word(d.state) });
-  const all = places?.map(ofFile) ?? (x?.doers ?? []).map(ofLook), reads = typeof reviewer === "string" ? (x?.reviewer ?? []).map(ofLook) : reviewer.map(ofFile);
+  // a place for the labels alone holds no more once the look calls its agent a stray, as placeSays reads it
+  const all = (places === null ? null : standing(places, (i) => x?.strays.some((s) => s.id === i) === true))?.map(ofFile) ?? (x?.doers ?? []).map(ofLook), reads = typeof reviewer === "string" ? (x?.reviewer ?? []).map(ofLook) : reviewer.map(ofFile);
   const says = (d: { id: string; host: string; state: string }): string => (lost(d.host) ? `${id7(d.id)} host ${hostName(x, d.host)} lost` : `${id7(d.id)}${d.state === "" ? "" : " " + d.state}, ${hostName(x, d.host)}`);
   const strays = (x?.strays ?? []).filter((s) => s.state !== "closed" && ![...all, ...reads].some((d) => d.id === s.id)), chats = x?.chats ?? [], out: string[] = [];
   const broken = reviewer === "bad" || (reviewer === "gone" && reads.length > 0) ? reviewerLost(key, reviewer) : "";

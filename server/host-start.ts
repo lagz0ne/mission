@@ -5,6 +5,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import type { Config, FarLeadInfo, Host, HostLeadPlan } from "mission-core/types.ts";
+import { BRANCH_MS, BRANCH_SYNC, branchNow } from "../shared/branch.ts";
 import { crewBook } from "../shared/crew.ts";
 import type { PaseoPort } from "./core/port.ts";
 import { launchStore } from "./core/launch-store.ts";
@@ -178,6 +179,9 @@ export function hostLead(o: StartOptions & { managed?: { serverId: string; plugi
   const handoff = term ? { handoff: async (cwd: string, workspaceId: string, slug: string) => {
     const t = await term(h.serverId, cwd, workspaceId);
     try { return handoffOf((await t.run(HANDOFF_PROBE, [slug], "")).out); } finally { await t.close(); }
+  }, branch: async (cwd: string, workspaceId: string, branch: string, how: "made" | "there") => {
+    const t = await term(h.serverId, cwd, workspaceId);
+    try { return branchNow((await t.run(BRANCH_SYNC, [branch, how], "", BRANCH_MS)).out); } finally { await t.close(); }
   } } : {};
   // each MCP server of the config granted to the mission, at the controller's door with the same token (part 6)
   const servers: Record<string, HttpMcp> = {};
@@ -301,6 +305,19 @@ export function linkAlone(cfg: Config, env: Record<string, string | undefined>, 
 /** linkWithin for a check asked again after its route was cut (server/remote-check.ts): it asks a host marked down too. */
 export function linkAgain(cfg: Config, env: Record<string, string | undefined>, ledgerDir: string): ReturnType<typeof linkWithin> {
   return linkWithin(cfg, env, ledgerDir, { fresh: () => true, alone: () => true });
+}
+
+/** A review must not pick the first of two active records, even if one host answers. */
+export function moveOwner(dir: string): Pick<Host, "farLeadOf"> {
+  return { farLeadOf(mission) {
+    const matches: FarLeadInfo[] = [];
+    tokenStore(leadTokensFile(dir)).has(l => {
+      if (l.mission === mission && l.kind !== "sender") matches.push(leadInfo(l));
+      return false;
+    });
+    if (matches.length > 1) throw new Error("More than one lead");
+    return matches[0] ?? null;
+  } };
 }
 
 /** The host words of the commands (Host farLeadOf, revokeLeads, hostLead) over the tokens file of ledgerDir and the

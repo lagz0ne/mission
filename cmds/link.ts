@@ -39,7 +39,7 @@ export const paseoLink = resource({
           setWorkspaceTitle: (i, t) => p.setWorkspaceTitle(i, t).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
           archiveWorkspace: (i) => p.archiveWorkspace(i).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
           createWorktree: (r) => p.createWorktree(r).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
-          pauseSchedule: (i) => p.pauseSchedule(i).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
+          pauseSchedule: (i, agentId) => p.pauseSchedule(i, agentId).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }),
           // a doer's turn and settings (mission doer): only a port on a daemon has them
           ...(cancel ? { cancelAgent: (a: string) => cancel(a).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }) } : {}),
           ...(setA ? { setAgent: (a: string, ch: { model?: string; thinking?: string; mode?: string }) => setA(a, ch).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }) } : {}),

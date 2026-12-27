@@ -33,9 +33,17 @@ or later and npm.
    cp dist/mission ~/.local/bin/mission   # the compiled command line in place of the launcher
    ```
    The setup writes two launchers into `~/.local/bin` (which must be on your PATH), `mission` and `mission-hook`,
-   and puts two hooks of Claude Code into `~/.claude/settings.json` after it made a copy of that file: the guard (a
-   lead is made only by `mission start`, `new` or `adopt`) and the ledger after a compaction. The hooks run
-   `mission-hook` from the checkout with bun. It also writes a small `mission` skill, a pointer to the mission
+   and puts the hooks of Claude Code into `~/.claude/settings.json` after it made a copy of that file: the guard (a
+   lead is made only by `mission start`, `new` or `adopt`, a doer only by `mission doer start`), the ledger after a
+   compaction, and the Stop hook. It does the same in the folder of each other Claude account that your Paseo config
+   names (`CLAUDE_CONFIG_DIR`). After you add an account, run it again: `mission doctor` names an account that has no hooks.
+   A hook you take out stays out. Use `--hooks-again` to restore it. Setup and undo need `flock`.
+   `bun bin/mission-setup.ts --undo` restores only the last run that changed settings. If you added a second
+   account later, the first keeps its hooks. To remove Mission hooks from all listed accounts, run
+   `bun bin/mission-setup.ts --remove --no-launchers --no-skill`. For a linked machine use
+   `bun bin/mission-setup.ts --host <name> --remove`. To recover older settings exactly, compare the
+   dated copies beside each file and restore the earliest applicable one, keeping any edits made since.
+   The hooks run `mission-hook` from the checkout with bun. It also writes a small `mission` skill, a pointer to the mission
    tools and `mission rules`, into `~/.agents/skills/mission` and `~/.claude/skills/mission`, with a manifest of
    what it wrote: it changes and takes out (`--remove`) only its own files, and leaves a skill you changed or one of
    another tool. `--no-skill` leaves the skill folders alone. The `cp` puts the compiled file in place of the `mission` launcher.
@@ -106,9 +114,10 @@ or later and npm.
 | Part | Where | What it does |
 |---|---|---|
 | `mission <command>` | `dist/mission`, built from `cmds/` and `src/mission/` | Every command. It reads the ledgers and the config itself, and the agent records in the Paseo home (`paseoHome`, or `PASEO_HOME`), so it runs on the daemon's machine as its user; a command that needs agents or schedules opens one connection to the Paseo daemon, as the `paseo` command line does. |
+| `mission move <project/slug> --part lead --to <profile> --check [--json]` | Read only | Checks another account of the same tool on the lead’s current machine. Missing or old readings block the move. A `checkId` reserves nothing. The move itself checks again. |
 | the Mission app | `app/`: a server and a web page (a PWA) | The board, the road and ledger of each mission, the asks, and the agents' chats. It reads the ledgers itself; its server talks to the Paseo daemon for the agents and their chats, reads and writes. |
 | rules of a lead | `mission start`, `new` | A lead gets its rules in its first prompt (on Mission's own daemon: as its system prompt, see below); after a compaction the hook gives them again. `mission adopt` gives none: the lead runs `mission rules`. |
-| lead guard | Claude Code (`mission-hook guard`; a lead in a private home: `.claude/mission-guard.cjs`, which Mission writes there) | `paseo run` or `paseo agent update` with `role=lead` is refused. |
+| lead guard | Claude Code (`mission-hook guard`; a lead in a private home: `.claude/mission-guard.cjs`, which Mission writes there) | `paseo run` or `paseo agent update` with `role=lead` is refused. A lead, a doer or a reviewer starts another agent only through `mission doer start`: Paseo's `create_agent` and `paseo run` are refused, but for a chat for the human (label `for=human`, no mission labels). |
 | ledger after a compaction | Claude Code (`mission-hook session-start`; a lead in a private home: `.claude/mission-compact.cjs`, which Mission writes there) | A lead gets its road, its open streams and its rules again. |
 | road nudge | none yet | The plugin sent one message to a lead whose `WAITING` report had no road; the client has no such hook yet. |
 | Paseo daemon | installed beside Mission, or Mission's own (`mission daemon`) | Agents, workspaces, chats, other machines (its hosts). |
@@ -188,7 +197,8 @@ gives neither yet: the lead runs `mission rules`. Other machines are hosts of Mi
 are (`scripts/hosts-smoke.ts` shows it). `mission start <mission> --host <label>` starts its lead on one, by its Paseo
 label; the config names only the project's clone there: `"hosts": { "<label>": { "projects": { "<project>": "<its path
 there>" } } }`, and `"port"` when 47100, the leads' port, is taken there. The controller keeps a link to each host
-that has a clone (`mission daemon status` lists them).
+that has a clone (`mission daemon status` lists them). `mission ready <project>` says whether each of them, and this one, has
+what a lead needs there; what the project itself needs, by names only, is in `mission-needs.json` at the top of its repo.
 
 ## Speed
 

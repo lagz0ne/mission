@@ -1,7 +1,9 @@
 #!/usr/bin/env -S bun --no-env-file
 // mission-hook: the lead hooks of Claude Code, on the core of the mission tools. Claude gives the event as JSON on stdin.
-//   mission-hook guard          PreToolUse of Bash and of Paseo's send_terminal_keys: no lead is made by hand, and a lead
-//                               types into a terminal only through mission terms --keys
+//   mission-hook guard          PreToolUse of Bash and of Paseo's send_terminal_keys, create_agent and get_agent_activity: no
+//                               lead is made by hand, a lead types into a terminal only through mission terms --keys, and
+//                               an agent of a mission reads no whole chat and starts others only through mission doer
+//                               start (a chat for the human may start)
 //   mission-hook session-start  SessionStart after a compaction: a lead gets its road, its ledger and its rules again
 //   mission-hook stop           Stop: a lead with a ready leg and nothing to wait on goes on (the goal loop), and a
 //                               WAITING report with no road goes back to the lead; one of them, once for a turn.
@@ -21,12 +23,17 @@ try {
   if (event === "guard") {
     const g = await import("../server/core/guard.ts");
     out = g.guardHook(input);
-    // keys to a terminal: only then is the session asked whether it is a lead (the rest of the guard loads nothing)
-    if (out === "" && g.keysAsked(input)) {
-      const [{ loadConfig }, { isLeadAgent }, { besideRunning }] = await Promise.all([import("../server/core/config.ts"), import("../server/core/hooks.ts"), import("../server/daemon-port.ts")]);
+    // keys to a terminal, a whole chat read, or an agent started past Mission: only then is the session asked what it is (the rest of
+    // the guard loads nothing)
+    const keys = g.keysAsked(input), chat = g.activityAsked(input), door = g.doorAsked(input);
+    if (out === "" && (keys || chat || door)) {
+      const [{ loadConfig }, { crewAgent, isLeadAgent }, { besideRunning }] = await Promise.all([import("../server/core/config.ts"), import("../server/core/hooks.ts"), import("../server/daemon-port.ts")]);
       // a lead of the daemon beside this home has its record there (otherHome, while that daemon runs)
-      const base = loadConfig(process.env);
-      if (isLeadAgent({ ...base, otherHome: besideRunning(process.env, base.paseoHome) }, process.env.PASEO_AGENT_ID ?? "", process.env.HOME ?? "")) out = g.keysDeny();
+      const base = loadConfig(process.env), who = [{ ...base, otherHome: besideRunning(process.env, base.paseoHome) }, process.env.PASEO_AGENT_ID ?? "", process.env.HOME ?? ""] as const;
+      // each for itself, as one command may hold two. Keys: a lead's. An agent started past Mission: one that works for a mission. A
+      // whole chat read: both, and the project's chat
+      const lead = (keys || chat) && isLeadAgent(...who), crew = (chat || door) && crewAgent(...who);
+      out = keys && lead ? g.keysDeny() : chat && (lead || crew) ? g.activityDeny() : door && crew ? g.doorDeny() : "";
     }
   }
   else if (event === "prompt") {

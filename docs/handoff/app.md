@@ -131,7 +131,7 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
   Recheck `move/steps-1-4.md` against branches, worktrees, schedules and shared workspaces. See `move/legs.md` for owners.
   Protect unrelated chats. Scan and back up outstanding branches with authorization. Keep doer worktrees.
   The old lead must end unregistered doers and checkers by hand. Retire misses them.
-  Private identities and prior staffing are in `handoff-12-26.md`. Confirm registration on the new lead.
+  Private identities and prior staffing are in `handoff-12-27.md`. Confirm registration on the new lead.
 - For `b-small` read `small-32/list.md`. Get a fresh trace before reopening a phone shift or `b-reconnect`.
 - `eng-upd-roll` — **Roll when idle** is on for one linked server only. Home and all other links are off.
   To switch it off, remove the `APP_UPDATE_ROLL` drop-in, run `systemctl --user daemon-reload`, then `systemctl --user restart mission-app`.
@@ -152,11 +152,11 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
 - `tinker-059` — app 0.59.0, root 0.58.1. Coordinate root `47d96164` after 27 Dec 10:00 UTC.
   Check `hook-aot` and `b-idle-compact-tk`. For `b-codex-switch` never run both watchers in active mode.
   `b-place-live` waits for launch proof. `first-doer-v1` displays what the controller starts.
-- The `move-check` page was accepted at `c260d62b` for release 35 after join-3 is installed.
-  On a machine running two Paseos, every move check correctly says no until one is off.
-- `machine-ready` needs project checks and provisioning. Show gaps under the server and say “stored” for a sign-in.
-  See `machine-ready/plan.md` and `../mediator-2/host-ready-design.md`. Next come `move-account` and `move-machine`.
-  The controller moves work. The app must not copy secrets.
+- Release 35 includes the screens from `mission-app/soft-screens`, the hidden `move-check` page and the Accounts and linked chat test fixes.
+  Keep the current command pin. Release 35 can ship before mission/mediator-2 installs join-3 (`80a0f59a` on main).
+- In the first release after that install, update `APP_MISSION_BIN` and merge `mission-app/machine-ready` for the New mission notice.
+  The new pin reveals **Check a move**. Two Paseos on one machine still block moves. New mission calls a saved sign-in “stored”.
+  For `move-account` and `move-machine`, the controller moves work. The app must not copy secrets. See `machine-ready/plan.md`.
 
 ## What the human decided
 - Q54 = B. Mission picks the eligible account with the most room. The role settings have no account picker.

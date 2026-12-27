@@ -9,6 +9,8 @@ import { providerFamily } from "../../shared/provider-mode.ts";
 import { cfg, host, paseo } from "./deps.ts";
 import type { Mission } from "./ctx.ts";
 import { Die } from "./fail.ts";
+import { readyRows } from "./ready.ts";
+import { notReady, readyLine } from "../../shared/ready.ts";
 
 /** The harnesses a lead on another host can run: they take a system prompt and an HTTP MCP server. */
 export const TAKES_SYSTEM = ["claude", "codex", "opencode", "omp", "pi"];
@@ -35,7 +37,7 @@ export const GAIN = 0.25;
  *  where the lead starts ("" home); picked: the pick chose it (the start notes it, so the next start stays). */
 export const placeHost = operation({
   label: "lead.placeHost",
-  depends: { cfg, host: host.required, canHost },
+  depends: { cfg, host: host.required, canHost, readyRows },
   run: async (d, { input: { m, pin, fresh } }: Operation.Ctx<{ m: Mission; pin: string | null; fresh: boolean }>): Promise<{ name: string; picked: boolean }> => {
     const h = d.host.get();
     if (d.cfg.place === "home" || !h.hostLoads) return { name: pin ?? "", picked: false };
@@ -61,13 +63,15 @@ export const placeHost = operation({
     const up = candidates.filter((_, i) => eligible[i]);
     if (up.length === 0 || !home || home.down || !Number.isFinite(home.score)) return { name: "", picked: false };
 
-    const best = up.reduce((a, b) => (b.score < a.score ? b : a));
-    if (best.score + GAIN >= home.score) {
-      h.err("host: home (the least loaded)\n");
-      return { name: "", picked: true };
+    // the least loaded first; one that is not ready for the project is passed over (host-ready), so only as many are looked at as it takes
+    for (const best of up.filter((x) => x.score + GAIN < home.score).toSorted((a, b) => a.score - b.score)) {
+      const no = h.ready ? notReady(await d.readyRows.run({ input: { p: m.p, dir: m.dir, name: best.name } })) : [];
+      if (no[0]) { h.err("host: " + best.name + " is not ready for " + m.p + ", passed over (" + readyLine(no[0]).replace(/ +/g, " ") + (no.length > 1 ? "; " + (no.length - 1) + " more" : "") + "): mission ready " + m.p + " --host " + best.name + "\n"); continue; }
+      h.err("host: picked " + best.name + " (load " + (best.load / Math.max(1, best.cpus)).toFixed(1) + " a CPU; home " + (home.load / Math.max(1, home.cpus)).toFixed(1) + ")\n");
+      return { name: best.name, picked: true };
     }
 
-    h.err("host: picked " + best.name + " (load " + (best.load / Math.max(1, best.cpus)).toFixed(1) + " a CPU; home " + (home.load / Math.max(1, home.cpus)).toFixed(1) + ")\n");
-    return { name: best.name, picked: true };
+    h.err("host: home (the least loaded)\n");
+    return { name: "", picked: true };
   },
 });

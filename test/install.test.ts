@@ -2,10 +2,10 @@
 // folder of its own; no settings and no bin folder of this machine is read or written.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkoutFor, launcherText, mergeHooks, missionPluginIn, setup, wantedHooks } from "../bin/setup-lib.ts";
+import { accountRows, accountSettings, checkoutFor, hookListFile, hookRows, launcherText, mergeHooks, missionPluginIn, oldClaude, readHookList, setup, undoHooks, wantedHooks } from "../bin/setup-lib.ts";
 import { buildWorld, fixtures, ROOT } from "./world.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "mission-setup-"));
@@ -29,7 +29,7 @@ const commands = (s: any): string[] => Object.values(s.hooks ?? {}).flatMap((gro
 const one = (command: string, event = "Stop") => ({ hooks: { [event]: [{ hooks: [{ type: "command", command }] }] } });
 
 describe("the hooks in the settings of Claude Code", () => {
-  test("the guard, the compact hook, the Stop hook and the prompt hook go in; each other key and hook stays; the bash hooks stay and are named", () => {
+  test("the guard, the compact hook, the Stop hook and the prompt hook go in; each other key and hook stays; the bash hooks stay and are reported", () => {
     const { settings, notes } = mergeHooks(OLD, wantedHooks("/b/mission-hook"));
     expect({ ...settings, hooks: undefined }).toEqual({ ...OLD, hooks: undefined });
     expect(Object.keys(settings)).toEqual(Object.keys(OLD));
@@ -37,7 +37,7 @@ describe("the hooks in the settings of Claude Code", () => {
     expect(commands(settings)).toEqual([GATE, GUARD_SH, "'/b/mission-hook' guard", BUDGET, OTHER, EFFORT, "'/b/mission-hook' stop", LEDGER_SH, "'/b/mission-hook' session-start", NOTIFY, "'/b/mission-hook' prompt"]);
     // a lead's held mail goes with its next turn (quiet-mail)
     expect(settings.hooks.UserPromptSubmit).toEqual([{ hooks: [{ type: "command", command: "'/b/mission-hook' prompt", timeout: 10 }] }]);
-    expect(settings.hooks.PreToolUse.at(-1)).toEqual({ matcher: "Bash|mcp__paseo__send_terminal_keys", hooks: [{ type: "command", command: "'/b/mission-hook' guard", timeout: 10 }] });
+    expect(settings.hooks.PreToolUse.at(-1)).toEqual({ matcher: "Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent|mcp__paseo__get_agent_activity", hooks: [{ type: "command", command: "'/b/mission-hook' guard", timeout: 10, onFailure: "continue" }] });
     expect(settings.hooks.SessionStart.at(-1)).toEqual({ matcher: "compact", hooks: [{ type: "command", command: "'/b/mission-hook' session-start", timeout: 90 }] });
     // the Stop hook goes in after the Stop hooks of other tools, in a group of its own (the goal loop: mission/mediator-2 12-21)
     expect(settings.hooks.Stop).toEqual([...OLD.hooks.Stop, { hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 30 }] }]);
@@ -57,6 +57,10 @@ describe("the hooks in the settings of Claude Code", () => {
   test("a hook of ours in an old form is put right, not doubled: with words after it, with another timeout, or the Stop hook of an older setup", () => {
     const old = { hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "'/b/mission-hook' guard 2>/dev/null", timeout: 10 }] }], SessionStart: [{ matcher: "compact", hooks: [{ type: "command", command: "'/b/mission-hook' session-start", timeout: 60 }] }],
       Stop: [{ hooks: [{ type: "command", command: "'/b/mission-hook' stop", timeout: 20 }, { type: "command", command: OTHER }] }] } };
+    // a guard that does not say what to do when it is late (crew-door)
+    const quiet = mergeHooks({}, wantedHooks("/b/mission-hook")).settings, whole = structuredClone(quiet);
+    delete quiet.hooks.PreToolUse[0].hooks[0].onFailure;
+    expect(mergeHooks(quiet, wantedHooks("/b/mission-hook")).settings).toEqual(whole);
     const got = mergeHooks(old, wantedHooks("/b/mission-hook")).settings;
     expect(commands(got)).toEqual(["'/b/mission-hook' guard", "'/b/mission-hook' session-start", OTHER, "'/b/mission-hook' stop", "'/b/mission-hook' prompt"]);
     expect(got.hooks.SessionStart[0].hooks[0].timeout).toBe(90);
@@ -74,11 +78,11 @@ describe("the hooks in the settings of Claude Code", () => {
   test("a bash hook is known in the forms people write it; a hook that only names one is left, and said", () => {
     for (const cmd of ["~/.local/bin/lead-budget.mjs", "node ~/.local/bin/lead-budget.mjs 2>/dev/null", "/usr/bin/node-24 '/a b/lead-budget.mjs'", "~/.local/bin/mission-guard.sh || true", 'bash "$HOME/.local/bin/lead-ledger.sh"']) {
       const r = mergeHooks(one(cmd), wantedHooks("/b/mission-hook"), { replaceBash: true });
-      expect({ cmd, left: commands(r.settings).includes(cmd), notes: r.notes }).toEqual({ cmd, left: false, notes: [`took out the bash hook: ${cmd}`] });
+      expect({ cmd, left: commands(r.settings).includes(cmd), notes: r.notes }).toEqual({ cmd, left: false, notes: ["took out the bash hook"] });
     }
     for (const cmd of ["cat /x/lead-ledger.sh", "echo mission-guard.sh", "bash -c 'x; ~/bin/lead-budget.mjs'"]) {
       const r = mergeHooks(one(cmd), wantedHooks("/b/mission-hook"), { replaceBash: true });
-      expect({ cmd, left: commands(r.settings).includes(cmd), said: r.notes.some((t) => t.startsWith("left as it is, look at it by hand") && t.endsWith(cmd)) }).toEqual({ cmd, left: true, said: true });
+      expect({ cmd, left: commands(r.settings).includes(cmd), said: r.notes.some((t) => t.startsWith("left as it is, look at it by hand") && !t.includes(cmd)) }).toEqual({ cmd, left: true, said: true });
     }
     // a hook that only says our name is not ours
     for (const cmd of ["echo mission-hook stop", "/opt/x/mission-hook-2 stop", "mission-hook", "/opt/x/mission-hook other"]) expect(commands(mergeHooks(one(cmd), wantedHooks("/b/mission-hook"), { remove: true }).settings)).toEqual([cmd]);
@@ -276,7 +280,10 @@ describe("the launchers", () => {
     expect({ stdout: hook.stdout, stderr: hook.stderr, code: hook.status }).toEqual({ stdout: "", stderr: "", code: 0 });
   });
   test("the command mission-setup itself: on made-up files, and it refuses what it does not know", () => {
-    const f = fresh(), bin = join(REPO, "bin", "mission-setup"), e = { PATH: process.env.PATH ?? "", HOME: f.home, MISSION_CONFIG: join(f.home, "config.json") };
+    const f = fresh(), bin = join(REPO, "bin", "mission-setup"), e = {
+      PATH: process.env.PATH ?? "", HOME: f.home, MISSION_CONFIG: join(f.home, "config.json"), MISSION_LEDGER_DIR: join(f.home, "ledger"),
+      PASEO_HOME: join(f.home, "paseo"), CLAUDE_CONFIG_DIR: join(f.home, ".claude"),
+    };
     const r = spawnSync(bin, ["--bin-dir", f.bin, "--settings", f.settings], { encoding: "utf8", env: e });
     expect({ code: r.status, err: r.stderr }).toEqual({ code: 0, err: "" });
     expect(r.stdout).toContain("no config file yet");
@@ -353,6 +360,374 @@ describe("stop hook always: it goes in on each machine, also where Paseo loads t
     expect(bare.status).toBe(0);
     expect(bare.stdout).toContain("the Stop hook (goal loop, road nudge) is in\n");
     expect(commands(JSON.parse(readFileSync(g.settings, "utf8"))).length).toBe(4);
+  }, 60_000);
+});
+
+// The settings of a Claude account are in its own folder, so a lead on that account had none of these hooks (crew-door).
+describe("the hooks in each Claude account of this machine", () => {
+  const read = (f: string): any => JSON.parse(readFileSync(f, "utf8")), ours = (f: string): string[] => commands(read(f)).filter((c) => c.includes("mission-hook")).map((c) => c.split("' ")[1]!);
+  const ALL = ["guard", "session-start", "stop", "prompt"];
+  /** ~/.claude with settings, account a with settings of its own, b with none, c with no folder; the list beside the ledgers */
+  const machine = () => {
+    const f = fresh(), acc = (n: string): string => join(f.home, "acc-" + n, "settings.json"), list = hookListFile(join(f.home, "ledgers"));
+    for (const n of ["a", "b"]) mkdirSync(join(f.home, "acc-" + n));
+    writeFileSync(f.settings, JSON.stringify(OLD)); writeFileSync(acc("a"), JSON.stringify({ model: "m", hooks: { Stop: [{ hooks: [{ type: "command", command: OTHER }] }] } }, null, 4));
+    const run = (more: Partial<Parameters<typeof setup>[0]> = {}) => setup({ checkout: REPO, binDir: f.bin, settings: f.settings, launchers: false, accounts: [acc("a"), acc("b"), acc("c")], list, again: "the command", now: NOW, ...more });
+    return { ...f, acc, list, run };
+  };
+  const fakeEnv = (home: string) => ({
+    HOME: home, CLAUDE_CONFIG_DIR: join(home, "claude"), PASEO_HOME: join(home, "paseo"),
+    MISSION_CONFIG: join(home, "mission.json"), MISSION_LEDGER_DIR: join(home, "ledgers"), PATH: process.env.PATH, MISSION_TELEMETRY: "off",
+  });
+  // Cut the child at a disk boundary, or edit the file while it prepares the replacement.
+  const interrupt = (m: ReturnType<typeof machine>, fault: string, undo = false) => {
+    const code = `import {mock} from "bun:test";
+      import * as fs from "node:fs";
+      const real = {...fs}, [file, list, fault, op] = process.argv.slice(1);
+      mock.module("node:fs", () => ({...real,
+        writeFileSync(to, ...args) {
+          real.writeFileSync(to, ...args);
+          if (fault === "copy" && to.startsWith(file + ".bak-")) process.exit(42);
+        },
+        renameSync(from, to) {
+          if (to === file && fault === "prepared") process.exit(42);
+          real.renameSync(from, to);
+          if (to === list && fault === "record") process.exit(42);
+          if (to === file && fault === "rename") process.exit(42);
+        },
+        chmodSync(tmp, bits) {
+          real.chmodSync(tmp, bits);
+          if (!tmp.startsWith(file + ".tmp-")) return;
+          if (fault === "edit") real.writeFileSync(file, '{"edit":1}');
+          if (fault === "link") { real.renameSync(file, file + ".moved"); real.symlinkSync(file + ".moved", file); }
+        },
+      }));
+      const {setup,undoHooks} = await import("./bin/setup-lib.ts");
+      const r = op === "undo" ? undoHooks(list) : setup({checkout:".",binDir:"bin",launchers:false,settings:file,list});
+      console.log(r.lines.join("\\n")); process.exit(r.code);`;
+    return spawnSync(process.execPath, ["--no-env-file", "-e", code, m.settings, m.list, fault, undo ? "undo" : "setup"], { cwd: REPO, env: fakeEnv(m.home), encoding: "utf8" });
+  };
+  for (const at of ["copy", "record", "prepared", "rename", "undo"]) {
+    for (const next of ["setup", "undo"]) test("crew: after a cut at " + at + ", retry " + next, () => {
+      const m = machine(), original = readFileSync(m.settings, "utf8");
+      const run = () => m.run({ accounts: [], binDir: "bin" });
+      // An undo cut after restoring the file still has the list of the setup it reversed.
+      if (at === "undo") expect(run().code).toBe(0);
+      expect(interrupt(m, at === "undo" ? "rename" : at, at === "undo").status).toBe(42);
+      expect(ours(m.settings)).toHaveLength(at === "rename" ? 4 : 0);
+      const rows = () => hookRows({ settings: [m.settings], list: m.list });
+      const diagnosis = rows().join();
+      if (next === "setup") {
+        const result = run();
+        expect(result.code).toBe(0);
+        expect(ours(m.settings)).toHaveLength(4);
+        expect(result.lines.join()).not.toContain("by hand");
+        expect(rows()).toEqual([]);
+      }
+      expect(undoHooks(m.list).code).toBe(0);
+      expect(readFileSync(m.settings, "utf8")).toBe(original);
+      expect(rows().join()).toContain("no hooks");
+      expect(diagnosis).not.toContain("by hand");
+    });
+  }
+  test("crew: retry uses the earlier removals even when another account changes first", () => {
+    const m = machine(), file = m.acc("a");
+    m.run({ stop: false });
+    const cut = read(file); delete cut.hooks.PreToolUse;
+    writeFileSync(file, JSON.stringify(cut));
+    m.run({ stop: false });
+    const before = readFileSync(file, "utf8");
+    m.run({ hooksAgain: true });
+    writeFileSync(file, before);
+    // A change to another file replaces the undo list before we visit this account again.
+    m.run({ accounts: [], stop: false });
+    m.run();
+    expect(ours(file)).toContain("stop");
+    expect(ours(file)).not.toContain("guard");
+  });
+  test("crew: setup and undo both refuse while the list lock is held", () => {
+    const m = machine();
+    m.run();
+    const lock = openSync(m.list + ".lock", "a");
+    try {
+      expect(spawnSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "ignore", lock] }).status).toBe(0);
+      const before = readFileSync(m.list, "utf8");
+      expect([m.run({ stop: false }).code, undoHooks(m.list).code]).toEqual([1, 1]);
+      expect(readFileSync(m.list, "utf8")).toBe(before);
+      expect(ours(m.settings)).toHaveLength(4);
+    } finally { closeSync(lock); }
+  });
+  for (const undo of [false, true]) for (const change of ["edit", "link"]) {
+    test("crew: " + (undo ? "undo" : "setup") + " refuses a late " + change + " before rename", () => {
+      const m = machine();
+      if (undo) m.run({ accounts: [] });
+      const before = readFileSync(m.settings, "utf8"), r = interrupt(m, change, undo);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain(m.settings);
+      expect(lstatSync(m.settings).isSymbolicLink()).toBe(change === "link");
+      expect(readFileSync(m.settings, "utf8")).toBe(change === "edit" ? '{"edit":1}' : before);
+    });
+  }
+  test("crew: a damaged copy cannot be restored and both names are shown", () => {
+    const m = machine();
+    m.run();
+    const copy = readHookList(m.list)!.undo!.files[0]!.copy!, before = readFileSync(m.settings, "utf8");
+    writeFileSync(copy, "{");
+    const r = undoHooks(m.list);
+    expect(r.code).toBe(1);
+    expect(r.lines.join()).toContain(copy);
+    expect(r.lines.join()).toContain(m.settings);
+    expect(readFileSync(m.settings, "utf8")).toBe(before);
+  });
+  test("crew: undo refuses a link in place of a created file even with identical bytes", () => {
+    const m = machine(), f = m.acc("b");
+    m.run();
+    renameSync(f, f + ".moved"); symlinkSync(f + ".moved", f);
+    const r = undoHooks(m.list);
+    expect(r.code).toBe(1); expect(r.lines.join()).toContain(f);
+    expect(lstatSync(f).isSymbolicLink()).toBe(true); expect(ours(f)).toHaveLength(4);
+  });
+  test("crew: undo preserves the link itself and rejects a new destination with the same contents", () => {
+    const m = machine(), f = m.settings, target = f + ".original";
+    renameSync(f, target); symlinkSync(target, f);
+    const inode = lstatSync(f).ino;
+    m.run();
+    expect(undoHooks(m.list).code).toBe(0);
+    expect(lstatSync(f).isSymbolicLink()).toBe(true); expect(lstatSync(f).ino).toBe(inode);
+    expect(read(target)).toEqual(OLD);
+    m.run();
+    writeFileSync(f + ".other", readFileSync(target)); rmSync(f); symlinkSync(f + ".other", f);
+    expect(undoHooks(m.list).code).toBe(1);
+    expect(ours(f)).toHaveLength(4);
+  });
+  test("crew: no original settings text reaches the list or undo entries", () => {
+    const m = machine();
+    writeFileSync(m.settings, JSON.stringify({ language: "ORIGINAL_MARKER" }));
+    for (const stop of [true, false]) {
+      expect(m.run({ stop }).code).toBe(0);
+      expect(readFileSync(m.list, "utf8")).not.toContain("ORIGINAL_MARKER");
+    }
+  });
+  test("crew: only provider env entries count, never MCP env or nested settings", () => {
+    const m = machine(), env = { CLAUDE_CONFIG_DIR: join(m.home, "unrelated") };
+    writeFileSync(join(m.home, "config.json"), JSON.stringify({ mcpServers: { other: { env } }, agents: { providers: { a: { nested: { env } } } } }));
+    expect(accountSettings([m.home], join(m.home, "claude"), m.home)).toEqual([]);
+  });
+  test("crew: diagnostics never echo a hook or a parser excerpt", () => {
+    const m = machine();
+    writeFileSync(m.settings, JSON.stringify(one("mission-guard.sh HOOK_MARKER")));
+    writeFileSync(m.acc("a"), '{"field": "JSON_MARKER", broken}');
+    for (const replaceBash of [false, true]) {
+      const r = m.run({ replaceBash });
+      expect(r.lines.join()).not.toMatch(/HOOK_MARKER|JSON_MARKER|mission-guard\.sh|SyntaxError|position \d/);
+      expect(r.lines.join()).toContain(m.acc("a"));
+    }
+  });
+  test("crew: a broken settings refusal contains only the path and fixed words", () => {
+    const m = machine(), broken = '{"model": BROKEN_MARKER}';
+    writeFileSync(m.settings, broken);
+    const result = m.run({ accounts: [] });
+    expect(result.code).toBe(1);
+    expect(result.lines).toEqual(["NOT changed: " + m.settings + " is not JSON"]);
+    expect(readFileSync(m.settings, "utf8")).toBe(broken);
+  });
+  test("crew: disabling Stop once preserves a prior manual removal", () => {
+    const m = machine(), f = m.settings;
+    m.run();
+    const cut = read(f); delete cut.hooks.Stop;
+    writeFileSync(f, JSON.stringify(cut));
+    m.run({ stop: false }); m.run();
+    expect(ours(f)).not.toContain("stop");
+  });
+  test("crew: a different folder link and a disabled Stop cannot erase a hand removal", () => {
+    const m = machine(), f = m.acc("b");
+    m.run();
+    const cut = read(f); delete cut.hooks.Stop; delete cut.hooks.PreToolUse;
+    writeFileSync(f, JSON.stringify(cut));
+    symlinkSync(join(m.home, "acc-b"), join(m.home, "alias"));
+    const accounts = [join(m.home, "alias", "settings.json")];
+    m.run({ accounts, stop: false }); m.run({ accounts });
+    expect(ours(f)).toEqual(["session-start", "prompt"]);
+    expect(hookRows({ settings: accounts, list: m.list }).join()).toContain("Stop");
+    m.run({ accounts, hooksAgain: true });
+    expect(ours(f)).toHaveLength(4);
+  });
+  test("crew: remove keeps the empty settings file a person left after removing the hooks", () => {
+    const m = machine(), file = m.acc("b");
+    m.run();
+    writeFileSync(file, "{}\n");
+    expect(m.run({ remove: true }).code).toBe(0);
+    expect(existsSync(file)).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe("{}\n");
+  });
+  test("crew: setup refuses a read-only additional account", () => {
+    const m = machine(), f = m.acc("a");
+    chmodSync(f, 0o444);
+    const r = m.run();
+    expect(r.code).toBe(1); expect(r.lines.join()).toContain(f);
+    expect(ours(f)).toEqual([]);
+  });
+  test("crew: doctor names an account without hooks before exiting for a missing daemon", () => {
+    const m = machine(), env = fakeEnv(m.home);
+    mkdirSync(env.PASEO_HOME);
+    writeFileSync(env.MISSION_CONFIG, JSON.stringify({ projects: { sample: m.home } }));
+    writeFileSync(join(env.PASEO_HOME, "config.json"), JSON.stringify({ agents: { providers: { a: { env: { CLAUDE_CONFIG_DIR: join(m.home, "acc-a") } } } } }));
+    const r = spawnSync(process.execPath, [join(REPO, "cmds", "mission.ts"), "doctor"], { encoding: "utf8", env });
+    expect(r.status).toBe(2);
+    expect(r.stdout).toContain("MISSING  daemon");
+    expect(r.stdout).toContain(join(m.home, "acc-a"));
+    expect(existsSync(m.list)).toBe(false);
+  });
+  test("all get them, what is there stays, each changed file has a copy; no folder: named and not made; a second run changes nothing", () => {
+    const m = machine(), a = readFileSync(m.acc("a"), "utf8"), r = m.run();
+    expect(r.code).toBe(0);
+    for (const f of [m.settings, m.acc("a"), m.acc("b")]) expect({ f, has: ours(f).sort() }).toEqual({ f, has: [...ALL].sort() });
+    expect(read(m.acc("a"))).toMatchObject({ model: "m" });
+    expect(commands(read(m.acc("a")))[0]).toBe(OTHER);
+    expect(readFileSync(m.acc("a") + ".bak-20261201-040000", "utf8")).toBe(a);
+    expect(statSync(m.acc("b")).mode & 0o777).toBe(0o600);
+    expect(existsSync(join(m.home, "acc-c"))).toBe(false);
+    expect(r.lines).toContain(`no folder ${join(m.home, "acc-c")}: left alone. Once Claude Code has made it, run mission-setup again`);
+    const list = readFileSync(m.list, "utf8"), again = m.run();
+    expect(again.lines.filter((l) => l.includes("up to date"))).toHaveLength(3);
+    expect(readFileSync(m.list, "utf8")).toBe(list);
+    expect(readdirSync(join(m.home, "acc-a"))).toHaveLength(2);
+  });
+  test("a hook that a person took out stays out, and each run says it; --hooks-again puts it back; one left out by --no-stop-hook comes back by itself", () => {
+    const m = machine();
+    m.run();
+    const cut = read(m.acc("b"));
+    delete cut.hooks.Stop;
+    writeFileSync(m.acc("b"), JSON.stringify(cut));
+    for (let i = 0; i < 2; i++) {
+      expect(m.run().lines).toContain(`left out of ${m.acc("b")}, as they were taken out by hand: Stop (put them back with --hooks-again)`);
+      expect(ours(m.acc("b"))).toEqual(["guard", "session-start", "prompt"]);
+    }
+    expect(hookRows({ settings: [m.settings, m.acc("a"), m.acc("b")], list: m.list })).toEqual([`hooks    ${join(m.home, "acc-b")}: Stop taken out by hand. To put back: the command --hooks-again`]);
+    m.run({ hooksAgain: true });
+    expect(ours(m.acc("b")).sort()).toEqual([...ALL].sort());
+    m.run({ stop: false });
+    expect(ours(m.acc("b"))).not.toContain("stop");
+    expect(hookRows({ settings: [m.acc("b")], list: m.list })).toEqual([]);
+    expect(m.run().lines.join()).not.toContain("by hand");
+    expect(ours(m.acc("b"))).toContain("stop");
+  });
+  test("a file that does not read is left alone and named, and the others go on; so with a list that does not read, for all", () => {
+    const m = machine();
+    writeFileSync(m.acc("a"), "{ not json");
+    const r = m.run();
+    expect(r.code).toBe(1);
+    expect(r.lines.some((l) => l.startsWith(`NOT changed: ${m.acc("a")} is not JSON`))).toBe(true);
+    expect(readFileSync(m.acc("a"), "utf8")).toBe("{ not json");
+    expect(ours(m.acc("b"))).toHaveLength(4);
+    expect(Object.keys(readHookList(m.list)!.files)).toEqual([m.settings, m.acc("b")]);
+    const have = readFileSync(m.acc("b"), "utf8");
+    for (const bad of ["{", "[]", '{"by":"x","files":{}}', '{"by":"mission-setup","files":{"a":{}}}', '{"by":"mission-setup","files":{},"undo":{}}']) {
+      writeFileSync(m.list, bad);
+      const s = m.run({ remove: true });
+      expect({ bad, code: s.code, said: s.lines[0]!.startsWith("NOT changed: the hooks.") }).toEqual({ bad, code: 1, said: true });
+      expect(readFileSync(m.list, "utf8")).toBe(bad);
+    }
+    expect(readFileSync(m.acc("b"), "utf8")).toBe(have);
+  });
+  test("--remove takes them out of each, also of an account that no config names now, takes away a file it had made, and ends the list", () => {
+    const m = machine();
+    m.run();
+    expect(m.run({ remove: true, accounts: [m.acc("a")] }).code).toBe(0);
+    expect(read(m.settings)).toEqual(OLD);
+    expect(commands(read(m.acc("a")))).toEqual([OTHER]);
+    expect(existsSync(m.acc("b"))).toBe(false);
+    expect(existsSync(m.list)).toBe(false);
+    // one it had made, with a word of the person's in it since: only the hooks go
+    m.run();
+    writeFileSync(m.acc("b"), JSON.stringify({ ...read(m.acc("b")), model: "x" }));
+    m.run({ remove: true });
+    expect(read(m.acc("b"))).toEqual({ model: "x" });
+  });
+  test("--undo puts each file back byte for byte; one changed since stays and is named with its copy; a run that changed nothing takes no way back", () => {
+    const m = machine(), before = [m.settings, m.acc("a")].map((f) => readFileSync(f, "utf8"));
+    m.run(); m.run();
+    const whole = readFileSync(m.list, "utf8");
+    expect(undoHooks(m.list, true).lines.every((l) => l.startsWith("would: "))).toBe(true);
+    expect(readFileSync(m.list, "utf8")).toBe(whole);
+    writeFileSync(m.acc("a"), readFileSync(m.acc("a"), "utf8") + "\n");
+    const r = undoHooks(m.list);
+    expect(r.code).toBe(1);
+    expect(readFileSync(m.settings, "utf8")).toBe(before[0]!);
+    expect(existsSync(m.acc("b"))).toBe(false);
+    expect(r.lines).toContain(`NOT put back: ${m.acc("a")} or its link or copy changed or cannot be read or written. Copy: ${m.acc("a")}.bak-20261201-040000`);
+    expect(ours(m.acc("a"))).toHaveLength(4);
+    expect(Object.keys(readHookList(m.list)!.files)).toEqual([m.acc("a")]);
+    writeFileSync(m.acc("a"), readFileSync(m.acc("a"), "utf8").slice(0, -1));
+    expect(undoHooks(m.list).code).toBe(0);
+    expect(readFileSync(m.acc("a"), "utf8")).toBe(before[1]!);
+    expect(existsSync(m.list)).toBe(false);
+    expect(undoHooks(m.list)).toMatchObject({ code: 0, lines: [expect.stringContaining("nothing to put back")] });
+    // the way back is one run: from the second change to the first
+    m.run();
+    const first = readFileSync(m.settings, "utf8"), files = readHookList(m.list)!.files;
+    m.run({ stop: false });
+    expect(undoHooks(m.list).code).toBe(0);
+    expect(readFileSync(m.settings, "utf8")).toBe(first);
+    expect(readHookList(m.list)).toEqual({ by: "mission-setup", again: "the command", files } as never);
+  });
+  test("the accounts are those of the Paseo configs: each folder once, ~/.claude not again; a config that does not read is an error", () => {
+    const f = fresh(), p1 = join(f.home, "p1"), p2 = join(f.home, "p2"), claude = join(f.home, "claude"), dir2 = (d: string) => ({ env: { CLAUDE_CONFIG_DIR: d, SECRET: "x" } });
+    for (const p of [p1, p2]) mkdirSync(p);
+    symlinkSync(claude, join(f.home, "link"));
+    writeFileSync(join(p1, "config.json"), JSON.stringify({ agents: { providers: { a: dir2(join(f.home, "a")), b: dir2("~/b"), c: dir2("$HOME/c/"), same: dir2(claude), link: dir2(join(f.home, "link")), rel: dir2("x/y"), none: { env: {} } } } }));
+    writeFileSync(join(p2, "config.json"), JSON.stringify({ agents: { providers: { a: dir2(join(f.home, "a")), d: dir2(join(f.home, "d")) } } }));
+    expect(accountSettings([p1, p2, p1, join(f.home, "nowhere")], claude, f.home)).toEqual(["a", "b", "c", "d"].map((d) => join(f.home, d, "settings.json")));
+    writeFileSync(join(p2, "config.json"), "{");
+    expect(() => accountSettings([p1, p2], claude, f.home)).toThrow("config.json is not JSON");
+  });
+  test("mission doctor's lines: an account with none of the hooks, with the command; nothing for one that has them", () => {
+    const m = machine(), all = [m.settings, m.acc("a"), m.acc("b"), m.acc("c")];
+    expect(hookRows({ settings: all, list: m.list })).toEqual([m.home + "/claude", m.home + "/acc-a", m.home + "/acc-b"].map((d) => `hooks    ${d}: a lead or a doer of this account has no hooks of Mission. Run: bin/mission-setup --no-launchers, in the checkout of Mission`));
+    m.run({ accounts: [m.acc("a")] });
+    expect(hookRows({ settings: all, list: m.list })).toEqual([`hooks    ${m.home}/acc-b: a lead or a doer of this account has no hooks of Mission. Run: the command`]);
+    // as the command asks it: the accounts from the Paseo config
+    const paseo = join(m.home, "paseo"), rows = () => accountRows({ paseoHomes: [paseo], claudeHome: join(m.home, "claude"), home: m.home, ledgerDir: join(m.home, "ledgers") });
+    mkdirSync(paseo);
+    writeFileSync(join(paseo, "config.json"), JSON.stringify({ agents: { providers: { b: { env: { CLAUDE_CONFIG_DIR: "~/acc-b" } } } } }));
+    expect(rows()).toEqual([`hooks    ${m.home}/acc-b: a lead or a doer of this account has no hooks of Mission. Run: the command`]);
+    writeFileSync(join(paseo, "config.json"), "{");
+    expect(rows()).toEqual([`hooks    the Claude accounts here are not known: ${paseo}/config.json is not JSON`]);
+    writeFileSync(m.acc("b"), "{");
+    expect(hookRows({ settings: all, list: m.list })[0]).toContain("does not read");
+    writeFileSync(m.list, "{");
+    expect(hookRows({ settings: all, list: m.list })).toEqual([`hooks    ${m.list} does not read: move it aside, then run mission-setup again`]);
+  });
+  test("a Claude Code from before the word onFailure is named", () => {
+    for (const v of ["2.1.295 (Claude Code)", "2.1.358", "2.2.0", "3.0.1", "", "no such command"]) expect({ v, said: oldClaude(v) }).toEqual({ v, said: "" });
+    for (const v of ["2.1.294 (Claude Code)", "2.0.400", "1.9.999"]) expect(oldClaude(v)).toContain("Update it");
+  });
+  test("the command: all accounts with no --settings, only that file with it; the list names the command to run again; --undo", () => {
+    const f = fresh(), bin = join(REPO, "bin", "mission-setup"), acc = join(f.home, "acc"), paseo = join(f.home, ".paseo"), claude = join(f.home, ".claude", "settings.json");
+    mkdirSync(acc); mkdirSync(paseo); mkdirSync(join(f.home, "tools"));
+    writeFileSync(join(paseo, "config.json"), JSON.stringify({ agents: { providers: { b: { env: { CLAUDE_CONFIG_DIR: acc } } } } }));
+    writeFileSync(join(f.home, "tools", "claude"), "#!/bin/sh\necho '2.1.290 (Claude Code)'\n"); chmodSync(join(f.home, "tools", "claude"), 0o755);
+    const run = (...a: string[]) => spawnSync(bin, a, { encoding: "utf8", env: { PATH: join(f.home, "tools") + ":" + (process.env.PATH ?? ""), HOME: f.home, MISSION_CONFIG: join(f.home, "config.json") } });
+    expect(run("--settings", f.settings, "--no-launchers", "--no-skill").status).toBe(0);
+    expect(readdirSync(acc)).toEqual([]);
+    const list = hookListFile(join(f.home, ".local", "share", "mission"));
+    expect(Object.keys(readHookList(list)!.files)).toEqual([f.settings]);
+    expect(run("--undo").status).toBe(0);
+    expect(existsSync(f.settings)).toBe(false);
+    const r = run("--no-skill", "--bin-dir", join(f.home, "my bin"));
+    expect({ code: r.status, err: r.stderr }).toEqual({ code: 0, err: "" });
+    expect(ours(join(acc, "settings.json"))).toEqual(ALL);
+    expect(ours(claude)).toEqual(ALL);
+    expect(r.stdout).toContain("Claude Code here is 2.1.290");
+    expect(readHookList(list)!.again).toBe(`${join(REPO, "bin", "mission-setup")} --no-launchers --bin-dir '${join(f.home, "my bin")}' --no-skill`);
+    expect(run("--undo", "--remove").status).toBe(2);
+    expect(run("--undo").status).toBe(0);
+    expect(existsSync(claude) || existsSync(join(acc, "settings.json")) || existsSync(list)).toBe(false);
+    writeFileSync(join(paseo, "config.json"), "{");
+    const bad = run("--no-skill", "--no-launchers");
+    expect(bad.status).toBe(1);
+    expect(bad.stdout).toContain("NOT changed: the hooks of the other Claude accounts");
+    expect(ours(claude)).toEqual(ALL);
   }, 60_000);
 });
 

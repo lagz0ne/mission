@@ -48,12 +48,14 @@ export const visual = (s: string): string => s.replaceAll(BASH_CARD, "");
 const fenced = (s: string): string => s
   .replace(/(  1 Board      the output of mission board \S+), in a code block\.\n/g, (_, head: string) => head + ", in a code block" + FENCE + ".\n");
 
+/** A retire writes the ledger only after its leads are archived (the human's yes 12-08, road-loop lifecycle; in the plugin's core too since
+ *  the "retired" line wakes the project's chat, 12-27): where the bash CLI's pause or archive failed, it had already written its retired
+ *  line. In both cores. */
+export const unwritten = (name: string, gold: Gold): Gold => ({ ...gold, wrote: Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f))) });
+const UNWRITTEN: Record<string, string[]> = { "Paseo fails an archive": ["alpha/muke-zamur.jsonl", "beta/juted.jsonl"], "Paseo fails metadata, a workspace and a schedule": ["alpha/muke-zamur.jsonl"] };
 /** The lifecycle fixes (the human's yes 12-08, road-loop lifecycle), applied to a whole golden case:
- *  - a retire writes the ledger only after its leads are archived: where the bash CLI's pause or archive failed, it had
- *    already written its retired line; the binary writes nothing there;
  *  - a new lead takes the gen after the highest any lead of its mission had (the bash CLI wrote 1): after a closed lead
  *    (new beta/vogo-nohu) and after a retire (reporter alpha) that is gen 2, in the calls to Paseo and in mission status. */
-const UNWRITTEN: Record<string, string[]> = { "Paseo fails an archive": ["alpha/muke-zamur.jsonl", "beta/juted.jsonl"], "Paseo fails metadata, a workspace and a schedule": ["alpha/muke-zamur.jsonl"] };
 const GEN2: Record<string, string> = { new: "beta/vogo-nohu", reporter: "alpha/reporter" };
 /** A verify result runs the check as written (asWritten, below): the bash CLI wrote the doubled command as "ran". */
 const asRun = (v: string): string => {
@@ -93,7 +95,7 @@ export const lifecycleFix = (name: string, gold: Gold): Gold => {
   if (rebased) return readGold(join(import.meta.dir, rebased)) as Gold;
   // a check "echo smoke; ..." is a proxy now (smokeWord, below): so are the ledger lines that keep its proof kind
   const proxied = (v: string): string => v.split("\n").map((l) => (/"(check|ran)":"echo (smoke|e2e)[; ]/.test(l) ? l.replace('"proof":"behavior"', '"proof":"proxy"') : l)).join("\n");
-  const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)).map(([f, v]) => [f, typeof v === "string" ? (f.endsWith(".jsonl") ? asRun(proxied(v)) : proxied(v)) : v]));
+  const wrote = Object.fromEntries(Object.entries(gold.wrote).map(([f, v]) => [f, typeof v === "string" ? (f.endsWith(".jsonl") ? asRun(proxied(v)) : proxied(v)) : v]));
   const marked = markSends(gold.paseo);
   const key = GEN2[name];
   if (!key) return { ...gold, wrote, paseo: marked };

@@ -37,13 +37,13 @@ export const TERM_WRAP = [
 
 /** What a run gives: the script's exit code (null: no end seen) and its output. */
 export interface TermOut { code: number | null; out: string }
-/** Runs script on the host with input on its stdin; the words go to the script as $1... */
-export type TermRun = (script: string, args: string[], input: string) => Promise<TermOut>;
+/** Runs script on the host with input on its stdin; the words go to the script as $1... It has ms to end, else what the terminal gives. */
+export type TermRun = (script: string, args: string[], input: string, ms?: number) => Promise<TermOut>;
 
 /** A TermRun on the host rc is a client of (a routed DaemonClient), in a terminal of the workspace in cwd. */
 export function termRunOn(rc: any, o: { cwd: string; workspaceId: string; name?: string; ms?: number; screen?: (text: string) => void }): TermRun {
-  return async (script, args, input) => {
-    const ms = o.ms ?? 30_000, mark = `mission-term-${randomUUID().slice(0, 8)}`;
+  return async (script, args, input, limit) => {
+    const ms = limit ?? o.ms ?? 30_000, mark = `mission-term-${randomUUID().slice(0, 8)}`;
     const sum = createHash("sha256").update(input).digest("hex");
     const made = await rc.createTerminal(o.cwd, o.name ?? "mission setup", undefined, { workspaceId: o.workspaceId, command: "sh", args: ["-c", TERM_WRAP, "mission", script, sum, mark, ...args] });
     if (!made?.terminal) throw new Error("the host made no terminal: " + String(made?.error ?? "no reason"));

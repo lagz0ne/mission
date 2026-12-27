@@ -12,6 +12,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 
+import { portOn } from "../../server/daemon-port.ts";
 import { disk } from "../../server/disk.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { loadConfig } from "../../server/core/config.ts";
@@ -21,7 +22,9 @@ import { leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
-import type { Host, PortPlan } from "../../src/mission/types.ts";
+import type { Host, PortPlan, ReadyAsk } from "../../src/mission/types.ts";
+import { ONLY_THERE } from "../../shared/branch.ts";
+import type { ReadyRow } from "../../shared/ready.ts";
 import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-22T10:00:00Z");
@@ -50,8 +53,8 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
   for (const r of [bRepo, cRepo]) spawnSync("git", ["clone", "-q", origin, r]);
   const cfgFile = join(dir, "config.json");
-  writeFileSync(cfgFile, JSON.stringify({ ...extra, projects: { gamma: proj }, ledgerDir: led, hosts: {
-    hostb: { serverId: "srv-b", port: 4567, projects: { gamma: bRepo } }, hostc: { serverId: "srv-c", port: 4568, projects: { gamma: cRepo } } } }));
+  writeFileSync(cfgFile, JSON.stringify({ ...extra, projects: { gamma: proj, delta: join(dir, "delta") }, ledgerDir: led, hosts: {
+    hostb: { serverId: "srv-b", port: 4567, projects: { gamma: bRepo, delta: join(dir, "b", "delta") } }, hostc: { serverId: "srv-c", port: 4568, projects: { gamma: cRepo } } } }));
   writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 }, hostc: { serverId: "srv-c", remotePort: 4568 } } }));
   const homeState = join(dir, "home.json"), bState = join(dir, "b.json"), cState = join(dir, "c.json");
   // each fake numbers its own ids: C starts at 100, so its ids are not B's (real ids are unique)
@@ -63,9 +66,9 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   writeFileSync(join(stub, "logins"), "octo-user tok-octo\nghost\n");
   const env = { ...GIT_ENV, PATH: `${stub}:${process.env.PATH ?? ""}`, GH_STUB: join(stub, "logins") };
   const sh = (script: string, cwd: string, args: string[]) => { const r = spawnSync("sh", ["-c", script, "sh", ...args], { cwd, encoding: "utf8", env }); return { code: r.status, out: r.stdout + r.stderr }; };
-  const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number) };
+  const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number), ready: undefined as Host["ready"], bSpaces: () => {} };
   const open = async (_serverId: string, cwd: string, _workspaceId: string) => ({
-    run: async (script: string, args: string[]) => (MIGRATE_SCRIPT.test(script) ? sh(script, cwd, args) : { code: 0, out: "mission-shim-ok" }),
+    run: async (script: string, args: string[]) => (MIGRATE_SCRIPT.test(script) || script === ONLY_THERE ? sh(script, cwd, args) : { code: 0, out: "mission-shim-ok" }),
     close: async () => {},
   });
   const term: TermOpen = open;
@@ -74,14 +77,14 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   const bCwd = () => loadState(bState).agents.find((x) => !x.archivedAt)?.cwd ?? "";
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => {
     const base = hostLeads({ ...disk, out: (x) => { said += x; }, say: (l) => { said += l + "\n"; }, err: (x) => { said += x; },
-      checkOn: async (_far, cmd) => { const r = sh(cmd, bCwd(), []); if (cmd.includes("pushed $b")) hooks.afterPush(); return { rc: r.code ?? 127, out: r.out }; } }, led, cfgFile, term, hostTerm);
+      checkOn: async (far, cmd) => { const r = sh(cmd, loadState(bState).agents.find(a => a.id === far.agentId)?.cwd ?? "", []); if (cmd.includes("pushed $b")) hooks.afterPush(); return { rc: r.code ?? 127, out: r.out }; } }, led, cfgFile, term, hostTerm);
     const { park, releaseLeads } = base;
     // the hooks a test breaks the cutover with: a park that throws, a release that gives nothing back
-    return { ...base, ...(park ? { park: (k: string, f: Parameters<typeof park>[1]) => { hooks.beforePark(); park(k, f); } } : {}),
+    return { ...base, ...(hooks.ready ? { ready: hooks.ready } : {}), ...(park ? { park: (k: string, f: Parameters<typeof park>[1]) => { hooks.beforePark(); park(k, f); } } : {}),
       ...(releaseLeads ? { releaseLeads: (k: string) => (hooks.release ? hooks.release() : releaseLeads(k)) } : {}) };
   } });
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [
-    { name: "host hostb", port: { ...fakePort(bState, NOW), providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-b" },
+    { name: "host hostb", port: { ...fakePort(bState, NOW), workspaces: async (v) => { hooks.bSpaces(); return fakePort(bState, NOW).workspaces(v); }, providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-b" },
     { name: "host hostc", port: { ...fakePort(cState, NOW), providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-c" }]).port, close: async () => {} }) }) });
   const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
   const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
@@ -278,6 +281,58 @@ test("migrate: no handoff at the sha stops it before the cutover; a start on C t
   expect(ok.code).toBe(0);
   expect(W.tokens()).toEqual([expect.objectContaining({ serverId: "srv-c" })]);
   expect(W.held()).toBeDefined();
+}));
+
+for (const action of ["migrate", "retire"]) test(`${action}: the same slug in another project keeps its lead, workspace, claims and schedules`, () => withWait0(async (dir) => {
+  const W = await world(dir);
+  const other = "delta/far", mine = "gamma/far";
+  W.git(dir, "clone", "-q", W.origin, "delta");
+  W.git(dir, "clone", "-q", W.origin, "b/delta");
+  expect((await W.run("start", other, "--host", "hostb")).code).toBe(0);
+  expect((await W.run("claim", other, "shared.ts")).code).toBe(0);
+  const ledger = () => readFileSync(join(W.led, "delta", "far.jsonl"), "utf8");
+  const before = ledger();
+  const state = loadState(W.bState), lead = state.agents[0]!, space = state.workspaces[0]!;
+  const plan = (id: string, target: PortPlan["target"]): PortPlan => ({ id, name: "m: far · nightly", status: "active", prompt: id,
+    cadence: { type: "every", everyMs: 60_000 }, target, maxRuns: null, expiresAt: null });
+  const plans = (project: string, id: string, cwd: string) => [
+    plan(project + "-lead", { type: "agent", agentId: id }),
+    plan(project + "-task", { type: "new-agent", config: { provider: "claude", cwd: join(cwd, "sub") } }),
+  ];
+  const save = async (st: typeof state) => {
+    st.schedules = await portOn({ scheduleList: async () => ({ schedules: st.plans, error: null }) }).schedules();
+    writeFileSync(W.bState, JSON.stringify(st));
+  };
+  state.plans = plans("delta", lead.id, lead.cwd);
+  await save(state);
+  const intact = () => {
+    const b = loadState(W.bState);
+    expect(b.agents.find(a => a.id === lead.id)).toEqual(lead);
+    expect(b.workspaces.find(w => w.id === space.id)).toEqual(space);
+    expect(W.tokens().find(t => t.mission === other)?.agentId).toBe(lead.id);
+    expect(ledger()).toBe(before);
+    expect(b.calls.filter(c => ["pause", "plan-set"].includes(c.op) && c.id.startsWith("delta")).map(c => c.id)).toEqual([]);
+  };
+  expect((await W.run("start", mine, "--host", "hostb")).code).toBe(0);
+  intact();
+  expect((await W.run("claim", mine, "shared.ts")).code).toBe(0);
+  const b = loadState(W.bState), own = b.agents.find(a => a.labels.project === "gamma")!;
+  own.status = "idle";
+  b.plans!.push(...plans("gamma", own.id, own.cwd));
+  await save(b);
+  // Another machine can use the same path or agent id.
+  const c = loadState(W.cState);
+  c.schedules = b.schedules.filter(s => s.id.startsWith("gamma-")).map(s => ({ ...s, id: "elsewhere-" + s.id }));
+  writeFileSync(W.cState, JSON.stringify(c));
+  expect((await W.run(action, mine, ...(action === "migrate" ? ["--host", "hostc"] : []))).code).toBe(0);
+  intact();
+  if (action === "migrate") {
+    expect(loadState(W.cState).plans?.map(p => p.prompt)).toEqual(["gamma-lead", "gamma-task"]);
+  } else {
+    expect(loadState(W.bState).schedules.filter(s => s.status === "paused").map(s => s.id)).toEqual(["gamma-lead", "gamma-task"]);
+    expect(loadState(W.cState).schedules.map(s => s.status)).toEqual(["active", "active"]);
+    expect(W.ledger()).toContain('"kind":"free"');
+  }
 }));
 
 test("migrate: the old lead's schedules are paused for the move, resumed when it stops, made again for the new lead when it goes", () => withWait0(async (dir) => {
@@ -540,3 +595,68 @@ test("start with no --host while the lead is on another host: refused, by the ho
   W.setAgents(W.bState, { status: "closed" });
   refused(await W.run("start", "gamma/far"));
 }));
+
+test("migrate asks the new host first (host-ready): not ready leaves the lead and makes nothing there; --anyway goes on and says it", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  const before = W.ledger(), tokens = W.tokens();
+  const row = (a: ReadyAsk, state: ReadyRow["state"]): ReadyRow => ({ project: a.project, machine: a.host, kind: "signin", name: "lead", state, says: "No account.", at: a.at });
+  const asked: string[] = [];
+  W.hooks.ready = { hosts: () => [], serverId: () => "srv-c", look: async (a) => { asked.push(a.host); return [row(a, "missing")]; } };
+  const no = await W.run("migrate", "gamma/far", "--host", "hostc");
+  expect(no.code).toBe(1);
+  expect(no.out).toContain("preflight FAIL host hostc: ready for gamma: missing signin lead      No account. (to go on all the same: --anyway)");
+  expect(no.out).toContain("the preflight failed; the lead on host hostb is unchanged and goes on");
+  expect(asked).toEqual(["hostc"]);
+  expect([W.ledger(), W.tokens()]).toEqual([before, tokens]);
+  expect(loadState(W.cState).calls.filter((c) => c.op === "wt-create" || c.op === "run")).toEqual([]);
+  const go = await W.run("migrate", "gamma/far", "--host", "hostc", "--anyway");
+  expect(go.out).toContain("preflight note host hostc is not ready, and it goes on all the same (--anyway): missing signin lead");
+  expect(W.tokens()).toEqual([expect.objectContaining({ serverId: "srv-c" })]);
+}), 30000);
+
+test("migrate to a host that is ready says so in one line", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  W.hooks.ready = { hosts: () => [], serverId: () => "srv-c", look: async (a) => [{ project: a.project, machine: a.host, kind: "git", name: "push", state: "ready", says: "Yes.", at: a.at }] };
+  expect((await W.run("migrate", "gamma/far", "--host", "hostc")).out).toContain("preflight pass host hostc: ready for gamma (1 lines: mission ready gamma --host hostc)");
+}), 30000);
+
+test("retire names what is only on the host: the commit that its lead did not push, and its files", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  const at = W.bCwd();
+  writeFileSync(join(at, "work.txt"), "work\n"); W.git(at, "add", "."); W.git(at, "commit", "-q", "-m", "only on B"); writeFileSync(join(at, "loose"), "x");
+  const sha = W.git(at, "rev-parse", "--short", "HEAD").stdout.trim();
+  const r = await W.run("retire", "gamma/far");
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain(`only in ${at} on host hostb, not at origin: 1 commit (${sha} only on B) and 1 uncommitted file. They stay there: push them there, or start there again: mission start gamma/far --host hostb\n`);
+}), 30000);
+
+test("retire names what is only in the worktree of a doer there, beside the lead's", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  const at = W.bCwd(), own = at + "-d2", other = at + "-x2";
+  for (const [d, key] of [[own, "gamma/far"], [other, "gamma/other"]] as const) {
+    expect(W.git(at, "worktree", "add", "-q", "-b", d.slice(-2), d).status).toBe(0); writeFileSync(join(d, "loose"), "x");
+    const st = loadState(W.bState); st.workspaces.push({ id: "wks" + d.slice(-2), name: "d2", dir: d, createdAt: "2026-12-21T10:00:00Z", metadata: { doerTree: { key, branch: d.slice(-2) } }, background: false, archivedAt: null }); writeFileSync(W.bState, JSON.stringify(st));
+  }
+  const r = await W.run("retire", "gamma/far");
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain(`only in ${own} on host hostb, not at origin: 1 uncommitted file. `);
+  expect(r.out).not.toContain(other);
+}), 30000);
+
+test("retire says so when the workspaces of the host do not read: what is only there was not looked at", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  W.hooks.bSpaces = () => { throw new Error("no answer"); };
+  const r = await W.run("retire", "gamma/far");
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain("mission could not look at what only host hostb has of gamma/far: the workspaces there do not read. Look there before you take that machine away.\n");
+}), 30000);

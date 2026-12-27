@@ -2,6 +2,7 @@
 // retire archives the doer with the lead; both cores print the same. Old ledgers and worlds with no doer: "-".
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -56,14 +57,22 @@ beforeEach(() => {
   writeFileSync(state, JSON.stringify(s));
 });
 
+// how often the daemon's config was asked what the accounts run; it never answers
+let asked = 0;
+const never = (): Promise<Record<string, string>> => { asked++; return new Promise(() => {}); };
+// what a test does around an archive of one agent
+let onArchive: (id: string, archive: () => Promise<string>) => Promise<string> = (_, archive) => archive();
+beforeEach(() => { onArchive = (_, archive) => archive(); });
+const daemon = (): PaseoPort => { const P = fakePort(state, NOW); return { ...P, archiveAgent: (id) => onArchive(id, () => P.archiveAgent(id)), providerBases: never, agentProviderBases: never }; };
+
 const core = async (argv: string[]) => {
-  const r = await runCli(argv, { cfg, cwd: proj, agentId: "", taskActor: "", now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(state, NOW) });
+  const r = await runCli(argv, { cfg, cwd: proj, agentId: "", taskActor: "", now: () => NOW, check: runCheckProcess, paseo: async () => daemon() });
   return { out: r.stdout, err: r.stderr, code: r.code };
 };
 const app = async (argv: string[]) => {
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
-  const port: PaseoPort = fakePort(state, NOW);
+  const port: PaseoPort = daemon();
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
   const a = mission({ cfg: { ...cfg, cacheDir: join(root, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [a] }).ready;
@@ -113,6 +122,113 @@ test("board: DOER after LEAD, CTX lead/doer, a ! on each one near its window; th
   expect(a.out).toMatch(/^  proj\/two +lead002 ffff123 unknown 2   40k\/-  /m);
   expect(a.out).toMatch(/^  proj\/solo +lead003 - +1   10k\/-  /m);
   expect(a.out).toContain("! = context at 80% of the window");
+});
+
+// The context comes from the agent as Paseo lists it: an account with a folder of its own and Codex have no transcript
+// below ~/.claude, and showed 0k.
+test("CTX: Paseo's own number for each agent, else the transcript, and no other count; the ! at 80%; the same in both cores, with no question to the daemon's config", async () => {
+  const s = JSON.parse(readFileSync(state, "utf8")) as FakeState;
+  const set = (id: string, o: Partial<FakeAgent>): void => { Object.assign(s.agents.find((x) => x.id === id)!, o); };
+  const gone = (id: string): void => rmSync(join(home, ".claude", "projects", "p", "s-" + id + ".jsonl"));
+  // an account with a folder of its own: no transcript here, Paseo has the number; 80% of the window is 80k
+  set("lead001-aaaa", { provider: "claude-longterm/opus", contextTokens: 80_000 }); gone("lead001-aaaa");
+  // Codex, by its own name and by a name of the config
+  set("doer001-bbbb", { provider: "codex/gpt", contextTokens: 79_999, inputTokens: 900_000 }); gone("doer001-bbbb");
+  set("doer004-ffff", { provider: "codex-work/gpt", contextTokens: 90_000 }); gone("doer004-ffff");
+  // Paseo's number goes before an older one of the transcript (40k)
+  set("lead002-cccc", { provider: "claude/opus", contextTokens: 55_000 });
+  // no number from Paseo: the input tokens are no context size, also Codex's, so the transcript (10k, 20k)
+  set("lead003-dddd", { provider: "claude-longterm/opus", inputTokens: 900_000 });
+  set("lead004-eeee", { provider: "codex/gpt", inputTokens: 900_000 });
+  // a doer on a far host: Paseo's number although its record is not here
+  set("doer005-hhhh", { contextTokens: 33_000 }); rmSync(join(root, "ph", "agents", "w", "doer005-hhhh.json"));
+  writeFileSync(state, JSON.stringify(s));
+  // a config that never answers holds nothing up
+  asked = 0;
+  const cells = { one: ["80k", "79k"], two: ["55k", "-"], solo: ["10k", "-"], three: ["20k", "90k"], four: ["20k", "33k"] };
+  const st = [await core(["status"]), await app(["status"])], bo = [await core(["board", "proj"]), await app(["board", "proj"])];
+  expect(st[1]).toEqual(st[0]!); expect(bo[1]).toEqual(bo[0]!);
+  const near = (k: string): string => (["80k", "90k"].includes(k) ? k + "!" : k);
+  for (const [name, [l, d]] of Object.entries(cells) as [string, [string, string]][]) {
+    expect(st[0]!.out).toMatch(new RegExp(`^proj +${name} .* ${l}/${d} +5 `, "m"));
+    expect(bo[0]!.out).toMatch(new RegExp(`^  proj/${name} .* ${near(l)}/${near(d)}  `, "m"));
+  }
+  expect(asked).toBe(0);
+});
+
+// A "retired" line wakes the project's chat, so it stands only where the leads are archived.
+for (const what of ["pause", "archive"]) test(`retire that Paseo stops at the ${what}: the ledger is as before in both cores; run again, all of it is written, once`, async () => {
+  const file = join(root, "ledgers", "proj", "solo.jsonl"), start = readFileSync(state, "utf8");
+  const line = (o: object): string => JSON.stringify({ t: "2026-12-21T14:10:00Z", by: "paseo-lead003", ...o }) + "\n";
+  const before = readFileSync(file, "utf8") + line({ kind: "claim", files: ["a.ts"] }) + line({ stream: "build.1", kind: "open", text: "the work" });
+  const got: string[] = [];
+  for (const run of [core, app]) {
+    writeFileSync(file, before);
+    const s = JSON.parse(start) as FakeState;
+    s.schedules = [{ id: "sch_1", name: "watch", cwd: proj, cadence: "every 5m", agentId: "lead003-dddd", status: "active", nextRunAt: null, lastRunAt: null } as unknown as FakeState["schedules"][number]];
+    s.fail = { [what]: "refused" }; writeFileSync(state, JSON.stringify(s));
+    expect((await run(["retire", "proj/solo"])).code).not.toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    const now = JSON.parse(readFileSync(state, "utf8")) as FakeState;
+    expect(now.agents.find((x) => x.id === "lead003-dddd")).toMatchObject({ archivedAt: null, labels: { role: "lead" } });
+    now.fail = {}; writeFileSync(state, JSON.stringify(now));
+    const again = await run(["retire", "proj/solo"]); expect(again.code, again.err).toBe(0);
+    const more = readFileSync(file, "utf8").slice(before.length);
+    expect(more.match(/parked at retire/g)).toHaveLength(1); expect(more.match(/"kind":"free"/g)).toHaveLength(1); expect(more.match(/"text":"retired: 1 open/g)).toHaveLength(1);
+    got.push(more);
+  }
+  expect(got[1]).toBe(got[0]!);
+});
+
+test("retire that Paseo stops at the doer: the ledger is as before in both cores; run again, it is written once, with the files that the lead archived before had edited", async () => {
+  const file = join(root, "ledgers", "proj", "three.jsonl"), start = readFileSync(state, "utf8"), before = readFileSync(file, "utf8") + JSON.stringify({ t: "2026-12-21T14:10:00Z", by: "paseo-lead001", kind: "claim", files: ["a.ts"] }) + "\n";
+  // lead004 edited a file and wrote no line in the ledger
+  spawnSync("git", ["init", "-q", proj]); writeFileSync(join(proj, "dirty.ts"), "x\n");
+  writeFileSync(join(home, ".claude", "projects", "p", "s-lead004-eeee.jsonl"), JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", input: { file_path: join(proj, "dirty.ts") } }] } }) + "\n");
+  try {
+    const got: string[] = [];
+    for (const run of [core, app]) {
+      writeFileSync(file, before); writeFileSync(state, start);
+      onArchive = async (id, archive) => { if (id === "doer004-ffff") throw new Error("refused"); return archive(); };
+      const no = await run(["retire", "proj/three"]);
+      expect([no.code, no.err]).toEqual([1, expect.stringContaining("could not archive doer doer004")]);
+      expect(readFileSync(file, "utf8")).toBe(before);
+      const at = (JSON.parse(readFileSync(state, "utf8")) as FakeState).agents.filter((x) => x.archivedAt !== null).map((x) => x.id);
+      expect(at).toEqual(["lead004-eeee"]);
+      onArchive = (_, archive) => archive();
+      const again = await run(["retire", "proj/three"]); expect(again.code, again.err).toBe(0);
+      expect(again.out).toContain("uncommitted files its leads edited"); expect(again.out).toContain("\n  dirty.ts\n");
+      const more = readFileSync(file, "utf8").slice(before.length);
+      expect(more.match(/"kind":"free"/g)).toHaveLength(1); expect(more.match(/"text":"retired: /g)).toHaveLength(1); expect(more).toContain("uncommitted files its leads edited: 1 (dirty.ts )");
+      got.push(more);
+    }
+    expect(got[1]).toBe(got[0]!);
+  } finally { for (const x of [".git", "dirty.ts"]) rmSync(join(proj, x), { recursive: true }); }
+});
+
+test("retire holds the mission from its start to its end, with no doer there too: a start beside it waits, and what its lead claims then stays; in both cores", async () => {
+  const file = join(root, "ledgers", "proj", "solo.jsonl"), start = readFileSync(state, "utf8"), before = readFileSync(file, "utf8");
+  writeFileSync(join(proj, "docs", "handoff", "solo.md"), "# Mission: solo\n");
+  for (const run of [core, app]) {
+    writeFileSync(file, before); writeFileSync(state, start);
+    let beside: Promise<{ out: string; err: string; code: number }> | null = null, seen = 0;
+    onArchive = async (id, archive) => {
+      const at = await archive();
+      if (id === "lead003-dddd") {
+        // the new lead claims as soon as it is there
+        beside = run(["start", "proj/solo"]).then((r) => { writeFileSync(file, readFileSync(file, "utf8") + JSON.stringify({ t: "2026-12-21T15:00:01Z", by: "paseo-new", kind: "claim", files: ["new.ts"] }) + "\n"); return r; });
+        await Bun.sleep(400);
+        seen = (JSON.parse(readFileSync(state, "utf8")) as FakeState).agents.filter((x) => x.labels.mission === "solo" && x.archivedAt === null).length;
+      }
+      return at;
+    };
+    const r = await run(["retire", "proj/solo"]); expect(r.code, r.err).toBe(0);
+    expect(seen).toBe(0);
+    const s = await beside!; expect(s.code, s.err).toBe(0);
+    const kinds = readFileSync(file, "utf8").slice(before.length).trim().split("\n").map((l) => JSON.parse(l) as { kind: string; text?: string }).map((l) => (l.text?.startsWith("retired: ") ? "retired" : l.kind));
+    expect(kinds.filter((k) => ["retired", "claim", "free"].includes(k))).toEqual(["retired", "claim"]);
+  }
+  rmSync(join(proj, "docs", "handoff", "solo.md"));
 });
 
 test("retire: the doer is archived with its lead, running or not; the same in both cores", async () => {

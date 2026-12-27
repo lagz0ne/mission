@@ -23,7 +23,7 @@ export async function runApp(st: Step, now: number, opts: { tty?: boolean; far?:
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
   // the bin names itself and its config for a lead's MCP server (cmds/mission.ts); a test says it in MISSION_SELF
   const self = st.env?.MISSION_SELF ? { self: [st.env.MISSION_SELF], configFile: `${ROOT}/config.json` } : st.env?.SELF_WHY ? { self: [], selfWhy: st.env.SELF_WHY } : {};
-  const app = mission({ cfg: { ...worldConfig(st.env), cacheDir: `${ROOT}/cache`, ...self }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
+  const app = mission({ cfg: { ...worldConfig(st.env), cacheDir: `${ROOT}/cache`, ...(st.env?.PAST_HOME ? { pastHome: st.env.PAST_HOME } : {}), ...self }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   // a note's id from the step itself (its words, its agent, its time, the count in the step): the same each run
   let k = 0;
   const seed = [now, st.agent ?? "", ...st.argv].join("\u{0}"), step = (): string => { let h = 0; for (const ch of seed) h = (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0; return `note-${h.toString(16)}-${k++}`; };

@@ -187,7 +187,7 @@ test("a mode above the doer cap is the human's; the plugin's core starts no far 
   await said("one-lead", ["doer", "start", "proj/one", "b", "--mode", "bypassPermissions"], "mode bypassPermissions is above the doer cap (auto, acceptEdits, auto-review): it is the human's. Add an ask leg: mission leg proj/one ask-mode ask \"doer mode bypassPermissions: <why>\"");
   // the plugin's port has no host in it (doer-far): its core refuses, by the lead's token or its lead on another host here.
   // The mission command starts it there (the last test of this file)
-  const far = "mission: the lead of proj/two runs on another host: mission doer runs a doer at home only for now. Start the doer there with Paseo, and name it on the page's Doer: line.\n";
+  const far = "mission: the lead of proj/two runs on another host: from here mission doer runs a doer at home only. Its lead starts the doer there with its doer tool. Tell it: mission send proj/two \"<the work>\"\n";
   const at = log.length;
   expect(await core(["doer", "start", "proj/two", "b"], "far-lead", { remote: true })).toEqual({ code: 1, out: "", err: far });
   expect(await core(["doer", "start", "proj/two", "b"], "two-lead", { far: true })).toEqual({ code: 1, out: "", err: far });
@@ -344,9 +344,9 @@ test("review mode answer: the doer's open prompt, allowed or denied with a reaso
   await said("one-help", ["doer", "answer", "proj/one", "allow", "ok"], "only its lead may answer a doer's prompt of proj/one; agent one-hel is not the lead or a doer of proj/one: read only. Ask its lead: mission send proj/one \"...\"");
   await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "proj/one has no live doer");
   const asks = [{ id: "perm-a1", name: "Bash", kind: "tool", title: "bun test" }];
-  // labels say a doer of the mission, but no tag, no Doer: line and no lead made it: who.ts does not know it
+  // labels say a doer of the mission, but no tag and no Doer: line: who.ts does not know it
   for (const s of ["one", "two"]) agents.push({ ...ag(`${s}-4label-aaaa`, { project: "proj", mission: s, role: "doer" }), asks });
-  await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "agent one-4la of proj/one is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first");
+  await said("one-lead", ["doer", "answer", "proj/one", "allow", "ok"], "agent one-4la of proj/one is no doer who.ts knows (no tag, no Doer: line): name it on the page's Doer: line first");
   for (const a of agents) if (a.id.endsWith("-4label-aaaa")) a.status = "archived";
   // a doer tagged by birth (its record here says so)
   for (const s of ["one", "two"]) {
@@ -628,11 +628,11 @@ test("stop: a place whose doer no daemon lists comes free, once every daemon has
   // a doer that may live keeps its place
   away = ["host far"];
   try {
-    await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far does not answer. Its place is kept: run the stop again when it answers");
+    await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far does not answer. Its place is kept: run the stop again when it answers. Gone for good? A host: the human moves the mission with mission start. A Paseo daemon: start it once for this stop");
     // the port is asked about that doer, so a daemon that never had it holds up nothing
     expect(asked.at(-1)).toBe("one-18a-aaaa");
     away = ["host far", "host two"];
-    await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far, host two do not answer. Its place is kept: run the stop again when they answer");
+    await said("one-lead", stop("--id", id("18a")), "doer one-18a of proj/one may still run: host far, host two do not answer. Its place is kept: run the stop again when they answer. Gone for good? A host: the human moves the mission with mission start. A Paseo daemon: start it once for this stop");
   } finally { away = []; }
   expect([heldIn("one").length, lastOf("one-18a-aaaa")]).toEqual([5, ["its work", "its work"]]);
   // more than one, and none named
@@ -648,7 +648,7 @@ test("stop: a place whose doer no daemon lists comes free, once every daemon has
   await said("one-lead", stop(), "proj/one has no live doer");
   // a place on the host that the lead has left: that host is asked too, whoever else answers
   placed(["18f"], { there: false, serverId: "gone-srv" });
-  await said("one-lead", stop("--id", id("18f")), "doer one-18f of proj/one may still run: host gone-srv does not answer. Its place is kept: run the stop again when it answers");
+  await said("one-lead", stop("--id", id("18f")), "doer one-18f of proj/one may still run: host gone-srv does not answer. Its place is kept: run the stop again when it answers. Gone for good? A host: the human moves the mission with mission start. A Paseo daemon: start it once for this stop");
   placed(["18g"], { there: false, serverId: "srv" });
   expect((await both("one-lead", stop("--id", id("18g")))).out).toContain("the place of doer one-18g-aaaa of proj/one is free");
   // five that are closed, in a Paseo that has none of them loaded (the live case, 12-25): each stop frees its place, and a start fits
@@ -793,7 +793,7 @@ test("doer host: a far mission (doer-far): the mission command starts its doer o
   }
 }, 30_000);
 
-test("review mode on a far mission's doer (doer-far): answer finds it on the lead's host by its tag or its far lead as parent; the lead decides review file prompts; a doer here is not the far lead's", async () => {
+test("review mode on a far mission's doer (doer-far): answer finds it on the lead's host by its tag, not by its labels; the lead decides review file prompts; a doer here is not the far lead's", async () => {
   const lead = { ...ag("far-lead", { project: "proj", mission: "one", role: "lead" }), provider: "claude", model: "claude-far-1" };
   agents.push(lead);
   onHost.set("far-lead", "far");
@@ -817,12 +817,14 @@ test("review mode on a far mission's doer (doer-far): answer finds it on the lea
     agents.push(here);
     expect(await app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-b1"])).toEqual({ code: 1, out: "", err: "mission: proj/one has no live doer\n" });
     here.status = "archived";
-    // no tag, no parent: who.ts here has no record of it, so it is no doer this command knows
-    const bare = doer("one-30far-aaaa", {}, {});
-    agents.push(bare);
-    expect((await app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-b1"])).err).toBe("mission: agent one-30f of proj/one is no doer who.ts knows (no tag, no Doer: line, not made by its lead): name it on the page's Doer: line first\n");
-    bare.status = "archived";
-    for (const [n, x] of [["31", doer("one-31far-aaaa", {}, { mission: { key: "proj/one", project: "proj", slug: "one", role: "doer", by: "far-lead" } })], ["32", doer("one-32far-aaaa", { "paseo.parent-agent-id": "far-lead" }, {})]] as const) {
+    // no tag: who.ts here has no record of it, so it is no doer this command knows, also when the far lead made it (crew-door)
+    for (const labels of [{}, { "paseo.parent-agent-id": "far-lead" }] as Record<string, string>[]) {
+      const bare = doer("one-30far-aaaa", labels, {});
+      agents.push(bare);
+      expect((await app1(["doer", "answer", "proj/one", "allow", "ok", "--ask", "perm-b1"])).err).toBe("mission: agent one-30f of proj/one is no doer who.ts knows (no tag, no Doer: line): name it on the page's Doer: line first\n");
+      bare.status = "archived";
+    }
+    for (const [n, x] of [["31", doer("one-31far-aaaa", {}, { mission: { key: "proj/one", project: "proj", slug: "one", role: "doer", by: "far-lead" } })], ["32", doer("one-32far-aaaa", { "paseo.parent-agent-id": "far-lead" }, { mission: { key: "proj/one", role: "doer", place: true } })]] as const) {
       agents.push(x);
       x.mode = "auto";
       for (const provider of ["codex", "farCodex", "missing"]) {
@@ -1141,6 +1143,23 @@ test("close: only an agent with no place; its turn ends and it is archived, its 
     expect((await close("one-c2r")).calls).toEqual(["archive one-c2rests", 'update one-c2rests {"labels":{"role":"retired"}}']);
     // also one that the controller did not see at work
     expect((await close("one-c5r")).code).toBe(0);
+    // at rest, and Paseo has not loaded it since it started: it says it has no such agent, and an archive takes its record
+    joins("c6idle", child, { status: "idle" }, true);
+    joins("c7error", child, { status: "error" }, true);
+    joins("c8works", child, { status: "running" }, true);
+    onCancel = (id) => { throw new Error(`Agent ${id} not found`); };
+    for (const id of ["one-c6idle", "one-c7error"]) expect(await close(id)).toEqual({ code: 0, err: "", out: `agent ${id} of proj/one closed: its turn ended, archived. Its files stay as they are: ${join(dir, id)}\n`,
+      calls: [`archive ${id}`, `update ${id} {"labels":{"role":"retired"}}`] });
+    // one that runs is not archived on that word, and neither is one at rest on another error
+    expect(await close("one-c8works")).toMatchObject({ code: 1, out: "", err: expect.stringContaining("Agent one-c8works not found"), calls: [] });
+    // it began to work while its turn was asked to end: the list is read again, and it is not archived
+    joins("cawakes", child, { status: "idle" }, true);
+    onCancel = (id) => { for (const [i, a] of agents.entries()) if (a.id === id) agents[i] = { ...a, status: "running" }; throw new Error(`Agent ${id} not found`); };
+    expect(await close("one-cawakes")).toMatchObject({ code: 1, out: "", err: expect.stringContaining("Agent one-cawakes not found"), calls: [] });
+    onCancel = () => { throw new Error("the connection closed"); };
+    joins("c0idle", child, { status: "idle" }, true);
+    expect(await close("one-c0idle")).toMatchObject({ code: 1, out: "", err: expect.stringContaining("the connection closed"), calls: [] });
+    onCancel = undefined;
     // it ended by itself since the controller saw it
     expect(await close("one-c9g")).toEqual({ code: 0, err: "", out: "agent one-c9gone of proj/one had ended already\n", calls: [] });
     expect(seenIds()).toEqual([]);
@@ -1150,7 +1169,7 @@ test("close: only an agent with no place; its turn ends and it is archived, its 
     expect(end).toMatchObject({ by: "one-lead", why: "not needed" });
     expect(decided("one").filter((l) => l.includes("one-d1far"))).toEqual(["decided: agent one-d1far close: not needed"]);
     expect((await both("one-lead", ["doer", "adopt", "proj/one", "it is good", "--id", "one-d1f"])).err).toBe('mission: one-d1f runs on another host than the lead of proj/one. A doer runs where its lead runs: let it end its work, close it (mission doer close proj/one "<why>" --id one-d1f), and start a doer\n');
-  } finally { for (const s of ["one", "two"]) { await app(["doer", "stop", `proj/${s}`], `${s}-lead`); rmSync(join(ledgers, "proj", `.${s}.strays`), { force: true }); } agents.splice(from); }
+  } finally { onCancel = undefined; for (const s of ["one", "two"]) { await app(["doer", "stop", `proj/${s}`], `${s}-lead`); rmSync(join(ledgers, "proj", `.${s}.strays`), { force: true }); } agents.splice(from); }
 });
 
 test("adopt and close leave another mission's agents alone, and an agent with no workspace; what they cannot end they point to", async () => {
@@ -1222,6 +1241,28 @@ test("a far mission: close ends a labelled agent that a stop does not find, as i
       }
     }
   } finally { failOn.clear(); agents.splice(from); for (const id of [...onHost.keys()].filter((x) => /^(far|srv)-/.test(x))) onHost.delete(id); for (const f of [".one.crew", ".one.strays"]) rmSync(join(ledgers, "proj", f), { force: true }); }
+});
+
+test("an adopt that was cut keeps its place when another start comes: that start counts it, and the same adopt goes on with it", async () => {
+  const from = agents.length;
+  for (const s of ["one", "two"]) made[s] = 68;
+  try {
+    // one with a doer's labels (as a far lead's own start gives) and one with none; and an agent for the reviewer's place
+    const says = (s: string) => ({ ...child(s), project: "proj", mission: s, role: "doer" });
+    for (const [who, labels, hand, what] of [["g1says", says, "", "tag"], ["g2says", says, "", "labels"], ["g3bare", child, "", "tag"], ["g4bare", child, "", "labels"], ["g5reads", child, "--reviewer", "tag"], ["g6reads", child, "--reviewer", "labels"]] as const) {
+      joins(who, labels, {}, true);
+      const more = hand === "" ? [] : [hand], file = hand === "" ? "crew" : "reviewer", adopt = ["doer", "adopt", "proj/one", "it is good", "--id", `one-${who}`, ...more];
+      const places = (s: string): any[] => JSON.parse(readFileSync(join(ledgers, "proj", `.${s}.${file}`), "utf8")).places;
+      for (const run of [() => app(adopt, "one-lead"), () => core(adopt.map(twin), "two-lead")]) { failOn.add(what); expect((await run()).code).toBe(1); }
+      const was = ["one", "two"].map(places);
+      expect(was.map((p) => p.map((x) => [x.agentId, x.how]))).toEqual([[[`one-${who}`, "adopt"]], [[`two-${who}`, "adopt"]]]);
+      await said("one-lead", ["doer", "start", "proj/one", "build", ...more], hand === "" ? `proj/one has a doer (one-${who.slice(0, 3)}): stop it first: mission doer stop proj/one, or start a second with --second "<why>"` : `proj/one has a reviewer (one-${who.slice(0, 3)}): one at most. Give that one the work, or stop it first: mission doer stop proj/one --id one-${who.slice(0, 3)}`);
+      expect(["one", "two"].map(places)).toEqual(was);
+      const done = await both("one-lead", adopt); expect([done.code, done.err]).toEqual([0, ""]);
+      expect(["one", "two"].map(places)).toEqual(was);
+      expect((await both("one-lead", ["doer", "stop", "proj/one", "done", "--id", `one-${who}`])).code).toBe(0);
+    }
+  } finally { failOn.clear(); agents.splice(from); for (const s of ["one", "two"]) for (const f of ["crew", "reviewer"]) rmSync(join(ledgers, "proj", `.${s}.${f}`), { force: true }); }
 });
 
 test("an adopt that was cut: close and stop both say to run it again, and then a stop ends it", async () => {

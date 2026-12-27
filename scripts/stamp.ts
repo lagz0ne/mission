@@ -5,29 +5,26 @@
 //   bun scripts/stamp.ts --check  exit 1 when the mark is old
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 export const STAMP_FILE = join(ROOT, "server", "stamp.ts");
+/** The files of shared/ that the two cores run: what server/core and src/mission import from there, and what those import in turn. */
+export function sharedOf(root = ROOT): string[] {
+  const found = new Set<string>(), left = ["server/core", "src/mission"].flatMap((d) => readdirSync(join(root, d)).filter((n) => n.endsWith(".ts")).map((n) => `${d}/${n}`));
+  for (let f = left.pop(); f !== undefined; f = left.pop())
+    for (const m of readFileSync(join(root, f), "utf8").matchAll(/(?:from|import)\s*\(?\s*(["'])(\.[^"']+\.ts)\1/g)) {
+      const to = relative(root, join(root, dirname(f), m[2]!));
+      if (to.startsWith("shared/") && !found.has(to)) { found.add(to); left.push(to); }
+    }
+  return [...found].sort();
+}
 /** The mark of the core as it is on disk: a hash of each file of server/core, by name, and of the code it shares with the
- *  other core (shared/names.ts: the names step, rename). */
+ *  other core (server/names-file.ts: the names step, rename). */
 export function stampOf(root = ROOT): string {
-  const dir = join(root, "server", "core"), h = createHash("sha256");
-  for (const f of readdirSync(dir).filter((n) => n.endsWith(".ts")).sort()) h.update(f + "\0").update(readFileSync(join(dir, f))).update("\0");
-  h.update("shared/names.ts\0").update(readFileSync(join(root, "shared", "names.ts"))).update("\0");
-  h.update("server/names-file.ts\0").update(readFileSync(join(root, "server", "names-file.ts"))).update("\0");
-  h.update("shared/provider-mode.ts\0").update(readFileSync(join(root, "shared", "provider-mode.ts"))).update("\0");
-  h.update("shared/rotation-strategy.ts\0").update(readFileSync(join(root, "shared", "rotation-strategy.ts"))).update("\0");
-  h.update("shared/doer-slots.ts\0").update(readFileSync(join(root, "shared", "doer-slots.ts"))).update("\0");
-  h.update("shared/doer-brief.ts\0").update(readFileSync(join(root, "shared", "doer-brief.ts"))).update("\0");
-  h.update("shared/project-chat.ts\0").update(readFileSync(join(root, "shared", "project-chat.ts"))).update("\0");
-  h.update("shared/manager-send.ts\0").update(readFileSync(join(root, "shared", "manager-send.ts"))).update("\0");
-  h.update("shared/review.ts\0").update(readFileSync(join(root, "shared", "review.ts"))).update("\0");
-  h.update("shared/home-launch.ts\0").update(readFileSync(join(root, "shared", "home-launch.ts"))).update("\0");
-  h.update("shared/far-lead.ts\0").update(readFileSync(join(root, "shared", "far-lead.ts"))).update("\0");
-  h.update("shared/first-doer.ts\0").update(readFileSync(join(root, "shared", "first-doer.ts"))).update("\0");
-  h.update("shared/crew.ts\0").update(readFileSync(join(root, "shared", "crew.ts"))).update("\0");
-  h.update("shared/questions.ts\0").update(readFileSync(join(root, "shared", "questions.ts"))).update("\0");
+  const h = createHash("sha256"), add = (name: string, file: string): void => { h.update(name + "\0").update(readFileSync(join(root, file))).update("\0"); };
+  for (const f of readdirSync(join(root, "server", "core")).filter((n) => n.endsWith(".ts")).sort()) add(f, `server/core/${f}`);
+  for (const f of ["server/names-file.ts", ...sharedOf(root)]) add(f, f);
   return h.digest("hex").slice(0, 16);
 }
 export const stampText = (stamp: string): string => `// The mark of the core code. Written by scripts/stamp.ts; do not change it by hand.\nexport const STAMP = "${stamp}";\n`;

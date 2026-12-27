@@ -16,7 +16,7 @@ import { loadConfig } from "../../server/core/config.ts";
 import { audit } from "../../server/core/doctor.ts";
 import { tryFlock } from "../../server/core/lock.ts";
 import type { PaseoPort } from "../../server/core/port.ts";
-import { hostPort } from "../../server/daemon-port.ts";
+import { hostPort, portOn } from "../../server/daemon-port.ts";
 import { disk } from "../../server/disk.ts";
 import { hostLeads, hostMembers, type HostTerm, type LinkWords, type TermOpen } from "../../server/host-start.ts";
 import { leadStateFile } from "../../server/lead-mcp.ts";
@@ -28,6 +28,7 @@ import { runTool, TOOLS } from "../../server/tools.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
 import type { Host } from "../../src/mission/types.ts";
+import { branchTerm } from "../branch-term.ts";
 import { type FakeState, fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z"), KEY = "gamma/far";
@@ -78,7 +79,9 @@ async function world(worktrees = false) {
     }, serverId, confirm);
     return { port: bPort(), close: async () => {} }; }) as unknown as NonNullable<LinkWords["open"]>;
   // a terminal on B: the mission command and the token go there at start (made up), the git of its worktrees is real
-  const term: TermOpen = async () => ({ run: async (script, args) => {
+  const term: TermOpen = async (_serverId, cwd) => ({ run: async (script, args) => {
+    const b = branchTerm(script, args, cwd);
+    if (b) return b;
     if (!/\bgit\b/.test(script) || script.includes("mission-shim-ok")) return { code: 0, out: "mission-shim-ok" };
     const g = spawnSync("sh", ["-c", script, "sh", ...args], { encoding: "utf8" });
     return { code: g.status, out: g.stdout.split("\n").filter((l) => l !== "").join("\n") };
@@ -120,11 +123,38 @@ async function world(worktrees = false) {
   const crew = () => loadState(bState).agents.filter((a) => !a.archivedAt && a.labels.role !== "lead").map((a) => a.labels.role);
   /** the next read of B's agents waits: there says that a command got to it, go lets it on */
   const stopAtRead = () => { let go = (): void => {}, came = (): void => {}; const there = new Promise<void>((r) => { came = r; }), on = new Promise<void>((r) => { go = r; }); k.atRead = () => { came(); return on; }; return { there, go: () => { go(); } }; };
-  return { dir, proj, led, bRepo, k, run, old, oldAs, paseoHome: cfg.paseoHome, command, crew, stopAtRead, git, store, tokens, calls, edit, leads, idle, startB, homeState, bState, end: () => rmSync(dir, { recursive: true, force: true }) };
+  return { projects: cfg.projects, dir, proj, led, bRepo, k, run, old, oldAs, paseoHome: cfg.paseoHome, command, crew, stopAtRead, git, store, tokens, calls, edit, leads, idle, startB, homeState, bState, end: () => rmSync(dir, { recursive: true, force: true }) };
 }
 type World = Awaited<ReturnType<typeof world>>;
 const inWorld = (f: (w: World) => Promise<void>, worktrees = false) => async (): Promise<void> => { const w = await world(worktrees); try { await f(w); } finally { w.end(); } };
 const HERE = ["start", KEY, "--host", "here"];
+
+for (const core of ["command", "old"]) test(`${core}: retire at home keeps another project's schedules with the same slug`, inWorld(async w => {
+  const delta = join(w.proj, "delta");
+  w.git(w.dir, "clone", "-q", w.proj, delta);
+  w.projects.delta = delta;
+  const run = core === "command" ? w.run : w.old;
+  expect((await run("start", "delta/far")).code).toBe(0);
+  const other = loadState(w.homeState);
+  expect((await run("start", KEY)).code).toBe(0);
+  const rows = [w.proj, delta, undefined].map((cwd, i) => ({ id: "night" + i, name: "m: far · nightly", status: "active",
+    cadence: { type: "every", everyMs: 60_000 }, target: { type: "new-agent", config: { provider: "claude", cwd } } }));
+  const lead = loadState(w.homeState).agents.find(a => a.labels.project === "gamma")!;
+  const aimed = (id: string, type: string, agentId: string, name: string | null) => ({ ...rows[0], id, name, target: { type, agentId } });
+  const extras = [aimed("own", "self", lead.id, null), aimed("check", "agent", lead.id, "review"),
+    aimed("other", "agent", other.agents[0]!.id, "m: far · nightly"), aimed("prefix", "self", lead.id + "-other", "m: far · nightly")];
+  const schedules = await portOn({ scheduleList: async () => ({ schedules: [...rows, ...extras], error: null }) }).schedules();
+  w.edit(w.homeState, st => {
+    st.schedules = schedules;
+    for (const a of st.agents) if (a.labels.project === "gamma") a.status = "idle";
+  });
+  expect((await run("retire", KEY)).code).toBe(0);
+  const now = loadState(w.homeState);
+  expect(now.agents[0]).toEqual(other.agents[0]);
+  expect(now.workspaces[0]).toEqual(other.workspaces[0]);
+  expect(now.schedules.filter(s => s.status === "paused").map(s => s.id)).toEqual(["night0", "own", "check"]);
+  expect(now.schedules.filter(s => s.status === "active").map(s => s.id)).toEqual(["night1", "night2", "other", "prefix"]);
+}));
 
 // the lock: a start on a host makes the token before its lead runs, so a retire beside it took the token of a lead that
 // was being made, and called it gone
@@ -140,6 +170,22 @@ test("retire beside a start on a host: it waits, says so, changes nothing, and t
   expect((await started).code).toBe(0); w.idle();
   expect(w.tokens().leads).not.toBe("");
   expect((await w.run(...HERE)).code).toBe(1);
+  expect(w.leads()).toEqual({ home: 0, b: 1 });
+}), 20_000);
+
+test("the app's retire beside a start on a host: it waits, then sees that lead, and frees and writes nothing", inWorld(async (w) => {
+  const at = w.stopAtRead(), started = w.run("start", KEY, "--host", "hostb");
+  await at.there;
+  // nothing on this machine names that lead yet
+  expect(w.tokens()).toEqual({ leads: "", parked: [], held: [] });
+  const retired = w.old("retire", KEY);
+  await Bun.sleep(300); at.go();
+  expect((await started).code).toBe(0);
+  const id = w.tokens().leads, r = await retired;
+  expect(id).not.toBe("");
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("This command does not reach that host: run mission retire " + KEY);
+  expect(readFileSync(join(w.led, "gamma", "far.jsonl"), "utf8")).not.toMatch(/"text":"retired: |"kind":"free"/);
   expect(w.leads()).toEqual({ home: 0, b: 1 });
 }), 20_000);
 
@@ -187,7 +233,10 @@ for (const [hand, argv] of [["doer", ["doer", "start", KEY, "build it"]], ["revi
 test("retire: B's list of agents fails after its link opened: the lead is kept, no second one starts, and the next retire archives it", inWorld(async (w) => {
   const id = await w.startB();
   w.k.bAgentsFail = true;
+  // no answer is no word that the lead is gone: the ledger does not get a line
+  const file = join(w.led, "gamma", "far.jsonl"), before = readFileSync(file, "utf8");
   const r = await w.run("retire", KEY);
+  expect(readFileSync(file, "utf8")).toBe(before);
   expect(r.code).toBe(1);
   expect(r.out).not.toContain("was not there to archive");
   expect(r.out).not.toContain("--accept-late-risk");
@@ -421,7 +470,9 @@ test("retire: a held lead whose host does not answer is kept, and the next retir
   const id = await w.startB();
   w.store.hold((x) => x.mission === KEY);
   w.k.bDown = true;
+  const file = join(w.led, "gamma", "far.jsonl"), before = readFileSync(file, "utf8");
   const r = await w.run("retire", KEY);
+  expect(readFileSync(file, "utf8")).toBe(before);
   expect([r.code, w.tokens()]).toEqual([1, { leads: "", parked: [id], held: [] }]);
   expect(r.out).toContain(`the lead on host hostb (${id.slice(0, 7)}) was not archived: that host did not answer`);
   expect((await w.run(...HERE)).code).toBe(1);
@@ -443,6 +494,8 @@ test("retire: B did not list the lead at first and lists it at the second look: 
 test("retire: a lead on B whose labels changed is archived by its id, but not in the middle of a turn, nor as the lead of another mission", inWorld(async (w) => {
   const id = await w.startB(), at = (labels: Record<string, string>, status: string): void => w.edit(w.bState, (st) => { for (const a of st.agents) { a.labels = labels; a.status = status; } });
   const kept = (why: string, when: string) => `mission: the lead on host hostb (${id.slice(0, 7)}) was not archived: ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${KEY} again ${when} (start refuses until then).\n`;
+  // while the lead may still be there, the ledger does not call the mission retired (that line wakes the project's chat), and its claims stay
+  const retired = (): number => (readFileSync(join(w.led, "gamma", "far.jsonl"), "utf8").match(/"text":"retired: /g) ?? []).length;
   at({}, "running");
   const busy = await w.run("retire", KEY);
   expect([busy.code, w.tokens().parked]).toEqual([1, [id]]);
@@ -457,8 +510,10 @@ test("retire: a lead on B whose labels changed is archived by its id, but not in
   const failed = await w.run("retire", KEY);
   expect([failed.code, w.tokens().parked]).toEqual([1, [id]]);
   expect(failed.out).toEndWith(kept("that host could not archive it (no)", "to try it again"));
+  expect(retired()).toBe(0);
   w.edit(w.bState, (st) => { delete st.fail; });
   expect((await w.run("retire", KEY)).code).toBe(0);
+  expect(retired()).toBe(1);
   expect([w.calls(w.bState, "archive").length, w.tokens()]).toEqual([1, { leads: "", parked: [], held: [] }]);
   expect((await w.run(...HERE)).code).toBe(0);
 }));
@@ -923,3 +978,76 @@ test("adopt: a chat here does not become the lead while the lead is on B", inWor
   expect((await adopt(w)).code).toBe(1);
   expect(w.leads()).toEqual({ home: 0, b: 1 });
 }));
+
+// the branch of a mission on a host (shared/branch.ts): a start there went on from origin/main, without what the last lead had pushed
+// from another machine, on a branch m-far-1 when the clone there had m-far (the rehearsal of a move, 12-26)
+{
+  /** another machine that pushes a commit to origin's m-far; gives its sha */
+  const pushed = (w: World, file = "far.txt"): string => {
+    const at = join(w.dir, "elsewhere");
+    if (!existsSync(at)) { spawnSync("git", ["clone", "-q", join(w.dir, "origin.git"), at]); w.git(at, "checkout", "-q", "-b", "m-far"); }
+    writeFileSync(join(at, file), "x"); w.git(at, "add", "."); w.git(at, "commit", "-q", "-m", file); w.git(at, "push", "-q", "origin", "m-far");
+    return w.git(at, "rev-parse", "HEAD").stdout.trim();
+  };
+  const treeB = (w: World): string => loadState(w.bState).workspaces.filter((x) => !x.archivedAt).at(-1)?.dir ?? "";
+  const headB = (w: World): string => w.git(treeB(w), "rev-parse", "HEAD").stdout.trim();
+
+  test("start on a host goes on from origin's m-<slug>, also when the clone there has an old one", inWorld(async (w) => {
+    w.git(w.bRepo, "branch", "m-far", "origin/main");
+    const sha = pushed(w), r = await w.run("start", KEY, "--host", "hostb");
+    expect(r).toMatchObject({ code: 0, out: expect.stringContaining(`m-far on host hostb is at origin's ${sha.slice(0, 8)} now: 1 commit that this worktree did not have`) });
+    expect(headB(w)).toBe(sha);
+    expect(w.git(treeB(w), "branch", "--show-current").stdout.trim()).toBe("m-far");
+  }));
+
+  test("the next start on a host fetches the branch again; when both sides have work of their own it stops, and no lead starts", inWorld(async (w) => {
+    await w.startB();
+    expect((await w.run("retire", KEY)).code).toBe(0);
+    const sha = pushed(w);
+    await w.startB();
+    expect(headB(w)).toBe(sha);
+    expect((await w.run("retire", KEY)).code).toBe(0);
+    writeFileSync(join(treeB(w), "mine"), "x"); w.git(treeB(w), "add", "mine"); w.git(treeB(w), "commit", "-q", "-m", "mine");
+    const mine = headB(w), runs = w.calls(w.bState, "run").length;
+    pushed(w, "more.txt");
+    const r = await w.run("start", KEY, "--host", "hostb");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`m-far went two ways on host hostb: ${treeB(w)} has 1 commit that origin does not have`);
+    expect(r.out).toContain(`then: mission start ${KEY} --host hostb`);
+    expect(headB(w)).toBe(mine);
+    expect(w.calls(w.bState, "run").length).toBe(runs);
+    expect(w.tokens()).toEqual({ leads: "", parked: [], held: [] });
+  }));
+
+  test("m-<slug> is checked out elsewhere on the host: the worktree on m-<slug>-1 goes again, and the start names the folder", inWorld(async (w) => {
+    w.git(w.bRepo, "checkout", "-q", "-b", "m-far");
+    const r = await w.run("start", KEY, "--host", "hostb");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`m-far is taken on host hostb: ${w.bRepo} has it, so Paseo made m-far-1. That worktree is gone again.`);
+    expect(r.out).toContain(`git -C '${w.bRepo}' switch main, then: mission start ${KEY} --host hostb`);
+    expect(w.git(w.bRepo, "branch", "--list", "m-far-1").stdout).toBe("");
+    expect(treeB(w)).toBe("");
+    expect(w.leads()).toEqual({ home: 0, b: 0 });
+    expect(w.tokens()).toEqual({ leads: "", parked: [], held: [] });
+    // the branch is free again: the same start goes
+    w.git(w.bRepo, "switch", "-q", "main");
+    expect((await w.run("start", KEY, "--host", "hostb")).code).toBe(0);
+  }));
+
+  test("back here from a host: a worktree here too, at what the lead there pushed; a start that stops leaves the ledger as it was", inWorld(async (w) => {
+    await w.startB();
+    expect((await w.run("retire", KEY)).code).toBe(0);
+    const sha = pushed(w), ledger = () => readFileSync(join(w.led, "gamma", "far.jsonl"), "utf8"), was = ledger();
+    w.git(w.proj, "checkout", "-q", "-b", "m-far", "origin/main");
+    const no = await w.run(...HERE);
+    expect(no.code).toBe(1);
+    expect(no.out).toContain(`m-far is taken: ${w.proj} has it, so Paseo made m-far-1.`);
+    expect(ledger()).toBe(was);
+    w.git(w.proj, "switch", "-q", "main");
+    expect((await w.run(...HERE)).code).toBe(0);
+    const here = loadState(w.homeState).workspaces.filter((x) => !x.archivedAt).at(-1)?.dir ?? "";
+    expect(here).toEndWith("/m-far");
+    expect(w.git(here, "rev-parse", "HEAD").stdout.trim()).toBe(sha);
+    expect(ledger()).toContain('"text":"host: here"');
+  }));
+}

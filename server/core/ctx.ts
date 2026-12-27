@@ -1,10 +1,13 @@
-import { doerSince, pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
+import { placedDoer, placeSays } from "../../shared/crew.ts";
+import { doerSince, pageIds, pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
 // What a command needs from the outside: the config, the clock, who calls, how to run a check, how to reach Paseo.
+import { farTrees } from "../../shared/far-lead.ts";
 import type { Names } from "../../shared/names.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "./config.ts";
 import { collate } from "./jq.ts";
+import { readLedger } from "./ledger.ts";
 import { doerCapSays, pageText } from "./pair.ts";
 import type { PaseoPort } from "./port.ts";
 
@@ -139,12 +142,13 @@ export function checkoutOf(c: Ctx, m: { p: string; s: string }): "main" | "workt
   return "";
 }
 /** The setup of a mission's worktree, or null when it works in the project folder. Its ledger decides first (a mission
- *  stays where it started), then the config. The reporter works in its own folder. */
+ *  stays where it started, and one that worked in a worktree on a host gets one here), then the config. The reporter works in
+ *  its own folder. */
 export function worktreeSetup(c: Ctx, m: { p: string; s: string }): { setup: string } | null {
   if (m.s === "reporter") return null;
   const at = checkoutOf(c, m);
   if (at === "main") return null;
-  return c.cfg.worktrees?.[m.p] ?? (at === "worktree" ? { setup: "" } : null);
+  return c.cfg.worktrees?.[m.p] ?? (at === "worktree" || farTrees(readLedger(lfile(c, m))).length > 0 ? { setup: "" } : null);
 }
 /** The mission as it works now: in its worktree while that is there (its own page and handoff too: MT3). */
 function inWorktree(c: Ctx, m: Mission): Mission {
@@ -187,16 +191,16 @@ export function callerMission(c: Ctx): string {
   }
   return m;
 }
-/** The doers of a mission that count for doer-cap: agents of this host's Paseo labelled role=doer and the mission, not
- *  archived (one at rest counts: Paseo says closed when its turn ended; doer stop archives); each with its id and when it was made. */
-export function missionDoers(cfg: Config, m: { p: string; s: string }): { id: string; created: string }[] {
+/** The doers of a mission that count for doer-cap: agents of this host's Paseo labelled role=doer and the mission that Mission gave
+ *  a place (shared/crew.ts placedDoer: the birth tag, or named, the ids of the page's Doer: line), not archived (one at rest counts: Paseo says closed when its turn ended; doer stop archives); each with its id and when it was made. */
+export function missionDoers(cfg: Config, m: { p: string; s: string }, named: readonly string[]): { id: string; created: string }[] {
   const out = new Map<string, string>();
   for (const f of agentFiles(cfg, (n) => n.endsWith(".json"))) {
     let r: Record<string, any> | null = null;
     try { const raw = readFileSync(f, "utf8"); if (raw.includes('"doer"')) r = JSON.parse(raw); } catch { /* none */ }
     const l = r?.labels ?? {};
     // a birth tag that names another mission wins over the labels (mission doer start's liveDoers reads it so)
-    if (r && l.role === "doer" && l.project === m.p && l.mission === m.s && (r.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}` && r.archivedAt == null) out.set(String(r.id ?? ""), doerSince({ createdAt: String(r.createdAt ?? ""), metadata: r.metadata }));
+    if (r && l.role === "doer" && l.project === m.p && l.mission === m.s && (r.metadata?.mission?.key ?? `${m.p}/${m.s}`) === `${m.p}/${m.s}` && r.archivedAt == null && placedDoer({ id: String(r.id ?? ""), metadata: r.metadata }, `${m.p}/${m.s}`, named)) out.set(String(r.id ?? ""), doerSince({ createdAt: String(r.createdAt ?? ""), metadata: r.metadata }));
   }
   return [...out].map(([id, created]) => ({ id, created }));
 }
@@ -234,7 +238,9 @@ export function scope(c: Ctx, m: { p: string; s: string; hd?: string }): void {
 export function localCap(c: Ctx, m: {p:string; s:string; hd?:string}, mine: string) {
   const hd = m.hd ?? (m.s === "reporter" ? join(c.cfg.ledgerDir, "_reporter", m.p) : c.cfg.projects[m.p] ?? "");
   const remote = reserved(c.cfg.ledgerDir, mine);
-  const doers = missionDoers(c.cfg, m), page = pageText({ hd, s: m.s });
+  const page = pageText({ hd, s: m.s }), named = pageIds(page), doers = missionDoers(c.cfg, m, named);
+  // a doer by its labels alone has no place, so none of the cap's either: who.ts refuses it. News and card ask nobody else
+  if (!doers.some(a => a.id === c.agentId) && !named.some(id => id !== "" && c.agentId.startsWith(id))) { if (m.s === "reporter") die(placeSays([], c.agentId, mine)); return; }
   if (!remote.length && !doers.some(a => a.id === c.agentId)) {
     const refusal = pageOnlyCap(doers,page,c.agentId);
     if (refusal) die(refusal);

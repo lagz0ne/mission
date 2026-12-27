@@ -1,0 +1,34 @@
+#!/bin/bash
+# What the container runs: Mission's own Paseo, as long as that lives. container/run starts it; the
+# engine or systemd starts the container again when it ends. Nothing here is of one machine.
+set -euo pipefail
+umask 077
+cd "$HOME"
+say() { printf 'mission-container: %s\n' "$*"; }
+
+# The projects' values are not here yet: their folder is in this container's memory. Home sends them when the link is up, and each
+# agent takes what is there when it starts (container/values)
+if m=$(mission-values missing); then say "values: none are wanted"; else say "values: wanted, not here until home sends them: $(echo $m)"; fi
+if m=$(mission-values never) && [ -n "$m" ]; then say "values: never taken, so not in the wanted ones either: $(echo $m)"; fi
+
+# a start script of this home goes before this one: that of a container from before this image, or the one linked-host.sh puts there
+if [ -f "$HOME/start-worker" ]; then say "goes on with ~/start-worker"; exec bash "$HOME/start-worker"; fi
+
+if ! command -v mission >/dev/null; then
+  say "no Mission in this home yet (~/.local/bin/mission). Put it there and its config, then stop the container: it starts with it"
+  exec sleep infinity
+fi
+
+daemon="$HOME/.local/share/mission-daemon/home/paseo.pid" control="$HOME/.local/share/mission/.lead-mcp.json"
+# the process numbers of the container before mean nothing in this one
+for f in "$daemon" "$control"; do if [ -f "$f" ]; then mv "$f" "$f.previous"; fi; done
+trap 'mission daemon stop; exit 0' TERM INT
+mission daemon start
+pid() { node -e 'const {pid} = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); if (!(Number.isSafeInteger(pid) && pid > 1)) process.exit(1); console.log(pid)' "$1"; }
+watch=("$(pid "$daemon")")
+# a linked host has no controller: that one is at home
+if [ -f "$control" ]; then watch+=("$(pid "$control")"); fi
+say "Mission's Paseo runs"
+while kill -0 "${watch[@]}" 2>/dev/null; do sleep 5 & wait $! || true; done
+say "Mission's Paseo or its controller has ended"
+exit 1

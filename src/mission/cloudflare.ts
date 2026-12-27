@@ -25,7 +25,7 @@ export const cmdCloudflare = operation({
     if (!/^[\w.-]+\/[\w.-]+$/.test(key) || get(record, "id") !== id || get(born, "key") !== key) throw new Die(denied);
     const m = d.split.run({ input: key }), { role } = d.whoCalls.run({ input: m });
     const lead = role === "lead" && d.missionLeads.run({ input: m }).includes(id);
-    const doer = role === "doer" && get(born, "role") === "doer" && d.missionDoers.run({ input: m }).some((a) => a.id === id);
+    const doer = role === "doer" && get(born, "role") === "doer" && d.missionDoers.run({ input: { p: m.p, s: m.s, named: [] } }).some((a) => a.id === id);
     if (!lead && !doer) throw new Die(denied);
     return cf.run(m.p, args);
   },

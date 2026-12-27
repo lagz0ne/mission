@@ -64,6 +64,11 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
     case "wt-create": {
       // a real git worktree, so the git that the commands run sees it
       let dir = `${call.repo}.worktrees/${call.branch}`;
+      const has = (b: string): boolean => spawnSync("git", ["-C", call.repo, "rev-parse", "-q", "--verify", `refs/heads/${b}`]).status === 0;
+      // as Paseo does (worktree.js, 0.22.3): a branch to check out that is only at origin is fetched; one to make that is there already
+      // gets another name, <branch>-1, without a word
+      if (!call.fresh && !has(call.branch) && spawnSync("git", ["-C", call.repo, "fetch", "-q", "origin", `${call.branch}:${call.branch}`]).status !== 0) throw new Error(`Unknown branch: ${call.branch}`);
+      if (call.fresh && has(call.branch)) { dir = `${dir}-1`; call = { ...call, branch: `${call.branch}-1` }; }
       let g = spawnSync("git", ["-C", call.repo, "worktree", "add", "-q", ...(call.fresh ? ["-b", call.branch, dir, call.base] : [dir, call.branch])], { encoding: "utf8" });
       // as Paseo does: a branch checked out elsewhere gets a new branch <branch>-1 from it
       if (g.status !== 0 && !call.fresh && /already (checked out|used by worktree)/.test(g.stderr)) { dir = `${dir}-1`; g = spawnSync("git", ["-C", call.repo, "worktree", "add", "-q", "-b", `${call.branch}-1`, dir, call.branch], { encoding: "utf8" }); }

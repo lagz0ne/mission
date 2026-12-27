@@ -1,8 +1,13 @@
 // What mission-setup does on a machine: it puts two launchers on the PATH, and it puts the lead hooks into the
 // settings of Claude Code. It changes a file only after a copy of it is made, and it leaves alone what is not its own.
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import * as crypto from "node:crypto";
 import { createHash } from "node:crypto";
-import { chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { type Change, hookFiles, type HookList, type Result, type Snapshot } from "../server/hook-files.ts";
 import { missionIntro } from "../shared/mission-skill.ts";
 
 const MARK = "# Written by mission-setup.";
@@ -35,7 +40,10 @@ ${none}
 }
 const isOurs = (file: string): boolean => { try { return readFileSync(file, "utf8").split("\n")[1]?.startsWith(MARK) === true; } catch { return false; } };
 
-export interface HookSpec { event: string; matcher?: string; command: string; timeout: number }
+/** onFailure: a call that a session makes from its code is refused when this hook gives no answer in its time, unless the hook says
+ *  "continue" (Claude Code 2.1.295 and later; an older one passes over the word). Any other value there makes Claude Code drop the hook. */
+export interface HookSpec { event: string; matcher?: string; command: string; timeout: number; onFailure?: "continue" }
+const entryOf = (s: HookSpec): Record<string, unknown> => ({ type: "command", command: s.command, timeout: s.timeout, ...(s.onFailure ? { onFailure: s.onFailure } : {}) });
 /** The word that mission-hook gets for each event of Claude Code. */
 const EVENTS: Record<string, string> = { PreToolUse: "guard", SessionStart: "session-start", Stop: "stop", UserPromptSubmit: "prompt" };
 /**
@@ -47,8 +55,9 @@ const EVENTS: Record<string, string> = { PreToolUse: "guard", SessionStart: "ses
  * stop: false leaves the hook out (--no-stop-hook).
  */
 export const wantedHooks = (hookBin: string, stop = true, holdOnly = false): HookSpec[] => [
-  // Bash, and Paseo's tool that types into a terminal (server/core/guard.ts KEYS_TOOL)
-  { event: "PreToolUse", matcher: "Bash|mcp__paseo__send_terminal_keys", command: `${q(hookBin)} guard`, timeout: 10 },
+  // Bash, and Paseo's tools that type into a terminal, make an agent and read a whole chat (server/core/guard.ts). A guard that is
+  // late on a busy machine must not stop the work: the call goes on, and the guard is open for it
+  { event: "PreToolUse", matcher: "Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent|mcp__paseo__get_agent_activity", command: `${q(hookBin)} guard`, timeout: 10, onFailure: "continue" },
   { event: "SessionStart", matcher: "compact", command: `${q(hookBin)} session-start`, timeout: 90 },
   ...(stop ? [{ event: "Stop", command: `${q(hookBin)} stop${holdOnly ? " --hold-only" : ""}`, timeout: 30 }] : []),
   // a lead's held mail goes with its next turn, whatever started it (quiet-mail: the human, 12-23); Paseo's turn hook
@@ -108,18 +117,18 @@ export function mergeHooks(settings: unknown, specs: HookSpec[], opts: { remove?
     const groups = hooks[event] ?? [], spec = opts.remove ? undefined : specs.find((s) => s.event === event);
     if (!Array.isArray(groups) || groups.some((g) => typeof g !== "object" || g === null || !Array.isArray(g.hooks))) throw new Error(`"hooks.${event}" in the settings is not a list of hook groups`);
     const own: { g: any; h: any }[] = groups.flatMap((g: any) => g.hooks.filter((h: any) => isOurHook(h?.command)).map((h: any) => ({ g, h })));
-    const right = spec !== undefined && own.length === 1 && own[0].g.matcher === spec.matcher && own[0].h.type === "command" && own[0].h.command === spec.command && own[0].h.timeout === spec.timeout;
+    const right = spec !== undefined && own.length === 1 && own[0].g.matcher === spec.matcher && own[0].h.type === "command" && own[0].h.command === spec.command && own[0].h.timeout === spec.timeout && own[0].h.onFailure === spec.onFailure;
     const kept: any[] = [];
     for (const g of groups) {
       const left = g.hooks.filter((h: any) => {
         if (isOurHook(h?.command)) return right;
-        if (isBashHook(h?.command)) { if (opts.replaceBash) { notes.push(`took out the bash hook: ${h.command}`); return false; } if (!opts.remove) notes.push(`the bash hook is still there, and runs too: ${h.command} (take it out with --replace-bash)`); }
-        else if (typeof h?.command === "string" && BASH_HOOKS.some((n) => h.command.includes(n))) notes.push(`left as it is, look at it by hand: a hook that names a bash lead hook but does not run it: ${h.command}`);
+        if (isBashHook(h?.command)) { if (opts.replaceBash) { notes.push(`took out the bash hook`); return false; } if (!opts.remove) notes.push(`the bash hook is still there, and runs too (take it out with --replace-bash)`); }
+        else if (typeof h?.command === "string" && BASH_HOOKS.some((n) => h.command.includes(n))) notes.push(`left as it is, look at it by hand: a hook that names a bash lead hook but does not run it`);
         return true;
       });
       if (left.length === g.hooks.length) kept.push(g); else if (left.length > 0) kept.push({ ...g, hooks: left });
     }
-    if (spec !== undefined && !right) kept.push({ ...(spec.matcher ? { matcher: spec.matcher } : {}), hooks: [{ type: "command", command: spec.command, timeout: spec.timeout }] });
+    if (spec !== undefined && !right) kept.push({ ...(spec.matcher ? { matcher: spec.matcher } : {}), hooks: [entryOf(spec)] });
     if (kept.length > 0) hooks[event] = kept; else delete hooks[event];
   }
   if (Object.keys(hooks).length > 0) out.hooks = hooks; else delete out.hooks;
@@ -144,6 +153,14 @@ export interface SetupOptions {
   /** the Stop hook holds the turn and sends no road nudge: for a machine whose Paseo loads the mission plugin, which sends it */
   holdOnly?: boolean;
   now?: Date;
+  /** the settings files of the other Claude accounts of this machine; the hooks go into each whose folder is there */
+  accounts?: string[];
+  /** the file that says what this setup put where (HookList). With it, a hook that a person took out later stays out */
+  list?: string;
+  /** the command for a later run, as mission doctor shows it */
+  again?: string;
+  /** put back the hooks that were taken out by hand */
+  hooksAgain?: boolean;
   /** the skill folders the mission pointer skill goes into (a folder "mission" in each); none: no skill */
   skillDirs?: string[];
 }
@@ -180,7 +197,10 @@ function put(file: string, text: string, mode: number): void {
 }
 
 /** Does the setup. Gives the lines to print, and the exit code: 0, or 1 when a part was refused. */
-export function setup(o: SetupOptions): { lines: string[]; code: number } {
+export function setup(o: SetupOptions): Result {
+  return store.locked(o.hooks === false ? undefined : o.list, !!o.dryRun, () => applySetup(o));
+}
+function applySetup(o: SetupOptions): Result {
   const lines: string[] = [], dry = o.dryRun === true, at = stampOfTime(o.now ?? new Date()), did = (text: string): void => { lines.push((dry ? "would: " : "") + text); };
   let code = 0;
   if (o.launchers !== false) {
@@ -274,34 +294,127 @@ export function setup(o: SetupOptions): { lines: string[]; code: number } {
       lines.push(`${o.remove ? "NOT taken out" : "NOT written"}: the mission skill in ${dir} (${(e as Error).message})`); code = 1;
     }
   }
-  if (o.hooks !== false) {
-    const refuse = (why: string): { lines: string[]; code: number } => { lines.push(`NOT changed: ${o.settings} ${why}`); return { lines, code: 1 }; };
-    // a settings file that is a link (kept in a folder of dotfiles) stays a link: its file is what changes
-    let target = o.settings, had = true, text = "";
-    try { if (lstatSync(o.settings).isSymbolicLink()) target = realpathSync(o.settings); }
-    catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") return refuse(`cannot be read (${(e as Error).message})`); if (existsSyncLink(o.settings)) return refuse("is a link to a file that is not there"); had = false; }
-    // only a file that is not there counts as "no settings yet": a file that cannot be read is never written over
-    if (had) { try { text = readFileSync(target, "utf8"); } catch (e) { return refuse(`cannot be read (${(e as Error).message})`); } }
-    let before: unknown = {};
-    if (had) { try { before = JSON.parse(text); } catch (e) { return refuse(`is not JSON (${(e as Error).message})`); } }
-    let merged: ReturnType<typeof mergeHooks>;
-    try { merged = mergeHooks(before, wantedHooks(join(o.binDir, "mission-hook"), o.stop !== false, o.holdOnly === true), { remove: o.remove, replaceBash: o.replaceBash }); }
-    catch (e) { return refuse(`has hooks this setup cannot read: ${(e as Error).message}`); }
-    lines.push(...merged.notes);
-    // the file keeps its own indent and its last line end
-    const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? "  ", next = JSON.stringify(merged.settings, null, indent) + (had && !text.endsWith("\n") ? "" : "\n");
-    if (had && JSON.stringify(before) === JSON.stringify(merged.settings)) lines.push(`the hooks in ${o.settings} are up to date`);
-    else {
-      if (had) {
-        const copy = freeName(`${o.settings}.bak-${at}`);
-        if (!dry) copyFileSync(target, copy, constants.COPYFILE_EXCL);
-        did(`kept a copy: ${copy}`);
-      }
-      if (!dry) { mkdirSync(dirname(target), { recursive: true }); put(target, next, had ? statSync(target).mode & 0o777 : 0o600); }
-      did(`${o.remove ? "took the lead hooks out of" : "put the lead hooks into"} ${o.settings}`);
-    }
-  }
+  if (o.hooks !== false && setupHooks(o, at, lines, did)) code = 1;
   return { lines, code };
 }
 /** Is there a link of this name (also one that points to nothing)? */
 const existsSyncLink = (file: string): boolean => { try { return lstatSync(file).isSymbolicLink(); } catch { return false; } };
+
+export const hookListFile = (ledgerDir: string): string => join(ledgerDir, ".claude-hooks.json");
+const store = hookFiles(fs, path, crypto, spawnSync);
+export const readHookList = store.readList;
+
+/** The events of these settings that have a hook of ours. */
+export const ownEvents = (settings: any): string[] => Object.keys(EVENTS).filter((e) => Array.isArray(settings?.hooks?.[e]) && settings.hooks[e].some((g: any) => Array.isArray(g?.hooks) && g.hooks.some((h: any) => isOurHook(h?.command))));
+
+/** The line for a Claude Code that does not know the word onFailure of the guard; "" for one that does, or whose answer to --version
+ *  says nothing. */
+export function oldClaude(version: string): string {
+  const v = /(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number), known = [2, 1, 295], i = v ? known.findIndex((n, k) => v[k] !== n) : -1;
+  return v && i >= 0 && v[i]! < known[i]! ? `Claude Code here is ${v.join(".")}: before 2.1.295 a guard that is late may stop a call. Update it` : "";
+}
+
+/** The settings files of the Claude accounts that the configs of these Paseo homes name (CLAUDE_CONFIG_DIR of a provider), but for
+ *  the one of claudeHome. A config that does not read is an error: it may name one. */
+export const accountSettings = store.accountSettings;
+
+/** Install or remove hooks under the same lock as undo. */
+function setupHooks(o: SetupOptions, at: string, lines: string[], did: (line: string) => void): number {
+  const specs = wantedHooks(join(o.binDir, "mission-hook"), o.stop !== false, o.holdOnly === true);
+  const dry = !!o.dryRun, remove = !!o.remove;
+  let batch: ReturnType<typeof store.batch>;
+  try { batch = store.batch(o.list, o.again ?? "", dry, remove); }
+  catch { lines.push("NOT changed: the hooks. " + o.list + " does not read. Check the list before trying again."); return 1; }
+  let code = 0;
+  const done = new Set<string>();
+  for (const file of [o.settings, ...(o.accounts ?? []), ...(remove && o.accounts ? Object.keys(batch.files) : [])]) {
+    const refuse = (why: string) => { lines.push("NOT changed: " + file + " " + why); code = 1; };
+    try {
+      if (!existsSync(dirname(file))) {
+        if (file !== o.settings) {
+          if (!remove) lines.push("no folder " + dirname(file) + ": left alone. Once Claude Code has made it, run mission-setup again");
+          continue;
+        }
+        if (!dry && !remove) mkdirSync(dirname(file), { recursive: true });
+      }
+      const id = store.key(file);
+      if (done.has(id)) continue;
+      done.add(id);
+      const kept = batch.files[id];
+      let old: Snapshot;
+      try { old = store.snapshot(file); }
+      catch { refuse(existsSyncLink(file) && !existsSync(file) ? "is a link to a file that is not there" : "cannot be read"); continue; }
+      if (!store.writable(old)) { refuse("is read-only"); continue; }
+      const text = old.text ?? "";
+      let before: unknown;
+      try { before = JSON.parse(old.text ?? "{}"); } catch { refuse("is not JSON"); continue; }
+      const out = store.removed(kept, ownEvents(before), !!o.hooksAgain);
+      const wanted = specs.filter(s => !out.includes(s.event));
+      let merged: ReturnType<typeof mergeHooks>;
+      try { merged = mergeHooks(before, wanted, { remove, replaceBash: o.replaceBash }); }
+      catch { refuse("has hooks this setup cannot read"); continue; }
+      for (const note of merged.notes) lines.push(file + ": " + note);
+      if (!remove && out.length) lines.push("left out of " + file + ", as they were taken out by hand: " + out.join(", ") + " (put them back with --hooks-again)");
+      const same = JSON.stringify(before) === JSON.stringify(merged.settings);
+      const erase = !same && remove && kept?.made && !old.link && !Object.keys(merged.settings).length;
+      const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? "  ";
+      const next = erase ? null : same ? old.text : JSON.stringify(merged.settings, null, indent) + (old.text !== null && !text.endsWith("\n") ? "" : "\n");
+      const entry = remove && !out.length ? undefined : { events: remove ? [] : wanted.map(s => s.event),
+        made: kept?.made ?? old.text === null, ...(out.length ? { removed: out } : {}) };
+      const copy = batch.write(file, old, { next, entry }, at);
+      if (next === old.text) { lines.push("the hooks in " + file + " are up to date"); continue; }
+      if (copy) did("kept a copy: " + copy);
+      if (next === null) did("took out " + file + ": mission-setup had made it, and it held nothing else");
+      else did((remove ? "took the lead hooks out of " : "put the lead hooks into ") + file);
+    } catch { refuse("or its copy changed or could not be written. Check the file and retry."); }
+  }
+  batch.finish();
+  return code;
+}
+
+/** Restore only the last changed run. A conflict remains on the list for a later retry. */
+export function undoHooks(listFile: string, dryRun = false): Result {
+  return store.locked(listFile, dryRun, () => {
+    const lines: string[] = [], left: Change[] = [];
+    let list: HookList | null;
+    try { list = readHookList(listFile); }
+    catch { return { code: 1, lines: ["NOT put back: " + listFile + " does not read"] }; }
+    if (!list?.undo) return { lines: ["nothing to put back: no run of mission-setup changed a settings file since the last way back"], code: 0 };
+    const files = { ...list.undo.list };
+    for (const c of list.undo.files) {
+      try {
+        store.restore(c, dryRun);
+        lines.push((dryRun ? "would: " : "") + (c.copy === null ? "took away " + c.file + ": it was not there before" : "put back " + c.file + " from " + c.copy));
+      } catch {
+        lines.push("NOT put back: " + c.file + " or its link or copy changed or cannot be read or written. " +
+          (c.copy === null ? "It was not there before" : "Copy: " + c.copy));
+        left.push(c);
+        if (list.files[c.file]) files[c.file] = list.files[c.file]!;
+      }
+    }
+    if (!dryRun) store.save(listFile, { again: list.again, files, undo: left.length ? { files: left, list: list.undo.list } : undefined });
+    return { lines, code: left.length > 0 ? 1 : 0 };
+  });
+}
+
+/** The lines of mission doctor on the Claude accounts here (crew-door): each folder that has none of our hooks, or not all that
+ *  mission-setup put there, with the command to run. Every hook in its place: no line. */
+export function accountRows(o: { paseoHomes: string[]; claudeHome: string; home: string; ledgerDir: string }): string[] {
+  try { return hookRows({ settings: [join(o.claudeHome, "settings.json"), ...accountSettings(o.paseoHomes, o.claudeHome, o.home)], list: hookListFile(o.ledgerDir) }); }
+  catch (e) { return [`hooks    the Claude accounts here are not known: ${(e as Error).message}`]; }
+}
+export function hookRows(o: { settings: string[]; list: string }): string[] {
+  let list: HookList | null;
+  try { list = readHookList(o.list); } catch { return [`hooks    ${o.list} does not read: move it aside, then run mission-setup again`]; }
+  const again = list?.again || "bin/mission-setup --no-launchers, in the checkout of Mission", rows: string[] = [];
+  const files = store.placements(list);
+  for (const file of o.settings) {
+    if (!existsSync(dirname(file))) continue;
+    let s: unknown = {};
+    try { s = JSON.parse(readFileSync(file, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") { rows.push(`hooks    ${file} does not read: a session of this account may have no hooks of Mission`); continue; } }
+    const own = ownEvents(s), out = store.removed(files[store.key(file)], own, false);
+    if (out.length > 0) rows.push(`hooks    ${dirname(file)}: ${out.join(", ")} taken out by hand. To put back: ${again} --hooks-again`);
+    else if (own.length === 0) rows.push(`hooks    ${dirname(file)}: a lead or a doer of this account has no hooks of Mission. Run: ${again}`);
+  }
+  return rows;
+}

@@ -119,7 +119,9 @@ const refused = (at: string) => {
       if (of !== "server" && (isBuiltin(spec) || /^node(:|$)|^@types\/node$/.test(spec))) bad.add(`${name(file)}: ${spec}`);
       const to = spec.startsWith("mission-core/") ? join(at, "src/mission", spec.slice("mission-core/".length)) : spec.startsWith(".") ? asFile(resolve(dirname(file), spec)) : undefined;
       if (to === undefined) continue;
-      if (["shared", of, undefined].includes(side(to))) todo.push({ file: to, of }); else bad.add(`${name(file)}: ${name(to)}`);
+      // a folder of its own beside them (bin/) is no part of a plugin. src/mission is its package mission-core
+      const beside = side(to) === undefined && !name(to).startsWith("src/mission/");
+      if (!beside && ["shared", of, undefined].includes(side(to))) todo.push({ file: to, of }); else bad.add(`${name(file)}: ${name(to)}`);
     }
   }
   return { bad: [...bad].toSorted(), files: seen.size };
@@ -148,13 +150,14 @@ const WRONG: [file: string, text: string, says: string][] = [
   ["client/c.ts", 'export const c = require("os");', "client/c.ts: os"],
   ["client/c.ts", 'import type { Only } from "../server/only.ts"; export const c = (o: Only) => o;', "client/c.ts: server/only.ts"],
   ["server/a.ts", 'import { c } from "../client/c.ts"; export const a = c;', "server/a.ts: client/c.ts"],
+  ["server/a.ts", 'import { b } from "../bin/b.ts"; export const a = b;', "server/a.ts: bin/b.ts"],
 ];
 const small = (d: string, file = "", text = ""): string => {
   const files: Record<string, string> = {
     "package.json": '{"name":"small","type":"module"}', "paseo-plugin.json": readFileSync(join(root, "paseo-plugin.json"), "utf8"),
     "index.server.ts": 'import { a } from "./server/a.ts"; export default () => a;', "index.client.tsx": 'import { c } from "./client/c.ts"; export default () => c;',
     "server/a.ts": 'import { readFileSync } from "node:fs"; import { s } from "../shared/s.ts"; export const a = [readFileSync, s];', "server/only.ts": "export type Only = string; export const only = 1;",
-    "client/c.ts": 'import { s } from "../shared/s.ts"; export const c = s;', "shared/s.ts": "export const s = 1;", ...(file ? { [file]: text } : {}),
+    "client/c.ts": 'import { s } from "../shared/s.ts"; export const c = s;', "shared/s.ts": "export const s = 1;", "bin/b.ts": "export const b = 1;", ...(file ? { [file]: text } : {}),
   };
   for (const [n, t] of Object.entries(files)) { mkdirSync(dirname(join(d, n)), { recursive: true }); writeFileSync(join(d, n), t); }
   return d;
@@ -177,7 +180,7 @@ describe("the whole plugin", () => {
     try {
       const [good, ...rest] = built(small(join(d, "good")), ...WRONG.map(([file, text], i) => small(join(d, String(i)), file, text)));
       expect(good).toBe("built mission true true");
-      expect(rest.map((said) => /cannot be imported into the plugin (?:client|server|shared) bundle/.test(said) || said)).toEqual(WRONG.map(() => true));
+      expect(rest.map((said) => /cannot be imported into the plugin (?:client|server|shared) bundle|Plugin modules belong in/.test(said) || said)).toEqual(WRONG.map(() => true));
     } finally { rmSync(d, { recursive: true, force: true }); }
   }, 180_000);
   test("with no Paseo server on the machine its tests are skipped, and red when MISSION_TEST_NEED_PASEO=1", () => {

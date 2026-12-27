@@ -26,6 +26,7 @@ import { manyPort } from "../../server/many-port.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
 import type { Host } from "../../src/mission/types.ts";
+import { branchTerm } from "../branch-term.ts";
 import { fakePort, loadState } from "../fake-paseo.ts";
 
 const NOW = Date.parse("2026-12-15T10:00:00Z");
@@ -57,7 +58,7 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     let closed = 0;
     const open = async (serverId: string, cwd: string, workspaceId: string) => {
       if (loadState(bState).fail?.read) throw new Error("host srv-b does not answer");
-      return { run: async (script: string, _args: string[], input: string) => { termCalls.push({ serverId, cwd, workspaceId, script, input }); return { code: 0, out: "mission-shim-ok" }; }, close: async () => { closed++; } };
+      return { run: async (script: string, args: string[], input: string) => { const b = branchTerm(script, args, cwd); if (b) return b; termCalls.push({ serverId, cwd, workspaceId, script, input }); return { code: 0, out: "mission-shim-ok" }; }, close: async () => { closed++; } };
     };
     const term: TermOpen = open;
     const hostTerm: HostTerm = (serverId) => open(serverId, "", "");
@@ -100,7 +101,8 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     expect(put?.serverId).toBe("srv-b");
     expect(put?.workspaceId).not.toBe("");
     expect(put?.cwd).toContain("m-far");
-    expect(closed).toBe(1);
+    // two terminals there, both closed: this one, and the look at the mission's branch
+    expect(closed).toBe(2);
     expect(leadFile).toMatchObject({ url: "http://127.0.0.1:4567/mcp", token: auth.slice("Bearer ".length), mission: "gamma/far" });
     expect(String(leadFile.cwd)).toContain("m-far");
     expect(put?.input).toContain("The mission command on another host");
@@ -195,7 +197,12 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     expect(r2.code).toBe(0);
     expect(loadState(bState).calls.filter((c) => c.op === "archive").map((c) => c.id)).toContain(lastB);
 
-    // back to this machine
+    // back to this machine: only once its lead is there does the ledger say so
+    const stR = loadState(homeState); stR.fail = { run: "no such provider" }; writeFileSync(homeState, JSON.stringify(stR));
+    const sR = await run("start", "gamma/far", "--host", "here");
+    expect(sR.code).not.toBe(0);
+    expect(readFileSync(join(led, "gamma", "far.jsonl"), "utf8")).not.toContain('"text":"host: here"');
+    stR.fail = {}; writeFileSync(homeState, JSON.stringify({ ...loadState(homeState), fail: {} }));
     const s4 = await run("start", "gamma/far", "--host", "here");
     said_all.push(s4.out);
     expect(s4.code).toBe(0);
@@ -279,6 +286,8 @@ test("no clone at home: start --host reads the handoff on the host's clone; a cl
         return "mission-test";
       },
       run: async (script, args) => {
+        const b = branchTerm(script, args, cwd);
+        if (b) return b;
         if (!script.includes("mission-handoff")) return { code: 0, out: "mission-shim-ok" };
         probes.push(cwd);
         const r = spawnSync("sh", ["-c", script, "sh", ...args], { cwd, encoding: "utf8" });

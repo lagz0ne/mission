@@ -223,6 +223,39 @@ turn to end`); the other Paseo of this machine is named (`the Paseo daemon in <h
 doer (crew.md says what a person does when it is off for good); a short id that fits a doer and the reviewer asks for more of it. The plugin's socket speaks
 version 8: a command and a plugin of two builds do not talk, and the command opens its own link, as at each change of that number.
 
+Slice crew-door (12-26, not installed; crew.md "The crew door" has the rules and what it does not see). Two things change. A lead, a doer and a
+reviewer in Claude Code start an agent only through Mission: Paseo's `create_agent`, `paseo run` and `paseo agent run` are refused with a line that
+names Mission's way for each place. And a doer's labels alone give no place, also when its lead made it: only the birth tag, the page's Doer: line or an adopt
+does. A chat for the human (label `for=human`, no mission labels) may still be started. The same hook refuses Paseo's `get_agent_activity` for a lead,
+a doer, a reviewer and the project's chat, since it reads a whole chat and stops Paseo for everybody; its line names `paseo logs <id> --tail 20 --json`.
+
+Output: no command and no form changes. Three lines have other words. The refusal of a stop whose daemon did not answer has one part more: "Gone for
+good? A host: the human moves the mission with mission start. A Paseo daemon: start it once for this stop". The plugin's refusal of a doer for a
+lead on another host names that lead, not Paseo. And `mission doer answer` for a doer with no place said "(no tag, no Doer: line, not made
+by its lead)" and says "(no tag, no Doer: line)" now. `mission doctor` has a new reason in its present row: "its lead <id> made it past mission doer
+start". An agent with only a doer's labels gets the present "read only. Ask its lead" line, and shows as "not registered" in status and road.
+
+`mission doctor` has new rows `hooks    <account folder>: …`, only for an account with no hooks or with one taken out, each with the command to run.
+`mission-setup` has two new words, `--hooks-again` and `--undo`, and one line for each settings file it changes (crew.md "Where the hooks are").
+
+Before the install: each doer that has only its labels is put on its page's Doer: line, adopted or stopped, or it cannot write afterwards. The
+installer runs `bun bin/mission-setup.ts`, which writes to the settings.json of every Claude account that the Paseo configs of this machine name.
+Those files are the human's, so it needs the human's yes. For a linked host: `mission-setup --host <name>`.
+
+Who changes at the install: a lead or a doer on `~/.claude` gets the new matcher only. One on another account folder gets hooks of Mission for the
+first time: the guard, and also Stop (the goal loop holds its turn), the rules after a compaction, and held mail. On the machine of this mission
+that was three accounts (12-26), and three of the ten sessions of missions ran on one of them. A running session reads the file at once, not at its next start,
+so do it at a quiet time. The install counts as kept only after one harmless refused start in a live lead and one in a doer: code mode was not tried.
+
+With this release, `bun bin/mission-setup.ts --undo` takes back only the last run that changed settings.
+Before putting back an older release, remove Mission hooks from all listed accounts with
+`bun bin/mission-setup.ts --remove --no-launchers --no-skill` and on each linked machine with
+`bun bin/mission-setup.ts --host <name> --remove`. For an exact rollback across runs, compare each file with
+its first applicable dated copy and keep later edits. Check every refusal before going back.
+The older setup handles only the default account. The places and the tags read the same in the older command, and it lets the label-only doers
+write again. A private home that the new build opened has the new matcher in `.claude/settings.json`, and an older build refuses to open it. Take the key `hooks` out of that file: the older build
+writes its own at the next open. The older hook takes the new matcher in `~/.claude/settings.json` as it is and lets `create_agent` pass.
+
 ## Accounts in the daemon's config (12-25, leg keep-accounts; not installed)
 
 Until now each `mission daemon start`, also one with the daemon running, wrote the home's config.json anew from the live Paseo's. The
@@ -414,7 +447,63 @@ After a rollback to a controller without v1 nothing serves an open request. A co
 
 The controller writes `firstDoer: 1` in its state file, so v1 is on where this command and controller run.
 
-## What the output says that is new (12-26, next-join-2; not installed)
+## What the output says that is new (12-27, join-3; not installed)
+
+Before is 5b1436f5, the build that runs since 12-27. Each row is a thing that a person sees. All other words are as before. The parts below have the details:
+"Which commit a start puts the lead on", "Is a machine ready for a project", "Slice crew-door" and "Slice quiet-reporter".
+
+New commands and new flags:
+
+| Command | Before | Now |
+|---|---|---|
+| `mission ready <project> [--host <name>, here or all] [--json]` | No such command | Says for each thing a project needs on a machine: ready, missing or unknown. Names only, never a value. Exit 0 all ready, 1 something is missing, 2 something is unknown |
+| `mission move <key> --part lead --to <account> --check [--json]` | No such command | Says if the lead can change its account now, and if not, one reason. It changes nothing. Without `--check`: "Moving is not available yet, only the check.", exit 2 |
+| `mission start`, `new` and `migrate` with `--anyway` | Unknown flag | Goes on with a host that is not ready. Only the human may use it; an agent is refused |
+| `mission-setup` | Hooks for the one usual Claude account | Hooks for each Claude account that this machine's Paseo knows, one line for each file it changes. New: `--hooks-again` puts back a hook that somebody took out, `--undo` takes back the last run |
+
+New refusals. Only the first two rows can be passed with `--anyway`, and only by the human:
+
+| Command | Before | Now |
+|---|---|---|
+| `mission start --host`, `new --host`, and a start that goes back to its host | It began, and failed late: at the first push or the first turn | It stops before anything changes, and says what the host lacks: `host <name> is not ready for <project>, so nothing was changed:` |
+| `mission migrate --host` | It did not look at sign-ins, tools or the right to push | `preflight FAIL …` for each thing the host lacks. The lead stays and works on |
+| `mission start`: origin and this machine both have work | The lead started on the old commit | It stops and says which commits are where. Bring them together, then start again |
+| `mission start`: files that are not committed are in the way | The lead started on the old commit | It stops and names a file |
+| `mission start`: another worktree has the branch, or this worktree has another mission's workspace | The lead got a branch with a number, or the wrong place | It stops and gives the command that frees it |
+| `mission start`: git gives no answer, or a merge or rebase is open and origin has more | The lead started on what was there | It stops and says where to look |
+| A lead, doer or reviewer starts an agent with Paseo's own `create_agent` or `paseo run` | It worked, and Mission did not know that agent | Refused. The line names Mission's way. A chat for the human, label `for=human`, may still start |
+| The same agents, and the project chat, read a whole chat with `get_agent_activity` | It worked, and Paseo stood still for everybody on a long chat | Refused. The line names `paseo logs <id> --tail 20 --json` |
+| A doer that has only a doer's labels (Mission did not start it, the page does not name it, nobody adopted it) | It could write when its lead had made it | It can only read. `status` and `road` say "not registered", `mission doctor` says "its lead <id> made it past mission doer start" |
+
+Other words in commands that people know:
+
+| Command | Before | Now |
+|---|---|---|
+| `mission start` | The lead got the worktree as it was, also an old commit | It takes origin's newest first and says so: `m-<slug> is at origin's <sha> now: <n> commits …`. It throws nothing away: `Commits that no other branch has are kept: refs/mission/kept/…` |
+| `mission start` with work that is not at origin | Nothing | `only in <dir>, not at origin: <n> commits and <n> uncommitted files` |
+| `mission start` at home, for a mission that worked on a host | The lead could land in the project's main folder | It gets a worktree here |
+| `mission start` picks the machine, and one is not ready | The lead started there | `host: <name> is not ready for <project>, passed over (…)`, then the next one |
+| `mission start --host` while the lead still runs | "has a lead" at once | It looks at the host first, so you read what is missing before you retire the lead |
+| `mission retire` of a lead on a host | The work there was not named | `only in <dir> on host <name>, not at origin: …`, or that it could not look; the same for the own worktree of each doer there |
+| `mission retire` that Paseo stops at a schedule or at the archive, from the app | The ledger said "retired", with streams parked and claims free, while the lead lived | Nothing is written before the leads and doers are archived, as the command does since 12-08. Run it again: it names the edits of a lead that the first try archived too |
+| `mission retire` from the app, beside a `mission start` | With no doer there both ran at once | The start waits up to 5 s for the retire, then says that another one runs |
+| `mission retire` of a lead on a host that cannot archive it, or does not answer | The ledger said "retired", and the command said that the lead was not archived | The same words, exit 1, and nothing in the ledger: claims and streams stay until a retire that knows (or `--accept-late-risk` for a machine that is gone) |
+| `mission retire` and `mission migrate` | They could pause a schedule of a mission with the same name in another project | They pause only their own mission's schedules, also those aimed at the lead itself. One they are not sure of stays on |
+| `mission status` and `mission board`, column CTX | 0k for Codex and for an account with a folder of its own; `-` for a doer on a host | The true number, for each agent Paseo has one for |
+| `mission doctor` | Nothing about other accounts | A row `hooks    <account folder>: …` for each Claude account without Mission's hooks, with the command to run |
+| `mission doer stop`, when a Paseo does not answer | Its place is kept | The same, and what to do when that machine is gone for good |
+| `mission doer close` of an agent at rest that Paseo has not loaded since its start | Paseo's error, and the agent stayed | It is archived |
+| `mission daemon start` in a home that is new | It failed when there was no folder for the ledgers | It makes the folder |
+| `mission doer answer` for an agent that is no doer | "(no tag, no Doer: line, not made by its lead)" | "(no tag, no Doer: line)" |
+| `scripts/linked-host.sh`, when the builder stood still so firmly that it had to be killed | "its builder ended with 137 and no word" | "did not say in 120 s if it builds the kit's plugin (… try again)" |
+
+What people notice without a command:
+
+- The project chat speaks of ordinary changes once in 30 minutes at most. A question to you, a stopped doer and a retired mission come at once.
+- Leads and doers on the other Claude accounts get Mission's hooks for the first time: a goal can hold a turn open, the rules come back after a compaction, and held mail arrives.
+- The folder `container/` builds and starts one image of Mission's machine. No command uses it yet.
+
+## What the output says that is new (12-26, next-join-2; installed 12-27)
 
 The human sees these after the install. All other words are as before.
 
@@ -425,6 +514,75 @@ The human sees these after the install. All other words are as before.
 - `scripts/linked-host.sh look` and `install` count the room disk by disk, say when port 47100 is in use or could not be tried, and name what stands beside the new server's place. `install` refuses when a disk is too small.
 - `mission` no longer reads the `.env` of the folder it is called in. Who set `MISSION_CONFIG`, `MISSION_LEDGER_DIR` or the like there sees another ledger or the usual config now: set it in the shell. A check (`mission open --check`) that counted on its project's `.env` reads it itself, as in `set -a; . ./.env; set +a`.
 - `mission doctor` has no new line.
+
+## Which commit a start puts the lead on (12-26, leg start-branch; not installed)
+
+Each `mission start` asks origin for `m-<slug>` and brings the mission's worktree there, here and on a host (`shared/branch.ts`; one
+script for both cores and for a host's terminal). It throws no work away: the commit that is there gets a ref of its own,
+`refs/mission/kept/<branch>/<sha>`, before anything moves; a look that git does not answer stops the start; and it moves only where no changed
+file and no file outside git, an ignored one too, is in the way. New output, all of it before the lead starts:
+
+| When | What the start says | It goes on |
+|---|---|---|
+| Origin had more | `m-<slug> is at origin's <sha> now: <n> commits that this worktree did not have` | yes |
+| Work that is only here | `m-<slug>: only in <dir>, not at origin: <n> commits and <n> uncommitted files` | yes |
+| Commits that no other branch has left it | `Commits that no other branch has are kept: refs/mission/kept/…` | yes |
+| Main cannot come on top of a branch that landed | `main could not come on top of m-<slug>: the lead merges it` | yes |
+| A merge, rebase, cherry-pick, revert or bisect is open | `a rebase is open in <dir>: it stays as it is` | yes |
+| The same, and origin has more | `origin's m-<slug> (<sha>) has <n> commits that <dir> does not have, and a rebase is open there: nothing is changed. …` | no |
+| Git fails | `git gives no answer about m-<slug> in <dir>: git <word>: <its error>. Look there …` | no |
+| Origin does not answer | `origin does not answer: m-<slug> is as the last fetch left it` | yes |
+| Both sides have work | `m-<slug> went two ways: <dir> has … that origin does not have, and origin's … Bring them together there …` | no |
+| Uncommitted files in the way | `origin's m-<slug> (<sha>) has <n> commits that <dir> does not have, and files there that are not committed are in the way (<file>, not in git) …` | no |
+| Another worktree has the branch | `m-<slug> is taken: <dir> has it, so Paseo made m-<slug>-1. That worktree is gone again. …` and the command that frees it | no |
+| The worktree has the workspace of another mission | `the worktree <dir> on m-<slug> has the workspace of <key>. Retire that …`; nothing is touched | no |
+| The other Paseo's worktree, same clone | `m-<slug> is taken: the worktree <dir> of host <name> has it, on this same clone. …` and that command | no |
+
+On a host each line says `on host <name>`. A start that stops writes no ledger line and leaves no lead and no token. A mission that worked in a worktree on a
+host gets one here too, also with no `worktrees` in the config. A branch that landed squashed gets main merged on top, so the lead
+reads the newest handoff and its push still goes. A worktree that an older start put on `m-<slug>-<n>` stays on it. It needs git 2.38 or newer
+on a machine where the branch has work of its own. `host: here` is written once the lead is there. The kept refs stay until a person takes them away: `git for-each-ref refs/mission/kept`. A start in a clone of
+depth one can stop with "unrelated histories"; `git fetch --unshallow` there. `start`
+does not make the mission's schedules again; `migrate` does. `mission daemon start` makes the ledger folder of a new home.
+
+## Is a machine ready for a project (12-26, leg host-ready; not installed)
+
+The new command, the flag and the lines below wait for the human's yes, with the install.
+
+`mission ready <project> [--host <name>|here|all] [--json]` looks at a machine and says for each thing: ready, missing or unknown. With no
+`--host`: each machine with a clone of the project. Exit 0: all ready; 1: something is missing; 2: something is unknown. `--json`: a line of
+`{project, machine, kind, name, state, says, at}` for each thing. It names things and never says what is in them: no value, no sign-in, no mail address.
+It changes nothing in the project's files or at origin. It does fetch origin/main in the clone at home, as every start does. When origin does not
+answer that fetch, the row `git list` is unknown ("Origin did not answer, so its list may be old.") and a start on a host is held. When home has no
+clone, the list comes from the machine's own clone as it is there; that one is not fetched, so its list can be old.
+On a machine whose Paseo has no workspace it opens a hidden one for the look and takes it away again. One that could not be taken away is said with
+its id. It opens none in a worktree or a folder that the Paseo there made itself: the end of the last workspace in such a folder deletes the folder.
+The clone is then unknown. A Paseo keeps a project entry for a folder that had a workspace; Mission does not take that away.
+What did not come, because the look was cut, is unknown and never ready.
+
+It always looks at: Mission's Paseo there, the clone, its remote, a fetch, a push (`git push --dry-run`), 5 GB of free room, an account that
+a lead can run on. More when the project has a list, `mission-needs.json` at the top of its repo, on main. Names only:
+
+    { "tools": { "bun": "1.5", "gh": "" }, "env": ["NAME"], "secrets": ["NAME"], "signins": ["github", "claude or codex"], "setup": "bun install" }
+
+A tool has its lowest version, or "" for any; with "" the look only asks if it is there and does not run it. An entry that looks like a key
+(ghp_, github_pat_, sk-, or longer than 64) is refused by its number. `setup` is for people and for a later leg; nothing runs it. A value or a secret counts when the
+environment of the machine's Paseo, `mission-values`, a login shell or `.env` in the clone has its name.
+
+| When | Before | Now |
+|---|---|---|
+| `start --host <name>`, `new --host <name>`, or a start that the ledger's note sends to a host, and it is not ready | The start failed late, or the lead's first push or turn did. By then the lead before could be gone | Exit 1, before a lead ends and before anything is made: `host <name> is not ready for <project>, so nothing was changed:`, a line for each thing, and `mission ready …` for all of them |
+| `start --host <name>` while the lead before still runs | `<key> has a lead …` | The look comes first, so the human reads what is missing before the lead is retired. Ready: the known line |
+| `migrate --host <name>`, not ready | Its check before the move did not look for these | `preflight FAIL …` for each thing; the lead stays and works on |
+| The pick finds the least loaded host not ready | The lead started there | `host: <name> is not ready for <project>, passed over (…)`; the next one is looked at, or home takes it |
+| `--anyway` with `start`, `new` or `migrate` | unknown | The human only. It says the same lines and goes on |
+| `retire` of a lead on a host | The worktree there was not named | `only in <dir> on host <name>, not at origin: <n> commits (<sha> <subject>; …) and <n> uncommitted files. They stay there: …`. No line when origin has all. When the workspaces of that host do not read: `mission could not look at what only host <name> has of <key>`, with the word to look there first |
+
+A lead at home is never held back by it: `mission ready <project> --host here` only shows it. The plugin's own tools start no lead on a host and do not ask.
+
+What it cannot see: a stored sign-in can be out of date. For Claude and Codex it takes the word of the machine's Paseo about the account; another agent is
+tried there with an empty session and no turn. When that Paseo has no usage to ask for an agent, the line says that only the first turn tells, and does not hold a start back. A question that failed is unknown, and does. A dry-run push shows the right to push, not
+a rule of a branch or a hook at origin. A project with no remote at home may go to a host with none (the human, 12-16).
 
 ## Cloudflare for a project (12-26, cloudflare-use, awaiting install)
 
@@ -460,6 +618,39 @@ On 2026-12-23 the human required mission isolation through the project manager, 
 On 2026-12-23 the human asked to build one primary conversation per project, starting with Create. This extends the scope below to the reporter's rules. Keep the existing `<project>/reporter` lead, ledger and handoff as its identity and memory. Opening the same project twice must return the same chat. Refresh the board before relying on a previous handoff. Record durable preferences and decisions with their source, and keep projects separate.
 
 The talker answers from project evidence, asks when the destination is unclear, and queues work to the owning mission lead. Only the human's instructions travel as their word. A question from the talker uses `--ask`. A successful queue means the message was accepted. Check the receiving mission's evidence before reporting progress or completion. The mission lead assigns implementation to its Mission doers.
+
+Slice quiet-reporter (12-26, not installed; server/manager-updates.ts). The project chat is woken for an ordinary change (a leg now or done, a close, a
+failed check) once in 30 minutes at most. The first change after a quiet half hour starts the wait; it does not go at once. Each question to
+the human (a leg that becomes ask, or an open ask that gets other words), `mission doer stop` of a doer and `mission retire` wake at once, by the leg's
+state and words and by the line that the command itself writes. Such a wake carries what waited, and the 30 minutes start again. An unread wake holds the
+next one at once for a minute. News that the chat read by itself drops the wait. When a wake could not go (no
+project chat, or its send failed) and the chat reads the question meanwhile, what came after it goes 30 minutes after the last wake, or
+30 minutes after that reading when there was no wake in the last half hour. A reading always ends the id of the wake that could not go, and what goes later has one of its
+own: Paseo gives a second message with an id it has delivered to nobody. So one wake too many can come when a reply was lost, and none is lost. With no reading, a wake
+whose reply was lost goes again with the same id. The wait, its start and the id of a wake are in
+`.manager-updates.json`, so a restart keeps them; an older file reads. The words of an ask are not in it. When the clock goes back, the wait starts
+again from the new time.
+
+Replay of the recorded ledgers, with the news marked as long after each wake as it took in the record (8 and 9 s, the median). 12-24 00:00 to 12-25
+03:55 UTC: 596 wakes before, 162 now. 12-25, 24 hours: 621 before, 143 now. With an open ask's other words left to wait, as the human's yes does not
+want it: 137 and 124. With the marks as they were recorded the older version gives 508 and 521 (the marks belong to its own wakes, so they do not
+compare with the new one).
+
+**An install** writes no line in a ledger and has no signal: its leg going to done waits like any other change. So the lead of an install tells the project
+chat itself, right after it: `mission send mission/reporter "<what was installed, its commit, what to look at>" --now`.
+
+The way back to an older controller. It reads the file. A batch that waits, with no wake before it or with the last wake read, goes at once. A batch
+that waits behind a wake nobody read does not go by time: it goes with another change that comes a minute or more after that wake, or once the chat marks its
+news as read. A change inside that first minute waits with the batch, and with neither of the two all of it waits for good. After the way forward again the first ordinary change goes at once, and one
+more wake goes for the asks that the older one has told already. Switching the updates off (`mediator` not on) drops a batch that waits, up to 30 minutes of
+news; the news themselves stay in `mission news mission`.
+
+What it does not do:
+
+- An ask that is said again with the same words waits. The stop of a reviewer, a doer that ends by a fault or a limit, and a close by the controller wake nobody.
+- At the install the state file of the older version does not say which changes were questions. So a change
+  that comes while the controller is swapped wakes at once, not after the half hour, when its ledger has an ask or a stop, also an old one. That is one wake for
+  a project at most, once. Without a change nobody is woken.
 
 The app owns the sidebar. Keep the project chevron and add button, remove the left selection stripe from the heading and pin **Project chat** first in each expanded group. Give it a conversation icon, message preview, time and unread state. Keep ordinary mission rows and their ordering. Opening a group alone must never start an agent.
 
