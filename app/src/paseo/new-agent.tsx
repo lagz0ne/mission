@@ -68,6 +68,7 @@ export function StartPermission({ form, inside = false }: { form: string; inside
     <>
       {!inside ? <input type="hidden" name="wasMode" value={settings.saved} /> : null}
       <Permission
+        chosen={choice?.mode}
         name={inside ? undefined : "mode"}
         modes={modes}
         value={current}

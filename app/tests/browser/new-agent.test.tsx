@@ -1121,7 +1121,13 @@ test.each([
 
       const provider = the(host, "[name=provider]", HTMLSelectElement);
       const pick = () => the(host, "[name=mode]", HTMLSelectElement);
-      if (target === "codex" || target === "opencode") {
+      const text = () => document.querySelector("[data-create]")?.textContent;
+      if (target === "pi") {
+        await userEvent.selectOptions(provider, "pi");
+        expect(text()).toContain("No permissions in this tool");
+        expect(text()).not.toContain("Plan won’t apply");
+      }
+      if (["codex", "opencode", "pi"].includes(target)) {
         await userEvent.selectOptions(provider, "codex");
         expect(pick().value).toBe("full-access");
         await userEvent.selectOptions(provider, "claude");
@@ -1141,9 +1147,7 @@ test.each([
       }
 
       if (!expected) {
-        expect
-          .soft(document.querySelector("[data-create]")?.textContent)
-          .toContain("No permissions in this tool");
+        expect.soft(text()).toContain("Plan won’t apply");
       }
       submit.click();
       await expect.poll(() => created.length).toBe(1);

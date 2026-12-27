@@ -50,6 +50,7 @@ const answers: Record<string, unknown> = {
         modes: [{ id: "auto-review" }, { id: "read-only" }],
         models: [{ id: "gpt" }],
       },
+      { provider: "pi", label: "Pi", enabled: true, status: "ready", models: [], modes: [] },
     ],
   },
   getDaemonConfig: {
@@ -190,9 +191,13 @@ test("the change form saves the lead and the rolling order, and says so", async 
     expect(mode.value).toBe("plan");
     await choose(lead, "codex/gpt");
     expect(mode.value).toBe("read-only");
+    await choose(lead, "pi/");
+    expect(form.textContent).toContain("Plan won’t apply");
+
     await choose(lead, "claude/opus");
-    expect(mode.value).toBe("plan");
-    await choose(mode, "auto");
+    const back = need(form.querySelector<HTMLSelectElement>("select[name=mode]"));
+    expect(back.value).toBe("plan");
+    await choose(back, "auto");
     lead.value = "work/opus";
     claude.value = "";
     work.value = "1";
