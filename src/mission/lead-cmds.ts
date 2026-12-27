@@ -23,7 +23,7 @@ import { Die, PaseoFail } from "./fail.ts";
 import { hasData, lstate, readLedger, readLines } from "./ledger.ts";
 import { append, holdLedger, missionPage } from "./ledger-cmds.ts";
 import { first } from "./first-doer.ts";
-import { noPromptHook } from "./inbox.ts";
+import { mailWay } from "./inbox.ts";
 import { ackOnly, mailBlock, mailOf, type Note, SEND_MAX } from "./mail.ts";
 import { type RuleMission, rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
@@ -1374,7 +1374,7 @@ export const cmdNew = operation({
  *  next turn (quiet-mail, the human 12-23); off, every send goes at once. Text that is only an ack is refused. */
 export const cmdSend = operation({
   label: "cmd.send",
-  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, callerMission, whoCalls, append, actor, lfile, readLines, mailOf, mailBlock, ackOnly, noPromptHook, ids },
+  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, callerMission, whoCalls, append, actor, lfile, readLines, mailOf, mailBlock, ackOnly, mailWay, ids },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), agentId = d.caller.agentId, target = d.split.run({ input: a[0] });
     let own = false, fyi = false, now = false; const rest: string[] = [];
@@ -1444,12 +1444,21 @@ export const cmdSend = operation({
       // a word from a shell with no terminal (a script, a pipe) goes as the human's (roles.md: the human is a real terminal)
       const at = clock.currentTimeMillis(), line = { t: t.iso(at), by: d.actor.run(), kind: "msg", id, from, cls, text: note ?? txt, ...(shadow ? { shadow: true } : {}), ...(human && d.caller.tty !== true ? { notty: true } : {}) };
       if (mode === "on" && (cls === "fold" || cls === "fyi")) {
+        // how it reaches the lead, asked before the note is written. Only an account with a name of its own needs the daemon for it, and a
+        // daemon that stands does not hold the lock for these words
+        const key = `${m.p}/${m.s}`;
+        let way = d.mailWay.run({ input: { key, id: to } }), timer: ReturnType<typeof setTimeout> | undefined;
+        if (way === "profile" && P.providerBases) {
+          const bases = await Promise.race([P.providerBases().catch(() => undefined), new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), 2000); })]).finally(() => clearTimeout(timer));
+          if (bases) way = d.mailWay.run({ input: { key, id: to, bases } });
+        }
         // held: the note is only in the ledger, so a line that cannot be written fails the send (nothing is lost unsaid)
         try { d.append.run({ input: { file, line } }); }
         catch (e) { throw new Die(`the note to ${m.p}/${m.s} is not held (${e instanceof Error ? e.message : String(e)}): nothing was sent. Send it again, or with --now`); }
-        // it never starts a turn and never breaks into one: it goes with the lead's next turn (server/mediator.ts mailForTurn)
-        const alone = d.noPromptHook.run({ input: { key: `${m.p}/${m.s}`, id: to, bases: await P.providerBases?.().catch(() => undefined) } });
-        h.say(t.table(TABLES.SEND, { agentId: to, status: "held", message: alone ? `waits until a --now message takes it along or the lead runs mission inbox ${m.p}/${m.s}` : `waits for the lead's next turn: mission inbox ${m.p}/${m.s}` }));
+        // it never starts a turn and never breaks into one. A lead with the prompt hook gets it with its next turn (server/mediator.ts
+        // mailForTurn); any other with a message that goes at once, below
+        h.say(t.table(TABLES.SEND, { agentId: to, status: "held", message: way === "far" ? "waits until a --now message or the reporter's word takes it along"
+          : way === "none" ? `waits until a --now message takes it along or the lead runs mission inbox ${key}` : `waits for the lead's next turn: mission inbox ${key}` }));
         return;
       }
       if (keep) {
