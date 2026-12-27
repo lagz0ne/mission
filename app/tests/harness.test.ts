@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { tryFlock } from "@repo/server/core/lock.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
@@ -7,6 +11,7 @@ import { tokenOff } from "@/paseo/account-add.server";
 import type { HarnessRead, HarnessSaved } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
+import { daemonEnv } from "@/paseo/own.server";
 import { cli } from "@/paseo/profile-cli.server";
 
 import { loginWorkspace } from "./browser/login-workspace";
@@ -22,6 +27,7 @@ type Provider = {
   env?: Record<string, string>;
   shownModels?: string[];
   options?: unknown;
+  params?: unknown;
 };
 
 type Daemon = {
@@ -119,6 +125,7 @@ async function servers(
   box = daemon({ used: ["claude"] }),
   signed = true,
   usage = () => Promise.resolve(),
+  beforeWrite?: () => Promise<void>,
 ) {
   const calls: { method: string; server?: string; args: readonly unknown[] }[] = [];
   const hosts = {
@@ -157,6 +164,7 @@ async function servers(
     if (method !== "patchDaemonConfig") return null;
 
     if (one.fails) throw new Error(one.fails);
+    await beforeWrite?.();
     if (one.keeps) patchInto(one, Object(args[0]).providers);
     return {};
   };
@@ -866,6 +874,71 @@ test("only known Claude start arguments and their checked values can be written"
     expect(patches()).toEqual([
       { providers: { claude: { options: { extraArgs: input.extraArgs } } } },
     ]);
+  } finally {
+    await scope.close();
+  }
+});
+
+const windowOptions = (window: string) => ({
+  extraArgs: { settings: JSON.stringify({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: window } }) },
+  other: "kept",
+});
+
+const compactWindow = {
+  kind: "compact",
+  harness: "claude",
+  window: 300000,
+  pct: null,
+  off: false,
+} as const;
+
+test("a start argument and compact saved by two apps on the same daemon both survive", async () => {
+  const home = daemon();
+  home.memory.claude = { options: windowOptions("400000") };
+  const root = mkdtempSync(tmpdir() + "/harness-");
+  const tags = [daemonEnv({ APP_STATE_DIR: root })];
+  const compact = await servers(home);
+
+  const saveCompact = async () =>
+    states(await compact.scope.run(harnessSet, { input: compactWindow, tags }))[0];
+  let other: Promise<string | undefined> | undefined;
+  const args = await servers(home, undefined, true, undefined, async () => {
+    // At the last possible moment, let a second instance save compact. Without
+    // a lock it lands first. With a lock it must finish after this patch.
+    const probe = await tryFlock(root + "/harness-home.lock", 0);
+    if (probe !== "busy") await probe();
+    other = saveCompact();
+    if (probe !== "busy") await other;
+  });
+  try {
+    const input = {
+      kind: "args",
+      harness: "claude",
+      server: "home",
+      extraArgs: { "max-turns": "25" },
+    } as const;
+    expect(states(await args.scope.run(harnessSet, { input, tags }))).toEqual(["set"]);
+    expect(await other).toBe("set");
+
+    const options = windowOptions("300000");
+    const expected = { ...options, extraArgs: { ...options.extraArgs, ...input.extraArgs } };
+    expect(home.memory.claude.options).toEqual(expected);
+    expect(onDisk(home, "claude").options).toEqual(expected);
+  } finally {
+    await args.scope.close();
+    await compact.scope.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("compact updates each profile's own legacy params before reporting set", async () => {
+  const home = daemon();
+  home.memory.work = { extends: "claude", params: windowOptions("400000") };
+  const { scope } = await servers(home);
+  try {
+    expect(states(await scope.run(harnessSet, { input: compactWindow }))[0]).toBe("set");
+    expect(home.memory.work.options ?? home.memory.work.params).toEqual(windowOptions("300000"));
+    expect(onDisk(home, "work").options).toEqual(windowOptions("300000"));
   } finally {
     await scope.close();
   }
