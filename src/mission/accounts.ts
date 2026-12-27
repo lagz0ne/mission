@@ -391,7 +391,10 @@ export const planMoves = operation({
       if (lead.labels.role !== "doer") {
         const stay = (why: string): Move[] => { input.held?.(lead.id, `${why}: no move to ${picked.provider}`); return []; };
         if (!old || !next) return stay(`the kind of account ${old ? picked.provider : from.id} is not known`);
-        if (old === next) mode = lead.mode ?? null;
+        if (old === next) {
+          if (lead.mode && listed.length > 0 && !listed.includes(lead.mode)) return stay(`${picked.provider} does not list its mode ${lead.mode}`);
+          mode = lead.mode ?? null;
+        }
         else if (!review) return stay(`its mode ${lead.mode || "(none)"} has no equal on ${next === "codex" ? "Codex" : "Claude"}`);
         else if (!mapped) return stay(listed.length === 0 ? `the modes of ${picked.provider} do not read` : `${picked.provider} does not list the mode ${review}`);
       }

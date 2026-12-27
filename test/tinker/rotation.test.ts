@@ -591,7 +591,7 @@ test("the keeper reads the accounts' modes only with a fallback; with a list tha
     return { switched, asked };
   };
   const codex = async () => ({ codex: ["auto", "auto-review"] });
-  expect(await keep({ ...rot, fallback: ["codex"] }, codex)).toEqual({ switched: ["auto-review"], asked: [["claude", "claude-b", "claude-c", "codex"]] });
+  expect(await keep({ ...rot, fallback: ["codex"] }, codex)).toEqual({ switched: ["auto-review"], asked: [["claude"], ["claude-b"], ["claude-c"], ["codex"]] });
   expect((await keep({ ...rot, fallback: ["codex"] }, async () => { throw new Error("no list"); })).switched).toEqual([]);
   expect((await keep({ ...rot, fallback: ["codex"] }, () => new Promise(() => {}))).switched).toEqual([]);
   // no fallback: no list is read (every rolling account out here: the lead waits)

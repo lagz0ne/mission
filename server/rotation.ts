@@ -188,18 +188,12 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const ids = every(c);
     const profiles = o.probeFile && port.rotationProfiles
       ? await within(port.rotationProfiles(ids).catch(() => null), PROFILES_MS) : undefined;
-    let resolved: Record<string, string> = {}, based = false;
-    const metadata = async () => {
-      const got = profiles === undefined ? await port.providerBases?.().catch(() => undefined) : profiles?.bases;
-      const bases = got ?? {};
-      based = got !== undefined;
-      resolved = bases;
-      const families = new Set(ids.map((id) => providerFamily(id, bases)));
-      const mixed = families.has("claude") && families.has("codex");
-      const modes = c.rotation?.fallback?.length || mixed ? await port.providerModes?.(ids).catch(() => null) ?? null : null;
-      return { bases, modes };
-    };
-    const { bases, modes } = await within(metadata(), MODES_MS) ?? { bases: resolved, modes: null };
+    const got = profiles === undefined ? await within(port.providerBases?.().catch(() => undefined) ?? Promise.resolve(undefined), MODES_MS) : profiles?.bases;
+    const bases = got ?? {}, based = got != null;
+    const families = new Set(ids.map((id) => providerFamily(id, bases)));
+    // each account by itself, with a time of its own: one that does not answer takes only its own list away
+    const modes = !c.rotation?.fallback?.length && !(families.has("claude") && families.has("codex")) ? null
+      : Object.fromEntries(await Promise.all(ids.map(async (id) => [id, (await within(port.providerModes?.([id]).catch(() => undefined) ?? Promise.resolve(undefined), MODES_MS))?.[id] ?? []] as const)));
     // a strategy that asks for the same kind, and the kinds are not known: nobody moves in this look, or a Claude profile
     // would look like another kind and go to Codex
     const unsure = !based && (c.rotationStrategy?.fallback ?? "configured") !== "configured";
@@ -259,9 +253,12 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     };
     for (const a of leads) {
       const why = held.get(a.id);
-      if (why === undefined || left.get(key + "\n" + a.id) === why) continue;
-      left.set(key + "\n" + a.id, why);
-      o.say?.(`accounts: lead ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) on ${name} stays on ${a.provider}: ${why}`);
+      if (why === undefined) continue;
+      // the account it is on is part of it: said again for another one, also when somebody moved the lead by hand
+      const line = `accounts: lead ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) on ${name} stays on ${a.provider}: ${why}`;
+      if (left.get(key + "\n" + a.id) === line) continue;
+      left.set(key + "\n" + a.id, line);
+      o.say?.(line);
     }
     for (const a of leads) if (!held.has(a.id) && !planned.some((m) => m.id === a.id) && !stands(a) && !goOn.some((r) => r.id === a.id)) left.delete(key + "\n" + a.id);
     for (const m of planned) {
