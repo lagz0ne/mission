@@ -134,7 +134,17 @@ export const snapshotSaid = z.object({
       status: z.string(),
       enabled: z.optional(z.boolean()),
       source: z.optional(z.string()),
-      modes: z.catch(z.array(z.object({ id: z.string(), label: z.optional(z.string()) })), []),
+      defaultModeId: z.nullish(z.string()),
+      modes: z.catch(
+        z.array(
+          z.object({
+            id: z.string(),
+            label: z.optional(z.string()),
+            isUnattended: z.optional(z.boolean()),
+          }),
+        ),
+        [],
+      ),
       models: z.catch(
         z.array(
           z.object({

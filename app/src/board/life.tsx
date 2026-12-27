@@ -1556,8 +1556,11 @@ export function NewMission() {
                   });
                 }
 
-                const { project, slug, goal, long, main, host, from, model, effort, mode } = draft;
+                const { project, slug, goal, long, main, host, from, model, effort } = draft;
+                // The mode in the draft is the original choice. Send its equivalent on the selected tool.
+                const selectedMode = new FormData(event.currentTarget).get("mode");
                 const picks = () => {
+                  const mode = typeof selectedMode === "string" ? selectedMode : "";
                   if (host === leastBusy || engines.kind !== "read") {
                     return { provider: "", model: "", effort: "", mode };
                   }

@@ -17,6 +17,7 @@ export const blankDraft = {
   model: "",
   effort: "",
   mode: "",
+  modeBase: "",
   revision: 0,
   // A pending Make project survives typing, but never a new entry or another project pick.
   projectRevision: 0,
@@ -53,6 +54,7 @@ export const editDraft = operation({
       model: z.string(),
       effort: z.string(),
       mode: z.string(),
+      modeBase: z.string(),
     }),
   ),
   depends: { draft: newDraft.controller, checkMachine, ready: machineReady.controller },

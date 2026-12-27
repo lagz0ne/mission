@@ -2519,7 +2519,7 @@ test("each correction survives a refusal and a reopen and reaches the next Start
       () => browser.getByRole("textbox", { name: "Slug", exact: true }).fill("held-changed"),
     ],
     [{ goal: "Second goal" }, () => userEvent.fill(field("goal"), "Second goal")],
-    [{ mode: "acceptEdits" }, () => choose("mode", "acceptEdits")],
+    [{ mode: "acceptEdits", modeBase: "claude" }, () => choose("mode", "acceptEdits")],
     [{ model: "m1" }, () => choose("model", "m1")],
     [{ effort: "high" }, () => choose("effort", "high")],
     [{ host: "", model: "", effort: "" }, () => userEvent.selectOptions(field("host"), "")],

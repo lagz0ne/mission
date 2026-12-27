@@ -60,6 +60,8 @@ const snapshotOf = (daemon: Daemon) => ({
       label: daemon.bare ? "claude" : "Claude Code",
       status: "ready",
       enabled: daemon.memory.claude?.enabled ?? true,
+      defaultModeId: "auto",
+      modes: [{ id: "auto" }, { id: "bypassPermissions", isUnattended: true }],
       models: [
         { id: "opus", label: "Opus", contextWindowMaxTokens: 1_000_000 },
         { id: "sonnet", label: "Sonnet" },
@@ -207,6 +209,11 @@ test("each harness of every server: its accounts, pins and compact; one not used
     ]);
 
     const claude = harnessIn(read, "claude");
+    expect(claude.servers[0]?.permissions?.[0]).toMatchObject({
+      provider: "claude",
+      defaultModeId: "auto",
+      modes: [{ id: "auto" }, { id: "bypassPermissions", isUnattended: true }],
+    });
     expect(claude.pins).toEqual(["opus"]);
     expect(claude.compact).toEqual({ window: 400_000, pct: 80, off: false });
     expect(claude.compacts).toBe(true);

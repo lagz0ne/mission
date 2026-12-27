@@ -757,14 +757,14 @@ paseo.jobs.stop exits{failed,stopped,unstoppable} faults{} reads{paseo.chat.home
 paseo.leadOf.hostRead exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if if ??(?? .find)} own{2} depth{1} reach{0} weight{2}
 paseo.login.folder exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&&(&&) if ?? && ?:} own{5} depth{1} reach{0} weight{5}
 paseo.new.default exits{kept,none,set} faults{} reads{harness.rows.get,paseo.new.picked.get,paseo.new.providers.get} writes{paseo.new.picked.set} calls{} uses{} needs{} tables{} tree{if ?:(.filter .flatMap(.filter) .flatMap) ?? .find if} own{3} depth{3} reach{0} weight{3}
-paseo.new.defaults exits{failed,ready} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} needs{await} tables{} tree{paseo.bridge.api/daemon.call if fn(.find(&&)) ?? fn(??(??)) ?:} own{3} depth{2} reach{1} weight{3}
+paseo.new.defaults exits{failed,ready} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} needs{await} tables{} tree{paseo.bridge.api/daemon.call if fn(.find(&&)) ?? fn(??) fn(??(??)) ?:} own{3} depth{2} reach{1} weight{3}
 paseo.new.model exits{value} faults{} reads{paseo.chat.picker.get,paseo.new.models.get} writes{paseo.chat.picker.set,paseo.new.models.set} calls{} uses{} needs{} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
 paseo.new.model.clear exits{value} faults{} reads{paseo.new.models.get} writes{paseo.new.models.set} calls{} uses{} needs{} tables{} tree{.filter} own{0} depth{1} reach{0} weight{0}
-paseo.new.pick exits{picked} faults{} reads{paseo.new.permissions.get,paseo.new.picked.get} writes{paseo.new.permissions.set,paseo.new.picked.set} calls{} uses{} needs{} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+paseo.new.pick exits{picked} faults{} reads{paseo.new.permissions.get,paseo.new.picked.get} writes{paseo.new.permissions.set,paseo.new.picked.set} calls{} uses{} needs{} tables{} tree{if if} own{2} depth{1} reach{0} weight{2}
 paseo.new.pin exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} needs{await} tables{} tree{|| if paseo.bridge.api/daemon.call ?: ?? .map .find} own{3} depth{1} reach{1} weight{3}
 paseo.new.providers.load exits{failed,kept,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.new.providers.get,paseo.new.providers.turn.get} writes{paseo.new.providers.set,paseo.new.providers.turn.set,paseo.new.unprovided.set} calls{paseo.bridge.api/daemon.call} uses{paseo.fault} needs{@getpaseo/protocol,await,given} tables{} tree{if paseo.bridge.api/daemon.call if switch(case case(.filter .map))} own{3} depth{2} reach{1} weight{3}
-paseo.new.scratch exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/scratch.make,paseo.new.start} uses{} needs{await} tables{} tree{paseo.bridge.api/scratch.make if paseo.new.start} own{1} depth{2} reach{5} weight{16}
-paseo.new.start exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call,paseo.new.defaults,paseo.new.pin} uses{} needs{@getpaseo/protocol,await,given} tables{} tree{paseo.new.defaults if fn(||(??)) if fn(|| ||(?:)) paseo.new.pin ?: .filter paseo.bridge.api/daemon.call switch(case case)} own{9} depth{2} reach{3} weight{15}
+paseo.new.scratch exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/scratch.make,paseo.new.start} uses{} needs{await} tables{} tree{paseo.bridge.api/scratch.make if paseo.new.start} own{1} depth{2} reach{5} weight{17}
+paseo.new.start exits{failed,started} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call,paseo.new.defaults,paseo.new.pin} uses{} needs{@getpaseo/protocol,await,given} tables{} tree{paseo.new.defaults if fn(||(??) &&) if fn(|| ||(?:)) paseo.new.pin ?: .filter paseo.bridge.api/daemon.call switch(case case)} own{10} depth{2} reach{3} weight{16}
 paseo.own.alive exits{value} faults{} reads{} writes{} calls{} uses{module:node:fs,module:node:process} needs{await,given,node} tables{} tree{?: || && if catch} own{5} depth{1} reach{0} weight{5}
 paseo.own.at exits{value} faults{} reads{} writes{} calls{paseo.own.home,paseo.own.json,paseo.own.text,paseo.own.words} uses{} needs{await} tables{} tree{paseo.own.words || if paseo.own.home paseo.own.json paseo.own.text ?:(||) && ?:} own{6} depth{1} reach{4} weight{13}
 paseo.own.besideHome exits{value} faults{} reads{} writes{} calls{paseo.own.homes} uses{} needs{await} tables{} tree{paseo.own.homes || ?:(?:)} own{4} depth{2} reach{5} weight{13}
@@ -998,7 +998,7 @@ updates.check exits{value} faults{} reads{} writes{} calls{} uses{updates.schedu
 view src/board/answer-box.tsx#AnswerTo reads{board.answerDrafts.get,board.answerSending.get,board.kept.of,board.unsent.get} runs{board.answer.draft,board.answer.fromDraft}
 view src/board/answer-box.tsx#AnsweredMark reads{board.unsent.get} runs{}
 view src/board/doer-admin.tsx#DoerAsks reads{board.footAsked.get} runs{board.askFoot}
-view src/board/doer-admin.tsx#DoerFields reads{board.doerStartModel.get,paseo.chat.homes.get,paseo.chat.models.get} runs{board.pickDoerStartModel,engines.defaults.read,paseo.chat.models.load}
+view src/board/doer-admin.tsx#DoerFields reads{board.doerStartModel.get,paseo.chat.homes.get,paseo.chat.models.get} runs{board.editDraft,board.pickDoerStartModel,engines.defaults.read,paseo.chat.models.load}
 view src/board/doer-admin.tsx#DoerHeld reads{} runs{chats.showDoer,shell.setChat}
 view src/board/doer-admin.tsx#DoerItems reads{board.awaitingDoer.get,board.firstStarts.of,board.firstViews.get,board.making.get} runs{}
 view src/board/doer-admin.tsx#DoerMenu reads{} runs{board.askFoot,board.clearDoerWait}
@@ -1286,7 +1286,7 @@ view src/paseo/new-agent.tsx#Folders reads{paseo.agents.get} runs{}
 view src/paseo/new-agent.tsx#ModelField reads{paseo.new.models.get} runs{paseo.chat.picker.open,paseo.new.model}
 view src/paseo/new-agent.tsx#NewAgent reads{paseo.new.models.get,paseo.new.providers.get,paseo.new.unprovided.get} runs{harness.rows.read,paseo.new.default,paseo.new.model.clear,paseo.new.pick,paseo.new.providers.load,paseo.new.start}
 view src/paseo/new-agent.tsx#Picked reads{paseo.chat.models.get,paseo.new.models.get} runs{}
-view src/paseo/new-agent.tsx#ProviderField reads{harness.rows.get,paseo.new.models.get,paseo.new.permissions.get,paseo.new.picked.get,paseo.new.providers.get} runs{paseo.new.model.clear,paseo.new.pick}
+view src/paseo/new-agent.tsx#ProviderField reads{harness.rows.get,paseo.new.models.get,paseo.new.picked.get,paseo.new.providers.get} runs{paseo.new.model.clear,paseo.new.pick}
 view src/paseo/new-agent.tsx#StartPermission reads{harness.rows.get,paseo.new.permissions.get,paseo.new.picked.get} runs{}
 view src/paseo/old-login.tsx#Follow reads{accounts.old.book.get} runs{accounts.old.watch}
 view src/paseo/old-login.tsx#Line reads{} runs{accounts.old.reload}
@@ -1577,4 +1577,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{333} lines{88114}
+outside tests files{333} lines{88267}

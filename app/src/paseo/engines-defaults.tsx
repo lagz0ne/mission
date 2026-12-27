@@ -5,7 +5,7 @@ import { SettingsCard, SettingsRow, SettingsSection } from "@/components/setting
 import type { EnginesRead } from "./account-contract";
 import { enginesDefaults } from "./engines";
 import { ChangeEngines } from "./engines-change";
-import { permissions } from "./permission";
+import { permissions } from "./permission-rule";
 import { profileList } from "./profiles";
 
 // Engines > Defaults and Rolling, as the mission config file says them; the form under them changes them.

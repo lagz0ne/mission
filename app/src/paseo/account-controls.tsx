@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 
 import type { AccountBook, AccountEntry } from "./account-contract";
 import { signInDialog } from "./pair-dialog";
-import { Permission, permissions } from "./permission";
+import { Permission } from "./permission";
+import { permissions } from "./permission-rule";
 import { changeAccount } from "./profiles";
 
 const field = "mt-1 block w-full border bg-background";
@@ -13,8 +14,13 @@ type Target = { book: AccountBook; entry: AccountEntry };
 /** An account's default model and thinking on one server. */
 export function DefaultsForm({ book, entry }: Target) {
   const save = useRun(changeAccount);
-  const initial = useResource(permissions).first(entry.base, entry.modes ?? []);
-  const current = entry.modeId || initial;
+  const current = useResource(permissions).resolve(
+    entry.base,
+    entry.modes ?? [],
+    entry.modeId,
+    undefined,
+    entry.defaultModeId,
+  );
   const levels = [
     ...new Set(
       entry.models.flatMap((model) => model.thinkingOptions?.map((level) => level.id) ?? []),

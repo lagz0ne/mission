@@ -373,7 +373,8 @@ const serverOf = operation({
       name: seen.name,
       home: seen.home,
       providers: mine.map((entry) => entry.provider),
-      permissions: mine.map(({ provider, modes }) => ({
+      permissions: mine.map(({ provider, modes, defaultModeId }) => ({
+        defaultModeId,
         provider,
         modes,
         saved: config.agentProfiles?.find(

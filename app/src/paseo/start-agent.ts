@@ -77,12 +77,17 @@ export const pickedPermissions = data<Record<string, { provider: string; mode: s
 
 export const pickProvider = operation({
   label: "paseo.new.pick",
-  input: z.object({ form: z.string(), provider: z.string(), mode: z.optional(z.string()) }),
+  input: z.object({
+    form: z.string(),
+    provider: z.string(),
+    mode: z.optional(z.string()),
+    keepPermission: z.optional(z.boolean()),
+  }),
   depends: { picked: pickedProvider.controller, permissions: pickedPermissions.controller },
   run: ({ picked, permissions }, { input }) => {
     const { [input.form]: _previous, ...rest } = permissions.get();
     if (input.mode !== undefined) rest[input.form] = { provider: input.provider, mode: input.mode };
-    permissions.set(rest);
+    if (!input.keepPermission) permissions.set(rest);
     picked.set({ ...picked.get(), [input.form]: input.provider });
     return { kind: "picked" } as const;
   },
@@ -129,11 +134,17 @@ export const startDefaults = operation({
       );
     const sets = config?.providers ?? {};
     // the pins of the provider, else of its base: Engines > Harnesses writes both the same
+    const base = () => sets[provider]?.extends ?? provider;
     const pins = () =>
       sets[provider]?.shownModels ?? sets[sets[provider]?.extends ?? provider]?.shownModels ?? [];
     return sets[provider]?.enabled === false
       ? ({ kind: "failed", error: "Profile disabled. Choose another account." } as const)
-      : ({ kind: "ready", profile: profile(), pins: pins() } as const);
+      : ({
+          kind: "ready",
+          profile: profile(),
+          base: base(),
+          pins: pins(),
+        } as const);
   },
 });
 
@@ -208,7 +219,8 @@ export const start = operation({
     const defaults = await startDefaults.run({ input: provider });
     if (defaults.kind === "failed") return defaults;
 
-    const changed = () => (defaults.profile?.modeId ?? "") !== wasMode || !mode;
+    const changed = () =>
+      (defaults.profile?.modeId ?? "") !== wasMode || (!mode && defaults.base !== "pi");
     if (changed()) {
       return { kind: "failed", error: "Check the permission and open the form again." } as const;
     }
@@ -224,12 +236,20 @@ export const start = operation({
     const labels = purpose.trim() ? { labels: { purpose: purpose.trim() } } : {};
     // a model and its thinking only when picked: none, and the provider's default runs
     const picked = Object.fromEntries(
-      Object.entries({ ...selected(), model: chosen }).filter(([, value]) => value),
+      Object.entries({ ...selected(), model: chosen, modeId: mode }).filter(([, value]) => value),
     );
     const answer = await call.run({
       input: {
         method: "createAgent",
-        args: [{ provider, cwd, initialPrompt: prompt, ...labels, ...picked, modeId: mode }],
+        args: [
+          {
+            provider,
+            cwd,
+            initialPrompt: prompt,
+            ...labels,
+            ...picked,
+          },
+        ],
       },
     });
     switch (answer.kind) {

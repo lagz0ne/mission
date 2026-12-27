@@ -7,7 +7,8 @@ import { Spinner } from "@/components/ui/spinner";
 
 import type { AccountEntry, EnginesRead, EnginesSaved } from "./account-contract";
 import { saveEngines } from "./engines";
-import { Permission, permissions } from "./permission";
+import { Permission } from "./permission";
+import { permissions } from "./permission-rule";
 import { profileList } from "./profiles";
 
 // Engines > Change: one form for what a new lead runs on and its rolling. The choices are what this server's accounts
@@ -90,7 +91,11 @@ export function ChangeEngines({ got }: { got: Read }) {
   );
 }
 
-const editing = data<{ form: string; provider: string; mode: string } | null>({
+const editing = data<{
+  form: string;
+  provider: string;
+  choice?: { base: string; mode: string };
+} | null>({
   label: "engines.permission",
   initial: null,
 });
@@ -104,15 +109,16 @@ function LeadFields({ entries, got }: { entries: readonly AccountEntry[]; got: R
   const of = (id: string) => entries.find((e) => e.id === id);
   const family = (provider: string) => of(provider)?.base ?? provider;
   const provider = draft?.provider ?? got.lead.provider;
-  const mode = draft?.mode ?? got.mode;
-
-  const display = () => (mode === "auto" && family(provider) === "codex" ? "auto-review" : mode);
-  const select = (id: string) => {
-    const target = family(id);
-    const next = words.transfer(family(provider), target, display(), of(id)?.modes ?? []);
-    const keep = mode === "auto" && next === words.first(target, []);
-    change.set({ form, provider: id, mode: keep ? mode : next });
+  const base = family(provider);
+  const current = () => {
+    const original = family(got.lead.provider);
+    const saved = got.mode === "auto" && original === "codex" ? "auto-review" : got.mode;
+    const choice = draft?.choice ?? { base: original, mode: saved };
+    return words.resolve(base, of(provider)?.modes ?? [], undefined, choice);
   };
+  const selected = current();
+  const mode = got.mode === "auto" && selected === "auto-review" ? "auto" : selected;
+  const select = (id: string) => change.set({ form, provider: id, choice: draft?.choice });
   const options = () => {
     const modes = of(provider)?.modes ?? [];
     if (family(provider) !== "codex") return modes;
@@ -134,7 +140,13 @@ function LeadFields({ entries, got }: { entries: readonly AccountEntry[]; got: R
         name="mode"
         modes={options()}
         value={mode}
-        onPick={(mode) => change.set({ form, provider, mode })}
+        onPick={(mode) =>
+          change.set({
+            form,
+            provider,
+            choice: { base, mode: mode === "auto" && base === "codex" ? "auto-review" : mode },
+          })
+        }
       />
     </>
   );

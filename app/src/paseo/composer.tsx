@@ -1221,7 +1221,11 @@ function Modes({
   if (compact) {
     return (
       <>
-        <Permission value={row.mode ?? ""} modes={list} onPick={choose} />
+        <Permission
+          value={row.provider === "pi" && !list.length ? null : (row.mode ?? "")}
+          modes={list}
+          onPick={choose}
+        />
         <Failed answer={set.data} />
       </>
     );

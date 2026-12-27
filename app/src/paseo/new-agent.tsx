@@ -11,7 +11,8 @@ import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { agents } from "./chat";
 import { defaultProvider, harnessRows, readHarnesses } from "./harness";
 import { ModelPicker } from "./model-picker";
-import { Permission, permissions } from "./permission";
+import { Permission } from "./permission";
+import { permissions } from "./permission-rule";
 import {
   loadProviders,
   pickedPermissions,
@@ -52,19 +53,24 @@ function Folders() {
 /** The form and its picker share one choice. A profile permission goes before the tool default. */
 export function StartPermission({ form, inside = false }: { form: string; inside?: boolean }) {
   const provider = useData(pickedProvider, (all) => all[form] ?? "");
-  const settings = useResource(permissions).forStart(useData(harnessRows), provider);
-  const { modes, initial } = settings;
+  const words = useResource(permissions);
+  const rows = useData(harnessRows);
+  const settings = words.forStart(rows, provider);
+  const { modes, base, saved, defaultModeId } = settings;
   const picked = useData(pickedPermissions, (all) => all[form]);
   const choose = useController(pickedPermissions);
 
-  const current = () => (picked?.provider === provider ? picked.mode : settings.saved || initial);
+  const choice = picked
+    ? { base: words.forStart(rows, picked.provider).base, mode: picked.mode }
+    : undefined;
+  const current = words.resolve(base, modes, saved, choice, defaultModeId);
   return (
     <>
       {!inside ? <input type="hidden" name="wasMode" value={settings.saved} /> : null}
       <Permission
         name={inside ? undefined : "mode"}
         modes={modes}
-        value={current()}
+        value={current}
         onPick={(mode) => choose.set({ ...choose.get(), [form]: { provider, mode } })}
       />
     </>
@@ -151,17 +157,6 @@ export function ProviderField({ form }: { form: string }) {
   const pick = useRun(pickProvider);
   const undraft = useRun(undraftModel);
 
-  const rows = useData(harnessRows);
-  const words = useResource(permissions);
-  const current = useData(pickedPermissions, (all) => all[form]);
-  const carry = (provider: string) => {
-    const next = words.forStart(rows, provider);
-    const was = words.forStart(rows, picked);
-    const chosen = current?.mode ?? was.saved;
-    if (!chosen || next.saved) return undefined;
-    return words.transfer(was.base, next.base, chosen, next.modes);
-  };
-
   const usable = all.filter((one) => !unused.includes(one));
   const shown = all.filter((one) => usable.includes(one) || one === picked || one === drafted);
   // the field's own check, set as it shows: a provider not in use now, or none chosen, stops the start
@@ -183,7 +178,7 @@ export function ProviderField({ form }: { form: string }) {
         // a model is the provider's: another provider starts on its own default
         onChange={(event) => {
           const provider = event.currentTarget.value;
-          pick.run({ input: { form, provider, mode: carry(provider) } });
+          pick.run({ input: { form, provider, keepPermission: true } });
           undraft.run({ input: form });
         }}
       >

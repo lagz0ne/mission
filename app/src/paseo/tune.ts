@@ -8,7 +8,7 @@ import { agents } from "./chat";
 import type { Agent } from "./contract";
 import { agentCall, homes } from "./homes";
 import { hostViews } from "./hosts";
-import { permissions } from "./permission";
+import { permissions } from "./permission-rule";
 import { readFault } from "./read-fault";
 
 // An agent's mode, model and thinking, set as Paseo's composer sets them. A provider's models are read when the human
@@ -310,7 +310,7 @@ export const profileChoice = operation({
     if (!listed) return null;
 
     const cross = (list: NonNullable<typeof listed>) => {
-      const review = permissions.first(target, list);
+      const review = permissions.resolve(target, list);
       const selected = permissions.transfer(family, target, mode ?? "", list);
       const modes = list.map(({ id, label }) => ({
         id,

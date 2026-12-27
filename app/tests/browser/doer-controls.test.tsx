@@ -16,6 +16,7 @@ import {
   openMission,
   type DoerGiven,
 } from "./mission-screen";
+import { testCap } from "./paseo-side";
 
 // doer-controls (the human, 12-22 15:20: "Options for doer are not on the new dialog"): the Actions menu has a Doer
 // group under the lead's items. With a doer: open its chat, its mode, model and effort, stop its turn, end it (asks
@@ -43,6 +44,7 @@ const open = (
     refuses?: string;
     calls?: Record<string, () => unknown>;
     farLeads?: Record<string, string>;
+    leadProvider?: string;
     leadModes?: { id: string; label: string }[];
   } = {},
 ) =>
@@ -57,6 +59,7 @@ const open = (
     ...(doer ? { doers: { pair: doer } } : {}),
     ...(more.refuses ? { doerRefuses: more.refuses } : {}),
     ...(more.calls ? { calls: more.calls } : {}),
+    leadProvider: more.leadProvider,
     ...(more.leadModes ? { leadModes: more.leadModes } : {}),
     clock: more.clock,
     farDoer: more.farDoer,
@@ -738,3 +741,51 @@ test("a reload between the lead and doer leaves manual setup available", async (
   expect(menu().querySelector("[data-doer-items]")?.textContent).toContain("No doer");
   expect(after.doerRan).toEqual([]);
 });
+
+test.each([true, false])(
+  "permission at start keeps Plan when the model changes to the Codex lead (read-only offered: %s)",
+  async (allowed) => {
+    const original = testCap.modes;
+    testCap.modes = [...original, "plan", ...(allowed ? ["read-only"] : [])];
+    onTestFinished(() => {
+      testCap.modes = original;
+    });
+    const { element, doerRan, close } = await open(undefined, {
+      leadProvider: "codex",
+      leadModes: [
+        { id: "auto-review", label: "Auto review" },
+        { id: "read-only", label: "Read only" },
+      ],
+      calls: {
+        listProviderModels: () => ({
+          provider: "codex",
+          models: [{ id: "m1", label: "One", provider: "codex" }],
+          fetchedAt: "t1",
+          requestId: "r1",
+        }),
+      },
+    });
+    onTestFinished(close);
+
+    await startForm(element);
+    const form = () => document.querySelector<HTMLElement>("[data-doer-start]")!;
+    const field = (name: string) =>
+      form().querySelector<HTMLSelectElement>("select[name=" + name + "]")!;
+    await expect.poll(() => field("mode").textContent).toContain("plan");
+    await userEvent.selectOptions(field("mode"), "plan");
+    await userEvent.selectOptions(field("model"), "m1");
+    if (!allowed) {
+      expect(field("mode").value).toBe("");
+      expect(field("mode").validity.valueMissing).toBe(true);
+      await userEvent.selectOptions(field("model"), "");
+      expect(field("mode").value).toBe("plan");
+      return;
+    }
+    expect(field("mode").value).toBe("read-only");
+
+    form().querySelector<HTMLTextAreaElement>("textarea[name=brief]")!.focus();
+    await userEvent.keyboard("Build it.");
+    await click(named(form(), "Start"));
+    await expect.poll(() => doerRan[0]).toMatchObject({ mode: "read-only", model: "codex/m1" });
+  },
+);

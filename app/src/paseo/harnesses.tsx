@@ -19,9 +19,9 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Spinner } from "@/components/ui/spinner";
 import { Loading } from "@/shell/loading";
 
-import type { Harness, HarnessRead, HarnessSaved } from "./account-contract";
+import type { Harness, HarnessSaved } from "./account-contract";
 import { harnessError, harnessRows, turned } from "./harness";
-import { permissions } from "./permission";
+import { permissions } from "./permission-rule";
 import { saveHarness } from "./profiles";
 
 // Engines > Harnesses (docs/research/horrible-account/ux.md 5.7): the harnesses with an account, each with its pins,
@@ -365,8 +365,10 @@ function PinPermission({ harness }: { harness: Harness }) {
   const words = useResource(permissions);
   const choices = harness.servers.flatMap((one) => one.permissions ?? []);
   const distinct = new Set(
-    choices.map(({ modes, saved }) => {
-      const id = saved || words.first(harness.id, modes);
+    choices.map(({ modes, saved, defaultModeId }) => {
+      const id = words.resolve(harness.id, modes, saved, undefined, defaultModeId);
+      if (id === null) return "No permissions in this tool";
+      if (!id) return "Choose a permission";
       return words.label(modes.find((mode) => mode.id === id) ?? { id });
     }),
   );

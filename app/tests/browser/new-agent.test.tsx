@@ -566,7 +566,7 @@ const readOf = (unused: readonly string[]): HarnessRead => ({
 });
 
 /** A tab whose harness reads answer when the test says: each read waits in `reads`, in the order begun. */
-async function heldReads(call: (method: string) => Promise<unknown>) {
+async function heldReads(call: (method: string, args: readonly unknown[]) => Promise<unknown>) {
   const reads: ((said: HarnessRead) => void)[] = [];
   const fake = fakeLink([entry], false, { call });
   const backend = paseo({ store: localStorage, go: () => undefined });
@@ -1047,9 +1047,111 @@ test("a provider switch keeps a restriction within a family and asks for read on
     expect(mode.value).toBe("read-only");
 
     await userEvent.selectOptions(provider, "other");
-    expect(mode.value).toBe("ask");
+    expect(mode.value).toBe("");
+    expect(mode.validity.valueMissing).toBe(true);
+    await userEvent.selectOptions(provider, "claude");
+    expect(mode.value).toBe("plan");
   } finally {
     await close();
     await live.close();
   }
 });
+
+test.each([
+  ["codex", "read-only"],
+  ["opencode", "plan"],
+  ["omp", ""],
+  ["custom", ""],
+  ["safe", "ask"],
+  ["pi", undefined],
+] as const)(
+  "permission at start with %s respects the choice in the form",
+  async (target, expected) => {
+    const created: unknown[] = [];
+    const defaults: Record<string, string> = { omp: "full", custom: "always", safe: "ask" };
+    const tools = {
+      claude: ["auto", "plan"],
+      codex: ["auto-review", "read-only", "full-access"],
+      opencode: ["build", "plan"],
+      omp: ["full", "ask"],
+      custom: ["ask", "always"],
+      safe: ["always", "ask"],
+      pi: [],
+    };
+
+    const { live, reads } = await heldReads(async (method, args) => {
+      if (method === "createAgent") created.push(args[0]);
+      if (method === "getDaemonConfig") {
+        return {
+          config: {
+            agentProfiles: [{ provider: "codex", id: "mission-codex", modeId: "full-access" }],
+          },
+        };
+      }
+      if (method === "listAvailableProviders") {
+        return { providers: Object.keys(tools).map((provider) => ({ provider, available: true })) };
+      }
+      return { id: "a9" };
+    });
+    const { host, close } = await form(live);
+    try {
+      await userEvent.click(the(host, 'button[aria-label="New agent"]', HTMLElement));
+      await expect.poll(() => reads.length).toBe(1);
+      await act(async () =>
+        reads[0]!({
+          kind: "read",
+          offline: [],
+          harnesses: Object.entries(tools).map(([provider, modes]) =>
+            harnessAt(provider, true, [
+              {
+                ...at("home", true, [provider], [provider]),
+                permissions: [
+                  {
+                    provider,
+                    defaultModeId: defaults[provider],
+                    modes: modes.map((id) => ({ id, isUnattended: id === "always" })),
+                    saved: provider === "codex" ? "full-access" : undefined,
+                  },
+                ],
+              },
+            ]),
+          ),
+        }),
+      );
+
+      const provider = the(host, "[name=provider]", HTMLSelectElement);
+      const pick = () => the(host, "[name=mode]", HTMLSelectElement);
+      if (target === "codex" || target === "opencode") {
+        await userEvent.selectOptions(provider, "codex");
+        expect(pick().value).toBe("full-access");
+        await userEvent.selectOptions(provider, "claude");
+        await userEvent.selectOptions(pick(), "plan");
+      }
+
+      await userEvent.selectOptions(provider, target);
+      the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
+      the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Fix the build";
+      const submit = the(host, 'button[type="submit"]', HTMLButtonElement);
+      if (expected === "") {
+        expect(pick().value).toBe("");
+        expect(pick().validity.valueMissing).toBe(true);
+        submit.click();
+        expect(created).toEqual([]);
+        return;
+      }
+
+      if (!expected) {
+        expect
+          .soft(document.querySelector("[data-create]")?.textContent)
+          .toContain("No permissions in this tool");
+      }
+      submit.click();
+      await expect.poll(() => created.length).toBe(1);
+      if (expected) expect(created[0]).toMatchObject({ provider: target, modeId: expected });
+      else expect(created[0]).not.toHaveProperty("modeId");
+    } finally {
+      await close();
+      await live.close();
+    }
+  },
+);

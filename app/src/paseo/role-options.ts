@@ -1,6 +1,7 @@
 import { providerFamily } from "@repo/shared/provider-mode.ts";
 import { resource } from "@tinkered/core";
 
+import { permissions } from "./permission-rule";
 import type { Patch, Profile, RoleBook, RoleRow } from "./roles-contract";
 
 export type Option = { id: string; label?: string };
@@ -21,50 +22,58 @@ type Value = { value: string; options: readonly Option[]; valid: boolean; pinned
 /** Resolve on the account that actually starts the role. Only leads and project chats use daemon defaults. */
 const start = resource({
   label: "roles.start",
-  factory: () => (book: RoleBook, row: RoleRow, patch: Patch, profile: Profile | undefined) => {
-    const doer = row.role === "doer";
-    const wanted = patch.model ?? row.model;
-    const model = wanted || (doer ? "" : (profile?.model ?? ""));
-    const models = profile?.models ?? [];
-    const profileEffort = () =>
-      !doer && (!wanted || wanted === profile?.model) && profile?.thinkingOptionId;
+  depends: { permissions },
+  factory:
+    ({ permissions }) =>
+    (book: RoleBook, row: RoleRow, patch: Patch, profile: Profile | undefined) => {
+      const doer = row.role === "doer";
+      const wanted = patch.model ?? row.model;
+      const model = wanted || (doer ? "" : (profile?.model ?? ""));
+      const models = profile?.models ?? [];
+      const profileEffort = () =>
+        !doer && (!wanted || wanted === profile?.model) && profile?.thinkingOptionId;
 
-    const effort = () => {
-      const levels = models.find((m) => m.id === model)?.thinkingOptions ?? [];
-      const pinned = profileEffort();
-      const value = pinned || patch.effort || row.effort;
-      return {
-        value,
-        options: levels,
-        valid: !levels.length || levels.some((o) => o.id === value),
-        pinned: !!pinned,
+      const effort = () => {
+        const levels = models.find((m) => m.id === model)?.thinkingOptions ?? [];
+        const pinned = profileEffort();
+        const value = pinned || patch.effort || row.effort;
+        return {
+          value,
+          options: levels,
+          valid: !levels.length || levels.some((o) => o.id === value),
+          pinned: !!pinned,
+        };
       };
-    };
-    const permission = () => {
-      const automatic = row.automatic ?? row.mode === "auto";
-      const mode =
-        patch.mode || (automatic ? (profile?.base === "codex" ? "auto-review" : "auto") : row.mode);
-      const allowed = (m: Option) =>
-        (!doer || book.cap.includes(m.id)) && (profile?.base !== "codex" || m.id !== "auto");
-      const options = (profile?.modes ?? [])
-        .filter(allowed)
-        .map((o) =>
-          o.id === "auto-review"
-            ? { ...o, label: "Auto review" }
-            : o.id === "auto"
-              ? { ...o, label: "Auto" }
-              : o,
-        );
-      return { value: mode, options, valid: options.some((o) => o.id === mode) };
-    };
+      const selectedMode = () => {
+        const automatic = row.automatic ?? row.mode === "auto";
+        const base = profile?.base ?? row.provider;
+        const saved = automatic ? undefined : row.mode;
+        // Mission resolves automatic review itself, even before the profile lists its modes.
+        return permissions.resolve(base, [], patch.mode || saved) || row.mode;
+      };
+      const permission = () => {
+        const mode = selectedMode();
+        const allowed = (m: Option) =>
+          (!doer || book.cap.includes(m.id)) && (profile?.base !== "codex" || m.id !== "auto");
+        const options = (profile?.modes ?? [])
+          .filter(allowed)
+          .map((o) =>
+            o.id === "auto-review"
+              ? { ...o, label: "Auto review" }
+              : o.id === "auto"
+                ? { ...o, label: "Auto" }
+                : o,
+          );
+        return { value: mode, options, valid: options.some((o) => o.id === mode) };
+      };
 
-    const selected = (): Value => ({
-      value: model,
-      options: models,
-      valid: !!profile && (!model || models.some((m) => m.id === model)),
-    });
-    return { model: selected(), effort: effort(), mode: permission() };
-  },
+      const selected = (): Value => ({
+        value: model,
+        options: models,
+        valid: !!profile && (!model || models.some((m) => m.id === model)),
+      });
+      return { model: selected(), effort: effort(), mode: permission() };
+    },
 });
 
 /** Fallback starts have their own defaults. Only the primary accounts constrain these choices. */

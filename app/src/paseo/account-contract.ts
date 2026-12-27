@@ -14,7 +14,8 @@ export type AccountEntry = Defaults & {
   leads: { id: string; name: string; background: boolean }[];
   models: { id: string; label?: string; thinkingOptions?: { id: string }[] }[];
   /** the modes its agents can run in (Paseo's word: plan, auto, ...) */
-  modes?: { id: string; label?: string }[];
+  defaultModeId?: string | null;
+  modes?: { id: string; label?: string; isUnattended?: boolean }[];
   /** Providers sharing a credential folder are distinct routes to the same login. */
   shared: string[];
 };
@@ -127,7 +128,12 @@ export type HarnessServer = {
   stale?: boolean;
   /** each provider id on this harness there: the base and each profile (a profile id may be another harness elsewhere) */
   providers: string[];
-  permissions?: { provider: string; modes: NonNullable<AccountEntry["modes"]>; saved?: string }[];
+  permissions?: {
+    provider: string;
+    defaultModeId?: string | null;
+    modes: NonNullable<AccountEntry["modes"]>;
+    saved?: string;
+  }[];
   /** the base provider is on there */
   on: boolean;
   /** the accounts of this harness there: on, and able to run */

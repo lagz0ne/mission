@@ -304,6 +304,7 @@ const strategyWrote = operation({
 });
 
 /** Set it and the test server's Engines read fails, as a server whose config file does not read. */
+export const testCap = { modes: ["auto", "acceptEdits", "auto-review"] };
 export const enginesDown = { now: false, memory: false };
 export const firstRolling = { id: "claude" };
 
@@ -347,7 +348,7 @@ export const enginesSaid = operation({
           mode: "auto",
           thinking: "high",
           ctxMax: 400_000,
-          doerModes: ["auto", "acceptEdits", "auto-review"],
+          doerModes: testCap.modes,
           rotation: {
             switchAt: 95,
             fallback: enginesChanges.at(-1)?.rotation?.fallback ?? [],

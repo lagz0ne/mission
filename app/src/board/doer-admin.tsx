@@ -41,7 +41,7 @@ import type { Agent } from "@/paseo/contract";
 import { doerOf } from "@/paseo/doer-of";
 import { enginesDefaults, readEngines } from "@/paseo/engines";
 import { homes } from "@/paseo/homes";
-import { permissions } from "@/paseo/permission";
+import { permissions } from "@/paseo/permission-rule";
 import { loadModels, models, modelBases } from "@/paseo/tune";
 import { setChat } from "@/shell/state";
 
@@ -374,7 +374,11 @@ const keepBrief = operation({
 });
 
 /** The model picked in a mission's start form, by mission (""): its efforts are the ones offered. */
-const startModel = data<Readonly<Record<string, string>>>({
+type Picks = { model: string; mode?: string; modeBase?: string };
+
+const emptyPicks: Picks = { model: "" };
+
+const startModel = data<Readonly<Record<string, Picks>>>({
   label: "board.doerStartModel",
   initial: {},
 });
@@ -382,10 +386,16 @@ const startModel = data<Readonly<Record<string, string>>>({
 /** Notes the model picked in a start form. */
 const pickStartModel = operation({
   label: "board.pickDoerStartModel",
-  input: z.object({ mission: z.string(), model: z.string() }),
+  input: z.object({
+    mission: z.string(),
+    model: z.string(),
+    mode: z.optional(z.string()),
+    modeBase: z.optional(z.string()),
+  }),
   depends: { picked: startModel.controller },
   run: ({ picked }, { input }) => {
-    picked.update((all) => ({ ...all, [input.mission]: input.model }));
+    const { mission, ...selection } = input;
+    picked.update((all) => ({ ...all, [mission]: selection }));
     return input.model;
   },
 });
@@ -601,7 +611,7 @@ export function DoerFields(props: {
 }) {
   const { provider, cwd } = props;
   const { draft } = props;
-  const { model, effort, mode } = draft ?? {};
+  const { model, effort } = draft ?? {};
   const linked = useData(homes, (all) => props.lead && all[props.lead.id]);
   const server = props.server || linked;
   const catalog = server ? JSON.stringify([server, provider]) : provider;
@@ -609,7 +619,13 @@ export function DoerFields(props: {
   const load = useRun(loadModels);
   const read = useRun(readEngines);
   // the efforts of the model picked (none picked: the default model's, so only the default effort)
-  const picked = useData(startModel, (all) => model ?? all[props.mission] ?? "");
+  const selection = useData(startModel, (all) => draft ?? all[props.mission] ?? emptyPicks);
+  const picked = selection.model;
+  const edit = useRun(editDraft);
+  const choose = (mode: string, modeBase: string) => {
+    if (draft) edit.run({ input: { mode, modeBase } });
+    else pick.run({ input: { mission: props.mission, model: picked, mode, modeBase } });
+  };
   const pick = useRun(pickStartModel);
   const efforts = rows.find((one) => one.id === picked)?.thinkingOptions ?? noRows;
 
@@ -631,7 +647,7 @@ export function DoerFields(props: {
         <p className="text-xs text-muted-foreground sm:col-span-2">
           The doer starts beside the lead with the server’s defaults.
         </p>
-        <ModePick value={mode} picked="" lead={undefined} />
+        <ModePick selection={selection} choose={choose} picked="" lead={undefined} />
       </>
     );
   }
@@ -642,7 +658,7 @@ export function DoerFields(props: {
       onChange={(event) => {
         const field = event.target;
         if (!draft && field instanceof HTMLSelectElement && field.name === "model") {
-          pick.run({ input: { mission: props.mission, model: field.value } });
+          pick.run({ input: { ...selection, mission: props.mission, model: field.value } });
         }
       }}
     >
@@ -665,7 +681,8 @@ export function DoerFields(props: {
       />
       {/* A first model pick must keep a permission already chosen. */}
       <ModePick
-        value={mode}
+        selection={selection}
+        choose={choose}
         provider={provider}
         server={server}
         picked={picked}
@@ -781,11 +798,13 @@ function StartForm(props: {
 function ModePick({
   picked,
   lead,
-  value,
+  selection,
+  choose,
   provider,
   server,
 }: {
-  value?: string;
+  selection?: Picks;
+  choose: (mode: string, base: string) => void;
   picked: string;
   lead: Agent | undefined;
   provider?: string;
@@ -795,15 +814,16 @@ function ModePick({
   const bases = useData(modelBases, (by) => by[server ?? ""]);
   const words = useResource(permissions);
   const got = read.kind === "read" ? read : null;
-  const cap = got?.doerModes ?? noModes;
+  const cap = got ? got.doerModes : noModes;
 
+  const owner = () => (got ? (got.doerProvider ?? got.lead.provider) : "");
   const resolve = () => {
-    const own = got ? (got.doerProvider ?? got.lead.provider) : "";
+    const own = owner();
     const target = (picked || server) && provider ? provider : own;
     const family = providerFamily(target, bases);
 
     const same = target === own || (family && family === providerFamily(own, bases));
-    return { same, family };
+    return { same, family: family ?? target };
   };
   const { same, family } = resolve();
   const initialMode = () => {
@@ -817,25 +837,32 @@ function ModePick({
 
   const label = (id: string) => words.label(takes.find((one) => one.id === id) ?? { id });
 
-  const available = modes.includes(initial);
+  const choice = () =>
+    selection?.mode ? { mode: selection.mode, base: selection.modeBase || family } : undefined;
+  const offered = modes.map((id) => ({ id, label: label(id) }));
+  const requested = choice();
+  const resolved = words.resolve(family, offered, initial, requested) ?? "";
+  const available = modes.includes(resolved);
+  const explicit = !!requested && available;
+  const needsChoice = () => !available && (!!requested || !!cap.length);
   const placeholder = () =>
-    available ? label(initial) : modes.length ? "Choose a permission" : "None of the doer cap";
+    available ? label(resolved) : modes.length ? "Choose a permission" : "None of the doer cap";
   return (
     <Pick
       name="mode"
-      value={value}
+      value={explicit ? resolved : ""}
+      onPick={(mode) => choose(mode, family)}
       label="Permission"
-      options={modes
-        .filter((id) => id !== initial || id === value)
-        .map((id) => ({ id, label: label(id) }))}
-      first={placeholder()}
-      required={!!cap.length && !available}
+      options={offered.filter((one) => explicit || one.id !== resolved)}
+      first={explicit ? undefined : placeholder()}
+      required={needsChoice()}
     />
   );
 }
 
 /** One pick of the start form: a native select, its first option the default when there is one. */
 function Pick(props: {
+  onPick?: (mode: string) => void;
   value?: string;
   name: string;
   label: string;
@@ -849,6 +876,7 @@ function Pick(props: {
     props.value && props.name !== "mode" && !props.options.some((one) => one.id === props.value);
   const change = (event: React.ChangeEvent<HTMLSelectElement>) => {
     const value = event.currentTarget.value;
+    if (props.onPick) return props.onPick(value);
     edit.run({
       input: props.name === "model" ? { model: value, effort: "" } : { [props.name]: value },
     });

@@ -165,6 +165,7 @@ export const accountRows = operation({
         ...saved(id),
         models: ordered(id, entry.models),
         modes: entry.modes,
+        defaultModeId: entry.defaultModeId,
         shared,
         leads: leads
           .filter((one) => one.provider === id)
