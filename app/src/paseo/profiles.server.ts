@@ -179,7 +179,12 @@ export const profileOf = operation({
     });
     const folder = () => (base === "claude" ? set?.env?.CLAUDE_CONFIG_DIR : set?.env?.CODEX_HOME);
     if (signed.signedIn) {
-      loginChecks.put({ id: entry.provider, base, folder: folder() }, signed.signedIn === "yes");
+      loginChecks.put(
+        { id: entry.provider, base, folder: folder() },
+        signed.signedIn === "yes",
+        false,
+        "email" in signed ? signed.email : undefined,
+      );
     }
     return {
       id: entry.provider,

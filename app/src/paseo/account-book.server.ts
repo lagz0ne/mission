@@ -472,8 +472,7 @@ export const loginOf = operation({
       const matches = (one: Report) =>
         one.sourceId === entry.base &&
         one.account?.label?.trim().toLowerCase() === email.toLowerCase();
-      const current = (one: Report) => matches(one) || (!one.account?.label && agent);
-      if (sub.report && current(sub.report)) return { ...sub, email };
+      if (sub.report && matches(sub.report)) return { ...sub, email };
 
       // Never borrow a previous sign-in's usage after a profile changes hands. The logins seen still keep the key
       // the switch-off book gives (seenKey), so the history stays the same with the switch on.
@@ -601,7 +600,7 @@ type ServerFacts = Pick<Inventory, "book" | "config" | "agents"> & {
   seenSeq: number;
   saved: Record<string, string>;
   asked: Asked;
-  pending: CheckedPlace[];
+  pending: Map<string, CheckedPlace>;
 };
 
 /** Whether a place is signed in, and when its usage report said so. */
@@ -624,24 +623,13 @@ const placedOf = operation({
     printOf,
     roomOf,
     displayIdentity,
-    loginChecks,
     isolatedLogin,
     pendingProfile,
     signed: signedPlace,
     env: daemonEnv,
   },
   run: async (
-    {
-      loginOf,
-      printOf,
-      roomOf,
-      displayIdentity,
-      loginChecks,
-      isolatedLogin,
-      pendingProfile,
-      signed,
-      env,
-    },
+    { loginOf, printOf, roomOf, displayIdentity, isolatedLogin, pendingProfile, signed, env },
     {
       input: { facts, entry, management },
       clock,
@@ -723,29 +711,14 @@ const placedOf = operation({
     // the room is judged when its usage report came back, so a window that reset meanwhile is not counted
     const now = clock.currentTimeMillis();
     const measured = env.APP_ONE_PLACE === "1" && !management;
-    const status = () => {
-      const subscription = who.kind === "subscription";
-      const change = subscription
-        ? loginChecks.changeSince(profile, who.report?.fetchedAt, who.report?.account?.label)
-        : undefined;
-      const verified = subscription ? loginChecks.get(profile) : undefined;
-      const sign = () => {
-        if (verified && (who.signedIn === null || change)) {
-          return { signedIn: verified.ok, signedAt: new Date(verified.at).toISOString() };
-        }
-        return change ? { signedIn: null } : signed.run({ input: who });
-      };
-      return { sign: sign(), change, report: change ? undefined : who.report };
-    };
-    const { sign, change, report } = status();
+    const { report } = who;
+    const sign = signed.run({ input: who });
     const identity = () => {
       if (!measured) return {};
       const profile =
         config.providers?.[entry.id]?.label?.trim() ||
         (entry.label !== entry.id ? entry.label : "");
-      // A linked profile may have no usage yet, or still show the previous owner.
       const label = () => {
-        if (change?.email) return change.email;
         if ("email" in who) return who.email;
         return report?.account?.label;
       };
@@ -768,30 +741,22 @@ const placedOf = operation({
       if (entry.id !== entry.base && !profile.folder) return false;
       return isolatedLogin.run({ input: { base: entry.base, env: envOf } });
     };
+    const eligible = () => measured && who.kind === "subscription" && isolated();
     const consider = () => {
-      if (who.kind !== "subscription" || !isolated()) return;
-      const unknown = sign.signedIn === null;
-      const ask = () => measured && (unknown || change?.recheck);
-
-      if (ask()) facts.pending.push({ ...profile, recheck: change?.recheck });
-      if (unknown && !home && env.APP_ONE_PLACE === "1") place.unchecked = true;
+      if (!eligible()) return;
+      const reported = report ? (report.account?.label ?? "").trim().toLowerCase() : undefined;
+      const local = "email" in who ? who.email : undefined;
+      facts.pending.set(entry.id, { ...profile, reported, local });
+      if (!home && sign.signedIn === null) place.unchecked = true;
     };
     consider();
     const bound = () => (folderMark && who.kind === "subscription" ? { folderMark } : {});
     const name = () => (measured ? place.signInLabel || place.profileLabel || "" : entry.label);
-    // The stale report cannot group this place with the previous owner. Write
-    // the empty seen key so the old link cannot return on a read without usage.
-    const group = () =>
-      change
-        ? { key: book.server + "/" + entry.id, seenKey: "", named: false, live: true }
-        : {
-            key: who.key,
-            seenKey: "seenKey" in who ? who.seenKey : who.key,
-            named: who.named,
-            live: who.live,
-          };
     return {
-      ...group(),
+      key: who.key,
+      seenKey: "seenKey" in who ? who.seenKey : who.key,
+      named: who.named,
+      live: who.live,
       ...bound(),
       kind: who.kind,
       seenAt,
@@ -820,17 +785,86 @@ export type ServerRead = {
   list: Placed[];
   managed: Placed[];
   /** Only for this read. Never part of the book on disk or the wire. */
-  pending?: CheckedPlace[];
+  pending?: Reading[];
 };
+
+type Reading = { profile: CheckedPlace; index: number; list: Placed; managed: Placed };
+
+/** Apply the same answer to both books, before the first frame and when a
+ * question returns. Always start with the original report from this read. */
+export const applyOwner = operation({
+  label: "paseo.accounts.book.owner",
+  depends: { loginChecks, roomOf },
+  run: (
+    { loginChecks, roomOf },
+    {
+      input: { read, reading },
+      clock,
+    }: {
+      input: { read: ServerRead; reading: Reading };
+      clock: { currentTimeMillis: () => number };
+    },
+  ) => {
+    const { profile, index, list, managed } = reading;
+    const check = loginChecks.get(profile);
+    const email = check?.email ?? profile.local;
+    // Local login metadata already filtered the local report in loginOf.
+    const different = check?.email
+      ? profile.reported !== check.email.toLowerCase()
+      : !profile.local && !!profile.reported?.includes("@");
+    profile.recheck = different && profile.reported !== undefined;
+
+    const status = (place: LoginPlace) => {
+      if (check?.recent) {
+        place.signedIn = check.ok;
+        place.signedAt = new Date(check.at).toISOString();
+        delete place.unchecked;
+      } else if (different) {
+        place.signedIn = null;
+        delete place.signedAt;
+        if (profile.server) place.unchecked = true;
+      }
+    };
+    const apply = (row: Placed, overview: boolean): Placed => {
+      const place = { ...row.place };
+      status(place);
+      if (overview && (different || email)) place.signInLabel = email;
+      const name = overview ? place.signInLabel || place.profileLabel || "" : row.name;
+
+      if (!different) return { ...row, name, place };
+      // No stale key in either book or the next read's saved matches.
+      return {
+        ...row,
+        name,
+        place,
+        key: read.server + "/" + profile.id,
+        seenKey: "",
+        named: false,
+        live: true,
+        room: roomOf.run({ input: { report: undefined, now: clock.currentTimeMillis() } }),
+      };
+    };
+    read.list[index] = apply(list, true);
+    read.managed[index] = apply(managed, false);
+  },
+});
 
 const noServer = "Paseo did not say which server it is.";
 
 /** Each profile of one server (this daemon's when no server is given), in both books from one read of it. */
 export const serverLogins = operation({
   label: "paseo.accounts.book.server",
-  depends: { accountInventory, placedOf, reportOf, wholeReports, seenTick, env: daemonEnv },
+  depends: {
+    accountInventory,
+    placedOf,
+    applyOwner,
+    reportOf,
+    wholeReports,
+    seenTick,
+    env: daemonEnv,
+  },
   run: async (
-    { accountInventory, placedOf, reportOf, wholeReports, seenTick, env },
+    { accountInventory, placedOf, applyOwner, reportOf, wholeReports, seenTick, env },
     {
       input,
       clock,
@@ -864,7 +898,7 @@ export const serverLogins = operation({
     };
 
     const home = input.server === undefined;
-    const pending: CheckedPlace[] = [];
+    const pending = new Map<string, CheckedPlace>();
     const facts = { book, config, agents, home, name, seenAt, seenSeq, saved, asked, pending };
     const rows = (management: boolean) =>
       Promise.all(
@@ -875,7 +909,7 @@ export const serverLogins = operation({
     const managed = rows(true);
     const list = env.APP_ONE_PLACE === "1" ? rows(false) : managed;
     const both = await Promise.all([list, managed]);
-    return {
+    const read: ServerRead = {
       server: book.server,
       name,
       note: "",
@@ -883,8 +917,17 @@ export const serverLogins = operation({
       seq: seenSeq,
       list: both[0],
       managed: both[1],
-      pending,
     };
+    read.pending = read.list.flatMap((list, index) => {
+      const profile = pending.get(list.place.provider);
+      const row = read.managed[index];
+      if (!profile || !row) return [];
+
+      const reading = { profile, index, list, managed: row };
+      applyOwner.run({ input: { read, reading } });
+      return [reading];
+    });
+    return read;
   },
 });
 
