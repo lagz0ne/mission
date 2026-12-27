@@ -25,7 +25,10 @@ const MAX_IDLE = 32;
 // 30 s in all; after that neither asks again, and the session works on without its tools. The client lets go first.
 const HOLD_MS = Number(process.env.MISSION_BROKER_HOLD_MS) || 40000;
 const STARTS = ["server/discover", "initialize", "notifications/initialized", "tools/list"];
-const PEEK_MAX = 65536;
+// a start is small: a request over this is not read on, nor held. Nothing read here goes into a line the broker says.
+const PEEK_MAX = 16384;
+// the held ones never take all the lead port's connections (leads.maxConnections)
+const HELD_MAX = 128;
 // how long it waits for a lead port that is still taken: an old broker that home ended may need a moment to go
 const PORT_MS = Number(process.env.MISSION_BROKER_PORT_MS) || 8000;
 // with no pool stream from home for this long, the broker goes: it frees the lead port for the next one home starts
@@ -54,8 +57,10 @@ function join(lead, pool) {
   lead.on("close", after(lead, pool)); pool.on("close", after(pool, lead));
 }
 function give(p) {
-  const w = waiting.shift();
+  // the one whose time ends first: a call that came last is not behind the starts that can wait
+  const w = waiting.filter((x) => !x.sock.destroyed && !x.sock.readableEnded).sort((a, b) => a.by - b.by)[0];
   if (w) {
+    waiting.splice(waiting.indexOf(w), 1);
     clearTimeout(w.timer);
     // paused first: what was read of the request goes back and is the first the stream gets
     w.sock.pause(); w.sock.removeListener("data", w.read);
@@ -94,12 +99,14 @@ const pool = net.createServer((s) => {
   };
   s.on("data", onData);
 });
-// is this whole HTTP request one of a session's start? Anything else, or a request not yet whole, is not
+// is this HTTP request one of a session's start? null: not enough of it is here to say
 function starts(b) {
   const i = b.indexOf("\r\n\r\n");
-  const n = i === -1 ? null : /\r\ncontent-length: *(\d+)/i.exec(b.toString("latin1", 0, i));
-  if (!n || b.length < i + 4 + Number(n[1])) return false;
-  try { return STARTS.includes(JSON.parse(b.toString("utf8", i + 4, i + 4 + Number(n[1]))).method); } catch { return false; }
+  if (i === -1) return b.length > PEEK_MAX ? false : null;
+  const n = /\r\ncontent-length: *(\d+)/i.exec(b.toString("latin1", 0, i)), end = n ? i + 4 + Number(n[1]) : 0;
+  if (!n || end > PEEK_MAX) return false;
+  if (b.length < end) return null;
+  try { return STARTS.includes(JSON.parse(b.toString("utf8", i + 4, end)).method); } catch { return false; }
 }
 const leads = net.createServer((l) => {
   l.on("error", () => {});
@@ -112,10 +119,15 @@ const leads = net.createServer((l) => {
     l.end("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: " + BUSY.length + "\r\nConnection: close\r\n\r\n" + BUSY);
   };
   // a call of a session that runs gets its 503 after WAIT_MS: its turn goes on, and a later call works
-  const w = { sock: l, head: Buffer.alloc(0), held: false, timer: setTimeout(no, WAIT_MS), read: (d) => {
+  const w = { sock: l, head: Buffer.alloc(0), kind: null, by: Date.now() + WAIT_MS, timer: setTimeout(no, WAIT_MS), read: (d) => {
     w.head = Buffer.concat([w.head, d]);
-    if (!w.held && starts(w.head)) { w.held = true; clearTimeout(w.timer); w.timer = setTimeout(no, HOLD_MS); }
-    if (w.head.length > PEEK_MAX) l.pause();
+    if (w.kind === null) {
+      w.kind = starts(w.head);
+      if (w.kind && waiting.filter((x) => x.kind).length > HELD_MAX) w.kind = false;
+      if (w.kind) { clearTimeout(w.timer); w.by = Date.now() + HOLD_MS; w.timer = setTimeout(no, HOLD_MS); }
+    }
+    // it reads on only to see the client go: a held one that sends more than a start is no start
+    if (w.head.length > PEEK_MAX) { if (w.kind) no(); else l.pause(); }
   } };
   waiting.push(w);
   l.once("close", out);

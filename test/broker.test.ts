@@ -123,7 +123,7 @@ describe("broker and pool", () => {
   const rpc = (method: string, params: object = {}) => JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
   const alone = async (env: Record<string, string>) => {
     const x = await broker(["0", "0"], SECRET, env), [, lp, pp] = x.line.split(" ").map(Number);
-    return { lp, kill: () => x.p.kill(), home: () => brokerPool({ dial: async () => connect(pp, "127.0.0.1"), secret: SECRET, serve: toLocal(() => svcPort), size: 2 }) };
+    return { lp, kill: () => x.p.kill(), out: (f: (l: string) => void) => { x.p.stdout!.on("data", (d) => f(String(d))); }, home: () => brokerPool({ dial: async () => connect(pp, "127.0.0.1"), secret: SECRET, serve: toLocal(() => svcPort), size: 2 }) };
   };
   const timed = async <T>(p: Promise<T>): Promise<{ r: T; ms: number }> => { const at = Date.now(), r = await p; return { r, ms: Date.now() - at }; };
 
@@ -177,6 +177,49 @@ describe("broker and pool", () => {
     expect((await Promise.all(held)).map((r) => [r.status, JSON.parse(JSON.parse(r.text).body).method])).toEqual([[200, "server/discover"], [200, "initialize"], [200, "notifications/initialized"], [200, "tools/list"]]);
     expect(await parts).toContain("HTTP/1.1 200");
     p.close(); h.kill();
+  });
+
+  test("home comes back: 20 held starts and 10 calls each get a stream, the calls first; a client that went takes none", async () => {
+    const h = await alone({ MISSION_BROKER_WAIT_MS: "1500", MISSION_BROKER_HOLD_MS: "8000" });
+    const order: string[] = [], one = async (m: string, i: number) => { const r = await call("/mcp?i=" + i, { port: h.lp, body: rpc(m, { i }) }); order.push(m); return [r.status, JSON.parse(r.text).body === rpc(m, { i })]; };
+    const starts = Array.from({ length: 20 }, (_, i) => one(i % 2 ? "initialize" : "tools/list", i));
+    const gone = Array.from({ length: 10 }, () => { const c = connect(h.lp, "127.0.0.1"), body = rpc("initialize"); c.on("error", () => {}); c.write("POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Length: " + body.length + "\r\n\r\n" + body); return c; });
+    await sleep(300);
+    // half of them end their side, half cut the connection
+    gone.forEach((c, i) => (i % 2 ? c.destroy() : c.end()));
+    const calls = Array.from({ length: 10 }, (_, i) => one("tools/call", 100 + i));
+    await sleep(300);
+    const p = h.home();
+    expect(await Promise.all([...starts, ...calls])).toEqual(Array.from({ length: 30 }, () => [200, true]));
+    // two streams at once: the first eight answers are of the ten calls
+    expect(order.slice(0, 8)).toEqual(Array.from({ length: 8 }, () => "tools/call"));
+    await p.ready(5000); await sleep(100);
+    expect(p.state()).toMatchObject({ idle: 2, served: 30 });
+    p.close(); h.kill();
+  });
+
+  test("what the broker cannot tell soon has its 503 after the wait of today, and it says no word of a request", async () => {
+    const h = await alone({ MISSION_BROKER_WAIT_MS: "400", MISSION_BROKER_HOLD_MS: "5000" }), said: string[] = [];
+    h.out((l) => said.push(l));
+    const raw = (parts: string[]) => new Promise<{ got: string; ms: number }>((ok) => {
+      const c = connect(h.lp, "127.0.0.1"), at = Date.now(); let got = "";
+      c.on("data", (d) => { got += d; }); c.on("error", () => {}); c.on("close", () => ok({ got, ms: Date.now() - at }));
+      parts.forEach((x, i) => setTimeout(() => { if (!c.destroyed) c.write(x); }, i * 250));
+    });
+    const body = rpc("initialize"), head = (n: number) => "POST /mcp HTTP/1.1\r\nAuthorization: Bearer t0k-secret\r\nContent-Length: " + n + "\r\n\r\n";
+    const all = await Promise.all([
+      raw(["POST /mcp HTTP/1.1\r\nAuthorization: Bearer t0k-secret\r\n"]), // no end of the head
+      raw([head(body.length) + body.slice(0, 20), body.slice(20, 30), body.slice(30)]), // too slow
+      raw([head(20_000) + rpc("initialize", { x: "y".repeat(20_000) }).slice(0, 20_000)]), // a start as big as no start is
+      raw([head(body.length) + "{" + body.slice(1, -1) + "x"]), // no JSON
+      raw(["POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n" + body.length.toString(16) + "\r\n" + body + "\r\n0\r\n\r\n"]), // no length
+    ]);
+    for (const r of all) { expect(r.got).toStartWith("HTTP/1.1 503 "); expect(r.ms).toBeGreaterThan(300); expect(r.ms).toBeLessThan(1500); }
+    // a held one that sends on past the limit
+    const more = await raw([head(body.length) + body, "z".repeat(20_000)]);
+    expect(more.got).toStartWith("HTTP/1.1 503 "); expect(more.ms).toBeLessThan(1500);
+    expect(said.join("")).not.toMatch(/t0k|Bearer|initialize/);
+    h.kill();
   });
 
   test("home does not come: a held start ends with the 503 too, and one whose client let go takes no stream", async () => {
