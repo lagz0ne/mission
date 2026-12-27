@@ -1,6 +1,8 @@
 import { data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { owners } from "./selected";
+
 // The tab's own state: which project the board shows, and the theme. No server: the theme and the last chat stay in
 // the tab's local storage; the rest starts over at a reload.
 
@@ -437,25 +439,6 @@ const missionPath = /^\/m\/[^/]+\/[^/]+$/;
  * it.
  */
 export const switchType = "mission-switch";
-
-/**
- * The item of each page, the first that matches: each item owns its own path and the paths under it. Pages with no item
- * of their own show the item they belong to: a mission (with any panel open) is Missions; an agent's chat,
- * here or on a host, is Chats; a workspace's terminals are Terminals, its files Missions (a file opens full from a
- * mission's chat); a host and a plugin's screen are Settings.
- */
-const owners = [
-  [/^\/$/, "/"],
-  [/^\/m(\/|$)/, "/"],
-  [/^\/(chats|agents)(\/|$)/, "/chats"],
-  [/^\/hosts\/[^/]+\/a(\/|$)/, "/chats"],
-  [/^\/workspaces\/[^/]+\/terminals(\/|$)/, "/terminals"],
-  [/^\/workspaces(\/|$)/, "/"],
-  [/^\/terminals(\/|$)/, "/terminals"],
-  [/^\/(accounts|engines)(\/|$)/, "/accounts"],
-  [/^\/harnesses(\/|$)/, "/harnesses"],
-  [/^\/(settings|hosts|plugins)(\/|$)/, "/settings"],
-] as const;
 
 export const placeOf = resource({
   label: "shell.placeOf",

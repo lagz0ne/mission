@@ -4,6 +4,7 @@ import { ChevronDown } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
+import { Loading } from "@/shell/loading";
 
 import { bridge } from "./bridge";
 import { group, RowText, rowTap, SectionTitle } from "./one-row";
@@ -110,21 +111,25 @@ export function RoleDefaults() {
       }}
     >
       <SectionTitle>For new work</SectionTitle>
-      <div className={group + " min-h-42"}>
-        {book?.rows.map((row) => (
-          <RoleLine
-            key={row.role}
-            book={book}
-            row={row}
-            patch={editing?.role === row.role ? editing.patch : null}
-          />
-        ))}
-        {book === null ? (
-          <p role="alert" className="p-4 text-sm">
-            Couldn’t read these settings. Try Read again.
-          </p>
-        ) : null}
-      </div>
+      {book === undefined ? (
+        <Loading />
+      ) : (
+        <div className={group + " min-h-42"}>
+          {book?.rows.map((row) => (
+            <RoleLine
+              key={row.role}
+              book={book}
+              row={row}
+              patch={editing?.role === row.role ? editing.patch : null}
+            />
+          ))}
+          {book === null ? (
+            <p role="alert" className="p-4 text-sm">
+              Couldn’t read these settings. Try Read again.
+            </p>
+          ) : null}
+        </div>
+      )}
       <StartsNote book={book} />
     </section>
   );

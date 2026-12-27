@@ -1553,7 +1553,7 @@ copy .map(?:(accounts.move.follow.one ??)) accounts.move.follow accounts.retire.
 copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.keep paseo.profiles.token
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask accounts.github.sign.start
-outside . files{1} lines{223}
+outside . files{1} lines{233}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{325} lines{82979}
+outside tests files{326} lines{83080}

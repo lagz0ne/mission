@@ -1,7 +1,5 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useData, useResource, useRun } from "@tinkered/react";
-import { cn } from "cn";
-import { Cpu, KeyRound, MessageCircleMore, Rocket, Settings, Terminal } from "lucide-react";
 import type { MouseEvent } from "react";
 
 import { Logo } from "@/brand/logo";
@@ -10,23 +8,21 @@ import { chatsWaiting } from "@/chats/threads";
 import { Tip } from "@/components/tip";
 
 import { onePlace } from "./one-place";
-import { selectedPlace } from "./selected";
+import {
+  places,
+  missions,
+  settings,
+  dockItem,
+  railItem,
+  dockGrid,
+  railBox,
+  brand,
+  dockBox,
+} from "./places";
 import { placeOf, setMenu } from "./state";
 
-/** Both menus use the same names, order and icons (the human, 12-21: the icons on mobile and web were not the same).
- *  Settings stays at the foot of the desktop rail. */
-const places = [
-  { to: "/chats", label: "Chats", Icon: MessageCircleMore },
-  { to: "/terminals", label: "Terminals", Icon: Terminal },
-  { to: "/accounts", label: "Accounts", Icon: KeyRound },
-  ...(onePlace ? [] : ([{ to: "/harnesses", label: "Harnesses", Icon: Cpu }] as const)),
-] as const;
-
-const settings = {
-  to: "/settings",
-  label: "Settings",
-  Icon: Settings,
-} as const;
+const visible = places.filter(({ to }) => !onePlace || to !== "/harnesses");
+const destinations = [missions, ...visible, settings];
 
 /**
  * The logo's red dot on a place's icon, while something there waits on the human (12-25: with Asks gone, a chat that
@@ -72,10 +68,7 @@ function RailLink({
           event.preventDefault();
           fold.run({ input: getComputedStyle(list).display === "none" ? "open" : "shut" });
         }}
-        className={cn(
-          "relative grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-          selectedPlace,
-        )}
+        className={railItem}
       >
         <Icon className="size-4" />
         <WaitDot n={waits} />
@@ -83,8 +76,6 @@ function RailLink({
     </Tip>
   );
 }
-
-const destinations = [{ to: "/", label: "Missions", Icon: Rocket }, ...places, settings] as const;
 
 /** The phone dock belongs to the frame and stays still when a screen slides.
  *  A second tap on a selected place opens or closes the drawer without adding another history entry. */
@@ -95,7 +86,7 @@ export function PhonePlaces() {
   const mission = path.startsWith("/m/");
   const owner = useResource(placeOf);
   const current = useLocation({ select: ({ pathname }) => owner(pathname) });
-  const selected = mission ? "/" : places.find(({ to }) => path.startsWith(to + "/"))?.to;
+  const selected = mission ? "/" : visible.find(({ to }) => path.startsWith(to + "/"))?.to;
   const toggle = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const strip = event.currentTarget
@@ -109,12 +100,8 @@ export function PhonePlaces() {
   };
 
   return (
-    <footer
-      aria-label="Places"
-      data-phone-dock
-      className="shrink-0 overflow-clip bg-card sm:hidden"
-    >
-      <div className={cn("grid h-14 border-t", onePlace ? "grid-cols-5" : "grid-cols-6")}>
+    <footer aria-label="Places" data-phone-dock className={dockBox}>
+      <div className={dockGrid}>
         {destinations.map(({ to, label, Icon }) => (
           <Link
             key={to}
@@ -124,10 +111,7 @@ export function PhonePlaces() {
             activeOptions={{ exact: to === "/", includeSearch: false }}
             aria-current={to === current ? "page" : undefined}
             onClick={to === selected ? toggle : undefined}
-            className={cn(
-              "relative grid min-w-0 place-items-center text-muted-foreground transition-colors duration-100 hover:text-foreground focus-visible:bg-accent active:text-primary aria-[current=page]:text-primary motion-reduce:transition-none",
-              "after:absolute after:bottom-2.5 after:h-[1.5px] after:w-3 after:rounded-full aria-[current=page]:after:bg-primary",
-            )}
+            className={dockItem}
           >
             <Icon aria-hidden="true" className="size-5" strokeWidth={1.5} />
             <WaitDot n={to === "/chats" ? waiting : 0} />
@@ -152,10 +136,7 @@ function MissionsToggle({ current }: { current?: string }) {
         type="button"
         aria-label="Missions"
         aria-current={current === "/" ? "page" : undefined}
-        className={cn(
-          "grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-          selectedPlace,
-        )}
+        className={railItem}
         onClick={() => {
           const list = document.querySelector("[aria-label='Missions menu']");
           const folded = !list || getComputedStyle(list).display === "none";
@@ -166,7 +147,7 @@ function MissionsToggle({ current }: { current?: string }) {
           if (!list) void navigate({ to: "/" });
         }}
       >
-        <Rocket className="size-4" />
+        <missions.Icon className="size-4" />
       </button>
     </Tip>
   );
@@ -183,20 +164,12 @@ export function Rail() {
   const owner = useResource(placeOf);
   const current = useLocation({ select: ({ pathname }) => owner(pathname) });
   return (
-    <nav
-      aria-label="Places"
-      className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-card pt-2 pb-3 max-sm:hidden"
-    >
-      <Link
-        to="/"
-        aria-label="Mission"
-        activeOptions={{ exact: true }}
-        className="mb-3 grid h-7 place-items-center max-sm:hidden"
-      >
+    <nav aria-label="Places" className={railBox}>
+      <Link to="/" aria-label="Mission" activeOptions={{ exact: true }} className={brand}>
         <Logo word={false} />
       </Link>
       <MissionsToggle current={current} />
-      {places.map((place) => (
+      {visible.map((place) => (
         <RailLink
           key={place.to}
           place={place}

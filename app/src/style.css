@@ -757,8 +757,13 @@ body:has([data-moved]) [data-under] {
   [data-brief-space] > :last-child { height: 98px; }
 }
 
+/* The build and the reload notice occupy one spot above the dock. */
+[data-loading-note] {
+  @apply fixed inset-x-0 bottom-16 mx-auto w-fit rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground sm:bottom-5;
+}
+
 /* The outlines share the page's ink in either theme. No moving highlight. */
-[data-loading="menu"] > [aria-hidden] {
+:is([data-loading="menu"], [data-loading="strategy"]) > [aria-hidden] {
   border: 0;
   border-radius: 0;
   background: transparent;

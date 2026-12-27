@@ -214,7 +214,7 @@ const handedTerm = operation({
   },
 });
 
-export const roleSide: { book: RoleBook | null; changes: RoleChange[] } = {
+export const roleSide: { wait?: Promise<void>; book: RoleBook | null; changes: RoleChange[] } = {
   book: null,
   changes: [],
 };
@@ -222,7 +222,10 @@ export const roleSide: { book: RoleBook | null; changes: RoleChange[] } = {
 const rolesSaid = operation({
   label: "test.roles.read",
   input: paseoApi["roles.read"].input,
-  run: () => roleSide.book,
+  run: async () => {
+    await roleSide.wait;
+    return roleSide.book;
+  },
 });
 
 const rolesWrote = operation({
@@ -235,6 +238,7 @@ const rolesWrote = operation({
 });
 
 export const strategyNow: {
+  wait?: Promise<void>;
   failRead?: boolean;
   current: StrategyBook["current"];
   changes: StrategyChange[];
@@ -269,7 +273,8 @@ const moveSaid = operation({
 const strategySaid = operation({
   label: "test.strategy.read",
   input: paseoApi["strategy.read"].input,
-  run: (): StrategyBook => {
+  run: async (): Promise<StrategyBook> => {
+    await strategyNow.wait;
     if (strategyNow.failRead) throw Error("read lost");
     return {
       current: { ...strategyNow.current },

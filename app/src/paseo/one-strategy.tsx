@@ -3,6 +3,8 @@ import { useData, useRun } from "@tinkered/react";
 import { ChevronDown, ArrowRightLeft, RotateCcw, Route, SlidersHorizontal } from "lucide-react";
 import { useId } from "react";
 
+import { Loading } from "@/shell/loading";
+
 import type { StrategyBook, StrategyChange } from "./account-contract";
 import { bridge } from "./bridge";
 import { RowText } from "./one-row";
@@ -106,7 +108,11 @@ export function TokenStrategy() {
           if (node && read.isIdle) read.run({ input: { opening: true } });
         }}
       >
-        {book ? (
+        {read.isError || book === null ? (
+          <p role="alert" className="px-4 py-2 text-sm">
+            Couldn’t read what happens when tokens run out. Try Read again.
+          </p>
+        ) : book ? (
           <Questions
             row="flex min-h-14 cursor-pointer items-center gap-3 px-4 py-2 hover:bg-muted/60"
             value={book.current}
@@ -114,12 +120,9 @@ export function TokenStrategy() {
             busy={busy()}
             choose={choose}
           />
-        ) : null}
-        {read.isError || book === null ? (
-          <p role="alert" className="px-4 py-2 text-sm">
-            Couldn’t read what happens when tokens run out. Try Read again.
-          </p>
-        ) : null}
+        ) : (
+          <Loading kind="strategy" />
+        )}
         {error ? (
           <p role="alert" className="px-4 py-2 text-sm text-destructive">
             {error}

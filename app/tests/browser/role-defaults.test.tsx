@@ -4,7 +4,7 @@ import { page } from "vite-plus/test/browser/context";
 import type { RoleBook, RoleRow } from "@/paseo/roles-contract";
 
 import { fakeBook, openAccounts, sizes } from "./accounts-place";
-import { roleSide } from "./paseo-side";
+import { roleSide, strategyNow } from "./paseo-side";
 
 import "@/style.css";
 
@@ -364,3 +364,35 @@ test("a lead model change shows the entries that will keep their old engine", as
     await one.close();
   }
 });
+
+test.each(sizes)(
+  "late settings fill the reserved rows in place at %i px",
+  async (width, height) => {
+    await page.viewport(width, height);
+    const reply = Promise.withResolvers<void>();
+    roleSide.book = fakeRoles();
+    roleSide.wait = strategyNow.wait = reply.promise;
+    const one = await openAccounts();
+
+    try {
+      await one.atList();
+      const boxes = (q: string) =>
+        [...one.main().querySelectorAll(q)].map((el) => el.getBoundingClientRect().toJSON());
+      const waiting = "[data-roles] [data-loading-row], [data-roles] + div [data-loading-row]";
+      await expect.poll(() => boxes(waiting)).toHaveLength(4);
+      const before = boxes(waiting);
+
+      reply.resolve();
+      await expect
+        .poll(() => boxes("[data-roles] [data-row], [data-strategy] summary"))
+        .toEqual(before);
+      expect(boxes(waiting)).toHaveLength(0);
+    } finally {
+      reply.resolve();
+      roleSide.book = null;
+      delete roleSide.wait;
+      delete strategyNow.wait;
+      await one.close();
+    }
+  },
+);

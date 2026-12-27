@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 
 type Place = "Terminals" | "Server" | "Settings" | "Accounts" | "Harnesses" | "Chats";
-type Shape = "accounts" | "rows" | "menu" | "chat";
+type Shape = "accounts" | "rows" | "menu" | "chat" | "strategy";
 
 export const places: Partial<Record<string, Place>> = {
   accounts: "Accounts",
@@ -18,7 +18,7 @@ export function Loading({
   pending,
   updating,
 }: {
-  label: string;
+  label?: string;
   kind?: Shape;
   pending?: boolean;
   updating?: boolean;
@@ -66,17 +66,16 @@ export function Loading({
 
   return (
     <div data-loading={kind} data-reading={!pending || undefined} ref={pending ? waited : delay}>
-      <span
-        role="status"
-        data-updating={updating}
-        className={
-          updating
-            ? "fixed inset-x-0 bottom-16 mx-auto w-fit rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground sm:bottom-5"
-            : "sr-only"
-        }
-      >
-        {updating ? "Loading the new version…" : label}
-      </span>
+      {label && (
+        <span
+          role="status"
+          data-updating={updating}
+          data-loading-note={updating}
+          className={updating ? undefined : "sr-only"}
+        >
+          {updating ? "Loading the new version…" : label}
+        </span>
+      )}
       {kind === "chat" ? (
         <div aria-hidden className="space-y-5">
           <div className="ml-auto h-10 w-3/5 max-w-64 rounded-lg bg-card/80" />
@@ -87,16 +86,18 @@ export function Loading({
           </div>
         </div>
       ) : (
-        <Rows accounts={kind === "accounts"} />
+        <Rows kind={kind} />
       )}
     </div>
   );
 }
 
-function Rows({ accounts }: { accounts: boolean }) {
+function Rows({ kind }: { kind: Shape }) {
+  const accounts = kind === "accounts";
+  const rows = kind === "strategy" ? ["w-1/2"] : ["w-1/3", "w-1/2", "w-2/5"];
   return (
     <div aria-hidden className="divide-y overflow-hidden rounded-xl border bg-card">
-      {["w-1/3", "w-1/2", "w-2/5"].map((width) => (
+      {rows.map((width) => (
         <div key={width}>
           {accounts && (
             <div className="flex h-10 items-center gap-3 px-4 pt-2">

@@ -11,7 +11,10 @@ import { defineConfig, type Plugin } from "vite-plus";
 import { playwright } from "vite-plus/test/browser-playwright";
 
 import { clientMeta } from "./scripts/client-meta";
+import { Logo } from "./src/brand/logo";
 import { LoadingMissions, LoadingPlace, places } from "./src/shell/loading";
+import { StaticBars } from "./src/shell/places";
+import { owners } from "./src/shell/selected";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -103,7 +106,14 @@ const missionBuild: Plugin = {
       const page = html
         .replaceAll("%MISSION_BUILD%", stamp)
         .replace("<!--missions-->", renderToStaticMarkup(createElement(LoadingMissions)))
-        .replace("<!--places-->", templates.join(""));
+        .replace("<!--places-->", templates.join(""))
+        .replace(
+          "<!--bars-->",
+          renderToStaticMarkup(
+            createElement(StaticBars, { logo: createElement(Logo, { word: false }) }),
+          ),
+        )
+        .replace('"%OWNERS%"', JSON.stringify(owners.map(([route, to]) => [route.source, to])));
       // Dev serves its own shell. Production selects at server start (cmds/pages.ts).
       return context.server && process.env.APP_ONE_PLACE === "1"
         ? page.replace("<html ", '<html data-one-place="1" ')
