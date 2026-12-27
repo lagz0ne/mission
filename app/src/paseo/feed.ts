@@ -300,6 +300,10 @@ const following = resource({
     let stable: ReturnType<typeof setTimeout> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let closed = false;
+    // The list and timeline arrive independently. The row already on hand when a turn
+    // starts cannot end it. A read only starts that rule anew if it confirms a running turn.
+    let atStart: Agent | undefined;
+    let atRead: Agent | undefined;
 
     const lineOf = (entry: TimelinePage["entries"][number]): Line => ({
       agent,
@@ -399,14 +403,14 @@ const following = resource({
 
       // A stop or a lost connection can cost us the last turn event. The list can speak before
       // the last chunk draws or after it. Only a fresh answer from this agent's own server counts.
-      status: () => {
-        const mine = (rows: readonly Agent[]) => rows.find((one) => one.id === agent)?.status;
+      listed: () => {
+        const mine = (rows: readonly Agent[]) => rows.find((one) => one.id === agent);
         if (!server) return mine(local.get());
 
         const far = [...leads.get(), ...doers.get()].find(
           (one) => one.server === server && one.agent.id === agent,
         );
-        if (far) return far.stale ? undefined : far.agent.status;
+        if (far) return far.stale ? undefined : far.agent;
         const view = views.get()[server];
         return view && !view.out ? mine(view.agents) : undefined;
       },
@@ -414,8 +418,8 @@ const following = resource({
         const tail = shown.at(-1);
         if (tail?.phase !== "streaming" || !grows.has(tail.item.type)) return;
 
-        const status = feed.status();
-        if (status && status !== "running") feed.settle();
+        const now = feed.listed();
+        if (now && now !== atStart && now.status !== "running") feed.settle();
       },
 
       settle: () => {
@@ -574,11 +578,27 @@ const following = resource({
         feed.trim();
       },
 
+      // Only the last line of the current turn can still grow. A page may omit the
+      // agent on a catch-up, in which case keep writing until we hear otherwise.
+      pagePhase: (tail: Line, a: TimelinePage["agent"]): Phase => {
+        if (!tail.turn || tail.ended || !grows.has(tail.item.type)) return tail.phase;
+        if (!a) return feed.listed()?.status === "running" ? "streaming" : tail.phase;
+
+        const current = () =>
+          a.status === "running" && (!a.activeTurn || a.activeTurn.turnId === tail.turn);
+        return current() ? "streaming" : "complete";
+      },
+
       // A page ends the tail only when it reaches an idle agent. A partial Find window proves no ending.
       endOf: (page: TimelinePage) => {
+        if (page.hasNewer) return;
         const a = page.agent;
+        if (a?.status === "running") atStart = atRead;
         const tail = shown.at(-1);
-        if (!tail || !a || page.hasNewer) return;
+        if (!tail) return;
+
+        const phase = feed.pagePhase(tail, a);
+        if (!a) return { ...tail, phase };
 
         const unsafe = [
           tail.unsafe,
@@ -587,7 +607,7 @@ const following = resource({
           a.attentionReason === "permission",
           a.attentionReason === "error",
         ].some(Boolean);
-        return { ...tail, ended: a.status === "idle", unsafe };
+        return { ...tail, phase, ended: a.status === "idle", unsafe };
       },
       mark: (change: Pick<Line, "ended" | "unsafe">, turn?: string) => {
         const line = shown.at(-1);
@@ -635,12 +655,12 @@ const following = resource({
           for (const entry of page.entries) {
             const twin = shown.find((kept) => kept.id === String(entry.seqStart));
             if (twin) {
-              feed.put({ ...feed.repeated(twin, entry.item, entry.timestamp), phase: "complete" });
+              const phase = grows.has(entry.item.type) ? twin.phase : "complete";
+              feed.put({ ...feed.repeated(twin, entry.item, entry.timestamp), phase });
             } else {
               feed.place(entry.item, entry.seqStart, entry.timestamp, entry.turnId);
             }
           }
-          if (page.agent?.status !== "running") feed.settle();
           const tail = feed.endOf(page);
           if (tail && !feed.same(tail, shown.at(-1))) feed.put(tail);
         });
@@ -727,7 +747,13 @@ const following = resource({
 
       receive: (message: TimelineMessage) => {
         // only a good answer ends the count: the page read, and the stream brings the agent's own events
-        if (loaded && message.type === "agent_stream") tries = 0;
+        if (message.type === "agent_stream") {
+          if (loaded) tries = 0;
+          if (message.payload.event.type === "turn_started") {
+            atStart = feed.listed();
+            atRead = atStart;
+          }
+        }
         pending.push(message);
         if (loaded && !cancel) cancel = screen.frame(feed.flush);
       },
@@ -780,6 +806,7 @@ const following = resource({
           left.abort();
         };
         feed.stopped();
+        atRead = feed.listed();
 
         const events = await stream.run({ input: { agent, ...where }, signal: left.signal });
         for await (const message of events) {

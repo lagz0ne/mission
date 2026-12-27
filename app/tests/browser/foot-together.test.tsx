@@ -17,7 +17,7 @@ const reply = (text: string, messageId?: string) => ({
   messageId,
 });
 
-async function open(width: number, where: "here" | "linked" | "idle" = "here") {
+async function open(width: number, where: "here" | "linked" | "idle" = "here", mid = false) {
   const id = where === "linked" ? "far-design" : agent;
   await page.viewport(width, 844);
   const chat = await openMission("/m/mission/design", {
@@ -34,20 +34,23 @@ async function open(width: number, where: "here" | "linked" | "idle" = "here") {
           timestamp: time,
           item: { type: "user_message", text: "What changed?", messageId: "ask" },
         },
+        ...(mid
+          ? [{ seqStart: 3, timestamp: time, turnId: "turn", item: reply("The first ", "answer") }]
+          : []),
       ],
     },
   });
   await chatPage(chat.element);
 
   const row = (at: number) => chat.element.querySelector<HTMLElement>(`[data-at="${at}"]`)!;
-  let seq = 2;
+  let seq = mid ? 3 : 2;
 
-  const send = async (item?: object, outside = false) => {
+  const send = async (item?: object | "start", outside = false) => {
     const event = {
-      type: item ? "timeline" : "turn_completed",
+      type: item === "start" ? "turn_started" : item ? "timeline" : "turn_completed",
       provider: outside ? "codex" : "claude",
       turnId: outside ? undefined : "turn",
-      item,
+      item: item === "start" ? undefined : item,
     };
     chat.stream.get(id)?.(
       JSON.parse(
@@ -230,6 +233,74 @@ test("a linked chat returns idle after the connection broke mid-reply, before th
     expect(visible(row(3))).toBe(0);
 
     farNow({ design: "idle" });
+    await expect.poll(() => visible(row(3))).toBe(3);
+  } finally {
+    await close();
+  }
+});
+
+for (const where of ["here", "linked"] as const) {
+  test(`opening mid-reply ${where} keeps the actions hidden until the end`, async () => {
+    const { send, row, close } = await open(390, where, true);
+    try {
+      expect(visible(row(1))).toBe(3);
+      expect(visible(row(3))).toBe(0);
+      await send(reply("page.", "answer"));
+      expect(row(3).textContent).toContain("The first page.");
+      expect(visible(row(3))).toBe(0);
+
+      await send();
+      await expect.poll(() => visible(row(3))).toBe(3);
+    } finally {
+      await close();
+    }
+  });
+}
+
+test("turn_started beats the old idle list until the agent speaks again", async () => {
+  const { send, row, leadsNow, element, dropRoute, timelineReads, close } = await open(390);
+  try {
+    expect(element.querySelector("[data-working]")).not.toBeNull();
+    leadsNow({ design: "idle" });
+    await expect.poll(() => element.querySelector("[data-working]")).toBeNull();
+
+    await send("start");
+    await send(reply("First ", "answer"));
+    expect(visible(row(4))).toBe(0);
+
+    // The cursor read has no agent snapshot. It must not revive the same old idle row.
+    const reads = timelineReads.length;
+    dropRoute(agent);
+    await expect.poll(() => timelineReads.length).toBeGreaterThan(reads);
+    await frame();
+    await frame();
+    expect(visible(row(4))).toBe(0);
+
+    leadsNow({ design: "running" });
+    await send(reply("page.", "answer"));
+    expect(visible(row(4))).toBe(0);
+    leadsNow({ design: "idle" });
+    await expect.poll(() => visible(row(4))).toBe(3);
+  } finally {
+    await close();
+  }
+});
+
+test("catching up after a dropped chat route keeps an unfinished reply hidden", async () => {
+  const { send, row, dropRoute, timelineReads, close } = await open(390, "linked");
+  try {
+    await send(reply("First ", "answer"));
+    expect(visible(row(3))).toBe(0);
+    const reads = timelineReads.length;
+    dropRoute("far-design");
+    await expect.poll(() => timelineReads.length).toBeGreaterThan(reads);
+    await frame();
+    await frame();
+    expect(visible(row(3))).toBe(0);
+
+    await send(reply("page.", "answer"));
+    expect(visible(row(3))).toBe(0);
+    await send();
     await expect.poll(() => visible(row(3))).toBe(3);
   } finally {
     await close();

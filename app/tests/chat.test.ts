@@ -410,6 +410,105 @@ test("an answer without a turn stands alone even while the list still says runni
   }
 });
 
+const runningPage = {
+  ...page,
+  entries: [page.entries[0], { ...page.entries[1], turnId: "turn" }],
+  agent: { status: "running", activeTurn: { turnId: "turn" } },
+};
+
+test("a running page and its replacement of the same reply on catch-up both keep it streaming", async () => {
+  const fake = fakeDaemon();
+  fake.head.page = runningPage;
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  try {
+    await tab.draw();
+    expect.soft(chat.line("11")).toMatchObject({ line: { phase: "streaming" } });
+
+    tab.hide();
+    const item = { type: "assistant_message", text: "Hello again." };
+    fake.link.timeline = async () => ({
+      ...runningPage,
+      entries: [{ ...runningPage.entries[1], item }],
+    });
+    tab.show();
+    await tab.draw();
+    expect(chat.line("11")).toMatchObject({ line: { item, phase: "streaming" } });
+  } finally {
+    chat.release();
+    await live.close();
+  }
+});
+
+test("a stop while hidden also settles the last chunk from a catch-up with no agent", async () => {
+  const fake = fakeDaemon();
+  fake.head.page = runningPage;
+  const { live, tab, backend } = await start(fake);
+  const chat = openChat(live);
+  try {
+    await tab.draw();
+    tab.hide();
+    fake.tell({ kind: "upsert", entry: { ...entry, agent: { ...entry.agent, status: "idle" } } });
+    await expect.poll(() => live.resolve(backend.agents).get()[0]?.status).toBe("idle");
+
+    const item = { type: "assistant_message", text: " Bye." };
+    fake.link.timeline = async () => ({
+      ...page,
+      entries: [{ seqStart: 12, turnId: "turn", timestamp: "t12", item }],
+      endCursor: { epoch: "e1", seq: 12 },
+    });
+    tab.show();
+    await tab.draw();
+    expect(chat.line("11")).toMatchObject({
+      line: { item: { text: "Hello. Bye." }, phase: "complete" },
+    });
+  } finally {
+    chat.release();
+    await live.close();
+  }
+});
+
+test("a running page leaves the reply before a tool call complete", async () => {
+  const fake = fakeDaemon();
+  const item = { type: "tool_call", callId: "c", name: "Read", status: "running", detail: {} };
+  fake.head.page = {
+    ...runningPage,
+    entries: [...runningPage.entries, { seqStart: 12, turnId: "turn", timestamp: "t12", item }],
+    endCursor: { epoch: "e1", seq: 12 },
+  };
+
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  try {
+    await tab.draw();
+    expect(chat.line("11")).toMatchObject({ line: { phase: "complete" } });
+  } finally {
+    chat.release();
+    await live.close();
+  }
+});
+
+test("a stop while reading wins over the running page that arrives later", async () => {
+  const fake = fakeDaemon();
+  const held = Promise.withResolvers<typeof page>();
+  fake.link.timeline = () => held.promise;
+
+  const { live, tab, backend } = await start(fake);
+  const chat = openChat(live);
+  try {
+    await tab.draw();
+    await expect.poll(() => fake.listeners.size).toBe(1);
+    fake.tell({ kind: "upsert", entry: { ...entry, agent: { ...entry.agent, status: "idle" } } });
+    await expect.poll(() => live.resolve(backend.agents).get()[0]?.status).toBe("idle");
+
+    held.resolve(runningPage);
+    await expect.poll(() => chat.line("11")).toMatchObject({ line: { phase: "complete" } });
+  } finally {
+    chat.release();
+    await live.close();
+  }
+});
+
 test("a hidden tab follows nothing; shown again, it reads the timeline again", async () => {
   const fake = fakeDaemon();
   const { live, tab } = await start(fake);
