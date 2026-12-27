@@ -881,12 +881,13 @@ export const serverLogins = operation({
     const seenAt = new Date(clock.currentTimeMillis()).toISOString();
     const seenSeq = seenTick.next();
     const { name, saved } = input;
+    const keep = linkedSettings.begin(input.server, name);
 
     const { book, config, agents } = await accountInventory.run({
       input: input.server === undefined ? {} : { server: input.server },
     });
     if (!book.server) throw new Error(noServer);
-    if (input.server) linkedSettings.keep(input.server, name, config.providers ?? {});
+    keep?.(config.providers);
 
     // each agent's report once, though both books ask; the whole list too, and only when a profile has no report
     const reports = new Map<string, Promise<Report | undefined>>();

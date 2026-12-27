@@ -22,7 +22,13 @@ import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { afterAll, expect, test, vi } from "vite-plus/test";
 
-import { accountAdd, claudeTokenOff, freeId, tokenReplace } from "@/paseo/account-add.server";
+import {
+  accountAdd,
+  claudeTokenOff,
+  freeId,
+  tokenPlaces,
+  tokenReplace,
+} from "@/paseo/account-add.server";
 import { printOf, serverLogins } from "@/paseo/account-book.server";
 import type { AccountAdd } from "@/paseo/account-contract";
 import { accountRetire, wipeFolder } from "@/paseo/account-retire.server";
@@ -31,7 +37,7 @@ import { link, paseoServer } from "@/paseo/bridge.server";
 import { daemonEnv } from "@/paseo/own.server";
 import { loginProcess, pairAccount } from "@/paseo/pairing.server";
 import { cli } from "@/paseo/profile-cli.server";
-import { osModule, profileToken } from "@/paseo/profiles.server";
+import { linkedSettings, osModule, profileToken } from "@/paseo/profiles.server";
 import { sameRules } from "@/paseo/same-rules.server";
 
 import { fakeLink } from "./browser/paseo-side";
@@ -2141,3 +2147,47 @@ test("a rule name pointing into private files is left alone without blocking sig
     await made.scope.close();
   }
 });
+
+test.each(["accounts", "places", "refresh"])(
+  "a late %s read cannot erase a newer linked settings reader",
+  async (from) => {
+    const made = await servers({ home: {}, lab: {} });
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    try {
+      const settings = await made.scope.resolve(linkedSettings);
+      const target = { server: "lab", name: "lab", id: "lab" };
+      const input = { server: "lab", name: "lab", saved: {} };
+      const tags = [made.env];
+      made.answers.getProvidersSnapshot = () => ({ entries: [] });
+
+      let held = true;
+      made.answers.getDaemonConfig = async () => {
+        if (held) {
+          held = false;
+          started.resolve();
+          await release.promise;
+          return { config: { providers: {} } };
+        }
+        const claude = { label: "Studio", env: { CLAUDE_CONFIG_DIR: made.folder("other") } };
+        return { config: { providers: { claude } } };
+      };
+
+      const earlier = async () => {
+        if (from === "refresh") return settings.refresh();
+        if (from === "accounts") return made.scope.run(serverLogins, { input, tags });
+        return made.scope.run(tokenPlaces, { input: { targets: [target], print: "unused" }, tags });
+      };
+      const stale = earlier();
+      await started.promise;
+      expect(await settings.refresh()).toEqual([]);
+      release.resolve();
+      const result = await stale;
+      if (from === "places") expect(result).toEqual({ kind: "read", places: [] });
+      expect(settings.servers()).toMatchObject([{ profiles: [{ name: "Studio" }] }]);
+    } finally {
+      release.resolve();
+      await made.scope.close();
+    }
+  },
+);

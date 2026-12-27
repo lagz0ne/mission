@@ -511,9 +511,16 @@ export const linkedSettings = resource({
       });
     };
     const known = new Map<string, { name: string; profiles: ReturnType<typeof folders> }>();
-    const keep = (server: string, name: string, providers: Record<string, Provider>) => {
-      const local = server === link.besideId?.();
-      known.set(server, { name, profiles: folders(providers, local) });
+    // Accounts, the token check and Refresh can read the same server in parallel.
+    const turns = new Map<string, number>();
+    const begin = (server: string | undefined, name: string) => {
+      if (!server) return;
+      const turn = (turns.get(server) ?? 0) + 1;
+      turns.set(server, turn);
+      return (providers: Record<string, Provider> = {}) => {
+        if (turns.get(server) !== turn) return;
+        known.set(server, { name, profiles: folders(providers, server === link.besideId?.()) });
+      };
     };
 
     // One deadline for the directory and all the linked reads together.
@@ -535,8 +542,9 @@ export const linkedSettings = resource({
           list.data.hosts.map(async ({ enabled, serverId, status, label }) => {
             if (!enabled || !serverId || status !== "online" || serverId === here) return;
             const name = label || "Linked server";
+            const keep = begin(serverId, name);
             const reply = settingsSaid.safeParse(await ask("getDaemonConfig", serverId));
-            if (reply.success) keep(serverId, name, reply.data.config.providers ?? {});
+            if (reply.success) keep?.(reply.data.config.providers);
             else missed.push(name);
           }),
         );
@@ -545,7 +553,7 @@ export const linkedSettings = resource({
         clearTimeout(timer);
       }
     };
-    return { folders, keep, refresh, servers: () => [...known.values()] };
+    return { folders, begin, refresh, servers: () => [...known.values()] };
   },
 });
 
