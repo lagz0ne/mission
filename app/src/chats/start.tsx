@@ -4,6 +4,7 @@ import { useData, useResource } from "@tinkered/react";
 
 import { NewMission } from "@/board/life";
 import { listed } from "@/board/list";
+import { LoadingMissions } from "@/shell/loading";
 import { lastChatKey } from "@/shell/state";
 
 import { pagesOf } from "./pages";
@@ -34,11 +35,7 @@ export function Start() {
     );
   }
   if (lines === "loading") {
-    return (
-      <p role="status" className="p-4">
-        Loading missions…
-      </p>
-    );
+    return <LoadingMissions pending={false} />;
   }
 
   return (

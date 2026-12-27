@@ -3,7 +3,7 @@ import { Bot, FolderGit2, Laptop, MessagesSquare, Terminal } from "lucide-react"
 
 import { SettingsCard, SettingsSection } from "@/components/settings";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/shell/loading";
 
 import { bridge } from "./bridge";
 import type { Agent, Workspace } from "./contract";
@@ -69,7 +69,7 @@ function HostContents({ host, id }: { host: Host | undefined; id: string }) {
   const list = useData(hostList);
   const { problem } = useResource(hostNames);
   if (!host) {
-    if (["loading", "idle"].includes(list.state)) return <Spinner />;
+    if (["loading", "idle"].includes(list.state)) return <Loading label="Loading server…" />;
     if (!id) {
       return <p role="status">{problem(list.error) || "This server is no longer linked."}</p>;
     }
@@ -95,7 +95,7 @@ function HostLive({ server }: { server: string }) {
           <AgentRows server={server} agents={view.agents} />
         </>
       ) : !view || view.state === "loading" ? (
-        <Spinner className="mt-4 size-4" />
+        <Loading label="Loading server…" />
       ) : null}
     </div>
   );

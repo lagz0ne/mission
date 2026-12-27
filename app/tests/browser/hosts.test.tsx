@@ -342,8 +342,8 @@ test("an online host opens whole: its workspaces and agents, read through the da
 
   await expect.poll(() => calls.includes("host srv-h1")).toBe(true);
 
-  // The watch can answer first. Keep the spinner and do not show zero counts before the read.
-  expect(element.querySelector("[data-host-page] [data-slot=spinner]")).not.toBeNull();
+  // The watch can answer first. Keep the outlines and do not show zero counts before the read.
+  expect(element.querySelector("[data-host-page] [data-loading-row]")).not.toBeNull();
   expect(
     await live.run(hostSaw, { input: { server: "srv-h1", seen: { kind: "all", agents: [] } } }),
   ).toEqual({ kind: "all", agents: 0 });
@@ -354,6 +354,7 @@ test("an online host opens whole: its workspaces and agents, read through the da
     .poll(() => element.querySelector("[data-host-workspaces] li")?.textContent)
     .toBe("sitemain");
   expect(element.querySelector("[data-host-agents] li")?.textContent).toBe("deploy checkrunning");
+  expect(element.querySelector("[data-host-page] [data-loading-row]")).toBeNull();
   expect(element.querySelector("h1")?.textContent).toBe("studio");
   expect(element.textContent).toContain("ssh://studio");
   expect(element.querySelector("[aria-label='Connect to studio']")).toBeTruthy();

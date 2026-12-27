@@ -6,6 +6,7 @@ import { useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Loading } from "@/shell/loading";
 
 import { cloudAction, cloudBook } from "./cloudflare";
 import type { CloudBook, CloudRow } from "./cloudflare-contract";
@@ -448,8 +449,10 @@ export function CloudAccount({ id }: { id: string }) {
       </div>
       {row ? (
         <Manage row={row} projects={projects} />
+      ) : book ? (
+        <p role="status">{book.error || "No such account."}</p>
       ) : (
-        <p role="status">{book ? book.error || "No such account." : "Loading account…"}</p>
+        <Loading label="Loading account…" />
       )}
     </Column>
   );

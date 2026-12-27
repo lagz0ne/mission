@@ -16,6 +16,7 @@ import { chatOnHost } from "@/paseo/far-homes";
 import { readPush } from "@/push/device";
 import { shell } from "@/shell";
 import { Frame } from "@/shell/frame";
+import { LoadingMissions, LoadingPlace } from "@/shell/loading";
 import { onePlace } from "@/shell/one-place";
 
 /**
@@ -112,14 +113,6 @@ const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({
     </Frame>
   ),
 });
-
-function LoadingMissions() {
-  return (
-    <p role="status" className="p-4">
-      Loading missions…
-    </p>
-  );
-}
 
 // No home (the human, 12-13): "/" goes to the last mission shown, or the first of the menu. A fresh tab goes to its
 // last chat before it draws (cmds/browser.tsx).
@@ -358,34 +351,6 @@ const spaceFile = createRoute({
     );
   },
 });
-
-/**
- * The pending title matches the destination, including the phone layout. Accounts draws its big title where its page
- * draws it (one-live.tsx Column): no jump.
- */
-function LoadingPlace({
-  name,
-}: {
-  name: "Terminals" | "Server" | "Settings" | "Accounts" | "Harnesses" | "Chats";
-}) {
-  const big = name === "Accounts" || name === "Settings" || name === "Server";
-  return (
-    <div className={big ? "mx-auto w-full max-w-xl px-4 pt-3 sm:px-6 sm:pt-6" : "contents"}>
-      <h1
-        className={
-          big
-            ? "mb-4 text-xl font-semibold tracking-tight"
-            : "border-b bg-card px-4 py-3 text-sm font-medium max-sm:sr-only"
-        }
-      >
-        {name}
-      </h1>
-      <p role="status" className={big ? "" : "px-4 py-5 text-sm text-muted-foreground sm:px-6"}>
-        Loading {name.toLowerCase()}…
-      </p>
-    </div>
-  );
-}
 
 const terminals = createRoute({
   getParentRoute: () => root,

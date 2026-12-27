@@ -34,22 +34,39 @@
         }
       } catch {}
     </script>
-    <!-- The splash until the app draws over it: the mark, the name, the build. -->
-    <style>
-      .splash { height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 0.25rem; background: var(--background); color: var(--muted-foreground); font: 12px/1.5 ui-monospace, monospace; }
-      .splash svg { width: 56px; height: 56px; margin-bottom: 0.75rem; }
-      .splash b { color: var(--foreground); font: 600 15px/1.4 system-ui, sans-serif; }
-    </style>
   </head>
   <body>
-    <div id="app">
-      <div class="splash" data-splash>
+    <div id="app"></div>
+    <!-- Outside the root so it also covers the router's first, empty render. -->
+    <div data-splash hidden class="fixed inset-0 flex flex-col bg-background pt-[env(safe-area-inset-top)] sm:pl-12">
+      <template id="missions"><!--missions--></template>
+      <!--places-->
+      <div class="flex min-h-0 flex-1 flex-col" id="opening"></div>
+      <div class="flex h-14 shrink-0 items-center justify-center gap-2 border-t bg-card text-xs text-muted-foreground sm:fixed sm:inset-y-0 sm:left-0 sm:h-auto sm:w-12 sm:flex-col sm:justify-start sm:border-t-0 sm:border-r sm:pt-3 [&_svg]:size-6">
         <svg aria-hidden="true" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" rx="112" fill="#15171B"/><g transform="translate(92 92) scale(10.25)"><polyline points="6.5,25.5 6.5,7.5 16,18.5 25.5,7.5 25.5,17.6" fill="none" stroke="#FBF8EE" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="25.5" cy="25" r="3.3" fill="#D63A2C"/></g></svg>
-        <b>Mission</b>
-        <span>%MISSION_BUILD%</span>
+        <span class="sm:[writing-mode:vertical-rl]">Mission · %MISSION_BUILD%</span>
       </div>
     </div>
+    <script>
+      {
+        const splash = document.querySelector("[data-splash]");
+        const app = document.getElementById("app");
+        const route = location.pathname.split("/")[1];
+        const place = Array.from(splash.querySelectorAll("template")).find(t => t.dataset.path === route);
+        const opening = document.getElementById("opening");
+        opening.append((place || document.getElementById("missions")).content);
+        if (route === "m" && !location.pathname.endsWith("/reporter")) {
+          opening.firstElementChild.dataset.briefSpace = "";
+        }
+        const first = new MutationObserver(() => {
+          if (!app.childElementCount) return;
+          first.disconnect();
+          splash.remove();
+        });
+        first.observe(app, {childList: true});
+        setTimeout(() => splash.hidden = false, Math.max(0, 150 - performance.now()));
+      }
+    </script>
     <script type="module" src="./browser.tsx"></script>
   </body>
 </html>

@@ -4,6 +4,7 @@ import { ArrowLeft, Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { MenuItem, RowMenu } from "@/components/row-menu";
+import { Loading } from "@/shell/loading";
 
 import { githubNow, type GithubRow } from "./github";
 import { githubUses, githubWords, githubWorking, openRemove, openSign } from "./github-acts";
@@ -33,8 +34,10 @@ export function GithubAccount({ login }: { login: string }) {
         </div>
         {row ? (
           <Parts row={row} />
+        ) : rows ? (
+          <p role="status">No such account.</p>
         ) : (
-          <p role="status">{rows ? "No such account." : "Loading account…"}</p>
+          <Loading label="Loading account…" />
         )}
       </Column>
       <GithubDialogs />

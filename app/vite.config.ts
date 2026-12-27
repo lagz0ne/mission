@@ -5,10 +5,13 @@ import tailwindcss from "@tailwindcss/vite";
 import { gates } from "@tinkered/cli/config";
 import { pageGuard } from "@tinkered/cli/vite";
 import react from "@vitejs/plugin-react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { defineConfig, type Plugin } from "vite-plus";
 import { playwright } from "vite-plus/test/browser-playwright";
 
 import { clientMeta } from "./scripts/client-meta";
+import { LoadingMissions, LoadingPlace, places } from "./src/shell/loading";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -80,14 +83,27 @@ const noDaemonClient: Plugin = {
  * The build's stamp: its UTC date and time, as CalVer has it (2026.12.13-1520). The page names it (cmds/index.html:
  * the splash and the meta the server and the tab read, src/shell/build.ts). Before Vite's own %ENV% replacement.
  */
-const stamp = new Date().toISOString().slice(0, 16).replaceAll("-", ".").replace("T", "-").replace(":", "");
+const stamp = new Date()
+  .toISOString()
+  .slice(0, 16)
+  .replaceAll("-", ".")
+  .replace("T", "-")
+  .replace(":", "");
 
 const missionBuild: Plugin = {
   name: "mission:build",
   transformIndexHtml: {
     order: "pre",
     handler(html, context) {
-      const page = html.replaceAll("%MISSION_BUILD%", stamp);
+      // The first HTML uses the same outlines as the router, even before the entry file arrives.
+      const templates = Object.entries(places).map(
+        ([path, name]) =>
+          `<template data-path="${path}">${renderToStaticMarkup(createElement(LoadingPlace, { name }))}</template>`,
+      );
+      const page = html
+        .replaceAll("%MISSION_BUILD%", stamp)
+        .replace("<!--missions-->", renderToStaticMarkup(createElement(LoadingMissions)))
+        .replace("<!--places-->", templates.join(""));
       // Dev serves its own shell. Production selects at server start (cmds/pages.ts).
       return context.server && process.env.APP_ONE_PLACE === "1"
         ? page.replace("<html ", '<html data-one-place="1" ')
@@ -228,7 +244,8 @@ export default defineConfig({
             enabled: true,
             headless: true,
             provider: playwright(),
-            instances: [{ browser: "chromium" }],          },
+            instances: [{ browser: "chromium" }],
+          },
         },
       },
     ],

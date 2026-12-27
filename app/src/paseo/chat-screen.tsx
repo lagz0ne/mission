@@ -23,8 +23,8 @@ import { Tip } from "@/components/tip";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Spinner } from "@/components/ui/spinner";
 import { usePainted } from "@/components/use-painted";
+import { Loading } from "@/shell/loading";
 import { PlaceTitle, TopBar } from "@/shell/top-bar";
 
 import { AgentMenu, Fork } from "./agent-menu";
@@ -557,7 +557,7 @@ function ChatStart({ agent, feed }: { agent: string; feed: Feed | undefined }) {
   if (!feed) {
     return (
       <>
-        <Spinner className="mx-auto" />
+        <Loading kind="chat" label="Loading messages…" />
         <FarWaiting agent={agent} />
       </>
     );

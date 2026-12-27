@@ -3,6 +3,8 @@ import { useData } from "@tinkered/react";
 
 import { TinkerError } from "~/base/fallbacks";
 
+import { LoadingPlace, LoadingMissions, places } from "@/shell/loading";
+
 import { reloading } from "./stale";
 
 /**
@@ -11,15 +13,8 @@ import { reloading } from "./stale";
  */
 export function AppError(props: ErrorComponentProps) {
   const updating = useData(reloading);
-  return updating ? (
-    <main
-      role="status"
-      data-updating
-      className="grid min-h-dvh place-items-center p-6 text-sm text-muted-foreground"
-    >
-      Loading the new version…
-    </main>
-  ) : (
-    <TinkerError {...props} />
-  );
+  if (!updating) return <TinkerError {...props} />;
+  const place = location.pathname.split("/")[1] ?? "";
+  const name = Object.hasOwn(places, place) && places[place];
+  return name ? <LoadingPlace name={name} updating /> : <LoadingMissions updating />;
 }

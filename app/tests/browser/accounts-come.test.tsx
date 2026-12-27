@@ -317,3 +317,32 @@ test("a page that opens may share a read that runs; Read again asks every server
     await one.close();
   }
 });
+
+test.each(sizes)(
+  "the first account replaces its outline in place at %i px",
+  async (width, height) => {
+    await page.viewport(width, height);
+    const read = frames();
+    const one = await openAccounts({ follow: read.follow });
+    try {
+      const shape = () => one.main().querySelector("[data-loading-row]");
+      await expect.poll(() => shape()?.checkVisibility({ visibilityProperty: true })).toBe(true);
+      expect(one.main().querySelectorAll("[role=status]")).toHaveLength(1);
+      expect(status(one)).toBe("Loading accounts…");
+      expect(shape()?.closest('[aria-hidden="true"]')).toBeTruthy();
+
+      const box = (el?: Element | null) => el?.getBoundingClientRect().toJSON();
+      const title = box(one.main().querySelector("h1"));
+      const before = box(shape());
+
+      read.say(bookOf([on("home", "ann@example.com", 90)]), true);
+      await expect.poll(() => names(one)).toEqual(["ann"]);
+      expect(shape()).toBeNull();
+      expect(box(one.main().querySelector("h1"))).toEqual(title);
+      expect(box(one.rows()[0])).toEqual(before);
+    } finally {
+      read.end();
+      await one.close();
+    }
+  },
+);

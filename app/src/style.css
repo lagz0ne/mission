@@ -747,3 +747,35 @@ body:has([data-moved]) [data-under] {
     --tw-exit-translate-y: 0 !important;
   }
 }
+
+/* Leave room for the folded brief on a wide mission and the taller mission composer on a phone. */
+@media (width >= 61rem) {
+  [data-brief-space] > :nth-child(2) { padding-right: 4rem; max-width: 50.5rem; }
+  [data-brief-space] > :last-child { padding-right: 4rem; }
+}
+@media (width < 40rem) {
+  [data-brief-space] > :last-child { height: 98px; }
+}
+
+/* The outlines share the page's ink in either theme. No moving highlight. */
+[data-loading="menu"] > [aria-hidden] {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+[data-loading] i {
+  display: block;
+  border-radius: 999px;
+  background-color: color-mix(in oklab, var(--foreground) 9%, transparent);
+}
+@layer base {
+  [data-loading] i { height: 0.625rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-loading][data-reading] > [aria-hidden] {
+    animation: breathe 2.8s ease-in-out;
+  }
+}
+@keyframes breathe {
+  50% { opacity: 0.64; }
+}

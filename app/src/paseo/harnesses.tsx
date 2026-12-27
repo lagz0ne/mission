@@ -17,6 +17,7 @@ import { PlacePanes, placeRow } from "@/chats/place-panes";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/shell/loading";
 
 import type { Harness, HarnessRead, HarnessSaved } from "./account-contract";
 import { harnessError, harnessRows, turned } from "./harness";
@@ -57,11 +58,7 @@ function HarnessesRead() {
   const open = useParams({ strict: false }).id;
   switch (got.kind) {
     case "loading":
-      return (
-        <p role="status" className="px-4 py-3 text-xs text-muted-foreground">
-          Loading harnesses…
-        </p>
-      );
+      return open ? null : <Loading kind="menu" label="Loading harnesses…" />;
     case "failed":
       return (
         <p role="alert" className="px-4 py-3 text-xs text-destructive">
@@ -105,6 +102,7 @@ function ReadFailed() {
 /** The harness in the address; one not (or not yet) read says so. */
 function HarnessPage({ id }: { id: string }) {
   const got = useData(harnessRows);
+  if (got.kind === "loading") return <Loading label="Loading harnesses…" />;
   const found = got.kind === "read" ? got.harnesses.find((one) => one.id === id) : undefined;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -117,9 +115,7 @@ function HarnessPage({ id }: { id: string }) {
             <EmptyDescription>
               {got.kind === "read"
                 ? "No harness shows here."
-                : got.kind === "failed"
-                  ? "Could not read the harnesses: " + got.error
-                  : "Loading harnesses…"}
+                : "Could not read the harnesses: " + got.error}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

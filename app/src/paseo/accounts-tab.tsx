@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/shell/loading";
 
 import { AddAccountButton, AddAccountDialog } from "./account-add-dialog";
 import {
@@ -112,7 +113,7 @@ export function AccountsSection() {
         list={
           <>
             <Updates />
-            <AccountsRead />
+            <AccountsRead selected={Boolean(key)} />
           </>
         }
       >
@@ -137,15 +138,11 @@ function AccountsAction() {
 }
 
 /** Loading, a read that failed, or the logins. */
-function AccountsRead() {
+function AccountsRead({ selected }: { selected: boolean }) {
   const got = useData(loginBook);
   switch (got.kind) {
     case "loading":
-      return (
-        <p role="status" className="px-4 py-3 text-xs text-muted-foreground">
-          Loading accounts…
-        </p>
-      );
+      return selected ? null : <Loading kind="menu" label="Loading accounts…" />;
     case "failed":
       return (
         <p role="alert" className="px-4 py-3 text-xs text-destructive">
@@ -250,8 +247,9 @@ function NoLogin({ login }: { login: string }) {
   const got = useData(loginBook);
   const old = got.kind === "read" ? opened(got.logins, login) : undefined;
 
+  if (got.kind === "loading") return <Loading label="Loading accounts…" />;
+
   const why = () => {
-    if (got.kind === "loading") return "Loading accounts…";
     if (got.kind === "failed") return "Could not read the accounts: " + got.error;
 
     const silent = old && silentOn(got, old);

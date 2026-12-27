@@ -1,0 +1,189 @@
+import { useCallback } from "react";
+
+type Place = "Terminals" | "Server" | "Settings" | "Accounts" | "Harnesses" | "Chats";
+type Shape = "accounts" | "rows" | "menu" | "chat";
+
+export const places: Partial<Record<string, Place>> = {
+  accounts: "Accounts",
+  settings: "Settings",
+  hosts: "Server",
+  terminals: "Terminals",
+  chats: "Chats",
+  harnesses: "Harnesses",
+};
+
+export function Loading({
+  label,
+  kind = "rows",
+  pending,
+  updating,
+}: {
+  label: string;
+  kind?: Shape;
+  pending?: boolean;
+  updating?: boolean;
+}) {
+  // A fast first read paints nothing. If the shell or the pending route already waited, keep its outlines.
+  const delay = useCallback((box: HTMLDivElement | null) => {
+    if (!box) return;
+    const pane = box.closest("main");
+    const shown =
+      pane?.hasAttribute("data-waited") || document.querySelector("[data-splash]:not([hidden])");
+
+    if (!shown) box.style.visibility = "hidden";
+    const timer = shown
+      ? undefined
+      : window.setTimeout(() => box.style.removeProperty("visibility"), 150);
+    const parent = box.parentElement;
+    return () => {
+      clearTimeout(timer);
+      if (
+        box.style.visibility ||
+        !parent ||
+        !matchMedia("(prefers-reduced-motion: no-preference)").matches
+      ) {
+        return;
+      }
+      queueMicrotask(() => {
+        if (parent.isConnected && !parent.querySelector("[data-loading]")) {
+          parent.animate([{ opacity: 0.75 }, { opacity: 1 }], {
+            duration: 140,
+            easing: "ease-out",
+          });
+        }
+      });
+    };
+  }, []);
+
+  const waited = useCallback((box: HTMLDivElement | null) => {
+    const pane = box?.closest("main");
+    if (!pane) return;
+    pane.setAttribute("data-waited", "");
+    return () => {
+      requestAnimationFrame(() => pane.removeAttribute("data-waited"));
+    };
+  }, []);
+
+  return (
+    <div data-loading={kind} data-reading={!pending || undefined} ref={pending ? waited : delay}>
+      <span
+        role="status"
+        data-updating={updating}
+        className={
+          updating
+            ? "fixed inset-x-0 bottom-16 mx-auto w-fit rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground sm:bottom-5"
+            : "sr-only"
+        }
+      >
+        {updating ? "Loading the new version…" : label}
+      </span>
+      {kind === "chat" ? (
+        <div aria-hidden className="space-y-5">
+          <div className="ml-auto h-10 w-3/5 max-w-64 rounded-lg bg-card/80" />
+          <div className="space-y-3 py-3">
+            <i className="w-11/12" />
+            <i className="w-2/3" />
+            <i className="mt-6 w-12 opacity-60" />
+          </div>
+        </div>
+      ) : (
+        <Rows accounts={kind === "accounts"} />
+      )}
+    </div>
+  );
+}
+
+function Rows({ accounts }: { accounts: boolean }) {
+  return (
+    <div aria-hidden className="divide-y overflow-hidden rounded-xl border bg-card">
+      {["w-1/3", "w-1/2", "w-2/5"].map((width) => (
+        <div key={width}>
+          {accounts && (
+            <div className="flex h-10 items-center gap-3 px-4 pt-2">
+              <i className="size-5" />
+              <i className="w-16" />
+            </div>
+          )}
+          <div data-loading-row className="flex h-14 items-center gap-3 px-4">
+            <i className={accounts ? "size-5 invisible" : "size-5"} />
+            <div className="flex-1 space-y-2">
+              <i className={width} />
+              <i className="h-1.5 w-14 opacity-60" />
+            </div>
+            <i className="w-12 opacity-70" />
+          </div>
+          {accounts && (
+            <div className="flex h-[calc(3.5rem+1px)] items-center border-t pl-12">
+              <i className="w-32 opacity-65" />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function LoadingMissions({
+  updating,
+  pending = true,
+}: {
+  updating?: boolean;
+  pending?: boolean;
+}) {
+  const path = globalThis.location?.pathname ?? "";
+  const brief = path.startsWith("/m/") && !path.endsWith("/reporter");
+  return (
+    <div
+      data-brief-space={brief ? "" : undefined}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+    >
+      <div
+        aria-hidden
+        className="flex h-10 items-center px-3 sm:h-11 sm:border-b sm:bg-card sm:px-6"
+      >
+        <div className="h-2.5 w-28 rounded-full bg-foreground/10" />
+      </div>
+      <div className="mx-auto mt-auto w-full max-w-[30rem] px-3 pb-11 sm:px-6 sm:pb-9 sm:pointer-coarse:pb-11 md:max-w-3xl">
+        <Loading label="Loading missions…" kind="chat" pending={pending} updating={updating} />
+      </div>
+      <div aria-hidden className="h-[90px] px-2 pt-1 pb-2 sm:h-24 sm:px-6">
+        <div className="h-full rounded-lg border bg-card/75" />
+      </div>
+    </div>
+  );
+}
+
+export function LoadingPlace({ name, updating }: { name: Place; updating?: boolean }) {
+  const big = name === "Accounts" || name === "Settings" || name === "Server";
+  return (
+    <div
+      className={
+        big
+          ? "mx-auto w-full max-w-xl overflow-hidden px-4 pt-3 sm:px-6 sm:pt-6"
+          : "min-h-0 overflow-hidden sm:h-full sm:w-(--menu-w,20rem) sm:border-r sm:bg-card"
+      }
+    >
+      <h1
+        className={
+          big
+            ? "mb-4 text-xl font-semibold tracking-tight"
+            : "flex h-12 items-center border-b px-4 text-sm font-medium max-sm:sr-only md:h-11"
+        }
+      >
+        {name}
+      </h1>
+      {name === "Settings" && (
+        <div aria-hidden className="h-11 pt-2">
+          <div className="h-3 w-16 rounded-full bg-foreground/10" />
+        </div>
+      )}
+
+      <Loading
+        label={`Loading ${name.toLowerCase()}…`}
+        kind={big ? (name === "Accounts" ? "accounts" : "rows") : "menu"}
+        pending
+        updating={updating}
+      />
+    </div>
+  );
+}

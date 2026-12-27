@@ -333,8 +333,8 @@ export async function openMission(
     farTimelines?: Record<string, readonly object[]>;
     /** The agents whose timeline read fails from the start (a daemon down for them); the test's timelineFails changes it. */
     timelineFails?: readonly string[];
-    /** How long the daemon takes to read a timeline, in ms, as over a real link (none: at once). */
-    timelineLate?: number;
+    /** How long to hold a timeline in ms, or a signal to release it. */
+    timelineLate?: number | Promise<void>;
     /** How long the server takes to read a mission's page, in ms, as over a real link (none: at once). */
     pageLate?: number;
     /** A link pointed at preloads its route, as the app's router does (cmds/browser.tsx). None: no preload. */
@@ -799,6 +799,9 @@ function pinSide(given: { pins?: ChatPins[]; unpinRefuses?: string }) {
   };
 }
 
+const waitForTimeline = (late: number | Promise<void>) =>
+  typeof late === "number" ? new Promise((done) => setTimeout(done, late)) : late;
+
 /**
  * The daemon's timelines: an agent's newest items, all at once (a read after a cursor gets those after it); an agent
  * with none has an empty chat. Each entry is `{ seqStart, timestamp, item }`, numbered from 1.
@@ -806,7 +809,7 @@ function pinSide(given: { pins?: ChatPins[]; unpinRefuses?: string }) {
 const timelineOf = (
   here: Record<string, readonly object[]>,
   far: Record<string, readonly object[]>,
-  late: number,
+  late: number | Promise<void>,
   reads: string[],
   fails: Set<string>,
 ) => {
@@ -822,7 +825,7 @@ const timelineOf = (
     reads.push(`${agent} ${limit ?? ""}`);
     if (fails.has(agent)) throw new Error("Paseo is down");
 
-    if (late) await new Promise((done) => setTimeout(done, late));
+    if (late) await waitForTimeline(late);
     const entries = (all[agent] ?? []).filter(
       (one) => !after || Number(Reflect.get(one, "seqStart")) > after.seq,
     );
@@ -845,7 +848,7 @@ const timelinesOf = (
   given: {
     timelines?: Record<string, readonly object[]>;
     farTimelines?: Record<string, readonly object[]>;
-    timelineLate?: number;
+    timelineLate?: number | Promise<void>;
   },
   reads: string[],
   fails: Set<string>,

@@ -140,7 +140,9 @@ test("a first visit without missions shows the dock while Start is still on the 
   try {
     await start.requested.promise;
     await expect.poll(() => get("main [role=status]")?.textContent).toBe("Loading missions…");
+    expect(get('main [data-loading="chat"]')).toBeTruthy();
     expect(get("[data-phone-dock]").clientHeight).toBeGreaterThan(0);
+
     start.release.resolve();
     await expect.poll(() => get("main")?.textContent).toContain("No active missions.");
   } finally {
@@ -177,6 +179,7 @@ test("from Accounts a slow mission shows Missions loading beside the selected do
     get(link).click();
     await slow.requested;
     await expect.poll(() => get("main [role=status]")?.textContent).toBe("Loading missions…");
+    expect(get('main [data-loading="chat"]')).toBeTruthy();
     expect(get(link).getAttribute("aria-current")).toBe("page");
     expect(get("main h1")?.textContent).not.toBe("Accounts");
 
@@ -269,7 +272,10 @@ test("Accounts to a login and back keeps the heading, focus and first painted li
     expect(document.activeElement).toBe(title());
     get('main a[href="/accounts"]').click();
 
-    for (let i = 0; i < 60 && title()?.textContent !== "Accounts"; i++) await paint();
+    for (let i = 0; i < 60 && title()?.textContent !== "Accounts"; i++) {
+      await paint();
+      expect(get("main [data-loading]")).toBeNull();
+    }
     expect(title()?.textContent).toBe("Accounts");
     expect(box().scrollTop).toBe(48);
 
@@ -353,5 +359,36 @@ test("The strategy grows below the tap, and reduced motion swaps pages in place"
   } finally {
     await reduce("no-preference");
     await close();
+  }
+});
+
+test("a short read never paints an outline, and a longer one respects reduced motion", async () => {
+  const { Loading } = await import("@/shell/loading");
+  const { createRoot } = await import("react-dom/client");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+
+  const reduce = (value: string) =>
+    cdp().send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value }],
+    });
+  try {
+    await reduce("reduce");
+    const visible = () =>
+      host.querySelector("[data-loading-row]")?.checkVisibility({ visibilityProperty: true });
+    root.render(<Loading label="Loading accounts…" kind="accounts" />);
+    await paint();
+    expect(visible()).toBe(false);
+
+    root.render(null);
+    await paint();
+    root.render(<Loading label="Loading accounts…" kind="accounts" />);
+    await expect.poll(visible).toBe(true);
+    expect(host.getAnimations({ subtree: true })).toHaveLength(0);
+  } finally {
+    root.unmount();
+    host.remove();
+    await reduce("no-preference");
   }
 });

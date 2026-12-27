@@ -15,6 +15,7 @@ import { useRef } from "react";
 import { board } from "@/board";
 import { groupsOf } from "@/board/order";
 import { projectList, readProjects } from "@/board/project-list";
+import { Loading } from "@/shell/loading";
 
 import { openAdd } from "./account-add";
 import { AddAccountDialog } from "./account-add-dialog";
@@ -244,7 +245,7 @@ export function OneLive() {
       <Updates />
       {first || waits ? (
         // the rest waits too: it would jump down when the first accounts come
-        <p role="status">Loading accounts…</p>
+        <Loading label="Loading accounts…" kind="accounts" />
       ) : (
         <>
           {book.kind === "read" ? <ReadAccounts book={book} /> : <p>Couldn’t read accounts.</p>}
@@ -366,7 +367,7 @@ export function OneMission({
           {project} / {slug}
         </h1>
       </div>
-      <Await promise={usage} fallback={<p role="status">Loading mission…</p>}>
+      <Await promise={usage} fallback={<Loading label="Loading mission…" />}>
         {(read) => <MissionRows project={project} slug={slug} usage={read} />}
       </Await>
     </Column>

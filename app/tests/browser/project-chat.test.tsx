@@ -423,3 +423,39 @@ for (const width of [320, 1400]) {
     expect(screen.asked).toEqual([]);
   });
 }
+
+test.each(["/m/create/reporter", "/m/mission/app"])(
+  "a slow first timeline at %s waits at the foot of its column",
+  async (path) => {
+    const reply = Promise.withResolvers<void>();
+    const screen = await openMission(path, {
+      ...base,
+      store: memoryStore(),
+      reporters: [reporter("create", "full-id")],
+      timelines: { ...base.timelines, "lead-app": base.timelines["full-id"] },
+      timelineLate: reply.promise,
+    });
+    onTestFinished(async () => {
+      reply.resolve();
+      await screen.close();
+    });
+
+    // The route may still be importing the chat. Start observing the wait at its first read.
+    await expect.poll(() => screen.timelineReads.length).toBeGreaterThan(0);
+    const column = () => screen.element.querySelector("[data-chat-column]");
+    const shapes = () => column()?.querySelector('[data-loading="chat"]');
+    await expect.poll(() => shapes()?.checkVisibility({ visibilityProperty: true })).toBe(true);
+    expect(column()?.querySelectorAll("[role=status]")).toHaveLength(1);
+
+    const box = column();
+    const shape = shapes();
+    if (!box || !shape) throw Error("missing chat");
+    expect(box.getBoundingClientRect().bottom - shape.getBoundingClientRect().bottom).toBeLessThan(
+      46,
+    );
+
+    reply.resolve();
+    await expect.poll(() => column()?.textContent).toContain("Latest project update");
+    expect(shapes()).toBeNull();
+  },
+);

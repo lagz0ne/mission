@@ -4,6 +4,8 @@ import { useData, useResource, useRun } from "@tinkered/react";
 import { ArrowLeft, Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { Loading } from "@/shell/loading";
+
 import { accountsKit, openPlace, probeLogin, rollingWords } from "./account-book";
 import {
   type AccountBook,
@@ -94,14 +96,12 @@ export function OneAccount({ login }: { login: string }) {
           </div>
           {found ? (
             <Parts login={found} targets={targets} combined={combined} row={row} />
+          ) : got.kind === "read" && !got.reading ? (
+            <p role="status">No such account.</p>
+          ) : got.kind === "failed" ? (
+            <p role="status">Couldn’t read accounts.</p>
           ) : (
-            <p role="status">
-              {got.kind === "read" && !got.reading
-                ? "No such account."
-                : got.kind === "failed"
-                  ? "Couldn’t read accounts."
-                  : "Loading account…"}
-            </p>
+            <Loading label="Loading account…" />
           )}
         </Column>
       </div>

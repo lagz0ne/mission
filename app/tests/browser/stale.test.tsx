@@ -166,6 +166,8 @@ test("the error page: while the tab reloads it says the new version loads; else 
 
   const asked = tab.scope.run(check, {});
   await expect.poll(shown).toBe("Loading the new version…");
+  expect(host.querySelector("[data-loading] [aria-hidden=true]")).toBeTruthy();
+  expect(host.querySelectorAll("[role=status]")).toHaveLength(1);
   expect(await asked).toEqual({ kind: "not-kept" });
   await expect.poll(shown).toBeNull();
 

@@ -15,6 +15,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { hostList, hostViews, readHost } from "@/paseo/hosts";
 import { ServerField } from "@/paseo/server-field";
+import { Loading } from "@/shell/loading";
 
 import { type TermOwner, terms } from "./contract";
 import { termNames, type TermNames } from "./name";
@@ -576,11 +577,7 @@ function TermList() {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto pb-6" ref={kit.live}>
-      {!list.read && !list.error ? (
-        <p role="status" className="px-4 py-5 text-sm text-muted-foreground sm:px-6">
-          Loading terminals…
-        </p>
-      ) : null}
+      {!list.read && !list.error ? <Loading kind="menu" label="Loading terminals…" /> : null}
       {list.error ? (
         <Alert className="mx-6 mt-4 w-auto max-sm:mx-4" role="alert">
           <AlertDescription>{list.error}</AlertDescription>
