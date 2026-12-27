@@ -11,20 +11,20 @@ Before acting on streams, inspect their checks. `mission ledger mission/app --ve
 Private evidence paths below start at `$data/mission/evidence/app/`. Keep them out of Git.
 
 ## What is live and how to see it
-Release 36 is live at `7cbf0cc4`, build `2026.12.27-0450`, since 27 December at 06:28 UTC.
-Mission and Project chat both use `cli-80a0f59a`. The two-machine check and both live sweeps passed.
+Release 38 is live at `14993f27`, build `2026.12.27-1019`, since 27 December at 10:20 UTC.
+All 11 parts passed at home. Mission and Project chat use `cli-80a0f59a`. See `release-38/result.md`.
 New mission shows what a chosen server lacks under **Paseo server**. If a linked server is missing something, use **Check again**.
 Home stays advisory. A real check can fetch or leave a workspace. A stored sign-in can be stale.
 **Check a move** appears only on a machine with a second login of the same kind. It checks a lead’s move without making it.
 
-Accounts opens at the top and Back restores the list position. **For new work** sets model, effort and permission
-for new project managers, mission leads and doers. Lead edits name affected roles before Save. Existing work keeps its settings.
-Accounts warns within 14 days of a known GitHub or Cloudflare end date. GitHub names servers it could not check.
-Remove requires a choice for an unchecked replacement and excludes refused logins until a newer check succeeds on that machine.
-Settings uses the Accounts layout. **When tokens run out** shows and edits the three rotation choices.
-
-**Way back.** Use `release-36/pin.md` to restore `src-3fb4767a/app` with both pins at `cli-95c054be/dist/mission`.
-For pins alone, keep 36 and restore its saved pin file. Restart the app and verify both pins. See `release-36/result.md`.
+**For new work** sets model, effort and permission for new work only. **When tokens run out** edits rotation.
+Accounts warns within 14 days of a known GitHub or Cloudflare expiry. Check unseen servers before replacing logins.
+**Release 39** shows a sign-in link without showing a terminal. Paste Claude’s returned code in the field. Enter Codex’s code on its site.
+Claude can put one opaque word after `?`. Take the full OSC 8 hyperlink target after its terminator, never the label.
+Chat keeps unsent words per server and agent in the tab across reloads. Sent and cleared words stay gone. Reattach files and pictures.
+The idle check alone opens a separate link for work outside projects. It rereads agents after queues, then closes the link.
+An idle scheduled heartbeat is fine. Unknown activity holds the update and the Updates sheet says why.
+**Way back.** To undo 38, restore `src-80ba13f3/app`. To undo 39, restore `src-14993f27/app`. Keep both pins. Restart and verify.
 
 ```sh
 data=$(systemd-path user-shared)
@@ -47,7 +47,7 @@ Compare the stamp with Settings → Version in a fresh tab. Health shows the tem
    Check `git diff --check origin/main...HEAD` too. Never publish machine names, paths identifying users,
    addresses, identities, credentials, live screenshots or raw logs. Keep the scan result with the release.
 3. Save `previous` as above. From the clean release root set the following in the same shell.
-   The last argument to the check is the live **folder name** such as `src-7cbf0cc4`.
+   The last argument to the check is the live **folder name** such as `src-14993f27`.
 
    ```sh
    export PATH="$data/vite-plus/package_manager/bun/1.5.0/bun/bin:$PATH"
@@ -71,7 +71,7 @@ Compare the stamp with Settings → Version in a fresh tab. Health shows the tem
    If broken, run `ln -sfn "$previous" "$root/current" && systemctl --user restart mission-app` and verify again.
    Leave the command, controller, daemon and provider settings alone. Keep the previous build available.
 7. Record UTC time, SHA, build, checks, scan, previous target, what you saw and what remains unproved
-   on the release leg and in private evidence. Use `release-36/result.md` as the example.
+   on the release leg and in private evidence. Use `release-38/result.md` as the example.
 
 ## How to check
 Use Bun 1.5 as above. Prepare dependencies with `bun install --frozen-lockfile` in the root and then `app/`.
@@ -97,9 +97,9 @@ Home takes over if the peer is busy or unreachable. A peer test failure stays re
 For a peer trial only, replace the last argument with `--trial`. It runs static, server and browser shard 1 only.
 
 **Live sweep.** From `$cache/m-live-checks/app/` use the read-only relay. Leave `YCLIENT` unset. Never use `--direct` or exercise a live write.
-`DEVICE=phone THEME=light flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-38.ts`
-Repeat with `DEVICE=desktop`. Check errors, blocked calls and overflow. Keep results private. Test diagram gestures in separate tabs with `scripts/check-29.ts`.
-In release 37, switching tools by hand shows **Next message** with the tool and permission by the chat box. If no safe mode fits, Send waits for your choice.
+`DEVICE=phone THEME=light flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-39.ts`
+Repeat with `DEVICE=desktop`. Check home subscriptions, draft reload and clearing, and rollout status. Keep pictures private.
+Switching tools by hand shows **Next message** with the tool and permission by the chat box. If no safe mode fits, Send waits for your choice.
 
 ## How the parts fit
 - After 150 ms the splash and pending routes show shapes from `app/src/shell/loading.tsx`. Vite builds the static bars
@@ -152,7 +152,7 @@ In release 37, switching tools by hand shows **Next message** with the tool and 
 - For `cloudflare-use`, verify that local leads and doers use the project’s choice in Accounts.
 - Separate role settings become editable as the controller advertises each field in `roleDefaults`.
   `model-map`, `default-claude-usage` and `iso-creds` need controller or daemon support.
-- `tinker-059` — app 0.59.0, root 0.58.1. mission/mediator-2 accepted the root change in `52a571ea`.
+- `tinker-059` is done. The app and root both use 0.59.0 on main as of `8dd6592f`.
   Check `hook-aot` and `b-idle-compact-tk`. For `b-codex-switch` never run both watchers in active mode.
   `b-place-live` waits for launch proof. `first-doer-v1` displays what the controller starts.
 - For `move-account` and `move-machine`, the controller moves work. The app must not copy secrets.
