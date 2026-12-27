@@ -538,7 +538,7 @@ A rotation of Claude accounts with no strategy never starts a Codex project chat
 
 ## A lead goes only to a Codex that is known to work (12-27, leg lead-known-room; not installed)
 
-Seen live on 12-27 at 13:26 UTC: Claude near `switchAt`, a fallback `codex` with no sign-in and so no usage reading. The rotation took "nothing known" for room, sent leads there and, with `running: "interrupt"`, stopped their turns. The three changes are in the controller; no command of the CLI changes its words.
+Seen live on 12-27 at 13:26 UTC: Claude near `switchAt`, a fallback `codex` with no sign-in and so no usage reading. The rotation took "nothing known" for room, sent leads there and, with `running: "interrupt"`, stopped their turns. The changes are in the controller and in a new lead's start; one sentence of a start is new, all other words of the CLI are as before.
 
 | Where | Old | New |
 |---|---|---|
@@ -546,12 +546,21 @@ Seen live on 12-27 at 13:26 UTC: Claude near `switchAt`, a fallback `codex` with
 | The controller's log, when no account is left for it | "accounts: lead <id> (<project>/<mission>) on <host> moves from claude to codex" | "accounts: lead <id> (<project>/<mission>) on <host> stays on claude: codex gives no usage reading and no answer: no move to it" (two: "codex and codex-b give …: no move to them"), once until it changes |
 | `mission road` of a lead that stopped on its limit then | no line, as the unknown Codex counted as room | the wait line of today, with the time of the reset |
 | A turn that failed with a Codex text of a missing or refused login | an error like any other: the lead stayed there | the login is refused: the account is out, and the lead moves to one with room, as with Claude's texts |
+| Which usage reading shows that an account works | any with a used percent | one with a used percent of 0 or more in a window whose reset has not passed; a window with no reset time counts |
+| A refused login of a Codex account | out until a turn is answered there | out until a turn is answered there, or its usage reads: 30 minutes after the refusal; refused again with no answered turn in between, 24 hours after it. Kept over a restart of the controller. Claude's rule stays |
+| The controller's log then | "accounts: codex on <host>: its login is refused: out until a turn works there again" | the same, and for Codex ", or its usage reads after 30 minutes (24 hours when that did not hold before)"; at the end once, as before: "accounts: codex on <host> works again after its login was refused" |
+| `mission new` and `start` with every rolling account out, and a fallback of the other kind | started on the first fallback that is not out | started there only by the same rule: a usage reading, or a heartbeat answered there in the last 24 h. Else the next fallback; with none, the lead starts on the account it would have had with no fallback |
+| What such a start says | "mission: every account is out; claude is back first, at <time>: the lead waits until then" | the same and "; codex gives no usage reading and no answer: the lead does not start there". On a host with none of the rolling accounts only "mission: codex gives no usage reading and no answer: the lead does not start there" |
+| An "available" usage reading with no used percent (or only of windows whose reset has passed), in the check of the accounts | "usage ok"; no heartbeat asked it, and its last heartbeat's word was lost | as no reading: a heartbeat asks it, and its last word is kept |
+| A look at a host with nothing to move | read the turns of a chat on an account of the other kind | reads none: only while a lead's own account is out or at `switchAt`, and never with `same-family-only` |
 | The check of an account with no usage read and no cheap model for its kind, in `.account-probes.json` | "no usage read: waits on a heartbeat" | "no usage read, and no cheap model for its kind: nothing checks it" |
 
 - A move inside one kind is as before: a long-term token gives no usage reading and still takes a lead. Doers are as before too: they want a usage reading for every move (server/doer-heal.ts safePlan).
 - The 24 h are this leg's own choice. An idle Codex chat of last week shows nothing of a sign-in that is gone today.
-- The Codex texts are from its source at 0.180.0 (test/fixtures/codex-login-words.txt has the files and lines). Nothing asks Codex by itself while `probe.cheap` has no `codex`: after a refusal and a new sign-in, one message to any chat on that account ends the wait (README).
-- Not changed: a **new** lead. Its start (`pickAccount`) still takes the first fallback that is not out, so with every Claude account out it starts on a Codex that gives no usage reading. On a linked host the look of `mission ready` before the start tries such a sign-in, but one account that works is enough for it.
+- The Codex texts are from its source at 0.180.0 (test/fixtures/codex-login-words.txt has the files and lines). Nothing asks Codex by itself while `probe.cheap` has no `codex`: after a refusal and a new sign-in its usage reading ends the wait, or sooner one message to any chat on that account (README).
+- A hole that is left: Paseo 0.22.3 gives its Codex reading under the one id `codex`, and that reading can come from an OpenCode or a Pi login while Codex itself has none. A lead sent there for it is refused; that costs one try, and after it one a day.
+- A start looks at one moment and does not read turns: an account that only a chat's turn shows to work takes no new lead, though a move may go there. It also counts an agent that stands refused for up to a day, when the controller has ended that refusal by a reading. The rolling accounts of a rotation of both kinds are picked at a start as before: the rule is for `fallback`.
+- A first refusal is each one with no reading that ended an earlier one: several agents refused in the same minutes stay at 30 minutes, counted from the last of them.
 - The app shows nothing for a check that is not known, and compares neither text.
 
 ## What the output says that is new (12-26, next-join-2; installed 12-27)
