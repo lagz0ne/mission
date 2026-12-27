@@ -34,6 +34,7 @@ import { grantedTo, grantOf, type McpList, type McpServer, mcpServersOf } from "
 import { bridgePort, bridgeSpec, type BridgeStart, hostBridgeStart, keepBridge, startHomeBridge } from "./mcp-bridge.ts";
 import { callLog, controllerDial, type McpBridgeOf, mcpRoute } from "./mcp-route.ts";
 import { openTunnel } from "./tunnel-client.ts";
+import { sayChanged } from "./profile-usage.ts";
 import { factsOf, holdReason, type TurnFacts } from "./core/hooks.ts";
 
 export { type Lead, leadTokensFile, type Tokens, tokenStore } from "./lead-tokens.ts";
@@ -334,6 +335,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
   const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig, watchedAccounts }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, probeBook }, { keepFirstDoers }, { keepCrew }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts"), import("./crew-see.ts")]);
+  // the ports open anew at each look: one line for each daemon, said again when it changes or after an hour
+  const unread = sayChanged((l) => say("lead-mcp: " + l + "\n"));
   const ports = async () => {
     const d = await daemon();
     let listed = true;
@@ -341,8 +344,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     // a route that does not open is said by the keeper, by host
     // a route has 20 s to open: a slow one is said by the keeper (and closed when it does open), the others go on, so
     // the heartbeat of a host that answers is not held past its cache
-    const bounded = (serverId: string) => {
-      const open = hostPort(d.c, serverId);
+    const bounded = (serverId: string, name: string) => {
+      const open = hostPort(d.c, serverId, false, (l) => unread(serverId, `accounts: ${name}: ${l}`));
       let late: ReturnType<typeof setTimeout> | undefined;
       const slow = new Promise<never>((_, fail) => { late = setTimeout(() => {
         fail(new Error("no answer in 20 s"));
@@ -350,7 +353,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
       }, 20_000); });
       return Promise.race([open, slow]).finally(() => clearTimeout(late));
     };
-    const far = await Promise.all(rows.filter((h) => h.online).map((h) => bounded(h.serverId).then(
+    const far = await Promise.all(rows.filter((h) => h.online).map((h) => bounded(h.serverId, h.label || h.serverId).then(
       (l) => ({ name: h.label || h.serverId, id: h.serverId, ...l }),
       (e: unknown) => ({ name: h.label || h.serverId, error: `its route did not open: ${e instanceof Error ? e.message : String(e)}` }),
     )));
@@ -360,7 +363,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
       listed,
       // also of one that is offline
       names: Object.fromEntries(rows.map((h) => [h.serverId, h.label || h.serverId])),
-      ports: [{ name: "home", id: "home", port: portOn(d.c, true) }, ...far.map((l) => ("port" in l ? { name: l.name, id: l.id, port: l.port } : l))],
+      ports: [{ name: "home", id: "home", port: portOn(d.c, true, (l) => unread("home", `accounts: home: ${l}`)) }, ...far.map((l) => ("port" in l ? { name: l.name, id: l.id, port: l.port } : l))],
       close: async () => { await Promise.all(linked.map((l) => l.close().catch(() => {}))); await d.close(); },
     };
   };
