@@ -489,6 +489,8 @@ Other words in commands that people know:
 | `mission status` and `mission board`, column CTX | 0k for Codex and for an account with a folder of its own; `-` for a doer on a host | The true number, for each agent Paseo has one for |
 | `mission doctor` | Nothing about other accounts | A row `hooks    <account folder>: …` for each Claude account without Mission's hooks, with the command to run |
 | `mission doer stop`, when a Paseo does not answer | Its place is kept | The same, and what to do when that machine is gone for good |
+| `mission doer close` of an agent at rest that Paseo has not loaded since its start | Paseo's error, and the agent stayed | It is archived |
+| `mission daemon start` in a home that is new | It failed when there was no folder for the ledgers | It makes the folder |
 | `mission doer answer` for an agent that is no doer | "(no tag, no Doer: line, not made by its lead)" | "(no tag, no Doer: line)" |
 | `scripts/linked-host.sh`, when the builder stood still so firmly that it had to be killed | "its builder ended with 137 and no word" | "did not say in 120 s if it builds the kit's plugin (… try again)" |
 
