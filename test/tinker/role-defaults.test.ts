@@ -211,3 +211,71 @@ test("on a linked host: a lead takes the lead's words, a project chat its own", 
   expect([said.code === 0, no.runs("b").length]).toEqual([false, 0]);
   expect(said.err + said.out).toContain("copilot/x");
 });
+
+/** a mission with its lead at home, and what a doer start by that lead asks for */
+async function doer(config: Record<string, unknown>, flags: string[] = [], o: Parameters<typeof world>[1] = {}): Promise<{ w: World; got: unknown[] | null; code: number; err: string }> {
+  const w = world(config, o);
+  ok(await w.app(["start", "gamma/one"]));
+  const r = await w.app(["doer", "start", "gamma/one", "the work", ...flags]);
+  const run = w.runs().find((c) => c.labels.role !== "lead");
+  return { w, got: run ? [run.provider, run.mode ?? null, run.thinking ?? null] : null, code: r.code, err: r.err };
+}
+
+test("a new doer takes its own effort and mode; a value given with the command goes first", async () => {
+  const cases: [Record<string, unknown>, string[], unknown[], string][] = [
+    [{}, [], ["claude/lead-model", "auto", "high"], ""],
+    [WORDS, [], ["claude/lead-model", "acceptEdits", "low"], ""],
+    [{ doerThinking: "low" }, [], ["claude/lead-model", "auto", "low"], ""],
+    [{ doerMode: "acceptEdits", doer: "claude/doer-model" }, [], ["claude/doer-model", "acceptEdits", "high"], ""],
+    [WORDS, ["--effort", "max"], ["claude/lead-model", "acceptEdits", "max"], ""],
+    [WORDS, ["--mode", "auto"], ["claude/lead-model", "auto", "low"], ""],
+    [WORDS, ["--model", "claude-b/other"], ["claude-b/other", "acceptEdits", "low"], ""],
+    // automatic is one word for both harnesses
+    [{ doer: "codex/doer-model", doerMode: "auto" }, [], ["codex/doer-model", "auto-review", "high"], ""],
+    // a model of the other kind: not its words, and that is said; what was given needs none of them
+    [WORDS, ["--model", "codex/other"], ["codex/other", "auto-review", "high"], "mission: the config's doerThinking and doerMode are for accounts of the same kind as claude; codex, where the doer starts, is not known to be one: not used\n"],
+    [WORDS, ["--model", "codex/other", "--mode", "auto-review"], ["codex/other", "auto-review", "high"], "mission: the config's doerThinking is for accounts of the same kind as claude; codex, where the doer starts, is not known to be one: not used\n"],
+    [WORDS, ["--model", "codex/other", "--mode", "auto-review", "--effort", "max"], ["codex/other", "auto-review", "max"], ""],
+  ];
+  for (const [config, flags, want, err] of cases) {
+    const r = await doer(config, flags);
+    expect({ got: r.got, code: r.code, err: r.err }, JSON.stringify([config, flags])).toEqual({ got: want, code: 0, err });
+  }
+}, 60_000);
+
+test("a doerMode above the cap is not used and that is said; the first of the cap is", async () => {
+  const over = await doer({ ...WORDS, doerMode: "bypassPermissions" });
+  expect({ got: over.got, code: over.code, err: over.err }).toEqual({ got: ["claude/lead-model", "auto", "low"], code: 0, err: "mission: the config's doerMode bypassPermissions is above the doer cap (auto, acceptEdits, auto-review): not used\n" });
+  const own = await doer({ ...WORDS, doerModes: ["plan"] });
+  expect({ got: own.got, err: own.err }).toEqual({ got: ["claude/lead-model", "plan", "low"], err: "mission: the config's doerMode acceptEdits is above the doer cap (plan): not used\n" });
+  // inside the cap by its name, but what automatic is on this account is not: refused, as before
+  const auto = await doer({ doer: "codex/x", doerMode: "auto", doerModes: ["acceptEdits", "auto"] });
+  expect([auto.got, auto.code === 0]).toEqual([null, false]);
+  // given with the command: the config's word is not looked at
+  expect((await doer({ doerMode: "bypassPermissions" }, ["--mode", "auto"])).err).toBe("");
+});
+
+test("the reviewer keeps its own word: neither the doer's effort nor its mode", async () => {
+  const r = await doer({ ...WORDS, worktrees: { gamma: { setup: "" } }, reviewer: { model: "claude/rev" } }, ["--reviewer"]);
+  expect({ got: r.got, code: r.code, err: r.err }).toEqual({ err: "", got: ["claude/rev", "auto", "high"], code: 0 });
+}, 30_000);
+
+test("a doer on a linked host: its words when its lead's account there is of their kind, by what each side says its own accounts are", async () => {
+  const go = async (config: Record<string, unknown>, account: string, there?: Record<string, string>) => {
+    const w = world({ lead: account, ...config }, there ? { there } : {});
+    ok(await w.app(["start", "gamma/one", "--host", "hostb"]));
+    // as the daemon there lists its lead
+    const st = loadState(join(w.dir, "b.json")), slash = account.indexOf("/");
+    Object.assign(st.agents.find((a) => a.labels.role === "lead") ?? {}, { provider: account.slice(0, slash), model: account.slice(slash + 1) });
+    writeFileSync(join(w.dir, "b.json"), JSON.stringify(st));
+    const r = await w.app(["doer", "start", "gamma/one", "the work"]);
+    const run = w.runs("b").find((c) => c.labels.role === "doer");
+    expect(existsSync(w.led)).toBe(true);
+    return { got: run ? [run.provider, run.mode ?? null, run.thinking ?? null] : null, err: r.err };
+  };
+  expect(await go(WORDS, "claude/lead-model")).toEqual({ got: ["claude/lead-model", "acceptEdits", "low"], err: "" });
+  // the doer's own account is of the other kind than the lead's there
+  expect(await go({ ...WORDS, doer: "codex/doer-model" }, "claude/lead-model")).toEqual({ got: ["claude/lead-model", "auto", "high"], err: "mission: the config's doerThinking and doerMode are for accounts of the same kind as codex; claude, where the doer starts, is not known to be one: not used\n" });
+  // claude-b is a Claude account at home and a Codex one on that host
+  expect(await go({ ...WORDS, doer: "claude-b/x" }, "claude-b/lead-model", { "claude-b": "codex" })).toEqual({ got: ["claude-b/lead-model", "auto-review", "high"], err: "mission: the config's doerThinking and doerMode are for accounts of the same kind as claude-b; claude-b, where the doer starts, is not known to be one: not used\n" });
+}, 60_000);
