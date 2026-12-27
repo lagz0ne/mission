@@ -1,0 +1,213 @@
+// The four words beside the lead's (role-defaults; the human, 12-27): "reporter" and "reporterMode" for a new project chat,
+// "doerThinking" and "doerMode" for a new doer. Every start uses them, in both cores, at home and on a linked host; the
+// account that a rotation or a fallback puts in their place keeps the rule from before them.
+import { afterAll, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { exits } from "@tinkered/cli/test";
+import { createScope, resource } from "@tinkered/core";
+import { makeTestClock, preset } from "@tinkered/core/testing";
+
+import { type Opener, paseoLink } from "../../cmds/link.ts";
+import { mcpTool } from "../../cmds/mcp.ts";
+import { runCli } from "../../server/core/cli.ts";
+import { loadConfig } from "../../server/core/config.ts";
+import type { PaseoPort, PortUsage } from "../../server/core/port.ts";
+import { disk } from "../../server/disk.ts";
+import { hostLeads, type TermOpen } from "../../server/host-start.ts";
+import { leadStateFile, startLeadMcp } from "../../server/lead-mcp.ts";
+import { manyPort } from "../../server/many-port.ts";
+import { ROLE_DEFAULTS, roleWordsOf } from "../../shared/role-defaults.ts";
+import { hostOf } from "../../src/mission/deps.ts";
+import { mission } from "../../src/mission/index.ts";
+import type { Host } from "../../src/mission/types.ts";
+import { branchTerm } from "../branch-term.ts";
+import { fakePort, loadState } from "../fake-paseo.ts";
+
+const NOW = Date.parse("2026-12-15T10:00:00Z"), top = mkdtempSync(join(tmpdir(), "role-defaults-"));
+afterAll(() => rmSync(top, { recursive: true, force: true }));
+const used = (id: string, usedPct: number): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "five_hour", usedPct, resetsAt: new Date(NOW + 3_600_000).toISOString() }] });
+const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@invalid", ...a], { encoding: "utf8" });
+const WORDS = { reporter: "claude/chat-model", reporterMode: "plan", doerThinking: "low", doerMode: "acceptEdits" };
+/** what each made-up profile is built on, at home and on the host */
+const BASES = { "claude-b": "claude", "codex-b": "codex" };
+
+let n = 0;
+/** One home with a project, and a linked host with a clone of it. config: the words of this case. */
+function world(config: Record<string, unknown>, o: { env?: Record<string, string>; usage?: PortUsage[]; bases?: (() => Promise<Record<string, string>>); there?: Record<string, string> } = {}) {
+  const dir = join(top, "w" + ++n), proj = join(dir, "proj"), led = join(dir, "led"), origin = join(dir, "origin.git"), clone = join(dir, "b", "proj");
+  for (const d of [join(dir, "home", ".paseo", "agents"), join(led, "gamma"), join(dir, "b")]) mkdirSync(d, { recursive: true });
+  spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  spawnSync("git", ["clone", "-q", origin, proj]);
+  mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
+  for (const s of ["one", "reporter"]) writeFileSync(join(proj, "docs", "handoff", s + ".md"), "# Handoff: " + s + "\n");
+  git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
+  spawnSync("git", ["clone", "-q", origin, clone]);
+  const file = join(dir, "config.json"), files = { home: join(dir, "home.json"), b: join(dir, "b.json") };
+  writeFileSync(file, JSON.stringify({ projects: { gamma: proj }, ledgerDir: led, worktrees: { gamma: false }, lead: "claude/lead-model", thinking: "high", reporterThinking: "medium",
+    hosts: { hostb: { serverId: "srv-b", port: 4567, projects: { gamma: clone } } }, ...config }));
+  writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
+  for (const f of Object.values(files)) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
+  const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: file, ...o.env });
+  const on = (f: string, bases: () => Promise<Record<string, string>>): PaseoPort => ({ ...fakePort(f, NOW), providerBases: bases, usage: async () => o.usage ?? [], providers: async () => ["claude", "claude-b", "codex", "codex-b"] });
+  const home = on(files.home, o.bases ?? (async () => BASES)), b = on(files.b, async () => o.there ?? BASES);
+  const term: TermOpen = async (_id, cwd) => ({ run: async (script, args) => branchTerm(script, args, cwd) ?? { code: 0, out: "mission-shim-ok" }, close: async () => {} });
+  /** the mission command (src/mission) */
+  const app = async (argv: string[], id = "") => {
+    const said = { out: "", err: "" };
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: (x) => { said.out += x; }, say: (l) => { said.out += l + "\n"; }, err: (x) => { said.err += x; } }, led, file, term) });
+    const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(home, [{ name: "host hostb", port: b, strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
+    const it = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: file }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
+    const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), it] }).ready;
+    let code = -1;
+    try { code = await live.run(it.main, { input: { argv, agentId: id, taskActor: "", cwd: proj, tool: id !== "" } }); } catch (e) { said.err += String(e); }
+    await live.close();
+    return { code, ...said };
+  };
+  /** the plugin's core (server/core) */
+  const core = async (argv: string[], id = "") => {
+    const r = await runCli(argv, { cfg, agentId: id, tty: id === "", cwd: proj, now: () => NOW, paseo: async () => home, check: async () => ({ rc: 0, out: "" }) });
+    return { code: r.code, out: r.stdout, err: r.stderr };
+  };
+  const runs = (at: keyof typeof files = "home") => loadState(files[at]).calls.filter((c) => c.op === "run");
+  /** what the last start asked the daemon for */
+  const last = (at: keyof typeof files = "home") => { const r = runs(at).at(-1); return r ? [r.provider, r.mode ?? null, r.thinking ?? null] : null; };
+  return { dir, led, file, cfg, app, core, runs, last, lead: (at: keyof typeof files = "home") => String(loadState(files[at]).agents.find((a) => a.labels.role === "lead")?.id ?? "") };
+}
+type World = ReturnType<typeof world>;
+const CORES = ["app", "core"] as const;
+const ok = (r: { code: number; out: string; err: string }) => { expect({ code: r.code, err: r.code === 0 ? "" : r.err + r.out }).toEqual({ code: 0, err: "" }); return r; };
+
+test("the config's four words: each a text, else as if it were not there; both parsers read them by one function", () => {
+  expect(ROLE_DEFAULTS).toEqual(["reporter", "reporterMode", "doerThinking", "doerMode"]);
+  expect(roleWordsOf({ ...WORDS, lead: "claude/x" })).toEqual(WORDS);
+  for (const odd of ["", 7, null, ["plan"], { a: 1 }]) expect(roleWordsOf({ reporter: odd, reporterMode: odd, doerThinking: odd, doerMode: odd })).toEqual({});
+  for (const raw of [null, undefined, "x", []]) expect(roleWordsOf(raw)).toEqual({});
+  expect(world(WORDS).cfg).toMatchObject(WORDS);
+  expect(Object.keys(world({}).cfg).filter((k) => (ROLE_DEFAULTS as readonly string[]).includes(k))).toEqual([]);
+  expect(readFileSync(join(import.meta.dir, "../../cmds/mission.ts"), "utf8")).toContain("...roleWordsOf(raw),");
+});
+
+for (const at of CORES) {
+  test(at + ": a new project chat takes its own model and mode; with one of them the other is the lead's; a lead takes neither", async () => {
+    const cases: [Record<string, unknown>, Record<string, string>, unknown[]][] = [
+      [{}, {}, ["claude/lead-model", "auto", "medium"]],
+      [{ mode: "acceptEdits" }, {}, ["claude/lead-model", "acceptEdits", "medium"]],
+      [WORDS, {}, ["claude/chat-model", "plan", "medium"]],
+      [{ reporter: "codex/chat-model" }, {}, ["codex/chat-model", "auto-review", "medium"]],
+      [{ reporterMode: "plan" }, {}, ["claude/lead-model", "plan", "medium"]],
+      // the lead's words from the environment reach the chat only where it has no word of its own
+      [{}, { MISSION_LEAD: "claude/env-model", MISSION_MODE: "acceptEdits", MISSION_THINKING: "max" }, ["claude/env-model", "acceptEdits", "medium"]],
+      [WORDS, { MISSION_LEAD: "claude/env-model", MISSION_MODE: "acceptEdits", MISSION_REPORTER_THINKING: "max" }, ["claude/chat-model", "plan", "max"]],
+    ];
+    for (const [config, env, want] of cases) {
+      const w = world(config, { env });
+      ok(await w[at](["reporter", "gamma"]));
+      expect(w.last(), JSON.stringify([config, env])).toEqual(want);
+    }
+    const w = world(WORDS);
+    ok(await w[at](["new", "gamma/fresh", "a goal"]));
+    expect(w.last()).toEqual(["claude/lead-model", "auto", "high"]);
+    ok(await w[at](["start", "gamma/one"]));
+    expect(w.last()).toEqual(["claude/lead-model", "auto", "high"]);
+  });
+
+  test(at + ": a project chat that stands is not changed", async () => {
+    const w = world({});
+    ok(await w[at](["reporter", "gamma"]));
+    writeFileSync(w.file, JSON.stringify({ ...JSON.parse(readFileSync(w.file, "utf8")), ...WORDS }));
+    Object.assign(w.cfg, WORDS);
+    expect(ok(await w[at](["reporter", "gamma"])).out).toContain("reporter: lead ");
+    expect(loadState(join(w.dir, "home.json")).calls.filter((c) => !c.op.includes("meta")).map((c) => c.op)).toEqual(["ws-create", "run"]);
+  });
+}
+
+test("a chat whose model or mode the daemon refuses does not start, and nothing else is started in its place", async () => {
+  for (const at of CORES) {
+    const w = world({ ...WORDS, reporterMode: "nosuch" }), bad = async (): Promise<string> => { throw new Error("Invalid mode 'nosuch' for provider 'claude'"); };
+    const was = fakePort(join(w.dir, "home.json"), NOW);
+    const said = { text: "" };
+    if (at === "core") {
+      const r = await runCli(["reporter", "gamma"], { cfg: w.cfg, agentId: "", tty: true, cwd: w.dir, now: () => NOW, paseo: async () => ({ ...was, run: bad }), check: async () => ({ rc: 0, out: "" }) });
+      said.text = r.stderr + r.stdout;
+      expect(r.code).not.toBe(0);
+    } else {
+      const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (x) => { said.text += x; }, say: (l) => { said.text += l; }, err: (x) => { said.text += x; } }) });
+      const it = mission({ cfg: { ...w.cfg, cacheDir: join(w.dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: { ...was, run: bad }, close: async () => {} }) }) }) }) });
+      const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), it] }).ready;
+      expect(await live.run(it.main, { input: { argv: ["reporter", "gamma"], agentId: "", taskActor: "", cwd: w.dir } })).not.toBe(0);
+      await live.close();
+    }
+    expect(said.text).toContain("Invalid mode 'nosuch' for provider 'claude'");
+    expect(said.text).toContain("paseo run failed for gamma/reporter");
+    expect(w.runs()).toHaveLength(0);
+  }
+});
+
+const accounts = (...a: string[]) => ({ rotation: { accounts: a, switchAt: 95 } });
+test("with a rotation the chat's words go with it to an account of the same kind; to one of the other kind go the lead's, and it is said", async () => {
+  // the same kind: the account with the most room, the chat's model and mode
+  const same = world({ ...WORDS, ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)] });
+  expect(ok(await same.app(["reporter", "gamma"])).err).not.toContain("the config's reporter");
+  expect(same.last()).toEqual(["claude-b/chat-model", "plan", "medium"]);
+
+  // the other kind: as before these words, in the equal mode
+  const other = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
+  const said = ok(await other.app(["reporter", "gamma"]));
+  expect(other.last()).toEqual(["codex-b/lead-model", "auto-review", "medium"]);
+  expect(said.err).toContain("mission: the config's reporter and reporterMode are for accounts of the same kind as claude; codex-b, where the chat starts, is not known to be one: it starts by the lead's words\n");
+
+  // what the accounts are built on does not read: not known to be the same kind
+  const blind = world({ reporterMode: "plan", ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)], bases: async () => { throw new Error("offline"); } });
+  expect(ok(await blind.app(["reporter", "gamma"])).err).toContain("the config's reporterMode is for accounts of the same kind as claude; claude-b, where the chat starts, is not known to be one");
+  expect(blind.last()).toEqual(["claude-b/lead-model", "auto", "medium"]);
+
+  // with no word of its own, nothing is said and nothing else is read
+  let reads = 0;
+  const none = world(accounts("claude", "codex-b"), { usage: [used("claude", 80), used("codex-b", 10)], bases: async () => { reads++; return BASES; } });
+  expect(ok(await none.app(["reporter", "gamma"])).err).not.toContain("the config's reporter");
+  expect(none.last()).toEqual(["codex-b/lead-model", "auto-review", "medium"]);
+  const plain = reads;
+  const lead = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)], bases: async () => { reads++; return BASES; } });
+  ok(await lead.app(["new", "gamma/fresh", "a goal"]));
+  expect([lead.last(), reads - plain]).toEqual([["codex-b/lead-model", "auto-review", "high"], plain]);
+});
+
+test("a strategy that keeps to one harness keeps the chat's, not the lead's", async () => {
+  const w = world({ reporter: "codex/chat-model", ...accounts("claude", "codex-b"), rotationStrategy: { fallback: "same-family-only" } }, { usage: [used("claude", 10), used("codex-b", 80)] });
+  expect(ok(await w.app(["reporter", "gamma"])).err).not.toContain("the config's reporter");
+  expect(w.last()).toEqual(["codex-b/chat-model", "auto-review", "medium"]);
+  ok(await w.app(["new", "gamma/fresh", "a goal"]));
+  expect(w.last()).toEqual(["claude/lead-model", "auto", "high"]);
+});
+
+test("a fallback keeps its own defaults, whatever the chat's words say", async () => {
+  for (const [fallback, mode] of [["codex-b", "auto-review"], ["claude-b", null]] as const) {
+    const w = world({ ...WORDS, rotation: { accounts: ["claude"], switchAt: 95, fallback: [fallback] } }, { usage: [used("claude", 99), used(fallback, 10)] });
+    ok(await w.app(["reporter", "gamma"]));
+    expect(w.last()).toEqual([fallback, mode, null]);
+  }
+});
+
+test("on a linked host: a lead takes the lead's words, a project chat its own", async () => {
+  const w = world(WORDS);
+  ok(await w.app(["start", "gamma/one", "--host", "hostb"]));
+  expect(w.last("b")).toEqual(["claude/lead-model", "auto", "high"]);
+  const c = world(WORDS);
+  ok(await c.app(["start", "gamma/reporter", "--host", "hostb"]));
+  expect(c.last("b")).toEqual(["claude/chat-model", "plan", "medium"]);
+  const r = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
+  expect(ok(await r.app(["start", "gamma/reporter", "--host", "hostb"])).err).toContain("codex-b, where the chat starts, is not known to be one");
+  expect(r.last("b")).toEqual(["codex-b/lead-model", "auto-review", "medium"]);
+  const same = world({ ...WORDS, ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)] });
+  expect(ok(await same.app(["start", "gamma/reporter", "--host", "hostb"])).err).not.toContain("the config's reporter");
+  expect(same.last("b")).toEqual(["claude-b/chat-model", "plan", "medium"]);
+  // a chat's harness that takes no system prompt cannot run there, though the lead's can
+  const no = world({ reporter: "copilot/x" });
+  const said = await no.app(["start", "gamma/reporter", "--host", "hostb"]);
+  expect([said.code === 0, no.runs("b").length]).toEqual([false, 0]);
+  expect(said.err + said.out).toContain("copilot/x");
+});

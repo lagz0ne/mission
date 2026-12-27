@@ -4,11 +4,13 @@ import type { FillAsk, FillSaid } from "../../shared/fill.ts";
 import type { Creation, LaunchStore } from "../../shared/home-launch.ts";
 import type { ReviewerWord } from "../../shared/provider-mode.ts";
 import type { ReadyRow } from "../../shared/ready.ts";
+import type { RoleWords } from "../../shared/role-defaults.ts";
 import type { RotationStrategy } from "../../shared/rotation-strategy.ts";
 // The shapes the mission tools pass around: the config, the host (disk, processes, terminal), the port to Paseo.
 // Types only: the cmd gives the values.
 
-export interface Config {
+/** With the words of a new project chat and a new doer (shared/role-defaults.ts). */
+export interface Config extends RoleWords {
   /** project name -> its folder */
   projects: Record<string, string>;
   ledgerDir: string;

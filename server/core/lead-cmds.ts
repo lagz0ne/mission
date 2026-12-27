@@ -15,6 +15,7 @@ import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, rep
 // The commands that talk to Paseo about leads: start, new, send, status, list, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
 import { DOER_MODES, startMode } from "../../shared/provider-mode.ts";
+import { leadStart } from "../../shared/role-defaults.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -142,10 +143,10 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
   if (prev !== "") labels.prev = prev.slice(0, 7);
   c.e(`Using workspace ${w}`);
   let id = "";
-  const mode = await startMode(P, w, c.cfg.lead, c.cfg.mode);
+  const start = leadStart(c.cfg, m.s), mode = await startMode(P, w, start.provider, start.mode);
   const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
   if (!chat) { labels.launch = launch.begin(w, gen); first(c, m).launched(labels.launch); }
-  try { id = await P.run({ workspace: w, provider: c.cfg.lead, mode, thinking: m.s === "reporter" ? c.cfg.reporterThinking : c.cfg.thinking, title: title(m), labels, prompt, ...(labels.launch ? { once: labels.launch } : {}) }); }
+  try { id = await P.run({ workspace: w, provider: start.provider, mode, thinking: start.thinking, title: title(m), labels, prompt, ...(labels.launch ? { once: labels.launch } : {}) }); }
   catch (err) {
     c.e(`Error: ${(err as Error).message}`);
     const uncertain = labels.launch && !(await launch.refused(err, labels.launch, P));

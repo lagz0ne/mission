@@ -5,12 +5,14 @@ import { join } from "node:path";
 
 import type { CodexWatchWord } from "mission-core/codex-watch.ts";
 import { DOER_MODES, reviewerOf, type ReviewerWord, startAccounts } from "../../shared/provider-mode.ts";
+import { type RoleWords, roleWordsOf } from "../../shared/role-defaults.ts";
 import { type RotationStrategy, rotationStrategyOf } from "../../shared/rotation-strategy.ts";
 
 /** The doer cap when the config file names none: claude's auto and codex's auto-review are one level (the lead, 12-22 09:0x). */
 export { DOER_MODES };
 
-export interface Config {
+/** With the words of a new project chat and a new doer (shared/role-defaults.ts). */
+export interface Config extends RoleWords {
   /** project name -> its folder */
   projects: Record<string, string>;
   /** where the ledgers are */
@@ -254,6 +256,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ...(typeof raw.doer === "string" && raw.doer !== "" ? { doer: raw.doer } : {}),
     doerModes: Array.isArray(raw.doerModes) && raw.doerModes.length > 0 && raw.doerModes.every((x: unknown) => typeof x === "string" && x !== "") ? raw.doerModes.map(String) : [...DOER_MODES],
     ...reviewerOf(raw.reviewer),
+    ...roleWordsOf(raw),
     mode: env.MISSION_MODE || str("mode", "auto"),
     thinking: env.MISSION_THINKING || str("thinking", "high"),
     reporterThinking: env.MISSION_REPORTER_THINKING || str("reporterThinking", "high"),

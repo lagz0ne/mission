@@ -10,6 +10,7 @@
 import { beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
 import { accountWindow, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
 import { providerFamily } from "../../shared/provider-mode.ts";
+import { chatElsewhere, leadStart } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
 
 import { cfg, host } from "./deps.ts";
@@ -345,6 +346,19 @@ export const pickAccount = operation({
         ? `every account is out; ${best.r.id} is back first, at ${best.r.back}: the lead waits until then`
         : `every account is out; ${best.r.id} waits on a sign-in (${best.r.why})`,
     };
+  },
+});
+
+/** What a new lead starts on, or with the slug reporter the project chat: its words of the config, on the account picked for
+ *  them. A fallback keeps its own defaults (no thinking). The chat's own words are for its own kind of account: on another
+ *  kind it starts by the lead's, and said tells it. lead: the provider those words name. */
+export const startAccount = operation({
+  label: "account.start",
+  depends: { pickAccount, cfg },
+  run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string> }>): { provider: string; why: string; fallback?: true; lead: string; mode: string; thinking?: string; said: string } => {
+    const c = d.cfg, own = leadStart(c, slug), pick = (lead: string) => ({ ...d.pickAccount.run({ input: { ...look, lead } }), lead });
+    const first = pick(own.provider), said = first.fallback ? "" : chatElsewhere(own, first.provider, look.bases), got = said === "" ? first : pick(c.lead);
+    return { ...got, said, mode: said !== "" || got.fallback ? c.mode : own.mode, ...(got.fallback ? {} : { thinking: own.thinking }) };
   },
 });
 

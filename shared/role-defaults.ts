@@ -1,0 +1,46 @@
+// What a new project chat and a new doer run on where the config says so: four words beside the lead's. The app shows and
+// edits the same ones (app/src/paseo/roles.server.ts), each only when the running controller names it in its state file.
+import { DOER_MODES, sameKind } from "./provider-mode.ts";
+
+/** "reporter" and "reporterMode": provider/model and mode of a new project chat (none: the lead's). "doerThinking" and
+ *  "doerMode": effort and first mode of a new doer (none: the lead's effort, the first of doerModes). */
+export const ROLE_DEFAULTS = ["reporter", "reporterMode", "doerThinking", "doerMode"] as const;
+export type RoleWords = { [K in (typeof ROLE_DEFAULTS)[number]]?: string };
+
+/** The config's four words; one that is no text, or an empty one, is as if it were not there. */
+export function roleWordsOf(raw: unknown): RoleWords {
+  const out: RoleWords = {};
+  if (raw === null || typeof raw !== "object") return out;
+  for (const k of ROLE_DEFAULTS) { const v: unknown = Reflect.get(raw, k); if (typeof v === "string" && v !== "") out[k] = v; }
+  return out;
+}
+
+/** What a config says of the three roles. */
+interface Roles extends RoleWords { lead: string; mode: string; thinking: string; reporterThinking: string; doer?: string; doerModes?: string[] }
+type Bases = Record<string, string> | undefined;
+const id = (provider: string): string => provider.split("/")[0] ?? "";
+const notFor = (words: string[], own: string, got: string, who: string): string =>
+  `the config's ${words.join(" and ")} ${words.length > 1 ? "are" : "is"} for accounts of the same kind as ${id(own)}; ${id(got)}, where the ${who} starts, is not known to be one: `;
+
+/** What a lead starts on, or with the slug reporter the project chat. own: the words that are the chat's alone. */
+export const leadStart = (c: Roles, slug: string): { provider: string; mode: string; thinking: string; own: string[] } => (slug !== "reporter"
+  ? { provider: c.lead, mode: c.mode, thinking: c.thinking, own: [] }
+  : { provider: c.reporter ?? c.lead, mode: c.reporterMode ?? c.mode, thinking: c.reporterThinking, own: ROLE_DEFAULTS.slice(0, 2).filter((k) => c[k] !== undefined) });
+
+/** The chat's words are for its own kind of account: on another one that a rotation picked they are not used. "" when they hold. */
+export const chatElsewhere = (start: ReturnType<typeof leadStart>, got: string, bases: Bases): string =>
+  (start.own.length === 0 || sameKind(start.provider, got, bases) ? "" : notFor(start.own, start.provider, got, "chat") + "it starts by the lead's words");
+
+/** Effort and first mode of a new doer on got; a value given with the command goes before both. bases: what the accounts
+ *  are built on at home and where the doer starts, asked only when a word is there. said: the words of the config that are
+ *  not used, and why. The cap holds: a mode above it is never the first one. */
+export async function doerWords(c: Roles, got: string, given: { effort?: string | null; mode?: string | null }, bases: () => Promise<[home: Bases, there: Bases]>): Promise<{ thinking: string; firstMode: string; said: string[] }> {
+  const cap = c.doerModes ?? DOER_MODES, said: string[] = [], old = { thinking: c.thinking, firstMode: cap[0] ?? "auto" }, own = c.doer ?? c.lead;
+  const effort = given.effort ? undefined : c.doerThinking;
+  let mode = given.mode ? undefined : c.doerMode;
+  if (mode !== undefined && !cap.includes(mode)) { said.push("the config's doerMode " + mode + " is above the doer cap (" + cap.join(", ") + "): not used"); mode = undefined; }
+  const words = [...(effort !== undefined ? ["doerThinking"] : []), ...(mode !== undefined ? ["doerMode"] : [])];
+  if (words.length === 0) return { ...old, said };
+  if (!sameKind(own, got, ...(await bases()))) return { ...old, said: [...said, notFor(words, own, got, "doer") + "not used"] };
+  return { thinking: effort ?? old.thinking, firstMode: mode ?? old.firstMode, said };
+}
