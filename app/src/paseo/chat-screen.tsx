@@ -199,7 +199,7 @@ export function ChatScreen({
           <span className="truncate">{title || "Agent"}</span>
         </Heading>
       </Bar>
-      <ChatBody agent={agent} server={here ? "" : undefined} />
+      <ChatBody agent={agent} server={here ? "" : undefined} byId={home === "missions"} />
     </>
   );
 }
@@ -587,6 +587,8 @@ function ChatEmpty({ agent }: { agent: string }) {
 
 type Body = {
   agent: string;
+  /** An /agents link names no server. Its first listing tells the box where it belongs. */
+  byId?: boolean;
   dock?: (work: Work) => ReactNode;
   phoneAction?: ReactNode;
   /** who gets the words, in the box's hint ("the doer": "Message the doer, @files, /commands"); none: "Message, ..." */
@@ -627,7 +629,7 @@ export function ChatBody({ server, ...body }: Body & { server?: string }) {
 }
 
 /** A chat, on the server its id goes to (ChatBody). */
-function ChatLines({ agent, dock, phoneAction, to, focus }: Body) {
+function ChatLines({ agent, byId, dock, phoneAction, to, focus }: Body) {
   // Reading the feed holds it: it follows the agent while this chat shows, and stops when it goes.
   void useData(follow({ agent }));
   const ids = useData(keyedRuns({ agent }));
@@ -691,7 +693,14 @@ function ChatLines({ agent, dock, phoneAction, to, focus }: Body) {
           </button>
         </Tip>
       </div>
-      <Composer dock={dock} agent={agent} phoneAction={phoneAction} to={to} focus={focus} />
+      <Composer
+        byId={byId}
+        dock={dock}
+        agent={agent}
+        phoneAction={phoneAction}
+        to={to}
+        focus={focus}
+      />
       <SubagentSheet agent={agent} />
     </FilesBeside>
   );

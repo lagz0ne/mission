@@ -39,6 +39,8 @@ export const chatBoxes = resource({
   factory: ({ homes, drafts, pictures, files, profiles, place, upload }, { defer }) => {
     const away = new Map<string, Box>();
     const unopened = new Map<string, Draft>();
+    // A first open by id alone can precede both lists. Only that address owns [null, agent].
+    const waiting = new Set<string>();
     let before = homes.get();
 
     const take = (agent: string): Box => {
@@ -62,10 +64,20 @@ export const chatBoxes = resource({
       return { draft: { text, dropped }, images, files: mine, profile };
     };
 
+    const prepend = (agent: string, earlier: Draft) => {
+      if (!earlier.text && !earlier.dropped) return;
+      const now = drafts.get().get(agent)?.();
+      const text = [earlier.text, now?.text].filter(Boolean).join("\n");
+      const joined = { ...now, text, dropped: earlier.dropped || now?.dropped };
+      drafts.set(new Map([...drafts.get(), [agent, () => joined]]));
+    };
+
     const put = (agent: string, { draft, images, files: mine, profile }: Box) => {
-      if (draft.text || draft.dropped) drafts.set(new Map([...drafts.get(), [agent, () => draft]]));
-      if (images.length) pictures.update((all) => ({ ...all, [agent]: images }));
-      if (profile) profiles.set({ ...profiles.get(), [agent]: profile });
+      prepend(agent, draft);
+      if (images.length) {
+        pictures.update((all) => ({ ...all, [agent]: [...images, ...(all[agent] ?? [])] }));
+      }
+      if (profile) profiles.set({ [agent]: profile, ...profiles.get() });
       for (const one of mine) {
         files.set(one);
         const { id, server } = one;
@@ -79,17 +91,18 @@ export const chatBoxes = resource({
       Object.hasOwn(profiles.get(), agent) ||
       [...files.get()].some((file) => file.agent === agent && !file.message);
 
-    const swap = (agent: string, from: string, to: string) => {
-      // Two routes confirmed to reach the same server share one box.
-      if (place({ agent, server: from }) === place({ agent, server: to })) return;
-      if (occupied(agent)) away.set(JSON.stringify([from, agent]), take(agent));
-
-      const key = JSON.stringify([to, agent]);
+    const bringBack = (agent: string, key: string) => {
       const back = away.get(key);
       if (!back) return;
-
       away.delete(key);
       put(agent, back);
+    };
+
+    const swap = (agent: string, from: string | null, to: string) => {
+      // Two routes confirmed to reach the same server share one box.
+      if (from !== null && place({ agent, server: from }) === place({ agent, server: to })) return;
+      if (occupied(agent)) away.set(JSON.stringify([from, agent]), take(agent));
+      bringBack(agent, JSON.stringify([to, agent]));
     };
 
     const look = () => {
@@ -98,7 +111,7 @@ export const chatBoxes = resource({
       before = homes.get();
       for (const agent of new Set([...was.keys(), ...now.keys()])) {
         const [from, to] = [was.get(agent) ?? "", now.get(agent) ?? ""];
-        if (from !== to) swap(agent, from, to);
+        if (from !== to && !waiting.has(agent)) swap(agent, from, to);
       }
     };
     defer(homes.watch(look));
@@ -134,11 +147,12 @@ export const chatBoxes = resource({
 
       const words = drafts.get();
       const servers = new Map(Object.entries(homes.get()));
+      const owner = (agent: string) => (waiting.has(agent) ? null : (servers.get(agent) ?? ""));
       const keep = (agent: string) => {
         const { text = "", reading } = words.get(agent)?.() ?? {};
         const dropped = !!reading || attached.has(agent);
         if (!text && !dropped) return;
-        const key = JSON.stringify([servers.get(agent) ?? "", agent]);
+        const key = JSON.stringify([owner(agent), agent]);
         rows.set(key, { text, dropped });
       };
       new Set([...words.keys(), ...attached]).forEach(keep);
@@ -166,16 +180,28 @@ export const chatBoxes = resource({
       defer(() => window.removeEventListener("pagehide", save, true));
     }
 
-    // A linked chat can be the first page. Wait for its box to name the server:
-    // during startup an empty homes map does not prove an agent is here.
-    return (agent: string, server = "") => {
-      if (!unopened.size) return;
+    const open = (agent: string, server: string | null) => {
       const key = JSON.stringify([server, agent]);
+      bringBack(agent, key);
+
       const draft = unopened.get(key);
       if (!draft) return;
-
       unopened.delete(key);
-      if (!drafts.get().has(agent)) drafts.set(new Map([...drafts.get(), [agent, () => draft]]));
+      prepend(agent, draft);
+    };
+
+    // Bind a new box in place on the first listing. A different, explicit address
+    // must leave that box behind, even when its agent has the same id.
+    return (agent: string, server: string | null, byId = false) => {
+      if (byId) {
+        if (server === null && !occupied(agent)) waiting.add(agent);
+        open(agent, null);
+        if (server === null) return;
+        waiting.delete(agent);
+      } else if (waiting.delete(agent)) {
+        swap(agent, null, server ?? "");
+      }
+      open(agent, server);
     };
   },
 });

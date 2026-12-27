@@ -7,6 +7,7 @@ import { retireMission } from "@/board/retire";
 import { attach } from "@/paseo/feed";
 import { homes } from "@/paseo/homes";
 import { messageFiles } from "@/paseo/send-files";
+import { nextProfiles } from "@/paseo/tune";
 
 import { leg, mission, openMission } from "./mission-screen";
 
@@ -209,7 +210,8 @@ test.each([
 
     // The tab reopens its old address but the original server has no row for this id.
     const next = await reload(from, missing);
-    expect(next.box().value).toBe(words);
+    // An address without a server is still waiting to learn which agent it names.
+    expect(next.box().value).toBe(from === home ? "" : words);
 
     await next.go(other);
     await expect.poll(next.chat).toContain(line(other));
@@ -237,6 +239,88 @@ test.each([
     await userEvent.type(again.box(), "{Enter}");
     await expect.poll(() => again.messages).toEqual(from === far ? [words] : []);
     await expect.poll(() => again.sends).toEqual(from === home ? [same + " home: " + words] : []);
+  },
+);
+
+const waiting = { leads: {}, farAssigned: [] };
+const linked = [{ slug: "far-one", id: same, status: "idle", created: "2026-12-11T11:00:00Z" }];
+
+test("an unresolved chat takes the whole box to its first server only", async () => {
+  await page.viewport(390, 844);
+  const view = await open(home, waiting);
+  await expect.poll(view.chat).toContain("From home.");
+  await userEvent.fill(view.box(), "Typed at once");
+
+  const dot = Uint8Array.from(atob("iVBORw0KGgo="), (one) => one.charCodeAt(0));
+  await view.tab.run(attach, {
+    input: { agent: same, files: [new File([dot], "dot.png", { type: "image/png" })] },
+  });
+  const choice = { provider: "claude", model: "chosen" };
+  view.tab.controller(nextProfiles).set({ [same]: choice });
+  view.tab.controller(messageFiles).set({
+    agent: same,
+    id: "note",
+    at: 1,
+    name: "note.txt",
+    size: 1,
+    mimeType: "text/plain",
+    message: "",
+    stand: "ready",
+    why: "",
+    reason: "",
+    again: true,
+  });
+
+  view.farAssignedNow(linked);
+  await expect.poll(view.chat).toContain("From far.");
+  expect(view.box().value).toBe("Typed at once");
+  expect(view.element.querySelector("[data-composer] img")).not.toBeNull();
+  expect(view.element.querySelector("[data-composer]")?.textContent).toContain("note.txt");
+  expect(view.tab.controller(nextProfiles).get()[same]).toEqual(choice);
+
+  view.leadsNow({ "home-one": "idle" });
+  await expect.poll(view.chat).toContain("From home.");
+  expect(view.box().value).toBe("");
+  await view.go(far);
+  await expect.poll(() => view.box().value).toBe("Typed at once");
+});
+
+test("an explicit host link cannot claim a draft from an unresolved address", async () => {
+  const view = await open(home, waiting);
+  await expect.poll(view.chat).toContain("From home.");
+  await userEvent.fill(view.box(), "Waiting for the list");
+  await view.go(far);
+  await expect.poll(view.chat).toContain("From far.");
+  expect(view.box().value).toBe("");
+
+  await userEvent.fill(view.box(), "For the explicit host");
+  const next = await reload(home);
+  expect(next.box().value).toBe("Waiting for the list");
+  await next.go(far);
+  await expect.poll(next.chat).toContain("From far.");
+  expect(next.box().value).toBe("For the explicit host");
+});
+
+test.each(["linked", "local"])(
+  "an unresolved draft survives reload and joins the saved $0 words once",
+  async (side) => {
+    await page.viewport(1400, 844);
+    const target = side === "linked" ? far : home;
+    const first = await open(target);
+    await expect.poll(first.chat).toContain(target === far ? "From far." : "From home.");
+    await userEvent.fill(first.box(), "Earlier");
+
+    const next = await reload(home, waiting);
+    expect(next.box().value).toBe("");
+    await userEvent.fill(next.box(), "Still writing");
+    const again = await reload(home, waiting);
+    expect(again.box().value).toBe("Still writing");
+
+    if (target === far) again.farAssignedNow(linked);
+    else again.leadsNow({ "home-one": "idle" });
+    await expect.poll(() => again.box().value).toBe("Earlier\nStill writing");
+    const last = await reload(target);
+    expect(last.box().value).toBe("Earlier\nStill writing");
   },
 );
 
