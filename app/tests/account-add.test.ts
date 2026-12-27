@@ -13,13 +13,15 @@ import { tmpdir } from "node:os";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
-import { afterAll, expect, test } from "vite-plus/test";
+import { afterAll, expect, test, vi } from "vite-plus/test";
 
 import { accountAdd, claudeTokenOff, freeId, tokenReplace } from "@/paseo/account-add.server";
 import { printOf } from "@/paseo/account-book.server";
 import type { AccountAdd } from "@/paseo/account-contract";
+import { accountLogin, accountChange } from "@/paseo/accounts.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { daemonEnv } from "@/paseo/own.server";
+import { loginProcess, pairAccount } from "@/paseo/pairing.server";
 import { cli } from "@/paseo/profile-cli.server";
 import { osModule } from "@/paseo/profiles.server";
 
@@ -130,10 +132,24 @@ async function servers(start: Record<string, Record<string, Set>>) {
     );
     return { code: text === TOKEN ? 0 : 1, out: "" };
   };
+  const flow = { finish: (_code: number) => {}, answer: "yes" as "yes" | "no" };
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
     presets: [
       preset(link, async () => fake.link),
+      preset(
+        loginProcess,
+        async () =>
+          async (
+            _base: string,
+            _folder: string,
+            _key: string,
+            job: { end: (code: number) => void },
+          ) => {
+            flow.finish = job.end;
+          },
+      ),
+      preset(accountLogin, async () => flow.answer),
       preset(osModule, async () => ({ platform: () => "linux" as const })),
       preset(cli, async () => ({ run, exec: run, feed, where: async (name: string) => name })),
     ],
@@ -154,6 +170,7 @@ async function servers(start: Record<string, Record<string, Set>>) {
   const folder = (id: string) => `${home}/profiles/${id}`;
   return {
     home,
+    flow,
     answers,
     providers,
     agents,
@@ -174,7 +191,7 @@ async function servers(start: Record<string, Record<string, Set>>) {
   };
 }
 
-test("a subscription is added on this server with its name; an id taken gets a number; a linked server is refused", async () => {
+test("a subscription is added on this server with its name; an id taken gets a number", async () => {
   const made = await servers({ home: { "claude-research": { extends: "claude" } }, lab: {} });
   try {
     const answer = await made.add({
@@ -193,19 +210,6 @@ test("a subscription is added on this server with its name; an id taken gets a n
       env: { CLAUDE_CONFIG_DIR: made.folder("claude-research-2") },
     });
     expect(statSync(made.folder("claude-research-2")).mode & 0o777).toBe(0o700);
-
-    // a linked server: Paseo does not say where it keeps its folders, so no folder path is made up for it
-    expect(
-      await made.add({
-        harness: "codex",
-        kind: "subscription",
-        servers: ["home", "lab"],
-        name: "x",
-      }),
-    ).toEqual({
-      kind: "refused",
-      why: "A subscription signs in in a folder on its server, and Paseo does not tell Mission where lab keeps its folders. Add it on this server for now.",
-    });
 
     // a server that does not keep it says so
     made.deaf.add("home");
@@ -1020,3 +1024,155 @@ test("a token moves off a profile while a newer token is saved on it: the newer 
     await made.scope.close();
   }
 });
+
+for (const harness of ["claude", "codex"] as const) {
+  test(
+    "a new linked " + harness + " subscription is private, off and checked on its own server",
+    async () => {
+      const made = await servers({ home: {}, lab: {} });
+
+      try {
+        let folder = "";
+        const ask = { harness, kind: "subscription" as const, servers: ["lab"], name: "Team" };
+        const calls: string[] = [];
+
+        made.answers.createProjectDirectory = (at, args) => {
+          expect(at).toBe("lab");
+          const { name, parentPath } = Object(args[0]);
+          expect(parentPath).toBe("~");
+          if (name.startsWith(".mission-profile-")) folder = "/fake space/" + name;
+          return { directoryPath: "/fake space/" + name };
+        };
+
+        made.answers.createWorkspace = (_at, args) => ({
+          workspace: { id: "space", workspaceDirectory: Object(args[0]).source.path },
+        });
+        made.answers.createTerminal = (at, args) => {
+          expect(at).toBe("lab");
+          calls.push(...Object(args[3]).args);
+          return { terminal: { id: "private" } };
+        };
+
+        made.answers.captureTerminal = () => ({ lines: ["PRIVATE_OK    "] });
+
+        const answer = await made.add(ask);
+        expect(answer).toMatchObject({
+          kind: "added",
+          servers: [{ server: "lab", id: harness + "-team", state: "added" }],
+        });
+
+        expect(folder).toMatch(/^\/fake space\/\.mission-profile-/);
+        expect(calls).toContain(folder);
+        expect(calls.join(" ")).toContain("chmod 700");
+        expect(made.providers.lab?.[harness + "-team"]).toMatchObject({
+          extends: harness,
+          enabled: false,
+          env: { [harness === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME"]: folder },
+        });
+
+        expect(JSON.stringify(answer)).not.toContain(folder);
+        made.strip.add("lab");
+        expect(await made.add(ask)).toMatchObject({ servers: [{ state: "failed" }] });
+
+        made.answers.captureTerminal = () => ({ lines: ["PRIVATE_FAILED"] });
+        expect(await made.add(ask)).toMatchObject({ servers: [{ state: "failed" }] });
+
+        made.answers.createProjectDirectory = () => ({ directoryPath: "/other" });
+        expect(await made.add(ask)).toMatchObject({ servers: [{ state: "failed" }] });
+        expect(made.patched).toHaveLength(2);
+      } finally {
+        await made.scope.close();
+      }
+    },
+  );
+}
+
+for (const harness of ["codex", "claude"] as const) {
+  test(
+    "only verified pairing enables a pending linked " + harness + " profile after restart",
+    async () => {
+      const folder = "/fake/.mission-profile-12345678-1234-1234-1234-123456789012";
+      const id = harness + "-team",
+        server = "lab";
+      const own = harness === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR";
+
+      const made = await servers({
+        home: {},
+        lab: {
+          [id]: {
+            enabled: false,
+            extends: harness,
+            label: "Team · Not signed in yet",
+            env: { [own]: folder },
+          },
+        },
+      });
+
+      made.answers.getProvidersSnapshot = () => ({
+        entries: [{ provider: id, enabled: false, status: "disabled", models: [] }],
+      });
+      const pair = (action: "start" | "cancel" | "poll", attempt = "") =>
+        made.scope.run(pairAccount, { input: { action, id, server, attempt } });
+      const start = async () => {
+        const { attempt } = await pair("start");
+        expect(attempt).toBeTruthy();
+        return attempt!;
+      };
+
+      try {
+        expect
+          .soft(
+            (await made.scope.run(accountChange, { input: { action: "enable", server, id } })).ok,
+          )
+          .toBe(false);
+
+        await pair("cancel", await start());
+        made.flow.finish(0);
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          const expired = await start();
+          await vi.advanceTimersByTimeAsync(900_001);
+          made.flow.finish(0);
+          expect((await pair("poll", expired)).phase).toBe("failed");
+        } finally {
+          vi.useRealTimers();
+        }
+
+        for (const exit of [1, 0]) {
+          made.flow.answer = "no";
+          const attempt = await start();
+          made.flow.finish(exit);
+          expect((await pair("poll", attempt)).phase).toBe("failed");
+        }
+
+        expect(made.patched).toHaveLength(0);
+        made.flow.answer = "yes";
+        made.deaf.add(server);
+        const ignored = await start();
+        made.flow.finish(0);
+        expect((await pair("poll", ignored)).phase).toBe("failed");
+
+        made.deaf.delete(server);
+        const attempt = await start();
+        made.flow.finish(0);
+
+        expect((await pair("poll", attempt)).phase).toBe("finished");
+        expect(made.providers.lab?.[id]).toMatchObject({
+          enabled: true,
+          label: "Team",
+          env: { [own]: folder },
+        });
+        expect(made.patched).toHaveLength(2);
+
+        // Signing in on a profile paused later must not turn it back on.
+        made.providers.lab![id]!.enabled = false;
+        const paused = await start();
+        made.flow.finish(0);
+        expect((await pair("poll", paused)).phase).toBe("finished");
+        expect(made.providers.lab?.[id]?.enabled).toBe(false);
+      } finally {
+        await made.scope.close();
+      }
+    },
+  );
+}

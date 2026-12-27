@@ -29,7 +29,7 @@ import {
   probesRead,
   windowName,
 } from "./account-probes.server";
-import { accountInventory, type Provider } from "./accounts.server";
+import { accountInventory, pendingProfile, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
 import type { AccountCheck } from "./contract";
 import { displayIdentity, localEmail } from "./one-identity.server";
@@ -576,7 +576,9 @@ const withChecks = operation({
       // Resolve the sign before grouping. A row, its status and its actions must
       // all use the same answer. A plan ending is not a request to sign in.
       const sign = () => {
-        if (kind !== "subscription" || typeof check.ok !== "boolean") return place;
+        if (place.pendingSignIn || kind !== "subscription" || typeof check.ok !== "boolean") {
+          return place;
+        }
         if (!check.ok && unpaidWords.test(check.why)) return place;
         if (Date.parse(place.signedAt ?? "") >= check.at) return place;
 
@@ -624,9 +626,17 @@ const signedPlace = operation({
 /** One profile of a server, as a place of the login it signs in as, for one of the two books. */
 const placedOf = operation({
   label: "paseo.accounts.book.placed",
-  depends: { loginOf, roomOf, displayIdentity, loginChecks, signed: signedPlace, env: daemonEnv },
+  depends: {
+    loginOf,
+    roomOf,
+    displayIdentity,
+    loginChecks,
+    pendingProfile,
+    signed: signedPlace,
+    env: daemonEnv,
+  },
   run: async (
-    { loginOf, roomOf, displayIdentity, loginChecks, signed, env },
+    { loginOf, roomOf, displayIdentity, loginChecks, pendingProfile, signed, env },
     {
       input: { facts, entry, management },
       clock,
@@ -639,7 +649,38 @@ const placedOf = operation({
     const on = agents.filter((one) => one.provider === entry.id);
     // a closed agent is gone from Paseo's memory ("Unknown agent"): only an open one is asked
     const open = on.filter((one) => one.status !== "closed");
-    const agent = open.find((one) => one.labels?.role === "lead") ?? open.at(0);
+    const agent = () => open.find((one) => one.labels?.role === "lead") ?? open.at(0);
+    const pending = () => !home && pendingProfile.run({ input: config.providers?.[entry.id] });
+    const waiting = pending();
+    if (waiting) {
+      const key = book.server + "/" + entry.id;
+      return {
+        key,
+        seenKey: key,
+        kind: "subscription" as const,
+        named: false,
+        live: false,
+        seenAt,
+        seenSeq,
+        harness: entry.base,
+        name: waiting,
+        room: roomOf.run({
+          input: { report: undefined, now: clock.currentTimeMillis(), measured: false },
+        }),
+        agents: on,
+        place: {
+          server: book.server,
+          serverName: facts.name,
+          provider: entry.id,
+          profileLabel: waiting,
+          enabled: false,
+          signedIn: null,
+          pendingSignIn: true,
+          leads: entry.leads.length,
+          chats: on.length,
+        },
+      };
+    }
     const who = await loginOf.run({
       input: {
         server: book.server,
@@ -647,7 +688,7 @@ const placedOf = operation({
         management,
         entry,
         set: config.providers?.[entry.id],
-        agent: agent?.id,
+        agent: agent()?.id,
         saved: saved[`${book.server}/${entry.id}`] ?? "",
         asked,
       },
@@ -1378,6 +1419,7 @@ const signedIn = operation({
         one.room.source === "usage" ||
         one.places.some(
           (place) =>
+            place.pendingSignIn ||
             place.signInLabel ||
             place.signedIn !== null ||
             place.check?.ok ||

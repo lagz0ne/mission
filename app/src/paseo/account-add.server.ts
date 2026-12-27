@@ -13,12 +13,24 @@ import {
   seenWrite,
   targetsOf,
 } from "./account-book.server";
-import type { AccountAdd, AccountAdded, AccountAddedOn } from "./account-contract";
+import {
+  PRIVATE_LOGIN,
+  type AccountAdd,
+  type AccountAdded,
+  type AccountAddedOn,
+} from "./account-contract";
 import { forgetLogin } from "./account-probes.server";
-import { liveAgents, type Provider, type Settings } from "./accounts.server";
+import {
+  liveAgents,
+  PENDING_LABEL,
+  pendingProfile,
+  type Provider,
+  type Settings,
+} from "./accounts.server";
 import { link } from "./bridge.server";
 import { configTurn } from "./config-turn.server";
 import { paseoApi, type ProfileTokenSaved } from "./contract";
+import { loginTerminal } from "./login-terminal.server";
 import { fsModule, jsonOf, textOf } from "./own.server";
 import { settingsSaid } from "./profile-cli.server";
 import { claudeToken, codexToken, osModule, profilesHome, profileToken } from "./profiles.server";
@@ -333,10 +345,55 @@ export const freshFolder = operation({
   },
 });
 
-/**
- * The profile in Paseo's config on one server: built on its harness, with its name; its folder on this server; on a
- * linked server a token or a key in its env (a subscription is added on this server only). "" when written, else why not.
- */
+// A new, random directory only. Paseo resolves its own home. Keep the
+// terminal private and wait for permissions before putting any login there.
+const linkedFolder = operation({
+  label: "accounts.add.linkedFolder",
+  depends: { link, loginTerminal },
+  run: async (
+    { link, loginTerminal },
+    { input: server, clock }: { input: string; clock: { sleep: (ms: number) => Promise<void> } },
+  ) => {
+    const name = ".mission-profile-" + crypto.randomUUID();
+    const made = z
+      .object({
+        directoryPath: z.string(),
+        error: z.nullish(z.string()),
+        errorCode: z.nullish(z.string()),
+      })
+      .parse(await link.call("createProjectDirectory", [{ parentPath: "~", name }], server));
+
+    const dir = made.directoryPath;
+    const valid = () =>
+      !made.error &&
+      !made.errorCode &&
+      dir.startsWith("/") &&
+      dir.endsWith("/" + name) &&
+      !dir.split("/").includes("..");
+    if (!valid()) return "";
+
+    const command =
+      'test ! -L "$1" && test -d "$1" && chmod 700 "$1" 2>/dev/null && echo PRIVATE_OK || echo PRIVATE_FAILED; sleep 15';
+    const { id } = await loginTerminal(server, PRIVATE_LOGIN, ["-c", command, "private", dir]);
+
+    try {
+      for (let attempt = 0; attempt < 20; attempt++) {
+        await clock.sleep(400);
+        const { lines } = z
+          .object({ lines: z.array(z.string()) })
+          .parse(await link.call("captureTerminal", [id, { stripAnsi: true }], server));
+        const words = lines.map((line) => line.trim());
+        if (words.includes("PRIVATE_OK")) return dir;
+        if (words.includes("PRIVATE_FAILED")) break;
+      }
+      return "";
+    } finally {
+      await link.call("killTerminal", [id], server).catch(() => undefined);
+    }
+  },
+});
+
+/** A linked subscription starts disabled. Only a verified sign-in may activate it. */
 export const profileWrite = operation({
   label: "accounts.add.write",
   depends: { link },
@@ -357,18 +414,15 @@ export const profileWrite = operation({
     const { at, ask, id, folder, secret } = input;
     const own = ask.harness === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
     const key = ask.kind === "token" ? "CLAUDE_CODE_OAUTH_TOKEN" : "ANTHROPIC_API_KEY";
-    const env = at === undefined ? { [own]: folder } : { [key]: secret };
+    const pending = at !== undefined && ask.kind === "subscription";
+    const env = at === undefined || pending ? { [own]: folder } : { [key]: secret };
+    const label = ask.name.trim() + (pending ? PENDING_LABEL : "");
+    const profile = { extends: ask.harness, label, env, ...(pending ? { enabled: false } : {}) };
 
-    return link
-      .call(
-        "patchDaemonConfig",
-        [{ providers: { [id]: { extends: ask.harness, label: ask.name.trim(), env } } }],
-        at,
-      )
-      .then(
-        () => "",
-        (failed: unknown) => (failed instanceof Error ? failed.message : String(failed)),
-      );
+    return link.call("patchDaemonConfig", [{ providers: { [id]: profile } }], at).then(
+      () => "",
+      (failed: unknown) => (failed instanceof Error ? failed.message : String(failed)),
+    );
   },
 });
 
@@ -550,9 +604,29 @@ export const verdictOf = operation({
  */
 export const addOn = operation({
   label: "accounts.add.one",
-  depends: { configAt, freshFolder, placeOn, verdictOf, scrubbed },
+  depends: {
+    configAt,
+    freshFolder,
+    placeOn,
+    verdictOf,
+    scrubbed,
+    linkedFolder,
+    freeId,
+    turn: configTurn,
+    pendingProfile,
+  },
   run: async (
-    { configAt, freshFolder, placeOn, verdictOf, scrubbed },
+    {
+      configAt,
+      freshFolder,
+      placeOn,
+      verdictOf,
+      scrubbed,
+      linkedFolder,
+      freeId,
+      turn,
+      pendingProfile,
+    },
     {
       input,
     }: {
@@ -564,22 +638,69 @@ export const addOn = operation({
     const said = { server: target.id, name: target.name, id: "" };
     const plain = (text: string) => scrubbed.run({ input: { text, secret } });
 
-    try {
+    const confirm = async (id: string, folder: string): Promise<AccountAddedOn> => {
+      const back = await configAt.run({ input: at });
+      if (back.kind === "failed") {
+        return {
+          ...said,
+          id,
+          state: "unknown",
+          why: "Not sure it arrived on " + target.name + ".",
+        };
+      }
+
+      const set = back.config.providers?.[id];
+      const own = ({ claude: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME" } as const)[ask.harness];
+      if (
+        set?.extends !== ask.harness ||
+        set.env?.[own] !== folder ||
+        pendingProfile.run({ input: set }) !== ask.name.trim()
+      ) {
+        return {
+          ...said,
+          id,
+          state: "failed",
+          why: "Paseo did not keep the new profile switched off.",
+        };
+      }
+      return { ...said, id, state: "added", why: "" };
+    };
+
+    const write = async (remote?: string): Promise<AccountAddedOn> => {
       const got = await configAt.run({ input: at });
       if (got.kind === "failed") return { ...said, state: "failed", why: got.error };
 
       const taken = Object.keys(got.config.providers ?? {});
       const base = `${ask.harness}-${slug}`;
-      const { id, folder } = await freshFolder.run({ input: { base, taken, at } });
+      const { id, folder } = remote
+        ? { id: freeId.run({ input: { base, taken } }), folder: remote }
+        : await freshFolder.run({ input: { base, taken, at } });
       const placed = await placeOn.run({ input: { at, ask, id, folder, secret } });
       if (placed.kind === "failed") return { ...said, id, state: "failed", why: plain(placed.why) };
 
       const threw = placed.kind === "sent" ? plain(placed.why) : "";
       const name = target.name;
+      if (remote) return confirm(id, folder);
       const verdict = await verdictOf.run({
         input: { at, id, folder, harness: ask.harness, print, name, threw },
       });
       return { ...said, id, ...verdict };
+    };
+    try {
+      if (at !== undefined && ask.kind === "subscription") {
+        const before = await configAt.run({ input: at });
+        if (before.kind === "failed") return { ...said, state: "failed", why: before.error };
+        const dir = await linkedFolder.run({ input: at }).catch(() => "");
+        if (!dir) {
+          return {
+            ...said,
+            state: "failed",
+            why: "Paseo could not make a private sign-in folder.",
+          };
+        }
+        return await turn.run(at, () => write(dir));
+      }
+      return await write();
     } catch (failed) {
       return {
         ...said,
@@ -613,11 +734,7 @@ export const askWhy = operation({
   },
 });
 
-/**
- * Why the servers picked cannot take this ask, by the first linked one ("" when they can): a subscription signs in in a
- * folder on its server, and Paseo does not say where a linked server keeps its folders; Codex keeps its key in its
- * folder, which Mission writes only here.
- */
+/** Codex API keys are written to a local file. */
 export const farWhy = operation({
   label: "accounts.add.far",
   run: (_, { input }: { input: { ask: AccountAdd; chosen: readonly Target[] } }) => {
@@ -625,9 +742,6 @@ export const farWhy = operation({
     const far = chosen.find((one) => one.server !== undefined);
     if (!far) return "";
 
-    if (ask.kind === "subscription") {
-      return `A subscription signs in in a folder on its server, and Paseo does not tell Mission where ${far.name} keeps its folders. Add it on this server for now.`;
-    }
     return ask.harness === "codex" && ask.kind === "apikey"
       ? "Codex keeps its key in its own folder; Mission writes it there only on this server."
       : "";

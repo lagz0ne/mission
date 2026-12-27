@@ -68,6 +68,7 @@ const rowKept = z.object({
     serverName: z.string(),
     provider: z.string(),
     enabled: z.boolean(),
+    pendingSignIn: z.optional(z.boolean()),
     signedIn: z.nullable(z.boolean()),
     signedAt: z.optional(z.string()),
     leads: z.number(),

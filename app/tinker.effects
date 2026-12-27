@@ -21,6 +21,7 @@ accounts.add.kept value writes{}
 accounts.add.kept.print value writes{}
 accounts.add.keyprint value writes{}
 accounts.add.leads value writes{}
+accounts.add.linkedFolder value writes{}
 accounts.add.mkdir value writes{}
 accounts.add.move failed writes{}
 accounts.add.move off writes{}
@@ -107,8 +108,10 @@ accounts.old.load read writes{accounts.old.book}
 accounts.one.members value writes{}
 accounts.one.opens subscription writes{}
 accounts.pair value writes{}
+accounts.pair.activate value writes{}
 accounts.pair.code value writes{}
 accounts.pair.profile value writes{}
+accounts.pendingProfile value writes{}
 accounts.plan.alive value writes{}
 accounts.plan.picks value writes{}
 accounts.plan.retired value writes{}

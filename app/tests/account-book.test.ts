@@ -2689,12 +2689,15 @@ test("a remembered linked Codex login that lost its file reports signed out besi
     agents: [{ id: "chat", provider: "codex" }],
     reports: { chat: [usage] },
   });
+
   const away = server();
   const made = await side(() => ({ home: server(), away }), [online("away", "Studio")], true);
   onTestFinished(made.close);
+
   await follow(made).end;
   away.reports = {};
   made.status.reply = "no";
+
   const lost = follow(made, { fresh: true });
   await lost.end;
   expect(lost.book().logins).toMatchObject([
@@ -2706,6 +2709,45 @@ test("a remembered linked Codex login that lost its file reports signed out besi
       ],
     },
   ]);
+
   await follow(made, { fresh: true }).end;
   expect(made.status.remote).toBe(1);
+});
+
+test("a pending linked profile is visible from config alone after restart, without exposing its path", async () => {
+  const folder = "/fake/.mission-profile-12345678-1234-1234-1234-123456789012";
+  const made = await side(
+    () => ({
+      home: { entries: [], providers: {}, agents: [], reports: {} },
+      away: {
+        entries: [],
+        providers: {
+          team: {
+            extends: "claude",
+            enabled: false,
+            label: "Team · Not signed in yet",
+            env: { CLAUDE_CONFIG_DIR: folder },
+          },
+        },
+        agents: [],
+        reports: {},
+      },
+    }),
+    [online("away", "Studio")],
+    true,
+  );
+  onTestFinished(made.close);
+
+  const seen = follow(made);
+  await seen.end;
+
+  expect(seen.book().logins).toMatchObject([
+    {
+      name: "Team",
+      status: "off",
+      places: [{ server: "away", pendingSignIn: true, enabled: false }],
+    },
+  ]);
+  expect(JSON.stringify(seen.frames)).not.toContain(folder);
+  expect(made.status.remote).toBe(0);
 });

@@ -89,10 +89,27 @@ export const leadInventory = operation({
     (await liveAgents.run({ input: server })).filter((one) => one.labels?.role === "lead"),
 });
 
+// A distinct label while off survives a restart without a second store. Remove
+// the suffix on activation so a later manual pause is never treated as a new add.
+export const PENDING_LABEL = " · Not signed in yet";
+
+export const pendingProfile = operation({
+  label: "accounts.pendingProfile",
+  run: (_, { input: set }: { input: Provider | undefined }) => {
+    if (!set || set.enabled !== false || !set.label?.endsWith(PENDING_LABEL)) return "";
+    const folderOf = () =>
+      set.extends === "claude" ? set.env?.CLAUDE_CONFIG_DIR : set.env?.CODEX_HOME;
+    const folder = folderOf();
+    if (!folder || !/\/\.mission-profile-[a-f0-9-]{36}$/.test(folder)) return "";
+    return set.label.slice(0, -PENDING_LABEL.length);
+  },
+});
+
 export const accountRows = operation({
   label: "accounts.rows",
+  depends: { pendingProfile },
   run: (
-    _,
+    { pendingProfile },
     { input }: { input: { snapshot: Snapshot; config: Settings; leads: Lead[] } },
   ): AccountEntry[] => {
     const { config, leads, snapshot } = input;
@@ -117,7 +134,22 @@ export const accountRows = operation({
     const enabled = (id: string, fallback = true) => providers[id]?.enabled ?? fallback;
     const folder = (id: string) =>
       providers[id]?.env?.CODEX_HOME || providers[id]?.env?.CLAUDE_CONFIG_DIR;
-    return snapshot.entries.map((entry) => {
+    // Disabled profiles can be absent from the running providers snapshot.
+    const entries = [...snapshot.entries];
+    for (const [provider, set] of Object.entries(providers)) {
+      const label = pendingProfile.run({ input: set });
+      if (label && !entries.some((one) => one.provider === provider)) {
+        entries.push({
+          provider,
+          label,
+          enabled: false,
+          status: "disabled",
+          models: [],
+          modes: [],
+        });
+      }
+    }
+    return entries.map((entry) => {
       const id = entry.provider;
       const set = providers[id];
       const shared = Object.keys(providers).filter(
@@ -125,7 +157,7 @@ export const accountRows = operation({
       );
       return {
         id,
-        label: entry.label ?? id,
+        label: pendingProfile.run({ input: set }) || entry.label || id,
         base: set?.extends ?? id,
         enabled: enabled(id, entry.enabled),
         status: entry.status,
@@ -476,9 +508,9 @@ export const busy = resource({ label: "accounts.busy", factory: () => new Set<st
 
 const toggleAccount = operation({
   label: "accounts.toggle",
-  depends: { link, accountInventory, migrate },
+  depends: { link, accountInventory, migrate, pendingProfile },
   run: async (
-    { link, accountInventory, migrate },
+    { link, accountInventory, migrate, pendingProfile },
     {
       input,
     }: {
@@ -493,6 +525,9 @@ const toggleAccount = operation({
     const { book, entry, config, request } = input;
     const { server, id } = request;
     const enabled = request.action === "enable";
+    if (enabled && pendingProfile.run({ input: config.providers?.[id] })) {
+      return { ok: false, message: "Sign in before turning on this account." };
+    }
     if (entry.enabled === enabled) {
       return { ok: false, message: "Already changed. Refresh Accounts." };
     }

@@ -3,8 +3,9 @@ import { z } from "zod/mini";
 
 import { COMPACT_KEYS, PRIVATE_LOGIN, type Pairing, type pairing } from "./account-contract";
 import { noteChange } from "./account-reload.server";
-import { accountLogin } from "./accounts.server";
+import { accountLogin, pendingProfile } from "./accounts.server";
 import { link } from "./bridge.server";
+import { configTurn } from "./config-turn.server";
 import { paseoApi } from "./contract";
 import { loginTerminal } from "./login-terminal.server";
 import { loginChecks, settingsSaid, signedIn } from "./profile-cli.server";
@@ -219,11 +220,43 @@ const profile = operation({
   },
 });
 
+/** Only the pending profile whose folder the CLI verified may be activated.
+ * A concurrent removal, new profile or manual pause wins. */
+const activate = operation({
+  label: "accounts.pair.activate",
+  depends: { link, profile, pendingProfile, turn: configTurn },
+  run: async (
+    { link, profile, pendingProfile, turn },
+    { input: { job, label } }: { input: { job: Job; label: string } },
+  ) => {
+    const { id, server, folder, base } = job;
+    if (!server) return false;
+    const own = base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
+    const read = () => profile.run({ input: { server, id } });
+
+    const matches = (set: Awaited<ReturnType<typeof read>>) =>
+      set?.extends === base && set.env?.[own] === folder && Object.keys(set.env).length === 1;
+
+    return turn.run(server, async () => {
+      const set = await read();
+      if (job.removed || !matches(set) || pendingProfile.run({ input: set }) !== label) {
+        return false;
+      }
+
+      await link
+        .call("patchDaemonConfig", [{ providers: { [id]: { enabled: true, label } } }], server)
+        .catch(() => undefined);
+      const kept = await read();
+      return kept?.enabled === true && kept.label === label && matches(kept);
+    });
+  },
+});
+
 const verifyLogin = operation({
   label: "accounts.verify",
-  depends: { profile, signedIn, placeOf, accountLogin, loginChecks },
+  depends: { profile, signedIn, placeOf, accountLogin, loginChecks, pendingProfile, activate },
   run: async (
-    { profile, signedIn, placeOf, accountLogin, loginChecks },
+    { profile, signedIn, placeOf, accountLogin, loginChecks, pendingProfile, activate },
     { input: job }: { input: Job },
   ): Promise<Pairing> => {
     const { id, server, base } = job;
@@ -238,9 +271,15 @@ const verifyLogin = operation({
       : await signedIn.run({ input: { base, env: set?.env ?? {}, custom: base !== id } });
     const verified = () => !job.removed && check.signedIn === "yes";
     if (!verified()) return failed;
+    const enable = async () => {
+      const label = server && pendingProfile.run({ input: set });
+      return !label || activate.run({ input: { job, label } });
+    };
+    if (!(await enable())) return failed;
     loginChecks.put(job, true, true);
-    const email = "email" in check && check.email;
-    return { phase: "finished", message: email ? "Signed in as " + email : "Signed in" };
+    const message = () =>
+      "email" in check && check.email ? "Signed in as " + check.email : "Signed in";
+    return { phase: "finished", message: message() };
   },
 });
 

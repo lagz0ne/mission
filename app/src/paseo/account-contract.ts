@@ -304,6 +304,7 @@ export type LoginPlace = {
   signedIn: boolean | null;
   /** A linked CLI can check this subscription on request. */
   unchecked?: boolean;
+  pendingSignIn?: boolean;
   /** when Paseo's usage read said so; left out when signedIn is null */
   signedAt?: string;
   /** mission leads on it */
