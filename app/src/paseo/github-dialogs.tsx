@@ -97,10 +97,9 @@ function SignSheet() {
 
   const names = useResource(serverNames);
   const options = words.picks(draft.login, uses, rows);
-  const labels = options.map((one) => one.name);
   const picks = options.map((one) => ({
     ...one,
-    role: names.role(labels, one.name, one.server === ""),
+    role: names.role({ home: "", servers: options }, one.server, one.name),
   }));
   const name = words.nameOf(draft.server, uses, rows);
   const role = picks.find((one) => one.server === draft.server)?.role;
@@ -459,7 +458,12 @@ function After({ row }: { row: RemoveRow }) {
 function PlanFoot({ plan }: { plan: readonly RemoveRow[] }) {
   const words = useResource(githubWords);
   const run = useRun(runRemove);
-  const names = words.list(plan.filter((one) => one.ticked).map((one) => one.serverName));
+  const servers = useResource(serverNames);
+  const names = words.list(
+    plan
+      .filter((one) => one.ticked)
+      .map((one) => [one.serverName, servers.github(plan, one)].filter(Boolean).join(" · ")),
+  );
   return (
     <Button
       variant="primary"

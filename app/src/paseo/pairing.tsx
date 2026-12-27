@@ -22,14 +22,15 @@ function PairTitle() {
     .find((p) => p.server === here && p.provider === id);
 
   const name = () => at?.signInLabel || at?.profileLabel || label || id;
-  const many =
-    reads.find((read) => read.servers.length > 1 && read.mission) ??
-    reads.find((read) => read.servers.length > 1);
+  // The add picker uses the management book, even if another overview is already in memory.
+  const many = [book, overview].find((read) => read.kind === "read" && read.servers.length > 1);
+  const directory = many?.kind === "read" ? many : undefined;
   const names = useResource(serverNames);
   const where = () => {
     const place =
-      machine || (many && (at?.serverName || many.servers.find((s) => s.server === here)?.name));
-    return here && place ? names.label(many, here, place) : place;
+      machine ||
+      (directory && (directory.servers.find((s) => s.server === here)?.name || at?.serverName));
+    return here && place ? names.label(directory, here, place) : place;
   };
   const location = where();
   return (

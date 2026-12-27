@@ -347,6 +347,7 @@ test("Add asks for the machine; with only one there is no question; a silent one
     done: true,
     machines: [
       ...machines().machines.map((one) => ({ ...one, serverName: "Studio" })),
+      { ...fakeMachine("link-harbor", []), serverName: "Studio" },
       { ...fakeMachine("Attic", []), state: "silent" },
     ],
   };
@@ -358,19 +359,20 @@ test("Add asks for the machine; with only one there is no question; a silent one
     // the foot of the GitHub card
     expect(rows[at - 1]?.textContent).toContain("@ann-work");
     await one.tap(rows[at]!, "left");
-    await expect.poll(() => all("[data-sign-on]").length).toBe(3);
+    await expect.poll(() => all("[data-sign-on]").length).toBe(4);
     await expect.poll(() => words('[data-sign-on="Attic"]')).toContain("Did not answer");
     expect(need('[data-sign-on="Attic"]').matches(":disabled")).toBe(true);
     expect(one.githubActs.signs).toEqual([]);
     expect.soft(words('[data-sign-on=""]')).toContain("This server");
-    expect.soft(words('[data-sign-on="Studio"]')).toContain("Linked server");
+    expect.soft(words('[data-sign-on="Studio"]')).toContain("Linked server · Studio");
+    expect.soft(words('[data-sign-on="link-harbor"]')).toContain("Linked server · harbor");
     await shot("add-390");
 
     await page.elementLocator(need('[data-sign-on="Studio"]')).click();
     await expect.poll(() => one.githubActs.signs).toEqual([{ server: "Studio" }]);
     await job.tell({ ...code(), want: "" });
     await expect.poll(() => words("[data-code]")).toBe("WDJB-MJHT");
-    expect(said()).toContain("Sign in on Studio · Linked server");
+    expect(said()).toContain("Sign in on Studio · Linked server · Studio");
     expect(said()).not.toContain("as @");
 
     // shutting the sheet ends the sign-in on its machine

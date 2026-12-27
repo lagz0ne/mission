@@ -118,7 +118,43 @@ const leads = fakeLink(
       if (method === "listHosts") {
         return {
           self: { label: "Away" },
-          hosts: [{ label: "Away", serverId: "srv-far", status: "online", enabled: true }],
+          hosts: [
+            {
+              label: "Away",
+              serverId: "srv-far",
+              targetDescription: "East",
+              status: "online",
+              enabled: true,
+            },
+            {
+              label: "Away",
+              serverId: "srv-west",
+              targetDescription: "West",
+              status: "online",
+              enabled: true,
+            },
+            {
+              label: null,
+              serverId: "srv-other",
+              targetDescription: "Spare",
+              status: "online",
+              enabled: true,
+            },
+            {
+              label: "Desk",
+              serverId: "first-shared",
+              targetDescription: "10.0.0.1",
+              status: "online",
+              enabled: true,
+            },
+            {
+              label: "Desk",
+              serverId: "second-shared",
+              targetDescription: "ssh://10.0.0.2",
+              status: "online",
+              enabled: true,
+            },
+          ],
         };
       }
       if (method === "sendAgentMessage") return true;
@@ -450,13 +486,17 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
     await act(async () => box.requestSubmit());
   };
   const serverChoice = () => form()?.querySelector<HTMLSelectElement>('select[name="host"]');
-  await expect.poll(() => serverChoice()?.options.length).toBe(2);
+  await expect.poll(() => serverChoice()?.options.length).toBe(6);
   const choice = serverChoice();
   if (!choice) throw new Error("no choice picker");
   expect(choice.value).toBe("");
   expect([...choice.options].map((row) => row.text)).toEqual([
     "Home · Away",
-    "Away · Linked server",
+    "Away · Linked server · East",
+    "Away · Linked server · West",
+    "Spare",
+    "Desk · Linked server · t-shared",
+    "Desk · Linked server · d-shared",
   ]);
   await userEvent.selectOptions(choice, "srv-far");
   await fill("taken");

@@ -41,7 +41,7 @@ const states = {
 
 function HostStatus({ host, off }: { host: Host; off: string }) {
   const names = useResource(serverNames);
-  const role = useData(hostList, (list) => names.linked(list.self, list.hosts, host.label ?? ""));
+  const role = useData(hostList, (list) => names.linked(list.self, list.hosts, host));
   const status = off || !host.enabled ? "disabled" : host.status;
 
   return (
@@ -87,7 +87,8 @@ function LocalRow({ name, server }: { name: string; server?: string }) {
 
 export const hostNames = resource({
   label: "hosts.names",
-  factory: () => ({
+  depends: { serverNames },
+  factory: ({ serverNames }) => ({
     // Keep pasted addresses and names intact. Translate only the daemon's own wording.
     problem: (message = "") =>
       message
@@ -99,7 +100,7 @@ export const hostNames = resource({
         host.serverId,
         host.serverId ? undefined : host.targetDescription,
       ]),
-    nameOf: (host: Host) => host.label || "Linked server",
+    nameOf: serverNames.hostName,
   }),
 });
 
@@ -113,6 +114,8 @@ export function HostEntry({ host, off, page }: { host: Host; off: string; page?:
   const registration = host.registrationId;
   const { nameOf, problem } = useResource(hostNames);
   const name = nameOf(host);
+  const names = useResource(serverNames);
+  const role = useData(hostList, (list) => names.linked(list.self, list.hosts, host));
   const busy = turn.isPending || drop.isPending;
   const change = (on: boolean) => turn.run({ input: { registration, on } });
 
@@ -148,7 +151,9 @@ export function HostEntry({ host, off, page }: { host: Host; off: string; page?:
       ) : null}
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
-          <AlertDialogTitle className="wrap-anywhere">Remove {name}?</AlertDialogTitle>
+          <AlertDialogTitle className="wrap-anywhere">
+            Remove {[name, role].filter(Boolean).join(" · ")}?
+          </AlertDialogTitle>
           <AlertDialogDescription className="wrap-anywhere">
             {host.targetDescription}. Paseo lets it go and forgets it. Its agents and files stay on
             it. You can add it again.

@@ -740,7 +740,7 @@ test("two linked Paseos name the profile in the sheet and the take-off question"
   }
 });
 
-test("linked Paseos with no distinguishing profile never show server ids", async () => {
+test("linked Paseos with no distinguishing profile keep a distinct ending through take-off", async () => {
   const places = ["first", "second"].map((word) => place(word + "-shared", "work"));
   const ann = login("sub:ann", "Ann", places);
   const book = { ...overview(), logins: [ann] };
@@ -755,7 +755,15 @@ test("linked Paseos with no distinguishing profile never show server ids", async
       .poll(() =>
         [...document.querySelectorAll("[data-side-name]")].map((side) => side.textContent),
       )
-      .toEqual(["Linked serverNot known · No work", "Linked serverNot known · No work"]);
+      .toEqual([
+        "Linked server · t-sharedNot known · No work",
+        "Linked server · d-sharedNot known · No work",
+      ]);
+
+    await page.elementLocator(document.querySelectorAll("[data-take-off]")[1]!).click();
+    await expect
+      .poll(() => document.querySelector("[data-retire-dialog]")?.textContent)
+      .toContain("Box A · d-shared");
   } finally {
     await one.close();
   }

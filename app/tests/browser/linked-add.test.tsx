@@ -81,19 +81,30 @@ for (const [width, height] of sizes) {
       delete pairNow.answer;
     }
   });
-  for (const tool of ["claude", "codex"] as const) {
-    const same = tool === "claude";
-    const notes = same
-      ? ["This server · online", "Mission's Paseo · online"]
-      : ["online", "online"];
-    const title = same ? "Team on Studio · Mission's Paseo" : "Team on Studio";
+  for (const scenario of ["claude", "codex", "twins"] as const) {
+    const tool = scenario === "twins" ? "claude" : scenario;
+    const list = book(scenario === "claude");
+    let notes = ["online", "online"];
+    let title = "Team on Studio";
+
+    if (scenario === "twins") {
+      list.servers[1]!.targetDescription = "East";
+      list.servers.push({ ...list.servers[1]!, server: "other", targetDescription: "West" });
+      notes = ["online", "Linked server · East · online", "Linked server · West · online"];
+      title += " · Linked server · East";
+    } else {
+      list.mission = "away";
+      if (scenario === "claude") {
+        notes = ["This server · online", "Mission's Paseo · online"];
+        title += " · Mission's Paseo";
+      }
+    }
+
     test(
-      "add " + tool + " on a linked server and sign in without a terminal at " + width,
+      "add " + scenario + " on a linked server and sign in without a terminal at " + width,
       async () => {
         await page.viewport(width, height);
-        const list = book(same),
-          login = pending(tool);
-        list.mission = "away";
+        const login = pending(tool);
         const before = addNow.answer;
         let done = false;
         const started: string[] = [];
@@ -162,14 +173,14 @@ for (const [width, height] of sizes) {
           const details = [...document.querySelectorAll("[data-server-pick]")].map(
             (row) => row.querySelector("span span:last-child")?.textContent,
           );
-          expect(details).toEqual(notes);
+          expect.soft(details).toEqual(notes);
           await page.elementLocator(far).click();
 
           await page
             .elementLocator(document.querySelector<HTMLInputElement>("input[name=name]")!)
             .fill("Team");
 
-          await shot(tool + "-pick", width);
+          await shot(scenario + "-pick", width);
           await next();
 
           if (retry) {
@@ -182,7 +193,7 @@ for (const [width, height] of sizes) {
           await expect.poll(() => one.dialog()?.textContent).toContain("Open the sign-in page");
           expect(one.dialog()?.textContent).toContain(title);
 
-          await shot(tool + "-link", width);
+          await shot(scenario + "-link", width);
 
           if (tool === "claude") {
             await page.getByLabelText("Paste the code").fill("fake-answer");

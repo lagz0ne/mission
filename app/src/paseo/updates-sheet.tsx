@@ -37,14 +37,8 @@ const updateWords = resource({
         const home =
           book.home ??
           book.places.find((one) => one.items.some((item) => item.name === "Paseo client"))?.id;
-        const role =
-          home &&
-          servers.role(
-            book.places.map((one) => one.name),
-            place.name,
-            place.id === home,
-          );
-        return role ? place.name + " · " + role : place.name;
+        const places = book.places.map(({ id, name }) => ({ server: id, name }));
+        return home ? servers.label({ home, servers: places }, place.id, place.name) : place.name;
       },
       differs: (item: UpdateItem) =>
         item.running && item.installed && item.running !== item.installed,
