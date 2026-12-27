@@ -365,6 +365,17 @@ test("a signed-out token or key is pasted from its account: Claude's in its fold
   // Make one: claude setup-token in a terminal, with the profile's folder, and the terminal opens
   const make = host.querySelector("[aria-label='Make a token for Work']");
   if (!(make instanceof HTMLButtonElement)) throw new Error("no make");
+  // A changed profile or an unavailable daemon must leave this page open for another try.
+  const problem = () => host.querySelector('[data-token="claude-work"] span[role=alert]')?.textContent;
+  providers["claude-work"].extends = "opencode";
+  await act(async () => make.click());
+  await expect.poll(problem).toContain("claude-work is on opencode.");
+  providers["claude-work"].extends = "claude";
+  down.now = true;
+  await act(async () => make.click());
+  await expect.poll(problem).toContain("Paseo is down");
+  expect(host.querySelector("[data-opened]")).toBeNull();
+  down.now = false;
   await act(async () => make.click());
   await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t9");
   expect(signLine(asked)).toBe(

@@ -2202,12 +2202,13 @@ test("a verified profile with an email but no usage is signed in, without invent
     signedIn: null,
     usage: "none",
   });
-  await made.scope.run(profileOf, {
+  const profile = await made.scope.run(profileOf, {
     input: {
       entry: { provider: "claude", source: "builtin", status: "ready", models: [], modes: [] },
       set: undefined,
     },
   });
+  expect(profile.signedIn).toBe("yes");
   expect(await read()).toMatchObject({
     signInLabel: "ann@example.com",
     signedIn: true,
