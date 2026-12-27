@@ -1,5 +1,5 @@
 import { bornDoer, bornHand } from "../shared/doer-slots.ts";
-import { candidate, observeRecovery, recover, releaseRecovery, safePlan } from "./doer-heal.ts";
+import { observeRecovery, recover, releaseRecovery, resting, Stays, unsafe } from "./doer-heal.ts";
 import { interrupter, type MoveStore } from "./interrupt.ts";
 import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
@@ -124,6 +124,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   const mover = o.moves ? interrupter(o.moves, now) : null;
   // why a planned move was not sent, as last said: said once, until it changes or the lead has no move planned
   const left = new Map<string, string>();
+  // why a doer on an account that is out was not moved: each reason once, until it is on another account or its own has room
+  // again. All of them, as two that take turns would each be new at every look
+  const told = new Map<string, { on: string; said: Set<string> }>();
   // the accounts a turn found out, until their reset, as the memory keeps them
   const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: Good[], agents: PortAgent[], reads: (id: string) => boolean): Limit[] =>
     memory.limits(key, found, accounts, (l) => o.say?.(l.model !== undefined ? `accounts: ${l.id} on ${name} hit its ${l.model} limit: out for agents on that model until ${new Date(l.until).toISOString()}` : l.refused === undefined ? `accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`
@@ -335,23 +338,46 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     }
     // Doers need more evidence than a lead. Use the same planners and host limits,
     // but keep their pending switches, resume messages and retries independent.
-    const doers: PortAgent[] = [];
-    for (const a of agents) {
-      if (a.labels.role !== "doer" || !bornDoer(a.metadata?.mission) || mid.includes(a.id)) continue;
-      if (await observeRecovery(c, key, port, a, line => o.say?.(line))) continue;
-      if (candidate(a) && ours(a) && ids.includes(a.provider!)) doers.push(a);
-    }
-    for (const a of agents) if (a.labels.role === "doer" && !doers.includes(a)) left.delete(key + "\n" + a.id);
-    if (!routes.length || !doers.length || !have || !usage || profiles === null) return done;
+    const doers: PortAgent[] = [], hands = agents.filter((a) => a.labels.role === "doer" && !mid.includes(a.id));
+    const once = (a: PortAgent, line: string): void => {
+      const mark = key + "\n" + a.id, on = a.provider ?? "", was = told.get(mark), said = was?.on === on ? was.said : new Set<string>();
+      if (said.has(line)) return;
+      told.set(mark, { on, said: said.add(line) });
+      o.say?.(line);
+    };
+    const doerStays = (a: PortAgent, why: string): void => once(a, `accounts: doer ${a.id.slice(0, 7)} on ${name} stays on ${a.provider}: ${why}`);
+    const observed = (a: PortAgent) => observeRecovery(c, key, port, a, (line, over) => { if (over) { told.delete(key + "\n" + a.id); o.say?.(line); } else once(a, line); });
+    for (const mark of told.keys()) if (mark.startsWith(key + "\n") && !agents.some((a) => mark === key + "\n" + a.id)) told.delete(mark);
+    if (!hands.length) return done;
     const check = await createScope({ capsules: [p] }).ready;
     try {
+      // the doers whose account is out: of these every reason to stay is said. One that is closed has no work to move
+      const out = new Set<string>();
+      for (const a of hands) {
+        if (a.status !== "closed" && a.provider && ours(a) && (await check.run(p.roomList, { input: { usage, now: now(), limits: known, ids: [a.provider], model: modelNow(a) } })).some((r) => r.out)) out.add(a.id);
+        if (bornDoer(a.metadata?.mission) && await observed(a)) continue;
+        const why = resting(a) || (ids.includes(a.provider!) ? "" : a.provider + " is not an account of the rotation there");
+        if (why === "" && ours(a)) doers.push(a);
+        else if (out.has(a.id)) doerStays(a, why);
+        else told.delete(key + "\n" + a.id);
+      }
+      for (const a of agents) if (a.labels.role === "doer" && !doers.includes(a)) left.delete(key + "\n" + a.id);
+      if (!routes.length || !have || !usage || profiles === null) {
+        for (const a of doers) if (out.has(a.id)) doerStays(a, !routes.length ? "the hosts are not all known" : "what its daemon says of the accounts does not read");
+        return done;
+      }
       const propose = async (rows: PortAgent[], reports: PortUsage[], limits: Limit[], families: Record<string,string>, listed: Record<string,string[]> | null) => {
         const input = { leads: rows, usage: reports, now: now(), limits, bases: families, modes: listed, worked: memory.worked(key) };
         const moves = await Promise.all(sides(rows, limits, {}).map((s) => check.run(p.moves, { input: { ...input, ...s } })));
         return [...moves.flat(), ...await check.run(p.resumes, { input })];
       };
       const proposals = (await propose(doers, usage, known, bases, modes)).filter((x) => !unsure || !("to" in x));
-      for (const a of doers) if (!unsure && !proposals.some((x) => x.id === a.id)) stands(a);
+      for (const a of doers) if (!proposals.some((x) => x.id === a.id)) {
+        if (!out.has(a.id)) told.delete(key + "\n" + a.id);
+        if (unsure || stands(a) || !out.has(a.id)) continue;
+        doerStays(a, running(a) && known.some((l) => l.id === a.provider && l.refused !== undefined && l.refused + TOLD_MS > now())
+          ? "its login was refused a moment ago, and a turn that runs shows first if that holds" : "no other account that it may go to has room");
+      }
       for (const proposal of proposals) {
         const a = doers.find(r => r.id === proposal.id)!;
         const current = () => {
@@ -366,10 +392,10 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
                 : port.providerBases?.().then(bases => ({ bases, keys: new Map<string,string>() })),
               "to" in proposal && port.providerModes ? within(port.providerModes(ids), MODES_MS) : {},
             ]);
-            if (!available || !reports || !auth || !listed || !ids.every(id => available.includes(id))) return;
+            if (!available || !reports || !auth || !listed || !ids.every(id => available.includes(id))) throw new Stays("what its daemon says of the accounts does not read");
             const readings = o.probeFile ? await withTokenRoom(o.probeFile, auth.keys, reports, now()) : reports;
             if (!readings || JSON.stringify(auth.bases) !== JSON.stringify(bases) ||
-              (profiles && ids.some(id => profiles.keys.get(id) !== auth.keys.get(id)))) return;
+              (profiles && ids.some(id => profiles.keys.get(id) !== auth.keys.get(id)))) throw new Stays("the accounts changed while it was looked at");
             // a refusal this look read already is in known, or over: its agent stands with the error all the same
             const errors = await check.run(p.limits, { input: { agents: rows, now: now() } });
             const latest = await Promise.all(errors
@@ -377,23 +403,16 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
               .map(async (l) => l.refused === undefined ? await memory.news(key, port, [l], (said) => check.run(p.reset, { input: said })) : [l]));
             const beats = (o.outs?.(key) ?? []).map(f => ({ id: f.id, until: f.at + beatOutMs(REFUSED.test(f.why)) }));
             const [fresh] = await propose([a], readings, [...known, ...latest.flat(), ...beats], auth.bases, listed);
-            if (fresh && safePlan(a, fresh, c, auth.bases, listed, readings)) return fresh;
-          }, current, now, TOLD_MS, (why) => {
-            if (left.get(key + "\n" + a.id) === why) return;
-            left.set(key + "\n" + a.id, why);
-            o.say?.("accounts: doer " + a.id.slice(0,7) + " on " + name + " waits: " + why);
-          }, c.rotationStrategy?.running === "interrupt" && mover ? (row, plan, event) => mover.stop(port, key, row, plan, event) : undefined);
-          if (result && "to" in result) done.push(result);
-          if (result) o.say?.("accounts: recovered doer " + a.id.slice(0,7) + " on " + name);
+            const why = fresh ? unsafe(a, fresh, c, auth.bases, listed, readings) : "the accounts changed while it was looked at";
+            if (!fresh || why) throw new Stays(why);
+            return fresh;
+          }, current, now, TOLD_MS, c.rotationStrategy?.running === "interrupt" && mover ? (row, plan, event) => mover.stop(port, key, row, plan, event) : undefined);
+          if ("to" in result) done.push(result);
+          o.say?.("accounts: recovered doer " + a.id.slice(0,7) + " on " + name);
         } catch (e) {
-          if (await observeRecovery(c, key, port, a, line => o.say?.(line))) continue;
-          let line = "accounts: doer " + a.id.slice(0,7) + " on " + name + " waits for verified recovery";
-          if (c.rotationStrategy?.running === "interrupt") {
-            if (e instanceof RecoveryRefused) line += ": " + e.message;
-            if (left.get(key + "\n" + a.id) === line) continue;
-            left.set(key + "\n" + a.id, line);
-          }
-          o.say?.(line);
+          if (e instanceof Stays) { doerStays(a, e.message); continue; }
+          if (await observed(a)) continue;
+          once(a, "accounts: doer " + a.id.slice(0,7) + " on " + name + " waits for verified recovery: " + (e instanceof Error ? e.message : String(e)));
         }
       }
     } finally { await check.close(); }

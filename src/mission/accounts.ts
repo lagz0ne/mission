@@ -434,7 +434,7 @@ export const planMoves = operation({
       const not = input.not?.[lead.id] ?? [];
       const pick = (no: string[]) => d.pickAccount.run({ input: { lead: lead.provider ?? "", model: modelNow(lead) ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, any: true, ...(no.length > 0 ? { have: ids.filter((id) => !no.includes(id)) } : {}) } });
       const old = providerFamily(from.id, input.bases);
-      // an account of the other kind that nothing shows to work: a lead sent there may stand with no sign-in. (A doer's: safePlan)
+      // an account of the other kind that nothing shows to work: a lead sent there may stand with no sign-in. (A doer's: unsafe in server/doer-heal.ts)
       const passed: string[] = [];
       let picked = pick(not);
       while (lead.labels.role !== "doer" && picked.why === "" && !passed.includes(picked.provider) && unproven(from.id, picked.provider, input)) { passed.push(picked.provider); picked = pick([...not, ...passed]); }
@@ -455,7 +455,7 @@ export const planMoves = operation({
       const mapped = review && listed.includes(review) ? review : null;
       let mode = mapped ?? (lead.mode && listed.includes(lead.mode) ? lead.mode : null);
       // A lead never goes with no mode, nor with a word that only looks the same: with none, Paseo gives Codex no sandbox and
-      // no reviewer, and the settings of its home decide. (A doer's move is judged in server/doer-heal.ts safePlan)
+      // no reviewer, and the settings of its home decide. (A doer's move is judged in server/doer-heal.ts unsafe)
       if (lead.labels.role !== "doer") {
         const stay = (why: string): Move[] => { input.held?.(lead.id, `${why}: no move to ${picked.provider}`); return []; };
         if (!old || !next) return stay(`the kind of account ${old ? picked.provider : from.id} is not known`);

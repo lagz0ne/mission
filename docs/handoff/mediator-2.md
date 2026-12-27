@@ -571,7 +571,7 @@ Seen live on 12-27 at 13:26 UTC: Claude near `switchAt`, a fallback `codex` with
 | A look at a host with nothing to move | read the turns of a chat on an account of the other kind | reads none: only while a lead's own account is out or at `switchAt`, and never with `same-family-only` |
 | The check of an account with no usage read and no cheap model for its kind, in `.account-probes.json` | "no usage read: waits on a heartbeat" | "no usage read, and no cheap model for its kind: nothing checks it" |
 
-- A move inside one kind is as before: a long-term token gives no usage reading and still takes a lead. Doers are as before too: they want a usage reading for every move (server/doer-heal.ts safePlan).
+- A move inside one kind is as before: a long-term token gives no usage reading and still takes a lead. Doers are as before too: they want a usage reading for every move (server/doer-heal.ts unsafe).
 - The 24 h are this leg's own choice. An idle Codex chat of last week shows nothing of a sign-in that is gone today.
 - The Codex texts are from its source at 0.180.0 (test/fixtures/codex-login-words.txt has the files and lines). Nothing asks Codex by itself while `probe.cheap` has no `codex`: after a refusal and a new sign-in its usage reading ends the wait, or sooner one message to any chat on that account (README).
 - A hole that is left: Paseo 0.22.3 gives its Codex reading under the one id `codex`, and that reading can come from an OpenCode or a Pi login while Codex itself has none. A lead sent there for it is refused; that costs one try, and after it one a day.

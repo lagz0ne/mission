@@ -106,6 +106,7 @@ test("linked lead's doer requires exact current registration and host ledger", a
 });
 
 test("deny missing, conflicting or changed evidence", async () => {
+  const stopped = (w: ReturnType<typeof world>) => Object.assign(w.a, { status: "idle", busy: false, lastError: "usage limit reached|" + (now / 1000 + 100) });
   const cases: ((w: ReturnType<typeof world>) => void)[] = [
     w => { w.cfg.rotation = undefined; }, w => { w.cfg.doerModes = ["auto"]; }, w => { w.f.modes = ["auto"]; },
     w => { w.f.installed = ["claude"]; }, w => { w.local.usage = async () => []; },
@@ -115,21 +116,187 @@ test("deny missing, conflicting or changed evidence", async () => {
     w => { w.a.asks = [{ id: "1", name: "Edit", kind: "tool" }]; }, w => { w.a.metadata.mission = {}; },
     w => { w.a.labels.role = "helper"; }, w => { w.a.cwd = "/elsewhere"; }, w => { w.a.workspaceId = "stale"; },
     w => { w.page("Doer: another"); }, w => { w.home.pop(); }, w => { w.far.push(w.a); },
-    w => { w.ledger({ ...w.row, worker: boss }); }, w => { w.ledger({ ...w.row, waits: "missing" }); },
-    w => { w.ledger({ ...w.row, review: "ready" }); }, w => { w.ledger({ ...w.row, owner: "paseo-unknown" }); },
+    ...[{ worker: boss }, { waits: "missing" }, { review: "ready" }, { owner: "paseo-unknown" }].map(x => (w: ReturnType<typeof world>) => { stopped(w); w.ledger({ ...w.row, ...x }); }),
     w => { w.ledger({ kind: "step", stream: "-", text: "host: elsewhere" }); },
     w => { w.ledger({ kind: "step", stream: "-", text: "retired: parked" }); },
-    ...["cut","done","ask","next"].map(state => (w: ReturnType<typeof world>) => w.ledger({ ...w.row, state })),
+    ...["cut","done","ask","next"].map(state => (w: ReturnType<typeof world>) => { stopped(w); w.ledger({ ...w.row, state }); }),
     ...["idle","closed","stopped","archived","ended","detached","error"].map(status => (w: ReturnType<typeof world>) => {
       Object.assign(w.a, { status, busy: false, lastError: status === "error" ? "cancelled" : status === "idle" ? "" : "usage limit" });
     }),
     w => { const read = w.local.usage!; let count = 0; w.local.usage = async () => { if (++count > 1) w.f.full = false; return read(); }; },
-    w => { const read = w.local.agents; let count = 0; w.local.agents = async v => { if (++count > 1) w.ledger({ ...w.row, state: "cut" }); return read(v); }; },
+    w => { stopped(w); const read = w.local.agents; let count = 0; w.local.agents = async v => { if (++count > 1) w.ledger({ ...w.row, state: "cut" }); return read(v); }; },
   ];
   for (const change of cases) {
     const w = world(); change(w); await w.keeper().look(); expect(w.events, String(change)).toEqual([]);
   }
   const w = world("srv"); w.creds.withdraw(id); await w.keeper().look(); expect(w.events).toEqual([]);
+});
+
+/** A lead on the linked host with its token and the ledger's words of it, as a start there leaves them. The clone at home is old: its page
+ *  has no Doer line, or an earlier doer's. */
+function onHost(page = "# m\n\nRoad: one leg.\n") {
+  const w = world("srv"), row = { ...w.row, owner: "paseo-aaaaaaa@srv" }, step = (text: string) => ({ kind: "step", stream: "-", text });
+  w.creds.withdraw(id);
+  w.far.push(w.home.pop()!);
+  w.a.labels["paseo.parent-agent-id"] = boss;
+  tokenStore(leadTokensFile(w.dir)).mint({ agentId: boss, mission: "p/m", serverId: "srv", name: "srv" });
+  w.page(page);
+  const spaces = [{ id: "w", dir: w.dir, name: "m", createdAt: at, background: false, metadata: { "mission.onHost": "p/m", "mission.host": "srv" } as Record<string, unknown> }];
+  w.linked.workspaces = async () => structuredClone(spaces);
+  const lines = [step("host: srv (worktree " + w.dir + " there; gen 1)"), step("decided: doer " + id + " start: model claude, effort high, mode auto: build it")];
+  const ledger = (...extra: object[]) => w.ledger(...lines, ...extra);
+  ledger();
+  return { ...w, row, step, spaces, lines, ledger };
+}
+const noLeg = (w: { dir: string }, ...lines: object[]) => writeFileSync(join(w.dir, "p/m.jsonl"), lines.map((x) => JSON.stringify(x)).join("\n") + "\n");
+
+for (const page of ["# m\n\nRoad: one leg.\n", "Doer: 99999999-9999-4999-8999-999999999999 (12-14)"]) test("a doer of a lead on a host moves by what the ledger says of it: the page of the old clone at home (" + page.slice(0, 5).trim() + ") does not decide", async () => {
+  const w = onHost(page);
+  await w.keeper().look();
+  await w.keeper().look();
+  expect(w.events).toHaveLength(1);
+  expect(w.events[0]).toMatchObject({ name: "srv", to: id, opts: { provider: "other", mode: "auto-review" } });
+});
+
+test("a doer of a lead at home moves with no Doer line on the page, by its start or adopt, and not after its stop", async () => {
+  const step = (text: string) => ({ kind: "step", stream: "-", text }), came = step("decided: doer " + id + " start: model claude: build it"), stop = step("decided: doer " + id + " stop: withdrawn"), adopt = step("decided: doer " + id + " adopt: model claude: it knows the code");
+  for (const [lines, moves] of [[[], 0], [[came], 1], [[adopt], 1], [[came, stop], 0], [[came, stop, adopt], 1], [[adopt, stop], 0]] as const) {
+    const w = world();
+    w.page("# m\n");
+    w.ledger(...lines);
+    await w.keeper().look();
+    expect([lines.map((l) => l.text), w.events.length]).toEqual([lines.map((l) => l.text), moves]);
+  }
+  // the birth tag of a doer that was given a place says so too
+  const w = world();
+  w.page("# m\n");
+  Object.assign(w.a.metadata.mission as object, { place: true });
+  await w.keeper().look();
+  expect(w.events).toHaveLength(1);
+});
+
+/** A second doer in its own worktree on the host, beside a first one in the lead's: no leg names it, as with one that came after the legs. */
+function second() {
+  const w = onHost(), first = "dddddddd-dddd-4ddd-8ddd-dddddddddddd", tree = w.dir + "/tree-d2";
+  w.far.push({ ...structuredClone(w.a), id: first, createdAt: new Date(now - 120000).toISOString(), status: "idle", busy: false });
+  Object.assign(w.a, { workspaceId: "w2", cwd: tree, metadata: { mission: { key: "p/m", role: "doer", workspace: "w2", by: boss, place: true } } });
+  w.spaces.push({ id: "w2", dir: tree, name: "d2: p/m", createdAt: at, background: false, metadata: { doerTree: { key: "p/m", branch: "m-m-d2" } } });
+  const lines = [w.lines[0]!, w.step("decided: doer " + first + " start: model claude: build it"), w.step("doer worktree: " + tree + " on m-m-d2 for " + id), w.step("decided: doer " + id + " start: model claude; second: the page: build the page")];
+  noLeg(w, ...lines);
+  return { ...w, first, tree, lines };
+}
+test("a second doer in its own worktree on the host moves, bound to its own workspace, though no leg names it", async () => {
+  const w = second();
+  await w.keeper().look();
+  await w.keeper().look();
+  expect(w.events.map((e) => [e.name, e.to, e.opts.provider])).toEqual([["srv", id, "other"]]);
+  expect(w.events[0].text).toContain("by your lead's last order");
+});
+
+test("a second doer on the host stays when its worktree, its workspace or its lead is not proven its own", async () => {
+  const cases: [string, (w: ReturnType<typeof second>) => void][] = [
+    ["is not the one the ledger gave it", (w) => noLeg(w, ...w.lines.filter((l) => !("text" in l) || !String(l.text).startsWith("doer worktree: ")))],
+    ["is not the one the ledger gave it", (w) => noLeg(w, ...w.lines, w.step("doer worktree gone: " + w.tree))],
+    ["is not the one the ledger gave it", (w) => noLeg(w, ...w.lines, w.step("doer worktree: " + w.tree + " on m-m-d2 for " + w.first))],
+    ["is not marked as this mission's", (w) => { w.spaces[1]!.metadata = {}; }],
+    ["is not marked as this mission's", (w) => { w.spaces[1]!.metadata = { doerTree: { key: "p/other", branch: "m-m-d2" } }; }],
+    ["is not marked as this mission's", (w) => { w.spaces[1]!.metadata = { "mission.onHost": "p/m", "mission.host": "srv" }; }],
+    ["another agent than its lead started it", (w) => { w.a.labels["paseo.parent-agent-id"] = w.first; noLeg(w, ...w.lines, w.step("retired: 0 open streams parked; claims freed: none")); }],
+    ["the ledger names no start of doer ddddddd", (w) => noLeg(w, ...w.lines.filter((l) => !("text" in l) || !String(l.text).includes(w.first)))],
+  ];
+  for (const [why, change] of cases) {
+    const w = second(); change(w);
+    const k = w.keeper();
+    await k.look(); await k.look();
+    expect([why, w.events]).toEqual([why, []]);
+    expect([why, w.logs.filter((l) => l.includes("doer aaaaaaa on remote stays on claude: ") && l.includes(why)).length]).toEqual([why, 1]);
+  }
+});
+
+test("a doer whose turn runs moves though no leg names it; one that stopped on the limit needs its leg", async () => {
+  const came = { kind: "step", stream: "-", text: "decided: doer " + id + " start: model claude: build it" };
+  const stopped = { status: "idle", busy: false, lastError: "usage limit reached|" + (now / 1000 + 3600) };
+  for (const change of [{}, { worker: boss }, { state: "done" }, { review: "ready" }, { waits: "missing" }]) for (const runs of [true, false]) {
+    const w = world();
+    noLeg(w, came, ...(Object.keys(change).length ? [{ ...w.row, ...change }] : []));
+    if (!runs) Object.assign(w.a, stopped);
+    const k = w.keeper();
+    await k.look(); await k.look();
+    expect([change, runs, w.events.length > 0]).toEqual([change, runs, runs]);
+    if (!runs) expect(w.logs.filter((l) => l.includes("doer aaaaaaa on home stays on claude: "))).toHaveLength(1);
+  }
+  // the mission was parked after it came: only a leg given since says that it works
+  const w = world(), parked = { kind: "step", stream: "-", text: "retired: 0 open streams parked; claims freed: none" };
+  noLeg(w, came, parked);
+  await w.keeper().look();
+  expect(w.events).toEqual([]);
+  noLeg(w, came, parked, w.row);
+  await w.keeper().look();
+  expect(w.events).toHaveLength(1);
+});
+
+test("every reason why a doer on an account that is out stays is said once, in words", async () => {
+  type W = ReturnType<typeof world>;
+  const limit = "usage limit reached|" + (now / 1000 + 3600);
+  const cases: [string, (w: W) => void][] = [
+    ["is not one that is allowed", (w) => { w.cfg.doerModes = ["auto"]; }],
+    ["does not list the mode auto-review", (w) => { w.f.modes = ["auto"]; }],
+    ["no other account", (w) => { w.f.target = 99; }],
+    ["no other account", (w) => { w.f.installed = ["claude"]; }],
+    ["a message or a switch waits in its queue", (w) => { w.local.queued = async () => true; }],
+    ["its queue does not read", (w) => { w.local.queued = undefined; }],
+    ["the ledger says it was stopped", (w) => w.ledger({ kind: "step", stream: "-", text: "decided: doer " + id + " stop: withdrawn" })],
+    ["it waits on an answer", (w) => { w.a.asks = [{ id: "1", name: "Edit", kind: "tool" }]; }],
+    ["birth tag", (w) => { w.a.metadata.mission = {}; }],
+    ["birth tag", (w) => { w.a.workspaceId = "stale"; }],
+    ["the page names no doer", (w) => w.page("# m\n")],
+    ["the ledger names no start of it and the page's Doer line", (w) => w.page("Doer: another")],
+    ["has no live lead", (w) => { w.home.pop(); w.home.splice(0, 1); w.home.push(w.a); }],
+    ["listed more than once", (w) => { w.far.push(w.a); }],
+    ["is not the one the ledger gave it", (w) => { w.a.cwd = "/elsewhere"; }],
+    ["the ledger puts its lead on a host", (w) => w.ledger({ kind: "step", stream: "-", text: "host: elsewhere" })],
+    ["no leg that is worked on now names it", (w) => { Object.assign(w.a, { status: "idle", busy: false, lastError: limit }); w.ledger({ ...w.row, state: "done" }); }],
+    ["waits on another", (w) => { Object.assign(w.a, { status: "idle", busy: false, lastError: limit }); w.ledger({ ...w.row, waits: "missing" }); }],
+    ["is owned by", (w) => { Object.assign(w.a, { status: "idle", busy: false, lastError: limit }); w.ledger({ ...w.row, owner: "paseo-unknown" }); }],
+    ["it is at rest", (w) => { Object.assign(w.a, { status: "idle", busy: false }); }],
+    ["was cancelled", (w) => { Object.assign(w.a, { status: "error", busy: false, lastError: "cancelled" }); }],
+    ["the hosts are not all known", (w) => { w.f.listed = false; }],
+    ["workspace", (w) => { w.local.workspaces = async () => []; }],
+    ["is not an account of the rotation", (w) => { w.cfg.rotation = { accounts: ["other"], switchAt: 95 }; }],
+  ];
+  for (const [why, change] of cases) {
+    const w = world(); change(w);
+    const k = w.keeper();
+    await k.look(); await k.look(); await k.look();
+    expect([why, w.events]).toEqual([why, []]);
+    const said = w.logs.filter((l) => l.startsWith("accounts: doer aaaaaaa on home "));
+    expect([why, said.length, said[0] ?? w.logs]).toEqual([why, 1, expect.stringContaining(why)]);
+  }
+});
+
+test("a host that does not answer holds the doers, and is named; two reasons in turn are each said once; an account with room again is a new time", async () => {
+  const w = world();
+  let down = true;
+  const k = keepAccounts({ cfg: w.cfg, say: (l) => w.logs.push(l), now: () => now, everyMs: 0, ports: async () => ({ ports: [{ id: "home", name: "home", port: w.local }, down ? { name: "far away", error: "no answer" } : { id: "srv", name: "remote", port: w.linked }], close: async () => {} }) });
+  const said = () => w.logs.filter((l) => l.includes("doer aaaaaaa"));
+  for (let i = 0; i < 6; i++) { down = i % 2 === 0; w.local.queued = async () => true; await k.look(); }
+  expect(said()).toHaveLength(2);
+  expect(said()[0]).toContain("far away does not answer");
+  w.f.full = false; await k.look();
+  w.f.full = true; await k.look(); await k.look();
+  expect(said()).toHaveLength(3);
+  expect(w.events).toEqual([]);
+});
+
+test("a move that was asked for and waits for its turn's end is said once, and one that is not confirmed too", async () => {
+  const w = world(), k = w.keeper();
+  await k.look(); await k.look(); await k.look();
+  expect(w.events).toHaveLength(1);
+  expect(w.logs.filter((l) => l.includes("its move to other was asked for at 2026-12-24T08:00Z"))).toHaveLength(1);
+  const v = world(), j = v.keeper();
+  v.local.switchProvider = async () => { throw new Error("timeout"); };
+  await j.look(); await j.look(); await j.look();
+  expect(v.logs.filter((l) => l.includes("unconfirmed"))).toHaveLength(1);
 });
 
 test("a fifth doer recovers when the page names all five, and not when it leaves one out", async () => {
@@ -649,7 +816,7 @@ for (const host of ["home", "srv"]) test("two accounts that fail at once move a 
     if (i % 3 === 1) keeper = w.keeper(accountMemory(() => w.clock.now));
   }
   expect(went).toEqual(["other"]);
-  expect(w.logs.filter((l) => /doer aaaaaaa on .* waits: it moved to other at 2026-12-24T08:00Z: no second move before 2026-12-24T08:10Z/.test(l)).length).toBeGreaterThan(0);
+  expect(w.logs.filter((l) => /doer aaaaaaa on .* stays on other: it moved to other at 2026-12-24T08:00Z: no second move before 2026-12-24T08:10Z/.test(l)).length).toBeGreaterThan(0);
   const last = w.logs.length;
   await keeper.look();
   expect(w.logs.length).toBe(last);
