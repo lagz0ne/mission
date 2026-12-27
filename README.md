@@ -200,6 +200,14 @@ there>" } } }`, and `"port"` when 47100, the leads' port, is taken there. The co
 that has a clone (`mission daemon status` lists them). `mission ready <project>` says whether each of them, and this one, has
 what a lead needs there; what the project itself needs, by names only, is in `mission-needs.json` at the top of its repo.
 
+A machine can get a project's values and keys in memory, by a fill (container/README.md, "Values and keys from home"). Its entry then has one
+word more: `"hosts": { "<label>": { …, "fill": "<the host with the folder>" } }`. On that other host `~/.local/bin/mission-send` is a file of
+the human's that starts `container/send` with its folder, in one line: `exec <the scripts>/send <the folder>`, or that by `sudo` as another user.
+`mission fill <project> --host <label>` sends what both the project's list and the human's table have, and takes away what one of them has no
+more; `--check` only says how each name stands, `--forget` takes all away until the next fill. The list says `env` and `secrets` (names of
+values) and `keys` (the services whose key the container's gate adds, as `api.example.com`). Nothing fills by itself: a new start of the container
+has none, and `mission ready`, `start`, `new` and `migrate` then say so. Such a machine is for the one project that the table names, also with `--anyway`.
+
 ## Speed
 
 `bun scripts/bench.ts <project>/<slug>` runs the bash tools and these in turn and prints the medians. On the first
