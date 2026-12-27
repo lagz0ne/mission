@@ -27,6 +27,7 @@ import { bridge } from "./bridge";
 import { offSaid } from "./far";
 import { addHost, dropHost, hostList, loadHosts, turnHost, type Host } from "./hosts";
 import { Row, rowTap, RowText } from "./one-row";
+import { serverNames } from "./server-names";
 
 const icon = "size-5 shrink-0 text-muted-foreground";
 
@@ -39,10 +40,13 @@ const states = {
 };
 
 function HostStatus({ host, off }: { host: Host; off: string }) {
+  const names = useResource(serverNames);
+  const role = useData(hostList, (list) => names.linked(list.self, list.hosts, host.label ?? ""));
   const status = off || !host.enabled ? "disabled" : host.status;
 
   return (
     <span data-host-status={status} className="block truncate">
+      {role && role + " · "}
       {states[status]}
       {host.version && " · Paseo " + host.version}
     </span>
@@ -95,7 +99,7 @@ export const hostNames = resource({
         host.serverId,
         host.serverId ? undefined : host.targetDescription,
       ]),
-    nameOf: (host: Host) => host.label || "Linked server · " + host.registrationId.slice(-6),
+    nameOf: (host: Host) => host.label || "Linked server",
   }),
 });
 

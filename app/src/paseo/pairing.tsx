@@ -8,6 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 
 import { loginBook, overviewBook } from "./account-logins";
 import { pairPanel, signInDialog } from "./pair-dialog";
+import { serverNames } from "./server-names";
 
 function PairTitle() {
   const { id, server, label, machine } = useResource(signInDialog).current();
@@ -21,13 +22,20 @@ function PairTitle() {
     .find((p) => p.server === here && p.provider === id);
 
   const name = () => at?.signInLabel || at?.profileLabel || label || id;
-  const many = reads.find((read) => read.servers.length > 1);
-  const where = () =>
-    machine || (many && (at?.serverName || many.servers.find((s) => s.server === here)?.name));
+  const many =
+    reads.find((read) => read.servers.length > 1 && read.mission) ??
+    reads.find((read) => read.servers.length > 1);
+  const names = useResource(serverNames);
+  const where = () => {
+    const place =
+      machine || (many && (at?.serverName || many.servers.find((s) => s.server === here)?.name));
+    return here && place ? names.label(many, here, place) : place;
+  };
+  const location = where();
   return (
     <DialogTitle className="text-lg leading-snug wrap-anywhere">
       Sign in to {name()}
-      {where() ? " on " + where() : ""}
+      {location ? " on " + location : ""}
     </DialogTitle>
   );
 }

@@ -348,6 +348,8 @@ export type LoginBook = {
   kind: "read";
   /** this server's own id: the servers have no set order; "" while no read has said it */
   home: string;
+  /** Mission's own Paseo, only when the connection has confirmed its server id. */
+  mission?: string;
   logins: Login[];
   /** The token logins that went from every server's answer, each with why; left out when there is none. */
   kept?: KeptLogin[];

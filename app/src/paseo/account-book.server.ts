@@ -33,7 +33,7 @@ import { accountInventory, pendingProfile, type Provider } from "./accounts.serv
 import { link } from "./bridge.server";
 import type { AccountCheck } from "./contract";
 import { displayIdentity, localEmail } from "./one-identity.server";
-import { daemonEnv, fsModule, jsonOf, stateFile, textOf } from "./own.server";
+import { daemonEnv, fsModule, jsonOf, ownDaemon, stateFile, textOf } from "./own.server";
 import { type CheckedPlace, loginChecks } from "./profile-cli.server";
 import { accountChecks } from "./profiles.server";
 
@@ -881,7 +881,7 @@ export const targetsOf = operation({
         one.serverId !== self.serverId &&
         one.enabled &&
         one.status === "online"
-          ? [{ server: one.serverId, id: one.serverId, name: one.label || one.serverId }]
+          ? [{ server: one.serverId, id: one.serverId, name: one.label || "Linked server" }]
           : [],
       ),
     ];
@@ -1231,7 +1231,7 @@ export const serversOf = operation({
     },
   ) => {
     const hosts = (directory?.hosts ?? []).flatMap(({ serverId, label, enabled }) =>
-      serverId === null ? [] : [{ server: serverId, name: label || serverId, enabled }],
+      serverId === null ? [] : [{ server: serverId, name: label || "Linked server", enabled }],
     );
     const names = new Map([...hosts, ...read].map((one) => [one.server, one.name]));
 
@@ -1585,6 +1585,8 @@ export const bookOf = operation({
     withFresh,
     rowsIn,
     signedIn,
+    link,
+    own: ownDaemon,
     env: daemonEnv,
   },
   run: async (
@@ -1624,9 +1626,12 @@ export const bookOf = operation({
 
     const gone = d.goneFrom.run({ input: { from, probes: probed, placed, now: at } });
     const reading = servers.filter((one) => one.reading).map((one) => one.server);
+    // Of the two local connections, either can be Mission's own. A matching label proves nothing.
+    const mission = d.own ? d.link.localId?.() : d.link.besideId?.();
     return {
       kind: "read",
       home,
+      ...(servers.some((one) => one.server === mission) ? { mission } : {}),
       logins: d.signedIn.run({ input: { logins, measured } }),
       ...(gone.length ? { kept: [...gone] } : {}),
       servers: servers.map(({ server, name, note }) => ({ server, name, note })),

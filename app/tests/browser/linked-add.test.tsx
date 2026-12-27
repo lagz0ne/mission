@@ -27,8 +27,9 @@ const pending = (tool: string) => ({
   ],
 });
 
-const book = () => {
+const book = (sameName = false) => {
   const list = fakeBook();
+  if (sameName) list.servers[0]!.name = "Studio";
   list.servers.push({ server: "away", name: "Studio", note: "" });
   return list;
 };
@@ -54,7 +55,7 @@ async function shot(name: string, width: number) {
 for (const [width, height] of sizes) {
   test("linked sign-in stays available after restart at " + width, async () => {
     await page.viewport(width, height);
-    const list = book();
+    const list = book(true);
     list.logins.unshift(pending("claude"));
     pairNow.answer = () => ({ phase: "waiting", attempt: "test", message: "Getting the link…" });
 
@@ -71,7 +72,9 @@ for (const [width, height] of sizes) {
       await shot("pending", width);
 
       await button("Sign in").click();
-      await expect.poll(() => one.dialog()?.textContent).toContain("Sign in to Team on Studio");
+      await expect
+        .poll(() => one.dialog()?.textContent)
+        .toContain("Sign in to Team on Studio · Linked server");
       await button("Cancel").click();
     } finally {
       await one.close();
@@ -79,12 +82,18 @@ for (const [width, height] of sizes) {
     }
   });
   for (const tool of ["claude", "codex"] as const) {
+    const same = tool === "claude";
+    const notes = same
+      ? ["This server · online", "Mission's Paseo · online"]
+      : ["online", "online"];
+    const title = same ? "Team on Studio · Mission's Paseo" : "Team on Studio";
     test(
       "add " + tool + " on a linked server and sign in without a terminal at " + width,
       async () => {
         await page.viewport(width, height);
-        const list = book(),
+        const list = book(same),
           login = pending(tool);
+        list.mission = "away";
         const before = addNow.answer;
         let done = false;
         const started: string[] = [];
@@ -150,6 +159,10 @@ for (const [width, height] of sizes) {
           if (home?.checked) await page.elementLocator(home).click();
           const far = document.querySelector<HTMLInputElement>("[data-server-pick='away'] input")!;
           expect(far.disabled).toBe(false);
+          const details = [...document.querySelectorAll("[data-server-pick]")].map(
+            (row) => row.querySelector("span span:last-child")?.textContent,
+          );
+          expect(details).toEqual(notes);
           await page.elementLocator(far).click();
 
           await page
@@ -167,7 +180,7 @@ for (const [width, height] of sizes) {
           await expect.poll(() => started).toEqual(["away/" + tool + "-team"]);
 
           await expect.poll(() => one.dialog()?.textContent).toContain("Open the sign-in page");
-          expect(one.dialog()?.textContent).toContain("Team on Studio");
+          expect(one.dialog()?.textContent).toContain(title);
 
           await shot(tool + "-link", width);
 

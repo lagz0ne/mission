@@ -204,6 +204,21 @@ async function openForm(element: HTMLElement) {
   await userEvent.click(summary);
 }
 
+test("a linked name shared with home says so in the server list", async () => {
+  const { live, element, close } = await setUp();
+  try {
+    await live.run(loadHosts, { input: {} });
+    await expect.poll(() => rows(element)).toEqual(["h1 online"]);
+    const list = live.controller(hostList);
+    await act(async () => list.set({ ...list.get(), self: "studio" }));
+    expect(element.querySelector("[data-host='h1']")?.textContent).toContain(
+      "Linked server · Online",
+    );
+  } finally {
+    await close();
+  }
+});
+
 test("the hosts: this Paseo first, then each host with how it is; one added by its connection, turned off, removed", async () => {
   const { calls, live, element, close } = await setUp();
 

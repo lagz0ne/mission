@@ -37,13 +37,13 @@ import {
   RowEnd,
   RowOpen,
   RowText,
-  serverNames,
   type RowLink,
 } from "./one-row";
 import { Vendor } from "./one-service";
 import { signInDialog } from "./pair-dialog";
 import { PairDialog } from "./pairing";
 import { profileList } from "./profiles";
+import { serverNames } from "./server-names";
 
 const head = "mt-5 mb-3 text-base font-semibold";
 
@@ -382,7 +382,7 @@ const accountPage = resource({
       return [...state, work.join(" · ") || "No work"].join(" · ");
     },
     rowsOf: (books: Books, login: Login) => machines.run({ input: { books, login } }),
-    /** Only linked siblings need a qualifier. Prefer a profile name, then its provider, then a distinct server suffix. */
+    /** Only linked siblings need a qualifier. Use only recognizable profile names, never server ids. */
     qualifiers: (books: Books, rows: Machine[], home: string) => {
       const names = new Map<LoginPlace, string>();
       for (const { places } of rows) {
@@ -396,11 +396,8 @@ const accountPage = resource({
         const providers = linked.map((place) => place.provider);
         const unique = (words: string[]) => new Set(words).size === linked.length;
 
-        const words = unique(labels)
-          ? labels
-          : unique(providers)
-            ? providers
-            : servers.distinct(linked.map((one) => one.server));
+        const words = unique(labels) ? labels : unique(providers) ? providers : undefined;
+        if (!words) continue;
         linked.forEach((place, index) => names.set(place, words[index] ?? place.provider));
       }
       return names;
@@ -436,11 +433,18 @@ function PendingSignIn({
   pending: LoginPlace;
 }) {
   const vendor = vendors[login.harness] ?? login.harness;
+  const book = useData(loginBook);
+  const names = useResource(serverNames);
+  const where = names.label(
+    book.kind === "read" ? book : undefined,
+    pending.server,
+    pending.serverName,
+  );
   return (
     <>
       <div className={group}>
         <Row mark={<Vendor name={vendor} />}>
-          <RowText name={vendor + " on " + pending.serverName} detail="Not signed in yet" />
+          <RowText name={vendor + " on " + where} detail="Not signed in yet" />
         </Row>
         {act && !pending.old ? <SignInRow subscription place={pending} name={undefined} /> : null}
       </div>
@@ -468,6 +472,7 @@ function Parts({
   const home = useData(profileList, (list) => list.book?.server ?? "");
 
   const own = useData(loginBook, (book) => (book.kind === "read" ? book.home : ""));
+  const mission = useData(loginBook, (book) => book.kind === "read" && book.mission);
   const act = together(targets);
   const pending = login.places.find((one) => one.pendingSignIn);
   if (pending) return <PendingSignIn login={login} pending={pending} act={act} />;
@@ -479,7 +484,8 @@ function Parts({
   const targetsByName = Object.fromEntries(
     rows.flatMap(({ name, places }) =>
       places.map((one) => {
-        const label = linked.get(one) ?? side(one.server === (own || home));
+        const label =
+          linked.get(one) ?? side(one.server === (own || home), undefined, mission === one.server);
         return [keyOf(one), places.length === 1 ? name : name + " · " + label];
       }),
     ),
@@ -726,11 +732,15 @@ function Side({
   qualifier: string | undefined;
 }) {
   const { wordsOf, side } = useResource(accountPage);
+  const mission = useData(
+    loginBook,
+    (book) => book.kind === "read" && book.mission === place.server,
+  );
 
   return (
     <div data-side-name className="text-sm">
       <RowText
-        name={side(place.server === home, qualifier)}
+        name={side(place.server === home, qualifier, mission)}
         detail={
           <>
             <SignWord login={login} places={[place]} />

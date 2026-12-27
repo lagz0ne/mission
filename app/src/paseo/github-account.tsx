@@ -13,6 +13,7 @@ import { GithubDialogs } from "./github-dialogs";
 import { Ago, GithubReading, serviceMinute, ServiceWord } from "./one-read";
 import { Column, group, link, title, Row, RowButton, RowText } from "./one-row";
 import { Vendor } from "./one-service";
+import { serverNames } from "./server-names";
 
 const mark = <span aria-hidden="true" className="w-5 shrink-0" />;
 
@@ -58,6 +59,7 @@ function Parts({ row }: { row: GithubRow }) {
   const sign = useRun(openSign);
   const remove = useRun(openRemove);
   const { name, places } = row;
+  const names = useResource(serverNames);
 
   useData(serviceMinute);
   const check = useResource(newestGithubCheck);
@@ -69,25 +71,26 @@ function Parts({ row }: { row: GithubRow }) {
         <Row mark={<Vendor name="GitHub" />}>
           <GithubReading summary login={{ ...row, name: "GitHub" }} />
         </Row>
-        {refused.map(({ server, serverName }) => (
+        {refused.map((place) => (
           <RowButton
-            key={server}
+            key={place.server}
             mark={mark}
-            onClick={() => sign.run({ input: { login: name, server } })}
+            onClick={() => sign.run({ input: { login: name, server: place.server } })}
           >
             <RowText
               name={
                 <span className="text-signal-text">
-                  {"Sign in again" + (far ? " on " + serverName : "")}
+                  {"Sign in again" + (far ? " on " + place.serverName : "")}
                 </span>
               }
+              detail={names.github(places, place) || undefined}
             />
           </RowButton>
         ))}
       </div>
       <Card name="Signed in on">
         {places.map((one) => (
-          <PlaceRow key={one.server} login={name} place={one} />
+          <PlaceRow key={one.server} login={name} place={one} role={names.github(places, one)} />
         ))}
       </Card>
       <Pushes login={name} places={places} />
@@ -101,7 +104,7 @@ function Parts({ row }: { row: GithubRow }) {
 }
 
 /** A machine it is signed in on: its word there, whether Git pushes as it, and its options. */
-function PlaceRow({ login, place }: { login: string; place: GithubPlace }) {
+function PlaceRow({ login, place, role }: { login: string; place: GithubPlace; role: string }) {
   const words = useResource(githubWords);
   const uses = useData(githubUses);
   const sign = useRun(openSign);
@@ -132,6 +135,7 @@ function PlaceRow({ login, place }: { login: string; place: GithubPlace }) {
           name={serverName}
           detail={
             <>
+              {role && role + " · "}
               <span className={works === false ? "text-signal-text" : undefined}>
                 <ServiceWord word={words.state(place)} expires={place.expires} layout="inline" />
               </span>

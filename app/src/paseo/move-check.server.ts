@@ -20,6 +20,7 @@ import {
   type MoveReply,
   type MoveRow,
 } from "./move-contract";
+import { serverNames } from "./server-names";
 
 const sentence = z.string().check(z.minLength(1), z.maxLength(512), z.regex(/^\S[^\r\n]*$/));
 
@@ -62,6 +63,7 @@ export const moveRoster = resource({
     hosts: farReach.controller,
     reach: daemonReach.controller,
     leadOf,
+    serverNames,
     keptLoad,
     printOf,
     configOf,
@@ -175,7 +177,7 @@ export const moveRoster = resource({
         mission,
         server,
         agent: agent.id,
-        machine: machine.name,
+        machine: d.serverNames.label(book, server, machine.name),
         linked: lead.linked,
         reach: lead.reach,
         vendor: current.vendor,

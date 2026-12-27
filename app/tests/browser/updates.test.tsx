@@ -52,7 +52,7 @@ test("More shows release news while Accounts only shows a long failure or mismat
   const item = { name: "Claude Code", installed, checked: attempt };
   const place = { id: "local", name: "Studio", items: [item] };
   const set = server.controller(updates);
-  const quiet = { attempt, places: [place], checking: false };
+  const quiet = { attempt, home: place.id, places: [place], checking: false };
   try {
     set.set(quiet);
     await expect.poll(() => element.textContent).toContain("More");

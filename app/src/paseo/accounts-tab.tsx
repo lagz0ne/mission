@@ -48,6 +48,7 @@ import { readStrategy, TokenStrategy } from "./one-strategy";
 import { signInDialog } from "./pair-dialog";
 import { PairDialog } from "./pairing";
 import { profileList, readProfiles } from "./profiles";
+import { serverNames } from "./server-names";
 import { FarToken, SignIn, TokenFields } from "./sign-in";
 import { Updates } from "./updates-sheet";
 
@@ -837,6 +838,12 @@ function PlaceRow({
   const key = place.server + "/" + place.provider;
   const open = useData(placeOpen, (now) => (now?.key === key ? now : null));
   const menu = useRun(openPlace);
+
+  const names = useResource(serverNames);
+  const role = useData(loginBook, (book) =>
+    book.kind === "read" ? names.detail(book, place.server, place.serverName) : "",
+  );
+  const title = [name, role].filter(Boolean).join(" · ");
   return (
     <div data-place={place.server} className={"flex flex-col gap-2 py-2.5 " + pad}>
       <div className="flex min-h-8 items-center justify-between gap-3">
@@ -845,6 +852,7 @@ function PlaceRow({
             {name}
           </span>
           <span className={why}>
+            {role && role + " · "}
             {place.signedIn === null
               ? "sign-in not known"
               : place.signedIn
@@ -858,7 +866,7 @@ function PlaceRow({
           size="icon-compact"
           variant="ghost"
           data-place-menu
-          aria-label={"Actions on " + name}
+          aria-label={"Actions on " + title}
           aria-expanded={Boolean(open)}
           onClick={() =>
             menu.run({
@@ -880,7 +888,7 @@ function PlaceRow({
           <PlaceActions
             login={login}
             place={place}
-            name={name}
+            name={title}
             sheet={false}
             action={open.action}
           />

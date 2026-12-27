@@ -336,7 +336,7 @@ test("The board and saved Accounts list give only separate logins on that lead's
           },
           {
             server: "linked",
-            name: "Loft",
+            name: "Studio",
             at,
             managed: [],
             list: [login("linked", from), login("linked", "over")],
@@ -369,8 +369,13 @@ test("The board and saved Accounts list give only separate logins on that lead's
     expect(result).toMatchObject({
       kind: "list",
       rows: [
-        { mission, linked: false, choices: [{ profile: to }] },
-        { mission: "journal/far", linked: true, choices: [{ profile: "over" }] },
+        { mission, machine: "Studio · This server", linked: false, choices: [{ profile: to }] },
+        {
+          mission: "journal/far",
+          machine: "Studio · Linked server",
+          linked: true,
+          choices: [{ profile: "over" }],
+        },
       ],
     });
     if (result?.kind !== "list") throw new Error("Missing list");

@@ -740,7 +740,7 @@ test("two linked Paseos name the profile in the sheet and the take-off question"
   }
 });
 
-test("linked Paseos with the same profile use distinct short names", async () => {
+test("linked Paseos with no distinguishing profile never show server ids", async () => {
   const places = ["first", "second"].map((word) => place(word + "-shared", "work"));
   const ann = login("sub:ann", "Ann", places);
   const book = { ...overview(), logins: [ann] };
@@ -755,10 +755,7 @@ test("linked Paseos with the same profile use distinct short names", async () =>
       .poll(() =>
         [...document.querySelectorAll("[data-side-name]")].map((side) => side.textContent),
       )
-      .toEqual([
-        "Linked server · t-sharedNot known · No work",
-        "Linked server · d-sharedNot known · No work",
-      ]);
+      .toEqual(["Linked serverNot known · No work", "Linked serverNot known · No work"]);
   } finally {
     await one.close();
   }
