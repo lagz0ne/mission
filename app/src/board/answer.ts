@@ -97,7 +97,7 @@ const tellLead = operation({
     if (!row) return { kind: "failed", error: "Delivery not confirmed." } as const;
 
     // Pictures beside the normal draft stay there. The id lets the real line replace this exact bubble.
-    return say.run({
+    const result = await say.run({
       input: {
         agent: line.agent,
         text: row.body().text,
@@ -106,6 +106,8 @@ const tellLead = operation({
         expectedServer: row.server ?? "",
       },
     });
+    // The fixed answer prefix makes this a message, never a slash command.
+    return result.kind === "failed" ? result : ({ kind: "sent" } as const);
   },
 });
 
