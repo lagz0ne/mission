@@ -151,13 +151,7 @@ function Questions({
   });
   const defaults = questions.every(({ key }) => value[key] === undefined);
   return (
-    <details
-      data-strategy
-      className="group/strategy divide-y text-sm"
-      onToggle={(event) => {
-        if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: "nearest" });
-      }}
-    >
+    <details data-strategy className="group/strategy divide-y text-sm">
       <summary className={row + " list-none [&::-webkit-details-marker]:hidden"}>
         <SlidersHorizontal className="size-5 shrink-0 text-muted-foreground" aria-hidden />
         <RowText

@@ -129,6 +129,11 @@ for (const width of [390, 1400]) {
     });
 
     try {
+      // On a cold open the router may still be bringing in the frame. Resolve main
+      // in the existing readiness assertion instead of keeping an early null.
+      await expect
+        .poll(() => element.querySelector("main")?.textContent)
+        .toContain("ann@example.com");
       const main = element.querySelector("main")!;
       const find = (s: string) => main.querySelector<HTMLElement>(s);
       const shot = async (name: string) => {
@@ -157,7 +162,6 @@ for (const width of [390, 1400]) {
         });
       };
 
-      await expect.poll(() => main.textContent).toContain("ann@example.com");
       const inset = find("h1")!.getBoundingClientRect().left;
       await both("accounts");
 

@@ -203,6 +203,7 @@ export default defineConfig({
             output: { codeSplitting: { groups: [{ name: "icons", test: /lucide-react/ }] } },
           },
           include: [
+            "@base-ui/react/collapsible",
             "@getpaseo/protocol/timeline-turn",
             "@tinkered/core/testing",
             "@tinkered/react",

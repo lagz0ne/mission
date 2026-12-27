@@ -11,7 +11,7 @@ import { Tip } from "@/components/tip";
 
 import { onePlace } from "./one-place";
 import { selectedPlace } from "./selected";
-import { setMenu } from "./state";
+import { placeOf, setMenu } from "./state";
 
 /** Both menus use the same names, order and icons (the human, 12-21: the icons on mobile and web were not the same).
  *  Settings stays at the foot of the desktop rail. */
@@ -27,25 +27,6 @@ const settings = {
   label: "Settings",
   Icon: Settings,
 } as const;
-
-/**
- * The item of each page, the first that matches: each item owns its own path and the paths under it. Pages with no item
- * of their own show the item they belong to: a mission (with any panel open) is Missions; an agent's chat,
- * here or on a host, is Chats; a workspace's terminals are Terminals, its files Missions (a file opens full from a
- * mission's chat); a host and a plugin's screen are Settings.
- */
-const owners = [
-  [/^\/$/, "/"],
-  [/^\/m(\/|$)/, "/"],
-  [/^\/(chats|agents)(\/|$)/, "/chats"],
-  [/^\/hosts\/[^/]+\/a(\/|$)/, "/chats"],
-  [/^\/workspaces\/[^/]+\/terminals(\/|$)/, "/terminals"],
-  [/^\/workspaces(\/|$)/, "/"],
-  [/^\/terminals(\/|$)/, "/terminals"],
-  [/^\/(accounts|engines)(\/|$)/, "/accounts"],
-  [/^\/harnesses(\/|$)/, "/harnesses"],
-  [/^\/(settings|hosts|plugins)(\/|$)/, "/settings"],
-] as const;
 
 /**
  * The logo's red dot on a place's icon, while something there waits on the human (12-25: with Asks gone, a chat that
@@ -112,9 +93,8 @@ export function PhonePlaces() {
   const swiper = useResource(swipe);
   const waiting = useData(chatsWaiting({}));
   const mission = path.startsWith("/m/");
-  const current = useLocation({
-    select: ({ pathname }) => owners.find(([at]) => at.test(pathname))?.[1],
-  });
+  const owner = useResource(placeOf);
+  const current = useLocation({ select: ({ pathname }) => owner(pathname) });
   const selected = mission ? "/" : places.find(({ to }) => path.startsWith(to + "/"))?.to;
   const toggle = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -200,9 +180,8 @@ function MissionsToggle({ current }: { current?: string }) {
  */
 export function Rail() {
   const waiting = useData(chatsWaiting({}));
-  const current = useLocation({
-    select: ({ pathname }) => owners.find(([at]) => at.test(pathname))?.[1],
-  });
+  const owner = useResource(placeOf);
+  const current = useLocation({ select: ({ pathname }) => owner(pathname) });
   return (
     <nav
       aria-label="Places"

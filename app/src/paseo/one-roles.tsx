@@ -3,6 +3,7 @@ import { useData, useRun, useResource } from "@tinkered/react";
 import { ChevronDown } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
 
 import { bridge } from "./bridge";
 import { group, RowText, rowTap, SectionTitle } from "./one-row";
@@ -144,7 +145,7 @@ function RoleLine({ book, row, patch }: Line) {
     .filter((w, i) => w !== "Depends on the account" || words.indexOf(w) === i)
     .join(" · ");
   return (
-    <div className="divide-y">
+    <Collapsible open={!!patch}>
       <button
         type="button"
         data-row
@@ -153,14 +154,18 @@ function RoleLine({ book, row, patch }: Line) {
         onClick={() => edit.run({ input: patch ? null : { role: row.role, patch: {} } })}
       >
         <Vendor name={word(service ?? "")} />
-        <RowText name={names[row.role]} detail={patch ? undefined : detail} />
+        <RowText name={names[row.role]} detail={detail} />
         <ChevronDown
           aria-hidden
           className={"size-4 shrink-0 text-muted-foreground " + (patch ? "rotate-180" : "")}
         />
       </button>
-      {patch ? <RoleEditor row={row} book={book} patch={patch} /> : null}
-    </div>
+      <CollapsibleContent inert={!patch}>
+        <div className="border-t">
+          <RoleEditor row={row} book={book} patch={patch ?? {}} />
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

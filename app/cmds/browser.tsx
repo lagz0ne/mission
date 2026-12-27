@@ -256,8 +256,7 @@ window.addEventListener("load", () => {
   );
 });
 
-// One mission to another crossfades the mission pane (shell.switchTypes, src/style.css); no other move has a view
-// transition. The started scope answers each move at once, so the router gets it once the scope has started. A browser
+// The router asks shell.switchTypes which pane to fade once the scope has started (src/style.css). A browser
 // with no typed view transitions gets none: TanStack would run an untyped one on every move.
 window.addEventListener("load", () => {
   if (!CSS.supports("selector(:active-view-transition-type(a))")) return;
