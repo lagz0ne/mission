@@ -98,7 +98,7 @@ export interface KeepAccounts {
 }
 
 const running = (a: PortAgent): boolean => a.status === "running" || a.status === "initializing";
-/** How long a look waits for the modes of the accounts; past it, no lead moves to another kind of account in this look. */
+/** How long a look waits for the modes of each account, all at once; past it that account's list is not known, and no lead moves to it as another kind. */
 const MODES_MS = 5000;
 /** Starts the keeper; no rotation in the config: it does nothing. look: one look now (the tests call it). */
 export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; close: () => void } {
@@ -302,6 +302,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
           left.set(key + "\n" + r.id, why);
           o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} waits: ${why}`);
         })) continue;
+        // what held it before is over: the same reason is said again when it comes back
+        left.delete(key + "\n" + r.id);
         o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} goes on: ${r.account} ${r.worked === undefined ? "is back" : "works again"}`);
       } catch (e) { o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} was not told to go on: ${e instanceof Error ? e.message : String(e)}`); }
     }
