@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import { humanMessageId } from "@/paseo/contract";
 
-import { leg, type Mission } from "./contract";
+import { leg, type Leg, type Mission } from "./contract";
 
 export type AskOf = {
   project: string;
@@ -104,10 +104,17 @@ const showsAnswer = resource({
   },
 });
 
+/** A second ask can replace the first without a state change. Use the last ask line, as answeredOf does. */
+export const questionOf = resource({
+  label: "board.questionOf",
+  factory: () => (one: Leg) =>
+    one.state === "ask" && one.textAt ? { ...one, since: one.textAt } : one,
+});
+
 export const answerSays = resource({
   label: "board.answerSays",
-  depends: { protectAnswers, shown: showsAnswer },
-  factory: ({ shown }) => ({
+  depends: { protectAnswers, shown: showsAnswer, questionOf },
+  factory: ({ shown, questionOf }) => ({
     shown,
     resting: (mission: Mission): Mission["state"] =>
       mission.state === "ask" ? "next" : mission.state,
@@ -115,7 +122,7 @@ export const answerSays = resource({
       if (mission.retired && !permission) return mission.state === "ask" ? "next" : mission.state;
       const asks = mission.legs.filter((one) => one.state === "ask");
       const waits = mission.legs.some((one) => {
-        if (one.state === "ask") return !shown({ ...mission, ...one }, open);
+        if (one.state === "ask") return !shown({ ...mission, ...questionOf(one) }, open);
         const key = `${mission.project}/${mission.slug} ${one.leg} `;
         return one.state === "now" && open.some((item) => item.failed && item.key.startsWith(key));
       });

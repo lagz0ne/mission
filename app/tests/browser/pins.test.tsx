@@ -743,7 +743,7 @@ test("a pinned form in the sheet keeps its words on fold and has room for its bu
 });
 
 /** Hold the note, not the tab. Every test ends the hold even on a failed assertion. */
-async function answering(failure = "", wide = false) {
+async function answering(failure = "", wide = false, answerNotes?: string[]) {
   const gate = Promise.withResolvers<void>();
 
   const chat = await open(
@@ -768,6 +768,8 @@ async function answering(failure = "", wide = false) {
       },
       answerHold: { held: gate.promise },
       answerRefuses: failure,
+      answerNotes,
+      answerMoves: answerNotes ? "Building" : undefined,
       places: true,
     },
     wide ? [1400, 900] : [390, 844],
@@ -1004,3 +1006,102 @@ test.each(["Take left", "Send answers"])(
     if (asAsk) expect(opener()?.textContent).not.toContain("Answered");
   },
 );
+
+test.each(["since", "textAt"])(
+  "a re-ask while the first note is in flight must still need an answer (%s)",
+  async (stamp) => {
+    const { send, release, write, chip, find, sends, field } = await answering("", true);
+    await send("date", "Yes to date");
+    await act(async () =>
+      write.set(
+        mission("app", [leg("date", "ask", "Publish now?", { [stamp]: "2026-12-11T10:30:00Z" })]),
+      ),
+    );
+    expect(chip("date")?.textContent).not.toContain("Answered");
+    expect(find("[data-strip-asks]")?.textContent).toBe("1");
+    release();
+    await expect.poll(() => find("[data-outgoing]")).toBeNull();
+    expect(sends).toHaveLength(0);
+    expect.soft(chip("date")?.textContent).not.toContain("Answered");
+    expect(find("[data-strip-asks]")?.textContent).toBe("1");
+
+    expect(field("date")?.value).toBe("");
+    await send("date", "Yes to date");
+    await expect.poll(() => sends.length).toBe(1);
+  },
+);
+
+test("fresh answer after other device answered while this tab was queued", async () => {
+  const { send, release, write, chip, find, answers, field } = await answering();
+  await send("date", "Yes");
+  await send("title", "old draft");
+  await act(async () =>
+    write.set(
+      mission("app", [
+        leg("date", "ask", "Show the date?"),
+        leg("title", "ask", "Which title?", { answered: "2026-12-11T10:30:00Z" }),
+      ]),
+    ),
+  );
+  release();
+  await expect
+    .poll(() => find("[data-ask-panel=title]")?.textContent)
+    .toContain("question changed");
+  expect(chip("title")?.textContent).toContain("Answered");
+
+  await send("title", "new title");
+  await expect.poll(() => field("title")?.form?.querySelector("button")?.disabled).toBe(false);
+  expect(field("title")?.value).toBe("");
+  expect.soft(find("[data-ask-panel=title]")?.textContent).not.toContain("question changed");
+  expect(answers).toContain("title: new title");
+});
+
+test("reload while ledger commits before its response does not note twice on retry", async () => {
+  const notes: string[] = [];
+  const a = await answering("", false, notes);
+  await a.send("date", "Use today");
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
+  a.release();
+  await expect.poll(() => notes.length).toBe(1);
+  await a.close();
+
+  const b = await answering("", false, notes);
+  await act(async () =>
+    b.write.set(
+      mission("app", [leg("date", "now", "Building", { since: "2026-12-11T10:30:00Z" })]),
+    ),
+  );
+  await click(b.chip("date"));
+  expect(b.field("date")?.value).toBe("Use today");
+  await click(b.button("Try again"));
+  b.release();
+  await expect.poll(() => b.sends.length).toBe(1);
+  expect(notes).toHaveLength(1);
+  expect(b.sends[0]).toContain("Use today");
+});
+
+test("same leg on two missions counts separately", async () => {
+  const chat = await open(
+    {
+      missions: [
+        mission("app", [leg("check", "ask", "Publish?")]),
+        mission("orders", [leg("check", "ask", "Keep?")]),
+      ],
+      leads: { app: "idle", orders: "idle" },
+    },
+    [1400, 900],
+  );
+  await click(chat.find("[data-ask-bar] [data-ask=check] button"));
+  const box = chat.element.querySelector<HTMLTextAreaElement>("[data-ask-panel=check] textarea");
+  if (!box) throw Error("Missing answer");
+
+  await userEvent.fill(box, "Yes");
+  await act(async () => box.form?.requestSubmit());
+  await expect.poll(() => chat.sends.length).toBe(1);
+  expect(chat.find("[data-ask-bar] [data-ask=check]")?.textContent).toContain("Answered");
+  expect(
+    chat
+      .find("[aria-label='Missions menu'] [data-lead-of=orders]")
+      ?.classList.contains("text-signal-text"),
+  ).toBe(true);
+});

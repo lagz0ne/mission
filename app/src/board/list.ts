@@ -1,6 +1,6 @@
 import { resource } from "@tinkered/core";
 
-import { answerSays, type AskOf, type Unsent } from "./answered";
+import { answerSays, questionOf, type AskOf, type Unsent } from "./answered";
 import type { Mission } from "./contract";
 import { board } from "./index";
 
@@ -20,13 +20,16 @@ export const askKey = resource({
  */
 export const asksOf = resource({
   label: "board.asksOf",
-  factory: () => (mission: Mission, open: readonly Unsent[]) =>
-    mission.legs.flatMap((leg) => {
-      if (leg.state === "ask") return leg;
+  depends: { questionOf },
+  factory:
+    ({ questionOf }) =>
+    (mission: Mission, open: readonly Unsent[]) =>
+      mission.legs.flatMap((leg) => {
+        if (leg.state === "ask") return questionOf(leg);
 
-      const ask = `${mission.project}/${mission.slug} ${leg.leg} `;
-      return (leg.state === "now" && open.find((one) => one.key.startsWith(ask))?.asked) || [];
-    }),
+        const ask = `${mission.project}/${mission.slug} ${leg.leg} `;
+        return (leg.state === "now" && open.find((one) => one.key.startsWith(ask))?.asked) || [];
+      }),
 });
 
 /**

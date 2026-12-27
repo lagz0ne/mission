@@ -451,6 +451,8 @@ export const boardApi = rpc({
       project: z.string(),
       slug: z.string(),
       leg: z.string(),
+      /** Time of the question shown. Older tabs omit it. */
+      since: z.optional(z.string()),
       text: z.string().check(z.trim(), z.minLength(1), z.maxLength(answerMax)),
     }),
     output: answered,

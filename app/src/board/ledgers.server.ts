@@ -461,9 +461,30 @@ export const answerOf = operation({
 
     try {
       const lines = d.readLedger.run({ input: file });
+      const { since } = input;
+      const text = `human: ${input.text}`;
+      // A lost acknowledgement can come back as a retry after the leg has already moved on.
+      const recorded = () =>
+        since !== undefined &&
+        lines.some(
+          (one) =>
+            one.kind === "note" &&
+            one.by === "human" &&
+            one.leg === input.leg &&
+            one.text === text &&
+            d.text.S(one.t) >= since,
+        );
+      if (recorded()) return { kind: "noted" } as const;
+
       const road = d.legs.run({ input: lines });
-      if (!road.some((one) => one.leg === input.leg && one.state !== "cut")) {
-        return missing;
+      const current = road.find((one) => one.leg === input.leg && one.state !== "cut");
+      if (!current) return missing;
+      const changed = () => since !== undefined && current.state === "ask" && current.at !== since;
+      if (changed()) {
+        return {
+          kind: "refused",
+          why: "The question changed. Check it before trying again.",
+        } as const;
       }
 
       const line: Line = {
@@ -471,7 +492,7 @@ export const answerOf = operation({
         by: "human",
         kind: "note",
         leg: input.leg,
-        text: `human: ${input.text}`,
+        text,
       };
       // an answer sends the leg back to its doer, and what rests on it back to its lead, as the command does. A
       // retired mission has no doer to go on, and a line in a doer's name would end the retire (retiredOf): the note

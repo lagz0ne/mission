@@ -279,6 +279,8 @@ export async function openMission(
     answerHold?: { held: Promise<void> };
     /** An answer to an ask is refused with these words (ask.answer); none: it is noted. */
     answerRefuses?: string;
+    /** The same fake ledger across reloads. Drop the first acknowledgement after the write. */
+    answerNotes?: string[];
     /** An answer moves its leg back to its doer ("now", its task), as the ledger does for a leg a doer holds. */
     answerMoves?: string;
     /** The pins of the chats, as the server reads them from the ledgers. */
@@ -492,6 +494,31 @@ export async function openMission(
           await given.answerHold?.held;
           if (given.answerRefuses) return { kind: "refused", why: given.answerRefuses } as const;
 
+          const key = JSON.stringify(input);
+          const changed = () => {
+            const current = write
+              .get()
+              .find((m) => m.slug === input.slug && m.project === input.project)
+              ?.legs.find((l) => l.leg === input.leg);
+            return (
+              input.since &&
+              current?.state === "ask" &&
+              input.since !== (current.textAt ?? current.since)
+            );
+          };
+          const prior = () => {
+            if (input.since && given.answerNotes?.includes(key)) return { kind: "noted" } as const;
+            if (changed()) {
+              return {
+                kind: "refused",
+                why: "The question changed. Check it before trying again.",
+              } as const;
+            }
+            return undefined;
+          };
+          const known = prior();
+          if (known) return known;
+
           // as the ledger: the human: note on the leg makes its ask answered (the board's leg.answered)
           for (const one of write.get().filter((m) => m.slug === input.slug)) {
             write.set({
@@ -507,6 +534,8 @@ export async function openMission(
               ),
             });
           }
+
+          if (given.answerNotes?.push(key) === 1) throw new Error("Link lost");
           return { kind: "noted" } as const;
         },
       }),

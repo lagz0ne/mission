@@ -5,7 +5,7 @@ import { say } from "@/paseo/feed";
 import { outbox } from "@/paseo/outbox";
 import { queueReply, beginReply, took } from "@/paseo/send-order";
 
-import { type AskOf, type Unsent, unsent } from "./answered";
+import { questionOf, type AskOf, type Unsent, unsent } from "./answered";
 import { board } from "./index";
 import { askKey } from "./list";
 
@@ -13,12 +13,14 @@ const missions = board.live.missions.where({});
 
 const currentLeg = operation({
   label: "board.answer.current",
-  depends: { missions },
-  run: ({ missions }, { input }: { input: AskOf }) =>
-    missions
+  depends: { missions, questionOf },
+  run: ({ missions, questionOf }, { input }: { input: AskOf }) => {
+    const leg = missions
       .get()
       .find((one) => one.slug === input.slug && one.project === input.project)
-      ?.legs.find((one) => one.leg === input.leg),
+      ?.legs.find((one) => one.leg === input.leg);
+    return leg && questionOf(leg);
+  },
 });
 
 const reply = z.object({
@@ -52,7 +54,7 @@ const holdAsk = operation({
     const line = reserve();
     const held = {
       key,
-      asked: before?.asked ?? currentLeg.run({ input }),
+      asked: retry?.asked ?? currentLeg.run({ input }),
       text: input.text,
       id: line?.id,
       noted: !!retry?.noted,
@@ -87,7 +89,7 @@ const saveNote = operation({
     }
 
     if (held.noted) return { kind: "noted" } as const;
-    const { agent: _agent, since: _since, ...ask } = reply;
+    const { agent: _agent, ...ask } = reply;
     return note.run({ input: ask });
   },
 });
