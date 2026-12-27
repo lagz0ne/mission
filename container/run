@@ -4,7 +4,8 @@
 #   container/run <settings> up            runs it, until it ends (the unit does this)
 #   container/run <settings> stop          ends it: Mission's Paseo gets a minute to stop
 #   container/run <settings> in <command>  runs a command in it
-#   container/run <settings> values        reads lines NAME=value from stdin into the memory of the container; the next agent has them
+#   container/run <settings> piece         makes one piece of the line on stdin: before it a line with its count of bytes and its sha256
+#   container/run <settings> values <NAME>   reads the line NAME=value, in one piece, from stdin into the memory of the container; the next agent has it
 #   container/run <settings> forget        takes them away; a new start of the container does too
 #   container/run <settings> key <name> <Header>   reads a key from stdin for the gate: a request to that name gets it there
 #   container/run <settings> gate <word…>  asks the gate something else: again, forget, ca (container/gate)
@@ -49,6 +50,8 @@ drop() {
   for i in 1 2 3; do podman pod rm -f -i -t 5 "$pod" >/dev/null || true; there "$pod" || { pod=; return 0; }; sleep 1; done
   echo "stop: the pod $NAME-pod could not be taken away" >&2; return 1
 }
+# a helper goes by its full path and with nothing of the container's environment: the home there is the first folder on its PATH
+clean=(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/nonexistent)
 gate() { exec "$ENGINE" exec -i "$NAME-gate" mission-gate "$@"; }
 
 case $what in
@@ -106,8 +109,13 @@ stop)
   exit $c
   ;;
 in) shift 2; [ $# -gt 0 ] || stop "in needs a command"; exec "$ENGINE" exec -i "$NAME" "$@" ;;
-values) exec "$ENGINE" exec -i "$NAME" mission-values put ;;
-forget) exec "$ENGINE" exec "$NAME" mission-values forget ;;
+piece)
+  { set +xv; } 2>/dev/null; LC_ALL=C; [ ! -t 1 ] || stop "piece goes into a pipe, not on a screen"
+  ! IFS= read -r -d '' l || stop "there is a zero byte in it"
+  [[ $l == *$'\n' ]] || stop "there is no line, or it has no end: is it whole?"
+  s=$(printf %s "$l" | sha256sum); printf '%s %s\n%s' "${#l}" "${s%% *}" "$l" ;;
+values) exec "$ENGINE" exec -i "$NAME" "${clean[@]}" /usr/local/bin/mission-values put "${3:-}" ;;
+forget) exec "$ENGINE" exec "$NAME" "${clean[@]}" /usr/local/bin/mission-values forget ;;
 key) [ -n "$GATE" ] || stop "a key needs a gate: GATE in the settings"; gate key "${3:-}" "${4:-}" ;;
 gate) [ -n "$GATE" ] || stop "the settings have no GATE"; shift 2; gate "$@" ;;
 unit)

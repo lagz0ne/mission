@@ -1,17 +1,22 @@
 // The container of Mission (container/): what its scripts give to the engine and to Mission, with a made-up engine and a
 // made-up mission command. The image itself is looked at by container/check, which runs in container/build.
 import { afterEach, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const DIR = join(import.meta.dir, "..", "container"), roots: string[] = [], ID = "sha256:" + "a".repeat(64);
-afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
+const DIR = join(import.meta.dir, "..", "container"), CLEAN = ["/usr/bin/env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/nonexistent"], roots: string[] = [], ID = "sha256:" + "a".repeat(64);
+const ends: (() => void)[] = [];
+afterEach(() => { for (const e of ends.splice(0)) e(); for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
 const folder = (at = tmpdir()) => { const d = mkdtempSync(join(at, "container-")); roots.push(d); return d; };
 const script = (file: string, text: string) => { writeFileSync(file, "#!/bin/bash\n" + text); chmodSync(file, 0o755); };
 /** a folder in memory, or none on this machine */
 const memory = spawnSync("stat", ["-f", "-c", "%T", "/dev/shm"], { encoding: "utf8" }).stdout?.trim() === "tmpfs" ? "/dev/shm" : "";
+
+const sum = (b: string | Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("hex");
+/** a line as the two helpers take it: its count of bytes and its sha256 before it */
+const piece = (line: string | Uint8Array) => { const b = Buffer.from(line as string); return Buffer.concat([Buffer.from(`${b.length} ${sum(b)}\n`), b]); };
 
 /** container/run with an engine that writes down what it was given */
 function machine(words: Record<string, string> = {}) {
@@ -25,7 +30,7 @@ i= l=; [ ! -f "${d}/pod" ] || read -r i l <"${d}/pod"; for last; do :; done; its
 case "$1 $2" in "pod create") [ ! -f "${d}/taken" ] || { echo "0ther other" >"${d}/pod"; exit 125; }; echo "f00d $(echo "$*" | sed -n 's/.*--label mission=\\([^ ]*\\).*/\\1/p')" >"${d}/pod"; echo f00d ;; "pod exists") its ;; "pod rm") ! its || rm -f "${d}/pod" ;; "pod inspect") its && echo "$4" | sed "s/{{.Id}}/$i/; s/{{index .Labels \\"mission\\"}}/$l/" ;; esac\n`);
   const all: Record<string, string> = { IMAGE: ID, NAME: "try", HOME_DIR: home, ...words };
   writeFileSync(file, Object.entries(all).map(([k, v]) => k + "=" + v).join("\n") + "\n");
-  return { d, home, file, pod: () => existsSync(join(d, "pod")), calls: () => readFileSync(join(d, "calls"), "utf8").trim().split("\n"), fed: () => readFileSync(join(d, "fed"), "utf8"), run: (args: string[], input = "") => { const r = spawnSync("bash", [join(DIR, "run"), file, ...args], { encoding: "utf8", input, env: { PATH: bin + ":" + process.env.PATH, HOME: d } }); return { code: r.status, out: r.stdout + r.stderr }; }, seen: () => (existsSync(join(d, "seen")) ? readFileSync(join(d, "seen"), "utf8").trim().split("\n") : []) };
+  return { d, home, file, pod: () => existsSync(join(d, "pod")), calls: () => readFileSync(join(d, "calls"), "utf8").trim().split("\n"), fed: () => readFileSync(join(d, "fed"), "utf8"), run: (args: string[], input: string | Buffer = "") => { const r = spawnSync("bash", [join(DIR, "run"), file, ...args], { encoding: "utf8", input, env: { PATH: bin + ":" + process.env.PATH, HOME: d } }); return { code: r.status, out: r.stdout + r.stderr }; }, seen: () => (existsSync(join(d, "seen")) ? readFileSync(join(d, "seen"), "utf8").trim().split("\n") : []) };
 }
 
 test("the scripts are bash that reads", () => {
@@ -227,61 +232,62 @@ test.skipIf(!Bun.which("openssl"))("a key is in the gate's memory for its one na
 });
 
 test("values and forget go into the running container by stdin: no word of a value goes to the engine as a word or to the screen", () => {
-  const m = machine(), r = m.run(["values"], "FIRST=made-up one\n");
+  const m = machine(), r = m.run(["values", "FIRST"], "FIRST=made-up one\n");
   expect(r).toEqual({ code: 0, out: "" });
-  expect([m.seen(), m.fed()]).toEqual([["podman", "exec", "-i", "try", "mission-values", "put"], "FIRST=made-up one\n"]);
-  expect(m.run(["forget"]).code).toBe(0); expect(m.seen()).toEqual(["podman", "exec", "try", "mission-values", "forget"]);
+  expect([m.seen(), m.fed()]).toEqual([["podman", "exec", "-i", "try", ...CLEAN, "/usr/local/bin/mission-values", "put", "FIRST"], "FIRST=made-up one\n"]);
+  expect(m.run(["forget"]).code).toBe(0); expect(m.seen()).toEqual(["podman", "exec", "try", ...CLEAN, "/usr/local/bin/mission-values", "forget"]);
 });
 
 /** container/values with a folder of its own, in memory if this machine has one */
-function values(at = join(folder(memory || undefined), "v")) {
+function values(at = join(folder(memory || undefined), "v"), file = join(DIR, "values")) {
   const home = folder(), wanted = join(home, ".config/mission/values-wanted"); mkdirSync(join(wanted, ".."), { recursive: true }); mkdirSync(at, { recursive: true });
-  return { at, wanted, run: (args: string[], input = "", env: Record<string, string> = {}) => { const r = spawnSync("bash", [join(DIR, "values"), ...args], { encoding: "utf8", input, env: { PATH: process.env.PATH ?? "", HOME: home, MISSION_VALUES: at, ...env } }); return { code: r.status, out: r.stdout + r.stderr }; } };
+  const v = { at, wanted, put: (name: string, value: string, env: Record<string, string> = {}) => v.run(["put", name], piece(name + "=" + value + "\n"), env), run: (args: string[], input: string | Buffer = "", env: Record<string, string> = {}) => { const r = spawnSync("bash", [file, ...args], { encoding: "utf8", input, env: { PATH: process.env.PATH ?? "", HOME: home, MISSION_VALUES: at, ...env } }); return { code: r.status, out: r.stdout + r.stderr }; } };
+  return v;
 }
 
 test.skipIf(!memory)("a value is a file in memory for its owner only; the next command has it whole, and only names are printed", () => {
   const v = values(), odd = "made-up a=b 'c' \"$HOME\" `id` \\n ";
-  expect(v.run(["put"], "FIRST=" + odd + "\nSECOND=\n")).toEqual({ code: 0, out: "FIRST\nSECOND\n" });
+  expect([v.put("FIRST", odd), v.put("SECOND", "")]).toEqual([{ code: 0, out: "FIRST\n" }, { code: 0, out: "SECOND\n" }]);
   expect(readFileSync(join(v.at, "FIRST"), "utf8")).toBe(odd); expect(statSync(join(v.at, "FIRST")).mode & 0o777).toBe(0o600);
   expect(v.run(["run", "bash", "-c", 'printf "[%s][%s][%s]" "$FIRST" "${SECOND-none}" "$1"', "x", "a b"])).toEqual({ code: 0, out: "[" + odd + "][][a b]" });
   // a new one for the same name, and the exit of the command is the exit
-  v.run(["put"], "FIRST=two"); expect(v.run(["run", "bash", "-c", "echo $FIRST; exit 7"])).toEqual({ code: 7, out: "two\n" });
-  // one bad line: nothing of it is taken, and the line is not printed
-  const bad = v.run(["put"], "THIRD=x\nmade-up line\n"); expect([bad.code, bad.out, v.run(["names"]).out]).toEqual([2, "stop: a line on stdin is not NAME=value: nothing is taken\n", "FIRST\nSECOND\n"]);
+  v.put("FIRST", "two"); expect(v.run(["run", "bash", "-c", "echo $FIRST; exit 7"])).toEqual({ code: 7, out: "two\n" });
+  // a line of another form: nothing is taken, and the line is not printed
+  const bad = v.run(["put", "THIRD"], piece("made-up line\n")); expect([bad.code, bad.out, v.run(["names"]).out]).toEqual([2, "stop: the line is not THIRD=value: nothing is taken\n", "FIRST\nSECOND\n"]);
   expect([v.run(["forget", "FIRST"]).code, v.run(["names"]).out, v.run(["forget"]).code, readdirSync(v.at)]).toEqual([0, "SECOND\n", 0, []]);
 });
 
 test.skipIf(!memory)("the names that are wanted and not there are told, with exit 1; none wanted is exit 0", () => {
   const v = values(); expect(v.run(["missing"])).toEqual({ code: 0, out: "" });
-  writeFileSync(v.wanted, "# for one project\nFIRST\n\nSECOND"); v.run(["put"], "FIRST=x\n");
+  writeFileSync(v.wanted, "# for one project\nFIRST\n\nSECOND"); v.put("FIRST", "x");
   expect(v.run(["missing"])).toEqual({ code: 1, out: "SECOND\n" });
-  v.run(["put"], "SECOND=x\n"); expect(v.run(["missing"])).toEqual({ code: 0, out: "" });
+  v.put("SECOND", "x"); expect(v.run(["missing"])).toEqual({ code: 0, out: "" });
 });
 
 test.skipIf(!memory)("a name that changes how Mission, an agent, git or a shell runs is refused, and never goes into a command", () => {
   const v = values(), all = ["PATH", "HOME", "LD_PRELOAD", "NODE_OPTIONS", "BASH_ENV", "GIT_SSH_COMMAND", "HTTPS_PROXY", "NO_PROXY", "MISSION_CONFIG", "PASEO_HOME", "CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL", "CODEX_HOME", "OPENAI_API_KEY", "UID", "XDG_CONFIG_HOME", "SHELL", "TMPDIR", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "PERL5OPT", "RUBYOPT", "NODE_PATH", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "SSH_AUTH_SOCK", "NPM_CONFIG_REGISTRY", "BUN_INSTALL", "LC_ALL", "LANG", "LANGUAGE", "OPTIND", "OPTARG", "PS4", "GH_CONFIG_DIR", "TMOUT"];
-  for (const n of all) { expect([n, v.run(["put"], "FIRST=x\n" + n + "=made-up\n")]).toEqual([n, { code: 2, out: `stop: ${n} is not a name for a project's value: nothing is taken\n` }]); expect(readdirSync(v.at)).toEqual([]); }
+  for (const n of all) { expect([n, v.put(n, "made-up")]).toEqual([n, { code: 2, out: `stop: ${n} is not a name for a project's value: nothing is taken\n` }]); expect(readdirSync(v.at)).toEqual([]); }
   // one that somebody else put there is not taken either
-  writeFileSync(join(v.at, "GIT_DIR"), "made-up"); v.run(["put"], "MY_PATH=x\nGITHUB_ORG=y\n");
+  writeFileSync(join(v.at, "GIT_DIR"), "made-up"); v.put("MY_PATH", "x"); v.put("GITHUB_ORG", "y");
   expect([v.run(["names"]).out, v.run(["run", "bash", "-c", "echo ${GIT_DIR-none}"]).out]).toEqual(["GITHUB_ORG\nMY_PATH\n", "none\n"]);
   writeFileSync(v.wanted, "PATH\nMY_PATH\nLD_PRELOAD\n"); expect([v.run(["missing"]), v.run(["never"])]).toEqual([{ code: 0, out: "" }, { code: 0, out: "PATH\nLD_PRELOAD\n" }]);
 });
 
-test.skipIf(!memory)("a name that is a folder or a link there: nothing is taken, also none of the lines before it", () => {
+test.skipIf(!memory)("a name that is a folder or a link there: nothing is taken", () => {
   const v = values(), other = join(v.at, "..", "other"); mkdirSync(other); mkdirSync(join(v.at, "FOLDER")); symlinkSync(other, join(v.at, "LINK")); writeFileSync(join(other, "file"), "stays"); symlinkSync(join(other, "file"), join(v.at, "FILE")); symlinkSync(join(other, "nowhere"), join(v.at, "NOWHERE"));
-  for (const n of ["FOLDER", "LINK", "FILE", "NOWHERE"]) expect([n, v.run(["put"], `FIRST=made-up\n${n}=made-up\n`)]).toEqual([n, { code: 2, out: `stop: ${n} is there and is not a plain file: nothing is taken\n` }]);
+  for (const n of ["FOLDER", "LINK", "FILE", "NOWHERE"]) expect([n, v.put(n, "made-up")]).toEqual([n, { code: 2, out: `stop: ${n} is there and is not a plain file: nothing is taken\n` }]);
   expect([v.run(["names"]).out, readdirSync(other), readFileSync(join(other, "file"), "utf8"), readdirSync(join(v.at, "FOLDER"))]).toEqual(["", ["file"], "stays", []]);
 });
 
 test.skipIf(!memory)("a name too long for a file: nothing is taken; a folder that comes in between gets nothing, and nothing half is left", () => {
-  const v = values(), long = "A".repeat(255); expect(v.run(["put"], `FIRST=x\n${long}A=made-up\n`)).toEqual({ code: 2, out: "stop: a name is longer than the name of a file may be: nothing is taken\n" }); expect(readdirSync(v.at)).toEqual([]);
-  expect(v.run(["put"], long + "=x\n")).toEqual({ code: 0, out: long + "\n" }); v.run(["forget"]);
+  const v = values(), long = "A".repeat(255); expect(v.put(long + "A", "made-up")).toEqual({ code: 2, out: "stop: a name is longer than the name of a file may be: nothing is taken\n" }); expect(readdirSync(v.at)).toEqual([]);
+  expect(v.put(long, "x")).toEqual({ code: 0, out: long + "\n" }); v.run(["forget"]);
   const bin = folder(); script(join(bin, "mktemp"), `mkdir "${v.at}/FIRST"; exec ${Bun.which("mktemp")} "$@"\n`);
-  expect(v.run(["put"], "FIRST=made-up\n", { PATH: bin + ":" + process.env.PATH }).code).not.toBe(0); expect([readdirSync(v.at), readdirSync(join(v.at, "FIRST"))]).toEqual([["FIRST"], []]);
+  expect(v.put("FIRST", "made-up", { PATH: bin + ":" + process.env.PATH }).code).not.toBe(0); expect([readdirSync(v.at), readdirSync(join(v.at, "FIRST"))]).toEqual([["FIRST"], []]);
 });
 
 test.skipIf(!memory)("the command has its own environment and the values, and nothing else is changed for it", () => {
-  const v = values(); v.run(["put"], "MADE_UP=x\n"); const env = (r: { out: string }) => r.out.split("\n").filter((l) => !/^(_|SHLVL|PWD|OLDPWD)=/.test(l)).sort();
+  const v = values(); v.put("MADE_UP", "x"); const env = (r: { out: string }) => r.out.split("\n").filter((l) => !/^(_|SHLVL|PWD|OLDPWD)=/.test(l)).sort();
   const plain = spawnSync("bash", ["-c", "exec env"], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: "/h", LC_ALL: "C" } }).stdout, home = { HOME: "/h", LC_ALL: "C" };
   expect(env(v.run(["run", "env"], "", home)).filter((l) => !l.startsWith("MISSION_VALUES="))).toEqual([...env({ out: plain }), "MADE_UP=x"].sort());
   // a pipe that closes ends it quietly, as in a shell
@@ -299,7 +305,7 @@ test("each browser has a new, empty profile of its own, which is gone at the end
 test("put refuses a folder that is on a disk", () => {
   if (spawnSync("stat", ["-f", "-c", "%T", import.meta.dir], { encoding: "utf8" }).stdout.trim() === "tmpfs") return;
   const d = mkdtempSync(join(import.meta.dir, "container-disk-")); roots.push(d);
-  const r = values(join(d, "v")).run(["put"], "ONE=made-up\n"); expect(r.code).toBe(2); expect(r.out).toContain("not in memory"); expect(readdirSync(join(d, "v"))).toEqual([]);
+  const r = values(join(d, "v")).put("ONE", "made-up"); expect(r.code).toBe(2); expect(r.out).toContain("not in memory"); expect(readdirSync(join(d, "v"))).toEqual([]);
 });
 
 test("a name for the image, a word that is not known and a home that is not there are refused", () => {
@@ -359,4 +365,70 @@ test("check finds a secret in a file and in the image's words, a login, a clone 
   expect(image({ "usr/lib/x.so": "\x7fELF" + table }).code).toBe(0); expect(image({ "usr/lib/x.so": "\x7fELF" + key }).code).toBe(1); expect(image({ "etc/x": table }).code).toBe(1);
   const words = image({ "etc/x": "x" }, { config: { Env: ["A=" + key] } });
   expect(words.code).toBe(1); expect(words.out).not.toContain(key);
+});
+
+/** a made-up value that is found again in any text: no part of eight signs of it, of its sum or of what they are in base64 may be told */
+const SECRET = "Zq7vK2mX9pLw4RtB8nHc3JdF6sGy1TaE";
+function told(text: string, value: string, line: string) {
+  const all = [value, sum(line), Buffer.from(value).toString("base64"), Buffer.from(line).toString("base64")];
+  return all.some((s) => { for (let i = 0; i + 8 <= s.length; i++) if (text.includes(s.slice(i, i + 8))) return true; return false; }) || new RegExp(`\\b${Buffer.byteLength(line)}\\b`).test(text);
+}
+
+/** what is not one piece of this line, each with what is wrong */
+function wrongs(line: string): [string, Buffer][] {
+  const all = piece(line), n = Buffer.byteLength(line), s = sum(line), b = (t: string) => Buffer.from(t), other = (s[0] === "0" ? "1" : "0") + s.slice(1);
+  return [
+    ...Array.from({ length: all.length }, (_, i): [string, Buffer] => ["a cut after " + i, all.subarray(0, i)]),
+    ["a sign too many", Buffer.concat([all, b("x")])], ["a line end too many", Buffer.concat([all, b("\n")])], ["a zero byte too many", Buffer.concat([all, b("\0")])], ["a line too many", Buffer.concat([all, b("MADE_UP=x\n")])], ["twice", Buffer.concat([all, all])],
+    ["another sum", b(`${n} ${other}\n${line}`)], ["one byte less said", b(`${n - 1} ${s}\n${line}`)], ["one byte more said", b(`${n + 1} ${s}\n${line}`)], ["another byte", b(`${n} ${s}\n${line.replace(SECRET, SECRET.slice(1) + "x")}`)],
+    ["no sum", b(`${n}\n${line}`)], ["no count", b(`${s}\n${line}`)], ["the old form", b(line)], ["a sum in big letters", b(`${n} ${s.toUpperCase()}\n${line}`)], ["a sign before", b(` ${n} ${s}\n${line}`)], ["a nought before", b(`0${n} ${s}\n${line}`)], ["a word more", b(`${n} ${s} x\n${line}`)], ["a line end of Windows", b(`${n} ${s}\r\n${line}`)], ["a line before", Buffer.concat([b("\n"), all])],
+    // whole, but not one line
+    ["whole, and nothing", piece("")], ["whole, and an empty line", piece("\n")], ["whole, with no end", piece(line.slice(0, -1))], ["whole, and two lines", piece(line + line)], ["whole, and a second line", piece(line + "MADE_UP=x\n")], ["whole, and an empty second line", piece(line + "\n")], ["whole, and a line with no end", piece(line + "x")], ["whole, with a zero byte", piece(line.slice(0, -1) + "\0\n")], ["whole, with a zero byte in it", piece(line.replace(SECRET, SECRET + "\0x"))], ["whole, with a zero byte first", piece("\0" + line)],
+  ];
+}
+
+const OLD = "the old one, made up";
+
+test.skipIf(!memory)("one piece: put keeps nothing of what is cut, too long, of another sum, not one line or of another name, and says so with no part of it", () => {
+  const v = values(), line = `DB_URL=${SECRET}\n`, state = () => [readdirSync(v.at), readFileSync(join(v.at, "DB_URL"), "utf8")]; v.put("DB_URL", OLD); const before = state(); expect(before).toEqual([["DB_URL"], OLD]);
+  const other = (l: string): [string, Buffer] => ["whole, and the line is " + l.replace(SECRET, "…"), piece(l)];
+  for (const [why, input] of [...wrongs(line), ...[`DB_URLX=${SECRET}\n`, `DB_UR=${SECRET}\n`, ` DB_URL=${SECRET}\n`, `DB_URL ${SECRET}\n`, `db_url=${SECRET}\n`, `OTHER=DB_URL=${SECRET}\n`, `${SECRET}\n`].map(other)]) {
+    const r = v.run(["put", "DB_URL"], input); expect([why, r.code, r.out, state(), told(r.out, SECRET, line)]).toEqual([why, 2, expect.stringMatching(/^stop: .*: nothing is taken\n$/), before, false]);
+  }
+  // one name and no more, and it is the one that is written
+  for (const args of [[], ["DB_URL", "OTHER"], ["db"], ["../DB_URL"], [""]]) expect([args, v.run(["put", ...args], piece(line)).code, state()]).toEqual([args, 2, before]);
+  expect([v.run(["put", "DB_URL"], piece(line)), state()]).toEqual([{ code: 0, out: "DB_URL\n" }, [["DB_URL"], SECRET]]);
+  // bytes are counted, not letters, and a long one is whole
+  const long = "ü€😀 a=b\t'\"$x` \xff".repeat(12_000), big = piece(Buffer.concat([Buffer.from("LONG=" + long), Buffer.from([0xff, 0xc3, 10])]));
+  expect(v.run(["put", "LONG"], big, { LC_ALL: "C.UTF-8" })).toEqual({ code: 0, out: "LONG\n" }); expect(Buffer.compare(readFileSync(join(v.at, "LONG")), Buffer.concat([Buffer.from(long), Buffer.from([0xff, 0xc3])]))).toBe(0);
+}, 120_000);
+
+/** runs it with a new file that is a pipe, takes some of what is written, and ends it with no word while it writes. then: what comes after */
+async function killed(file: string, args: string[], input: Buffer, env: Record<string, string>, at: string, begins: string) {
+  const bin = folder(); script(join(bin, "mktemp"), `f=$(${Bun.which("mktemp")} "$@"); rm -f "$f"; mkfifo -m 600 "$f"; echo "$f"\n`);
+  const p = spawn("bash", [file, ...args], { env: { ...env, PATH: bin + ":" + env.PATH }, stdio: ["pipe", "ignore", "ignore"] }), gone = new Promise<string | null>((done) => p.on("exit", (_, s) => done(s))); p.stdin.on("error", () => {}); p.stdin.end(input);
+  const half = () => readdirSync(at).filter((f) => f.startsWith(begins) && statSync(join(at, f), { throwIfNoEntry: false })?.isFIFO()); for (let i = 0; i < 400 && !half().length; i++) await Bun.sleep(25);
+  const f = openSync(join(at, half()[0]!), constants.O_RDONLY | constants.O_NONBLOCK); let some = 0; const b = Buffer.alloc(100);
+  for (let i = 0; i < 400 && !some; i++) { try { some = readSync(f, b); } catch {} if (!some) await Bun.sleep(25); }
+  p.kill("SIGKILL"); const how = await gone; closeSync(f); return { how, some: some > 0, half: half().length };
+}
+
+const LONG = "x".repeat(200_000);
+
+test.skipIf(!memory)("one piece: a put that is killed while it writes, or before its last step, leaves the old value whole; the next word takes away what is half", async () => {
+  const v = values(), env = { PATH: process.env.PATH!, HOME: "/nonexistent", MISSION_VALUES: v.at }, old = () => [v.run(["names"]).out, readFileSync(join(v.at, "DB_URL"), "utf8")]; v.put("DB_URL", OLD);
+  for (const next of [["put", "OTHER"], ["forget", "OTHER"]]) {
+    expect(await killed(join(DIR, "values"), ["put", "DB_URL"], piece("DB_URL=" + LONG + "\n"), env, v.at, ".new.")).toEqual({ how: "SIGKILL", some: true, half: 1 }); expect(old()).toEqual(["DB_URL\n", OLD]);
+    expect(v.run(next, next[0] === "put" ? piece("OTHER=x\n") : "").code).toBe(0); expect(readdirSync(v.at).filter((f) => f.startsWith("."))).toEqual([]); v.run(["forget", "OTHER"]);
+  }
+  const bin = folder(), real = Bun.which("mv"), put = () => v.put("DB_URL", "new", { PATH: bin + ":" + process.env.PATH }).code;
+  script(join(bin, "mv"), "kill -KILL $PPID\n"); expect(put()).not.toBe(0); expect(old()).toEqual(["DB_URL\n", OLD]);
+  script(join(bin, "mv"), `${real} "$@"; kill -KILL $PPID\n`); expect(put()).not.toBe(0); expect(old()).toEqual(["DB_URL\n", "new"]);
+  // one that cannot be written leaves the old one too
+  script(join(bin, "mv"), "exit 1\n"); expect(v.put("DB_URL", "newer", { PATH: bin + ":" + process.env.PATH })).toEqual({ code: 2, out: "stop: DB_URL could not be written: it is as it was\n" }); expect([old(), readdirSync(v.at)]).toEqual([["DB_URL\n", "new"], ["DB_URL"]]);
+}, 60_000);
+
+test("one piece: run makes it of the line on stdin, and not of what is cut or has a zero byte", () => {
+  const m = machine(), line = `DB_URL=${SECRET} ü\n`; expect(m.run(["piece"], line)).toEqual({ code: 0, out: piece(line).toString() }); expect(m.seen()).toEqual([]);
+  for (const t of ["", "DB_URL=" + SECRET, `DB_URL=\0${SECRET}\n`]) { const r = m.run(["piece"], t); expect([t.length, r.code, told(r.out, SECRET, line)]).toEqual([t.length, 2, false]); }
 });

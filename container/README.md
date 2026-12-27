@@ -11,7 +11,7 @@ in by memory. x86-64, also without AVX2.
 | `build <file>` | makes it, looks through it, writes it to a file. `ENGINE=docker` for docker |
 | `check <file>` | looks through each layer for a secret, a login, a clone or Mission |
 | `start` | what the container runs |
-| `run <settings> …` | the container on one machine: `up`, `stop`, `in`, `values`, `forget`, `key`, `gate`, `unit` |
+| `run <settings> …` | the container on one machine: `up`, `stop`, `in`, `piece`, `values`, `forget`, `key`, `gate`, `unit` |
 | `values` | in the container: `mission-values`, the projects' values in memory |
 | `gate`, `names-all` | the one way out to the internet, and the names that every project may reach |
 | `browser` | in the container: `mission-browser` and `mission-display` |
@@ -43,11 +43,19 @@ that gives the user cpu, memory and pids.
 
 ## The projects' values
 
-`container/run <settings> values` reads lines `NAME=value` from stdin into the memory of the container. The next agent that starts has
-them: no new start of the container or of its Paseo. They are not in the image, not in what `podman inspect` tells, and not on a disk:
-the container has no swap. So a new start of the container has none of them, and home has to send them again. The file
+`container/run <settings> values <NAME>` reads one line `NAME=value` from stdin into the memory of the container. The next agent that
+starts has it: no new start of the container or of its Paseo. The values are not in the image, not in what `podman inspect` tells, and not
+on a disk: the container has no swap. So a new start of the container has none of them, and home has to send them again. The file
 `~/.config/mission/values-wanted` in the home names what the projects need, one on a line; `mission-values missing` and the first
 lines of the container's log say which are not there. `forget` takes them away.
+
+**A value comes in one piece**: a first line with the count of bytes and the sha256 of the line after it, then that line, then the
+end. What was cut on the way, is too long, has another sum, a zero byte, a second line or another name than the one asked for is not
+taken: exit 2, and what was there before stays, whole. No message has a part of it, its count or its sum. `piece` makes it of a plain line:
+
+    <a command that prints DB_URL=value> | container/run <settings> piece | container/run <settings> values DB_URL
+
+A value typed into a command stays in the shell's history. All values together have 1 MB.
 
 `claude` and `codex` in the image take the values by themselves. Another agent takes them with `mission-values run <command>`.
 
