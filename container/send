@@ -21,12 +21,13 @@
 #   key <name>
 #
 # check changes nothing. fill takes away what the record has and list or table no longer allow, then sends all that both allow. forget takes
-# away all that the record has. Each then says how it stands, a line for each name:
+# away all that the record has. Each says "table" as soon as the table gave that machine to that project, then how it stands, a line for each name:
 #
+#   table <project> <machine>
 #   <value|key> <name> <there | may be there | would go | not allowed | marked production | no value at its place | not Mission's | pending>
 #
 # Exit 0: every name that was asked for is there, and sent now when it is a fill, and none is there that has to go; after forget: none of ours
-# is there. 1: not so. 2: refused.
+# is there. 1: not so. 2: refused. Something else that ends with 0 or 1, as a sudo before it, is no answer: it has no "table" line.
 set -euo pipefail
 # no value goes to a program by its environment, nor to a trace, whatever the caller has set or exported
 { set +axv; } 2>/dev/null; export -n text line rest sum
@@ -98,6 +99,7 @@ while IFS= read -r l || [ -n "$l" ]; do
   esac
 done <"$place/table"
 [ -n "$name" ] && [ "$owner" = "$project" ] || stop "the table has no container for $project on $machine"
+echo "table $project $machine"
 
 # the value at its place in the folder, as text, never run: a plain file with no link on the way, the whole of it or its one line NAME=value.
 # Then "line" is what goes; empty: there is none

@@ -4,7 +4,7 @@
 import type { Config, Host, PortUsage, ReadyAsk } from "mission-core/types.ts";
 import { besideFill, type FillAsk, fillInput, fillNames, fillRows, fillSaid, type FillSaid, noFill } from "../shared/fill.ts";
 import { type AccountLook, generalRows, itemWords, leadRow, NEEDS_FILE, type Needs, needRows, needsOf, READY_ITEMS, READY_LOOK, type ReadyRow, saidOf, tidy } from "../shared/ready.ts";
-import { farKey } from "../shared/far-lead.ts";
+import { spaceKey } from "../shared/far-lead.ts";
 import { daemonClient, portOn } from "./daemon-port.ts";
 import { findHost } from "./host-list.ts";
 import { hostTarget, knownHosts } from "./host-start.ts";
@@ -15,7 +15,7 @@ import { routedClient } from "./tunnel-client.ts";
 /** One machine's Paseo, as the look uses it. */
 export interface ReadyLink {
   version: string;
-  /** key: the mission of a workspace that a start of home made there */
+  /** key: the mission of a workspace that a start of home made there, for a lead, a doer or a reviewer */
   spaces: () => Promise<{ id: string; dir: string; key?: string }[]>;
   /** may a workspace of ours be made in dir and ended again? Not in a worktree or a folder that its Paseo itself made: the end of
    *  the last workspace there deletes the folder (@getpaseo/server 0.22.3: server/workspace-registry-model.js keeps isPaseoOwnedWorktree
@@ -47,7 +47,7 @@ export function readyOpener(cfg: Config, env: Record<string, string | undefined>
       const r = sid === "" ? { c: origin, close: async () => {} } : await routedClient(origin, sid), port = portOn(r.c);
       return {
         version: String(r.c.getLastServerInfoMessage?.()?.version ?? ""),
-        spaces: async () => (await port.workspaces("all")).map((w) => ({ id: w.id, dir: w.dir, key: farKey(w) })),
+        spaces: async () => (await port.workspaces("all")).map((w) => ({ id: w.id, dir: w.dir, key: spaceKey(w) })),
         may: async (dir) => mayHold(dir, await r.c.getCheckoutStatus(dir)),
         make: async (dir) => {
           const w = await r.c.createWorkspace({ source: { kind: "directory", path: dir }, title: "mission ready", background: true });
@@ -111,7 +111,7 @@ const SENDER = 'f=$HOME/.local/bin/mission-send; [ -x "$f" ] || { echo "~/.local
 export async function askSender(l: ReadyLink, a: FillAsk, ms: Waits): Promise<FillSaid> {
   const all = await inTime(l.spaces(), ms.list);
   for (const at of all.slice(0, 5)) {
-    try { return fillSaid(await l.run(at, SENDER, [], fillInput(a), a.what === "check" ? ms.check : ms.fill)); }
+    try { return fillSaid(await l.run(at, SENDER, [], fillInput(a), a.what === "check" ? ms.check : ms.fill), a); }
     // a workspace that lost its folder: nothing ran
     catch (e) { if (!why(e).startsWith("the host made no terminal")) throw e; }
   }
@@ -143,7 +143,7 @@ export function readyWords(o: { cfg: Config; env: Record<string, string | undefi
         const other = spaces.find((w) => w.key !== undefined && w.key !== "" && w.key.split("/")[0] !== a.project);
         if (other) throw new Error(other.key + " has a workspace on host " + host + ", so nothing was sent: that machine would be one project's");
       }
-      return send(by, { ...a, host });
+      return { ...(await send(by, { ...a, host })), host };
     },
     hosts: (project) => known().filter((h) => (h.projects[project] ?? "") !== "").map((h) => h.name),
     serverId: (name) => { try { return find(name).serverId; } catch { return ""; } },

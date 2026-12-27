@@ -3,7 +3,7 @@
 // project's list on origin/main, fetched now; a list that is not there is not an empty one, which would take all away.
 import { operation, type Operation } from "@tinkered/core";
 
-import { type FillDo, fillNames, noList } from "../../shared/fill.ts";
+import { FILL_NAME, type FillDo, fillNames, noList } from "../../shared/fill.ts";
 import { type Needs, needsOf } from "../../shared/ready.ts";
 import { pinsOf, PINS_MAX, sameLine, standing } from "../../shared/pins.ts";
 import { actor, lfile, split } from "./ctx.ts";
@@ -25,9 +25,9 @@ export const fillList = operation({
     if (!l.read) throw new Die("git at home does not read the list of " + p + nothing);
     if (l.text === null) throw new Die(noList(p));
     let needs: Needs;
-    try { needs = needsOf(l.text); } catch (e) { throw new Die("the list of " + p + " does not read (" + (e instanceof Error ? e.message : String(e)) + ")" + nothing); }
+    try { needs = needsOf(l.text, true); } catch (e) { throw new Die("the list of " + p + " does not read (" + (e instanceof Error ? e.message : String(e)) + ")" + nothing); }
     const { names, odd } = fillNames(needs);
-    if (odd.length > 0) throw new Die("no fill can bring " + odd.join(", ") + ", as a name there has A-Z, 0-9 and _ only" + nothing);
+    if (odd.length > 0) throw new Die("no fill can bring " + odd.join(", ") + ", as " + FILL_NAME + nothing);
     return names;
   },
 });
@@ -67,13 +67,14 @@ export const cmdFill = operation({
     const rows = new Map([...names.map((x) => [x, "pending"] as const), ...said.states]);
     for (const [x, s] of [...rows].toSorted(([x], [y]) => (x < y ? -1 : 1))) h.say(s.padEnd(24) + x);
     for (const x of said.why) h.err(x + "\n");
-    if (what === "forget" && said.all && [...rows.values()].includes("would go")) h.say("The next mission fill " + p + " --host " + name + " brings back what would go.");
+    if (what === "forget" && said.all && [...rows.values()].includes("would go")) h.say("The next mission fill " + p + " --host " + said.host + " brings back what would go.");
     // no yes is a no: a name that the answer leaves out is pending
     const good = said.all && names.every((x) => rows.get(x) === "there");
     // a refusal waits for nobody's answer: the human's table or the machine has to change first
     const waits = what === "forget" ? !said.all && !said.refused : said.ours ? !said.all && (rows.size === 0 || [...rows.values()].some((s) => s === "pending" || s === "may be there")) : !said.refused;
-    const run = "mission fill " + p + " --host " + name + (what === "forget" ? " --forget" : "");
-    if (what !== "check") await d.fillPin.run({ input: { p, name, line: waits ? "Pending on " + name + ", it did not go through: " + run : "" } });
+    // by the config's name, whatever name the caller gave: one machine has one pin
+    const run = "mission fill " + p + " --host " + said.host + (what === "forget" ? " --forget" : "");
+    if (what !== "check") await d.fillPin.run({ input: { p, name: said.host, line: waits ? "Pending on " + said.host + ", it did not go through: " + run : "" } });
     return good ? 0 : 1;
   },
 });

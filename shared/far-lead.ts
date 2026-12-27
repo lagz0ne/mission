@@ -30,6 +30,12 @@ export const farSpace = (w: { metadata?: Record<string, unknown> | null }): bool
 /** The mission of a workspace on another host (its "mission.onHost"); "" when it names none, or is of this machine. */
 export const farKey = (w: { metadata?: Record<string, unknown> | null }): string => { const key = w.metadata?.["mission.onHost"]; return farSpace(w) && typeof key === "string" ? key : ""; };
 
+/** Whose work a workspace on another host holds: its lead's tag, or the "doerTree" of a doer or a reviewer that has a worktree there. */
+export const spaceKey = (w: { metadata?: Record<string, unknown> | null }): string => {
+  const t = w.metadata?.["doerTree"], key: unknown = t !== null && typeof t === "object" ? Reflect.get(t, "key") : "";
+  return farKey(w) || (typeof key === "string" ? key : "");
+};
+
 type Space = { id: string; createdAt: string; metadata?: Record<string, unknown> | null };
 /** The doctor's rows for the workspaces on other hosts. Two of one mission on one host: a start there takes the first it
  *  finds. Each may hold work there, so the row names the one to keep and archives none. And one that an old doctor --fix

@@ -205,7 +205,7 @@ word more: `"hosts": { "<label>": { …, "fill": "<the host with the folder>" } 
 the human's that starts `container/send` with its folder, in one line: `exec <the scripts>/send <the folder>`, or that by `sudo` as another user.
 `mission fill <project> --host <label>` sends what both the project's list and the human's table have, and takes away what one of them has no
 more; `--check` only says how each name stands, `--forget` takes all away until the next fill. The list says `env` and `secrets` (names of
-values) and `keys` (the services whose key the container's gate adds, as `api.example.com`). Nothing fills by itself: a new start of the container
+values) and `keys` (the services whose key the container's gate adds, as `api.example.com`). A field that is not known, or is null, stops a fill. Nothing fills by itself: a new start of the container
 has none, and `mission ready`, `start`, `new` and `migrate` then say so. Such a machine is for the one project that the table names, also with `--anyway`.
 
 ## Speed

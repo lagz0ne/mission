@@ -18,7 +18,7 @@ export interface HostEntry { name: string; serverId: string; online: boolean; li
 const goodPort = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0 && n < 65536;
 
 // a word that is there and is no name still makes it such a host: its look then says that this sender is not known
-const fillWord = (x: unknown): { fill?: string } => (x === undefined || x === null || x === "" ? {} : { fill: typeof x === "string" ? x : "?" });
+const fillWord = (x: unknown): { fill?: string } => (x === undefined ? {} : { fill: typeof x === "string" && x !== "" ? x : "?" });
 
 export function hostWordsOf(configFile: string): HostWords[] {
   let raw: any = null;
@@ -44,7 +44,7 @@ export async function paseoHosts(origin: any): Promise<PaseoHost[]> {
 
 /** Paseo's rows joined with the config's words. A row matches the entry whose key is its label or serverId, or whose
  *  serverId is its serverId; the name is that key, else the label, else the serverId. An entry that matches no row stays
- *  when it names a serverId (listed: false: Paseo does not link it now). */
+ *  when it names a serverId (listed: false: Paseo does not link it now). Two entries can name one server: it takes a fill when one of them says so. */
 export function joinHosts(words: HostWords[], rows: PaseoHost[]): HostEntry[] {
   const used = new Set<string>(), names = new Set<string>(), out: HostEntry[] = [];
   // first by serverId (an entry that names one is that host's only), then by key, for the entries that name none
@@ -55,15 +55,18 @@ export function joinHosts(words: HostWords[], rows: PaseoHost[]): HostEntry[] {
     const w = words.find((x) => x.serverId === "" && !used.has(x.key) && (x.key === r.serverId || (r.label !== "" && x.key === r.label)));
     if (w) { used.add(w.key); by.set(r.serverId, w); }
   }
+  const label = (id: string): string => rows.find((r) => r.serverId === id)?.label ?? "";
+  const isFor = (w: HostWords, id: string): boolean => w.serverId === id || (w.serverId === "" && (w.key === id || (w.key === label(id) && (!used.has(w.key) || by.get(id) === w))));
+  const fillOf = (id: string, own?: HostWords): { fill?: string } => fillWord([own, ...words.filter((w) => isFor(w, id))].find((w) => w?.fill !== undefined)?.fill);
   // the config's names first; a label another host has (by the config, or an earlier row) goes by its serverId
   for (const w of by.values()) names.add(w.key);
   for (const r of rows) {
     const w = by.get(r.serverId);
     let name = w?.key ?? (r.label || r.serverId);
     if (!w) { if (names.has(name)) name = r.serverId; names.add(name); }
-    out.push({ name, serverId: r.serverId, online: r.online, listed: true, port: w?.port || LEAD_PORT, projects: w?.projects ?? {}, ...fillWord(w?.fill) });
+    out.push({ name, serverId: r.serverId, online: r.online, listed: true, port: w?.port || LEAD_PORT, projects: w?.projects ?? {}, ...fillOf(r.serverId, w) });
   }
-  for (const w of words) if (!used.has(w.key) && w.serverId !== "" && !names.has(w.key)) out.push({ name: w.key, serverId: w.serverId, online: false, listed: false, port: w.port || LEAD_PORT, projects: w.projects, ...fillWord(w.fill) });
+  for (const w of words) if (!used.has(w.key) && w.serverId !== "" && !names.has(w.key)) out.push({ name: w.key, serverId: w.serverId, online: false, listed: false, port: w.port || LEAD_PORT, projects: w.projects, ...fillOf(w.serverId, w) });
   return out;
 }
 

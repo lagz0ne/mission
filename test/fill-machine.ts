@@ -76,7 +76,8 @@ if [[ $l == *" $w "* ]] && [ -n "$w" ]; then [ "$how" = before ] || { echo "$l";
   const env = { PATH: process.env.PATH ?? "", HOME: m.env.HOME }, words = (what: string, names: string[]) => `${what} demo vibea2 ${names.length}\n${names.map((n) => n + "\n").join("")}`;
   const raw = (input: string, args = [place], more: Record<string, string> = {}) => { const r = spawnSync("bash", [file, ...args], { encoding: "utf8", input, env: { ...env, ...more } }); return { code: r.status, out: r.stdout, err: r.stderr }; };
   return { m, d, place, at, file, env, put, table, raw, words, log: () => readFileSync(log, "utf8"), read: (f: string) => readFileSync(join(d, f), "utf8"),
-    ask: (what: string, names: string[] = BOTH) => { const r = raw(words(what, names)); return [r.code, r.out.split("\n").filter(Boolean), r.err] as const; },
+    /** without the line that says whose machine it is: an answer has it first, and a refusal has it when the table was read */
+    ask: (what: string, names: string[] = BOTH) => { const r = raw(words(what, names)), out = r.out.split("\n").filter(Boolean), given = out[0] === "table demo vibea2"; expect([what, r.code, given || r.code === 2]).toEqual([what, r.code, true]); return [r.code, given ? out.slice(1) : out, r.err] as const; },
     /** the requests that reached the machine since the last call, without number and id */
     asks: (() => { let n = 0; return () => { const all = readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("asks ")).map((l) => l.slice(5).replace(/ [0-9a-f]{64}/, "")), out = all.slice(n); n = all.length; return out; }; })(),
     /** what the record says, without number and time */

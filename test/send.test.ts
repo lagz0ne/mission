@@ -40,7 +40,7 @@ test("a request that is not whole, or none, is refused before the machine is ask
   // ssh would read these in the path of the place
   for (const x of ["%h", '"', "$x", "\\"]) { const at = join(h.d, "p" + x); symlinkSync(h.place, at); expect([x, h.raw(h.words("check", BOTH), [at])]).toEqual([x, { code: 2, out: "", err: expect.stringContaining("a sign that ssh reads") }]); }
   // an input that is a file ends the same
-  writeFileSync(join(h.d, "in"), h.words("check", BOTH)); expect(spawnSync("bash", ["-c", 'exec bash "$0" "$1" <"$2"', h.file, h.place, join(h.d, "in")], { encoding: "utf8", env: h.env }).stdout.split("\n").length).toBe(3); writeFileSync(join(h.d, "log"), "");
+  writeFileSync(join(h.d, "in"), h.words("check", BOTH)); expect(spawnSync("bash", ["-c", 'exec bash "$0" "$1" <"$2"', h.file, h.place, join(h.d, "in")], { encoding: "utf8", env: h.env }).stdout.split("\n").length).toBe(4); writeFileSync(join(h.d, "log"), "");
   for (const a of [[], ["place"], [h.d + "/none"]]) expect([a, h.raw("check demo vibea2 0\n", a).code]).toEqual([a, 2]); expect(h.log()).not.toContain("ssh ");
 }, 60_000);
 
@@ -164,5 +164,5 @@ test.skipIf(!memory)("the number goes up also when its file was lost; one that d
 test.skipIf(!memory)("two fills at once go one after the other", async () => {
   const h = home(); h.m.c(C).slow(); const go = (what: string) => { const p = spawn("bash", [h.file, h.place], { env: h.env, stdio: ["pipe", "pipe", "ignore"] }); let out = ""; p.stdout.on("data", (x) => { out += x; }); p.stdin.end(h.words(what, what === "fill" ? ["value DB_URL"] : [])); return new Promise<string>((done) => p.on("close", (code) => done(code + " " + out))); };
   const one = go("fill"); await until(() => h.m.has("whole")); let ended = false; const two = go("forget").then((r) => { ended = true; return r; }); await Bun.sleep(700); expect([ended, h.asks()]).toEqual([false, ["look", "put DB_URL"]]);
-  h.m.put("go", ""); expect(await one).toBe("0 value DB_URL there\n"); expect(await two).toBe("0 value DB_URL would go\n"); expect(h.m.c(C).values()).toEqual([]);
+  h.m.put("go", ""); expect(await one).toBe("0 table demo vibea2\nvalue DB_URL there\n"); expect(await two).toBe("0 table demo vibea2\nvalue DB_URL would go\n"); expect(h.m.c(C).values()).toEqual([]);
 }, 60_000);

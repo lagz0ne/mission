@@ -45,6 +45,17 @@ describe("host list", () => {
     expect(brokerHosts(j)).toEqual([{ name: "box", serverId: "srv_2", port: LEAD_PORT, cwd: "/b" }]);
   });
 
+  test("a server that two entries name takes a fill when one of them says so; a word that is no name is still one", () => {
+    const S = "srv_1", row = [{ label: "box", serverId: S, online: true }], two = (a: object, b: object, rows = row) => joinHosts(hostWordsOf(conf({ a: { serverId: S }, ...a, ...b })), rows).map((h) => [h.name, h.fill]);
+    const one = (a: object, b: object, rows = row) => joinHosts(hostWordsOf(conf({ ...a, ...b })), rows).map((h) => [h.name, h.fill]);
+    for (const [x, y] of [[{ box: {} }, { [S]: { fill: "home" } }], [{ [S]: { fill: "home" } }, { box: {} }], [{ box: { fill: "home" } }, { [S]: {} }]] as const) expect(one(x, y).map(([, f]) => f)).toEqual(["home"]);
+    expect(two({ box: { fill: "home" } }, {})).toEqual([["a", "home"]]); expect(two({ [S]: { fill: "home" } }, {}, [])).toEqual([["a", "home"]]); expect(two({}, { b: { serverId: S, fill: "home" } })).toEqual([["a", "home"], ["b", "home"]]);
+    // a label that another host's entry has is not this one's
+    const rows = [...row, { label: "box", serverId: "srv_2", online: true }]; expect(one({ box: { fill: "home" } }, {}, rows)).toEqual([["box", "home"], ["srv_2", undefined]]);
+    for (const [word, is] of [["", "?"], [null, "?"], [7, "?"], ["home", "home"]]) { expect(hostWordsOf(conf({ box: { fill: word } }))[0]!.fill).toBe(is as string); expect(one({ box: { fill: word } }, {})).toEqual([["box", is as string]]); }
+    expect("fill" in joinHosts(hostWordsOf(conf({ box: {} })), row)[0]!).toBe(false);
+  });
+
   test("Paseo's rows: online from status, rows with no serverId left out", async () => {
     const origin = { listHosts: async () => ({ hosts: [{ label: "a", serverId: "s1", status: "online" }, { label: "b", serverId: "s2", status: "offline" }, { label: "c" }] }) };
     expect(await paseoHosts(origin)).toEqual([{ label: "a", serverId: "s1", online: true }, { label: "b", serverId: "s2", online: false }]);

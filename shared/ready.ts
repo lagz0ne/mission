@@ -38,12 +38,16 @@ const SAID_MAX = 400;
 const KEYLIKE = /^(gh[a-z]_|github_pat_|sk-)|^.{65}/;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/, TOOL = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/, VERSION = /^\d+(\.\d+)*$/, SERVICE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
-/** The list as it is written. An Error for one that does not read; it never repeats an entry, which could be a value. */
-export function needsOf(text: string): Needs {
+const FIELDS = ["tools", "env", "secrets", "keys", "signins", "setup"];
+/** The list as it is written. An Error for one that does not read; it never repeats an entry, which could be a value. whole: also for a field
+ *  that is not known or is null, as a fill takes away what the list does not name. */
+export function needsOf(text: string, whole = false): Needs {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { throw new Error("it is not JSON"); }
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Error("it is not an object");
   const get = (k: string): unknown => Reflect.get(raw, k);
+  if (whole && Object.keys(raw).some((k) => !FIELDS.includes(k))) throw new Error("it has a field that is none of " + FIELDS.join(", "));
+  if (whole) for (const k of FIELDS) if (get(k) === null) throw new Error(k + " is null");
   const names = (k: string, good: (x: string) => boolean, what: string): string[] => {
     const v = get(k) ?? [];
     if (!Array.isArray(v)) throw new Error(k + " is not a list of names");
