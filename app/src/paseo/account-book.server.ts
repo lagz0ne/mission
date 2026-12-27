@@ -690,12 +690,19 @@ const placedOf = operation({
       return { profile: { id: entry.id, base: entry.base, folder, server }, own, envOf };
     };
     const { profile, own, envOf } = account();
-    // A linked profile id may be reused after removal. Keep only a fingerprint of its folder.
+    // A profile id may be reused after removal. A new private folder
+    // never inherits an unmarked login from an older version of the app.
+    const privateFolder = () =>
+      /(?:^|[/\\])\.mission-profile-[^/\\]*[/\\]*$/.test(profile.folder ?? "");
     const scope = () =>
-      !home && profile.folder
+      (!home || privateFolder()) && profile.folder
         ? printOf.run({ input: { prefix: "folder", secret: profile.folder } })
         : "";
     const folderMark = scope();
+    const remembered = () => {
+      const key = `${book.server}/${entry.id}/`;
+      return saved[key + folderMark] ?? (privateFolder() ? "" : (saved[key] ?? ""));
+    };
     const who = await loginOf.run({
       input: {
         server: book.server,
@@ -704,7 +711,7 @@ const placedOf = operation({
         entry,
         set: config.providers?.[entry.id],
         agent: agent()?.id,
-        saved: saved[`${book.server}/${entry.id}/${folderMark}`] ?? "",
+        saved: remembered(),
         asked,
       },
     });

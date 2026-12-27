@@ -2789,3 +2789,50 @@ test("a new linked folder cannot take a removed profile's identity or balance", 
   expect(fresh.key).not.toBe(old.key);
   expect(fresh.room.left).toBeNull();
 });
+
+test("a linked login saved before folder marks keeps its balance only in the old layout", async () => {
+  const env = { CLAUDE_CONFIG_DIR: "/fake/team" };
+  const usage = { ...report("team", 51), account: { label: "ann@example.org" } };
+  const away: Server = {
+    entries: [{ provider: "team" }],
+    providers: { team: { extends: "claude", env } },
+    agents: [],
+    reports: {},
+    whole: [usage],
+  };
+  const made = await side(
+    () => ({ home: { entries: [], providers: {}, agents: [], reports: {} }, away }),
+    [online("away", "Studio")],
+    true,
+  );
+  onTestFinished(made.close);
+
+  const file = made.root + "/account-logins.json";
+  const old = {
+    server: "away",
+    provider: "team",
+    key: "sub:" + hex(usage.id),
+    at: usage.fetchedAt,
+    seq: 1,
+  };
+  const seed = () => writeFileSync(file, JSON.stringify({ seen: [old] }));
+  seed();
+  const first = follow(made);
+  await first.end;
+
+  expect(first.book().logins[0]).toMatchObject({
+    key: old.key,
+    room: { left: 49 },
+    places: [{ signInLabel: "ann@example.org" }],
+  });
+  expect(JSON.parse(readFileSync(file, "utf8")).seen).toEqual([
+    { ...old, folderMark: "folder:" + hex(env.CLAUDE_CONFIG_DIR) },
+  ]);
+
+  seed();
+  env.CLAUDE_CONFIG_DIR = "/fake/.mission-profile-" + crypto.randomUUID();
+  const next = follow(made, { fresh: true });
+  await next.end;
+  expect(next.book().logins[0]?.key).not.toBe(old.key);
+  expect(next.book().logins[0]?.room.left).toBeNull();
+});

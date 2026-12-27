@@ -364,9 +364,16 @@ const seenNow = operation({
           seq: one.seenSeq,
           folderMark: one.folderMark,
         };
-        return one.live || one.kind !== "subscription"
-          ? [{ server, provider, key: one.seenKey, ...when }]
-          : [];
+        if (one.live || one.kind !== "subscription") {
+          return [{ server, provider, key: one.seenKey, ...when }];
+        }
+
+        // Bind a legacy match once without making its reading look newer.
+        if (!one.named || !one.folderMark) return [];
+        const old = scan.before.find(
+          (row) => row.server === server && row.provider === provider && row.key === one.seenKey,
+        );
+        return old && !old.folderMark ? [{ ...old, folderMark: one.folderMark }] : [];
       }),
     ),
 });
