@@ -1,4 +1,4 @@
-import { operation } from "@tinkered/core";
+import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import {
@@ -16,6 +16,7 @@ import { accountLogin, leadInventory, usageOf } from "./accounts.server";
 import { link } from "./bridge.server";
 import { configTurn } from "./config-turn.server";
 import { paseoApi } from "./contract";
+import { fsModule, stateFile } from "./own.server";
 import { settingsSaid, signedIn, snapshotSaid } from "./profile-cli.server";
 import { hostsSaid } from "./profiles.server";
 
@@ -587,7 +588,7 @@ const ownCompact = operation({
   depends: { flagEnvOf },
   run: ({ flagEnvOf }, { input: { id, read } }: { input: { id: string; read: Read } }) => {
     const set = read.config.providers?.[id];
-    const own = optionsSaid.safeParse(set?.options).data;
+    const own = optionsSaid.safeParse(set?.options ?? set?.params).data;
     const env = { ...set?.env, ...flagEnvOf.run({ input: own }) };
     return [WINDOW, PCT, OFF].some((key) => env[key] !== undefined);
   },
@@ -655,6 +656,8 @@ const argumentPatch = operation({
       const raw = current.options ?? current.params;
       if (id !== "claude" && raw === undefined) continue;
 
+      // Options hide legacy params. Paseo 0.22 deep-merges in memory but
+      // replaces options on disk, so both forms need the whole current value.
       const options = optionsSaid.parse(raw ?? {});
       patch[id] = { options: { ...options, extraArgs: { ...options.extraArgs, ...extraArgs } } };
     }
@@ -754,12 +757,37 @@ const keptOf = operation({
     ),
 });
 
+const lockModule = resource({
+  label: "module:@repo/server/core/lock.ts",
+  factory: async () => {
+    const { tryFlock } = await import("@repo/server/core/lock.ts");
+    return { tryFlock };
+  },
+});
+
+// Serialize options changes across Mission workers sharing the state directory.
+// Keep the last read and patch together, including when params become options.
+const optionsLock = operation({
+  label: "harness.options.lock",
+  depends: { fs: fsModule, lock: lockModule },
+  run: async ({ fs, lock }, { input: file }: { input: string }) => {
+    try {
+      await fs.mkdir(file.slice(0, file.lastIndexOf("/")), { recursive: true, mode: 0o700 });
+      const release = await lock.tryFlock(file, 5);
+      if (release !== "busy") return release;
+    } catch {
+      // The file operation's error may include a private path.
+    }
+    throw new Error("Couldn’t lock the settings. Try again.");
+  },
+});
+
 /** One server's write: the patch, then a read back. */
 const writeServer = operation({
   label: "harness.write",
-  depends: { link, turn: configTurn, patchOf, keptOf },
+  depends: { link, turn: configTurn, patchOf, keptOf, stateFile, optionsLock },
   run: async (
-    { link, turn, patchOf, keptOf },
+    { link, turn, patchOf, keptOf, stateFile, optionsLock },
     { input: { change, seen } }: { input: { change: HarnessChange; seen: Seen } },
   ): Promise<HarnessSaid> => {
     const { server, name, read } = seen;
@@ -770,13 +798,22 @@ const writeServer = operation({
       settingsSaid.parse(await link.call("getDaemonConfig", [], at)).config;
     try {
       const { patch, after } = await turn.run(at, async () => {
-        // the first read waited for every server: the config can be another one now
-        const patch = patchOf.run({
-          input: { change, read: { ...read, config: await configOf() } },
-        });
-        await link.call("patchDaemonConfig", [{ providers: patch }], at);
-        // the daemon says nothing of what it kept: read it back
-        return { patch, after: await configOf() };
+        const file =
+          change.kind === "args" || change.kind === "compact"
+            ? stateFile.run({ input: "harness-" + encodeURIComponent(server) + ".lock" })
+            : "";
+        const release = file ? await optionsLock.run({ input: file }) : undefined;
+        try {
+          // the first read waited for every server: the config can be another one now
+          const patch = patchOf.run({
+            input: { change, read: { ...read, config: await configOf() } },
+          });
+          await link.call("patchDaemonConfig", [{ providers: patch }], at);
+          // the daemon says nothing of what it kept: read it back
+          return { patch, after: await configOf() };
+        } finally {
+          await release?.();
+        }
       });
       return keptOf.run({ input: { patch, config: after } })
         ? { server, name, state: "set", why: "" }

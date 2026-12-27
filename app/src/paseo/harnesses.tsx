@@ -530,27 +530,29 @@ function StartArguments({
           }
         }}
       >
-        <label className="grid grid-cols-2 items-center gap-2">
-          Thinking summary
-          <select
-            className={field + " min-h-11!"}
-            name="thinking-display"
-            defaultValue={display === "varies" ? "" : (display ?? "")}
-          >
-            <option value="" disabled>
-              {display === "varies" ? "Varies" : "Default"}
-            </option>
-            <option value="summarized">Show</option>
-            <option value="omitted">Hide</option>
-          </select>
-        </label>
-        <Limit name="max-turns" label="Turn limit" value={values["max-turns"]} step="1" />
-        <Limit
-          name="max-budget-usd"
-          label="Budget (USD)"
-          value={values["max-budget-usd"]}
-          step="0.01"
-        />
+        <fieldset disabled={save.status === "pending"} className="flex min-w-0 flex-col gap-2">
+          <label className="grid grid-cols-2 items-center gap-2">
+            Thinking summary
+            <select
+              className={field + " min-h-11!"}
+              name="thinking-display"
+              defaultValue={display === "varies" ? "" : (display ?? "")}
+            >
+              <option value="" disabled>
+                {display === "varies" ? "Varies" : "Default"}
+              </option>
+              <option value="summarized">Show</option>
+              <option value="omitted">Hide</option>
+            </select>
+          </label>
+          <Limit name="max-turns" label="Turn limit" value={values["max-turns"]} step="1" />
+          <Limit
+            name="max-budget-usd"
+            label="Budget (USD)"
+            value={values["max-budget-usd"]}
+            step="0.01"
+          />
+        </fieldset>
         <p className={why}>
           New sessions only. You can change a limit later, but can’t clear it here.
         </p>

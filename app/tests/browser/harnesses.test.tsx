@@ -615,3 +615,23 @@ test("on a phone the selected server owns its pins and start arguments", async (
     await close();
   }
 });
+
+test("all start argument fields stay locked while Save runs", async () => {
+  const slow = Promise.withResolvers<void>();
+  const { host, close } = await mount({ saved: () => slow.promise });
+  const fields = () => [...host.querySelectorAll("[data-start] input, [data-start] select")];
+  try {
+    await expect.poll(() => fields().length).toBe(3);
+    await page.getByRole("spinbutton", { name: "Turn limit" }).fill("50");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => host.querySelector("[data-start] button")).toBeDisabled();
+
+    for (const field of fields()) expect(field).toBeDisabled();
+    slow.resolve();
+    await expect.poll(() => fields().every((el) => el.matches(":enabled"))).toBe(true);
+    expect(host.querySelector("[data-start] input[name=max-turns]")).toHaveValue(50);
+  } finally {
+    slow.resolve();
+    await close();
+  }
+});
