@@ -279,6 +279,8 @@ export async function openMission(
     answerHold?: { held: Promise<void> };
     /** An answer to an ask is refused with these words (ask.answer); none: it is noted. */
     answerRefuses?: string;
+    /** The same fake ledger across reloads. Drop the first acknowledgement after the write. */
+    answerNotes?: string[];
     /** An answer moves its leg back to its doer ("now", its task), as the ledger does for a leg a doer holds. */
     answerMoves?: string;
     /** The pins of the chats, as the server reads them from the ledgers. */
@@ -354,6 +356,7 @@ export async function openMission(
   const routed: string[] = [];
   // each message as `<agent> <server>: <text>`, "home" for none
   const sends: string[] = [];
+  const sendIds: (string | undefined)[] = [];
   // each timeline read, as "<agent> <limit>"
   const timelineReads: string[] = [];
   // the agents whose timeline read fails now (a daemon that is down for them)
@@ -417,8 +420,9 @@ export async function openMission(
         return true;
       },
       // as fakeLink's own send (a text that ends "unsent" fails, as a lead out of reach), and kept with its host
-      send: async (agent, text, server) => {
+      send: async (agent, text, server, id) => {
         if (text.endsWith("unsent")) throw new Error("Paseo is down");
+        sendIds.push(id);
         sends.push(`${agent} ${server ?? "home"}: ${text}`);
       },
       observe: (_method, _args, listener) => {
@@ -492,6 +496,32 @@ export async function openMission(
           await given.answerHold?.held;
           if (given.answerRefuses) return { kind: "refused", why: given.answerRefuses } as const;
 
+          const { answered, ...question } = input;
+          const key = JSON.stringify(question);
+          const conflict = (): string | undefined => {
+            const current = write
+              .get()
+              .find((m) => m.slug === input.slug && m.project === input.project)
+              ?.legs.find((l) => l.leg === input.leg);
+            if (current?.state !== "ask") return undefined;
+            if (input.since && input.since !== (current.textAt ?? current.since)) {
+              return "The question changed. Check it before trying again.";
+            }
+            return otherAnswer(current.answered);
+          };
+          const otherAnswer = (at?: string) =>
+            answered !== undefined && answered !== (at ?? "")
+              ? "Another answer came first. Check it before trying again."
+              : undefined;
+          const prior = () => {
+            if (input.since && given.answerNotes?.includes(key)) return { kind: "noted" } as const;
+            const why = conflict();
+            if (why) return { kind: "refused", why } as const;
+            return undefined;
+          };
+          const known = prior();
+          if (known) return known;
+
           // as the ledger: the human: note on the leg makes its ask answered (the board's leg.answered)
           for (const one of write.get().filter((m) => m.slug === input.slug)) {
             write.set({
@@ -507,6 +537,8 @@ export async function openMission(
               ),
             });
           }
+
+          if (given.answerNotes?.push(key) === 1) throw new Error("Link lost");
           return { kind: "noted" } as const;
         },
       }),
@@ -713,6 +745,7 @@ export async function openMission(
     stopped,
     routed,
     sends,
+    sendIds,
     timelineReads,
     timelineFails,
     answers,

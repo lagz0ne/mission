@@ -10,6 +10,7 @@ import { homes } from "./homes";
 import { drafts, justSent, outbox, type Outgoing } from "./outbox";
 import { screen } from "./screen";
 import { filesUp, messageFiles, moveFiles, sweepFiles } from "./send-files";
+import { took, turnFor } from "./send-order";
 import { nextProfiles } from "./tune";
 
 // Sending what the human wrote (composer.tsx): the message stands in the chat at once (outbox.ts), and goes to its
@@ -22,69 +23,6 @@ type Answer =
   | { kind: "sent" }
   | { kind: "command" }
   | { kind: "failed"; error: string; unsent?: boolean; plain?: string };
-
-/**
- * Waits until the message is the next to go to its agent: each one sent before it went (the daemon took it, or its
- * line came while it was on its way). Its member then; none once it is gone (edited, removed) or not waiting.
- */
-const turnFor = operation({
-  label: "paseo.chat.turnFor",
-  input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller, place: chatPlace },
-  run: ({ outbox, place }, { input, signal }) => {
-    const mine = outbox.where({ agent: input.agent });
-    // done: it goes now (me) or never (none)
-    const look = (): { done: boolean; me?: Outgoing } => {
-      const me = mine.get().find((one) => one.id === input.id);
-      if (!me || me.stand !== "waiting" || signal.aborted) return { done: true };
-      // a plugin's command goes to the plugin at once: it is not a message in the agent's order
-      if (me.command) return { done: true, me };
-
-      // another server's agent of the same id has an order of its own
-      const went = mine
-        .get()
-        .filter((one) => place(one) === place(me) && one.at < me.at && !one.command)
-        .every(
-          (one) =>
-            one.stand === "sent" ||
-            one.stand === "queued" ||
-            (one.landed && one.stand === "sending"),
-        );
-      return went ? { done: true, me } : { done: false };
-    };
-
-    const now = look();
-    if (now.done) return Promise.resolve(now.me);
-    // a scope that closes stops the wait: the message stays where it stands
-    return new Promise<Outgoing | undefined>((done) => {
-      const end = (me?: Outgoing) => {
-        stop();
-        signal.removeEventListener("abort", quit);
-        done(me);
-      };
-      const quit = () => end();
-      const stop = mine.watch(() => {
-        const seen = look();
-        if (seen.done) end(seen.me);
-      });
-      signal.addEventListener("abort", quit, { once: true });
-    });
-  },
-});
-
-/** The daemon took the message: its line takes its place; one queued says so until then. */
-const took = operation({
-  label: "paseo.chat.took",
-  input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller },
-  run: ({ outbox }, { input }) => {
-    const now = outbox.of(input).get();
-    if (!now) return;
-
-    if (now.landed) outbox.delete(input);
-    else outbox.set({ ...now, stand: now.queue ? "queued" : "sent", took: Date.now() });
-  },
-});
 
 /** A plugin took the command: it leaves the chat, and its pictures and files go back on the next message. */
 const commanded = operation({
@@ -381,7 +319,10 @@ export const editBack = operation({
   run: ({ drafts, pictures, files, next, takeBack }, { input }) => {
     // the box holds words, a picture, one being read, or a file: the human clears it first
     const draft = drafts.get().get(input.agent)?.() ?? { text: "" };
-    const attached = files.where({ agent: input.agent }).get().some((one) => !one.message);
+    const attached = files
+      .where({ agent: input.agent })
+      .get()
+      .some((one) => !one.message);
     const held = [draft.text, draft.reading, pictures.get()[input.agent]?.length, attached];
     if (held.some(Boolean)) return { kind: "occupied" } as const;
 

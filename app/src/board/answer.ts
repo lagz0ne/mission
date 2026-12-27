@@ -2,82 +2,161 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { say } from "@/paseo/feed";
+import { outbox } from "@/paseo/outbox";
+import { queueReply, beginReply, took } from "@/paseo/send-order";
 
-import { type AskOf, unsent } from "./answered";
+import { questionOf, type AskOf, type Unsent, unsent } from "./answered";
 import { board } from "./index";
 import { askKey } from "./list";
 
-// The human's answer to an ask: kept on the leg first, so it lasts; then told to the lead, if one runs.
-
 const missions = board.live.missions.where({});
 
-/**
- * Holds an ask open in this tab, as its leg asked, with no error; says whether an earlier send held it. Before the note
- * goes: the ledger then says answered, and may move the leg.
- */
-const holdAsk = operation({
-  label: "board.answer.hold",
-  depends: { unsent: unsent.controller, keyOf: askKey, missions },
-  run: ({ unsent, keyOf, missions }, { input }: { input: AskOf }) => {
-    const key = keyOf(input);
-    const before = unsent.get().find((one) => one.key === key);
-    const now = missions
+const currentLeg = operation({
+  label: "board.answer.current",
+  depends: { missions, questionOf },
+  run: ({ missions, questionOf }, { input }: { input: AskOf }) => {
+    const leg = missions
       .get()
-      .flatMap((one) => one.legs.filter((leg) => keyOf({ ...one, ...leg }) === key))
-      .find((leg) => leg.state === "ask");
-
-    const held = { key, asked: now ?? before?.asked };
-    unsent.update((all) => [...all.filter((one) => one.key !== key), held]);
-    return !!before;
+      .find((one) => one.slug === input.slug && one.project === input.project)
+      ?.legs.find((one) => one.leg === input.leg);
+    return leg && questionOf(leg);
   },
 });
 
-/**
- * Keeps the answer on its leg as `mission note` would, then sends it to the mission's lead (`agent`,
- * "" for none) as `mission send` would. With no lead it stays on the leg for the next one.
- */
+const reply = z.object({
+  project: z.string(),
+  slug: z.string(),
+  leg: z.string(),
+  since: z.string(),
+  text: z.string(),
+  agent: z.string(),
+});
+
+type Reply = z.infer<typeof reply>;
+
+type Delivery = { held: Unsent; line?: { agent: string; id: string } };
+
+/** Reserve the chat line before either call. An unchanged retry keeps its message id and recorded note. */
+const holdAsk = operation({
+  label: "board.answer.hold",
+  input: reply,
+  depends: { unsent: unsent.controller, keyOf: askKey, currentLeg, queueReply },
+  run: ({ unsent, keyOf, currentLeg, queueReply }, { input }): Delivery => {
+    const key = keyOf(input);
+    const before = unsent.get().find((one) => one.key === key);
+    const retry = before?.text === input.text ? before : undefined;
+    const text = `Answer to ask ${input.leg} (on the leg as a human: note): ${input.text.trim()}`;
+    const reserve = () =>
+      input.agent
+        ? queueReply.run({ input: { agent: input.agent, text, answer: true, retry: retry?.id } })
+        : undefined;
+
+    const line = reserve();
+    const held = {
+      key,
+      asked: retry?.asked ?? currentLeg.run({ input }),
+      text: input.text,
+      id: line?.id,
+      noted: !!retry?.noted,
+    };
+    unsent.update((all) => [...all.filter((row) => row.key !== key), held]);
+    return { held, line };
+  },
+});
+
+/** Do not let later messages pass the note. The question may have changed while this one waited in line. */
+const saveNote = operation({
+  label: "board.answer.note",
+  depends: { beginReply, note: board.api["ask.answer"] },
+  run: async ({ beginReply, note }, { input }: { input: Delivery & { reply: Reply } }) => {
+    const { held, line, reply } = input;
+    if (line && !(await beginReply.run({ input: line }))) {
+      return { kind: "refused", why: "Not sent." } as const;
+    }
+    // The answer seen after a lost reply may be ours. Only the locked ledger can tell.
+    if (held.noted) return { kind: "noted" } as const;
+    const { agent: _agent, ...ask } = reply;
+    return note.run({ input: { ...ask, answered: held.asked?.answered ?? "" } });
+  },
+});
+
+/** Only a confirmed note reaches this step. A retry need only tell the lead. */
+const tellLead = operation({
+  label: "board.answer.tell",
+  depends: { currentLeg, say, outbox: outbox.controller },
+  run: async (
+    { currentLeg, say, outbox },
+    { input }: { input: { reply: Reply; line: { agent: string; id: string } } },
+  ) => {
+    const { reply, line } = input;
+    const now = currentLeg.run({ input: reply });
+    if (now?.state === "ask" && now.since !== reply.since) {
+      return { kind: "failed", error: "The question changed." } as const;
+    }
+    const row = outbox.of(line).get();
+    if (!row) return { kind: "failed", error: "Delivery not confirmed." } as const;
+
+    // Pictures beside the normal draft stay there. The id lets the real line replace this exact bubble.
+    return say.run({
+      input: {
+        agent: line.agent,
+        text: row.body().text,
+        images: [],
+        messageId: line.id,
+        expectedServer: row.server ?? "",
+      },
+    });
+  },
+});
+
 export const answer = operation({
   label: "board.answer",
-  input: z.object({
-    project: z.string(),
-    slug: z.string(),
-    leg: z.string(),
-    since: z.string(),
-    text: z.string(),
-    agent: z.string(),
-  }),
+  input: reply,
   depends: {
-    note: board.api["ask.answer"],
-    say,
+    holdAsk,
+    saveNote,
+    tellLead,
+    took,
+    outbox: outbox.controller,
     unsent: unsent.controller,
-    keyOf: askKey,
-    hold: holdAsk,
   },
-  run: async ({ note, say, unsent, keyOf, hold }, { input }) => {
-    const { agent, since: _since, ...ask } = input;
-    // answered once it reached where it goes: the leg for the next lead, or the lead; until then this tab keeps it
-    // open, and a send that failed keeps its box and why
-    const key = keyOf(input);
-    const again = hold.run({ input });
-    const kept = await note.run({ input: ask });
-    // refused, it is as it was: open here only when an earlier send failed
-    if (kept.kind === "refused" && again) return kept;
-
-    if (kept.kind === "refused" || agent === "") {
-      unsent.update((all) => all.filter((one) => one.key !== key));
-      return kept;
+  run: async ({ holdAsk, saveNote, tellLead, took, outbox, unsent }, { input }) => {
+    const { held, line } = holdAsk.run({ input });
+    const put = (one?: Unsent) =>
+      unsent.update((all) => [...all.filter((row) => row.key !== held.key), ...(one ? [one] : [])]);
+    const note = await saveNote.run({ input: { held, line, reply: input } }).catch(
+      () =>
+        ({
+          kind: "refused",
+          why: "Note not confirmed. Check before trying again.",
+        }) as const,
+    );
+    if (note.kind === "refused") {
+      if (line) outbox.delete(line);
+      put({ ...held, failed: note });
+      return note;
     }
 
-    // the words the lead reads: the leg it answers, and that the ledger has it already
-    const text = `Answer to ask ${input.leg} (on the leg as a human: note): ${input.text.trim()}`;
-    // Pictures beside the chat draft belong to that draft, even when this answer goes to the same lead.
-    const sent = await say.run({ input: { agent, text, images: [] } });
+    if (!line) {
+      put();
+      return note;
+    }
+    put({ ...held, noted: true });
+    const sent = await tellLead.run({ input: { reply: input, line } }).catch(
+      () =>
+        ({
+          kind: "failed",
+          error: "Delivery not confirmed.",
+        }) as const,
+    );
     if (sent.kind === "failed") {
-      unsent.update((all) => all.map((one) => (one.key === key ? { ...one, failed: sent } : one)));
+      outbox.delete(line);
+      put({ ...held, noted: true, failed: sent });
       return sent;
     }
 
-    unsent.update((all) => all.filter((one) => one.key !== key));
+    took.run({ input: line });
+    put();
     return { kind: "sent" } as const;
   },
 });

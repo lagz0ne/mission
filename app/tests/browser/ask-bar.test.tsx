@@ -343,9 +343,19 @@ test("an answer to a linked lead leaves composer attachments out of the answer a
     await expect.poll(() => panel(line).querySelector("[data-answered]")).not.toBeNull();
 
     const text = "Answer to ask logo (on the leg as a human: note): The round one";
-    expect(screen.routed).toContain("sendAgentMessage srv-far");
+    await expect.poll(() => screen.routed).toContain("sendAgentMessage srv-far");
     expect({ sent, remaining: drafts.get()[agent] }).toEqual({
-      sent: [[agent, text, { images: [], activeTurnBehavior: "steer" }]],
+      sent: [
+        [
+          agent,
+          text,
+          {
+            images: [],
+            activeTurnBehavior: "steer",
+            messageId: expect.stringMatching(/^mission-human-/),
+          },
+        ],
+      ],
       remaining: [image],
     });
     expect(pane.querySelector("[data-composer] [data-picture]")).not.toBeNull();

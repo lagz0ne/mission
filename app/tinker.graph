@@ -245,11 +245,14 @@ accounts.work.from exits{value} faults{} reads{} writes{} calls{} uses{} needs{}
 accounts.work.mission exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?? && || if fn(&&) .some(&&(?? ??)) && if} own{7} depth{1} reach{0} weight{7}
 accounts.work.name exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:(|| ||)} own{3} depth{1} reach{0} weight{3}
 accounts.work.started exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.groupBy(??) fn(?? for(|| if ??))} own{6} depth{3} reach{0} weight{6}
-board.answer exits{failed,noted,refused,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{board.unsent.update} calls{board.answer.hold,board.api/ask.answer,paseo.chat.say} uses{board.askKey} needs{await,given} tables{} tree{board.answer.hold board.api/ask.answer && if || if(.update(.filter)) paseo.chat.say if(.update(.map(?:))) .update(.filter)} own{9} depth{4} reach{15} weight{86}
-board.answer.draft exits{value} faults{} reads{} writes{board.answerDrafts.update} calls{} uses{} needs{} tables{} tree{.update(.filter ?:)} own{2} depth{2} reach{0} weight{2}
-board.answer.fromDraft exits{failed,noted,refused,sent} faults{} reads{} writes{board.answerDrafts.update,board.answerSending.update} calls{board.answer.keep} uses{} needs{await} tables{} tree{.update board.answer.keep .finally(.update(.filter)) && if .update(?:(.filter))} own{4} depth{4} reach{17} weight{91}
-board.answer.hold exits{value} faults{} reads{?,board.unsent.get} writes{board.unsent.update} calls{} uses{board.askKey} needs{given,tag:?} tables{} tree{.find .flatMap(.filter) .find ?? .update(.filter)} own{0} depth{2} reach{0} weight{0}
-board.answer.keep exits{failed,noted,refused,sent} faults{} reads{} writes{board.kept.set} calls{board.answer} uses{} needs{await} tables{} tree{board.answer if} own{1} depth{4} reach{16} weight{87}
+board.answer exits{failed,noted,refused,sent} faults{} reads{} writes{board.unsent.update,paseo.chat.outbox.delete} calls{board.answer.hold,board.answer.note,board.answer.tell,paseo.chat.took} uses{} needs{await} tables{} tree{board.answer.hold fn(.update(.filter ?:)) board.answer.note .catch if(if) if board.answer.tell .catch if paseo.chat.took} own{8} depth{4} reach{22} weight{121}
+board.answer.current exits{value} faults{} reads{?} writes{} calls{} uses{board.questionOf} needs{given,tag:?} tables{} tree{.find(&&) .find &&} own{2} depth{1} reach{0} weight{2}
+board.answer.draft exits{value} faults{} reads{} writes{board.answerDrafts.update} calls{} uses{} needs{} tables{} tree{.update} own{0} depth{1} reach{0} weight{0}
+board.answer.fromDraft exits{failed,noted,refused,sent,value} faults{} reads{board.answerDrafts.get,board.answerSending.get} writes{board.answerDrafts.update,board.answerSending.update} calls{board.answer.keep} uses{board.askKey} needs{await,given} tables{} tree{if .update if(.update(.filter)) board.answer.keep .update(.filter)} own{2} depth{4} reach{24} weight{124}
+board.answer.hold exits{value} faults{} reads{board.unsent.get} writes{board.unsent.update} calls{board.answer.current,paseo.chat.queueReply} uses{board.askKey} needs{given} tables{} tree{.find ?: fn(?:(paseo.chat.queueReply)) ??(board.answer.current) .update(.filter)} own{3} depth{3} reach{2} weight{10}
+board.answer.keep exits{failed,noted,refused,sent} faults{} reads{} writes{board.kept.set} calls{board.answer} uses{} needs{await} tables{} tree{board.answer if} own{1} depth{4} reach{23} weight{122}
+board.answer.note exits{noted,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.api/ask.answer,paseo.chat.beginReply} uses{} needs{await} tables{} tree{&&(paseo.chat.beginReply) if if board.api/ask.answer ??} own{3} depth{3} reach{3} weight{18}
+board.answer.tell exits{command,failed,sent} faults{} reads{paseo.chat.outbox.of} writes{} calls{board.answer.current,paseo.chat.say} uses{} needs{await,given} tables{} tree{board.answer.current && if if paseo.chat.say ??} own{3} depth{4} reach{14} weight{82}
 board.askFoot exits{value} faults{} reads{} writes{board.footAsked.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 board.askRelease exits{value} faults{} reads{} writes{board.firstReleasing.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 board.askRetire exits{value} faults{} reads{} writes{board.retireAsked.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -303,7 +306,7 @@ board.stopFromMenu exits{asked} faults{} reads{} writes{board.adminFailed.set} c
 board.undoUnpin exits{value} faults{} reads{} writes{} calls{} uses{board.pinUndoes,board.samePin} needs{given} tables{} tree{for(if)} own{3} depth{2} reach{0} weight{3}
 board.unpin exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.pinsLeaving.get} writes{board.pinsLeaving.set} calls{board.pins/pin.off} uses{board.pinUndoes,board.samePin} needs{await,bun,clock,given} tables{} tree{.some if fn(.filter) fn .then .then if board.pins/pin.off .catch(?:) if if} own{6} depth{2} reach{1} weight{6}
 board.waitReady exits{value} faults{} reads{board.making.get,board.newOpen.get} writes{board.making.set,board.newOpen.set} calls{board.handOver,board.makeDoer,board.makeStep,board.makeWait} uses{board.makeRoster} needs{await,given,random} tables{} tree{fn(board.makeStep board.makeWait) fn(?: ??) fn if(|| if) board.makeStep board.makeDoer if fn(if(board.handOver .catch && if(|| if board.makeStep))) if if board.makeStep if} own{21} depth{6} reach{15} weight{281}
-chat.showPanel exits{value} faults{} reads{paseo.cardSends.get} writes{chat.openPanel.set} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
+chat.showPanel exits{value} faults{} reads{} writes{chat.openPanel.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 chats.doerLine.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{chats.doerLines.get} writes{chats.doerLines.set} calls{chats.doerLine.tool,paseo.bridge.api/agent.timeline} uses{chats.plainLine} needs{@getpaseo/protocol,await,given} tables{} tree{?? ?? if paseo.bridge.api/agent.timeline .catch if ?: .map(if(?? ?: ?:) if if chats.doerLine.tool) .findLast} own{15} depth{3} reach{2} weight{21}
 chats.doerLine.tool exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if ?? ?? && if(??) .filter .map} own{3} depth{1} reach{0} weight{3}
 chats.markRun exits{ended,kept,picked} faults{} reads{chats.runMarks.get} writes{chats.runMarks.set} calls{} uses{} needs{random} tables{} tree{&& if(.filter) || if ??} own{4} depth{2} reach{0} weight{4}
@@ -463,7 +466,7 @@ inspect.target exits{value} faults{} reads{} writes{} calls{} uses{} needs{page}
 inspect.type exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.target} uses{} needs{await,page} tables{} tree{inspect.target if || if else else inspect.describe} own{5} depth{1} reach{4} weight{12}
 inspect.where exits{value} faults{} reads{} writes{} calls{} uses{} needs{Date.now,bun,page} tables{} tree{.map .filter} own{0} depth{1} reach{0} weight{0}
 inspect.worker exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,page,state} tables{} tree{?: ?: ?: ?: .map(?: ?? ??) .map} own{6} depth{2} reach{0} weight{6}
-ledgers.answer exits{noted,refused} faults{} reads{?} writes{} calls{ledger.append,ledger.legs,ledger.read,ledgers.retired} uses{?,mission.text} needs{await,clock,given} tables{} tree{|| if if ledger.read ledger.legs .some(&&) if ledgers.retired ?:(transition transition) ledger.append} own{6} depth{2} reach{4} weight{10}
+ledgers.answer exits{noted,refused} faults{} reads{?} writes{} calls{ledger.append,ledger.legs,ledger.read,ledgers.answered,ledgers.retired} uses{?,mission.text} needs{await,clock,given} tables{} tree{|| if if ledger.read fn(&&(.some(&&))) if ledger.legs .find(&&) if fn(&& if if ledgers.answered if) if ledgers.retired ?:(transition transition) ledger.append} own{17} depth{2} reach{5} weight{25}
 ledgers.answered exits{value} faults{} reads{} writes{} calls{} uses{mission.text} needs{} tables{} tree{.findLast(&&) ?:} own{2} depth{1} reach{0} weight{2}
 ledgers.card exits{value} faults{} reads{?} writes{} calls{} uses{?} needs{given} tables{} tree{|| ?:} own{2} depth{1} reach{0} weight{2}
 ledgers.detail exits{found,missing} faults{} reads{?} writes{} calls{ledger.legOf,ledger.legSpan,ledger.legs,ledger.lstate,ledgers.host,ledgers.lines,ledgers.stateOf} uses{?,mission.text} needs{given} tables{} tree{?? || if ledgers.lines ledger.lstate .map ledger.legs .map(ledger.legSpan ledgers.stateOf ?? ?: ?: .map .filter(ledger.legOf) .map) ledgers.host ?:} own{7} depth{2} reach{7} weight{19}
@@ -631,6 +634,7 @@ paseo.changes.toggle exits{closed,opened} faults{} reads{paseo.changes.open.get}
 paseo.chat.agentCall exits{done,failed} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.chat.homes.get} writes{} calls{paseo.bridge.api/daemon.call} uses{} needs{} tables{} tree{?: paseo.bridge.api/daemon.call ?? ||} own{2} depth{1} reach{1} weight{2}
 paseo.chat.answered exits{value} faults{} reads{} writes{} calls{paseo.chat.commanded,paseo.chat.failed,paseo.chat.took} uses{} needs{} tables{} tree{switch(case(paseo.chat.took) case(paseo.chat.commanded) case(paseo.chat.failed))} own{1} depth{3} reach{4} weight{30}
 paseo.chat.attach exits{value} faults{} reads{paseo.chat.pictures.get} writes{paseo.chat.pictures.set} calls{paseo.chat.readBase64,paseo.chat.shrink} uses{} needs{await} tables{} tree{.filter for(paseo.chat.shrink paseo.chat.readBase64 .catch if else(||)) ??} own{5} depth{4} reach{5} weight{52}
+paseo.chat.beginReply exits{value} faults{} reads{} writes{paseo.chat.outbox.set} calls{paseo.chat.turnFor} uses{} needs{await} tables{} tree{paseo.chat.turnFor if} own{1} depth{3} reach{1} weight{15}
 paseo.chat.carry exits{gone,value} faults{} reads{} writes{paseo.chat.outbox.set} calls{paseo.chat.answered,paseo.chat.failure,paseo.chat.loaded,paseo.chat.say,paseo.chat.turnOf} uses{paseo.chat.place} needs{await,given} tables{} tree{paseo.chat.loaded if paseo.chat.turnOf ?? if(?? ?? paseo.chat.answered) ?? paseo.chat.say ?: .catch(paseo.chat.failure) fn(&& ?:) paseo.chat.answered} own{6} depth{5} reach{25} weight{199}
 paseo.chat.commanded exits{value} faults{} reads{paseo.chat.outbox.of} writes{paseo.chat.outbox.delete,paseo.chat.pictures.update} calls{paseo.chat.files.move} uses{} needs{given} tables{} tree{?? paseo.chat.files.move if .update(??)} own{1} depth{2} reach{1} weight{4}
 paseo.chat.deliver exits{failed,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/agent.send,paseo.bridge.api/daemon.call,paseo.chat.turnOf} uses{paseo.chat.outgoing} needs{await,given} tables{} tree{paseo.chat.turnOf ?? ?:(?:) if(paseo.bridge.api/agent.send) fn(?:) paseo.bridge.api/daemon.call switch(case case)} own{7} depth{2} reach{3} weight{11}
@@ -677,6 +681,7 @@ paseo.chat.planProfile exits{value} faults{} reads{paseo.chat.nextProfiles.get,p
 paseo.chat.post exits{gone,value} faults{} reads{paseo.chat.homes.get,paseo.chat.justSent.get,paseo.chat.nextProfiles.get,paseo.chat.outbox.get} writes{paseo.chat.justSent.set,paseo.chat.justSent.update,paseo.chat.nextProfiles.set,paseo.chat.outbox.set} calls{paseo.chat.carry,paseo.chat.files.move,paseo.chat.isCommand} uses{paseo.screen} needs{await,clock,given,page,random} tables{} tree{.update .then(if) .catch paseo.chat.isCommand || ?: if .map paseo.chat.files.move ?: fn if(Promise(.frame)) paseo.chat.carry} own{7} depth{5} reach{27} weight{204}
 paseo.chat.profileChoice exits{value} faults{} reads{} writes{} calls{paseo.chat.agentCall} uses{paseo.permissions} needs{await,clock} tables{} tree{?? if || if if fn(.then .then paseo.chat.agentCall .finally ?: && ?:) if fn(?? .map(?:(||)) ||)} own{15} depth{3} reach{2} weight{20}
 paseo.chat.profiles exits{failed,read} faults{} reads{} writes{} calls{paseo.chat.agentCall} uses{} needs{await} tables{} tree{paseo.chat.agentCall if if .filter .map .some if(paseo.chat.agentCall ?: ?? .forEach(if))} own{8} depth{3} reach{2} weight{10}
+paseo.chat.queueReply exits{value} faults{} reads{paseo.chat.homes.get,paseo.chat.outbox.get} writes{paseo.chat.outbox.set} calls{} uses{} needs{clock,random} tables{} tree{?? ?: .map fn} own{1} depth{1} reach{0} weight{1}
 paseo.chat.quiet.fold exits{value} faults{} reads{} writes{paseo.chat.quiet.open.delete,paseo.chat.quiet.open.set} calls{} uses{} needs{} tables{} tree{if else} own{2} depth{1} reach{0} weight{2}
 paseo.chat.readBase64 exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,page} tables{} tree{Promise(.addEventListener(?:) .addEventListener(??) .addEventListener)} own{3} depth{3} reach{0} weight{3}
 paseo.chat.routeChats exits{value} faults{} reads{paseo.chat.homes.get,paseo.subagents.where} writes{paseo.chat.homes.set} calls{paseo.subagents.drop} uses{paseo.chat.place} needs{given} tables{} tree{.map .filter(??) if for(for(paseo.subagents.drop) if else)} own{7} depth{3} reach{1} weight{13}
@@ -1068,7 +1073,7 @@ view src/chats/menu-groups.tsx#NewIn reads{} runs{board.freshNew}
 view src/chats/menu-groups.tsx#ProjectGroup reads{?,shell.folded.get} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
 view src/chats/menu-groups.tsx#ProjectName reads{?} runs{shell.foldGroup}
-view src/chats/mission-chat.tsx#AskBar reads{?,board.missions.of,board.unsent.get} runs{}
+view src/chats/mission-chat.tsx#AskBar reads{?,board.missions.of,board.unsent.get} runs{chat.showPanel}
 view src/chats/mission-chat.tsx#AskLine reads{board.unsent.get} runs{chat.showPanel}
 view src/chats/mission-chat.tsx#BackToLead reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.briefOpen.get,shell.chat.get} runs{}
@@ -1099,6 +1104,7 @@ view src/chats/pin-bar.tsx#PinFoot reads{} runs{board.unpin}
 view src/chats/pin-bar.tsx#PinList reads{chat.openPin.get} runs{}
 view src/chats/pin-bar.tsx#PinPanel reads{?} runs{}
 view src/chats/pin-bar.tsx#PinUndo reads{?} runs{board.undoUnpin}
+view src/chats/pin-bar.tsx#QuestionSheet reads{} runs{chat.showPanel}
 view src/chats/pin-bar.tsx#ShutPanel reads{} runs{chat.showPanel}
 view src/chats/place-panes.tsx#PlaceFrame reads{shell.panes.get} runs{}
 view src/chats/place-panes.tsx#PlaceMenu reads{shell.menu.get} runs{shell.setMenu}
@@ -1590,4 +1596,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{333} lines{91116}
+outside tests files{333} lines{91814}

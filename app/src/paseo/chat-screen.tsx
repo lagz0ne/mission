@@ -618,12 +618,20 @@ export function ChatBody({ server, ...body }: Body & { server?: string }) {
     );
   }
 
+  const lines =
+    server === undefined || now === place({ agent, server }) ? <ChatLines {...body} /> : null;
   // one shape for both: an old link's chat stays as its agent is found to be here
   const held = server === undefined ? [] : [{ agent, server }];
   return (
     <>
       <span hidden ref={places.of(held)} />
-      {server === undefined || now === place({ agent, server }) ? <ChatLines {...body} /> : null}
+      {body.dock ? (
+        <div data-chat-body className="relative flex min-h-0 flex-1 flex-col">
+          {lines}
+        </div>
+      ) : (
+        lines
+      )}
     </>
   );
 }

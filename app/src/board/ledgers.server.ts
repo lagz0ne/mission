@@ -446,7 +446,16 @@ export const detailOf = operation({
 export const answerOf = operation({
   label: "ledgers.answer",
   input: boardApi["ask.answer"].input,
-  depends: { dir: ledgerDir, host: host.required, readLedger, legs, retiredOf, append, text },
+  depends: {
+    dir: ledgerDir,
+    host: host.required,
+    readLedger,
+    legs,
+    retiredOf,
+    append,
+    text,
+    answeredOf,
+  },
   run: async (d, { input, clock }) => {
     const file = `${d.dir}/${input.project}/${input.slug}.jsonl`;
     const missing = {
@@ -461,17 +470,47 @@ export const answerOf = operation({
 
     try {
       const lines = d.readLedger.run({ input: file });
+      const { since } = input;
+      const text = `human: ${input.text}`;
+      // A lost acknowledgement can come back as a retry after the leg has already moved on.
+      const recorded = () =>
+        since !== undefined &&
+        lines.some(
+          (one) =>
+            one.kind === "note" &&
+            one.by === "human" &&
+            one.leg === input.leg &&
+            one.text === text &&
+            d.text.S(one.t) >= since,
+        );
+      if (recorded()) return { kind: "noted" } as const;
+
       const road = d.legs.run({ input: lines });
-      if (!road.some((one) => one.leg === input.leg && one.state !== "cut")) {
-        return missing;
-      }
+      const current = road.find((one) => one.leg === input.leg && one.state !== "cut");
+      if (!current) return missing;
+
+      const conflict = () => {
+        const { since: asked = current.at, answered } = input;
+        if (current.state === "ask" && current.at !== asked) {
+          return "The question changed. Check it before trying again.";
+        }
+
+        if (answered === undefined) return undefined;
+        const { answered: latest = "" } = d.answeredOf.run({
+          input: { lines, leg: input.leg, asked },
+        });
+        if (latest !== answered) return "Another answer came first. Check it before trying again.";
+        return undefined;
+      };
+      const why = conflict();
+      if (why) return { kind: "refused", why } as const;
 
       const line: Line = {
         t: d.text.iso(clock.currentTimeMillis()),
         by: "human",
         kind: "note",
         leg: input.leg,
-        text: `human: ${input.text}`,
+        text,
       };
       // an answer sends the leg back to its doer, and what rests on it back to its lead, as the command does. A
       // retired mission has no doer to go on, and a line in a doer's name would end the retire (retiredOf): the note

@@ -500,7 +500,7 @@ test("an answer to an ask goes on its leg as `mission note` writes it; no such l
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("an answer to a leg that a doer holds sends it back to that doer, as `mission note` does", async () => {
+async function questionLedger() {
   const dir = mkdtempSync(`${tmpdir()}/ledgers-`);
   mkdirSync(`${dir}/p`);
   const doer = { worker: "b-1", owner: "paseo-b", task: "Make the menu" };
@@ -534,6 +534,28 @@ test("an answer to a leg that a doer holds sends it back to that doer, as `missi
   writeFileSync(file, before.map((line) => `${JSON.stringify(line)}\n`).join(""));
   const { server, tab } = await joined(dir);
 
+  const since = "2026-12-24T10:02:00Z";
+  const ask = { project: "p", slug: "one", leg: "a", text: "left", since, answered: "" };
+  const later = {
+    ...leg,
+    t: "2026-12-24T10:03:00Z",
+    state: "ask",
+    review: "ask",
+    text: "Publish now?",
+  };
+  const append = (row: object) => appendFileSync(file, JSON.stringify(row) + "\n");
+  const read = () => readFileSync(file, "utf8");
+  const answer = (input = ask) => tab.run(board.api["ask.answer"], { input });
+  const close = async () => {
+    await tab.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  };
+  return { answer, append, ask, later, read, close, tab, file, doer };
+}
+
+test("an answer to a leg that a doer holds sends it back to that doer, as `mission note` does", async () => {
+  const { close, tab, file, doer } = await questionLedger();
   try {
     const ask = { project: "p", slug: "one", leg: "a", text: "left" };
     expect(await tab.run(board.api["ask.answer"], { input: ask })).toEqual({ kind: "noted" });
@@ -546,9 +568,7 @@ test("an answer to a leg that a doer holds sends it back to that doer, as `missi
     const { asks } = await tab.run(board.api["board.read"], { input: {} });
     expect(asks).toEqual([]);
   } finally {
-    await tab.close();
-    await server.close();
-    rmSync(dir, { recursive: true, force: true });
+    await close();
   }
 });
 
@@ -1308,6 +1328,119 @@ test("a pin is not what the row of its mission says, and a cut line in the ledge
       .poll(pins, { timeout: 3000 })
       .toEqual(["down: The server is down", "ask-a: Left or right?"]);
     expect((await shows(tab, ["p/one now"]))[0]?.focus.text).toBe("Make the menu");
+  } finally {
+    await close();
+  }
+});
+
+test("an older answer cannot close a replacement question under the road lock", async () => {
+  const { append, later, answer, read, tab, close } = await questionLedger();
+  try {
+    append(later);
+    const before = read();
+    expect(await answer()).toEqual({
+      kind: "refused",
+      why: "The question changed. Check it before trying again.",
+    });
+    expect(read()).toBe(before);
+
+    const { asks } = await tab.run(board.api["board.read"], { input: {} });
+    expect(asks.map((one) => one.text)).toEqual(["Publish now?"]);
+  } finally {
+    await close();
+  }
+});
+
+test("retry after a lost reply leaves one note even when the leg has moved on", async () => {
+  const { answer, read, close, tab } = await questionLedger();
+  try {
+    expect(await answer()).toEqual({ kind: "noted" });
+    const saved = read();
+    expect((await tab.run(board.api["board.read"], { input: {} })).asks).toEqual([]);
+
+    expect(await answer()).toEqual({ kind: "noted" });
+    expect(read()).toBe(saved);
+    expect(read().split("human: left")).toHaveLength(2);
+  } finally {
+    await close();
+  }
+});
+
+test("the same words on a new question are a new note, a retry of the old one is not", async () => {
+  const { append, later, answer, ask, read, close } = await questionLedger();
+  try {
+    append({ kind: "note", leg: "a", by: "human", text: "human: left", t: ask.since });
+    append(later);
+    const before = read();
+    expect(await answer()).toEqual({ kind: "noted" });
+    expect(read()).toBe(before);
+
+    expect(await answer({ ...ask, since: later.t })).toEqual({ kind: "noted" });
+    expect(read().split("human: left")).toHaveLength(3);
+  } finally {
+    await close();
+  }
+});
+
+test("only an exact human note on this leg counts, and old tabs still append", async () => {
+  const { append, answer, ask, read, tab, close } = await questionLedger();
+  try {
+    const note = { kind: "note", leg: "a", by: "human", text: "human: left", t: ask.since };
+    append({ ...note, by: "lead" });
+    append({ ...note, leg: "b" });
+    append({ ...note, text: "human: left please" });
+    const before = read();
+    expect(await answer()).toEqual({ kind: "noted" });
+    expect(read().slice(before.length)).toContain("human: left");
+
+    const { since: _since, answered: _answered, ...old } = ask;
+    const saved = read();
+    expect(await tab.run(board.api["ask.answer"], { input: old })).toEqual({ kind: "noted" });
+    expect(read().slice(saved.length)).toContain("human: left");
+  } finally {
+    await close();
+  }
+});
+
+test("a lead question without a doer stays ask and gets an answer time", async () => {
+  const { append, later, ask, read, close, answer, tab } = await questionLedger();
+  try {
+    append({
+      kind: "leg",
+      leg: "a",
+      by: "paseo-a",
+      state: "ask",
+      review: "ask",
+      t: later.t,
+      text: "Publish now?",
+    });
+    const send = () => answer({ ...ask, since: later.t });
+    expect(await send()).toEqual({ kind: "noted" });
+    const saved = read();
+
+    const { asks } = await tab.run(board.api["board.read"], { input: {} });
+    expect(asks).toMatchObject([{ leg: "a", answered: expect.any(String) }]);
+    expect(await send()).toEqual({ kind: "noted" });
+    expect(read()).toBe(saved);
+  } finally {
+    await close();
+  }
+});
+
+test("a different answer under the lock refuses the stale draft but accepts a fresh one", async () => {
+  const { append, ask, answer, read, close } = await questionLedger();
+  try {
+    const t = "2026-12-24T10:04:00Z";
+    append({ kind: "note", by: "human", leg: "a", text: "human: right", t });
+    const saved = read();
+    expect(await answer()).toEqual({
+      kind: "refused",
+      why: "Another answer came first. Check it before trying again.",
+    });
+    expect(read()).toBe(saved);
+
+    expect(await answer({ ...ask, answered: t, text: "bottom" })).toEqual({ kind: "noted" });
+    expect(read().slice(saved.length)).toContain("human: bottom");
   } finally {
     await close();
   }
