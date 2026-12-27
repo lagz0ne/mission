@@ -4,6 +4,7 @@ import { STRATEGY } from "../shared/rotation-strategy.ts";
 import { accountMemory, memoryFile } from "./account-memory.ts";
 import { moveFiles } from "./interrupt.ts";
 import { roomFile } from "./token-room.ts";
+import { toolsWatch } from "./tools-came.ts";
 import { doerAccess } from "./remote-doer.ts";
 // The mission tools over HTTP for leads on other machines (docs/research/hosts.md, Ledger and Trust): MCP's Streamable
 // HTTP transport with JSON answers (no stream from the server), on this machine's loopback only; a lead on another
@@ -59,6 +60,8 @@ export interface LeadMcpOptions {
   /** the Stop hook of a lead on another host (docs/research/mediator-2/far-hold.md): what to tell the lead from the facts
    *  of its turn, or null; none: "mission/hold" is a method this server does not have, and the hook there says nothing */
   hold?: (lead: Lead, facts: TurnFacts) => Promise<string | null>;
+  /** a session of this lead asked for its tools, as each does at its start (server/tools-came.ts) */
+  listed?: (agentId: string, serverId: string) => void;
 }
 export interface LeadMcp {
   port: number;
@@ -86,7 +89,7 @@ export type BridgeAt = { serverId: string; cwd: string } | null;
 /** How often the controller asks Paseo for its hosts again (a host linked or dropped, a config change). */
 const HOSTS_MS = 60_000;
 
-export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerDir: string; configFile: string; port?: number; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart; hold?: LeadMcpOptions["hold"]; /** the first doer requests this controller starts (server/first-doer.ts), for its state file */ firstDoer?: number }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
+export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerDir: string; configFile: string; port?: number; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart; hold?: LeadMcpOptions["hold"]; listed?: LeadMcpOptions["listed"]; /** the first doer requests this controller starts (server/first-doer.ts), for its state file */ firstDoer?: number }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
   const file = leadStateFile(o.ledgerDir);
   // one at a time across processes: two starts at once would both find no other (a folder is the lock, as the tokens),
   // held until the state file is written; one older than a minute was left by a start that died (Fable 12-15)
@@ -136,7 +139,7 @@ export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerD
   try {
     const other = readLeadState(o.ledgerDir);
     if (other && other.pid !== process.pid) throw new Error(`a lead MCP already runs for this ledger dir (pid ${other.pid})`);
-    s = await serveLeadMcp({ doers: o.doers, tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, bridge: bridgeOf, record: callLog(o.ledgerDir), ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}), ...(o.hold ? { hold: o.hold } : {}) });
+    s = await serveLeadMcp({ doers: o.doers, tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, bridge: bridgeOf, record: callLog(o.ledgerDir), ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}), ...(o.hold ? { hold: o.hold } : {}), ...(o.listed ? { listed: o.listed } : {}) });
   } catch (e) { free(); throw e; }
   let hosts: TunnelState = {};
   let linked: string[] = [];
@@ -324,8 +327,13 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     const c = await daemonClient({ ...loadConfig(process.env, configFile), ...(paseoHome ? { paseoHome } : {}) }, process.env, 10_000);
     return { c, close: async () => { await Promise.resolve().then(() => c.close()).catch(() => {}); } };
   };
+  const tools = toolsWatch({
+    file: resolve(ledgerDir, ".tools-missing.json"), say: (l) => say("lead-mcp: " + l + "\n"),
+    // a lead of a host that holds a token; one with a plugin gets its tools another way
+    far: (agent, host) => tokenStore(leadTokensFile(ledgerDir)).has((l) => l.agentId === agent && l.serverId === host && l.kind !== "sender" && !l.plugin) !== null,
+  });
   let s: Awaited<ReturnType<typeof startLeadMcp>>;
-  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, doers: mail ? homeDoers(mail,ledgerDir,configFile) : undefined, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile), firstDoer: COMMAND_VERSION }); }
+  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, listed: tools.came, doers: mail ? homeDoers(mail,ledgerDir,configFile) : undefined, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile), firstDoer: COMMAND_VERSION }); }
   catch (e) {
     // another one runs: its own code (3), so systemd does not start this one again and again (server/controller.ts)
     if (e instanceof Error && /already runs/.test(e.message)) { say(`lead-mcp: ${e.message}\n`); return 3; }
@@ -389,6 +397,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   const memory = accountMemory(Date.now, memoryFile(resolve(ledgerDir, ".account-memory.json")), (l) => say("lead-mcp: " + l + "\n"));
   const accounts = keepAccounts({
     also,
+    tools,
     memory,
     moves: moveFiles(ledgerDir, (f) => say(`lead-mcp: accounts: ${f} does not read: the agent of that move may be stopped\n`)),
     probeFile: roomFile(process.env),
@@ -722,6 +731,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
         if (got.length === 0) send(res, 202); else send(res, 200, got);
         return;
       }
+      if (shim === undefined && doer === "" && lead.kind !== "sender" && m !== null && typeof m === "object" && "method" in m && m.method === "tools/list") o.listed?.(lead.agentId, lead.serverId);
       const a = await answer(lead, who, m, still, false, doer, role);
       if (a === null) send(res, 202); else send(res, 200, a);
     } catch (err) {

@@ -4,6 +4,7 @@ import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
 
 import { accountWait } from "./account-wait.ts";
+import { toolsMissing } from "./tools-missing.ts";
 import { crewOut } from "./crew-lines.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, names } from "./deps.ts";
@@ -515,7 +516,7 @@ export const homeOf = operation({
  *  the asks, what is now, the last 3 done, and a count for the rest (shared/road-short.ts). */
 export const roadLines = operation({
   label: "ledger.road",
-  depends: { cfg, accountWait, crewOut, host: host.required, text, lfile, readLedger, legs, lstate, homeOf, proven, humanWord, names },
+  depends: { cfg, accountWait, toolsMissing, crewOut, host: host.required, text, lfile, readLedger, legs, lstate, homeOf, proven, humanWord, names },
   run: (d, { input, clock }: Operation.Ctx<{ m: Mission; all: boolean; lines?: Line[] }>): string[] => {
     const t = d.text, { m, all } = input;
     const lines = input.lines ?? d.readLedger.run({ input: d.lfile.run({ input: m }) }), every = d.legs.run({ input: lines }), R = every.filter((l) => l.state !== "cut");
@@ -549,6 +550,8 @@ export const roadLines = operation({
     ];
     const wait = d.accountWait.run({ input: { raw: d.host.get().read(`${d.cfg.ledgerDir}/.account-waits.json`), key: ps } });
     if (wait) out.push(wait, "");
+    const tools = d.toolsMissing.run({ input: { raw: d.host.get().read(`${d.cfg.ledgerDir}/.tools-missing.json`), key: ps } });
+    if (tools) out.push(tools, "");
     const short = all ? null : shortRoad(plain, O.map((x) => ({ stream: x.stream, home: homes.get(x.stream) ?? "", line: step(x) })),
       { key: ps, proven: pv, word: hw, asked: (since) => { const a = t.askedAgo(since, clock.currentTimeMillis()); return a === "" ? "" : ` · asked ${a} ago`; } }, { clen: t.clen, cut: t.cut, pad: t.pad, wrap: t.wrapWords });
     if (short !== null) out.push(...short.lines);

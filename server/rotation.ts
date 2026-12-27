@@ -26,6 +26,7 @@ import { type AccountMemory, accountMemory, GO_ONS, type Good, ON_ITS_WAY, TOLD_
 import { probeWord } from "./heartbeat.ts";
 import { type Probe, probesOf } from "./probe.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
+import type { ToolsWatch } from "./tools-came.ts";
 
 const moves = operation({
   label: "rotation.moves",
@@ -93,6 +94,8 @@ export interface KeepAccounts {
   /** where a move that stops a running turn is kept while it is under way (server/interrupt.ts), for rotationStrategy.running
    *  "interrupt"; none: every move waits for the turn's end */
   moves?: MoveStore;
+  /** did a lead's tools come after its account changed (server/tools-came.ts) */
+  tools?: Pick<ToolsWatch, "look">;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -181,8 +184,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     if (!now0.rotation) return [];
     const mid = mover?.under(key) ?? [];
     const policy = (c: Config) => JSON.stringify([c.ledgerDir, c.projects, c.rotation, c.rotationStrategy, c.doerModes]);
-    const approved = policy(now0);
+    const approved = policy(now0), asked = now();
     const [reported, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
+    o.tools?.look(key, name, agents.filter((a) => a.labels.role === "lead" && ours(a)), asked);
     const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornHand(a.metadata?.mission) && ours(a));
     const c = here(now0, have);
     const ids = every(c);
