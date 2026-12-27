@@ -50,6 +50,10 @@ export const keptLimit = (o: unknown, now: number): { host: string; id: string; 
   return { host, id, model, until: Math.min(until, at + LONGEST_MS), at, ...(typeof stated === "number" ? { stated } : {}) };
 };
 
+/** Whether a reading says how much of an account is used: its daemon can use its sign-in then. */
+export const readsUsed = (usage: readonly { id: string; status: string; windows: readonly { usedPct: number | null }[] }[] | null | undefined, id: string): boolean =>
+  usage?.some((u) => u.id === id && u.status === "available" && u.windows.some((w) => w.usedPct !== null && Number.isFinite(w.usedPct))) === true;
+
 const SCOPED = /^weekly_(?:model|surface)_/;
 /** Whether the window is the account's own, not one model's or one surface's. */
 export const accountWindow = (id: string): boolean => !SCOPED.test(id);

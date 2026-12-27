@@ -8,7 +8,7 @@
 // progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
 import { beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
-import { accountWindow, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
+import { accountWindow, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, readsUsed, windowCounts } from "../../shared/model-window.ts";
 import { providerFamily } from "../../shared/provider-mode.ts";
 import { chatElsewhere, leadStart } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
@@ -374,13 +374,14 @@ export interface Move { id: string; from: string; to: string; model: string | nu
  * is still out, and the next look moves it then. Every account out: no move, the lead waits. A lead is never moved back
  * when its first account resets: each move costs a cold cache. A lead on a fallback that is out moves too: back to a
  * rolling account with room, or to another fallback. not: accounts a lead (by its id) does not go to now.
- * To the other kind of account a lead goes only with a mode that is known there; else it stays for this look, and held
- * says why.
+ * To the other kind of account a lead goes only with a mode that is known there, and only when that account is known to work:
+ * a usage reading with a used %, or an answer there (answered: the accounts where a heartbeat or a turn was answered lately);
+ * the next account is tried in place of one that is not. Else it stays for this look, and held says why.
  */
 export const planMoves = operation({
   label: "account.moves",
   depends: { accountRooms, pickAccount, cfg },
-  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]>; held?: (lead: string, why: string) => void }>): Move[] => {
+  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]>; answered?: readonly string[]; held?: (lead: string, why: string) => void }>): Move[] => {
     const fallback = d.cfg.rotation?.fallback ?? [];
     // every account a lead can be on: the rotation's, then the fallback's
     const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
@@ -389,15 +390,24 @@ export const planMoves = operation({
       if (!from || (lead.status !== "running" && lead.status !== "error" && ![LIMIT, MODEL_LIMIT, REFUSED].some((re) => re.test(lead.lastError ?? "")))) return [];
 
       const not = input.not?.[lead.id] ?? [];
-      const picked = d.pickAccount.run({ input: { lead: lead.provider ?? "", model: modelNow(lead) ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, ...(not.length > 0 ? { have: ids.filter((id) => !not.includes(id)) } : {}) } });
-      if (picked.why !== "" || picked.provider === from.id) return [];
+      const pick = (no: string[]) => d.pickAccount.run({ input: { lead: lead.provider ?? "", model: modelNow(lead) ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, ...(no.length > 0 ? { have: ids.filter((id) => !no.includes(id)) } : {}) } });
+      const old = providerFamily(from.id, input.bases);
+      // an account of the other kind that nothing shows to work: a lead sent there may stand with no sign-in. (A doer's: safePlan)
+      const dark = (id: string): boolean => { const kind = providerFamily(id, input.bases); return old !== null && kind !== null && kind !== old && !readsUsed(input.usage, id) && !input.answered?.includes(id); };
+      const passed: string[] = [];
+      let picked = pick(not);
+      while (lead.labels.role !== "doer" && picked.why === "" && !passed.includes(picked.provider) && dark(picked.provider)) { passed.push(picked.provider); picked = pick([...not, ...passed]); }
+      if (picked.why !== "" || picked.provider === from.id) {
+        if (passed.length > 0) input.held?.(lead.id, `${passed.join(" and ")} ${passed.length > 1 ? "give" : "gives"} no usage reading and no answer: no move to ${passed.length > 1 ? "them" : "it"}`);
+        return [];
+      }
 
       const until = from.back ? ` until ${from.back}` : "";
       const text = `Mission moved you from account ${from.id} (out: ${from.why}${until}) to ${picked.provider}. `
         + "Your context is a handoff of your last turns: read your road and the ledger, then go on with your work.";
       // a fallback is another account, maybe another harness: its own defaults, not the lead's model and thinking
       // and a lead on a fallback has its model, not the rotation's: it takes the account's own defaults back too.
-      const old = providerFamily(from.id, input.bases), next = providerFamily(picked.provider, input.bases);
+      const next = providerFamily(picked.provider, input.bases);
       const listed = input.modes?.[picked.provider] ?? [];
       const review = old === "claude" && next === "codex" && lead.mode === "auto" ? "auto-review"
         : old === "codex" && next === "claude" && lead.mode === "auto-review" ? "auto" : null;
