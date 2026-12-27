@@ -17,14 +17,14 @@ const REFUSAL = "Your access token could not be refreshed because your refresh t
 const room = (id: string, usedPct: number | null): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "weekly", usedPct, resetsAt: iso(NOW + 9 * HOUR) }] });
 
 function world(o: { usage: PortUsage[]; accounts?: string[]; fallback?: string[]; strategy?: unknown; lead?: Partial<PortAgent>; others?: Partial<PortAgent>[]; beats?: { id: string; at: number }[]; answers?: Record<string, { at: string; type: string; error?: true }[]> }) {
-  const w = { now: NOW }, said: string[] = [], went: string[] = [], waits: Record<string, number | "unknown">[] = [];
+  const w = { now: NOW }, said: string[] = [], went: string[] = [], read: string[] = [], waits: Record<string, number | "unknown">[] = [];
   const agent = (x: Partial<PortAgent>): PortAgent => ({ id: "lead", title: null, createdAt: iso(NOW - HOUR), updatedAt: iso(NOW - MIN), lastUserMessageAt: iso(NOW - 2 * MIN), status: "running", lastError: "", workspaceId: "w", cwd: "/x", background: false, labels: { role: "lead", project: "p", mission: "m" }, metadata: {}, provider: "claude", model: "opus", mode: "auto", thinking: "high", ...x }) as unknown as PortAgent;
   const agents = [agent(o.lead ?? {}), ...(o.others ?? []).map((x, i) => agent({ id: "other" + i, status: "idle", labels: { role: "chat" }, ...x }))];
   const port = { agents: async () => structuredClone(agents), usage: async () => o.usage, providers: async () => Object.keys(MODES), providerBases: async () => BASES, providerModes: async (ids: string[]) => Object.fromEntries(ids.map((id) => [id, MODES[id]])),
-    timeline: async (id: string) => o.answers?.[id] ?? [], switchProvider: async (id: string, to: { provider: string }) => { went.push(id + " " + to.provider); } } as unknown as PaseoPort;
+    timeline: async (id: string) => { read.push(id); return o.answers?.[id] ?? []; }, switchProvider: async (id: string, to: { provider: string }) => { went.push(id + " " + to.provider); } } as unknown as PaseoPort;
   const keeper = keepAccounts({ cfg: { ...base, rotation: { accounts: o.accounts ?? ["claude"], switchAt: 93, fallback: o.fallback ?? ["codex"] }, ...rotationStrategyOf(o.strategy) }, memory: accountMemory(() => w.now), now: () => w.now, everyMs: 0,
     beats: () => o.beats ?? [], say: (l) => { said.push(l); }, waits: (x) => { waits.push(x); }, ports: async () => ({ ports: [{ name: "box", id: "srv", port }], close: async () => {} }) });
-  return { ...w, w, said, went, waits, agents, look: () => keeper.look(), stays: () => said.filter((l) => l.includes("stays on")) };
+  return { ...w, w, said, went, read, waits, agents, look: () => keeper.look(), stays: () => said.filter((l) => l.includes("stays on")) };
 }
 const STAYS = "accounts: lead lead (p/m) on box stays on claude: codex gives no usage reading and no answer: no move to it";
 
@@ -74,6 +74,15 @@ test("a usage reading with a used %, a heartbeat or a turn answered there in the
     const t = world(o);
     await t.look();
     expect([name, t.went]).toEqual([name, went]);
+  }
+});
+
+test("turns are read for that answer only while a lead's own account is out or at switchAt, and never when it may not go to another kind", async () => {
+  const others: Partial<PortAgent>[] = [{ provider: "codex", lastUserMessageAt: iso(NOW - HOUR), updatedAt: iso(NOW - HOUR + MIN) }];
+  for (const [used, strategy, read] of [[92, undefined, []], [93, undefined, ["other0"]], [94, { fallback: "same-family-only" }, []]] as const) {
+    const t = world({ usage: [room("claude", used)], others, strategy, answers: { other0: [{ at: iso(NOW - HOUR + MIN), type: "assistant_message" }] } });
+    await t.look();
+    expect([used, t.read]).toEqual([used, [...read]]);
   }
 });
 

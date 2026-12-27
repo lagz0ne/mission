@@ -224,10 +224,15 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? []).map((b) => ({ ...b, turn: true })), ...await answers(port, clean, refusals(key, news))], agents), ...failed()];
       known = out;
       // where a heartbeat or a turn was answered in the last day: an account of another kind with no usage reading takes a lead
-      // only then (planMoves; a refusal after it puts the account out). Turns are read only for one that nothing else shows
+      // only then (planMoves; a refusal after it puts the account out). Turns are read only for one that nothing else shows,
+      // and only while a lead there is on an account that is out or as good as full and may go to another kind: a quiet look reads none
       const day = now() - REFUSED_NEW_MS, kindOf = (id: string | undefined) => providerFamily(id ?? "", bases);
       const told = [...(o.beats?.(key) ?? []), ...memory.worked(key)].filter((g) => g.at > day).map((g) => g.id);
-      const quiet = ids.filter((id) => !told.includes(id) && !readsUsed(usage, id, now()) && leads.some((a) => kindOf(a.provider) !== kindOf(id)));
+      const away: PortAgent[] = [];
+      if (c.rotationStrategy?.fallback !== "same-family-only") for (const a of leads) {
+        if ((await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: [a.provider ?? ""], model: modelNow(a) } })).some((r) => r.out)) away.push(a);
+      }
+      const quiet = ids.filter((id) => !told.includes(id) && !readsUsed(usage, id, now()) && away.some((a) => kindOf(a.provider) !== kindOf(id)));
       const answered = [...told, ...(await answers(port, clean, quiet.map((id) => ({ id, at: day })))).map((g) => g.id)];
       if (o.waits) {
         // a fallback with room: no lead waits
