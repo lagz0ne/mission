@@ -7,6 +7,7 @@ import { termsApi } from "@/terms/contract";
 import { bridge } from "./bridge";
 import type { TermInput, TermSeen } from "./contract";
 import { encodeKey, heldData, holdTerminal, type KeyRoute, routeKey } from "./term-keys";
+import { termLinks } from "./term-links";
 
 // Paseo's terminals, as Paseo's app has them (the human, 12-14: "Just be terminal like paseo provided, sudo is just a
 // case"): each workspace's terminals, a new one, one open whole on the screen, live, with the keys a phone lacks. The
@@ -387,6 +388,7 @@ export const terminalKit = resource({
     listKit,
     xterm: xtermModule,
     fit: fitModule,
+    termLinks,
     routeKey,
     heldData,
     holdTerminal,
@@ -598,7 +600,10 @@ export const terminalKit = resource({
         function attach() {
           if (!loaded || previous || signal.aborted || !visible()) return;
 
-          if (!screen.element) screen.open(box);
+          if (!screen.element) {
+            screen.open(box);
+            deps.termLinks(screen, signal);
+          }
           const grid = measure();
           if (!grid) return;
 

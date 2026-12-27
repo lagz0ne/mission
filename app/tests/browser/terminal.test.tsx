@@ -10,7 +10,9 @@ import { preset } from "@tinkered/core/testing";
 import { ScopeProvider, useResource } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
+import { cdp } from "vite-plus/test/browser";
+import type {} from "vite-plus/test/browser-playwright";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
@@ -968,3 +970,205 @@ test("the workspace list shows ID pieces for twins but its terminal page keeps j
     await close();
   }
 });
+
+const linkText = "https://example.org/approve?" + "a".repeat(51);
+const osc = (label: string, href = linkText) => "\x1b]8;;" + href + "\x07" + label + "\x1b]8;;\x07";
+
+async function linkView(width: number) {
+  await browser.viewport(width, width === 390 ? 844 : 900);
+  const touch = width === 390;
+  const device = cdp();
+  if (touch) await device.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+
+  const term = await setUp("/terminals/t1?space=w1", [], [], undefined, [], width);
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const key = () => term.host.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea")!;
+  await expect.poll(() => shown(term.host)).toContain("hello from");
+
+  const screen = term.host.querySelector<HTMLElement>(".xterm-screen")!;
+  const rows = () => Array.from(screen.querySelectorAll<HTMLElement>(".xterm-rows > div"));
+  const fit = JSON.parse(term.typed[0]!.slice(3));
+  const cell = (column: number, row: number) => {
+    const rect = rows()[row]!.getBoundingClientRect();
+    return {
+      x: rect.left + ((column + 0.5) * rect.width) / fit.cols,
+      y: rect.top + rect.height / 2,
+    };
+  };
+
+  let count = 0;
+  const draw = async (data: string) => {
+    const end = "ready" + ++count;
+    term.screens.get("t1")!({ kind: "data", data: btoa("\x1b[2J\x1b[H" + data + "\r\n" + end) });
+    await expect.poll(() => shown(term.host)).toContain(end);
+    key().blur();
+    term.typed.length = 0;
+  };
+  const gesture = async (col: number, row: number, kind: "tap" | "hold" | "drag") => {
+    const at = cell(col, row);
+    const to = kind === "drag" ? cell(18, row) : at;
+    if (touch) {
+      await device.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+      if (kind === "hold") await new Promise((resolve) => setTimeout(resolve, 620));
+      if (kind === "drag") {
+        await device.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [to] });
+      }
+      await device.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      return;
+    }
+
+    await device.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+    const left = { button: "left", clickCount: 1 } as const;
+    await device.send("Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      ...left,
+      buttons: 1,
+      ...at,
+    });
+    if (kind === "drag") {
+      await device.send("Input.dispatchMouseEvent", {
+        type: "mouseMoved",
+        ...left,
+        buttons: 1,
+        ...to,
+      });
+    }
+    await device.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...left, ...to });
+  };
+  const close = async () => {
+    open.mockRestore();
+    ask.mockRestore();
+    await term.close();
+    if (touch) await device.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await browser.viewport(1280, 800);
+  };
+  const tap = (col: number, row = 0) => gesture(col, row, "tap");
+  const select = (drag: boolean) => gesture(4, 0, drag ? "drag" : "hold");
+  return { term, ask, open, draw, screen, tap, key, close, select, cols: Number(fit.cols) };
+}
+
+for (const width of [390, 1400]) {
+  test("terminal link opens from the printed OSC 8 address at " + width, async () => {
+    const one = await linkView(width);
+    try {
+      await one.draw(osc(linkText));
+      await one.tap(5, width === 390 ? 1 : 0);
+      await expect.poll(() => one.open.mock.calls.length).toBe(1);
+      expect(one.open).toHaveBeenCalledWith(linkText, "_blank", "noopener,noreferrer");
+      expect(one.ask).not.toHaveBeenCalled();
+
+      expect(document.activeElement).not.toBe(one.key());
+      expect(one.term.typed).toEqual([]);
+    } finally {
+      await one.close();
+    }
+  });
+
+  test("terminal link keeps its OSC target when just one cell wraps at " + width, async () => {
+    const one = await linkView(width);
+    try {
+      const label = "https://other.example.org/".padEnd(one.cols + 1, "z");
+      await one.draw(osc(label));
+      await one.tap(0, 1);
+      expect(one.ask).toHaveBeenCalledWith(expect.stringContaining(linkText));
+      expect(one.open).not.toHaveBeenCalled();
+    } finally {
+      await one.close();
+    }
+  });
+
+  test("terminal link keeps a balanced path and stops at a hard return at " + width, async () => {
+    const one = await linkView(width);
+    try {
+      const url = "https://example.org/guide_(latest)";
+      await one.draw("see (" + url + ").\r\nnext-line");
+      await one.tap(10);
+      expect(one.open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
+    } finally {
+      await one.close();
+    }
+  });
+
+  test(
+    "terminal link reads plain wrapped cells, blocks mouse input and leaves the next tap alone at " +
+      width,
+    async () => {
+      const one = await linkView(width);
+      try {
+        const url = "http://example.org/docs/" + "x".repeat(one.cols * 2) + "?a=1&b=two";
+        await one.draw("\x1b[?1003h\x1b[?1006hsee (" + url + ").");
+        await one.tap(12, 2);
+        expect(one.open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
+        expect(one.ask).not.toHaveBeenCalled();
+
+        expect(document.activeElement).not.toBe(one.key());
+        await new Promise((resolve) => setTimeout(resolve, 230));
+        expect(one.term.typed).toEqual([]);
+
+        await one.tap(1);
+        await expect.poll(() => document.activeElement === one.key()).toBe(true);
+        await expect
+          .poll(() => one.term.typed.some((line) => line.includes('"type":"input"')))
+          .toBe(true);
+        expect(one.open).toHaveBeenCalledTimes(1);
+      } finally {
+        await one.close();
+      }
+    },
+  );
+
+  test(
+    "terminal link checks the displayed host before opening, and refuses other schemes at " + width,
+    async () => {
+      const one = await linkView(width);
+      try {
+        const label = "https://other.example.org/" + "b".repeat(81);
+        await one.draw(osc(label));
+        const row = width === 390 ? 2 : 0;
+        await one.tap(6, row);
+        expect(one.ask).toHaveBeenCalledWith(expect.stringContaining(linkText));
+        expect(one.open).not.toHaveBeenCalled();
+
+        one.ask.mockReturnValue(true);
+        await one.tap(6, row);
+        expect(one.open).toHaveBeenCalledWith(linkText, "_blank", "noopener,noreferrer");
+
+        await one.draw(osc("example.org/docs"));
+        await one.tap(4);
+        expect(one.open).toHaveBeenCalledTimes(2);
+        await one.draw(osc("Sign in to CLI 2.1.0"));
+        await one.tap(3);
+        expect(one.open).toHaveBeenCalledTimes(3);
+
+        await one.draw(osc("https://example.org", "file:///not-a-page"));
+        await one.tap(4);
+        await one.draw("javascript:void(0)");
+        await one.tap(3);
+        expect(one.open).toHaveBeenCalledTimes(3);
+        expect(one.ask).toHaveBeenCalledTimes(2);
+      } finally {
+        await one.close();
+      }
+    },
+  );
+
+  test("terminal link drag or long press selects instead of opening at " + width, async () => {
+    const one = await linkView(width);
+    const selection = () => one.screen.querySelectorAll(".xterm-selection > div").length;
+    try {
+      await one.draw(osc(linkText));
+      await one.select(true);
+      await expect.poll(selection).toBeGreaterThan(0);
+
+      if (width === 390) {
+        await one.select(false);
+        await expect.poll(selection).toBeGreaterThan(1);
+      }
+      expect(one.ask).not.toHaveBeenCalled();
+      expect(one.open).not.toHaveBeenCalled();
+    } finally {
+      await one.close();
+    }
+  });
+}
