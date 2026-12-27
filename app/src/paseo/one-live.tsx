@@ -32,6 +32,7 @@ import { githubNow, readGithub } from "./github";
 import { GithubDialogs } from "./github-dialogs";
 import { hostRead, leadOf } from "./lead-of";
 import { accountRows, Reading, ReadAccounts } from "./one-read";
+import { RoleDefaults, readRoles } from "./one-roles";
 import {
   Column,
   group,
@@ -145,8 +146,9 @@ const action =
 
 /** Reads the accounts and the projects again; it turns for as long as a server has not answered. */
 function ReadAgain() {
+  const roles = useRun(readRoles);
   const strategy = useRun(readStrategy);
-  const busy = useData(overviewReads) || strategy.isPending;
+  const busy = useData(overviewReads) || strategy.isPending || roles.isPending;
   const logins = useRun(readLogins);
   const github = useRun(readGithub);
   const projects = useRun(readProjects);
@@ -162,6 +164,7 @@ function ReadAgain() {
         github.run({ input: { fresh: true } });
         projects.run({ input: {} });
         strategy.run({ input: {} });
+        roles.run({ input: {} });
       }}
     >
       <RotateCw aria-hidden="true" className={"size-5 sm:size-4 " + (busy ? "animate-spin" : "")} />
@@ -245,6 +248,7 @@ export function OneLive() {
       ) : (
         <>
           {book.kind === "read" ? <ReadAccounts book={book} /> : <p>Couldn’t read accounts.</p>}
+          <RoleDefaults />
           <TokenStrategy />
           <Projects failed={failed} logins={book.kind === "read" ? book.logins : []} />
           <div className={group + " mt-5"}>

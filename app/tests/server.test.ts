@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 import { serve } from "@tinkered/bun";
@@ -85,6 +85,29 @@ test("PUBLIC_ORIGIN reaches rpc: a socket from the public origin passes behind a
   expect(await rpcOver(started, "https://evil.example")).not.toContain("alpha");
 });
 
+/** All three writes reach the same session check before their own validation. */
+async function refusedDefaults(root: Root, origin: string, file: string) {
+  const before = '{"lead":"claude/opus","thinking":"high"}';
+  await writeFile(file, before, { mode: 0o600 });
+  const calls = {
+    "strategy.set": { key: "fallback", value: "configured", was: null },
+    "engines.set": {
+      lead: { provider: "claude", model: "opus" },
+      mode: "auto",
+      thinking: "medium",
+      rotation: null,
+    },
+    "roles.set": { role: "lead", was: "old", patch: { effort: "medium" } },
+  };
+
+  for (const [action, input] of Object.entries(calls)) {
+    const reply = await rpcOver(root, origin, JSON.stringify(input), action);
+    expect(JSON.parse(reply), action).toMatchObject({ ok: false });
+    expect(reply, action).toContain('"signIn":true');
+    expect(await readFile(file, "utf8")).toBe(before);
+  }
+}
+
 test.each([
   ["production", "off", "https://app.example", "unconfigured"],
   ["development", "off", "http://app.example", "https"],
@@ -108,6 +131,7 @@ test.each([
       HOME: dir,
       APP_STATE_DIR: dir,
       APP_PASSWORD_FILE: dir + "/password",
+      MISSION_CONFIG: dir + "/settings",
       PASEO_URL: "ws://127.0.0.1:1/ws",
     },
     args: [],
@@ -130,6 +154,7 @@ test.each([
       expect(reply.ok).toBe(false);
       expect(raw).toContain('"signIn":true');
 
+      await refusedDefaults(root, origin, dir + "/settings");
       const login = await fetch(new URL("/api/login", urlOf(root)), {
         method: "POST",
         body: new URLSearchParams({ password }),
@@ -254,6 +279,6 @@ test("with no collector named the server starts, telemetry off: health answers, 
 
 test("telemetry off takes a batch and says so", async () => {
   const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] }).ready;
-  expect(await scope.run(server.telemetryOff, {})).toEqual({ ok: true, telemetry: "off" });
+  expect(scope.run(server.telemetryOff, {})).toEqual({ ok: true, telemetry: "off" });
   await scope.close();
 });

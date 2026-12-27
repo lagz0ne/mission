@@ -1,0 +1,169 @@
+import { providerFamily } from "@repo/shared/provider-mode.ts";
+import { resource } from "@tinkered/core";
+
+import type { Patch, Profile, RoleBook, RoleRow } from "./roles-contract";
+
+export type Option = { id: string; label?: string };
+
+export type Field = {
+  value: string;
+  options: readonly Option[];
+  valid: boolean;
+  why: string;
+  mixed: boolean;
+};
+
+export const names = { reporter: "Project manager", lead: "Mission lead", doer: "Doer" };
+
+type Value = { value: string; options: readonly Option[]; valid: boolean; pinned?: boolean };
+
+/** Resolve on the account that actually starts the role. Only leads and project chats use daemon defaults. */
+const start = resource({
+  label: "roles.start",
+  factory: () => (book: RoleBook, row: RoleRow, patch: Patch, profile: Profile | undefined) => {
+    const doer = row.role === "doer";
+    const wanted = patch.model ?? row.model;
+    const model = wanted || (doer ? "" : (profile?.model ?? ""));
+    const models = profile?.models ?? [];
+    const profileEffort = () =>
+      !doer && (!wanted || wanted === profile?.model) && profile?.thinkingOptionId;
+
+    const effort = () => {
+      const levels = models.find((m) => m.id === model)?.thinkingOptions ?? [];
+      const pinned = profileEffort();
+      const value = pinned || patch.effort || row.effort;
+      return {
+        value,
+        options: levels,
+        valid: !levels.length || levels.some((o) => o.id === value),
+        pinned: !!pinned,
+      };
+    };
+    const permission = () => {
+      const automatic = row.automatic ?? row.mode === "auto";
+      const mode =
+        patch.mode || (automatic ? (profile?.base === "codex" ? "auto-review" : "auto") : row.mode);
+      const allowed = (m: Option) =>
+        (!doer || book.cap.includes(m.id)) && (profile?.base !== "codex" || m.id !== "auto");
+      const options = (profile?.modes ?? []).filter(allowed);
+      return { value: mode, options, valid: options.some((o) => o.id === mode) };
+    };
+
+    const selected = (): Value => ({
+      value: model,
+      options: models,
+      valid: !!profile && (!model || models.some((m) => m.id === model)),
+    });
+    return { model: selected(), effort: effort(), mode: permission() };
+  },
+});
+
+/** Fallback starts have their own defaults. Only the primary accounts constrain these choices. */
+export const roleRotation = resource({
+  label: "roles.rotation",
+  factory: () => (book: Pick<RoleBook, "rolling" | "profiles" | "strategy">, provider: string) => {
+    const strategy = book.strategy?.fallback ?? "configured";
+    const rolling = book.rolling;
+    if (strategy === "configured") return { rolling, otherTool: false };
+
+    const bases = Object.fromEntries(book.profiles.map((p) => [p.id, p.base]));
+    const tool = providerFamily(provider, bases);
+    const same = rolling.filter((id) => tool !== null && providerFamily(id, bases) === tool);
+    const first = strategy === "same-family-first";
+    return {
+      rolling: first && !same.length ? rolling : same,
+      otherTool: first && same.length < rolling.length,
+    };
+  },
+});
+
+export const startAccounts = resource({
+  label: "roles.accounts",
+  depends: { roleRotation },
+  factory:
+    ({ roleRotation }) =>
+    (book: RoleBook, row: RoleRow) => {
+      if (row.role === "doer") return [row.provider];
+      const { rolling } = roleRotation(book, row.provider);
+      return rolling.length ? rolling : [row.provider];
+    },
+});
+
+/** Show what every start gets. An edit must count on every account that can be picked. */
+export const roleOptions = resource({
+  label: "roles.options",
+  depends: { start, startAccounts },
+  factory:
+    ({ start, startAccounts }) =>
+    (book: RoleBook, row: RoleRow, patch: Patch) => {
+      const lock = book.strategy?.unknown?.length ? "Unknown token strategy" : "";
+      const providers = startAccounts(book, row);
+      const starts = providers.map((id) =>
+        start(
+          book,
+          row,
+          patch,
+          book.profiles.find((p) => p.id === id),
+        ),
+      );
+
+      const field = (key: keyof (typeof starts)[number]): Field => {
+        const all: Value[] = starts.map((s) => s[key]);
+        const first = all[0];
+        if (!first) throw Error("Missing account");
+
+        const mixed = all.some((v) => v.value !== first.value);
+        const options = first.options.filter((o) =>
+          all.every((v) => v.options.some((x) => x.id === o.id)),
+        );
+        const valid = all.every((v) => v.valid);
+
+        const unavailable = all.length > 1 ? "No shared choice" : "Unavailable";
+        const why = all.some((v) => v.pinned)
+          ? "Set by profile"
+          : (row.fixed[key] ?? (options.length ? "" : unavailable));
+        return { value: mixed ? "" : first.value, options, valid, why: lock || why, mixed };
+      };
+      return { model: field("model"), effort: field("effort"), mode: field("mode") };
+    },
+});
+
+/** Only fields the command still shares can change another role. */
+export const roleImpact = resource({
+  label: "roles.impact",
+  depends: { roleOptions },
+  factory:
+    ({ roleOptions }) =>
+    (book: RoleBook, row: RoleRow, patch: Patch) => {
+      const affected: Partial<Record<keyof Patch, string>> = {};
+      const keep = patch.model && patch.model !== row.model ? row.keep : undefined;
+      const result = { affected, blocked: "", keep };
+      if (row.role !== "lead") return result;
+
+      const changes = (other: RoleRow, keys: (keyof Patch)[]) => {
+        const inherited: Patch = {};
+        for (const key of keys) {
+          if (other.fixed[key] && patch[key]) inherited[key] = patch[key];
+        }
+        return inherited;
+      };
+      const check = (other: RoleRow, keys: (keyof Patch)[]) => {
+        const inherited = changes(other, keys);
+        if (!Object.keys(inherited).length) return;
+        const before = roleOptions(book, other, {});
+        const after = roleOptions(book, other, inherited);
+
+        for (const key of keys) {
+          if (inherited[key] && (before[key].mixed || before[key].value !== after[key].value)) {
+            affected[key] = names[other.role];
+          }
+        }
+        if (Object.values(after).some((field) => !field.valid)) result.blocked = names[other.role];
+      };
+      for (const other of book.rows) {
+        if (other.role === "reporter") check(other, ["model", "mode"]);
+        if (other.role === "doer") check(other, ["effort"]);
+      }
+      return result;
+    },
+});

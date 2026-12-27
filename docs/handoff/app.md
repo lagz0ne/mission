@@ -20,6 +20,9 @@ Settings uses the Accounts layout. **When tokens run out** shows and edits the t
 Terminal links in cards and notes open on the right server. A regression test protects bulk chat loading.
 The door switch waits for the human’s answer to Q55.
 
+Release 34 is pending. Accounts → **For new work** sets model, effort and permission for new project managers,
+mission leads and doers. Existing work keeps its settings. The page shows which roles a lead edit affects before Save.
+
 ```sh
 data=$(systemd-path user-shared)
 cache=$(systemd-path user-state-cache)
@@ -151,7 +154,7 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
   `one-lead`, `dead-host-retire` and `old-print`. Keep `540a981e` frozen. See `docs/handoff/mediator-2.md`.
 - `cloudflare-use` is on main at `5b1436f5`. The command is not installed yet.
   After mediator-2 installs it, verify that local leads and doers use the project’s choice in Accounts.
-- `role-defaults` awaits Q54 (`ask-role-defaults`, `role-defaults/plan.md`) and shared fields.
+- For `role-defaults`, separate settings become editable as the controller advertises each field in `roleDefaults`.
   `model-map`, `default-claude-usage` and `iso-creds` need controller or daemon support.
 - `tinker-059` — app 0.59.0, root 0.58.1. Coordinate root `47d96164` after 27 Dec 10:00 UTC.
   Check `hook-aot` and `b-idle-compact-tk`. For `b-codex-switch` never run both watchers in active mode.
@@ -162,6 +165,7 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
   `move-account` then `move-machine`. The controller moves work. The app must not copy secrets.
 
 ## What the human decided
+- Q54 = B. Mission picks the eligible account with the most room. The role settings have no account picker.
 - Ship each checked app revision. Keep the phone quiet, fast and stable. Load ahead, pause hidden tabs,
   show device times and put detail one tap away. Q40 (`client-live`) was unpinned. Leave `APP_LEAD_PICTURES` off and do not re-ask.
 - Q51 until 31 Dec — Codex doers and reviews (`gpt-6.3-astra` high, auto-review). Claude may be out until 19:00 UTC that day.

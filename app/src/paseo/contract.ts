@@ -45,6 +45,7 @@ import {
   type GithubStarted,
   type GithubUses,
 } from "./github-contract";
+import { roleChange, type RoleBook } from "./roles-contract";
 import { updates } from "./updates";
 
 export type MissionUses = {
@@ -455,6 +456,8 @@ export const paseoApi = rpc({
     output: z.custom<ProfilesRead>(),
   },
   "engines.read": { input: z.object({}), output: z.custom<EnginesRead>() },
+  "roles.read": { input: z.object({}), output: z.custom<RoleBook | null>() },
+  "roles.set": { input: roleChange, output: z.custom<EnginesSaved>() },
   "strategy.read": { input: z.object({}), output: z.custom<StrategyBook | null>() },
   "strategy.set": { input: strategyChange, output: z.custom<EnginesSaved>() },
   "engines.set": { input: enginesChange, output: z.custom<EnginesSaved>() },

@@ -62,6 +62,7 @@ cmd.new value writes{}
 cmd.news value writes{}
 cmd.note value writes{}
 cmd.pin value writes{}
+cmd.ready value writes{}
 cmd.reporter value writes{}
 cmd.retire value writes{}
 cmd.road value writes{}
@@ -268,6 +269,8 @@ pins.lines value writes{}
 pins.tidy value writes{}
 pins.why value writes{}
 pins.words value writes{}
+ready.gate value writes{}
+ready.rows value writes{}
 road.keepPrint value writes{}
 rules.takeover value writes{}
 rules.text value writes{}
