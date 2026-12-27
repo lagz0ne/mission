@@ -57,7 +57,6 @@ test("touch scrolls the mission chips alone, and a keyboard can open an ask with
   expect(getComputedStyle(term).columnGap).toBe("4px");
 
   expect(term.getAttribute("href")).toBe("/terminals/t3?space=w1");
-  expect(matchMedia("(pointer:fine)").matches).toBe(true);
   expect(getComputedStyle(rail).scrollbarWidth).toBe("none");
   expect(getComputedStyle(rail, "::-webkit-scrollbar").display).toBe("none");
   expect(rail.scrollHeight).toBe(rail.clientHeight);
@@ -90,6 +89,23 @@ test("touch scrolls the mission chips alone, and a keyboard can open an ask with
   expect(window.scrollX).toBe(0);
   expect(term.getBoundingClientRect().top).toBe(doer.getBoundingClientRect().top);
   expect(doer.getBoundingClientRect().top).toBe(ask.getBoundingClientRect().top);
+
+  // Chromium can keep pointer:none after another test turns off touch emulation.
+  // Check the chips against the mouse scrollbar rules in a fresh window, as in desktop.test.
+  const desktop = window.open("about:blank", "_blank");
+  if (!desktop) throw new Error("no desktop window");
+  try {
+    for (const sheet of document.head.querySelectorAll("style")) {
+      desktop.document.head.append(sheet.cloneNode(true));
+    }
+    const chips = desktop.document.importNode(rail, true);
+    desktop.document.body.append(chips);
+    expect(desktop.matchMedia("(pointer: fine)").matches).toBe(true);
+    expect(desktop.getComputedStyle(chips).scrollbarWidth).toBe("none");
+    expect(desktop.getComputedStyle(chips, "::-webkit-scrollbar").display).toBe("none");
+  } finally {
+    desktop.close();
+  }
 });
 
 test("touch chips fit the work line on tablets and wide screens, keeping commands in the popup", async () => {
