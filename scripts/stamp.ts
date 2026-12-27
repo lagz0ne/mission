@@ -13,8 +13,8 @@ export const STAMP_FILE = join(ROOT, "server", "stamp.ts");
 export function sharedOf(root = ROOT): string[] {
   const found = new Set<string>(), left = ["server/core", "src/mission"].flatMap((d) => readdirSync(join(root, d)).filter((n) => n.endsWith(".ts")).map((n) => `${d}/${n}`));
   for (let f = left.pop(); f !== undefined; f = left.pop())
-    for (const m of readFileSync(join(root, f), "utf8").matchAll(/(?:from|import)\s*\(?\s*"(\.[^"]+\.ts)"/g)) {
-      const to = relative(root, join(root, dirname(f), m[1]!));
+    for (const m of readFileSync(join(root, f), "utf8").matchAll(/(?:from|import)\s*\(?\s*(["'])(\.[^"']+\.ts)\1/g)) {
+      const to = relative(root, join(root, dirname(f), m[2]!));
       if (to.startsWith("shared/") && !found.has(to)) { found.add(to); left.push(to); }
     }
   return [...found].sort();
