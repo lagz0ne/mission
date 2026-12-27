@@ -89,6 +89,16 @@ or later and npm.
    another account, or wait and are told to go on after the reset; agents on other models stay and notice nothing. No new agent
    of Mission starts on that model there before the reset. A model's weekly window in Paseo's usage reading counts the same way.
 
+   A project's chat and a doer start as the lead does unless the config gives them words of their own: `"reporter"`
+   (`<provider>/<model>`) and `"reporterMode"` for a new project chat (its effort is `"reporterThinking"`), and `"doer"`
+   (`<provider>/<model>`), `"doerThinking"` and `"doerMode"` for a new doer. Without them the chat takes the lead's model and
+   mode, and the doer the lead's model and effort and the first mode of `"doerModes"`. `MISSION_LEAD`, `MISSION_MODE` and
+   `MISSION_THINKING` go before the lead's words only. A value given with the command goes first, and what runs already is
+   not changed. A `"doerMode"` that is not in `"doerModes"` is not used, and the start says so. The words are for the kind of
+   account that they were written for: when a rotation, a `--model` or the lead's account on a linked host puts the start on
+   the other kind, it goes by the lead's words as before, and says so; a fallback keeps its own defaults. The app edits these
+   words when the running controller names them in its state file (`roleDefaults`).
+
    What a mission's reviewer runs on (`mission doer start <mission> "<brief>" --reviewer`) is
    `"reviewer": { "model": "<provider>/<model>", "effort": "<effort>", "mode": "<mode>" }`. There is no default: without that word the start
    asks for `--model`.

@@ -17,6 +17,7 @@ import { BeforeCreate } from "../../shared/home-launch.ts";
 import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { sameModel } from "../../shared/model-window.ts";
 import { DOER_MODES, doerMode, leadReviewsTool, providerFamily, REVIEWER_WORD, type DoerMode } from "../../shared/provider-mode.ts";
+import { doerWords } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
 
 import { modelOuts } from "./accounts.ts";
@@ -627,8 +628,8 @@ export const reviewerModel = operation({
  *  one in a worktree of its own there. --reviewer: the reviewer instead, one at most, on the config's model. */
 export const doerStart = operation({
   label: "doer.start",
-  depends: { caller, cfg, host: host.required, text, placesNow, startSays, ws, meta, secondTree, doerTrees, lock, farPlace, farMission, doerCame, placeBack, siteHere, siteOn, modelOuts, wsFind, reviewerModel },
-  run: async (d, { input: { m, brief, f, why, firstMode, far, port }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; firstMode: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, placesNow, startSays, ws, meta, secondTree, doerTrees, lock, farPlace, farMission, doerCame, placeBack, siteHere, siteOn, modelOuts, wsFind, reviewerModel },
+  run: async (d, { input: { m, brief, f, why, far, port }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`, h = d.host.get(), day = (ms: number): string => d.text.iso(ms).slice(0, 10), now = clock.currentTimeMillis();
     const hand: Hand = f.reviewer !== undefined ? "reviewer" : "doer", reads = hand === "reviewer";
     if (brief.trim() === "") d.startSays.run({ input: { key, brief, live: [] } });
@@ -654,7 +655,11 @@ export const doerStart = operation({
     const leadsOwn = lead?.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
     const word = d.cfg.reviewer;
     if (reads && f.model === undefined && word === undefined) throw new Die(`the config names no model for a reviewer (${REVIEWER_WORD}): add it, or give --model <provider/model>`);
-    const provider = f.model ?? (reads ? await d.reviewerModel.run({ input: { P, model: word?.model ?? "", lead } }) : leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), thinking = f.effort ?? (reads ? word?.effort : undefined) ?? d.cfg.thinking;
+    const provider = f.model ?? (reads ? await d.reviewerModel.run({ input: { P, model: word?.model ?? "", lead } }) : leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), cap = d.cfg.doerModes ?? DOER_MODES;
+    // the config's own effort and mode of a doer (shared/role-defaults.ts): a reviewer has its word instead
+    const own = reads ? undefined : await doerWords(d.cfg, provider, f, P, far === null ? undefined : await d.paseo.get().open());
+    for (const line of own?.said ?? []) h.err(`mission: ${line}\n`);
+    const thinking = f.effort ?? own?.thinking ?? word?.effort ?? d.cfg.thinking, firstMode = own?.firstMode ?? word?.mode ?? cap[0] ?? "auto";
     // the daemon that holds the mission's workspace, as mission start asks it (src/mission/lead-cmds.ts spawnLead): none yet, it is made at home
     const onDaemon = async (): Promise<string> => {
       if (far !== null || !P.workspaceHost) return far?.serverId ?? "home";
@@ -664,7 +669,7 @@ export const doerStart = operation({
     const hit = open ? undefined : d.modelOuts.run({ input: { host: await onDaemon(), now } }).find((l) => l.id === provider.split("/")[0] && sameModel(l.model ?? "", provider.split("/").slice(1).join("/")));
     if (hit) throw new Die(`the account ${hit.id} is at its ${hit.model} limit until ${d.text.iso(hit.until)}: no ${hand} of ${key} starts on that model there. Name another with --model <provider/model>, or start it then`);
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
-    const request: DoerMode = { provider, firstMode: (reads ? word?.mode : undefined) ?? firstMode, explicit: f.mode, cap: d.cfg.doerModes ?? DOER_MODES, key };
+    const request: DoerMode = { provider, firstMode, explicit: f.mode, cap, key };
     on = there && far ? d.siteOn.run({ input: { P, serverId: far.serverId, name: far.name, cwd: there.dir, workspaceId: there.id } }) : await d.siteHere.run({ input: { P } });
     const mm = there && (extra || reads) ? await d.farMission.run({ input: { on, m, dir: there.dir } }) : m;
     if (open && !reads && (open.branch === "") !== (extra === "")) throw new Die(`an earlier start of a doer of ${key} is not finished (${open.agentId.slice(0, 7)}${open.branch ? `, on ${open.branch}` : ""}): run that start again, or give its place back: mission doer stop ${key} --id ${open.agentId.slice(0, 7)}`);
@@ -1023,7 +1028,7 @@ export const cmdDoer = operation({
     const no = managementRefusal(remoteSlots(d.host.get().read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key), sub, f.id);
     if (no) throw new Die(no);
     const why = f.why ?? (sub === "stop" && said !== "" ? said : "by the lead"), on = port !== undefined ? { port } : {};
-    if (sub === "start") await d.doerStart.run({ input: { m, brief: said, f, why, firstMode: cap[0] ?? "auto", far, ...on } });
+    if (sub === "start") await d.doerStart.run({ input: { m, brief: said, f, why, far, ...on } });
     else if (sub === "stop") await d.doerStop.run({ input: { m, id: f.id ?? "", why, far, ...on } });
     else if (sub === "adopt") await d.doerAdopt.run({ input: { m, f, why: said, far, ...on } });
     else if (sub === "close") await d.strayClose.run({ input: { m, id: f.id ?? "", why: said, far } });

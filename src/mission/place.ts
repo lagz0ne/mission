@@ -15,17 +15,17 @@ import { notReady, readyLine } from "../../shared/ready.ts";
 /** The harnesses a lead on another host can run: they take a system prompt and an HTTP MCP server. */
 export const TAKES_SYSTEM = ["claude", "codex", "opencode", "omp", "pi"];
 
-/** Resolve an extended provider on the candidate host before minting a lead token. */
+/** Can the lead's provider run on the candidate host? An extended one is resolved there, before a lead token is minted. */
 export const canHost = operation({
   label: "lead.canHost",
-  depends: { cfg, host: host.required, paseo: paseo.required },
-  run: async (d, { input: name }: Operation.Ctx<string>): Promise<boolean> => {
-    if (TAKES_SYSTEM.includes(d.cfg.lead.split("/")[0] ?? "")) return true;
+  depends: { host: host.required, paseo: paseo.required },
+  run: async (d, { input: { name, lead } }: Operation.Ctx<{ name: string; lead: string }>): Promise<boolean> => {
+    if (TAKES_SYSTEM.includes(lead.split("/")[0] ?? "")) return true;
     try {
       const id = d.host.get().hostServer?.(name);
       if (!id) return false;
       const target = await (await d.paseo.get().open()).host?.(id);
-      return providerFamily(d.cfg.lead, await target?.providerBases?.()) !== null;
+      return providerFamily(lead, await target?.providerBases?.()) !== null;
     } catch { return false; }
   },
 });
@@ -59,7 +59,7 @@ export const placeHost = operation({
 
     // a read that came back odd (not finite) counts as down
     const candidates = far.filter((x) => !x.down && Number.isFinite(x.score));
-    const eligible = await Promise.all(candidates.map((x) => d.canHost.run({ input: x.name })));
+    const eligible = await Promise.all(candidates.map((x) => d.canHost.run({ input: { name: x.name, lead: d.cfg.lead } })));
     const up = candidates.filter((_, i) => eligible[i]);
     if (up.length === 0 || !home || home.down || !Number.isFinite(home.score)) return { name: "", picked: false };
 

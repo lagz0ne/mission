@@ -1,9 +1,25 @@
-// Profiles can extend other profiles. Ignore cycles and providers outside the two known harnesses.
-export function providerFamily(provider: string, bases: Record<string, string> = {}): "claude" | "codex" | null {
+/** What a profile is built on in the end: profiles can extend other profiles. A cycle ends where it closes. */
+function rootOf(provider: string, bases: Record<string, string> = {}): string {
   const seen = new Set<string>();
-  let id: string | undefined = provider.split("/")[0];
-  while (id !== undefined && id !== "claude" && id !== "codex" && !seen.has(id)) { seen.add(id); id = bases[id]; }
+  let id = provider.split("/")[0] ?? "";
+  for (let next: string | undefined = id; next !== undefined; next = bases[id]) {
+    id = next;
+    if (id === "claude" || id === "codex" || seen.has(id)) break;
+    seen.add(id);
+  }
+  return id;
+}
+/** The harness of an account, when it is one of the two known ones. */
+export function providerFamily(provider: string, bases?: Record<string, string>): "claude" | "codex" | null {
+  const id = rootOf(provider, bases);
   return id === "claude" || id === "codex" ? id : null;
+}
+type Bases = Record<string, string> | undefined;
+/** Are two accounts known to be of one harness? Each by what its own daemon says it is built on; undefined: that did not
+ *  read, and then only claude and codex say it by their names. */
+export function sameKind(a: string, aBases: Bases, b: string, bBases: Bases): boolean {
+  const known = (id: string, bases: Bases): string | null => (bases ? rootOf(id, bases) : providerFamily(id)), kind = known(a, aBases);
+  return kind !== null && kind === known(b, bBases);
 }
 
 /** The accounts new leads start on by a config (its JSON): the rotation's and its fallback's, else its lead's own. */

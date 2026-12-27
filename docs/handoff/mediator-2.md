@@ -516,6 +516,26 @@ New output, none of it in the bash CLI. The command name waits for the human's y
 
 Decided by the lead (evidence folder, host-fill-plan-v3.md): no container for two projects; nothing fills by itself; the image's id is in the human's table; the table ends access, no date does. Before the first real value: a yes of the human, and on a machine with swap, dumps or a crash kernel either root work there or the word `disk-ok` in the table.
 
+## Words for a project chat and a doer (12-27, leg role-defaults; not installed)
+
+Four new words in the config (README has them; one reader for both cores, `shared/role-defaults.ts`). Each is a text; none: as before.
+
+- `reporter` (provider/model) and `reporterMode`: a new project chat. None: the lead's.
+- `doerThinking` and `doerMode`: a new doer, also the first one that comes with `mission new`. None: the lead's effort, and the first of `doerModes`.
+
+Without them every lead, doer and reviewer starts as before; one start of a project chat does not (the last row). A value given with the command goes first. What runs is not changed. The reviewer keeps its own word. The words are for the kind of account they were written for: when the start lands on another kind, or on one that cannot be read, they are left and it is said. A fallback keeps its own defaults.
+
+| Where | Old | New |
+|---|---|---|
+| `.lead-mcp.json`, the controller's state file | no `roleDefaults` | `"roleDefaults": ["reporter", "reporterMode", "doerThinking", "doerMode"]`; the app opens these fields by it |
+| stderr of `mission doer start`, `doerMode` above the cap | nothing (no such word) | "mission: the config's doerMode <mode> is above the doer cap (<modes>): not used" |
+| stderr of `mission doer start`, on another kind of account | nothing | "mission: the config's doerThinking and doerMode are for accounts of the same kind as claude; codex, where the doer starts, is not known to be one: not used" |
+| stderr of a start of the project chat, when a rotation picks another kind | nothing | "mission: the config's reporter and reporterMode are for accounts of the same kind as claude; codex-b, picked for this chat, is not known to be one: it starts by the lead's words, on <the account it starts on>" |
+| The first doer's line in the ledger, and the controller's log | "… : asked by the human with the mission" | the same; when a word is not used, "; the config's … not used" after it |
+| A project chat started on a linked host, **with none of the four words** (a change of behaviour) | effort by `thinking` | effort by `reporterThinking`, as at home |
+
+A rotation of Claude accounts with no strategy never starts a Codex project chat: it goes by the lead's words. The app shows no shared choice there.
+
 ## What the output says that is new (12-26, next-join-2; installed 12-27)
 
 The human sees these after the install. All other words are as before.

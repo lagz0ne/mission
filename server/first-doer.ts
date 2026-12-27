@@ -15,6 +15,7 @@ import { type Attempt, type FirstDoer, firstBrief, firstDoer, firstNotice, isDue
 import { BeforeCreate, homeLaunch, OldHost } from "../shared/home-launch.ts";
 import { sameModel, windowCounts } from "../shared/model-window.ts";
 import { doerMode } from "../shared/provider-mode.ts";
+import { doerWords } from "../shared/role-defaults.ts";
 import { type Config, DOER_MODES } from "./core/config.ts";
 import { worktreeOf } from "./core/ctx.ts";
 import { launchStore } from "./core/launch-store.ts";
@@ -145,7 +146,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
   }
 
   /** Why no doer can be started here now, or what to start. */
-  async function plan(c: Config, w: Work, r: FirstDoer, at: Place): Promise<{ provider: string; thinking: string; mode: string } | { no: Reason } | { wait: Reason }> {
+  async function plan(c: Config, w: Work, r: FirstDoer, at: Place): Promise<{ provider: string; thinking: string; mode: string; said: string[] } | { no: Reason } | { wait: Reason }> {
     const no = (code: string, message: string) => ({ no: { code, message } });
     const tokens = `${c.ledgerDir}/.doer-tokens.json`, held = remoteSlots(existsSync(tokens) ? readFileSync(tokens, "utf8") : null, w.key);
     const named = pageIds(pageText({ hd: worktreeOf({ cfg: c }, w).dir || c.projects[w.p]!, s: w.s }));
@@ -161,12 +162,13 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     if (hit) return no("account_out", `the account ${account} is at its ${hit.model} limit until ${new Date(hit.until).toISOString()}`);
     const full = (await port.usage?.().catch(() => []) ?? []).find((u) => u.id === account)?.windows.find((x) => (x.usedPct ?? 0) >= 100 && windowCounts(x.id, model));
     if (full) return no("account_out", `the account ${account} has no room left (${full.id}${full.resetsAt ? ", back at " + full.resetsAt : ""})`);
+    const { thinking, firstMode, said } = await doerWords(c, provider, r, port, at.far ? at.open.find((x) => x.id === "home")!.port : undefined);
     try {
-      const mode = await doerMode(port, "", { provider, firstMode: cap[0] ?? "auto", explicit: r.mode ?? undefined, cap, key: w.key }, (line) => { throw new Error(line); });
-      return { provider, mode, thinking: r.effort ?? c.thinking };
+      const mode = await doerMode(port, "", { provider, firstMode, explicit: r.mode ?? undefined, cap, key: w.key }, (line) => { throw new Error(line); });
+      return { provider, mode, thinking: r.effort ?? thinking, said };
     } catch (e) {
-      const said = words(e);
-      return said.startsWith("cannot check") ? { wait: { code: "permission_refused", message: said } } : no("permission_refused", said);
+      const why = words(e);
+      return why.startsWith("cannot check") ? { wait: { code: "permission_refused", message: why } } : no("permission_refused", why);
     }
   }
 
@@ -218,7 +220,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
       F.look({ at: iso(), ok: true, clear: got.clear });
       if ("none" in got && (past(got.attempt) || got.attempt.end === "released"))
         return F.settle(got.attempt.id, "no_create", r.state === "blocked" && !past(got.attempt) ? { code: "launch_refused", message: words(got.none) } : r.reason, iso());
-      let chosen: { provider: string; thinking: string; mode: string } | undefined;
+      let chosen: { provider: string; thinking: string; mode: string; said: string[] } | undefined;
       if ("why" in got && got.why === "") {
         if (r.state === "blocked") return r.reason?.code === "late_doer" ? F.wait({ code: "released_unknown", message: "the doer that came late is gone again" }, iso()) : undefined;
         if (typeof at === "string") return unsure(at);
@@ -228,6 +230,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         if ("no" in go) { say(`${w.key} is blocked: ${go.no.message}`); return F.block(go.no, iso()); }
         if ("wait" in go) return F.wait(go.wait, iso());
         chosen = go;
+        for (const x of go.said) say(`${w.key}: ${x}`);
         const a = F.begin({ serverId: at.serverId, workspaceId: at.lead.workspaceId! }, iso());
         const labels = { project: w.p, mission: w.s, role: "doer", ...(at.far ? { "paseo.parent-agent-id": at.lead.id } : {}) };
         const birth = { agentId: a.agentId, key: a.id, metadata: { mission: { key: w.key, project: w.p, slug: w.s, role: "doer", by: at.lead.id, workspace: a.workspaceId, ...PLACED } } };
@@ -255,7 +258,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
       const model = chosen?.provider ?? (doer.model ? `${doer.provider}/${doer.model}` : doer.provider ?? "?");
       // the ledger line first: a stop between the two writes finds it there and does not write it again
       if (!lines.some((l) => typeof l.text === "string" && l.text.startsWith(line)))
-        append(file, { t: iso(), by: "mission", stream: "-", kind: "step", text: `${line} model ${model}, effort ${chosen?.thinking ?? doer.thinking ?? "?"}, mode ${chosen?.mode ?? doer.mode ?? "?"}: asked by the human with the mission` });
+        append(file, { t: iso(), by: "mission", stream: "-", kind: "step", text: `${line} model ${model}, effort ${chosen?.thinking ?? doer.thinking ?? "?"}, mode ${chosen?.mode ?? doer.mode ?? "?"}: asked by the human with the mission${(chosen?.said ?? []).map((x) => "; " + x).join("")}` });
       // a file that does not read is written anew by the next start (shared/crew.ts mend)
       const book = places(c, w), look = book.look(), all = look === "gone" ? [] : look;
       if (all !== "bad" && !holds(all, doer.id)) book.save([...all, { ...old(doer, at.far ? at.serverId ?? "" : ""), how: "start" }]);

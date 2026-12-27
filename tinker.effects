@@ -10,6 +10,7 @@ account.resumes value writes{}
 account.rooms value writes{}
 account.rooms-at value writes{}
 account.roomy value writes{}
+account.start value writes{}
 account.wait value writes{}
 account.wall value writes{}
 account.zone-time value writes{}
