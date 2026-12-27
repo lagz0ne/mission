@@ -39,7 +39,7 @@ function world(list?: object | string) {
     providers: async () => [{ id: "claude", status: "ready", error: "", on: true }], usage: async () => [{ id: "claude", status: "available", error: "", windows: [] }], bases: async () => ({}), folders: async () => ({}), close: async () => { calls.push("close"); },
   };
   const ask: ReadyAsk = { project: "demo", host: "far", dir: home, wantsRemote: true, list: { text: list === undefined ? null : typeof list === "string" ? list : JSON.stringify(list), doubt: "" }, accounts: ["claude"], refused: [], at: "T" };
-  const look = (more: Partial<ReadyAsk> = {}, l: Partial<ReadyLink> = {}, open?: () => Promise<ReadyLink>, waits: { open?: number; list?: number; late?: number } = {}): Promise<ReadyRow[]> =>
+  const look = (more: Partial<ReadyAsk> = {}, l: Partial<ReadyLink> = {}, open?: () => Promise<ReadyLink>, waits: { open?: number; list?: number; late?: number; hooks?: number } = {}): Promise<ReadyRow[]> =>
     readyWords({ cfg: { ...loadConfig({ HOME: join(dir, "u"), MISSION_CONFIG: cfgFile }), cacheDir: dir }, env: {}, ledgerDir: led, configFile: cfgFile, open: open ?? (async () => ({ ...link, ...l })), waits }).look({ ...ask, ...more });
   const tool = (name: string, body: string): void => { writeFileSync(join(bin, name), "#!/bin/sh\n" + body + "\n"); chmodSync(join(bin, name), 0o755); };
   return { dir, origin, home, far, git, env, calls, link, look, tool, cfgFile, led };
@@ -111,8 +111,13 @@ test("the project chat's account, where the config gives it one of its own: a ro
   const other = await w.look({ chat: ["codex", "claude"] });
   expect(says(other, "signin reporter")).toBe("The project chat can run on claude (a stored sign-in; it can be out of date). Not on codex, which the config names for it: its Paseo does not have it.");
   const none = await w.look({ chat: ["codex"] });
-  expect([state(none, "signin reporter"), says(none, "signin reporter"), readyExit(none)]).toEqual(["ready", "The project chat has no account there. No account for it is signed in: codex: its Paseo does not have it.", 0]);
-  expect(chatRow([{ id: "codex", good: "failed", why: "no answer" }]).says).toBe("The project chat has no account there. Whether it is signed in could not be asked: codex: no answer.");
+  expect([state(none, "signin reporter"), says(none, "signin reporter"), readyExit(none)]).toEqual(["ready", "The project chat has no account there that is signed in: codex: its Paseo does not have it.", 0]);
+  // a question that failed says nothing of the account
+  expect(chatRow([{ id: "codex", good: "failed", why: "no answer" }, { id: "claude", good: false, why: "signed out" }]).says).toBe("Whether the project chat has an account there is not known: codex: no answer.");
+  expect(chatRow([{ id: "codex", good: "failed", why: "no answer" }, { id: "claude", good: true, why: "" }]).says).toBe("The project chat can run on claude (a stored sign-in; it can be out of date). Whether it can on codex, which the config names for it, is not known: no answer.");
+  // the chat's accounts are tried apart: one that fails there leaves the lead's row as it is
+  const tried: string[][] = [], split = await w.look({ chat: ["codex", "claude"] }, { providers: async (again) => { if (again) { tried.push(again); if (again.includes("codex")) throw new Error("no answer"); } return [have("claude"), have("codex")]; }, usage: async () => [] });
+  expect([state(split, "signin lead"), says(split, "signin lead").startsWith("A lead can run on claude"), says(split, "signin reporter"), tried.toSorted()]).toEqual(["ready", true, "The project chat can run on claude; Mission cannot look at that sign-in, only its first turn tells. Whether it can on codex, which the config names for it, is not known: its Paseo could not try it: no answer.", [["claude"], ["codex"]]]);
   expect(state(await w.look(), "signin reporter")).toBe("none");
 });
 
@@ -121,7 +126,7 @@ test("the hooks of the Claude accounts a lead can run on: said by name with the 
   // node is what the program asks for; this bun is it
   w.tool("node", 'exec "' + process.execPath + '" "$@"');
   const mine = { hooks: true as const, accounts: ["claude", "claude-b", "claude-c", "codex"] }, dirs = { "claude-b": join(u, ".claude-b"), "claude-c": "~/.claude-c" };
-  const l = { providers: async () => ["claude", "claude-b", "claude-c", "codex"].map((id) => ({ id, status: "ready", error: "", on: true })), usage: async () => ["claude", "claude-b", "claude-c", "codex"].map((id) => ({ id, status: "available", error: "", windows: [] })), bases: async () => ({ "claude-b": "claude", "claude-c": "claude" }), folders: async () => dirs };
+  const l = { providers: async () => ["claude", "claude-b", "claude-c", "codex"].map((id) => ({ id, status: "ready", error: "", on: true })), usage: async () => ["claude", "claude-b", "claude-c", "codex"].map((id) => ({ id, status: "available", error: "", windows: [] })), bases: async () => ({ "claude-b": "claude", "claude-c": "claude-b" }), folders: async () => dirs };
   for (const d of [".claude", ".claude-b", ".claude-c", ".paseo"]) mkdirSync(join(u, d));
   writeFileSync(join(u, ".paseo", "config.json"), JSON.stringify({ version: 1, agents: { providers: Object.fromEntries(Object.entries(dirs).map(([id, dir]) => [id, { extends: "claude", env: { CLAUDE_CONFIG_DIR: dir } }])) } }));
   const secret = { env: { SOME_KEY: "geheim" } };
@@ -134,18 +139,48 @@ test("the hooks of the Claude accounts a lead can run on: said by name with the 
   const file = join(u, ".claude", "settings.json"), one = JSON.parse(readFileSync(file, "utf8")); delete one.hooks.Stop;
   writeFileSync(file, JSON.stringify(one)); writeFileSync(join(u, ".claude-c", "settings.json"), "{ geheim");
   const was = tree(), rows = await w.look(mine, l);
-  expect(say(rows)).toBe("Mission's hooks are in the settings of claude-b. Taken out by hand for claude, and they stay out. To put them back: mission-setup --host far --hooks-again. Not known for claude-c (not JSON).");
+  expect(say(rows)).toBe("Mission's hooks are in the settings of claude-b. Taken out by hand for claude, and they stay out. To put them back: mission-setup --host far --hooks-again. Not known for claude-c (its settings do not read).");
   expect([state(rows, "paseo hooks"), readyExit(rows), tree() === was, JSON.stringify(rows).includes("geheim"), JSON.stringify(rows).includes(".claude")]).toEqual(["ready", 0, true, false, false]);
   // a machine that never had them
   rmSync(join(u, ".local"), { recursive: true }); writeFileSync(file, JSON.stringify(secret)); writeFileSync(join(u, ".claude-b", "settings.json"), "{}");
-  expect(say(await w.look(mine, l))).toBe("Mission's hooks are not all in the settings of claude, claude-b: a lead runs without them. To put them there: mission-setup --host far. Not known for claude-c (not JSON).");
+  expect(say(await w.look(mine, l))).toBe("Mission's hooks are not all in the settings of claude, claude-b: a lead runs without them. To put them there: mission-setup --host far. Not known for claude-c (its settings do not read).");
   // a start does not ask it; nor is it asked where no Claude account is signed in, or of this machine
   const codex = { ...mine, accounts: ["codex"] };
   for (const [a, more] of [[{ ...mine, hooks: undefined }, l], [codex, l], [{ ...mine, host: "here" }, l]] as const) expect(state(await w.look(a as Partial<ReadyAsk>, more), "paseo hooks")).toBe("none");
   // no answer is said, and holds nothing back
-  const no = await w.look(mine, { ...l, folders: async () => { throw new Error("the line is down"); } });
-  expect([say(no), readyExit(no)]).toEqual(["Whether Mission's hooks are in the settings there is not known: the line is down.", 0]);
-  expect(hooksRow({ host: "far", accounts: ["claude"], dirs: {}, out: "this host needs node or bun to change the settings\n", no: "" }).says).toBe("Whether Mission's hooks are in the settings there is not known: this host needs node or bun to change the settings.");
+  const no = await w.look(mine, { ...l, folders: async () => { throw new Error("the line is down at /home/geheim"); } });
+  expect([say(no), readyExit(no)]).toEqual([UNKNOWN + "its answer did not read.", 0]);
+});
+
+const UNKNOWN = "Whether Mission's hooks are in the settings there is not known: ";
+test("the hooks row says only what it knows, in its own words: no text of the terminal and no path", () => {
+  const row = (lines: string[], accounts = ["claude"], dirs: Record<string, string> = {}, code: number | null = 0, end = "mission-settings-ok 1") => hooksRow({ host: "far", accounts, dirs, code, out: [...lines, ...(end ? [end] : [])].join("\n") }).says;
+  const P = "/home/geheim/x", mine = "~/.claude/settings.json: ";
+  // a whole answer: a line that is not known, with a path in it
+  expect(row([mine + "cannot be opened at " + P])).toBe("Not known for claude (its answer did not read).");
+  expect(row([mine + "as is " + P, "node: warning " + P])).toBe("Not known for claude (its answer did not read).");
+  expect(row(["something else " + P])).toBe("Not known for claude (its settings were not looked at).");
+  // one that was cut, that failed, or that had more after its end
+  for (const bad of [row([mine + "as is"], undefined, undefined, 0, ""), row([mine + "as is", P + mine + "as is"], undefined, undefined, 0, ""), row([mine + "as is"], undefined, undefined, 1), row([mine + "as is"], undefined, undefined, null), row([], undefined, undefined, 0, "mission-settings-ok 0\n" + P), row([], undefined, undefined, 127, "this host needs node or bun " + P)]) expect(bad).toBe(UNKNOWN + "its answer did not read.");
+  expect(hooksRow({ host: "far", accounts: ["claude"], dirs: {}, code: null, out: null, late: true }).says).toBe(UNKNOWN + "no answer in time.");
+  // each word it knows
+  const each = { "read-only, left alone": "its settings are read-only", "no such folder, left alone": "its folder is not there", "not a JSON object, left alone": "its settings do not read", "hooks is not an object, left alone": "its settings do not read", "hooks.Stop is not a list of hook groups, left alone": "its settings do not read" };
+  for (const [line, says] of Object.entries(each)) expect(row([mine + line])).toBe("Not known for claude (" + says + ").");
+  // a checkout's hook is not all of Mission's hooks, and setup leaves such a file alone
+  expect(row([mine + "it has the mission-hook of a checkout; that one stays, left alone"])).toBe("The settings of claude have the hook of a checkout of Mission, and mission-setup leaves them alone: whether all of the hooks are there is not known.");
+  // a folder that ends like another one: the longest that fits, in any order
+  const two = [mine + "as is", "~/work/.claude/settings.json: would have put in the mission hooks (a copy first)"], dirs = { near: "/h/u/.claude", work: "/h/u/work/.claude" };
+  for (const lines of [two, two.toReversed()]) expect(row(lines, ["near", "work"], dirs)).toBe("Mission's hooks are in the settings of near. Mission's hooks are not all in the settings of work: a lead runs without them. To put them there: mission-setup --host far.");
+});
+
+test("the question for the hooks has a short time of its own, and the look goes on", async () => {
+  const w = world(LIST), stands = () => new Promise<never>(() => {}), run = w.link.run, limits: (number | undefined)[] = [];
+  const slow: Partial<ReadyLink> = { run: async (...x) => { if (!x[1].includes("mission-settings")) return run(...x); limits.push(x[4]); return stands(); } };
+  for (const [l, lims] of [[slow, [150]], [{ folders: stands }, []]] as [Partial<ReadyLink>, number[]][]) {
+    limits.length = 0;
+    const from = Date.now(), rows = await w.look({ hooks: true }, l, undefined, { hooks: 300 });
+    expect([says(rows, "paseo hooks"), limits, state(rows, "tool five"), Date.now() - from < 20_000]).toEqual([UNKNOWN + "no answer in time.", lims, "missing", true]);
+  }
 });
 
 test("a Paseo that is not there, a host with no clone or no link, a clone whose folder is gone", async () => {

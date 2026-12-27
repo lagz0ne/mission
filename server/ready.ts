@@ -5,6 +5,7 @@ import type { Config, Host, PortUsage, ReadyAsk } from "mission-core/types.ts";
 import { besideFill, type FillAsk, fillInput, fillNames, fillRows, fillSaid, type FillSaid, noFill } from "../shared/fill.ts";
 import { type AccountLook, chatRow, generalRows, hooksRow, itemWords, leadRow, NEEDS_FILE, type Needs, needRows, needsOf, READY_ITEMS, READY_LOOK, type ReadyRow, saidOf, tidy } from "../shared/ready.ts";
 import { spaceKey } from "../shared/far-lead.ts";
+import { providerFamily } from "../shared/provider-mode.ts";
 import { daemonClient, portOn } from "./daemon-port.ts";
 import { findHost } from "./host-list.ts";
 import { hostTarget, knownHosts } from "./host-start.ts";
@@ -78,8 +79,8 @@ async function inTime<T>(p: Promise<T>, ms: number): Promise<T> {
   finally { clearTimeout(timer); }
 }
 
-/** How long each step may take. check, fill: the sender's, which waits for the one before it and for each request. late: for a hidden workspace that did not come in time, at the end of the look. */
-const WAITS = { open: 20_000, list: 15_000, look: 75_000, items: 120_000, again: 45_000, late: 30_000, check: 180_000, fill: 900_000 };
+/** How long each step may take. hooks: all of the question for the hooks, which nothing waits for: the app gives the whole look 90 s. check, fill: the sender's, which waits for the one before it and for each request. late: for a hidden workspace that did not come in time, at the end of the look. */
+const WAITS = { open: 20_000, list: 15_000, look: 75_000, items: 120_000, again: 45_000, late: 30_000, check: 180_000, fill: 900_000, hooks: 15_000 };
 const why = (e: unknown): string => tidy(e instanceof Error ? e.message : String(e));
 /** A sentence of a reason. */
 const ended = (s: string): string => (/[.!?]$/.test(s) ? s : s + ".");
@@ -87,7 +88,7 @@ const ended = (s: string): string => (/[.!?]$/.test(s) ? s : s + ".");
 type Waits = typeof WAITS;
 /** Every account the machine's Paseo has, and whether it is signed in. refused: the ones whose last try there failed, as
  *  the controller keeps them. lead: those a lead may run on. Null: its accounts do not read. */
-async function accountsOf(l: ReadyLink, ms: Waits, lead: readonly string[], refused: readonly { id: string; why: string }[]): Promise<(AccountLook & { base: string })[] | null> {
+async function accountsOf(l: ReadyLink, ms: Waits, lead: readonly string[], refused: readonly { id: string; why: string }[]): Promise<(AccountLook & { base: string; family: string | null })[] | null> {
   let failed = "";
   const [first, usage, bases] = await Promise.all([inTime(l.providers(), ms.list).catch(() => null), inTime(l.usage(), ms.list).catch((e) => { failed = "its usage does not read: " + why(e); return null; }), inTime(l.bases(), ms.list).catch(() => null)]);
   if (!first) return null;
@@ -103,7 +104,7 @@ async function accountsOf(l: ReadyLink, ms: Waits, lead: readonly string[], refu
           : p.status === "error" || p.status === "unavailable" ? [false, p.error || p.status]
             // no usage to ask is one thing, a question that failed another
             : usage === null ? ["failed", failed] : untried !== "" && blind.includes(p.id) ? ["failed", untried] : ["unseen", ""];
-    return { id: p.id, base, good, why: why(says) };
+    return { id: p.id, base, family: providerFamily(p.id, bases ?? {}), good, why: why(says) };
   });
 }
 
@@ -174,7 +175,9 @@ export function readyWords(o: { cfg: Config; env: Record<string, string | undefi
       const making: { p: ReturnType<ReadyLink["make"]> | null } = { p: null };
       try {
         put({ kind: "paseo", name: "answers", state: "ready", says: "Mission's Paseo" + (l.version ? " " + l.version : "") + " answers." });
-        const accounts = accountsOf(l, ms, [...a.accounts, ...(a.chat ?? [])], a.refused);
+        const accounts = accountsOf(l, ms, a.accounts, a.refused);
+        // the chat's own are asked apart: a try of them that fails says nothing of the lead's
+        const apart = (a.chat ?? []).filter((id) => !a.accounts.includes(id)), chats = apart.length > 0 ? accountsOf(l, ms, apart, a.refused) : null;
         // a workspace that is there may have lost its folder: then one of its own
         let at: { id: string; dir: string } | undefined;
         const run = async (script: string, args: string[], input: string, limit: number): Promise<TermOut> => {
@@ -198,15 +201,16 @@ export function readyWords(o: { cfg: Config; env: Record<string, string | undefi
           if (there) { list = got.list; if (!got.whole) doubt = "The look ended before it came to this."; }
         } catch (e) { gone = true; put({ kind: "git", name: "clone", state: "unknown", says: "Its clone could not be looked at: " + ended(why(e)) }); }
         const mine = await accounts;
-        const looks = (ids: readonly string[]): AccountLook[] => ids.map((id) => mine?.find((x) => x.id === id) ?? { id, good: false, why: "its Paseo does not have it" });
-        put(mine === null ? { kind: "signin", name: "lead", state: "unknown", says: "The accounts of its Paseo do not read." } : leadRow(looks(a.accounts)));
-        if (mine !== null && a.chat) put(chatRow(looks(a.chat)));
+        const looks = (ids: readonly string[], of: readonly AccountLook[] | null): AccountLook[] => ids.map((id) => (of ? of.find((x) => x.id === id) ?? { id, good: false, why: "its Paseo does not have it" } : { id, good: "failed", why: "the accounts of its Paseo do not read" }));
+        put(mine === null ? { kind: "signin", name: "lead", state: "unknown", says: "The accounts of its Paseo do not read." } : leadRow(looks(a.accounts, mine)));
+        if (a.chat) { const own = await chats; put(chatRow(a.chat.flatMap((id) => looks([id], apart.includes(id) ? own : mine)))); }
         if (gone) { await filled(null); return rows; }
         // the hooks help a lead there, and it runs without them: no start asks for them, so none waits for this
-        const claude = !a.hooks || sid === "" ? [] : (mine ?? []).filter((x) => a.accounts.includes(x.id) && x.good !== false && x.base === "claude").map((x) => x.id);
+        const claude = !a.hooks || sid === "" ? [] : (mine ?? []).filter((x) => a.accounts.includes(x.id) && x.good !== false && x.family === "claude").map((x) => x.id);
         if (claude.length > 0) {
-          const said = await Promise.all([inTime(l.folders(), ms.list), run(settingsScript(), ["dry-add"], "", ms.look)]).then(([dirs, r]) => ({ dirs, out: r.out, no: "" }), (e) => ({ dirs: {}, out: "", no: why(e) }));
-          put(hooksRow({ host, accounts: claude, ...said }));
+          // the folders in a third of the time and the script in the rest, so its terminal is ended before this goes on
+          const asked = inTime(l.folders(), ms.hooks / 3).then(async (dirs) => ({ dirs, ...(await run(settingsScript(), ["dry-add"], "", ms.hooks / 2)) }));
+          put(hooksRow({ host, accounts: claude, ...(await inTime(asked, ms.hooks).catch((e) => ({ dirs: {}, code: null, out: null, late: /^no (answer|end) in /.test(why(e)) }))) }));
         }
         if (doubt !== "") put({ kind: "git", name: "list", state: "unknown", says: doubt });
         if (list === null) { if (doubt === "") put({ kind: "git", name: "list", state: "ready", says: "The project has no " + NEEDS_FILE + ", so only the general part above was looked at: not its tools, values, secrets and sign-ins." }); await filled(null); return rows; }

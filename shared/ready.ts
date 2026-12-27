@@ -216,36 +216,46 @@ export function leadRow(all: readonly AccountLook[]): Fact {
   return row("missing", all.length === 0 ? "The config names no account for a lead." : "No account for a lead is signed in: " + all.map((x) => x.id + ": " + (x.why || "no reason given")).join("; ") + ".");
 }
 
-/** The same for the project chat, where the config gives it an account of its own, the first. It stops no lead, so it is never "missing". */
+/** The same for the project chat, where the config gives it an account of its own, the first. It stops no lead, so it is always "ready". */
 export function chatRow(all: readonly AccountLook[]): Fact {
-  const r = leadRow(all), own = all[0];
-  return { ...r, name: "reporter", state: "ready", says: r.state !== "ready" ? "The project chat has no account there. " + r.says.replace("for a lead", "for it").replace("a lead is", "it is")
-    : r.says.replace("A lead can", "The project chat can") + (own?.good === false || own?.good === "failed" ? " Not on " + own.id + ", which the config names for it: " + (own.why || "no reason given") + "." : "") };
+  const r = leadRow(all), own = all[0], each = (l: readonly AccountLook[]): string => l.map((x) => x.id + ": " + (x.why || "no reason given")).join("; ");
+  const named = own?.good === false ? " Not on " + own.id + ", which the config names for it: " + (own.why || "no reason given") + "."
+    : own?.good === "failed" ? " Whether it can on " + own.id + ", which the config names for it, is not known: " + (own.why || "no reason given") + "." : "";
+  return { ...r, name: "reporter", state: "ready", says: r.state === "ready" ? r.says.replace("A lead can", "The project chat can") + named
+    : r.state === "unknown" ? "Whether the project chat has an account there is not known: " + each(all.filter((x) => x.good === "failed")) + "."
+      : "The project chat has no account there that is signed in: " + each(all) + "." };
 }
 
 /** Do the settings of these Claude accounts there have Mission's hooks? out: what the program of mission-setup --host says it would
- *  do, one line for each settings file; dirs: the folder of an account, where it has its own; no: why there is no answer.
- *  Never "missing", as a lead runs without them. */
-export function hooksRow(a: { host: string; accounts: readonly string[]; dirs: Record<string, string>; out: string; no: string }): Fact {
+ *  do, one line for each settings file (server/lead-shim.ts SETTINGS_MERGE), null when there is none; late: it did not come in time;
+ *  dirs: the folder of an account, where it has its own. Only the words known here come into the row, in this row's own words: a
+ *  terminal's text can hold a path or worse. Never "missing", as a lead runs without them. */
+export function hooksRow(a: { host: string; accounts: readonly string[]; dirs: Record<string, string>; code: number | null; out: string | null; late?: boolean }): Fact {
   const row = (says: string): Fact => ({ kind: "paseo", name: "hooks", state: "ready", says });
-  if (a.no !== "" || !/^mission-settings-ok \d+\s*$/m.test(a.out)) return row("Whether Mission's hooks are in the settings there is not known: " + (a.no || tidy(a.out.trim().split("\n").pop() ?? "") || "no answer") + ".");
+  const whole = a.code === 0 && /^mission-settings-ok \d+$/.test(a.out?.trim().split("\n").pop()?.trim() ?? "");
+  if (a.out === null || !whole) return row("Whether Mission's hooks are in the settings there is not known: " + (a.late ? "no answer in time." : "its answer did not read."));
   const said = a.out.split("\n").flatMap((l) => { const m = /^(.*?\/settings\.json): (.+?)\s*$/.exec(l); return m ? [{ file: m[1] ?? "", what: m[2] ?? "" }] : []; });
-  const there: string[] = [], not: string[] = [], out: string[] = [], odd: string[] = [];
+  const there: string[] = [], not: string[] = [], out: string[] = [], checkout: string[] = [], odd: string[] = [];
   for (const id of a.accounts) {
-    // the first file is the one of an account with no folder of its own; a path in the home there comes with ~
-    const own = (a.dirs[id] ?? "").replace(/^\$HOME(?=\/)/, "~").replace(/\/+$/, "") + "/settings.json";
-    const file = a.dirs[id] === undefined ? said[0]?.file : (said.find((x) => x.file === own) ?? said.find((x) => x.file.startsWith("~/") && own.endsWith(x.file.slice(1))))?.file;
-    const what = said.filter((x) => x.file === file).map((x) => x.what);
-    if (what.some((x) => x.startsWith("would have put"))) not.push(id);
-    else if (what.some((x) => x.startsWith("left out by hand"))) out.push(id);
-    else if (what.some((x) => x === "as is" || x.startsWith("it has the mission-hook of a checkout"))) there.push(id);
-    else odd.push(id + " (" + (what[0]?.replace(/, left alone$/, "") ?? "its settings were not looked at") + ")");
+    // the first file is the one of an account with no folder of its own; a path in the home there comes with ~, and one whose home
+    // is not known here goes by the longest file that fits
+    const own = (a.dirs[id] ?? "").trim().replace(/^\$HOME(?=\/)/, "~").replace(/\/+$/, "") + "/settings.json";
+    const file = a.dirs[id] === undefined ? said[0]?.file : (said.find((x) => x.file === own)
+      ?? said.filter((x) => x.file.startsWith("~/") && own.startsWith("/") && own.endsWith(x.file.slice(1))).toSorted((x, y) => y.file.length - x.file.length)[0])?.file;
+    const what = said.filter((x) => x.file === file).map((x) => x.what), is = (re: RegExp): boolean => what.some((x) => re.test(x));
+    if (is(/^would have put in the mission hooks \((a new file|a copy first)\)$/)) not.push(id);
+    else if (is(/^left out by hand: /)) out.push(id);
+    else if (is(/^it has the mission-hook of a checkout; that one stays, left alone$/)) checkout.push(id);
+    else if (is(/^as is$/)) there.push(id);
+    else odd.push(id + " (" + (what.length === 0 ? "its settings were not looked at" : is(/^no such folder, left alone$/) ? "its folder is not there"
+      : is(/^read-only, left alone$/) ? "its settings are read-only" : is(/^(not JSON|not a JSON object|hooks is not an object|hooks\.\w+ is not a list of hook groups), left alone$/) ? "its settings do not read" : "its answer did not read") + ")");
   }
   const put = "mission-setup --host " + a.host;
   return row([
     there.length ? "Mission's hooks are in the settings of " + there.join(", ") + "." : "",
     not.length ? "Mission's hooks are not all in the settings of " + not.join(", ") + ": a lead runs without them. To put them there: " + put + "." : "",
     out.length ? "Taken out by hand for " + out.join(", ") + ", and they stay out. To put them back: " + put + " --hooks-again." : "",
+    checkout.length ? "The settings of " + checkout.join(", ") + " have the hook of a checkout of Mission, and mission-setup leaves them alone: whether all of the hooks are there is not known." : "",
     odd.length ? "Not known for " + odd.join(", ") + "." : "",
   ].filter((x) => x !== "").join(" "));
 }
