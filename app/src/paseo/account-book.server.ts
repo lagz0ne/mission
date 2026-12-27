@@ -73,7 +73,14 @@ const reportSaid = z.object({
     status: z.string(),
     observedAt: z.optional(z.string()),
     windows: z.optional(z.array(windowSaid)),
-    problem: z.optional(z.object({ kind: z.string() })),
+    // A renewable access token expiring says nothing about the login. Leave both
+    // the sign and the row's action to the profile's CLI in that case.
+    problem: z.optional(
+      z.pipe(
+        z.object({ kind: z.string(), refreshedBy: z.optional(z.string()) }),
+        z.transform((one) => (one.kind === "expired" && one.refreshedBy ? undefined : one)),
+      ),
+    ),
   }),
   lastSuccessful: z.optional(
     z.object({
@@ -349,8 +356,8 @@ type Asked = {
 };
 
 /**
- * Whether a report proves its login is signed in: yes when it read usage, no when Paseo says the login expired or was
- * refused; null for anything else (a failed fetch, one not fetched yet, no quota).
+ * A usage reading proves sign-in. A refusal or an expiry without a refresher means signed out.
+ * A failed fetch, a pending check or no quota leaves the answer unknown.
  */
 export const signedOf = operation({
   label: "paseo.accounts.book.signed",
@@ -525,7 +532,13 @@ export const profileCheck = operation({
     const why = check.why.trim();
     const refused =
       /^(?:expired|rejected|signed out|not logged in|login refused|token expired|invalid api key|unauthorized|(?:HTTP )?401)$/i;
-    return [refused, REFUSED, unpaidWords].some((pattern) => pattern.test(why)) ? check : undefined;
+    // Paseo's legacy list formats the same problems as sentences. "Run ... to
+    // refresh it" alone is not a refusal. An HTTP rejection is, with either remedy.
+    const legacy =
+      /^Login (?:rejected \(HTTP 40[13]\)\.|expired (?:just now|\d+[mhd] ago)\. Sign in again\.$)/;
+    return [legacy, refused, REFUSED, unpaidWords].some((pattern) => pattern.test(why))
+      ? check
+      : undefined;
   },
 });
 
