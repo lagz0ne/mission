@@ -23,6 +23,7 @@ import { Die, PaseoFail } from "./fail.ts";
 import { hasData, lstate, readLedger, readLines } from "./ledger.ts";
 import { append, holdLedger, missionPage } from "./ledger-cmds.ts";
 import { first } from "./first-doer.ts";
+import { noPromptHook } from "./inbox.ts";
 import { ackOnly, mailBlock, mailOf, type Note, SEND_MAX } from "./mail.ts";
 import { type RuleMission, rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
@@ -1373,7 +1374,7 @@ export const cmdNew = operation({
  *  next turn (quiet-mail, the human 12-23); off, every send goes at once. Text that is only an ack is refused. */
 export const cmdSend = operation({
   label: "cmd.send",
-  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, callerMission, whoCalls, append, actor, lfile, readLines, mailOf, mailBlock, ackOnly, ids },
+  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, callerMission, whoCalls, append, actor, lfile, readLines, mailOf, mailBlock, ackOnly, noPromptHook, ids },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), agentId = d.caller.agentId, target = d.split.run({ input: a[0] });
     let own = false, fyi = false, now = false; const rest: string[] = [];
@@ -1447,7 +1448,8 @@ export const cmdSend = operation({
         try { d.append.run({ input: { file, line } }); }
         catch (e) { throw new Die(`the note to ${m.p}/${m.s} is not held (${e instanceof Error ? e.message : String(e)}): nothing was sent. Send it again, or with --now`); }
         // it never starts a turn and never breaks into one: it goes with the lead's next turn (server/mediator.ts mailForTurn)
-        h.say(t.table(TABLES.SEND, { agentId: to, status: "held", message: `waits for the lead's next turn: mission inbox ${m.p}/${m.s}` }));
+        const alone = d.noPromptHook.run({ input: { key: `${m.p}/${m.s}`, id: to, bases: await P.providerBases?.().catch(() => undefined) } });
+        h.say(t.table(TABLES.SEND, { agentId: to, status: "held", message: alone ? `waits until a --now message takes it along or the lead runs mission inbox ${m.p}/${m.s}` : `waits for the lead's next turn: mission inbox ${m.p}/${m.s}` }));
         return;
       }
       if (keep) {

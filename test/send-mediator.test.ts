@@ -43,21 +43,22 @@ let n = 0;
 type Call = { argv: string[]; agentId?: string; remote?: { mission: string; host: string; name: string }; sender?: string; tty?: boolean };
 /** each call through the real app scope, in a world of its own: the one lead of p/m, over portOn and a fake client.
  *  fail: the client throws on this text. */
-async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; mediatorWindow?: number; fail?: string; now?: number; noWrite?: (text: string) => boolean; seed?: Record<string, unknown>[]; raw?: string } = {}) {
+async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; mediatorWindow?: number; fail?: string; now?: number; noWrite?: (text: string) => boolean; seed?: Record<string, unknown>[]; raw?: string; lead?: string; bases?: Record<string, string>; far?: boolean } = {}) {
   const d = join(root, String(n++)), proj = join(d, "proj"), ledgers = join(d, "ledgers"), ph = join(d, "ph");
   mkdirSync(join(proj, "docs", "handoff"), { recursive: true }); mkdirSync(join(ledgers, "p"), { recursive: true }); mkdirSync(join(ph, "agents", "d1"), { recursive: true });
   writeFileSync(join(proj, "docs", "handoff", "m.md"), "# m\n");
   writeFileSync(join(ledgers, "p", "m.jsonl"), (o.seed ?? []).map((l) => JSON.stringify(l) + "\n").join("") + (o.raw ?? ""));
   for (const [id, labels] of Object.entries(RECORDS)) writeFileSync(join(ph, "agents", "d1", `${id}.json`), JSON.stringify(id === reporter.id ? reporter : { id, labels }));
+  if (o.lead) writeFileSync(join(ph, "agents", "d1", target.id + ".json"), JSON.stringify({ id: target.id, labels: target.labels, provider: o.lead, metadata: { mission: { key: "p/m" } } }));
   const sent: Sent[] = [];
   const client = { sendAgentMessage: async (id: string, text: string, opts: Record<string, unknown> = {}) => {
     if (o.fail !== undefined && text.includes(o.fail)) throw new Error("the daemon went away");
     sent.push({ id, text, opts });
     return { deliveryStatus: "queued", guidance: "Queued, not delivered yet.", messageId: `pm-${sent.length}` };
   } };
-  const port = { ...portOn(client), agents: async () => [{ ...target, cwd: proj }, reporter], workspaces: async () => [] } as unknown as PaseoPort;
+  const port = { ...portOn(client), agents: async () => [{ ...target, cwd: proj }, reporter], workspaces: async () => [], ...(o.bases ? { providerBases: async () => o.bases } : {}) } as unknown as PaseoPort;
   const said = { out: "", err: "" };
-  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; },
+  const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, ...(o.far ? { farLeadOf: (k: string) => (k === "p/m" ? { agentId: target.id, serverId: "srv_b" } as never : null) } : {}), out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; },
     // a disk that refuses a write to the receiver's ledger (full, read-only)
     append: (p, text) => { if (o.noWrite && p.endsWith("/p/m.jsonl") && o.noWrite(text)) throw new Error("no space left on device"); disk.append(p, text); } }) });
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
@@ -217,6 +218,19 @@ test("on: a plain or fyi note is held: a msg line, no call to Paseo, the SEND ta
     "  0 min ago · from q/far · fold: from far",
     "held notes go with the next turn of the lead of p/m (a Claude lead: its prompt hook), or with a --now note or the reporter's word to it; none of them starts one",
   ]);
+});
+
+test("on: a held note of a lead with no prompt hook (on a linked host, or no Claude) says what brings it there; of a Claude lead the words stay", async () => {
+  const calls = [send("plain", { agentId: "lead-q-1" }), { argv: ["inbox", "p/m"] }];
+  const TURN = ["waits for the lead's next turn: mission inbox p/m", "held notes go with the next turn of the lead of p/m (a Claude lead: its prompt hook), or with a --now note or the reporter's word to it; none of them starts one"];
+  const NONE = ["waits until a --now message takes it along or the lead runs mission inbox p/m", "held notes wait: the lead of p/m has no prompt hook, so its next turn does not take them. A --now note or the reporter's word to it takes them along, or the lead reads them with mission inbox p/m; a held note starts no turn"];
+  for (const [name, o, want] of [["claude", { lead: "claude" }, TURN], ["no record", {}, TURN], ["codex", { lead: "codex" }, NONE], ["pi", { lead: "pi" }, NONE], ["far", { lead: "claude", far: true }, NONE]] as const) {
+    const r = await run(calls, { mediator: "on", ...o }), out = r.said.out.split("\n");
+    expect([name, r.codes, r.sent, out.find((l) => l.includes(" held "))?.split(" held ")[1]?.trim(), out.find((l) => l.startsWith("held notes"))]).toEqual([name, [0, 0], [], ...want]);
+  }
+  // a profile: what it is built on is asked in a send; inbox asks no daemon, and does not know it
+  const own = await run(calls, { mediator: "on", lead: "codex-b", bases: { "codex-b": "codex" } });
+  expect([own.said.out.includes(NONE[0] ?? "x"), own.said.out.includes(TURN[1] ?? "x")]).toEqual([true, true]);
 });
 
 test("quiet-mail: an ack is refused with one line, nothing written or sent, in any mode; a short text with a sha, a path or a question goes; the human's word and the reporter's notes always go", async () => {
