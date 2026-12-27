@@ -13,7 +13,7 @@ import { codexWatchOf, watchedAccounts } from "../../server/core/config.ts";
 import { type AccountMemory, accountMemory, memoryFile } from "../../server/account-memory.ts";
 import { type CodexWatchPort, keepCodexWatch } from "../../server/codex-watch.ts";
 import { portOn } from "../../server/daemon-port.ts";
-import { keepAccounts } from "../../server/rotation.ts";
+import { keepKnown as keepAccounts } from "../known-kinds.ts";
 import { type AccountRoom, type Limit, roomyAccounts } from "../../src/mission/accounts.ts";
 import { assignTargets, type CodexWatchWord, codexConfigAfter, codexSwitches, codexWeek, codexWeekStep, type Proof, proveTargets, type UsageReport, type WatchState } from "../../src/mission/codex-watch.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/types.ts";
@@ -597,9 +597,11 @@ function keepers(o: { lead: Partial<PortAgent>; usage?: PortUsage[]; rotationAt?
   // a copy at each read, as a daemon gives
   t.h.port.agents = async () => structuredClone(t.h.agents);
   t.h.port.providers = async () => ["claude", "claude-2", "codex-b"];
-  t.h.port.providerBases = async () => ({ "codex-b": "codex", "claude-2": "claude" });
+  t.h.port.providerBases = async () => ({ "codex-b": "codex", "claude-2": "claude", "claude-3": "claude" });
+  port.providerModes = async () => ({ claude: ["auto"], "claude-2": ["auto"], "codex-b": ["auto", "auto-review"] });
+  lead.mode ??= lead.provider === "codex-b" ? "auto-review" : "auto";
   const been = [lead.provider ?? ""];
-  t.h.port.switchProvider = async (_id, to) => { been.push(to.provider); lead.provider = to.provider; };
+  t.h.port.switchProvider = async (_id, to) => { been.push(to.provider); lead.provider = to.provider; lead.mode = to.mode ?? undefined; };
   port.send = async (id, text) => { sent.push(id + " " + text); return {} as never; };
   const k = keepAccounts({ cfg: { ...BASE, rotation: { accounts: o.accounts ?? ["claude", "codex-b"], switchAt: o.rotationAt ?? 80 } }, ports: async () => ({ ports: [{ name: "home", id: "home", port }], close: async () => {} }), now: () => clock.now, everyMs: 0, memory, say: (l) => { said.push(l); } });
   const rotation = async (status = "running") => { lead.status = status; await k.look(); };
@@ -855,7 +857,7 @@ test("a lead that somebody moved back to the account it was taken off, and that 
   t.h.port.switching = async () => false;
   await t.rotation();
   expect(t.been).toEqual(["claude", "codex-b"]);
-  Object.assign(t.lead, { provider: "claude", lastError: LIMIT_TEXT, updatedAt: at(60_000) });
+  Object.assign(t.lead, { provider: "claude", mode: "auto", lastError: LIMIT_TEXT, updatedAt: at(60_000) });
   for (let i = 0; i < 5; i++) { t.clock.now += 60_000; await t.rotation("error"); }
   expect(t.been).toHaveLength(2);
   expect(t.said.filter((l) => /lead lead \(p\/m\) on home stays on claude: the rotation asked its move to codex-b at 2026-12-22T09:00Z and it is on claude: no second move before 2026-12-22T15:00Z/.test(l))).toHaveLength(1);
@@ -1009,8 +1011,8 @@ test("the watch does not send a lead back to an account the rotation saw run out
   const memory = accountMemory(() => clock);
   // a long-term token: no usage read, a heartbeat that answered just before the limit
   const t = twoAccounts([used("codex-mission", 0)], { config: CLAUDE_LEAD, memory, word: { to: { home: ["claude"] } }, probes: [beat("claude", true, 0)] });
-  t.h.port.providers = async () => ["codex-mission", "claude"];
-  t.h.agents.splice(0, t.h.agents.length, agent("lead", { ...CODEX_LEAD, provider: "claude", model: "claude-opus-5-5", status: "error", lastError: "You've hit your session limit · resets 1pm (UTC)", updatedAt: at(-60_000) }));
+  t.h.port.providers = async () => ["codex-mission", "claude"]; (t.h.port as unknown as PaseoPort).providerModes = async () => ({ "codex-mission": ["auto-review"] });
+  t.h.agents.splice(0, t.h.agents.length, agent("lead", { ...CODEX_LEAD, provider: "claude", mode: "auto", model: "claude-opus-5-5", status: "error", lastError: "You've hit your session limit · resets 1pm (UTC)", updatedAt: at(-60_000) }));
   const k = beside(t.h, memory, () => clock);
   expect((await k.look()).map((m) => m.to)).toEqual(["codex-mission"]);
   const moved = t.h.agents[0];

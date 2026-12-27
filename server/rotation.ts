@@ -29,7 +29,7 @@ import { RecoveryRefused } from "./recovery-receipt.ts";
 const moves = operation({
   label: "rotation.moves",
   depends: { planMoves },
-  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]> } }) => planMoves.run({ input }),
+  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]>; held?: (lead: string, why: string) => void } }) => planMoves.run({ input }),
 });
 const resumes = operation({
   label: "rotation.resumes",
@@ -98,7 +98,7 @@ export interface KeepAccounts {
 }
 
 const running = (a: PortAgent): boolean => a.status === "running" || a.status === "initializing";
-/** How long a look waits for the modes of the accounts; past it, a move to another harness takes the target's own mode. */
+/** How long a look waits for the modes of the accounts; past it, no lead moves to another kind of account in this look. */
 const MODES_MS = 5000;
 /** Starts the keeper; no rotation in the config: it does nothing. look: one look now (the tests call it). */
 export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; close: () => void } {
@@ -210,6 +210,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const partial = profiles === null || (reported === null && profiles?.keys.size);
     const p = rotation({ cfg: c });
     const live = await createScope({ capsules: [p] }).ready;
+    // the leads that stay for this look, as no safe mode or no kind is known for their move
+    const held = new Map<string, string>();
     let planned: Move[], goOn: Resume[], known: Limit[], seen: Limit[];
     try {
       // a heartbeat that failed puts its account out too, for a while from that beat (its next beats, or a turn that worked, may say otherwise)
@@ -241,7 +243,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         }
       }
       const not = Object.fromEntries(leads.map((a) => [a.id, memory.held("rotation", key, a).not]));
-      planned = unsure ? [] : (await Promise.all(sides(leads, out, not).map((s) => live.run(p.moves, { input: { usage, now: now(), bases, modes, ...s } })))).flat();
+      planned = unsure ? [] : (await Promise.all(sides(leads, out, not).map((s) => live.run(p.moves, { input: { usage, now: now(), bases, modes, held: (id: string, why: string) => { held.set(id, why); }, ...s } })))).flat();
       goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out, worked: memory.worked(key) } });
     } finally { await live.close(); }
     const done: Move[] = [];
@@ -255,7 +257,13 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       }
       return true;
     };
-    for (const a of leads) if (!planned.some((m) => m.id === a.id) && !stands(a) && !goOn.some((r) => r.id === a.id)) left.delete(key + "\n" + a.id);
+    for (const a of leads) {
+      const why = held.get(a.id);
+      if (why === undefined || left.get(key + "\n" + a.id) === why) continue;
+      left.set(key + "\n" + a.id, why);
+      o.say?.(`accounts: lead ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) on ${name} stays on ${a.provider}: ${why}`);
+    }
+    for (const a of leads) if (!held.has(a.id) && !planned.some((m) => m.id === a.id) && !stands(a) && !goOn.some((r) => r.id === a.id)) left.delete(key + "\n" + a.id);
     for (const m of planned) {
       if (partial && !usage?.some(u => u.id === m.to && u.status === "available" && u.windows.some(w => w.usedPct !== null))) continue;
       const who = leads.find((l) => l.id === m.id);

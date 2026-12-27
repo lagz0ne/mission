@@ -14,7 +14,7 @@ import { type Limit, pickAccount, planMoves, planResumes, turnLimits } from "../
 import { cfg } from "../../src/mission/deps.ts";
 import { rotationOf } from "../../server/core/config.ts";
 import { accountMemory, memoryFile } from "../../server/account-memory.ts";
-import { keepAccounts } from "../../server/rotation.ts";
+import { KINDS, keepKnown as keepAccounts } from "../known-kinds.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/types.ts";
 
 const pick = operation({
@@ -25,7 +25,7 @@ const pick = operation({
 const moves = operation({
   label: "test.moves",
   depends: { planMoves },
-  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[] } }) => planMoves.run({ input }),
+  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; held?: (lead: string, why: string) => void } }) => planMoves.run({ input: { bases: KINDS, ...input } }),
 });
 const goOn = operation({
   label: "test.resumes",
@@ -514,32 +514,39 @@ test("every rolling account out: a fallback that is not out, on its own defaults
   expect((await picked({ ...rot, fallback: ["codex"] }, tired)).why).toContain("every account is out");
 });
 
-test("a lead whose rolling is all out moves to the fallback with no model, mode or thinking of its own", async () => {
+test("a lead whose rolling is all out moves to a fallback of the other kind with no model or thinking of its own", async () => {
   const p = probe({ cfg: { ...base, rotation: { ...rot, fallback: ["codex"] } } });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
   const usage = [used("claude", [97, at(1)]), used("claude-b", [99, at(2)]), used("claude-c", [96, at(3)]), used("codex", [20, at(5)])];
-  const got = await live.run(p.moves, { input: { leads: [lead("eeeeeee-1", "claude", "running")], usage, now: NOW } });
+  const got = await live.run(p.moves, { input: { leads: [{ ...lead("eeeeeee-1", "claude", "running"), mode: "auto" }], usage, now: NOW, modes: { codex: ["auto-review"] } } });
   await live.close();
-  expect(got.map((m) => [m.to, m.model, m.mode, m.thinking])).toEqual([["codex", null, null, null]]);
+  expect(got.map((m) => [m.to, m.model, m.mode, m.thinking])).toEqual([["codex", null, "auto-review", null]]);
 });
 
-test("a move to or from a fallback keeps the lead's mode where the target lists it; elsewhere, or with no list, none", async () => {
-  const p = probe({ cfg: { ...base, rotation: { ...rot, fallback: ["codex"] } } });
+test("a lead goes to the other kind only from auto to auto-review or back, where the target lists it; elsewhere, or with no list, it stays", async () => {
+  const p = probe({ cfg: { ...base, rotation: { ...rot, fallback: ["codex", "kimi"] } } });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
   const as = (id: string, provider: string, mode: string) => ({ ...lead(id, provider, "running"), mode });
   const modes = { codex: ["read-only", "auto", "auto-review", "full-access"], "claude-b": ["plan", "default", "acceptEdits", "auto", "bypassPermissions"] };
   const out = [used("claude", [97, at(1)]), used("claude-b", [99, at(2)]), used("claude-c", [96, at(3)]), used("codex", [20, at(5)])];
   const back = [used("claude", [97, at(1)]), used("claude-b", [20, at(2)]), used("claude-c", [96, at(3)]), used("codex", [99, at(5)])];
-  const run = (leads: PortAgent[], usage: PortUsage[], m?: Record<string, string[]> | null) => live.run(p.moves, { input: { leads, usage, now: NOW, ...(m === undefined ? {} : { modes: m }) } });
+  const held: string[] = [], run = (leads: PortAgent[], usage: PortUsage[], m?: Record<string, string[]> | null) => live.run(p.moves, { input: { leads, usage, now: NOW, held: (id, why) => { held.push(id + " " + why); }, ...(m === undefined ? {} : { modes: m }) } });
   const to = await run([as("aaaaaaa-1", "claude", "auto"), as("bbbbbbb-1", "claude", "bypassPermissions")], out, modes);
-  const home = await run([as("ccccccc-1", "codex", "auto"), as("ddddddd-1", "codex", "full-access")], back, modes);
+  const home = await run([as("ccccccc-1", "codex", "auto"), as("ddddddd-1", "codex", "full-access"), as("ggggggg-1", "codex", "auto-review"), as("hhhhhhh-1", "codex", "")], back, modes);
+  const stays = held.splice(0);
   const none = [await run([as("eeeeeee-1", "claude", "auto")], out), await run([as("eeeeeee-1", "claude", "auto")], out, null), await run([as("eeeeeee-1", "claude", "auto")], out, { codex: [] })];
   // a move between rolling accounts keeps the mode as before, list or none
   const rolling = await run([as("fffffff-1", "claude", "bypassPermissions")], [used("claude", [97, at(1)]), used("claude-b", [20, at(2)])], { "claude-b": [] });
+  // a kind that is not known, on either side
+  const lists = { ...modes, kimi: ["auto", "auto-review"] }, unlisted = held.splice(0);
+  const odd = [await run([as("iiiiiii-1", "claude", "auto")], [...out.slice(0, 3), used("codex", [99, at(1)]), used("kimi", [5, at(1)])], lists), await run([as("iiiiiii-1", "kimi", "auto")], [...back, used("kimi", [99, at(1)])], lists)];
   await live.close();
-  expect(to.map((m) => [m.id, m.to, m.model, m.mode, m.thinking])).toEqual([["aaaaaaa-1", "codex", null, "auto-review", null], ["bbbbbbb-1", "codex", null, null, null]]);
-  expect(home.map((m) => [m.id, m.to, m.model, m.mode, m.thinking])).toEqual([["ccccccc-1", "claude-b", null, "auto", null], ["ddddddd-1", "claude-b", null, null, null]]);
-  expect(none.map((moves) => moves.map((m) => m.mode))).toEqual([[null], [null], [null]]);
+  expect(to.map((m) => [m.id, m.to, m.model, m.mode, m.thinking])).toEqual([["aaaaaaa-1", "codex", null, "auto-review", null]]);
+  expect(home.map((m) => [m.id, m.to, m.model, m.mode, m.thinking])).toEqual([["ggggggg-1", "claude-b", null, "auto", null]]);
+  expect(stays).toEqual(["bbbbbbb-1 its mode bypassPermissions has no equal on Codex: no move to codex", "ccccccc-1 its mode auto has no equal on Claude: no move to claude-b", "ddddddd-1 its mode full-access has no equal on Claude: no move to claude-b", "hhhhhhh-1 its mode (none) has no equal on Claude: no move to claude-b"]);
+  expect(none).toEqual([[], [], []]);
+  expect(unlisted).toEqual(Array(3).fill("eeeeeee-1 the modes of codex do not read: no move to codex"));
+  expect([odd, held]).toEqual([[[], []], ["iiiiiii-1 the kind of account kimi is not known: no move to kimi", "iiiiiii-1 the kind of account kimi is not known: no move to claude-b"]]);
   expect(rolling.map((m) => [m.to, m.model, m.mode, m.thinking])).toEqual([["claude-b", "claude-opus-5-5", "bypassPermissions", "high"]]);
 });
 
@@ -571,7 +578,7 @@ test("auto review follows the base harness on the daemon that moves the lead", a
   expect(moves).toEqual(["auto-review", "auto"]);
 });
 
-test("the keeper reads the accounts' modes only with a fallback; a list that fails or is slow keeps none", async () => {
+test("the keeper reads the accounts' modes only with a fallback; with a list that fails or is slow the lead stays", async () => {
   const out = async () => [used("claude", [97, at(1)]), used("claude-b", [99, at(2)]), used("claude-c", [96, at(3)]), used("codex", [20, at(5)])];
   const keep = async (rotation: typeof rot & { fallback?: string[] }, modes: (ids: string[]) => Promise<Record<string, string[]>>) => {
     const switched: (string | null)[] = [], asked: string[][] = [];
@@ -583,10 +590,10 @@ test("the keeper reads the accounts' modes only with a fallback; a list that fai
     k.close();
     return { switched, asked };
   };
-  const codex = async () => ({ codex: ["auto"] });
-  expect(await keep({ ...rot, fallback: ["codex"] }, codex)).toEqual({ switched: ["auto"], asked: [["claude", "claude-b", "claude-c", "codex"]] });
-  expect((await keep({ ...rot, fallback: ["codex"] }, async () => { throw new Error("no list"); })).switched).toEqual([null]);
-  expect((await keep({ ...rot, fallback: ["codex"] }, () => new Promise(() => {}))).switched).toEqual([null]);
+  const codex = async () => ({ codex: ["auto", "auto-review"] });
+  expect(await keep({ ...rot, fallback: ["codex"] }, codex)).toEqual({ switched: ["auto-review"], asked: [["claude", "claude-b", "claude-c", "codex"]] });
+  expect((await keep({ ...rot, fallback: ["codex"] }, async () => { throw new Error("no list"); })).switched).toEqual([]);
+  expect((await keep({ ...rot, fallback: ["codex"] }, () => new Promise(() => {}))).switched).toEqual([]);
   // no fallback: no list is read (every rolling account out here: the lead waits)
   expect(await keep(rot, codex)).toEqual({ switched: [], asked: [] });
 }, 15000);
@@ -597,16 +604,18 @@ test("the config's fallback: strings only, and an account of the rotation is no 
 });
 
 test("a lead on a fallback that is out moves back to a rolling account with room, on that account's own defaults", async () => {
-  const p = probe({ cfg: { ...base, rotation: { ...rot, fallback: ["codex", "kimi"] } } });
+  const p = probe({ cfg: { ...base, rotation: { ...rot, fallback: ["codex", "codex-b"] } } });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const on = { ...lead("fffffff-1", "codex", "running"), mode: "auto-review" }, modes = { "claude-b": ["auto"] }, bases = { ...KINDS, "codex-b": "codex" };
   const usage = [used("claude", [97, at(1)]), used("claude-b", [20, at(2)]), used("claude-c", [96, at(3)]), used("codex", [99, at(5)])];
-  const got = await live.run(p.moves, { input: { leads: [lead("fffffff-1", "codex", "running")], usage, now: NOW } });
+  const got = await live.run(p.moves, { input: { leads: [on], usage, now: NOW, modes, bases } });
   // every rolling account out too: the next fallback
   const still = [used("claude", [97, at(1)]), used("claude-b", [99, at(2)]), used("claude-c", [96, at(3)]), used("codex", [99, at(5)])];
-  const next = await live.run(p.moves, { input: { leads: [lead("fffffff-1", "codex", "running")], usage: still, now: NOW } });
+  const next = await live.run(p.moves, { input: { leads: [on], usage: still, now: NOW, modes, bases } });
   await live.close();
-  expect(got.map((m) => [m.from, m.to, m.model, m.mode, m.thinking])).toEqual([["codex", "claude-b", null, null, null]]);
-  expect(next.map((m) => [m.from, m.to])).toEqual([["codex", "kimi"]]);
+  expect(got.map((m) => [m.from, m.to, m.model, m.mode, m.thinking])).toEqual([["codex", "claude-b", null, "auto", null]]);
+  // of the same kind: its mode stays, and no list is needed for it
+  expect(next.map((m) => [m.from, m.to, m.mode])).toEqual([["codex", "codex-b", "auto-review"]]);
 });
 
 test("a lead on a fallback whose usage limit reset is told to go on", async () => {
@@ -623,13 +632,13 @@ test("the keeper on a host moves a lead only to a fallback that host has", async
   const port = {
     usage: async () => [used("claude", [97, at(1)]), used("claude-b", [99, at(2)]), used("claude-c", [96, at(3)])],
     agents: async () => [lead("hhhhhhh-1", "claude", "running")],
-    providers: async () => ["claude", "claude-b", "claude-c", "kimi"],
+    providers: async () => ["claude", "claude-b", "claude-c", "claude-x"],
     switchProvider: async (id: string, to: { provider: string }) => { switched.push(`${id} ${to.provider}`); },
   } as unknown as PaseoPort;
-  const k = keepAccounts({ cfg: { ...base, rotation: { ...rot, fallback: ["codex", "kimi"] } }, ports: async () => ({ ports: [{ name: "far", port }], close: async () => {} }), now: () => NOW, everyMs: 0 });
+  const k = keepAccounts({ cfg: { ...base, rotation: { ...rot, fallback: ["codex", "claude-x"] } }, ports: async () => ({ ports: [{ name: "far", port }], close: async () => {} }), now: () => NOW, everyMs: 0 });
   await k.look();
   k.close();
-  expect(switched).toEqual(["hhhhhhh-1 kimi"]);
+  expect(switched).toEqual(["hhhhhhh-1 claude-x"]);
 });
 
 test("a host with none of the rolling accounts: a fallback it has; none: the lead as it is", async () => {
@@ -688,7 +697,7 @@ test("a legacy Claude subscription row must not mask the login shared by two tok
   const dir = mkdtempSync(join(tmpdir(), "alias-")), probeFile = join(dir, "account-probes.json");
   const env = { CLAUDE_CODE_OAUTH_TOKEN: "fake-shared" };
   const key = "tok:" + createHash("sha256").update(env.CLAUDE_CODE_OAUTH_TOKEN).digest("hex").slice(0, 12);
-  const providers = { claude: { env }, "claude-b": { extends: "claude", env } };
+  const providers = { claude: { env }, "claude-b": { extends: "claude", env }, "claude-c": { extends: "claude" } };
   const sent: string[] = [], said: string[] = [];
   let legacy = 98;
   const port: PaseoPort = {

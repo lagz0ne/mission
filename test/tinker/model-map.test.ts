@@ -1,0 +1,76 @@
+// A lead whose account is out goes to an account of the other kind only with a mode that is known there: what is sent to Paseo is looked at,
+// as with no mode Codex takes what the settings of its home say. The first two come from mission/app's study.
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { portOn } from "../../server/daemon-port.ts";
+import { keepAccounts } from "../../server/rotation.ts";
+import type { Config, PortAgent, PortUsage } from "../../src/mission/types.ts";
+
+const NOW = Date.parse("2026-12-27T10:00:00Z");
+const CLAUDE = { provider: "violet", model: "claude-opus-5-5", thinking: "high", mode: "auto" }, CODEX = { provider: "codex", model: "gpt-6.3-astra", thinking: "high", mode: "auto-review" };
+type Sent = { provider: string; model: string | null; modeId: string | null; thinkingOptionId: string | null };
+type Read = () => Promise<string[]>;
+
+/** a machine with a Claude account "violet", a second one "indigo", and Codex; the lead's account is out and only to has room */
+function machine(o: { lead?: typeof CLAUDE; to?: string; strategy?: "configured" | "same-family-first"; fallback?: string[] } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "model-map-")), lead = { id: "lead-01", labels: { role: "lead", project: "shop", mission: "orders" }, status: "running", metadata: {}, busy: true, updatedAt: "", lastError: "", ...(o.lead ?? CLAUDE) } as unknown as PortAgent;
+  const ids = ["violet", "indigo", "codex"], sent: Sent[] = [], said: string[] = [], to = o.to ?? "codex";
+  const w = { profiles: true, modes: async (p: string): Promise<{ modes: { id: string }[] }> => ({ modes: (p === "codex" ? ["auto", "auto-review", "read-only"] : ["auto", "default"]).map((id) => ({ id })) }) };
+  const usage = ids.map((id): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct: id === to ? 10 : 99, resetsAt: new Date(NOW + 3_600_000).toISOString() }] }));
+  const cfg: Config = { projects: {}, ledgerDir: dir, lead: "violet/claude-opus-5-5", mode: "auto", thinking: "high", reporterThinking: "", ctxMax: 1, checkTimeout: "1", checkTimeoutRun: "1", home: dir, paseoHome: dir, claudeHome: dir, cacheDir: dir, worktrees: {},
+    rotation: { accounts: ids.filter((x) => !o.fallback?.includes(x)), switchAt: 95, ...(o.fallback ? { fallback: o.fallback } : {}) }, rotationStrategy: { fallback: o.strategy ?? "configured" } };
+  const port = {
+    ...portOn({
+      getDaemonConfig: async () => { if (!w.profiles) throw new Error("no profiles"); return { config: { providers: { violet: { extends: "claude" }, indigo: { extends: "claude" } } } }; },
+      listProviderModes: (p: string) => w.modes(p), listAgentQueue: async () => ({ held: false, items: [] }),
+      switchAgentProvider: async (_: string, { provider, model, modeId, thinkingOptionId }: Sent) => { sent.push({ provider, model, modeId, thinkingOptionId }); },
+    }),
+    agents: async () => [structuredClone(lead)], providers: async () => ids, usage: async () => usage,
+  };
+  const keeper = keepAccounts({ cfg, everyMs: 0, now: () => NOW, probeFile: join(dir, "none.json"), say: (l) => { said.push(l); }, ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }) });
+  return { w, sent, said, look: () => keeper.look(), end: () => { keeper.close(); rmSync(dir, { recursive: true, force: true }); } };
+}
+const TO_CODEX = { provider: "codex", model: null, modeId: "auto-review", thinkingOptionId: null }, stays = (why: string) => "accounts: lead lead-01 (shop/orders) on home stays on violet: " + why;
+
+test("Claude auto goes to Codex as auto-review and back as auto, with no model or effort of the other kind", async () => {
+  for (const strategy of ["configured", "same-family-first"] as const) {
+    const a = machine({ strategy }), b = machine({ strategy, lead: CODEX, to: "violet" });
+    try { await a.look(); await b.look(); expect([strategy, a.sent, b.sent]).toEqual([strategy, [TO_CODEX], [{ ...TO_CODEX, provider: "violet", modeId: "auto" }]]); } finally { a.end(); b.end(); }
+  }
+});
+
+test("with profiles that do not read nobody is sent anywhere, for each strategy; the look after they do moves the lead", async () => {
+  for (const strategy of ["configured", "same-family-first"] as const) {
+    const m = machine({ strategy }); m.w.profiles = false;
+    try {
+      await m.look(); await m.look(); await m.look(); expect([strategy, m.sent, m.said.length]).toEqual([strategy, [], 1]);
+      if (strategy === "configured") expect(m.said).toEqual([stays("the kind of account violet is not known: no move to codex")]);
+      m.w.profiles = true; await m.look(); expect([strategy, m.sent]).toEqual([strategy, [TO_CODEX]]);
+    } finally { m.end(); }
+  }
+});
+
+const good = machine(); const read = good.w.modes; good.end();
+const lost: [string, () => ReturnType<typeof read>, string][] = [
+  ["a read of the modes that never answers", () => new Promise(() => {}), "the modes of codex do not read"],
+  ["a read that fails", async () => { throw new Error("no answer"); }, "the modes of codex do not read"],
+  ["an empty list", async () => ({ modes: [] }), "the modes of codex do not read"],
+  ["a list with no such mode", async () => ({ modes: [{ id: "auto" }, { id: "full-access" }] }), "codex does not list the mode auto-review"],
+];
+for (const [how, modes, why] of lost) for (const fallback of [undefined, ["codex"]]) test(how + (fallback ? ", to a fallback" : "") + ": the lead stays, said once, and the look after it moves the lead", async () => {
+  const m = machine({ fallback }); m.w.modes = modes;
+  try {
+    await m.look(); await m.look(); expect([m.sent, m.said]).toEqual([[], [stays(why + ": no move to codex")]]);
+    m.w.modes = read; await m.look(); expect(m.sent).toEqual([TO_CODEX]);
+  } finally { m.end(); }
+}, 30_000);
+
+test("to an account of the same kind it goes with its own mode, model and effort, list or none; to such a fallback with its mode", async () => {
+  for (const [fallback, model, thinkingOptionId] of [[undefined, CLAUDE.model, "high"], [["indigo"], null, null]] as const) {
+    const m = machine({ to: "indigo", lead: { ...CLAUDE, mode: "bypassPermissions" }, ...(fallback ? { fallback: [...fallback] } : {}) }); m.w.modes = async () => ({ modes: [] });
+    try { await m.look(); expect(m.sent).toEqual([{ provider: "indigo", model, modeId: "bypassPermissions", thinkingOptionId }]); } finally { m.end(); }
+  }
+});
