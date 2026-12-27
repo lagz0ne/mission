@@ -393,7 +393,7 @@ export const planMoves = operation({
       const pick = (no: string[]) => d.pickAccount.run({ input: { lead: lead.provider ?? "", model: modelNow(lead) ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, ...(no.length > 0 ? { have: ids.filter((id) => !no.includes(id)) } : {}) } });
       const old = providerFamily(from.id, input.bases);
       // an account of the other kind that nothing shows to work: a lead sent there may stand with no sign-in. (A doer's: safePlan)
-      const dark = (id: string): boolean => { const kind = providerFamily(id, input.bases); return old !== null && kind !== null && kind !== old && !readsUsed(input.usage, id) && !input.answered?.includes(id); };
+      const dark = (id: string): boolean => { const kind = providerFamily(id, input.bases); return old !== null && kind !== null && kind !== old && !readsUsed(input.usage, id, input.now) && !input.answered?.includes(id); };
       const passed: string[] = [];
       let picked = pick(not);
       while (lead.labels.role !== "doer" && picked.why === "" && !passed.includes(picked.provider) && dark(picked.provider)) { passed.push(picked.provider); picked = pick([...not, ...passed]); }

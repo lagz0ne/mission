@@ -50,9 +50,12 @@ export const keptLimit = (o: unknown, now: number): { host: string; id: string; 
   return { host, id, model, until: Math.min(until, at + LONGEST_MS), at, ...(typeof stated === "number" ? { stated } : {}) };
 };
 
-/** Whether a reading says how much of an account is used: its daemon can use its sign-in then. */
-export const readsUsed = (usage: readonly { id: string; status: string; windows: readonly { usedPct: number | null }[] }[] | null | undefined, id: string): boolean =>
-  usage?.some((u) => u.id === id && u.status === "available" && u.windows.some((w) => w.usedPct !== null && Number.isFinite(w.usedPct))) === true;
+interface Read { id: string; status: string; windows: readonly { usedPct: number | null; resetsAt: string }[] }
+/** A percentage of a window that still runs. One whose reset has passed says nothing of now; one with no reset time runs. */
+const usedNow = (u: Read, now: number): boolean => u.status === "available"
+  && u.windows.some((w) => w.usedPct !== null && Number.isFinite(w.usedPct) && w.usedPct >= 0 && !(Date.parse(w.resetsAt) <= now));
+/** Whether a reading says how much of an account is used now: its daemon can use its sign-in then. */
+export const readsUsed = (usage: readonly Read[] | null | undefined, id: string, now: number): boolean => usage?.some((u) => u.id === id && usedNow(u, now)) === true;
 
 const SCOPED = /^weekly_(?:model|surface)_/;
 /** Whether the window is the account's own, not one model's or one surface's. */

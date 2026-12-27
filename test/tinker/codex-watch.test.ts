@@ -786,7 +786,7 @@ test("a lead at 97 %, the other account really out by its error: after a restart
     expect([by, text, t.been]).toEqual([by, text, moves ? [lead, other] : [lead]]);
     // the time it stated has come (for the watch a new Codex week has begun by then: it moves nobody)
     if (by === "watch") continue;
-    t.h.port.usage = async () => [{ ...used(lead, 97), windows: [{ id: "w", usedPct: 97, resetsAt: "" }] }, used(other, 10)];
+    t.h.port.usage = async () => [{ ...used(lead, 97), windows: [{ id: "w", usedPct: 97, resetsAt: "" }] }, { ...used(other, 10), windows: [{ id: "w", usedPct: 10, resetsAt: "" }] }];
     kept.restart(); t.clock.now = clock.now = NOW + 25 * 3_600_000;
     await t[by]();
     expect([by, text, t.been]).toEqual([by, text, [lead, other]]);

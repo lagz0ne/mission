@@ -227,7 +227,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       // only then (planMoves; a refusal after it puts the account out). Turns are read only for one that nothing else shows
       const day = now() - REFUSED_NEW_MS, kindOf = (id: string | undefined) => providerFamily(id ?? "", bases);
       const told = [...(o.beats?.(key) ?? []), ...memory.worked(key)].filter((g) => g.at > day).map((g) => g.id);
-      const quiet = ids.filter((id) => !told.includes(id) && !readsUsed(usage, id) && leads.some((a) => kindOf(a.provider) !== kindOf(id)));
+      const quiet = ids.filter((id) => !told.includes(id) && !readsUsed(usage, id, now()) && leads.some((a) => kindOf(a.provider) !== kindOf(id)));
       const answered = [...told, ...(await answers(port, clean, quiet.map((id) => ({ id, at: day })))).map((g) => g.id)];
       if (o.waits) {
         // a fallback with room: no lead waits
@@ -236,7 +236,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         for (const a of leads) {
           // one that takes no lead of another kind, as nothing shows that it works, is no room for it
           const all = (await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c), model: modelNow(a) } }))
-            .filter((r) => r.out || kindOf(r.id) === kindOf(a.provider) || readsUsed(usage, r.id) || answered.includes(r.id));
+            .filter((r) => r.out || kindOf(r.id) === kindOf(a.provider) || readsUsed(usage, r.id, now()) || answered.includes(r.id));
           if (only || (all.length && all.every(r => r.out))) {
             const rooms = only ? all.filter(r => providerFamily(r.id, bases) === providerFamily(a.provider ?? "", bases)) : all;
             if (!rooms.length || !rooms.every(r => r.out)) continue;

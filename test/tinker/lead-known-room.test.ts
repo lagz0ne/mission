@@ -59,6 +59,9 @@ test("a usage reading with a used %, a heartbeat or a turn answered there in the
   const usage = [room("claude", 94)], hour = NOW - HOUR, old = NOW - 25 * HOUR;
   const cases: [string, Parameters<typeof world>[0], string[]][] = [
     ["a reading", { usage: [...usage, room("codex", 20)] }, ["lead codex"]],
+    ["a reading of a window whose reset has passed", { usage: [...usage, { ...room("codex", 20), windows: [{ id: "weekly", usedPct: 20, resetsAt: iso(old) }] }] }, []],
+    ["a reading with no reset time", { usage: [...usage, { ...room("codex", 20), windows: [{ id: "weekly", usedPct: 20, resetsAt: "" }] }] }, ["lead codex"]],
+    ["a percentage below 0", { usage: [...usage, room("codex", -1)] }, []],
     ["a heartbeat", { usage, beats: [{ id: "codex", at: hour }] }, ["lead codex"]],
     ["a heartbeat of yesterday", { usage, beats: [{ id: "codex", at: old }] }, []],
     ["a heartbeat of another account", { usage, beats: [{ id: "claude", at: hour }] }, []],
