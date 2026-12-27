@@ -202,6 +202,12 @@ test("the pick for the lead's words can be another account than the one for the 
   }
 });
 
+test("with none of the four words a project chat on a linked host takes reporterThinking, as at home", async () => {
+  const w = world({});
+  ok(await w.app(["start", "gamma/reporter", "--host", "hostb"]));
+  expect(w.last("b")).toEqual(["claude/lead-model", "auto", "medium"]);
+});
+
 test("a strategy that keeps to one harness keeps the chat's, not the lead's", async () => {
   const w = world({ reporter: "codex/chat-model", ...accounts("claude", "codex-b"), rotationStrategy: { fallback: "same-family-only" } }, { usage: [used("claude", 10), used("codex-b", 80)] });
   expect(ok(await w.app(["reporter", "gamma"])).err).not.toContain("the config's reporter");
