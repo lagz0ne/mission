@@ -234,15 +234,16 @@ export const pairing = z.object({
   id,
   attempt: z.string(),
   server: z.optional(z.string().check(z.minLength(1))),
-  action: z.enum(["start", "poll", "resume", "draft", "finish", "cancel"]),
+  action: z.enum(["start", "poll", "resume", "draft", "finish", "check", "cancel"]),
   value: z.optional(z.string().check(z.maxLength(4096))),
   revision: z.optional(z.number()),
 });
 
 export type Pairing = {
+  email?: string;
   draft?: string;
   revision?: number;
-  phase: "waiting" | "finished" | "failed";
+  phase: "waiting" | "finished" | "failed" | "unconfirmed";
   message: string;
   attempt?: string;
   url?: string;

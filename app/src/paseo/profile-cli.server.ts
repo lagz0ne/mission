@@ -180,7 +180,13 @@ export const settingsSaid = z.object({
   }),
 });
 
-export type CheckedPlace = { id: string; base: string; server?: string; folder?: string };
+export type CheckedPlace = {
+  id: string;
+  base: string;
+  server?: string;
+  folder?: string;
+  recheck?: boolean;
+};
 
 const checkKey = operation({
   label: "accounts.login.checkKey",
@@ -194,13 +200,15 @@ export const loginChecks = resource({
   label: "accounts.login.checks",
   depends: { checkKey },
   factory: ({ checkKey }, { clock }) => {
-    const checks = new Map<string, { ok: boolean; at: number; changed: number }>();
+    const checks = new Map<string, { ok: boolean; at: number }>();
+    const changes = new Map<string, { at: number; email?: string }>();
     const pending = new Map<string, Promise<void>>();
     const asked = new Map<string, number>();
-    const put = (p: CheckedPlace, ok: boolean, changed = false) => {
+    const put = (p: CheckedPlace, ok: boolean, changed = false, email?: string) => {
       const at = clock.currentTimeMillis();
       const k = checkKey.run({ input: p });
-      checks.set(k, { ok, at, changed: changed ? at : (checks.get(k)?.changed ?? 0) });
+      checks.set(k, { ok, at });
+      if (changed) changes.set(k, { at, email });
     };
     const get = (p: CheckedPlace) => {
       const check = checks.get(checkKey.run({ input: p }));
@@ -208,12 +216,33 @@ export const loginChecks = resource({
       return undefined;
     };
 
+    // A new timestamp can still be the old agent reporting its own login.
+    // If we know the owner, only a matching report can supply the balance.
+    const changeSince = (p: CheckedPlace, fetchedAt?: string, label?: string | null) => {
+      const k = checkKey.run({ input: p });
+      const change = changes.get(k);
+      if (!change) return undefined;
+
+      const newer = !!fetchedAt && Date.parse(fetchedAt) > change.at;
+      const matches = () =>
+        !change.email || label?.trim().toLowerCase() === change.email.toLowerCase();
+      if (newer && matches()) {
+        changes.delete(k);
+        return undefined;
+      }
+      return { ...change, recheck: newer };
+    };
+
     // Share active questions. Only automatic reads wait before retrying an inconclusive one.
-    const ask = async (p: CheckedPlace, read: () => Promise<string>, manual: boolean) => {
+    const ask = async (
+      p: CheckedPlace,
+      read: () => Promise<{ signedIn: string; email?: string | null }>,
+      manual: boolean,
+    ) => {
       const k = checkKey.run({ input: p });
       const running = pending.get(k);
       if (running) return running;
-      if (!manual && get(p)) return;
+      if (!manual && !p.recheck && get(p)) return;
 
       const at = clock.currentTimeMillis();
       const last = asked.get(k);
@@ -221,17 +250,21 @@ export const loginChecks = resource({
       asked.set(k, at);
 
       const before = checks.get(k);
+      const owner = changes.get(k);
       const done = read()
-        .then((word) => {
+        .then(({ signedIn: word, email }) => {
           // A sign-in completed while this question was out wins even in the same millisecond.
           if (checks.get(k) !== before || !word) return;
           put(p, word === "yes");
+          // Keep the boundary at the in-app sign-in, even if the person
+          // subsequently changed accounts in the CLI.
+          if (owner && changes.get(k) === owner && word === "yes" && email) owner.email = email;
         })
         .catch(() => undefined);
       pending.set(k, done);
       await done;
       pending.delete(k);
     };
-    return { get, put, ask };
+    return { get, put, ask, changeSince };
   },
 });

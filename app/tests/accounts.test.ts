@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
@@ -6,13 +8,15 @@ import { test, expect, vi } from "vite-plus/test";
 import type { AccountRequest } from "@/paseo/account-contract";
 import { accountInventory, accountChange } from "@/paseo/accounts.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
+import type { TermSeen } from "@/paseo/contract";
+import { loginTerminal } from "@/paseo/login-terminal.server";
 import { pairAccount, loginProcess, loginPrompt } from "@/paseo/pairing.server";
 import { cli, signedIn } from "@/paseo/profile-cli.server";
 
 import { loginWorkspace } from "./browser/login-workspace";
 import { fakeLink } from "./browser/paseo-side";
 
-async function fixture() {
+async function fixture(terminal = false) {
   const calls: { method: string; args: readonly unknown[]; server?: string }[] = [];
   const entry = {
     id: "lead",
@@ -31,6 +35,9 @@ async function fixture() {
     agentProfiles: [{ id: "other", provider: "b", name: "Unrelated", model: "old" }],
   };
   const state = {
+    output: (_event: TermSeen) => {},
+    screens: [] as string[][],
+    script: "",
     wrong: false,
     full: false,
     pending: false,
@@ -46,6 +53,11 @@ async function fixture() {
   };
 
   const fake = fakeLink([], false, {
+    term: (_id, listener) => {
+      state.output = listener;
+      return () => {};
+    },
+    input: () => {},
     call: async (method, args = [], server) => {
       calls.push({ method, args, server });
       const reads: Record<string, () => unknown> = {
@@ -70,7 +82,7 @@ async function fixture() {
         createProjectDirectory: () => loginWorkspace(method, args, server),
         createWorkspace: () => loginWorkspace(method, args, server),
         createTerminal: () => ({ terminal: { id: "temp" } }),
-        captureTerminal: () => ({ lines: [state.login] }),
+        captureTerminal: () => ({ lines: state.screens.shift() ?? [state.login] }),
         killTerminal: () => ({}),
         switchAgentProvider: () => {
           if (!state.pending) entry.provider = "b";
@@ -117,40 +129,48 @@ async function fixture() {
     presets: [
       preset(link, async () => fake.link),
       preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
-      preset(
-        loginProcess,
-        async () =>
-          async (
-            base: string,
-            folder: string,
-            _own: string,
-            job: {
-              end: (code: number) => void;
-              stop?: () => void;
-              send?: (code: string, lost: () => void) => void;
-              result: { url?: string };
+      terminal
+        ? preset(
+            loginTerminal,
+            async () => async (_server: string | undefined, _title: string, args: string[]) => {
+              if (args[2] === "check") state.script = args.at(-1)!;
+              return { id: "mock", dir: "/mock" };
             },
-          ) => {
-            if (base === "claude") {
-              await state.launching;
-              job.stop = () => state.stopped++;
-              if (state.code === "none") return;
+          )
+        : preset(
+            loginProcess,
+            async () =>
+              async (
+                base: string,
+                folder: string,
+                _own: string,
+                job: {
+                  end: (code: number) => void;
+                  stop?: () => void;
+                  send?: (code: string, lost: () => void) => void;
+                  result: { url?: string };
+                },
+              ) => {
+                if (base === "claude") {
+                  await state.launching;
+                  job.stop = () => state.stopped++;
+                  if (state.code === "none") return;
 
-              job.result.url = "https://example.org/";
-              state.end = () => {
-                job.end(0);
-              };
-              job.send = () => {
-                if (state.code === "lost") throw Error("link gone");
-                if (state.code === "verifying") job.end(0);
-              };
-              return;
-            }
-            expect(base).toBe("codex");
-            expect(folder).toBe("/b");
-            if (state.code !== "pending") job.end(state.exit);
-          },
-      ),
+                  job.result.url = "https://example.org/";
+                  state.end = () => {
+                    job.end(0);
+                  };
+                  job.send = () => {
+                    if (state.code === "lost") throw Error("link gone");
+                    if (state.code === "verifying") job.end(0);
+                  };
+                  return;
+                }
+                expect(base).toBe("codex");
+                expect(folder).toBe("/b");
+                if (state.code !== "pending") job.end(state.exit);
+              },
+          ),
     ],
   }).ready;
   return {
@@ -570,3 +590,183 @@ for (const delay of [0, 59000]) {
     }
   });
 }
+
+for (const order of [
+  "end first",
+  "end only",
+  "marker first",
+  "check late",
+  "status catches up",
+  "no login",
+  "rejected",
+]) {
+  test("two tabs share one linked Claude result: " + order, async () => {
+    const { scope, state, calls } = await fixture(true);
+    const target = { id: "claude", server: "lab" };
+    if (order === "end only") state.login = "LOGIN_NO";
+
+    const pair = (action: "start" | "finish" | "poll", attempt = "") =>
+      scope.run(pairAccount, { input: { ...target, action, attempt, value: "fake" } });
+    const data = (text: string) => state.output({ kind: "data", data: btoa(text) });
+    try {
+      const { attempt = "" } = await pair("start");
+      expect(attempt).toBeTruthy();
+      data("https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd\n");
+      expect(await pair("start")).toMatchObject({ attempt, url: expect.any(String) });
+
+      calls.length = 0;
+      await pair("finish", attempt);
+      const late = ["check late", "status catches up"].includes(order);
+      const exit = () => {
+        if (order === "check late") state.screens.push(["UNKNOWN"]);
+        if (order === "status catches up") state.screens.push(["LOGIN_NO"]);
+        if (order === "no login") state.login = "LOGIN_NO";
+        else state.screens.push(["LOGIN_EMAIL lee@example.com", "LOGIN_YES"]);
+
+        const marker = () => data("\r\nMISSION_LOGIN_OK\r\n");
+        if (order === "rejected") data("Invalid authorization code\n");
+        if (order === "marker first" || late) marker();
+        state.output({ kind: "end", error: null });
+        if (order === "end first") marker();
+      };
+      exit();
+
+      const [one, two] = await Promise.all([pair("poll", attempt), pair("poll", attempt)]);
+      expect(one).toEqual(two);
+      if (order === "marker first") {
+        // Exercise the actual remote filter with a shell function instead of a CLI.
+        const fake = 'claude() { printf "%s" "$reply_json"; }; sleep() { :; }; stty() { :; }; ';
+        const screen = execFileSync("/bin/sh", ["-c", fake + state.script], {
+          env: {
+            PATH: "/usr/bin:/bin",
+            reply_json: JSON.stringify(
+              { loggedIn: true, email: "lee@example.com", other: "private" },
+              null,
+              2,
+            ),
+          },
+          encoding: "utf8",
+        });
+        expect(screen).toBe("LOGIN_EMAIL lee@example.com\nLOGIN_YES\n");
+      }
+      if (order === "no login") {
+        expect(one.phase).toBe("unconfirmed");
+      } else if (order === "rejected") {
+        expect(one.phase).toBe("failed");
+      } else {
+        expect(one).toMatchObject({ phase: "finished", message: "Signed in as lee@example.com" });
+        expect(calls.filter((c) => c.method === "captureTerminal")).toHaveLength(late ? 2 : 1);
+      }
+    } finally {
+      await scope.close();
+    }
+  });
+}
+
+for (const previous of ["LOGIN_YES", "UNKNOWN", "LOGIN_NO"]) {
+  test("a lost terminal verdict needs a change from the previous status " + previous, async () => {
+    const { scope, state } = await fixture(true);
+    const pair = (action: "start" | "finish" | "poll" | "check", attempt = "") =>
+      scope.run(pairAccount, {
+        input: { action, attempt, server: "lab", id: "claude", value: "fake" },
+      });
+    try {
+      state.login = previous;
+      const { attempt } = await pair("start");
+      const prompt =
+        "https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd";
+      state.output({ kind: "data", data: btoa(prompt + "\n") });
+      expect((await pair("finish", attempt)).message).toBe("Checking sign-in…");
+
+      state.login = previous === "LOGIN_NO" ? "UNKNOWN" : "LOGIN_YES";
+      state.output({ kind: "end", error: null });
+      expect(await pair("poll", attempt)).toEqual({
+        phase: "unconfirmed",
+        message: "Couldn't confirm the sign-in.",
+        attempt,
+      });
+      state.login = "LOGIN_YES";
+      const checked = await pair("check", attempt);
+      expect(checked.phase).toBe(previous === "LOGIN_NO" ? "finished" : "unconfirmed");
+      expect(await pair("poll", attempt)).toEqual(checked);
+    } finally {
+      await scope.close();
+    }
+  });
+}
+
+test("a later attempt cannot supply the change missing from the first one", async () => {
+  const { scope, state } = await fixture(true);
+  const pair = (action: "start" | "poll" | "check", attempt = "") =>
+    scope.run(pairAccount, { input: { action, server: "lab", id: "claude", attempt } });
+  try {
+    state.login = "LOGIN_NO";
+    const { attempt } = await pair("start");
+    const url = "https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd";
+
+    state.output({ kind: "data", data: btoa(url + "\n") });
+    state.output({ kind: "end", error: null });
+    expect((await pair("poll", attempt)).phase).toBe("unconfirmed");
+
+    const next = await pair("start");
+    expect(next.attempt).not.toBe(attempt);
+    state.login = "LOGIN_YES";
+    expect((await pair("check", attempt)).phase).not.toBe("finished");
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a lost verdict compares the checked login to the one before this attempt", async () => {
+  const { scope, state } = await fixture(true);
+  const pair = (action: "start" | "finish" | "poll" | "check", attempt = "") =>
+    scope.run(pairAccount, {
+      input: { action, attempt, server: "lab", id: "claude", value: "fake" },
+    });
+  const login = (name: string) => state.screens.push(["LOGIN_EMAIL " + name, "LOGIN_YES"]);
+  try {
+    login("ann@example.com");
+    const { attempt } = await pair("start");
+    const prompt =
+      "https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd";
+    state.output({ kind: "data", data: btoa(prompt + "\n") });
+    await pair("finish", attempt);
+
+    login("Ann@example.com");
+    state.output({ kind: "end", error: null });
+    expect((await pair("poll", attempt)).phase).toBe("unconfirmed");
+    login("ann@example.com");
+    expect((await pair("check", attempt)).phase).toBe("unconfirmed");
+
+    login("lee@example.com");
+    const checked = await pair("check", attempt);
+    expect(checked).toMatchObject({ phase: "finished", message: "Signed in as lee@example.com" });
+    expect(await pair("poll", attempt)).toEqual(checked);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a sleeping tab cannot claim a sign-in replaced by a later attempt", async () => {
+  const { scope, state } = await fixture(true);
+  const pair = (action: "start" | "poll" | "resume", attempt = "") =>
+    scope.run(pairAccount, { input: { action, attempt, server: "lab", id: "claude" } });
+  try {
+    const { attempt } = await pair("start");
+    state.screens.push(["LOGIN_EMAIL ann@example.com", "LOGIN_YES"]);
+    state.output({ kind: "data", data: btoa("\nMISSION_LOGIN_OK\n") });
+    expect((await pair("poll", attempt)).email).toBe("ann@example.com");
+
+    const next = await pair("start");
+    expect(next.attempt).not.toBe(attempt);
+    const replaced = { phase: "finished", message: "A newer sign-in took its place." };
+    expect(await pair("resume", attempt)).toEqual(replaced);
+
+    state.screens.push(["LOGIN_EMAIL lee@example.com", "LOGIN_YES"]);
+    state.output({ kind: "data", data: btoa("\nMISSION_LOGIN_OK\n") });
+    expect((await pair("poll", next.attempt)).email).toBe("lee@example.com");
+    expect(await pair("poll", attempt)).toEqual(replaced);
+  } finally {
+    await scope.close();
+  }
+});

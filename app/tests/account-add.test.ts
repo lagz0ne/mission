@@ -1375,3 +1375,45 @@ for (const retry of ["start", "resume"] as const) {
     }
   });
 }
+
+for (const recover of [false, true]) {
+  test(
+    "a second window keeps the result during linked activation, recovery " + recover,
+    async () => {
+      const made = await servers({ home: {}, lab: { [target.id]: pending } });
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+
+      const patch = made.answers.patchDaemonConfig!;
+      made.answers.patchDaemonConfig = async (at, args) => {
+        entered.resolve();
+        await release.promise;
+        return patch(at, args);
+      };
+      const pair = (action: "start" | "poll", attempt = "") =>
+        made.scope.run(pairAccount, { input: { ...target, action, attempt } });
+      try {
+        made.flow.answer = recover ? "yes" : "no";
+        const start = pair("start");
+        if (!recover) {
+          await start;
+          made.flow.answer = "yes";
+          made.flow.finish(0);
+        }
+
+        await entered.promise;
+        const shared = await pair("start");
+        release.resolve();
+        const first = await start;
+
+        if (!recover) expect(shared.attempt).toBe(first.attempt);
+        expect((await pair("poll", shared.attempt)).phase).toBe("finished");
+        expect(made.patched).toHaveLength(1);
+        expect(made.flow.starts).toBe(recover ? 0 : 1);
+      } finally {
+        release.resolve();
+        await made.scope.close();
+      }
+    },
+  );
+}

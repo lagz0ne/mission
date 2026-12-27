@@ -30,7 +30,7 @@ import { readUses } from "@/paseo/mission-uses";
 import { missionUses } from "@/paseo/mission-uses.server";
 import { accountRows } from "@/paseo/one-read";
 import { daemonEnv, fsModule } from "@/paseo/own.server";
-import { cli } from "@/paseo/profile-cli.server";
+import { cli, loginChecks } from "@/paseo/profile-cli.server";
 import { readProfiles } from "@/paseo/profiles";
 import { profileOf } from "@/paseo/profiles.server";
 
@@ -171,6 +171,7 @@ async function side(
     asked: [] as string[],
     wait: Promise.resolve(),
     remote: 0,
+    mail: "",
     reply: "yes" as "yes" | "no" | "",
     custom: undefined as string | undefined,
     claude: checked ? '{"loggedIn":true}' : "",
@@ -216,9 +217,10 @@ async function side(
           return { code: out.startsWith("Logged in") ? 0 : 1, out };
         },
       })),
-      preset(accountLogin, async () => {
+      preset(accountLogin, async (_, { input }) => {
         status.remote++;
         await status.wait;
+        if (status.mail) input.onEmail?.(status.mail);
         return status.reply;
       }),
     ],
@@ -2888,3 +2890,166 @@ test("a heartbeat refusal reaches the account list and detail without the provid
     expect(place?.check).toMatchObject({ ok: false, why: "Sign in again" });
   }
 });
+
+test("a second linked sign-in can see the first profile's verified address even before usage arrives", async () => {
+  const made = await side(
+    () => ({
+      home: { entries: [], providers: {}, agents: [], reports: {} },
+      away: { entries: [{ provider: "claude" }], providers: {}, agents: [], reports: {} },
+    }),
+    [online("away")],
+    true,
+  );
+  onTestFinished(made.close);
+
+  const checks = made.scope.resolve(loginChecks);
+  checks.put({ server: "away", base: "claude", id: "claude" }, true, true, "lee@example.com");
+  const seen = follow(made);
+  await seen.end;
+  expect(seen.book().logins[0]?.places[0]).toMatchObject({
+    signedIn: true,
+    signInLabel: "lee@example.com",
+  });
+});
+
+test("a changed linked login loses its old grouping key until new usage arrives", async () => {
+  const usage = { ...report("shared", 31), account: { label: "ann@example.com" } };
+  const away: Server = {
+    entries: [{ provider: "one" }, { provider: "two" }],
+    providers: {
+      one: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/fake/one" } },
+      two: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/fake/two" } },
+    },
+    agents: [
+      { id: "a", provider: "one" },
+      { id: "b", provider: "two" },
+    ],
+    reports: { a: [usage], b: [usage] },
+    whole: [usage],
+  };
+  const made = await side(
+    () => ({ home: { entries: [], providers: {}, agents: [], reports: {} }, away }),
+    [online("away")],
+    true,
+  );
+  onTestFinished(made.close);
+  const before = follow(made);
+  await before.end;
+  expect(before.book().logins).toHaveLength(1);
+
+  const checks = made.scope.resolve(loginChecks);
+  checks.put(
+    { server: "away", id: "two", folder: "/fake/two", base: "claude" },
+    true,
+    true,
+    "lee@example.com",
+  );
+  const next = follow(made, { fresh: true });
+  await next.end;
+  expect(next.book().logins).toHaveLength(2);
+  expect(next.book().logins.find((row) => row.name === "lee@example.com")).toMatchObject({
+    key: "away/two",
+    room: { left: null },
+    places: [{ provider: "two" }],
+  });
+
+  made.clock.advance(16 * 60_000);
+  const expired = follow(made, { fresh: true });
+  await expired.end;
+  expect(expired.book().logins).toHaveLength(2);
+  expect(expired.book().logins.find((row) => row.name === "lee@example.com")).toMatchObject({
+    key: "away/two",
+    room: { left: null },
+    places: [{ provider: "two", signedIn: null }],
+  });
+
+  away.agents = [];
+  const again = follow(made, { fresh: true });
+  await again.end;
+  expect(again.book().logins).toHaveLength(2);
+  expect(again.book().logins.find((row) => row.name === "lee@example.com")?.key).toBe("away/two");
+
+  away.agents = [{ id: "b", provider: "two" }];
+  away.reports.b = [
+    {
+      ...report("new", 12),
+      fetchedAt: new Date(made.clock.currentTimeMillis()).toISOString(),
+      account: { label: "lee@example.com" },
+    },
+  ];
+  const current = follow(made, { fresh: true });
+  await current.end;
+  expect(current.book().logins.find((row) => row.name === "lee@example.com")).toMatchObject({
+    key: "sub:" + hex("claude:new"),
+    room: { left: 88 },
+  });
+});
+
+for (const label of ["ann@example.com", ""]) {
+  test("a newer usage report cannot undo a checked login: " + (label || "no address"), async () => {
+    const usage = {
+      ...report("shared", 31),
+      account: { label },
+      fetchedAt: new Date(now + 1000).toISOString(),
+    };
+    const away: Server = {
+      entries: [{ provider: "one" }, { provider: "two" }],
+      providers: {
+        one: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/fake/one" } },
+        two: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/fake/two" } },
+      },
+      agents: [
+        { id: "a", provider: "one" },
+        { id: "b", provider: "two" },
+      ],
+      reports: { a: [{ ...usage, account: { label: "ann@example.com" } }], b: [usage] },
+    };
+    const made = await side(
+      () => ({ home: { entries: [], providers: {}, agents: [], reports: {} }, away }),
+      [online("away")],
+      true,
+    );
+    onTestFinished(made.close);
+    const checks = made.scope.resolve(loginChecks);
+    checks.put(
+      { server: "away", id: "two", folder: "/fake/two", base: "claude" },
+      true,
+      true,
+      "lee@example.com",
+    );
+    made.clock.advance(2000);
+
+    const read = async () => {
+      const scan = follow(made, { fresh: true });
+      await scan.end;
+      return scan.book().logins.find((row) => row.places.some((p) => p.provider === "two"));
+    };
+    made.status.mail = "lee@example.com";
+    const own = { name: "lee@example.com", key: "away/two", room: { left: null } };
+    expect(await read()).toMatchObject(own);
+    expect(made.status.remote).toBe(1);
+
+    made.status.mail = "pat@example.com";
+    expect(await read()).toMatchObject(own);
+    expect(made.status.remote).toBe(1);
+    made.clock.advance(301_000);
+
+    expect(await read()).toMatchObject({ ...own, name: "pat@example.com" });
+    expect(made.status.remote).toBe(2);
+    expect(await read()).toMatchObject({ ...own, name: "pat@example.com" });
+
+    away.reports.b = [
+      {
+        ...report("right", 12),
+        account: { label: "pat@example.com" },
+        fetchedAt: new Date(now + 302_000).toISOString(),
+      },
+    ];
+    expect(await read()).toMatchObject({
+      key: "sub:" + hex("claude:right"),
+      name: "pat@example.com",
+      room: { left: 88 },
+    });
+    expect(made.status.remote).toBe(2);
+  });
+}

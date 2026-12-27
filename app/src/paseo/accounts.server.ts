@@ -206,7 +206,9 @@ export const accountInventory = operation({
   },
 });
 
-/** A remote CLI's stdout stays on its host. Only a fixed status word reaches the temporary terminal. */
+type LoginMail = { onEmail?: (email: string) => void };
+
+/** Keep the CLI output on its host. Pairing alone asks for the public address with the status word. */
 const remoteStatus = operation({
   label: "accounts.remote.status",
   depends: { link, loginTerminal },
@@ -216,16 +218,24 @@ const remoteStatus = operation({
       input,
       clock,
     }: {
-      input: { server: string; base: string; folder: string };
+      input: LoginMail & { server: string; base: string; folder: string };
       clock: { sleep: (ms: number) => Promise<void> };
     },
   ) => {
     const { server, base, folder } = input;
 
-    const status =
-      base === "codex"
-        ? 'case "$(codex login status 2>&1)" in *"Logged in using"*) echo LOGIN_YES;; *"Not logged in"*) echo LOGIN_NO;; *) echo UNKNOWN;; esac'
-        : 'case "$(claude auth status --json 2>/dev/null | tr -d "[:space:]")" in *\'"loggedIn":true\'*) echo LOGIN_YES;; *\'"loggedIn":false\'*) echo LOGIN_NO;; *) echo UNKNOWN;; esac';
+    const script = () => {
+      const email = input.onEmail
+        ? String.raw`printf '%s\n' "$reply" | sed -nE 's/.*"email"[[:space:]]*:[[:space:]]*"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+)".*/LOGIN_EMAIL \1/p'; `
+        : "";
+      const status =
+        base === "codex"
+          ? 'case "$(codex login status 2>&1)" in *"Logged in using"*) echo LOGIN_YES;; *"Not logged in"*) echo LOGIN_NO;; *) echo UNKNOWN;; esac'
+          : 'reply=$(claude auth status --json 2>/dev/null); case "$(printf %s "$reply" | tr -d "[:space:]")" in *\'"loggedIn":true\'*) ' +
+            email +
+            "echo LOGIN_YES;; *'\"loggedIn\":false'*) echo LOGIN_NO;; *) echo UNKNOWN;; esac";
+      return (email && base === "claude" ? "stty cols 512; " : "") + status + "; sleep 15";
+    };
     const own = base === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR";
     const command =
       'exec env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 ' +
@@ -237,8 +247,15 @@ const remoteStatus = operation({
       command,
       "check",
       folder,
-      status + "; sleep 15",
+      script(),
     ]);
+    const address = (lines: string[]) => {
+      if (base !== "claude" || !input.onEmail) return;
+      const prefix = "LOGIN_EMAIL ";
+      const line = lines.find((one) => one.startsWith(prefix));
+      const read = z.email().safeParse(line?.slice(prefix.length).trim());
+      if (read.success) input.onEmail(read.data);
+    };
     try {
       for (let attempt = 0; attempt < 20; attempt++) {
         await clock.sleep(400);
@@ -248,6 +265,7 @@ const remoteStatus = operation({
         const word = screen.lines
           .map((line) => line.trim())
           .find((line) => ["LOGIN_YES", "LOGIN_NO", "UNKNOWN"].includes(line));
+        if (word === "LOGIN_YES") address(screen.lines);
         if (word) return word === "LOGIN_YES" ? "yes" : word === "LOGIN_NO" ? "no" : "";
       }
       return "";
@@ -345,9 +363,9 @@ const remoteLogin = operation({
   run: async (
     { remoteStatus, credentialOf },
     {
-      input: { server, entry, env },
+      input: { server, entry, env, onEmail },
     }: {
-      input: {
+      input: LoginMail & {
         server: string;
         entry: Pick<AccountEntry, "id" | "base">;
         env: Readonly<Record<string, string>>;
@@ -363,7 +381,7 @@ const remoteLogin = operation({
 
     const alone = Object.keys(env).every((name) => name === key || COMPACT.includes(name));
     if (bare || !alone) return "";
-    return remoteStatus.run({ input: { server, base, folder } });
+    return remoteStatus.run({ input: { server, base, folder, onEmail } });
   },
 });
 
@@ -378,7 +396,13 @@ export const accountLogin = operation({
     { link, signedIn, remoteLogin },
     {
       input,
-    }: { input: { server: string; entry: Pick<AccountEntry, "id" | "base">; set?: Provider } },
+    }: {
+      input: LoginMail & {
+        server: string;
+        entry: Pick<AccountEntry, "id" | "base">;
+        set?: Provider;
+      };
+    },
   ) => {
     const { server, entry, set } = input;
     const { base } = entry;
@@ -390,7 +414,7 @@ export const accountLogin = operation({
       return (await signedIn.run({ input: { base, env, custom: entry.base !== entry.id } }))
         .signedIn;
     }
-    return remoteLogin.run({ input: { server, entry, env } });
+    return remoteLogin.run({ input: { server, entry, env, onEmail: input.onEmail } });
   },
 });
 

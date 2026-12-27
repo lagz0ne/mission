@@ -713,26 +713,34 @@ const placedOf = operation({
     // the room is judged when its usage report came back, so a window that reset meanwhile is not counted
     const now = clock.currentTimeMillis();
     const measured = env.APP_ONE_PLACE === "1" && !management;
+    const status = () => {
+      const subscription = who.kind === "subscription";
+      const change = subscription
+        ? loginChecks.changeSince(profile, who.report?.fetchedAt, who.report?.account?.label)
+        : undefined;
+      const verified = subscription ? loginChecks.get(profile) : undefined;
+      const sign = () => {
+        if (verified && (who.signedIn === null || change)) {
+          return { signedIn: verified.ok, signedAt: new Date(verified.at).toISOString() };
+        }
+        return change ? { signedIn: null } : signed.run({ input: who });
+      };
+      return { sign: sign(), change, report: change ? undefined : who.report };
+    };
+    const { sign, change, report } = status();
     const identity = () => {
       if (!measured) return {};
       const profile =
         config.providers?.[entry.id]?.label?.trim() ||
         (entry.label !== entry.id ? entry.label : "");
-      const label = () => ("email" in who ? who.email : who.report?.account?.label);
+      // A linked profile may have no usage yet, or still show the previous owner.
+      const label = () => {
+        if (change?.email) return change.email;
+        if ("email" in who) return who.email;
+        return report?.account?.label;
+      };
       return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
     };
-
-    const proof = () => (who.kind === "subscription" ? loginChecks.get(profile) : undefined);
-    const status = () => {
-      const verified = proof();
-      const replaced = verified && verified.changed > Date.parse(who.report?.fetchedAt ?? "");
-      const sign =
-        verified && (who.signedIn === null || replaced)
-          ? { signedIn: verified.ok, signedAt: new Date(verified.at).toISOString() }
-          : signed.run({ input: who });
-      return { sign, report: replaced ? undefined : who.report };
-    };
-    const { sign, report } = status();
 
     const place: LoginPlace = {
       server: book.server,
@@ -752,21 +760,31 @@ const placedOf = operation({
       return Object.keys(envOf ?? {}).every((key) => allowed.includes(key));
     };
     const consider = () => {
-      if (who.kind !== "subscription" || sign.signedIn !== null || !isolated()) return;
-      if (measured) facts.pending.push(profile);
-      if (!home && env.APP_ONE_PLACE === "1") place.unchecked = true;
+      if (who.kind !== "subscription" || !isolated()) return;
+      const unknown = sign.signedIn === null;
+      const ask = () => measured && (unknown || change?.recheck);
+
+      if (ask()) facts.pending.push({ ...profile, recheck: change?.recheck });
+      if (unknown && !home && env.APP_ONE_PLACE === "1") place.unchecked = true;
     };
     consider();
     const bound = () => (folderMark && who.kind === "subscription" ? { folderMark } : {});
     const name = () => (measured ? place.signInLabel || place.profileLabel || "" : entry.label);
+    // The stale report cannot group this place with the previous owner. Write
+    // the empty seen key so the old link cannot return on a read without usage.
+    const group = () =>
+      change
+        ? { key: book.server + "/" + entry.id, seenKey: "", named: false, live: true }
+        : {
+            key: who.key,
+            seenKey: "seenKey" in who ? who.seenKey : who.key,
+            named: who.named,
+            live: who.live,
+          };
     return {
-      key: who.key,
-      // the key the logins seen keep: the same as with APP_ONE_PLACE off
+      ...group(),
       ...bound(),
-      seenKey: "seenKey" in who ? who.seenKey : who.key,
       kind: who.kind,
-      named: who.named,
-      live: who.live,
       seenAt,
       seenSeq,
       harness: entry.base,

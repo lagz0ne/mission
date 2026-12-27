@@ -251,7 +251,11 @@ test("the account and machine stay in view above the keyboard and the main butto
   const book = fakeBook();
   const account = book.logins.find((row) => row.key === "claude-old")!;
   account.name = "jo@example.com";
-  account.places[0]!.signInLabel = account.name;
+  const studio = { server: "away", serverName: "Studio" };
+  Object.assign(account.places[0]!, studio, { signInLabel: account.name });
+  Object.assign(book.logins.find((row) => row.key === "claude-ann")!.places[0]!, studio);
+  // Same address at home alone must not warn on Studio.
+  book.logins.find((row) => row.key === "claude-work")!.places[0]!.signInLabel = account.name;
 
   book.servers.push({ server: "away", name: "Studio", note: "" });
   const codex = book.logins.find((row) => row.harness === "codex")!;
@@ -259,7 +263,11 @@ test("the account and machine stay in view above the keyboard and the main butto
 
   const waiting: Pairing = { phase: "waiting", attempt: "fake", message: "Getting the link…" };
   let next: Pairing = waiting;
-  pairNow.answer = () => next;
+  const asks: string[] = [];
+  pairNow.answer = (input) => {
+    asks.push(input.action);
+    return next;
+  };
 
   const one = await openAccounts({ book });
   const box = () => document.querySelector<HTMLElement>("[data-pair]")!;
@@ -280,7 +288,7 @@ test("the account and machine stay in view above the keyboard and the main butto
     await page.viewport(390, 844);
     await one.atList();
     await go("claude-old", "jo@example.com");
-    expect(box().textContent).toContain("Sign in to jo@example.com on Loft");
+    expect(box().textContent).toContain("Sign in to jo@example.com on Studio");
     expect(button("Cancel").classList.contains("border-transparent")).toBe(true);
 
     await shot("waiting");
@@ -291,6 +299,9 @@ test("the account and machine stay in view above the keyboard and the main butto
     expect(button("Finish").disabled).toBe(true);
     expect(button("Open the sign-in page").classList.contains("bg-primary")).toBe(true);
 
+    expect(box().textContent).toContain("Use jo@example.com");
+    expect(button("Copy the link")).toBeTruthy();
+    expect(box().textContent).toContain("private window");
     await shot("claude");
     await page.viewport(390, 844);
     await field.fill("   ");
@@ -325,12 +336,29 @@ test("the account and machine stay in view above the keyboard and the main butto
     const updated = structuredClone(book);
     updated.logins.find((row) => row.key === account.key)!.places[0]!.signedIn = true;
     one.loginsNow.book = updated;
-    next = { phase: "finished", message: "Signed in as jo@example.com" };
-
+    next = { phase: "finished", message: "Signed in as ann@example.com", email: "ann@example.com" };
     await tap("Finish");
+    await expect.poll(() => button("Sign in again")).toBeTruthy();
+    expect(box().textContent).toContain("Signed in as ann@example.com");
+    expect(box().textContent).toContain("another profile on this server");
+    await shot("duplicate");
+
+    next = { ...waiting, url: short };
+    await tap("Sign in again");
+    await field.fill(typed);
+    next = { phase: "unconfirmed", message: "Couldn't confirm the sign-in.", attempt: "fake" };
+    await tap("Finish");
+    await expect.poll(() => button("Check again")).toBeTruthy();
+    expect(box().textContent).toContain("Couldn't confirm the sign-in.");
+    await shot("unconfirmed");
+
+    next = { phase: "finished", message: "Signed in as jo@example.com", email: "jo@example.com" };
+    await tap("Check again");
     await expect.poll(() => button("Done")).toBeTruthy();
     await expect.poll(() => one.main().textContent).not.toContain("Sign in again");
 
+    expect(asks.at(-1)).toBe("check");
+    expect(button("Sign in again")).toBeUndefined();
     await shot("done");
     await tap("Done");
     await expect.poll(box).toBeNull();

@@ -17,6 +17,9 @@ type Job = {
   base: "claude" | "codex";
   server?: string;
   submitted?: boolean;
+  verifying?: boolean;
+  before?: string;
+  verdict?: "missing" | "refused";
   removed?: boolean;
   checking?: Promise<Pairing>;
   release?: () => void;
@@ -80,21 +83,55 @@ export const loginPrompt = operation({
   },
 });
 
+// A missing verdict needs a definite change. Keep only a fingerprint of
+// the old address on this attempt, never the address itself.
+const loginMark = operation({
+  label: "accounts.pair.mark",
+  run: async (_, { input }: { input: { signedIn: string; email?: string | null | undefined } }) => {
+    if (input.signedIn === "no") return "out";
+    if (input.signedIn !== "yes" || !input.email) return "";
+    const bytes = new TextEncoder().encode(input.email.toLowerCase());
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return btoa(String.fromCharCode(...new Uint8Array(digest)));
+  },
+});
+
 export const loginProcess = resource({
   label: "accounts.process",
-  depends: { link, loginTerminal, loginPrompt },
-  factory: async ({ link, loginTerminal, loginPrompt }) => {
+  depends: { link, loginTerminal, loginPrompt, signedIn, accountLogin, loginMark },
+  factory: async ({ link, loginTerminal, loginPrompt, signedIn, accountLogin, loginMark }) => {
     return async (
       base: "claude" | "codex",
-      _folder: string,
-      _own: string,
+      folder: string,
+      own: string,
       job: Job,
       args: string[],
     ) => {
       const { server } = job;
+      const before = async () => {
+        const env = folder ? { [own]: folder } : {};
+        if (!server) {
+          const input = await signedIn.run({ input: { base, env, custom: base !== job.id } });
+          return loginMark.run({ input });
+        }
+
+        let email: string | undefined;
+        const onEmail = (name: string) => {
+          email = name;
+        };
+        const word = await accountLogin.run({
+          input: { server, entry: { id: job.id, base }, set: { env }, onEmail },
+        });
+        return loginMark.run({ input: { signedIn: word, email } });
+      };
+      job.before ??= await before().catch(() => "");
+      if (job.removed || job.outcome) return;
+
       // No shell prompt, echoed input or secrets in argv. The timeout also bounds an orphan on a lost link.
+      // Hold the final marker for the observer. It closes the terminal immediately
+      // on either marker, but the shell also ends if that observer went away.
       const command =
-        'stty -echo cols 512 rows 40 && timeout --foreground 900 env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 NO_COLOR=1 "$@" && printf "\\nMISSION_LOGIN_OK\\n"';
+        'stty -echo cols 512 rows 40 && timeout --foreground 900 env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 NO_COLOR=1 "$@" && printf "\\nMISSION_LOGIN_OK\\n" || printf "\\nMISSION_LOGIN_FAILED\\n"; sleep 15';
       const { id } = await loginTerminal(server, PRIVATE_LOGIN, ["-c", command, "login", ...args]);
       const kill = () => void link.call("killTerminal", [id], server).catch(() => undefined);
       job.stop = kill;
@@ -106,17 +143,25 @@ export const loginProcess = resource({
         /\b(?:invalid|expired|incorrect) (?:authorization |verification )?code\b|\bcode (?:is |has )?(?:invalid|expired)\b/i.test(
           text,
         );
+      const ended = () => {
+        if (job.outcome) return;
+        if (!job.submitted && !job.result.url) return job.end(1);
+        job.verdict = "missing";
+        job.end(0);
+      };
       const stop = link.term(
         id,
         (seen) => {
-          if (seen.kind === "end") {
-            job.end(1);
-            return;
-          }
+          if (seen.kind === "end") return ended();
           if (seen.kind !== "data") return;
           text = (text + atob(seen.data)).slice(-16384);
-          if (text.includes("\nMISSION_LOGIN_OK")) job.end(0);
-          else if (refused()) job.end(1);
+          if (text.includes("\nMISSION_LOGIN_OK")) {
+            job.verdict = undefined;
+            job.end(0);
+          } else if (text.includes("\nMISSION_LOGIN_FAILED") || refused()) {
+            job.verdict = "refused";
+            job.end(1);
+          }
           if (!pending()) return;
 
           const prompt = loginPrompt.run({ input: { base, text } });
@@ -161,6 +206,18 @@ const sessions = resource({
     defer(() => jobs.forEach((_, key) => remove(key)));
 
     const watch = (attempt: string, job: Job) => {
+      // A later sign-in could otherwise supply the missing change to an old tab.
+      for (const prior of jobs.values()) {
+        if (prior.server === job.server && prior.base === job.base && prior.folder === job.folder) {
+          prior.before = "";
+          prior.outcome = prior.outcome?.then((answer): Pairing =>
+            answer.phase === "finished"
+              ? { phase: "finished", message: "A newer sign-in took its place." }
+              : answer,
+          );
+        }
+      }
+
       jobs.set(attempt, job);
       job.timer = setTimeout(() => remove(attempt), 900_000);
       return new Promise<void>((resolve) => {
@@ -258,11 +315,25 @@ const activate = operation({
   },
 });
 
+const unconfirmed: Pairing = {
+  phase: "unconfirmed",
+  message: "Couldn't confirm the sign-in.",
+};
+
 const verifyLogin = operation({
   label: "accounts.verify",
-  depends: { profile, signedIn, placeOf, accountLogin, loginChecks, pendingProfile, activate },
+  depends: {
+    profile,
+    signedIn,
+    placeOf,
+    accountLogin,
+    loginChecks,
+    pendingProfile,
+    activate,
+    loginMark,
+  },
   run: async (
-    { profile, signedIn, placeOf, accountLogin, loginChecks, pendingProfile, activate },
+    { profile, signedIn, placeOf, accountLogin, loginChecks, pendingProfile, activate, loginMark },
     { input: { job, preflight } }: { input: { job: Job; preflight?: boolean } },
   ): Promise<Pairing> => {
     const { id, server, base } = job;
@@ -272,21 +343,51 @@ const verifyLogin = operation({
       place.kind !== "refused" && place.folder === job.folder && place.base === base;
     if (!unchanged()) return failed;
 
+    const linked = async (server: string) => {
+      let email: string | undefined;
+      const onEmail = (name: string) => {
+        email = name;
+      };
+      const read = () => accountLogin.run({ input: { server, entry: { id, base }, set, onEmail } });
+
+      const first = await (preflight ? read() : read().catch(() => ""));
+      // A linked status terminal can miss the first read just after the CLI exits.
+      const again = !preflight && !job.removed && first !== "yes";
+      return { signedIn: again ? await read() : first, email };
+    };
     const check = server
-      ? { signedIn: await accountLogin.run({ input: { server, entry: { id, base }, set } }) }
+      ? await linked(server)
       : await signedIn.run({ input: { base, env: set?.env ?? {}, custom: base !== id } });
-    const verified = () => !job.removed && check.signedIn === "yes";
-    if (!verified()) return preflight ? job.result : failed;
+    const after = await loginMark.run({ input: check });
+    const changed = () => {
+      if (!job.before || check.signedIn !== "yes") return false;
+      return job.before === "out" || (!!after && job.before !== after);
+    };
+    const incomplete = () => {
+      if (job.removed || job.verdict === "refused") return failed;
+      if (preflight) job.before = after;
+      if (job.verdict === "missing" && !changed()) {
+        return { ...unconfirmed, attempt: job.result.attempt };
+      }
+      if (check.signedIn !== "yes") return preflight ? job.result : failed;
+      return undefined;
+    };
+    const reason = incomplete();
+    if (reason) return reason;
     const enable = async () => {
       const label = server && pendingProfile.run({ input: set });
       return label ? activate.run({ input: { job, label } }) : "";
     };
     const why = await enable();
     if (why) return { phase: "failed", message: why };
-    loginChecks.put(job, true, true);
-    const message = () =>
-      "email" in check && check.email ? "Signed in as " + check.email : "Signed in";
-    return { phase: "finished", message: message() };
+    const finish = (): Pairing => {
+      const email = ("email" in check && check.email) || undefined;
+      loginChecks.put(job, true, true, email);
+      return email
+        ? { phase: "finished", message: "Signed in as " + email, email }
+        : { phase: "finished", message: "Signed in" };
+    };
+    return finish();
   },
 });
 
@@ -303,15 +404,19 @@ const finishLogin = resource({
       clearTimeout(job.checkTimer);
       const { id, server, result } = job;
 
-      const complete = async () => {
+      const stop = () => {
         job.stop?.();
         job.stop = undefined;
+      };
+      const complete = async () => {
+        // A final output event can still arrive during verification.
+        if (job.verdict !== "missing") stop();
         job.send = undefined;
         job.draft = undefined;
         job.result = { phase: "waiting", attempt: result.attempt, message: "Checking sign-in…" };
 
         if (code !== 0 || job.removed) return failed;
-        const said = await verifyLogin.run({ input: { job } });
+        const said = await verifyLogin.run({ input: { job } }).finally(stop);
         clearTimeout(job.checkTimer);
         if (said.phase === "finished") await noteChange.run({ input: { server, provider: id } });
         return said;
@@ -321,14 +426,20 @@ const finishLogin = resource({
       // must not leave the verifier just one second.
       const verifying = Promise.resolve()
         .then(complete)
-        .catch(() => failed);
+        .catch(() =>
+          job.verdict === "missing" ? { ...unconfirmed, attempt: job.result.attempt } : failed,
+        );
       const attempt = result.attempt;
       if (job.release && attempt) {
         job.checkTimer = setTimeout(() => sessions.remove(attempt), 60_000);
       }
 
       const checked = job.checking ? Promise.race([verifying, job.checking]) : verifying;
-      job.outcome = checked.finally(() => clearTimeout(job.checkTimer));
+      job.verifying = true;
+      job.outcome = checked.finally(() => {
+        job.verifying = false;
+        clearTimeout(job.checkTimer);
+      });
     },
 });
 
@@ -374,7 +485,11 @@ const beginLogin = operation({
     const line = await signInLine.run({ input: { id, set, how: "login", remote: !!server } });
     if (line.kind === "refused") return failed;
     const existing = [...sessions.jobs.values()].find(
-      (job) => !job.outcome && job.base === base && job.folder === folder && job.server === server,
+      (job) =>
+        (!job.outcome || job.verifying) &&
+        job.base === base &&
+        job.folder === folder &&
+        job.server === server,
     );
     if (existing) return existing.id === id ? existing.result : failed;
 
@@ -395,7 +510,9 @@ const beginLogin = operation({
     try {
       const checked = await recover();
       if (checked) {
-        sessions.remove(attempt);
+        // A second window can already be polling this handle during recovery.
+        clearTimeout(job.promptTimer);
+        job.outcome = Promise.resolve(checked);
         return checked;
       }
       // A linked terminal may open only after the deadline or cancellation.
@@ -468,7 +585,16 @@ export const pairAccount = operation({
         return { phase: "finished", message: "Login cancelled." };
       }
 
-      if (job.outcome) return await recover(await job.outcome);
+      const checked = async (prior: Promise<Pairing>) => {
+        const answer = await prior;
+        if (action !== "check" || answer.phase !== "unconfirmed") return await recover(answer);
+        if (job.outcome === prior) {
+          job.outcome = undefined;
+          job.end(0);
+        }
+        return await (job.outcome ?? prior);
+      };
+      if (job.outcome) return await checked(job.outcome);
       const next = enterCode.run({ input: { job, request: input } });
       if (next.phase === "failed") sessions.remove(attempt);
       return next;
