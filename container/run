@@ -7,7 +7,7 @@
 #   container/run <settings> piece         makes one piece of the line on stdin: before it a line with its count of bytes and its sha256
 #   container/run <settings> values <NAME>   reads the line NAME=value, in one piece, from stdin into the memory of the container; the next agent has it
 #   container/run <settings> forget        takes them away; a new start of the container does too
-#   container/run <settings> key <name> <Header>   reads a key from stdin for the gate: a request to that name gets it there
+#   container/run <settings> key <name> <Header>   reads a key, in one piece, from stdin for the gate: a request to that name gets it there
 #   container/run <settings> gate <word…>  asks the gate something else: again, forget, ca (container/gate)
 #   container/run <settings> unit          prints the unit for systemd --user, so that it starts by itself
 #
@@ -52,7 +52,7 @@ drop() {
 }
 # a helper goes by its full path and with nothing of the container's environment: the home there is the first folder on its PATH
 clean=(/usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/nonexistent)
-gate() { exec "$ENGINE" exec -i "$NAME-gate" mission-gate "$@"; }
+gate() { exec "$ENGINE" exec -i "$NAME-gate" "${clean[@]}" /usr/local/bin/mission-gate "$@"; }
 
 case $what in
 up)

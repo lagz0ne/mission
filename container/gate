@@ -8,7 +8,8 @@
 #   mission-gate walls              sets the rules of the network, once, before Mission's container starts; needs NET_ADMIN
 #   mission-gate up                 the gate; it needs no rights
 #   mission-gate again              takes the lists as they are now; connections that are open stay. Exit 2 when something in them is wrong
-#   mission-gate key <name> <Header>   reads a key from stdin: requests to that name, which is on a list, get it as this header. In memory only
+#   mission-gate key <name> <Header>   reads a key from stdin, in one piece (below): requests to that name, which is on a list, get it as this
+#                                   header. In memory only. It says so when the gate that runs has taken it
 #   mission-gate forget [name]      takes the keys away, also from connections that are open; it comes back when that is so
 #   mission-gate ca                 prints the certificate of the gate, for programs that call a name with a key by https
 #
@@ -62,8 +63,24 @@ END
 
 wrong=0
 wrong() { echo "mission-gate: wrong: $*" >&2; wrong=1; }
-# one change at a time
-alone() { mkdir -p "$at/keys"; exec 9>"$at/lock"; flock 9; }
+# The one form in which something comes in: a first line with the count of bytes and the sha256 of what follows it, one line, the end. All
+# of it is in memory and compared before anything is kept. What is wrong is told with no number, no sum and no part of it
+piece() {
+  { set +xv; } 2>/dev/null
+  local LC_ALL=C all first
+  ! IFS= read -r -d '' all < <(head -c 1000100) || stop "there is a zero byte in it: nothing is taken"
+  first=${all%%$'\n'*}
+  [ ${#first} -lt ${#all} ] && [[ $first =~ ^([1-9][0-9]{0,5})\ ([0-9a-f]{64})$ ]] || stop "it does not begin with its count of bytes and its sha256: nothing is taken"
+  line=${all:${#first}+1}
+  [ ${#line} -ge "${BASH_REMATCH[1]}" ] || stop "it is cut short: nothing is taken"
+  [ ${#line} -le "${BASH_REMATCH[1]}" ] || stop "there is more than it says: nothing is taken"
+  [ "$(printf %s "$line" | sha256sum)" = "${BASH_REMATCH[2]}  -" ] || stop "it is not what its sha256 says: nothing is taken"
+  [[ $line == *$'\n' ]] || stop "its line has no end: nothing is taken"
+  line=${line%$'\n'}; [[ $line != *$'\n'* ]] || stop "there is more than one line: nothing is taken"
+  # it is whole
+}
+# one change at a time; what a killed one left half goes
+alone() { mkdir -p "$at/keys"; exec 9>"$at/lock"; flock 9; rm -f "$at"/.key.*; }
 
 # bash leaves a zero byte out when it reads, so "exa\0mple.com" would be another name
 text() { [ -f "$1" ] && [ -r "$1" ] && [ "$(tr -dc '\0' <"$1" | wc -c)" = 0 ]; }
@@ -118,13 +135,36 @@ address() {
 END
 }
 
+# Each of the two parts answers on a socket here with a number of its settings and the names with a key in them. It reads that when it
+# starts, so the answer is what it runs with, not what lies here. Mission's container does not get to these sockets
+says() { # way or keys
+  printf '%s\n%s' "$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')" "$names" >"$at/$1.said"
+  cat <<END
+frontend ask
+  bind unix@$at/$1.ask
+  mode http
+  no log
+  http-request return status 200 content-type text/plain file $at/$1.said
+END
+}
+ask() { curl -q -s -f -m 2 --unix-socket "$at/$1.ask" http://gate/; }
+running() { [ -f "$at/pid" ] && kill -0 "$(cat "$at/pid")" 2>/dev/null; }
+# both run with the settings that are here now
+took() {
+  local p i
+  for p in way keys; do
+    for i in $(seq 100); do [ "$(ask $p)" != "$(cat "$at/$p.said")" ] || continue 2; sleep 0.1; done
+    return 1
+  done
+}
+
 # ends the part with the keys, and every connection through it; it comes back when it is gone. Without its settings none starts again.
 # Only "no process matched" (1) says that it is gone; when that is not to be had the gate ends, and the part with it
 keyless() {
   local i c; rm -f "$at/keys.cfg" "$at/values" "$at/made"
   for i in $(seq 100); do
     c=0; pkill -KILL -f -- "haproxy .*-f $at/keys.cfg$" || c=$?
-    case $c in 0) sleep 0.1 ;; 1) rm -f "$at/keys.sock" "$at/own.sock"; return 0 ;; *) break ;; esac
+    case $c in 0) sleep 0.1 ;; 1) rm -f "$at/keys.sock" "$at/own.sock" "$at/keys.ask"; return 0 ;; *) break ;; esac
   done
   end; stop "nothing shows that the part with the keys has ended"
 }
@@ -153,7 +193,7 @@ keys() {
   keyless
   [ -n "$names" ] || return 0
   own; printf %s "$values" >"$at/values"
-  { common; cat <<END
+  { common; says keys; cat <<END
 frontend keys
   bind unix@$at/keys.sock
   bind unix@$at/own.sock ssl crt $at/own.pem alpn h2,http/1.1
@@ -183,7 +223,7 @@ END
 
 # the part that carries the connections. It has no key
 way() {
-  { common; cat <<END
+  { common; says way; cat <<END
 frontend tls
   bind 127.0.0.1:10443
   mode tcp
@@ -275,7 +315,7 @@ up)
   # every name has the same address, which is nowhere: the gate asks for the real one itself. No question of the container leaves
   dnsmasq --keep-in-foreground --no-resolv --no-hosts --no-daemon --user=root --group=root --pid-file= --bind-interfaces --listen-address=127.0.0.1 --port=10053 --address=/#/198.18.0.1 --local-ttl=60 --log-facility=/dev/null &
   haproxy -W -p "$at/pid" -f "$at/haproxy.cfg" &
-  while :; do [ ! -f "$at/keys.cfg" ] || haproxy -db -f "$at/keys.cfg" || true; rm -f "$at/keys.sock" "$at/own.sock"; sleep 0.2; done &
+  while :; do [ ! -f "$at/keys.cfg" ] || haproxy -db -f "$at/keys.cfg" || true; rm -f "$at/keys.sock" "$at/own.sock" "$at/keys.ask"; sleep 0.2; done &
   trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM INT
   # when one of them ends the gate ends: then there is no way out until it is there again
   wait -n; kill $(jobs -p) 2>/dev/null; exit 1 ;;
@@ -283,10 +323,16 @@ again) alone; lists; again; [ $wrong = 0 ] || exit 2 ;;
 key)
   [[ ${1:-} =~ $name ]] || stop "key needs a name such as api.example.com"
   [[ ${2:-} =~ ^[A-Za-z][A-Za-z0-9-]*$ ]] || stop "key needs a header such as Authorization"
-  IFS= read -r k || [ -n "$k" ] || stop "no key on stdin"
-  [[ $k =~ ^[[:graph:]]([\ -~]*[[:graph:]])?$ ]] || stop "the key has a sign that no header takes"
-  alone; lists; listed "$1" || stop "$1 is on no list: put it there first, then again, then its key"
-  printf '%s\n%s\n' "$2" "$k" >"$at/keys/$1"; again; echo "mission-gate: requests to $1 get the key" ;;
+  piece; [ -n "$line" ] || stop "there is no key in it: nothing is taken"
+  [[ $line =~ ^[[:graph:]]([\ -~]*[[:graph:]])?$ ]] || stop "the key has a sign that no header takes"
+  alone; running || stop "the gate does not run yet: nothing is taken"
+  lists; listed "$1" || stop "$1 is on no list: put it there first, then again, then its key"
+  # a part of HAProxy answers with a short text only
+  [ "$(ls "$at/keys" | wc -c)" -lt 12000 ] || stop "there are too many names with a key: nothing is taken"
+  # it is there whole, the old or the new, also when this is killed
+  new=$(mktemp "$at/.key.XXXXXX") && printf '%s\n%s\n' "$2" "$line" >"$new" && mv -T "$new" "$at/keys/$1" || stop "the key of $1 could not be written: it is as it was"
+  again; took || stop "the key of $1 is here, but the gate that runs has not taken it"
+  echo "mission-gate: requests to $1 get the key" ;;
 forget)
   [ $# = 0 ] || [[ $1 =~ $name ]] || stop "not a name"
   alone; if [ $# = 0 ]; then rm -f "$at"/keys/*; else rm -f "$at/keys/$1"; fi

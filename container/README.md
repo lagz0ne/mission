@@ -49,7 +49,7 @@ on a disk: the container has no swap. So a new start of the container has none o
 `~/.config/mission/values-wanted` in the home names what the projects need, one on a line; `mission-values missing` and the first
 lines of the container's log say which are not there. `forget` takes them away.
 
-**A value comes in one piece**: a first line with the count of bytes and the sha256 of the line after it, then that line, then the
+**A value or a key comes in one piece**: a first line with the count of bytes and the sha256 of the line after it, then that line, then the
 end. What was cut on the way, is too long, has another sum, a zero byte, a second line or another name than the one asked for is not
 taken: exit 2, and what was there before stays, whole. No message has a part of it, its count or its sum. `piece` makes it of a plain line:
 
@@ -90,10 +90,10 @@ over TCP with IPv4; it goes on to the same port. Another port is refused at once
 name and an address of a private network never go, in both modes. The names of the internet have a made-up address inside, 198.18.0.1.
 A name that is allowed can still be used to send data out.
 
-**A key that stays outside.** `container/run <settings> key <name> <Header>` reads the key from stdin into the gate's memory. The name
-must be on a list; when it goes off the lists, its key goes too. A program in the container calls `http://<name>/…` with no key; the
-gate adds the header and goes on by https. For a program that can only call https, the gate has a certificate of its own for these
-names alone: `container/run <settings> gate ca` prints it, and the program must be told to trust it. All other names keep their own
+**A key that stays outside.** `container/run <settings> key <name> <Header>` reads the key, in one piece as above, from stdin into
+the gate's memory, and says yes only when the gate that runs has taken it. The name must be on a list; when it goes off the lists, its
+key goes too. A program in the container calls `http://<name>/…` with no key; the gate adds the header and goes on by https. For a
+program that can only call https, the gate has a certificate of its own for these names alone: `container/run <settings> gate ca` prints it, and the program must be told to trust it. All other names keep their own
 certificates. Without that every program refuses such a name by https. Tried, with that certificate in a file: Node and Bun take it
 from `NODE_EXTRA_CA_CERTS`. curl, gh and Python want `SSL_CERT_FILE`, git `GIT_SSL_CAINFO`: a file with the usual certificates
 (`/etc/ssl/certs/ca-certificates.crt`) and this one. Chromium takes neither: let it call by http. A new start of the gate has no key:
