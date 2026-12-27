@@ -395,6 +395,15 @@ test("phone: full screen with a step bar; a subscription on this server signs in
     expect(providers.lab?.["claude-team"]).toBeUndefined();
     await expect.poll(() => words("[data-sign-on='home']")).toContain("Sign in");
 
+    // This fake has no isolated folder, so the new dialog can retry or return to this exact step.
+    await page.elementLocator(inDialog("[data-sign-on='home'] button")!).click();
+    await expect
+      .poll(() => document.querySelector("[data-pair]")?.textContent)
+      .toContain("Get a new link");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.poll(() => document.querySelector("[data-pair]")).toBeNull();
+    expect(step()).toBe("3");
+
     // the check: this server signed in
     loginsNow.book = {
       ...loginsNow.book,

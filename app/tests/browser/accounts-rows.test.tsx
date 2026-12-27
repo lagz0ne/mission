@@ -310,7 +310,7 @@ async function checkActions(one: Accounts) {
     .toBe(true);
 }
 
-/** an account whose room reads asks no sign-in; a failed one starts it in the sheet Manage accounts has */
+/** an account whose room reads asks no sign-in; a failed one opens the sign-in dialog directly */
 async function checkSignIn(one: Accounts) {
   await one.atAccount("claude-ann", "ann@example.com");
   expect(one.main().textContent).not.toContain("Sign in again");
@@ -320,7 +320,7 @@ async function checkSignIn(one: Accounts) {
     (row) => row.textContent === "Sign in again",
   )!;
   await one.tap(signIn, "bottom");
-  await expect.poll(() => document.querySelector("[data-place-sheet]")).not.toBeNull();
+  await expect.poll(() => document.querySelector("[data-pair]")).not.toBeNull();
   await one.shut();
 
   await page.elementLocator(one.main().querySelector<HTMLElement>("[data-place-menu]")!).click();

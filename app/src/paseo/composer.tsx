@@ -92,12 +92,14 @@ const round =
 /** Resolve the agent once for the turn, its controls and its context. A stale host keeps its last usage only. */
 export function Composer({
   agent,
+  byId,
   dock,
   phoneAction,
   to,
   focus,
 }: {
   agent: string;
+  byId?: boolean;
   dock?: (work: Work) => ReactNode;
   phoneAction?: ReactNode;
   /** who gets the words, in the box's hint (ChatBody) */
@@ -129,6 +131,7 @@ export function Composer({
       {dock ? dock({ agent, since }) : <Working agent={agent} since={since} />}
       <MessageBox
         agent={agent}
+        byId={byId}
         phoneAction={phoneAction}
         since={since}
         row={row}
@@ -142,6 +145,7 @@ export function Composer({
 
 type Box = {
   agent: string;
+  byId?: boolean;
   phoneAction?: ReactNode;
   to?: string;
   focus?: boolean;
@@ -154,9 +158,10 @@ type Box = {
  * The message box. Enter sends, Shift+Enter breaks the line, Ctrl+Enter sends after the running turn, a pasted file,
  * or one dropped on the chat, goes on the message. A message that starts with a plugin's slash command goes to that plugin, as in Paseo.
  */
-function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) {
+function MessageBox({ agent, byId, since, row, server, phoneAction, to, focus }: Box) {
   // a box for each server's agent of this id
-  useResource(chatBoxes);
+  const restore = useResource(chatBoxes);
+  const lost = useData(drafts, (all) => !!all.get(agent)?.().dropped);
   // the scope, not useRun: a run's state would draw the whole box again on each send
   const scope = useScope();
   const store = useController(drafts);
@@ -206,6 +211,8 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
     );
   // what an agent sees as a picture goes inside the message; any other file goes up (send-files.ts)
   const prepare = (files: File[], folders?: string[]) => {
+    const now = read();
+    if (now?.dropped) save({ ...now, dropped: false });
     put(
       files.filter((one) => !pictureTypes.has(one.type)),
       folders,
@@ -240,6 +247,8 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
   const dropped = (form: HTMLFormElement | null) => {
     const chat = form?.parentElement;
     if (!form || !chat) return;
+    // A host link can set the route before its page opens. Only a row resolves a bare id.
+    restore(agent, byId && !row ? null : (server ?? ""), byId);
 
     const over = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
@@ -310,6 +319,11 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
         className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl"
       >
         <NextPermission next={next} reason={reason} />
+        {lost && (
+          <p role="status" className="text-xs text-muted-foreground">
+            Attachments were lost on reload. Add them again.
+          </p>
+        )}
         <Pictures agent={agent} />
         <BoxFiles agent={agent} />
         <div

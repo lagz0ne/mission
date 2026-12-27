@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 
 import { loadConfig } from "@repo/server/core/config.ts";
+import { REFUSED } from "@repo/src/mission/accounts.ts";
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { configOf } from "@/board/page.server";
 
 import {
+  COMPACT_KEYS,
   type AccountEntry,
   type KeptLogin,
   type Login,
@@ -32,6 +34,7 @@ import { link } from "./bridge.server";
 import type { AccountCheck } from "./contract";
 import { displayIdentity, localEmail } from "./one-identity.server";
 import { daemonEnv, fsModule, jsonOf, stateFile, textOf } from "./own.server";
+import { type CheckedPlace, loginChecks } from "./profile-cli.server";
 import { accountChecks } from "./profiles.server";
 
 // Accounts as logins (the human, 12-21: "Accounts lists each login once"): every server Mission sees, each profile on
@@ -70,7 +73,14 @@ const reportSaid = z.object({
     status: z.string(),
     observedAt: z.optional(z.string()),
     windows: z.optional(z.array(windowSaid)),
-    problem: z.optional(z.object({ kind: z.string() })),
+    // A renewable access token expiring says nothing about the login. Leave both
+    // the sign and the row's action to the profile's CLI in that case.
+    problem: z.optional(
+      z.pipe(
+        z.object({ kind: z.string(), refreshedBy: z.optional(z.string()) }),
+        z.transform((one) => (one.kind === "expired" && one.refreshedBy ? undefined : one)),
+      ),
+    ),
   }),
   lastSuccessful: z.optional(
     z.object({
@@ -346,8 +356,8 @@ type Asked = {
 };
 
 /**
- * Whether a report proves its login is signed in: yes when it read usage, no when Paseo says the login expired or was
- * refused; null for anything else (a failed fetch, one not fetched yet, no quota).
+ * A usage reading proves sign-in. A refusal or an expiry without a refresher means signed out.
+ * A failed fetch, a pending check or no quota leaves the answer unknown.
  */
 export const signedOf = operation({
   label: "paseo.accounts.book.signed",
@@ -494,31 +504,83 @@ export const loginOf = operation({
   },
 });
 
+/** The old provider usage list can name a whole tool after its built-in profile.
+ * Heartbeats and checks naming a custom profile identify the profile directly. */
+export const profileCheck = operation({
+  label: "paseo.accounts.book.profileCheck",
+  run: (
+    _,
+    {
+      input: { rows, server, id, kind, check },
+    }: {
+      input: {
+        rows: Placed[];
+        server: string;
+        id: string;
+        kind: Login["kind"];
+        check: AccountCheck | undefined;
+      };
+    },
+  ) => {
+    if (!check || kind !== "subscription") return check;
+    const sibling = (one: Placed) =>
+      one.place.server === server && one.harness === id && one.place.provider !== id;
+    if (check.by === "usage" && rows.some(sibling)) return undefined;
+
+    // A rate limit, a failed fetch or an interrupted heartbeat proves nothing about sign-in.
+    if (check.ok !== false) return check;
+    const why = check.why.trim();
+    const refused =
+      /^(?:expired|rejected|signed out|not logged in|login refused|token expired|invalid api key|unauthorized|(?:HTTP )?401)$/i;
+    // Paseo's legacy list formats the same problems as sentences. "Run ... to
+    // refresh it" alone is not a refusal. An HTTP rejection is, with either remedy.
+    const legacy =
+      /^Login (?:rejected \(HTTP 40[13]\)\.|expired (?:just now|\d+[mhd] ago)\. Sign in again\.$)/;
+    return [legacy, refused, REFUSED, unpaidWords].some((pattern) => pattern.test(why))
+      ? check
+      : undefined;
+  },
+});
+
 /**
  * Each login's places with their last check, from the controller's file (accountChecks): "home" holds this server's,
  * a host's are by its serverId.
  */
 const withChecks = operation({
   label: "paseo.accounts.book.checks",
+  depends: { profileCheck },
   run: (
-    _,
+    { profileCheck },
     {
-      input: { logins, home, checks },
+      input: { placed, home, checks },
     }: {
       input: {
-        logins: Login[];
+        placed: Placed[];
         home: string;
         checks: Record<string, Record<string, AccountCheck>>;
       };
     },
-  ): Login[] =>
-    logins.map((login) => ({
-      ...login,
-      places: login.places.map((place) => {
-        const check = checks[place.server === home ? "home" : place.server]?.[place.provider];
-        return check ? { ...place, check } : place;
-      }),
-    })),
+  ): Placed[] =>
+    placed.map((one) => {
+      const { place, kind } = one;
+      const raw = checks[place.server === home ? "home" : place.server]?.[place.provider];
+      const check = profileCheck.run({
+        input: { rows: placed, server: place.server, id: place.provider, kind, check: raw },
+      });
+      if (!check) return one;
+
+      // Resolve the sign before grouping. A row, its status and its actions must
+      // all use the same answer. A plan ending is not a request to sign in.
+      const sign = () => {
+        if (kind !== "subscription" || typeof check.ok !== "boolean") return place;
+        if (!check.ok && unpaidWords.test(check.why)) return place;
+        if (Date.parse(place.signedAt ?? "") >= check.at) return place;
+
+        const { unchecked: _unchecked, ...rest } = place;
+        return { ...rest, signedIn: check.ok, signedAt: new Date(check.at).toISOString() };
+      };
+      return { ...one, place: { ...sign(), check } };
+    }),
 });
 
 /** A count of the server reads in this process: the tie-breaker of two reads in the same millisecond. */
@@ -540,6 +602,7 @@ type ServerFacts = Pick<Inventory, "book" | "config" | "agents"> & {
   seenSeq: number;
   saved: Record<string, string>;
   asked: Asked;
+  pending: CheckedPlace[];
 };
 
 /** Whether a place is signed in, and when its usage report said so. */
@@ -557,9 +620,9 @@ const signedPlace = operation({
 /** One profile of a server, as a place of the login it signs in as, for one of the two books. */
 const placedOf = operation({
   label: "paseo.accounts.book.placed",
-  depends: { loginOf, roomOf, displayIdentity, signed: signedPlace, env: daemonEnv },
+  depends: { loginOf, roomOf, displayIdentity, loginChecks, signed: signedPlace, env: daemonEnv },
   run: async (
-    { loginOf, roomOf, displayIdentity, signed, env },
+    { loginOf, roomOf, displayIdentity, loginChecks, signed, env },
     {
       input: { facts, entry, management },
       clock,
@@ -598,17 +661,49 @@ const placedOf = operation({
       return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
     };
 
+    const account = () => {
+      const own = entry.base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
+      const envOf = config.providers?.[entry.id]?.env;
+      const folder = envOf?.[own];
+      const server = home ? undefined : book.server;
+      return { profile: { id: entry.id, base: entry.base, folder, server }, own, envOf };
+    };
+    const { profile, own, envOf } = account();
+    const proof = () => (who.kind === "subscription" ? loginChecks.get(profile) : undefined);
+    const status = () => {
+      const verified = proof();
+      const replaced = verified && verified.changed > Date.parse(who.report?.fetchedAt ?? "");
+      const sign =
+        verified && (who.signedIn === null || replaced)
+          ? { signedIn: verified.ok, signedAt: new Date(verified.at).toISOString() }
+          : signed.run({ input: who });
+      return { sign, report: replaced ? undefined : who.report };
+    };
+    const { sign, report } = status();
+
     const place: LoginPlace = {
       server: book.server,
       serverName: facts.name,
       provider: entry.id,
       enabled: entry.enabled,
-      ...signed.run({ input: who }),
+      ...sign,
       leads: entry.leads.length,
       ...identity(),
       chats: on.filter((one) => one.labels?.role !== "lead").length,
       ...(who.usage === "none" ? { usage: "none" as const } : {}),
     };
+    const isolated = () => {
+      if (!["claude", "codex"].includes(entry.base)) return false;
+      if (entry.id !== entry.base && !profile.folder) return false;
+      const allowed = [own, ...Object.values(COMPACT_KEYS)];
+      return Object.keys(envOf ?? {}).every((key) => allowed.includes(key));
+    };
+    const consider = () => {
+      if (who.kind !== "subscription" || sign.signedIn !== null || !isolated()) return;
+      if (measured) facts.pending.push(profile);
+      if (!home && env.APP_ONE_PLACE === "1") place.unchecked = true;
+    };
+    consider();
     const name = () => (measured ? place.signInLabel || place.profileLabel || "" : entry.label);
     return {
       key: who.key,
@@ -621,7 +716,7 @@ const placedOf = operation({
       seenSeq,
       harness: entry.base,
       name: name(),
-      room: roomOf.run({ input: { report: who.report, now, measured } }),
+      room: roomOf.run({ input: { report, now, measured } }),
       // Joined to login evidence on the server only. Never send agent records with the account list.
       agents: on,
       place,
@@ -642,6 +737,8 @@ export type ServerRead = {
   seq: number;
   list: Placed[];
   managed: Placed[];
+  /** Only for this read. Never part of the book on disk or the wire. */
+  pending?: CheckedPlace[];
 };
 
 /** Each profile of one server (this daemon's when no server is given), in both books from one read of it. */
@@ -683,7 +780,8 @@ export const serverLogins = operation({
     };
 
     const home = input.server === undefined;
-    const facts = { book, config, agents, home, name, seenAt, seenSeq, saved, asked };
+    const pending: CheckedPlace[] = [];
+    const facts = { book, config, agents, home, name, seenAt, seenSeq, saved, asked, pending };
     const rows = (management: boolean) =>
       Promise.all(
         book.entries.map((entry) => placedOf.run({ input: { facts, entry, management } })),
@@ -701,6 +799,7 @@ export const serverLogins = operation({
       seq: seenSeq,
       list: both[0],
       managed: both[1],
+      pending,
     };
   },
 });
@@ -1253,7 +1352,14 @@ const signedIn = operation({
         !measured ||
         one.kind !== "subscription" ||
         one.room.source === "usage" ||
-        one.places.some((place) => place.signInLabel || place.signedIn !== null || place.check?.ok),
+        one.places.some(
+          (place) =>
+            place.signInLabel ||
+            place.signedIn !== null ||
+            place.check?.ok ||
+            // A remembered key may cover a different owner now. Its quiet places stay in More.
+            (place.unchecked && one.key === place.server + "/" + place.provider),
+        ),
     ),
 });
 
@@ -1420,13 +1526,17 @@ export const bookOf = operation({
       probed.map((probe) => [probe.key, d.probeRoom.run({ input: { probe, now: at, measured } })]),
     );
     const merged = d.mergeLogins.run({
-      input: { placed, switchAt: d.switchAtOf.run(), probes, measured },
+      input: {
+        placed: d.withChecks.run({ input: { placed, home, checks } }),
+        switchAt: d.switchAtOf.run(),
+        probes,
+        measured,
+      },
     });
 
     const silent = new Map(servers.filter((one) => one.note).map((one) => [one.server, one.name]));
-    const told = d.withChecks.run({ input: { logins: merged, home, checks } });
     const beaten = d.withBeats.run({
-      input: d.withFresh.run({ input: { logins: told, seen: from.before } }),
+      input: d.withFresh.run({ input: { logins: merged, seen: from.before } }),
     });
     const checked = d.withMissed.run({ input: beaten });
     const logins = d.withSilent.run({ input: { logins: checked, silent } });

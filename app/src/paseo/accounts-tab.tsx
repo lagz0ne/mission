@@ -45,7 +45,8 @@ import { natures } from "./harnesses";
 import { OldLogin } from "./old-login";
 import { accountRows } from "./one-read";
 import { readStrategy, TokenStrategy } from "./one-strategy";
-import { GuidedLogin } from "./pairing";
+import { signInDialog } from "./pair-dialog";
+import { PairDialog } from "./pairing";
 import { profileList, readProfiles } from "./profiles";
 import { FarToken, SignIn, TokenFields } from "./sign-in";
 import { Updates } from "./updates-sheet";
@@ -121,6 +122,7 @@ export function AccountsSection() {
       </PlacePanes>
       <RollingSheet updates />
       <AddAccountDialog />
+      <PairDialog />
       <MoveWorkDialog />
       <RetireDialog />
     </div>
@@ -268,42 +270,18 @@ function NoLogin({ login }: { login: string }) {
 /** The logins that need the human: signed out, not checked, or a failed probe; each a row with its fix, on top. */
 function NeedsYou({ logins }: { logins: readonly Login[] }) {
   const fixes = useData(loginFixes);
-  const all = fixes.flatMap(({ key, fix }) => {
+  const needs = fixes.flatMap(({ key, fix }) => {
     const login = logins.find((one) => one.key === key);
     return login ? [{ login, fix }] : [];
   });
-  // a usage that does not read is the server's, not each login's (bugee's sweep of live 0543: Needs you · 20): one row
-  // a server; each login's page still offers its sign-in
-  const split = Map.groupBy(
-    all,
-    (one) => one.fix.kind === "signin" && one.login.status === "notchecked",
-  );
-  const needs = split.get(false) ?? [];
-  const servers = [...Map.groupBy(split.get(true) ?? [], (one) => one.fix.place.server)];
-  if (!needs.length && !servers.length) return null;
-
+  if (!needs.length) return null;
   return (
     <section data-needs-you>
       <h3 className={needsHead}>
         <CircleAlert aria-hidden="true" className="size-3.5" />
-        Needs you · {needs.length + servers.length}
+        Needs you · {needs.length}
       </h3>
       <ul>
-        {servers.map(([server, group]) => (
-          <li
-            key={server}
-            data-needs-server={server}
-            className="flex min-w-0 flex-col gap-0.5 border-b py-2.5 pr-3 pl-4 text-sm"
-          >
-            <span className="truncate font-medium">
-              {group[0]?.fix.place.serverName}: {group.length} account
-              {group.length === 1 ? "" : "s"}
-            </span>
-            <span className="text-xs text-signal-text">
-              Their usage does not read. Open one to sign in again.
-            </span>
-          </li>
-        ))}
         {needs.map(({ login, fix }) => (
           <li key={login.key} data-needs={login.key} className={placeRow}>
             <Link
@@ -1155,6 +1133,7 @@ function PlaceChoices({
   power: string;
 }) {
   const menu = useRun(openPlace);
+  const flow = useResource(signInDialog);
   // on a linked server Mission can write only a Claude token: it sits in the profile's env there
   const far = !local && login.harness === "claude" && login.kind === "token";
   const choices = [
@@ -1172,9 +1151,11 @@ function PlaceChoices({
           data-action={one.action}
           className="max-lg:h-10 max-lg:flex-1"
           onClick={() =>
-            menu.run({
-              input: { key: place.server + "/" + place.provider, sheet, action: one.action },
-            })
+            one.action === "signin"
+              ? flow.start({ id: place.provider, server: local ? undefined : place.server })
+              : menu.run({
+                  input: { key: place.server + "/" + place.provider, sheet, action: one.action },
+                })
           }
         >
           {one.text}
@@ -1191,7 +1172,7 @@ const tokenWords: Record<Login["kind"], string> = {
   apikey: "Replace key",
 };
 
-/** The sign-in of one signed-out place: a new token or the login here, the login in a terminal on a linked server. */
+/** The sign-in of one signed-out place: a new token or the login here, the login on a linked server. */
 function PlaceSignIn({ login, place }: { login: Login; place: LoginPlace }) {
   const home = useData(profileList, (list) => list.book?.server ?? "");
   if (place.server === home) return <HomeSignIn login={login} place={place} />;
@@ -1207,7 +1188,7 @@ function PlaceSignIn({ login, place }: { login: Login; place: LoginPlace }) {
   );
 }
 
-/** On this server: a token or a key is pasted again; a subscription signs in in a terminal, or by the guided login. */
+/** On this server: a token or a key is pasted again; a subscription uses its provider’s sign-in page. */
 function HomeSignIn({ login, place }: { login: Login; place: LoginPlace }) {
   const list = useData(profileList);
   const profile = list.profiles.find((one) => one.id === place.provider);
@@ -1229,7 +1210,6 @@ function HomeSignIn({ login, place }: { login: Login; place: LoginPlace }) {
       <div className="flex flex-wrap items-center gap-2">
         <SignIn profile={profile} />
       </div>
-      {list.book ? <GuidedLogin profile={profile} /> : null}
     </div>
   );
 }

@@ -1,10 +1,10 @@
-import { useNavigate } from "@tanstack/react-router";
-import { useRun } from "@tinkered/react";
+import { useRun, useResource } from "@tinkered/react";
 
 import { Button } from "@/components/ui/button";
 
 import type { AccountBook, AccountEntry } from "./account-contract";
-import { changeAccount, signInProfile } from "./profiles";
+import { signInDialog } from "./pair-dialog";
+import { changeAccount } from "./profiles";
 
 const field = "mt-1 block w-full border bg-background";
 type Target = { book: AccountBook; entry: AccountEntry };
@@ -191,37 +191,21 @@ export function Availability({ book, entry }: Target) {
   );
 }
 
-/** Signs a profile in on a linked server: its CLI's login runs in a terminal there, which opens. */
-export function RemoteLogin({ server, id }: { server: string; id: string }) {
-  const login = useRun(signInProfile);
-  const navigate = useNavigate();
-  const result = login.data;
+export function RemoteLogin({
+  server,
+  id,
+  label,
+  machine,
+}: {
+  server: string;
+  id: string;
+  label?: string;
+  machine?: string;
+}) {
+  const flow = useResource(signInDialog);
   return (
-    <>
-      <Button
-        variant="plain"
-        disabled={login.status === "pending"}
-        onClick={() =>
-          void login.runAsync({ input: { server, id } }).then((done) => {
-            if (done.kind === "opened") {
-              void navigate({
-                to: "/terminals/$terminal",
-                params: { terminal: done.terminal },
-                search: { space: "", host: server },
-              });
-            }
-          })
-        }
-      >
-        Sign in on host
-      </Button>
-      <p>
-        Approve in the provider browser or follow the terminal prompt, then return here and check
-        login.
-      </p>
-      {result && result.kind !== "opened" ? (
-        <p role="alert">{result.kind === "failed" ? result.error : result.why}</p>
-      ) : null}
-    </>
+    <Button variant="plain" onClick={() => flow.start({ server, id }, label, machine)}>
+      Sign in
+    </Button>
   );
 }

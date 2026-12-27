@@ -1,6 +1,7 @@
 import { data, operation, type Operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { PRIVATE_LOGIN } from "@/paseo/account-contract";
 import { termsApi } from "@/terms/contract";
 
 import { bridge } from "./bridge";
@@ -215,7 +216,7 @@ export const loadTerminals = operation({
       return { kind: "failed" } as const;
     }
 
-    const terms = read.data.terminals;
+    const terms = read.data.terminals.filter((term) => term.name !== PRIVATE_LOGIN);
     const now = list.get();
     list.set({ ...now, terms: { ...now.terms, [input.workspace]: terms }, error: "" });
     const waiting = input.waiting ?? "";

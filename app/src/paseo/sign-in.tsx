@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { useRun } from "@tinkered/react";
+import { useRun, useResource } from "@tinkered/react";
 import { KeyRound, LogIn } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -11,47 +11,23 @@ import { Spinner } from "@/components/ui/spinner";
 import type { Login, LoginPlace } from "./account-contract";
 import { watchLogins } from "./account-logins";
 import type { Profile, ProfileTokenSaved } from "./contract";
+import { signInDialog } from "./pair-dialog";
 import { saveToken, signInProfile } from "./profiles";
 
 // The forms of this server's profiles that Engines > Accounts reuses: sign one in, keep a token for one. A new account
 // is added by Accounts > Add an account (account-add.tsx).
 
-/** Signs a Claude or Codex profile in: its CLI's login runs in a terminal of the app, which opens. */
-export function SignIn({ profile }: { profile: Profile }) {
-  const signIn = useRun(signInProfile);
-  const navigate = useNavigate();
-  const said = signIn.data;
-  const why = said?.kind === "refused" ? said.why : said?.kind === "failed" ? said.error : "";
+export function SignIn({ profile, machine }: { profile: Profile; machine?: string }) {
+  const flow = useResource(signInDialog);
   return (
-    <>
-      <Tip label={`Sign in to ${profile.label}`}>
-        <Button
-          variant="plain"
-          className="max-sm:px-2 max-sm:text-xs"
-          aria-label={`Sign in to ${profile.label}`}
-          disabled={signIn.status === "pending"}
-          onClick={() =>
-            void signIn.runAsync({ input: { id: profile.id } }).then((done) =>
-              done.kind === "opened"
-                ? navigate({
-                    to: "/terminals/$terminal",
-                    params: { terminal: done.terminal },
-                    search: { space: "" },
-                  })
-                : undefined,
-            )
-          }
-        >
-          {signIn.status === "pending" ? <Spinner /> : <LogIn className="max-sm:hidden" />}
-          {profile.signedIn === "yes" ? "Sign in again" : "Sign in"}
-        </Button>
-      </Tip>
-      {why ? (
-        <span role="alert" className="w-full text-xs text-destructive">
-          {why}
-        </span>
-      ) : null}
-    </>
+    <Button
+      variant="plain"
+      aria-label={"Sign in to " + profile.label}
+      onClick={() => flow.start({ id: profile.id }, profile.label, machine)}
+    >
+      <LogIn className="max-sm:hidden" />
+      {profile.signedIn === "yes" ? "Sign in again" : "Sign in"}
+    </Button>
   );
 }
 

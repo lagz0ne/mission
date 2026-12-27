@@ -430,7 +430,7 @@ test("as the mission page: rows between lines in the menu, small grey section he
   }
 });
 
-test("logins whose usage does not read are one Needs you row a server, not one a login; one Paseo gives no usage for offers no sign-in and names its server", async () => {
+test("unknown usage never asks for another sign-in; one Paseo gives no usage for offers no sign-in and names its server", async () => {
   await page.viewport(1440, 900);
   const { live, host, close } = await mount();
   try {
@@ -459,21 +459,12 @@ test("logins whose usage does not read are one Needs you row a server, not one a
       ],
     };
     await live.run(readLogins, { input: {} });
-    await expect.poll(() => host.querySelectorAll("[data-needs-server]").length).toBe(2);
-    // n-2 still signs in again on lab, where its usage could read
-    expect(text(host, "[data-needs-server='lab']")).toContain("lab: 4 accounts");
-    expect(text(host, "[data-needs-server='lab']")).toContain("Their usage does not read");
-    expect(text(host, "[data-needs-server='home']")).toContain("This server: 1 account");
-    expect(host.querySelector("[data-needs-server='far']")).toBeNull();
-    expect(host.querySelector("[data-needs='u-1']")).toBeNull();
-    // the tokens keep their own rows; the head counts rows
-    expect(text(host, "[data-needs-you] h3")).toBe("Needs you · 5");
-
-    // a login's page still offers its sign-in there
+    await expect.poll(() => host.querySelector("[data-login='u-1']")).not.toBeNull();
+    expect(host.querySelector("[data-needs-server]")).toBeNull();
+    expect(text(host, "[data-needs-you] h3")).toBe("Needs you · 3");
     await follow(host.querySelector("[data-login='u-1']"));
-    await expect
-      .poll(() => host.querySelector("[data-login-detail='u-1'] [data-fix-for='lab']"))
-      .not.toBeNull();
+    await expect.poll(() => host.querySelector("[data-login-detail='u-1']")).not.toBeNull();
+    expect(host.querySelector("[data-login-detail='u-1'] [data-fix-for]")).toBeNull();
     expect(text(host, "[data-login-detail='u-1'] [data-room-read]")).toContain(
       "Its usage does not read.",
     );
@@ -493,7 +484,7 @@ test("logins whose usage does not read are one Needs you row a server, not one a
       "Paseo gives no Claude usage on far.",
     );
     expect(host.querySelector("[data-login-detail='n-2'] [data-fix-for='far']")).toBeNull();
-    expect(host.querySelector("[data-login-detail='n-2'] [data-fix-for='lab']")).not.toBeNull();
+    expect(host.querySelector("[data-login-detail='n-2'] [data-fix-for='lab']")).toBeNull();
   } finally {
     await close();
   }

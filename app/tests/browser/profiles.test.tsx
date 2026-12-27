@@ -120,7 +120,7 @@ test("a profiles read from a daemon that does not answer fails and says why", as
   await live.close();
 });
 
-test("a signed-out Claude or Codex profile signs in from its account: the terminal of its login opens; a failure says why", async () => {
+test("a signed-out Claude or Codex profile signs in from its account: the dialog stays here and hides terminal errors", async () => {
   const entries = [
     { provider: "claude-work", label: "Work", status: "ready", enabled: true, source: "custom" },
     { provider: "gemini", label: "Gemini", status: "ready", enabled: true, source: "builtin" },
@@ -167,27 +167,18 @@ test("a signed-out Claude or Codex profile signs in from its account: the termin
     ),
   );
 
-  // a subscription whose usage does not read needs the human too: it signs in again
+  // missing usage is not evidence of a refusal
   const unread = signedOut("k-other", "subscription", "claude", "other");
   const places = unread.places.map((one) => ({ ...one, signedIn: null }));
   await loaded(live, [
     signedOut("k-work", "subscription", "claude", "claude-work"),
     { ...unread, status: "notchecked", places },
   ]);
-  // a usage that does not read is one row for its server, not one a login
-  await expect
-    .poll(() => host.querySelector("[data-needs-server='home']")?.textContent)
-    .toContain("Their usage does not read");
-  expect(host.querySelector("[data-needs='k-other']")).toBeNull();
-  // its sign-in is not known: its detail offers the sign-in all the same
+  await expect.poll(() => host.querySelector("[data-login='k-other']")).not.toBeNull();
+  expect(host.querySelector("[data-needs-server='home']")).toBeNull();
   required(host, "[data-login='k-other']").click();
-  await expect
-    .poll(() =>
-      host.querySelector(
-        "[data-login-detail='k-other'] [data-fix-for='home'] [aria-label='Sign in to Other']",
-      ),
-    )
-    .not.toBeNull();
+  await expect.poll(() => host.querySelector("[data-login-detail='k-other']")).not.toBeNull();
+  expect(host.querySelector("[data-login-detail='k-other'] [data-fix-for]")).toBeNull();
   await expect.poll(() => host.querySelector("[data-login='k-work']")).not.toBeNull();
   required(host, "[data-login='k-work']").click();
   await expect
@@ -200,26 +191,30 @@ test("a signed-out Claude or Codex profile signs in from its account: the termin
     await act(async () => one.click());
   };
 
-  // the config changed under it: not a provider Mission signs in
+  const dialog = () => document.querySelector("[role=dialog]");
+  const retry = async () => {
+    const button = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Get a new link",
+    );
+    await act(async () => button?.click());
+  };
   work.extends = "opencode";
   await tap();
-  await expect
-    .poll(() => host.querySelector("[data-fix-for='home'] [role=alert]")?.textContent)
-    .toBe("Mission signs in Claude and Codex profiles; claude-work is on opencode.");
-
-  // Paseo makes no terminal: it says why
+  await expect.poll(() => dialog()?.textContent).toContain("Get a new link");
+  expect(asked.some((line) => line.startsWith("createTerminal"))).toBe(false);
   work.extends = "claude";
-  await tap();
-  await expect
-    .poll(() => host.querySelector("[data-fix-for='home'] [role=alert]")?.textContent)
-    .toBe("no pty");
-
-  // the terminal of its login opens
+  await retry();
+  await expect.poll(() => asked.some((line) => line.startsWith("createTerminal"))).toBe(true);
+  await expect.poll(() => dialog()?.textContent).toContain("Get a new link");
+  expect(dialog()?.textContent).not.toContain("no pty");
   made.now = { terminal: { id: "t7" }, error: null };
-  await tap();
-  await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t7");
-  expect(signLine(asked)).toBe(
-    'createTerminal ["/scratch","Sign in: claude-work",null,{"workspaceId":"login-home","command":"/bin/sh","args":["-c","env -i HOME=\\"$HOME\\" PATH=\\"$PATH\\" LANG=C.UTF-8 \\"$@\\" && : > \\"$0\\"","signed-in","CLAUDE_CONFIG_DIR=/p/w","claude","auth","login"]}]',
+  await retry();
+  await expect.poll(() => signLine(asked)).toContain("auth");
+  expect(signLine(asked)).toContain("timeout --foreground 900 env -i");
+  expect(signLine(asked)).toContain('"CLAUDE_CONFIG_DIR=/p/w","claude","auth","login"');
+  expect(host.querySelector("[data-opened]")).toBeNull();
+  await act(async () =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "Cancel")?.click(),
   );
 
   await act(async () => root.unmount());
@@ -370,6 +365,17 @@ test("a signed-out token or key is pasted from its account: Claude's in its fold
   // Make one: claude setup-token in a terminal, with the profile's folder, and the terminal opens
   const make = host.querySelector("[aria-label='Make a token for Work']");
   if (!(make instanceof HTMLButtonElement)) throw new Error("no make");
+  // A changed profile or an unavailable daemon must leave this page open for another try.
+  const problem = () => host.querySelector('[data-token="claude-work"] span[role=alert]')?.textContent;
+  providers["claude-work"].extends = "opencode";
+  await act(async () => make.click());
+  await expect.poll(problem).toContain("claude-work is on opencode.");
+  providers["claude-work"].extends = "claude";
+  down.now = true;
+  await act(async () => make.click());
+  await expect.poll(problem).toContain("Paseo is down");
+  expect(host.querySelector("[data-opened]")).toBeNull();
+  down.now = false;
   await act(async () => make.click());
   await expect.poll(() => host.querySelector("[data-opened]")?.textContent).toBe("t9");
   expect(signLine(asked)).toBe(
@@ -431,8 +437,13 @@ test("on a phone, an account saves its defaults and signs in again by the guided
       preset(
         loginProcess,
         async () =>
-          async (_base: string, _folder: string, _key: string, job: { exit?: number }) => {
-            job.exit = 0;
+          async (
+            _base: string,
+            _folder: string,
+            _key: string,
+            job: { end: (code: number) => void },
+          ) => {
+            job.end(0);
           },
       ),
     ],
@@ -466,15 +477,15 @@ test("on a phone, an account saves its defaults and signs in again by the guided
       .toMatchObject([{ model: "picked", provider: "work" }]);
 
     expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
-    summary("Guided sign-in")?.click();
+
     const before = checked;
     const login = [...host.querySelectorAll("button")].find(
-      (one) => one.textContent === "Start guided login",
+      (one) => one.getAttribute("aria-label") === "Sign in to Work",
     );
     login?.click();
     await expect
-      .poll(() => host.textContent, { timeout: 7000 })
-      .toContain("Signed in and verified for this profile.");
+      .poll(() => document.querySelector("[role=dialog]")?.textContent, { timeout: 7000 })
+      .toContain("Signed in");
     await expect.poll(() => checked).toBeGreaterThanOrEqual(before + 2);
     expect(methods).not.toContain("createTerminal");
   } finally {

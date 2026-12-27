@@ -47,6 +47,7 @@ import {
 } from "./one-row";
 import { Vendor } from "./one-service";
 import { readStrategy, TokenStrategy } from "./one-strategy";
+import { PairDialog } from "./pairing";
 import { readProfiles } from "./profiles";
 import { models } from "./tune";
 import { Updates } from "./updates-sheet";
@@ -205,6 +206,7 @@ function RowDialogs() {
   const seen = useRef(done);
   return (
     <>
+      <PairDialog />
       <MoveWorkDialog />
       <RetireDialog />
       <GithubDialogs />

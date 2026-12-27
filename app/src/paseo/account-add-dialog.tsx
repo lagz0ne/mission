@@ -26,7 +26,6 @@ import type { AccountAdd, AccountAdded, AccountAddedOn } from "./account-contrac
 import { RemoteLogin } from "./account-controls";
 import { loginBook } from "./account-logins";
 import { natures } from "./harnesses";
-import { GuidedLogin } from "./pairing";
 import { profileList } from "./profiles";
 import { SignIn } from "./sign-in";
 
@@ -342,10 +341,9 @@ function SubscriptionSignIn() {
 
   return (
     <div className="flex max-w-lg flex-col gap-3">
-      <p className="text-sm text-muted-foreground">
-        Sign in on each server. The provider's own page asks you to approve; nothing is typed here.
-      </p>
+      <p className="text-sm text-muted-foreground">Sign in on each server.</p>
       {added.servers.map((one) => {
+        const machine = added.servers.length > 1 ? one.name : undefined;
         const profile =
           list.book?.server === one.server
             ? list.profiles.find((profile) => profile.id === one.id)
@@ -367,14 +365,13 @@ function SubscriptionSignIn() {
             ) : profile ? (
               <>
                 <span className="flex flex-wrap items-center gap-2">
-                  <SignIn profile={profile} />
+                  <SignIn profile={profile} machine={machine} />
                 </span>
-                <GuidedLogin profile={profile} />
               </>
             ) : list.book?.server === one.server ? (
               <span className={why}>Reading the new profile…</span>
             ) : (
-              <RemoteLogin server={one.server} id={one.id} />
+              <RemoteLogin server={one.server} id={one.id} label={draft.name} machine={machine} />
             )}
           </div>
         );
@@ -853,7 +850,7 @@ function Footer({ step, last }: { step: number; last: boolean }) {
   );
 }
 
-/** Next, Done, or "I approved it" (a subscription's sign-in); it waits for what its step needs. */
+/** Next, Done, or Check (a subscription's sign-in); it waits for what its step needs. */
 function NextButton({ last }: { last: boolean }) {
   const next = useRun(nextAdd);
   const add = useRun(addAccount);
@@ -869,7 +866,7 @@ function NextButton({ last }: { last: boolean }) {
         )),
   );
   const word = useData(addDraft, (draft) =>
-    draft.step === 3 && draft.kind === "subscription" ? "I approved it" : "Next",
+    draft.step === 3 && draft.kind === "subscription" ? "Check" : "Next",
   );
 
   const adding = useData(addDraft, (draft) => draft.busy);

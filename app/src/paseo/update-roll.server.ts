@@ -66,12 +66,17 @@ export const rollout = resource({
         }
         return rows;
       },
+      observe: async (home: string, row: Roll): Promise<Roll> => {
+        const check = await port.idle(home, row.server).catch(() => "Link not confirmed" as const);
+        if (check === "idle" || check === "busy") return { ...row, state: check };
+        return { ...row, state: "unknown", reason: check };
+      },
       ready: async (home: string, row: Roll) => {
         const key = JSON.stringify([home, row.server, row.tool, row.previous, row.target]);
-        const state = await port.idle(home, row.server).catch(() => "unknown" as const);
-        if (state !== "idle") {
+        const seen = await self.observe(home, row);
+        if (seen.state !== "idle") {
           first.delete(row.server);
-          return { ...row, state };
+          return seen;
         }
 
         const now = clock.currentTimeMillis();
@@ -85,8 +90,10 @@ export const rollout = resource({
         return self.confirm(home, row);
       },
       confirm: async (home: string, row: Roll): Promise<Roll> => {
-        const latest = await port.latest(home, row);
-        if (latest === undefined) return { ...row, state: "unknown" };
+        const latest = await port.latest(home, row).catch(() => undefined);
+        if (latest === undefined) {
+          return { ...row, state: "unknown", reason: "Couldn’t confirm versions" };
+        }
         if (!version.test(latest)) return { ...row, state: "release" };
 
         if (latest !== row.target) return { ...row, state: "wait", target: latest };
@@ -106,8 +113,10 @@ export const rollout = resource({
           self.reflect(book, failed);
           return failed;
         }
+
         if (["failed", "untested", "updated", "held"].includes(row.state)) return row;
-        return { ...row, state: self.allows(row.server) ? "wait" : "preview" };
+        if (!self.allows(row.server)) return { ...row, state: "preview", reason: undefined };
+        return row.state === "unknown" ? row : { ...row, state: "wait" };
       },
       // Only a manual round has permission to lift a stop. An inspection error
       // retains old versions for display, so it cannot prove recovery.
@@ -129,7 +138,7 @@ export const rollout = resource({
         row: Roll,
         installed: string,
       ): Promise<UpdateBook> => {
-        if (!book.home || !(await port.linked(book.home, row.server))) return book;
+        if (!book.home || (await port.linkProblem(book.home, row.server))) return book;
         const healthy = await port.verify(row).catch(() => false);
         const others = book.rolls?.filter((one) => one.server !== row.server) ?? [];
         const result = { ...row, installed };
@@ -188,6 +197,14 @@ export const rollout = resource({
         const rolls = self.plan(book);
         const next = { ...book, rolls };
         await self.visit(next, book.home, publish);
+
+        next.rolls.forEach((row) => {
+          if (row.state !== "unknown" || !row.reason) return;
+          const prior = book.rolls?.find((r) => r.server === row.server);
+          if (prior?.state !== "unknown" || prior.reason !== row.reason) {
+            console.warn("Tool update waiting · " + row.reason);
+          }
+        });
         return next;
       },
       visit: async (
@@ -206,9 +223,9 @@ export const rollout = resource({
           await publish({ ...book, rolls: [...rolls] });
           // The release lookup can take a minute. Check the route and all work
           // after saving the marker. ready has already consumed the idle readings.
-          const state = await port.idle(home, row.server).catch(() => "unknown" as const);
-          if (state !== "idle") {
-            rolls[i] = { ...row, state };
+          const seen = await self.observe(home, row);
+          if (seen.state !== "idle") {
+            rolls[i] = seen;
             break;
           }
 

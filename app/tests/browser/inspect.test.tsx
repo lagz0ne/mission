@@ -79,6 +79,18 @@ const drawNone = operation({
   run: () => ({ kind: "none" as const, why: "the test draws nothing" }),
 });
 
+test("a storage inspection never returns words waiting for a chat to reopen", async () => {
+  const tab = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
+  sessionStorage.setItem("mission.chat-drafts", "unfinished");
+  try {
+    const kept = await tab.run(storageOf, { input: { filter: "chat-drafts" } });
+    expect(kept.session).toEqual({});
+  } finally {
+    sessionStorage.removeItem("mission.chat-drafts");
+    await tab.close();
+  }
+});
+
 test("each collector reads the tab: storage, worker, scope, React, where, memory; a value is summed up to a depth", async () => {
   const tab = await createScope({ capsules: [exits({ store: localStorage }), inspectBook] }).ready;
   localStorage.setItem("inspect-test.kept", "yes");

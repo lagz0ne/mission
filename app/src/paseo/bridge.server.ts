@@ -81,10 +81,19 @@ export type UploadFile = { fileName: string; mimeType: string; bytes: Uint8Array
 /** A daemon's answer to one: where the file is on its machine, or why not. */
 type Uploaded = Awaited<ReturnType<DaemonClient["uploadFile"]>>;
 
+/** A single idle check owns and closes this route. */
+export type IdleRoute = {
+  getLastServerInfoMessage(): unknown;
+  fetchAgents(ask: Parameters<DaemonClient["fetchAgents"]>[0]): Promise<unknown>;
+  listAgentQueue(id: string): Promise<unknown>;
+  close(): Promise<void>;
+};
+
 /** What the server asks of the daemon. A test fakes this shape, not the client. */
 export type Link = {
   /** Server-only access to a linked host's daemon. */
   via?: (server: string) => Promise<DaemonClient>;
+  idleRoute?: (server: string) => Promise<IdleRoute>;
   /** Follows the agents: all of them at each connect, then each change. The call it gives stops it. */
   watch(listener: (told: Told) => void): () => void;
   /** Follows the workspaces and their labels: all of them at each connect, then each change. The call it gives stops it. */
@@ -892,8 +901,9 @@ export const daemonLinks = resource({
             routes.set(server, open);
             return open;
           },
+          idleRoute: (server: string) => self.route(server, true),
           /** A route to a host, as Paseo's app opens one (`hosts.client`); a failed one is tried again at the next call. */
-          route: async (server: string) => {
+          route: async (server: string, idle = false) => {
             const scope = crypto.randomUUID();
             const held = { id: "" };
             try {
@@ -904,6 +914,7 @@ export const daemonLinks = resource({
               const routed = new lib.DaemonClient({
                 url: "ws://routed-host/ws",
                 clientId: scope,
+                ...(idle ? { capabilities: { projectless_workspaces: true } } : {}),
                 ...(codecs.length > 0 ? { frameCodecs: codecs } : {}),
                 transportFactory: hosts.createHostChannelTransport(client, server, scope, id),
                 // a route that drops does not come back: the status watch below lets it go
@@ -915,6 +926,8 @@ export const daemonLinks = resource({
                 throw failed;
               });
 
+              if (idle) return routed;
+
               // a route does not come back by itself: once it is lost, the next call opens a new one
               routed.subscribeConnectionStatus((state) => {
                 if (state.status !== "disconnected") return;
@@ -924,7 +937,7 @@ export const daemonLinks = resource({
               });
               return routed;
             } catch (failed) {
-              routes.delete(server);
+              if (!idle) routes.delete(server);
               self.unroute(scope, held.id);
               throw failed;
             }
@@ -1275,6 +1288,7 @@ const joinedLink = resource({
       watchHost: (server: string, listener: (told: Told) => void) =>
         home.watchHost(server, listener),
       via: home.via,
+      idleRoute: home.idleRoute,
       host: (server: string) => home.host(server),
       hosts: () => home.hosts(),
     };
@@ -1352,9 +1366,10 @@ export const link = resource({
     };
     self.keep(await hostEntries.run());
 
-    const { via } = joined;
+    const { via, idleRoute } = joined;
     return {
       ...joined,
+      ...(idleRoute ? { idleRoute: (server: string) => self.ask(server, () => idleRoute(server)) } : {}),
       ...(via ? { via: (server: string) => self.ask(server, () => via(server)) } : {}),
       send: (agent, text, server, id) =>
         self.ask(server, () => joined.send(agent, text, server, id)),

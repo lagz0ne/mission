@@ -249,6 +249,7 @@ test("More shows release news while Accounts only shows a long failure or mismat
     const status = async (state: Roll["state"], words: string, installed?: string) => {
       const roll: Roll = {
         state,
+        reason: state === "unknown" ? "Couldn’t read a queue" : undefined,
         tool: "claude",
         server: "other",
         previous: "2.1.354",
@@ -304,7 +305,7 @@ test("More shows release news while Accounts only shows a long failure or mismat
     await status("untested", "Updated to 2.1.359 · not tested here yet", "2.1.359");
     await status("failed", "Update failed · still 2.1.354 · Check now to try again", "2.1.354");
     await status("held", "Updates paused");
-    await status("unknown", "Waiting for a reliable check");
+    await status("unknown", "Couldn’t read a queue");
     await status("release", "Cannot confirm which version would install");
 
     await page.getByRole("button", { name: "Close" }).click();

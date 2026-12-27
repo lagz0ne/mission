@@ -41,6 +41,8 @@ import {
   type RowLink,
 } from "./one-row";
 import { Vendor } from "./one-service";
+import { signInDialog } from "./pair-dialog";
+import { PairDialog } from "./pairing";
 import { profileList } from "./profiles";
 
 const head = "mt-5 mb-3 text-base font-semibold";
@@ -106,6 +108,7 @@ export function OneAccount({ login }: { login: string }) {
         </Column>
       </div>
       <RollingSheet />
+      <PairDialog />
       <MoveWorkDialog />
       <RetireDialog />
     </div>
@@ -485,14 +488,27 @@ function RoomCard({
 
   const vendor = vendors[login.harness] ?? login.harness;
   const { failed, place } = troubleOf(act ?? login, row, overview);
-  const room = roomOf(row ?? login, failed);
+  const shown = row ?? login;
+  const room = roomOf(shown, failed);
   const limits = room.windows ?? [];
 
   return (
     <div className={group}>
       <Row mark={<Vendor name={vendor} />}>
-        <Reading room={room} name={vendor} split={limits.length > 0} />
+        <Reading room={room} name={vendor} split={limits.length > 0} places={shown.places} />
       </Row>
+      {shown.places.map((place) =>
+        place.unchecked && !place.old ? (
+          <CheckLogin
+            key={place.server + "/" + place.provider}
+            overview={!!row}
+            place={place}
+            detail={
+              shown.places.length > 1 ? names[place.server + "/" + place.provider] : undefined
+            }
+          />
+        ) : null,
+      )}
       {limits.map((limit) => (
         <LimitRow
           key={limit.name + limit.resetsAt}
@@ -528,7 +544,11 @@ function RoomFixes({
   return (
     <>
       {failed && out ? (
-        <SignInRow place={out} name={login.places.length > 1 ? names[keyOf(out)] : undefined} />
+        <SignInRow
+          subscription={login.kind === "subscription"}
+          place={out}
+          name={login.places.length > 1 ? names[keyOf(out)] : undefined}
+        />
       ) : null}
       {login.kind === "token" && out ? <CheckRow login={login} place={out} /> : null}
       <OldLogin places={login.places} className="px-4" />
@@ -537,15 +557,51 @@ function RoomFixes({
 }
 
 /** Opens the sign-in of a server row, in the sheet Manage accounts has. */
-function SignInRow({ place, name }: { place: LoginPlace; name: string | undefined }) {
+function SignInRow({
+  subscription,
+  place,
+  name,
+}: {
+  subscription: boolean;
+  place: LoginPlace;
+  name: string | undefined;
+}) {
   const { keyOf } = useResource(accountPage);
+  const flow = useResource(signInDialog);
   const open = useRun(openPlace);
   return (
     <RowButton
       mark={mark}
-      onClick={() => open.run({ input: { key: keyOf(place), sheet: true, action: "signin" } })}
+      onClick={() =>
+        subscription
+          ? flow.place(place.server, place.provider)
+          : open.run({ input: { key: keyOf(place), sheet: true, action: "signin" } })
+      }
     >
       <RowText detail={name} name={<span className="text-signal-text">Sign in again</span>} />
+    </RowButton>
+  );
+}
+
+/** A linked sign-in check needs a temporary terminal on that machine. */
+function CheckLogin({
+  place,
+  detail,
+  overview,
+}: {
+  place: LoginPlace;
+  detail: string | undefined;
+  overview: boolean;
+}) {
+  const read = useRun(readLogins);
+  const check = { server: place.server, provider: place.provider };
+  return (
+    <RowButton
+      mark={mark}
+      disabled={read.isPending}
+      onClick={() => read.run({ input: { overview, check } })}
+    >
+      <RowText name={read.isPending ? "Checking…" : "Check"} detail={detail} />
     </RowButton>
   );
 }

@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { makeTestClock, preset } from "@tinkered/core/testing";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { link, paseoServer, type Link } from "@/paseo/bridge.server";
 import type { Observed } from "@/paseo/contract";
@@ -42,11 +42,12 @@ async function lab(flag?: string, tool = "claude") {
     provider: tool,
     status: "idle",
     pendingPermissions: [],
+    waitingOn: 0,
     activeTurn: null,
   };
 
   const readAgents = (after: boolean) => {
-    const pageInfo = { hasMore: !after, nextCursor: after ? null : "next" };
+    const pageInfo = { totalCount: 2, hasMore: !after, nextCursor: after ? null : "next" };
     if (!after) return { entries: [{ agent: { ...agent, id: "first" } }], pageInfo };
     if (problems.has("page")) return { entries: [], pageInfo: { hasMore: true, nextCursor: null } };
 
@@ -106,6 +107,7 @@ async function lab(flag?: string, tool = "claude") {
       features: {
         providerInstallation: true,
         backgroundAgents: true,
+        backgroundWorkspaces: !problems.has("workspaces"),
         agentMessageQueue: !problems.has("old"),
       },
     }),
@@ -148,6 +150,20 @@ async function lab(flag?: string, tool = "claude") {
     return read(at, args);
   };
 
+  const routes = { opened: 0, closed: 0 };
+  const idleRoute = async (server: string) => {
+    routes.opened++;
+    return {
+      getLastServerInfoMessage: () =>
+        reads.getLastServerInfoMessage!(problems.has("wrong idle route") ? "here" : server, []),
+      fetchAgents: (ask: unknown) => call("fetchAgents", [ask], server),
+      listAgentQueue: (id: string) => call("listAgentQueue", [id], server),
+      close: async () => {
+        routes.closed++;
+      },
+    };
+  };
+
   const observe: Link["observe"] = (method, args, listener, server) => {
     pending.set(method, listener);
     if (method === "observeAgents") {
@@ -185,7 +201,18 @@ async function lab(flag?: string, tool = "claude") {
         updateWorker(),
       ],
       presets: [
-        preset(link, async () => fakeLink([], false, { call, observe }).link),
+        preset(link, async () => ({
+          ...fakeLink([], false, {
+            call: async (method, args, server) => {
+              if (method === "fetchAgents" || method === "listAgentQueue") {
+                throw Error("The shared client cannot see the whole roster");
+              }
+              return call(method, args, server);
+            },
+            observe,
+          }).link,
+          idleRoute,
+        })),
         preset(updateFetch, () => async () => ({ version: "0.22.3" })),
       ],
     }).ready;
@@ -242,6 +269,10 @@ async function lab(flag?: string, tool = "claude") {
       await expect.poll(() => book() !== prior).toBe(true);
     },
     book,
+    saved: () => updateBook.parse(JSON.parse(readFileSync(root + "/updates.json", "utf8"))),
+    reads,
+    routes,
+    agent,
     calls,
     problems,
     running,
@@ -352,6 +383,8 @@ test("only one linked server updates, after five minutes and a fresh release che
       "a fetchAgents",
       "a listAgentQueue",
       "a listAgentQueue",
+      "a fetchAgents",
+      "a fetchAgents",
     ]);
     expect(w.calls.slice(i, i + 4)).toEqual([
       "a updateProvider",
@@ -596,7 +629,15 @@ test("a saved rollout discards diagnostic text in versions while retaining the s
     checking: false,
     places: [{ id: "a", name: "Loft", items: [{ name: "Codex", was: bad }] }],
     rolls: [
-      { server: "a", tool: "codex", state: "failed", previous: bad, installed: bad, target: bad },
+      {
+        server: "a",
+        tool: "codex",
+        state: "failed",
+        reason: bad,
+        previous: bad,
+        installed: bad,
+        target: bad,
+      },
     ],
   });
   expect(saved.rolls?.[0]?.state).toBe("failed");
@@ -694,6 +735,7 @@ for (const change of ["busy", "queued", "permission", "wrong route"]) {
       await expect.poll(() => w.book().checking).toBe(false);
       expect(w.writes()).toEqual([]);
       expect(w.book().rolls?.[0]?.state).toBe(change === "wrong route" ? "unknown" : "busy");
+      if (change === "wrong route") expect(w.saved().rolls?.[0]?.reason).toBe("Link not confirmed");
 
       w.problems.clear();
       await w.check();
@@ -798,5 +840,225 @@ test("an interrupted update keeps only the former version until a successful ins
     expect(item()).toMatchObject({ installed: tested, was: before });
   } finally {
     await w.close();
+  }
+});
+
+// Paseo 0.22.3 AgentBackgroundWorkStore.summary omits runningCount whenever it equals count.
+// A stored agent can have no activeTurn. A closed agent still has a queue.
+test.each([
+  [
+    "scheduled heartbeat",
+    { backgroundWork: { count: 1, runningCount: 0, heartbeatCount: 1 } },
+    "idle",
+  ],
+  ["running heartbeat", { backgroundWork: { count: 1, heartbeatCount: 1 } }, "busy"],
+  ["part running", { backgroundWork: { count: 2, runningCount: 1, heartbeatCount: 2 } }, "busy"],
+  ["another task", { backgroundWork: { count: 2, runningCount: 0, heartbeatCount: 1 } }, "busy"],
+  ["bad heartbeat count", { backgroundWork: { count: 0, heartbeatCount: 1 } }, "unknown"],
+  ["finished work", { backgroundWork: { count: 0 } }, "idle"],
+  ["running work", { backgroundWork: { count: 1 }, waitingOn: 1 }, "busy"],
+  ["pending work", { backgroundWork: { count: 1, runningCount: 0 } }, "busy"],
+  ["waiting on another agent", { waitingOn: 1 }, "busy"],
+  ["active turn", { activeTurn: { turnId: "turn" } }, "busy"],
+  ["claimed turn", { nextTurnPending: true }, "busy"],
+  ["stored", { activeTurn: undefined }, "idle"],
+  ["closed", { status: "closed" }, "idle"],
+  ["missing permissions", { pendingPermissions: undefined }, "unknown"],
+  ["missing wait count", { waitingOn: undefined }, "unknown"],
+  ["invalid pending turn", { nextTurnPending: null }, "unknown"],
+  ["contradictory work counts", { backgroundWork: { count: 0, runningCount: 1 } }, "unknown"],
+  ["incomplete work", { backgroundWork: { runningCount: 0 } }, "unknown"],
+] as const)("idle reads the projected agent with %s", async (_, patch, state) => {
+  const w = await lab("server:a");
+  try {
+    w.reads.fetchAgents = () => ({
+      entries: [{ agent: { ...w.agent, ...patch } }],
+      pageInfo: { totalCount: 1, hasMore: false, nextCursor: null },
+    });
+    await w.ready();
+    expect(w.book().rolls?.[0]?.state).toBe(state);
+    if (state === "idle") expect(w.calls).toContain("a listAgentQueue");
+
+    await w.tick();
+    expect(w.writes()).toEqual(state === "idle" ? ["a updateProvider"] : []);
+    expect(w.routes.opened).toBeGreaterThan(0);
+    expect(w.routes.closed).toBe(w.routes.opened);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a held queue on a closed agent still stops the update", async () => {
+  const w = await lab("server:a");
+  try {
+    w.reads.fetchAgents = () => ({
+      entries: [{ agent: { ...w.agent, status: "closed" } }],
+      pageInfo: { totalCount: 1, hasMore: false, nextCursor: null },
+    });
+    w.reads.listAgentQueue = () => ({ held: true, items: [] });
+
+    await w.ready();
+    expect(w.calls).toContain("a listAgentQueue");
+    expect(w.book().rolls?.[0]?.state).toBe("busy");
+
+    await w.tick();
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a failed step has one safe reason on disk, on screen and in the log only when it changes", async () => {
+  const w = await lab("server:a");
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await w.ready();
+    w.reads.listAgentQueue = () => {
+      throw Error("private detail");
+    };
+    await w.tick();
+
+    const stopped = { state: "unknown", reason: "Couldn’t read a queue" };
+    expect(w.book().rolls?.[0]).toMatchObject(stopped);
+    expect(w.saved().rolls?.[0]).toMatchObject(stopped);
+    await w.tick();
+
+    w.problems.add("page");
+    await w.tick();
+    expect(log.mock.calls).toEqual([
+      ["Tool update waiting · Couldn’t read a queue"],
+      ["Tool update waiting · Couldn’t read agents"],
+    ]);
+
+    expect(w.writes()).toEqual([]);
+    expect(JSON.stringify(w.saved())).not.toContain("private detail");
+    await w.restart();
+    expect(w.book().rolls?.[0]?.reason).toBe("Couldn’t read agents");
+  } finally {
+    log.mockRestore();
+    await w.close();
+  }
+});
+
+test.each([
+  ["old", "Queue checks unavailable"],
+  ["workspaces", "Background checks unavailable"],
+  ["wrong route", "Link not confirmed"],
+  ["wrong idle route", "Link not confirmed"],
+  ["listHosts", "Link not confirmed"],
+  ["fetchAgents", "Couldn’t read agents"],
+  ["checkProviderUpdates", "Couldn’t confirm versions"],
+  ["page", "Couldn’t read agents"],
+  ["missing", "Couldn’t read a queue"],
+  ["unsupported", "Couldn’t confirm versions"],
+] as const)("a blocked check says which step failed: %s", async (fault, reason) => {
+  const w = await lab("server:a");
+  try {
+    await w.ready();
+    if (Object.hasOwn(w.reads, fault)) {
+      w.reads[fault] = () => {
+        throw Error("private detail");
+      };
+    } else w.problems.add(fault);
+
+    await w.advance(6);
+    await expect.poll(() => w.book().checking).toBe(false);
+    expect(w.saved().rolls?.[0]).toMatchObject({ state: "unknown", reason });
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
+
+test.each([undefined, 2])(
+  "an incomplete list with total %s cannot count as idle",
+  async (totalCount) => {
+    const w = await lab("server:a");
+    try {
+      w.reads.fetchAgents = () => ({
+        entries: [{ agent: w.agent }],
+        pageInfo: { totalCount, hasMore: false, nextCursor: null },
+      });
+      await w.ready();
+      await w.tick();
+      expect(w.saved().rolls?.[0]).toMatchObject({
+        state: "unknown",
+        reason: "Couldn’t read agents",
+      });
+      expect(w.writes()).toEqual([]);
+    } finally {
+      await w.close();
+    }
+  },
+);
+
+test.each(["active", "replaced", "worked"])("during a queue read an agent %s", async (change) => {
+  const w = await lab("server:a");
+  try {
+    await w.ready();
+
+    let changed = false;
+    w.reads.listAgentQueue = () => {
+      changed = true;
+      return { held: false, items: [] };
+    };
+
+    w.reads.fetchAgents = () => {
+      const agent = {
+        ...w.agent,
+        id: changed && change === "replaced" ? "next" : "first",
+        status: changed && change === "active" ? "running" : "idle",
+        updatedAt: new Date(changed && change === "worked" ? 1 : 0).toISOString(),
+      };
+      return {
+        entries: [{ agent }],
+        pageInfo: { totalCount: 1, hasMore: false, nextCursor: null },
+      };
+    };
+
+    await w.tick();
+    expect(w.writes()).toEqual([]);
+    expect(w.book().rolls?.[0]?.state).toBe("busy");
+    expect(w.routes.closed).toBe(w.routes.opened);
+  } finally {
+    await w.close();
+  }
+});
+
+test("only the separate idle route includes agents outside projects", async () => {
+  const { DaemonClient } = await import("@getpaseo/client/internal/daemon-client");
+  const home = mkdtempSync(tmpdir() + "/roll-route-");
+  const connect = vi.spyOn(DaemonClient.prototype, "connect").mockResolvedValue();
+  const open = vi.spyOn(DaemonClient.prototype, "openHostRoute").mockResolvedValue("route");
+
+  try {
+    const scope = await createScope({
+      capsules: [
+        exits({ file: process.env.TINKER_EXITS }),
+        paseoServer({ url: "ws://test/ws", env: { HOME: home } }),
+      ],
+    }).ready;
+    try {
+      const on = await scope.resolve(link);
+      const shared = await on.via?.("far");
+      expect(shared).not.toHaveProperty("config.capabilities.projectless_workspaces");
+
+      const check = await on.idleRoute?.("far");
+      expect(check).toHaveProperty("config.capabilities.projectless_workspaces", true);
+      expect(check).not.toBe(shared);
+      await check?.close();
+      expect(await on.via?.("far")).toBe(shared);
+
+      connect.mockRejectedValueOnce(Error("gone"));
+      await expect(on.idleRoute!("far")).rejects.toThrow("gone");
+      expect(await on.via?.("far")).toBe(shared);
+      expect(new Set(open.mock.calls.map(([, scope]) => scope)).size).toBe(3);
+    } finally {
+      await scope.close();
+    }
+  } finally {
+    open.mockRestore();
+    connect.mockRestore();
+    rmSync(home, { recursive: true, force: true });
   }
 });

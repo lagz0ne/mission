@@ -2,6 +2,8 @@ import { operation, resource } from "@tinkered/core";
 import { Fragment, Suspense } from "react";
 import { z } from "zod/mini";
 
+import { draftKey } from "@/paseo/chat-box";
+
 import { book } from "./book";
 import { acts } from "./contract";
 import { writeCopy } from "./copy";
@@ -53,13 +55,17 @@ export const summary = operation({
   },
 });
 
-/** localStorage and sessionStorage: each key with `filter` in it, with its value. */
+/** localStorage and sessionStorage: matching keys and values, except the tab’s unsent drafts. */
 export const storageOf = operation({
   label: "inspect.storage",
   input: narrow,
   run: (_, { input }) => {
     const [local = {}, session = {}] = [localStorage, sessionStorage].map((store) =>
-      Object.fromEntries(Object.entries(store).filter(([key]) => key.includes(input.filter))),
+      Object.fromEntries(
+        Object.keys(store)
+          .filter((key) => key !== draftKey && key.includes(input.filter))
+          .map((key) => [key, store.getItem(key)]),
+      ),
     );
     return { local, session };
   },
@@ -390,6 +396,7 @@ export const ownTextOf = operation({
   label: "inspect.own-text",
   input: z.object({ element: z.instanceof(Element) }),
   run: (_, { input: { element } }) => {
+    if (element.closest("[data-left-out]")) return "";
     const own = [...element.childNodes]
       .filter((one) => one.nodeType === Node.TEXT_NODE)
       .map((one) => one.textContent ?? "")
