@@ -156,7 +156,8 @@ type Box = {
  */
 function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) {
   // a box for each server's agent of this id
-  useResource(chatBoxes);
+  const restore = useResource(chatBoxes);
+  const lost = useData(drafts, (all) => !!all.get(agent)?.().dropped);
   // the scope, not useRun: a run's state would draw the whole box again on each send
   const scope = useScope();
   const store = useController(drafts);
@@ -206,6 +207,8 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
     );
   // what an agent sees as a picture goes inside the message; any other file goes up (send-files.ts)
   const prepare = (files: File[], folders?: string[]) => {
+    const now = read();
+    if (now?.dropped) save({ ...now, dropped: false });
     put(
       files.filter((one) => !pictureTypes.has(one.type)),
       folders,
@@ -240,6 +243,7 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
   const dropped = (form: HTMLFormElement | null) => {
     const chat = form?.parentElement;
     if (!form || !chat) return;
+    restore(agent, server);
 
     const over = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
@@ -310,6 +314,11 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
         className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl"
       >
         <NextPermission next={next} reason={reason} />
+        {lost && (
+          <p role="status" className="text-xs text-muted-foreground">
+            Attachments were lost on reload. Add them again.
+          </p>
+        )}
         <Pictures agent={agent} />
         <BoxFiles agent={agent} />
         <div

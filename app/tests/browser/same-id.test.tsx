@@ -1,11 +1,12 @@
 import { act } from "react";
-import { afterEach, expect, test } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser/context";
+import { afterEach, expect, test, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser/context";
 
 import { stopFromMenu } from "@/board/admin";
 import { retireMission } from "@/board/retire";
 import { attach } from "@/paseo/feed";
 import { homes } from "@/paseo/homes";
+import { messageFiles } from "@/paseo/send-files";
 
 import { leg, mission, openMission } from "./mission-screen";
 
@@ -32,7 +33,10 @@ const runBuild = {
 const opened: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const close of opened.splice(0)) await close();
+  sessionStorage.removeItem("mission.chat-drafts");
+  sessionStorage.removeItem("mission.pending-sends");
 });
 
 const open = async (path: string, more: Partial<Parameters<typeof openMission>[1]> = {}) => {
@@ -144,6 +148,168 @@ test("a box for each: words and a picture for one server's agent are not in the 
   expect(pictures()).toBe(1);
   await screen.go(far);
   await expect.poll(() => screen.box().value).toBe("For far only");
+});
+
+const reload = async (path: string) => {
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
+  await opened.pop()?.();
+  const fresh = await open(path);
+  await expect.poll(fresh.chat).toContain(path === home ? "From home." : "From far.");
+  return fresh;
+};
+
+test.each([390, 1400])(
+  "reload keeps each server's draft at %i, never sent or cleared words",
+  async (width) => {
+    await page.viewport(width, 844);
+    const first = await open(home);
+    await expect.poll(first.chat).toContain("From home.");
+    await userEvent.fill(first.box(), "First line\nFor home only");
+
+    await first.go(far);
+    await expect.poll(first.chat).toContain("From far.");
+    await userEvent.fill(first.box(), "For far only");
+    expect(sessionStorage.getItem("mission.chat-drafts")).toBeNull();
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(sessionStorage.getItem("mission.chat-drafts")).toBeNull();
+
+    const next = await reload(far);
+    expect(next.box().value).toBe("For far only");
+    expect(sessionStorage.getItem("mission.chat-drafts")).toBeNull();
+    expect(next.messages).toEqual([]);
+    expect(next.element.textContent).not.toContain("Add them again");
+
+    await userEvent.type(next.box(), "{Enter}");
+    await expect.poll(() => next.messages).toEqual(["For far only"]);
+    const third = await reload(home);
+    expect(third.box().value).toBe("First line\nFor home only");
+
+    await userEvent.clear(third.box());
+    await third.go(far);
+    await expect.poll(third.chat).toContain("From far.");
+    expect(third.box().value).toBe("");
+
+    const last = await reload(home);
+    expect(last.box().value).toBe("");
+    expect(sessionStorage.getItem("mission.chat-drafts")).toBeNull();
+  },
+);
+
+test("a reload leaves one reminder with the box that lost a file or picture, even without words", async () => {
+  const first = await open(home);
+  await expect.poll(first.chat).toContain("From home.");
+  const dot = Uint8Array.from(atob("iVBORw0KGgo="), (one) => one.charCodeAt(0));
+  await first.tab.run(attach, {
+    input: { agent: same, files: [new File([dot], "dot.png", { type: "image/png" })] },
+  });
+
+  await first.go(far);
+  await expect.poll(first.chat).toContain("From far.");
+
+  first.tab.controller(messageFiles).set({
+    agent: same,
+    id: "f",
+    at: 1,
+    name: "note.txt",
+    size: 1,
+    mimeType: "text/plain",
+    message: "",
+    stand: "going",
+    why: "",
+    reason: "",
+    again: false,
+  });
+
+  await userEvent.fill(first.box(), "With a file");
+  expect(first.element.textContent).not.toContain("Add them again");
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
+  expect(sessionStorage.getItem("mission.chat-drafts") ?? "").not.toMatch(/note.txt|iVBOR|dot.png/);
+  await opened.pop()?.();
+
+  const next = await open(home);
+  await expect.poll(next.chat).toContain("From home.");
+  const notice = () => next.element.querySelector("[data-composer]")?.textContent;
+  expect(notice()).toContain("Add them again");
+  expect(next.box().value).toBe("");
+  expect(next.element.querySelector("form img")).toBeNull();
+
+  await next.go(far);
+  await expect.poll(next.chat).toContain("From far.");
+  expect(next.box().value).toBe("With a file");
+  expect(notice()).toContain("Add them again");
+
+  await userEvent.type(next.box(), "{Enter}");
+  await expect.poll(() => next.messages).toEqual(["With a file"]);
+  expect(notice()).not.toContain("Add them again");
+
+  const again = await reload(home);
+  expect(again.element.textContent).not.toContain("Add them again");
+});
+
+test("a full store does not interrupt typing or leave an earlier draft", async () => {
+  const first = await open(home);
+  await expect.poll(first.chat).toContain("From home.");
+  await userEvent.fill(first.box(), "Older words");
+  const next = await reload(home);
+  expect(next.box().value).toBe("Older words");
+
+  const set = Storage.prototype.setItem;
+  let tries = 0;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (this !== sessionStorage) return set.call(this, key, value);
+    tries++;
+    throw new DOMException("full", "QuotaExceededError");
+  });
+
+  await userEvent.type(next.box(), " and more");
+  expect(next.box().value).toBe("Older words and more");
+  expect(tries).toBe(0);
+
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
+  expect(tries).toBe(1);
+  expect(sessionStorage.getItem("mission.chat-drafts")).toBeNull();
+});
+
+test("typing still works when the tab refuses to read session storage", async () => {
+  const get = Storage.prototype.getItem;
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+    if (this === sessionStorage) throw new DOMException("blocked", "SecurityError");
+    return get.call(this, key);
+  });
+
+  const view = await open(home);
+  await expect.poll(view.chat).toContain("From home.");
+  await userEvent.fill(view.box(), "Still typing");
+  expect(view.box().value).toBe("Still typing");
+});
+
+test("a draft cannot take the last space from a pending send", async () => {
+  const view = await open(far, {
+    calls: {
+      sendAgentMessage: () => {
+        throw new Error("offline");
+      },
+    },
+  });
+  await expect.poll(view.chat).toContain("From far.");
+  await view.say("Sent before");
+  await expect.poll(() => view.element.querySelector("[data-trouble]")).not.toBeNull();
+  await userEvent.fill(view.box(), "Writing next");
+
+  const set = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (
+      this === sessionStorage &&
+      (this.getItem("mission.chat-drafts") || this.getItem("mission.pending-sends"))
+    ) {
+      throw new DOMException("full", "QuotaExceededError");
+    }
+    set.call(this, key, value);
+  });
+
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
+  expect(sessionStorage.getItem("mission.pending-sends")).toContain("Sent before");
+  expect(sessionStorage.getItem("mission.chat-drafts")).toBeNull();
 });
 
 test("a message that failed for the linked host's agent shows in its chat only, and holds none to the agent here", async () => {

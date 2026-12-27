@@ -57,7 +57,7 @@ export type Outgoing = {
 };
 
 /** The words in a chat's box, and how many pictures are still being read for it. */
-export type Draft = { text: string; reading?: number };
+export type Draft = { text: string; reading?: number; dropped?: boolean };
 
 // Keep drafts in the tab's scope across remounts. A reader keeps unsent text out of serialized cell inspections.
 export const drafts = data<ReadonlyMap<string, () => Draft>>({
@@ -232,11 +232,12 @@ export const protectSends = resource({
       sweepFiles.run({ input: { left: new Set([...outbox.get()].map((one) => one.id)) } });
     const stops = [outbox.watch(busy), outbox.watch(sweep)];
     window.addEventListener("beforeunload", warn);
-    window.addEventListener("pagehide", save);
+    // Keep these first, before a draft can fill the store (chat-box.ts).
+    window.addEventListener("pagehide", save, true);
     defer(() => {
       stops.forEach((stop) => stop());
       window.removeEventListener("beforeunload", warn);
-      window.removeEventListener("pagehide", save);
+      window.removeEventListener("pagehide", save, true);
     });
   },
 });
