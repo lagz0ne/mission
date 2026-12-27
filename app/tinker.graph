@@ -835,7 +835,7 @@ paseo.server.follow exits{value} faults{} reads{} writes{} calls{} uses{paseo.se
 paseo.server.host.agents exits{value} faults{} reads{} writes{} calls{paseo.server.host.seen} uses{paseo.server.link} needs{await,given,page,tag:?} tables{} tree{.watchHost(paseo.server.host.seen if if) if(Promise)} own{5} depth{3} reach{5} weight{40}
 paseo.server.host.read exits{failed,read} faults{} reads{} writes{} calls{paseo.server.agent,paseo.server.why,paseo.server.workspace} uses{paseo.server.link} needs{await,given} tables{} tree{.map(paseo.server.workspace) .map(paseo.server.agent) catch(paseo.server.why)} own{1} depth{3} reach{7} weight{34}
 paseo.server.host.seen exits{agent,all,gone,out,value} faults{} reads{} writes{} calls{paseo.server.agent} uses{} needs{} tables{} tree{switch(case(.map(paseo.server.agent)) case(paseo.server.agent) case case(?:))} own{3} depth{2} reach{4} weight{21}
-paseo.server.observe exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} needs{await,given,page,tag:?} tables{} tree{if .observe if(Promise)} own{2} depth{2} reach{0} weight{2}
+paseo.server.observe exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} needs{await,given,page,tag:?} tables{} tree{|| && if .observe if(Promise)} own{4} depth{2} reach{0} weight{4}
 paseo.server.observe.via exits{value} faults{} reads{} writes{} calls{} uses{} needs{@getpaseo/client,given} tables{} tree{fn(&&) fn(if) fn(??) fn(&&) fn(&&) fn(&&) fn(if .push(.catch) if .subscribeConnectionStatus(if)) .then(catch) .then(?:) fn(for)} own{19} depth{3} reach{0} weight{19}
 paseo.server.permit exits{failed,sent} faults{} reads{} writes{} calls{paseo.server.why} uses{paseo.server.link} needs{await,given} tables{} tree{.then .then(paseo.server.why) ?:} own{1} depth{2} reach{1} weight{7}
 paseo.server.reporter exits{value} faults{} reads{} writes{} calls{} uses{} needs{@getpaseo/protocol} tables{} tree{if if if fn if ?:} own{5} depth{1} reach{0} weight{5}
@@ -1590,4 +1590,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{333} lines{90693}
+outside tests files{333} lines{90734}

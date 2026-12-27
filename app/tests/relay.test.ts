@@ -178,3 +178,47 @@ test("a watch Mission does not pass ends with why, and the daemon is not asked",
 
   await live.close();
 });
+
+test.each([undefined, "far"])(
+  "only the sub-agent event reaches Paseo through observeEvents on %s",
+  async (server) => {
+    const allowed = "agent.provider_subagents.update";
+    const other = "status.daemon_config_changed";
+    const asked: unknown[] = [];
+    const { live } = await start({
+      call: async () => null,
+      observe: (method, args, listener, at) => {
+        asked.push({ method, args, server: at });
+        listener({ kind: "snapshot", value: {} });
+        return () => undefined;
+      },
+    });
+
+    const watch = async (args: unknown[]) => {
+      const stream = await live.run(bridge.api["daemon.observe"], {
+        input: { method: "observeEvents", args, server },
+      });
+      for await (const seen of stream) return seen.kind;
+      throw new Error("The watch ended without an answer");
+    };
+    try {
+      for (const args of [
+        [[other]],
+        [[allowed, other]],
+        [[]],
+        [],
+        [null],
+        [allowed],
+        [[allowed, 1]],
+      ]) {
+        expect.soft(await watch(args)).toBe("error");
+      }
+      expect(asked).toEqual([]);
+
+      expect(await watch([[allowed]])).toBe("snapshot");
+      expect(asked).toEqual([{ method: "observeEvents", args: [[allowed]], server }]);
+    } finally {
+      await live.close();
+    }
+  },
+);
