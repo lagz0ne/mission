@@ -25,8 +25,8 @@ async function side(config: unknown) {
     capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
     presets: [preset(link, async () => fake.link)],
   }).ready;
-  const call = (method: string, args: unknown[] = []) =>
-    scope.run(callOf, { input: { method, args } });
+  const call = (method: string, args: unknown[] = [], server?: string) =>
+    scope.run(callOf, { input: { method, args, server } });
   return { asked, call, close: () => scope.close() };
 }
 
@@ -86,7 +86,7 @@ test("a config with no providers, or an answer that is no config, goes as it is"
   await odd.close();
 });
 
-test("a tab's patch that writes a provider's env is refused before the daemon; any other patch goes, its answer hidden", async () => {
+test("a tab cannot change an env, but it can change a label and gets a filtered answer", async () => {
   const { asked, call, close } = await side({
     requestId: "r",
     config: { providers: { claude: { label: "Mine", env: { CLAUDE_CODE_OAUTH_TOKEN: secret } } } },
@@ -111,12 +111,10 @@ test("a tab's patch that writes a provider's env is refused before the daemon; a
       },
     },
   });
-  // a patch of no providers at all goes too
-  expect(await call("patchDaemonConfig", [{ agentProfiles: [] }])).toMatchObject({ kind: "done" });
-  expect(asked).toEqual([
-    'patchDaemonConfig [{"providers":{"claude":{"label":"Mine"}}}]',
-    'patchDaemonConfig [{"agentProfiles":[]}]',
-  ]);
+  expect(await call("patchDaemonConfig", [{ agentProfiles: [] }])).toMatchObject({
+    kind: "failed",
+  });
+  expect(asked).toEqual(['patchDaemonConfig [{"providers":{"claude":{"label":"Mine"}}}]']);
   await close();
 });
 
@@ -221,6 +219,89 @@ test("one malformed value cannot expose other providers' arguments", async () =>
         config: { providers: { claude: { options: { extraArgs: { settings: hiddenValue } } } } },
       },
     });
+  } finally {
+    await close();
+  }
+});
+
+test.each([undefined, "far"])(
+  "both replies show only the five agent profile fields on %s",
+  async (server) => {
+    const shown = {
+      id: "mission-work",
+      provider: "work",
+      model: "chosen",
+      modeId: "plan",
+      thinkingOptionId: "high",
+    };
+    const saved = {
+      ...shown,
+      name: "Work",
+      notes: secret,
+      systemPrompt: secret,
+      options: { extraArgs: { settings: { nested: [secret, null] } } },
+      featureValues: { extraArgs: { flag: false, items: [secret] } },
+    };
+    const broken = { ...saved, model: { text: secret } };
+    const cases = [
+      { agentProfiles: [saved, broken, null, secret], expected: [shown] },
+      { agentProfiles: [broken], expected: [] },
+      { agentProfiles: { saved }, expected: undefined },
+      { agentProfiles: null, expected: undefined },
+      { agentProfiles: secret, expected: undefined },
+    ];
+
+    for (const { agentProfiles, expected } of cases) {
+      const { call, close } = await side({ config: { agentProfiles, pluginsEnabled: true } });
+      try {
+        for (const answer of [
+          await call("getDaemonConfig", [], server),
+          await call("patchDaemonConfig", [{ pluginsEnabled: true }], server),
+        ]) {
+          expect(answer).toStrictEqual({
+            kind: "done",
+            value: {
+              config: { pluginsEnabled: true, ...(expected ? { agentProfiles: expected } : {}) },
+            },
+          });
+          expect(JSON.stringify(answer)).not.toContain(secret);
+        }
+      } finally {
+        await close();
+      }
+    }
+  },
+);
+
+test.each([undefined, "far"])(
+  "a tab cannot replace agent profiles on %s even in a mixed patch",
+  async (server) => {
+    const { call, asked, close } = await side({});
+    try {
+      for (const agentProfiles of [
+        [],
+        null,
+        {},
+        "odd",
+        [{ id: "work", provider: "work", options: { extraArgs: { settings: hiddenValue } } }],
+      ]) {
+        const patch = { providers: { work: { label: "Mine" } }, agentProfiles };
+        expect(await call("patchDaemonConfig", [patch], server)).toMatchObject({ kind: "failed" });
+      }
+      expect(asked).toEqual([]);
+    } finally {
+      await close();
+    }
+  },
+);
+
+test("a malformed config envelope cannot return the raw reply", async () => {
+  const { call, close } = await side({
+    config: [{ agentProfiles: [{ options: { extraArgs: { settings: secret } } }] }],
+  });
+  try {
+    expect(await call("getDaemonConfig")).toEqual({ kind: "done", value: null });
+    expect(await call("patchDaemonConfig", [{}])).toEqual({ kind: "done", value: null });
   } finally {
     await close();
   }

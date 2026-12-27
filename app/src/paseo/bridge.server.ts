@@ -2335,21 +2335,41 @@ const shownProvider = z.looseObject({
   params: shownOptions,
 });
 
+const shownProfile = z.object({
+  id: z.string().check(z.minLength(1)),
+  provider: z.string().check(z.minLength(1)),
+  model: z.optional(z.string()),
+  modeId: z.optional(z.string()),
+  thinkingOptionId: z.optional(z.string()),
+});
+
 const configAnswer = z.looseObject({
   config: z.looseObject({
+    agentProfiles: z.optional(z.unknown()),
     providers: z.optional(z.catch(z.record(z.string(), shownProvider), {})),
   }),
 });
 
 export const configShown = operation({
   label: "paseo.server.config.shown",
-  run: (_, { input }: { input: unknown }) => configAnswer.safeParse(input).data ?? input,
+  run: (_, { input }: { input: unknown }) => {
+    const answer = configAnswer.safeParse(input).data;
+    if (!answer) return null;
+    const list = answer.config.agentProfiles;
+    if (Array.isArray(list)) {
+      answer.config.agentProfiles = list.flatMap((one) => shownProfile.safeParse(one).data ?? []);
+    } else {
+      delete answer.config.agentProfiles;
+    }
+    return answer;
+  },
 });
 
 /** Only the server can write fields whose values a tab never sees. */
 const patchOptions = z.optional(z.object({ extraArgs: z.optional(z.unknown()) }));
 
 const patchSaid = z.object({
+  agentProfiles: z.optional(z.unknown()),
   providers: z.optional(
     z.record(
       z.string(),
@@ -2364,6 +2384,7 @@ export const patchRefusal = operation({
     const read = patchSaid.safeParse(args[0]);
     if (!read.success) return "Mission could not read this settings change.";
 
+    if ("agentProfiles" in read.data) return "Change profile defaults in Accounts.";
     const providers = Object.values(read.data.providers ?? {});
     const startArgs = providers.some(
       (one) => one.options?.extraArgs !== undefined || one.params?.extraArgs !== undefined,

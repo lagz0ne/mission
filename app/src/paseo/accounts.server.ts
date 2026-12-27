@@ -124,10 +124,12 @@ export const accountRows = operation({
       const defaults = config.agentProfiles?.find(
         (one) => one.id === "mission-" + id && one.provider === id,
       );
+      if (!defaults) return {};
       return {
-        ...(defaults?.modeId ? { modeId: defaults.modeId } : {}),
-        ...(defaults?.model ? { model: defaults.model } : {}),
-        ...(defaults?.thinkingOptionId ? { thinkingOptionId: defaults.thinkingOptionId } : {}),
+        hasProfile: true,
+        ...(defaults.modeId ? { modeId: defaults.modeId } : {}),
+        ...(defaults.model ? { model: defaults.model } : {}),
+        ...(defaults.thinkingOptionId ? { thinkingOptionId: defaults.thinkingOptionId } : {}),
       };
     };
 
@@ -534,49 +536,65 @@ const saveDefaults = operation({
     const {
       entry,
       config,
-      request: { server, id, model, thinking, mode, wasMode },
+      request: { server, id, model, thinking, mode, wasMode, hadProfile },
     } = input;
     const valid = () => {
       const choice = entry.models.find((one) => one.id === model);
       if (!model) return !thinking;
       return choice && (!thinking || choice.thinkingOptions?.some((one) => one.id === thinking));
     };
-    if (!valid()) {
-      return { ok: false, message: "Choose a model and thinking level offered by this provider." };
-    }
+    const key = "mission-" + id;
+    const changed = (list: Settings["agentProfiles"] = []) => {
+      const matches = list.filter((one) => one.id === key);
+      if (matches.length > 1) return "More than one profile has this ID. Read again.";
 
-    const stale = () => wasMode !== undefined && wasMode !== (entry.modeId ?? "");
+      const one = matches[0];
+      if (!one) return hadProfile ? "The profile is gone. Read again." : "";
+      if (!hadProfile || one.provider !== id) return "The profile changed. Read again.";
+      return one.modeId !== entry.modeId ? "Permission changed. Read again." : "";
+    };
+    const initial = () => {
+      if (!valid()) return "Choose a model and thinking level offered by this provider.";
+      const problem = changed(config.agentProfiles);
+      if (problem) return problem;
+
+      if (wasMode !== undefined && wasMode !== (entry.modeId ?? "")) {
+        return "Permission changed. Read again.";
+      }
+      return "";
+    };
+    const before = initial();
+    if (before) return { ok: false, message: before };
     const invalid = () =>
       mode && mode !== entry.modeId && !entry.modes?.some((one) => one.id === mode);
-    if (stale()) return { ok: false, message: "Permission changed. Read again." };
     if (invalid()) return { ok: false, message: "Choose a permission offered by this provider." };
+
     const modeId = mode ?? entry.modeId;
-    const patch = () => {
-      const key = "mission-" + id;
-      const existing = config.agentProfiles ?? [];
-      const old = existing.find((one) => one.id === key);
-      if (existing.some((one) => one.id === key && one.provider !== id)) {
-        return { ok: false, message: "This defaults ID is already in use." };
-      }
+    const name = "Mission · " + entry.label;
+    const clearing = () => !model && !modeId;
+    const merge = (list: NonNullable<Settings["agentProfiles"]>) => {
+      const old = list.find((one) => one.id === key);
+      const onlyDefaults = () => {
+        const fields = ["id", "provider", "name", "model", "modeId", "thinkingOptionId"];
+        return old?.name === name && Object.keys(old).every((field) => fields.includes(field));
+      };
+      if (clearing() && (!old || onlyDefaults())) return list.filter((one) => one !== old);
 
-      const profiles = existing.filter((one) => one.id !== key);
-      if (model || modeId) {
-        profiles.push({
-          ...old,
-          id: key,
-          provider: id,
-          name: "Mission · " + entry.label,
-          model: model || undefined,
-          modeId,
-          thinkingOptionId: thinking || undefined,
-        });
-      }
-
-      return { profiles, key };
+      const next = {
+        ...(old ?? { id: key, provider: id, name }),
+        model: model || undefined,
+        modeId,
+        thinkingOptionId: thinking || undefined,
+      };
+      return old ? list.map((one) => (one === old ? next : one)) : [...list, next];
     };
-    const next = patch();
-    if (!next.profiles) return { ok: false, message: next.message };
-    const { profiles, key } = next;
+
+    // Paseo replaces the whole list. Another machine can still write between this read and the patch.
+    const latest = await link.call("getDaemonConfig", [], server);
+    const list = settingsSaid.parse(latest).config.agentProfiles ?? [];
+    const problem = changed(list);
+    if (problem) return { ok: false, message: problem };
+    const profiles = merge(list);
     const result = await link.call("patchDaemonConfig", [{ agentProfiles: profiles }], server);
     const verified = () => {
       const saved: Pick<AccountEntry, "modeId" | "model" | "thinkingOptionId"> =
@@ -590,9 +608,7 @@ const saveDefaults = operation({
     if (!verified()) throw new Error("Defaults not verified");
     return {
       ok: true,
-      message: profiles.some((one) => one.id === key)
-        ? "Defaults saved for new work."
-        : "Provider defaults restored.",
+      message: clearing() ? "Provider defaults restored." : "Defaults saved for new work.",
     };
   },
 });
@@ -761,10 +777,11 @@ export const accountChange = operation({
     try {
       const { book, config } = await accountInventory.run({ input: { server } });
       const entry = book.entries.find((one) => one.id === id);
-      if (!entry) throw new Error("No profile");
       if (input.action === "defaults") {
+        if (!entry) return { ok: false, message: "The profile is gone. Read again." };
         return await saveDefaults.run({ input: { entry, config, request: input } });
       }
+      if (!entry) throw new Error("No profile");
       if (input.action === "check") {
         const report = async () => {
           const login = await accountLogin.run({

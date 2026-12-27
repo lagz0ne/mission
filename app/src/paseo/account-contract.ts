@@ -6,6 +6,7 @@ import type { AccountCheck } from "./contract";
 export type Defaults = { modeId?: string; model?: string; thinkingOptionId?: string };
 
 export type AccountEntry = Defaults & {
+  hasProfile?: boolean;
   id: string;
   label: string;
   base: string;
@@ -243,6 +244,7 @@ export const accountRequest = z.discriminatedUnion("action", [
   z.object({
     ...target,
     action: z.literal("defaults"),
+    hadProfile: z.boolean(),
     mode: z.optional(z.string().check(z.minLength(1))),
     wasMode: z.optional(z.string()),
     model: z.string(),

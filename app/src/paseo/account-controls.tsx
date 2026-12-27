@@ -42,6 +42,7 @@ export function DefaultsForm({ book, entry }: Target) {
             server: book.server,
             id: entry.id,
             model: value("model"),
+            hadProfile: !!entry.hasProfile,
             wasMode: entry.modeId ?? "",
             mode: value("mode") && value("mode") !== current ? value("mode") : undefined,
             thinking: value("thinking"),

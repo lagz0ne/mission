@@ -48,6 +48,7 @@ async function fixture(terminal = false) {
     end: () => {},
     verified: 0,
     checking: Promise.resolve(),
+    afterRead: () => {},
     launching: Promise.resolve(),
     logged: true,
   };
@@ -64,7 +65,9 @@ async function fixture(terminal = false) {
         getLastServerInfoMessage: () => ({ serverId: state.wrong ? "wrong" : (server ?? "home") }),
         getDaemonConfig: async () => {
           await state.checking;
-          return structuredClone({ config });
+          const answer = structuredClone({ config });
+          state.afterRead();
+          return answer;
         },
         getProvidersSnapshot: () => ({
           entries: ["a", "b"].map((provider) => ({
@@ -279,6 +282,7 @@ test("defaults are host-specific and leave unrelated profiles intact", async () 
   const request = {
     server: "home",
     action: "defaults",
+    hadProfile: false,
     model: "new",
     thinking: "high",
     id: "b",
@@ -291,7 +295,7 @@ test("defaults are host-specific and leave unrelated profiles intact", async () 
       { id: "other", model: "old" },
       { id: "mission-b", model: "new", thinkingOptionId: "high" },
     ]);
-    expect((await change({ ...request, model: "", thinking: "" })).ok).toBe(true);
+    expect((await change({ ...request, hadProfile: true, model: "", thinking: "" })).ok).toBe(true);
     expect(config.agentProfiles).toHaveLength(1);
 
     expect((await change({ server: "home", action: "check", id: "b" })).ok).toBe(true);
@@ -787,6 +791,7 @@ test("a saved permission survives a model change and clearing the model, and mus
   const request = {
     server: "home",
     action: "defaults",
+    hadProfile: false,
     model: "new",
     thinking: "",
     id: "b",
@@ -795,13 +800,103 @@ test("a saved permission survives a model change and clearing the model, and mus
     expect((await change({ ...request, mode: "read-only" })).ok).toBe(true);
     expect(config.agentProfiles.at(-1)).toMatchObject({ modeId: "read-only" });
 
-    expect((await change({ ...request, mode: "full" })).ok).toBe(false);
-    expect((await change({ ...request, mode: "auto", wasMode: "" })).message).toBe(
-      "Permission changed. Read again.",
-    );
-    expect((await change({ ...request, model: "" })).ok).toBe(true);
+    expect((await change({ ...request, hadProfile: true, mode: "full" })).ok).toBe(false);
+    expect(
+      (await change({ ...request, hadProfile: true, mode: "auto", wasMode: "" })).message,
+    ).toBe("Permission changed. Read again.");
+    expect((await change({ ...request, hadProfile: true, model: "" })).ok).toBe(true);
     expect(config.agentProfiles.at(-1)).toMatchObject({ provider: "b", modeId: "read-only" });
     expect(config.agentProfiles.at(-1)?.model).toBeUndefined();
+  } finally {
+    await scope.close();
+  }
+});
+
+const defaultsEdit = {
+  action: "defaults",
+  server: "away",
+  id: "b",
+  hadProfile: true,
+  model: "new",
+  thinking: "high",
+  wasMode: "",
+} as const;
+
+const savedProfile = {
+  id: "mission-b",
+  provider: "b",
+  name: "Original",
+  model: "old",
+  options: { extraArgs: { settings: { count: 2 } } },
+  featureValues: { extraArgs: { flag: null } },
+  notes: "Keep",
+};
+
+test("defaults use the last list on that server and preserve unrelated changes and arguments", async () => {
+  const { scope, config, state, calls, change } = await fixture();
+  const other = config.agentProfiles[0]!;
+  config.agentProfiles.unshift(savedProfile);
+  const added = { ...other, id: "third" };
+  const renamed = {
+    ...savedProfile,
+    name: "New name",
+    options: { extraArgs: { settings: { count: 3 } } },
+  };
+  state.afterRead = () => {
+    state.afterRead = () => {};
+    config.agentProfiles = [added, renamed];
+  };
+
+  try {
+    expect((await change(defaultsEdit)).ok).toBe(true);
+    const updated = { ...renamed, model: "new", thinkingOptionId: "high" };
+    expect(config.agentProfiles).toEqual([added, updated]);
+    const patches = () => calls.filter((c) => c.method === "patchDaemonConfig");
+    expect(patches()).toMatchObject([
+      { server: "away", args: [{ agentProfiles: [added, updated] }] },
+    ]);
+
+    expect((await change({ ...defaultsEdit, model: "", thinking: "" })).ok).toBe(true);
+    expect(config.agentProfiles).toEqual([added, { ...renamed, model: undefined }]);
+    expect(
+      calls.filter((c) => c.method === "getDaemonConfig").every((c) => c.server === "away"),
+    ).toBe(true);
+  } finally {
+    await scope.close();
+  }
+});
+
+test.each([
+  "gone before save",
+  "removed",
+  "duplicate",
+  "renamed id",
+  "other provider",
+  "added",
+  "permission",
+])("defaults ask for a fresh read when the target changed: %s", async (what) => {
+  const { scope, config, state, calls, change } = await fixture();
+  const hadProfile = what !== "added";
+  if (hadProfile && what !== "gone before save") config.agentProfiles.push(savedProfile);
+  state.afterRead = () => {
+    state.afterRead = () => {};
+    if (what === "removed") config.agentProfiles.pop();
+    if (what === "duplicate" || what === "added") config.agentProfiles.push(savedProfile);
+
+    if (what === "renamed id") config.agentProfiles[1] = { ...savedProfile, id: "moved" };
+    if (what === "other provider") config.agentProfiles[1] = { ...savedProfile, provider: "a" };
+    if (what === "permission") {
+      const changed = { ...savedProfile, modeId: "read-only" };
+      config.agentProfiles[1] = changed;
+    }
+  };
+
+  try {
+    expect(await change({ ...defaultsEdit, hadProfile })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Read again"),
+    });
+    expect(calls.some((c) => c.method === "patchDaemonConfig")).toBe(false);
   } finally {
     await scope.close();
   }
