@@ -1,6 +1,7 @@
 // The places of a mission's doers (shared/crew.ts): a start writes its place before the daemon is asked, and a next start goes
 // on with it. A start may be cut at any step, its request may come late or never, and the daemon may refuse it.
 // An agent that works without a place (the stray) can be adopted, and that may be cut between its place and its tag.
+// The controller may see it before that (crew-door): from then on it writes nothing without a place, also when the file is lost.
 // Bounds: 2 places, 3 creations and 1 stray in all; the file is lost once.
 // The reviewer's place is the same life with one place in a file of its own: run by hand with MOST 1, all rules hold (20,486 states, 12-25). One thing is not in that run: a lost reviewer's file is written anew for one, never two (test/tinker/crew-review.test.ts).
 // Leaves out: the count of places after the file was lost (every doer there is goes on), worktrees, the move of a lead to another host, a doer of an older command (it only adds a place, while there is room), and a daemon that forgets a key it was given.
@@ -24,6 +25,8 @@ let back: string[] = [];
 let lost = false;
 /** The agent that works without a place. works: no place was given to it; tagged: it has the tag of a doer; gone: it was stopped or closed. */
 let stray: "works" | "tagged" | "gone" = "works";
+/** The controller's last look saw it work without a place (.<slug>.strays). */
+let known = false;
 const STRAY = "agent-stray";
 
 const idOf = (key: string): string => "agent-" + key;
@@ -69,11 +72,14 @@ export const adopt = (): void => {
   runs = STRAY;
 };
 /** Then the stray gets its tag, and the adopt ends. */
-export const tag = (): void => { if (runs === STRAY) { stray = "tagged"; runs = ""; } };
+export const tag = (): void => { if (runs === STRAY) { stray = "tagged"; known = false; runs = ""; } };
+/** The controller looks, when no command has the lock. */
+export const looks = (): void => { if (runs === "" && stray !== "gone") known = file === null ? stray === "works" : placeOf(file, STRAY) === undefined; };
 /** The adopted one is stopped, or the stray is closed. */
 export const strayEnds = (): void => {
   if (runs !== "" || file === null || stray === "gone") return;
   stray = "gone";
+  known = false;
   file = file.filter((p) => p.agentId !== STRAY);
 };
 /** It writes that it asks, then asks. */
@@ -113,7 +119,7 @@ export const giveBack = (): void => {
   file = (file ?? []).filter((x) => x.request !== p.request);
 };
 
-const strayWrites = (): boolean => placeSays(file ?? "gone", STRAY, KEY) === "";
+const strayWrites = (): boolean => placeSays(file ?? "gone", STRAY, KEY, { strays: known ? [{ id: STRAY }] : [], doers: [] }) === "";
 const writes = (key: string): boolean => placeSays(file ?? "gone", idOf(key), KEY) === "";
 
 /** Rule: no more agents than places may write, while the file was never lost. */
@@ -123,4 +129,6 @@ export const eachHasItsPlace = (): boolean => file === null || live.every((k) =>
 /** Rule: a request on its way has its place, so no other start takes it, unless the lead gave it back. */
 export const noneOnItsWayForgotten = (): boolean => file === null || sent.every((k) => made.includes(k) || refused.includes(k) || back.includes(k) || placeOf(file ?? [], idOf(k)) !== undefined);
 /** Rule: an agent with no place writes nothing, but while the file is lost: then the doers go on. */
-export const noPlaceNoWrite = (): boolean => file === null || live.every((k) => placeOf(file ?? [], idOf(k)) !== undefined || !writes(k));
+export const noPlaceNoWrite = (): boolean => file === null || live.every((k) => placeOf(file ?? [], idOf(k)) !== undefined || !writes(k)) && (placeOf(file, STRAY) !== undefined || !strayWrites());
+/** Rule: one that the controller saw work without a place writes nothing until it has one, also while the file is lost. */
+export const seenNeedsPlace = (): boolean => !known || placeOf(file ?? [], STRAY) !== undefined || !strayWrites();

@@ -296,7 +296,7 @@ test("stop: no daemon lists it any more, and one that may have it does not answe
   const { w, r, id } = await reviewed();
   w.agents.splice(w.agents.indexOf(r), 1);
   w.away = ["host far"];
-  no(await w.app(LEAD, ["doer", "stop", KEY, "read enough", "--id", id]), `reviewer ${id} of proj/one may still run: host far does not answer. Its place is kept: run the stop again when it answers`);
+  no(await w.app(LEAD, ["doer", "stop", KEY, "read enough", "--id", id]), `reviewer ${id} of proj/one may still run: host far does not answer. Its place is kept: run the stop again when it answers. Gone for good? A host: the human moves the mission with mission start. A Paseo daemon: start it once for this stop`);
   expect([w.places().map((p) => p.agentId), w.texts().some((t) => t.includes(`reviewer ${r.id} stop`))]).toEqual([[r.id], false]);
   w.away = [];
   expect(well(await w.app(LEAD, ["doer", "stop", KEY, "read enough", "--id", id])).out).toStartWith(`the place of reviewer ${r.id} of proj/one is free: Paseo lists it no more\n`);

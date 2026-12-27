@@ -54,8 +54,12 @@ const both = async (A: PortAgent[], page = "") => {
 
 test("Paseo's record: the newest doer of this mission, with its status, context and leg", async () => {
   expect(await both([lead, old, newer, other, plain])).toEqual({ id: "doer0002-0000", status: "running", ctx: 80_000, leg: "pair", from: "paseo" });
-  // the page names the old one: Paseo's record wins
-  expect((await both([old, newer], "Doer: doer0001 (2026-12-21)\n"))?.id).toBe("doer0002-0000");
+  // the page names the old one, and the new one has its tag: Paseo's record wins
+  const born = { ...newer, metadata: { mission: { key: "proj/one", role: "doer" } } }, page = "Doer: doer0001 (2026-12-21)\n";
+  expect((await both([old, born], page))?.id).toBe("doer0002-0000");
+  // a new one with the labels alone has no place: it does not hide the doer that has one (crew-door)
+  expect((await both([old, newer], page))?.id).toBe("doer0001-0000");
+  expect((await both([{ ...old, metadata: born.metadata }, newer]))?.id).toBe("doer0001-0000");
 });
 
 test("no doer in Paseo: the page's Doer: line, found in Paseo by its short id, or unknown", async () => {

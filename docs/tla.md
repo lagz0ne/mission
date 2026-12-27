@@ -17,18 +17,19 @@ Last run: 2801 states, 2801 steps, no rule broken; 2 planted bugs caught.
 
 ## crew
 
-The places of a mission's doers (shared/crew.ts): a start writes its place before the daemon is asked, and a next start goes on with it. A start may be cut at any step, its request may come late or never, and the daemon may refuse it. An agent that works without a place (the stray) can be adopted, and that may be cut between its place and its tag.
+The places of a mission's doers (shared/crew.ts): a start writes its place before the daemon is asked, and a next start goes on with it. A start may be cut at any step, its request may come late or never, and the daemon may refuse it. An agent that works without a place (the stray) can be adopted, and that may be cut between its place and its tag. The controller may see it before that (crew-door): from then on it writes nothing without a place, also when the file is lost.
 
 - **neverMoreThanPlaces**: no more agents than places may write, while the file was never lost.
 - **eachHasItsPlace**: an agent that lives has its place, unless the lead gave that place back: none was started beside another start's. An adopted one too.
 - **noneOnItsWayForgotten**: a request on its way has its place, so no other start takes it, unless the lead gave it back.
 - **noPlaceNoWrite**: an agent with no place writes nothing, but while the file is lost: then the doers go on.
+- **seenNeedsPlace**: one that the controller saw work without a place writes nothing until it has one, also while the file is lost.
 
 Bounds: 2 places, 3 creations and 1 stray in all; the file is lost once. The reviewer's place is the same life with one place in a file of its own: run by hand with MOST 1, all rules hold (20,486 states, 12-25). One thing is not in that run: a lost reviewer's file is written anew for one, never two (test/tinker/crew-review.test.ts).
 
 Leaves out: the count of places after the file was lost (every doer there is goes on), worktrees, the move of a lead to another host, a doer of an older command (it only adds a place, while there is room), and a daemon that forgets a key it was given.
 
-Last run: 37214 states, 150036 steps, no rule broken; 4 planted bugs caught.
+Last run: 49812 states, 234016 steps, no rule broken; 5 planted bugs caught.
 
 ## doer-cap-parity
 

@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { guardHook, KEYS_TOOL, keysAsked, keysDeny, leadGuardScript } from "../server/core/guard.ts";
+import { ACTIVITY_TOOL, activityAsked, activityDeny, DOOR_TOOL, doorAsked, doorDeny, guardHook, KEYS_TOOL, keysAsked, keysDeny, leadGuardScript } from "../server/core/guard.ts";
 import { compactScript, compactText } from "../server/core/hooks.ts";
 import { guardHookSettings, isolatedOpen, leadHookSettings, quoteArg } from "../server/isolated.ts";
 
@@ -12,6 +12,8 @@ const EVENTS = [
   bash("paseo run --label role=lead --title x"), bash("paseo agent update a1 --label role=lead"), bash("ls -la"),
   bash("paseo terminal send-keys t1 y"), bash("PASEO_HOST=x paseo --host h terminal send-keys t1 y"), bash("mission terms --keys t1 y"),
   JSON.stringify({ tool_name: KEYS_TOOL, tool_input: { terminalId: "t1", keys: "y" } }), JSON.stringify({ tool_name: "Read" }), "not json", "",
+  bash("paseo run 'look at x'"), bash("paseo run --label for=human 'a chat'"), JSON.stringify({ tool_name: DOOR_TOOL, tool_input: { initialPrompt: "x" } }), JSON.stringify({ tool_name: DOOR_TOOL, tool_input: { labels: { for: "human" } } }),
+  JSON.stringify({ tool_name: ACTIVITY_TOOL, tool_input: { agentId: "a1", limit: 5 } }), JSON.stringify({ tool_name: "mcp__paseo__get_agent_status", tool_input: { agentId: "a1" } }),
 ];
 
 function fixture(provider = "claude") {
@@ -32,13 +34,13 @@ test("the lead guard script runs alone, with no environment, and answers as the 
     let denied = 0;
     for (const input of EVENTS) {
       const run = spawnSync(process.execPath, [script], { input, env: {}, encoding: "utf8" });
-      const want = guardHook(input) || (keysAsked(input) ? keysDeny() : "");
+      const want = guardHook(input) || (keysAsked(input) ? keysDeny() : activityAsked(input) ? activityDeny() : doorAsked(input) ? doorDeny() : "");
       expect(run.status).toBe(0);
       expect(run.stdout).toBe(want);
       if (want) denied++;
     }
-    // two hand-made leads, two CLI keys and Paseo's tool
-    expect(denied).toBe(5);
+    // two hand-made leads, two CLI keys and Paseo's tool; two agents started past Mission; one read of a whole chat
+    expect(denied).toBe(8);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -50,7 +52,7 @@ test("a Claude lead in a private home gets Mission's guard hook, and a reopen ke
     const settings = join(env.CLAUDE_CONFIG_DIR!, "settings.json"), script = join(env.CLAUDE_CONFIG_DIR!, "mission-guard.cjs");
     const command = () => JSON.parse(readFileSync(settings, "utf8")).hooks.PreToolUse[0].hooks[0].command as string;
     expect(command()).toBe([...runtime, script].map(quoteArg).join(" "));
-    expect(JSON.parse(readFileSync(settings, "utf8")).hooks.PreToolUse[0].matcher).toBe("Bash|mcp__paseo__send_terminal_keys");
+    expect(JSON.parse(readFileSync(settings, "utf8")).hooks.PreToolUse[0].matcher).toBe("Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent|mcp__paseo__get_agent_activity");
     expect(readFileSync(script, "utf8")).toBe(leadGuardScript());
     expect(lstatSync(script).mode & 0o077).toBe(0);
     // What Claude writes there itself stays; the same open changes nothing.
@@ -80,6 +82,17 @@ test("a lead from before the guard gets it on its next open", () => {
   } finally { f.cleanup(); }
 });
 
+test("crew: the previous full matcher without onFailure upgrades on reopen", () => {
+  const f = fixture();
+  try {
+    const file = join(f.open([process.execPath]).env!.CLAUDE_CONFIG_DIR!, "settings.json"), before = JSON.parse(readFileSync(file, "utf8"));
+    delete before.hooks.PreToolUse[0].hooks[0].onFailure;
+    writeFileSync(file, JSON.stringify(before));
+    f.open([process.execPath]);
+    expect(JSON.parse(readFileSync(file, "utf8")).hooks.PreToolUse[0].hooks[0].onFailure).toBe("continue");
+  } finally { f.cleanup(); }
+});
+
 test("only Mission's own guard hook may stand in the private Claude settings", () => {
   const f = fixture();
   try {
@@ -98,8 +111,17 @@ test("only Mission's own guard hook may stand in the private Claude settings", (
       expect(() => f.open([process.execPath])).toThrow("hooks in .claude/settings.json");
       expect(readFileSync(settings, "utf8")).toBe(body);
     }
+    // the matcher from before the crew door is Mission's own too, and the open puts the new one there
     writeFileSync(settings, hook([process.execPath, script].map(quoteArg).join(" ")));
     expect(() => f.open([process.execPath])).not.toThrow();
+    expect(JSON.parse(readFileSync(settings, "utf8")).hooks.PreToolUse[0].matcher).toBe("Bash|mcp__paseo__send_terminal_keys|mcp__paseo__create_agent|mcp__paseo__get_agent_activity");
+    const home = join(config, ".."), words = quoteArg(process.execPath);
+    writeFileSync(settings, JSON.stringify({ ...base, hooks: leadHookSettings(words, home, "Bash|mcp__paseo__send_terminal_keys") }));
+    f.open([process.execPath]);
+    expect(JSON.parse(readFileSync(settings, "utf8")).hooks).toEqual(leadHookSettings(words, home));
+    writeFileSync(settings, JSON.stringify({ ...base, hooks: leadHookSettings(words, home, "Read") }));
+    expect(() => f.open([process.execPath])).toThrow("hooks in .claude/settings.json");
+    writeFileSync(settings, hook([process.execPath, script].map(quoteArg).join(" ")));
     // A setting that turns every hook off would silence the guard.
     const quiet = JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), disableAllHooks: true });
     writeFileSync(settings, quiet);
@@ -170,6 +192,8 @@ test("a Claude lead in a private home gets the compaction hook beside the guard,
     const home = env.HOME!, words = runtime.map(quoteArg).join(" ");
     const hooks = () => JSON.parse(readFileSync(settings, "utf8")).hooks;
     expect(hooks()).toEqual(leadHookSettings(words, home));
+    // a guard that is late does not stop the work (crew-door)
+    expect(hooks().PreToolUse[0].hooks[0]).toEqual({ type: "command", command: words + " " + quoteArg(join(config, "mission-guard.cjs")), timeout: 10, onFailure: "continue" });
     expect(hooks().SessionStart).toEqual([{ matcher: "compact", hooks: [{ type: "command", timeout: 90,
       command: words + " " + quoteArg(join(config, "mission-compact.cjs")) }] }]);
     expect(readFileSync(join(config, "mission-compact.cjs"), "utf8")).toBe(compactScript());

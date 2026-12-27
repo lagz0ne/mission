@@ -5,7 +5,8 @@
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 
-import { type Listed, reviewersIn } from "../../shared/crew.ts";
+import { type Listed, placedDoer, reviewersIn } from "../../shared/crew.ts";
+import { pageIds } from "../../shared/doer-slots.ts";
 import { contextTokens } from "./budget.ts";
 import { agentRecord } from "./ctx.ts";
 import type { Config } from "./config.ts";
@@ -62,11 +63,13 @@ export function doersToRetire<T extends Listed & { labels: Record<string, string
   return out;
 }
 
-/** A mission's doer among the agents Paseo lists (A, not archived) and on its page; null when it has none. */
+/** A mission's doer among the agents Paseo lists (A, not archived) and on its page; null when it has none. One with a place goes
+ *  before one that has only the labels. */
 export function doerOf(cfg: Config, A: readonly PortAgent[], m: { p: string; s: string }, page: string): Doer | null {
+  const named = pageIds(page), has = (a: PortAgent): boolean => placedDoer(a, `${m.p}/${m.s}`, named);
   const mine = A.map((a, i) => ({ a, i }))
     .filter(({ a }) => a.labels.role === "doer" && a.labels.project === m.p && a.labels.mission === m.s)
-    .sort((x, y) => Date.parse(y.a.createdAt) - Date.parse(x.a.createdAt) || x.i - y.i)[0]?.a;
+    .sort((x, y) => Number(has(y.a)) - Number(has(x.a)) || Date.parse(y.a.createdAt) - Date.parse(x.a.createdAt) || x.i - y.i)[0]?.a;
   const id = mine?.id ?? pageDoer(page);
   if (id === "") return null;
   const a = mine ?? only(A, id);

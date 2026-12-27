@@ -177,6 +177,23 @@ test("one the lead closed while its host was away is ended when the host answers
   expect(w.said.filter((l) => l.includes("is closed"))).toEqual(["crew: proj/one: ddddddd is closed, as asked at " + T + ": not needed"]);
 });
 
+test("the end of one that Paseo has at rest and has not loaded goes on to the archive; one that runs or that Paseo no longer lists does not", async () => {
+  for (const [status, ops, left] of [["idle", ["archive", "update"], []], ["error", ["archive", "update"], []], ["running", [], [X]], ["gone", [], [X]]] as const) {
+    const w = world([], [child(X, LEAD)]);
+    await w.look();
+    const x = w.seen()!;
+    writeFileSync(w.book("strays"), JSON.stringify({ version: 1, mission: KEY, ...x, strays: x.strays.map((s) => ({ ...s, end: { by: LEAD, why: "not needed", at: T } })) }));
+    // Paseo started again: it lists the agent from its record and has no session of it
+    w.over.srv = { cancelAgent: async (i) => {
+      w.set("srv", (s) => { if (status === "gone") s.agents = []; else s.agents[0]!.status = status; });
+      throw new Error(`Agent ${i} not found`);
+    } };
+    await w.look();
+    expect([status, w.calls("srv").map((c) => c.op), w.strays()]).toEqual([status, [...ops], [...left]]);
+    expect(w.said.at(-1)).toBe(left.length === 0 ? `crew: proj/one: ddddddd is closed, as asked at ${T}: not needed` : `crew: proj/one: ddddddd was not closed: Agent ${X} not found`);
+  }
+});
+
 test("a doer that an older command started beside the file gets its place; with no file all doers of that time hold one", async () => {
   const theirs = child(Z, LEAD, { metadata: tag("doer"), labels: { ...mine, role: "doer" } }), w = world([theirs]);
   await w.look();
