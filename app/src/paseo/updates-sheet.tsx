@@ -167,7 +167,7 @@ function RollLine({ row, name }: { row: Roll; name: string }) {
     wait: target ? target + " is out · waits until it is used here" : "Waiting for a release check",
     idle: "Waiting for a second idle check",
     busy: target + " is tested here · waits for a job on " + name,
-    unknown: "Waiting for a reliable check",
+    unknown: row.reason ?? "Waiting for a reliable check",
     release: "Cannot confirm which version would install",
     updating: "Updating " + name,
     updated: "Updated" + time + old,

@@ -47,7 +47,21 @@ const item = z.object({
 
 const place = z.object({ id: z.string(), name: z.string(), items: z.array(item), ...problem });
 
+// Only these sentences may travel in a saved roll, to the sheet or to the log.
+const reason = z.enum([
+  "Link not confirmed",
+  "Provider updates unavailable",
+  "Background checks unavailable",
+  "Queue checks unavailable",
+  "Couldn’t read agents",
+  "Couldn’t read a queue",
+  "Couldn’t confirm versions",
+]);
+
+export type RollReason = z.infer<typeof reason>;
+
 const rollout = z.object({
+  reason: z.catch(z.optional(reason), undefined),
   server: z.string(),
   tool: z.enum(["claude", "codex"]),
   state: z.enum([

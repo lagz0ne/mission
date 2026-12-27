@@ -24,6 +24,7 @@ const info = z.object({
       providerInstallation: z.optional(z.boolean()),
       agentMessageQueue: z.optional(z.boolean()),
       backgroundAgents: z.optional(z.boolean()),
+      backgroundWorkspaces: z.optional(z.boolean()),
     }),
   ),
 });
