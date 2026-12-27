@@ -1502,13 +1502,18 @@ const switchAndSend = operation({
   run: async ({ next, outgoing, call }, { input }) => {
     const { agent, text } = input;
     const choice = input.profile ?? next.get()[agent];
-    if (!choice) return { kind: "failed", error: "Choose a profile again." } as const;
+    if (!choice || choice.mode === undefined) {
+      const plain = "Edit the message and choose the profile again to check permissions.";
+      return { kind: "failed", error: plain, plain, unsent: true } as const;
+    }
+
     const { images, accepted } = outgoing.take(agent, input.images);
 
     const options = {
       provider: choice.provider,
       model: choice.model,
       thinkingOptionId: choice.thinking,
+      modeId: choice.mode ?? undefined,
       text,
       images,
       attachments: input.attachments,

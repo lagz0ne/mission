@@ -558,7 +558,9 @@ test("a profile picked after the second Send belongs to the third message", asyn
     await ui.send("first");
     await expect.poll(() => ui.held.length).toBe(1);
     await ui.send("second");
-    ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "other" } } });
+    ui.live.run(planProfile, {
+      input: { agent: "a1", choice: { provider: "other", mode: "auto" } },
+    });
     await ui.send("third");
 
     await ui.answer(0);

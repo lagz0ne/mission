@@ -1,4 +1,5 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { providerFamily, startMode } from "@repo/shared/provider-mode.ts";
 import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
@@ -192,31 +193,107 @@ export const closePicker = operation({
   },
 });
 
-/** Profiles are provider ids on the daemon that runs this chat, including custom accounts. */
+const permission = z.object({ id: z.string(), label: z.string() });
+
+export const selection = z.object({
+  provider: z.string(),
+  model: z.optional(z.string()),
+  thinking: z.optional(z.string()),
+  // null keeps an unset mode on the same tool. Older outboxes have no mode field at all.
+  mode: z.nullish(z.string()),
+  modes: z.optional(z.array(permission)),
+});
+
+export type Selection = z.infer<typeof selection>;
+
+const modesSaid = z.object({
+  modes: z.array(z.object({ id: z.string(), label: z.optional(z.string()) })),
+  error: z.nullish(z.string()),
+});
+
+/** Resolve both profiles on the chat's own server. Only a listed mode can cross tools. */
 export const chatProfiles = operation({
   label: "paseo.chat.profiles",
-  input: z.string(),
+  input: z.object({
+    agent: z.string(),
+    from: z.string(),
+    mode: z.nullish(z.string()),
+    cwd: z.string(),
+  }),
   depends: { call: agentCall },
-  run: async ({ call }, { input: agent }) => {
+  run: async ({ call }, { input: { agent, from, mode, cwd } }) => {
     const result = await call.run({ input: { agent, method: "listAvailableProviders", args: [] } });
     if (result.kind === "failed") return result;
+
     const list = z
       .object({ providers: z.array(z.object({ provider: z.string(), available: z.boolean() })) })
       .safeParse(result.value);
     if (!list.success) {
       return { kind: "failed", error: "Paseo returned an unreadable profile list." } as const;
     }
-    return {
-      kind: "read",
-      profiles: list.data.providers.filter((one) => one.available).map((one) => one.provider),
-    } as const;
-  },
-});
 
-export const selection = z.object({
-  provider: z.string(),
-  model: z.optional(z.string()),
-  thinking: z.optional(z.string()),
+    const ids = new Set([
+      from,
+      ...list.data.providers.filter((one) => one.available).map((one) => one.provider),
+    ]);
+
+    const bases: Record<string, string> = {};
+    if ([...ids].some((id) => !providerFamily(id))) {
+      const read = await call.run({ input: { agent, method: "getDaemonConfig", args: [] } });
+      const sets = pinsSaid.safeParse(read.kind === "done" ? read.value : null).data?.config
+        .providers;
+      Object.entries(sets ?? {}).forEach(([id, one]) => {
+        if (one.extends) bases[id] = one.extends;
+      });
+    }
+
+    const source = providerFamily(from, bases);
+    const automatic = source && mode === (await startMode({}, "", source, "auto"));
+    const cross = async (
+      provider: string,
+      target: "codex" | "claude",
+    ): Promise<Selection | undefined> => {
+      const answer = await call.run({
+        input: { agent, method: "listProviderModes", args: [provider, { cwd }] },
+      });
+      if (answer.kind !== "done") return;
+      const read = modesSaid.safeParse(answer.value).data;
+      if (!read || read.error) return;
+
+      // The same automatic review as a start on the destination tool. Never reuse a mode by spelling.
+      const review = await startMode({}, "", target, "auto");
+      const ask = target === "claude" ? "default" : "auto";
+      const match = automatic && read.modes.find((m) => m.id === review);
+      const selected = match || read.modes.find((m) => m.id === ask);
+      if (!selected) return;
+
+      const modes = read.modes.map(({ id, label }) => ({
+        id,
+        label:
+          id === ask
+            ? target === "claude"
+              ? "Always ask"
+              : "Ask outside workspace"
+            : id === review
+              ? "Auto review"
+              : label || id,
+      }));
+      return { provider, mode: selected.id, modes };
+    };
+
+    const profile = (provider: string) => {
+      if (provider === from) return { provider };
+      const target = providerFamily(provider, bases);
+      if (!source || !target) return;
+      if (source === target) return { provider, mode: mode ?? null };
+      return cross(provider, target);
+    };
+
+    const profiles = await Promise.all(
+      [...ids].map(async (provider) => ({ provider, choice: await profile(provider) })),
+    );
+    return { kind: "read", profiles } as const;
+  },
 });
 
 export const nextProfiles = data<Readonly<Record<string, z.infer<typeof selection>>>>({
