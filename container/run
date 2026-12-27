@@ -65,7 +65,7 @@ up)
     --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" --pids-limit "$PIDS" --shm-size 1g
     --tmpfs /tmp:rw,exec,mode=1777,size=6g --tmpfs /var/tmp:rw,exec,mode=1777,size=2g --tmpfs /run:rw,mode=755,size=64m
     --tmpfs /run/mission-values:rw,noexec,nosuid,nodev,mode=1777,size=1m -v "$HOME_DIR:$INNER" --workdir "$INNER"
-    -e "HOME=$INNER" -e "PATH=$INNER/.local/bin:/usr/local/bin:/usr/bin:/bin")
+    -e "HOME=$INNER" -e "PATH=/usr/local/lib/mission-first:$INNER/.local/bin:/usr/local/bin:/usr/bin:/bin")
   [ -n "$GATE" ] || o+=(--hostname "$NAME")
   if [ "$ENGINE" = podman ]; then
     # keep-id: the user of the machine is the user inside. Its network goes out by the interface that leads to the internet and by no

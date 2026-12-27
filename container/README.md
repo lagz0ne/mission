@@ -16,6 +16,7 @@ in by memory. x86-64, also without AVX2.
 | `send` | beside the human's folder with values and keys: what a fill sends from there, by the human's table |
 | `values` | in the container: `mission-values`, the projects' values in memory |
 | `gate`, `names-all` | the one way out to the internet, and the names that every project may reach |
+| `launch` | in the container: `claude` and `codex`, the home's or else the image's |
 | `browser` | in the container: `mission-browser` and `mission-display` |
 
 ## Make it once, send the file
@@ -47,12 +48,12 @@ that gives the user cpu, memory and pids.
 
 It goes to `~/.local`, in a new home and in one that was there before. `start` puts the line `prefix=${HOME}/.local` into `~/.npmrc` when no file that
 npm reads has a prefix; the other lines stay, and a prefix that somebody set stays. It installs nothing: `claude` and `codex` are those of the image
-until somebody updates one. The update goes into the home, whose `~/.local/bin` is the first folder on the PATH, so the new one runs, also after a new
-start. Without the line npm takes the folder of the node it runs by: in the image that is read-only, and in a home with a node of its own the update
+until somebody updates one. The update goes into the home, and the new one runs, also after a new start and with a newer image. Without the line npm takes the folder of the node it runs by: in the image that is read-only, and in a home with a node of its own the update
 went there while the old one in `~/.local` kept running. What was installed in such a folder before stays there and does not run.
 
-**An updated `claude` or `codex` in the home does not take the projects' values by itself**: only the image's own do. Start it by `mission-values run`,
-or take it out of the home with `npm uninstall -g`, and the image's runs again.
+`launch` is the first on the PATH, under the names `claude` and `codex`: it starts `~/.local/bin/<name>` when that is there and can run, else the
+image's own. `npm uninstall -g` takes it out of the home, and the image's runs again. A file of your own there may call the same name: that
+is then the image's, also for the agents which that one starts.
 
 ## The projects' values
 
@@ -72,7 +73,7 @@ A value typed into a command stays in the shell's history. A value has at most 1
 every program can start with it; all values together have 1 MB. A change of a value or a key ends within about a minute, also when the input or another change does not:
 it is then refused, or the answer says what is not known.
 
-`claude` and `codex` of the image take the values by themselves. Another agent, also a `claude` in the home, takes them with `mission-values run <command>`.
+`claude` and `codex` take the values by themselves, the image's and those in the home. Another agent, or one that is started by its full path in the home, takes them with `mission-values run <command>`.
 
 **Projects on one machine can reach each other's values and allowed names.** There is one container and one gate for a machine, and all
 programs in the container run as one user: an agent of one project can read the values of another one there, and reach every name that
