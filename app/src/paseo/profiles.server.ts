@@ -519,23 +519,67 @@ const pointsTo = resource({
   },
 });
 
+/** One short deadline for the list and all linked reads together. An absent
+ * server says nothing about this disk. Keep every answer that did arrive. */
+const linkedSettings = resource({
+  label: "paseo.profiles.settings.linked",
+  depends: { link },
+  factory:
+    async ({ link }) =>
+    async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<null>((done) => {
+        timer = setTimeout(() => done(null), 2_000);
+      });
+      const ask = (method: string, server?: string) =>
+        Promise.race([link.call(method, [], server).catch(() => null), late]);
+
+      try {
+        const list = hostsSaid.safeParse(await ask("listHosts"));
+        if (!list.success) return { linked: [], missed: ["Server list"] };
+        const missed: string[] = [];
+
+        const online = list.data.hosts.flatMap(({ enabled, serverId, status, label }) => {
+          if (!enabled || !serverId || status !== "online" || serverId === link.localId?.()) {
+            return [];
+          }
+          return [{ serverId, name: label || "Linked server" }];
+        });
+        const linked = await Promise.all(
+          online.map(async ({ serverId, name }) => {
+            const reply = settingsSaid.safeParse(await ask("getDaemonConfig", serverId));
+            if (!reply.success) {
+              missed.push(name);
+              return [];
+            }
+            const local = serverId === link.besideId?.();
+            return [{ name, local, providers: reply.data.config.providers ?? {} }];
+          }),
+        );
+        return { linked: linked.flat(), missed };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+});
+
 /** Check the readers as well as the writer. A private file may have other
  * profiles pointing at it, even before the file itself exists. */
-const privateSettings = operation({
+export const settingsReaders = operation({
   label: "paseo.profiles.settings.private",
-  depends: { fs: fsModule, env: daemonEnv, pointsTo },
+  depends: { fs: fsModule, path: pathModule, env: daemonEnv, pointsTo, linkedSettings },
   run: async (
-    { fs, env, pointsTo },
+    { fs, path, env, pointsTo, linkedSettings },
     { input }: { input: { folder: string; providers: Record<string, Provider>; id?: string } },
-  ): Promise<{ file: string } | { why: string }> => {
+  ) => {
     const home = env.HOME || env.USERPROFILE;
-    const expand = (name: string) => (home ? name.replace(/^~(?=[\\/])/, home) : name);
+    const expand = (name: string) => (home ? name.replace(/^~(?=[\\/]|$)/, home) : name);
     const folder = await fs.realpath(expand(input.folder));
     const file = folder + "/settings.json";
 
     const sharing = async (other: string) => {
       try {
-        const dir = await fs.realpath(expand(other));
+        const dir = await fs.realpath(other);
         if (dir === folder) return "profile folder";
         if (await pointsTo(dir + "/settings.json", file)) return "settings file";
       } catch (error) {
@@ -544,31 +588,34 @@ const privateSettings = operation({
       return "";
     };
 
-    const providers: Record<string, Provider> = { claude: {}, ...input.providers };
-    const first = () => providers.claude?.env?.CLAUDE_CONFIG_DIR || (home && home + "/.claude");
-    const reader = (id: string, provider: Provider) => {
-      if (id === input.id || (provider.extends ?? id) !== "claude") return;
-      const other = provider.env?.CLAUDE_CONFIG_DIR || first();
-      return { other, name: provider.label?.trim() || id };
-    };
+    const { linked, missed } = await linkedSettings();
+    const readers: { name: string; what: string }[] = [];
+    const here = { name: "Home", local: true, providers: input.providers };
+    for (const server of [here, ...linked]) {
+      const providers: Record<string, Provider> = { claude: {}, ...server.providers };
+      // Only a daemon known to run here can inherit this user's home.
+      const first = () =>
+        providers.claude?.env?.CLAUDE_CONFIG_DIR || (server.local && home && home + "/.claude");
+      const reader = (provider: Provider) => {
+        const other = provider.env?.CLAUDE_CONFIG_DIR || first();
+        if (!other) return;
+        if (server.local) return expand(other);
+        return path.isAbsolute(other) ? other : undefined;
+      };
 
-    for (const [id, provider] of Object.entries(providers)) {
-      const profile = reader(id, provider);
-      if (!profile?.other) continue;
-      const what = await sharing(profile.other);
-      if (what) {
-        return {
-          why:
-            profile.name +
-            " shares this " +
-            what +
-            ". Give it its own " +
-            what +
-            " before saving a token.",
-        };
+      const profiles = Object.entries(providers).flatMap(([id, provider]) => {
+        if (server === here && id === input.id) return [];
+        if ((provider.extends ?? id) !== "claude") return [];
+        const dir = reader(provider);
+        const name = (provider.label?.trim() || id) + " on " + server.name;
+        return dir ? [{ dir, name }] : [];
+      });
+      for (const { dir, name } of profiles) {
+        const what = await sharing(dir);
+        if (what) readers.push({ name, what });
       }
     }
-    return { file };
+    return { file, readers, missed };
   },
 });
 
@@ -586,9 +633,9 @@ const claudeSettings = z.looseObject({ env: z.optional(z.record(z.string(), z.st
  */
 export const claudeToken = operation({
   label: "paseo.profiles.token.claude",
-  depends: { writeSettings, jsonOf, fs: fsModule, privateSettings, link },
+  depends: { writeSettings, jsonOf, fs: fsModule, settingsReaders, link },
   run: async (
-    { writeSettings, jsonOf, fs, privateSettings, link },
+    { writeSettings, jsonOf, fs, settingsReaders, link },
     {
       input,
     }: {
@@ -603,12 +650,19 @@ export const claudeToken = operation({
     },
   ) => {
     const { folder, token, name, id } = input;
-    const target = async () => {
+    const target = async (): Promise<{ file: string } | { why: string }> => {
       const providers =
         input.providers ??
         settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers ??
         {};
-      return privateSettings.run({ input: { folder, id, providers } });
+      const { file, readers } = await settingsReaders.run({ input: { folder, id, providers } });
+      const [reader] = readers;
+      if (!reader) return { file };
+
+      const { name: who, what } = reader;
+      return {
+        why: who + " shares this " + what + ". Give it its own " + what + " before saving a token.",
+      };
     };
     const checked = await target().catch(() => unread);
     if ("why" in checked) return { kind: "refused", why: checked.why } as const;
