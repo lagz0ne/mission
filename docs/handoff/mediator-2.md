@@ -716,6 +716,35 @@ and does not say whose they are (0.22.4 is the same). So the controller took the
 - Only when Paseo's words say that a workspace is not found, one more try at a beat, and only when its list of workspaces reads: with no list the next beat would make one more. Another thing that is not found is said as before.
 - The broker's workspace does not have the fault: when it takes no terminal, for any reason, the broker goes to another of Mission's workspaces there and then to a fresh one. `scripts/far-lead-proof.ts`, run by hand, had it, and now makes a fresh one too (no test).
 
+## A lead keeps its Mission tools when home was away at its start (12-27, tools-after-move; not installed)
+
+Two leads on a linked host changed their account while that host's Paseo stood still for 60 to 90 s. Their new Claude Code got "home not reached" from the broker, marked the server mission as failed, and both worked for two hours without `mission_doer`.
+
+Measured with Claude Code 2.1.358 and Codex 0.180.0, started as Paseo 0.22.3 starts them, in made-up homes with no sign-in:
+
+| The MCP server at the session's start | Claude Code | Codex |
+|---|---|---|
+| refuses, or 503 at once | 4 tries in 6 s | 3 tries in 1.5 s |
+| 503 after 2 s (the old broker) | 4 tries, over at 22 s | 3 tries, over at 7.5 s |
+| holds, then answers | connected at the answer; a try lasts 30 s, the last one ends at 126 s | connected at the answer, up to 30 s in all |
+| after the last try | never again, also not at a new turn | no later try seen in 130 s, with no turn |
+
+A session that is connected gets a 503 as the error of that one call, and its next call works.
+
+| | Old | New |
+|---|---|---|
+| Home is away, and a lead's session starts | 503 after 2 s | the broker holds the request until home is there, 40 s at most; the client lets go first and asks again |
+| Home is away, and a running lead calls a tool, or the `mission` command of the host asks | 503 after 2 s | the same |
+| Home comes back after its link to the host ended | it killed the broker there and started a new one: what waited was cut, and the port refused for a moment | it goes on with the broker that runs; a new one only when that terminal is gone, or gives no stream in 5 s. A controller that starts anew still makes a new broker |
+| A far lead's account changed, and its session never asked for its tools | nobody saw it | when a turn on the new account is seen for 3 minutes: one line in the controller's log, `tools: lead <id> (<key>) on <host> changed to <account> and its session never asked for its Mission tools: ...` |
+| `mission road` of that mission | no word | under the count, until the session asks: `The lead's Mission tools did not come after its change to <account>. Reload the agent in Paseo when no turn of it runs.` (a new line of output; asked for by the lead in the order) |
+
+- What waiting does not cover: Codex when home is away for more than 30 s, Claude Code for more than about 2 minutes, and a port that refuses (a host that starts, a controller that starts anew). There the new line says it.
+- Nothing reloads the agent. Paseo's reload ends a turn that runs, and it has no "only at rest", so a turn that begins between the look and the call would be cut.
+- The line is not said for: a session that starts again on the same account, a change while the controller did not run, a lead of home, a lead whose tools come by the plugin. It is in `mission road` only, not in the app.
+- The code: `server/broker.ts` (`starts`), `server/host-broker.ts` (`sameBroker`), `server/tools-came.ts`; the file `.tools-missing.json` beside the ledgers. The broker's code goes to a host with each start, so a host needs no install.
+- Way back: an older version does not read `.tools-missing.json`.
+
 ## Cloudflare for a project (12-26, cloudflare-use, awaiting install)
 
 Duke, 12-26: Q53 A, agents of the project use the key directly.

@@ -73,7 +73,9 @@ What A must do (from the cross-review):
 - **Port squatting.** While the broker is down, another user on B can bind its port. The same was true under `ssh -R`
   (server/lead-tunnel.ts:4). Home hands out a URL only after the port answers the pool's challenge.
 - **Home down.** When no pool stream is free within about 2 s, the broker answers 503. The shim already reads 500 and
-  above as home not reached (exit 75, "not run" in a check). No call waits out the shim's long limit.
+  above as home not reached (exit 75, "not run" in a check). No call waits out the shim's long limit. Only the start of
+  an MCP session (`initialize`, `tools/list` and the two beside them) waits longer, 40 s: a harness asks for it a few
+  times and then never again (12-27).
 - **Keepalive and reconnect.** Home pings each session about every 15 s. A dropped session needs a new routed client
   for a new ticket (30 s, one use). A write in flight when a session drops may or may not have run, and the shim says
   so, as it does today.
