@@ -452,7 +452,13 @@ test("the page asks the daemon once for each fact, also with many agents", async
 
   try {
     await scope.run(enginesRead, { input: {} });
-    const facts = ["fetchAgents", "getDaemonConfig", "getProvidersSnapshot", "listProviderUsage"];
+    const facts = [
+      "fetchAgents",
+      "getDaemonConfig",
+      "getProvidersSnapshot",
+      "listProviderUsage",
+      "listUsageReports",
+    ];
     expect(calls.toSorted()).toEqual(facts);
   } finally {
     await close();
@@ -1073,10 +1079,12 @@ test("a stalled usage read expires after thirty seconds and cannot replace its s
 });
 
 test("a single profile checks the owner's label without changing the command's number", async () => {
+  let reads = 0;
   const window = (usedPct: number) => ({ id: "day", label: "Daily", usedPct });
   const { scope, close } = await server(shape, async (method) => {
     if (method === "getDaemonConfig") return { config: {} };
     if (method === "listProviderUsage") {
+      reads++;
       return { providers: [{ providerId: "claude", status: "available", windows: [window(60)] }] };
     }
     return {
@@ -1090,9 +1098,14 @@ test("a single profile checks the owner's label without changing the command's n
     };
   });
   try {
+    const before = await scope.run(usageRead, { input: {} });
+    expect(before.kind === "read" && before.byId.claude?.windows[0]?.usedPct).toBe(60);
+
+    // The CLI learned the new owner after we cached the old report.
     scope.resolve(loginChecks).put({ id: "claude", base: "claude" }, true, false, "First");
     const shown = await scope.run(usageRead, { input: {} });
     expect(shown.kind === "read" && shown.byId.claude).toBeUndefined();
+    expect(reads).toBe(1);
     expect(await scope.run(usageOf, { input: {} })).toMatchObject([{ windows: [{ usedPct: 60 }] }]);
   } finally {
     await close();

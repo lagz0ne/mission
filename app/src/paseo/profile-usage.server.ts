@@ -184,12 +184,9 @@ export const usageReader = resource({
         },
       });
 
-      // The legacy list dates the batch and omits the owner. Get the report
-      // for a single profile too when we have a change or an owner to check.
-      const legacy = own.filter((row) => {
-        const check = verdict(row.id);
-        return rows.some((one) => one === row) && (check?.changedAt !== undefined || check?.email);
-      });
+      // The legacy list omits the owner. Keep the report alongside it even
+      // before the first login check, since the CLI can change while cached.
+      const legacy = own.filter((row) => rows.some((one) => one === row));
       const dated = async () => {
         if (!legacy.length) return;
         const answer = await call("listUsageReports", {}).catch(() => null);
