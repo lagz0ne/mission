@@ -4,7 +4,7 @@ account.heartbeatOuts exits{value} faults{} reads{?} writes{?} calls{} uses{?} n
 account.limit-reset exits{value} faults{} reads{} writes{} calls{account.wall,account.zone-time} uses{} needs{} tables{} tree{if if ?? ?: ?? fn(account.zone-time) ?? if(if account.wall ??(.map .find)) || ?: account.wall ?:} own{9} depth{2} reach{2} weight{11}
 account.limits exits{value} faults{} reads{} writes{} calls{account.clean-turns,account.limit-reset} uses{} needs{} tables{} tree{?:(account.clean-turns .filter) .flatMap(?? ||(??) if if(||(??) ||(?:(||) .some(&&)) if ?: ?:(?:)) ?? && if ?: account.limit-reset ?: && ?:)} own{36} depth{4} reach{4} weight{70}
 account.modelOuts exits{value} faults{} reads{?} writes{?} calls{} uses{?} needs{given} tables{} tree{if ?? catch && ?: ?: .flatMap(&& ?:)} own{8} depth{2} reach{0} weight{8}
-account.moves exits{value} faults{} reads{?} writes{?} calls{account.pick,account.rooms} uses{} needs{given} tables{} tree{?? ?:(??) .flatMap(account.rooms .find(&&) || &&(.some(??)) if ?? account.pick ?? ?? ?:(.filter) || if ?: ?? && ?:(&& ?:) && ?: ??(&& ?:) if(fn || if(?:) if(??) else(|| ?:) else(?:)) || && if ?? ?? ??)} own{54} depth{6} reach{3} weight{185}
+account.moves exits{value} faults{} reads{?} writes{?} calls{account.pick,account.rooms} uses{} needs{given} tables{} tree{?? ?:(??) .flatMap(account.rooms .find(&&) || &&(.some(??)) if ?? account.pick ?? ?? ?:(.filter) || if ?: ?? && ?:(&& ?:) && ?: ??(&& ?:) if(fn || if(?:) if(&& if ??) else(|| ?:) else(?:)) || && if ?? ?? ??)} own{59} depth{6} reach{3} weight{190}
 account.pick exits{value} faults{} reads{?} writes{?} calls{account.rooms} uses{} needs{} tables{} tree{?? ?? && if(fn(account.rooms .filter(&&) .filter) .sort(?? ??) if(?:) ?? if if(??) if(?:(?: ??))) account.rooms ?? fn(?:(account.rooms .find)) if(?:) .map(?:(?:)) .sort(if if(||(|| ||)) ||(?? ??)) if ?: if if ?:} own{44} depth{5} reach{2} weight{95}
 account.resumes exits{value} faults{} reads{?} writes{?} calls{account.rooms} uses{} needs{} tables{} tree{?:(??) .flatMap(account.rooms .find || if ?? if(.find ||(??) if) &&(??) if ?:)} own{15} depth{6} reach{2} weight{81}
 account.rooms exits{value} faults{} reads{?} writes{?} calls{account.rooms-at} uses{} needs{} tables{} tree{?:(account.rooms-at ??)} own{1} depth{5} reach{1} weight{51}
@@ -317,7 +317,7 @@ outside app files{737} lines{158973}
 outside bin files{5} lines{517}
 outside client files{3} lines{160}
 outside scripts files{57} lines{6733}
-outside server files{98} lines{13577}
+outside server files{98} lines{13572}
 outside shared files{28} lines{2007}
-outside test files{200} lines{36148}
+outside test files{200} lines{36174}
 outside tla files{12} lines{467}
