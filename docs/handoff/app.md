@@ -2,8 +2,8 @@
 
 ## What the app is
 Mission is the app people open. Paseo runs the agents, workspaces and terminals behind it.
-Open the last chat first. A mission adds one progress line and a panel for the road, asks and work.
-Read `CLAUDE.md` and `docs/missions/app.md` for the contract. The road has newer staffing and Accounts decisions.
+Open the last chat first. A mission adds one progress line and a panel for the road, asks and work. Read `CLAUDE.md`.
+Mission page: `docs/missions/app.md`.
 
 **First ten minutes.** Run `mission road mission/app --all` and `mission leg show mission/app migrate --all`.
 Read each active leg the same way. Check `git status --short` and `git log --oneline -10`.
@@ -152,7 +152,7 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
 - `tinker-059` — app 0.59.0, root 0.58.1. Coordinate root `47d96164` after 27 Dec 10:00 UTC.
   Check `hook-aot` and `b-idle-compact-tk`. For `b-codex-switch` never run both watchers in active mode.
   `b-place-live` waits for launch proof. `first-doer-v1` displays what the controller starts.
-- Release 35 includes the screens from `mission-app/soft-screens`, the hidden `move-check` page and the Accounts and linked chat test fixes.
+- Release 35 brings gentle screen changes and fixes the Accounts and linked chat tests. The `move-check` page stays hidden.
   Keep the current command pin. Release 35 can ship before mission/mediator-2 installs join-3 (`80a0f59a` on main).
 - In the first release after that install, update `APP_MISSION_BIN` and merge `mission-app/machine-ready` for the New mission notice.
   The new pin reveals **Check a move**. Two Paseos on one machine still block moves. New mission calls a saved sign-in “stored”.
