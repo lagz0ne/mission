@@ -189,7 +189,7 @@ const api = board.api({
     "project.add": operation({
       label: "test.create.addProject",
       input: boardApi["project.add"].input,
-      run: () => ({ kind: "failed", why: "not here" }) as const,
+      run: (_, { input }) => ({ kind: "added", name: input.name, dir: input.dir }) as const,
     }),
     // as `mission doer start` answers (a stub: no real doer); a slug that starts "nodoer-" is refused
     ...firstSide((slug) => {
@@ -324,7 +324,11 @@ async function mount(
         return;
       }
 
-      if (method !== "sendAgentMessage") throw new Error("no calls in this test");
+      const other = () => {
+        if (method === "createProjectDirectory") return { directoryPath: "/dev/journal" };
+        throw new Error("no calls in this test");
+      };
+      if (method !== "sendAgentMessage") return other();
       const target = () => (via ? via + " " + String(args[0]) : JSON.stringify(args));
       daemonCalls.push(`${method} ${target()}`);
       routes.push(via);
@@ -2987,3 +2991,301 @@ test.each<[string, FirstView]>([
     }
   },
 );
+
+async function readyPictures(state: string) {
+  if (!import.meta.env.VITE_SHOT) return;
+  for (const width of [390, 1400]) {
+    await browser.viewport(width, width === 390 ? 844 : 900);
+    for (const tone of ["light", "dark"]) {
+      document.documentElement.classList.toggle("dark", tone === "dark");
+      await Promise.allSettled(document.getAnimations().map((one) => one.finished));
+      await browser.screenshot({
+        path: "../../.shots/machine-" + state + "-" + width + "-" + tone + ".png",
+      });
+    }
+  }
+  document.documentElement.classList.remove("dark");
+  await browser.viewport(1024, 768);
+}
+
+test("machine readiness checks another listed project with the same server", async () => {
+  const { readyNow } = await import("./paseo-side");
+  const { element, page, server, tab } = await mount();
+  const calls: string[] = [];
+  readyNow.read = async ({ project, host }) => {
+    calls.push(project + " " + host);
+    return project === "mission"
+      ? ["The secret INK is not there.", "The env value COLOR is not there."]
+      : [];
+  };
+  try {
+    await open(element);
+    tab.run(freshNew, { input: { project: "journal" } });
+    const field = (name: string) =>
+      form()?.querySelector<HTMLSelectElement>("select[name=" + name + "]");
+    await expect.poll(() => field("project")?.value).toBe("journal");
+    await expect.poll(() => field("host")?.options.length).toBe(3);
+
+    await userEvent.selectOptions(field("host") ?? document.body, "far-id");
+    await expect.poll(() => calls).toEqual(["journal far-id"]);
+    await userEvent.selectOptions(field("project") ?? document.body, "mission");
+    await expect.poll(() => dialog()?.textContent).toContain("The env value COLOR is not there.");
+
+    expect(button("Check again")?.disabled).toBe(false);
+    expect(calls).toEqual(["journal far-id", "mission far-id"]);
+    await readyPictures("missing");
+  } finally {
+    readyNow.read = async () => "unsupported";
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("machine readiness follows a pick, keeps the draft and ignores a late server", async () => {
+  const { readyNow } = await import("./paseo-side");
+  const { element, page, server, tab, clock } = await mount();
+  const calls: string[] = [];
+  const late = Promise.withResolvers<string[]>();
+
+  const gaps = [
+    "The secret INK is not there.",
+    "Not signed in: gh has no sign-in.",
+    "Origin gave no answer in 20 s.",
+    "Git needs a clone.",
+    "The look at it gave no answer.",
+  ];
+  readyNow.read = async ({ host }) => {
+    calls.push(host);
+    if (calls.length === 1) return late.promise;
+    if (!host) return ["Check home."];
+    return calls.length === 3 ? gaps : [];
+  };
+
+  try {
+    await open(element);
+    const host = () => form()?.querySelector<HTMLSelectElement>("select[name=host]");
+    await expect.poll(() => host()?.options.length).toBe(3);
+    const pick = (id: string) => userEvent.selectOptions(host() ?? document.body, id);
+    await browser.getByRole("textbox", { name: "Slug", exact: true }).fill("journal");
+
+    await pick(":least");
+    expect(calls).toEqual([]);
+
+    await pick("far-id");
+    await expect.poll(() => dialog()?.textContent).toContain("Checking Build Mac…");
+
+    await pick("");
+    await expect.poll(() => dialog()?.textContent).toContain("Check home.");
+
+    await act(async () => late.resolve(["Old result."]));
+    await expect.poll(() => dialog()?.textContent).toContain("Check home.");
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+
+    await pick("far-id");
+    await expect.poll(() => dialog()?.textContent).toContain("Old result.");
+    expect(calls).toEqual(["far-id", ""]);
+
+    await pick(":least");
+    expect(dialog()?.textContent).not.toContain("Old result.");
+    await act(async () => clock.advance(61000));
+
+    await pick("far-id");
+    await expect.poll(() => dialog()?.textContent).toContain("and 2 more");
+    expect(button("Start")).toBeUndefined();
+    await expect.poll(() => button("Check again")?.disabled).toBe(false);
+    await readyPictures("five");
+
+    await expect.poll(() => form()?.querySelector("details")?.open).toBe(false);
+    await click(form()?.querySelector("summary"));
+    await expect.poll(() => form()?.querySelector("details")?.open).toBe(true);
+    for (const line of gaps) expect(dialog()?.textContent).toContain(line);
+
+    await click(button("Check again"));
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+    await expect.poll(() => dialog()?.textContent).not.toContain(gaps[0]);
+    await readyPictures("ready");
+
+    await expect
+      .poll(() => form()?.querySelector<HTMLInputElement>("[name=slug]")?.value)
+      .toBe("journal");
+    expect(calls.length).toBe(4);
+  } finally {
+    readyNow.read = async () => "unsupported";
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("machine readiness leaves Start alone for old commands and unanswered checks", async () => {
+  const { readyNow } = await import("./paseo-side");
+  const { element, page, server, tab } = await mount();
+  let answer: "unanswered" | "unsupported" = "unanswered";
+  readyNow.read = async () => answer;
+
+  try {
+    await open(element);
+    const host = () => form()?.querySelector<HTMLSelectElement>("select[name=host]");
+    await expect.poll(() => host()?.options.length).toBe(3);
+
+    await userEvent.selectOptions(host() ?? document.body, "far-id");
+    await expect.poll(() => dialog()?.textContent).toContain("Could not check this server.");
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+    await readyPictures("unanswered");
+
+    answer = "unsupported";
+    await userEvent.selectOptions(host() ?? document.body, "");
+    await expect.poll(() => dialog()?.textContent).not.toContain("Could not check this server.");
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+  } finally {
+    readyNow.read = async () => "unsupported";
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+for (const start of [false, true]) {
+  test(
+    "machine readiness after fifteen seconds, " +
+      (start ? "a late reply leaves Start alone" : "a late problem blocks Start"),
+    async () => {
+      const { readyNow } = await import("./paseo-side");
+      const { element, page, server, tab, clock } = await mount();
+      const late = Promise.withResolvers<string[]>();
+      const slug = "held-readiness";
+      readyNow.read = () => late.promise;
+
+      try {
+        await open(element);
+        await expect.poll(() => optionOf(form(), "far-id")).toBeTruthy();
+        const field = (name: string) =>
+          form()?.querySelector<HTMLElement>('[name="' + name + '"]') ?? document.body;
+        await userEvent.selectOptions(field("host"), "far-id");
+        await expect.poll(() => dialog()?.textContent).toContain("Checking Build Mac…");
+
+        await act(async () => clock.advance(14_999));
+        expect(button("Start")?.disabled).toBe(true);
+        await act(async () => clock.advance(1));
+        await expect.poll(() => button("Start")?.disabled).toBe(false);
+        expect(dialog()?.textContent).toContain(
+          "Still checking Build Mac. You can start; Mission checks again first.",
+        );
+
+        if (start) {
+          await fill(form(), slug, "Draft a page");
+          await expect.poll(() => held.has(slug)).toBe(true);
+        }
+        const problem = "The secret INK is not there.";
+        await act(async () => late.resolve([problem]));
+        if (start) {
+          expect(dialog()?.textContent).not.toContain(problem);
+          expect(button("Check again")).toBeUndefined();
+          held.get(slug)?.({ kind: "ran", code: 1, out: "", err: "mission: unavailable" });
+          await expect.poll(() => steps()).toContain("new failed");
+        } else {
+          await expect.poll(() => dialog()?.textContent).toContain(problem);
+          expect(button("Check again")?.disabled).toBe(false);
+          expect(button("Start")).toBeUndefined();
+        }
+      } finally {
+        late.resolve([]);
+        readyNow.read = async () => "unsupported";
+        held.delete(slug);
+
+        await act(async () => page.unmount());
+        element.remove();
+        await tab.close();
+        await server.close();
+      }
+    },
+  );
+}
+
+test("ready gate checks an automatic project on a chosen link and a project made in the dialog", async () => {
+  const { readyNow } = await import("./paseo-side");
+  const { element, page, server, tab } = await mount();
+  const seen: string[] = [];
+  readyNow.read = async ({ project, host }) => {
+    seen.push(project + " " + host);
+    return ["Missing on " + project];
+  };
+
+  try {
+    tab.run(editDraft, { input: { host: "far-id" } });
+    await open(element);
+    await expect.poll(() => dialog()?.textContent).toContain("Missing on mission");
+    await closeDialog();
+    await open(element);
+
+    const fold = () => dialog()?.querySelector<HTMLElement>("[data-new-project] summary");
+    await expect.poll(fold).toBeTruthy();
+    await click(fold());
+    const box = document.querySelector<HTMLFormElement>('form[aria-label="New project"]');
+    if (!box) throw Error("Missing New project");
+
+    await userEvent.fill(box.querySelector("input[name=name]") ?? document.body, "journal");
+    await act(async () => box.requestSubmit());
+    await expect.poll(() => dialog()?.textContent).toContain("Missing on journal");
+    expect(seen).toEqual(["mission far-id", "journal far-id"]);
+    expect(button("Check again")?.disabled).toBe(false);
+  } finally {
+    readyNow.read = async () => "unsupported";
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("ready gate returns the editable draft and a fresh check after a sure refusal", async () => {
+  const { readyNow } = await import("./paseo-side");
+  const { element, page, server, tab } = await mount();
+  let reads = 0;
+  readyNow.read = async () => {
+    reads++;
+    return [];
+  };
+  const slug = "held-gate";
+
+  try {
+    await open(element);
+    await expect.poll(() => optionOf(form(), "far-id")).toBeTruthy();
+    await userEvent.selectOptions(
+      form()?.querySelector("select[name=host]") ?? document.body,
+      "far-id",
+    );
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+    await fill(form(), slug, "Keep this goal");
+
+    await expect.poll(() => held.has(slug)).toBe(true);
+    const reason = "The secret INK is not there.";
+    held.get(slug)?.({ kind: "failed", why: reason, notReady: [reason] });
+    await expect.poll(() => button("Check again")?.disabled).toBe(false);
+    expect(button("Check lead")).toBeUndefined();
+
+    const box = form();
+    if (!box) throw Error("Missing draft");
+    expect(new FormData(box).get("goal")).toBe("Keep this goal");
+    expect(dialog()?.textContent?.split(reason)).toHaveLength(2);
+    await browser.getByRole("textbox", { name: "Slug", exact: true }).fill("other");
+
+    await click(button("Check again"));
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+    expect(reads).toBe(2);
+    expect(dialog()?.textContent).not.toContain(reason);
+    expect(new FormData(box).get("slug")).toBe("other");
+  } finally {
+    held.delete(slug);
+    readyNow.read = async () => "unsupported";
+
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});

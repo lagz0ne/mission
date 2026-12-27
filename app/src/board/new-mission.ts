@@ -20,6 +20,7 @@ import {
 import { readFirstDoer } from "./first-doer";
 import { handOver } from "./hand-over";
 import { board } from "./index";
+import { machineReady, recentMachines } from "./machine-ready";
 import { making, newDraft, completeDraft } from "./new-draft";
 import { placement } from "./placement";
 
@@ -86,7 +87,6 @@ export type Making = {
   slow: boolean;
 };
 
-export const leastBusy = ":least";
 export const newOpen = data({ label: "board.newOpen", initial: false });
 const mission = z.object({ project: z.string(), slug: z.string() });
 
@@ -1227,9 +1227,24 @@ export const newMission = operation({
     waitReady,
     failWords,
     draft: newDraft.controller,
+    ready: machineReady.controller,
+    recentMachines,
   },
   run: async (
-    { making, far, runNew, roster, newRefused, checkLead, stepTo, waitReady, failWords, draft },
+    {
+      making,
+      far,
+      runNew,
+      roster,
+      newRefused,
+      checkLead,
+      stepTo,
+      waitReady,
+      failWords,
+      draft,
+      ready,
+      recentMachines,
+    },
     { input, clock },
   ) => {
     // the scratch chat it is for stays here: mission new is asked only for the mission
@@ -1245,6 +1260,7 @@ export const newMission = operation({
       return { project, slug, kind: "failed" as const, why: "Check the existing request first." };
     }
 
+    ready.set(null);
     // the agents Paseo lists as Start is pressed: the lead step waits for one that is not among them. A Start before
     // the tab has Paseo's list (just after the app opens) notes none, so an old lead could pass the step then.
     const known = [...roster.known(), ...[...far.get()].map((one) => one.agent.id)];
@@ -1263,7 +1279,26 @@ export const newMission = operation({
       pick: checking() ? pending : undefined,
     });
 
+    // The command knows more than the earlier look. Keep its refusal for
+    // this pair even if the person picked a different server during Start.
+    const notReady = (result: Ran) => {
+      if (result.kind !== "failed" || !result.notReady?.length || !asking.host) return false;
+      const host = asking.host;
+      const value = result.notReady;
+      recentMachines.set(JSON.stringify([project, host]), {
+        since: clock.currentTimeMillis(),
+        answer: Promise.resolve(value),
+      });
+
+      const current = draft.get();
+      if (current.host === host && current.project === project) {
+        ready.set({ host, project, value });
+      }
+      making.set(null);
+      return true;
+    };
     const refused = (result: Ran) => {
+      if (notReady(result)) return;
       // Home can still be registering the first lead after the command releases its lock.
       const local = !missionRun.safeParse({ ...asking, command: "new" }).success;
       const pick =

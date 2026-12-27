@@ -11,9 +11,9 @@ Before acting on streams, inspect their checks. `mission ledger mission/app --ve
 Private evidence paths below start at `$data/mission/evidence/app/`. Keep them out of Git.
 
 ## What is live and how to see it
-Release 34 is live on main at `9b885121`, build `2026.12.27-0109`, since 27 December at 01:09 UTC.
-Both checks passed on two machines. The live phone and desktop checks found no errors.
-Roll back to release 33 with `src-fae655ff/app`. The door switch still waits on Q55.
+Release 35 is live on main at `3fb4767a`, build `2026.12.27-0415`, since 27 December at 04:16 UTC.
+Screens fade or slide while the bars stay still. Reduced motion skips the animation. **Check a move** is still hidden.
+The two-machine check and phone and desktop sweeps passed. Roll back to release 34 with `src-9b885121/app`.
 
 Accounts opens at the top and Back restores the list position. **For new work** sets model, effort and permission
 for new project managers, mission leads and doers. Lead edits name affected roles before Save. Existing work keeps its settings.
@@ -21,7 +21,7 @@ Accounts warns within 14 days of a known GitHub or Cloudflare end date. GitHub n
 Remove requires a choice for an unchecked replacement and excludes refused logins until a newer check succeeds on that machine.
 Settings uses the Accounts layout. **When tokens run out** shows and edits the three rotation choices.
 
-All three machines have command `5b1436f5`. `role-defaults`, `release-34`, `move-ready`, `one-lead`, `dead-host-retire` and `old-print` are done.
+Release 35 keeps the previous command pin. See `release-35/result.md`. The door switch still waits on Q55.
 
 ```sh
 data=$(systemd-path user-shared)
@@ -45,7 +45,7 @@ Health shows the template version. Test Accounts reads in production mode and ex
    Check `git diff --check origin/main...HEAD` too. Never publish machine names, paths identifying users,
    addresses, identities, credentials, live screenshots or raw logs. Keep the scan result with the release.
 3. Save `previous` as above. From the clean release root set the following in the same shell.
-   The last argument to the check is the live **folder name** such as `src-9b885121`.
+   The last argument to the check is the live **folder name** such as `src-3fb4767a`.
 
    ```sh
    export PATH="$data/vite-plus/package_manager/bun/1.5.0/bun/bin:$PATH"
@@ -58,7 +58,7 @@ Health shows the template version. Test Accounts reads in production mode and ex
 4. Stop if the target is live or `previous` changed. If the target exists, verify its commit and clean tree.
    Run the two-machine check below once. It calls `m-stage.sh` on green. The build uses a detached worktree,
    copies the live `mission-cli.env` to keep the command pin and builds a fresh Bun 1.5 AOT binary.
-   After a command install, point the app’s own pin (`APP_MISSION_BIN`) at that build or new features stay hidden.
+   For release 36 follow `release-36/pin.md` before switching. Use the installed command for both app pins.
    Require all 11 parts, `tinker check: OK`, `build exit 0`, matching SHA and a fresh stamp.
    In `$cache/m-stage-$sha/build.log` require health and first script both 200. The last Git command can mask a failed build.
 5. Check main and the candidate again. Publish only the tested tip by an authorized fast-forward
@@ -69,7 +69,7 @@ Health shows the template version. Test Accounts reads in production mode and ex
    If broken, run `ln -sfn "$previous" "$root/current" && systemctl --user restart mission-app` and verify again.
    Leave the command, controller, daemon and provider settings alone. Keep the previous build available.
 7. Record UTC time, SHA, build, checks, scan, previous target, what you saw and what remains unproved
-   on the release leg and in private evidence. Use `release-32/result.md` as the example.
+   on the release leg and in private evidence. Use `release-35/result.md` as the example.
 
 ## How to check
 Use Bun 1.5 as above. Prepare dependencies with `bun install --frozen-lockfile` in the root and then `app/`.
@@ -95,9 +95,9 @@ Home takes over if the peer is busy or unreachable. A peer test failure stays re
 For a peer trial only, replace the last argument with `--trial`. It runs static, server and browser shard 1 only.
 
 **Live sweep.** From `$cache/m-live-checks/app/` use the read-only relay. Leave `YCLIENT` unset.
-`DEVICE=phone THEME=light flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-34.ts`
+`DEVICE=phone THEME=light flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-35.ts`
 Repeat with `DEVICE=desktop`. Keep the output and pictures private. Check errors, blocked calls and overflow.
-The sweep opens one GitHub login and reads its machines and projects. Never use `--direct` or exercise a live write.
+Use `check-36.ts` for 36. Its relay supplies a sample New mission notice locally. Never use `--direct` or exercise a live write.
 Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
 
 ## How the parts fit
@@ -152,10 +152,10 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
 - `tinker-059` — app 0.59.0, root 0.58.1. Coordinate root `47d96164` after 27 Dec 10:00 UTC.
   Check `hook-aot` and `b-idle-compact-tk`. For `b-codex-switch` never run both watchers in active mode.
   `b-place-live` waits for launch proof. `first-doer-v1` displays what the controller starts.
-- Release 35 brings gentle screen changes and fixes the Accounts and linked chat tests. The `move-check` page stays hidden.
-  Keep the current command pin. Release 35 can ship before mission/mediator-2 installs join-3 (`80a0f59a` on main).
-- In the first release after that install, update `APP_MISSION_BIN` and merge `mission-app/machine-ready` for the New mission notice.
-  The new pin reveals **Check a move**. Two Paseos on one machine still block moves. New mission calls a saved sign-in “stored”.
+- Release 36 waits for mission/mediator-2 to install join-3 from main and confirm the commit and binary digest.
+  Pin both commands as in `release-36/pin.md`. **Check a move** checks a lead’s account change without moving it.
+  `machine-ready` shows missing items under Paseo server in New mission. A stored sign-in can be out of date.
+  A linked server that is not ready offers **Check again**. Home stays advisory. A real look can fetch or leave a workspace.
   For `move-account` and `move-machine`, the controller moves work. The app must not copy secrets. See `machine-ready/plan.md`.
 
 ## What the human decided

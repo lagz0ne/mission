@@ -58,12 +58,12 @@ import { goalMax, type Page, type Ran } from "./contract";
 import { DoerAsks, DoerFields, DoerItems, type DoerAsk } from "./doer-admin";
 import { board } from "./index";
 import { listed } from "./list";
+import { MachineNotice, checkMachine, machineReady, leastBusy } from "./machine-ready";
 import { making, editDraft, newDraft, freshNew } from "./new-draft";
 import {
   makeSteps,
   checkLead,
   doerCommand,
-  leastBusy,
   newMission,
   resumeDoer,
   newOpen,
@@ -1064,7 +1064,9 @@ function ProjectField() {
         required
         value={picked}
         ref={(node) => {
-          if (node && open && !picked && projects[0]) edit.run({ input: { project: projects[0] } });
+          if (node && open && !picked && projects[0]) {
+            edit.run({ input: { project: projects[0], initial: true } });
+          }
         }}
         onChange={(event) => edit.run({ input: { project: event.currentTarget.value } })}
       >
@@ -1414,6 +1416,12 @@ export function NewMission() {
   const draft = useData(newDraft);
   const edit = useRun(editDraft);
   const selected = draft.host;
+  const machine = useRun(checkMachine);
+  const ready = useData(machineReady, (check) =>
+    check?.host === selected && check.project === draft.project ? check.value : undefined,
+  );
+  const blocked = () => selected !== "" && Array.isArray(ready) && ready.length > 0;
+
   const automatic = useData(projectList, (list) => (list.least ? leastBusy : undefined));
   const farDoer = useData(projectList, (list) => list.farDoer);
   const engines = useData(enginesDefaults);
@@ -1451,7 +1459,10 @@ export function NewMission() {
   const busy =
     going || check.status === "pending" || life.status === "pending" || retry.status === "pending";
 
-  const disabled = () => uncertain || (!pick && !pending && unavailable());
+  const label = () => (action === "Start" && blocked() ? "Check again" : action);
+  const disabled = () =>
+    uncertain ||
+    (!pick && !pending && (unavailable() || (selected !== "" && ready === "checking")));
   return (
     <Dialog
       open={open}
@@ -1483,7 +1494,7 @@ export function NewMission() {
         title="New mission"
         description="A lead will draft the mission page and ask you to review it."
         disabled={disabled()}
-        action={action}
+        action={label()}
         busy={busy}
       >
         {pick ? (
@@ -1534,10 +1545,17 @@ export function NewMission() {
             </Suspense>
             <form
               id="new-mission"
+              noValidate={blocked()}
               className="flex flex-col gap-4"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (busy || unavailable() || uncertain || !draft.project) return;
+                if (busy || disabled() || !draft.project) return;
+                if (blocked()) {
+                  return machine.run({
+                    input: { project: draft.project, host: selected, again: true },
+                  });
+                }
+
                 const { project, slug, goal, long, main, host, from, model, effort, mode } = draft;
                 const picks = () => {
                   if (host === leastBusy || engines.kind !== "read") {
@@ -1567,6 +1585,7 @@ export function NewMission() {
                   onPick={(host) => edit.run({ input: { host } })}
                 />
               </div>
+              <MachineNotice host={selected} ready={ready} />
               <label className="flex flex-col gap-1.5 text-sm">
                 Slug
                 <Input

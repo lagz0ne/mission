@@ -1,6 +1,7 @@
 import { data, operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { checkMachine, leastBusy, machineReady } from "./machine-ready";
 import type { Making } from "./new-mission";
 
 export const making = data<Making | null>({ label: "board.making", initial: null });
@@ -42,6 +43,7 @@ export const editDraft = operation({
   label: "board.editDraft",
   input: z.partial(
     z.object({
+      initial: z.boolean(),
       project: z.string(),
       host: z.string(),
       slug: z.string(),
@@ -53,8 +55,9 @@ export const editDraft = operation({
       mode: z.string(),
     }),
   ),
-  depends: { draft: newDraft.controller },
-  run: ({ draft }, { input }) => {
+  depends: { draft: newDraft.controller, checkMachine, ready: machineReady.controller },
+  run: ({ draft, checkMachine, ready }, { input: { initial, ...input } }) => {
+    const before = draft.get();
     draft.update((now) => {
       const switched = input.host !== undefined && input.host !== now.host;
       const reset = switched ? { model: "", effort: "" } : {};
@@ -62,6 +65,14 @@ export const editDraft = operation({
       if (next.project !== now.project) next.projectRevision++;
       return next;
     });
+
+    // All picks go through here, including a newly made project. The form's
+    // first default at Home is not a request to look at that machine.
+    const { project, host } = draft.get();
+    if (project === before.project && host === before.host) return true;
+    ready.set(null);
+    if (!project || host === leastBusy || (initial && !host)) return true;
+    void checkMachine.run({ input: { project, host, again: false } });
     return true;
   },
 });
@@ -76,8 +87,12 @@ export const freshNew = operation({
     goal: z.optional(z.string()),
     discard: z.optional(z.object({ project: z.string(), slug: z.string() })),
   }),
-  depends: { making: making.controller, draft: newDraft.controller },
-  run: ({ making, draft }, { input }) => {
+  depends: {
+    making: making.controller,
+    draft: newDraft.controller,
+    ready: machineReady.controller,
+  },
+  run: ({ making, draft, ready }, { input }) => {
     const now = making.get();
     const refused = () => now?.failed && !now.pick && !now.finish;
     const canLeave = () => {
@@ -91,6 +106,7 @@ export const freshNew = operation({
     if (!canLeave()) return false;
 
     making.set(null);
+    ready.set(null);
     const { project = "", from = "", goal = "" } = input;
     draft.update((now) => ({
       ...blankDraft,

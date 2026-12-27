@@ -367,6 +367,9 @@ export const termInput = z.union([
 /** Keys or a new size, as a terminal takes them. */
 export type TermInput = z.infer<typeof termInput>;
 
+/** Only the safe sentences for missing or unknown items. An empty list means ready. */
+export type ReadyReply = string[] | "unsupported" | "unanswered";
+
 /**
  * Paseo's calls through the server: a message to an agent, the newest page of its timeline, and its
  * timeline as it streams; and for plugins, any call of Paseo's client, and any watch, by name.
@@ -460,6 +463,10 @@ export const paseoApi = rpc({
   "roles.read": { input: z.object({}), output: z.custom<RoleBook | null>() },
   "roles.set": { input: roleChange, output: z.custom<EnginesSaved>() },
   "strategy.read": { input: z.object({}), output: z.custom<StrategyBook | null>() },
+  "ready.read": {
+    input: z.strictObject({ project: z.string(), host: z.string() }),
+    output: z.custom<ReadyReply>(),
+  },
   "move.read": { input: moveRequest, output: z.custom<MoveReply>() },
   "strategy.set": { input: strategyChange, output: z.custom<EnginesSaved>() },
   "engines.set": { input: enginesChange, output: z.custom<EnginesSaved>() },

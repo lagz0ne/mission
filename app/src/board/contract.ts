@@ -333,7 +333,7 @@ export const ran = z.union([
     notice: z.optional(notice),
     first: z.optional(z.union([completed, failure])),
   }),
-  failure,
+  z.extend(failure, { notReady: z.optional(z.array(z.string())) }),
 ]);
 
 export type Ran = z.infer<typeof ran>;
