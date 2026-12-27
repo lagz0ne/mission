@@ -2933,9 +2933,34 @@ test("a changed linked login loses its old grouping key until new usage arrives"
     places: [{ provider: "two" }],
   });
 
+  made.clock.advance(16 * 60_000);
+  const expired = follow(made, { fresh: true });
+  await expired.end;
+  expect(expired.book().logins).toHaveLength(2);
+  expect(expired.book().logins.find((row) => row.name === "lee@example.com")).toMatchObject({
+    key: "away/two",
+    room: { left: null },
+    places: [{ provider: "two", signedIn: null }],
+  });
+
   away.agents = [];
   const again = follow(made, { fresh: true });
   await again.end;
   expect(again.book().logins).toHaveLength(2);
   expect(again.book().logins.find((row) => row.name === "lee@example.com")?.key).toBe("away/two");
+
+  away.agents = [{ id: "b", provider: "two" }];
+  away.reports.b = [
+    {
+      ...report("new", 12),
+      fetchedAt: new Date(made.clock.currentTimeMillis()).toISOString(),
+      account: { label: "lee@example.com" },
+    },
+  ];
+  const current = follow(made, { fresh: true });
+  await current.end;
+  expect(current.book().logins.find((row) => row.name === "lee@example.com")).toMatchObject({
+    key: "sub:" + hex("claude:new"),
+    room: { left: 88 },
+  });
 });

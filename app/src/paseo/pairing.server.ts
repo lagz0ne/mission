@@ -18,7 +18,7 @@ type Job = {
   server?: string;
   submitted?: boolean;
   verifying?: boolean;
-  wasOut?: boolean;
+  before?: string;
   verdict?: "missing" | "refused";
   removed?: boolean;
   checking?: Promise<Pairing>;
@@ -83,10 +83,23 @@ export const loginPrompt = operation({
   },
 });
 
+// A missing verdict needs a definite change. Keep only a fingerprint of
+// the old address on this attempt, never the address itself.
+const loginMark = operation({
+  label: "accounts.pair.mark",
+  run: async (_, { input }: { input: { signedIn: string; email?: string | null | undefined } }) => {
+    if (input.signedIn === "no") return "out";
+    if (input.signedIn !== "yes" || !input.email) return "";
+    const bytes = new TextEncoder().encode(input.email.toLowerCase());
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return btoa(String.fromCharCode(...new Uint8Array(digest)));
+  },
+});
+
 export const loginProcess = resource({
   label: "accounts.process",
-  depends: { link, loginTerminal, loginPrompt, signedIn, accountLogin },
-  factory: async ({ link, loginTerminal, loginPrompt, signedIn, accountLogin }) => {
+  depends: { link, loginTerminal, loginPrompt, signedIn, accountLogin, loginMark },
+  factory: async ({ link, loginTerminal, loginPrompt, signedIn, accountLogin, loginMark }) => {
     return async (
       base: "claude" | "codex",
       folder: string,
@@ -95,16 +108,23 @@ export const loginProcess = resource({
       args: string[],
     ) => {
       const { server } = job;
-      // Keep only a definite signed-out baseline. A pending profile already
-      // had this check. No credential file or prior email is needed.
       const before = async () => {
         const env = folder ? { [own]: folder } : {};
-        if (server) {
-          return accountLogin.run({ input: { server, entry: { id: job.id, base }, set: { env } } });
+        if (!server) {
+          const input = await signedIn.run({ input: { base, env, custom: base !== job.id } });
+          return loginMark.run({ input });
         }
-        return (await signedIn.run({ input: { base, env, custom: base !== job.id } })).signedIn;
+
+        let email: string | undefined;
+        const onEmail = (name: string) => {
+          email = name;
+        };
+        const word = await accountLogin.run({
+          input: { server, entry: { id: job.id, base }, set: { env }, onEmail },
+        });
+        return loginMark.run({ input: { signedIn: word, email } });
       };
-      job.wasOut ??= (await before().catch(() => "")) === "no";
+      job.before ??= await before().catch(() => "");
       if (job.removed || job.outcome) return;
 
       // No shell prompt, echoed input or secrets in argv. The timeout also bounds an orphan on a lost link.
@@ -189,7 +209,7 @@ const sessions = resource({
       // A later sign-in could otherwise supply the missing change to an old tab.
       for (const prior of jobs.values()) {
         if (prior.server === job.server && prior.base === job.base && prior.folder === job.folder) {
-          prior.wasOut = false;
+          prior.before = "";
         }
       }
 
@@ -297,9 +317,18 @@ const unconfirmed: Pairing = {
 
 const verifyLogin = operation({
   label: "accounts.verify",
-  depends: { profile, signedIn, placeOf, accountLogin, loginChecks, pendingProfile, activate },
+  depends: {
+    profile,
+    signedIn,
+    placeOf,
+    accountLogin,
+    loginChecks,
+    pendingProfile,
+    activate,
+    loginMark,
+  },
   run: async (
-    { profile, signedIn, placeOf, accountLogin, loginChecks, pendingProfile, activate },
+    { profile, signedIn, placeOf, accountLogin, loginChecks, pendingProfile, activate, loginMark },
     { input: { job, preflight } }: { input: { job: Job; preflight?: boolean } },
   ): Promise<Pairing> => {
     const { id, server, base } = job;
@@ -324,10 +353,14 @@ const verifyLogin = operation({
     const check = server
       ? await linked(server)
       : await signedIn.run({ input: { base, env: set?.env ?? {}, custom: base !== id } });
-    const changed = () => job.wasOut && check.signedIn === "yes";
+    const after = await loginMark.run({ input: check });
+    const changed = () => {
+      if (!job.before || check.signedIn !== "yes") return false;
+      return job.before === "out" || (!!after && job.before !== after);
+    };
     const incomplete = () => {
       if (job.removed || job.verdict === "refused") return failed;
-      if (preflight) job.wasOut = check.signedIn === "no";
+      if (preflight) job.before = after;
       if (job.verdict === "missing" && !changed()) {
         return { ...unconfirmed, attempt: job.result.attempt };
       }

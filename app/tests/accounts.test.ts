@@ -716,3 +716,33 @@ test("a later attempt cannot supply the change missing from the first one", asyn
     await scope.close();
   }
 });
+
+test("a lost verdict compares the checked login to the one before this attempt", async () => {
+  const { scope, state } = await fixture(true);
+  const pair = (action: "start" | "finish" | "poll" | "check", attempt = "") =>
+    scope.run(pairAccount, {
+      input: { action, attempt, server: "lab", id: "claude", value: "fake" },
+    });
+  const login = (name: string) => state.screens.push(["LOGIN_EMAIL " + name, "LOGIN_YES"]);
+  try {
+    login("ann@example.com");
+    const { attempt } = await pair("start");
+    const prompt =
+      "https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd";
+    state.output({ kind: "data", data: btoa(prompt + "\n") });
+    await pair("finish", attempt);
+
+    login("Ann@example.com");
+    state.output({ kind: "end", error: null });
+    expect((await pair("poll", attempt)).phase).toBe("unconfirmed");
+    login("ann@example.com");
+    expect((await pair("check", attempt)).phase).toBe("unconfirmed");
+
+    login("lee@example.com");
+    const checked = await pair("check", attempt);
+    expect(checked).toMatchObject({ phase: "finished", message: "Signed in as lee@example.com" });
+    expect(await pair("poll", attempt)).toEqual(checked);
+  } finally {
+    await scope.close();
+  }
+});

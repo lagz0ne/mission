@@ -194,18 +194,32 @@ export const loginChecks = resource({
   label: "accounts.login.checks",
   depends: { checkKey },
   factory: ({ checkKey }, { clock }) => {
-    const checks = new Map<string, { ok: boolean; at: number; changed: number; email?: string }>();
+    const checks = new Map<string, { ok: boolean; at: number }>();
+    const changes = new Map<string, { at: number; email?: string }>();
     const pending = new Map<string, Promise<void>>();
     const asked = new Map<string, number>();
     const put = (p: CheckedPlace, ok: boolean, changed = false, email?: string) => {
       const at = clock.currentTimeMillis();
       const k = checkKey.run({ input: p });
-      checks.set(k, { ok, at, email, changed: changed ? at : (checks.get(k)?.changed ?? 0) });
+      checks.set(k, { ok, at });
+      if (changed) changes.set(k, { at, email });
     };
     const get = (p: CheckedPlace) => {
       const check = checks.get(checkKey.run({ input: p }));
       if (check && clock.currentTimeMillis() - check.at < 900_000) return check;
       return undefined;
+    };
+
+    // The answer can expire while Paseo is still reporting the previous login.
+    // Only a newer usage report retires this folder's change.
+    const changeSince = (p: CheckedPlace, fetchedAt?: string) => {
+      const k = checkKey.run({ input: p });
+      const change = changes.get(k);
+      if (change && fetchedAt && Date.parse(fetchedAt) > change.at) {
+        changes.delete(k);
+        return undefined;
+      }
+      return change;
     };
 
     // Share active questions. Only automatic reads wait before retrying an inconclusive one.
@@ -232,6 +246,6 @@ export const loginChecks = resource({
       await done;
       pending.delete(k);
     };
-    return { get, put, ask };
+    return { get, put, ask, changeSince };
   },
 });
