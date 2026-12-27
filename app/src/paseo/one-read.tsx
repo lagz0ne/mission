@@ -234,9 +234,12 @@ export function Reading({
     return "Sign in again on " + (count === 1 ? first.serverName : count + " servers");
   };
   const partial = partialRefusal();
-  const problem = partial ? null : issue();
-  const faded = (minutes: number, now: number) =>
-    !partial && (Boolean(failed ?? missed) || minutes >= 60 || Date.parse(resetsAt) <= now);
+  const failure = issue();
+  const problem = partial ? null : failure;
+  const faded = (minutes: number, now: number) => {
+    if (missed || minutes >= 60 || Date.parse(resetsAt) <= now) return true;
+    return Boolean(failed) && !(partial && failure === "Sign in again");
+  };
   // A subscription may be verified even though Paseo has no usage to measure.
   const unread = () =>
     places?.length && places.every((place) => place.signedIn === true && !place.old)

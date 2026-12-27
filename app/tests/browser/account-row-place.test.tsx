@@ -96,3 +96,38 @@ test("short sign-in states take one line beside long addresses", async () => {
     await one.close();
   }
 });
+
+test("a partial refusal leaves old, reset and missed readings faded", async () => {
+  const book = mixedBook();
+  const updates = [
+    { at: new Date(Date.now() - 60 * 60_000).toISOString() },
+    { resetsAt: new Date(Date.now() - 1000).toISOString() },
+    { missed: { kind: "silent", servers: "Desk" } },
+    { failed: { why: "timeout", at: new Date().toISOString() } },
+  ] as const;
+  const mixed = book.logins[0]!;
+  book.logins = updates.map((update, i) => ({
+    ...mixed,
+    key: "codex-" + i,
+    name: "team" + i + "@example.com",
+    places: mixed.places.map((place) => ({ ...place, signInLabel: "team" + i + "@example.com" })),
+    room: { ...mixed.room, ...update },
+  }));
+
+  const one = await openAccounts({ book });
+  try {
+    await one.atList();
+    for (const login of book.logins) {
+      const row = one.rowOf(login.name);
+      expect(row.textContent).toContain("Sign in again on Studio");
+      expect
+        .soft(getComputedStyle(row.querySelector("[data-end] span")!).opacity, login.key)
+        .toBe("0.6");
+      expect
+        .soft(getComputedStyle(row.querySelector("[data-bar]")!).opacity, login.key)
+        .toBe("0.6");
+    }
+  } finally {
+    await one.close();
+  }
+});
