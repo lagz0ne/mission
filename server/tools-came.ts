@@ -8,11 +8,10 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import type { PortAgent } from "./core/port.ts";
 import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
+import type { Missing } from "../shared/tools-missing.ts";
 
 /** A turn on the new account runs this long with no word from its session: Claude Code gives up after about 126 s. */
 export const TOOLS_MS = 180_000;
-/** by agent id; a mission can have its lead and doers in it */
-interface Missing { mission: string; role: "lead" | "doer"; host: string; provider: string; since: number }
 export interface ToolsWatch {
   /** a session of this agent asked home for its tools now */
   came: (agent: string, host: string) => void;
@@ -28,7 +27,7 @@ export function farAgents(ledgerDir: string): Set<string> {
   return ids;
 }
 
-/** file: what road reads (src/mission/tools-missing.ts). far: farAgents, read at each look. */
+/** file: what road reads (shared/tools-missing.ts). far: farAgents, read at each look. */
 export function toolsWatch(o: { file: string; far: () => Set<string>; say?: (line: string) => void; now?: () => number }): ToolsWatch {
   const now = o.now ?? Date.now, key = (host: string, agent: string): string => host + "\n" + agent;
   const starts = new Map<string, number>();

@@ -5,6 +5,7 @@ import { accountMemory, memoryFile } from "./account-memory.ts";
 import { moveFiles } from "./interrupt.ts";
 import { roomFile } from "./token-room.ts";
 import { farAgents, toolsWatch } from "./tools-came.ts";
+import { MISSING_FILE } from "../shared/tools-missing.ts";
 import { doerAccess } from "./remote-doer.ts";
 // The mission tools over HTTP for leads on other machines (docs/research/hosts.md, Ledger and Trust): MCP's Streamable
 // HTTP transport with JSON answers (no stream from the server), on this machine's loopback only; a lead on another
@@ -328,7 +329,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     return { c, close: async () => { await Promise.resolve().then(() => c.close()).catch(() => {}); } };
   };
   const tools = toolsWatch({
-    file: resolve(ledgerDir, ".tools-missing.json"), far: () => farAgents(ledgerDir), say: (l) => say("lead-mcp: " + l + "\n"),
+    file: resolve(ledgerDir, MISSING_FILE), far: () => farAgents(ledgerDir), say: (l) => say("lead-mcp: " + l + "\n"),
   });
   let s: Awaited<ReturnType<typeof startLeadMcp>>;
   try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, listed: tools.came, doers: mail ? homeDoers(mail,ledgerDir,configFile) : undefined, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile), firstDoer: COMMAND_VERSION }); }
