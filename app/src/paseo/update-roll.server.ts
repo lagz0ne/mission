@@ -109,7 +109,12 @@ export const rollout = resource({
       },
       restore: (book: UpdateBook, row: Roll): Roll => {
         if (row.state === "updating") {
-          const failed: Roll = { ...row, state: "failed", installed: undefined };
+          const failed: Roll = {
+            ...row,
+            state: "failed",
+            reason: "Lost update status",
+            installed: undefined,
+          };
           self.reflect(book, failed);
           return failed;
         }
@@ -147,7 +152,7 @@ export const rollout = resource({
         first.clear();
         if (installed === row.previous) return { ...book, rolls: others };
         const state: Roll["state"] = installed === row.target ? "updated" : "untested";
-        return { ...book, rolls: [{ ...result, state }, ...others] };
+        return { ...book, rolls: [{ ...result, state, reason: undefined }, ...others] };
       },
       guarded: async (book: UpdateBook) => {
         const last = book.rolls ?? [];
@@ -174,6 +179,7 @@ export const rollout = resource({
           return {
             name: item.name,
             installed: row.installed,
+            out: row.installed === row.previous ? item.out : undefined,
             was: row.previous,
             previousCheck: item.checked,
           };

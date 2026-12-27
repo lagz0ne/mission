@@ -280,6 +280,16 @@ test("More shows release news while Accounts only shows a long failure or mismat
       if (state === "failed") {
         set.set({
           ...quiet,
+          places: [place, { ...other, items: [{ ...remote, out: roll.target }] }],
+          rolls: [{ ...roll, reason: "Permission denied" }],
+        });
+        await expect
+          .poll(() => lines()?.[0]?.textContent)
+          .toContain("Update failed · Permission denied · still 2.1.354");
+        await expect.poll(contents).toContain("2.1.358 is out");
+        fits();
+        set.set({
+          ...quiet,
           places: [place, { ...other, items: [{ name: item.name, was: roll.previous }] }],
           rolls: [{ ...roll, installed: undefined }],
         });

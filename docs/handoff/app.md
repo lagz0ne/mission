@@ -11,8 +11,7 @@ Before acting on streams, inspect their checks. `mission ledger mission/app --ve
 Private evidence paths below start at `$data/mission/evidence/app/`. Keep them out of Git.
 
 ## What is live and how to see it
-Release 39 is live at `6a0c15a9`, build `2026.12.27-1228`, since 27 December at 12:29 UTC.
-Mission and Project chat use `cli-80a0f59a`. See `release-39/result.md`.
+Release 39 is live at `6a0c15a9`, build `2026.12.27-1228`, since 27 December at 12:29 UTC. Mission and Project chat use `cli-80a0f59a`. See `release-39/result.md`.
 New mission shows what a linked server lacks under **Paseo server**. Use **Check again**. Home stays advisory. A real check can fetch or leave a workspace. Stored sign-ins can be stale.
 **Check a move** appears only on a machine with a second login of the same kind. It checks a lead’s move without making it.
 
@@ -24,6 +23,7 @@ The idle check alone opens a separate link for work outside projects. It rereads
 An idle scheduled heartbeat is fine. Unknown activity holds the update and the Updates sheet says why.
 **Release 40 candidate.** Accounts names the servers that need sign-in. Only Claude and Codex usage proves sign-in. Stale balances fade.
 Tap or click an HTTP(S) link in a terminal to open it. A different host in the label prompts for confirmation. Test taps only with fakes.
+The Updates sheet names the cause of a failed update when known, without showing installer output. Use **Check now** to retry.
 **Way back.** To undo 40, restore `src-6a0c15a9/app`. To undo 39, restore `src-14993f27/app`. Keep both pins. Restart and verify.
 
 ```sh
