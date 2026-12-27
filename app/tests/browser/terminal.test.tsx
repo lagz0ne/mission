@@ -1005,19 +1005,22 @@ async function linkView(width: number) {
     key().blur();
     term.typed.length = 0;
   };
-  const gesture = async (col: number, row: number, kind: "tap" | "hold" | "drag") => {
+  const gesture = async (col: number, row: number, kind: "tap" | "hold" | "drag", dy = 0) => {
     const at = cell(col, row);
-    const to = kind === "drag" ? cell(18, row) : at;
     if (touch) {
       await device.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
       if (kind === "hold") await new Promise((resolve) => setTimeout(resolve, 620));
       if (kind === "drag") {
+        const to = { ...at, y: at.y + dy };
         await device.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [to] });
+        // Keep the finger down past the hold threshold after a small movement.
+        if (dy === 7) await new Promise((resolve) => setTimeout(resolve, 620));
       }
       await device.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       return;
     }
 
+    const to = kind === "drag" ? cell(18, row) : at;
     await device.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
     const left = { button: "left", clickCount: 1 } as const;
     await device.send("Input.dispatchMouseEvent", {
@@ -1044,8 +1047,27 @@ async function linkView(width: number) {
     await browser.viewport(1280, 800);
   };
   const tap = (col: number, row = 0) => gesture(col, row, "tap");
-  const select = (drag: boolean) => gesture(4, 0, drag ? "drag" : "hold");
-  return { term, ask, open, draw, screen, tap, key, close, select, cols: Number(fit.cols) };
+  const select = () => gesture(4, 0, touch ? "hold" : "drag");
+  const move = (dy: number) => gesture(4, 6, "drag", dy);
+  return { term, ask, open, draw, screen, tap, key, close, select, move, cols: Number(fit.cols) };
+}
+
+for (const dy of [7, -55, 55]) {
+  test("terminal link touch movement of " + dy + " px neither selects nor opens at 390", async () => {
+    const one = await linkView(390);
+    try {
+      await one.draw("\r\n".repeat(6) + osc(linkText));
+      await one.move(dy);
+      await new Promise(requestAnimationFrame);
+      expect(one.screen.querySelector(".xterm-selection > div")).toBeNull();
+      expect(one.open).not.toHaveBeenCalled();
+
+      await one.tap(4, 6);
+      expect(one.open).toHaveBeenCalledTimes(1);
+    } finally {
+      await one.close();
+    }
+  });
 }
 
 for (const width of [390, 1400]) {
@@ -1153,18 +1175,35 @@ for (const width of [390, 1400]) {
     },
   );
 
-  test("terminal link drag or long press selects instead of opening at " + width, async () => {
+  test("terminal link checks a bare localhost label at " + width, async () => {
+    const one = await linkView(width);
+    try {
+      for (const label of ["localhost:5173", "localhost", "localhost:5173/start"]) {
+        await one.draw(osc(label));
+        await one.tap(3);
+        expect(one.ask).toHaveBeenCalledWith(expect.stringContaining(linkText));
+        expect(one.open).not.toHaveBeenCalled();
+        one.ask.mockClear();
+      }
+
+      const local = "http://localhost:5173/start";
+      await one.draw(osc("localhost:5173", local));
+      await one.tap(3);
+      expect(one.ask).not.toHaveBeenCalled();
+      expect(one.open).toHaveBeenCalledWith(local, "_blank", "noopener,noreferrer");
+    } finally {
+      await one.close();
+    }
+  });
+
+  test("terminal link mouse drag or touch hold selects instead of opening at " + width, async () => {
     const one = await linkView(width);
     const selection = () => one.screen.querySelectorAll(".xterm-selection > div").length;
     try {
       await one.draw(osc(linkText));
-      await one.select(true);
-      await expect.poll(selection).toBeGreaterThan(0);
+      await one.select();
+      await expect.poll(selection).toBeGreaterThan(width === 390 ? 1 : 0);
 
-      if (width === 390) {
-        await one.select(false);
-        await expect.poll(selection).toBeGreaterThan(1);
-      }
       expect(one.ask).not.toHaveBeenCalled();
       expect(one.open).not.toHaveBeenCalled();
     } finally {

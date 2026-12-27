@@ -97,7 +97,7 @@ const visit = resource({
   factory: ({ bareEnds, address }) => {
     const namedHost = (label: string) => {
       const named = label.match(
-        /https?:\/\/[^\s<>"']+|\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:[\p{L}\d-]{1,63}\.)+\p{L}{2,}/iu,
+        /https?:\/\/[^\s<>"']+|\blocalhost(?=[:/?#\s]|$)|\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:[\p{L}\d-]{1,63}\.)+\p{L}{2,}/iu,
       )?.[0];
       if (!named) return;
       const text = bareEnds.trim(named);
@@ -283,6 +283,7 @@ export const termLinks = resource({
           const { start, at } = press;
           if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) < 5) return;
 
+          if (e.pointerType === "touch" && !press.selecting) return clear();
           clearTimeout(timer);
           press.selecting = true;
           select(at, cell(e) ?? at);
