@@ -12,7 +12,6 @@
 // the idle check is the guard, for both: status idle, no turn running or queued, no permission open, not waiting on
 // other agents, no background work (busy), and no message in its queue nor a held queue (the keeper asks before it sends).
 // "compact.skipLabels" leaves agents out by a label, the hub's queue workers by default (short jobs).
-import { listedTokens } from "../../shared/agent-context.ts";
 import { providerFamily } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -64,8 +63,12 @@ export const lastModelCall = operation({
  *  Paseo leaves the context size out on purpose there: unknown (null), so never due. */
 export const contextTokens = operation({
   label: "compact.context",
-  depends: {},
-  run: (_d, { input }: Operation.Ctx<{ agent: PortAgent; bases: Record<string, string> }>): number | null => listedTokens(input.agent, input.bases),
+  depends: { compactFamily },
+  run: (d, { input }: Operation.Ctx<{ agent: PortAgent; bases: Record<string, string> }>): number | null => {
+    if (input.agent.contextTokens !== undefined) return input.agent.contextTokens;
+    const family = d.compactFamily.run({ input: { provider: input.agent.provider ?? "", bases: input.bases } });
+    return family === "codex" ? input.agent.inputTokens ?? null : null;
+  },
 });
 
 /**

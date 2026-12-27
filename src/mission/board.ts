@@ -120,7 +120,7 @@ export const cmdBoard = operation({
     // when Paseo gives no leads, the bash CLI shows the line of the paseo CLI and a board with no live lead
     let leads: PortAgent[] = [], A: PortAgent[] = [], said: ReadonlyMap<string, number> | undefined;
     // a doer can run in the background: its finder reads every agent that is not archived (view all)
-    try { const P = await d.paseo.get().open(); leads = d.lsRows.run({ input: { A: await P.agents("ls"), want: { role: "lead" } } }); A = await P.agents("all"); said = await listedContexts(P, [...leads, ...A]); }
+    try { const P = await d.paseo.get().open(); leads = d.lsRows.run({ input: { A: await P.agents("ls"), want: { role: "lead" } } }); A = await P.agents("all"); said = listedContexts([...leads, ...A]); }
     catch (err) { if (!(err instanceof PaseoFail)) throw err; h.err(`Error: ${err.message}\n`); }
     for (const r of leads) {
       const [id = "", pr = "", mi = "", gen = "", st = ""] = t.tsvRead([r.id, r.labels.project, r.labels.mission, r.labels.gen ?? "?", r.status], 5);
@@ -200,7 +200,7 @@ export const cmdStatus = operation({
     const head = ["PROJECT", "MISSION", "LEAD", "STATUS", "DOER", "GEN", "CTX", "AGE-H", "ROAD"];
     h.say(head.map((x, i) => (i < STATUS_W.length ? t.padBytes(x, STATUS_W[i] ?? 0) : x)).join(" "));
     // a doer can run in the background: its finder reads every agent that is not archived (view all)
-    const P = await d.paseo.get().open(), A = await P.agents("ls"), all = await P.agents("all"), seen = await listedContexts(P, [...A, ...all]);
+    const P = await d.paseo.get().open(), A = await P.agents("ls"), all = await P.agents("all"), seen = listedContexts([...A, ...all]);
     for (const r of d.lsRows.run({ input: { A, want } })) {
       if (!a.length && r.labels.mission === "reporter") continue;
       const [id = "", pr = "", mi = "", st = "", gen = ""] = t.tsvRead([r.id, r.labels.project, r.labels.mission, r.status, r.labels.gen ?? "?"], 5);

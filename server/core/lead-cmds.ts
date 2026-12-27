@@ -505,7 +505,7 @@ export async function cmdStatus(c: Ctx, a: string[]): Promise<void> {
   if (a.length > 0) { const m = split(c, a[0]); want.project = m.p; want.mission = m.s; }
   c.w(statusLine(["PROJECT", "MISSION", "LEAD", "STATUS", "DOER", "GEN", "CTX", "AGE-H", "ROAD"]));
   // a doer can run in the background: its finder reads every agent that is not archived (view all)
-  const P = await c.paseo(), A = await P.agents("ls"), all = await P.agents("all"), seen = await listedContexts(P, [...A, ...all]);
+  const P = await c.paseo(), A = await P.agents("ls"), all = await P.agents("all"), seen = listedContexts([...A, ...all]);
   for (const r of lsRows(A, want)) {
     if (!a.length && r.labels.mission === "reporter") continue;
     const [id, pr, mi, st, gen] = tsvRead([r.id, r.labels.project, r.labels.mission, r.status, r.labels.gen ?? "?"], 5);

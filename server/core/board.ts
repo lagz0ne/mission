@@ -79,7 +79,7 @@ export async function cmdBoard(c: Ctx, a: string[]): Promise<void> {
   // when Paseo gives no leads, the bash CLI shows the line of the paseo CLI and a board with no live lead
   let leads: PortAgent[] = [], A: PortAgent[] = [], said: ReadonlyMap<string, number> | undefined;
   // a doer can run in the background: its finder reads every agent that is not archived (view all)
-  try { const P = await c.paseo(); leads = lsRows(await P.agents("ls"), { role: "lead" }); A = await P.agents("all"); said = await listedContexts(P, [...leads, ...A]); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); }
+  try { const P = await c.paseo(); leads = lsRows(await P.agents("ls"), { role: "lead" }); A = await P.agents("all"); said = listedContexts([...leads, ...A]); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); }
   for (const r of leads) {
     const [id, pr, mi, gen, st] = tsvRead([r.id, r.labels.project, r.labels.mission, r.labels.gen ?? "?", r.status], 5);
     if (id === "" || mi === "reporter" || (P !== "" && pr !== P)) continue;
