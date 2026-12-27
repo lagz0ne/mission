@@ -6,8 +6,8 @@ import type { ChatPlace } from "./far-homes";
 import { hostViews } from "./hosts";
 
 /**
- * Whether a server ("" for this daemon) lists an agent, as the tab last heard. It tells another server's agent of one
- * id, which keeps its own draft and messages, from an agent that moved, whose draft and messages go with it.
+ * Whether the tab last saw an agent on this server ("" for home). Used for outgoing messages.
+ * An absent row says nothing about which server owns a draft.
  */
 export const chatListed = resource({
   label: "paseo.chat.listed",

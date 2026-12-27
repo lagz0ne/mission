@@ -283,7 +283,7 @@ test("a plugin's command in a linked host's chat goes to its agent, not to the p
   }
 });
 
-test("words in the box go with an agent that moved, and stay with one that is still on its server", async () => {
+test("a change of server leaves both listed and unlisted agents’ drafts behind", async () => {
   const { live } = await open([agent("stays")]);
   try {
     await expect.poll(() => live.controller(agents).get().length).toBe(1);
@@ -298,9 +298,11 @@ test("words in the box go with an agent that moved, and stay with one that is st
     );
 
     live.controller(homes).set({ moves: "srv-a", stays: "srv-a" });
-    expect(words()).toEqual(["to one that moves", undefined]);
+    expect(words()).toEqual([undefined, undefined]);
 
     live.controller(homes).set({ moves: "srv-a" });
+    expect(words()).toEqual([undefined, "to the one here"]);
+    live.controller(homes).set({});
     expect(words()).toEqual(["to one that moves", "to the one here"]);
   } finally {
     await live.close();

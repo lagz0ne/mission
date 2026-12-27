@@ -439,7 +439,7 @@ inspect.screen exits{value} faults{} reads{} writes{} calls{inspect.describe,ins
 inspect.screen.row exits{value} faults{} reads{} writes{} calls{inspect.cut,inspect.describe,inspect.own-text,inspect.shows} uses{} needs{await,page} tables{} tree{inspect.cut inspect.own-text || &&(inspect.shows) ?:(inspect.describe) && || ?:} own{6} depth{2} reach{6} weight{26}
 inspect.scroll exits{value} faults{} reads{} writes{} calls{inspect.target} uses{} needs{await,page} tables{} tree{if inspect.target if} own{2} depth{1} reach{1} weight{4}
 inspect.shows exits{value} faults{} reads{} writes{} calls{inspect.in-view} uses{} needs{await,page} tables{} tree{inspect.in-view if &&} own{2} depth{1} reach{1} weight{4}
-inspect.storage exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{.map(.filter)} own{0} depth{2} reach{0} weight{0}
+inspect.storage exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{.map(.filter(&&) .map)} own{1} depth{2} reach{0} weight{1}
 inspect.summary exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{for(.stringify(if if ?? if if(?:) ?:) || if(??))} own{23} depth{4} reach{0} weight{23}
 inspect.target exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{?: catch} own{2} depth{1} reach{0} weight{2}
 inspect.type exits{value} faults{} reads{} writes{} calls{inspect.describe,inspect.target} uses{} needs{await,page} tables{} tree{inspect.target if || if else else inspect.describe} own{5} depth{1} reach{4} weight{12}
@@ -1202,7 +1202,7 @@ view src/paseo/composer.tsx#ChatSettings reads{paseo.chat.nextProfiles.get,paseo
 view src/paseo/composer.tsx#Chip reads{paseo.chat.models.get} runs{}
 view src/paseo/composer.tsx#Composer reads{paseo.agents.get,paseo.chat.homes.get,paseo.hosts.views.get,paseo.live.farDoers.of,paseo.live.farLeads.of} runs{}
 view src/paseo/composer.tsx#Field reads{paseo.chat.drafts.get,paseo.composer.offer.get} runs{paseo.composer.commands,paseo.composer.files,paseo.composer.unoffer}
-view src/paseo/composer.tsx#MessageBox reads{paseo.chat.files.where,paseo.chat.nextProfiles.get,paseo.chat.picks.get,paseo.plugins.running.get} runs{paseo.composer.step,paseo.composer.unoffer}
+view src/paseo/composer.tsx#MessageBox reads{paseo.chat.drafts.get,paseo.chat.files.where,paseo.chat.nextProfiles.get,paseo.chat.picks.get,paseo.plugins.running.get} runs{paseo.composer.step,paseo.composer.unoffer}
 view src/paseo/composer.tsx#ModelRow reads{paseo.chat.models.get} runs{paseo.chat.model.choose,paseo.chat.picker.open,paseo.chat.planProfile}
 view src/paseo/composer.tsx#Modes reads{} runs{paseo.chat.pick,paseo.chat.planProfile}
 view src/paseo/composer.tsx#Offered reads{paseo.composer.offer.get} runs{paseo.composer.unoffer}
@@ -1557,4 +1557,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{330} lines{84128}
+outside tests files{330} lines{84392}
