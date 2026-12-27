@@ -14,7 +14,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { memo, Suspense, type ComponentType, type ReactNode } from "react";
+import { memo, Suspense, useCallback, type ComponentType, type ReactNode } from "react";
 
 import { AgentName } from "@/components/agent-name";
 import { CopyButton } from "@/components/copy";
@@ -1098,28 +1098,28 @@ function Peer({ line }: { line: Line }) {
   );
 }
 
-/** Keep the controls laid out but out of sight and out of the tab order while the reply grows. */
-function writing(box: HTMLDivElement | null) {
-  if (box) box.style.visibility = "hidden";
-}
-
-/** Only a mounted row that was hidden can fade in. History and a return by scroll show it at once. */
-function finished(box: HTMLDivElement | null) {
-  if (!box?.style.visibility) return;
-  box.style.removeProperty("visibility");
-  if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-  const scroller = box.closest("[data-scroller]");
-  if (!scroller) return;
-  const view = scroller.getBoundingClientRect();
-  const row = box.getBoundingClientRect();
-  if (row.bottom > view.top && row.top < view.bottom) {
-    box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
-  }
-}
-
 /** The feed settles a reply at the next item or the end of the turn. A fork id is optional. */
 function ReplyActions({ line }: { line: Line }) {
+  /** Keep the controls laid out but out of sight and out of the tab order while the reply grows. */
+  const writing = useCallback((box: HTMLDivElement | null) => {
+    if (box) box.style.visibility = "hidden";
+  }, []);
+
+  /** Only a mounted row that was hidden can fade in. History and a return by scroll show it at once. */
+  const finished = useCallback((box: HTMLDivElement | null) => {
+    if (!box?.style.visibility) return;
+    box.style.removeProperty("visibility");
+    if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const scroller = box.closest("[data-scroller]");
+    if (!scroller) return;
+    const view = scroller.getBoundingClientRect();
+    const row = box.getBoundingClientRect();
+    if (row.bottom > view.top && row.top < view.bottom) {
+      box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+    }
+  }, []);
+
   const item = line.item;
   return item.type === "assistant_message" ? (
     <div
