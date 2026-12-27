@@ -109,6 +109,10 @@ test("Defaults and Rolling show the mission config, with each account's room", a
     expect(host.querySelector("[data-roll='work']")?.textContent).toContain(
       "Claude (work)60% room",
     );
+    expect(host.textContent).toContain("the lead normally moves after its turn");
+    expect(host.textContent).toContain(
+      "If Mission can’t match its permission on the other account, the lead stays where it is.",
+    );
     expect(host.querySelector("[data-next]")?.textContent).toBe("Claude (work)");
     expect(host.querySelector("[data-rolling]")?.textContent).toContain("95% used");
   } finally {
