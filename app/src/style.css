@@ -569,7 +569,19 @@ body:has([data-moved]) [data-under] {
 ::view-transition-old(page-pane) {
   animation: pane-leave var(--pane-time) ease-out both;
 }
+:active-view-transition-type(place-switch)::view-transition-old(page-pane) {
+  animation-name: place-leave;
+}
+/* Keep the typed transition alive through the entrance. The old picture is
+   transparent after 80 of 200 ms on a page and 60 of 140 ms between places. */
 @keyframes pane-leave {
+  40%,
+  to {
+    opacity: 0;
+  }
+}
+@keyframes place-leave {
+  42.857%,
   to {
     opacity: 0;
   }

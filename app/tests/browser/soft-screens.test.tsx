@@ -58,7 +58,12 @@ async function open() {
   await expect.poll(() => get('a[href^="/accounts/claude"]')).toBeTruthy();
 
   const moves: string[][] = [];
-  const pictures: Promise<{ duration: number; transform: string; targets: string[] } | null>[] = [];
+  const pictures: Promise<{
+    duration: number;
+    leave: number;
+    transform: string;
+    targets: string[];
+  } | null>[] = [];
   const start = document.startViewTransition.bind(document);
   document.startViewTransition = (update) => {
     moves.push(typeof update === "object" ? [...(update.types ?? [])] : []);
@@ -77,10 +82,17 @@ async function open() {
           const enter = get("main")
             .getAnimations()
             .find((a) => a instanceof CSSAnimation && a.animationName === "pane-enter")?.effect;
-          if (!(enter instanceof KeyframeEffect)) return null;
+          const old = animations[0];
+          if (!(enter instanceof KeyframeEffect) || !old) return null;
+
+          // A shorter snapshot animation would cut off the incoming page as well.
+          const duration = Number(enter.getTiming().duration);
+          const gone = old.getKeyframes().find((frame) => frame.opacity === "0");
+          if (old.getTiming().duration !== duration || !gone) return null;
           return {
             targets: animations.map((effect) => effect.pseudoElement ?? "").sort(),
-            duration: Number(enter.getTiming().duration),
+            duration,
+            leave: Math.round(gone.computedOffset * duration),
             transform: String(enter.getKeyframes()[0]?.transform),
           };
         },
@@ -120,6 +132,7 @@ test("Accounts to a login and back keeps the heading, focus and first painted li
     expect(await pictures[0]).toEqual({
       targets: ["::view-transition-old(page-pane)"],
       duration: 200,
+      leave: 80,
       transform: "translateX(12px)",
     });
     expect(title().getBoundingClientRect().top).toBe(top);
@@ -131,7 +144,11 @@ test("Accounts to a login and back keeps the heading, focus and first painted li
     expect(box().scrollTop).toBe(48);
 
     expect(moves.at(-1)).toEqual(["page-back"]);
-    expect(await pictures[1]).toMatchObject({ duration: 200, transform: "translateX(-12px)" });
+    expect(await pictures[1]).toMatchObject({
+      duration: 200,
+      leave: 80,
+      transform: "translateX(-12px)",
+    });
     expect(document.activeElement).toBe(title());
   } finally {
     await close();
@@ -150,7 +167,7 @@ test("Settings keeps content on every paint, a second tap wins, and a swipe back
     }
 
     expect(moves).toEqual([["place-switch"]]);
-    expect(await pictures[0]).toMatchObject({ duration: 140, transform: "none" });
+    expect(await pictures[0]).toMatchObject({ duration: 140, leave: 60, transform: "none" });
 
     const link = get("[data-host=link] a");
     const { left, top: y } = link.getBoundingClientRect();
