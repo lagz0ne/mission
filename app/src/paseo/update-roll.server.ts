@@ -27,6 +27,12 @@ export const rollout = resource({
     const self = {
       enabled: flag === "1" || !!flag?.startsWith("server:"),
       allows: (server: string) => flag === "1" || flag === "server:" + server,
+      matches: async (home: string, tool: Tool, expected: string) => {
+        const version = await port.localVersion(home, tool);
+        // A later read can see the old number again on a different installation.
+        if (version && version !== expected) use.record(tool, undefined);
+        return version === expected;
+      },
       changed: async (book: UpdateBook) => {
         const home = book.home;
         const local = book.places.find((place) => place.id === home);
@@ -37,7 +43,7 @@ export const rollout = resource({
           if (
             installed &&
             use.tested(tool, installed) &&
-            (await port.localVersion(home, tool)) !== installed
+            !(await self.matches(home, tool, installed))
           ) {
             return true;
           }
@@ -107,7 +113,8 @@ export const rollout = resource({
         return self.confirm(home, row);
       },
       confirm: async (home: string, row: Roll): Promise<Roll> => {
-        const latest = await port.latest(home, row).catch(() => undefined);
+        const current = await self.matches(home, row.tool, row.target).catch(() => false);
+        const latest = current ? await port.latest(row).catch(() => undefined) : undefined;
         if (latest === undefined) {
           return { ...row, state: "unknown", reason: "Couldn’t confirm versions" };
         }

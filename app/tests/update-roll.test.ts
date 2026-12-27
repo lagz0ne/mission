@@ -1446,3 +1446,44 @@ test.each([
     await w.close();
   }
 });
+
+test("a different first inspection retires the proof even if the refresh sees the old version", async () => {
+  const w = await lab("server:a", "codex");
+  try {
+    await w.ready();
+    await w.restart();
+    const inspect = w.reads.inspectProviderInstallation!;
+    w.reads.inspectProviderInstallation = (at, args) => {
+      w.reads.inspectProviderInstallation = inspect;
+      w.running.set("here", newer);
+      const answer = inspect(at, args);
+      w.running.set("here", tested);
+      return answer;
+    };
+
+    await w.advance(6);
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    expect(JSON.parse(w.raw()).proofs).toEqual([]);
+    await w.advance(5);
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a different home version at preflight retires the proof too", async () => {
+  const w = await lab("server:a", "codex");
+  try {
+    await w.ready();
+    w.running.set("here", newer);
+    await w.advance(6);
+    expect(w.book().rolls?.[0]?.state).toBe("unknown");
+
+    w.running.set("here", tested);
+    await w.advance(5);
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
