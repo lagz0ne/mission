@@ -97,10 +97,10 @@ Check `$cache/m-parts-two-$sha/gate-*/run.log` and each part’s `output.log`. A
 Home takes over if the peer is busy or unreachable. A peer test failure stays red even if home passes.
 For a peer trial only, replace the last argument with `--trial`. It runs static, server and browser shard 1 only.
 
-**Live sweep.** From `$cache/m-live-checks/app/` use the read-only relay. Leave `YCLIENT` unset.
-`DEVICE=phone THEME=light flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-36.ts`
+**Live sweep.** From `$cache/m-live-checks/app/` use the read-only relay. Leave `YCLIENT` unset. Never use `--direct` or exercise a live write.
+`DEVICE=phone THEME=light flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-37.ts`
 Repeat with `DEVICE=desktop`. Keep the output and pictures private. Check errors, blocked calls and overflow.
-The relay supplies a sample New mission notice locally. Never use `--direct` or exercise a live write.
+In release 37, switching tools by hand shows **Next message** with the tool and permission by the chat box. If no safe mode fits, Send waits for your choice.
 Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
 
 ## How the parts fit
@@ -129,7 +129,7 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
   The command can refuse doer controls when metadata and labels disagree. Check before retrying.
 
 ## Open work by leg
-- Next up are `mode-on-move` and Q55. The door switch still needs the human’s yes.
+- Q55. The door switch still needs the human’s yes.
 - `migrate` waits for mission/mediator-2 to set a new time for the move to Mission's Paseo. Keep that window free of full checks.
   Recheck `move/steps-1-4.md` against branches, worktrees, schedules and shared workspaces. See `move/legs.md` for owners.
   Protect unrelated chats. Scan and back up outstanding branches with authorization. Keep doer worktrees.

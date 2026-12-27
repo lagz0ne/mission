@@ -6,7 +6,7 @@ import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, operation } from "@tinkered/core";
 
 import { accountMemory } from "../../server/account-memory.ts";
-import { keepAccounts } from "../../server/rotation.ts";
+import { keepKnown as keepAccounts } from "../known-kinds.ts";
 import { type RotationStrategy, rotationStrategyOf, STRATEGY } from "../../shared/rotation-strategy.ts";
 import { pickAccount } from "../../src/mission/accounts.ts";
 import { cfg } from "../../src/mission/deps.ts";
@@ -78,7 +78,7 @@ function daemon(strategy: unknown, mission: string) {
   const said: string[] = [], went: string[] = [], waits: Record<string, number | "unknown">[] = [];
   const a = { id: "lead", title: null, createdAt: "", updatedAt: "", status: "error", busy: false, lastError: "", workspaceId: "w", cwd: "/x", background: false, labels: { role: "lead", project: "p", mission }, metadata: {}, provider: "claude", model: "opus", mode: "auto" } as unknown as PortAgent;
   const usage = { claude: 99, work: 60, gpt: 5 };
-  const port = { agents: async () => [structuredClone(a)], usage: async () => use(usage), providers: async () => ["claude", "work", "gpt"], providerBases: async () => BASES, providerModes: async () => ({}),
+  const port = { agents: async () => [structuredClone(a)], usage: async () => use(usage), providers: async () => ["claude", "work", "gpt"], providerBases: async () => BASES, providerModes: async () => ({ claude: ["auto"], work: ["auto"], gpt: ["auto", "auto-review"] }),
     switchProvider: async (_id: string, to: { provider: string }) => { went.push(to.provider); } } as unknown as PaseoPort;
   const keeper = keepAccounts({ cfg: { ...base, rotation: { accounts: ["claude", "work", "gpt"], switchAt: 95 }, ...rotationStrategyOf(strategy) }, memory: accountMemory(() => NOW), now: () => NOW, everyMs: 0,
     say: (l) => { said.push(l); }, waits: (w) => { waits.push(w); }, ports: async () => ({ ports: [{ name: "home", id: "home", port }], close: async () => {} }) });
@@ -96,7 +96,7 @@ test("a lead and the Project chat follow the strategy; with none they go where t
   }
 });
 
-test("bases that do not read: a lead on a strategy of the same kind does not move, said once until they read; with no strategy it moves as before", async () => {
+test("bases that do not read: a lead on a strategy of the same kind does not move, said once until they read; nor does one with no strategy", async () => {
   const lost = { "a read that fails": async () => { throw new Error("no answer"); }, "no such read": undefined };
   for (const [how, read] of Object.entries(lost)) for (const fallback of ["same-family-first", "same-family-only", "configured", undefined] as const) {
     const d = daemon(fallback && { fallback }, "m"), word = () => d.said.filter((l) => l.includes("what its accounts are built on does not read")).length;
@@ -105,11 +105,12 @@ test("bases that do not read: a lead on a strategy of the same kind does not mov
     const good = d.port.providerBases, same = fallback?.startsWith("same") ?? false;
     d.port.providerBases = read;
     await d.keeper.look(); await d.keeper.look();
-    expect([how, fallback, d.went, word()]).toEqual([how, fallback, same ? [] : ["gpt"], same ? 1 : 0]);
-    if (!same) continue;
+    expect([how, fallback, d.went, word()]).toEqual([how, fallback, [], same ? 1 : 0]);
+    expect(d.said.filter((l) => l.includes("the kind of account work is not known: no move to gpt"))).toHaveLength(same ? 0 : 1);
     d.port.providerBases = good;
     await d.keeper.look();
-    expect([how, fallback, d.went]).toEqual([how, fallback, ["claude"]]);
+    expect([how, fallback, d.went]).toEqual([how, fallback, [same ? "claude" : "gpt"]]);
+    if (!same) continue;
     d.port.providerBases = read;
     await d.keeper.look();
     expect(word()).toBe(2);

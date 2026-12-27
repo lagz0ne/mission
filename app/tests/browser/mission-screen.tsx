@@ -285,6 +285,7 @@ export async function openMission(
     pins?: ChatPins[];
     /** Taking a pin off is refused with these words (pin.off); none: it goes. */
     unpinRefuses?: string;
+    leadMode?: string;
     /** The modes the leads' provider takes, as the daemon lists them (availableModes); none given: not said. */
     leadModes?: { id: string; label: string }[];
     /** The provider the leads run on (a profile: "claude-work"); none given: the lead's own. */
@@ -372,7 +373,14 @@ export async function openMission(
         Object.entries(leads).map(([slug, status]) => {
           const made = lead(`lead-${slug}`, slug, status);
           const one = given.leadProvider
-            ? { ...made, agent: { ...made.agent, provider: given.leadProvider } }
+            ? {
+                ...made,
+                agent: {
+                  ...made.agent,
+                  provider: given.leadProvider,
+                  currentModeId: given.leadMode,
+                },
+              }
             : made;
           // the modes its provider takes, when a test gives them
           return given.leadModes
@@ -438,7 +446,11 @@ export async function openMission(
             const one = lead(`far-${slug}`, slug, status);
             return {
               ...one,
-              agent: { ...one.agent, pendingPermissions: given.farAsks?.[slug] ?? [] },
+              agent: {
+                ...one.agent,
+                currentModeId: given.leadMode,
+                pendingPermissions: given.farAsks?.[slug] ?? [],
+              },
             };
           }),
           ...assigned(given.farAssigned),

@@ -494,7 +494,12 @@ test("a linked picture retries inline with the same id and lets the next message
 test("a profile switch keeps the picture name local too", async () => {
   const ui = await open();
   try {
-    ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "other" } } });
+    ui.live.run(planProfile, {
+      input: {
+        agent: "a1",
+        choice: { provider: "other", mode: null, source: { provider: "claude", mode: null } },
+      },
+    });
     await ui.pick(png());
     await expect.poll(() => ui.host.querySelector("[data-picture]")).not.toBeNull();
     await ui.send("Switch");
@@ -502,6 +507,31 @@ test("a profile switch keeps the picture name local too", async () => {
 
     expect(ui.sends[0]?.options.images).toEqual([{ mimeType: "image/png", data: "iVBORw==" }]);
     expect(ui.ups).toHaveLength(0);
+  } finally {
+    await ui.close();
+  }
+});
+
+test("a restored switch from before permissions asks for a fresh choice and keeps the message", async () => {
+  const kept = {
+    id: "mission-human-" + crypto.randomUUID(),
+    agent: "a1",
+    at: 1,
+    text: "Old draft",
+    profile: { provider: "codex" },
+    images: [],
+    queue: false,
+    command: false,
+    uncertain: false,
+  };
+  sessionStorage.setItem("mission.pending-sends", JSON.stringify([kept]));
+
+  const ui = await open();
+  try {
+    await ui.press("Send again");
+    await expect.poll(() => ui.host.textContent).toContain("choose the profile again");
+    expect(ui.sends).toEqual([]);
+    expect(ui.host.textContent).toContain("Old draft");
   } finally {
     await ui.close();
   }
