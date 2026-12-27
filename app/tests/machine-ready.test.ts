@@ -109,7 +109,7 @@ test("only a safe name leaves the server for private details", async () => {
         name: "name@example.invalid",
       }),
     ),
-  ).toEqual([...rows.map(() => "secret INK"), "git"]);
+  ).toEqual([...rows.map(() => "The secret INK is not there."), "Not known: git."]);
 });
 
 test("sign-in and version sentences stay plain, diagnostics stay on the server", async () => {
@@ -130,7 +130,28 @@ test("sign-in and version sentences stay plain, diagnostics stay on the server",
 
   expect(
     await run(lines(1, mail, github, path, tool, { ...github, says: "This login works." })),
-  ).toEqual([github.says, tool.says, "signin github", "git fetch", "git fetch"]);
+  ).toEqual([
+    github.says,
+    tool.says,
+    "The signin github is not there.",
+    "Not known: git fetch.",
+    "Not known: git fetch.",
+  ]);
+});
+
+test("private lines keep the state even when the name must go", async () => {
+  const unsafe = { ...missing, says: "Look in /private/place." };
+  const tool = { ...unsafe, kind: "tool", name: "/private/place" };
+  expect(
+    await run(
+      lines(1, { ...unsafe, state: "unknown" }, tool, { ...tool, state: "unknown" }, unsafe),
+    ),
+  ).toEqual([
+    "A tool is missing.",
+    "The secret INK is not there.",
+    "Not known: secret INK.",
+    "Not known: tool.",
+  ]);
 });
 
 test("an old command is silent, missing or broken answers are distinct", async () => {

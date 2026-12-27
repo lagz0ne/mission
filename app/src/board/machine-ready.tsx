@@ -1,4 +1,4 @@
-import { operation, resource } from "@tinkered/core";
+import { data, operation, resource } from "@tinkered/core";
 import { useData } from "@tinkered/react";
 import { z } from "zod/mini";
 
@@ -10,26 +10,51 @@ import { hostList } from "@/paseo/hosts";
 // answer in this tab. Only an explicit Check again bypasses the minute.
 const recent = resource({
   label: "board.ready.recent",
-  factory: () => new Map<string, { until: number; answer: Promise<ReadyReply> }>(),
+  factory: () => new Map<string, { since: number; answer: Promise<ReadyReply> }>(),
 });
+
+export const machineWait = data({ label: "board.ready.wait", initial: { slow: false } });
 
 export const checkMachine = operation({
   label: "board.ready",
   input: z.object({ project: z.string(), host: z.string(), again: z.boolean() }),
-  depends: { recent, read: bridge.api["ready.read"] },
+  depends: { recent, wait: machineWait.controller, read: bridge.api["ready.read"] },
   run: async (
-    { recent, read },
-    { input: { project, host, again }, clock },
+    { recent, wait, read },
+    { input: { project, host, again }, clock, signal },
   ): Promise<ReadyReply> => {
     const key = JSON.stringify([project, host]);
     const now = clock.currentTimeMillis();
-    for (const [id, one] of recent) if (one.until <= now) recent.delete(id);
+    for (const [id, one] of recent) if (one.since + 60000 <= now) recent.delete(id);
 
     const last = recent.get(key);
-    if (last && !again) return last.answer;
-    const answer = read.run({ input: { project, host } }).catch(() => "unanswered" as const);
-    recent.set(key, { until: now + 60000, answer });
-    return answer;
+    const check =
+      last && !again
+        ? last
+        : {
+            since: now,
+            answer: read.run({ input: { project, host } }).catch(() => "unanswered" as const),
+          };
+    recent.set(key, check);
+    if (!host) return check.answer;
+
+    // The same pending look keeps its original fifteen seconds on a return to this server.
+    const current = { slow: false };
+    wait.set(current);
+    const stop = new AbortController();
+    const left = Math.max(0, check.since + 15_000 - now);
+    void clock.sleep(left, AbortSignal.any([signal, stop.signal])).then(
+      () => {
+        if (wait.get() === current) wait.set({ slow: true });
+      },
+      () => undefined,
+    );
+
+    try {
+      return await check.answer;
+    } finally {
+      stop.abort();
+    }
   },
 });
 
@@ -38,13 +63,16 @@ export function MachineNotice({
   ready,
 }: {
   host: string;
-  ready: ReadyReply | "checking" | undefined;
+  ready: ReadyReply | "checking" | "slow" | undefined;
 }) {
   const name = useData(hostList, (list) => list.hosts.find((one) => one.serverId === host)?.label);
-  if (ready === "checking") {
+  const display = () => name || host || "Home";
+  if (ready === "checking" || ready === "slow") {
     return (
       <p role="status" className="text-xs text-muted-foreground">
-        Checking {host ? name || host : "Home"}…
+        {ready === "slow"
+          ? `Still checking ${display()}. You can start; Mission checks again first.`
+          : `Checking ${display()}…`}
       </p>
     );
   }

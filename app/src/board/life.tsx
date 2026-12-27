@@ -58,7 +58,7 @@ import { goalMax, type Page, type Ran } from "./contract";
 import { DoerAsks, DoerFields, DoerItems, type DoerAsk } from "./doer-admin";
 import { board } from "./index";
 import { listed } from "./list";
-import { MachineNotice, checkMachine } from "./machine-ready";
+import { MachineNotice, checkMachine, machineWait } from "./machine-ready";
 import { making, editDraft, newDraft, freshNew } from "./new-draft";
 import {
   makeSteps,
@@ -1416,6 +1416,7 @@ export function NewMission() {
   const edit = useRun(editDraft);
   const selected = draft.host;
   const machine = useRun(checkMachine);
+  const slow = useData(machineWait, (one) => selected !== "" && one.slow);
   const look = (project: string, host: string, again = false) => {
     if (!project || host === leastBusy) return machine.reset();
     machine.run({ input: { project, host, again } });
@@ -1424,7 +1425,7 @@ export function NewMission() {
   const result = () => {
     const current = machine.variables?.input;
     if (current?.host !== selected || current.project !== draft.project) return;
-    if (machine.isPending) return "checking" as const;
+    if (machine.isPending) return slow ? ("slow" as const) : ("checking" as const);
     if (machine.isError) return "unanswered" as const;
     return machine.data;
   };
@@ -1568,6 +1569,7 @@ export function NewMission() {
                   }
                   return { provider: engines.lead.provider, model, effort, mode };
                 };
+                machine.reset();
                 life.run({
                   input: {
                     project,

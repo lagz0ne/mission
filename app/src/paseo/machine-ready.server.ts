@@ -35,8 +35,13 @@ const sentence = resource({
   factory: () => (item: z.infer<typeof row>) => {
     const { kind, name, says } = item;
     const identifier = /^(?!gh[a-z]_|github_pat_|sk-|eyJ|[a-f0-9]{32})[\w.+-]{1,64}$/i;
-    if (!name.split(" or ").every((word) => identifier.test(word))) return kind;
-    const fallback = kind + " " + name;
+    const named = name.split(" or ").every((word) => identifier.test(word));
+    const fallback = () => {
+      if (item.state === "unknown") return "Not known: " + (named ? kind + " " + name : kind) + ".";
+      if (!named) return (kind === "env" ? "An " : "A ") + kind + " is missing.";
+      return "The " + kind + " " + name + " is not there.";
+    };
+    if (!named) return fallback();
 
     const safe = () => {
       if (kind === "secret") return says === "The secret " + name + " is not there.";
@@ -72,9 +77,9 @@ const sentence = resource({
     }
     if (kind === "paseo") {
       // A connection failure can be an arbitrary message from the transport.
-      return says === "Mission's Paseo there gives no answer." ? says : fallback;
+      return says === "Mission's Paseo there gives no answer." ? says : fallback();
     }
-    return safe() ? says : fallback;
+    return safe() ? says : fallback();
   },
 });
 

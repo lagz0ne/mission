@@ -3144,3 +3144,60 @@ test("machine readiness leaves Start alone for old commands and unanswered check
     await server.close();
   }
 });
+
+for (const start of [false, true]) {
+  test(
+    "machine readiness after fifteen seconds, " +
+      (start ? "a late reply leaves Start alone" : "a late problem blocks Start"),
+    async () => {
+      const { readyNow } = await import("./paseo-side");
+      const { element, page, server, tab, clock } = await mount();
+      const late = Promise.withResolvers<string[]>();
+      const slug = "held-readiness";
+      readyNow.read = () => late.promise;
+
+      try {
+        await open(element);
+        await expect.poll(() => optionOf(form(), "far-id")).toBeTruthy();
+        const field = (name: string) =>
+          form()?.querySelector<HTMLElement>('[name="' + name + '"]') ?? document.body;
+        await userEvent.selectOptions(field("host"), "far-id");
+        await expect.poll(() => dialog()?.textContent).toContain("Checking Build Mac…");
+
+        await act(async () => clock.advance(14_999));
+        expect(button("Start")?.disabled).toBe(true);
+        await act(async () => clock.advance(1));
+        await expect.poll(() => button("Start")?.disabled).toBe(false);
+        expect(dialog()?.textContent).toContain(
+          "Still checking Build Mac. You can start; Mission checks again first.",
+        );
+
+        if (start) {
+          await fill(form(), slug, "Draft a page");
+          await expect.poll(() => held.has(slug)).toBe(true);
+        }
+        const problem = "The secret INK is not there.";
+        await act(async () => late.resolve([problem]));
+        if (start) {
+          expect(dialog()?.textContent).not.toContain(problem);
+          expect(button("Check again")).toBeUndefined();
+          held.get(slug)?.({ kind: "ran", code: 1, out: "", err: "mission: unavailable" });
+          await expect.poll(() => steps()).toContain("new failed");
+        } else {
+          await expect.poll(() => dialog()?.textContent).toContain(problem);
+          expect(button("Check again")?.disabled).toBe(false);
+          expect(button("Start")).toBeUndefined();
+        }
+      } finally {
+        late.resolve([]);
+        readyNow.read = async () => "unsupported";
+        held.delete(slug);
+
+        await act(async () => page.unmount());
+        element.remove();
+        await tab.close();
+        await server.close();
+      }
+    },
+  );
+}
