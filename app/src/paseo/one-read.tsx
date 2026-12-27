@@ -7,6 +7,7 @@ import { useRef, type ReactNode } from "react";
 import { z } from "zod/mini";
 
 import { RowMenu, MenuItem, item } from "@/components/row-menu";
+import { MoveEntry } from "@/paseo/move-entry";
 
 import { openAdd } from "./account-add";
 import {
@@ -435,6 +436,7 @@ function AccountActions({ row, listed }: { row: string; listed: Login }) {
       >
         Open
       </ContextMenu.Item>
+      <MoveEntry login={listed} />
       {!combined &&
         [...first, ...later].map(({ word, mode }) => (
           <ContextMenu.Item

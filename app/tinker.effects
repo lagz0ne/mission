@@ -354,6 +354,11 @@ missions.uses value writes{}
 missions.uses.agents value writes{}
 missions.uses.read value writes{}
 missions.uses.unavailable value writes{}
+move.read check writes{}
+move.read list writes{}
+move.read unanswered writes{}
+move.read unsupported writes{}
+move.read value writes{}
 page.addProject added writes{}
 page.addProject failed writes{}
 page.config value writes{}

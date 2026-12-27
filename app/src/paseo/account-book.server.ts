@@ -786,9 +786,9 @@ export const timedLogins = operation({
  */
 export const mergeLogins = operation({
   label: "paseo.accounts.book.merge",
-  depends: { statusOf },
+  depends: { statusOf, printOf },
   run: (
-    { statusOf },
+    { statusOf, printOf },
     {
       input,
     }: {
@@ -851,7 +851,12 @@ export const mergeLogins = operation({
         }),
         // the last number of the account, also when only a server that did not answer had it
         room: roomIn(all),
-        places: all.map((one) => one.place),
+        // A displayed login may combine places with different keys. Bind each to its own owner.
+        places: all.map(({ place, kind, key }) =>
+          input.measured && kind === "subscription"
+            ? { ...place, moveMark: printOf.run({ input: { prefix: "move", secret: key } }) }
+            : place,
+        ),
       };
     });
   },

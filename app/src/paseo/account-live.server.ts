@@ -108,7 +108,7 @@ const keptFile = operation({
  * The last list from the file; nothing when it is not there, or is from another version of this app. A server's rows
  * from more than KEPT_MS away are left out, also those from ahead: the clock was wrong, so their age is not known.
  */
-const keptLoad = operation({
+export const keptLoad = operation({
   label: "paseo.accounts.live.load",
   depends: { textOf, jsonOf, keptFile },
   run: async (

@@ -304,6 +304,8 @@ export type LoginPlace = {
   /** Only the one-place option receives the login and profile display labels. */
   signInLabel?: string;
   profileLabel?: string;
+  /** The owner of this place when the account menu was drawn. */
+  moveMark?: string;
   /** its last check by the controller (a usage read or a heartbeat chat), when it has made one */
   check?: AccountCheck;
   /** "none": Paseo on that server gives no usage report of this harness at all, so its room cannot read there */

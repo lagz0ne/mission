@@ -18,6 +18,7 @@ import {
 } from "@/board/order";
 import { numberBox } from "@/components/number-box";
 import { Tip } from "@/components/tip";
+import { MoveEntry } from "@/paseo/move-entry";
 import { menuRowTall } from "@/shell/menu-row";
 import { selectedRow } from "@/shell/selected";
 import { foldGroup, folded } from "@/shell/state";
@@ -390,6 +391,7 @@ function ProjectName({
             >
               {shut ? "Expand" : "Collapse"}
             </ContextMenu.Item>
+            <MoveEntry project={project} />
           </ContextMenu.Popup>
         </ContextMenu.Positioner>
       </ContextMenu.Portal>

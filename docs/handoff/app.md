@@ -21,8 +21,7 @@ Accounts warns within 14 days of a known GitHub or Cloudflare end date. GitHub n
 Remove requires a choice for an unchecked replacement and excludes refused logins until a newer check succeeds on that machine.
 Settings uses the Accounts layout. **When tokens run out** shows and edits the three rotation choices.
 
-The Mission command `5b1436f5` is installed on all three machines.
-`role-defaults`, `release-34`, `move-ready`, `one-lead`, `dead-host-retire` and `old-print` are done.
+All three machines have command `5b1436f5`. `role-defaults`, `release-34`, `move-ready`, `one-lead`, `dead-host-retire` and `old-print` are done.
 
 ```sh
 data=$(systemd-path user-shared)
@@ -59,6 +58,7 @@ Health shows the template version. Test Accounts reads in production mode and ex
 4. Stop if the target is live or `previous` changed. If the target exists, verify its commit and clean tree.
    Run the two-machine check below once. It calls `m-stage.sh` on green. The build uses a detached worktree,
    copies the live `mission-cli.env` to keep the command pin and builds a fresh Bun 1.5 AOT binary.
+   After a command install, point the app’s own pin (`APP_MISSION_BIN`) at that build or new features stay hidden.
    Require all 11 parts, `tinker check: OK`, `build exit 0`, matching SHA and a fresh stamp.
    In `$cache/m-stage-$sha/build.log` require health and first script both 200. The last Git command can mask a failed build.
 5. Check main and the candidate again. Publish only the tested tip by an authorized fast-forward
@@ -102,7 +102,6 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
 
 ## How the parts fit
 - The board reads ledgers. Lifecycle actions run the Mission command through `app/src/board/lifecycle.server.ts`.
-  Check which command `APP_MISSION_BIN` selects. A new app build can still call an older command.
   The road fence parses CLI output. Keep `app/src/components/road-fence.tsx` in sync with `server/core/ledger-cmds.ts`.
 - Each app server needs a unique Paseo client identity or a probe can resume the live session.
   Browser plugins use `app/src/paseo/relay.ts` and the server's allowed calls. Keep daemon code out of the page.
@@ -153,10 +152,11 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
 - `tinker-059` — app 0.59.0, root 0.58.1. Coordinate root `47d96164` after 27 Dec 10:00 UTC.
   Check `hook-aot` and `b-idle-compact-tk`. For `b-codex-switch` never run both watchers in active mode.
   `b-place-live` waits for launch proof. `first-doer-v1` displays what the controller starts.
-- The `move-check` page is in progress on `mission-app/move-page`, parked until the move-check command is live.
-  `machine-ready` needs project checks and provisioning. Show missing or unknown items under the server and say “stored” for a sign-in.
-  See `machine-ready/plan.md` and `../mediator-2/host-ready-design.md`. Follow `move-check` with
-  `move-account` then `move-machine`. The controller moves work. The app must not copy secrets.
+- The `move-check` page was accepted at `c260d62b` for release 35 after join-3 is installed.
+  On a machine running two Paseos, every move check correctly says no until one is off.
+- `machine-ready` needs project checks and provisioning. Show gaps under the server and say “stored” for a sign-in.
+  See `machine-ready/plan.md` and `../mediator-2/host-ready-design.md`. Next come `move-account` and `move-machine`.
+  The controller moves work. The app must not copy secrets.
 
 ## What the human decided
 - Q54 = B. Mission picks the eligible account with the most room. The role settings have no account picker.
