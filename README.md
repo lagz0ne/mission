@@ -83,7 +83,12 @@ or later and npm.
    asked once a day. One message of yours to any agent on that account ends the wait sooner. With no agent of yours on it, or
    when the log says that nothing asks it (its harness has no cheap model in `"probe"`): sign in, start any chat on that
    account in Paseo and send it one message. Its answer ends the wait. An agent that is refused again is
-   told to go on once an hour at most, and three times in all; then it waits for a message of yours.
+   told to go on once an hour at most, and three times in all; then it waits for a message of yours. Codex's own sentences of a
+   missing or refused login count the same way.
+
+   To an account of the other kind (from Claude to Codex or back) a lead moves only when something shows that the account
+   works: a usage reading with a used percent, or a heartbeat or a turn answered there in the last day and not refused since. If
+   nothing does, the next account in `fallback` is tried; with none the lead stays and the controller's log says why, once.
 
    A limit of one model ("You've reached your Fable limit for this week") holds only for agents on that model. They move to
    another account, or wait and are told to go on after the reset; agents on other models stay and notice nothing. No new agent

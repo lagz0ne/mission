@@ -536,6 +536,24 @@ Without them every lead, doer and reviewer starts as before; one start of a proj
 
 A rotation of Claude accounts with no strategy never starts a Codex project chat: it goes by the lead's words. The app shows no shared choice there.
 
+## A lead goes only to a Codex that is known to work (12-27, leg lead-known-room; not installed)
+
+Seen live on 12-27 at 13:26 UTC: Claude near `switchAt`, a fallback `codex` with no sign-in and so no usage reading. The rotation took "nothing known" for room, sent leads there and, with `running: "interrupt"`, stopped their turns. The three changes are in the controller; no command of the CLI changes its words.
+
+| Where | Old | New |
+|---|---|---|
+| A lead whose account is out, and the pick is an account of the other kind with no usage reading (or one with no used percent) | moved; with `interrupt` its turn was stopped | moved only when a heartbeat or a turn was answered there in the last 24 h and no refusal came after it. Else the next fallback is tried |
+| The controller's log, when no account is left for it | "accounts: lead <id> (<project>/<mission>) on <host> moves from claude to codex" | "accounts: lead <id> (<project>/<mission>) on <host> stays on claude: codex gives no usage reading and no answer: no move to it" (two: "codex and codex-b give …: no move to them"), once until it changes |
+| `mission road` of a lead that stopped on its limit then | no line, as the unknown Codex counted as room | the wait line of today, with the time of the reset |
+| A turn that failed with a Codex text of a missing or refused login | an error like any other: the lead stayed there | the login is refused: the account is out, and the lead moves to one with room, as with Claude's texts |
+| The check of an account with no usage read and no cheap model for its kind, in `.account-probes.json` | "no usage read: waits on a heartbeat" | "no usage read, and no cheap model for its kind: nothing checks it" |
+
+- A move inside one kind is as before: a long-term token gives no usage reading and still takes a lead. Doers are as before too: they want a usage reading for every move (server/doer-heal.ts safePlan).
+- The 24 h are this leg's own choice. An idle Codex chat of last week shows nothing of a sign-in that is gone today.
+- The Codex texts are from its source at 0.180.0 (test/fixtures/codex-login-words.txt has the files and lines). Nothing asks Codex by itself while `probe.cheap` has no `codex`: after a refusal and a new sign-in, one message to any chat on that account ends the wait (README).
+- Not changed: a **new** lead. Its start (`pickAccount`) still takes the first fallback that is not out, so with every Claude account out it starts on a Codex that gives no usage reading. On a linked host the look of `mission ready` before the start tries such a sign-in, but one account that works is enough for it.
+- The app shows nothing for a check that is not known, and compares neither text.
+
 ## What the output says that is new (12-26, next-join-2; installed 12-27)
 
 The human sees these after the install. All other words are as before.
