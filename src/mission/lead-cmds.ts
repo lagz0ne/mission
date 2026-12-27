@@ -1053,7 +1053,7 @@ export const cmdMigrate = operation({
       row(`harness ${lead.split("/")[0]}: takes a system prompt and an HTTP MCP server`, await d.canHost.run({ input: { name: to, lead } }) ? "" : `it is ${lead}; a lead on another host needs one of ${TAKES_SYSTEM.join(", ")}`);
       // the new host, as a start asks it (host-ready): its remote, a push, an account for the lead, the project's list
       if (target && h.ready) {
-        const all = await d.readyRows.run({ input: { p: m.p, dir: m.dir, name: target.name } }), no = notReady(all);
+        const all = await d.readyRows.run({ input: { p: m.p, dir: m.dir, name: target.name, s: m.s } }), no = notReady(all);
         for (const r of no) if (r.firm) row(`host ${to}: ready for ${m.p}`, `${readyLine(r)} (also with --anyway)`); else if (anyway) note(`host ${to} is not ready, and it goes on all the same (--anyway): ${readyLine(r)}`); else row(`host ${to}: ready for ${m.p}`, `${readyLine(r)} (to go on all the same: --anyway)`);
         if (no.length === 0) row(`host ${to}: ready for ${m.p} (${all.length} lines: mission ready ${m.p} --host ${to})`, "");
       }
@@ -1103,7 +1103,7 @@ export const cmdMigrate = operation({
       // the logins the lead may run on: Mission never copies one itself (the app does, on the human's click)
       // the config's hosts list names hosts by name, and --host may give a serverId
       const toName = target?.name ?? to;
-      for (const p of [...new Set([lead.split("/")[0] ?? "", ...(c.rotation?.accounts ?? [])])].filter((x) => x !== "")) {
+      for (const p of [...new Set([lead.split("/")[0] ?? "", ...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? []).map((x) => x.split("/")[0] ?? "")])].filter((x) => x !== "")) {
         const l = c.logins?.[p];
         if (!l) note(`login ${p}: not chosen: own`);
         else if (l.use === "share" && (l.hosts ?? []).includes(toName)) note(`login ${p}: share: carry over needs the human's click for ${p} on ${toName}`);

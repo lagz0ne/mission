@@ -3,7 +3,7 @@
 // and nothing at origin. A machine whose Paseo has no workspace to open a terminal in gets a hidden one for the look.
 import type { Config, Host, PortUsage, ReadyAsk } from "mission-core/types.ts";
 import { besideFill, type FillAsk, fillInput, fillNames, fillRows, fillSaid, type FillSaid, noFill } from "../shared/fill.ts";
-import { type AccountLook, generalRows, itemWords, leadRow, NEEDS_FILE, type Needs, needRows, needsOf, READY_ITEMS, READY_LOOK, type ReadyRow, saidOf, tidy } from "../shared/ready.ts";
+import { type AccountLook, chatRow, generalRows, itemWords, leadRow, NEEDS_FILE, type Needs, needRows, needsOf, READY_ITEMS, READY_LOOK, type ReadyRow, saidOf, tidy } from "../shared/ready.ts";
 import { spaceKey } from "../shared/far-lead.ts";
 import { daemonClient, portOn } from "./daemon-port.ts";
 import { findHost } from "./host-list.ts";
@@ -170,7 +170,7 @@ export function readyWords(o: { cfg: Config; env: Record<string, string | undefi
       const making: { p: ReturnType<ReadyLink["make"]> | null } = { p: null };
       try {
         put({ kind: "paseo", name: "answers", state: "ready", says: "Mission's Paseo" + (l.version ? " " + l.version : "") + " answers." });
-        const accounts = accountsOf(l, ms, a.accounts, a.refused);
+        const accounts = accountsOf(l, ms, [...a.accounts, ...(a.chat ?? [])], a.refused);
         // a workspace that is there may have lost its folder: then one of its own
         let at: { id: string; dir: string } | undefined;
         const run = async (script: string, args: string[], input: string, limit: number): Promise<TermOut> => {
@@ -194,8 +194,9 @@ export function readyWords(o: { cfg: Config; env: Record<string, string | undefi
           if (there) { list = got.list; if (!got.whole) doubt = "The look ended before it came to this."; }
         } catch (e) { gone = true; put({ kind: "git", name: "clone", state: "unknown", says: "Its clone could not be looked at: " + ended(why(e)) }); }
         const mine = await accounts;
-        put(mine === null ? { kind: "signin", name: "lead", state: "unknown", says: "The accounts of its Paseo do not read." }
-          : leadRow(a.accounts.map((id) => mine.find((x) => x.id === id) ?? { id, good: false, why: "its Paseo does not have it" })));
+        const looks = (ids: readonly string[]): AccountLook[] => ids.map((id) => mine?.find((x) => x.id === id) ?? { id, good: false, why: "its Paseo does not have it" });
+        put(mine === null ? { kind: "signin", name: "lead", state: "unknown", says: "The accounts of its Paseo do not read." } : leadRow(looks(a.accounts)));
+        if (mine !== null && a.chat) put(chatRow(looks(a.chat)));
         if (gone) { await filled(null); return rows; }
         if (doubt !== "") put({ kind: "git", name: "list", state: "unknown", says: doubt });
         if (list === null) { if (doubt === "") put({ kind: "git", name: "list", state: "ready", says: "The project has no " + NEEDS_FILE + ", so only the general part above was looked at: not its tools, values, secrets and sign-ins." }); await filled(null); return rows; }

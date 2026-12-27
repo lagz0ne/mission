@@ -39,7 +39,7 @@ const hostb = (load: number, down = false): HostLoad => ({ name: "hostb", home: 
 const madeNone: Creation = { phase: "failed", agentId: null, error: "Lead profile disabled", failedStage: "agent", outcomeUnknown: false };
 /** home and host B as remote-start.test.ts has them, with the loads a test sets, and the config's place. */
 type Fault = "lost" | "empty" | "bogus" | "wrong" | "revoke" | "park" | "archived" | "before";
-async function world(place?: "home", lead?: string, fault?: Fault) {
+async function world(place?: "home", lead?: string, fault?: Fault, words: Record<string, unknown> = {}) {
   let loads: HostLoad[] = [];
   let reads = 0, look: Host["ready"];
   const dir = mkdtempSync(join(tmpdir(), "remote-start-")), proj = join(dir, "proj"), led = join(dir, "led");
@@ -56,7 +56,7 @@ async function world(place?: "home", lead?: string, fault?: Fault) {
   git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
   spawnSync("git", ["clone", "-q", origin, bRepo]);
   const cfgFile = join(dir, "config.json");
-  writeFileSync(cfgFile, JSON.stringify({ projects: { gamma: proj }, ledgerDir: led, hosts: { hostb: { serverId: "srv-b", port: 4567, projects: { gamma: bRepo } } } }));
+  writeFileSync(cfgFile, JSON.stringify({ ...words, projects: { gamma: proj }, ledgerDir: led, hosts: { hostb: { serverId: "srv-b", port: 4567, projects: { gamma: bRepo } } } }));
   // the lead MCP runs here, with the broker on B on port 4567 there
   writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
   const homeState = join(dir, "home.json"), bState = join(dir, "b.json");
@@ -900,6 +900,20 @@ test("the pick passes over a host that is not ready, and looks no further than i
     asked.length = 0; w.setLoads([home(1), hostb(0.9)]);
     expect((await w.run("start", "gamma/near")).code).toBe(0);
     expect(asked).toEqual([]);
+  } finally { w.end(); }
+}, 30000);
+
+test("the account that is looked at is the one a start takes: the project chat's own for reporter; mission ready names both", async () => {
+  const w = await world(undefined, undefined, undefined, { reporter: "codex/gpt-5.6-sol", rotation: { accounts: ["claude", "claude-b"], fallback: ["omp"] } }), asked: ReadyAsk[] = [];
+  const seen = () => asked.splice(0).map((a) => [a.host, a.accounts, a.chat]), lead = ["claude", "claude-b", "omp"], chat = ["codex", ...lead];
+  try {
+    w.setReady(pushless(asked));
+    for (const argv of [["start", "gamma/reporter"], ["new", "gamma/reporter", "a chat"]]) expect((await w.run(...argv, "--host", "hostb")).out).toContain("host hostb is not ready for gamma");
+    expect(seen()).toEqual([["hostb", chat, undefined], ["hostb", chat, undefined]]);
+    expect((await w.run("start", "gamma/far", "--host", "hostb")).code).toBe(1);
+    expect(seen()).toEqual([["hostb", lead, undefined]]);
+    await w.run("ready", "gamma", "--host", "hostb");
+    expect(seen()).toEqual([["hostb", lead, chat]]);
   } finally { w.end(); }
 }, 30000);
 

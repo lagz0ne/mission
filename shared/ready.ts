@@ -216,6 +216,13 @@ export function leadRow(all: readonly AccountLook[]): Fact {
   return row("missing", all.length === 0 ? "The config names no account for a lead." : "No account for a lead is signed in: " + all.map((x) => x.id + ": " + (x.why || "no reason given")).join("; ") + ".");
 }
 
+/** The same for the project chat, where the config gives it an account of its own, the first. It stops no lead, so it is never "missing". */
+export function chatRow(all: readonly AccountLook[]): Fact {
+  const r = leadRow(all), own = all[0];
+  return { ...r, name: "reporter", state: "ready", says: r.state !== "ready" ? "The project chat has no account there. " + r.says.replace("for a lead", "for it").replace("a lead is", "it is")
+    : r.says.replace("A lead can", "The project chat can") + (own?.good === false || own?.good === "failed" ? " Not on " + own.id + ", which the config names for it: " + (own.why || "no reason given") + "." : "") };
+}
+
 /** The rows of the project's list, from what READY_ITEMS said and the accounts of the machine's Paseo. */
 export function needRows(n: Needs, said: readonly Said[], accounts: readonly (AccountLook & { base: string })[]): Fact[] {
   const of = (kind: string, name: string): Said | undefined => said.find((x) => x.kind === kind && x.name === name);

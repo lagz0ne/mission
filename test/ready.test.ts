@@ -10,7 +10,7 @@ import { loadConfig } from "../server/core/config.ts";
 import { leadStateFile } from "../server/lead-mcp.ts";
 import { mayHold, type ReadyLink, readyWords } from "../server/ready.ts";
 import { ONLY_THERE, onlyThere } from "../shared/branch.ts";
-import { atLeast, fits, leadRow, needsOf, notReady, readyExit, type ReadyRow, tidy } from "../shared/ready.ts";
+import { atLeast, chatRow, fits, leadRow, needsOf, notReady, readyExit, type ReadyRow, tidy } from "../shared/ready.ts";
 import type { ReadyAsk } from "../src/mission/types.ts";
 
 const dirs: string[] = [];
@@ -99,6 +99,20 @@ test("no account for a lead that is signed in; one that works is enough; one tha
   expect([state(late, "signin lead"), tried]).toEqual(["missing", [["proof"]]]);
   expect(state(await w.look({}, { providers: async () => { throw new Error("no"); } }), "signin lead")).toBe("unknown");
   expect(leadRow([]).state).toBe("missing");
+});
+
+test("the project chat's account, where the config gives it one of its own: a row of its own that stops no start", async () => {
+  const w = world(), have = (id: string, status = "ready", error = "") => ({ id, status, error, on: true });
+  const signed = { providers: async () => [have("claude"), have("codex")], usage: async () => ["claude", "codex"].map((id) => ({ id, status: "available", error: "", windows: [] })) };
+  const both = await w.look({ chat: ["codex", "claude"] }, signed);
+  expect([says(both, "signin lead"), says(both, "signin reporter")]).toEqual(["A lead can run on claude (a stored sign-in; it can be out of date).", "The project chat can run on codex, claude (a stored sign-in; it can be out of date)."]);
+  // the lead's account is signed in, the chat's own is not
+  const other = await w.look({ chat: ["codex", "claude"] });
+  expect(says(other, "signin reporter")).toBe("The project chat can run on claude (a stored sign-in; it can be out of date). Not on codex, which the config names for it: its Paseo does not have it.");
+  const none = await w.look({ chat: ["codex"] });
+  expect([state(none, "signin reporter"), says(none, "signin reporter"), readyExit(none)]).toEqual(["ready", "The project chat has no account there. No account for it is signed in: codex: its Paseo does not have it.", 0]);
+  expect(chatRow([{ id: "codex", good: "failed", why: "no answer" }]).says).toBe("The project chat has no account there. Whether it is signed in could not be asked: codex: no answer.");
+  expect(state(await w.look(), "signin reporter")).toBe("none");
 });
 
 test("a Paseo that is not there, a host with no clone or no link, a clone whose folder is gone", async () => {
