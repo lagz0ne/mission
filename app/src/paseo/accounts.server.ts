@@ -100,7 +100,12 @@ export const pendingProfile = operation({
     const folderOf = () =>
       set.extends === "claude" ? set.env?.CLAUDE_CONFIG_DIR : set.env?.CODEX_HOME;
     const folder = folderOf();
-    if (!folder || !/\/\.mission-profile-[a-f0-9-]{36}(?:-[a-f0-9-]{36})?$/.test(folder)) return "";
+    if (
+      !folder ||
+      !/[\\/]\.mission-profile-[a-f0-9-]{36}(?:-[a-f0-9-]{36})?(?:-rules|-own)?$/.test(folder)
+    ) {
+      return "";
+    }
     return set.label.slice(0, -PENDING_LABEL.length);
   },
 });
@@ -281,6 +286,34 @@ const COMPACT: readonly string[] = Object.values(COMPACT_KEYS);
 /** The env keys of a credential Accounts > Add an account writes on a linked server (a Claude token, or an API key). */
 const CREDENTIALS: readonly string[] = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
 
+// Override credentials in Paseo's own environment, even when its base
+// provider does not mention them. Blank is the only permitted value.
+export const blankClaude = {
+  CLAUDE_CODE_OAUTH_TOKEN: "",
+  ANTHROPIC_API_KEY: "",
+  ANTHROPIC_AUTH_TOKEN: "",
+};
+
+export const isolatedLogin = operation({
+  label: "accounts.isolated",
+  run: (
+    _,
+    {
+      input: { base, env = {}, strict },
+    }: { input: { base: string; env?: Readonly<Record<string, string>>; strict?: boolean } },
+  ) => {
+    const own = base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
+    const blank = base === "claude" ? Object.keys(blankClaude) : [];
+    const clean = (key: string) => blank.includes(key) && env[key] === "";
+
+    const marked = /[\\/]\.mission-profile-.*-(rules|own)$/.test(env[own] ?? "");
+    if (strict && marked && !blank.every(clean)) return false;
+    return Object.keys(env).every(
+      (key) => key === own || clean(key) || (!strict && COMPACT.includes(key)),
+    );
+  },
+});
+
 /** A profile inherits these settings even with a private login folder. */
 export const subscriptionConflict = operation({
   label: "accounts.subscriptionConflict",
@@ -359,9 +392,9 @@ const credentialOf = operation({
  */
 const remoteLogin = operation({
   label: "accounts.login.remote",
-  depends: { remoteStatus, credentialOf },
+  depends: { remoteStatus, credentialOf, isolatedLogin },
   run: async (
-    { remoteStatus, credentialOf },
+    { remoteStatus, credentialOf, isolatedLogin },
     {
       input: { server, entry, env, onEmail },
     }: {
@@ -379,7 +412,7 @@ const remoteLogin = operation({
     const bare = entry.id !== base && !folder;
     if (bare && credentialOf.run({ input: { base, env } })) return "yes";
 
-    const alone = Object.keys(env).every((name) => name === key || COMPACT.includes(name));
+    const alone = isolatedLogin.run({ input: { base, env } });
     if (bare || !alone) return "";
     return remoteStatus.run({ input: { server, base, folder, onEmail } });
   },

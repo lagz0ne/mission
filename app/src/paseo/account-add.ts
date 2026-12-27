@@ -44,6 +44,7 @@ export type AddCheck = {
  */
 export type AddDraft = {
   requestId?: string;
+  sameRules?: boolean;
   home?: string;
   open: boolean;
   gen: number;
@@ -174,6 +175,7 @@ export const setAdd = operation({
   input: z.object({
     harness: z.optional(z.enum(["claude", "codex"])),
     kind: z.optional(z.enum(["subscription", "token", "apikey"])),
+    sameRules: z.optional(z.boolean()),
     servers: z.optional(z.array(z.string())),
     name: z.optional(z.string()),
   }),
@@ -197,6 +199,7 @@ export const setAdd = operation({
       kind,
       servers,
       name: input.name ?? was.name,
+      sameRules: input.sameRules ?? was.sameRules,
       added: null,
       checks: [],
     });
@@ -320,9 +323,15 @@ const askOf = operation({
     const { was, secret, move, back } = input;
     const { before, servers } = targetOf.run({ input: { was, back: back === true } });
 
-    const linked = was.kind === "subscription" && was.servers.some((server) => server !== was.home);
+    const subscription = () => {
+      if (was.kind !== "subscription") return {};
+      if (was.harness === "claude") {
+        return { requestId: was.requestId, sameRules: was.sameRules ?? true };
+      }
+      return was.servers.some((server) => server !== was.home) ? { requestId: was.requestId } : {};
+    };
     const ask: AccountAdd = {
-      ...(linked ? { requestId: was.requestId } : {}),
+      ...subscription(),
       harness: was.harness,
       kind: was.kind,
       servers,

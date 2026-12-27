@@ -1,17 +1,25 @@
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { COMPACT_KEYS, PRIVATE_LOGIN, type Pairing, type pairing } from "./account-contract";
+import { PRIVATE_LOGIN, type Pairing, type pairing } from "./account-contract";
 import { noteChange } from "./account-reload.server";
-import { accountLogin, pendingProfile, subscriptionConflict } from "./accounts.server";
+import {
+  accountLogin,
+  isolatedLogin,
+  pendingProfile,
+  subscriptionConflict,
+} from "./accounts.server";
 import { link } from "./bridge.server";
 import { configTurn } from "./config-turn.server";
 import { paseoApi } from "./contract";
 import { loginTerminal } from "./login-terminal.server";
 import { loginChecks, settingsSaid, signedIn } from "./profile-cli.server";
 import { placeOf, signInLine } from "./profiles.server";
+import { sameRules } from "./same-rules.server";
 
 type Job = {
+  sharing?: string;
+  label?: string;
   id: string;
   folder: string;
   base: "claude" | "codex";
@@ -281,30 +289,54 @@ const profile = operation({
  * A concurrent removal, new profile or manual pause wins. */
 const activate = operation({
   label: "accounts.pair.activate",
-  depends: { link, profile, pendingProfile, subscriptionConflict, turn: configTurn },
+  depends: {
+    link,
+    profile,
+    pendingProfile,
+    subscriptionConflict,
+    isolatedLogin,
+    sameRules,
+    turn: configTurn,
+  },
   run: async (
-    { link, profile, pendingProfile, subscriptionConflict, turn },
-    { input: { job, label } }: { input: { job: Job; label: string } },
+    { link, profile, pendingProfile, subscriptionConflict, isolatedLogin, sameRules, turn },
+    { input: { job, label, retry } }: { input: { job: Job; label: string; retry?: boolean } },
   ) => {
     const { id, server, folder, base } = job;
-    if (!server) return failed.message;
     const own = base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
     const read = () => profile.run({ input: { server, id } });
 
     const matches = (set: Awaited<ReturnType<typeof read>>["set"]) =>
-      set?.extends === base && set.env?.[own] === folder && Object.keys(set.env).length === 1;
+      set?.extends === base &&
+      set.env?.[own] === folder &&
+      isolatedLogin.run({ input: { base, env: set.env, strict: true } });
 
     const enabled = (kept: Awaited<ReturnType<typeof read>>["set"]) =>
       kept?.enabled === true && kept.label === label && matches(kept);
-    return turn.run(server, async () => {
-      const { set, providers } = await read();
-      if (job.removed || !matches(set) || pendingProfile.run({ input: set }) !== label) {
+    const guard = async ({ set, providers }: Awaited<ReturnType<typeof read>>) => {
+      if (job.removed || !matches(set)) return failed.message;
+      if (retry ? !enabled(set) : pendingProfile.run({ input: set }) !== label) {
         return failed.message;
       }
-      const why = await subscriptionConflict.run({
-        input: { server, base, provider: providers?.[base] },
-      });
+      return server
+        ? subscriptionConflict.run({ input: { server, base, provider: providers?.[base] } })
+        : "";
+    };
+    return turn.run(server, async () => {
+      const current = await read();
+      const why = await guard(current);
       if (why) return why;
+
+      const first = () => current.providers?.claude?.env?.CLAUDE_CONFIG_DIR;
+      if (base === "claude" && folder.endsWith("-rules")) {
+        job.label = label;
+        job.sharing = await sameRules.run({
+          input: { folder, server, first: first() },
+        });
+        if (retry) return "";
+        const changed = await guard(await read());
+        if (changed) return changed;
+      }
 
       await link
         .call("patchDaemonConfig", [{ providers: { [id]: { enabled: true, label } } }], server)
@@ -375,7 +407,7 @@ const verifyLogin = operation({
     const reason = incomplete();
     if (reason) return reason;
     const enable = async () => {
-      const label = server && pendingProfile.run({ input: set });
+      const label = pendingProfile.run({ input: set });
       return label ? activate.run({ input: { job, label } }) : "";
     };
     const why = await enable();
@@ -383,9 +415,12 @@ const verifyLogin = operation({
     const finish = (): Pairing => {
       const email = ("email" in check && check.email) || undefined;
       loginChecks.put(job, true, true, email);
-      return email
-        ? { phase: "finished", message: "Signed in as " + email, email }
-        : { phase: "finished", message: "Signed in" };
+      return {
+        phase: "finished",
+        message: email ? "Signed in as " + email : "Signed in",
+        ...(email ? { email } : {}),
+        ...(job.sharing ? { sharing: job.sharing, attempt: job.result.attempt } : {}),
+      };
     };
     return finish();
   },
@@ -453,6 +488,7 @@ const beginLogin = operation({
     sessions,
     finishLogin,
     pendingProfile,
+    isolatedLogin,
     verifyLogin,
     noteChange,
   },
@@ -465,6 +501,7 @@ const beginLogin = operation({
       sessions,
       finishLogin,
       pendingProfile,
+      isolatedLogin,
       verifyLogin,
       noteChange,
     },
@@ -472,14 +509,11 @@ const beginLogin = operation({
   ): Promise<Pairing> => {
     const { id, server } = input;
     const { set } = await profile.run({ input });
-    const pending = () => !!server && !!pendingProfile.run({ input: set });
+    const pending = () => !!pendingProfile.run({ input: set });
     const place = placeOf.run({ input: { id, set } });
     if (place.kind === "refused") return failed;
     const { base, folder, own } = place;
-    const isolated = () => {
-      const allowed: string[] = [own, ...Object.values(COMPACT_KEYS)];
-      return Object.keys(set?.env ?? {}).every((key) => allowed.includes(key));
-    };
+    const isolated = () => isolatedLogin.run({ input: { base, env: set?.env, strict: pending() } });
     if (!isolated()) return failed;
 
     const line = await signInLine.run({ input: { id, set, how: "login", remote: !!server } });
@@ -563,8 +597,8 @@ const enterCode = operation({
 export const pairAccount = operation({
   label: "accounts.pair",
   input: paseoApi["profiles.pair"].input,
-  depends: { sessions, beginLogin, enterCode },
-  run: async ({ sessions, beginLogin, enterCode }, { input }): Promise<Pairing> => {
+  depends: { sessions, beginLogin, enterCode, activate },
+  run: async ({ sessions, beginLogin, enterCode, activate }, { input }): Promise<Pairing> => {
     const { action, id, server, attempt } = input;
     try {
       if (action === "start") return await beginLogin.run({ input: { id, server } });
@@ -587,6 +621,19 @@ export const pairAccount = operation({
 
       const checked = async (prior: Promise<Pairing>) => {
         const answer = await prior;
+        const retryLabel = () => action === "share" && answer.sharing && job.label;
+        const label = retryLabel();
+        if (label) {
+          const retry = async (label: string) => {
+            const why = await activate
+              .run({ input: { job, label, retry: true } })
+              .catch(() => failed.message);
+            return why ? answer : { ...answer, sharing: job.sharing };
+          };
+          if (job.outcome === prior) job.outcome = retry(label);
+          return await (job.outcome ?? prior);
+        }
+
         if (action !== "check" || answer.phase !== "unconfirmed") return await recover(answer);
         if (job.outcome === prior) {
           job.outcome = undefined;

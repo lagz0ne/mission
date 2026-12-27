@@ -267,17 +267,23 @@ test("a signed-out token or key is pasted from its account: Claude's in its fold
     return { code: 0, out: "" };
   };
   const wrote: string[] = [];
+  const files = new Map<unknown, unknown>();
   const disk = {
+    lstat: async () => {
+      throw Object.assign(new Error("missing"), { code: "ENOENT" });
+    },
     readFile: async () => {
       throw new Error("no file");
     },
     mkdir: async () => undefined,
     chmod: async () => undefined,
     writeFile: async (file: unknown, text: unknown) => {
-      wrote.push(`${typeof file === "string" ? file : ""} ${typeof text === "string" ? text : ""}`);
+      files.set(file, text);
       return undefined;
     },
-    rename: async () => undefined,
+    rename: async (file: unknown, next: unknown) => {
+      wrote.push(String(next) + " " + String(files.get(file)));
+    },
     rm: async () => undefined,
     // no disk here: a caller falls back to the path as written
     realpath: async () => {
@@ -366,7 +372,8 @@ test("a signed-out token or key is pasted from its account: Claude's in its fold
   const make = host.querySelector("[aria-label='Make a token for Work']");
   if (!(make instanceof HTMLButtonElement)) throw new Error("no make");
   // A changed profile or an unavailable daemon must leave this page open for another try.
-  const problem = () => host.querySelector('[data-token="claude-work"] span[role=alert]')?.textContent;
+  const problem = () =>
+    host.querySelector('[data-token="claude-work"] span[role=alert]')?.textContent;
   providers["claude-work"].extends = "opencode";
   await act(async () => make.click());
   await expect.poll(problem).toContain("claude-work is on opencode.");

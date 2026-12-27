@@ -464,6 +464,31 @@ export const profileSignIn = operation({
   },
 });
 
+/** Never follow a shared settings link when saving or taking off a token.
+ * Rename a new private file so even a link appearing during the write is never a write target. */
+export const writeSettings = resource({
+  label: "paseo.profiles.settings.write",
+  depends: { fs: fsModule },
+  factory:
+    async ({ fs }) =>
+    async (file: string, data: unknown) => {
+      const linked = await fs.lstat(file).then(
+        (entry) => entry.isSymbolicLink(),
+        (error: unknown) => !(error instanceof Error && "code" in error && error.code === "ENOENT"),
+      );
+      if (linked) return false;
+
+      const temp = file + "." + crypto.randomUUID() + ".tmp";
+      await fs.writeFile(temp, JSON.stringify(data, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+      try {
+        await fs.rename(temp, file);
+        return true;
+      } finally {
+        await fs.rm(temp, { force: true }).catch(() => undefined);
+      }
+    },
+});
+
 /** What Claude keeps in a profile's settings.json: its env, and what else it holds as it is. */
 const claudeSettings = z.looseObject({ env: z.optional(z.record(z.string(), z.string())) });
 
@@ -473,9 +498,9 @@ const claudeSettings = z.looseObject({ env: z.optional(z.record(z.string(), z.st
  */
 export const claudeToken = operation({
   label: "paseo.profiles.token.claude",
-  depends: { fs: fsModule, jsonOf, textOf },
+  depends: { writeSettings, jsonOf, textOf },
   run: async (
-    { fs, jsonOf, textOf },
+    { writeSettings, jsonOf, textOf },
     {
       input: { folder, token, name },
     }: {
@@ -502,10 +527,12 @@ export const claudeToken = operation({
     const apiKey = Boolean(was.ANTHROPIC_API_KEY) && !was.CLAUDE_CODE_OAUTH_TOKEN;
     const key = name ?? (apiKey ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN");
     const env = { ...was, [key]: token };
-    await fs.writeFile(file, `${JSON.stringify({ ...read.data, env }, null, 2)}\n`, {
-      mode: 0o600,
-    });
-    await fs.chmod(file, 0o600);
+    if (!(await writeSettings(file, { ...read.data, env }))) {
+      return {
+        kind: "refused",
+        why: "This profile needs its own settings file to save a token.",
+      } as const;
+    }
     return { kind: "saved" } as const;
   },
 });

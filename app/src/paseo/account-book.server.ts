@@ -8,7 +8,6 @@ import { z } from "zod/mini";
 import { configOf } from "@/board/page.server";
 
 import {
-  COMPACT_KEYS,
   type AccountEntry,
   type KeptLogin,
   type Login,
@@ -29,7 +28,7 @@ import {
   probesRead,
   windowName,
 } from "./account-probes.server";
-import { accountInventory, pendingProfile, type Provider } from "./accounts.server";
+import { accountInventory, isolatedLogin, pendingProfile, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
 import type { AccountCheck } from "./contract";
 import { displayIdentity, localEmail } from "./one-identity.server";
@@ -634,12 +633,23 @@ const placedOf = operation({
     roomOf,
     displayIdentity,
     loginChecks,
+    isolatedLogin,
     pendingProfile,
     signed: signedPlace,
     env: daemonEnv,
   },
   run: async (
-    { loginOf, printOf, roomOf, displayIdentity, loginChecks, pendingProfile, signed, env },
+    {
+      loginOf,
+      printOf,
+      roomOf,
+      displayIdentity,
+      loginChecks,
+      isolatedLogin,
+      pendingProfile,
+      signed,
+      env,
+    },
     {
       input: { facts, entry, management },
       clock,
@@ -653,7 +663,7 @@ const placedOf = operation({
     // a closed agent is gone from Paseo's memory ("Unknown agent"): only an open one is asked
     const open = on.filter((one) => one.status !== "closed");
     const agent = () => open.find((one) => one.labels?.role === "lead") ?? open.at(0);
-    const pending = () => !home && pendingProfile.run({ input: config.providers?.[entry.id] });
+    const pending = () => pendingProfile.run({ input: config.providers?.[entry.id] });
     const waiting = pending();
     if (waiting) {
       const key = book.server + "/" + entry.id;
@@ -689,9 +699,9 @@ const placedOf = operation({
       const envOf = config.providers?.[entry.id]?.env;
       const folder = envOf?.[own];
       const server = home ? undefined : book.server;
-      return { profile: { id: entry.id, base: entry.base, folder, server }, own, envOf };
+      return { profile: { id: entry.id, base: entry.base, folder, server }, envOf };
     };
-    const { profile, own, envOf } = account();
+    const { profile, envOf } = account();
     // A profile id may be reused after removal. A new private folder
     // never inherits an unmarked login from an older version of the app.
     const privateFolder = () =>
@@ -764,8 +774,7 @@ const placedOf = operation({
     const isolated = () => {
       if (!["claude", "codex"].includes(entry.base)) return false;
       if (entry.id !== entry.base && !profile.folder) return false;
-      const allowed = [own, ...Object.values(COMPACT_KEYS)];
-      return Object.keys(envOf ?? {}).every((key) => allowed.includes(key));
+      return isolatedLogin.run({ input: { base: entry.base, env: envOf } });
     };
     const consider = () => {
       if (who.kind !== "subscription" || !isolated()) return;

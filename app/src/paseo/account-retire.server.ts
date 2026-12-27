@@ -10,6 +10,7 @@ import { paseoApi } from "./contract";
 import { fsModule } from "./own.server";
 import { settingsSaid } from "./profile-cli.server";
 import { osModule, profilesHome } from "./profiles.server";
+import { sameRules } from "./same-rules.server";
 
 // Accounts > Hand-over (docs/research/horrible-account/ux.md 5.5). The work moves first (accounts.move); then this call
 // pauses or removes the profile on one server, only when a read now shows no lead or chat left on it. A write that
@@ -111,6 +112,7 @@ export const wipeFolder = operation({
     // the folder must really be there, one name right under the profiles folder: never a guess
     const one = Boolean(home && own && name) && under(own, home) && !name.includes(path.sep);
     if (!one) return "it is not a folder Mission made, so it stays.";
+    if ((await fs.lstat(input.folder)).isSymbolicLink()) return "it is a link, so it stays.";
 
     // another profile's folder: where it really is, else as written
     const seen = async (other: string) => (await real(other)) || path.resolve(other);
@@ -231,9 +233,29 @@ export const goneSaid = operation({
 export const accountRetire = operation({
   label: "accounts.retire",
   input: paseoApi["accounts.retire"].input,
-  depends: { busy, accountInventory, goneSaid, retireWhy, retireWrite, foldersOf, retireSaid },
+  depends: {
+    busy,
+    accountInventory,
+    goneSaid,
+    retireWhy,
+    retireWrite,
+    foldersOf,
+    retireSaid,
+    sameRules,
+    link,
+  },
   run: async (
-    { busy, accountInventory, goneSaid, retireWhy, retireWrite, foldersOf, retireSaid },
+    {
+      busy,
+      accountInventory,
+      goneSaid,
+      retireWhy,
+      retireWrite,
+      foldersOf,
+      retireSaid,
+      sameRules,
+      link,
+    },
     { input: ask },
   ): Promise<AccountRetired> => {
     const { server, id } = ask;
@@ -246,15 +268,36 @@ export const accountRetire = operation({
       if (book.server !== server) return { kind: "failed", error: "This server did not answer." };
       const entry = book.entries.find((one) => one.id === id);
       // asked again after an answer that did not come: a profile gone is a remove that took
-      const configured = config.providers?.[id] !== undefined;
-      if (!entry) return goneSaid.run({ input: { ask, configured } });
+      const configured = () => config.providers?.[id] !== undefined;
+      if (!entry) return goneSaid.run({ input: { ask, configured: configured() } });
 
       const why = await retireWhy.run({ input: { ask, entry, agents } });
       if (why) return { kind: "refused", why };
 
       const folders = foldersOf.run({ input: { config, id } });
       const wrote = await retireWrite.run({ input: { ask } });
-      return await retireSaid.run({ input: { ask, ...wrote, ...folders } });
+      const result = await retireSaid.run({ input: { ask, ...wrote, ...folders } });
+      const shared = () =>
+        entry.base === "claude" &&
+        folders.folder.endsWith("-rules") &&
+        !folders.others.includes(folders.folder);
+      const clean = () => result.kind === "done" && ask.mode === "remove" && !ask.wipe && shared();
+      const unlink = async () => {
+        const home = identity.parse(await link.call("getLastServerInfoMessage", [])).serverId;
+        return sameRules.run({
+          input: {
+            folder: folders.folder,
+            server: home === server ? undefined : server,
+            first: config.providers?.claude?.env?.CLAUDE_CONFIG_DIR,
+            remove: true,
+          },
+        });
+      };
+      const missed = async () => clean() && (await unlink().catch(() => true));
+      if (await missed()) {
+        return { kind: "done", said: "Removed from this server. Couldn’t remove shared links." };
+      }
+      return result;
     } catch {
       return { kind: "failed", error: "Could not reach this server. Refresh and check it." };
     } finally {

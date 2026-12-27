@@ -11,6 +11,7 @@ type Target = Pick<Request, "id" | "server">;
 
 export type Panel = {
   email?: string;
+  sharing?: string;
   phase: Pairing["phase"];
   message: string;
   ready?: boolean;
@@ -70,6 +71,9 @@ export const signInDialog = resource({
         draft = answer.draft ?? draft;
       }
     };
+    const keepRetry = (answer: Pairing) => {
+      if (answer.sharing) remember(answer);
+    };
     const show = (answer: Pairing) => {
       if (answer.phase === "unconfirmed") {
         draft = "";
@@ -79,7 +83,13 @@ export const signInDialog = resource({
       }
       if (answer.phase !== "waiting") {
         clear();
-        panel.set({ phase: answer.phase, message: answer.message, email: answer.email });
+        keepRetry(answer);
+        panel.set({
+          phase: answer.phase,
+          message: answer.message,
+          email: answer.email,
+          sharing: answer.sharing,
+        });
         if (answer.phase === "finished") {
           void readProfiles.run({ input: {} });
           void readLogins.run({ input: { overview: true } });
@@ -164,6 +174,10 @@ export const signInDialog = resource({
         target = undefined;
         clear();
         panel.set(null);
+      },
+      share: () => {
+        panel.set({ phase: "waiting", message: "Sharing…" });
+        void request("share");
       },
       check: () => {
         panel.set({ phase: "waiting", message: "Checking sign-in…" });

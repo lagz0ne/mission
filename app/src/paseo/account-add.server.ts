@@ -22,6 +22,8 @@ import {
 import { forgetLogin } from "./account-probes.server";
 import {
   liveAgents,
+  blankClaude,
+  isolatedLogin,
   PENDING_LABEL,
   subscriptionConflict,
   pendingProfile,
@@ -34,7 +36,14 @@ import { paseoApi, type ProfileTokenSaved } from "./contract";
 import { loginTerminal } from "./login-terminal.server";
 import { fsModule, jsonOf, textOf } from "./own.server";
 import { settingsSaid } from "./profile-cli.server";
-import { claudeToken, codexToken, osModule, profilesHome, profileToken } from "./profiles.server";
+import {
+  writeSettings,
+  claudeToken,
+  codexToken,
+  osModule,
+  profilesHome,
+  profileToken,
+} from "./profiles.server";
 
 // Accounts > Add an account (docs/research/horrible-account/ux.md 5.1): a profile on each server picked, named by the
 // human, built on Claude Code or Codex. A subscription gets a folder of its own and signs in next; a token or an API
@@ -170,9 +179,9 @@ export const tokenPlaces = operation({
 /** A Claude profile's settings.json without its token: the rest of the file stays; a file that does not read stays. */
 export const claudeTokenOff = operation({
   label: "accounts.add.token.off",
-  depends: { fs: fsModule, textOf, jsonOf },
+  depends: { writeSettings, textOf, jsonOf },
   run: async (
-    { fs, textOf, jsonOf },
+    { writeSettings, textOf, jsonOf },
     { input: { folder, secret } }: { input: { folder: string; secret: string } },
   ) => {
     const file = `${folder}/settings.json`;
@@ -186,11 +195,7 @@ export const claudeTokenOff = operation({
     const env = Object.fromEntries(
       Object.entries(read.data.env).filter(([key]) => key !== "CLAUDE_CODE_OAUTH_TOKEN"),
     );
-    await fs.writeFile(file, `${JSON.stringify({ ...read.data, env }, null, 2)}\n`, {
-      mode: 0o600,
-    });
-    await fs.chmod(file, 0o600);
-    return "removed";
+    return (await writeSettings(file, { ...read.data, env })) ? "removed" : "kept";
   },
 });
 
@@ -324,7 +329,13 @@ export const freshFolder = operation({
     {
       input,
     }: {
-      input: { base: string; taken: readonly string[]; at: string | undefined; request?: string };
+      input: {
+        base: string;
+        taken: readonly string[];
+        at: string | undefined;
+        request?: string;
+        suffix?: string;
+      };
     },
   ) => {
     const taken = [...input.taken];
@@ -332,9 +343,17 @@ export const freshFolder = operation({
       await fs.mkdir(await profilesHome.run(), { recursive: true, mode: 0o700 });
     }
 
+    const oldFolder = async (id: string) =>
+      input.suffix && (await fs.lstat(await folderOf.run({ input: id })).catch(() => undefined));
     for (let tries = 0; tries < 50; tries++) {
       const id = freeId.run({ input: { base: input.base, taken } });
-      const name = input.request ? input.request + "-" + crypto.randomUUID() : id;
+      if (await oldFolder(id)) {
+        taken.push(id);
+        continue;
+      }
+      const name = input.request
+        ? input.request + "-" + crypto.randomUUID() + (input.suffix ?? "")
+        : id;
       const folder = await folderOf.run({ input: name });
       // mkdir without recursive fails on a folder that is there: that id is taken
       const made =
@@ -416,16 +435,29 @@ export const profileWrite = operation({
         id: string;
         folder: string;
         secret: string;
+        additionalModels?: unknown[];
       };
     },
   ) => {
     const { at, ask, id, folder, secret } = input;
     const own = ask.harness === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
     const key = ask.kind === "token" ? "CLAUDE_CODE_OAUTH_TOKEN" : "ANTHROPIC_API_KEY";
-    const pending = at !== undefined && ask.kind === "subscription";
-    const env = at === undefined || pending ? { [own]: folder } : { [key]: secret };
+    const claude = ask.harness === "claude" && ask.kind === "subscription";
+    const pending = claude || (at !== undefined && ask.kind === "subscription");
+    const env = () =>
+      at === undefined || pending
+        ? { [own]: folder, ...(claude ? blankClaude : {}) }
+        : { [key]: secret };
+    const models = () =>
+      claude && input.additionalModels ? { additionalModels: input.additionalModels } : {};
     const label = ask.name.trim() + (pending ? PENDING_LABEL : "");
-    const profile = { extends: ask.harness, label, env, ...(pending ? { enabled: false } : {}) };
+    const profile = {
+      extends: ask.harness,
+      label,
+      env: env(),
+      ...models(),
+      ...(pending ? { enabled: false } : {}),
+    };
 
     return link.call("patchDaemonConfig", [{ providers: { [id]: profile } }], at).then(
       () => "",
@@ -542,17 +574,18 @@ export const placeOn = operation({
         id: string;
         folder: string;
         secret: string;
+        additionalModels?: unknown[];
       };
     },
   ) => {
-    const { at, ask, id, folder, secret } = input;
+    const { at, ask, folder, secret } = input;
     const lost = await secretKeep.run({ input: { at, ask, folder, secret } });
     if (lost) {
       if (at === undefined) await fs.rm(folder, { recursive: true, force: true });
       return { kind: "failed", why: lost } as const;
     }
 
-    const why = await profileWrite.run({ input: { at, ask, id, folder, secret } });
+    const why = await profileWrite.run({ input });
     return why ? ({ kind: "sent", why } as const) : ({ kind: "written" } as const);
   },
 });
@@ -622,6 +655,7 @@ export const addOn = operation({
     freeId,
     turn: configTurn,
     pendingProfile,
+    isolatedLogin,
     subscriptionConflict,
   },
   run: async (
@@ -635,6 +669,7 @@ export const addOn = operation({
       freeId,
       turn,
       pendingProfile,
+      isolatedLogin,
       subscriptionConflict,
     },
     {
@@ -655,6 +690,14 @@ export const addOn = operation({
         ? ".mission-profile-" + ask.requestId
         : undefined;
     const prefix = request();
+    const suffix = () =>
+      ask.harness === "claude" && ask.kind === "subscription"
+        ? ask.sameRules === false
+          ? "-own"
+          : "-rules"
+        : "";
+    const mark = suffix();
+    const local = () => prefix || (mark ? ".mission-profile" : undefined);
     const repeated = (config: Settings): AccountAddedOn | undefined => {
       if (!prefix) return undefined;
       const own = ask.harness === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
@@ -699,11 +742,12 @@ export const addOn = operation({
 
       const set = back.config.providers?.[id];
       const own = ({ claude: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME" } as const)[ask.harness];
-      if (
+      const invalid = () =>
         set?.extends !== ask.harness ||
         set.env?.[own] !== folder ||
-        pendingProfile.run({ input: set }) !== ask.name.trim()
-      ) {
+        !isolatedLogin.run({ input: { base: ask.harness, env: set.env, strict: true } }) ||
+        pendingProfile.run({ input: set }) !== ask.name.trim();
+      if (invalid()) {
         return {
           ...said,
           id,
@@ -721,17 +765,29 @@ export const addOn = operation({
       const prior = repeated(got.config);
       if (prior) return prior;
 
-      const taken = Object.keys(got.config.providers ?? {});
+      const providers = got.config.providers ?? {};
+      const taken = Object.keys(providers);
+      const models = () => providers.claude?.additionalModels;
       const base = `${ask.harness}-${slug}`;
       const { id, folder } = remote
         ? { id: freeId.run({ input: { base, taken } }), folder: remote }
-        : await freshFolder.run({ input: { base, taken, at, request: prefix } });
-      const placed = await placeOn.run({ input: { at, ask, id, folder, secret } });
+        : await freshFolder.run({ input: { base, taken, at, request: local(), suffix: mark } });
+      const placed = await placeOn.run({
+        input: {
+          at,
+          ask,
+          id,
+          folder,
+          secret,
+          additionalModels: models(),
+        },
+      });
       if (placed.kind === "failed") return { ...said, id, state: "failed", why: plain(placed.why) };
 
       const threw = placed.kind === "sent" ? plain(placed.why) : "";
       const name = target.name;
-      if (remote) return confirm(id, folder);
+      const pending = () => remote || mark;
+      if (pending()) return confirm(id, folder);
       const verdict = await verdictOf.run({
         input: { at, id, folder, harness: ask.harness, print, name, threw },
       });
@@ -745,7 +801,7 @@ export const addOn = operation({
 
       // The previous attempt may have created a directory but saved no profile.
       // Never take over a directory, even one named for this request.
-      const name = (prefix ? prefix + "-" : ".mission-profile-") + crypto.randomUUID();
+      const name = (prefix ? prefix + "-" : ".mission-profile-") + crypto.randomUUID() + mark;
       const dir = await linkedFolder.run({ input: { server: at, name } }).catch(() => "");
       if (!dir) {
         return {
