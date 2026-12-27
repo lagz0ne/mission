@@ -2494,13 +2494,18 @@ export const callOf = operation({
   },
 });
 
+const pageEvents = z.array(z.literal("agent.provider_subagents.update")).check(z.minLength(1));
+
 /** A watch of the daemon's client for a tab: what it says, until the tab lets it go. */
 export const observeOf = operation({
   label: "paseo.server.observe",
   input: paseoApi["daemon.observe"].input,
   depends: { link, channel },
   run: async ({ link, channel }, { input: { method, args, server } }) => {
-    if (!watches.has(method)) {
+    if (
+      !watches.has(method) ||
+      (method === "observeEvents" && !pageEvents.safeParse(args[0]).success)
+    ) {
       channel.send({ kind: "error", error: `Mission does not pass ${method} to Paseo` });
       return;
     }
