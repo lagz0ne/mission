@@ -13,7 +13,7 @@ export type ReadyKind = "git" | "paseo" | "room" | "tool" | "env" | "secret" | "
 export type ReadyState = "ready" | "missing" | "unknown";
 type Fact = Pick<ReadyRow, "kind" | "name" | "state" | "says">;
 
-/** The list: tools with their lowest version ("" for any), names of env values and secrets, the services whose key a program
+/** The list: tools with their lowest version ("" for any; "=1.5.0" for that one, "=1.5" for each 1.5.x), names of env values and secrets, the services whose key a program
  *  needs (by the name it calls, api.example.com), sign-ins (each a choice of
  *  one or more), and the setup command. */
 export interface Needs { tools: { name: string; lowest: string }[]; env: string[]; secrets: string[]; keys: string[]; signins: string[][]; setup: string }
@@ -36,7 +36,7 @@ const SAID_MAX = 400;
 
 /** A name that is a key by its look: somebody wrote the value in place of its name. */
 const KEYLIKE = /^(gh[a-z]_|github_pat_|sk-)|^.{65}/;
-const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/, TOOL = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/, VERSION = /^\d+(\.\d+)*$/, SERVICE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/, TOOL = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/, VERSION = /^=?\d+(\.\d+)*$/, SERVICE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
 const FIELDS = ["tools", "env", "secrets", "keys", "signins", "setup"];
 /** The list as it is written. An Error for one that does not read; it never repeats an entry, which could be a value. whole: also for a field
@@ -58,7 +58,7 @@ export function needsOf(text: string, whole = false): Needs {
   if (typeof setup !== "string") throw new Error("setup is not a command");
   return {
     tools: Object.entries(tools).map(([name, v]: [string, unknown], i) => {
-      if (!TOOL.test(name) || KEYLIKE.test(name) || typeof v !== "string" || !(v === "" || VERSION.test(v))) throw new Error("entry " + (i + 1) + ' of tools is not a name and a lowest version ("" for any)');
+      if (!TOOL.test(name) || KEYLIKE.test(name) || typeof v !== "string" || !(v === "" || VERSION.test(v))) throw new Error("entry " + (i + 1) + ' of tools is not a name and a lowest version ("" for any, "=1.5.0" for that one)');
       return { name, lowest: v };
     }),
     env: names("env", (x) => NAME.test(x), "a name"),
@@ -194,6 +194,13 @@ export function atLeast(a: string, b: string): boolean {
   return true;
 }
 
+/** Is version a what a list asks: at least 1.5, or with "=1.5" one whose first numbers are those? */
+export function fits(a: string, asked: string): boolean {
+  if (!asked.startsWith("=")) return atLeast(a, asked);
+  const x = a.split(".").map(Number);
+  return asked.slice(1).split(".").every((n, i) => (x[i] ?? 0) === Number(n));
+}
+
 /** One account of a lead on the machine. good "unseen": its Paseo has no way to look at such a sign-in; "failed": the question
  *  about it failed, why says how. */
 export interface AccountLook { id: string; good: boolean | "unseen" | "failed"; why: string }
@@ -219,12 +226,13 @@ export function needRows(n: Needs, said: readonly Said[], accounts: readonly (Ac
   };
   return [
     ...n.tools.map(({ name, lowest }): Fact => {
-      const x = of("tool", name), kind = "tool";
+      // the asked version with no "=": the app shows a row that is not ready only in these words
+      const x = of("tool", name), kind = "tool", asked = lowest.replace("=", "");
       if (!x) return quiet(kind, name);
-      if (x.state !== "there") return { kind, name, state: "missing", says: name + (lowest ? " " + lowest : "") + " is needed, it is not there." };
+      if (x.state !== "there") return { kind, name, state: "missing", says: name + (asked ? " " + asked : "") + " is needed, it is not there." };
       if (lowest === "") return { kind, name, state: "ready", says: name + (x.says ? " " + x.says : "") + " is there." };
-      if (x.says === "") return { kind, name, state: "unknown", says: name + " " + lowest + " is needed, and the one there does not say its version." };
-      return atLeast(x.says, lowest) ? { kind, name, state: "ready", says: name + " " + x.says + " is there." } : { kind, name, state: "missing", says: name + " " + lowest + " is needed, " + x.says + " is there." };
+      if (x.says === "") return { kind, name, state: "unknown", says: name + " " + asked + " is needed, and the one there does not say its version." };
+      return fits(x.says, lowest) ? { kind, name, state: "ready", says: name + " " + x.says + " is there" + (lowest === asked ? "." : ", the list asks for " + lowest + ".") } : { kind, name, state: "missing", says: name + " " + asked + " is needed, " + x.says + " is there." };
     }),
     ...n.env.map((x) => has("env", x)),
     ...n.secrets.map((x) => has("secret", x)),

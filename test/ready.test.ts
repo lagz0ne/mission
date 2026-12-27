@@ -10,7 +10,7 @@ import { loadConfig } from "../server/core/config.ts";
 import { leadStateFile } from "../server/lead-mcp.ts";
 import { mayHold, type ReadyLink, readyWords } from "../server/ready.ts";
 import { ONLY_THERE, onlyThere } from "../shared/branch.ts";
-import { atLeast, leadRow, needsOf, notReady, readyExit, type ReadyRow, tidy } from "../shared/ready.ts";
+import { atLeast, fits, leadRow, needsOf, notReady, readyExit, type ReadyRow, tidy } from "../shared/ready.ts";
 import type { ReadyAsk } from "../src/mission/types.ts";
 
 const dirs: string[] = [];
@@ -275,6 +275,24 @@ test("the hidden workspace: one that comes late goes again, one that stays is sa
   // a clone or a worktree of git alone may; what its Paseo made, or does not say, may not
   const paseo = "wks_0123456789abcdef";
   expect([mayHold("/w", { error: null, isPaseoOwnedWorktree: false }), mayHold("/w", { error: null, isPaseoOwnedWorktree: true }), mayHold("/w", { error: "no" , isPaseoOwnedWorktree: false }), mayHold("/w", null), mayHold("/h/workspaces/" + paseo, { isPaseoOwnedWorktree: false })]).toEqual([true, false, false, false, false]);
+});
+
+test("a tool at one version: =1.5.0 is that one, =1.5 each 1.5.x; the row says what is there and what is asked", async () => {
+  const list = { tools: { one: "=1.5.0", two: "=1.5", three: "=1.5", four: "=1.5.0", five: "=2", six: "=1.5" } }, w = world(list);
+  for (const [name, says] of [["one", "1.5.0"], ["two", "v1.5.12 (build 9)"], ["three", "1.50.1"], ["four", "1.5.1"], ["six", "hello"]] as const) w.tool(name, "echo " + JSON.stringify(says));
+  const rows = (await w.look()).filter((x) => x.kind === "tool");
+  expect(rows.map((x) => [x.name, x.state, x.says])).toEqual([
+    ["one", "ready", "one 1.5.0 is there, the list asks for =1.5.0."],
+    ["two", "ready", "two 1.5.12 is there, the list asks for =1.5."],
+    ["three", "missing", "three 1.5 is needed, 1.50.1 is there."],
+    ["four", "missing", "four 1.5.0 is needed, 1.5.1 is there."],
+    ["five", "missing", "five 2 is needed, it is not there."],
+    ["six", "unknown", "six 1.5 is needed, and the one there does not say its version."],
+  ]);
+  expect([fits("1.5", "=1.5.0"), fits("1.5.0", "=1.5.0.0"), fits("1.6", "1.5"), fits("1.4", "1.5"), fits("1.6", "=1.5")]).toEqual([true, true, true, false, false]);
+  for (const bad of ["=", "==1", "= 1.5", "=1.5.x", ">=1.5", "=v1", "1.5="]) expect(() => needsOf(JSON.stringify({ tools: { bun: bad } })), bad).toThrow("entry 1 of tools is not a name and a lowest version");
+  // the same for a fill
+  expect(needsOf(JSON.stringify(list), true).tools[0]).toEqual({ name: "one", lowest: "=1.5.0" });
 });
 
 test("versions are read as numbers", () => {
