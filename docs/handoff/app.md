@@ -11,7 +11,7 @@ Before acting on streams, inspect their checks. `mission ledger mission/app --ve
 Private evidence paths below start at `$data/mission/evidence/app/`. Keep them out of Git.
 
 ## What is live and how to see it
-Release 40 is live at `5bc849bd`, build `2026.12.27-1353`, since 27 December at 13:55 UTC. Mission and Project chat use `cli-80a0f59a`. See `release-40/result.md`.
+Release 41 is live at `2f0f3bb9`, build `2026.12.27-1515`, since 27 December 15:16 UTC. Live folder `src-2f0f3bb9`, way back `src-5bc849bd`. Mission and Project chat use `cli-80a0f59a`.
 New mission shows what a linked server lacks under **Paseo server**. Use **Check again**. Home stays advisory. A real check can fetch or leave a workspace. Stored sign-ins can be stale.
 **Check a move** appears only on a machine with a second login of the same kind. It checks a lead’s move without making it.
 
@@ -24,8 +24,8 @@ An idle scheduled heartbeat is fine. Unknown activity holds the update and the U
 Accounts names the servers that need sign-in. Only Claude and Codex usage proves sign-in. Stale balances fade.
 Tap or click an HTTP(S) link in a terminal to open it. A different host in the label prompts for confirmation. Test taps only with fakes.
 The Updates sheet names the cause of a failed update when known, without showing installer output. Use **Check now** to retry.
-**Way back.** To undo 40, restore `src-6a0c15a9/app`. Keep both pins. Restart and verify.
-**Release 41 candidate.** Add a Claude or Codex subscription on a linked server by link and code. It stays off until that server’s CLI confirms sign-in. Resume or remove an unfinished one.
+To roll back, restore the previous app folder, keep both pins, restart and verify.
+Add a Claude or Codex subscription on a linked server by link and code. It stays off until that server’s CLI confirms sign-in. Resume or remove an unfinished one.
 ```sh
 data=$(systemd-path user-shared)
 cache=$(systemd-path user-state-cache)
@@ -47,7 +47,7 @@ Compare the stamp with Settings → Version in a fresh tab. Health shows the tem
    Check `git diff --check origin/main...HEAD` too. Never publish machine names, paths identifying users,
    addresses, identities, credentials, live screenshots or raw logs. Keep the scan result with the release.
 3. Save `previous` as above. From the clean release root set the following in the same shell.
-   The last argument to the check is the live **folder name** such as `src-5bc849bd`.
+   The last argument to the check is the live **folder name** such as `src-2f0f3bb9`.
 
    ```sh
    export PATH="$data/vite-plus/package_manager/bun/1.5.0/bun/bin:$PATH"

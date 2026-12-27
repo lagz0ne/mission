@@ -12,6 +12,7 @@ import { LIMIT, MODEL_LIMIT, REFUSED } from "mission-core/accounts.ts";
 import type { Config, PaseoPort, PortAgent } from "mission-core/types.ts";
 
 import { beatEvery } from "../shared/beat-pace.ts";
+import { tells } from "../shared/model-window.ts";
 import type { KeepAccounts } from "./rotation.ts";
 import type { Probe } from "./probe.ts";
 
@@ -145,7 +146,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
     const [usage, have, bases, chats] = await Promise.all([port.usage(), port.providers?.() ?? null, port.providerBases?.() ?? Promise.resolve<Record<string, string>>({}), port.agents("all")]);
     const w = probeWord(c);
     const ids = [...new Set([...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? []), ...(o.also?.()[name] ?? [])])]
-      .filter((id) => (!usage.some((u) => u.id === id) || o.refused?.(key).some((r) => r.id === id)) && (!have || have.includes(id)));
+      .filter((id) => (!usage.some((u) => u.id === id && tells(u, now())) || o.refused?.(key).some((r) => r.id === id)) && (!have || have.includes(id)));
     // reads that came after the beat's bound are old: a later beat may have acted on newer ones
     if (!live()) return;
 

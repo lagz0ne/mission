@@ -7,9 +7,9 @@
 // (the human, 12-17: "with that type of account, don't worry about it. Just make sure we observe the out of token and
 // progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
-import { beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
-import { accountWindow, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
-import { providerFamily } from "../../shared/provider-mode.ts";
+import { BEAT_DAY_MS, beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
+import { accountWindow, AHEAD_MS, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
+import { providerFamily, unproven, unprovenSays } from "../../shared/provider-mode.ts";
 import { chatElsewhere, leadStart } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -33,7 +33,8 @@ export const MODEL_LIMIT = new RegExp("^\\s*" + ONE_MODEL, "i");
 export const LIMIT = new RegExp("^\\s*(?!" + ONE_MODEL + ")(?:Error: )?(?:You(?:['’]ve| have) (?:hit|reached) your (?!rate\\b|fast\\b)[^\\n.]{0,60}\\blimit\\b|(?:[\\w ]{1,30} )?usage limit (?:has been )?reached\\b)", "i");
 /** A login that was refused, as the text of a turn's error starts (Paseo's lastError is the turn's own last words, never a
  *  tool's). Claude Code's own sentences, as 2.1.358 says them to a refused request (test/fixtures/claude-login-words.txt); "API
- *  Error: 403" alone is also a proxy's or a model's, so it needs the login's words. */
+ *  Error: 403" alone is also a proxy's or a model's, so it needs the login's words. Codex's: the last two, from the source of
+ *  its 0.180.0 (test/fixtures/codex-login-words.txt). */
 export const REFUSED = new RegExp("^\\s*(?:" + [
   "Claude Code can(?:no|['’])t use your Claude subscription",
   "Failed to authenticate(?:\\. API Error: 40[13]\\b|: (?:OAuth (?:token revoked|session expired)|your claude\\.ai login expired|this login reached its time limit))",
@@ -47,6 +48,8 @@ export const REFUSED = new RegExp("^\\s*(?:" + [
   "API Error: 40[03] (?:\\{\"type\":\\s*\"error\",\\s*\"error\":\\s*\\{\"type\":\\s*\"\\w+\",\\s*\"message\":\\s*\")?(?:OAuth (?:token|authentication)\\b|This organization has been disabled|Your account does not have access to Claude Code)",
   "Your organization has disabled (?:Claude subscription access|API key authentication)\\b",
   "Your ANTHROPIC_API_KEY belongs to a disabled organization\\b",
+  "Your access token could not be refreshed(?: because (?:your refresh token (?:has expired|was already used|was revoked)|you have since logged out or signed in to another account))?\\. Please (?:log out and )?sign in again\\.",
+  "unexpected status 401 Unauthorized:",
 ].join("|") + ")", "i");
 /** A limit error whose reset reads the same whenever it is read: a time in seconds, or a day. */
 const DATED = /\|\d{9,11}\b|resets [A-Z][a-z]{2} \d/;
@@ -198,6 +201,23 @@ export const heartbeatOuts = operation({
   },
 });
 
+/** The accounts where a heartbeat of the controller was answered on one host in the last day (host as in heartbeatOuts). */
+export const heartbeatAnswers = operation({
+  label: "account.heartbeatAnswers",
+  depends: { cfg, host: host.required },
+  run: (d, { input }: Operation.Ctx<{ host: string; now: number }>): string[] => {
+    let said: unknown = null;
+    try { said = input.host === "" ? null : JSON.parse(d.host.get().read(`${d.cfg.ledgerDir}/${PROBE_FILE}`) ?? "null"); } catch { return []; }
+    const one: unknown = typeof said === "object" && said !== null ? Object.entries(said).find(([k]) => k === input.host)?.[1] : null;
+    const shown: unknown = typeof one === "object" && one !== null ? Object.entries(one).find(([k]) => k === "shown")?.[1] : null;
+    return (Array.isArray(shown) ? shown : []).flatMap((p: unknown) => {
+      if (typeof p !== "object" || p === null) return [];
+      const o: Record<string, unknown> = { ...p };
+      return o.by === "heartbeat" && o.ok === true && typeof o.id === "string" && typeof o.at === "number" && o.at + REFUSED_NEW_MS > input.now ? [o.id] : [];
+    });
+  },
+});
+
 /** What the controller's keepers know together of accounts and agents, in the ledger folder (server/account-memory.ts). */
 export const MEMORY_FILE = ".account-memory.json";
 
@@ -216,6 +236,26 @@ export const modelOuts = operation({
     return (Array.isArray(all) ? all : []).flatMap((x: unknown) => {
       const l = keptLimit(x, input.now);
       return l && l.host === input.host && l.until > input.now ? [{ id: l.id, model: l.model, until: l.until }] : [];
+    });
+  },
+});
+
+/** The refused logins that the controller's memory holds on one host (host as in modelOuts): the agent that was refused may have
+ *  moved away, and its error went with it. Each holds until the controller takes it out of there. */
+export const refusalOuts = operation({
+  label: "account.refusalOuts",
+  depends: { cfg, host: host.required },
+  run: (d, { input }: Operation.Ctx<{ host: string; now: number }>): Limit[] => {
+    if (input.host === "") return [];
+    let said: unknown = null;
+    try { said = JSON.parse(d.host.get().read(`${d.cfg.ledgerDir}/${MEMORY_FILE}`) ?? "null"); } catch { return []; }
+    const all: unknown = typeof said === "object" && said !== null ? Reflect.get(said, "refused") : null;
+    return (Array.isArray(all) ? all : []).flatMap((x: unknown) => {
+      if (!Array.isArray(x) || typeof x[0] !== "string" || typeof x[1] !== "object" || x[1] === null) return [];
+      const [on, id] = x[0].split("\n"), o: Record<string, unknown> = { ...x[1] };
+      // one kept ahead of now was written before the clock was set back, as the memory reads it
+      if (on !== input.host || !id || typeof o.at !== "number" || typeof o.here !== "number" || o.here > input.now + AHEAD_MS) return [];
+      return [{ id, until: Math.max(o.at + REFUSED_MS, input.now + BEAT_DAY_MS), why: "login refused", refused: o.at }];
     });
   },
 });
@@ -286,11 +326,13 @@ export const accountRooms = operation({
  * The provider a new lead runs on: `lead` with its provider swapped for the account with the most room (its model
  * stays). model: the lead's model, when `lead` is a provider only. bases: what each profile is built on, for a strategy that asks for the same harness. Accounts the daemon says nothing of come after those with room; out ones last, the first back first. No
  * rotation: `lead` as it is. why: what the human should know ("" when nothing).
+ * A fallback of another kind is taken only when it is known to work (unproven). answered: the accounts where a heartbeat or a
+ * turn was answered in the last day, when the caller knows it; any: the caller asks that itself.
  */
 export const pickAccount = operation({
   label: "account.pick",
   depends: { accountRooms, cfg },
-  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string> }>): { provider: string; why: string; fallback?: true } => {
+  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[]; any?: true }>): { provider: string; why: string; fallback?: true } => {
     const model = input.model ?? input.lead.split("/").slice(1).join("/");
     const strategy = d.cfg.rotationStrategy?.fallback ?? "configured", rot = d.cfg.rotation;
     if (rot && strategy !== "configured") {
@@ -313,12 +355,15 @@ export const pickAccount = operation({
     const rooms = d.accountRooms.run({ input: { model, usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
     // the first fallback that is not out (the lead's model is another account's: it runs on its own defaults)
     const fallback = d.cfg.rotation?.fallback ?? [];
+    const passed: string[] = [];
     const spare = (): AccountRoom | undefined => (fallback.length === 0 ? undefined
-      : d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: fallback } }).find((r) => !r.out));
+      : d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: fallback } })
+        .find((r) => { const no = !r.out && !input.any && unproven(input.lead, r.id, input); if (no) passed.push(r.id); return !r.out && !no; }));
+    const noStart = (): string => (passed.length === 0 ? "" : `${unprovenSays(passed)}: the lead does not start there`);
     // a host with none of the rolling accounts: a fallback it has, else the lead as it is
     if (rooms.length === 0) {
       const one = spare();
-      return one ? { provider: one.id, why: "", fallback: true } : { provider: input.lead, why: "" };
+      return one ? { provider: one.id, why: "", fallback: true } : { provider: input.lead, why: noStart() };
     }
 
     // rank: with room (most first), then not known, then out (the first back first; one that waits on a human last)
@@ -342,9 +387,9 @@ export const pickAccount = operation({
 
     return {
       provider,
-      why: best.r.back
+      why: (best.r.back
         ? `every account is out; ${best.r.id} is back first, at ${best.r.back}: the lead waits until then`
-        : `every account is out; ${best.r.id} waits on a sign-in (${best.r.why})`,
+        : `every account is out; ${best.r.id} waits on a sign-in (${best.r.why})`) + (passed.length > 0 ? "; " + noStart() : ""),
     };
   },
 });
@@ -355,7 +400,7 @@ export const pickAccount = operation({
 export const startAccount = operation({
   label: "account.start",
   depends: { pickAccount, cfg },
-  run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string> }>): { provider: string; why: string; fallback?: true; lead: string; mode: string; thinking?: string; said: string } => {
+  run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[] }>): { provider: string; why: string; fallback?: true; lead: string; mode: string; thinking?: string; said: string } => {
     const c = d.cfg, own = leadStart(c, slug), pick = (lead: string) => ({ ...d.pickAccount.run({ input: { ...look, lead } }), lead });
     const first = pick(own.provider), not = first.fallback ? "" : chatElsewhere(own, first.provider, look.bases), got = not === "" ? first : pick(c.lead);
     return { ...got, said: not && not + (got.provider.split("/")[0] ?? ""), mode: not !== "" || got.fallback ? c.mode : own.mode, ...(got.fallback ? {} : { thinking: own.thinking }) };
@@ -371,13 +416,14 @@ export interface Move { id: string; from: string; to: string; model: string | nu
  * is still out, and the next look moves it then. Every account out: no move, the lead waits. A lead is never moved back
  * when its first account resets: each move costs a cold cache. A lead on a fallback that is out moves too: back to a
  * rolling account with room, or to another fallback. not: accounts a lead (by its id) does not go to now.
- * To the other kind of account a lead goes only with a mode that is known there; else it stays for this look, and held
- * says why.
+ * To the other kind of account a lead goes only with a mode that is known there, and only when that account is known to work:
+ * a usage reading with a used %, or an answer there (answered: the accounts where a heartbeat or a turn was answered lately);
+ * the next account is tried in place of one that is not. Else it stays for this look, and held says why.
  */
 export const planMoves = operation({
   label: "account.moves",
   depends: { accountRooms, pickAccount, cfg },
-  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]>; held?: (lead: string, why: string) => void }>): Move[] => {
+  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]>; answered?: readonly string[]; held?: (lead: string, why: string) => void }>): Move[] => {
     const fallback = d.cfg.rotation?.fallback ?? [];
     // every account a lead can be on: the rotation's, then the fallback's
     const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
@@ -386,15 +432,23 @@ export const planMoves = operation({
       if (!from || (lead.status !== "running" && lead.status !== "error" && ![LIMIT, MODEL_LIMIT, REFUSED].some((re) => re.test(lead.lastError ?? "")))) return [];
 
       const not = input.not?.[lead.id] ?? [];
-      const picked = d.pickAccount.run({ input: { lead: lead.provider ?? "", model: modelNow(lead) ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, ...(not.length > 0 ? { have: ids.filter((id) => !not.includes(id)) } : {}) } });
-      if (picked.why !== "" || picked.provider === from.id) return [];
+      const pick = (no: string[]) => d.pickAccount.run({ input: { lead: lead.provider ?? "", model: modelNow(lead) ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, any: true, ...(no.length > 0 ? { have: ids.filter((id) => !no.includes(id)) } : {}) } });
+      const old = providerFamily(from.id, input.bases);
+      // an account of the other kind that nothing shows to work: a lead sent there may stand with no sign-in. (A doer's: safePlan)
+      const passed: string[] = [];
+      let picked = pick(not);
+      while (lead.labels.role !== "doer" && picked.why === "" && !passed.includes(picked.provider) && unproven(from.id, picked.provider, input)) { passed.push(picked.provider); picked = pick([...not, ...passed]); }
+      if (picked.why !== "" || picked.provider === from.id) {
+        if (passed.length > 0) input.held?.(lead.id, `${unprovenSays(passed)}: no move to ${passed.length > 1 ? "them" : "it"}`);
+        return [];
+      }
 
       const until = from.back ? ` until ${from.back}` : "";
       const text = `Mission moved you from account ${from.id} (out: ${from.why}${until}) to ${picked.provider}. `
         + "Your context is a handoff of your last turns: read your road and the ledger, then go on with your work.";
       // a fallback is another account, maybe another harness: its own defaults, not the lead's model and thinking
       // and a lead on a fallback has its model, not the rotation's: it takes the account's own defaults back too.
-      const old = providerFamily(from.id, input.bases), next = providerFamily(picked.provider, input.bases);
+      const next = providerFamily(picked.provider, input.bases);
       const listed = input.modes?.[picked.provider] ?? [];
       const review = old === "claude" && next === "codex" && lead.mode === "auto" ? "auto-review"
         : old === "codex" && next === "claude" && lead.mode === "auto-review" ? "auto" : null;

@@ -1,0 +1,20 @@
+# What Codex says of a login that is missing or was refused, for the words of REFUSED (src/mission/accounts.ts). From the source of
+# Codex 0.180.0 (github.com/openai/codex, tag rust-v0.180.0, folder codex-rs): the five sentences of a refresh that failed for good,
+# login/src/auth/manager.rs:255-260; "unexpected status <status>: <the service's words>", protocol/src/error.rs:814 (its Display), which a 401
+# becomes when there is no login to refresh (core/src/client.rs handle_unauthorized). Paseo gives a failed turn's message on as it
+# is (@getpaseo/server 0.22.4, server/agent/providers/codex-app-server-agent.js, "turn_failed"). A new Codex: read them again.
+# "refused": a person has to sign in again. "other": a fault that ends by itself, or is no login's.
+refused	Your access token could not be refreshed because your refresh token has expired. Please log out and sign in again.
+refused	Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.
+refused	Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again.
+refused	Your access token could not be refreshed. Please log out and sign in again.
+refused	Your access token could not be refreshed because you have since logged out or signed in to another account. Please sign in again.
+refused	unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://chatgpt.com/backend-api/codex/responses
+refused	unexpected status 401 Unauthorized: plain text error, url: https://chatgpt.com/backend-api/codex/responses, cf-ray: 9c81f9f18f2fa49d-LHR, request id: req-xyz
+other	unexpected status 403 Forbidden: plain text error, url: https://chatgpt.com/backend-api/codex/responses
+other	unexpected status 502 Bad Gateway: Unknown error, url: https://chatgpt.com/backend-api/codex/responses
+other	Failed to refresh token: 503 Service Unavailable
+other	stream disconnected before completion: unexpected status 401 in a tool's words
+other	Tool Bash failed: unexpected status 401 Unauthorized: from another service
+other	Selected model is at capacity. Please try a different model.
+other	To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.

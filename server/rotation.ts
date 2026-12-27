@@ -13,23 +13,24 @@ import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts"
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most. One whose login was refused
 // is told once, when a turn or a heartbeat was answered there.
 import { beatOutMs, PROBE_OUT_MS } from "../shared/beat-pace.ts";
-import { modelNow } from "../shared/model-window.ts";
-import { providerFamily } from "../shared/provider-mode.ts";
+import { modelNow, readsUsed } from "../shared/model-window.ts";
+import { providerFamily, unproven } from "../shared/provider-mode.ts";
 import { createHash } from "node:crypto";
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { accountRooms, cleanTurns, LIMIT, type Limit, limitReset, MODEL_LIMIT, type Move, planMoves, planResumes, REFUSED, type Resume, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
+import { accountRooms, cleanTurns, LIMIT, type Limit, limitReset, MODEL_LIMIT, type Move, planMoves, planResumes, REFUSED, REFUSED_NEW_MS, type Resume, roomyAccounts, turnLimits } from "mission-core/accounts.ts";
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
 import { type AccountMemory, accountMemory, GO_ONS, type Good, ON_ITS_WAY, TOLD_MS, weekLine } from "./account-memory.ts";
+import { probeWord } from "./heartbeat.ts";
 import { type Probe, probesOf } from "./probe.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 
 const moves = operation({
   label: "rotation.moves",
   depends: { planMoves },
-  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]>; held?: (lead: string, why: string) => void } }) => planMoves.run({ input }),
+  run: ({ planMoves }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]>; answered?: readonly string[]; held?: (lead: string, why: string) => void } }) => planMoves.run({ input }),
 });
 const resumes = operation({
   label: "rotation.resumes",
@@ -121,26 +122,28 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // why a planned move was not sent, as last said: said once, until it changes or the lead has no move planned
   const left = new Map<string, string>();
   // the accounts a turn found out, until their reset, as the memory keeps them
-  const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: Good[], agents: PortAgent[]): Limit[] =>
+  const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: Good[], agents: PortAgent[], reads: (id: string) => boolean): Limit[] =>
     memory.limits(key, found, accounts, (l) => o.say?.(l.model !== undefined ? `accounts: ${l.id} on ${name} hit its ${l.model} limit: out for agents on that model until ${new Date(l.until).toISOString()}` : l.refused === undefined ? `accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`
-      : `accounts: ${l.id} on ${name}: its login is refused: out until a turn works there again`),
+      : `accounts: ${l.id} on ${name}: its login is refused: out until a turn works there again${reads(l.id) ? ", or its usage reads after 30 minutes (24 hours when that did not hold before)" : ""}`),
       good, (id, refused) => o.say?.(refused ? `accounts: ${id} on ${name} works again after its login was refused` : `accounts: ${id} on ${name} has room: the limit kept from before this controller started is dropped`),
       (id) => o.say?.(`accounts: ${weekLine(id, name, agents, now())}`));
-  // the turns that worked on an account whose login was refused before: the model answered after that (a turn that was
-  // stopped, or whose runtime closed, ends with no error too). In one that still runs, a call or a thought is an answer too
-  const works = async (key: string, port: PaseoPort, turns: { agent: string; id: string; at: number; last: number; runs?: true }[], seen: Limit[]): Promise<Good[]> => {
+  // the turns that worked on these accounts, each after its time: the model answered (a turn that was stopped, or whose
+  // runtime closed, ends with no error too). In one that still runs, a call or a thought is an answer too
+  const answers = async (port: PaseoPort, turns: { agent: string; id: string; at: number; last: number; runs?: true }[], after: { id: string; at: number }[]): Promise<Good[]> => {
     const was = new Map<string, number>(), found: Good[] = [];
-    for (const r of [...memory.refused(key), ...seen.flatMap((l) => (l.refused === undefined ? [] : [{ id: l.id, at: l.refused }]))]) was.set(r.id, Math.max(r.at, was.get(r.id) ?? 0));
+    for (const r of after) was.set(r.id, Math.max(r.at, was.get(r.id) ?? 0));
     for (const t of turns) {
-      const refused = was.get(t.id) ?? Infinity;
-      if (!(t.last > refused) || found.some((g) => g.id === t.id)) continue;
+      const since = was.get(t.id) ?? Infinity;
+      if (!(t.last > since) || found.some((g) => g.id === t.id)) continue;
       const items = await port.timeline?.(t.agent, 8).catch(() => null);
       const at = Math.max(0, ...(items ?? []).filter((i) => !i.error && (i.type === "assistant_message" || (t.runs && (i.type === "tool_call" || i.type === "reasoning"))))
         .map((i) => Date.parse(i.at)).filter((x) => x >= t.at));
-      if (at > refused) found.push({ id: t.id, at, turn: true });
+      if (at > since) found.push({ id: t.id, at, turn: true });
     }
     return found;
   };
+  /** The accounts whose login was refused, and when: also by what was just seen, and those that only a reading showed to work since. */
+  const refusals = (key: string, seen: Limit[]): { id: string; at: number }[] => [...memory.refused(key), ...memory.worked(key).filter((w) => w.reads), ...seen.flatMap((l) => (l.refused === undefined ? [] : [{ id: l.id, at: l.refused }]))];
   // The agents to plan, with the limits that hold for them. A refusal just seen may be its agent's own, and the turns that
   // run there show it: one that is refused too fails at its next call, and one that is not goes on. So a turn that runs is
   // not moved for a refusal alone in its first TOLD_MS; nor is anybody moved to that account
@@ -180,9 +183,6 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const policy = (c: Config) => JSON.stringify([c.ledgerDir, c.projects, c.rotation, c.rotationStrategy, c.doerModes]);
     const approved = policy(now0);
     const [reported, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
-    // the probes only report: one that is not kept is said, and the rotation goes on
-    try { if (reported) o.probes?.(key, probesOf(name, reported, [...every(now0), ...(o.also?.()[name] ?? [])], have, now())); }
-    catch (e) { o.say?.(`accounts: ${name}: its probes were not kept: ${e instanceof Error ? e.message : String(e)}`); }
     const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornHand(a.metadata?.mission) && ours(a));
     const c = here(now0, have);
     const ids = every(c);
@@ -190,6 +190,10 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       ? await within(port.rotationProfiles(ids).catch(() => null), PROFILES_MS) : undefined;
     const got = profiles === undefined ? await within(port.providerBases?.().catch(() => undefined) ?? Promise.resolve(undefined), MODES_MS) : profiles?.bases;
     const bases = got ?? {}, based = got != null;
+    // the probes only report: one that is not kept is said, and the rotation goes on
+    const cheap = probeWord(now0).cheap, beaten = (id: string): boolean => !based || cheap[bases[id] ?? id] !== undefined;
+    try { if (reported) o.probes?.(key, probesOf(name, reported, [...every(now0), ...(o.also?.()[name] ?? [])], have, now(), beaten)); }
+    catch (e) { o.say?.(`accounts: ${name}: its probes were not kept: ${e instanceof Error ? e.message : String(e)}`); }
     const families = new Set(ids.map((id) => providerFamily(id, bases)));
     // each account by itself, with a time of its own: one that does not answer takes only its own list away
     const modes = !c.rotation?.fallback?.length && !(families.has("claude") && families.has("codex")) ? null
@@ -210,21 +214,39 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     try {
       // a heartbeat that failed puts its account out too, for a while from that beat (its next beats, or a turn that worked, may say otherwise)
       const failed = () => (o.outs?.(key) ?? [])
-        .filter((f) => every(c).includes(f.id) && !memory.worked(key).some((w) => w.id === f.id && w.at > f.at) && f.at + beatOutMs(REFUSED.test(f.why)) > now())
+        .filter((f) => every(c).includes(f.id) && !memory.worked(key).some((w) => w.id === f.id && !w.reads && w.at > f.at) && f.at + beatOutMs(REFUSED.test(f.why)) > now())
         .map((f) => ({ id: f.id, until: f.at + beatOutMs(REFUSED.test(f.why)), why: `heartbeat failed: ${f.why}` }));
       seen = await live.run(p.limits, { input: { agents, now: now() } });
       const news = await memory.news(key, port, seen, (said) => live.run(p.reset, { input: said }));
       const clean = await live.run(p.clean, { input: { agents } });
       memory.fine(key, clean.filter((t) => !t.runs));
+      const codex = (id: string): boolean => providerFamily(id, bases) === "codex";
       const out = [...outOn(name, key, news, every(c),
-        [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? []).map((b) => ({ ...b, turn: true })), ...await works(key, port, clean, news)], agents), ...failed()];
+        [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? []).map((b) => ({ ...b, turn: true })), ...await answers(port, clean, refusals(key, news)),
+          // nothing asks a Codex account by itself (no cheap model for it), so its usage tells of a new sign-in; a Claude one's does not
+          ...ids.filter((id) => codex(id) && readsUsed(reported, id, now())).map((id) => ({ id, at: now(), reads: true as const }))], agents, codex), ...failed()];
       known = out;
+      // where a heartbeat or a turn was answered in the last day: an account of another kind with no usage reading takes a lead
+      // only then (planMoves; a refusal after it puts the account out). Turns are read only for one that nothing else shows,
+      // and only while a lead there is on an account that is out or as good as full and may go to another kind: a quiet look reads none
+      const day = now() - REFUSED_NEW_MS;
+      // of an account whose refusal only a reading ended, an answer counts from that end on
+      const since = (id: string): number => Math.max(day, ...memory.worked(key).filter((w) => w.reads && w.id === id).map((w) => w.at));
+      const told = [...(o.beats?.(key) ?? []), ...memory.worked(key).filter((w) => !w.reads)].filter((g) => g.at > since(g.id)).map((g) => g.id);
+      const away: PortAgent[] = [];
+      if (c.rotationStrategy?.fallback !== "same-family-only") for (const a of leads) {
+        if ((await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: [a.provider ?? ""], model: modelNow(a) } })).some((r) => r.out)) away.push(a);
+      }
+      const quiet = ids.filter((id) => away.some((a) => unproven(a.provider ?? "", id, { usage, now: now(), bases, answered: told })));
+      const answered = [...told, ...(await answers(port, clean, quiet.map((id) => ({ id, at: since(id) })))).map((g) => g.id)];
       if (o.waits) {
         // a fallback with room: no lead waits
         // with a strategy that allows its own harness only, a lead waits for those accounts
         const only = !unsure && c.rotationStrategy?.fallback === "same-family-only";
         for (const a of leads) {
-          const all = await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c), model: modelNow(a) } });
+          // one that takes no lead of another kind, as nothing shows that it works, is no room for it
+          const all = (await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c), model: modelNow(a) } }))
+            .filter((r) => r.out || !unproven(a.provider ?? "", r.id, { usage, now: now(), bases, answered }));
           if (only || (all.length && all.every(r => r.out))) {
             const rooms = only ? all.filter(r => providerFamily(r.id, bases) === providerFamily(a.provider ?? "", bases)) : all;
             if (!rooms.length || !rooms.every(r => r.out)) continue;
@@ -237,7 +259,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         }
       }
       const not = Object.fromEntries(leads.map((a) => [a.id, memory.held("rotation", key, a).not]));
-      planned = unsure ? [] : (await Promise.all(sides(leads, out, not).map((s) => live.run(p.moves, { input: { usage, now: now(), bases, modes, held: (id: string, why: string) => { held.set(id, why); }, ...s } })))).flat();
+      planned = unsure ? [] : (await Promise.all(sides(leads, out, not).map((s) => live.run(p.moves, { input: { usage, now: now(), bases, modes, answered, held: (id: string, why: string) => { held.set(id, why); }, ...s } })))).flat();
       goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out, worked: memory.worked(key) } });
     } finally { await live.close(); }
     const done: Move[] = [];

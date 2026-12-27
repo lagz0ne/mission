@@ -77,13 +77,20 @@ or later and npm.
    or another service says; the limit of one model is told apart, below), and **since 12-25 also when a turn failed because its login was refused** (the plan
    ended, the organization is not allowed, a 401 or 403 of the login). Such an agent did nothing before; now it moves when
    another account has room. If none has, it waits, the controller's log says so once, and it is told to go on once when a turn
-   or a heartbeat is answered on that account again. No time, no reset and no usage reading ends a refused login. While it is
-   refused, a small background chat asks the account each hour (each few minutes in the first quarter of an hour), so an
+   or a heartbeat is answered on that account again. No time and no reset ends a refused login, and no usage reading ends one of
+   Claude; for Codex, see below. While it is refused, a small background chat asks the account each hour (each few minutes in the first quarter of an hour), so an
    agent may wait up to about an hour after a new sign-in. After a week the log says once who still waits, and the account is
    asked once a day. One message of yours to any agent on that account ends the wait sooner. With no agent of yours on it, or
    when the log says that nothing asks it (its harness has no cheap model in `"probe"`): sign in, start any chat on that
    account in Paseo and send it one message. Its answer ends the wait. An agent that is refused again is
-   told to go on once an hour at most, and three times in all; then it waits for a message of yours.
+   told to go on once an hour at most, and three times in all; then it waits for a message of yours. Codex's own sentences of a
+   missing or refused login count the same way. Nothing asks Codex by itself, so there a usage reading with a used percent ends
+   the refusal too, 30 minutes after it. Refused again with no answered turn in between: only after 24 hours.
+
+   To an account of the other kind (from Claude to Codex or back) a lead moves only when something shows that the account
+   works: a usage reading with a used percent of a window that still runs, or a heartbeat or a turn answered there in the last day and
+   not refused since. If nothing does, the next account in `fallback` is tried; with none the lead stays and the controller's log
+   says why, once. A new lead's start goes by the same rule (it knows the heartbeats, not the turns) and says why itself.
 
    A limit of one model ("You've reached your Fable limit for this week") holds only for agents on that model. They move to
    another account, or wait and are told to go on after the reset; agents on other models stay and notice nothing. No new agent

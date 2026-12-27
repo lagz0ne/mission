@@ -19,7 +19,7 @@ const chat = (account: string, status: string, lastError = "", createdAt = "2026
   metadata: {}, workspaceId: "w", cwd: more.cwd ?? "/tmp", createdAt, background: true, provider: account, mode: null, thinking: null,
   labels: { role: "heartbeat", account, owner: "me" }, lastUserMessageAt: "2026-12-21T06:00:00Z", ...(lastError ? { lastError } : {}), ...more });
 
-function world(chats: PortAgent[], usage: PortUsage[] = [{ id: "claude", status: "available", error: "", windows: [] }]) {
+function world(chats: PortAgent[], usage: PortUsage[] = [{ id: "claude", status: "available", error: "", windows: [{ id: "five_hour", usedPct: 10, resetsAt: "" }] }]) {
   const did: string[] = [];
   const port = {
     usage: async () => usage,
@@ -54,6 +54,12 @@ test("no chat yet: one starts on the cheapest model, in a background folder; no 
   expect(got).toEqual([]);
   // a harness with no cheap model is said once; an account with a usage read gets no chat
   expect(said).toEqual(['accounts: odd on smith: no cheap model for gemini in "probe": no heartbeat']);
+});
+
+test("an account whose reading has no used percentage is asked too", async () => {
+  const { port, did } = world([], [{ id: "claude", status: "available", error: "", windows: [{ id: "five_hour", usedPct: null, resetsAt: "" }] }, { id: "claude-t", status: "available", error: "", windows: [{ id: "five_hour", usedPct: 0, resetsAt: "" }] }]);
+  await beat(base, port);
+  expect(did.map((l) => l.split(" ").slice(0, 2).join(" "))).toEqual(["start claude", "start claude"]);
 });
 
 test("a turn that ran is ok, one that failed is not ok with its error; both beat again in the same chat", async () => {
