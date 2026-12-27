@@ -1,9 +1,8 @@
-# Mission app handoff · 26 December 2026 UTC
+# Mission app handoff · 27 December 2026 UTC
 
 ## What the app is
 Mission is the app people open. Paseo runs the agents, workspaces and terminals behind it.
-Open the last chat first. A mission adds one progress line and a panel for the road, asks and work.
-Read `CLAUDE.md` and `docs/missions/app.md` for the contract. The road has newer staffing and Accounts decisions.
+Open the last chat first. A mission adds one progress line and a panel for the road, asks and work. Read `CLAUDE.md`.
 Mission page: `docs/missions/app.md`.
 
 **First ten minutes.** Run `mission road mission/app --all` and `mission leg show mission/app migrate --all`.
@@ -12,17 +11,17 @@ Before acting on streams, inspect their checks. `mission ledger mission/app --ve
 Private evidence paths below start at `$data/mission/evidence/app/`. Keep them out of Git.
 
 ## What is live and how to see it
-Release 33 is live on main at `fae655ff`, build `2026.12.26-2206`.
-For rollback use `src-8e87725a/app`. See `release-33/result.md` for the checks and rollback.
-Accounts shows GitHub and Cloudflare end dates when supplied and warns in the list within 14 days.
-GitHub now names servers that could not be checked. Remove requires a choice for an unchecked replacement
-and excludes a refused one until a newer check succeeds on the same machine.
-Settings uses the Accounts layout. **When tokens run out** shows and edits the three rotation choices.
-Terminal links in cards and notes open on the right server. A regression test protects bulk chat loading.
-The door switch waits for the human’s answer to Q55.
+Release 34 is live on main at `9b885121`, build `2026.12.27-0109`, since 27 December at 01:09 UTC.
+Both checks passed on two machines. The live phone and desktop checks found no errors.
+Roll back to release 33 with `src-fae655ff/app`. The door switch still waits on Q55.
 
-Release 34 is pending. Accounts → **For new work** sets model, effort and permission for new project managers,
-mission leads and doers. Existing work keeps its settings. The page shows which roles a lead edit affects before Save.
+Accounts opens at the top and Back restores the list position. **For new work** sets model, effort and permission
+for new project managers, mission leads and doers. Lead edits name affected roles before Save. Existing work keeps its settings.
+Accounts warns within 14 days of a known GitHub or Cloudflare end date. GitHub names servers it could not check.
+Remove requires a choice for an unchecked replacement and excludes refused logins until a newer check succeeds on that machine.
+Settings uses the Accounts layout. **When tokens run out** shows and edits the three rotation choices.
+
+All three machines have command `5b1436f5`. `role-defaults`, `release-34`, `move-ready`, `one-lead`, `dead-host-retire` and `old-print` are done.
 
 ```sh
 data=$(systemd-path user-shared)
@@ -35,18 +34,18 @@ systemctl --user is-active mission-app
 ```
 
 Compare that stamp with Settings → Version in a fresh tab. A cached tab can show an older build.
-Check health separately. The version there belongs to the template.
-Test every new Accounts read in production mode and check the build excludes preview code.
+Health shows the template version. Test Accounts reads in production mode and exclude preview code from the build.
 
 ## Release an app revision
 1. Give a registered doer a clean worktree off current main. Use Bun 1.5 as below. Test with fakes, red first.
    Merge reviewed work into a separate release branch. Run nearby tests and the checks below.
+   Before READY, run every browser test that opens a page you changed.
    Have the Codex checker read the diff. Fix blockers and review the resulting tip.
 2. Fetch origin, reconcile main and scan **all outgoing commits**, including messages, for private data.
    Check `git diff --check origin/main...HEAD` too. Never publish machine names, paths identifying users,
    addresses, identities, credentials, live screenshots or raw logs. Keep the scan result with the release.
 3. Save `previous` as above. From the clean release root set the following in the same shell.
-   The last argument to the check is the live **folder name** such as `src-8e87725a`.
+   The last argument to the check is the live **folder name** such as `src-9b885121`.
 
    ```sh
    export PATH="$data/vite-plus/package_manager/bun/1.5.0/bun/bin:$PATH"
@@ -59,6 +58,7 @@ Test every new Accounts read in production mode and check the build excludes pre
 4. Stop if the target is live or `previous` changed. If the target exists, verify its commit and clean tree.
    Run the two-machine check below once. It calls `m-stage.sh` on green. The build uses a detached worktree,
    copies the live `mission-cli.env` to keep the command pin and builds a fresh Bun 1.5 AOT binary.
+   After a command install, point the app’s own pin (`APP_MISSION_BIN`) at that build or new features stay hidden.
    Require all 11 parts, `tinker check: OK`, `build exit 0`, matching SHA and a fresh stamp.
    In `$cache/m-stage-$sha/build.log` require health and first script both 200. The last Git command can mask a failed build.
 5. Check main and the candidate again. Publish only the tested tip by an authorized fast-forward
@@ -76,12 +76,7 @@ Use Bun 1.5 as above. Prepare dependencies with `bun install --frozen-lockfile` 
 Run `bun run typecheck`, `bun --bun vp lint` and `node_modules/.bin/tinker check --no-tests` in both.
 Regenerate graphs only with `node_modules/.bin/tinker graph --write` in app then root.
 Only `node_modules/.bin/tinker check --write` in app writes `app/tinker.effects`. Check `bun run stamp --check` at root.
-From `app/` check login expiry with fakes before running the full check.
-
-```sh
-bun --bun vp test run --project server tests/github.test.ts tests/cloudflare.test.ts
-flock "$cache/m-browser.lock" timeout -k 10 300 node node_modules/.bin/vp test run --project browser tests/browser/expiry.test.tsx
-```
+Run browser tests one at a time from `app/` under `flock "$cache/m-browser.lock" timeout -k 10 300`.
 
 **Full release check.** Run from the clean release root with the variables above.
 The runner locks the worktree and each browser itself. An outer browser lock can deadlock it.
@@ -95,20 +90,18 @@ The peer gets a Git snapshot. Tests must load without ignored build files. Home 
 The home static part also runs `bun test test/tla.test.ts` because the root host-list proof plants faults in `app/src/paseo/hosts.ts`.
 The two machines share the server tests and eight browser shards. Home verifies that each test file ran exactly once
 and joins the traces before staging. Check the log to see which machine ran each part.
-The final log names the parts accepted from each machine. A peer test failure stays red even if home passes.
 Check `$cache/m-parts-two-$sha/gate-*/run.log` and each part’s `output.log`. A local failure gets one retry.
-Busy or unreachable peers leave work here. Home repeats returned parts.
+Home takes over if the peer is busy or unreachable. A peer test failure stays red even if home passes.
 For a peer trial only, replace the last argument with `--trial`. It runs static, server and browser shard 1 only.
 
 **Live sweep.** From `$cache/m-live-checks/app/` use the read-only relay. Leave `YCLIENT` unset.
-`DEVICE=phone THEME=light flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-32.ts`
+`DEVICE=phone THEME=light flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-34.ts`
 Repeat with `DEVICE=desktop`. Keep the output and pictures private. Check errors, blocked calls and overflow.
 The sweep opens one GitHub login and reads its machines and projects. Never use `--direct` or exercise a live write.
 Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
 
 ## How the parts fit
 - The board reads ledgers. Lifecycle actions run the Mission command through `app/src/board/lifecycle.server.ts`.
-  Check which command `APP_MISSION_BIN` selects. A new app build can still call an older command.
   The road fence parses CLI output. Keep `app/src/components/road-fence.tsx` in sync with `server/core/ledger-cmds.ts`.
 - Each app server needs a unique Paseo client identity or a probe can resume the live session.
   Browser plugins use `app/src/paseo/relay.ts` and the server's allowed calls. Keep daemon code out of the page.
@@ -138,11 +131,12 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
   Recheck `move/steps-1-4.md` against branches, worktrees, schedules and shared workspaces. See `move/legs.md` for owners.
   Protect unrelated chats. Scan and back up outstanding branches with authorization. Keep doer worktrees.
   The old lead must end unregistered doers and checkers by hand. Retire misses them.
-  Private identities and prior staffing are in `handoff-12-26.md`. Confirm registration on the new lead.
+  Private identities and prior staffing are in `handoff-12-27.md`. Confirm registration on the new lead.
 - For `b-small` read `small-32/list.md`. Get a fresh trace before reopening a phone shift or `b-reconnect`.
-- `eng-upd-roll` — `APP_UPDATE_ROLL` is off. Check the next daily failure reasons. Pilot one link per
-  `app/README.md` and `eng-upd-roll/plan.md`. Check for shared installs before widening.
-  After seeing the version at home, require a new successful turn. Check idle twice five minutes apart, then refresh latest.
+- `eng-upd-roll` — **Roll when idle** is on for one linked server only. Home and all other links are off.
+  To switch it off, remove the `APP_UPDATE_ROLL` drop-in, run `systemctl --user daemon-reload`, then `systemctl --user restart mission-app`.
+  Check daily failures and shared installs before widening. See `app/README.md` and `eng-upd-roll/plan.md`.
+  Require a successful home turn on the new version. Check idle twice five minutes apart, then refresh latest.
   A failed rollout stays stopped across restarts. Only **Check now** can clear it after version and model checks.
   `eng-upd-verify` needs the catalog and an approved remote launch on each host. Keep `APP_TOKEN_PROBES=1` live-only.
 - `services-accounts` still needs a project’s GitHub push choice. Today Git can
@@ -151,19 +145,18 @@ Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
   Get separate approvals for `p-iso-switch`, `p-proof` and `p-ask-switch`. Run `p-live-panel` after the approved switch.
 
 ## What waits for mission/mediator-2
-- Coordinate root work and any command, controller or daemon install. Verify the installed revision before closing
-  `one-lead`, `dead-host-retire` and `old-print`. Keep `540a981e` frozen. See `docs/handoff/mediator-2.md`.
-- `cloudflare-use` is on main at `5b1436f5`. The command is not installed yet.
-  After mediator-2 installs it, verify that local leads and doers use the project’s choice in Accounts.
-- For `role-defaults`, separate settings become editable as the controller advertises each field in `roleDefaults`.
+- Coordinate root work and installs with mission/mediator-2. Keep `540a981e` frozen. See `docs/handoff/mediator-2.md`.
+- For `cloudflare-use`, verify that local leads and doers use the project’s choice in Accounts.
+- Separate role settings become editable as the controller advertises each field in `roleDefaults`.
   `model-map`, `default-claude-usage` and `iso-creds` need controller or daemon support.
 - `tinker-059` — app 0.59.0, root 0.58.1. Coordinate root `47d96164` after 27 Dec 10:00 UTC.
   Check `hook-aot` and `b-idle-compact-tk`. For `b-codex-switch` never run both watchers in active mode.
   `b-place-live` waits for launch proof. `first-doer-v1` displays what the controller starts.
-- `machine-ready` and `move-check` wait for their project checks and provisioning.
-  Show missing or unknown items under the chosen server and say “stored” for a sign-in.
-  See `machine-ready/plan.md` and `../mediator-2/host-ready-design.md`. Follow `move-check` with
-  `move-account` then `move-machine`. The controller moves work. The app must not copy secrets.
+- Release 35 brings gentle screen changes and fixes the Accounts and linked chat tests. The `move-check` page stays hidden.
+  Keep the current command pin. Release 35 can ship before mission/mediator-2 installs join-3 (`80a0f59a` on main).
+- In the first release after that install, update `APP_MISSION_BIN` and merge `mission-app/machine-ready` for the New mission notice.
+  The new pin reveals **Check a move**. Two Paseos on one machine still block moves. New mission calls a saved sign-in “stored”.
+  For `move-account` and `move-machine`, the controller moves work. The app must not copy secrets. See `machine-ready/plan.md`.
 
 ## What the human decided
 - Q54 = B. Mission picks the eligible account with the most room. The role settings have no account picker.

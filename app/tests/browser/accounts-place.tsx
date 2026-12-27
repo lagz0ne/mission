@@ -220,6 +220,15 @@ export async function openAccounts(
     /** the list, read, with all its missions */
     atList: async () => {
       await expect.poll(at).toBe("/accounts");
+      // The pending screen already has this URL. Let the route load before checking its rows.
+      if (router.state.isLoading) {
+        await new Promise<void>((resolve) => {
+          const stop = router.subscribe("onResolved", () => {
+            stop();
+            resolve();
+          });
+        });
+      }
       await expect.poll(() => main().textContent).toContain("Labels");
     },
     /** one account's page, by its key, read */

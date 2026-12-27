@@ -35,6 +35,7 @@ import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import { farLeads, farReach } from "@/paseo/far";
 import { chatOnHost } from "@/paseo/far-homes";
 import { hostEntries } from "@/paseo/far-names.server";
+import { MovePanel } from "@/paseo/move-panel";
 import { PluginToasts } from "@/paseo/slots";
 import { TerminalScreen } from "@/paseo/terminal-screen";
 import { missionChat, routeTree } from "@/routes";
@@ -230,6 +231,8 @@ const daemon: Daemon = {
 /** The daemon put in place of the tab's own: the one given, one with no plugins, or none (null: the tab's own stays). */
 const daemonOf = (given: Daemon | null = daemon) => (given ? [given] : []);
 
+const needsAppTree = (path: string, full?: boolean) => full || path.startsWith("/accounts");
+
 /**
  * A tab on `path`, with these missions and leads (`<slug>: <status>`, the lead's id `lead-<slug>`). The page of a
  * mission is "# <slug>" in a project with worktrees, none made yet. A mission in `hold` loads when its promise does,
@@ -239,6 +242,7 @@ const daemonOf = (given: Daemon | null = daemon) => (given ? [given] : []);
 export async function openMission(
   path: string,
   given: {
+    appRoutes?: boolean;
     clock?: Clock.Handle;
     term?: Link["term"];
     farDoer?: boolean;
@@ -636,7 +640,7 @@ export async function openMission(
     component: () => <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />,
   });
   const router = createRouter({
-    routeTree: path.startsWith("/accounts")
+    routeTree: needsAppTree(path, given.appRoutes)
       ? routeTree
       : root.addChildren([
           createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
@@ -678,6 +682,7 @@ export async function openMission(
       <ScopeProvider scope={tab}>
         <RouterProvider router={router} />
         <PluginToasts />
+        <MovePanel />
       </ScopeProvider>,
     );
   });

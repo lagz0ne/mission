@@ -1,4 +1,4 @@
-import { data, operation, tag } from "@tinkered/core";
+import { data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 // The tab's own state: which project the board shows, and the theme. No server: the theme and the last chat stay in
@@ -438,16 +438,72 @@ const missionPath = /^\/m\/[^/]+\/[^/]+$/;
  */
 export const switchType = "mission-switch";
 
-/** The router's view transition types for a move (cmds/browser.tsx): one mission to another, the switch; else none. */
+/**
+ * The item of each page, the first that matches: each item owns its own path and the paths under it. Pages with no item
+ * of their own show the item they belong to: a mission (with any panel open) is Missions; an agent's chat,
+ * here or on a host, is Chats; a workspace's terminals are Terminals, its files Missions (a file opens full from a
+ * mission's chat); a host and a plugin's screen are Settings.
+ */
+const owners = [
+  [/^\/$/, "/"],
+  [/^\/m(\/|$)/, "/"],
+  [/^\/(chats|agents)(\/|$)/, "/chats"],
+  [/^\/hosts\/[^/]+\/a(\/|$)/, "/chats"],
+  [/^\/workspaces\/[^/]+\/terminals(\/|$)/, "/terminals"],
+  [/^\/workspaces(\/|$)/, "/"],
+  [/^\/terminals(\/|$)/, "/terminals"],
+  [/^\/(accounts|engines)(\/|$)/, "/accounts"],
+  [/^\/harnesses(\/|$)/, "/harnesses"],
+  [/^\/(settings|hosts|plugins)(\/|$)/, "/settings"],
+] as const;
+
+export const placeOf = resource({
+  label: "shell.placeOf",
+  factory: () => (path: string) => owners.find(([at]) => at.test(path))?.[1],
+});
+
+// Only drill into a list. In particular the chat and terminal panes already have their own gestures.
+const lists = ["/accounts", "/settings", "/accounts/manage"];
+
+const pageMotion = resource({
+  label: "shell.pageMotion",
+  depends: { owner: placeOf },
+  factory: ({ owner }) => ({
+    skip: () => {
+      const doc = globalThis.document;
+      const slid = doc?.querySelector("[data-frame][data-slid]");
+      slid?.removeAttribute("data-slid");
+      return (
+        slid || doc?.hidden || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+      );
+    },
+    between: (from: string, to: string) => {
+      const after = owner(to);
+      if (owner(from) !== after) {
+        return to === after || missionPath.test(to) ? ["place-switch"] : false;
+      }
+
+      if (to === "/accounts") return ["page-back"];
+      if (lists.includes(from)) return ["page-forward"];
+      if (lists.includes(to)) return ["page-back"];
+      return false;
+    },
+  }),
+});
+
+/** One type per move. A slide the finger has finished needs no second transition. */
 export const switchTypes = operation({
   label: "shell.switchTypes",
   input: z.object({ from: z.string(), to: z.string() }),
-  run: (_, { input }) => {
-    const missions = missionPath.test(input.from) && missionPath.test(input.to);
-    // A phone drawer already slides the new mission in. A view transition would freeze
-    // that slide in a snapshot and then jump to its final position when the fade ends.
-    if (globalThis.document?.querySelector("[data-panes] > [data-swipe][data-menu]")) return false;
-    return missions && input.from !== input.to ? [switchType] : false;
+  depends: { pageMotion },
+  run: ({ pageMotion }, { input: { from, to } }) => {
+    if (pageMotion.skip() || !from || from === to) return false;
+    if (missionPath.test(from) && missionPath.test(to)) {
+      // A phone drawer already slides the new mission in.
+      const drawer = globalThis.document?.querySelector("[data-panes] > [data-swipe][data-menu]");
+      return drawer ? false : [switchType];
+    }
+    return pageMotion.between(from, to);
   },
 });
 

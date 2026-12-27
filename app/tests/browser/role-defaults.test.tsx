@@ -95,6 +95,12 @@ for (const [width, height] of sizes) {
           expect(box.scrollTop).toBe(top);
         }
 
+        // The editor closes over 180 ms. Orders must come back under the same finger
+        // before Playwright can scroll the list to reach a still-moving link.
+        await expect
+          .poll(() => lead.nextElementSibling?.getBoundingClientRect().height ?? 0)
+          .toBe(0);
+        expect(box.scrollTop).toBe(top);
         await page.elementLocator(one.rowOf("Orders")).click();
         await expect.poll(one.at).toBe("/accounts/mission/Orders");
         one.router.history.back();

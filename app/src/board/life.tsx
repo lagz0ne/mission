@@ -35,6 +35,7 @@ import { offSaid } from "@/paseo/far";
 import { stop } from "@/paseo/feed";
 import { hostList, loadHosts } from "@/paseo/hosts";
 import { leadOf, type LeadAt } from "@/paseo/lead-of";
+import { MoveEntry } from "@/paseo/move-entry";
 import { ServerField } from "@/paseo/server-field";
 import { takeShown } from "@/paseo/show";
 import { ShowDialog } from "@/paseo/show-lead";
@@ -725,6 +726,7 @@ function HeadWord(props: {
 
 /** The foot's line: how the lead is, and its one menu of commands, busy while one runs. */
 function FootLine(props: {
+  move: ReactNode;
   lead: { id: string; status: string } | undefined;
   /** its lead runs on a linked host: said with the host, and no second one starts here */
   far: LeadAt | undefined;
@@ -768,6 +770,7 @@ function FootLine(props: {
             {...props}
             far={props.far !== undefined || props.unknown}
           />
+          {props.move}
           {props.doer}
         </FootMenu>
       )}
@@ -922,6 +925,7 @@ export function LeadAdmin({ project, slug }: { project: string; slug: string }) 
       <span hidden ref={hold.of(key)} />
       <LeadShown lead={lead} />
       <FootLine
+        move={<MoveEntry project={project} slug={slug} foot />}
         lead={lead}
         far={far}
         unknown={pick.kind === "unknown"}

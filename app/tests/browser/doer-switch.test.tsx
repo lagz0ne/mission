@@ -366,7 +366,8 @@ test("a closed doer on a linked host opens in the main place too, its timeline r
     missions: [mission("pair", legs)],
     leads: { pair: "idle" },
     farDoers: { pair: "closed" },
-    timelines: { "lead-pair": chatOf("Lead"), "doer-pair": chatOf("Doer") },
+    timelines: { "lead-pair": chatOf("Lead") },
+    farTimelines: { "doer-pair": chatOf("Doer") },
     store: memoryStore(),
     fill: true,
   });
@@ -375,10 +376,16 @@ test("a closed doer on a linked host opens in the main place too, its timeline r
   await expect.poll(() => row(element), { timeout: 10_000 }).not.toBeNull();
   expect(block(element)?.textContent).toContain("at rest");
   await click(row(element));
+  // The strip can already show the newest line while the chat and its stream are opening.
+  const chat = () => main(element)?.querySelectorAll("[data-at]") ?? [];
   await expect
-    .poll(() => main(element)?.textContent ?? "", { timeout: 10_000 })
-    .toContain("Doer line 12.");
-  expect(follows).toContain("doer-pair srv-far");
+    .poll(() => ({ lines: Array.from(chat(), (line) => line.textContent), follows }), {
+      timeout: 10_000,
+    })
+    .toEqual({
+      lines: expect.arrayContaining([expect.stringContaining("Doer line 12.")]),
+      follows: expect.arrayContaining(["doer-pair srv-far"]),
+    });
 });
 
 test("a phone: the doer full screen says who gets the words, ‹ Lead goes back, no lead on the strip", async () => {

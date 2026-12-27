@@ -1,9 +1,11 @@
+import { useRouter } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
 import { useData, useResource } from "@tinkered/react";
 import { lazy, Suspense, type ReactNode } from "react";
 
 import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
+import { MovePanel } from "@/paseo/move-panel";
 import { PluginToasts } from "@/paseo/slots";
 
 import { BackSwipe } from "./back-swipe";
@@ -12,7 +14,7 @@ import { ConnectionBar } from "./connection-bar";
 import { Desk } from "./keys";
 import { LeadNoteBar } from "./lead-note-bar";
 import { PhonePlaces, Rail } from "./rail";
-import { palette } from "./state";
+import { palette, switchType } from "./state";
 import { UpdateBanner } from "./update-banner";
 
 // The palette (cmdk and its dialog) is not start code: its file loads on the first ⌘K (skill core/performance).
@@ -61,18 +63,63 @@ const dock = resource({
       }, 350);
     };
 
+    // A snapshot must yield to a new press or a scroll, including on the persistent bars.
+    const interrupt = () => {
+      if (!("activeViewTransition" in document)) return;
+      const current = document.activeViewTransition;
+      if (current instanceof ViewTransition && !current.types.has(switchType)) {
+        current.skipTransition();
+      }
+    };
+    const activity = new AbortController();
+    for (const name of ["pointerdown", "wheel", "keydown", "touchmove"]) {
+      frame.addEventListener(name, interrupt, {
+        capture: true,
+        passive: true,
+        signal: activity.signal,
+      });
+    }
+    document.addEventListener("visibilitychange", interrupt, { signal: activity.signal });
+
     frame.addEventListener("focusin", focus);
     frame.addEventListener("focusout", blur);
     size.observe(frame);
 
     return () => {
       window.clearTimeout(timer);
+      activity.abort();
       frame.removeEventListener("focusin", focus);
       frame.removeEventListener("focusout", blur);
       size.disconnect();
     };
   },
 });
+
+// Snapshot the outgoing page only. Chromium removes a named view from hit testing
+// until its transition ends, even when the snapshot itself ignores pointer events.
+export function PagePane({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  return (
+    <main
+      className="flex min-w-0 flex-1 flex-col overflow-x-clip"
+      ref={(pane) => {
+        if (!pane) return;
+        const leave = router.subscribe("onBeforeNavigate", () =>
+          pane.toggleAttribute("data-leaving", true),
+        );
+        const enter = router.subscribe("onBeforeRouteMount", () =>
+          pane.removeAttribute("data-leaving"),
+        );
+        return () => {
+          leave();
+          enter();
+        };
+      }}
+    >
+      {children}
+    </main>
+  );
+}
 
 /**
  * The app frame: the Rail on desktop, the dock on a phone, the screen and the ⌘K palette. Installed on a phone that lets the page under its status bar, a strip of the bars' colour
@@ -96,12 +143,12 @@ export function Frame({ children }: { children: ReactNode }) {
         <UpdateBanner />
         <div className="flex min-h-0 flex-1">
           <Rail />
-          <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+          <PagePane>
             {/* the connection toast's row, of no height, at the screen's top: the toast lies over the screen */}
             <ConnectionBar />
             <LeadNoteBar />
             <BackSwipe>{children}</BackSwipe>
-          </main>
+          </PagePane>
         </div>
         <PhonePlaces />
       </div>
@@ -111,6 +158,7 @@ export function Frame({ children }: { children: ReactNode }) {
         </Suspense>
       ) : null}
       <PluginToasts />
+      <MovePanel />
       <SignedOut />
     </Desk>
   );

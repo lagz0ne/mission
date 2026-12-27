@@ -61,17 +61,19 @@ export function BackSwipe({ children }: { children: ReactNode }) {
       }}
       onTouchMove={swiper.move}
       onTouchCancel={swiper.cancel}
-      onTouchEnd={(event) =>
+      onTouchEnd={(event) => {
+        const surface = event.currentTarget.closest("[data-frame]") ?? event.currentTarget;
         swiper.end(
           event,
-          () =>
-            router.history.canGoBack()
-              ? router.history.back()
-              : void router.navigate({ ...target, replace: true }),
+          () => {
+            surface.setAttribute("data-slid", "");
+            if (router.history.canGoBack()) router.history.back();
+            else void router.navigate({ ...target, replace: true });
+          },
           // to the left there is nothing: it gives a little and comes back
           () => undefined,
-        )
-      }
+        );
+      }}
     >
       {children}
     </div>

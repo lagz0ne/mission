@@ -45,6 +45,7 @@ import {
   type GithubStarted,
   type GithubUses,
 } from "./github-contract";
+import { moveRequest, type MoveReply } from "./move-contract";
 import { roleChange, type RoleBook } from "./roles-contract";
 import { updates } from "./updates";
 
@@ -459,6 +460,7 @@ export const paseoApi = rpc({
   "roles.read": { input: z.object({}), output: z.custom<RoleBook | null>() },
   "roles.set": { input: roleChange, output: z.custom<EnginesSaved>() },
   "strategy.read": { input: z.object({}), output: z.custom<StrategyBook | null>() },
+  "move.read": { input: moveRequest, output: z.custom<MoveReply>() },
   "strategy.set": { input: strategyChange, output: z.custom<EnginesSaved>() },
   "engines.set": { input: enginesChange, output: z.custom<EnginesSaved>() },
   "accounts.cloudflare": { input: cloudAsk, output: z.custom<CloudBook>() },

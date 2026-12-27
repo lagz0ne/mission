@@ -528,6 +528,96 @@ body:has([data-moved]) [data-under] {
     transform: translateY(-4px);
   }
 }
+/* The title announces the new page. It isn't an interactive control. */
+[data-frame] h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* The shell stays live around one clipped picture of the changing pane. */
+:active-view-transition-type(page-forward, page-back, place-switch) {
+  view-transition-name: none;
+  --pane-time: 200ms;
+  --pane-start: none;
+}
+:active-view-transition-type(page-forward) {
+  --pane-start: translateX(12px);
+}
+:active-view-transition-type(page-back) {
+  --pane-start: translateX(-12px);
+  [data-frame] nav[aria-label="Places"] {
+    z-index: 1;
+  }
+}
+:active-view-transition-type(place-switch) {
+  --pane-time: 140ms;
+}
+:active-view-transition-type(page-forward, page-back, place-switch) {
+  [data-frame] main[data-leaving] {
+    view-transition-name: page-pane;
+  }
+  [data-frame] main:not([data-leaving]) {
+    animation: pane-enter var(--pane-time) ease-out both;
+  }
+  &::view-transition {
+    pointer-events: none;
+  }
+}
+::view-transition-group(page-pane) {
+  animation: none;
+  overflow: clip;
+}
+::view-transition-old(page-pane) {
+  animation: pane-leave var(--pane-time) ease-out both;
+}
+:active-view-transition-type(place-switch)::view-transition-old(page-pane) {
+  animation-name: place-leave;
+}
+/* Keep the typed transition alive through the entrance. The old picture is
+   transparent after 80 of 200 ms on a page and 60 of 140 ms between places. */
+@keyframes pane-leave {
+  40%,
+  to {
+    opacity: 0;
+  }
+}
+@keyframes place-leave {
+  42.857%,
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pane-enter {
+  from {
+    opacity: 0;
+    transform: var(--pane-start);
+  }
+}
+
+/* Only disclosures change height. Incoming readings and live numbers do not animate. */
+@supports selector(:active-view-transition-type(page-forward)) {
+  @media (prefers-reduced-motion: no-preference) {
+    [data-roles] [data-slot="collapsible-content"] {
+      overflow: clip;
+      height: var(--collapsible-panel-height);
+      transition: height 180ms ease-out;
+    }
+    [data-roles] [data-slot="collapsible-content"]:is([data-starting-style], [data-ending-style]) {
+      height: 0;
+    }
+    [data-strategy]::details-content {
+      overflow: clip;
+      height: 0;
+      interpolate-size: allow-keywords;
+      transition:
+        height 180ms ease-out,
+        content-visibility 180ms allow-discrete;
+    }
+    [data-strategy][open]::details-content {
+      height: auto;
+    }
+  }
+}
+
 /* an agent new on the agents' screen: a tint that fades (src/paseo/agents-order.ts) */
 @keyframes agent-new {
   from {

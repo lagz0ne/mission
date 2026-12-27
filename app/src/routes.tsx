@@ -46,16 +46,15 @@ const HarnessesScreen = lazyRouteComponent(
   "HarnessesScreen",
 );
 
-const SettingsScreen = lazy(() =>
-  import("@/paseo/screens").then((m) => ({ default: m.SettingsScreen })),
-);
+const SettingsScreen = lazyRouteComponent(() => import("@/paseo/screens"), "SettingsScreen");
 
-const PluginSettingsScreen = lazy(() =>
-  import("@/paseo/screens").then((m) => ({ default: m.PluginSettingsScreen })),
+const PluginSettingsScreen = lazyRouteComponent(
+  () => import("@/paseo/screens"),
+  "PluginSettingsScreen",
 );
 
 // "/" goes to a mission (src/chats/start.tsx): the missions menu is the app's one list.
-const Start = lazy(() => import("@/chats/start").then((m) => ({ default: m.Start })));
+const Start = lazyRouteComponent(() => import("@/chats/start"), "Start");
 
 // A chat's code loads before its route shows (its loader waits on it), so it draws at once: React.lazy would show
 // it blank for 300 ms on the first open (React shows a part that waited on a file only then).
@@ -74,9 +73,7 @@ const WorkspacesScreen = lazy(() =>
   import("@/paseo/spaces-screen").then((m) => ({ default: m.WorkspacesScreen })),
 );
 
-const HostScreen = lazy(() =>
-  import("@/paseo/host-screen").then((m) => ({ default: m.HostScreen })),
-);
+const HostScreen = lazyRouteComponent(() => import("@/paseo/host-screen"), "HostScreen");
 
 const FilesScreen = lazy(() =>
   import("@/paseo/files-screen").then((m) => ({ default: m.FilesScreen })),
@@ -116,18 +113,49 @@ const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({
   ),
 });
 
+function LoadingMissions() {
+  return (
+    <p role="status" className="p-4">
+      Loading missions…
+    </p>
+  );
+}
+
 // No home (the human, 12-13): "/" goes to the last mission shown, or the first of the menu. A fresh tab goes to its
 // last chat before it draws (cmds/browser.tsx).
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
-  component: () => <Start />,
+  // Resolve the menu's destination before replacing the old page with an empty Navigate.
+  beforeLoad: async ({ context, location, preload }) => {
+    if (preload) return;
+    const [{ homeMission }, { pagesOf }] = await Promise.all([
+      import("@/chats/start"),
+      import("@/chats/pages"),
+    ]);
+    const scope = await context.scope.ready;
+    const params = scope.resolve(homeMission)(scope.resolve(pagesOf({})).get()[0]);
+    if (params) {
+      throw redirect({ to: "/m/$project/$slug", params, hash: location.hash, replace: true });
+    }
+  },
+  pendingMs: 150,
+  pendingMinMs: 0,
+  pendingComponent: LoadingMissions,
+  component: Start,
 });
 
 // A mission's chat: its lead's chat under a line of progress. Shown, it is the chat the tab opens on next.
 export const missionChat = createRoute({
   getParentRoute: () => root,
   path: "/m/$project/$slug",
+  // Keep the old mission and its composer mounted until the crossfade. From another place
+  // the dock already says Missions, so give it a matching frame even on a slow connection.
+  get pendingMs() {
+    return globalThis.document?.querySelector("[data-mission-pane]") ? Infinity : 150;
+  },
+  pendingMinMs: 0,
+  pendingComponent: LoadingMissions,
   // Shown (entered, or another mission on the same route), not when its loader runs: a link pointed at preloads it,
   // and the click shows that match without running the loader again (shell.showMission). A scope that closed before
   // the router's commit landed (a test's end) refuses the call (Disposed): no fault; any other failure stays loud.
@@ -335,8 +363,12 @@ const spaceFile = createRoute({
  * The pending title matches the destination, including the phone layout. Accounts draws its big title where its page
  * draws it (one-live.tsx Column): no jump.
  */
-function LoadingPlace({ name }: { name: "Terminals" | "Accounts" | "Harnesses" | "Chats" }) {
-  const big = name === "Accounts";
+function LoadingPlace({
+  name,
+}: {
+  name: "Terminals" | "Server" | "Settings" | "Accounts" | "Harnesses" | "Chats";
+}) {
+  const big = name === "Accounts" || name === "Settings" || name === "Server";
   return (
     <div className={big ? "mx-auto w-full max-w-xl px-4 pt-3 sm:px-6 sm:pt-6" : "contents"}>
       <h1
@@ -359,7 +391,7 @@ const terminals = createRoute({
   getParentRoute: () => root,
   path: "/terminals",
   component: TermsScreen,
-  pendingMs: 0,
+  pendingMs: 150,
   pendingMinMs: 0,
   pendingComponent: () => <LoadingPlace name="Terminals" />,
 });
@@ -430,7 +462,7 @@ function LoadingChats() {
 }
 
 const loadingChats = {
-  pendingMs: 0,
+  pendingMs: 150,
   pendingMinMs: 0,
   pendingComponent: LoadingChats,
 };
@@ -471,7 +503,11 @@ const hostPage = createRoute({
     void import("@/paseo/hosts")
       .then((m) => context.scope.run(m.loadHosts, { input: {} }))
       .catch(() => undefined);
+    return HostScreen.preload?.();
   },
+  pendingMs: 150,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Server" />,
   component: () => (
     <HostScreen
       {...useHeld(hostPage.useParams({ shouldThrow: false }))}
@@ -525,10 +561,22 @@ const harnesses = createRoute({
   path: "/harnesses",
   loader: ({ context }) => context.loadSetup(),
   component: HarnessesScreen,
-  pendingMs: 0,
+  pendingMs: 150,
   pendingMinMs: 0,
   pendingComponent: () => <LoadingPlace name="Harnesses" />,
 });
+
+function LoadingAccounts() {
+  return <LoadingPlace name="Accounts" />;
+}
+
+// As soon as the parent is ready TanStack looks for a pending boundary on the
+// child itself. Keep the same frame there if its code is still on the way.
+const waitingForAccounts = {
+  pendingMs: 150,
+  pendingMinMs: 0,
+  pendingComponent: LoadingAccounts,
+};
 
 const accounts = createRoute({
   getParentRoute: () => accountPlaces,
@@ -537,9 +585,7 @@ const accounts = createRoute({
     if (!onePlace) context.loadSetup();
   },
   component: onePlace ? Outlet : AccountsScreen,
-  pendingMs: 0,
-  pendingMinMs: 0,
-  pendingComponent: () => <LoadingPlace name="Accounts" />,
+  ...waitingForAccounts,
 });
 
 const accountIndex = createRoute({
@@ -563,14 +609,13 @@ const accountIndex = createRoute({
       .catch(() => undefined);
   },
   component: onePlace ? Overview : () => null,
-  pendingMs: 0,
-  pendingMinMs: 0,
-  pendingComponent: () => <LoadingPlace name="Accounts" />,
+  ...waitingForAccounts,
 });
 
 const accountsLogin = createRoute({
   getParentRoute: () => accounts,
   path: "$login",
+  ...waitingForAccounts,
   loader: async ({ context, params }) => {
     if (!onePlace) return;
     if (params.login.startsWith("cloudflare:")) {
@@ -594,6 +639,7 @@ const accountsLogin = createRoute({
 const manageAccounts = createRoute({
   getParentRoute: () => accounts,
   path: "manage",
+  ...waitingForAccounts,
   beforeLoad: () => {
     if (!onePlace) throw redirect({ to: "/accounts", replace: true });
   },
@@ -604,6 +650,7 @@ const manageAccounts = createRoute({
 const accountMission = createRoute({
   getParentRoute: () => accounts,
   path: "$project/$slug",
+  ...waitingForAccounts,
   beforeLoad: () => {
     if (!onePlace) throw redirect({ to: "/accounts", replace: true });
   },
@@ -641,6 +688,8 @@ const settings = createRoute({
   getParentRoute: () => root,
   path: "/settings",
   loader: ({ context }) => {
+    // Warm only the code. A touch on a server reads the list, never its agents or chats.
+    void HostScreen.preload?.();
     void context.scope.run(paseo.sync, {}).catch(() => undefined);
     void context.scope.run(readPush, {}).catch(() => undefined);
     // the hosts, as the daemon has them now (src/paseo/hosts.ts); its code loads with Settings, not at start
@@ -648,12 +697,19 @@ const settings = createRoute({
       .then((m) => context.scope.run(m.loadHosts, { input: {} }))
       .catch(() => undefined);
   },
-  component: () => <SettingsScreen />,
+  component: SettingsScreen,
+  pendingMs: 150,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Settings" />,
 });
 
 const pluginSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings/plugins/$plugin/$screen",
+  loader: () => PluginSettingsScreen.preload?.(),
+  pendingMs: 150,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Settings" />,
   component: () => (
     <PluginSettingsScreen {...useHeld(pluginSettings.useParams({ shouldThrow: false }))} />
   ),
