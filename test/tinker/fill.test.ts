@@ -118,6 +118,10 @@ test.skipIf(!memory)("what waits is told by the command and stands in the projec
   rmSync(join(w.s.d, "down")); w.spaces["srv-v"]!.unshift({ id: "dead", dir: "/gone" }); expect((await w.fill("--forget"))[0]).toBe(0); expect(w.chat()).toEqual([]);
   // one whose end was not seen may have gone on: it is not asked a second time
   w.s.asks(); const plain = w.spaces["srv-v"]!; w.spaces["srv-v"] = [{ id: "cut", dir: w.user }, ...plain]; expect((await w.fill())[1]).toContain("the sender on vibea gives no answer: no end in 1 s"); expect(w.s.asks().length).toBe(3); w.spaces["srv-v"] = plain; expect((await w.fill())[0]).toBe(0);
+  // so is the last name, when the machine is gone in the middle of it
+  await w.fill("--forget"); w.push({ env: ["DB_URL"] }); w.s.put("cut", "put after"); expect(await w.fill()).toEqual([1, rows(["may be there", "value DB_URL"]) + "vibea2 does not answer any more\n"]); expect(w.chat()).toEqual(pin()); w.s.put("cut", ""); expect((await w.fill())[0]).toBe(0); expect(w.chat()).toEqual([]);
+  // an older value is not the one that was asked for: that waits for the human's folder
+  rmSync(join(w.s.d, "place/folder/demo/env")); expect(await w.fill()).toEqual([1, rows(["there", "value DB_URL"]) + "not sent now, the older one is still there: value DB_URL\n"]); expect(w.chat()).toEqual([]); expect(w.s.m.c(C).get("DB_URL")).toBe(SECRET);
   // a table that refuses waits for the human and not for the machine
   w.s.table(ROW); w.s.put("place/table", "x\n"); expect((await w.fill())[0]).toBe(1); expect(w.chat()).toEqual([]);
 }, 120_000);

@@ -71,7 +71,7 @@ export const cmdFill = operation({
     // no yes is a no: a name that the answer leaves out is pending
     const good = said.all && names.every((x) => rows.get(x) === "there");
     // a refusal waits for nobody's answer: the human's table or the machine has to change first
-    const waits = what === "forget" ? !said.all && !said.refused : said.ours ? !said.all && (rows.size === 0 || [...rows.values()].includes("pending")) : !said.refused;
+    const waits = what === "forget" ? !said.all && !said.refused : said.ours ? !said.all && (rows.size === 0 || [...rows.values()].some((s) => s === "pending" || s === "may be there")) : !said.refused;
     const run = "mission fill " + p + " --host " + name + (what === "forget" ? " --forget" : "");
     if (what !== "check") await d.fillPin.run({ input: { p, name, line: waits ? "Pending on " + name + ", it did not go through: " + run : "" } });
     return good ? 0 : 1;
