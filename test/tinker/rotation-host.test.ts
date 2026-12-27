@@ -39,7 +39,7 @@ test("start --host picks the account with room on that host: its accounts, its u
     spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
     spawnSync("git", ["clone", "-q", origin, proj]);
     mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
-    for (const s of ["tokenpick", "pick", "beat", "allout", "noread", "nolist", "mhome", "mthere"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
+    for (const s of ["tokenpick", "pick", "beat", "allout", "noread", "nolist", "mhome", "mthere", "rhome", "rthere"]) writeFileSync(join(proj, "docs", "handoff", `${s}.md`), `# Handoff: ${s}\n`);
     git(proj, "add", "."); git(proj, "commit", "-q", "-m", "one"); git(proj, "push", "-q", "origin", "HEAD:main"); git(proj, "fetch", "-q");
     spawnSync("git", ["clone", "-q", origin, bRepo]);
     const cfgFile = join(dir, "config.json");
@@ -114,6 +114,12 @@ test("start --host picks the account with room on that host: its accounts, its u
       const sm = await run("start", `gamma/${slug}`, "--host", "hostb");
       expect(sm.code, sm.out).toBe(0);
       expect([on, sm.code, sm.out.includes(`every account is out; claude-b is back first, at ${at(1)}`)]).toEqual([on, 0, out]);
+    }
+    // a login refused there that the memory still holds: the same
+    for (const [on, slug, out] of [["home", "rhome", false], ["srv-b", "rthere", true]] as const) {
+      writeFileSync(memory, JSON.stringify({ version: 1, refused: [[on + "\nclaude-b", { at: NOW - 60_000, asked: 0, here: NOW - 60_000 }]] }));
+      const sr = await run("start", `gamma/${slug}`, "--host", "hostb");
+      expect([on, sr.code, providerOf(`m: gamma/${slug}`).split("/")[0] !== "claude-b"], sr.out).toEqual([on, 0, out]);
     }
     rmSync(memory);
 

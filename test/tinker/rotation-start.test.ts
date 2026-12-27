@@ -105,6 +105,15 @@ test("every account out: a fallback of the other kind takes the lead only when a
   for (const r of [await go("lit1", [...full, used("reserve", 10, at(3))]), await go("lit2", full, beat(1))]) expect([r.code, r.provider, r.err.replace(/^Using workspace .*\n/, "")]).toEqual([0, "reserve", "mission: every account is out; the lead starts on the fallback reserve\n"]);
 });
 
+test("a refused login that the controller's memory still holds takes no new lead, also when its usage reads and the refused agent is gone", async () => {
+  const usage = [used("claude", 99, at(1)), used("claude-b", 100, at(3)), used("reserve", 10, at(3))];
+  const kept = (on: string, more: object = {}) => ({ version: 1, refused: [[on + "\nreserve", { at: NOW - 60_000, asked: NOW - 61_000, here: NOW - 60_000, ...more }]] });
+  const go = async (slug: string, memory: object) => { const r = await start({ ...rotation, fallback: ["reserve"] }, usage, slug, undefined, undefined, memory); return [slug, r.code, r.provider]; };
+  expect([await go("held1", kept("home")), await go("held2", kept("home", { at: NOW - 20 * 86_400_000, reads: true }))]).toEqual([["held1", 0, "claude/claude-opus-5-5"], ["held2", 0, "claude/claude-opus-5-5"]]);
+  // another host's, one that is over, one from ahead of now, and files that do not read
+  for (const [i, m] of [kept("srv-b"), { version: 1, refused: [], worked: [["home\nreserve", { at: NOW, asked: 0, here: NOW }]] }, kept("home", { here: NOW + 3_600_000 }), { version: 1, refused: [null, ["home\nreserve"], ["home", {}]] }].entries()) expect(await go("free" + i, m)).toEqual(["free" + i, 0, "reserve"]);
+});
+
 test("mission new starts the lead on the account with the most room; the model stays", async () => {
   const r = await start(rotation, [used("claude", 80, at(1)), used("claude-b", 10, at(2))], "rot1");
   expect(r.code).toBe(0);

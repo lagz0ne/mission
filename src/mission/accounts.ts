@@ -7,8 +7,8 @@
 // (the human, 12-17: "with that type of account, don't worry about it. Just make sure we observe the out of token and
 // progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
-import { beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
-import { accountWindow, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
+import { BEAT_DAY_MS, beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
+import { accountWindow, AHEAD_MS, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
 import { providerFamily, unproven, unprovenSays } from "../../shared/provider-mode.ts";
 import { chatElsewhere, leadStart } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
@@ -236,6 +236,26 @@ export const modelOuts = operation({
     return (Array.isArray(all) ? all : []).flatMap((x: unknown) => {
       const l = keptLimit(x, input.now);
       return l && l.host === input.host && l.until > input.now ? [{ id: l.id, model: l.model, until: l.until }] : [];
+    });
+  },
+});
+
+/** The refused logins that the controller's memory holds on one host (host as in modelOuts): the agent that was refused may have
+ *  moved away, and its error went with it. Each holds until the controller takes it out of there. */
+export const refusalOuts = operation({
+  label: "account.refusalOuts",
+  depends: { cfg, host: host.required },
+  run: (d, { input }: Operation.Ctx<{ host: string; now: number }>): Limit[] => {
+    if (input.host === "") return [];
+    let said: unknown = null;
+    try { said = JSON.parse(d.host.get().read(`${d.cfg.ledgerDir}/${MEMORY_FILE}`) ?? "null"); } catch { return []; }
+    const all: unknown = typeof said === "object" && said !== null ? Reflect.get(said, "refused") : null;
+    return (Array.isArray(all) ? all : []).flatMap((x: unknown) => {
+      if (!Array.isArray(x) || typeof x[0] !== "string" || typeof x[1] !== "object" || x[1] === null) return [];
+      const [on, id] = x[0].split("\n"), o: Record<string, unknown> = { ...x[1] };
+      // one kept ahead of now was written before the clock was set back, as the memory reads it
+      if (on !== input.host || !id || typeof o.at !== "number" || typeof o.here !== "number" || o.here > input.now + AHEAD_MS) return [];
+      return [{ id, until: Math.max(o.at + REFUSED_MS, input.now + BEAT_DAY_MS), why: "login refused", refused: o.at }];
     });
   },
 });
