@@ -45,6 +45,7 @@ import {
 import { githubFollow } from "@/paseo/github.server";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import { missionUses } from "@/paseo/mission-uses.server";
+import { moveRead } from "@/paseo/move-check.server";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, usageRead } from "@/paseo/profiles.server";
 import { strategyRead, strategySet } from "@/paseo/strategy.server";
@@ -298,6 +299,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "profiles.read": profilesRead,
           "engines.read": enginesRead,
           "strategy.read": strategyRead,
+          "move.read": moveRead,
           "strategy.set": strategySet,
           "engines.set": enginesSet,
           "accounts.book": accountBook,
