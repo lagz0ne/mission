@@ -2751,3 +2751,41 @@ test("a pending linked profile is visible from config alone after restart, witho
   expect(JSON.stringify(seen.frames)).not.toContain(folder);
   expect(made.status.remote).toBe(0);
 });
+
+test("a new linked folder cannot take a removed profile's identity or balance", async () => {
+  const folder = () => "/fake/.mission-profile-" + crypto.randomUUID();
+  const env = { CLAUDE_CONFIG_DIR: folder() };
+  const usage = report("old", 84);
+  const away: Server = {
+    entries: [{ provider: "team" }],
+    providers: { team: { extends: "claude", env } },
+    agents: [{ id: "chat", provider: "team" }],
+    reports: { chat: [usage] },
+    whole: [usage],
+  };
+
+  const made = await side(
+    () => ({ home: { entries: [], providers: {}, agents: [], reports: {} }, away }),
+    [online("away", "Studio")],
+    true,
+  );
+  onTestFinished(made.close);
+
+  const first = follow(made);
+  await first.end;
+  const old = first.book().logins[0]!;
+  expect(old.room.left).toBe(16);
+
+  away.agents = [];
+  const same = follow(made, { fresh: true });
+  await same.end;
+  expect(same.book().logins[0]?.key).toBe(old.key);
+
+  env.CLAUDE_CONFIG_DIR = folder();
+  const next = follow(made, { fresh: true });
+  await next.end;
+
+  const fresh = next.book().logins[0]!;
+  expect(fresh.key).not.toBe(old.key);
+  expect(fresh.room.left).toBeNull();
+});

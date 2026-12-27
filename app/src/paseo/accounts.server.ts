@@ -263,6 +263,59 @@ const COMPACT: readonly string[] = Object.values(COMPACT_KEYS);
 /** The env keys of a credential Accounts > Add an account writes on a linked server (a Claude token, or an API key). */
 const CREDENTIALS: readonly string[] = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
 
+/** A profile inherits these settings even with a private login folder. */
+export const subscriptionConflict = operation({
+  label: "accounts.subscriptionConflict",
+  depends: { link },
+  run: async (
+    { link },
+    {
+      input,
+    }: {
+      input: {
+        base: "claude" | "codex";
+        provider: Provider | undefined;
+        server: string;
+        name?: string;
+      };
+    },
+  ) => {
+    const env = input.provider?.env ?? {};
+    const names =
+      input.base === "claude"
+        ? [
+            ...CREDENTIALS,
+            "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_BASE_URL",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_USE_VERTEX",
+            "CLAUDE_CODE_USE_FOUNDRY",
+          ]
+        : [
+            "OPENAI_API_KEY",
+            "CODEX_API_KEY",
+            "OPENAI_BASE_URL",
+            "CODEX_BASE_URL",
+            "OPENAI_API_BASE",
+            "CODEX_AUTH_TOKEN",
+          ];
+    if (!names.some((key) => env[key])) return "";
+
+    const label = async () => {
+      const list = z
+        .object({
+          hosts: z.array(
+            z.object({ serverId: z.nullable(z.string()), label: z.nullable(z.string()) }),
+          ),
+        })
+        .safeParse(await link.call("listHosts", []).catch(() => null));
+      return list.data?.hosts.find((one) => one.serverId === input.server)?.label;
+    };
+    const name = input.name || (await label()) || "The linked server";
+    return name + " has a key or custom address that would override this subscription.";
+  },
+});
+
 /**
  * Whether a linked server's Claude profile is one Accounts > Add an account wrote there: no folder, one credential that
  * is not empty, and nothing else but the compact keys. Its token is not run in a terminal there (it would sit on a

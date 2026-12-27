@@ -23,6 +23,7 @@ import { forgetLogin } from "./account-probes.server";
 import {
   liveAgents,
   PENDING_LABEL,
+  subscriptionConflict,
   pendingProfile,
   type Provider,
   type Settings,
@@ -352,9 +353,11 @@ const linkedFolder = operation({
   depends: { link, loginTerminal },
   run: async (
     { link, loginTerminal },
-    { input: server, clock }: { input: string; clock: { sleep: (ms: number) => Promise<void> } },
+    {
+      input: { server, name },
+      clock,
+    }: { input: { server: string; name: string }; clock: { sleep: (ms: number) => Promise<void> } },
   ) => {
-    const name = ".mission-profile-" + crypto.randomUUID();
     const made = z
       .object({
         directoryPath: z.string(),
@@ -614,6 +617,7 @@ export const addOn = operation({
     freeId,
     turn: configTurn,
     pendingProfile,
+    subscriptionConflict,
   },
   run: async (
     {
@@ -626,6 +630,7 @@ export const addOn = operation({
       freeId,
       turn,
       pendingProfile,
+      subscriptionConflict,
     },
     {
       input,
@@ -637,6 +642,20 @@ export const addOn = operation({
     const at = target.server;
     const said = { server: target.id, name: target.name, id: "" };
     const plain = (text: string) => scrubbed.run({ input: { text, secret } });
+
+    const read = async () => {
+      const got = await configAt.run({ input: at });
+      if (got.kind === "failed" || !at || ask.kind !== "subscription") return got;
+      const error = await subscriptionConflict.run({
+        input: {
+          server: at,
+          name: target.name,
+          base: ask.harness,
+          provider: got.config.providers?.[ask.harness],
+        },
+      });
+      return error ? { kind: "failed" as const, error } : got;
+    };
 
     const confirm = async (id: string, folder: string): Promise<AccountAddedOn> => {
       const back = await configAt.run({ input: at });
@@ -667,7 +686,7 @@ export const addOn = operation({
     };
 
     const write = async (remote?: string): Promise<AccountAddedOn> => {
-      const got = await configAt.run({ input: at });
+      const got = await read();
       if (got.kind === "failed") return { ...said, state: "failed", why: got.error };
 
       const taken = Object.keys(got.config.providers ?? {});
@@ -686,20 +705,42 @@ export const addOn = operation({
       });
       return { ...said, id, ...verdict };
     };
-    try {
-      if (at !== undefined && ask.kind === "subscription") {
-        const before = await configAt.run({ input: at });
-        if (before.kind === "failed") return { ...said, state: "failed", why: before.error };
-        const dir = await linkedFolder.run({ input: at }).catch(() => "");
-        if (!dir) {
-          return {
-            ...said,
-            state: "failed",
-            why: "Paseo could not make a private sign-in folder.",
-          };
-        }
-        return await turn.run(at, () => write(dir));
+    // The name lock surrounds this read and the write. A lost reply, even
+    // across a restart, finds the original profile by its private folder.
+    const repeated = (config: Settings, name: string): AccountAddedOn | undefined => {
+      const own = ask.harness === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
+      const previous = Object.entries(config.providers ?? {}).find(([, set]) =>
+        set.env?.[own]?.endsWith("/" + name),
+      );
+      if (!previous) return undefined;
+
+      const [id, set] = previous;
+      const label = pendingProfile.run({ input: set }) || set.label;
+      if (set.extends !== ask.harness || label !== ask.name.trim()) {
+        return { ...said, state: "failed", why: "This request already added a different profile." };
       }
+      return { ...said, id, state: "added", why: "" };
+    };
+
+    const linked = async (at: string): Promise<AccountAddedOn> => {
+      const before = await read();
+      if (before.kind === "failed") return { ...said, state: "failed", why: before.error };
+      const name = ".mission-profile-" + (ask.requestId ?? crypto.randomUUID());
+      const prior = repeated(before.config, name);
+      if (prior) return prior;
+
+      const dir = await linkedFolder.run({ input: { server: at, name } }).catch(() => "");
+      if (!dir) {
+        return {
+          ...said,
+          state: "failed",
+          why: "Paseo could not make a private sign-in folder.",
+        };
+      }
+      return turn.run(at, () => write(dir));
+    };
+    try {
+      if (at !== undefined && ask.kind === "subscription") return await linked(at);
       return await write();
     } catch (failed) {
       return {

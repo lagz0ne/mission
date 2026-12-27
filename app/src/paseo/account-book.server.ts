@@ -628,6 +628,7 @@ const placedOf = operation({
   label: "paseo.accounts.book.placed",
   depends: {
     loginOf,
+    printOf,
     roomOf,
     displayIdentity,
     loginChecks,
@@ -636,7 +637,7 @@ const placedOf = operation({
     env: daemonEnv,
   },
   run: async (
-    { loginOf, roomOf, displayIdentity, loginChecks, pendingProfile, signed, env },
+    { loginOf, printOf, roomOf, displayIdentity, loginChecks, pendingProfile, signed, env },
     {
       input: { facts, entry, management },
       clock,
@@ -681,6 +682,20 @@ const placedOf = operation({
         },
       };
     }
+    const account = () => {
+      const own = entry.base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
+      const envOf = config.providers?.[entry.id]?.env;
+      const folder = envOf?.[own];
+      const server = home ? undefined : book.server;
+      return { profile: { id: entry.id, base: entry.base, folder, server }, own, envOf };
+    };
+    const { profile, own, envOf } = account();
+    // A linked profile id may be reused after removal. Keep only a fingerprint of its folder.
+    const scope = () =>
+      !home && profile.folder
+        ? printOf.run({ input: { prefix: "folder", secret: profile.folder } })
+        : "";
+    const folderMark = scope();
     const who = await loginOf.run({
       input: {
         server: book.server,
@@ -689,7 +704,7 @@ const placedOf = operation({
         entry,
         set: config.providers?.[entry.id],
         agent: agent()?.id,
-        saved: saved[`${book.server}/${entry.id}`] ?? "",
+        saved: saved[`${book.server}/${entry.id}/${folderMark}`] ?? "",
         asked,
       },
     });
@@ -706,14 +721,6 @@ const placedOf = operation({
       return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
     };
 
-    const account = () => {
-      const own = entry.base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
-      const envOf = config.providers?.[entry.id]?.env;
-      const folder = envOf?.[own];
-      const server = home ? undefined : book.server;
-      return { profile: { id: entry.id, base: entry.base, folder, server }, own, envOf };
-    };
-    const { profile, own, envOf } = account();
     const proof = () => (who.kind === "subscription" ? loginChecks.get(profile) : undefined);
     const status = () => {
       const verified = proof();
@@ -749,10 +756,12 @@ const placedOf = operation({
       if (!home && env.APP_ONE_PLACE === "1") place.unchecked = true;
     };
     consider();
+    const bound = () => (folderMark && who.kind === "subscription" ? { folderMark } : {});
     const name = () => (measured ? place.signInLabel || place.profileLabel || "" : entry.label);
     return {
       key: who.key,
       // the key the logins seen keep: the same as with APP_ONE_PLACE off
+      ...bound(),
       seenKey: "seenKey" in who ? who.seenKey : who.key,
       kind: who.kind,
       named: who.named,
@@ -1032,6 +1041,7 @@ export const mergeLogins = operation({
  * label.
  */
 const seenSaid = z.object({
+  folderMark: z.optional(z.string()),
   server: z.string(),
   provider: z.string(),
   key: z.string().check(z.regex(/^((sub|tok|key):[0-9a-f]{12})?$/)),
@@ -1123,12 +1133,10 @@ export const seenNext = operation({
     }
 
     const seen = [...next.values()];
-    const was = new Set(
-      before.map((one) => `${one.server}/${one.provider}/${one.key}/${one.at}/${one.seq}`),
-    );
-    const changed =
-      seen.length !== before.length ||
-      seen.some((one) => !was.has(`${one.server}/${one.provider}/${one.key}/${one.at}/${one.seq}`));
+    const mark = (one: Seen) =>
+      `${one.server}/${one.provider}/${one.key}/${one.at}/${one.seq}/${one.folderMark ?? ""}`;
+    const was = new Set(before.map(mark));
+    const changed = seen.length !== before.length || seen.map(mark).some((key) => !was.has(key));
     return changed ? seen : null;
   },
 });

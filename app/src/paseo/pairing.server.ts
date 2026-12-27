@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import { COMPACT_KEYS, PRIVATE_LOGIN, type Pairing, type pairing } from "./account-contract";
 import { noteChange } from "./account-reload.server";
-import { accountLogin, pendingProfile } from "./accounts.server";
+import { accountLogin, pendingProfile, subscriptionConflict } from "./accounts.server";
 import { link } from "./bridge.server";
 import { configTurn } from "./config-turn.server";
 import { paseoApi } from "./contract";
@@ -216,7 +216,7 @@ const profile = operation({
     }
     const sets = settingsSaid.parse(await link.call("getDaemonConfig", [], server)).config
       .providers;
-    return sets?.[id];
+    return { set: sets?.[id], providers: sets };
   },
 });
 
@@ -224,30 +224,36 @@ const profile = operation({
  * A concurrent removal, new profile or manual pause wins. */
 const activate = operation({
   label: "accounts.pair.activate",
-  depends: { link, profile, pendingProfile, turn: configTurn },
+  depends: { link, profile, pendingProfile, subscriptionConflict, turn: configTurn },
   run: async (
-    { link, profile, pendingProfile, turn },
+    { link, profile, pendingProfile, subscriptionConflict, turn },
     { input: { job, label } }: { input: { job: Job; label: string } },
   ) => {
     const { id, server, folder, base } = job;
-    if (!server) return false;
+    if (!server) return failed.message;
     const own = base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
     const read = () => profile.run({ input: { server, id } });
 
-    const matches = (set: Awaited<ReturnType<typeof read>>) =>
+    const matches = (set: Awaited<ReturnType<typeof read>>["set"]) =>
       set?.extends === base && set.env?.[own] === folder && Object.keys(set.env).length === 1;
 
+    const enabled = (kept: Awaited<ReturnType<typeof read>>["set"]) =>
+      kept?.enabled === true && kept.label === label && matches(kept);
     return turn.run(server, async () => {
-      const set = await read();
+      const { set, providers } = await read();
       if (job.removed || !matches(set) || pendingProfile.run({ input: set }) !== label) {
-        return false;
+        return failed.message;
       }
+      const why = await subscriptionConflict.run({
+        input: { server, base, provider: providers?.[base] },
+      });
+      if (why) return why;
 
       await link
         .call("patchDaemonConfig", [{ providers: { [id]: { enabled: true, label } } }], server)
         .catch(() => undefined);
-      const kept = await read();
-      return kept?.enabled === true && kept.label === label && matches(kept);
+      const { set: kept } = await read();
+      return enabled(kept) ? "" : failed.message;
     });
   },
 });
@@ -257,10 +263,10 @@ const verifyLogin = operation({
   depends: { profile, signedIn, placeOf, accountLogin, loginChecks, pendingProfile, activate },
   run: async (
     { profile, signedIn, placeOf, accountLogin, loginChecks, pendingProfile, activate },
-    { input: job }: { input: Job },
+    { input: { job, preflight } }: { input: { job: Job; preflight?: boolean } },
   ): Promise<Pairing> => {
     const { id, server, base } = job;
-    const set = await profile.run({ input: { id, server } });
+    const { set } = await profile.run({ input: { id, server } });
     const place = placeOf.run({ input: { id, set } });
     const unchanged = () =>
       place.kind !== "refused" && place.folder === job.folder && place.base === base;
@@ -270,12 +276,13 @@ const verifyLogin = operation({
       ? { signedIn: await accountLogin.run({ input: { server, entry: { id, base }, set } }) }
       : await signedIn.run({ input: { base, env: set?.env ?? {}, custom: base !== id } });
     const verified = () => !job.removed && check.signedIn === "yes";
-    if (!verified()) return failed;
+    if (!verified()) return preflight ? job.result : failed;
     const enable = async () => {
       const label = server && pendingProfile.run({ input: set });
-      return !label || activate.run({ input: { job, label } });
+      return label ? activate.run({ input: { job, label } }) : "";
     };
-    if (!(await enable())) return failed;
+    const why = await enable();
+    if (why) return { phase: "failed", message: why };
     loginChecks.put(job, true, true);
     const message = () =>
       "email" in check && check.email ? "Signed in as " + check.email : "Signed in";
@@ -304,7 +311,7 @@ const finishLogin = resource({
         job.result = { phase: "waiting", attempt: result.attempt, message: "Checking sign-in…" };
 
         if (code !== 0 || job.removed) return failed;
-        const said = await verifyLogin.run({ input: job });
+        const said = await verifyLogin.run({ input: { job } });
         clearTimeout(job.checkTimer);
         if (said.phase === "finished") await noteChange.run({ input: { server, provider: id } });
         return said;
@@ -327,13 +334,34 @@ const finishLogin = resource({
 
 const beginLogin = operation({
   label: "accounts.begin",
-  depends: { profile, placeOf, signInLine, loginProcess, sessions, finishLogin },
+  depends: {
+    profile,
+    placeOf,
+    signInLine,
+    loginProcess,
+    sessions,
+    finishLogin,
+    pendingProfile,
+    verifyLogin,
+    noteChange,
+  },
   run: async (
-    { profile, placeOf, signInLine, loginProcess, sessions, finishLogin },
-    { input }: { input: { id: string; server?: string } },
+    {
+      profile,
+      placeOf,
+      signInLine,
+      loginProcess,
+      sessions,
+      finishLogin,
+      pendingProfile,
+      verifyLogin,
+      noteChange,
+    },
+    { input }: { input: { id: string; server?: string; resume?: boolean } },
   ): Promise<Pairing> => {
     const { id, server } = input;
-    const set = await profile.run({ input });
+    const { set } = await profile.run({ input });
+    const pending = () => !!server && !!pendingProfile.run({ input: set });
     const place = placeOf.run({ input: { id, set } });
     if (place.kind === "refused") return failed;
     const { base, folder, own } = place;
@@ -354,7 +382,22 @@ const beginLogin = operation({
     const result: Pairing = { phase: "waiting", attempt, message: "Getting the link…" };
     const job: Job = { base, id, server, folder, result, end: (code) => finishLogin(job, code) };
     const deadline = sessions.watch(attempt, job);
+    // A previous CLI may have succeeded while its verification lost the link.
+    const recover = async () => {
+      if (!pending()) return input.resume ? failed : undefined;
+      const checked = await verifyLogin.run({ input: { job, preflight: true } });
+      if (checked.phase === "finished") {
+        await noteChange.run({ input: { server, provider: id } });
+      }
+      if (checked.phase !== "waiting") return checked;
+      return input.resume || job.removed || job.outcome ? failed : undefined;
+    };
     try {
+      const checked = await recover();
+      if (checked) {
+        sessions.remove(attempt);
+        return checked;
+      }
       // A linked terminal may open only after the deadline or cancellation.
       const opened = loginProcess(base, folder, own, job, line.args).then(() => {
         if (!sessions.jobs.has(attempt) || job.outcome) job.stop?.();
@@ -413,13 +456,19 @@ export const pairAccount = operation({
         return job && job.id === id && job.server === server ? job : undefined;
       };
       const job = find();
-      if (!job) return failed;
+      const recover = async (result: Pairing) => {
+        if (action === "resume" && server && result.phase === "failed") {
+          return beginLogin.run({ input: { id, server, resume: true } });
+        }
+        return result;
+      };
+      if (!job) return await recover(failed);
       if (action === "cancel") {
         sessions.remove(attempt);
         return { phase: "finished", message: "Login cancelled." };
       }
 
-      if (job.outcome) return job.outcome;
+      if (job.outcome) return await recover(await job.outcome);
       const next = enterCode.run({ input: { job, request: input } });
       if (next.phase === "failed") sessions.remove(attempt);
       return next;

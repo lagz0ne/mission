@@ -89,7 +89,11 @@ for (const [width, height] of sizes) {
         let done = false;
         const started: string[] = [];
 
+        const ids: unknown[] = [];
+        const retry = width === 390 && tool === "claude";
         addNow.answer = (ask) => {
+          ids.push(ask.requestId);
+          if (retry && ids.length === 1) throw new Error("Lost reply");
           expect(ask.servers).toEqual(["away"]);
           loginsNow.book = { ...list, logins: [login, ...list.logins] };
           return {
@@ -155,6 +159,11 @@ for (const [width, height] of sizes) {
           await shot(tool + "-pick", width);
           await next();
 
+          if (retry) {
+            await expect.poll(() => one.dialog()?.textContent).toContain("Connection lost");
+            await next();
+            await expect.poll(() => ids).toEqual([expect.any(String), ids[0]]);
+          }
           await expect.poll(() => started).toEqual(["away/" + tool + "-team"]);
 
           await expect.poll(() => one.dialog()?.textContent).toContain("Open the sign-in page");

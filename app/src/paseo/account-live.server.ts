@@ -55,6 +55,7 @@ const missedKept = z.union([
 const rowKept = z.object({
   key: z.string(),
   seenKey: z.string(),
+  folderMark: z.optional(z.string()),
   kind: z.enum(["subscription", "token", "apikey"]),
   named: z.boolean(),
   live: z.boolean(),
@@ -358,7 +359,11 @@ const seenNow = operation({
     scan.targets.flatMap((target) =>
       (scan.said.get(target.id)?.managed ?? []).flatMap((one) => {
         const { server, provider } = one.place;
-        const when = { at: one.seenAt, seq: one.seenSeq };
+        const when = {
+          at: one.seenAt,
+          seq: one.seenSeq,
+          folderMark: one.folderMark,
+        };
         return one.live || one.kind !== "subscription"
           ? [{ server, provider, key: one.seenKey, ...when }]
           : [];
@@ -470,7 +475,9 @@ const askAll = operation({
     // a subscription's key only: a token's or a key's is kept for the token guard (account-add.server.ts)
     const saved = Object.fromEntries(
       before.flatMap((one) =>
-        one.key.startsWith("sub:") ? [[`${one.server}/${one.provider}`, one.key]] : [],
+        one.key.startsWith("sub:")
+          ? [[`${one.server}/${one.provider}/${one.folderMark ?? ""}`, one.key]]
+          : [],
       ),
     );
     const ask = async (target: Target) => {

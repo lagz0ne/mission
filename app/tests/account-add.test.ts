@@ -132,7 +132,7 @@ async function servers(start: Record<string, Record<string, Set>>) {
     );
     return { code: text === TOKEN ? 0 : 1, out: "" };
   };
-  const flow = { finish: (_code: number) => {}, answer: "yes" as "yes" | "no" };
+  const flow = { starts: 0, finish: (_code: number) => {}, answer: "yes" as "yes" | "no" };
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
     presets: [
@@ -146,6 +146,7 @@ async function servers(start: Record<string, Record<string, Set>>) {
             _key: string,
             job: { end: (code: number) => void },
           ) => {
+            flow.starts++;
             flow.finish = job.end;
           },
       ),
@@ -1126,6 +1127,7 @@ for (const harness of ["codex", "claude"] as const) {
           )
           .toBe(false);
 
+        made.flow.answer = "no";
         await pair("cancel", await start());
         made.flow.finish(0);
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -1146,14 +1148,16 @@ for (const harness of ["codex", "claude"] as const) {
         }
 
         expect(made.patched).toHaveLength(0);
-        made.flow.answer = "yes";
         made.deaf.add(server);
         const ignored = await start();
+        made.flow.answer = "yes";
         made.flow.finish(0);
         expect((await pair("poll", ignored)).phase).toBe("failed");
 
         made.deaf.delete(server);
+        made.flow.answer = "no";
         const attempt = await start();
+        made.flow.answer = "yes";
         made.flow.finish(0);
 
         expect((await pair("poll", attempt)).phase).toBe("finished");
@@ -1175,4 +1179,123 @@ for (const harness of ["codex", "claude"] as const) {
       }
     },
   );
+}
+
+const team = { harness: "claude", kind: "subscription", servers: ["lab"], name: "Team" } as const;
+
+const pending = {
+  enabled: false,
+  extends: "claude",
+  label: "Team · Not signed in yet",
+  env: { CLAUDE_CONFIG_DIR: "/fake/.mission-profile-12345678-1234-1234-1234-123456789012" },
+};
+
+const target = { server: "lab", id: "claude-team" };
+
+test("a linked subscription refuses a base login or address before making a folder", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  const folder = vi.fn(() => ({ directoryPath: "/other" }));
+  made.answers.createProjectDirectory = folder;
+  try {
+    for (const key of [
+      "OPENAI_BASE_URL",
+      "OPENAI_API_KEY",
+      "CODEX_API_KEY",
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_AUTH_TOKEN",
+      "ANTHROPIC_BASE_URL",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+    ]) {
+      const harness = /^(OPENAI|CODEX)/.test(key) ? "codex" : "claude";
+      made.providers.lab = { [harness]: { env: { [key]: "private-value" } } };
+      const result = await made.add({ ...team, servers: ["lab"], harness });
+      expect(result).toMatchObject({
+        servers: [{ state: "failed", why: expect.stringContaining("lab") }],
+      });
+      expect(JSON.stringify(result)).not.toContain("private-value");
+    }
+    expect(folder).not.toHaveBeenCalled();
+    expect(made.patched).toHaveLength(0);
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("a base login added during pairing prevents activation", async () => {
+  const made = await servers({ home: {}, lab: { [target.id]: pending } });
+  try {
+    made.flow.answer = "no";
+    const { attempt } = await made.scope.run(pairAccount, {
+      input: { ...target, action: "start", attempt: "" },
+    });
+
+    made.providers.lab!.claude = { env: { ANTHROPIC_AUTH_TOKEN: "private-value" } };
+    made.flow.answer = "yes";
+    made.flow.finish(0);
+
+    const result = await made.scope.run(pairAccount, {
+      input: { ...target, action: "poll", attempt: attempt! },
+    });
+    expect(result).toMatchObject({ phase: "failed", message: expect.stringContaining("lab") });
+    expect(result.message).not.toContain("private-value");
+    expect(made.patched).toHaveLength(0);
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("concurrent and lost replies to one linked add return one profile", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  const create = vi.fn((_at: string, args: readonly unknown[]) => ({
+    directoryPath: "/fake/" + Object(args[0]).name,
+  }));
+  made.answers.createProjectDirectory = create;
+  made.answers.createWorkspace = (_at, args) => ({
+    workspace: { id: "space", workspaceDirectory: Object(args[0]).source.path },
+  });
+
+  made.answers.createTerminal = () => ({ terminal: { id: "private" } });
+  made.answers.captureTerminal = () => ({ lines: ["PRIVATE_OK"] });
+  const ask = { ...team, servers: ["lab"], requestId: crypto.randomUUID() };
+  try {
+    const [first, second] = await Promise.all([made.add(ask), made.add(ask)]);
+    expect(first).toMatchObject({ servers: [{ id: target.id, state: "added" }] });
+    expect(second).toEqual(first);
+    expect(await made.add(ask)).toEqual(first);
+
+    expect(made.patched).toHaveLength(1);
+    expect(Object.keys(made.providers.lab!)).toEqual([target.id]);
+    expect(await made.add({ ...ask, requestId: crypto.randomUUID() })).toMatchObject({
+      servers: [{ id: "claude-team-2" }],
+    });
+  } finally {
+    await made.scope.close();
+  }
+});
+
+for (const retry of ["start", "resume"] as const) {
+  test("a pending login recovers after a dropped check on " + retry, async () => {
+    const made = await servers({ home: {}, lab: { [target.id]: pending } });
+    try {
+      const pair = (action: "start" | "poll" | "resume", attempt = "") =>
+        made.scope.run(pairAccount, { input: { ...target, action, attempt } });
+      made.flow.answer = "no";
+      const { attempt } = await pair("start");
+
+      made.flow.answer = "yes";
+      made.broken.add("lab");
+      made.flow.finish(0);
+      expect((await pair("poll", attempt)).phase).toBe("failed");
+
+      made.broken.clear();
+      expect(await pair(retry, retry === "resume" ? attempt : "")).toMatchObject({
+        phase: "finished",
+        message: "Signed in",
+      });
+      expect(made.flow.starts).toBe(1);
+      expect(made.providers.lab?.[target.id]?.enabled).toBe(true);
+    } finally {
+      await made.scope.close();
+    }
+  });
 }

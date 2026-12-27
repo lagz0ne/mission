@@ -370,6 +370,7 @@ export type LoginsRead = LoginBook | { kind: "failed"; error: string };
  * off there first, then save it here.
  */
 export const accountAdd = z.object({
+  requestId: z.optional(z.uuidv4()),
   harness: z.enum(["claude", "codex"]),
   kind: z.enum(["subscription", "token", "apikey"]),
   servers: z.array(z.string().check(z.minLength(1))).check(z.minLength(1), z.maxLength(20)),

@@ -43,6 +43,8 @@ export type AddCheck = {
  * the drafts (an add that ends after its draft closed is dropped); busy: an add runs (the dialog stays open).
  */
 export type AddDraft = {
+  requestId?: string;
+  home?: string;
   open: boolean;
   gen: number;
   busy: boolean;
@@ -85,7 +87,7 @@ export const openAdd = operation({
   label: "accounts.add.open",
   input: z.object({ open: z.boolean(), harness: z.optional(z.enum(["claude", "codex"])) }),
   depends: { draft: addDraft.controller, book: loginBook.controller },
-  run: ({ draft, book }, { input }) => {
+  run: ({ draft, book }, { input, random }) => {
     const was = draft.get();
     if (!input.open && was.busy) return { kind: "busy" } as const;
     if (!input.open) {
@@ -96,7 +98,15 @@ export const openAdd = operation({
     const got = book.get();
     const home = got.kind === "read" ? got.home : "";
     const known = input.harness ? { harness: input.harness, step: 1 } : {};
-    draft.set({ ...closed, ...known, open: true, gen: was.gen + 1, servers: home ? [home] : [] });
+    draft.set({
+      ...closed,
+      ...known,
+      home,
+      requestId: random.uuid(),
+      open: true,
+      gen: was.gen + 1,
+      servers: home ? [home] : [],
+    });
     return { kind: "open" } as const;
   },
 });
@@ -310,7 +320,9 @@ const askOf = operation({
     const { was, secret, move, back } = input;
     const { before, servers } = targetOf.run({ input: { was, back: back === true } });
 
+    const linked = was.kind === "subscription" && servers.some((server) => server !== was.home);
     const ask: AccountAdd = {
+      ...(linked ? { requestId: was.requestId } : {}),
       harness: was.harness,
       kind: was.kind,
       servers,
