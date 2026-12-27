@@ -1580,20 +1580,25 @@ for (const share of ["link", "local tilde"]) {
   });
 }
 
+function sharedSettings(made: Awaited<ReturnType<typeof servers>>) {
+  const first = made.folder("first"),
+    second = made.folder("second");
+  mkdirSync(first, { recursive: true });
+  mkdirSync(second);
+  const file = first + "/settings.json";
+  symlinkSync(file, second + "/settings.json");
+  made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: first } } };
+  made.providers.lab = {
+    team: { extends: "claude", label: "Team", env: { CLAUDE_CONFIG_DIR: second } },
+  };
+
+  return file;
+}
+
 test("Replace uses its first linked read and keeps the reader until a good read replaces it", async () => {
   const made = await servers({ home: {}, lab: {} });
   try {
-    const first = made.folder("first"),
-      second = made.folder("second");
-    mkdirSync(first, { recursive: true });
-    mkdirSync(second);
-    const file = first + "/settings.json";
-    symlinkSync(file, second + "/settings.json");
-    made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: first } } };
-    made.providers.lab = {
-      team: { extends: "claude", label: "Team", env: { CLAUDE_CONFIG_DIR: second } },
-    };
-
+    const file = sharedSettings(made);
     const config = made.answers.getDaemonConfig;
     const directory = made.answers.listHosts;
     let reads = 0,
@@ -2186,6 +2191,54 @@ test.each(["accounts", "places", "refresh"])(
       if (from === "places") expect(result).toEqual({ kind: "read", places: [] });
       expect(settings.servers()).toMatchObject([{ profiles: [{ name: "Studio" }] }]);
     } finally {
+      release.resolve();
+      await made.scope.close();
+    }
+  },
+);
+
+test.each(["open", "failed"])(
+  "a newer linked read that is %s cannot hide a shared settings file",
+  async (state) => {
+    const made = await servers({ home: {}, lab: {} });
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const next = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+
+    try {
+      const file = sharedSettings(made);
+      const config = made.answers.getDaemonConfig;
+      let reads = 0;
+      made.answers.getDaemonConfig = async (at, args) => {
+        if (at !== "lab") return config?.(at, args);
+        if (++reads === 1) {
+          started.resolve();
+          await release.promise;
+          return config?.(at, args);
+        }
+        next.resolve();
+        if (state === "open") await finish.promise;
+        throw Error("Disconnected");
+      };
+
+      const save = made.scope.run(tokenReplace, {
+        input: { id: "claude", token: TOKEN },
+        tags: [made.env],
+      });
+      await started.promise;
+      const later = (await made.scope.resolve(linkedSettings)).refresh();
+      await next.promise;
+      if (state === "failed") await later;
+
+      release.resolve();
+      const saved = await save;
+      finish.resolve();
+      expect(await later).toEqual(["lab"]);
+      expect(saved).toMatchObject({ kind: "refused", why: expect.stringContaining("Team on lab") });
+      expect(existsSync(file)).toBe(false);
+    } finally {
+      finish.resolve();
       release.resolve();
       await made.scope.close();
     }

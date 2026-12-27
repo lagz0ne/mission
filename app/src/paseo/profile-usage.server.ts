@@ -193,7 +193,7 @@ export const usageReader = resource({
         const all = reports.safeParse(answer).data?.reports ?? [];
         for (const row of legacy) {
           const matches = all.filter((one) => one.sourceId === row.id);
-          if (matches.length === 1 && matches[0]?.report.status === row.status) {
+          if (matches.length === 1 && matches[0]) {
             entries.set(row.id, matches[0]);
           }
         }
@@ -201,7 +201,8 @@ export const usageReader = resource({
       await dated();
 
       const readings = own.map((row): Reading => {
-        const entry = entries.get(row.id);
+        const found = entries.get(row.id);
+        const entry = found?.report.status === row.status ? found : undefined;
         const from = rows.find((one) => one === row) ?? entry?.report;
         return {
           id: row.id,
@@ -216,22 +217,34 @@ export const usageReader = resource({
         };
       });
 
-      // Only the display compares names. Rolling must show the command's pick.
-      const different = (id: string, email?: string) => {
-        const label = entries.get(id)?.account?.label?.trim();
-        return email && label && email.toLowerCase() !== label.toLowerCase();
+      // Only the display checks ownership. Rolling still uses the command's reading.
+      const verified = (id: string, owner: string): Reading | undefined => {
+        const entry = entries.get(id);
+        if (entry?.report.status !== "available") return;
+        if (entry.account?.label?.trim().toLowerCase() !== owner.trim().toLowerCase()) return;
+        const { status, windows, planLabel } = entry.report;
+        return {
+          id,
+          status,
+          error: "",
+          windows,
+          plan: planLabel ?? "",
+          successfulAt: successful(entry),
+        };
       };
 
       // A sign-in or refusal can land while the answer is in flight or cached.
       return (display: boolean) =>
-        readings.filter((row) => {
-          const check = verdict(row.id);
-          if (!check) return true;
-          if (display && different(row.id, check.email)) return false;
-          if (!check.ok && row.status === "available") return false;
-          return (
-            check.changedAt === undefined || Date.parse(row.successfulAt ?? "") > check.changedAt
-          );
+        readings.flatMap((reading) => {
+          const check = verdict(reading.id);
+          if (!check) return [reading];
+
+          const row = display && check.email ? verified(reading.id, check.email) : reading;
+          if (!row) return [];
+          if (!check.ok && row.status === "available") return [];
+          const fresh = () =>
+            check.changedAt === undefined || Date.parse(row.successfulAt ?? "") > check.changedAt;
+          return fresh() ? [row] : [];
         });
     };
 

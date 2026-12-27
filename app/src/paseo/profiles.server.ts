@@ -510,7 +510,10 @@ export const linkedSettings = resource({
         return [{ id, dir, name: profile.label?.trim() || id }];
       });
     };
-    const known = new Map<string, { name: string; profiles: ReturnType<typeof folders> }>();
+    const known = new Map<
+      string,
+      { turn: number; name: string; profiles: ReturnType<typeof folders> }
+    >();
     // Accounts, the token check and Refresh can read the same server in parallel.
     const turns = new Map<string, number>();
     const begin = (server: string | undefined, name: string) => {
@@ -518,8 +521,12 @@ export const linkedSettings = resource({
       const turn = (turns.get(server) ?? 0) + 1;
       turns.set(server, turn);
       return (providers: Record<string, Provider> = {}) => {
-        if (turns.get(server) !== turn) return;
-        known.set(server, { name, profiles: folders(providers, server === link.besideId?.()) });
+        if ((known.get(server)?.turn ?? 0) > turn) return;
+        known.set(server, {
+          turn,
+          name,
+          profiles: folders(providers, server === link.besideId?.()),
+        });
       };
     };
 
