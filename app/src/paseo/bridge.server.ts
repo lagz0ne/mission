@@ -903,8 +903,6 @@ export const daemonLinks = resource({
               const codecs = [...client.getFrameCodecs()];
               const routed = new lib.DaemonClient({
                 url: "ws://routed-host/ws",
-                // Otherwise even the agent total used for idle checks omits work outside projects.
-                capabilities: { projectless_workspaces: true },
                 clientId: scope,
                 ...(codecs.length > 0 ? { frameCodecs: codecs } : {}),
                 transportFactory: hosts.createHostChannelTransport(client, server, scope, id),
