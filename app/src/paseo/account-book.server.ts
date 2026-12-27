@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { loadConfig } from "@repo/server/core/config.ts";
+import { REFUSED } from "@repo/src/mission/accounts.ts";
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
@@ -496,14 +497,47 @@ export const loginOf = operation({
   },
 });
 
+/** The old provider usage list can name a whole tool after its built-in profile.
+ * Heartbeats and checks naming a custom profile identify the profile directly. */
+export const profileCheck = operation({
+  label: "paseo.accounts.book.profileCheck",
+  run: (
+    _,
+    {
+      input: { rows, server, id, kind, check },
+    }: {
+      input: {
+        rows: Placed[];
+        server: string;
+        id: string;
+        kind: Login["kind"];
+        check: AccountCheck | undefined;
+      };
+    },
+  ) => {
+    if (!check || kind !== "subscription") return check;
+    const sibling = (one: Placed) =>
+      one.place.server === server && one.harness === id && one.place.provider !== id;
+    if (check.by === "usage" && rows.some(sibling)) return undefined;
+
+    // A rate limit, a failed fetch or an interrupted heartbeat proves nothing about sign-in.
+    if (check.ok !== false) return check;
+    const why = check.why.trim();
+    const refused =
+      /^(?:expired|rejected|signed out|not logged in|login refused|token expired|invalid api key|unauthorized|(?:HTTP )?401)$/i;
+    return [refused, REFUSED, unpaidWords].some((pattern) => pattern.test(why)) ? check : undefined;
+  },
+});
+
 /**
  * Each login's places with their last check, from the controller's file (accountChecks): "home" holds this server's,
  * a host's are by its serverId.
  */
 const withChecks = operation({
   label: "paseo.accounts.book.checks",
+  depends: { profileCheck },
   run: (
-    _,
+    { profileCheck },
     {
       input: { placed, home, checks },
     }: {
@@ -516,7 +550,10 @@ const withChecks = operation({
   ): Placed[] =>
     placed.map((one) => {
       const { place, kind } = one;
-      const check = checks[place.server === home ? "home" : place.server]?.[place.provider];
+      const raw = checks[place.server === home ? "home" : place.server]?.[place.provider];
+      const check = profileCheck.run({
+        input: { rows: placed, server: place.server, id: place.provider, kind, check: raw },
+      });
       if (!check) return one;
 
       // Resolve the sign before grouping. A row, its status and its actions must

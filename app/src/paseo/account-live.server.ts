@@ -5,6 +5,7 @@ import {
   type BookFrom,
   bookOf,
   directorySaid,
+  profileCheck,
   type Seen,
   seenFile,
   seenRead,
@@ -383,9 +384,9 @@ const askProfile = operation({
 /** The list has already been sent. Tell it each definite answer as soon as it comes. */
 const fillProfiles = operation({
   label: "paseo.accounts.live.profiles",
-  depends: { live: accountsLive, loginChecks, askProfile, accountChecks },
+  depends: { live: accountsLive, loginChecks, askProfile, accountChecks, profileCheck },
   run: async (
-    { live, loginChecks, askProfile, accountChecks },
+    { live, loginChecks, askProfile, accountChecks, profileCheck },
     { input: { scan, read } }: { input: { scan: Scan; read: ServerRead } },
   ) => {
     if (!scan.follow || !read.pending?.length) return;
@@ -398,7 +399,16 @@ const fillProfiles = operation({
 
     await Promise.all(
       wanted.map(async (p) => {
-        if (!p.server && typeof checks?.home?.[p.id]?.ok === "boolean") return;
+        const knownCheck = profileCheck.run({
+          input: {
+            rows: read.list,
+            server: read.server,
+            id: p.id,
+            kind: "subscription",
+            check: checks?.home?.[p.id],
+          },
+        });
+        if (!p.server && typeof knownCheck?.ok === "boolean") return;
         await loginChecks.ask(p, () => askProfile.run({ input: p }), !!p.server);
         const known = loginChecks.get(p);
         if (!known) return;

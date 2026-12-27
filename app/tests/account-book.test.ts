@@ -157,6 +157,7 @@ async function side(
     wait: Promise.resolve(),
     remote: 0,
     reply: "yes" as "yes" | "",
+    custom: undefined as string | undefined,
     claude: checked ? '{"loggedIn":true}' : "",
     codex: "",
   };
@@ -188,10 +189,15 @@ async function side(
         exec: async () => {
           throw Error("Unexpected exec");
         },
-        run: async (name: "claude" | "codex", args: readonly string[]) => {
+        run: async (
+          name: "claude" | "codex",
+          args: readonly string[],
+          env: Readonly<Record<string, string>>,
+        ) => {
           status.asked.push([name, ...args].join(" "));
           await status.wait;
-          return { code: status[name].startsWith("Logged in") ? 0 : 1, out: status[name] };
+          const out = env.CLAUDE_CONFIG_DIR ? (status.custom ?? status[name]) : status[name];
+          return { code: out.startsWith("Logged in") ? 0 : 1, out };
         },
       })),
       preset(accountLogin, async () => {
@@ -413,7 +419,12 @@ test("each server row carries its account's last check: this server's from home,
     writeFileSync(
       `${made.root}/ledgers/.account-probes.json`,
       JSON.stringify({
-        home: { shown: [{ id: "claude", host: "home", by: "usage", ok: true, why: "", at: 1 }] },
+        home: {
+          shown: [
+            { id: "claude", host: "home", by: "usage", ok: true, why: "", at: 1 },
+            { id: "spent", host: "home", by: "usage", ok: true, why: "", at: 1 },
+          ],
+        },
         srv_a: {
           shown: [
             { id: "work", host: "a", by: "heartbeat", ok: false, why: "Invalid API key", at: 2 },
@@ -430,7 +441,9 @@ test("each server row carries its account's last check: this server's from home,
     const places = read.logins.flatMap((one) => one.places);
     const at = (server: string, provider: string) =>
       places.find((one) => one.server === server && one.provider === provider)?.check;
-    expect(at("home", "claude")).toEqual({ ok: true, why: "", at: 1, by: "usage" });
+    // Only the custom id identifies one of the four Claude profiles here.
+    expect(at("home", "claude")).toBeUndefined();
+    expect(at("home", "spent")).toEqual({ ok: true, why: "", at: 1, by: "usage" });
     // the same profile id on a host has its own check, or none
     expect(at("srv_a", "claude")).toBeUndefined();
     expect(at("srv_a", "work")).toEqual({
@@ -2426,3 +2439,86 @@ test("a second explicit linked Check retries a failed answer and shares an outst
   expect(made.status.remote).toBe(2);
   expect(right.book().logins[0]?.places[0]?.signedIn).toBe(true);
 });
+
+/** Only one of two Claude profiles is signed in. The old usage list can call either one "claude". */
+async function twoProfiles(first: boolean) {
+  const state = mkdtempSync(tmpdir() + "/book-pair-");
+  onTestFinished(() => rmSync(state, { recursive: true, force: true }));
+  const made = await side(
+    (root) => ({
+      home: {
+        entries: [{ provider: "claude" }, { provider: "work" }],
+        providers: { work: { extends: "claude", env: { CLAUDE_CONFIG_DIR: root + "/work" } } },
+        agents: [],
+        reports: {},
+      },
+    }),
+    [],
+    true,
+    { APP_LEDGER_DIR: state },
+  );
+  onTestFinished(made.close);
+  made.status.claude = JSON.stringify({ loggedIn: first });
+  made.status.custom = JSON.stringify({ loggedIn: !first });
+
+  const read = async () => {
+    const seen = follow(made, { fresh: true });
+    await seen.end;
+    return seen.book();
+  };
+  const check = (id: string, why: string, by = "usage") => {
+    made.clock.advance(1000);
+    const shown = [{ id, by, ok: !why, why, at: made.clock.currentTimeMillis() }];
+    writeFileSync(state + "/.account-probes.json", JSON.stringify({ home: { shown } }));
+  };
+  const signs = (book: LoginBook) =>
+    Object.fromEntries(
+      book.logins.flatMap((one) => one.places.map((place) => [place.provider, place.signedIn])),
+    );
+  const verify = async () => {
+    const expected = { claude: first, work: !first };
+    const book = await read();
+    expect(signs(book)).toEqual(expected);
+    const managed = await made.scope.run(accountBook, { input: { management: true } });
+    expect(signs(managed)).toEqual(expected);
+
+    const out = book.logins.filter((one) => one.status === "signedout");
+    expect(out.map((one) => one.places[0]?.provider)).toEqual([first ? "work" : "claude"]);
+  };
+  return { read, check, verify, signs };
+}
+
+for (const first of [true, false]) {
+  test("tool-wide usage cannot replace a profile's answer, first signed in " + first, async () => {
+    const pair = await twoProfiles(first);
+    await pair.verify();
+    pair.check("claude", first ? "expired" : "");
+    await pair.verify();
+
+    // A heartbeat really did run on the named profile.
+    pair.check("claude", first ? "login refused" : "", "heartbeat");
+    expect(pair.signs(await pair.read())).toEqual({ claude: !first, work: !first });
+  });
+
+  test("tool-wide usage leaves the first CLI check free, first signed in " + first, async () => {
+    const pair = await twoProfiles(first);
+    pair.check("claude", first ? "expired" : "");
+    await pair.verify();
+  });
+
+  for (const why of ["HTTP 429", "fetch failed"]) {
+    test("transient check keeps both profiles, " + why + ", first signed in " + first, async () => {
+      const pair = await twoProfiles(first);
+      await pair.verify();
+      pair.check(first ? "claude" : "work", why, "heartbeat");
+      await pair.verify();
+
+      pair.check("work", why);
+      await pair.verify();
+
+      // An explicit usage refusal names exactly the custom profile.
+      pair.check("work", "expired");
+      expect(pair.signs(await pair.read())).toEqual({ claude: first, work: false });
+    });
+  }
+}
