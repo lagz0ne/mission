@@ -2891,3 +2891,51 @@ test("a second linked sign-in can see the first profile's verified address even 
     signInLabel: "lee@example.com",
   });
 });
+
+test("a changed linked login loses its old grouping key until new usage arrives", async () => {
+  const usage = { ...report("shared", 31), account: { label: "ann@example.com" } };
+  const away: Server = {
+    entries: [{ provider: "one" }, { provider: "two" }],
+    providers: {
+      one: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/fake/one" } },
+      two: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/fake/two" } },
+    },
+    agents: [
+      { id: "a", provider: "one" },
+      { id: "b", provider: "two" },
+    ],
+    reports: { a: [usage], b: [usage] },
+    whole: [usage],
+  };
+  const made = await side(
+    () => ({ home: { entries: [], providers: {}, agents: [], reports: {} }, away }),
+    [online("away")],
+    true,
+  );
+  onTestFinished(made.close);
+  const before = follow(made);
+  await before.end;
+  expect(before.book().logins).toHaveLength(1);
+
+  const checks = made.scope.resolve(loginChecks);
+  checks.put(
+    { server: "away", id: "two", folder: "/fake/two", base: "claude" },
+    true,
+    true,
+    "lee@example.com",
+  );
+  const next = follow(made, { fresh: true });
+  await next.end;
+  expect(next.book().logins).toHaveLength(2);
+  expect(next.book().logins.find((row) => row.name === "lee@example.com")).toMatchObject({
+    key: "away/two",
+    room: { left: null },
+    places: [{ provider: "two" }],
+  });
+
+  away.agents = [];
+  const again = follow(made, { fresh: true });
+  await again.end;
+  expect(again.book().logins).toHaveLength(2);
+  expect(again.book().logins.find((row) => row.name === "lee@example.com")?.key).toBe("away/two");
+});

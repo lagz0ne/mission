@@ -71,6 +71,12 @@ export const signInDialog = resource({
       }
     };
     const show = (answer: Pairing) => {
+      if (answer.phase === "unconfirmed") {
+        draft = "";
+        remember(answer);
+        panel.set({ phase: answer.phase, message: answer.message });
+        return;
+      }
       if (answer.phase !== "waiting") {
         clear();
         panel.set({ phase: answer.phase, message: answer.message, email: answer.email });
@@ -158,6 +164,10 @@ export const signInDialog = resource({
         target = undefined;
         clear();
         panel.set(null);
+      },
+      check: () => {
+        panel.set({ phase: "waiting", message: "Checking sign-in…" });
+        void request("check");
       },
       retry: () => {
         if (target) start(target, label, machine);

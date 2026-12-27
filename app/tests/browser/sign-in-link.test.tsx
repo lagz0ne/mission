@@ -263,7 +263,11 @@ test("the account and machine stay in view above the keyboard and the main butto
 
   const waiting: Pairing = { phase: "waiting", attempt: "fake", message: "Getting the link…" };
   let next: Pairing = waiting;
-  pairNow.answer = () => next;
+  const asks: string[] = [];
+  pairNow.answer = (input) => {
+    asks.push(input.action);
+    return next;
+  };
 
   const one = await openAccounts({ book });
   const box = () => document.querySelector<HTMLElement>("[data-pair]")!;
@@ -342,12 +346,18 @@ test("the account and machine stay in view above the keyboard and the main butto
     next = { ...waiting, url: short };
     await tap("Sign in again");
     await field.fill(typed);
-    next = { phase: "finished", message: "Signed in as jo@example.com", email: "jo@example.com" };
-
+    next = { phase: "unconfirmed", message: "Couldn't confirm the sign-in.", attempt: "fake" };
     await tap("Finish");
+    await expect.poll(() => button("Check again")).toBeTruthy();
+    expect(box().textContent).toContain("Couldn't confirm the sign-in.");
+    await shot("unconfirmed");
+
+    next = { phase: "finished", message: "Signed in as jo@example.com", email: "jo@example.com" };
+    await tap("Check again");
     await expect.poll(() => button("Done")).toBeTruthy();
     await expect.poll(() => one.main().textContent).not.toContain("Sign in again");
 
+    expect(asks.at(-1)).toBe("check");
     expect(button("Sign in again")).toBeUndefined();
     await shot("done");
     await tap("Done");

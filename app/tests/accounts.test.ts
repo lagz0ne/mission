@@ -603,6 +603,8 @@ for (const order of [
   test("two tabs share one linked Claude result: " + order, async () => {
     const { scope, state, calls } = await fixture(true);
     const target = { id: "claude", server: "lab" };
+    if (order === "end only") state.login = "LOGIN_NO";
+
     const pair = (action: "start" | "finish" | "poll", attempt = "") =>
       scope.run(pairAccount, { input: { ...target, action, attempt, value: "fake" } });
     const data = (text: string) => state.output({ kind: "data", data: btoa(text) });
@@ -611,6 +613,8 @@ for (const order of [
       expect(attempt).toBeTruthy();
       data("https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd\n");
       expect(await pair("start")).toMatchObject({ attempt, url: expect.any(String) });
+
+      calls.length = 0;
       await pair("finish", attempt);
       const late = ["check late", "status catches up"].includes(order);
       const exit = () => {
@@ -645,7 +649,9 @@ for (const order of [
         });
         expect(screen).toBe("LOGIN_EMAIL lee@example.com\nLOGIN_YES\n");
       }
-      if (order === "no login" || order === "rejected") {
+      if (order === "no login") {
+        expect(one.phase).toBe("unconfirmed");
+      } else if (order === "rejected") {
         expect(one.phase).toBe("failed");
       } else {
         expect(one).toMatchObject({ phase: "finished", message: "Signed in as lee@example.com" });
@@ -656,3 +662,57 @@ for (const order of [
     }
   });
 }
+
+for (const previous of ["LOGIN_YES", "UNKNOWN", "LOGIN_NO"]) {
+  test("a lost terminal verdict needs a change from the previous status " + previous, async () => {
+    const { scope, state } = await fixture(true);
+    const pair = (action: "start" | "finish" | "poll" | "check", attempt = "") =>
+      scope.run(pairAccount, {
+        input: { action, attempt, server: "lab", id: "claude", value: "fake" },
+      });
+    try {
+      state.login = previous;
+      const { attempt } = await pair("start");
+      const prompt =
+        "https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd";
+      state.output({ kind: "data", data: btoa(prompt + "\n") });
+      expect((await pair("finish", attempt)).message).toBe("Checking sign-in…");
+
+      state.login = previous === "LOGIN_NO" ? "UNKNOWN" : "LOGIN_YES";
+      state.output({ kind: "end", error: null });
+      expect(await pair("poll", attempt)).toEqual({
+        phase: "unconfirmed",
+        message: "Couldn't confirm the sign-in.",
+        attempt,
+      });
+      state.login = "LOGIN_YES";
+      const checked = await pair("check", attempt);
+      expect(checked.phase).toBe(previous === "LOGIN_NO" ? "finished" : "unconfirmed");
+      expect(await pair("poll", attempt)).toEqual(checked);
+    } finally {
+      await scope.close();
+    }
+  });
+}
+
+test("a later attempt cannot supply the change missing from the first one", async () => {
+  const { scope, state } = await fixture(true);
+  const pair = (action: "start" | "poll" | "check", attempt = "") =>
+    scope.run(pairAccount, { input: { action, server: "lab", id: "claude", attempt } });
+  try {
+    state.login = "LOGIN_NO";
+    const { attempt } = await pair("start");
+    const url = "https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd";
+
+    state.output({ kind: "data", data: btoa(url + "\n") });
+    state.output({ kind: "end", error: null });
+    expect((await pair("poll", attempt)).phase).toBe("unconfirmed");
+
+    const next = await pair("start");
+    expect(next.attempt).not.toBe(attempt);
+    state.login = "LOGIN_YES";
+    expect((await pair("check", attempt)).phase).not.toBe("finished");
+  } finally {
+    await scope.close();
+  }
+});

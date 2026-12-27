@@ -197,8 +197,17 @@ export function PairDialog() {
         className="top-[calc(var(--app-h,100dvh)/2)] max-h-[calc(var(--app-h,100dvh)-1rem)] grid-cols-1 gap-2 overflow-y-auto p-4"
       >
         <PairContent view={view} />
-        {view.phase === "failed" ? (
-          <Button variant="primary" className="min-h-11!" onClick={flow.retry}>
+        {view.phase === "unconfirmed" ? (
+          <Button variant="primary" className="min-h-11!" onClick={flow.check}>
+            Check again
+          </Button>
+        ) : null}
+        {view.phase === "failed" || view.phase === "unconfirmed" ? (
+          <Button
+            variant={view.phase === "failed" ? "primary" : "plain"}
+            className="min-h-11!"
+            onClick={flow.retry}
+          >
             Get a new link
           </Button>
         ) : null}

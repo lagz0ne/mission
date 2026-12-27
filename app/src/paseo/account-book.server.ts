@@ -735,16 +735,17 @@ const placedOf = operation({
       return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
     };
 
+    const outdated = (at = 0) => at > 0 && (!who.report || at > Date.parse(who.report.fetchedAt));
     const status = () => {
       const verified = proof();
-      const replaced = verified && verified.changed > Date.parse(who.report?.fetchedAt ?? "");
+      const replaced = outdated(verified?.changed);
       const sign =
         verified && (who.signedIn === null || replaced)
           ? { signedIn: verified.ok, signedAt: new Date(verified.at).toISOString() }
           : signed.run({ input: who });
-      return { sign, verified, report: replaced ? undefined : who.report };
+      return { sign, verified, replaced, report: replaced ? undefined : who.report };
     };
-    const { sign, verified, report } = status();
+    const { sign, verified, replaced, report } = status();
 
     const place: LoginPlace = {
       server: book.server,
@@ -771,14 +772,21 @@ const placedOf = operation({
     consider();
     const bound = () => (folderMark && who.kind === "subscription" ? { folderMark } : {});
     const name = () => (measured ? place.signInLabel || place.profileLabel || "" : entry.label);
+    // The stale report cannot group this place with the previous owner. Write
+    // the empty seen key so the old link cannot return on a read without usage.
+    const group = () =>
+      replaced
+        ? { key: book.server + "/" + entry.id, seenKey: "", named: false, live: true }
+        : {
+            key: who.key,
+            seenKey: "seenKey" in who ? who.seenKey : who.key,
+            named: who.named,
+            live: who.live,
+          };
     return {
-      key: who.key,
-      // the key the logins seen keep: the same as with APP_ONE_PLACE off
+      ...group(),
       ...bound(),
-      seenKey: "seenKey" in who ? who.seenKey : who.key,
       kind: who.kind,
-      named: who.named,
-      live: who.live,
       seenAt,
       seenSeq,
       harness: entry.base,

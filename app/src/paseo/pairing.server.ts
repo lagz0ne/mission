@@ -18,6 +18,8 @@ type Job = {
   server?: string;
   submitted?: boolean;
   verifying?: boolean;
+  wasOut?: boolean;
+  verdict?: "missing" | "refused";
   removed?: boolean;
   checking?: Promise<Pairing>;
   release?: () => void;
@@ -83,16 +85,28 @@ export const loginPrompt = operation({
 
 export const loginProcess = resource({
   label: "accounts.process",
-  depends: { link, loginTerminal, loginPrompt },
-  factory: async ({ link, loginTerminal, loginPrompt }) => {
+  depends: { link, loginTerminal, loginPrompt, signedIn, accountLogin },
+  factory: async ({ link, loginTerminal, loginPrompt, signedIn, accountLogin }) => {
     return async (
       base: "claude" | "codex",
-      _folder: string,
-      _own: string,
+      folder: string,
+      own: string,
       job: Job,
       args: string[],
     ) => {
       const { server } = job;
+      // Keep only a definite signed-out baseline. A pending profile already
+      // had this check. No credential file or prior email is needed.
+      const before = async () => {
+        const env = folder ? { [own]: folder } : {};
+        if (server) {
+          return accountLogin.run({ input: { server, entry: { id: job.id, base }, set: { env } } });
+        }
+        return (await signedIn.run({ input: { base, env, custom: base !== job.id } })).signedIn;
+      };
+      job.wasOut ??= (await before().catch(() => "")) === "no";
+      if (job.removed || job.outcome) return;
+
       // No shell prompt, echoed input or secrets in argv. The timeout also bounds an orphan on a lost link.
       // Hold the final marker for the observer. It closes the terminal immediately
       // on either marker, but the shell also ends if that observer went away.
@@ -109,18 +123,25 @@ export const loginProcess = resource({
         /\b(?:invalid|expired|incorrect) (?:authorization |verification )?code\b|\bcode (?:is |has )?(?:invalid|expired)\b/i.test(
           text,
         );
-      const ended = (error: string | null) => {
-        // Output and exit travel independently. Verify even if the last output was lost.
-        job.end(!error && (job.submitted || job.result.url) ? 0 : 1);
+      const ended = () => {
+        if (job.outcome) return;
+        if (!job.submitted && !job.result.url) return job.end(1);
+        job.verdict = "missing";
+        job.end(0);
       };
       const stop = link.term(
         id,
         (seen) => {
-          if (seen.kind === "end") return ended(seen.error);
+          if (seen.kind === "end") return ended();
           if (seen.kind !== "data") return;
           text = (text + atob(seen.data)).slice(-16384);
-          if (text.includes("\nMISSION_LOGIN_OK")) job.end(0);
-          else if (text.includes("\nMISSION_LOGIN_FAILED") || refused()) job.end(1);
+          if (text.includes("\nMISSION_LOGIN_OK")) {
+            job.verdict = undefined;
+            job.end(0);
+          } else if (text.includes("\nMISSION_LOGIN_FAILED") || refused()) {
+            job.verdict = "refused";
+            job.end(1);
+          }
           if (!pending()) return;
 
           const prompt = loginPrompt.run({ input: { base, text } });
@@ -165,6 +186,13 @@ const sessions = resource({
     defer(() => jobs.forEach((_, key) => remove(key)));
 
     const watch = (attempt: string, job: Job) => {
+      // A later sign-in could otherwise supply the missing change to an old tab.
+      for (const prior of jobs.values()) {
+        if (prior.server === job.server && prior.base === job.base && prior.folder === job.folder) {
+          prior.wasOut = false;
+        }
+      }
+
       jobs.set(attempt, job);
       job.timer = setTimeout(() => remove(attempt), 900_000);
       return new Promise<void>((resolve) => {
@@ -262,6 +290,11 @@ const activate = operation({
   },
 });
 
+const unconfirmed: Pairing = {
+  phase: "unconfirmed",
+  message: "Couldn't confirm the sign-in.",
+};
+
 const verifyLogin = operation({
   label: "accounts.verify",
   depends: { profile, signedIn, placeOf, accountLogin, loginChecks, pendingProfile, activate },
@@ -291,8 +324,18 @@ const verifyLogin = operation({
     const check = server
       ? await linked(server)
       : await signedIn.run({ input: { base, env: set?.env ?? {}, custom: base !== id } });
-    const verified = () => !job.removed && check.signedIn === "yes";
-    if (!verified()) return preflight ? job.result : failed;
+    const changed = () => job.wasOut && check.signedIn === "yes";
+    const incomplete = () => {
+      if (job.removed || job.verdict === "refused") return failed;
+      if (preflight) job.wasOut = check.signedIn === "no";
+      if (job.verdict === "missing" && !changed()) {
+        return { ...unconfirmed, attempt: job.result.attempt };
+      }
+      if (check.signedIn !== "yes") return preflight ? job.result : failed;
+      return undefined;
+    };
+    const reason = incomplete();
+    if (reason) return reason;
     const enable = async () => {
       const label = server && pendingProfile.run({ input: set });
       return label ? activate.run({ input: { job, label } }) : "";
@@ -323,15 +366,19 @@ const finishLogin = resource({
       clearTimeout(job.checkTimer);
       const { id, server, result } = job;
 
-      const complete = async () => {
+      const stop = () => {
         job.stop?.();
         job.stop = undefined;
+      };
+      const complete = async () => {
+        // A final output event can still arrive during verification.
+        if (job.verdict !== "missing") stop();
         job.send = undefined;
         job.draft = undefined;
         job.result = { phase: "waiting", attempt: result.attempt, message: "Checking sign-in…" };
 
         if (code !== 0 || job.removed) return failed;
-        const said = await verifyLogin.run({ input: { job } });
+        const said = await verifyLogin.run({ input: { job } }).finally(stop);
         clearTimeout(job.checkTimer);
         if (said.phase === "finished") await noteChange.run({ input: { server, provider: id } });
         return said;
@@ -341,7 +388,9 @@ const finishLogin = resource({
       // must not leave the verifier just one second.
       const verifying = Promise.resolve()
         .then(complete)
-        .catch(() => failed);
+        .catch(() =>
+          job.verdict === "missing" ? { ...unconfirmed, attempt: job.result.attempt } : failed,
+        );
       const attempt = result.attempt;
       if (job.release && attempt) {
         job.checkTimer = setTimeout(() => sessions.remove(attempt), 60_000);
@@ -498,7 +547,16 @@ export const pairAccount = operation({
         return { phase: "finished", message: "Login cancelled." };
       }
 
-      if (job.outcome) return await recover(await job.outcome);
+      const checked = async (prior: Promise<Pairing>) => {
+        const answer = await prior;
+        if (action !== "check" || answer.phase !== "unconfirmed") return await recover(answer);
+        if (job.outcome === prior) {
+          job.outcome = undefined;
+          job.end(0);
+        }
+        return await (job.outcome ?? prior);
+      };
+      if (job.outcome) return await checked(job.outcome);
       const next = enterCode.run({ input: { job, request: input } });
       if (next.phase === "failed") sessions.remove(attempt);
       return next;
