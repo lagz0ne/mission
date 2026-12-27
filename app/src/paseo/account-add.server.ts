@@ -758,7 +758,8 @@ export const addOn = operation({
     };
     try {
       if (at !== undefined && ask.kind === "subscription") return await linked(at);
-      return await write();
+      // Different names can compete for the same numbered profile id.
+      return await turn.run(at, () => write());
     } catch (failed) {
       return {
         ...said,
