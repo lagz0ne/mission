@@ -17,6 +17,7 @@ import { z } from "zod/mini";
 
 import { NewScratch } from "@/chats/new-scratch";
 import type { HarnessRead } from "@/paseo/account-contract";
+import { overviewBook } from "@/paseo/account-logins";
 import { harnessRows, readHarnesses, setHarness } from "@/paseo/harness";
 import { HarnessesSection } from "@/paseo/harnesses";
 import { ModelPicker } from "@/paseo/model-picker";
@@ -27,6 +28,7 @@ import { openPicker } from "@/paseo/tune";
 
 import "@/style.css";
 
+import { fakeBook } from "./accounts-place";
 import { fakeLink, joined } from "./paseo-side";
 
 // Engines > Harnesses in a page: only harnesses with an account are listed; pins set here lead the model picker; the
@@ -477,6 +479,55 @@ const rows = operation({
     if (input) rows.set(input);
     return rows.get();
   },
+});
+
+test("the list and detail count one login on two servers once and omit zero pins", async () => {
+  await page.viewport(1440, 900);
+  const { live, host, close } = await mount({ pins: [], profile: false });
+  try {
+    const now = live.run(rows, { input: null });
+    if (now.kind !== "read") throw new Error("no rows");
+    const book = fakeBook();
+    const login = book.logins[0]!;
+    login.places.push({ ...login.places[0]!, server: "loft", provider: "team" });
+
+    await act(async () => {
+      live.run(showOverview, { input: book });
+      live.run(rows, {
+        input: {
+          ...now,
+          harnesses: now.harnesses.map((one) => {
+            if (one.id !== "claude") return one;
+            const home = one.servers[0]!;
+            const loft = {
+              ...home,
+              home: false,
+              server: "loft",
+              name: "Loft",
+              accounts: [{ id: "team", label: "Team" }],
+            };
+            return { ...one, servers: [home, loft] };
+          }),
+        },
+      });
+    });
+
+    const row = host.querySelector("[data-harness=claude]")?.textContent;
+    expect.soft(row).toContain("1 account");
+    expect.soft(row).not.toContain("0 models pinned");
+    expect(host.querySelector("[data-harness-detail=claude]")?.textContent).toContain(
+      "1 account on 2 servers",
+    );
+  } finally {
+    await close();
+  }
+});
+
+const showOverview = operation({
+  label: "test.harnesses.overview",
+  input: z.custom<ReturnType<typeof fakeBook>>(),
+  depends: { book: overviewBook.controller },
+  run: ({ book }, { input }) => book.set(input),
 });
 
 test("a server kept from an earlier read shows once, waiting offline: never set or differs on its old rows", async () => {

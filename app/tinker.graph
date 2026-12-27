@@ -1267,6 +1267,7 @@ view src/paseo/github-dialogs.tsx#SignFoot reads{accounts.github.job.get,account
 view src/paseo/github-dialogs.tsx#SignSheet reads{accounts.github.get,accounts.github.job.get,accounts.github.sign.draft.get,accounts.github.uses.get} runs{accounts.github.sign.shut}
 view src/paseo/github-dialogs.tsx#Signing reads{accounts.github.job.get,accounts.github.sign.draft.get} runs{}
 view src/paseo/github-dialogs.tsx#Tick reads{} runs{accounts.github.remove.set}
+view src/paseo/harnesses.tsx#AccountCount reads{accounts.overview.get} runs{}
 view src/paseo/harnesses.tsx#AutoCompact reads{} runs{paseo.profiles.harness}
 view src/paseo/harnesses.tsx#CheckOff reads{} runs{paseo.profiles.harness}
 view src/paseo/harnesses.tsx#HarnessPage reads{harness.rows.get} runs{}
@@ -1590,4 +1591,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{333} lines{91116}
+outside tests files{333} lines{91163}

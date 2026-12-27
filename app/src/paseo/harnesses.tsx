@@ -21,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Loading } from "@/shell/loading";
 
 import type { Harness, HarnessSaved, HarnessServer } from "./account-contract";
+import { overviewBook } from "./account-logins";
 import { harnessError, harnessRows, turned } from "./harness";
 import { permissions } from "./permission-rule";
 import { saveHarness } from "./profiles";
@@ -155,6 +156,28 @@ function CompactWords({ harness }: { harness: Harness }) {
   return <span className="text-xs text-muted-foreground">{words}</span>;
 }
 
+/** Count the logins Accounts groups together, keeping each place in the detail below. */
+function AccountCount({ harness }: { harness: Harness }) {
+  const book = useData(overviewBook);
+  const owners = new Map<string, string>();
+  if (book.kind === "read") {
+    for (const login of book.logins) {
+      if (login.harness !== harness.id) continue;
+      for (const place of login.places) owners.set(place.server + "/" + place.provider, login.key);
+    }
+  }
+  const accounts = new Set(
+    harness.servers.flatMap((at) =>
+      at.accounts.map((one) => owners.get(at.server + "/" + one.id) ?? one.id),
+    ),
+  );
+  return (
+    <>
+      {accounts.size} account{accounts.size === 1 ? "" : "s"}
+    </>
+  );
+}
+
 /** The harnesses in use, one row each; the rest in a closed fold, off on every server. */
 function HarnessList({ used, unused }: { used: readonly Harness[]; unused: readonly Harness[] }) {
   return (
@@ -168,9 +191,6 @@ function HarnessList({ used, unused }: { used: readonly Harness[]; unused: reado
         </h3>
         <ul>
           {used.map((harness) => {
-            const accounts = new Set(
-              harness.servers.flatMap((at) => at.accounts.map((one) => one.id)),
-            );
             const unknown = harness.servers.flatMap((at) => at.unknown).length;
             return (
               <li key={harness.id} className={placeRow}>
@@ -184,12 +204,10 @@ function HarnessList({ used, unused }: { used: readonly Harness[]; unused: reado
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="font-medium">{harness.label}</span>
                     <span className="text-xs text-muted-foreground">
-                      {accounts.size} account{accounts.size === 1 ? "" : "s"}
-                      {unknown
-                        ? ` · ${unknown} login${unknown === 1 ? "" : "s"} not checked`
-                        : ""}{" "}
-                      · {harness.pins.length} model
-                      {harness.pins.length === 1 ? "" : "s"} pinned
+                      <AccountCount harness={harness} />
+                      {unknown ? ` · ${unknown} login${unknown === 1 ? "" : "s"} not checked` : ""}
+                      {harness.pins.length > 0 &&
+                        ` · ${harness.pins.length} model${harness.pins.length === 1 ? "" : "s"} pinned`}
                     </span>
                     <CompactWords harness={harness} />
                   </span>
@@ -284,7 +302,7 @@ function HarnessDetail({
         <div className="flex min-w-0 flex-col">
           <h2 className="text-base font-medium">{harness.label}</h2>
           <span className="text-xs text-muted-foreground">
-            {accounts.length} account{accounts.length === 1 ? "" : "s"} on {servers} server
+            <AccountCount harness={harness} /> on {servers} server
             {servers === 1 ? "" : "s"}
           </span>
         </div>
