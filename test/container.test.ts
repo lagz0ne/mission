@@ -327,10 +327,12 @@ test("a name for the image, a word that is not known and a home that is not ther
 });
 
 /** container/start with a made-up mission command, whose daemon is a sleep of ours */
-function inside(o: { mission?: boolean; worker?: boolean; wanted?: string } = {}) {
+function inside(o: { mission?: boolean; worker?: boolean; wanted?: string; npm?: string } = {}) {
   const d = folder(), bin = join(d, ".local/bin"), paseo = join(d, ".local/share/mission-daemon/home"), none = join(d, "none");
   for (const x of [bin, paseo, none, join(d, ".config/mission")]) mkdirSync(x, { recursive: true });
   script(join(bin, "mission-values"), `exec bash ${join(DIR, "values")} "$@"\n`);
+  // npm says that somebody has set its place, so nothing is done for it, but where a test wants it otherwise
+  script(join(bin, "npm"), o.npm ?? "echo 'prefix = \"/set\"'\n");
   if (o.mission) script(join(bin, "mission"), `echo "$*" >>"${d}/told"; if [ "$2" = start ]; then sleep 1 >/dev/null 2>&1 & echo "{\\"pid\\":$!}" >"${paseo}/paseo.pid"; fi\n`);
   if (o.worker) writeFileSync(join(d, "start-worker"), "echo the old way\n");
   if (o.wanted) writeFileSync(join(d, ".config/mission/values-wanted"), o.wanted);
@@ -353,6 +355,38 @@ test("a start script of the home goes before", () => {
   expect(c.run()).toEqual({ code: 0, out: "mission-container: values: none are wanted\nmission-container: goes on with ~/start-worker\nthe old way\n" });
   expect(existsSync(join(c.d, "told"))).toBe(false);
 });
+
+const PLACE = "prefix=${HOME}/.local\n", NOW = "mission-container: npm: what it installs for all goes to ~/.local from now on (~/.npmrc)\n";
+test("start gives npm one place for what it installs for all, and leaves a prefix that is set, the other lines and what it cannot read", () => {
+  const none = "echo '; node version = v1'; echo '; npm local prefix = /x'\n", file = (d: string) => join(d, ".npmrc"), read = (d: string) => (existsSync(file(d)) ? readFileSync(file(d), "utf8") : null);
+  const start = (npm: string, had?: string) => { const c = inside({ worker: true, npm }); if (had !== undefined) writeFileSync(file(c.d), had); const r = c.run(); expect([r.code, r.out.endsWith("the old way\n")]).toEqual([0, true]); return { ...c, says: r.out.split("\n").filter((l) => l.includes("npm")).join("\n"), now: read(c.d) }; };
+  // a new home, and one that has lines already, the last with no end
+  const c = start(none); expect([c.says + "\n", c.now, existsSync(join(c.d, ".local/lib"))]).toEqual([NOW, PLACE, false]);
+  const mine = "; my own words\n//r.example.com/:_authToken=made-up\nsave-exact=true"; for (const had of [mine, mine + "\n"]) { const x = start(none, had); expect([x.says + "\n", x.now]).toEqual([NOW, mine + "\n" + PLACE]); }
+  // set by somebody, wherever npm has it from
+  for (const had of [undefined, "prefix=/mine\n"]) { const x = start("echo '; \"global\" config from /g'; echo 'prefix = \"/mine\"'\n", had); expect([x.says, x.now]).toEqual(["", had ?? null]); }
+  // what it cannot tell or write stays, and the start goes on
+  expect([start("exit 1\n", mine).now, start("exit 1\n").says]).toEqual([mine, "mission-container: npm: it does not say where it installs, so that stays as it is"]);
+  const part = start(none, mine + "\n[part]\na=b\n"); expect([part.now, part.says]).toEqual([mine + "\n[part]\na=b\n", expect.stringContaining("put this line at its top: prefix=${HOME}/.local")]);
+  const no = inside({ worker: true, npm: none }); mkdirSync(file(no.d)); const r = no.run(); expect([r.code, r.out]).toEqual([0, expect.stringContaining("~/.npmrc could not be written")]);
+}, 30_000);
+
+/** needs npm itself; no network, and its own folder is a made-up one: PREFIX is where npm has its folder when nothing is set */
+test.skipIf(!Bun.which("npm") || !Bun.which("node"))("the real npm: after a start an update goes where the claude that runs is, with a new home and with one that has its claude already", () => {
+  const real = Bun.which("npm")!;
+  for (const had of [false, true]) {
+    const c = inside({ worker: true, npm: `exec "${real}" "$@"\n` }), own = join(c.d, "runtime"), env = { PATH: join(c.d, ".local/bin") + ":" + process.env.PATH, HOME: c.d, PREFIX: own };
+    const npm = (...a: string[]) => { const r = spawnSync("npm", [...a, "--offline", "--no-audit", "--no-fund", "--no-update-notifier"], { cwd: c.d, env, encoding: "utf8" }); expect([a[0], r.status, r.status ? r.stderr : ""]).toEqual([a[0], 0, ""]); return r.stdout.trim(); };
+    const pack = (v: string) => { const p = join(c.d, "made", v); mkdirSync(p, { recursive: true }); writeFileSync(join(p, "package.json"), JSON.stringify({ name: "made-up-claude", version: v, bin: { "made-up-claude": "run" } })); script(join(p, "run"), `echo ${v}\n`); return join(c.d, npm("pack", p).split("\n").at(-1)!); };
+    const runs = () => spawnSync("made-up-claude", [], { env, encoding: "utf8" }).stdout?.trim() ?? "", at = [join(c.d, ".local/lib/node_modules/made-up-claude"), join(own, "lib/node_modules/made-up-claude")];
+    if (had) npm("install", "-g", "--prefix", join(c.d, ".local"), pack("1.0.0"));
+    expect([runs(), npm("config", "get", "prefix")]).toEqual([had ? "1.0.0" : "", own]);
+    // the start itself installs nothing, and a second one changes nothing
+    const first = spawnSync("bash", [join(DIR, "start")], { encoding: "utf8", env: { ...env, MISSION_VALUES: join(c.d, "none") } }); expect([first.status, first.stdout.includes(NOW), at.map((x) => existsSync(x))]).toEqual([0, true, [had, false]]);
+    expect(c.run().out).not.toContain("npm:"); expect(readFileSync(join(c.d, ".npmrc"), "utf8")).toBe(PLACE);
+    npm("install", "-g", pack("2.0.0")); expect([runs(), at.map((x) => existsSync(x))]).toEqual(["2.0.0", [true, false]]);
+  }
+}, 120_000);
 
 /** a file as the engine writes an image, with these files in its one layer */
 function image(files: Record<string, string>, config: object = {}) {

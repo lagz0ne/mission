@@ -11,6 +11,16 @@ say() { printf 'mission-container: %s\n' "$*"; }
 if m=$(mission-values missing); then say "values: none are wanted"; else say "values: wanted, not here until home sends them: $(echo $m)"; fi
 if m=$(mission-values never) && [ -n "$m" ]; then say "values: never taken, so not in the wanted ones either: $(echo $m)"; fi
 
+# One place for what npm installs for all, claude and codex too: ~/.local, whose bin is the first folder on the PATH. By itself npm takes the
+# folder of the node it runs by: an update of claude went there, and the old one kept running. Only a line in ~/.npmrc is added, when
+# there is none. A prefix that somebody set, in any file that npm reads, stays, and so does every line. This installs nothing and stops no start
+npmrc="$HOME/.npmrc"
+if ! now=$(timeout 20 npm config list --no-update-notifier 2>/dev/null </dev/null); then say "npm: it does not say where it installs, so that stays as it is"
+elif grep -q '^prefix = ' <<<"$now"; then :
+elif grep -qs '^[[:space:]]*\[' "$npmrc"; then say "npm: ~/.npmrc has a part in brackets, so it stays as it is. For one place put this line at its top: prefix=\${HOME}/.local"
+elif { [ -z "$(tail -c 1 "$npmrc" 2>/dev/null)" ] || echo; echo 'prefix=${HOME}/.local'; } 2>/dev/null >>"$npmrc"; then say "npm: what it installs for all goes to ~/.local from now on (~/.npmrc)"
+else say "npm: ~/.npmrc could not be written, so where it installs stays as it is"; fi
+
 # a start script of this home goes before this one: that of a container from before this image, or the one linked-host.sh puts there
 if [ -f "$HOME/start-worker" ]; then say "goes on with ~/start-worker"; exec bash "$HOME/start-worker"; fi
 

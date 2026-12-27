@@ -43,6 +43,17 @@ that gives the user cpu, memory and pids.
    is another machine.
 4. `systemctl --user restart mission`.
 
+## What npm installs for all
+
+It goes to `~/.local`, in a new home and in one that was there before. `start` puts the line `prefix=${HOME}/.local` into `~/.npmrc` when no file that
+npm reads has a prefix; the other lines stay, and a prefix that somebody set stays. It installs nothing: `claude` and `codex` are those of the image
+until somebody updates one. The update goes into the home, whose `~/.local/bin` is the first folder on the PATH, so the new one runs, also after a new
+start. Without the line npm takes the folder of the node it runs by: in the image that is read-only, and in a home with a node of its own the update
+went there while the old one in `~/.local` kept running. What was installed in such a folder before stays there and does not run.
+
+**An updated `claude` or `codex` in the home does not take the projects' values by itself**: only the image's own do. Start it by `mission-values run`,
+or take it out of the home with `npm uninstall -g`, and the image's runs again.
+
 ## The projects' values
 
 `container/run <settings> values <NAME>` reads one line `NAME=value` from stdin into the memory of the container. The next agent that
@@ -61,7 +72,7 @@ A value typed into a command stays in the shell's history. A value has at most 1
 every program can start with it; all values together have 1 MB. A change of a value or a key ends within about a minute, also when the input or another change does not:
 it is then refused, or the answer says what is not known.
 
-`claude` and `codex` in the image take the values by themselves. Another agent takes them with `mission-values run <command>`.
+`claude` and `codex` of the image take the values by themselves. Another agent, also a `claude` in the home, takes them with `mission-values run <command>`.
 
 **Projects on one machine can reach each other's values and allowed names.** There is one container and one gate for a machine, and all
 programs in the container run as one user: an agent of one project can read the values of another one there, and reach every name that

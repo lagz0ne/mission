@@ -506,6 +506,20 @@ What people notice without a command:
 - Leads and doers on the other Claude accounts get Mission's hooks for the first time: a goal can hold a turn open, the rules come back after a compaction, and held mail arrives.
 - The folder `container/` builds and starts one image of Mission's machine. `mission fill` (not installed) brings it a project's values.
 
+## One place for claude and codex in the container (12-27, leg one-image, branch one-place; not in an image yet)
+
+| In the container | Old | New |
+|---|---|---|
+| `npm config get prefix`, new home | `/usr/local`, read-only: an update of claude or codex fails | `~/.local`: the update goes into the home and is the one that runs |
+| The same, a home with a node of its own | that node's folder: the update went there, and the one in `~/.local` kept running | `~/.local`: the update replaces the one that runs |
+| The container's log, the first time | no word | "npm: what it installs for all goes to ~/.local from now on (~/.npmrc)" |
+| The log, when it is not done | no word | "npm: it does not say where it installs, so that stays as it is", "npm: ~/.npmrc could not be written, …" or "npm: ~/.npmrc has a part in brackets, …" |
+
+- `container/start` adds the line `prefix=${HOME}/.local` to `~/.npmrc`, only when npm itself names no prefix from any of its files or the environment. Not by `NPM_CONFIG_PREFIX`: that goes before a person's own `.npmrc`. It installs nothing.
+- It fits the app's update: Paseo runs `claude update` or `codex update` of the one on its PATH, and the app then reads the version of that one. When npm put the update elsewhere, the version is the old one and the app says "Version unchanged".
+- Not solved: only the image's own claude and codex start with the projects' values (`mission-values`). One that was updated in the home goes before them on the PATH and does not take the values.
+- It comes with a new image. Tried with the real npm and a made-up package, not in a container.
+
 ## Secrets for a container (12-27, leg host-fill; on main 3e126224, not installed)
 
 New output, none of it in the bash CLI. The command name waits for the human's yes; it goes live only with an install, which has its own yes.
