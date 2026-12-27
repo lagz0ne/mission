@@ -25,6 +25,7 @@ import type {
   EnginesSaved,
   LoginBook,
   LoginsFrame,
+  Pairing,
   ProbeAnswer,
 } from "@/paseo/account-contract";
 import { accountMove, accountWork } from "@/paseo/account-move.server";
@@ -455,6 +456,14 @@ export const probeNow: { answer: (ask: { server: string; provider: string }) => 
   answer: () => ({ kind: "refused", why: "not a token" }),
 };
 
+export const pairNow: { answer?: () => Pairing } = {};
+
+const pairSaid = operation({
+  label: "test.side.pair",
+  input: paseoApi["profiles.pair"].input,
+  run: () => pairNow.answer!(),
+});
+
 export const updateNow = { calls: 0 };
 
 const updateSaid = operation({
@@ -622,7 +631,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "file.read": side.fileRead,
           "file.send": side.fileSend,
           "profiles.usage": usageRead,
-          "profiles.pair": pairAccount,
+          "profiles.pair": pairNow.answer ? pairSaid : pairAccount,
           "profiles.change": accountChange,
           "profiles.read": profilesRead,
           "engines.read": enginesSaid,

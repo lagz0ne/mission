@@ -17,6 +17,7 @@ type Job = {
   server?: string;
   submitted?: boolean;
   timer?: ReturnType<typeof setTimeout>;
+  promptTimer?: ReturnType<typeof setTimeout>;
   outcome?: Promise<Pairing>;
   revision?: number;
   draft?: string;
@@ -43,20 +44,23 @@ export const loginPrompt = operation({
       return undefined;
     }
 
+    // Check the raw authority before URL normalization (even an explicit :443 is forbidden).
+    const trusted =
+      /^https:\/\/(?:claude\.ai|claude\.com|platform\.claude\.com|console\.anthropic\.com)\/(?:[\w.-]+\/)*oauth\/authorize\?[^\s<>"'#]+$/;
     const address = () => {
       // A PTY can split an OSC hyperlink anywhere. Wait for its terminator and ignore the printed label.
       // oxlint-disable-next-line no-control-regex
       const target = plain.match(/\x1b\]8;[^;\x1b]*;([^\x07\x1b]+)(?:\x07|\x1b\\)/)?.[1];
       if (!target && plain.includes("\x1b]8;")) return undefined;
-      const found = (target ?? plain).match(
-        /https:\/\/(?:claude\.ai|platform\.claude\.com|console\.anthropic\.com)\/oauth\/authorize\?[^\s<>"']+/,
-      )?.[0];
-      const complete = () => (target ? target === found : found && !plain.endsWith(found));
-      return complete() ? found : undefined;
+      if (target) return trusted.test(target) ? target : undefined;
+      // Plain output also needs a terminator. Never take a prefix from a split write.
+      return plain.match(/(?<!\S)https:\/\/[^\s<>"']+(?=\s)/g)?.find((word) => trusted.test(word));
     };
     const found = address();
     if (!found) return undefined;
     const url = new URL(found);
+    // Claude also issues one opaque request word in place of the OAuth parameters.
+    if (/^\?[A-Za-z0-9_-]+$/.test(url.search)) return { url: found };
     const params = url.searchParams;
     const valid = () =>
       params.get("response_type") === "code" && params.has("state") && params.has("code_challenge");
@@ -67,10 +71,7 @@ export const loginPrompt = operation({
           /token|secret|verifier/i.test(key) ||
           (key.toLowerCase() === "code" && params.getAll(key).some((value) => value !== "true")),
       );
-    if (sensitive([...params.keys()])) {
-      return undefined;
-    }
-    return { url: url.href };
+    return sensitive([...params.keys()]) ? undefined : { url: url.href };
   },
 });
 
@@ -142,11 +143,30 @@ const sessions = resource({
     const remove = (key: string) => {
       const job = jobs.get(key);
       clearTimeout(job?.timer);
+      clearTimeout(job?.promptTimer);
       job?.stop?.();
       jobs.delete(key);
     };
     defer(() => jobs.forEach((_, key) => remove(key)));
-    return { jobs, remove };
+    const watch = (attempt: string, job: Job) => {
+      jobs.set(attempt, job);
+      job.timer = setTimeout(() => remove(attempt), 900_000);
+      return new Promise<void>((resolve) => {
+        job.promptTimer = setTimeout(() => {
+          if (job.outcome || job.exit !== undefined || job.result.url || job.submitted) return;
+          console.warn("sign-in: unrecognized");
+          const tool = job.base === "claude" ? "Claude" : "Codex";
+          job.result = { phase: "failed", message: tool + " gave no sign-in link." };
+          job.outcome = Promise.resolve(job.result);
+
+          job.stop?.();
+          job.stop = undefined;
+          job.send = undefined;
+          resolve();
+        }, 20_000);
+      });
+    };
+    return { jobs, remove, watch };
   },
 });
 
@@ -199,14 +219,13 @@ const beginLogin = operation({
     const attempt = crypto.randomUUID();
     const result: Pairing = { phase: "waiting", attempt, message: "Getting the link…" };
     const job: Job = { base, id, server, folder, result };
-    sessions.jobs.set(attempt, job);
-    job.timer = setTimeout(() => sessions.remove(attempt), 900_000);
+    const deadline = sessions.watch(attempt, job);
     try {
-      await loginProcess(base, folder, own, job, line.args);
-      const expired = () => {
-        if (!sessions.jobs.has(attempt)) job.stop?.();
-      };
-      expired();
+      // A linked terminal may open only after the deadline or cancellation.
+      const opened = loginProcess(base, folder, own, job, line.args).then(() => {
+        if (!sessions.jobs.has(attempt) || job.outcome) job.stop?.();
+      });
+      await Promise.race([opened, deadline]);
       return job.result;
     } catch {
       sessions.remove(attempt);
@@ -294,6 +313,7 @@ export const pairAccount = operation({
         if (next.phase === "failed") sessions.remove(attempt);
         return next;
       };
+      if (job.outcome) return job.outcome;
       if (job.exit === undefined) return submit();
 
       // A late draft, a reload or another tab can race the poll. Verify once and keep only the

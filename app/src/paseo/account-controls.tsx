@@ -191,10 +191,20 @@ export function Availability({ book, entry }: Target) {
   );
 }
 
-export function RemoteLogin({ server, id }: { server: string; id: string }) {
+export function RemoteLogin({
+  server,
+  id,
+  label,
+  machine,
+}: {
+  server: string;
+  id: string;
+  label?: string;
+  machine?: string;
+}) {
   const flow = useResource(signInDialog);
   return (
-    <Button variant="plain" onClick={() => flow.start({ server, id })}>
+    <Button variant="plain" onClick={() => flow.start({ server, id }, label, machine)}>
       Sign in
     </Button>
   );

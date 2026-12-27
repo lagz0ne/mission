@@ -6,15 +6,39 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 
+import { loginBook, overviewBook } from "./account-logins";
 import { pairPanel, signInDialog } from "./pair-dialog";
 
-function Challenge({ device }: { device: boolean }) {
+function PairTitle() {
+  const { id, server, label, machine } = useResource(signInDialog).current();
+  const overview = useData(overviewBook);
+  const book = useData(loginBook);
+
+  const reads = [overview, book].filter((read) => read.kind === "read");
+  const here = server ?? reads.find((read) => read.home)?.home;
+  const at = reads
+    .flatMap((read) => read.logins.flatMap((login) => login.places))
+    .find((p) => p.server === here && p.provider === id);
+
+  const name = () => at?.signInLabel || at?.profileLabel || label || id;
+  const many = reads.find((read) => read.servers.length > 1);
+  const where = () =>
+    machine || (many && (at?.serverName || many.servers.find((s) => s.server === here)?.name));
+  return (
+    <DialogTitle className="text-lg leading-snug wrap-anywhere">
+      Sign in to {name()}
+      {where() ? " on " + where() : ""}
+    </DialogTitle>
+  );
+}
+
+function Challenge({ device, filled }: { device: boolean; filled: boolean }) {
   const flow = useResource(signInDialog);
   return (
     <>
       <div className="flex gap-2">
         <Button
-          variant="primary"
+          variant={filled ? "plain" : "primary"}
           className="min-h-11! flex-1"
           onClick={() => window.open(flow.link(), "_blank", "noopener,noreferrer")}
         >
@@ -53,15 +77,23 @@ function Challenge({ device }: { device: boolean }) {
             id="approval-code"
             className="min-h-11!"
             required
-            type="password"
+            type="text"
+            spellCheck={false}
+            autoCapitalize="none"
+            autoCorrect="off"
             autoComplete="off"
             maxLength={4096}
             ref={(node) => {
-              if (node) node.value = flow.draft();
+              if (node && node.value !== flow.draft()) node.value = flow.draft();
             }}
             onChange={(e) => flow.edit(e.currentTarget.value)}
           />
-          <Button type="submit" className="min-h-11!" variant="pick">
+          <Button
+            type="submit"
+            className="min-h-11!"
+            disabled={!filled}
+            variant={filled ? "primary" : "plain"}
+          >
             Finish
           </Button>
         </form>
@@ -91,10 +123,15 @@ export function PairDialog() {
         if (!open) flow.close();
       }}
     >
-      <DialogContent data-left-out="" data-pair="" className="grid-cols-1 gap-4">
-        <DialogTitle className="text-lg">Sign in</DialogTitle>
+      <DialogContent
+        data-left-out=""
+        data-pair=""
+        showCloseButton={false}
+        className="top-[calc(var(--app-h,100dvh)/2)] max-h-[calc(var(--app-h,100dvh)-1rem)] grid-cols-1 gap-3 overflow-y-auto"
+      >
+        <PairTitle />
         {view.ready ? (
-          <Challenge device={!!view.device} />
+          <Challenge device={!!view.device} filled={!!view.filled} />
         ) : (
           <p
             role={view.phase === "failed" ? "alert" : "status"}
@@ -105,11 +142,11 @@ export function PairDialog() {
           </p>
         )}
         {view.phase === "failed" ? (
-          <Button className="min-h-11!" onClick={flow.retry}>
+          <Button variant="primary" className="min-h-11!" onClick={flow.retry}>
             Get a new link
           </Button>
         ) : null}
-        <Button variant={done ? "primary" : "plain"} className="min-h-11!" onClick={flow.close}>
+        <Button variant={done ? "primary" : "ghost"} className="min-h-11!" onClick={flow.close}>
           {done ? "Done" : "Cancel"}
         </Button>
       </DialogContent>

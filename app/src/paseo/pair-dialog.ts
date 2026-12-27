@@ -8,7 +8,15 @@ import { readProfiles } from "./profiles";
 
 type Request = z.infer<typeof pairing>;
 type Target = Pick<Request, "id" | "server">;
-type Panel = { phase: Pairing["phase"]; message: string; ready?: boolean; device?: boolean };
+
+type Panel = {
+  phase: Pairing["phase"];
+  message: string;
+  ready?: boolean;
+  device?: boolean;
+  filled?: boolean;
+};
+
 const key = "accounts.pendingSignIn";
 const getting: Panel = { phase: "waiting", message: "Getting the link…" };
 export const pairPanel = data<Panel | null>({ label: "accounts.pair.panel", initial: null });
@@ -25,6 +33,8 @@ export const signInDialog = resource({
   },
   factory: ({ panel, pair, readProfiles, readLogins, book }, { defer }) => {
     let target: Target | undefined;
+    let label = "";
+    let machine = "";
     let attempt = "",
       url = "",
       device = "",
@@ -71,7 +81,13 @@ export const signInDialog = resource({
 
       const current = panel.get();
       if (current?.message !== answer.message || !!current.ready !== !!url) {
-        panel.set({ phase: "waiting", message: answer.message, ready: !!url, device: !!device });
+        panel.set({
+          phase: "waiting",
+          message: answer.message,
+          ready: !!url,
+          device: !!device,
+          filled: !!draft.trim(),
+        });
       }
       timer = setTimeout(() => void request("poll"), url ? 750 : 400);
     };
@@ -100,7 +116,10 @@ export const signInDialog = resource({
       }
       show(answer);
     };
-    const start = (next: Target) => {
+    const start = (next: Target, name = "", where = "") => {
+      label = name;
+      machine = where;
+
       clear();
       target = next;
       panel.set(getting);
@@ -108,6 +127,7 @@ export const signInDialog = resource({
     };
     return {
       start,
+      current: () => ({ ...target, label, machine }),
       place: (server: string, id: string) => {
         const read = book.get();
         start({ id, server: read.kind === "read" && read.home === server ? undefined : server });
@@ -133,13 +153,16 @@ export const signInDialog = resource({
         panel.set(null);
       },
       retry: () => {
-        if (target) start(target);
+        if (target) start(target, label, machine);
       },
       link: () => url,
       device: () => device,
       draft: () => draft,
       edit: (value: string) => {
         draft = value;
+        const current = panel.get();
+        const filled = !!draft.trim();
+        if (current && current.filled !== filled) panel.set({ ...current, filled });
         if (target) {
           void pair
             .run({ input: { ...target, attempt, action: "draft", value, revision: ++revision } })

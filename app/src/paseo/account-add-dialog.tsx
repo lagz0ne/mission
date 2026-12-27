@@ -343,6 +343,7 @@ function SubscriptionSignIn() {
     <div className="flex max-w-lg flex-col gap-3">
       <p className="text-sm text-muted-foreground">Sign in on each server.</p>
       {added.servers.map((one) => {
+        const machine = added.servers.length > 1 ? one.name : undefined;
         const profile =
           list.book?.server === one.server
             ? list.profiles.find((profile) => profile.id === one.id)
@@ -364,13 +365,13 @@ function SubscriptionSignIn() {
             ) : profile ? (
               <>
                 <span className="flex flex-wrap items-center gap-2">
-                  <SignIn profile={profile} />
+                  <SignIn profile={profile} machine={machine} />
                 </span>
               </>
             ) : list.book?.server === one.server ? (
               <span className={why}>Reading the new profile…</span>
             ) : (
-              <RemoteLogin server={one.server} id={one.id} />
+              <RemoteLogin server={one.server} id={one.id} label={draft.name} machine={machine} />
             )}
           </div>
         );

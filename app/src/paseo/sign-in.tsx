@@ -17,13 +17,13 @@ import { saveToken, signInProfile } from "./profiles";
 // The forms of this server's profiles that Engines > Accounts reuses: sign one in, keep a token for one. A new account
 // is added by Accounts > Add an account (account-add.tsx).
 
-export function SignIn({ profile }: { profile: Profile }) {
+export function SignIn({ profile, machine }: { profile: Profile; machine?: string }) {
   const flow = useResource(signInDialog);
   return (
     <Button
       variant="plain"
       aria-label={"Sign in to " + profile.label}
-      onClick={() => flow.start({ id: profile.id })}
+      onClick={() => flow.start({ id: profile.id }, profile.label, machine)}
     >
       <LogIn className="max-sm:hidden" />
       {profile.signedIn === "yes" ? "Sign in again" : "Sign in"}

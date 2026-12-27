@@ -1,7 +1,7 @@
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
-import { test, expect } from "vite-plus/test";
+import { test, expect, vi } from "vite-plus/test";
 
 import type { AccountRequest } from "@/paseo/account-contract";
 import { accountInventory, accountChange } from "@/paseo/accounts.server";
@@ -36,6 +36,8 @@ async function fixture() {
     pending: false,
     login: "LOGIN_YES",
     exit: 0,
+    stopped: 0,
+    launching: Promise.resolve(),
     logged: true,
   };
 
@@ -105,11 +107,22 @@ async function fixture() {
       preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
       preset(
         loginProcess,
-        async () => async (base: string, folder: string, _own: string, job: { exit?: number }) => {
-          expect(base).toBe("codex");
-          expect(folder).toBe("/b");
-          job.exit = state.exit;
-        },
+        async () =>
+          async (
+            base: string,
+            folder: string,
+            _own: string,
+            job: { exit?: number; stop?: () => void },
+          ) => {
+            if (base === "claude") {
+              await state.launching;
+              job.stop = () => state.stopped++;
+              return;
+            }
+            expect(base).toBe("codex");
+            expect(folder).toBe("/b");
+            job.exit = state.exit;
+          },
       ),
     ],
   }).ready;
@@ -240,8 +253,7 @@ test("a successful login process alone cannot verify a profile, and prompts neve
     const prompt = (text: string, base = "claude") =>
       scope.run(loginPrompt, { input: { base, text } });
     expect(prompt("https://claude.ai.evil.invalid/oauth/authorize?state=1")).toBeUndefined();
-    const url =
-      "https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd";
+    const url = "https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd";
 
     expect(prompt("\x1b]8;;" + url)).toBeUndefined();
     expect(prompt("\x1b]8;;" + url + "\x07short\x1b]8;;\x07")).toEqual({ url });
@@ -345,6 +357,109 @@ test("a late draft cannot take the outcome from the tab or expose it to a differ
     expect((await ask()).phase).toBe("finished");
     expect((await ask()).phase).toBe("finished");
   } finally {
+    await scope.close();
+  }
+});
+
+test("Claude's short OSC 8 address and the long authorization forms are kept whole", async () => {
+  const { scope } = await fixture();
+  try {
+    const prompt = (text: string) => scope.run(loginPrompt, { input: { base: "claude", text } });
+    const osc = (target: string) =>
+      "\x1b]8;;" + target + "\x07" + target + "\x1b]8;;\x07\r\nPaste code here if prompted > ";
+    const word = "Fake_-".repeat(7) + "123";
+    const short = "https://claude.ai/oauth/authorize?" + word;
+
+    expect(short).toHaveLength(79);
+    expect(prompt(osc(short))).toEqual({ url: short });
+    expect(prompt("\x1b]8;;" + short)).toBeUndefined();
+
+    for (const prefix of [
+      "claude.ai",
+      "claude.com/cai",
+      "platform.claude.com",
+      "console.anthropic.com",
+    ]) {
+      const url =
+        "https://" +
+        prefix +
+        "/oauth/authorize?code=true&response_type=code&state=test&code_challenge=test";
+      expect(prompt(osc(url))).toEqual({ url });
+      expect(prompt(url + "\r\n")).toEqual({ url });
+      expect(prompt(osc(url + "&access_token=test"))).toBeUndefined();
+    }
+
+    for (const bad of [
+      "http://claude.ai",
+      "https://claude.ai:443",
+      "https://x@claude.ai",
+      "https://claude.ai.evil.invalid",
+      "https://else.invalid/https://claude.ai",
+      "https://claude.ai:8888",
+    ]) {
+      expect(prompt(osc(bad + "/oauth/authorize?" + word))).toBeUndefined();
+    }
+    for (const suffix of ["=no", "&foo", "#fragment", "/more", ".bad"]) {
+      expect(prompt(osc(short + suffix))).toBeUndefined();
+    }
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a missing sign-in link stops the CLI at 20 seconds and warns once without its output", async () => {
+  const { scope, state } = await fixture();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const id = "claude";
+    const { attempt = "" } = await scope.run(pairAccount, {
+      input: { id, action: "start", attempt: "" },
+    });
+    const poll = () => scope.run(pairAccount, { input: { id, action: "poll", attempt } });
+
+    await vi.advanceTimersByTimeAsync(19999);
+    expect((await poll()).phase).toBe("waiting");
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await poll()).toEqual({ phase: "failed", message: "Claude gave no sign-in link." });
+    expect((await poll()).phase).toBe("failed");
+    expect(state.stopped).toBe(1);
+    expect(warn.mock.calls).toEqual([["sign-in: unrecognized"]]);
+  } finally {
+    vi.useRealTimers();
+    warn.mockRestore();
+    await scope.close();
+  }
+});
+
+test("a slow terminal cannot leave the start call waiting after the link deadline", async () => {
+  const { scope, state } = await fixture();
+
+  let release = () => {};
+  state.launching = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const started = scope.run(pairAccount, {
+      input: { id: "claude", action: "start", attempt: "" },
+    });
+
+    await vi.advanceTimersByTimeAsync(20001);
+    const answer = await Promise.race([started, Promise.resolve(null)]);
+
+    release();
+    await started;
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(answer).toEqual({ phase: "failed", message: "Claude gave no sign-in link." });
+    expect(state.stopped).toBe(1);
+  } finally {
+    release();
+    vi.useRealTimers();
+    warn.mockRestore();
     await scope.close();
   }
 });

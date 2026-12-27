@@ -9,7 +9,7 @@ import { page } from "vite-plus/test/browser/context";
 
 import "@/style.css";
 import { ownTextOf } from "@/inspect/tab";
-import { PRIVATE_LOGIN } from "@/paseo/account-contract";
+import { type Pairing, PRIVATE_LOGIN } from "@/paseo/account-contract";
 import { RemoteLogin } from "@/paseo/account-controls";
 import { accountLogin } from "@/paseo/accounts.server";
 import type { TermSeen } from "@/paseo/contract";
@@ -18,7 +18,10 @@ import { PairDialog } from "@/paseo/pairing";
 import { cli } from "@/paseo/profile-cli.server";
 import { SignIn } from "@/paseo/sign-in";
 
-import { fakeLink, joining, tabSide } from "./paseo-side";
+import { fakeBook, openAccounts } from "./accounts-place";
+import { fakeLink, joining, pairNow, tabSide } from "./paseo-side";
+
+const short = "https://claude.ai/oauth/authorize?" + "Fake_-".repeat(7) + "123";
 
 const approval =
   "https://claude.ai/oauth/authorize?code=true&state=test&response_type=code&code_challenge=test";
@@ -173,28 +176,26 @@ test("Accounts keeps the link and typed code through reload, sends only on Finis
   try {
     await act(async () => made.host.querySelector("button")?.click());
     await expect.poll(text).toContain("Getting the link");
-    await shot("waiting");
-    made.send("\x1b]8;;" + approval.slice(0, 43));
-    made.send(approval.slice(43) + "\x07printed\r\ntext\x1b]8;;\x07");
+    made.send("\x1b]8;;" + short.slice(0, 43));
+    made.send(short.slice(43) + "\x07" + short + "\x1b]8;;\x07\r\nPaste code here if prompted > ");
     await tap("Open the sign-in page");
-    expect(open).toHaveBeenCalledWith(approval, "_blank", "noopener,noreferrer");
+    expect(open).toHaveBeenCalledWith(short, "_blank", "noopener,noreferrer");
 
-    await shot("claude");
+    expect(field()?.type).toBe("text");
+    expect(made.tab.run(ownTextOf, { input: { element: field()! } })).toBe("");
     await page.getByLabelText("Paste the code").fill(typed);
     await expect.poll(() => field()?.value).toBe(typed);
     expect(made.sent).toEqual([]);
     expect(JSON.stringify(sessionStorage)).not.toContain(typed);
-    expect(JSON.stringify(sessionStorage)).not.toContain(approval);
+    expect(JSON.stringify(sessionStorage)).not.toContain(short);
 
     await made.reload();
     await expect.poll(() => field()?.value).toBe(typed);
     await tap("Finish");
     expect(made.sent).toEqual([typed + "\r"]);
-    await shot("checking");
     made.send("\r\nInvalid authorization code: private reason\r\n");
     await expect.poll(text).toContain("Get a new link");
     expect(text()).not.toContain("private reason");
-    await shot("retry");
 
     await tap("Get a new link");
     await expect.poll(text).toContain("Getting the link");
@@ -204,7 +205,6 @@ test("Accounts keeps the link and typed code through reload, sends only on Finis
     await tap("Finish");
     made.send("\r\nMISSION_LOGIN_OK\r\n");
     await expect.poll(text).toContain("Signed in as ann@example.com");
-    await shot("done");
     await tap("Done");
     expect(sessionStorage.getItem("accounts.pendingSignIn")).toBeNull();
 
@@ -231,7 +231,6 @@ test("a linked Codex device sign-in shows its code but leaves it out of inspecti
     await page.viewport(390, 844);
     const dialog = document.querySelector<HTMLElement>("[data-pair]")!;
     expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
-    await shot("codex");
 
     made.send("\r\nMISSION_LOGIN_OK\r\n");
     await expect
@@ -246,3 +245,107 @@ test("a linked Codex device sign-in shows its code but leaves it out of inspecti
     await page.viewport(1024, 768);
   }
 }, 20000);
+
+test("the account and machine stay in view above the keyboard and the main button follows the code", async () => {
+  const book = fakeBook();
+  const account = book.logins.find((row) => row.key === "claude-old")!;
+  account.name = "jo@example.com";
+  account.places[0]!.signInLabel = account.name;
+
+  book.servers.push({ server: "away", name: "Studio", note: "" });
+  const codex = book.logins.find((row) => row.harness === "codex")!;
+  Object.assign(codex.places[0]!, { server: "away", serverName: "Studio", signedIn: false });
+
+  const waiting: Pairing = { phase: "waiting", attempt: "fake", message: "Getting the link…" };
+  let next: Pairing = waiting;
+  pairNow.answer = () => next;
+
+  const one = await openAccounts({ book });
+  const box = () => document.querySelector<HTMLElement>("[data-pair]")!;
+  const button = (text: string) =>
+    [...box().querySelectorAll("button")].find((b) => b.textContent === text)!;
+
+  const go = async (key: string, name: string) => {
+    await one.atAccount(key, name);
+    const sign = () =>
+      [...one.main().querySelectorAll<HTMLElement>("button[data-row]")].find((row) =>
+        row.textContent?.startsWith("Sign in again"),
+      );
+    await expect.poll(sign).toBeTruthy();
+    await one.tap(sign()!, "bottom");
+    await expect.poll(box).toBeTruthy();
+  };
+  try {
+    await page.viewport(390, 844);
+    await one.atList();
+    await go("claude-old", "jo@example.com");
+    expect(box().textContent).toContain("Sign in to jo@example.com on Loft");
+    expect(button("Cancel").classList.contains("border-transparent")).toBe(true);
+
+    await shot("waiting");
+
+    next = { ...waiting, url: short };
+    const field = page.getByLabelText("Paste the code");
+    await expect.poll(() => button("Finish")).toBeTruthy();
+    expect(button("Finish").disabled).toBe(true);
+    expect(button("Open the sign-in page").classList.contains("bg-primary")).toBe(true);
+
+    await shot("claude");
+    await page.viewport(390, 844);
+    await field.fill("   ");
+    expect(button("Finish").disabled).toBe(true);
+
+    await field.fill(typed);
+    expect(button("Finish").disabled).toBe(false);
+    expect(button("Finish").classList.contains("bg-primary")).toBe(true);
+    expect(button("Open the sign-in page").classList.contains("bg-primary")).toBe(false);
+
+    document.documentElement.style.setProperty("--app-h", "390px");
+    await expect.poll(() => box().getBoundingClientRect().bottom).toBeLessThanOrEqual(390);
+    expect(box().getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+    expect(box().scrollHeight).toBeLessThanOrEqual(box().clientHeight);
+
+    document.documentElement.style.removeProperty("--app-h");
+    await shot("filled");
+
+    next = { ...waiting, message: "Checking sign-in…" };
+    await tap("Finish");
+    await shot("checking");
+
+    next = { phase: "failed", message: "Claude gave no sign-in link." };
+    await expect.poll(() => button("Get a new link")).toBeTruthy();
+    expect(button("Get a new link").classList.contains("bg-primary")).toBe(true);
+
+    await shot("retry");
+    next = { ...waiting, url: short };
+    await tap("Get a new link");
+    await field.fill(typed);
+
+    const updated = structuredClone(book);
+    updated.logins.find((row) => row.key === account.key)!.places[0]!.signedIn = true;
+    one.loginsNow.book = updated;
+    next = { phase: "finished", message: "Signed in as jo@example.com" };
+
+    await tap("Finish");
+    await expect.poll(() => button("Done")).toBeTruthy();
+    await expect.poll(() => one.main().textContent).not.toContain("Sign in again");
+
+    await shot("done");
+    await tap("Done");
+    await expect.poll(box).toBeNull();
+
+    next = { ...waiting, url: "https://auth.openai.com/codex/device", code: device };
+    await go(codex.key, codex.name);
+    await expect.poll(() => box().textContent).toContain("Sign in to ann@example.com on Studio");
+    await expect.poll(() => box().textContent).toContain("Waiting for approval");
+
+    await shot("codex");
+    await tap("Cancel");
+  } finally {
+    document.documentElement.style.removeProperty("--app-h");
+    sessionStorage.removeItem("accounts.pendingSignIn");
+    delete pairNow.answer;
+    await one.close();
+    await page.viewport(1024, 768);
+  }
+}, 40000);

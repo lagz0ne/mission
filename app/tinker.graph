@@ -62,7 +62,7 @@ accounts.archive exits{archived,failed,refused} faults{} reads{} writes{} calls{
 accounts.archive.came exits{value} faults{} reads{} writes{} calls{accounts.work.name} uses{} needs{} tables{} tree{.filter(&&) .map(accounts.work.name)} own{1} depth{2} reach{1} weight{6}
 accounts.archive.one exits{value} faults{} reads{} writes{} calls{accounts.agents,accounts.archive.why,accounts.work.name} uses{paseo.server.link} needs{await,given} tables{} tree{accounts.agents .find if accounts.work.name accounts.archive.why if .then .then} own{2} depth{3} reach{7} weight{53}
 accounts.archive.why exits{value} faults{} reads{} writes{} calls{accounts.work.facts,accounts.work.name} uses{} needs{given} tables{} tree{if accounts.work.facts if if .find(&&) ?:(accounts.work.name)} own{5} depth{3} reach{5} weight{45}
-accounts.begin exits{value} faults{} reads{} writes{} calls{accounts.pair.profile,paseo.profiles.place,paseo.profiles.signin.line} uses{accounts.process,accounts.sessions} needs{await,given,page,state} tables{} tree{accounts.pair.profile paseo.profiles.place if fn(?? .every) if paseo.profiles.signin.line if .find(&&) if(?:) setTimeout fn(if) catch} own{10} depth{2} reach{3} weight{21}
+accounts.begin exits{value} faults{} reads{} writes{} calls{accounts.pair.profile,paseo.profiles.place,paseo.profiles.signin.line} uses{accounts.process,accounts.sessions} needs{await,given,page,state} tables{} tree{accounts.pair.profile paseo.profiles.place if fn(?? .every) if paseo.profiles.signin.line if .find(&&) if(?:) .then(|| if) catch} own{11} depth{2} reach{3} weight{22}
 accounts.change exits{value} faults{} reads{} writes{} calls{accounts.defaults,accounts.inventory,accounts.login,accounts.toggle} uses{accounts.busy} needs{await} tables{} tree{if accounts.inventory .find if if(accounts.defaults) if(fn(accounts.login ?:(?:))) accounts.toggle catch} own{12} depth{5} reach{15} weight{206}
 accounts.change.tab exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{paseo.new.providers.set} calls{harness.rows.read,paseo.bridge.api/profiles.change,paseo.profiles.load} uses{} needs{await} tables{} tree{paseo.bridge.api/profiles.change if paseo.profiles.load harness.rows.read} own{1} depth{4} reach{6} weight{17}
 accounts.cloudflare exits{value} faults{} reads{} writes{} calls{} uses{cloudflare.store,gate.password} needs{await,given,page,state,tag:?} tables{} tree{|| || if catch} own{4} depth{1} reach{0} weight{4}
@@ -140,7 +140,7 @@ accounts.one.refused exits{value} faults{} reads{} writes{} calls{} uses{} needs
 accounts.one.signs exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:(?:) ?:(?:(?:))} own{9} depth{3} reach{0} weight{9}
 accounts.one.signs.probe exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& ?:} own{2} depth{1} reach{0} weight{2}
 accounts.one.signs.worst exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map(??) .sort(||(|| ||)) ??} own{3} depth{1} reach{0} weight{3}
-accounts.pair exits{value} faults{} reads{} writes{} calls{accounts.begin,accounts.pair.code,accounts.reload.note,accounts.verify} uses{accounts.sessions} needs{await,given,state} tables{} tree{if(accounts.begin) fn(&& ?:) if if fn(accounts.pair.code if) if fn(if accounts.verify if(accounts.reload.note)) .catch catch} own{14} depth{6} reach{21} weight{286}
+accounts.pair exits{value} faults{} reads{} writes{} calls{accounts.begin,accounts.pair.code,accounts.reload.note,accounts.verify} uses{accounts.sessions} needs{await,given,state} tables{} tree{if(accounts.begin) fn(&& ?:) if if fn(accounts.pair.code if) if if fn(if accounts.verify if(accounts.reload.note)) .catch catch} own{15} depth{6} reach{21} weight{288}
 accounts.pair.code exits{value} faults{} reads{} writes{} calls{} uses{} needs{given,state} tables{} tree{fn(&&) if fn(&&(??) if) if if if ?? || if} own{10} depth{2} reach{0} weight{10}
 accounts.pair.profile exits{value} faults{} reads{} writes{} calls{} uses{paseo.server.link} needs{await,given} tables{} tree{if(if)} own{3} depth{2} reach{0} weight{3}
 accounts.place.key exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -156,7 +156,7 @@ accounts.preview.missions exits{value} faults{} reads{} writes{} calls{} uses{} 
 accounts.preview.selection exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 accounts.preview.strategy exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 accounts.probe.tab exits{probed,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{accounts.logins.get} writes{} calls{accounts.logins.keep,accounts.logins.read,paseo.bridge.api/accounts.probe} uses{} needs{await} tables{} tree{paseo.bridge.api/accounts.probe .catch && if(.map(?:) accounts.logins.keep) accounts.logins.read} own{5} depth{3} reach{8} weight{57}
-accounts.prompt exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if(fn && if) fn(&& if ?? fn(?:(&&)) ?:) if fn(&&) if fn(.some(|| &&(.some))) if} own{19} depth{3} reach{0} weight{19}
+accounts.prompt exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if(fn && if) fn(&& if if(?:) .find) if if fn(&&) if fn(.some(|| &&(.some))) ?:} own{19} depth{3} reach{0} weight{19}
 accounts.reload exits{done,refused} faults{} reads{} writes{} calls{accounts.reload.one,accounts.reload.read} uses{accounts.busy} needs{await} tables{} tree{if accounts.reload.read if if .find(&&) ??(.filter) for(accounts.reload.one .catch if)} own{7} depth{5} reach{18} weight{138}
 accounts.reload.agents exits{value} faults{} reads{} writes{} calls{accounts.agents} uses{} needs{await,clock,given} tables{} tree{fn accounts.agents} own{0} depth{2} reach{1} weight{8}
 accounts.reload.changes exits{value} faults{} reads{} writes{} calls{accounts.reload.agents,accounts.reload.kept,accounts.reload.next,accounts.reload.now,accounts.reload.write} uses{} needs{await} tables{} tree{accounts.reload.kept .map .map(accounts.reload.agents) .map(?:(accounts.reload.now)) accounts.reload.write fn(.flatMap(?:(accounts.reload.next))) .catch .filter} own{5} depth{5} reach{12} weight{90}
@@ -1323,6 +1323,7 @@ view src/paseo/outgoing.tsx#OutgoingRows reads{paseo.chat.files.where,paseo.chat
 view src/paseo/outgoing.tsx#Queued reads{} runs{paseo.chat.sendNow}
 view src/paseo/outgoing.tsx#WaitsForFiles reads{paseo.chat.files.where} runs{}
 view src/paseo/pairing.tsx#PairDialog reads{accounts.pair.panel.get} runs{}
+view src/paseo/pairing.tsx#PairTitle reads{accounts.logins.get,accounts.overview.get} runs{}
 view src/paseo/panels.tsx#ChatPanels reads{paseo.plugins.running.get} runs{}
 view src/paseo/panels.tsx#Panel reads{paseo.panel.tabs.of} runs{paseo.panel.tab}
 view src/paseo/permits.tsx#Ask reads{paseo.chat.homes.get} runs{paseo.bridge.api/agent.permit}
@@ -1558,4 +1559,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{331} lines{84521}
+outside tests files{331} lines{84714}
