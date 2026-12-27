@@ -132,11 +132,11 @@ accounts.old.load exits{failed,read} faults{decode,encode,failed,invalid,link,mi
 accounts.old.place exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/accounts.reload} uses{} needs{await} tables{} tree{paseo.bridge.api/accounts.reload .catch if if .map} own{2} depth{1} reach{1} weight{2}
 accounts.old.reload exits{done} faults{} reads{} writes{} calls{accounts.old.load,accounts.old.place} uses{} needs{await} tables{} tree{for(accounts.old.place) accounts.old.load} own{1} depth{2} reach{4} weight{10}
 accounts.old.watch exits{value} faults{} reads{} writes{} calls{accounts.old.load} uses{accounts.read.turns} needs{await,given} tables{} tree{if(accounts.old.load)} own{1} depth{2} reach{2} weight{7}
+accounts.one.currentPlaces exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.flatMap .map(.filter(&&) .filter .sort(||(||(??) ||(??))) || if ?:)} own{9} depth{2} reach{0} weight{9}
 accounts.one.entry exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.find .find} own{0} depth{1} reach{0} weight{0}
 accounts.one.machines exits{value} faults{} reads{accounts.logins.get} writes{} calls{accounts.one.entry} uses{} needs{} tables{} tree{?: .filter(.findIndex) .map fn(||(accounts.one.entry)) for(.some(&&) ?: ?: .find(&&(.some)) if else else)} own{13} depth{3} reach{1} weight{14}
 accounts.one.members exits{value} faults{} reads{} writes{} calls{accounts.one.opens} uses{} needs{} tables{} tree{accounts.one.opens fn(?:) || if ??(.find) if fn .map fn(&&) fn(&& ||) .filter(&&)} own{9} depth{2} reach{1} weight{9}
 accounts.one.opens exits{apikey,subscription,token,value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{??(.find .find(.some))} own{0} depth{2} reach{0} weight{0}
-accounts.one.refused exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if .flatMap(.filter .map) ??(.find .find)} own{1} depth{2} reach{0} weight{1}
 accounts.one.signs exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:(?:) ?:(?:(?:))} own{9} depth{3} reach{0} weight{9}
 accounts.one.signs.probe exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{&& ?:} own{2} depth{1} reach{0} weight{2}
 accounts.one.signs.worst exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.map(??) .sort(||(|| ||)) ??} own{3} depth{1} reach{0} weight{3}
@@ -1284,12 +1284,12 @@ view src/paseo/old-login.tsx#OldLogin reads{accounts.old.book.get} runs{}
 view src/paseo/one-account.tsx#CheckLogin reads{} runs{accounts.logins.read}
 view src/paseo/one-account.tsx#CheckRow reads{} runs{accounts.probe.tab}
 view src/paseo/one-account.tsx#OneAccount reads{accounts.logins.act.get,accounts.logins.get,accounts.overview.get} runs{accounts.logins.read}
-view src/paseo/one-account.tsx#Parts reads{accounts.logins.get,paseo.profiles.get} runs{}
+view src/paseo/one-account.tsx#Parts reads{accounts.logins.get,accounts.overview.get,paseo.profiles.get} runs{}
 view src/paseo/one-account.tsx#PlacesCard reads{accounts.logins.get} runs{accounts.place.menu}
 view src/paseo/one-account.tsx#RetireRow reads{} runs{accounts.retire.open}
 view src/paseo/one-account.tsx#RetryRow reads{} runs{accounts.logins.read}
 view src/paseo/one-account.tsx#Rolling reads{engines.defaults.get} runs{}
-view src/paseo/one-account.tsx#RoomCard reads{accounts.logins.get,accounts.overview.get} runs{}
+view src/paseo/one-account.tsx#RoomCard reads{accounts.logins.get} runs{}
 view src/paseo/one-account.tsx#SignInRow reads{} runs{accounts.place.menu}
 view src/paseo/one-account.tsx#SilentCard reads{accounts.logins.get} runs{}
 view src/paseo/one-account.tsx#WorkCard reads{} runs{accounts.move.open}
@@ -1564,4 +1564,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{332} lines{86239}
+outside tests files{332} lines{86324}
