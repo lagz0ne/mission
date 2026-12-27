@@ -724,7 +724,7 @@ Measured on 12-27, started as Paseo 0.22.3 (Agent SDK 0.3.354) starts them, in m
 
 | The MCP server at the session's start | Claude Code 2.1.358 | Codex 0.180.0 |
 |---|---|---|
-| tries, and the wait between them | 4 tries; 0.5, 1.5 and 4 s; each try 30 s at most | 3 tries when refused; 30 s in all |
+| tries, and the wait between them | 4 tries; 0.5, 1.5 and 4 s; each try 30 s at most | refused or 503: 3 tries; held: one try of 30 s, and none after it |
 | refuses, or 503 at once | 4 tries in 6 s | 3 tries in 1.5 s |
 | 503 after 2 s (the old broker) | 4 tries, over at 22 s | 3 tries, over at 7.5 s |
 | holds, then answers (10, 25, 40, 70, 100 s for Claude Code; 10, 25 s for Codex) | connected at the answer; with no answer it is over at 126 s | connected at the answer |
@@ -742,9 +742,9 @@ What the hold costs: Claude Code's first turn waits for the first try, so it can
 | Home comes back, and several wait | the first to come gets the first stream | the one whose time ends first: a call is not behind the held starts. One whose client went gets none. At most 128 are held at once |
 | A request that is over 16 KB, slow, or not clear | 503 after 2 s | the same: it is not held, and not read on |
 | Home is away, and a running lead calls a tool, or the `mission` command of the host asks | 503 after 2 s | the same |
-| Home comes back after its link to the host ended | it killed the broker there and started a new one: what waited was cut, and the port refused for a moment | it goes on with the broker that runs; a new one only when that terminal is gone, or gives no stream in 5 s. A controller that starts anew still makes a new broker |
+| Home comes back after its link to the host ended | it killed the broker there and started a new one: what waited was cut, and the port refused for a moment | it goes on with the broker that runs; a new one only when a list that reads has not that terminal, or when it gives no stream in 5 s. A list that fails ends the round, and the next one looks again. A controller that starts anew still makes a new broker |
 | The account of a far lead changed, or of a doer with home's own credential, and its session never asked for its tools | nobody saw it | when a turn on the new account is seen for 3 minutes: one line for that change in the controller's log, `tools: lead <id> (<key>) on <host> changed to <account> and its session never asked for its Mission tools: ...` |
-| `mission road` of that mission | no word | under the count, a line for each such agent, until its session asks, it changes again, or it is archived or retired: `The Mission tools of the lead did not come after its change to <account>. Reload the agent in Paseo when no turn of it runs.` (or `of doer <id>`) (a new line of output; asked for by the lead in the order) |
+| `mission road` of that mission | no word | under the count, a line for each such agent, until its session asks, it changes again, or it is archived or retired: `The Mission tools of the lead did not come after its change to <account>. Reload the agent in Paseo when no turn of it runs.` (or `of doer <id>`). Only for an agent that still holds its credential for home, so never of an old lead. A new lead sees the lines in its first words too, for these hold the road (`src/mission/rules.ts`). A new line of output: it waits for the human's word |
 
 - What waiting does not cover: Codex when home is away for more than 30 s, Claude Code for more than about 2 minutes, and a port that refuses (a host that starts, a controller that starts anew). There the new line says it.
 - Nothing reloads the agent. Paseo's reload ends a turn that runs, and it has no "only at rest", so a turn that begins between the look and the call would be cut.

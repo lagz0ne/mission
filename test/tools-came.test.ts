@@ -58,6 +58,15 @@ test("a moved lead that never asked: one line after 3 minutes of its turn, and i
   const word = "The Mission tools of the lead did not come after its change to claude-b. Reload the agent in Paseo when no turn of it runs.";
   expect(await road("moved")).toContain("\n" + word + "\n");
   expect(await road("other")).not.toContain("Mission tools");
+  // retired while its host is away, and a new lead on another host: its road, and so its first words, have no line of the old one,
+  // also before the controller looks again
+  const store = tokenStore(leadTokensFile(led)), file0 = readFileSync(leadTokensFile(led), "utf8");
+  store.revoke((l) => l.agentId === ID);
+  store.park({ mission: key, agentId: ID, serverId: HOST });
+  store.mint({ mission: key, agentId: "ccccccc-9", serverId: "srv_c" });
+  expect(missing()).toEqual([key]);
+  expect(await road("moved")).not.toContain("Mission tools");
+  writeFileSync(leadTokensFile(led), file0);
   // a controller that starts anew keeps it, and says nothing twice
   const d = controller();
   for (let i = 0; i < 5; i++) await d.look();

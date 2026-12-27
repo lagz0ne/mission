@@ -550,7 +550,8 @@ export const roadLines = operation({
     ];
     const wait = d.accountWait.run({ input: { raw: d.host.get().read(`${d.cfg.ledgerDir}/.account-waits.json`), key: ps } });
     if (wait) out.push(wait, "");
-    const tools = d.toolsMissing.run({ input: { raw: d.host.get().read(`${d.cfg.ledgerDir}/.tools-missing.json`), key: ps } });
+    const beside = (f: string): string | null => d.host.get().read(`${d.cfg.ledgerDir}/${f}`);
+    const tools = d.toolsMissing.run({ input: { raw: beside(".tools-missing.json"), tokens: [".lead-tokens.json", ".doer-tokens.json"].map(beside), key: ps } });
     if (tools.length > 0) out.push(...tools, "");
     const short = all ? null : shortRoad(plain, O.map((x) => ({ stream: x.stream, home: homes.get(x.stream) ?? "", line: step(x) })),
       { key: ps, proven: pv, word: hw, asked: (since) => { const a = t.askedAgo(since, clock.currentTimeMillis()); return a === "" ? "" : ` · asked ${a} ago`; } }, { clen: t.clen, cut: t.cut, pad: t.pad, wrap: t.wrapWords });
