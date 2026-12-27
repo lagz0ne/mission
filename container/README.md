@@ -112,3 +112,7 @@ IPv4. With docker (its own bridge) it does reach what the machine listens on at 
 
 Load the new file, change `IMAGE` in the settings, restart the unit. The home stays. For the way back put the old id there again;
 so keep the old image until the new one has worked.
+
+To take an old image away: `podman images -a --no-trunc` before, `podman rmi --no-prune <its full id>`, and the same list after. Compare the
+two lists: only that one id may be gone. Without `--no-prune` podman also takes away each unnamed image that the old one was built on, and
+that can be the one you want to keep. Never `podman image prune` on a machine that others use too.
