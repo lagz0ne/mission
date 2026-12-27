@@ -4,8 +4,8 @@
 // (other users see those). The command sends the lead commands to the mission tools at home (server/lead-mcp.ts)
 // through the broker there (server/broker.ts). Retire takes the token back first, then removes the file, best effort
 // (a file left behind gets home's 401, and the command removes it).
-import { hookFiles } from "../bin/setup-lib.ts";
 import { guardText } from "./core/guard.ts";
+import { hookFiles } from "./hook-files.ts";
 import type { TermRun } from "./term-run.ts";
 
 /** Where the command lives on the host (the checks of server/remote-check.ts put it first on their PATH). */
