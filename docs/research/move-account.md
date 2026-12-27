@@ -1,6 +1,6 @@
 # Contract: move one agent to another account (`mission move`)
 
-Against main c41ceb78. No code yet, and none before the human's yes for the new words. **Gap** marks what today's code
+Against main 0a591147. No code yet, and none before the human's yes for the new words. **Gap** marks what today's code
 cannot give, with the smallest way. First version: one lead or doer, same tool, same machine; model, effort and
 permission stay.
 
@@ -21,26 +21,37 @@ Each answer and each refusal is this object with exit 0; without `--json` it is 
 
 The request id is made from the check id: a second tap gives the status of the first. `revision` and `since` change with state or
 reason. `stale`: an open request that no controller looked at for 3 minutes. `canRetry`: after a new review.
+With the code `other` the `requestId` is that of the open one, also in the answer of `--check`: a page that was loaded again, or
+another phone, finds it so. `--status` only reads the file and never asks a daemon (the page asks it every 10 s while one is open).
 
 | state | final | codes |
 |---|---|---|
 | pending: nothing was sent | no | `queued`, `turn`, `permission`, `messages`, `other_move`, `host`, `guard` (a keeper's rule) |
 | moving: the one switch may be out | no | `switch`, `tools` (on the new account, proof not complete) |
 | moved | yes | `done` |
-| refused: it is on its old account | yes | before a request is saved (`requestId` null): the codes of `--check`, `check` (not what was reviewed), `other` (one is open). After: the codes of `--check`, `declined`, `not_taken`, `waited`, `ended` |
+| refused: it is on its old account | yes | before a request is saved (`requestId` null, but for `other`): the codes of `--check`, `check` (not what was reviewed), `other` (one is open). After: the codes of `--check`, `declined`, `not_taken`, `waited`, `ended` |
 | unknown: being checked, never sent again | no | `reply_lost`, `no_reply`, `no_tools`, `other_account`, `gone`; `no_request` for an id with no file |
 
 Wrong words: exit 2 and a usage line of their own. An agent, a sender or a far caller: exit 2, "Only a person can move an
 account." (The app calls as a person today.) The agents' tools and a linked host's command do not get the word.
 
-**What stays**: `--check` with its words, JSON and codes; with none of the three words still "Moving is not available yet, only
-the check.", exit 2 (move-check.ts:74); the usage line (:78) to the letter, as the app reads it.
+At `waited` the person reads: "The move did not start within an hour, so it was taken back. The chat is still on <old account>. Review it
+again to move it." The old check id does not work again.
+
+**What stays**: `--check` with its words, codes and JSON fields (`canWait`, `requestId` and `until` are added); with none of the three
+words still "Moving is not available yet, only the check.", exit 2 (move-check.ts:74); the usage line (:78) to the letter, as the
+app reads it.
 
 - **Gap, the check id** (:93, :222) holds room and probe times, so each refresh makes another and most confirmations
   would fail. Way: hash only what the person agreed to (mission, part, accounts and logins, server, agent, generation,
   workspace, model, effort, permission) and the agent's last request id, so an old review does not work twice.
-- **Gap, doers** (:83): `--check` refuses each doer. Way: the binding that doer recovery reads (doer-heal.ts:37, not exported).
-- **Gap, a busy lead** (:147): `--check` says no while a turn runs, so `turn` shows only when one starts after the review.
+- **Gap, doers** (:83): `--check` refuses each doer. Way: the proof that doer recovery reads (doer-heal.ts `assignment`, not exported), and
+  `part` is the one that was asked.
+- **Gap, a busy lead** (:147): `--check` says no while a turn runs, so a busy agent could almost never be moved. Way: that answer stays
+  (code `running`, `canMove` false, its row the last and only failed one), with a new field, `canWait`:
+  true when the turn is the only thing in the way: the other checks run too and add no row. The `checkId` is then the one that
+  `--check-id` takes, the same as at rest, and the page can offer "Move after this turn". The request is `pending`, `turn`.
+- **Gap, the 6 hours** (:203): `--check` refuses a lead that a keeper moved less than 6 hours ago. For a person that ends. See 3.
 
 ## 2. The saved request
 
@@ -63,7 +74,7 @@ Open means pending, moving, or unknown with the agent not seen on the new accoun
 | who | while open | where |
 |---|---|---|
 | rotation and its go-on words, Codex watch | leave the agent | account-memory.ts:336, 370; rotation.ts:185 |
-| doer recovery | leaves the doer | doer-heal.ts:243 (it does not use the account memory) |
+| doer recovery | leaves the doer | doer-heal.ts `recover` (it does not use the account memory) |
 | compaction | sends nothing | compact.ts:144 |
 | held notes | stay held, go after it | mediator.ts:314 |
 | migrate, start | end a pending one and go on; else refuse with one line | after the lock, lead-cmds.ts:129, core/lead-cmds.ts:90 |
@@ -71,6 +82,14 @@ Open means pending, moving, or unknown with the agent not seen on the new accoun
 
 A person's own message is never held: Paseo keeps the order. After the move today's rule holds: no keeper moves the agent
 for 6 hours unless the account fails.
+
+**The 6 hours and a person.** The rule (account-memory.ts `held`) keeps the two keepers from sending an agent to and fro. It guards
+nothing else for a person's move: a switch still in the queue shows in the queue, a stopped-turn move in its own file, a proof that is
+not there yet in the open request. One thing it does cover: a keeper's switch that was sent a moment ago and is not in the queue yet.
+So a person may move again at once when the last request is final and nothing is under way. Only within 2 minutes of a keeper's
+ask (`START_MS`) the answer is no, code `pending`, with `until`: the time from which it can move. For the keepers the 6 hours stay,
+and a person's move is written in the memory as theirs, so that both keepers leave it. Not seen yet: what the daemon shows of an agent
+while it carries a switch out. The build looks at that first, on the test daemon.
 
 **Each hold ends.** Pending: after 1 hour, `waited`. A lost reply: `not_taken` after 10 minutes, only when queue and timeline were both
 read to the end, the message id is in neither, and the agent rests on its old account. Else it stays unknown and the
@@ -89,9 +108,11 @@ rest itself, so nothing comes between look and switch but a turn that starts jus
 
 - **Gap**: the port tells a profile's permissions (daemon-port.ts:431), not its models and efforts. Way: `listProviderModels`
   of Paseo's client. No answer: refused.
-- **Gap**: "accepted: false" is read as not taken (:446). Paseo 0.22.3 can say it with the switch already in the queue. Way:
-  look in queue and timeline once before `declined`.
-- **Gap**: a switch that fails inside Paseo stays in the held queue, and a person's next message would try it again. Way:
+- **Gap**: "accepted: false" is read as not taken (:446). Seen on 0.22.3: it comes with the switch in the queue when the same message id
+  is sent again with other words or another account. A cut connection gives no answer, and the switch is queued. Way: look in
+  queue and timeline once before `declined`.
+- **Gap**: a switch that fails inside Paseo stays in the held queue. Seen: the next message tries it again first, however old it is and
+  also after a restart of the daemon, and is not delivered while the new account does not open. Way:
   `withdrawAgentQueueItem` for this one item, only while the agent is on its old account, then `declined`; if that
   fails, unknown.
 
@@ -112,13 +133,13 @@ of a `provider_switch`. A doer on its lead's token has the `mission` command and
 
 ## 5. Not covered, and the tests
 
-Not covered: another machine or tool, "move all", undo, taking back a pending request, two controllers on one ledger folder,
-a lead moved less than 6 hours ago (the check refuses it). An older release does not know open requests, and forgets that a
-person asked (account-memory.ts:129): its rotation may move the agent again.
+Not covered: another machine or tool, "move all", undo, taking back a pending request, two controllers on one ledger folder.
+An older release does not know open requests, and forgets that a person
+asked (account-memory.ts:129): its rotation may move the agent again.
 
 Made-up daemons, each test red first, no real account:
 
-- **1**: the old lines and exit codes byte for byte; each new answer; the same check id after a new probe, another after a changed
+- **1**: the old lines and exit codes byte for byte; `canWait` in a turn alone, not with a second thing in the way; `other` with its id; each new answer; the same check id after a new probe, another after a changed
   model, agent or request; an agent and a far caller refused.
 - **2**: two taps at once give one file and one switch; a controller stopped after each write and in the call: never a second
   switch; no `rotation` in the config.
@@ -128,12 +149,10 @@ Made-up daemons, each test red first, no real account:
   changed slot; a lost reply that came, did not come, cannot be read; "accepted: false" but queued; a failed switch taken
   out; answer without tools and tools without answer; home, host, plugin, doer on its lead's token.
 
-Read in Paseo 0.22.3's code, not run: the two gaps about its queue and the timeline items. The first step of the build is to see
-them on a test daemon with a made-up provider.
+Seen on a test daemon (Paseo 0.22.3, made-up provider, 12-27): the two gaps about its queue, the `provider_switch` item in the timeline,
+and that `withdrawAgentQueueItem` takes one switch out and the next message then goes to the old account.
 
-## Questions
+## Decided
 
-1. Is `--check` for a doer in the yes that is being asked? It changes a line of today. Without it: leads only.
-2. May `--check` say yes to a lead in a turn, with a word that the move waits? It changes an answer of today. I propose:
-   not in the first version.
-3. Is 1 hour right for a pending request that cannot be taken back?
+The lead, 12-27: `--check` for a doer is in the first version, and in the question to the human; `canWait` and its check id; 1 hour; no code
+of the move before the human's yes and the lead's word.
