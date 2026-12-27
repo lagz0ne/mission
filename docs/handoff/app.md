@@ -4,6 +4,7 @@
 Mission is the app people open. Paseo runs the agents, workspaces and terminals behind it.
 Open the last chat first. A mission adds one progress line and a panel for the road, asks and work.
 Read `CLAUDE.md` and `docs/missions/app.md` for the contract. The road has newer staffing and Accounts decisions.
+Mission page: `docs/missions/app.md`.
 
 **First ten minutes.** Run `mission road mission/app --all` and `mission leg show mission/app migrate --all`.
 Read each active leg the same way. Check `git status --short` and `git log --oneline -10`.
