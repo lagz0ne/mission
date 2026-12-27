@@ -214,11 +214,9 @@ export const rollPort = resource({
         if (!(await probe.identity(undefined, home)).data) return;
         return (await probe.inspect(undefined, tool)).data?.version;
       },
-      /** Check both installations again, and the release last. Only a link can update. */
-      latest: async (home: string, row: Roll) => {
+      /** Home was checked first. Check the linked installation, then the release last. */
+      latest: async (row: Roll) => {
         const { tool, server } = row;
-        if ((await self.localVersion(home, tool)) !== row.target) return;
-
         if (!(await self.installed(row))) return;
         return self.release(server, tool);
       },

@@ -1387,3 +1387,103 @@ test("a change while the app was down invalidates proof even before the daily re
     await w.close();
   }
 });
+
+test.each([
+  "turn_completed",
+  "turn_canceled",
+  "turn_failed",
+  "other turn",
+  "archived",
+  "missing",
+] as const)("Paseo sends idle before the timeline ends with %s", async (end) => {
+  const w = await lab("server:a", "codex");
+  try {
+    const wake = w.clock.currentTimeMillis() + 6 * minute;
+    w.clock.advance(119000);
+    await w.check();
+    const roster = w.pending.get("observeAgents")!;
+    roster({ kind: "snapshot", value: { entries: [] } });
+    const upsert = (status: string, activeTurn: typeof turn | null) => {
+      const agent = JSON.parse(JSON.stringify({ ...w.agent, status, activeTurn }));
+      roster({
+        kind: "update",
+        message: { type: "agent_update", payload: { kind: "upsert", agent } },
+      });
+    };
+
+    // The chat was created with its prompt, so the watch missed turn_started.
+    w.clock.advance(25000);
+    const turn = { turnId: "next", startedAt: new Date(w.clock.currentTimeMillis()).toISOString() };
+    upsert("running", turn);
+    expect(w.pending.has("observeTimeline")).toBe(true);
+    w.clock.advance(4000);
+    upsert("idle", null);
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    const settle = () => {
+      if (end === "other turn") w.event("turn_completed", undefined, "codex", "other");
+      else if (end !== "missing" && end !== "archived") w.event(end);
+
+      w.clock.advance(10000);
+      if (end !== "missing") {
+        w.pending.get("observeAgents")?.({
+          kind: "update",
+          message: { type: "agent_update", payload: { kind: "remove", agentId: w.agent.id } },
+        });
+      }
+    };
+    settle();
+    expect(w.pending.has("observeTimeline")).toBe(end === "missing");
+
+    // The automatic pass still requires two independent idle reads on the link.
+    await w.advance((wake - w.clock.currentTimeMillis()) / minute);
+    expect(w.pending.has("observeTimeline")).toBe(false);
+    const good = end === "turn_completed";
+    expect(w.book().rolls?.[0]?.state).toBe(good ? "idle" : "wait");
+    expect(w.writes()).toEqual([]);
+    await w.advance(5);
+    expect(w.writes()).toEqual(good ? ["a updateProvider"] : []);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a different first inspection retires the proof even if the refresh sees the old version", async () => {
+  const w = await lab("server:a", "codex");
+  try {
+    await w.ready();
+    await w.restart();
+    const inspect = w.reads.inspectProviderInstallation!;
+    w.reads.inspectProviderInstallation = (at, args) => {
+      w.reads.inspectProviderInstallation = inspect;
+      w.running.set("here", newer);
+      const answer = inspect(at, args);
+      w.running.set("here", tested);
+      return answer;
+    };
+
+    await w.advance(6);
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    expect(JSON.parse(w.raw()).proofs).toEqual([]);
+    await w.advance(5);
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a different home version at preflight retires the proof too", async () => {
+  const w = await lab("server:a", "codex");
+  try {
+    await w.ready();
+    w.running.set("here", newer);
+    await w.advance(6);
+    expect(w.book().rolls?.[0]?.state).toBe("unknown");
+
+    w.running.set("here", tested);
+    await w.advance(5);
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
