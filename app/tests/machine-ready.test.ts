@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { disk } from "@repo/server/disk.ts";
+import { fillRows, noFill } from "@repo/shared/fill.ts";
+import { chatRow, hooksRow, needRows, needsOf } from "@repo/shared/ready.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
@@ -35,7 +37,7 @@ const missing = {
 };
 
 const lines = (code: number, ...rows: object[]) =>
-  "echo '" + rows.map((r) => JSON.stringify(r)).join("\n") + "'\nexit " + code;
+  "cat <<'ROWS'\n" + rows.map((r) => JSON.stringify(r)).join("\n") + "\nROWS\nexit " + code;
 
 async function run(script: string, choice = input) {
   const root = mkdtempSync(tmpdir() + "/ready-");
@@ -90,6 +92,32 @@ test("ready reads all three exits, puts missing first and asks here for home", a
   ).toEqual([missing.says, "The secret BLUE is not there.", row.says]);
   expect(await run(lines(2, { ...row, machine: "here" }), { ...input, host: "" })).toEqual([
     row.says,
+  ]);
+});
+
+test("the command’s chat, hooks and exact version rows leave only the wrong version on screen", async () => {
+  const asks = needsOf(JSON.stringify({ tools: { bun: "=1.5" } }));
+  const tool = { kind: "tool" as const, name: "bun", state: "there", says: "1.6.0" };
+  const rows = [
+    chatRow([{ id: "chat", good: false, why: "no sign-in" }]),
+    hooksRow({ host: input.host, accounts: ["lead"], dirs: {}, code: null, out: null }),
+    ...needRows(asks, [tool], []),
+  ].map((one) => ({ ...row, ...one }));
+  expect(await run(lines(1, ...rows))).toEqual(["bun 1.5 is needed, 1.6.0 is there."]);
+});
+
+test("service keys and the machine assignment keep the command’s other rows readable", async () => {
+  const needs = needsOf(JSON.stringify({ keys: ["api.example.test"] }));
+  const key = needRows(needs, [], []).map((one) => ({ ...row, ...one }));
+  expect(await run(lines(1, ...key, missing))).toEqual([missing.says]);
+
+  const refused = fillRows({ ...input, needs, said: noFill("See /private/place.") });
+  expect(await run(lines(2, ...refused.map((one) => ({ ...row, ...one }))))).toEqual([
+    "Mission couldn’t confirm this server is assigned to the project.",
+  ]);
+  const pending = fillRows({ ...input, needs, said: { ...noFill(""), ours: true } });
+  expect(await run(lines(2, ...pending.map((one) => ({ ...row, ...one }))))).toEqual([
+    "Not known: key api.example.test.",
   ]);
 });
 
