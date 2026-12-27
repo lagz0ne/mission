@@ -292,6 +292,26 @@ const shot = async (name: string) => {
   if (import.meta.env.VITE_SHOT) await page.screenshot({ path: `../../.shots/${name}.png` });
 };
 
+test("when Mission’s checks cannot be read, Accounts and Rolling name no next login", async () => {
+  const { host, live, close } = await mount();
+  try {
+    enginesDown.memory = true;
+    await live.run(readEngines, { input: {} });
+    await expect
+      .poll(() => text(host, "[data-rolling-line]"))
+      .toContain("Couldn’t read Mission’s account checks.");
+    expect(text(host, "[data-rolling-line]")).not.toContain("New leads go to");
+
+    await click(host.querySelector("[data-rolling-line]"));
+    await expect
+      .poll(() => document.querySelector("[data-rolling-sheet] [data-next]")?.textContent)
+      .toBe("Not known");
+  } finally {
+    enginesDown.memory = false;
+    await close();
+  }
+});
+
 test("two servers of one name: a login signed out on both says the name once", async () => {
   await page.viewport(1440, 900);
   const twins = book();

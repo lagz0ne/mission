@@ -12,7 +12,7 @@ trap 'rm -f "$ids"' EXIT
 o=(--build-arg "BASE=$BASE" -f container/Containerfile --iidfile "$ids" --cpu-period 100000 --cpu-quota "$((${CPUS:-2} * 100000))" --cpu-shares 128 --memory "${MEMORY:-6g}")
 if [ "$engine" = podman ]; then o+=(--format docker); fi
 # only these files go to the engine, so nothing else of the checkout can get in
-tar -c container/Containerfile container/versions container/start container/values container/gate container/browser | DOCKER_BUILDKIT=0 "$engine" build "${o[@]}" -
+tar -c container/Containerfile container/versions container/start container/values container/gate container/browser container/launch | DOCKER_BUILDKIT=0 "$engine" build "${o[@]}" -
 id=$(cat "$ids")
 if [ "$engine" = podman ]; then podman save --format docker-archive -o "$file.new" "$id"; else docker save -o "$file.new" "$id"; fi
 bash container/check "$file.new"

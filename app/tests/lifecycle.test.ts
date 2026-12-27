@@ -1131,6 +1131,27 @@ async function withRefusal(
   }
 }
 
+test("only the full assignment refusal unlocks the draft without exposing sender details", () =>
+  withRefusal(async (read) => {
+    const end =
+      "Every line: mission ready mission --host loft. --anyway does not go past this: a machine with a fill is for the one project that the human's table names";
+    const firm = [
+      refusal[0],
+      "  unknown fill sender      Nothing says that this machine is for mission: /private/place.",
+      end,
+    ].join("\n");
+    const why = "Mission couldn’t confirm this server is assigned to the project.";
+    expect(await read(firm)).toEqual({ kind: "failed", why, notReady: [why] });
+    for (const broken of [
+      firm.slice(0, -1),
+      firm.replace("fill sender", "tool sender"),
+      firm.replace("is for mission:", "is for other:"),
+      firm.replace(end, refusal[3] ?? ""),
+    ]) {
+      expect(await read(broken)).not.toHaveProperty("notReady");
+    }
+  }));
+
 test("ready gate only unlocks the exact named refusal and keeps diagnostics private", () =>
   withRefusal(async (read, tab) => {
     const answer = await read(full);

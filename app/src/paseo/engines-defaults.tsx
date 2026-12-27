@@ -74,7 +74,7 @@ function Rolling({ rotation }: { rotation: Read["rotation"] }) {
   return (
     <SettingsSection
       title="Rolling"
-      info="A new lead starts on the account with the most room. The order breaks ties. When tokens run out, the lead normally moves after its turn. If Mission can’t match its permission on the other account, the lead stays where it is."
+      info="Mission skips refused logins. A fallback of another kind needs a usage reading or a successful check in the last day. When tokens run out, the lead normally moves after its turn. If Mission can’t match its permission on the other account, the lead stays where it is."
     >
       <div data-rolling className="contents">
         {rotation ? (
@@ -84,13 +84,13 @@ function Rolling({ rotation }: { rotation: Read["rotation"] }) {
             ))}
             <SettingsRow label="A new lead starts on" hint={rotation.next.why || undefined}>
               <span data-next className="text-sm">
-                {label(rotation.next.account)}
+                {rotation.next.account === null ? "Not known" : label(rotation.next.account)}
               </span>
             </SettingsRow>
             <SettingsRow label="Out at">
               <span className="text-sm">{rotation.switchAt}% used</span>
             </SettingsRow>
-            <SettingsRow label="When every one is out">
+            <SettingsRow label="Configured fallbacks">
               <span data-fallback className="text-sm">
                 {rotation.fallback.length ? rotation.fallback.map(label).join(", ") : "none"}
               </span>

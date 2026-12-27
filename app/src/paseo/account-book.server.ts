@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 
 import { loadConfig } from "@repo/server/core/config.ts";
-import { REFUSED } from "@repo/src/mission/accounts.ts";
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
@@ -28,6 +27,7 @@ import {
   probesRead,
   windowName,
 } from "./account-probes.server";
+import { accountReasons } from "./account-reasons.server";
 import { accountInventory, isolatedLogin, pendingProfile, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
 import type { AccountCheck } from "./contract";
@@ -509,8 +509,9 @@ export const loginOf = operation({
  * Heartbeats and checks naming a custom profile identify the profile directly. */
 export const profileCheck = operation({
   label: "paseo.accounts.book.profileCheck",
+  depends: { accountReasons },
   run: (
-    _,
+    { accountReasons },
     {
       input: { rows, server, id, kind, check },
     }: {
@@ -530,16 +531,7 @@ export const profileCheck = operation({
 
     // A rate limit, a failed fetch or an interrupted heartbeat proves nothing about sign-in.
     if (check.ok !== false) return check;
-    const why = check.why.trim();
-    const refused =
-      /^(?:expired|rejected|signed out|not logged in|login refused|token expired|invalid api key|unauthorized|(?:HTTP )?401)$/i;
-    // Paseo's legacy list formats the same problems as sentences. "Run ... to
-    // refresh it" alone is not a refusal. An HTTP rejection is, with either remedy.
-    const legacy =
-      /^Login (?:rejected \(HTTP 40[13]\)\.|expired (?:just now|\d+[mhd] ago)\. Sign in again\.$)/;
-    return [legacy, refused, REFUSED, unpaidWords].some((pattern) => pattern.test(why))
-      ? check
-      : undefined;
+    return accountReasons.rejected(check.why) ? check : undefined;
   },
 });
 
@@ -1609,6 +1601,7 @@ export const bookOf = operation({
     withOther,
     withSilent,
     accountChecks,
+    accountReasons,
     withChecks,
     withBeats,
     withFresh,
@@ -1661,7 +1654,12 @@ export const bookOf = operation({
       kind: "read",
       home,
       ...(servers.some((one) => one.server === mission) ? { mission } : {}),
-      logins: d.signedIn.run({ input: { logins, measured } }),
+      logins: d.signedIn.run({ input: { logins, measured } }).map((login) => ({
+        ...login,
+        places: login.places.map((place) =>
+          place.check ? { ...place, check: d.accountReasons.check(place.check) } : place,
+        ),
+      })),
       ...(gone.length ? { kept: [...gone] } : {}),
       servers: servers.map(({ server, name, note }) => {
         const targetDescription = from.directory?.hosts.find(

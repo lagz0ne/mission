@@ -145,6 +145,8 @@ function NewLeads({ logins }: { logins: readonly Login[] }) {
     <RowButton onClick={() => sheet.run({ input: { open: true } })}>
       {got.kind === "failed" ? (
         <RowText name="New leads" detail="Couldn’t read where they go." />
+      ) : got.rotation?.next.account === null ? (
+        <RowText name="New leads" detail={got.rotation.next.why} />
       ) : (
         <>
           <RowText

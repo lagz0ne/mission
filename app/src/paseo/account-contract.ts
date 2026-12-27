@@ -42,7 +42,7 @@ export type EnginesRead =
         /** accounts outside the rolling a lead goes to when every rolling account is out, on their own defaults */
         fallback: string[];
         rooms: { id: string; out: boolean; room: number | null; back: string; why: string }[];
-        next: { account: string; why: string };
+        next: { account: string | null; why: string };
       } | null;
     }
   | { kind: "failed"; error: string };

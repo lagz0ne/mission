@@ -13,7 +13,7 @@ export type ReadyKind = "git" | "paseo" | "room" | "tool" | "env" | "secret" | "
 export type ReadyState = "ready" | "missing" | "unknown";
 type Fact = Pick<ReadyRow, "kind" | "name" | "state" | "says">;
 
-/** The list: tools with their lowest version ("" for any), names of env values and secrets, the services whose key a program
+/** The list: tools with their lowest version ("" for any; "=1.5.0" for that one, "=1.5" for each 1.5.x), names of env values and secrets, the services whose key a program
  *  needs (by the name it calls, api.example.com), sign-ins (each a choice of
  *  one or more), and the setup command. */
 export interface Needs { tools: { name: string; lowest: string }[]; env: string[]; secrets: string[]; keys: string[]; signins: string[][]; setup: string }
@@ -36,7 +36,7 @@ const SAID_MAX = 400;
 
 /** A name that is a key by its look: somebody wrote the value in place of its name. */
 const KEYLIKE = /^(gh[a-z]_|github_pat_|sk-)|^.{65}/;
-const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/, TOOL = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/, VERSION = /^\d+(\.\d+)*$/, SERVICE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/, TOOL = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/, VERSION = /^=?\d+(\.\d+)*$/, SERVICE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
 const FIELDS = ["tools", "env", "secrets", "keys", "signins", "setup"];
 /** The list as it is written. An Error for one that does not read; it never repeats an entry, which could be a value. whole: also for a field
@@ -58,7 +58,7 @@ export function needsOf(text: string, whole = false): Needs {
   if (typeof setup !== "string") throw new Error("setup is not a command");
   return {
     tools: Object.entries(tools).map(([name, v]: [string, unknown], i) => {
-      if (!TOOL.test(name) || KEYLIKE.test(name) || typeof v !== "string" || !(v === "" || VERSION.test(v))) throw new Error("entry " + (i + 1) + ' of tools is not a name and a lowest version ("" for any)');
+      if (!TOOL.test(name) || KEYLIKE.test(name) || typeof v !== "string" || !(v === "" || VERSION.test(v))) throw new Error("entry " + (i + 1) + ' of tools is not a name and a lowest version ("" for any, "=1.5.0" for that one)');
       return { name, lowest: v };
     }),
     env: names("env", (x) => NAME.test(x), "a name"),
@@ -194,6 +194,13 @@ export function atLeast(a: string, b: string): boolean {
   return true;
 }
 
+/** Is version a what a list asks: at least 1.5, or with "=1.5" one whose first numbers are those? */
+export function fits(a: string, asked: string): boolean {
+  if (!asked.startsWith("=")) return atLeast(a, asked);
+  const x = a.split(".").map(Number);
+  return asked.slice(1).split(".").every((n, i) => (x[i] ?? 0) === Number(n));
+}
+
 /** One account of a lead on the machine. good "unseen": its Paseo has no way to look at such a sign-in; "failed": the question
  *  about it failed, why says how. */
 export interface AccountLook { id: string; good: boolean | "unseen" | "failed"; why: string }
@@ -209,6 +216,50 @@ export function leadRow(all: readonly AccountLook[]): Fact {
   return row("missing", all.length === 0 ? "The config names no account for a lead." : "No account for a lead is signed in: " + all.map((x) => x.id + ": " + (x.why || "no reason given")).join("; ") + ".");
 }
 
+/** The same for the project chat, where the config gives it an account of its own, the first. It stops no lead, so it is always "ready". */
+export function chatRow(all: readonly AccountLook[]): Fact {
+  const r = leadRow(all), own = all[0], each = (l: readonly AccountLook[]): string => l.map((x) => x.id + ": " + (x.why || "no reason given")).join("; ");
+  const named = own?.good === false ? " Not on " + own.id + ", which the config names for it: " + (own.why || "no reason given") + "."
+    : own?.good === "failed" ? " Whether it can on " + own.id + ", which the config names for it, is not known: " + (own.why || "no reason given") + "." : "";
+  return { ...r, name: "reporter", state: "ready", says: r.state === "ready" ? r.says.replace("A lead can", "The project chat can") + named
+    : r.state === "unknown" ? "Whether the project chat has an account there is not known: " + each(all.filter((x) => x.good === "failed")) + "."
+      : "The project chat has no account there that is signed in: " + each(all) + "." };
+}
+
+/** Do the settings of these Claude accounts there have Mission's hooks? out: what the program of mission-setup --host says it would
+ *  do, one line for each settings file (server/lead-shim.ts SETTINGS_MERGE), null when there is none; late: it did not come in time;
+ *  dirs: the folder of an account, where it has its own. Only the words known here come into the row, in this row's own words: a
+ *  terminal's text can hold a path or worse. Never "missing", as a lead runs without them. */
+export function hooksRow(a: { host: string; accounts: readonly string[]; dirs: Record<string, string>; code: number | null; out: string | null; late?: boolean }): Fact {
+  const row = (says: string): Fact => ({ kind: "paseo", name: "hooks", state: "ready", says });
+  const whole = a.code === 0 && /^mission-settings-ok \d+$/.test(a.out?.trim().split("\n").pop()?.trim() ?? "");
+  if (a.out === null || !whole) return row("Whether Mission's hooks are in the settings there is not known: " + (a.late ? "no answer in time." : "its answer did not read."));
+  const said = a.out.split("\n").flatMap((l) => { const m = /^(.*?\/settings\.json): (.+?)\s*$/.exec(l); return m ? [{ file: m[1] ?? "", what: m[2] ?? "" }] : []; });
+  const there: string[] = [], not: string[] = [], out: string[] = [], checkout: string[] = [], odd: string[] = [];
+  for (const id of a.accounts) {
+    // the first file is the one of an account with no folder of its own; a path in the home there comes with ~, and one whose home
+    // is not known here goes by the longest file that fits
+    const own = (a.dirs[id] ?? "").trim().replace(/^\$HOME(?=\/)/, "~").replace(/\/+$/, "") + "/settings.json";
+    const file = a.dirs[id] === undefined ? said[0]?.file : (said.find((x) => x.file === own)
+      ?? said.filter((x) => x.file.startsWith("~/") && own.startsWith("/") && own.endsWith(x.file.slice(1))).toSorted((x, y) => y.file.length - x.file.length)[0])?.file;
+    const what = said.filter((x) => x.file === file).map((x) => x.what), is = (re: RegExp): boolean => what.some((x) => re.test(x));
+    if (is(/^would have put in the mission hooks \((a new file|a copy first)\)$/)) not.push(id);
+    else if (is(/^left out by hand: /)) out.push(id);
+    else if (is(/^it has the mission-hook of a checkout; that one stays, left alone$/)) checkout.push(id);
+    else if (is(/^as is$/)) there.push(id);
+    else odd.push(id + " (" + (what.length === 0 ? "its settings were not looked at" : is(/^no such folder, left alone$/) ? "its folder is not there"
+      : is(/^read-only, left alone$/) ? "its settings are read-only" : is(/^(not JSON|not a JSON object|hooks is not an object|hooks\.\w+ is not a list of hook groups), left alone$/) ? "its settings do not read" : "its answer did not read") + ")");
+  }
+  const put = "mission-setup --host " + a.host;
+  return row([
+    there.length ? "Mission's hooks are in the settings of " + there.join(", ") + "." : "",
+    not.length ? "Mission's hooks are not all in the settings of " + not.join(", ") + ": a lead runs without them. To put them there: " + put + "." : "",
+    out.length ? "Taken out by hand for " + out.join(", ") + ", and they stay out. To put them back: " + put + " --hooks-again." : "",
+    checkout.length ? "The settings of " + checkout.join(", ") + " have the hook of a checkout of Mission, and mission-setup leaves them alone: whether all of the hooks are there is not known." : "",
+    odd.length ? "Not known for " + odd.join(", ") + "." : "",
+  ].filter((x) => x !== "").join(" "));
+}
+
 /** The rows of the project's list, from what READY_ITEMS said and the accounts of the machine's Paseo. */
 export function needRows(n: Needs, said: readonly Said[], accounts: readonly (AccountLook & { base: string })[]): Fact[] {
   const of = (kind: string, name: string): Said | undefined => said.find((x) => x.kind === kind && x.name === name);
@@ -219,12 +270,13 @@ export function needRows(n: Needs, said: readonly Said[], accounts: readonly (Ac
   };
   return [
     ...n.tools.map(({ name, lowest }): Fact => {
-      const x = of("tool", name), kind = "tool";
+      // the asked version with no "=": the app shows a row that is not ready only in these words
+      const x = of("tool", name), kind = "tool", asked = lowest.replace("=", "");
       if (!x) return quiet(kind, name);
-      if (x.state !== "there") return { kind, name, state: "missing", says: name + (lowest ? " " + lowest : "") + " is needed, it is not there." };
+      if (x.state !== "there") return { kind, name, state: "missing", says: name + (asked ? " " + asked : "") + " is needed, it is not there." };
       if (lowest === "") return { kind, name, state: "ready", says: name + (x.says ? " " + x.says : "") + " is there." };
-      if (x.says === "") return { kind, name, state: "unknown", says: name + " " + lowest + " is needed, and the one there does not say its version." };
-      return atLeast(x.says, lowest) ? { kind, name, state: "ready", says: name + " " + x.says + " is there." } : { kind, name, state: "missing", says: name + " " + lowest + " is needed, " + x.says + " is there." };
+      if (x.says === "") return { kind, name, state: "unknown", says: name + " " + asked + " is needed, and the one there does not say its version." };
+      return fits(x.says, lowest) ? { kind, name, state: "ready", says: name + " " + x.says + " is there" + (lowest === asked ? "." : ", the list asks for " + lowest + ".") } : { kind, name, state: "missing", says: name + " " + asked + " is needed, " + x.says + " is there." };
     }),
     ...n.env.map((x) => has("env", x)),
     ...n.secrets.map((x) => has("secret", x)),

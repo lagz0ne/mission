@@ -54,12 +54,15 @@ COPY container/start /usr/local/bin/mission-container
 COPY container/gate /usr/local/bin/mission-gate
 COPY container/browser /usr/local/bin/mission-browser
 COPY container/values /usr/local/bin/mission-values
-# claude and codex start with the values that are there at that moment, whoever starts them
-RUN chmod 755 /usr/local/bin/mission-*; ln -s mission-browser /usr/local/bin/mission-display; for c in claude codex; do real=$(readlink -f /usr/local/bin/$c); rm /usr/local/bin/$c; \
+COPY container/launch /usr/local/lib/mission-first/claude
+COPY container/launch /usr/local/lib/mission-first/codex
+# claude and codex start with the values that are there at that moment, whoever starts them: these two are the image's own, and the launchers
+# above take the home's when it has one
+RUN chmod 755 /usr/local/bin/mission-* /usr/local/lib/mission-first/*; ln -s mission-browser /usr/local/bin/mission-display; for c in claude codex; do real=$(readlink -f /usr/local/bin/$c); rm /usr/local/bin/$c; \
     printf '#!/bin/sh\nexec mission-values run %s "$@"\n' "$real" > /usr/local/bin/$c; chmod 755 /usr/local/bin/$c; done
 # one user, no root: the container's rights come from container/run
 RUN useradd --uid 1000 --create-home --shell /bin/bash mission && chmod 755 /usr/local/bin/mission-container && rm -rf /var/log/*.log /var/log/apt /var/cache/ldconfig/aux-cache
-ENV LANG=C.UTF-8 DISABLE_AUTOUPDATER=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PATH=/home/mission/.local/bin:/usr/local/bin:/usr/bin:/bin
+ENV LANG=C.UTF-8 DISABLE_AUTOUPDATER=1 PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 PATH=/usr/local/lib/mission-first:/home/mission/.local/bin:/usr/local/bin:/usr/bin:/bin
 USER 1000:1000
 WORKDIR /home/mission
 ENTRYPOINT ["/usr/bin/tini", "-g", "--"]

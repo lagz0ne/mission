@@ -19,7 +19,7 @@ const directory = z.object({
   ),
 });
 
-const kinds = z.enum(["git", "paseo", "room", "tool", "env", "secret", "signin"]);
+const kinds = z.enum(["git", "paseo", "room", "tool", "env", "secret", "key", "fill", "signin"]);
 
 const row = z.object({
   project: z.string(),
@@ -41,11 +41,15 @@ const sentence = resource({
       /^(?!gh[a-z]_|github_pat_|sk[-_]|pk_|rk_|xox|AKIA|ASIA|eyJ|glpat-|npm_|pypi-|hf_|AIza|SG\.|sq0|whsec_)(?!.*[a-z0-9]{24})[\w.+-]{1,64}$/i;
     const named = name.split(" or ").every((word) => identifier.test(word));
     const fallback = () => {
+      if (kind === "fill") {
+        return "Mission couldn’t confirm this server is assigned to the project.";
+      }
       if (item.state === "unknown") return "Not known: " + (named ? kind + " " + name : kind) + ".";
       if (!named) return (kind === "env" ? "An " : "A ") + kind + " is missing.";
       return "The " + kind + " " + name + " is not there.";
     };
-    if (!named) return fallback();
+    // The sender's explanation can include private details and a command line.
+    if (!named || ["fill", "key"].includes(kind)) return fallback();
 
     const safe = () => {
       if (kind === "secret") return says === "The secret " + name + " is not there.";
@@ -101,13 +105,34 @@ export const gateReply = resource({
       if (!read.success || !state || !name || !says) return;
 
       if (line !== "  " + state.padEnd(8) + (kind + " " + name).padEnd(16) + " " + says) return;
-      const text = sentence({
+      return {
         kind: read.data,
         name,
         says,
         state: state === "missing" ? "missing" : "unknown",
-      });
-      return { state, text };
+      } as const;
+    };
+
+    // A machine assigned to one project has a different refusal, even with --anyway.
+    const refusal = (lines: string[], project: string, host: string) => {
+      const end = lines.pop();
+      const rows = lines.map(problem);
+      const items = rows.filter((one) => one !== undefined);
+      if (!items.length || items.length !== rows.length) return;
+
+      const firm = items.filter((one) => one.kind === "fill");
+      const prefix = "Nothing says that this machine is for " + project + ": ";
+      if (firm.some((one) => one.name !== "sender" || !one.says.startsWith(prefix))) {
+        return;
+      }
+      const tail = firm.length
+        ? "--anyway does not go past this: a machine with a fill is for the one project that the human's table names"
+        : "To go on all the same (the human only): --anyway";
+      if (end !== "Every line: mission ready " + project + " --host " + host + ". " + tail) return;
+
+      const missing = items.filter((one) => one.state === "missing");
+      const unknown = items.filter((one) => one.state === "unknown");
+      return [...missing, ...unknown].map(sentence);
     };
 
     const details = (err: string, project: string, host: string) => {
@@ -135,25 +160,7 @@ export const gateReply = resource({
       ) {
         return;
       }
-      if (
-        lines.pop() !==
-        "Every line: mission ready " +
-          project +
-          " --host " +
-          host +
-          ". To go on all the same (the human only): --anyway"
-      ) {
-        return;
-      }
-
-      const missing: string[] = [],
-        unknown: string[] = [];
-      for (const line of lines) {
-        const item = problem(line);
-        if (!item) return;
-        (item.state === "missing" ? missing : unknown).push(item.text);
-      }
-      return lines.length ? [...missing, ...unknown] : undefined;
+      return refusal(lines, project, host);
     };
 
     const diagnostic =

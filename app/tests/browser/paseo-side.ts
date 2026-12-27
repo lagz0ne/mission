@@ -304,7 +304,7 @@ const strategyWrote = operation({
 });
 
 /** Set it and the test server's Engines read fails, as a server whose config file does not read. */
-export const enginesDown = { now: false };
+export const enginesDown = { now: false, memory: false };
 export const firstRolling = { id: "claude" };
 
 /** Each Engines change a test server was asked to write, in order. */
@@ -361,7 +361,9 @@ export const enginesSaid = operation({
               },
               { id: "work", out: false, room: 60, back: "", why: "" },
             ],
-            next: { account: "work", why: "" },
+            next: enginesDown.memory
+              ? { account: null, why: "Couldn’t read Mission’s account checks." }
+              : { account: "work", why: "" },
           },
         },
 });

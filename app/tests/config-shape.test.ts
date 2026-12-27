@@ -95,8 +95,8 @@ const sharedDisk = resource({
   depends: { real: disk },
   factory: ({ real }) => ({
     ...real,
-    read: (p: string) => {
-      const text = real.read(p);
+    read: (p: string, strict?: boolean) => {
+      const text = real.read(p, strict);
       if (p.endsWith("/config.json")) {
         const { write } = other;
         other.write = null;
@@ -186,7 +186,7 @@ test("each reader takes its part of the controller's config", async () => {
 /** What the daemon and the controller's files say in one case, and the account a new lead starts on then. */
 type Facts = {
   /** each account's fullest window, in %; "off": the usage does not read */
-  used: Record<string, number> | "off";
+  used: Record<string, number | null> | "off";
   /** a call that fails */
   fails?: string;
   /** the controller's files in the ledger folder, and the app's token probes */
@@ -225,6 +225,13 @@ const refused = (asked: number, last: number) => ({
   lastError: "Failed to authenticate. API Error: 401 OAuth access token is invalid.",
 });
 
+function memoryOf(id: string, hours: number) {
+  const at = Date.now() - hours * 3_600_000;
+  return {
+    ".account-memory.json": { version: 1, refused: [["home\n" + id, { at, here: at, asked: at }]] },
+  };
+}
+
 const facts: Record<string, () => Facts> = {
   "the most room, of the lead's harness": () => ({
     used: { work: 95, home: 10, codex: 0 },
@@ -233,8 +240,52 @@ const facts: Record<string, () => Facts> = {
   }),
   "an account that is not on this daemon is passed over": () => ({
     used: { work: 95, home: 96 },
+    account: "work",
+    out: ["work", "home", "elsewhere"],
+  }),
+  "a live percentage proves a fallback of another kind, even at zero": () => ({
+    used: { work: 95, home: 96, codex: 0 },
     account: "codex",
     out: ["work", "home", "elsewhere"],
+  }),
+  "an available fallback with no percentage is still unproven": () => ({
+    used: { work: 95, home: 96, codex: null },
+    account: "work",
+    out: ["work", "home", "elsewhere"],
+  }),
+  "a recent heartbeat proves a fallback with no usage reading": () => ({
+    used: { work: 95, home: 96 },
+    files: {
+      ".account-probes.json": {
+        home: { shown: [{ id: "codex", by: "heartbeat", ok: true, at: Date.now() }] },
+      },
+    },
+    account: "codex",
+    out: ["work", "home", "elsewhere"],
+  }),
+  "yesterday's heartbeat no longer proves a fallback": () => ({
+    used: { work: 95, home: 96 },
+    files: {
+      ".account-probes.json": {
+        home: {
+          shown: [{ id: "codex", by: "heartbeat", ok: true, at: Date.now() - 25 * 3_600_000 }],
+        },
+      },
+    },
+    account: "work",
+    out: ["work", "home", "elsewhere"],
+  }),
+  "a refused fallback even with a percentage": () => ({
+    used: { work: 95, home: 96, codex: 10 },
+    files: memoryOf("codex", 1),
+    account: "work",
+    out: ["work", "home", "elsewhere"],
+  }),
+  "a long ago refusal still in the controller's memory, with the agent gone": () => ({
+    used: { work: 10, home: 60 },
+    files: memoryOf("work", 30 * 24),
+    account: "home",
+    out: ["work", "elsewhere"],
   }),
   "the list of accounts does not read: each may be on": () => ({
     used: { work: 95, home: 96 },
@@ -247,7 +298,7 @@ const facts: Record<string, () => Facts> = {
     return {
       used: { work: 95 },
       files: { ".account-probes.json": { home: { shown: [{ id: "home", ...beat }] } } },
-      account: "codex",
+      account: "home",
       out: ["work", "home", "elsewhere"],
     };
   },
@@ -349,23 +400,37 @@ test.each(Object.entries(facts))(
       }
 
       try {
+        const command = await commandPick({ home: root, config: file, state: kept, call });
+        expect(command).toBe(one.account);
         const page = await scope.run(enginesRead, { input: {} });
         // the places stay: each account of the rolling, also one that is not on here, and it says which is passed by
         expect(page).toMatchObject({
           rotation: {
-            next: { account: one.account },
+            next: { account: command },
             rooms: shape.rotation.accounts.map((id) => ({ id, out: one.out.includes(id) })),
           },
         });
-
-        const command = await commandPick({ home: root, config: file, state: kept, call });
-        expect(command).toBe(one.account);
       } finally {
         await close();
       }
     }
   },
 );
+
+test("an unreadable controller memory leaves the next account unknown", async () => {
+  const { scope, root, close } = await server(
+    shape,
+    daemonOf({ used: { work: 10 }, account: "work", out: [] }),
+  );
+  try {
+    mkdirSync(`${root}/.local/share/mission/.account-memory.json`, { recursive: true });
+    expect(await scope.run(enginesRead, { input: {} })).toMatchObject({
+      rotation: { next: { account: null, why: "Couldn’t read Mission’s account checks." } },
+    });
+  } finally {
+    await close();
+  }
+});
 
 test("the page asks the daemon once for each fact, also with many agents", async () => {
   const agents = Array.from({ length: 150 }, (_, at) => agentAt(`a${at}`, 2, 1));
@@ -391,8 +456,32 @@ test("what the accounts are built on does not read: the next lead stays on its o
   try {
     expect(await scope.run(enginesRead, { input: {} })).toMatchObject({
       rotation: {
-        next: { account: "work", why: expect.stringContaining("the lead stays on it") },
+        next: { account: "work", why: "Couldn’t read the account types." },
       },
+    });
+  } finally {
+    await close();
+  }
+});
+
+test.each([
+  ["Failed to authenticate. API Error: 401 at /private/place", "Sign in again"],
+  ["Login rejected (HTTP 401). Run claude to refresh it. /private/place", "Sign in again"],
+  ["Login rejected (HTTP 403). Run claude to refresh it. /private/place", "Sign in again"],
+  ["Connection failed at /private/place", "No answer from its last check"],
+])("no provider error reaches Rolling or the next lead (%#)", async (error, why) => {
+  const config = { ...shape, rotation: { accounts: ["work"] } };
+  const daemon = daemonOf({ used: {}, account: "work", out: [] });
+  const { scope, close } = await server(config, async (method) =>
+    method === "listProviderUsage"
+      ? { providers: [{ providerId: "work", status: "error", error, windows: [] }] }
+      : daemon(method),
+  );
+  try {
+    const page = await scope.run(enginesRead, { input: {} });
+    expect(JSON.stringify(page)).not.toContain("/private/");
+    expect(page).toMatchObject({
+      rotation: { rooms: [{ id: "work", why }], next: { account: "work", why } },
     });
   } finally {
     await close();
@@ -411,10 +500,10 @@ test("no other key of the config goes to a tab", async () => {
     ];
     expect(JSON.stringify(said)).not.toContain(secret);
 
-    // a file cut in the middle: the word says which file, and nothing of what is in it
+    // a file cut in the middle: keep its path and contents off the page
     writeFileSync(file, `{ "codexWatch": ${secret}`);
     const broken = await scope.run(enginesRead, { input: {} });
-    expect(broken).toEqual({ kind: "failed", error: `${file} is no JSON object` });
+    expect(broken).toEqual({ kind: "failed", error: "Couldn’t read the settings file." });
   } finally {
     await close();
   }

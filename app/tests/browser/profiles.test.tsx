@@ -103,7 +103,7 @@ const signLine = (asked: readonly string[]) =>
 test("a profiles read from a daemon that does not answer fails and says why", async () => {
   const fake = fakeLink([], false, {
     call: async () => {
-      throw new Error("Paseo is down");
+      throw new Error("Paseo is down /private/place");
     },
   });
   const live = await joined(fake.link, {
@@ -114,7 +114,7 @@ test("a profiles read from a daemon that does not answer fails and says why", as
 
   expect(await live.run(readProfiles, { input: {} })).toMatchObject({
     kind: "failed",
-    error: expect.stringContaining("Paseo is down"),
+    error: "Could not read the accounts.",
   });
 
   await live.close();

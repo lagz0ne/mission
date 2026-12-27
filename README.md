@@ -215,7 +215,9 @@ are (`scripts/hosts-smoke.ts` shows it). `mission start <mission> --host <label>
 label; the config names only the project's clone there: `"hosts": { "<label>": { "projects": { "<project>": "<its path
 there>" } } }`, and `"port"` when 47100, the leads' port, is taken there. The controller keeps a link to each host
 that has a clone (`mission daemon status` lists them). `mission ready <project>` says whether each of them, and this one, has
-what a lead needs there; what the project itself needs, by names only, is in `mission-needs.json` at the top of its repo.
+what a lead needs there; what the project itself needs, by names only, is in `mission-needs.json` at the top of its repo. A tool there has its lowest
+version (`"1.5"`, `""` for any) or one version (`"=1.5.0"`; `"=1.5"` for each 1.5.x). It also says which accounts a lead and the project chat can run
+on, and whether Mission's hooks are in their settings; a missing hook stops no start.
 
 A machine can get a project's values and keys in memory, by a fill (container/README.md, "Values and keys from home"). Its entry then has one
 word more: `"hosts": { "<label>": { …, "fill": "<the host with the folder>" } }`. On that other host `~/.local/bin/mission-send` is a file of

@@ -34,7 +34,7 @@ case "$1 $2" in "pod create") [ ! -f "${d}/taken" ] || { echo "0ther other" >"${
 }
 
 test("the scripts are bash that reads", () => {
-  for (const f of ["browser", "build", "check", "gate", "receive", "run", "send", "start", "values"]) expect([f, spawnSync("bash", ["-n", join(DIR, f)]).status]).toEqual([f, 0]);
+  for (const f of ["browser", "build", "check", "gate", "launch", "receive", "run", "send", "start", "values"]) expect([f, spawnSync("bash", ["-n", join(DIR, f)]).status]).toEqual([f, 0]);
 });
 
 test("every version is one number, the base goes by its digest, and what is loaded by hand has a checksum", () => {
@@ -327,10 +327,12 @@ test("a name for the image, a word that is not known and a home that is not ther
 });
 
 /** container/start with a made-up mission command, whose daemon is a sleep of ours */
-function inside(o: { mission?: boolean; worker?: boolean; wanted?: string } = {}) {
+function inside(o: { mission?: boolean; worker?: boolean; wanted?: string; npm?: string } = {}) {
   const d = folder(), bin = join(d, ".local/bin"), paseo = join(d, ".local/share/mission-daemon/home"), none = join(d, "none");
   for (const x of [bin, paseo, none, join(d, ".config/mission")]) mkdirSync(x, { recursive: true });
   script(join(bin, "mission-values"), `exec bash ${join(DIR, "values")} "$@"\n`);
+  // npm says that somebody has set its place, so nothing is done for it, but where a test wants it otherwise
+  script(join(bin, "npm"), o.npm ?? "echo 'prefix = \"/set\"'\n");
   if (o.mission) script(join(bin, "mission"), `echo "$*" >>"${d}/told"; if [ "$2" = start ]; then sleep 1 >/dev/null 2>&1 & echo "{\\"pid\\":$!}" >"${paseo}/paseo.pid"; fi\n`);
   if (o.worker) writeFileSync(join(d, "start-worker"), "echo the old way\n");
   if (o.wanted) writeFileSync(join(d, ".config/mission/values-wanted"), o.wanted);
@@ -353,6 +355,71 @@ test("a start script of the home goes before", () => {
   expect(c.run()).toEqual({ code: 0, out: "mission-container: values: none are wanted\nmission-container: goes on with ~/start-worker\nthe old way\n" });
   expect(existsSync(join(c.d, "told"))).toBe(false);
 });
+
+const PLACE = "prefix=${HOME}/.local\n", NOW = "mission-container: npm: what it installs for all goes to ~/.local from now on (~/.npmrc)\n";
+test("start gives npm one place for what it installs for all, and leaves a prefix that is set, the other lines and what it cannot read", () => {
+  const none = "echo '; node version = v1'; echo '; npm local prefix = /x'\n", file = (d: string) => join(d, ".npmrc"), read = (d: string) => (existsSync(file(d)) ? readFileSync(file(d), "utf8") : null);
+  const start = (npm: string, had?: string) => { const c = inside({ worker: true, npm }); if (had !== undefined) writeFileSync(file(c.d), had); const r = c.run(); expect([r.code, r.out.endsWith("the old way\n")]).toEqual([0, true]); return { ...c, says: r.out.split("\n").filter((l) => l.includes("npm")).join("\n"), now: read(c.d) }; };
+  // a new home, and one that has lines already, the last with no end
+  const c = start(none); expect([c.says + "\n", c.now, existsSync(join(c.d, ".local/lib"))]).toEqual([NOW, PLACE, false]);
+  const mine = "; my own words\n//r.example.com/:_authToken=made-up\nsave-exact=true"; for (const had of [mine, mine + "\n"]) { const x = start(none, had); expect([x.says + "\n", x.now]).toEqual([NOW, mine + "\n" + PLACE]); }
+  // set by somebody, wherever npm has it from
+  for (const had of [undefined, "prefix=/mine\n"]) { const x = start("echo '; \"global\" config from /g'; echo 'prefix = \"/mine\"'\n", had); expect([x.says, x.now]).toEqual(["", had ?? null]); }
+  // what it cannot tell or write stays, and the start goes on
+  expect([start("exit 1\n", mine).now, start("exit 1\n").says]).toEqual([mine, "mission-container: npm: it does not say where it installs, so that stays as it is"]);
+  const part = start(none, mine + "\n[part]\na=b\n"); expect([part.now, part.says]).toEqual([mine + "\n[part]\na=b\n", expect.stringContaining("put this line at its top: prefix=${HOME}/.local")]);
+  const no = inside({ worker: true, npm: none }); mkdirSync(file(no.d)); const r = no.run(); expect([r.code, r.out]).toEqual([0, expect.stringContaining("~/.npmrc could not be written")]);
+}, 30_000);
+
+/** the folder with container/launch under both names, in front of a home and of the image's own two, whose folder is a made-up one */
+function launchers(d: string, path = process.env.PATH ?? "") {
+  const first = join(d, "first"), image = join(d, "image"), at = join(d, "values"); for (const x of [first, image, at]) mkdirSync(x);
+  for (const n of ["claude", "codex"]) { writeFileSync(join(first, n), readFileSync(join(DIR, "launch"), "utf8").replaceAll("/usr/local/bin/", image + "/")); chmodSync(join(first, n), 0o755); script(join(image, n), `exec mission-values run "${image}/real-${n}" "$@"\n`); script(join(image, "real-" + n), `echo "image ${n} $MADE_UP $*"; exit 7\n`); }
+  script(join(image, "mission-values"), `exec bash "${join(DIR, "values")}" "$@"\n`); writeFileSync(join(at, "MADE_UP"), "one");
+  return { image, env: { PATH: [first, join(d, ".local/bin"), image, path].join(":"), HOME: d, MISSION_VALUES: at } as Record<string, string> };
+}
+test("claude and codex are the home's when it has one that runs, else the image's, always with the values, and never go in a circle", () => {
+  const d = folder(), bin = join(d, ".local/bin"); mkdirSync(bin, { recursive: true }); const { env } = launchers(d), run = (n: string, ...a: string[]) => { const r = spawnSync(n, a, { env, encoding: "utf8", timeout: 10_000 }); return [r.status, r.stdout + r.stderr]; };
+  expect([run("claude", "a b", "c"), run("codex")]).toEqual([[7, "image claude one a b c\n"], [7, "image codex one \n"]]);
+  // the home's by npm; an agent that it starts is the home's too
+  for (const [n, pack] of [["claude", "@anthropic-ai/claude-code"], ["codex", "@openai/codex"]] as const) {
+    const p = join(d, ".local/lib/node_modules", pack); mkdirSync(p, { recursive: true }); script(join(p, "run"), `echo "home ${n} $MADE_UP $*"; [ "$1" != child ] || bash -c '${n} "in it"'\n`); symlinkSync(join(p, "run"), join(bin, n));
+    expect(run(n, "child")).toEqual([0, `home ${n} one child\nhome ${n} one in it\n`]);
+    chmodSync(join(p, "run"), 0o644); expect(run(n)).toEqual([7, `image ${n} one \n`]); chmodSync(join(p, "run"), 0o755);
+  }
+  // the same for one by claude's own installer
+  const v = join(d, ".local/share/claude/versions"); mkdirSync(v, { recursive: true }); script(join(v, "9.9.9"), `echo "own $MADE_UP $*"; [ "$1" != child ] || bash -c 'claude "in it"'\n`); rmSync(join(bin, "claude")); symlinkSync(join(v, "9.9.9"), join(bin, "claude"));
+  expect(run("claude", "child")).toEqual([0, "own one child\nown one in it\n"]);
+  // a person's own that calls the same name again, as itself or as a child, ends at the image's; the other name is not in it
+  rmSync(join(bin, "claude")); for (const again of ['exec claude "$@"', 'claude "$@"; exit $?', 'echo "$(claude "$@")"; exit 7', 'bash -c "claude $*"; exit $?']) { script(join(bin, "claude"), `echo "mine $MADE_UP"; ${again}\n`); expect([again, run("claude", "x")]).toEqual([again, [7, "mine one\nimage claude one x\n"]]); }
+  script(join(bin, "claude"), "codex y\n"); expect(run("claude")).toEqual([0, "home codex one y\n"]);
+  // it goes from one to the other and back: that ends too
+  rmSync(join(bin, "codex")); script(join(bin, "codex"), "claude z\n"); expect(run("claude")).toEqual([7, "image claude one z\n"]);
+}, 30_000);
+test("the launchers are the first folder on the PATH of the container, and in the image", () => {
+  const m = machine({ INNER: "/home/other" }), first = "/usr/local/lib/mission-first", image = readFileSync(join(DIR, "Containerfile"), "utf8"), copied = [...image.matchAll(/^COPY (container\/\S+)/gm)].map((x) => x[1]!);
+  expect(m.run(["up"]).code).toBe(0); expect(m.seen()).toContain(`PATH=${first}:/home/other/.local/bin:/usr/local/bin:/usr/bin:/bin`); expect(image).toContain(` PATH=${first}:/home/mission/.local/bin:/usr/local/bin:/usr/bin:/bin\n`);
+  for (const n of ["claude", "codex"]) expect(image).toContain(`COPY container/launch ${first}/${n}\n`);
+  const sent = /^tar -c (.*?) \|/m.exec(readFileSync(join(DIR, "build"), "utf8"))![1]!.split(" "); for (const c of copied) expect(sent).toContain(c);
+});
+
+/** needs npm itself; no network, and its own folder is a made-up one: PREFIX is where npm has its folder when nothing is set */
+test.skipIf(!Bun.which("npm") || !Bun.which("node"))("the real npm: after a start an update by claude goes where the claude that runs is and keeps the values, with a new home and with one that has its claude already", () => {
+  const real = Bun.which("npm")!;
+  for (const had of [false, true]) {
+    const c = inside({ worker: true, npm: `exec "${real}" "$@"\n` }), own = join(c.d, "runtime"), l = launchers(c.d), env = { ...l.env, PREFIX: own }, quiet = ["--offline", "--no-audit", "--no-fund", "--no-update-notifier"];
+    const npm = (...a: string[]) => { const r = spawnSync("npm", [...a, ...quiet], { cwd: c.d, env, encoding: "utf8" }); expect([a[0], r.status, r.status ? r.stderr : ""]).toEqual([a[0], 0, ""]); return r.stdout.trim(); };
+    const next = join(c.d, "next"), says = (v: string) => `[ "$1" = update ] || { echo "${v} $MADE_UP"; exit; }; npm install -g "$(cat "${next}")" ${quiet.join(" ")} >/dev/null\n`;
+    const pack = (v: string) => { const p = join(c.d, "made", v); mkdirSync(p, { recursive: true }); writeFileSync(join(p, "package.json"), JSON.stringify({ name: "@anthropic-ai/claude-code", version: v, bin: { claude: "run" } })); script(join(p, "run"), says(v)); return join(c.d, npm("pack", p).split("\n").at(-1)!); };
+    const claude = (...a: string[]) => { const r = spawnSync("claude", a, { cwd: c.d, env, encoding: "utf8" }); return [r.status, r.stdout.trim() + r.stderr]; }, at = [join(c.d, ".local/lib/node_modules/@anthropic-ai/claude-code"), join(own, "lib/node_modules/@anthropic-ai/claude-code")], there = () => at.map((p) => existsSync(p));
+    script(join(l.image, "real-claude"), says("0.0.1")); if (had) npm("install", "-g", "--prefix", join(c.d, ".local"), pack("1.0.0"));
+    expect([claude(), npm("config", "get", "prefix")]).toEqual([[0, had ? "1.0.0 one" : "0.0.1 one"], own]);
+    // the start itself installs nothing, and a second one changes nothing
+    const first = spawnSync("bash", [join(DIR, "start")], { encoding: "utf8", env }); expect([first.status, first.stdout.includes(NOW), there()]).toEqual([0, true, [had, false]]);
+    expect(c.run().out).not.toContain("npm:"); expect(readFileSync(join(c.d, ".npmrc"), "utf8")).toBe(PLACE);
+    for (const v of ["2.0.0", "3.0.0"]) { writeFileSync(next, pack(v)); expect([claude("update"), claude(), there()]).toEqual([[0, ""], [0, v + " one"], [true, false]]); }
+  }
+}, 120_000);
 
 /** a file as the engine writes an image, with these files in its one layer */
 function image(files: Record<string, string>, config: object = {}) {
