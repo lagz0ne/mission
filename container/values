@@ -11,7 +11,7 @@
 #   mission-values forget [name…]  all, or these
 set -euo pipefail
 # no value goes to a program by its environment, nor to a trace, whatever the caller has set or exported
-{ set +axv; } 2>/dev/null; export -n line all first
+{ set +axv; } 2>/dev/null
 umask 077
 most=60; SECONDS=0 # seconds for one change; what comes in gets half of them, the change before it the rest
 at=${MISSION_VALUES:-/run/mission-values} wanted=${MISSION_VALUES_WANTED:-$HOME/.config/mission/values-wanted}
@@ -49,11 +49,13 @@ hold() { exec 9<"$at"; flock -w $((most - SECONDS)) 9 || stop "another change of
 what=${1:-}; shift || true
 case $what in
 put)
+  # here only: the command of "run" keeps what its caller gave it
+  export -n line all first
   [ $# = 1 ] && [[ $1 =~ $name ]] || stop "put needs the one name that comes, such as DB_URL"
   [[ ! $1 =~ $own ]] || stop "$1 is not a name for a project's value: nothing is taken"
   [ ${#1} -le 255 ] || stop "a name is longer than the name of a file may be: nothing is taken"
   memory; piece; [[ $line == "$1="* ]] || stop "the line is not $1=value: nothing is taken"
-  # Linux starts no program with a longer one
+  # our own limit: a program can start with it
   [ "$(LC_ALL=C; echo $((${#line} - ${#1} - 1)))" -le 100000 ] || stop "the value has more than 100000 bytes: nothing is taken"
   hold; f=$at/$1; [ ! -L "$f" ] && { [ ! -e "$f" ] || [ -f "$f" ]; } || stop "$1 is there and is not a plain file: nothing is taken"
   # it is there whole, the old or the new: an agent can start at any moment, and this can be killed at any

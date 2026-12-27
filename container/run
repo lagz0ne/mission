@@ -113,7 +113,8 @@ stop)
 in) shift 2; [ $# -gt 0 ] || stop "in needs a command"; exec "$ENGINE" exec -i "$NAME" "$@" ;;
 piece)
   LC_ALL=C; [ ! -t 1 ] || stop "piece goes into a pipe, not on a screen"
-  ! IFS= read -r -d '' l < <(head -c 100400) || stop "there is a zero byte in it"
+  # as long as the helper at the other end waits for it
+  ! IFS= read -r -d '' l < <(timeout --foreground 30 head -c 100400) || stop "there is a zero byte in it"
   wait $! || stop "it could not be read to its end"
   [ ${#l} -lt 100400 ] || stop "it is too long: a value has at most 100000 bytes"
   [[ $l == *$'\n' ]] || stop "there is no line, or it has no end: is it whole?"

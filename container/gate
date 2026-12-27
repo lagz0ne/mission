@@ -89,8 +89,9 @@ piece() {
 }
 # one change at a time; what a killed one left half goes
 alone() {
-  local f w=$((most / 2 - SECONDS)); mkdir -p "$at/keys" "$at/set"; exec 9>"$at/lock"; flock -w $((w > 1 ? w : 1)) 9 || stop "another change does not end: nothing is changed"
-  rm -f "$at"/.key.*; for f in "$at"/set/way.*; do grep -qsF "$f/" "$at/haproxy.cfg" || rm -rf "$f"; done
+  local f c w=$((most / 2 - SECONDS)); mkdir -p "$at/keys" "$at/set"; exec 9>"$at/lock"; flock -w $((w > 1 ? w : 1)) 9 || stop "another change does not end: nothing is changed"
+  # a folder goes only when the settings were read and do not name it
+  rm -f "$at"/.key.*; for f in "$at"/set/way.*; do c=0; grep -qsF "$f/" "$at/haproxy.cfg" || c=$?; [ $c != 1 ] || rm -rf "$f"; done
 }
 # The settings of a part and every file that they name are in one folder, with a number that is new each time. It is written once, then the
 # settings move to their place: so a part that starts at any moment, also after a kill in between, runs with one whole folder
@@ -306,12 +307,12 @@ END
   mv "$way/settings" "$at/haproxy.cfg"
 }
 # the gate's own certificate, for the names with a key only. "ca" may ask for it before there is a key
-ca() { [ -f "$at/ca.pem" ] || { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj "/CN=mission gate" -addext "keyUsage=critical,keyCertSign" -keyout "$at/ca.key" -out "$at/ca.new" 2>/dev/null; mv "$at/ca.new" "$at/ca.pem"; }; }
+ca() { [ -f "$at/ca.pem" ] || { limit openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj "/CN=mission gate" -addext "keyUsage=critical,keyCertSign" -keyout "$at/ca.key" -out "$at/ca.new" 2>/dev/null || stop "the gate's certificate could not be made, or not in time: no name has a key"; mv "$at/ca.new" "$at/ca.pem"; }; }
 own() {
   ca
   local names; names=$(sed 's/^/DNS:/' "$set/key-names" | paste -sd,)
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 397 -subj "/CN=mission gate, a name with a key" -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=serverAuth" -addext "subjectAltName=${names:-DNS:none.invalid}" \
-    -CA "$at/ca.pem" -CAkey "$at/ca.key" -keyout "$set/own.key" -out "$set/own.crt" 2>/dev/null
+  limit openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 397 -subj "/CN=mission gate, a name with a key" -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=serverAuth" -addext "subjectAltName=${names:-DNS:none.invalid}" \
+    -CA "$at/ca.pem" -CAkey "$at/ca.key" -keyout "$set/own.key" -out "$set/own.crt" 2>/dev/null || stop "the certificate for the names with a key could not be made, or not in time: no name has one"
   cat "$set/own.crt" "$set/own.key" >"$set/own.pem"
 }
 # the way first: a stricter setting does not wait for the keys, nor for a fault there. A fault in the way ends the gate, the keys too
@@ -339,8 +340,8 @@ put-key)
   [[ $line =~ ^[[:graph:]]([\ -~]*[[:graph:]])?$ ]] || stop "the key has a sign that no header takes"
   alone; running || stop "the gate does not run yet: nothing is taken"
   lists; listed "$1" || stop "$1 is on no list: put it there first, then again, then its key"
-  # HAProxy answers with a short text only
-  [ "$({ ls "$at/keys"; echo "$1"; } | sort -u | wc -c)" -le 12000 ] || stop "there are too many names with a key: nothing is taken"
+  # HAProxy answers with a short text only. The key of a name that is on no list now goes with this change
+  [ "$({ ls "$at/keys"; echo "$1"; } | sort -u | while read -r n; do ! listed "$n" || echo "$n"; done | wc -c)" -le 12000 ] || stop "there are too many names with a key: nothing is taken"
   # it is there whole, the old or the new, also when this is killed
   new=$(mktemp "$at/.key.XXXXXX") && printf '%s\n%s\n' "$2" "$line" >"$new" && mv -T "$new" "$at/keys/$1" || stop "the key of $1 could not be written: it is as it was"
   again; took way "$at/haproxy.cfg" && took keys "$at/keys.cfg" || stop "the key of $1 is here, but it is not known if the gate that runs has taken it: \"names\" says what it has"
@@ -350,7 +351,8 @@ names)
   [[ $w == *$'\n'* ]] || exit 0
   k=$(ask keys) || stop "the part with the keys does not answer: it is not known which name has a key"
   # a key is in use when the one part leads the name to the other, and that one has it
-  grep -xF -- "${w#*$'\n'}" < <(printf '%s\n' "${k#*$'\n'}") || true ;;
+  c=0; both=$(grep -xF -- "${w#*$'\n'}" < <(printf '%s\n' "${k#*$'\n'}")) || c=$?
+  case $c in 0) echo "$both" ;; 1) ;; *) stop "the two answers could not be compared: it is not known which name has a key" ;; esac ;;
 forget)
   [ $# = 0 ] || [[ $1 =~ $name ]] || stop "not a name"
   alone; if [ $# = 0 ]; then rm -f "$at"/keys/*; else rm -f "$at/keys/$1"; fi

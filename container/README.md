@@ -55,8 +55,8 @@ taken: exit 2, and what was there before stays, whole. No message has a part of 
 
     <a command that prints DB_URL=value> | container/run <settings> piece | container/run <settings> values DB_URL
 
-A value typed into a command stays in the shell's history. A value has at most 100,000 bytes, as Linux starts no program with a longer one;
-all values together have 1 MB. A change of a value or a key ends within about a minute, also when the input or another change does not:
+A value typed into a command stays in the shell's history. A value has at most 100,000 bytes: Mission's own limit, so that
+every program can start with it; all values together have 1 MB. A change of a value or a key ends within about a minute, also when the input or another change does not:
 it is then refused, or the answer says what is not known.
 
 `claude` and `codex` in the image take the values by themselves. Another agent takes them with `mission-values run <command>`.
