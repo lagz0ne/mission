@@ -4,6 +4,7 @@
 // back by it: that machine is only shown.
 import { operation, type Operation } from "@tinkered/core";
 
+import { leadStart } from "../../shared/role-defaults.ts";
 import { NEEDS_FILE, notReady, readyExit, readyLine, type ReadyRow } from "../../shared/ready.ts";
 import { heartbeatOuts } from "./accounts.ts";
 import type { Mission } from "./ctx.ts";
@@ -26,20 +27,23 @@ export const needsList = operation({
   },
 });
 
-/** The rows of a machine ("here", or a host's name) for a project; dir: its folder at home; shown: the caller shows every row. */
+/** The rows of a machine ("here", or a host's name) for a project; dir: its folder at home; s: the mission that would start there; shown:
+ *  the caller shows every row, so also those that hold back no start: the project chat's account and the hooks. */
 export const readyRows = operation({
   label: "ready.rows",
   depends: { cfg, host: host.required, heartbeatOuts, needsList },
-  run: async (d, { input, clock }: Operation.Ctx<{ p: string; dir: string; name: string; shown?: boolean }>): Promise<ReadyRow[]> => {
+  run: async (d, { input, clock }: Operation.Ctx<{ p: string; dir: string; name: string; s?: string; shown?: boolean }>): Promise<ReadyRow[]> => {
     const h = d.host.get(), { p, dir, name } = input, c = d.cfg, now = clock.currentTimeMillis();
     if (!h.ready) throw new Die("this command line cannot look at a machine");
     // home's clone says whether there is a list; with no clone here, the one on the machine does
     const { home, fetched, read, text: list } = await d.needsList.run({ input: dir });
     const doubt = !read ? "Git at home does not read whether the project has a list." : !fetched ? "Origin did not answer, so its list may be old." : "";
-    const accounts = [...new Set([c.lead.split("/")[0] ?? "", ...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])].map((x) => x.split("/")[0] ?? "").filter((x) => x !== ""))];
+    // the account that a start takes, or one of the rotation when that has no room
+    const on = (slug: string): string[] => [...new Set([leadStart(c, slug).provider, ...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])].map((x) => x.split("/")[0] ?? "").filter((x) => x !== ""))];
+    const accounts = on(input.s ?? ""), chat = on("reporter");
     const sid = name === "here" ? "home" : h.ready.serverId(name);
     const refused = sid === "" ? [] : d.heartbeatOuts.run({ input: { host: sid, now } }).map((x) => ({ id: x.id, why: x.why ?? "its last try failed" }));
-    const rows = await h.ready.look({ project: p, host: name, dir, wantsRemote: home, list: home ? { text: list, doubt } : "there", accounts, refused, at: new Date(now).toISOString() });
+    const rows = await h.ready.look({ project: p, host: name, dir, wantsRemote: home, list: home ? { text: list, doubt } : "there", accounts, refused, at: new Date(now).toISOString(), ...(input.shown ? { hooks: true as const, ...(chat.join() !== accounts.join() ? { chat } : {}) } : {}) });
     // what the look left on the machine is the human's to know, also when only what is not ready is shown
     if (!input.shown) for (const x of rows) if (x.kind === "paseo" && x.name === "workspace") h.err("host " + name + ": " + x.says + "\n");
     return rows;
@@ -54,7 +58,7 @@ export const readyGate = operation({
   run: async (d, { input: { m, name, anyway } }: Operation.Ctx<{ m: Mission; name: string; anyway: boolean }>): Promise<void> => {
     const h = d.host.get();
     if (!h.ready) return;
-    const no = notReady(await d.readyRows.run({ input: { p: m.p, dir: m.dir, name } }));
+    const no = notReady(await d.readyRows.run({ input: { p: m.p, dir: m.dir, name, s: m.s } }));
     if (no.length === 0) return;
     const rows = no.map((x) => "  " + readyLine(x) + "\n").join("");
     const firm = no.some((x) => x.firm);

@@ -430,7 +430,7 @@ test("migrate: the work tools on C by mission/app's gh check, case-blind; a wron
     { name: "leaky", check: "echo tok-leak; echo tok-err >&2; exit 3" },
   ];
   const W = await world(dir, { workTools: { gamma: tools }, logins: { claude: { use: "share", hosts: ["hostc"] }, codex: { use: "share", hosts: ["host-other"] } },
-    rotation: { accounts: ["claude", "codex", "claude-work"] } });
+    rotation: { accounts: ["claude", "codex", "claude-work"], fallback: ["omp/some-model", "codex"] } });
   expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
   W.setAgents(W.bState, { status: "idle" });
   const r = await W.run("migrate", "gamma/far", "--host", "hostc");
@@ -443,6 +443,8 @@ test("migrate: the work tools on C by mission/app's gh check, case-blind; a wron
   expect(r.out).toContain("preflight note login claude: share: carry over needs the human's click for claude on hostc");
   expect(r.out).toContain("preflight note login codex: own: host hostc signs in itself");
   expect(r.out).toContain("preflight note login claude-work: not chosen: own");
+  // a fallback of the rotation is one the lead may run on too, each once
+  expect([...(r.out.match(/preflight note login \S+/g) ?? [])]).toEqual(["claude:", "codex:", "claude-work:", "omp:"].map((x) => "preflight note login " + x));
   expect(r.out).toContain("the preflight failed; the lead on host hostb is unchanged and goes on");
   // a check's output (a token) is never shown
   expect(r.out).not.toContain("tok-octo");

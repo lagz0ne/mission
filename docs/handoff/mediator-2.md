@@ -506,6 +506,21 @@ What people notice without a command:
 - Leads and doers on the other Claude accounts get Mission's hooks for the first time: a goal can hold a turn open, the rules come back after a compaction, and held mail arrives.
 - The folder `container/` builds and starts one image of Mission's machine. `mission fill` (not installed) brings it a project's values.
 
+## One place for claude and codex in the container (12-27, leg one-image, branch one-place; not in an image yet)
+
+| In the container | Old | New |
+|---|---|---|
+| `npm config get prefix`, new home | `/usr/local`, read-only: an update of claude or codex fails | `~/.local`: the update goes into the home and is the one that runs |
+| The same, a home with a node of its own | that node's folder: the update went there, and the one in `~/.local` kept running | `~/.local`: the update replaces the one that runs |
+| The container's log, the first time | no word | "npm: what it installs for all goes to ~/.local from now on (~/.npmrc)" |
+| The log, when it is not done | no word | "npm: it does not say where it installs, so that stays as it is", "npm: ~/.npmrc could not be written, …" or "npm: ~/.npmrc has a part in brackets, …" |
+
+- `container/start` adds the line `prefix=${HOME}/.local` to `~/.npmrc`, only when npm itself names no prefix from any of its files or the environment. Not by `NPM_CONFIG_PREFIX`: that goes before a person's own `.npmrc`. It installs nothing.
+- It fits the app's update: Paseo runs `claude update` or `codex update` of the one on its PATH, and the app then reads the version of that one. When npm put the update elsewhere, the version is the old one and the app says "Version unchanged".
+- `container/launch` is in the image as claude and codex, in `/usr/local/lib/mission-first`, the first folder on the PATH. It starts the home's when that is there and can run, else the image's, both by `mission-values`: an update does not lose the projects' values. A person's own file in `~/.local/bin` that calls the same name gets the image's the second time (`MISSION_LAUNCHED_<name>` in the environment; the agents below it get the image's too, with the values). What npm installed needs no such word, so the agents that it starts are the home's.
+- A home on another path (`INNER`): the same, as `container/run` gives HOME and the PATH for it. A home that starts by an old `~/start-worker` with a PATH of its own: the npm line holds there too, but the launchers count only when that PATH has their folder first. Without it all is as before: the home's claude and codex get no values, the image's do. The same for a shell that sets its own PATH and for a call by the full path.
+- It comes with a new image. Tried on 12-27 on the machine of a linked host, in two containers of the image that is there with these files mounted over its own, with made-up homes and a made-up value: `claude update` (2.1.355 to 2.1.358) and `codex update` (0.177.4 to 0.180.0) replace the ones that run, there is one copy, their programs have the value, and a second start runs them. With the old start the same `claude update` said "Successfully updated" and 2.1.355 kept running. In a home with claude in it `claude update` can warn of two installations at one path; it goes on. Not tried: a build, and an update from the app.
+
 ## Secrets for a container (12-27, leg host-fill; on main 3e126224, not installed)
 
 New output, none of it in the bash CLI. The command name waits for the human's yes; it goes live only with an install, which has its own yes.
@@ -627,7 +642,7 @@ a lead can run on. More when the project has a list, `mission-needs.json` at the
 
     { "tools": { "bun": "1.5", "gh": "" }, "env": ["NAME"], "secrets": ["NAME"], "signins": ["github", "claude or codex"], "setup": "bun install" }
 
-A tool has its lowest version, or "" for any; with "" the look only asks if it is there and does not run it. An entry that looks like a key
+A tool has its lowest version, or "" for any, or with "=" one version ("What 'ready' says more exactly", below); with "" the look only asks if it is there and does not run it. An entry that looks like a key
 (ghp_, github_pat_, sk-, or longer than 64) is refused by its number. `setup` is for people and for a later leg; nothing runs it. A value or a secret counts when the
 environment of the machine's Paseo, `mission-values`, a login shell or `.env` in the clone has its name.
 
@@ -645,6 +660,32 @@ A lead at home is never held back by it: `mission ready <project> --host here` o
 What it cannot see: a stored sign-in can be out of date. For Claude and Codex it takes the word of the machine's Paseo about the account; another agent is
 tried there with an empty session and no turn. When that Paseo has no usage to ask for an agent, the line says that only the first turn tells, and does not hold a start back. A question that failed is unknown, and does. A dry-run push shows the right to push, not
 a rule of a branch or a hook at origin. A project with no remote at home may go to a host with none (the human, 12-16).
+
+## What "ready" says more exactly (12-27, leg ready-more; not installed)
+
+Only what `mission ready` and the look of a start say; the look still changes nothing on a machine and shows names only.
+
+| Where | Old | New |
+|---|---|---|
+| A tool in `mission-needs.json` | `"1.5"` is the lowest version, `""` any | the same, and `"=1.5.0"` is that one, `"=1.5"` each 1.5.x. Longer versions fit too: 1.5.0.1 is a 1.5.0. A suffix (1.5.0-rc1) is read by its numbers |
+| The row of such a tool, when it fits | "bun 1.5.3 is there." (a lowest version; it stays) | "bun 1.5.0 is there, the list asks for =1.5.0." |
+| The row of such a tool, another version or none | - | "bun 1.5.0 is needed, 1.5.1 is there.", "bun 1.5.0 is needed, it is not there." The "=" is left out here: the app shows such a row only when its words fit its pattern |
+| A Mission from before this that reads a list with "=" | - | refuses the whole list with its known words: "entry 2 of tools is not a name and a lowest version (\"\" for any)" |
+| A project without a list, row `git list` | "The project has no mission-needs.json: its tools, values, secrets and sign-ins were not looked at." | "The project has no mission-needs.json, so only the general part above was looked at: not its tools, values, secrets and sign-ins." State ready, as before |
+| The account that is looked at, for `<project>/reporter` in `start`, `new` and `migrate` | the lead's and the rotation's | the config's `reporter` and the rotation's |
+| `mission ready`, where `reporter` is another account than the lead's | no word | a row `signin reporter`: "The project chat can run on codex, claude (a stored sign-in; it can be out of date).", with "Not on codex, which the config names for it: <why>." when that one is not signed in and "Whether it can on codex, which the config names for it, is not known: <why>." when the question failed. With no account: "The project chat has no account there that is signed in: codex: <why>." When the question failed: "Whether the project chat has an account there is not known: codex: <why>." Always state ready: it stops no lead |
+| `mission migrate`, "note login <account>: …" | the lead's account and the rolling ones | the `fallback` ones too |
+| `mission ready` of a host, Mission's hooks | no word | a row `paseo hooks` for the Claude accounts a lead can run on there: "Mission's hooks are in the settings of claude.", "Mission's hooks are not all in the settings of claude-b: a lead runs without them. To put them there: mission-setup --host <name>.", "Taken out by hand for claude, and they stay out. To put them back: mission-setup --host <name> --hooks-again.", "The settings of claude have the hook of a checkout of Mission, and mission-setup leaves them alone: whether all of the hooks are there is not known.", "Not known for claude-c (its settings do not read).". With no whole answer: "Whether Mission's hooks are in the settings there is not known: its answer did not read." or "… no answer in time." Always state ready |
+| `mission send`, a note that is held for a lead here with no prompt hook (Codex, OpenCode, omp, Pi) | "waits for the lead's next turn: mission inbox <key>" | "waits until a --now message takes it along or the lead runs mission inbox <key>" |
+| The same for a lead on a linked host | "waits for the lead's next turn: mission inbox <key>" | "waits until a --now message or the reporter's word takes it along" |
+| `mission inbox`, the last line, for a lead here with no prompt hook | "held notes go with the next turn of the lead of <key> (a Claude lead: its prompt hook), or with a --now note or the reporter's word to it; none of them starts one" | "held notes wait: the lead of <key> has no prompt hook, so its next turn does not take them. A --now note or the reporter's word to it takes them along, or the lead reads them with mission inbox <key>; a held note starts no turn" |
+| The same for a lead on a linked host | as above | "held notes wait: the lead of <key> is on a linked host, where its next turn does not take them. A --now note or the reporter's word to it takes them along; a held note starts no turn" |
+
+- The hooks row asks the program of `mission-setup --host` what it would do (its dry run), so both judge a settings file the same way. It needs node or bun there, writes a program file in the temp folder for the moment, and reads the folders of the accounts from that machine's Paseo. This machine is not looked at: `mission doctor` does that. A start does not ask for it. The question has 15 s for all of it, and the look goes on without its answer. Only words that Mission knows come into the row, in its own words: no text of the terminal and no path.
+- The accounts of the project chat are asked apart from the lead's: a try of them that fails leaves the lead's row as it is.
+- With no prompt hook: a lead on a linked host (three hooks go there, not that one, and `mission inbox` does not run there), and a lead here on Codex, OpenCode, omp or Pi. A Claude lead in a private home cannot be told from here and keeps the old words. `mission inbox` asks no daemon, so of an account with a name of its own (built on Codex) it does not know the kind and keeps the old words too; `mission send` asks, for 2 s at the most and before it writes the note; with no answer it keeps the old words.
+- The rules a lead gets still say "Mail waits for the lead's next turn": not changed here.
+- The pick of a machine never sends the project chat to a host, so it goes by the lead's account as before.
 
 ## Cloudflare for a project (12-26, cloudflare-use, awaiting install)
 

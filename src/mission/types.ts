@@ -213,8 +213,9 @@ export interface Host {
 /** What to look for: host "here" or a name; dir: the project's folder at home; wantsRemote: home has a clone with origin/main,
  *  so a clone with no remote is not ready; list: the project's list as home has it (text null for none; doubt: why it may not be
  *  the one of now, or ""), "there" when home has no clone to say it; accounts: those a lead may
- *  run on; refused: those of them whose last try on that machine failed. */
-export interface ReadyAsk { project: string; host: string; dir: string; wantsRemote: boolean; list: { text: string | null; doubt: string } | "there"; accounts: string[]; refused: { id: string; why: string }[]; at: string }
+ *  run on; refused: those of them whose last try on that machine failed; chat: those the project chat may run on, where they
+ *  are others; hooks: look for Mission's hooks in the settings there too. */
+export interface ReadyAsk { project: string; host: string; dir: string; wantsRemote: boolean; list: { text: string | null; doubt: string } | "there"; accounts: string[]; refused: { id: string; why: string }[]; at: string; chat?: string[]; hooks?: true }
 
 /** One machine's load: home (this one) or a linked host by its config name. load: the 1-minute load average; agents:
  *  those running there now. down: not read (no link, no answer, an answer that did not read). */

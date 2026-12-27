@@ -37,8 +37,9 @@ export async function runOnApp(argv: string[], deps: Deps, o: { tool: boolean; s
       append(path: string, text: string) { o.doer!.guard(); disk.append(path, text); },
       check: async () => { throw new Error("a remote doer cannot execute checks at home"); },
     } : {}),
-    // a doer's start reads it again under the lock: the mission can move to another host after the core's look
-    ...(argv[0] === "doer" ? { farLeadOf: (k: string) => { const l = tokenStore(leadTokensFile(deps.cfg.ledgerDir)).has((x) => x.mission === k); return l ? leadInfo(l) : null; } } : {}),
+    // a doer's start reads it again under the lock: the mission can move to another host after the core's look. send and inbox say
+    // by it how a held note reaches the lead
+    ...(["doer", "send", "inbox"].includes(argv[0] ?? "") ? { farLeadOf: (k: string) => { const l = tokenStore(leadTokensFile(deps.cfg.ledgerDir)).has((x) => x.mission === k); return l ? leadInfo(l) : null; } } : {}),
     ...(deps.controllerVersion ? { controllerVersion: deps.controllerVersion } : {}),
     out: (t) => { said.out += t; deps.onOut?.(t); },
     say: (l) => { said.out += `${l}\n`; deps.onOut?.(`${l}\n`); },

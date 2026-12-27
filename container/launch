@@ -1,0 +1,11 @@
+#!/bin/bash
+# claude and codex, for whoever starts them: the first folder on the PATH has this file under both names. It takes the one in the home, where
+# npm puts an update, when it is there and can run, else the image's own: both with the values of that moment (container/values).
+name=${0##*/} own=$HOME/.local/bin/${0##*/} been=MISSION_LAUNCHED_${0##*/}
+if [ -f "$own" ] && [ -x "$own" ]; then
+  # what npm or claude's own installer put there does not come back here, so an agent that it starts gets the home's too
+  case $(readlink -f "$own") in */lib/node_modules/@anthropic-ai/claude-code/* | */lib/node_modules/@openai/codex/* | */.local/share/claude/versions/*) exec mission-values run "$own" "$@" ;; esac
+  # another one can be a person's own, which calls the same name again: the second time it is the image's, with the values as well
+  if [ -z "${!been:-}" ]; then export "$been=1"; exec mission-values run "$own" "$@"; fi
+fi
+exec "/usr/local/bin/$name" "$@"
