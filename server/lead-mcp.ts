@@ -1,4 +1,5 @@
 import { REFUSED_WEEK_MS } from "../shared/beat-pace.ts";
+import { ROLE_DEFAULTS } from "../shared/role-defaults.ts";
 import { STRATEGY } from "../shared/rotation-strategy.ts";
 import { accountMemory, memoryFile } from "./account-memory.ts";
 import { moveFiles } from "./interrupt.ts";
@@ -145,7 +146,7 @@ export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerD
   const save = (): void => {
     if (closed) return;
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts, ...(o.firstDoer !== undefined ? { firstDoer: o.firstDoer } : {}), rotationStrategy: STRATEGY, ...(o.daemon ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges.size > 0 ? { bridges: rows() } : {}) }, null, 2)}\n`, { mode: 0o600 });
+    writeFileSync(tmp, `${JSON.stringify({ pid: process.pid, port: s.port, hosts, ...(o.firstDoer !== undefined ? { firstDoer: o.firstDoer } : {}), rotationStrategy: STRATEGY, roleDefaults: ROLE_DEFAULTS, ...(o.daemon ? { linked } : {}), ...(paseo ? { paseo } : {}), ...(bridges.size > 0 ? { bridges: rows() } : {}) }, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, file);
   };
   // where a stdio server's bridge runs: home here; another host by Paseo's rows of the last look and the config (its

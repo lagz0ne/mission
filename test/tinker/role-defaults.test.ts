@@ -91,6 +91,15 @@ test("the config's four words: each a text, else as if it were not there; both p
   expect(readFileSync(join(import.meta.dir, "../../cmds/mission.ts"), "utf8")).toContain("...roleWordsOf(raw),");
 });
 
+test("the running controller names the four fields in its state file, so the app opens them", async () => {
+  const w = world({}), dir = join(w.dir, "ctl");
+  mkdirSync(dir);
+  const scope = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => async () => ({ code: 0, out: "", err: "" }))] }).ready;
+  const s = await startLeadMcp({ ledgerDir: dir, configFile: w.file, scope });
+  try { expect(JSON.parse(readFileSync(leadStateFile(dir), "utf8")).roleDefaults).toEqual(["reporter", "reporterMode", "doerThinking", "doerMode"]); }
+  finally { await s.close(); await scope.close(); }
+});
+
 for (const at of CORES) {
   test(at + ": a new project chat takes its own model and mode; with one of them the other is the lead's; a lead takes neither", async () => {
     const cases: [Record<string, unknown>, Record<string, string>, unknown[]][] = [
