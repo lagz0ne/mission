@@ -230,7 +230,14 @@ const followBook = operation({
     {
       input: { ask, show },
     }: {
-      input: { ask: { management?: boolean; fresh?: boolean }; show: (book: LoginBook) => void };
+      input: {
+        ask: {
+          management?: boolean;
+          fresh?: boolean;
+          check?: { server: string; provider: string };
+        };
+        show: (book: LoginBook) => void;
+      };
     },
   ): Promise<LoginsRead> => {
     const lost = { kind: "failed", error: "Connection lost. Refresh to try again." } as const;
@@ -253,7 +260,11 @@ const followBook = operation({
  */
 export const readLogins = operation({
   label: "accounts.logins.read",
-  input: z.object({ overview: z.optional(z.boolean()), automatic: z.optional(z.boolean()) }),
+  input: z.object({
+    overview: z.optional(z.boolean()),
+    automatic: z.optional(z.boolean()),
+    check: z.optional(z.object({ server: z.string(), provider: z.string() })),
+  }),
   depends: {
     followBook,
     freshLogins,
@@ -285,7 +296,10 @@ export const readLogins = operation({
       else keepLogins.run({ input: book });
     };
     const fresh = input.automatic ? {} : { fresh: true };
-    const ask = input.overview ? fresh : { management: true, ...fresh };
+    const requested = () => (input.check ? { check: input.check } : {});
+    const ask = input.overview
+      ? { ...fresh, ...requested() }
+      : { management: true, ...fresh, ...requested() };
     const answer = await followBook.run({ input: { ask, show: keep } });
     answered.abort();
     // also when the keeping fails: the menu does not wait for a read that has ended

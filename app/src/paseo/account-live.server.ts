@@ -16,9 +16,12 @@ import {
   timedLogins,
 } from "./account-book.server";
 import type { KeptLogin, LoginBook, LoginsFrame } from "./account-contract";
+import { accountLogin } from "./accounts.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { fsModule, jsonOf, textOf } from "./own.server";
+import { type CheckedPlace, loginChecks, signedIn } from "./profile-cli.server";
+import { accountChecks } from "./profiles.server";
 
 // One read of every server's accounts at a time for all who look (the human, 12-25: "Loading of accounts is super
 // slow"): each server's rows show when it answers, and until then, or when it does not, the ones it had before. Those
@@ -161,6 +164,7 @@ const keptWrite = operation({
 
 /** One read of every server. */
 type Scan = {
+  follow?: { check?: { server: string; provider: string } | undefined };
   before: Seen[];
   directory: BookFrom["directory"];
   targets: Target[];
@@ -360,6 +364,64 @@ const seenNow = operation({
     ),
 });
 
+/** Ask only about the folder of the subscription in this read. A linked question
+ * needs a temporary terminal, so only a tap on Check starts one. */
+const askProfile = operation({
+  label: "paseo.accounts.live.profile",
+  depends: { signedIn, accountLogin },
+  run: async (
+    { signedIn, accountLogin },
+    { input: { id, base, folder, server } }: { input: CheckedPlace },
+  ) => {
+    const own = base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
+    const env = folder ? { [own]: folder } : {};
+    if (server) return accountLogin.run({ input: { server, entry: { id, base }, set: { env } } });
+    return (await signedIn.run({ input: { base, env, custom: id !== base } })).signedIn;
+  },
+});
+
+/** The list has already been sent. Tell it each definite answer as soon as it comes. */
+const fillProfiles = operation({
+  label: "paseo.accounts.live.profiles",
+  depends: { live: accountsLive, loginChecks, askProfile, accountChecks },
+  run: async (
+    { live, loginChecks, askProfile, accountChecks },
+    { input: { scan, read } }: { input: { scan: Scan; read: ServerRead } },
+  ) => {
+    if (!scan.follow || !read.pending?.length) return;
+    const { check } = scan.follow;
+    const wanted = read.pending.filter(
+      (p) => !p.server || (check?.server === p.server && check.provider === p.id),
+    );
+    if (!wanted.length) return;
+    const checks = await accountChecks.run().catch(() => undefined);
+
+    await Promise.all(
+      wanted.map(async (p) => {
+        if (!p.server && typeof checks?.home?.[p.id]?.ok === "boolean") return;
+        await loginChecks.ask(p, () => askProfile.run({ input: p }));
+        const known = loginChecks.get(p);
+        if (!known) return;
+
+        const apply = (rows: ServerRead["list"]) =>
+          rows.map((row) => {
+            if (row.place.provider !== p.id || row.place.signedIn !== null) return row;
+            const place = {
+              ...row.place,
+              signedIn: known.ok,
+              signedAt: new Date(known.at).toISOString(),
+            };
+            delete place.unchecked;
+            return { ...row, place };
+          });
+        read.list = apply(read.list);
+        read.managed = apply(read.managed);
+        live.wake(scan);
+      }),
+    );
+  },
+});
+
 /** Asks every server together; each answer is kept, and told to all who look, as it comes. */
 const askAll = operation({
   label: "paseo.accounts.live.ask",
@@ -368,6 +430,7 @@ const askAll = operation({
     link,
     targetsOf,
     timedLogins,
+    fillProfiles,
     seenFile,
     seenRead,
     seenWrite,
@@ -399,6 +462,7 @@ const askAll = operation({
 
       scan.said.set(target.id, read);
       d.live.wake(scan);
+      await d.fillProfiles.run({ input: { scan, read } });
     };
     await Promise.all(targets.map(ask));
 
@@ -510,9 +574,13 @@ export const accountFollow = operation({
   input: paseoApi["accounts.follow"].input,
   depends: { live: accountsLive, keptOnce, start: scanRunner, tellBook },
   run: async ({ live, keptOnce, start, tellBook }, { input }) => {
-    const running = input.fresh ? undefined : live.running();
+    const latest = input.fresh ? undefined : live.running();
+    const running = latest?.follow ? latest : undefined;
     const scan = running ?? live.open();
-    if (!running) start(scan);
+    if (!running) {
+      scan.follow = { check: input.check };
+      start(scan);
+    }
 
     await keptOnce.run();
     await tellBook.run({ input: { scan, management: input.management === true } });

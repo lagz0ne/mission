@@ -16,12 +16,16 @@ type Job = {
   base: "claude" | "codex";
   server?: string;
   submitted?: boolean;
+  removed?: boolean;
+  checking?: Promise<Pairing>;
+  release?: () => void;
+  checkTimer?: ReturnType<typeof setTimeout>;
   timer?: ReturnType<typeof setTimeout>;
   promptTimer?: ReturnType<typeof setTimeout>;
   outcome?: Promise<Pairing>;
   revision?: number;
   draft?: string;
-  send?: (code: string) => void;
+  send?: (code: string, lost: () => void) => void;
   stop?: () => void;
   result: Pairing;
   exit?: number;
@@ -121,10 +125,10 @@ export const loginProcess = resource({
         () => ({ cols: 512, rows: 40 }),
       );
 
-      job.send = (code) => {
+      job.send = (code, lost) => {
         text = "";
         link.input(id, { type: "input", data: code + "\r" }, server, (why) => {
-          if (why) job.exit = 1;
+          if (why) lost();
         });
       };
       job.stop = () => {
@@ -142,12 +146,19 @@ const sessions = resource({
     const jobs = new Map<string, Job>();
     const remove = (key: string) => {
       const job = jobs.get(key);
-      clearTimeout(job?.timer);
-      clearTimeout(job?.promptTimer);
-      job?.stop?.();
+      if (!job) return;
+
       jobs.delete(key);
+      job.removed = true;
+      job.release?.();
+
+      clearTimeout(job.timer);
+      clearTimeout(job.promptTimer);
+      clearTimeout(job.checkTimer);
+      job.stop?.();
     };
     defer(() => jobs.forEach((_, key) => remove(key)));
+
     const watch = (attempt: string, job: Job) => {
       jobs.set(attempt, job);
       job.timer = setTimeout(() => remove(attempt), 900_000);
@@ -166,7 +177,22 @@ const sessions = resource({
         }, 20_000);
       });
     };
-    return { jobs, remove, watch };
+
+    const submit = (job: Job, attempt: string, code: string) => {
+      const lost = () => remove(attempt);
+      job.checking = new Promise<Pairing>((resolve) => {
+        job.release = () => resolve(failed);
+        job.checkTimer = setTimeout(lost, 60_000);
+      });
+      try {
+        job.send?.(code, lost);
+        return job.removed ? failed : job.result;
+      } catch {
+        lost();
+        return failed;
+      }
+    };
+    return { jobs, remove, watch, submit };
   },
 });
 
@@ -251,7 +277,8 @@ const verifyLogin = operation({
     const check = server
       ? { signedIn: await accountLogin.run({ input: { server, entry: { id, base }, set } }) }
       : await signedIn.run({ input: { base, env: set?.env ?? {}, custom: base !== id } });
-    if (check.signedIn !== "yes") return failed;
+    const verified = () => !job.removed && check.signedIn === "yes";
+    if (!verified()) return failed;
     loginChecks.put(job, true, true);
     const email = "email" in check && check.email;
     return { phase: "finished", message: email ? "Signed in as " + email : "Signed in" };
@@ -262,7 +289,11 @@ type Request = z.infer<typeof pairing>;
 
 const enterCode = operation({
   label: "accounts.pair.code",
-  run: (_, { input: { job, request } }: { input: { job: Job; request: Request } }): Pairing => {
+  depends: { sessions },
+  run: (
+    { sessions },
+    { input: { job, request } }: { input: { job: Job; request: Request } },
+  ): Pairing => {
     const accepts = () => job.base === "claude" && job.result.url;
     if (!accepts()) return job.result;
     const { action } = request;
@@ -282,8 +313,7 @@ const enterCode = operation({
     job.submitted = true;
     job.draft = undefined;
     job.result = { attempt: job.result.attempt, phase: "waiting", message: "Checking sign-in…" };
-    job.send(code);
-    return job.result;
+    return sessions.submit(job, request.attempt, code);
   },
 });
 
@@ -330,7 +360,10 @@ export const pairAccount = operation({
         if (said.phase === "finished") await noteChange.run({ input: { server, provider: id } });
         return said;
       };
-      return (job.outcome ??= complete().catch(() => failed));
+      const verifying = complete().catch(() => failed);
+      const result = job.checking ? Promise.race([verifying, job.checking]) : verifying;
+      job.outcome = result.finally(() => clearTimeout(job.checkTimer));
+      return job.outcome;
     } catch {
       return failed;
     }

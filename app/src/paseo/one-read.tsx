@@ -229,7 +229,9 @@ export function Reading({
   const unread = () =>
     places?.length && places.every((place) => place.signedIn === true && !place.old)
       ? "Signed in"
-      : "Not known";
+      : places?.some((place) => place.unchecked)
+        ? "Not checked yet"
+        : "Not known";
   // why there is no new number, after the last one's age
   const reason = () => {
     if (!missed) return "";
@@ -596,7 +598,9 @@ export const accountRows = resource({
   factory: ({ opens, members, refused }) => {
     const rows = {
       essential: (one: Login) => {
-        const signedIn = one.places.some((place) => place.signInLabel || place.signedIn === true);
+        const signedIn = one.places.some(
+          (place) => place.signInLabel || place.unchecked || place.signedIn === true,
+        );
         const reading = one.room.source !== "none" && one.room.left !== null;
         const used = one.places.some((place) => place.leads > 0 || place.chats > 0);
         const failed =

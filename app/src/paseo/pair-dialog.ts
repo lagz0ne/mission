@@ -64,8 +64,10 @@ export const signInDialog = resource({
       url = answer.url ?? "";
       device = answer.code ?? "";
 
-      revision = answer.revision ?? revision;
-      draft = answer.draft ?? draft;
+      if ((answer.revision ?? 0) >= revision) {
+        revision = answer.revision ?? revision;
+        draft = answer.draft ?? draft;
+      }
     };
     const show = (answer: Pairing) => {
       if (answer.phase !== "waiting") {
@@ -101,9 +103,13 @@ export const signInDialog = resource({
 
       if (turn !== generation) {
         const abandoned = () => {
-          if (action === "start" && answer?.attempt && !target) cancel(input, answer.attempt);
+          if (!answer?.attempt) return;
+          const same = target?.id === input.id && target.server === input.server;
+          // Reopening the same profile can share the server's pending start.
+          if (same && (!attempt || attempt === answer.attempt)) return;
+          cancel(input, answer.attempt);
         };
-        abandoned();
+        if (action === "start") abandoned();
         return;
       }
       if (!answer) {
@@ -169,8 +175,8 @@ export const signInDialog = resource({
             .catch(() => undefined);
         }
       },
-      finish: () => {
-        const code = draft.trim();
+      finish: (shown: string) => {
+        const code = shown.trim();
         if (!code) return;
         draft = url = "";
         panel.set({ phase: "waiting", message: "Checking sign-in…" });

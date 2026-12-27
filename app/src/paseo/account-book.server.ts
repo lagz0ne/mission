@@ -7,6 +7,7 @@ import { z } from "zod/mini";
 import { configOf } from "@/board/page.server";
 
 import {
+  COMPACT_KEYS,
   type AccountEntry,
   type KeptLogin,
   type Login,
@@ -32,7 +33,7 @@ import { link } from "./bridge.server";
 import type { AccountCheck } from "./contract";
 import { displayIdentity, localEmail } from "./one-identity.server";
 import { daemonEnv, fsModule, jsonOf, stateFile, textOf } from "./own.server";
-import { loginChecks } from "./profile-cli.server";
+import { type CheckedPlace, loginChecks } from "./profile-cli.server";
 import { accountChecks } from "./profiles.server";
 
 // Accounts as logins (the human, 12-21: "Accounts lists each login once"): every server Mission sees, each profile on
@@ -541,6 +542,7 @@ type ServerFacts = Pick<Inventory, "book" | "config" | "agents"> & {
   seenSeq: number;
   saved: Record<string, string>;
   asked: Asked;
+  pending: CheckedPlace[];
 };
 
 /** Whether a place is signed in, and when its usage report said so. */
@@ -599,23 +601,21 @@ const placedOf = operation({
       return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
     };
 
-    const proof = () => {
-      if (who.kind !== "subscription") return undefined;
+    const account = () => {
+      const own = entry.base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
       const envOf = config.providers?.[entry.id]?.env;
-      const folder = entry.base === "claude" ? envOf?.CLAUDE_CONFIG_DIR : envOf?.CODEX_HOME;
-      return loginChecks.get({
-        id: entry.id,
-        base: entry.base,
-        folder,
-        server: home ? undefined : book.server,
-      });
+      const folder = envOf?.[own];
+      const server = home ? undefined : book.server;
+      return { profile: { id: entry.id, base: entry.base, folder, server }, own, envOf };
     };
+    const { profile, own, envOf } = account();
+    const proof = () => (who.kind === "subscription" ? loginChecks.get(profile) : undefined);
     const status = () => {
       const verified = proof();
       const replaced = verified && verified.changed > Date.parse(who.report?.fetchedAt ?? "");
       const sign =
         verified && (who.signedIn === null || replaced)
-          ? { signedIn: true, signedAt: new Date(verified.at).toISOString() }
+          ? { signedIn: verified.ok, signedAt: new Date(verified.at).toISOString() }
           : signed.run({ input: who });
       return { sign, report: replaced ? undefined : who.report };
     };
@@ -632,6 +632,18 @@ const placedOf = operation({
       chats: on.filter((one) => one.labels?.role !== "lead").length,
       ...(who.usage === "none" ? { usage: "none" as const } : {}),
     };
+    const isolated = () => {
+      if (!["claude", "codex"].includes(entry.base)) return false;
+      if (entry.id !== entry.base && !profile.folder) return false;
+      const allowed = [own, ...Object.values(COMPACT_KEYS)];
+      return Object.keys(envOf ?? {}).every((key) => allowed.includes(key));
+    };
+    const consider = () => {
+      if (who.kind !== "subscription" || sign.signedIn !== null || !isolated()) return;
+      if (measured) facts.pending.push(profile);
+      if (!home && env.APP_ONE_PLACE === "1") place.unchecked = true;
+    };
+    consider();
     const name = () => (measured ? place.signInLabel || place.profileLabel || "" : entry.label);
     return {
       key: who.key,
@@ -665,6 +677,8 @@ export type ServerRead = {
   seq: number;
   list: Placed[];
   managed: Placed[];
+  /** Only for this read. Never part of the book on disk or the wire. */
+  pending?: CheckedPlace[];
 };
 
 /** Each profile of one server (this daemon's when no server is given), in both books from one read of it. */
@@ -706,7 +720,8 @@ export const serverLogins = operation({
     };
 
     const home = input.server === undefined;
-    const facts = { book, config, agents, home, name, seenAt, seenSeq, saved, asked };
+    const pending: CheckedPlace[] = [];
+    const facts = { book, config, agents, home, name, seenAt, seenSeq, saved, asked, pending };
     const rows = (management: boolean) =>
       Promise.all(
         book.entries.map((entry) => placedOf.run({ input: { facts, entry, management } })),
@@ -724,6 +739,7 @@ export const serverLogins = operation({
       seq: seenSeq,
       list: both[0],
       managed: both[1],
+      pending,
     };
   },
 });
@@ -1276,7 +1292,14 @@ const signedIn = operation({
         !measured ||
         one.kind !== "subscription" ||
         one.room.source === "usage" ||
-        one.places.some((place) => place.signInLabel || place.signedIn !== null || place.check?.ok),
+        one.places.some(
+          (place) =>
+            place.signInLabel ||
+            place.signedIn !== null ||
+            place.check?.ok ||
+            // A remembered key may cover a different owner now. Its quiet places stay in More.
+            (place.unchecked && one.key === place.server + "/" + place.provider),
+        ),
     ),
 });
 

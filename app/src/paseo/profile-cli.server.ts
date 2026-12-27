@@ -180,7 +180,7 @@ export const settingsSaid = z.object({
   }),
 });
 
-type CheckedPlace = { id: string; base: string; server?: string; folder?: string };
+export type CheckedPlace = { id: string; base: string; server?: string; folder?: string };
 
 const checkKey = operation({
   label: "accounts.login.checkKey",
@@ -194,19 +194,38 @@ export const loginChecks = resource({
   label: "accounts.login.checks",
   depends: { checkKey },
   factory: ({ checkKey }, { clock }) => {
-    const checks = new Map<string, { at: number; changed: number }>();
-    return {
-      put: (p: CheckedPlace, ok: boolean, changed = false) => {
-        const at = clock.currentTimeMillis();
-        const k = checkKey.run({ input: p });
-        if (ok) checks.set(k, { at, changed: changed ? at : (checks.get(k)?.changed ?? 0) });
-        else checks.delete(k);
-      },
-      get: (p: CheckedPlace) => {
-        const check = checks.get(checkKey.run({ input: p }));
-        if (check && clock.currentTimeMillis() - check.at < 900_000) return check;
-        return undefined;
-      },
+    const checks = new Map<string, { ok: boolean; at: number; changed: number }>();
+    const pending = new Map<string, { at: number; done: Promise<void> }>();
+    const put = (p: CheckedPlace, ok: boolean, changed = false) => {
+      const at = clock.currentTimeMillis();
+      const k = checkKey.run({ input: p });
+      checks.set(k, { ok, at, changed: changed ? at : (checks.get(k)?.changed ?? 0) });
     };
+    const get = (p: CheckedPlace) => {
+      const check = checks.get(checkKey.run({ input: p }));
+      if (check && clock.currentTimeMillis() - check.at < 900_000) return check;
+      return undefined;
+    };
+
+    // All tabs share one question, including when the CLI cannot give a definite answer.
+    const ask = async (p: CheckedPlace, read: () => Promise<string>) => {
+      const k = checkKey.run({ input: p });
+      const last = pending.get(k);
+      const at = clock.currentTimeMillis();
+      if (get(p)) return;
+      if (last && at - last.at < 300_000) return last.done;
+
+      const before = checks.get(k);
+      const done = read()
+        .then((word) => {
+          // A sign-in completed while this question was out wins even in the same millisecond.
+          if (checks.get(k) !== before || !word) return;
+          put(p, word === "yes");
+        })
+        .catch(() => undefined);
+      pending.set(k, { at, done });
+      await done;
+    };
+    return { get, put, ask };
   },
 });

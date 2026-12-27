@@ -14,6 +14,7 @@ import { RemoteLogin } from "@/paseo/account-controls";
 import { accountLogin } from "@/paseo/accounts.server";
 import type { TermSeen } from "@/paseo/contract";
 import { loginTerminal } from "@/paseo/login-terminal.server";
+import { signInDialog } from "@/paseo/pair-dialog";
 import { PairDialog } from "@/paseo/pairing";
 import { cli } from "@/paseo/profile-cli.server";
 import { SignIn } from "@/paseo/sign-in";
@@ -349,3 +350,127 @@ test("the account and machine stay in view above the keyboard and the main butto
     await page.viewport(1024, 768);
   }
 }, 40000);
+
+test("a late reconnect cannot replace the code the person finished typing", async () => {
+  const waiting: Pairing = {
+    phase: "waiting",
+    message: "Getting the link…",
+    attempt: "demo",
+    url: short,
+  };
+  const late = Promise.withResolvers<Pairing>();
+  let reconnect = false;
+  let polls = 0;
+  const submitted: string[] = [];
+
+  pairNow.answer = (req) => {
+    if (req.action === "poll" && ++polls === 1) throw Error("offline");
+    if (req.action === "resume") {
+      reconnect = true;
+      return late.promise;
+    }
+    if (req.action === "finish") submitted.push(req.value ?? "");
+    return waiting;
+  };
+  const one = await openAccounts();
+  try {
+    await one.atList();
+    const flow = one.tab.resolve(signInDialog);
+    flow.start({ id: "claude" });
+    const field = page.getByLabelText("Paste the code");
+    await field.fill("partial");
+    await expect.poll(() => reconnect, { timeout: 5500 }).toBe(true);
+    await field.fill(typed);
+
+    late.resolve({ ...waiting, draft: "partial", revision: 1 });
+    await expect.poll(() => polls).toBeGreaterThan(1);
+    expect.soft(flow.draft()).toBe(typed);
+    expect(document.querySelector<HTMLInputElement>("#approval-code")?.value).toBe(typed);
+    await tap("Finish");
+    await expect.poll(() => submitted).toEqual([typed]);
+  } finally {
+    late.resolve(waiting);
+    delete pairNow.answer;
+    sessionStorage.removeItem("accounts.pendingSignIn");
+    await one.close();
+  }
+}, 15000);
+
+for (const shared of [false, true]) {
+  test("a late start after Cancel only ends the abandoned attempt, shared=" + shared, async () => {
+    const late = Promise.withResolvers<Pairing>();
+    const waiting: Pairing = {
+      phase: "waiting",
+      message: "Getting the link…",
+      attempt: "now",
+      url: short,
+    };
+
+    const canceled: string[] = [];
+    let starts = 0;
+    pairNow.answer = (req) => {
+      if (req.action === "start" && ++starts === 1) return late.promise;
+      if (req.action === "cancel") canceled.push(req.attempt);
+      return waiting;
+    };
+    const one = await openAccounts();
+    try {
+      await one.atList();
+      const flow = one.tab.resolve(signInDialog);
+      const first = { id: "claude", server: "away" };
+      flow.start(first);
+
+      await expect.poll(() => starts).toBe(1);
+      await tap("Cancel");
+
+      flow.start(shared ? first : { id: "claude" });
+      await expect.poll(() => flow.link()).toBe(short);
+      late.resolve({ ...waiting, attempt: shared ? "now" : "left" });
+
+      await page.getByLabelText("Paste the code").fill(typed);
+      await tap("Cancel");
+
+      await expect.poll(() => canceled).toEqual(shared ? ["now"] : ["left", "now"]);
+    } finally {
+      late.resolve(waiting);
+      delete pairNow.answer;
+      sessionStorage.removeItem("accounts.pendingSignIn");
+      await one.close();
+    }
+  });
+}
+
+test("an unchecked linked login can be checked on its own page without signing in", async () => {
+  const book = fakeBook();
+  book.servers.push({ server: "away", name: "Studio", note: "" });
+  const row = book.logins.find((one) => one.harness === "codex")!;
+  row.name = "Codex on Studio";
+  row.room = { source: "none", left: null, at: "", resetsAt: "" };
+
+  Object.assign(row.places[0]!, {
+    server: "away",
+    serverName: "Studio",
+    signInLabel: undefined,
+    leads: 0,
+    unchecked: true,
+  });
+  const one = await openAccounts({ book });
+  try {
+    await one.atList();
+    expect(one.main().textContent).toContain("Not checked yet");
+    await one.tap(one.rowOf("Not checked yet"), "left");
+    await expect.poll(() => one.main().textContent).toContain("Signed in on");
+
+    const check = one.rows().find((el) => el.textContent === "Check")!;
+    expect(check).toBeTruthy();
+
+    Object.assign(row.places[0]!, { signedIn: true, unchecked: undefined });
+    await one.tap(check, "left");
+    await expect
+      .poll(() => one.loginsNow.asked)
+      .toContainEqual({ fresh: true, check: { server: "away", provider: "codex" } });
+    await expect.poll(() => one.rows().some((el) => el.textContent === "Check")).toBe(false);
+  } finally {
+    await one.close();
+  }
+});

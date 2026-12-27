@@ -477,7 +477,11 @@ export const paseoApi = rpc({
   },
   /** the same, as each server answers: at once with what was read before; `fresh` reads every server again */
   "accounts.follow": {
-    input: z.object({ management: z.optional(z.boolean()), fresh: z.optional(z.boolean()) }),
+    input: z.object({
+      management: z.optional(z.boolean()),
+      fresh: z.optional(z.boolean()),
+      check: z.optional(z.object({ server: z.string(), provider: z.string() })),
+    }),
     output: z.custom<LoginsFrame>(),
     mode: "stream" as const,
   },

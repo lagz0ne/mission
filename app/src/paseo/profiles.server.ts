@@ -176,7 +176,9 @@ export const profileOf = operation({
       input: { base, custom: entry.source === "custom", env: set?.env ?? {} },
     });
     const folder = () => (base === "claude" ? set?.env?.CLAUDE_CONFIG_DIR : set?.env?.CODEX_HOME);
-    loginChecks.put({ id: entry.provider, base, folder: folder() }, signed.signedIn === "yes");
+    if (signed.signedIn) {
+      loginChecks.put({ id: entry.provider, base, folder: folder() }, signed.signedIn === "yes");
+    }
     return {
       id: entry.provider,
       label: entry.label ?? entry.provider,

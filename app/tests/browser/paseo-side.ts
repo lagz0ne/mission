@@ -26,6 +26,7 @@ import type {
   LoginBook,
   LoginsFrame,
   Pairing,
+  pairing,
   ProbeAnswer,
 } from "@/paseo/account-contract";
 import { accountMove, accountWork } from "@/paseo/account-move.server";
@@ -456,12 +457,14 @@ export const probeNow: { answer: (ask: { server: string; provider: string }) => 
   answer: () => ({ kind: "refused", why: "not a token" }),
 };
 
-export const pairNow: { answer?: () => Pairing } = {};
+export const pairNow: {
+  answer?: (request: z.infer<typeof pairing>) => Pairing | Promise<Pairing>;
+} = {};
 
 const pairSaid = operation({
   label: "test.side.pair",
   input: paseoApi["profiles.pair"].input,
-  run: () => pairNow.answer!(),
+  run: async (_, { input }) => pairNow.answer!(input),
 });
 
 export const updateNow = { calls: 0 };

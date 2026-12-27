@@ -497,6 +497,18 @@ function RoomCard({
       <Row mark={<Vendor name={vendor} />}>
         <Reading room={room} name={vendor} split={limits.length > 0} places={shown.places} />
       </Row>
+      {shown.places.map((place) =>
+        place.unchecked && !place.old ? (
+          <CheckLogin
+            key={place.server + "/" + place.provider}
+            overview={!!row}
+            place={place}
+            detail={
+              shown.places.length > 1 ? names[place.server + "/" + place.provider] : undefined
+            }
+          />
+        ) : null,
+      )}
       {limits.map((limit) => (
         <LimitRow
           key={limit.name + limit.resetsAt}
@@ -567,6 +579,29 @@ function SignInRow({
       }
     >
       <RowText detail={name} name={<span className="text-signal-text">Sign in again</span>} />
+    </RowButton>
+  );
+}
+
+/** A linked sign-in check needs a temporary terminal on that machine. */
+function CheckLogin({
+  place,
+  detail,
+  overview,
+}: {
+  place: LoginPlace;
+  detail: string | undefined;
+  overview: boolean;
+}) {
+  const read = useRun(readLogins);
+  const check = { server: place.server, provider: place.provider };
+  return (
+    <RowButton
+      mark={mark}
+      disabled={read.isPending}
+      onClick={() => read.run({ input: { overview, check } })}
+    >
+      <RowText name={read.isPending ? "Checking…" : "Check"} detail={detail} />
     </RowButton>
   );
 }

@@ -69,7 +69,7 @@ function Challenge({ device, filled }: { device: boolean; filled: boolean }) {
           className="grid gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            flow.finish();
+            flow.finish(e.currentTarget.querySelector("input")?.value ?? "");
           }}
         >
           <label htmlFor="approval-code">Paste the code</label>

@@ -37,6 +37,8 @@ async function fixture() {
     login: "LOGIN_YES",
     exit: 0,
     stopped: 0,
+    code: "none",
+    checking: Promise.resolve(),
     launching: Promise.resolve(),
     logged: true,
   };
@@ -46,7 +48,10 @@ async function fixture() {
       calls.push({ method, args, server });
       const reads: Record<string, () => unknown> = {
         getLastServerInfoMessage: () => ({ serverId: state.wrong ? "wrong" : (server ?? "home") }),
-        getDaemonConfig: () => structuredClone({ config }),
+        getDaemonConfig: async () => {
+          await state.checking;
+          return structuredClone({ config });
+        },
         getProvidersSnapshot: () => ({
           entries: ["a", "b"].map((provider) => ({
             provider,
@@ -112,11 +117,23 @@ async function fixture() {
             base: string,
             folder: string,
             _own: string,
-            job: { exit?: number; stop?: () => void },
+            job: {
+              exit?: number;
+              stop?: () => void;
+              send?: (code: string, lost: () => void) => void;
+              result: { url?: string };
+            },
           ) => {
             if (base === "claude") {
               await state.launching;
               job.stop = () => state.stopped++;
+              if (state.code === "none") return;
+
+              job.result.url = "https://example.org/";
+              job.send = () => {
+                if (state.code === "lost") throw Error("link gone");
+                if (state.code === "verifying") job.exit = 0;
+              };
               return;
             }
             expect(base).toBe("codex");
@@ -463,3 +480,49 @@ test("a slow terminal cannot leave the start call waiting after the link deadlin
     await scope.close();
   }
 });
+
+for (const code of ["lost", "silent", "verifying"]) {
+  test("Finish frees the sign-in for a fresh try when the terminal is " + code, async () => {
+    const { scope, state } = await fixture();
+    state.code = code;
+    const id = "claude";
+    const start = () => scope.run(pairAccount, { input: { id, action: "start", attempt: "" } });
+    const check = Promise.withResolvers<void>();
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { attempt = "" } = await start();
+      const poll = () => scope.run(pairAccount, { input: { id, action: "poll", attempt } });
+      const answer = await scope.run(pairAccount, {
+        input: { id, action: "finish", attempt, value: "fake" },
+      });
+
+      if (code === "lost") expect(answer.phase).toBe("failed");
+      else {
+        expect(answer.phase).toBe("waiting");
+        state.checking = check.promise;
+        const reading = poll();
+        await vi.advanceTimersByTimeAsync(59999);
+        if (code === "silent") expect((await reading).phase).toBe("waiting");
+
+        await vi.advanceTimersByTimeAsync(1);
+        if (code === "verifying") {
+          const result = await Promise.race([reading, Promise.resolve(null)]);
+          expect(result?.phase).toBe("failed");
+        }
+      }
+
+      check.resolve();
+      expect((await poll()).phase).toBe("failed");
+      expect(state.stopped).toBe(1);
+
+      const fresh = await start();
+      expect(fresh.attempt).toBeTruthy();
+      expect(fresh.attempt).not.toBe(attempt);
+    } finally {
+      check.resolve();
+      vi.useRealTimers();
+      await scope.close();
+    }
+  });
+}

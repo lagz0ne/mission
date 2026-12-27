@@ -23,12 +23,13 @@ import { seenWrite } from "@/paseo/account-book.server";
 import type { Login, LoginBook, LoginsFrame } from "@/paseo/account-contract";
 import { accountBook, accountFollow } from "@/paseo/account-live.server";
 import { keepLogins, loginBook, loginsWait, readLogins } from "@/paseo/account-logins";
+import { accountLogin } from "@/paseo/accounts.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { readUses } from "@/paseo/mission-uses";
 import { missionUses } from "@/paseo/mission-uses.server";
 import { accountRows } from "@/paseo/one-read";
 import { daemonEnv, fsModule } from "@/paseo/own.server";
-import { signedIn } from "@/paseo/profile-cli.server";
+import { cli } from "@/paseo/profile-cli.server";
 import { readProfiles } from "@/paseo/profiles";
 import { profileOf } from "@/paseo/profiles.server";
 
@@ -151,6 +152,13 @@ async function side(
   };
 
   const clock = makeTestClock({ now });
+  const status = {
+    asked: [] as string[],
+    wait: Promise.resolve(),
+    remote: 0,
+    claude: checked ? '{"loggedIn":true}' : "",
+    codex: "",
+  };
   const fake = fakeLink([], false, { call });
   const scope = await createScope({
     clock,
@@ -171,14 +179,30 @@ async function side(
     ],
     presets: [
       preset(link, async () => fake.link),
-      ...(checked
-        ? [preset(signedIn, async () => ({ signedIn: "yes" as const, how: "claude.ai" }))]
-        : []),
+      preset(cli, async () => ({
+        where: async (name: string) => name,
+        feed: async () => {
+          throw Error("Unexpected input");
+        },
+        exec: async () => {
+          throw Error("Unexpected exec");
+        },
+        run: async (name: "claude" | "codex", args: readonly string[]) => {
+          status.asked.push([name, ...args].join(" "));
+          await status.wait;
+          return { code: status[name].startsWith("Logged in") ? 0 : 1, out: status[name] };
+        },
+      })),
+      preset(accountLogin, async () => {
+        status.remote++;
+        return "yes" as const;
+      }),
     ],
   }).ready;
   return {
     scope,
     clock,
+    status,
     root,
     /** each call the daemon got: "<server> <method>" */
     calls,
@@ -2187,4 +2211,129 @@ test("a verified profile with an email but no usage is signed in, without invent
     signedIn: true,
     usage: "none",
   });
+});
+
+test("a fresh overview alone verifies idle subscriptions off rotation without delaying the list", async () => {
+  const made = await side(
+    (root) => {
+      writeFileSync(
+        root + "/.claude.json",
+        JSON.stringify({ oauthAccount: { emailAddress: "ann@example.com" } }),
+      );
+      return {
+        home: {
+          entries: [{ provider: "claude" }, { provider: "codex" }],
+          providers: {},
+          agents: [],
+          reports: {},
+          whole: [],
+        },
+      };
+    },
+    [],
+    true,
+  );
+  onTestFinished(made.close);
+  writeFileSync(made.root + "/config.json", JSON.stringify({ rotation: { accounts: [] } }));
+  const gate = gated();
+  const { status } = made;
+  status.wait = gate.promise;
+  status.claude = '{"loggedIn":true}';
+  status.codex = "Logged in using ChatGPT";
+  const seen = follow(made);
+  const signs = (book: LoginBook) =>
+    Object.fromEntries(
+      book.logins.flatMap((one) => one.places.map((p) => [p.provider, p.signedIn])),
+    );
+  try {
+    await expect.poll(() => signs(seen.book())).toMatchObject({ claude: null });
+    expect(seen.frames.at(-1)?.done).toBe(false);
+  } finally {
+    gate.resolve();
+    await seen.end;
+  }
+  expect(signs(seen.book())).toEqual({ claude: true, codex: true });
+  const read = async () => {
+    const again = follow(made, { fresh: true });
+    await again.end;
+    return signs(again.book());
+  };
+  expect(await read()).toEqual({ claude: true, codex: true });
+  expect(status.asked.sort()).toEqual(["claude auth status --json", "codex login status"]);
+
+  made.clock.advance(16 * 60_000);
+  status.codex = "Not logged in";
+  expect(await read()).toEqual({ claude: true, codex: false });
+  expect(await read()).toEqual({ claude: true, codex: false });
+  expect(status.asked).toHaveLength(4);
+
+  made.clock.advance(16 * 60_000);
+  status.claude = "";
+  expect(await read()).toMatchObject({ claude: null });
+  await read();
+  expect(status.asked).toHaveLength(6);
+});
+
+test("a linked subscription with no reading offers a check without starting a remote CLI on open", async () => {
+  const made = await side(
+    () => ({
+      home: { entries: [], providers: {}, agents: [], reports: {} },
+      away: { entries: [{ provider: "codex" }], providers: {}, agents: [], reports: {} },
+    }),
+    [online("away")],
+    true,
+  );
+  onTestFinished(made.close);
+
+  const seen = follow(made);
+  await seen.end;
+  expect(made.status.remote).toBe(0);
+  expect(seen.book().logins[0]?.places[0]).toMatchObject({ signedIn: null, unchecked: true });
+
+  const checked = follow(made, { fresh: true, check: { server: "away", provider: "codex" } });
+  await checked.end;
+  expect(made.status.remote).toBe(1);
+  expect(checked.book().logins[0]?.places[0]?.signedIn).toBe(true);
+});
+
+test("two simultaneous overview reads share the CLI when the controller has no verdict", async () => {
+  const state = mkdtempSync(tmpdir() + "/book-check-");
+  onTestFinished(() => rmSync(state, { recursive: true, force: true }));
+  const check = { id: "claude", by: "usage", ok: null, why: "", at: now };
+  writeFileSync(
+    state + "/.account-probes.json",
+    JSON.stringify({ home: { shown: [check, { ...check, id: "codex", ok: true }] } }),
+  );
+
+  const made = await side(
+    () => ({
+      home: {
+        entries: [{ provider: "claude" }, { provider: "codex" }],
+        providers: {},
+        agents: [],
+        reports: {},
+      },
+    }),
+    [],
+    true,
+    { APP_LEDGER_DIR: state },
+  );
+  onTestFinished(made.close);
+  made.status.claude = '{"loggedIn":true}';
+  const gate = gated();
+  made.status.wait = gate.promise;
+
+  const first = follow(made);
+  const other = follow(made, { fresh: true });
+  try {
+    await expect.poll(() => first.frames.length && other.frames.length).toBeGreaterThan(0);
+    await expect.poll(() => made.status.asked).toEqual(["claude auth status --json"]);
+  } finally {
+    gate.resolve();
+    await Promise.all([first.end, other.end]);
+  }
+  expect(made.status.asked).toHaveLength(1);
+  expect(other.book().logins.find((row) => row.harness === "claude")?.places[0]?.signedIn).toBe(
+    true,
+  );
 });
