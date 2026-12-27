@@ -32,7 +32,7 @@ case "$1 $2" in
 "container exists") of "$3" >/dev/null || exit 1 ;;
 "pod inspect") cat "${d}/pods/$5" ;;
 top*) x=$(of "$2") || exit 125; echo COMMAND; pgrep -af "$x/bin/mission-" | sed "s,$x/bin/,/usr/local/bin/," ;;
-"exec -i") x=$(of "$3") || exit 125; shift 3; a=("$@"); [ "\${a[4]%/*}" = /usr/local/bin ] || exit 127; a[4]=$x/bin/\${a[4]##*/}; setsid "\${a[@]}" <&0 & wait $! ;;
+"exec -i") x=$(of "$3") || exit 125; shift 3; a=("$@"); [ "\${a[4]%/*}" = /usr/local/bin ] || exit 127; a[4]=$x/bin/\${a[4]##*/}; if [ -e "${d}/late" ] && [[ " $* " == *" put "* ]]; then : >"${d}/begun"; while [ ! -e "${d}/go" ]; do sleep 0.05; done; fi; setsid "\${a[@]}" <&0 9>&- & wait $! ;;
 *) exit 125 ;; esac\n`);
   const c = (id: string) => ({ values: () => readdirSync(join(mem, id)).sort(), get: (n: string) => readFileSync(join(mem, id, n), "utf8"), set: (f: string, t: string) => writeFileSync(join(d, "c", id, f), t), slow: () => { const f = join(d, "c", id, "bin/mission-values"), t = readFileSync(f, "utf8"); expect(t).toContain("  # it is whole\n"); script(f, t.replace("  # it is whole\n", `  : >"${d}/whole"; while [ ! -e "${d}/go" ]; do sleep 0.05; done\n`)); }, gone: () => rmSync(join(d, "c", id), { recursive: true }) });
   /** makes a container and its gate, with a pod */
@@ -90,6 +90,8 @@ test.skipIf(!memory)("a number that is not higher than the last is refused, also
 test.skipIf(!memory)("a piece that is cut or is of another name is refused by the helper: exit 2, and the old value stays", () => {
   const m = machine(), p = piece(line); m.ask("1 look\n"); m.ask(`2 put ${C} DB_URL\n${piece("DB_URL=old\n")}`); let n = 2;
   for (const t of ["", p.slice(0, 5), p.slice(0, 70), p.slice(0, -1), p + "x", piece("OTHER=x\n"), line]) { const r = m.ask(`${++n} put ${C} DB_URL\n${t}`); expect([r.code, r.err.includes("nothing is taken"), m.c(C).get("DB_URL"), m.state("open")]).toEqual([2, true, "old", null]); expect(r.err).not.toContain(SECRET.slice(0, 8)); }
+  // a last step that was cut can have been done
+  const v = join(m.d, "c", C, "bin/mission-values"), was = readFileSync(v, "utf8"); writeFileSync(v, was.replace('mv -T "$new" "$f" ||', 'mv -T "$new" "$f"; false ||')); expect(m.ask(`${++n} put ${C} DB_URL\n${p}`)).toEqual({ code: 3, out: "", err: "nothing says whether DB_URL changed: look at the names\nmission-receive: nothing says how it ended: look\n" }); expect(m.c(C).get("DB_URL")).toBe(SECRET);
   // the gate's no can come after it has changed something
   script(join(m.d, "c", G, "bin/mission-gate"), "echo 'not taken' >&2; exit 2\n"); expect(m.ask(`${++n} key ${G} api.example.com X-Key\n${p}`)).toEqual({ code: 3, out: "", err: "not taken\nmission-receive: nothing says how it ended: look\n" });
 }, 60_000);
@@ -106,6 +108,17 @@ test.skipIf(!memory || !Bun.which("pgrep"))("a late write does not come after a 
   const bad = machine((t) => { const u = t.replace('if [ -e "$at/open" ]', "if false"); expect(u).not.toBe(t); return u; }); await left(bad); expect((await ask(bad, `3 take ${C} DB_URL\n`)).code).toBe(0); bad.put("go", ""); await until(() => bad.c(C).values().includes("DB_URL")); expect(bad.c(C).get("DB_URL")).toBe(SECRET);
 }, 60_000);
 
+test.skipIf(!memory || !Bun.which("pkill"))("nor when podman had not started the helper yet: the take waits for that podman", async () => {
+  const run = async (fault?: (t: string) => string) => {
+    const m = machine(fault); m.ask("1 look\n"); m.put("late", ""); const p = spawn("bash", [m.file, "one"], { env: m.env, stdio: ["pipe", "ignore", "ignore"] }), gone = new Promise((done) => p.on("exit", done)); p.stdin.end(`2 put ${C} DB_URL\n${piece(line)}`);
+    await until(() => m.has("begun")); spawnSync("pkill", ["-KILL", "-f", "--", m.file]); await gone; let ended = false; const take = ask(m, `3 take ${C} DB_URL\n`).then((r) => { ended = true; return r; });
+    await Bun.sleep(1000); const early = ended; m.put("go", ""); expect(await take).toEqual({ code: 0, err: "" }); return { m, early };
+  };
+  const { m, early } = await run(); expect([early, m.c(C).values(), m.state("open")]).toEqual([false, [], null]);
+  // without the lock the take ends first and the value comes after it: this test sees it
+  const bad = await run((t) => { const u = t.replace('"$@" 3<&-; }', '"$@" 3<&- 9>&-; }'); expect(u).not.toBe(t); return u; }); expect(bad.early).toBe(true); await until(() => bad.m.c(C).values().includes("DB_URL")); expect(bad.m.c(C).get("DB_URL")).toBe(SECRET);
+}, 60_000);
+
 test.skipIf(!memory || !Bun.which("pgrep"))("a helper that does not end: the next request is refused; one whose container is gone holds nothing", async () => {
   const m = machine((t) => t.replace("-lt 30 ]", "-lt 1 ]")); await left(m); expect(await ask(m, `3 take ${C} DB_URL\n`)).toEqual({ code: 2, err: "mission-receive: stop: a helper of an earlier request still runs\n" }); expect(m.state("open")).toBe(C);
   m.c(C).gone(); m.c(G).gone(); m.make(C2, G2, POD2); expect((await ask(m, "4 look\n")).code).toBe(0); expect([m.state("open"), m.state("pair")]).toEqual([null, C2 + " " + G2]);
@@ -119,9 +132,11 @@ test.skipIf(!memory)("two at once: the second waits until the first has ended", 
 test.skipIf(!memory)("another container of the same name and the same image after the look: refused, and it holds nothing", () => {
   const m = machine(); m.ask("1 look\n"); m.c(C).gone(); m.c(G).gone(); m.make(C2, G2, POD2);
   expect(m.ask(`2 put ${C} DB_URL\n${piece(line)}`)).toEqual({ code: 2, out: "", err: "mission-receive: stop: it is gone since the look: look again\n" });
+  // a look that is refused changes nothing
+  const v = join(m.d, "c", C2, "bin/mission-values"), was = readFileSync(v, "utf8"); script(v, "exit 1\n"); expect(m.ask("3 look\n")).toEqual({ code: 2, out: "", err: "mission-receive: stop: one does not say which values it has\n" }); expect(m.state("pair")).toBe(C + " " + G); script(v, "echo no-name\n"); expect(m.ask("4 look\n")).toEqual({ code: 2, out: "", err: "mission-receive: stop: one says a name that is none\n" }); expect(m.state("pair")).toBe(C + " " + G); writeFileSync(v, was);
   // its id is not taken before a look has found it, and the old one not after
-  for (const [n, id] of [[3, C2], [4, G2], [5, G]] as const) expect(m.ask(`${n} put ${id} DB_URL\n${piece(line)}`).err).toContain("not what the last look found"); expect([m.c(C2).values(), m.c(G2).values()]).toEqual([[], []]);
-  expect(m.ask("6 look\n").out).toContain("container " + C2); expect(m.ask(`7 put ${C} DB_URL\n${piece(line)}`).code).toBe(2); expect(m.ask(`8 put ${C2} DB_URL\n${piece(line)}`).code).toBe(0); expect(m.c(C2).values()).toEqual(["DB_URL"]);
+  for (const [n, id] of [[5, C2], [6, G2], [7, G]] as const) expect(m.ask(`${n} put ${id} DB_URL\n${piece(line)}`).err).toContain("not what the last look found"); expect([m.c(C2).values(), m.c(G2).values()]).toEqual([[], []]);
+  expect(m.ask("8 look\n").out).toContain("container " + C2); expect(m.ask(`9 put ${C} DB_URL\n${piece(line)}`).code).toBe(2); expect(m.ask(`10 put ${C2} DB_URL\n${piece(line)}`).code).toBe(0); expect(m.c(C2).values()).toEqual(["DB_URL"]);
 }, 60_000);
 
 test("the look takes only the two that run in the one pod of container/run, with their folders in memory", () => {
@@ -136,6 +151,6 @@ test("the look tells what can bring a value to a disk of this machine", () => {
   const m = machine(); let n = 0; const disk = () => { const r = m.ask(`${++n} look\n`); expect(r.code).toBe(0); return r.out.split("\n").filter((l) => l.startsWith("disk ")).map((l) => l.slice(5)); }; expect(disk()).toEqual([]);
   const head = "Filename Type Size Used Priority\n"; m.put("swaps", head + "/dev/sda4 partition 1 1 -2\n/dev/sdb4 partition 1 1 -3\n"); expect(disk()).toEqual(["swap"]); m.put("swaps", head + "/dev/dm-0 partition 1 1 -2\n"); expect(disk()).toEqual(["swap"]);
   m.put("crypttab", "swap0 /dev/sda4 /etc/a-key swap\n"); expect(disk()).toEqual(["swap"]); m.put("crypttab", "# x\nswap0 /dev/sda4 /dev/urandom swap\n"); expect(disk()).toEqual([]); m.put("swaps", head + "/dev/dm-0 partition 1 1 -2\n/swapfile file 1 1 -3\n"); expect(disk()).toEqual(["swap"]); m.put("swaps", head);
-  const systemd = "|/usr/lib/systemd/systemd-coredump %P %u\n"; for (const [core, conf, is] of [["core\n", "", ["dumps"]], ["|/usr/bin/other %P\n", "Storage=none\n", ["dumps"]], [systemd, "#Storage=none\n", ["dumps"]], [systemd, "Storage=none\n[Coredump]\nStorage=external\n", ["dumps"]], [systemd, "Storage=external\nStorage=none\n", []]] as const) { m.put("core", core); m.put("coredump", conf); expect([core, conf, disk()]).toEqual([core, conf, [...is]]); }
+  const systemd = "|/usr/lib/systemd/systemd-coredump %P %u\n"; for (const [core, conf, is] of [["core\n", "", ["dumps"]], ["|/usr/bin/other %P\n", "Storage=none\n", ["dumps"]], [systemd, "#Storage=none\n", ["dumps"]], [systemd, "Storage=none\n[Coredump]\nStorage=external\n", ["dumps"]], [systemd, "[Coredump]\nStorage=none\n\n# a drop-in\n[Coredump]\n\t Storage = external\n", ["dumps"]], [systemd, "Storage=external\n Storage = none\n", []], [systemd, "Storage=external\nStorage=none\n", []]] as const) { m.put("core", core); m.put("coredump", conf); expect([core, conf, disk()]).toEqual([core, conf, [...is]]); }
   m.put("crash", "1\n"); expect(disk()).toEqual(["crash-kernel"]); rmSync(join(m.d, "crash")); expect(disk()).toEqual([]);
 }, 60_000);

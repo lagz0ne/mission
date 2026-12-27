@@ -464,8 +464,12 @@ test.skipIf(!memory)("one piece: a put that is killed while it writes, or before
   const bin = folder(), real = Bun.which("mv"), put = () => v.put("DB_URL", "new", { PATH: bin + ":" + process.env.PATH }).code;
   script(join(bin, "mv"), "kill -KILL $PPID\n"); expect(put()).not.toBe(0); expect(old()).toEqual(["DB_URL\n", OLD]);
   script(join(bin, "mv"), `${real} "$@"; kill -KILL $PPID\n`); expect(put()).not.toBe(0); expect(old()).toEqual(["DB_URL\n", "new"]);
-  // one that cannot be written leaves the old one too
-  script(join(bin, "mv"), "exit 1\n"); expect(v.put("DB_URL", "newer", { PATH: bin + ":" + process.env.PATH })).toEqual({ code: 2, out: "stop: DB_URL could not be written: it is as it was\n" }); expect([old(), readdirSync(v.at)]).toEqual([["DB_URL\n", "new"], ["DB_URL"]]);
+  // one that cannot be written leaves the old one too; when the last step fails or is killed, that is not sure, and it says so
+  const by = { PATH: bin + ":" + process.env.PATH }, unsure = { code: 3, out: "nothing says whether DB_URL changed: look at the names\n" };
+  script(join(bin, "mv"), "exit 1\n"); script(join(bin, "mktemp"), "exit 1\n"); expect(v.put("DB_URL", "newer", by)).toEqual({ code: 2, out: "stop: DB_URL could not be written: it is as it was\n" }); rmSync(join(bin, "mktemp")); expect(v.put("DB_URL", "newer", by)).toEqual(unsure); expect([old(), readdirSync(v.at)]).toEqual([["DB_URL\n", "new"], ["DB_URL"]]);
+  script(join(bin, "mv"), `${real} "$@"; kill -KILL $$\n`); expect(v.put("DB_URL", "newer", by)).toEqual({ code: 3, out: expect.stringContaining(unsure.out) }); expect([old(), readdirSync(v.at)]).toEqual([["DB_URL\n", "newer"], ["DB_URL"]]);
+  script(join(bin, "rm"), `[[ "$*" == *DB_URL* ]] || exec ${Bun.which("rm")} "$@"; ${Bun.which("rm")} "$@"; kill -KILL $$\n`); expect(v.run(["forget", "DB_URL"], "", by)).toEqual({ code: 3, out: expect.stringContaining(unsure.out) }); expect(readdirSync(v.at)).toEqual([]);
+  v.put("DB_URL", "x"); expect(v.run(["forget", "DB_URL", "no-name"])).toEqual({ code: 2, out: "stop: not a name: nothing is changed\n" }); expect(readdirSync(v.at)).toEqual(["DB_URL"]);
 }, 60_000);
 
 test.skipIf(!Bun.which("openssl"))("one piece: a key that is killed while it is written leaves the old key whole; the next word takes away what is half", async () => {

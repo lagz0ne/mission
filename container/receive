@@ -18,7 +18,8 @@
 #   keys no-answer   the gate that runs does not say which it has
 #   disk <what>      what can bring a value to a disk of this machine: swap, dumps, crash-kernel (container/README.md)
 #
-# Exit 0: done. 2: refused, and nothing is changed. 3: it began, and nothing says how it ended: look.
+# Exit 0: done. 2: refused, and nothing is changed. 3: it began, and nothing says how it ended: look. Any other number (1, 124, 137, 255 of
+# ssh) says no more than 3 does: look.
 set -euo pipefail
 umask 077
 ulimit -c 0
@@ -71,8 +72,10 @@ if [ -e "$at/open" ]; then
   rm "$at/open"
 fi
 
-# the lock is not the helper's: one that is left when this is killed would hold it. What it reads comes as its stdin
-helper() { local c=$1; shift; timeout -k 5 100 podman exec -i "$c" /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/nonexistent "$@" 3<&- 9>&-; }
+# podman, and timeout, keep the lock: when this is killed while podman has not started the helper yet, "busy" sees none, and the next request
+# waits for that podman by the lock. It ends within 105 seconds. When it is dead too, the helper's stdin ends, and it takes nothing that is
+# cut. What the helper reads comes as its stdin
+helper() { local c=$1; shift; timeout -k 5 100 podman exec -i "$c" /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/nonexistent "$@" 3<&-; }
 
 # what can bring a value to a disk of this machine, beside the container, which has no swap
 disk() {
@@ -83,7 +86,7 @@ disk() {
   done < <(tail -n +2 /proc/swaps || echo unknown)
   case $(cat /proc/sys/kernel/core_pattern) in
     '|/bin/false'*) ;;
-    '|'*/systemd-coredump\ *) s=$(systemd-analyze cat-config systemd/coredump.conf 2>/dev/null | sed -n 's/^Storage=//p' | tail -1); [ "$s" = none ] || echo "disk dumps" ;;
+    '|'*/systemd-coredump\ *) s=$(systemd-analyze cat-config systemd/coredump.conf 2>/dev/null | sed -n 's/^[[:blank:]]*Storage[[:blank:]]*=[[:blank:]]*//p' | tail -1); [ "$s" = none ] || echo "disk dumps" ;;
     *) echo "disk dumps" ;;
   esac
   [ ! -e /sys/kernel/kexec_crash_loaded ] || [ "$(cat /sys/kernel/kexec_crash_loaded)" = 0 ] || echo "disk crash-kernel"
@@ -98,14 +101,16 @@ if [ $do = look ]; then
   [ "$crun $grun" = "true true" ] || stop "$name or its gate does not run"
   [ -n "$cmem" ] && [ -n "$gmem" ] || stop "a folder for the values or the keys is not in memory"
   [ "$cpod" = "$gpod" ] && [ "$(podman pod inspect -f '{{.Id}} {{index .Labels "mission"}}' "$cpod")" = "$cpod $name" ] || stop "$name and its gate are not in the one pod that container/run makes"
-  keep pair "$cid $gid"
   values=$(helper "$cid" /usr/local/bin/mission-values names) || stop "$name does not say which values it has"
   keys=$(helper "$gid" /usr/local/bin/mission-gate names 2>/dev/null) && known=1 || known=
   machine=$(systemd-id128 machine-id -a 6d697373696f6e2d7265636569766521) && [ -n "$machine" ] || stop "this machine has no id"
-  echo "machine $machine"; echo "container $cid sha256:${cimage#sha256:}"; echo "gate $gid sha256:${gimage#sha256:}"
-  for x in $values; do [[ $x =~ ^$value$ ]] || stop "$name says a name that is none"; echo "value $x"; done
-  if [ -z "$known" ]; then echo "keys no-answer"; else for x in $keys; do [[ $x =~ ^$host$ ]] || stop "the gate says a name that is none"; echo "key $x"; done; fi
-  disk
+  told="machine $machine"$'\n'"container $cid sha256:${cimage#sha256:}"$'\n'"gate $gid sha256:${gimage#sha256:}"
+  for x in $values; do [[ $x =~ ^$value$ ]] || stop "$name says a name that is none"; told+=$'\n'"value $x"; done
+  if [ -z "$known" ]; then told+=$'\n'"keys no-answer"; else for x in $keys; do [[ $x =~ ^$host$ ]] || stop "the gate says a name that is none"; told+=$'\n'"key $x"; done; fi
+  open=$(disk)
+  # a look that was refused changes nothing: the ids count only now
+  keep pair "$cid $gid"
+  printf '%s\n' "$told" ${open:+"$open"}
   exit 0
 fi
 

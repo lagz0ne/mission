@@ -52,7 +52,7 @@ lines of the container's log say which are not there. `forget` takes them away.
 
 **A value or a key comes in one piece**: a first line with the count of bytes and the sha256 of the line after it, then that line, then the
 end. What was cut on the way, is too long, has another sum, a zero byte, a second line or another name than the one asked for is not
-taken: exit 2, and what was there before stays, whole. No message has a part of it, its count or its sum. `piece` makes it of one plain line:
+taken: exit 2, and what was there before stays, whole. Exit 3 of a change: its last step failed or was killed, and nothing says whether it is done. No message has a part of it, its count or its sum. `piece` makes it of one plain line:
 
     <a command that prints DB_URL=value> | container/run <settings> piece | container/run <settings> values DB_URL
 
