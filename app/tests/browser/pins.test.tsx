@@ -54,7 +54,14 @@ async function open(given: Partial<Given>, size: readonly [number, number] = [39
     fill: true,
     ...given,
   });
-  onTestFinished(screen.close);
+  let closed = false;
+  const close = async () => {
+    if (!closed) {
+      closed = true;
+      await screen.close();
+    }
+  };
+  onTestFinished(close);
 
   const { element } = screen;
   await expect
@@ -64,6 +71,7 @@ async function open(given: Partial<Given>, size: readonly [number, number] = [39
   const find = (selector: string) => element.querySelector<HTMLElement>(selector);
   return {
     ...screen,
+    close,
     find,
     chip: () => find("[data-pin-chip] button"),
     /** the open panel, or none */
@@ -640,6 +648,8 @@ for (const [width, height] of [
     const before = () =>
       [lines.scrollTop, lines.clientHeight, lines.getBoundingClientRect().top] as const;
     const place = before();
+    const anchor = required('[data-scroller] [data-at="10"]');
+    const yBefore = anchor.getBoundingClientRect().top;
     await click(first());
     const field = pane.querySelector("textarea");
     if (!field) throw Error("Missing answer");
@@ -696,7 +706,9 @@ for (const [width, height] of [
     await expect.poll(() => pane.hidden).toBe(true);
     expect(document.activeElement).toBe(first());
     expect(normal.value).toBe("Keep the archive open");
-    expect(before()).toEqual(place);
+    // A new bubble increases scrollHeight. Hold the actual line, not the offset from the newest end.
+    await expect.poll(() => anchor.getBoundingClientRect().top).toBe(yBefore);
+    expect(lines.clientHeight).toBe(place[1]);
   });
 }
 
@@ -729,3 +741,266 @@ test("a pinned form in the sheet keeps its words on fold and has room for its bu
   await expect.poll(() => notes()?.value).toBe("Keep the first line");
   expect(pressable(panel(), "Send answers")).toBeTruthy();
 });
+
+/** Hold the note, not the tab. Every test ends the hold even on a failed assertion. */
+async function answering(failure = "", wide = false) {
+  const gate = Promise.withResolvers<void>();
+
+  const chat = await open(
+    {
+      missions: [
+        mission("app", [leg("date", "ask", "Show the date?"), leg("title", "ask", "Which title?")]),
+      ],
+      brief: "first",
+      timelines: {
+        "lead-app": said.slice(-4).map((row, i) => ({
+          ...row,
+          item: {
+            type: i % 2 ? "assistant_message" : "user_message",
+            text: [
+              "Let’s make a journal for the trip.",
+              "The first page is ready. Each entry has a title and a few lines for your notes.",
+              "Keep the layout simple.",
+              "I’ve put the three options below. Should I show the date above each entry?",
+            ][i],
+          },
+        })),
+      },
+      answerHold: { held: gate.promise },
+      answerRefuses: failure,
+      places: true,
+    },
+    wide ? [1400, 900] : [390, 844],
+  );
+  onTestFinished(() => gate.resolve());
+  const chip = (name: string) => chat.find(`[data-ask-bar] [data-ask="${name}"] button`);
+  const field = (name: string) =>
+    chat.element.querySelector<HTMLTextAreaElement>(`[data-ask-panel="${name}"] textarea`);
+  const send = async (name: string, text: string) => {
+    await click(chip(name));
+    const box = field(name);
+    if (!box) throw Error("Missing answer");
+    await userEvent.fill(box, text);
+    await act(async () => {
+      box.form?.requestSubmit();
+      box.form?.requestSubmit();
+    });
+  };
+  return { ...chat, chip, field, send, release: gate.resolve };
+}
+
+test("before the first note returns, two answers leave the counts and stand in chat order", async () => {
+  const chat = await answering("", true);
+  const { send, field, chip, answers, sends, find, release, element } = chat;
+  await send("date", "Use today");
+  expect(field("date")?.value).toBe("");
+  expect(chip("date")?.textContent).toContain("Answered");
+  expect(find("[data-question-sheet]")).toBeNull();
+  expect(find("[data-strip-asks]")?.textContent).toBe("1");
+
+  await send("title", "My journal");
+  expect(find("[data-strip-asks]")).toBeNull();
+  expect(find("[aria-label='Missions menu'] [data-lead-of=app]")?.className).not.toContain(
+    "text-signal-text",
+  );
+
+  expect(answers).toEqual(["date: Use today"]);
+  expect(element.querySelectorAll("[data-outgoing] [data-sending]")).toHaveLength(2);
+
+  const normal = find("[data-composer] textarea");
+  if (!normal) throw Error("Missing normal box");
+  await userEvent.fill(normal, "Continue");
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => element.querySelectorAll("[data-outgoing]").length).toBe(3);
+  expect(sends).toEqual([]);
+
+  release();
+  await expect
+    .poll(() => sends.map((text) => text.split(": ").at(-1)))
+    .toEqual(["Use today", "My journal", "Continue"]);
+  expect(answers).toEqual(["date: Use today", "title: My journal"]);
+
+  await landFirst(chat);
+});
+
+async function landFirst(chat: Awaited<ReturnType<typeof answering>>) {
+  const { find, element } = chat;
+
+  const messageId = find("[data-outgoing]")?.dataset.outgoing;
+  const text = "Answer to ask date (on the leg as a human: note): Use today";
+  chat.stream.get("lead-app")?.(
+    JSON.parse(
+      JSON.stringify({
+        type: "agent_stream",
+        payload: {
+          agentId: "lead-app",
+          seq: 13,
+          epoch: "e1",
+          timestamp: said[0]?.timestamp,
+          event: {
+            type: "timeline",
+            provider: "claude",
+            item: { type: "user_message", text, messageId },
+          },
+        },
+      }),
+    ),
+  );
+  await expect.poll(() => element.querySelectorAll("[data-outgoing]").length).toBe(2);
+  expect(find("[data-chat-scroll]")?.textContent?.split("Use today")).toHaveLength(2);
+}
+
+test("a refusal restores the first answer under a newer draft and one press retries only the first", async () => {
+  const { send, field, chip, find, release, element, answers, button } = await answering(
+    "The road is busy. Try again.",
+  );
+  await send("date", "Yes, above the title.");
+  await pair(element, "sending");
+  expect(find("[data-sending]")).toBeTruthy();
+
+  await click(chip("date"));
+
+  const box = field("date");
+  if (!box) throw Error("Missing answer");
+  await userEvent.fill(box, "Another idea");
+
+  release();
+  await expect.poll(() => find("[data-question-sheet]")?.textContent).toContain("The road is busy");
+  expect(chip("date")?.textContent).not.toContain("Answered");
+  expect(box.value).toBe("Another idea");
+  expect(find("[data-question-sheet]")?.textContent).toContain("Yes, above the title.");
+
+  expect(find("[data-outgoing]")).toBeNull();
+
+  await pair(element, "failure");
+
+  await click(button("Try again"));
+  await expect.poll(() => answers.length).toBe(2);
+  expect(answers[1]).toBe(answers[0]);
+  expect(box.value).toBe("Another idea");
+});
+
+test("reloading behind the lock keeps the answer on its question and never sends a bare message", async () => {
+  const { send, release, close } = await answering("The road is busy.");
+  await send("date", "Yes, please.");
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
+
+  release();
+  await close();
+
+  const fresh = await answering();
+  await click(fresh.chip("date"));
+  expect(fresh.field("date")?.value).toBe("Yes, please.");
+  expect(fresh.find("[data-question-sheet]")?.textContent).toContain("Page reloaded");
+  expect(fresh.find("[data-outgoing]")).toBeNull();
+  expect(fresh.answers).toEqual([]);
+});
+
+test("a failed lead send retries without writing a second note", async () => {
+  const { send, release, find, answers, chip, button, field } = await answering();
+  await send("date", "Yes, unsent");
+
+  release();
+  await expect
+    .poll(() => find("[data-ask-panel=date]")?.textContent)
+    .toContain("On the leg; not sent");
+
+  await click(chip("date"));
+  expect(field("date")?.value).toBe("Yes, unsent");
+
+  await click(button("Try again"));
+  expect(find("[data-question-sheet]")).toBeNull();
+  await expect
+    .poll(() => find("[data-ask-panel=date]")?.textContent)
+    .toContain("On the leg; not sent");
+  expect(answers).toEqual(["date: Yes, unsent"]);
+});
+
+test("the ledger wins after refusal and a fresh question never takes the previous answer", async () => {
+  const { write, send, release, chip, field, find } = await answering("Already answered");
+  await send("date", "Yes");
+
+  await send("title", "Diary");
+  const at = "2026-12-26T00:00:00Z";
+
+  await act(async () =>
+    write.set(
+      mission("app", [
+        leg("date", "ask", "Show the date?", { answered: at }),
+        leg("title", "ask", "Which colour?", { since: at }),
+      ]),
+    ),
+  );
+
+  release();
+  await expect.poll(() => find("[data-outgoing]")).toBeNull();
+  expect(chip("date")?.textContent).toContain("Answered");
+  expect(chip("title")?.textContent).not.toContain("Answered");
+  expect(field("title")?.value).toBe("");
+});
+
+async function heldCard(label: string) {
+  const genui = genuis.at(-1);
+  if (!genui) throw Error("Missing plugin");
+  const held = Promise.withResolvers<void>();
+
+  const sent: unknown[][] = [];
+  const card =
+    label === "Take left"
+      ? question
+      : [
+          fence + "ui",
+          '$notes = ""',
+          'Card("Notes", [Form([TextArea($notes, label: "Notes")], submit: "Send answers")])',
+          fence,
+        ].join("\n");
+  const asAsk = label === "Send answers";
+  const { chip, panel, find } = await open({
+    missions: asAsk ? [mission("app", [leg("menu", "ask", "Which menu?")])] : plain,
+    daemon: null,
+    calls: {
+      getPluginCatalog: () => offered(genui).catalog(),
+      listPlugins: () => offered(genui).plugins(),
+      sendAgentMessage: async (args) => {
+        sent.push([...args]);
+        await held.promise;
+      },
+    },
+    pins: [pinned(pin("menu", "Which menu?", 1, { card, leg: asAsk ? "menu" : "" }))],
+  });
+  onTestFinished(() => held.resolve());
+  const opener = () => (asAsk ? find("[data-ask-bar] [data-ask=menu] button") : chip());
+  const inside = () =>
+    asAsk ? find("[data-ask-panel=menu]:not([hidden]) [data-pin-card]") : panel();
+  return { held, sent, find, opener, inside, asAsk };
+}
+
+test.each(["Take left", "Send answers"])(
+  "a pinned %s lands in the chat once and folds before the daemon answers",
+  async (label) => {
+    const { held, sent, find, opener, inside, asAsk } = await heldCard(label);
+    await click(opener());
+    await expect.poll(() => pressable(inside(), label), { timeout: 15000 }).toBeTruthy();
+    const notes = inside()?.querySelector("textarea");
+    if (notes) await userEvent.fill(notes, "Use the left side");
+
+    const control = pressable(inside(), label);
+    await act(async () => {
+      control?.click();
+      control?.click();
+    });
+
+    await expect.poll(() => sent.length).toBe(1);
+    expect(inside()).toBeNull();
+    if (asAsk) await expect.poll(() => opener()?.textContent).toContain("Answered");
+    expect(find("[data-outgoing]")?.textContent).toContain(
+      notes ? "Use the left side" : "Menu: left",
+    );
+    expect(find("[data-sending]")).toBeTruthy();
+
+    held.resolve();
+    await expect.poll(() => find("[data-sending]")).toBeNull();
+    expect(sent).toHaveLength(1);
+    if (asAsk) expect(opener()?.textContent).not.toContain("Answered");
+  },
+);

@@ -3,7 +3,7 @@ import { data, operation, resource, tag } from "@tinkered/core";
 import { useController, useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { ChevronDown, ChevronRight, Pin, PinOff } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useCallback, useId, type ReactNode } from "react";
 import { z } from "zod/mini";
 
 import { Age } from "@/board/mission-row";
@@ -11,7 +11,7 @@ import { pinsShown, type PinShown, undoUnpin, unpin } from "@/board/pins";
 import { chatCard, chatChip } from "@/components/chat-chip";
 import { Button } from "@/components/ui/button";
 import { sheetSurface } from "@/components/ui/sheet";
-import { cardSends } from "@/paseo/card-sends";
+import { openPanel } from "@/paseo/card-sends";
 import { agents } from "@/paseo/chat";
 import { CardText } from "@/paseo/chat-screen";
 import { Working, type Work } from "@/paseo/working";
@@ -24,30 +24,22 @@ import { swipe } from "./swipe";
 
 type Key = { project: string; slug: string };
 
-/** The panel open over the box: one at a time, a pin's or an ask's. sent: what the cards had sent when it opened. */
-const openPanel = data<{ id: string; sent: number }>({
-  label: "chat.openPanel",
-  initial: { id: "", sent: 0 },
-});
-
 const panelLead = tag<string>({ label: "chat.panelLead" });
 
 /** Which panel is open in the chat of `lead`, "" for none. A card that sent something to it shut its panel. */
 export const panelShown = resource({
   label: "chat.panelShown",
   config: { lead: panelLead.required },
-  depends: { openPanel, cardSends },
-  factory: ({ openPanel, cardSends }, { config }) =>
-    openPanel.sent === (cardSends[config.lead] ?? 0) ? openPanel.id : "",
+  depends: { openPanel },
+  factory: ({ openPanel }, { config }) => (openPanel.lead === config.lead ? openPanel.id : ""),
 });
 
 /** Opens a panel in the chat of `lead`, in place of the one open; "": shuts it. */
 export const showPanel = operation({
   label: "chat.showPanel",
-  input: z.object({ id: z.string(), lead: z.string() }),
-  depends: { openPanel: openPanel.controller, cardSends: cardSends.controller },
-  run: ({ openPanel, cardSends }, { input: { id, lead } }) =>
-    openPanel.set({ id, sent: cardSends.get()[lead] ?? 0 }),
+  input: z.object({ id: z.string(), lead: z.string(), ask: z.optional(z.string()) }),
+  depends: { openPanel: openPanel.controller },
+  run: ({ openPanel }, { input }) => openPanel.set(input),
 });
 
 /** Who wrote a pin, as its ledger line says it: a name of its agent ("paseo-" and the start of its id), or the human. */
@@ -258,19 +250,6 @@ export function PinPanel(props: PinsHere) {
   );
 }
 
-/** The same strip stays mounted when it moves into the sheet, including the chip that gets focus back. */
-function enterSheet(button: HTMLButtonElement | null) {
-  const sheet = button?.closest<HTMLElement>("[data-question-sheet]");
-  if (!sheet) return;
-  const chip = sheet.querySelector<HTMLElement>("button[aria-controls][aria-expanded=true]");
-  sheet.focus({ preventScroll: true });
-  return () => {
-    if (sheet.contains(document.activeElement) || document.activeElement === document.body) {
-      chip?.focus({ preventScroll: true });
-    }
-  };
-}
-
 /** A non-modal bottom sheet. Its height follows the chat inside the visual viewport, above the keyboard. */
 export function QuestionSheet({
   active,
@@ -283,6 +262,18 @@ export function QuestionSheet({
   rail: ReactNode;
   children: ReactNode;
 }) {
+  /** The same strip stays mounted when it moves into the sheet, including the chip that gets focus back. */
+  const enterSheet = useCallback((button: HTMLButtonElement | null) => {
+    const sheet = button?.closest<HTMLElement>("[data-question-sheet]");
+    if (!sheet) return;
+    const chip = sheet.querySelector<HTMLElement>("button[aria-controls][aria-expanded=true]");
+    sheet.focus({ preventScroll: true });
+    return () => {
+      if (sheet.contains(document.activeElement) || document.activeElement === document.body) {
+        chip?.focus({ preventScroll: true });
+      }
+    };
+  }, []);
   const show = useRun(showPanel);
   return (
     <div
@@ -357,7 +348,6 @@ function ShutPanel({ lead }: { lead: string }) {
 
           if (!strip.closest("[data-chat-body]")?.contains(target)) return;
           // As before, a link beside an ordinary ask is still a link. Only an open pin takes the tap.
-          if (!strip.querySelector("[data-pin]")) return;
           shut();
           event.preventDefault();
           event.stopPropagation();
@@ -371,7 +361,7 @@ function ShutPanel({ lead }: { lead: string }) {
           event.stopPropagation();
           shut();
         };
-        document.addEventListener("click", press, how);
+        if (strip.querySelector("[data-pin]")) document.addEventListener("click", press, how);
         window.addEventListener("keydown", key, how);
         const screen = node.closest<HTMLElement>("[data-swipe]");
         const still = screen ? swiper.away(screen, shut) : undefined;

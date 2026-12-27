@@ -61,7 +61,7 @@ export const relay = resource({
   depends: {
     call: bridge.api["daemon.call"],
     homes: homes.controller,
-    sends: cardSends.controller,
+    sends: cardSends,
     observe: bridge.api["daemon.observe"],
     follow: bridge.api["agent.follow"],
   },
@@ -105,13 +105,10 @@ export const relay = resource({
         // The wire is JSON: an argument left out would come to the server as null, and Paseo's client fills only a
         // missing one with its default. `agents.ref(id).send(text)` (a genui button) would read null.sourceAgentId.
         const given = plain.slice(0, plain.findLastIndex((arg) => arg !== undefined) + 1);
-        const answer = await call.run({ input: self.route(method, given) });
-        if (answer.kind === "failed") throw new Error(answer.error);
 
-        const [to] = args;
-        if (method === "sendAgentMessage" && typeof to === "string") {
-          sends.update((all) => ({ ...all, [to]: (all[to] ?? 0) + 1 }));
-        }
+        const input = self.route(method, given);
+        const answer = await (method === "sendAgentMessage" ? sends(input) : call.run({ input }));
+        if (answer.kind === "failed") throw new Error(answer.error);
         return answer.value;
       },
       /** A watch on the server: what it says goes to `told` until `signal` ends it; a lost stream says its error. */

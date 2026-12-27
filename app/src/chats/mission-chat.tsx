@@ -23,7 +23,7 @@ import { AskText } from "@/board/ask-view";
 import type { Leg } from "@/board/contract";
 import { FirstDoer } from "@/board/first-doer-bar";
 import { AdminFailed, NewMission } from "@/board/life";
-import { asksOf, waitsOf } from "@/board/list";
+import { askKey, asksOf, waitsOf } from "@/board/list";
 import { Age, Marks, MissionRow } from "@/board/mission-row";
 import { making } from "@/board/new-draft";
 import { type Group, groupsOf, groupWaits, permissionWaits } from "@/board/order";
@@ -525,6 +525,7 @@ function AskLine(props: {
   const { ask, id, expanded, lead, quiet } = props;
 
   const says = useResource(answerSays);
+  const keyOf = useResource(askKey);
   const done = says.shown(ask, useData(unsent));
   const show = useRun(showPanel);
   const waits = quiet ? " waits for its next lead · " : " waits on you · ";
@@ -535,7 +536,7 @@ function AskLine(props: {
         id={id + "-chip"}
         aria-expanded={expanded}
         aria-controls={id}
-        onClick={() => show.run({ input: { id: expanded ? "" : id, lead } })}
+        onClick={() => show.run({ input: { id: expanded ? "" : id, lead, ask: keyOf(ask) } })}
         className={cn(chatChip, "group/ask text-muted-foreground aria-expanded:bg-muted")}
       >
         <AskLeg name={ask.leg} done={done} quiet={quiet} className="gap-1" icon="size-3.5" />

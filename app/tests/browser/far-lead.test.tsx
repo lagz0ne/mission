@@ -139,9 +139,17 @@ test("a far lead's permission shows live on its mission page; the box over the c
   await act(async () => form.requestSubmit());
   // a message to a far agent steers on its host (mission/bugee S1), never a plain send here
   await expect
-    .poll(() => messages)
+    .poll(() => messages.map((row) => JSON.parse(row)))
     .toEqual([
-      '["far-zero-issues","Answer to ask build (on the leg as a human: note): Yes, go.",{"images":[],"activeTurnBehavior":"steer"}]',
+      [
+        "far-zero-issues",
+        "Answer to ask build (on the leg as a human: note): Yes, go.",
+        {
+          images: [],
+          activeTurnBehavior: "steer",
+          messageId: expect.stringMatching(/^mission-human-/),
+        },
+      ],
     ]);
   expect(screen.routed).toContain("sendAgentMessage srv-far");
   expect(screen.sends).toEqual([]);

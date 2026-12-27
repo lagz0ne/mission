@@ -565,6 +565,6 @@ test("a send that runs on while the answer is typed on: the newer text stays onc
   await expect
     .poll(() => blockers()?.querySelector<HTMLButtonElement>("button[aria-label='Send']")?.disabled)
     .toBe(false);
-  expect(box()?.value).toBe("the round one, or square");
+  expect(box()?.value).toBe(", or square");
   expect(answers).toEqual(["logo: the round one"]);
 });
