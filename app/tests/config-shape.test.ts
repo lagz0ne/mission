@@ -1127,3 +1127,57 @@ test.each([
     }
   },
 );
+
+test.each([
+  ["Second", "First", 10],
+  ["First", "Second", 10],
+  ["Second", "Other", undefined],
+  ["First", " FIRST ", undefined],
+] as const)(
+  "two Claude reports without an agent show only First's windows (%s, %s)",
+  async (a, b, expected) => {
+    const windows = (usedPct: number) => [{ id: "day", label: "Daily", usedPct }];
+    const { scope, clock, close } = await server(shape, async (method) => {
+      if (method === "getDaemonConfig") return { config: {} };
+      if (method === "listProviderUsage") {
+        return { providers: [{ providerId: "claude", status: "available", windows: windows(60) }] };
+      }
+      if (method !== "listUsageReports") return answers[method];
+      return {
+        reports: [a, b].map((label) => ({
+          sourceId: "claude",
+          account: { label },
+          successfulAt: new Date(
+            clock.currentTimeMillis() - (label === "First" ? 100 : 2000),
+          ).toISOString(),
+          report: { status: "available", windows: windows(label === "First" ? 10 : 90) },
+        })),
+      };
+    });
+    const chat = async () => {
+      const shown = await scope.run(usageRead, { input: {} });
+      return shown.kind === "read" && shown.byId.claude?.windows[0]?.usedPct;
+    };
+    try {
+      const checks = scope.resolve(loginChecks);
+      const place = { id: "claude", base: "claude" };
+      expect(await chat()).toBe(60);
+      checks.put(place, true, false, "First");
+      expect(await chat()).toBe(expected);
+      expect(await scope.run(usageOf, { input: {} })).toMatchObject([
+        { windows: [{ usedPct: 60 }] },
+      ]);
+
+      // Only First's report was taken after the sign-in. The old list has no date.
+      clock.advance(61_000);
+      checks.put(place, true, true, "First");
+      clock.advance(1000);
+      expect(await chat()).toBe(expected);
+      checks.put(place, true, false, "Second");
+      expect(await chat()).toBeUndefined();
+      expect(await scope.run(usageOf, { input: {} })).toEqual([]);
+    } finally {
+      await close();
+    }
+  },
+);

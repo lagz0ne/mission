@@ -152,7 +152,7 @@ export const usageReader = resource({
         });
       };
 
-      const entries = new Map<string, z.infer<typeof report>>();
+      const entries = new Map<string, z.infer<typeof report>[]>();
       const profiles = new Map<string, string>();
       const client = {
         getDaemonConfig: async () => ({ config: { providers: sets } }),
@@ -165,7 +165,7 @@ export const usageReader = resource({
             const found = reports
               .safeParse(answer)
               .data?.reports.find((one) => one.sourceId === rootOf(id, bases));
-            if (found) entries.set(id, found);
+            if (found) entries.set(id, [found]);
           }
           return answer;
         },
@@ -192,16 +192,27 @@ export const usageReader = resource({
         const answer = await call("listUsageReports", {}).catch(() => null);
         const all = reports.safeParse(answer).data?.reports ?? [];
         for (const row of legacy) {
-          const matches = all.filter((one) => one.sourceId === row.id);
-          if (matches.length === 1 && matches[0]) {
-            entries.set(row.id, matches[0]);
-          }
+          entries.set(
+            row.id,
+            all.filter((one) => one.sourceId === row.id),
+          );
         }
       };
       await dated();
 
+      // Only chat may disambiguate reports by the owner known at display time.
+      const unique = (id: string, owner?: string) => {
+        const all = entries.get(id) ?? [];
+        const matches = owner
+          ? all.filter(
+              (one) => one.account?.label?.trim().toLowerCase() === owner.trim().toLowerCase(),
+            )
+          : all;
+        return matches.length === 1 ? matches[0] : undefined;
+      };
+
       const readings = own.map((row): Reading => {
-        const found = entries.get(row.id);
+        const found = unique(row.id);
         const entry = found?.report.status === row.status ? found : undefined;
         const from = rows.find((one) => one === row) ?? entry?.report;
         return {
@@ -219,9 +230,8 @@ export const usageReader = resource({
 
       // Only the display checks ownership. Rolling still uses the command's reading.
       const verified = (id: string, owner: string): Reading | undefined => {
-        const entry = entries.get(id);
+        const entry = unique(id, owner);
         if (entry?.report.status !== "available") return;
-        if (entry.account?.label?.trim().toLowerCase() !== owner.trim().toLowerCase()) return;
         const { status, windows, planLabel } = entry.report;
         return {
           id,
