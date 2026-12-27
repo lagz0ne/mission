@@ -6,6 +6,7 @@ import {
   type BookFrom,
   bookOf,
   directorySaid,
+  type Placed,
   profileCheck,
   type Seen,
   seenFile,
@@ -415,28 +416,28 @@ const fillProfiles = operation({
     if (!scan.follow || !profiles?.length) return;
     const { check } = scan.follow;
     const manual = (p: CheckedPlace) => check?.server === read.server && check.provider === p.id;
-    const wanted = profiles.filter(({ profile: p, list: one }) => {
-      if (manual(p) || p.recheck) return true;
+    const canAsk = (p: CheckedPlace, one: Placed) =>
+      !p.server || (one.place.enabled && (one.named || !!loginChecks.get(p)?.email));
+    const wanted = profiles.filter(({ profile: p, list: one, index }) => {
+      if (manual(p) || p.recheck || read.list[index]?.cliRefused) return true;
       if (one.place.signedIn !== null) return false;
-      return !p.server || (one.place.enabled && (one.named || !!loginChecks.get(p)?.email));
+      return canAsk(p, one);
     });
     if (!wanted.length) return;
     const checks = await accountChecks.run().catch(() => undefined);
+    const advice = (p: CheckedPlace, row: Placed) =>
+      profileCheck.run({
+        input: { rows: read.list, row, check: checks?.[p.server ?? "home"]?.[p.id] },
+      });
 
     await Promise.all(
-      wanted.map(async (reading) => {
-        const p = reading.profile;
-        const knownCheck = profileCheck.run({
-          input: {
-            rows: read.list,
-            server: read.server,
-            id: p.id,
-            kind: "subscription",
-            check: checks?.home?.[p.id],
-          },
-        });
+      wanted.map(async ({ profile: p, index }) => {
+        const row = read.list[index];
+        if (!row) return;
+        const { check: known, recheck } = advice(p, row);
+        if (recheck) p.recheck = true;
+        if (!manual(p) && !p.recheck && !p.server && typeof known?.ok === "boolean") return;
 
-        if (!manual(p) && !p.recheck && !p.server && typeof knownCheck?.ok === "boolean") return;
         await loginChecks.ask(p, () => askProfile.run({ input: p }), manual(p));
         // Two profile names can use the same login folder.
         profiles.forEach((other) => {

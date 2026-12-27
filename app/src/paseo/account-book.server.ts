@@ -69,6 +69,7 @@ const reportSaid = z.object({
   account: z.catch(z.optional(z.object({ label: z.optional(z.string()) })), undefined),
   fetchedAt: z.string(),
   successfulAt: z.optional(z.string()),
+  refreshDeferred: z.optional(z.object({})),
   report: z.object({
     status: z.string(),
     observedAt: z.optional(z.string()),
@@ -141,13 +142,17 @@ export const roomOf = operation({
       return {};
     };
     const failed = failure();
+    // A deferred fetch may send an older available report again.
+    const availableAt = () => {
+      const observed = input.measured ? report.report.observedAt : undefined;
+      return (
+        observed ?? report.successfulAt ?? (report.refreshDeferred ? undefined : report.fetchedAt)
+      );
+    };
     const observation = () => {
       if (report.report.status === "available") {
-        const observed = input.measured ? report.report.observedAt : undefined;
-        return {
-          windows: report.report.windows ?? [],
-          at: observed ?? report.successfulAt ?? report.fetchedAt,
-        };
+        const at = availableAt();
+        if (at) return { windows: report.report.windows ?? [], at };
       }
       const last = report.lastSuccessful;
       if (!last) return null;
@@ -512,25 +517,26 @@ export const profileCheck = operation({
   run: (
     { accountReasons },
     {
-      input: { rows, server, id, kind, check },
+      input: { rows, row, check },
     }: {
-      input: {
-        rows: Placed[];
-        server: string;
-        id: string;
-        kind: Login["kind"];
-        check: AccountCheck | undefined;
-      };
+      input: { rows: Placed[]; row: Placed; check: AccountCheck | undefined };
     },
-  ) => {
-    if (!check || kind !== "subscription") return check;
+  ): { check?: AccountCheck; recheck?: boolean } => {
+    if (!check) return {};
+    if (row.kind !== "subscription") return { check };
+    const { server, provider: id } = row.place;
     const sibling = (one: Placed) =>
       one.place.server === server && one.harness === id && one.place.provider !== id;
-    if (check.by === "usage" && rows.some(sibling)) return undefined;
-
     // A rate limit, a failed fetch or an interrupted heartbeat proves nothing about sign-in.
-    if (check.ok !== false) return check;
-    return accountReasons.rejected(check.why) ? check : undefined;
+    if (check.ok === false && !accountReasons.rejected(check.why)) return {};
+    if (check.by !== "usage") return { check };
+    if (rows.some(sibling)) return {};
+
+    // The controller can still see usage for an old chat. Ask the program
+    // again at the usual pace, without sending a conflicting check to the page.
+    const conflict = () => check.ok && row.cliRefused;
+    const newer = () => check.at > Date.parse(row.place.signedAt ?? "");
+    return conflict() ? { recheck: newer() } : { check };
   },
 });
 
@@ -560,9 +566,7 @@ const withChecks = operation({
       // heartbeat still proves that another tool actually ran.
       const supported = ["claude", "codex"].includes(one.harness);
       if (raw && !supported && (raw.by === "usage" || raw.ok === false)) return one;
-      const check = profileCheck.run({
-        input: { rows: placed, server: place.server, id: place.provider, kind, check: raw },
-      });
+      const { check } = profileCheck.run({ input: { rows: placed, row: one, check: raw } });
       if (!check) return one;
 
       // Resolve the sign before grouping. A row, its status and its actions must
@@ -742,13 +746,12 @@ const placedOf = operation({
       return isolatedLogin.run({ input: { base: entry.base, env: envOf } });
     };
     const eligible = () => measured && who.kind === "subscription" && isolated();
-    const label = () => report?.account?.label?.trim().toLowerCase();
+    const label = () => report && (report.account?.label ?? "").trim().toLowerCase();
     const consider = () => {
       if (!eligible()) return;
-      const fetchedAt = report && Date.parse(report.fetchedAt);
       const local = "email" in who ? who.email : undefined;
 
-      facts.pending.set(entry.id, { ...profile, reported: label(), fetchedAt, local });
+      facts.pending.set(entry.id, { ...profile, reported: label(), local });
       if (!home && sign.signedIn === null) place.unchecked = true;
     };
     consider();
@@ -773,7 +776,7 @@ const placedOf = operation({
   },
 });
 
-export type Placed = Awaited<ReturnType<typeof placedOf.run>>;
+export type Placed = Awaited<ReturnType<typeof placedOf.run>> & { cliRefused?: boolean };
 
 /** One server's profiles as rows of each book: `list`, what Accounts shows; `managed`, what its pages act on. */
 export type ServerRead = {
@@ -816,11 +819,11 @@ export const applyOwner = operation({
     const mismatch = () => {
       if (check?.email) return profile.reported !== check.email.toLowerCase();
       if (check?.changedAt === undefined) return checking && first();
-      return !(profile.fetchedAt !== undefined && profile.fetchedAt > check.changedAt);
+      return !(list.room.source === "usage" && Date.parse(list.room.at) > check.changedAt);
     };
     const different = mismatch();
     const due = () => (check ? !check.recent : first());
-    profile.recheck = due() || (different && profile.fetchedAt !== undefined);
+    profile.recheck = due() || (different && profile.reported !== undefined);
 
     const status = (place: LoginPlace) => {
       if (check && (check.recent || !check.ok)) {
@@ -833,18 +836,18 @@ export const applyOwner = operation({
         if (profile.server) place.unchecked = true;
       }
     };
+    const cliRefused = check?.ok === false;
     const apply = (row: Placed, overview: boolean): Placed => {
       const place = { ...row.place };
       status(place);
       if (overview && (different || email)) place.signInLabel = email;
       const name = overview ? place.signInLabel || place.profileLabel || "" : row.name;
 
-      if (!different) return { ...row, name, place };
+      const updated = { ...row, name, place, cliRefused };
+      if (!different) return updated;
       // No stale key in either book or the next read's saved matches.
       return {
-        ...row,
-        name,
-        place,
+        ...updated,
         key: read.server + "/" + profile.id,
         seenKey: "",
         named: false,

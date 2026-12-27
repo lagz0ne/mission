@@ -2425,7 +2425,7 @@ test("two simultaneous overview reads share the CLI when the controller has no v
 
 for (const ok of [true, false]) {
   test(
-    "the newest definite login answer controls the row and its action, controller says " + ok,
+    "a heartbeat can confirm a login after a CLI refusal but usage cannot, controller says " + ok,
     async () => {
       const made = await side(
         () => ({
@@ -2489,7 +2489,8 @@ for (const ok of [true, false]) {
         await verify(now + 100, false, !ok, why);
       }
       await verify(now + 100, false, !ok, usageWords.day, "heartbeat");
-      await verify(now + 100, ok, ok);
+      await verify(now + 100, ok, false);
+      await verify(now + 100, ok, ok, usageWords.rejected, "heartbeat");
       for (const why of [
         usageWords.rejectedClaude,
         usageWords.rejectedCodex,
@@ -2499,6 +2500,65 @@ for (const ok of [true, false]) {
       }
     },
   );
+}
+
+for (const server of ["home", "away"]) {
+  test("a good usage check can only prompt a paced CLI retry on " + server, async () => {
+    const state = mkdtempSync(tmpdir() + "/book-check-");
+    onTestFinished(() => rmSync(state, { recursive: true, force: true }));
+    const home = server === "home";
+    const made = await side(
+      () => ({
+        home: { entries: [], providers: {}, agents: [], reports: {} },
+        [server]: { entries: [{ provider: "codex" }], providers: {}, agents: [], reports: {} },
+      }),
+      home ? [] : [online(server)],
+      true,
+      { APP_LEDGER_DIR: state },
+    );
+    onTestFinished(made.close);
+    const read = async (manual = false) => {
+      const scan = follow(made, {
+        fresh: true,
+        check: manual ? { server, provider: "codex" } : undefined,
+      });
+      await scan.end;
+      return scan.book().logins[0]?.places[0];
+    };
+    const calls = () => (home ? made.status.asked.length : made.status.remote);
+    made.status.codex = "Not logged in";
+    made.status.reply = "no";
+    expect((await read(true))?.signedIn).toBe(false);
+    expect(calls()).toBe(1);
+
+    made.clock.advance(60_000);
+    const check = { id: "codex", by: "usage", ok: true, why: "", at: now + 60_000 };
+    writeFileSync(
+      state + "/.account-probes.json",
+      JSON.stringify({ [server]: { shown: [check] } }),
+    );
+    const refused = await read();
+    expect(refused).toMatchObject({ signedIn: false });
+    expect(refused?.check).toBeUndefined();
+    const page = await made.scope.run(accountBook, { input: { management: true } });
+    const place = page.logins[0]?.places[0];
+    expect(place).toMatchObject({ signedIn: false });
+    expect(place?.check).toBeUndefined();
+    expect(calls()).toBe(1);
+
+    made.clock.advance(240_001);
+    made.status.codex = "";
+    made.status.reply = "";
+    expect(await read()).toMatchObject({ signedIn: false });
+    expect(calls()).toBe(2);
+    expect(await read()).toMatchObject({ signedIn: false });
+    expect(calls()).toBe(2);
+    made.clock.advance(300_001);
+    made.status.codex = "Logged in using ChatGPT";
+    made.status.reply = "yes";
+    expect(await read()).toMatchObject({ signedIn: true });
+    expect(calls()).toBe(3);
+  });
 }
 
 test("a second explicit linked Check retries a failed answer and shares an outstanding one", async () => {
@@ -3189,6 +3249,39 @@ for (const ids of [
       },
     );
   }
+
+  test("only a successful reading after a Codex change can name it, first " + ids[0], async () => {
+    const { made, read, away, profile } = await codexOwners(ids);
+    made.clock.advance(2_000);
+    made.scope.resolve(loginChecks).put(profile, true, true);
+    made.clock.advance(2_000);
+    const fetch = codexUsage("ann", now + 4_000);
+    const old = codexUsage("ann", now + 1_000);
+    const refreshDeferred = { reason: "waiting", retryAt: new Date(now + 10_000).toISOString() };
+    for (const stale of [
+      { ...fetch, refreshDeferred },
+      { ...fetch, refreshDeferred, lastSuccessful: old },
+      { ...fetch, report: { status: "error" }, lastSuccessful: old },
+      { ...fetch, report: { status: "not_fetched" }, lastSuccessful: old },
+      { ...fetch, report: { status: "error" } },
+      { ...fetch, successfulAt: old.fetchedAt },
+      { ...fetch, report: { ...fetch.report, observedAt: old.fetchedAt } },
+    ]) {
+      away.reports.b = [stale];
+      const row = await read();
+      expect(row).toMatchObject({ room: { left: null }, places: [{ provider: "two" }] });
+      expect(row?.places[0]?.signInLabel).toBeUndefined();
+    }
+
+    away.reports.b = [
+      {
+        ...codexUsage("pat", now + 4_000),
+        report: { status: "error" },
+        lastSuccessful: codexUsage("pat", now + 3_000),
+      },
+    ];
+    expect(await read()).toMatchObject({ name: "pat@example.com", room: { left: 88 } });
+  });
 
   test("a changed Codex folder takes only usage after the change, first " + ids[0], async () => {
     const { made, read, away, profile } = await codexOwners(ids);

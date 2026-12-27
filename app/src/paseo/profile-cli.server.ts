@@ -187,7 +187,6 @@ export type CheckedPlace = {
   server?: string;
   folder?: string;
   reported?: string;
-  fetchedAt?: number;
   local?: string;
   recheck?: boolean;
 };
