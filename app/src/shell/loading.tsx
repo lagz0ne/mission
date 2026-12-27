@@ -13,6 +13,14 @@ export const places: Partial<Record<string, Place>> = {
   harnesses: "Harnesses",
 };
 
+function UpdateNote() {
+  return (
+    <span role="status" data-updating data-loading-note>
+      Loading the new version…
+    </span>
+  );
+}
+
 export function Loading({
   label,
   kind = "rows",
@@ -69,12 +77,7 @@ export function Loading({
     <div data-loading={kind} data-reading={!pending || undefined} ref={pending ? waited : delay}>
       {/* A page transition transforms the pane. Keep the note fixed to the viewport like the splash. */}
       {updating
-        ? createPortal(
-            <span role="status" data-updating data-loading-note>
-              Loading the new version…
-            </span>,
-            document.body,
-          )
+        ? createPortal(<UpdateNote />, document.body)
         : label && (
             <span role="status" className="sr-only">
               {label}
@@ -149,10 +152,15 @@ export function LoadingMissions({
         <div className="h-2.5 w-28 rounded-full bg-foreground/10" />
       </div>
       <div className="mx-auto mt-auto w-full max-w-[30rem] px-3 pb-11 sm:px-6 sm:pb-9 sm:pointer-coarse:pb-11 md:max-w-3xl">
-        <Loading label="Loading missions…" kind="chat" pending={pending} updating={updating} />
+        <Loading label={updating ? undefined : "Loading missions…"} kind="chat" pending={pending} />
       </div>
-      <div aria-hidden className="h-[90px] px-2 pt-1 pb-2 sm:h-24 sm:px-6">
-        <div className="h-full rounded-lg border bg-card/75" />
+      <div className="h-[90px] px-2 pt-1 pb-2 sm:h-24 sm:px-6">
+        <div
+          data-loading-box
+          className="grid h-full place-items-center rounded-lg border bg-card/75"
+        >
+          {updating && <UpdateNote />}
+        </div>
       </div>
     </div>
   );

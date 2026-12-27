@@ -762,6 +762,10 @@ body:has([data-moved]) [data-under] {
   @apply fixed inset-x-0 bottom-16 mx-auto w-fit rounded-full border bg-card px-3 py-1 text-xs text-muted-foreground sm:bottom-5;
 }
 
+[data-loading-box] > [data-loading-note] {
+  position: static;
+}
+
 /* The outlines share the page's ink in either theme. No moving highlight. */
 :is([data-loading="menu"], [data-loading="strategy"]) > [aria-hidden] {
   border: 0;

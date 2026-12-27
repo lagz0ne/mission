@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
+import { LoadingPlace } from "@/shell/loading";
 import { check, reloading, stale } from "@/shell/stale";
 import { AppError } from "@/shell/stale-error";
 
@@ -171,6 +172,28 @@ test("the error page: while the tab reloads it says the new version loads; else 
   await expect.poll(shown).toBe("Loading the new version…");
   expect(host.querySelector("[data-loading] [aria-hidden=true]")).toBeTruthy();
   expect(document.querySelectorAll("[role=status]")).toHaveLength(1);
+  const box = host.querySelector("[data-loading-box]");
+  expect(box).toBeTruthy();
+  const center = (el: Element | null) => {
+    const rect = el?.getBoundingClientRect();
+    return rect && [rect.x + rect.width / 2, rect.y + rect.height / 2].map(Math.round);
+  };
+  expect(center(note())).toEqual(center(box));
+  expect(await asked).toEqual({ kind: "not-kept" });
+  await expect.poll(shown).toBeNull();
+
+  await act(async () => root.unmount());
+  host.remove();
+  await tab.scope.close();
+});
+
+test("on Accounts the update line stays at the foot of the viewport during a transition", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  host.style.transform = "translateX(12px)";
+  const root = createRoot(host);
+  await act(async () => root.render(<LoadingPlace name="Accounts" updating />));
+  const note = () => document.querySelector("[data-updating]");
   const splash = document.createElement("span");
   splash.setAttribute("data-loading-note", "");
   splash.textContent = "Mission · test";
@@ -182,10 +205,6 @@ test("the error page: while the tab reloads it says the new version loads; else 
   const first = position(splash);
   splash.remove();
   expect(position(note())).toEqual(first);
-  expect(await asked).toEqual({ kind: "not-kept" });
-  await expect.poll(shown).toBeNull();
-
   await act(async () => root.unmount());
   host.remove();
-  await tab.scope.close();
 });

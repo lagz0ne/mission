@@ -69,8 +69,11 @@
         if (route === "m" && !location.pathname.endsWith("/reporter")) {
           opening.firstElementChild.dataset.briefSpace = "";
         }
+        const version = splash.querySelector("[data-loading-note]");
+        opening.querySelector("[data-loading-box]")?.append(version);
         // This must work even when the entry file itself cannot load.
         const timeout = setTimeout(() => {
+          splash.append(version);
           opening.replaceChildren(document.getElementById("failed").content);
           opening.querySelector("button").addEventListener("click", () => location.reload());
         }, 10000);
