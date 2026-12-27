@@ -4,7 +4,6 @@ import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { callOf, hiddenValue, link, paseoServer } from "@/paseo/bridge.server";
-import { daemonCall } from "@/paseo/contract";
 
 import { fakeLink } from "./browser/paseo-side";
 
@@ -113,24 +112,116 @@ test("a tab's patch that writes a provider's env is refused before the daemon; a
     },
   });
   // a patch of no providers at all goes too
-  expect(await call("patchDaemonConfig", ["odd"])).toMatchObject({ kind: "done" });
+  expect(await call("patchDaemonConfig", [{ agentProfiles: [] }])).toMatchObject({ kind: "done" });
   expect(asked).toEqual([
     'patchDaemonConfig [{"providers":{"claude":{"label":"Mine"}}}]',
-    'patchDaemonConfig ["odd"]',
+    'patchDaemonConfig [{"agentProfiles":[]}]',
   ]);
   await close();
 });
 
-test("a tab cannot patch start arguments outside Harnesses", () => {
-  for (const key of ["options", "params"]) {
-    const parsed = daemonCall.safeParse({
-      method: "patchDaemonConfig",
-      args: [
-        {
-          providers: { claude: { [key]: { extraArgs: { "dangerously-skip-permissions": null } } } },
+test("both config answers hide start argument values while the daemon keeps the originals", async () => {
+  const extraArgs = {
+    settings: { env: { A: secret } },
+    flag: null,
+    count: 5,
+    list: [secret],
+    text: secret,
+    quiet: false,
+  };
+  const options = { model: "fast", extraArgs };
+  const config = {
+    providers: { claude: { options }, work: { params: options, options: { other: true } } },
+  };
+  const { call, asked, close } = await side({ config });
+  try {
+    const masked = {
+      model: "fast",
+      extraArgs: Object.fromEntries(Object.keys(extraArgs).map((name) => [name, hiddenValue])),
+    };
+    const patch = { providers: { work: { options: { other: true }, params: { model: "fast" } } } };
+    for (const answer of [
+      await call("getDaemonConfig"),
+      await call("patchDaemonConfig", [patch]),
+    ]) {
+      expect(answer).toMatchObject({
+        kind: "done",
+        value: {
+          config: {
+            providers: {
+              claude: { options: masked },
+              work: { params: masked, options: { other: true } },
+            },
+          },
         },
-      ],
+      });
+      expect(JSON.stringify(answer)).not.toContain(secret);
+    }
+    expect(asked).toEqual(["getDaemonConfig []", "patchDaemonConfig " + JSON.stringify([patch])]);
+    expect(config.providers.claude.options.extraArgs.settings.env.A).toBe(secret);
+  } finally {
+    await close();
+  }
+});
+
+test.each(["options", "params"])(
+  "a tab cannot patch %s.extraArgs through the daemon",
+  async (key) => {
+    const { call, asked, close } = await side({});
+    try {
+      for (const extraArgs of [{ settings: hiddenValue }, { flag: null }, [], null, "odd"]) {
+        const providers = { claude: { [key]: { extraArgs } } };
+        expect(await call("patchDaemonConfig", [{ providers }])).toEqual({
+          kind: "failed",
+          error: "Change start arguments in Harnesses.",
+        });
+      }
+      expect(asked).toEqual([]);
+    } finally {
+      await close();
+    }
+  },
+);
+
+test("a malformed patch cannot replace a provider or its arguments", async () => {
+  const { call, asked, close } = await side({});
+  try {
+    for (const odd of [null, [], "odd"]) {
+      for (const patch of [
+        odd,
+        { providers: odd },
+        { providers: { work: odd } },
+        { providers: { work: { options: odd } } },
+        { providers: { work: { params: odd } } },
+      ]) {
+        expect(await call("patchDaemonConfig", [patch])).toMatchObject({ kind: "failed" });
+      }
+    }
+    expect(asked).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+test("one malformed value cannot expose other providers' arguments", async () => {
+  const { call, close } = await side({
+    config: {
+      providers: {
+        work: { env: { name: null }, params: { extraArgs: [secret] } },
+        claude: { options: { extraArgs: { settings: secret } } },
+      },
+    },
+  });
+  try {
+    const answer = await call("getDaemonConfig");
+    expect(JSON.stringify(answer)).not.toContain(secret);
+    expect(answer).toMatchObject({
+      kind: "done",
+      value: {
+        config: { providers: { claude: { options: { extraArgs: { settings: hiddenValue } } } } },
+      },
     });
-    expect(parsed.success).toBe(false);
+  } finally {
+    await close();
   }
 });

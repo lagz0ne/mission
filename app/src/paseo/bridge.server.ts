@@ -2324,54 +2324,54 @@ export const termInputOf = operation({
   },
 });
 
-/** A daemon's config as Paseo answers it: a provider may have an env, and a token in it, in plain text. */
+/** A tab sees names only. A start argument can contain the entire Claude settings file. */
+export const hiddenValue = "(hidden by Mission)";
+const namesOnly = z.catch(z.record(z.string(), z.transform(() => hiddenValue)), {});
+const shownOptions = z.nullish(z.catch(z.looseObject({ extraArgs: z.optional(namesOnly) }), {}));
+
+const shownProvider = z.looseObject({
+  env: z._default(namesOnly, {}),
+  options: shownOptions,
+  params: shownOptions,
+});
+
 const configAnswer = z.looseObject({
   config: z.looseObject({
-    providers: z.optional(
-      z.record(z.string(), z.looseObject({ env: z.optional(z.record(z.string(), z.string())) })),
-    ),
+    providers: z.optional(z.catch(z.record(z.string(), shownProvider), {})),
   }),
 });
 
-/** What a tab sees in place of an env's value. */
-export const hiddenValue = "(hidden by Mission)";
-
-/**
- * A daemon's config as a tab sees it: each provider's env by its names, the values hidden (Paseo keeps a token such as
- * CLAUDE_CODE_OAUTH_TOKEN there in plain text). Anything else as it is.
- */
 export const configShown = operation({
   label: "paseo.server.config.shown",
-  run: (_, { input }: { input: unknown }) => {
-    const read = configAnswer.safeParse(input);
-    if (!read.success || !read.data.config.providers) return input;
-
-    const providers = Object.fromEntries(
-      Object.entries(read.data.config.providers).map(([id, one]) => [
-        id,
-        {
-          ...one,
-          env: Object.fromEntries(Object.keys(one.env ?? {}).map((name) => [name, hiddenValue])),
-        },
-      ]),
-    );
-    return { ...read.data, config: { ...read.data.config, providers } };
-  },
+  run: (_, { input }: { input: unknown }) => configAnswer.safeParse(input).data ?? input,
 });
 
-/** A config patch as a tab sends it: a provider's env in it would write over what the tab was never shown. */
+/** Only the server can write fields whose values a tab never sees. */
+const patchOptions = z.optional(z.object({ extraArgs: z.optional(z.unknown()) }));
+
 const patchSaid = z.object({
-  providers: z.optional(z.record(z.string(), z.looseObject({ env: z.optional(z.unknown()) }))),
+  providers: z.optional(
+    z.record(
+      z.string(),
+      z.object({ env: z.optional(z.unknown()), options: patchOptions, params: patchOptions }),
+    ),
+  ),
 });
 
-/** Why a tab's config patch is refused: it writes a provider's env; "" when it does not. */
 export const patchRefusal = operation({
   label: "paseo.server.config.patch",
   run: (_, { input: args }: { input: readonly unknown[] }) => {
     const read = patchSaid.safeParse(args[0]);
-    const env =
-      read.success && Object.values(read.data.providers ?? {}).some((one) => one.env !== undefined);
-    return env
+    if (!read.success) return "Mission could not read this settings change.";
+
+    const providers = Object.values(read.data.providers ?? {});
+    const startArgs = providers.some(
+      (one) => one.options?.extraArgs !== undefined || one.params?.extraArgs !== undefined,
+    );
+    if (startArgs) {
+      return "Change start arguments in Harnesses.";
+    }
+    return providers.some((one) => one.env !== undefined)
       ? "Mission does not let a tab write a provider's env: its secrets stay on the server"
       : "";
   },
