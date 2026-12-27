@@ -22,8 +22,8 @@ const failed = "Couldn’t share the rules, skills and hooks.";
 
 // Run the same allowlist on the machine holding both folders. Arguments
 // never enter shell code. Only fixed status words come back from the terminal.
-const commonTools = ["mkdir", "rmdir", "readlink", "rm"];
-const shareTools = ["ln", "mv", "grep", "date"];
+const commonTools = ["mkdir", "rmdir", "readlink", "rm", "stat", "mv", "date"];
+const shareTools = ["ln", "grep"];
 
 const program = `
 exec 2>/dev/null
@@ -48,10 +48,40 @@ exec 2>/dev/null
   base=$(readlink -f "$first") || exit 1
   case "$base" in "$here"|"$here"/*) exit 1 ;; esac
 
-  mkdir .mission-rules-lock || exit 1
-  trap 'rmdir .mission-rules-lock' 0
-  trap 'exit 1' HUP INT TERM
   exists() { [ -e "$1" ] || [ -L "$1" ]; }
+  lock=.mission-rules-lock
+  stale="$lock.old-$$"
+  recover() (
+    [ ! -L "$lock" ] && cd -P "./$lock" || exit 1
+    stamp=$(stat -c %Y . || stat -f %m .) || exit 1
+    now=$(date +%s) || exit 1
+    [ "$((now-stamp))" -gt 120 ] || exit 1
+
+    # Claim inside the directory we timed. A rival that saw the same
+    # timestamp cannot claim it, or rename a new lock in its place.
+    mkdir "claim-$stamp" || exit 1
+    [ . -ef "$here/$lock" ] || { rmdir "claim-$stamp"; exit 1; }
+    exists "../$stale" && exit 1
+    mv "../$lock" "../$stale"
+  )
+  if ! mkdir "$lock"; then
+    recover || exit 1
+    rmdir "$stale"/claim-* "$stale"/owner-*
+    rmdir "$stale"
+    mkdir "$lock" || exit 1
+  fi
+  mkdir "$lock/owner-$$" || exit 1
+  trap 'rmdir "$lock/owner-$$" && rmdir "$lock"' 0
+  trap 'exit 1' HUP INT TERM
+
+  settings() {
+    grep -Fq '\\u' "$src"
+    case $? in 0) echo RULES_ESCAPE; return ;; 1) ;; *) return 1 ;; esac
+    grep -Fq apiKeyHelper "$src"
+    case $? in 0) echo RULES_HELPER; return ;; 1) ;; *) return 1 ;; esac
+    grep -Eq '${Object.keys(blankClaude).join("|")}' "$src"
+    case $? in 0) echo RULES_PRIVATE ;; 1) ;; *) return 1 ;; esac
+  }
   share() {
     src="$base/$name"
     ours=no
@@ -70,16 +100,18 @@ exec 2>/dev/null
         esac ;;
     esac
     case "$name" in
-      settings.json|CLAUDE.md) [ -f "$src" ] || return 1 ;;
+      CLAUDE.md) [ -f "$src" ] || return 1
+        case "$resolved" in *.md) ;; *) return 1 ;; esac ;;
+      settings.json) [ -f "$src" ] || return 1 ;;
       *) [ -d "$src" ] || return 1 ;;
     esac
     if [ "$name" = settings.json ]; then
-      grep -Eq '${Object.keys(blankClaude).join("|")}' "$src"
-      case $? in
-        0) echo RULES_PRIVATE; [ "$ours" = no ] || rm "$name"; return ;;
-        1) ;;
-        *) return 1 ;;
-      esac
+      reason=$(settings) || return 1
+      if [ -n "$reason" ]; then
+        echo "$reason"
+        [ "$ours" = no ] || rm "$name"
+        return
+      fi
     fi
     [ "$ours" = no ] || return 0
     backup=
@@ -106,6 +138,12 @@ exec 2>/dev/null
 ) && echo RULES_DONE || echo RULES_FAILED
 `;
 
+const reasons = [
+  ["RULES_PRIVATE", "Settings weren’t shared because they contain a login."],
+  ["RULES_HELPER", "Settings weren’t shared because they use a key helper."],
+  ["RULES_ESCAPE", "Settings weren’t shared because Mission can’t check escaped names."],
+] as const;
+
 const answer = operation({
   label: "accounts.rules.answer",
   run: (_, { input: lines }: { input: string[] }) => {
@@ -116,9 +154,7 @@ const answer = operation({
     if (!lines.includes("RULES_DONE")) return failed;
 
     const missing = names.filter((_, i) => lines.includes("RULES_MISS_" + i));
-    const words = lines.includes("RULES_PRIVATE")
-      ? "Settings weren’t shared because they contain a login."
-      : "";
+    const words = reasons.find(([word]) => lines.includes(word))?.[1];
     return [words, missing.length ? "Couldn’t share " + missing.join(", ") + "." : ""]
       .filter(Boolean)
       .join(" ");

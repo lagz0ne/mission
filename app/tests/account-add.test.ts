@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   chmodSync,
   lstatSync,
   symlinkSync,
+  utimesSync,
   readdirSync,
   realpathSync,
   existsSync,
@@ -14,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { promisify } from "node:util";
 
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
@@ -30,6 +32,7 @@ import { daemonEnv } from "@/paseo/own.server";
 import { loginProcess, pairAccount } from "@/paseo/pairing.server";
 import { cli } from "@/paseo/profile-cli.server";
 import { osModule } from "@/paseo/profiles.server";
+import { sameRules } from "@/paseo/same-rules.server";
 
 import { fakeLink } from "./browser/paseo-side";
 
@@ -151,10 +154,12 @@ async function servers(start: Record<string, Record<string, Set>>) {
     if (name !== "/bin/sh" || !status.script) return run();
     return {
       code: 0,
-      out: execFileSync(name, args, {
-        encoding: "utf8",
-        env: { HOME: home, PATH: status.path },
-      }),
+      out: (
+        await promisify(execFile)(name, args, {
+          encoding: "utf8",
+          env: { HOME: home, PATH: status.path },
+        })
+      ).stdout,
     };
   };
   const flow = { starts: 0, finish: (_code: number) => {}, answer: "yes" as "yes" | "no" };
@@ -1485,6 +1490,59 @@ test("Replace and take-off never write through a shared settings link, even a da
   }
 });
 
+for (const alias of ["linked settings", "same folder", "missing target"]) {
+  test("Replace refuses another Claude profile reading the same file: " + alias, async () => {
+    const made = await servers({ home: {}, lab: {} });
+    const real = made.folder("real");
+    const first = made.folder("first");
+    const second = made.folder("second");
+    mkdirSync(real, { recursive: true });
+    symlinkSync(real, first);
+    if (alias === "same folder") symlinkSync(real, second);
+    else {
+      mkdirSync(second);
+      symlinkSync("../real/settings.json", second + "/settings.json");
+    }
+
+    const file = real + "/settings.json";
+    if (alias !== "missing target") writeFileSync(file, "{}");
+    made.providers.home = {
+      claude: { env: { CLAUDE_CONFIG_DIR: first } },
+      team: { extends: "claude", label: "Team", env: { CLAUDE_CONFIG_DIR: second } },
+    };
+    try {
+      const saved = await made.scope.run(tokenReplace, { input: { id: "claude", token: TOKEN } });
+      expect(saved).toMatchObject({ kind: "refused", why: expect.stringContaining("Team") });
+      expect(JSON.stringify(saved)).not.toContain(made.home);
+      if (alias === "missing target") expect(existsSync(file)).toBe(false);
+      else expect(readFileSync(file, "utf8")).toBe("{}");
+    } finally {
+      await made.scope.close();
+    }
+  });
+}
+
+test("an unrelated broken settings link cannot block saving a private token", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  const first = made.folder("first");
+  const second = made.folder("second");
+  mkdirSync(first, { recursive: true });
+  mkdirSync(second);
+  symlinkSync("../gone/settings.json", second + "/settings.json");
+
+  made.providers.home = {
+    claude: { env: { CLAUDE_CONFIG_DIR: first } },
+    team: { extends: "claude", env: { CLAUDE_CONFIG_DIR: second } },
+  };
+  try {
+    const saved = await made.scope.run(tokenReplace, { input: { id: "claude", token: TOKEN } });
+    expect(saved).toEqual({ kind: "saved" });
+    expect(existsSync(second + "/settings.json")).toBe(false);
+  } finally {
+    await made.scope.close();
+  }
+});
+
 const blanks = { CLAUDE_CODE_OAUTH_TOKEN: "", ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "" };
 
 const names = [
@@ -1513,7 +1571,7 @@ const excluded = [
 function shellTools(home: string, without = "") {
   const bin = home + "/bin";
   mkdirSync(bin);
-  const tools = "chmod ln mv mkdir rmdir readlink grep date rm sleep";
+  const tools = "chmod ln mv mkdir rmdir readlink grep date rm sleep stat";
   for (const tool of tools.split(" ")) {
     if (tool !== without) symlinkSync("/usr/bin/" + tool, bin + "/" + tool);
   }
@@ -1574,6 +1632,57 @@ test("a credential name anywhere in settings skips only settings", async () => {
   });
   expect(result.sharing).toContain("Settings weren’t shared");
   expect(result.files).toEqual(["skills"]);
+});
+
+for (const [text, reason] of [
+  ['{"apiKeyHelper":"example"}', "key helper"],
+  ['{"env":{"ANTHROPIC_API_\\u004bEY":"fake"}}', "can’t check"],
+] as const) {
+  test("settings stay private: " + reason, async () => {
+    const result = await shareFiles((source) => {
+      mkdirSync(source + "/skills");
+      writeFileSync(source + "/settings.json", text);
+    });
+    expect(result.sharing).toContain(reason);
+    expect(result.files).toEqual(["skills"]);
+  });
+}
+
+test("a CLAUDE.md alias cannot share history", async () => {
+  const result = await shareFiles((source) => {
+    writeFileSync(source + "/history.jsonl", "{}");
+    symlinkSync("history.jsonl", source + "/CLAUDE.md");
+  });
+  expect(result.sharing).toContain("CLAUDE.md");
+  expect(result.files).toEqual([]);
+});
+
+test("a fresh rules lock holds, but two contenders can recover a stale lock without losing files", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  const folder = made.home + "/.mission-profile-" + crypto.randomUUID() + "-rules";
+  const lock = folder + "/.mission-rules-lock";
+  mkdirSync(lock, { recursive: true });
+  mkdirSync(made.home + "/.claude");
+  writeFileSync(made.home + "/.claude/CLAUDE.md", "first");
+  writeFileSync(folder + "/CLAUDE.md", "mine");
+  made.status.script = true;
+  made.status.path = shellTools(made.home);
+
+  const share = () => made.scope.run(sameRules, { input: { folder }, tags: [made.env] });
+  try {
+    expect(await share()).toContain("Couldn’t share");
+    expect(readFileSync(folder + "/CLAUDE.md", "utf8")).toBe("mine");
+    const old = new Date(Date.now() - 121000);
+    utimesSync(lock, old, old);
+    expect(await Promise.all([share(), share()])).toContain("");
+
+    const files = readdirSync(folder).sort();
+    expect(files).toEqual(["CLAUDE.md", expect.stringMatching(/^CLAUDE\.md\.own-/)]);
+    expect(readFileSync(folder + "/" + files[1], "utf8")).toBe("mine");
+    expect(readFileSync(folder + "/CLAUDE.md", "utf8")).toBe("first");
+  } finally {
+    await made.scope.close();
+  }
 });
 
 test("the window names the missing tool without failing sign-in", async () => {

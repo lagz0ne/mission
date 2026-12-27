@@ -3,8 +3,9 @@ import { z } from "zod/mini";
 
 import { accountReasons } from "./account-reasons.server";
 import { noteChange } from "./account-reload.server";
-import { accountInventory } from "./accounts.server";
+import { accountInventory, type Provider } from "./accounts.server";
 import { link } from "./bridge.server";
+import { configTurn } from "./config-turn.server";
 import {
   type AccountCheck,
   type AccountUsage,
@@ -16,7 +17,7 @@ import {
   type ProfileTokenSaved,
 } from "./contract";
 import { loginTerminal } from "./login-terminal.server";
-import { configWords, daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
+import { configWords, daemonEnv, fsModule, jsonOf, pathModule, textOf } from "./own.server";
 import { cli, settingsSaid, snapshotSaid, signedIn, loginChecks } from "./profile-cli.server";
 
 // Provider profiles (the human, 12-15: "let user managing profiles (as in claude and codex etc) and then should have a
@@ -498,6 +499,86 @@ export const writeSettings = resource({
     },
 });
 
+/** Resolve the parent at each hop. The last file may not exist until this save. */
+const pointsTo = resource({
+  label: "paseo.profiles.settings.link",
+  depends: { fs: fsModule, path: pathModule },
+  factory: async ({ fs, path }) => {
+    return async (from: string, file: string) => {
+      let at = from;
+      const seen = new Set<string>();
+      while (!seen.has(at) && (await fs.lstat(at)).isSymbolicLink()) {
+        seen.add(at);
+        const link = await fs.readlink(at);
+        const absolute = path.isAbsolute(link) ? link : path.dirname(at) + "/" + link;
+
+        const parent = await fs.realpath(path.dirname(absolute));
+        at = parent + "/" + path.basename(absolute);
+        if (at === file) return true;
+      }
+      return false;
+    };
+  },
+});
+
+/** Check the readers as well as the writer. A private file may have other
+ * profiles pointing at it, even before the file itself exists. */
+const privateSettings = operation({
+  label: "paseo.profiles.settings.private",
+  depends: { fs: fsModule, env: daemonEnv, pointsTo },
+  run: async (
+    { fs, env, pointsTo },
+    { input }: { input: { folder: string; providers: Record<string, Provider>; id?: string } },
+  ): Promise<{ file: string } | { why: string }> => {
+    const home = env.HOME || env.USERPROFILE;
+    const expand = (name: string) => (home ? name.replace(/^~(?=[\\/])/, home) : name);
+    const folder = await fs.realpath(expand(input.folder));
+    const file = folder + "/settings.json";
+
+    const sharing = async (other: string) => {
+      try {
+        const dir = await fs.realpath(expand(other));
+        if (dir === folder) return "profile folder";
+        if (await pointsTo(dir + "/settings.json", file)) return "settings file";
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+      }
+      return "";
+    };
+
+    const providers: Record<string, Provider> = { claude: {}, ...input.providers };
+    const first = () => providers.claude?.env?.CLAUDE_CONFIG_DIR || (home && home + "/.claude");
+    const reader = (id: string, provider: Provider) => {
+      if (id === input.id || (provider.extends ?? id) !== "claude") return;
+      const other = provider.env?.CLAUDE_CONFIG_DIR || first();
+      return { other, name: provider.label?.trim() || id };
+    };
+
+    for (const [id, provider] of Object.entries(providers)) {
+      const profile = reader(id, provider);
+      if (!profile?.other) continue;
+      const what = await sharing(profile.other);
+      if (what) {
+        return {
+          why:
+            profile.name +
+            " shares this " +
+            what +
+            ". Give it its own " +
+            what +
+            " before saving a token.",
+        };
+      }
+    }
+    return { file };
+  },
+});
+
+const unread = {
+  kind: "refused",
+  why: "Could not read Claude settings. Nothing was changed.",
+} as const;
+
 /** What Claude keeps in a profile's settings.json: its env, and what else it holds as it is. */
 const claudeSettings = z.looseObject({ env: z.optional(z.record(z.string(), z.string())) });
 
@@ -507,29 +588,41 @@ const claudeSettings = z.looseObject({ env: z.optional(z.record(z.string(), z.st
  */
 export const claudeToken = operation({
   label: "paseo.profiles.token.claude",
-  depends: { writeSettings, jsonOf, textOf },
+  depends: { writeSettings, jsonOf, fs: fsModule, privateSettings, link },
   run: async (
-    { writeSettings, jsonOf, textOf },
+    { writeSettings, jsonOf, fs, privateSettings, link },
     {
-      input: { folder, token, name },
+      input,
     }: {
       input: {
         folder: string;
         token: string;
+        id?: string;
+        providers?: Record<string, Provider>;
         /** the env key: a long-term token, or an API key (Accounts > Add an account); none: the one the file holds */
         name?: "CLAUDE_CODE_OAUTH_TOKEN" | "ANTHROPIC_API_KEY";
       };
     },
   ) => {
-    const file = `${folder}/settings.json`;
-    const text = await textOf.run({ input: file });
-    const read = claudeSettings.safeParse(text ? jsonOf.run({ input: text }) : {});
-    if (!read.success) {
-      return {
-        kind: "refused",
-        why: `${file} is not a settings file Mission can read; it stays as it is.`,
-      } as const;
-    }
+    const { folder, token, name, id } = input;
+    const target = async () => {
+      const providers =
+        input.providers ??
+        settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers ??
+        {};
+      return privateSettings.run({ input: { folder, id, providers } });
+    };
+    const checked = await target().catch(() => unread);
+    if ("why" in checked) return { kind: "refused", why: checked.why } as const;
+    const file = checked.file;
+
+    const text = await fs
+      .readFile(file, "utf8")
+      .catch((error: unknown) =>
+        error instanceof Error && "code" in error && error.code === "ENOENT" ? "{}" : "",
+      );
+    const read = claudeSettings.safeParse(jsonOf.run({ input: text }));
+    if (!read.success) return unread;
 
     // a replace keeps the kind: an API key stays an API key (codex on the ship review)
     const was = read.data.env ?? {};
@@ -577,9 +670,9 @@ export const codexToken = operation({
 export const profileToken = operation({
   label: "paseo.profiles.token",
   input: paseoApi["profiles.token"].input,
-  depends: { link, placeOf, claudeToken, codexToken },
+  depends: { link, placeOf, claudeToken, codexToken, turn: configTurn },
   run: async (
-    { link, placeOf, claudeToken, codexToken },
+    { link, placeOf, claudeToken, codexToken, turn },
     { input },
   ): Promise<ProfileTokenSaved> => {
     const token = input.token.trim();
@@ -587,7 +680,7 @@ export const profileToken = operation({
       return { kind: "refused", why: "A token is one word of 8 signs or more." };
     }
 
-    try {
+    const save = async (): Promise<ProfileTokenSaved> => {
       const sets =
         settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers ?? {};
       const place = placeOf.run({ input: { id: input.id, set: sets[input.id] } });
@@ -600,8 +693,14 @@ export const profileToken = operation({
         };
       }
 
-      const keep = { input: { folder: place.folder, token } };
-      return place.base === "claude" ? await claudeToken.run(keep) : await codexToken.run(keep);
+      const folder = place.folder;
+      return place.base === "claude"
+        ? claudeToken.run({ input: { folder, token, id: input.id, providers: sets } })
+        : codexToken.run({ input: { folder, token } });
+    };
+
+    try {
+      return await turn.run(undefined, save);
     } catch (failed) {
       return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
     }

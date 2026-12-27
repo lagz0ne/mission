@@ -30,13 +30,33 @@ const pidFile = z.object({
   ownerEndpoint: z.optional(z.catch(z.string(), "")),
 });
 
+/** Node's path helpers, in the host's own spelling. */
+export const pathModule = resource({
+  label: "module:node:path",
+  factory: async () => {
+    const { resolve, relative, isAbsolute, sep, dirname, basename } = await import("node:path");
+    return { resolve, relative, isAbsolute, sep, dirname, basename };
+  },
+});
+
 /** The disk, loaded when the server first reads a file: a page that imports the server's side (a browser test) has none. */
 export const fsModule = resource({
   label: "module:node:fs/promises",
   factory: async () => {
-    const { readFile, mkdir, chmod, writeFile, rename, rm, realpath, stat, lstat } =
+    const { readFile, mkdir, chmod, writeFile, rename, rm, realpath, stat, lstat, readlink } =
       await import("node:fs/promises");
-    return { readFile, mkdir, chmod, writeFile, rename, rm, realpath, stat, lstat };
+    return {
+      readFile,
+      mkdir,
+      chmod,
+      writeFile,
+      rename,
+      rm,
+      realpath,
+      readlink,
+      stat,
+      lstat,
+    };
   },
 });
 

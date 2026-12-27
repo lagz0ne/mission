@@ -34,7 +34,7 @@ type Agent = {
 
 const TOKEN = "tok-test-1-abcdefgh";
 
-async function servers() {
+async function servers(shared = true) {
   const home = mkdtempSync(join(tmpdir(), "account-reload-"));
   const folder = join(home, "work");
   mkdirSync(folder);
@@ -51,7 +51,10 @@ async function servers() {
   const agents: Record<string, Agent[]> = { home: [], lab: [] };
   const providers = {
     "claude-work": { extends: "claude", env: { CLAUDE_CONFIG_DIR: folder } },
-    "claude-twin": { extends: "claude", env: { CLAUDE_CONFIG_DIR: folder } },
+    "claude-twin": {
+      extends: "claude",
+      env: { CLAUDE_CONFIG_DIR: shared ? folder : join(home, "twin") },
+    },
     "claude-other": { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/other" } },
   };
   const state = {
@@ -177,7 +180,19 @@ async function servers() {
   };
 }
 
-test("a replaced token: its loaded chats are on the old login; the button reloads those at rest, the working one after its turn", async () => {
+test("a replaced token in a private folder marks the loaded chats for reload", async () => {
+  const made = await servers(false);
+  made.agents.home = [made.chat("a", "claude-work"), made.chat("twin", "claude-twin")];
+  try {
+    expect(await made.save("claude-work")).toEqual({ kind: "saved" });
+    expect(await made.old()).toEqual(["home/claude-work: Chat a"]);
+    expect(made.kept()).not.toContain(TOKEN);
+  } finally {
+    await made.close();
+  }
+});
+
+test("a sign-in in a shared folder: its loaded chats are on the old login; the button reloads those at rest, the working one after its turn", async () => {
   const made = await servers();
   const { agents, chat, state } = made;
   const works = chat("c", "claude-work", { status: "running" });
@@ -193,7 +208,12 @@ test("a replaced token: its loaded chats are on the old login; the button reload
 
   try {
     expect(await made.old()).toEqual([]);
-    expect(await made.save("claude-work")).toEqual({ kind: "saved" });
+    expect(await made.save("claude-work")).toMatchObject({
+      kind: "refused",
+      why: expect.stringContaining("claude-twin"),
+    });
+    expect(await made.old()).toEqual([]);
+    expect((await made.pair()).phase).toBe("finished");
     expect(await made.old()).toEqual([
       "home/claude-work: Chat a, Chat b, Chat c (works)",
       "home/claude-twin: Chat twin",

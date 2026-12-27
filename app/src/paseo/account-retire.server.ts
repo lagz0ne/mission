@@ -1,4 +1,4 @@
-import { operation, resource } from "@tinkered/core";
+import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { AccountEntry } from "./account-contract";
@@ -7,7 +7,7 @@ import type { AccountRetired, RetireAsk } from "./account-retire-contract";
 import { accountInventory, busy, type Lead, type Settings } from "./accounts.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
-import { fsModule } from "./own.server";
+import { fsModule, pathModule } from "./own.server";
 import { settingsSaid } from "./profile-cli.server";
 import { osModule, profilesHome } from "./profiles.server";
 import { sameRules } from "./same-rules.server";
@@ -71,15 +71,6 @@ export const retireKept = operation({
     const set = read.data.config.providers?.[id];
     const kept = mode === "remove" ? set === undefined : set?.enabled === false;
     return kept ? ("yes" as const) : ("no" as const);
-  },
-});
-
-/** Node's path helpers, in the host's own spelling. */
-export const pathModule = resource({
-  label: "module:node:path",
-  factory: async () => {
-    const { resolve, relative, isAbsolute, sep } = await import("node:path");
-    return { resolve, relative, isAbsolute, sep };
   },
 });
 

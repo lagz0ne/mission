@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -127,7 +127,7 @@ test("a short token, a provider Mission cannot sign in, one with no folder, a se
   writeFileSync(file, "{oops");
   expect(await save("claude-work", "sk-long-enough")).toEqual({
     kind: "refused",
-    why: `${file} is not a settings file Mission can read; it stays as it is.`,
+    why: "Could not read Claude settings. Nothing was changed.",
   });
   expect(readFileSync(file, "utf8")).toBe("{oops");
 
@@ -139,4 +139,21 @@ test("a short token, a provider Mission cannot sign in, one with no folder, a se
 
   await scope.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("a read fault cannot turn existing Claude settings into an empty file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "profile-token-"));
+  const file = join(dir, "settings.json");
+  const { save, scope } = await server(dir, { code: 0, out: "" });
+  writeFileSync(file, '{"model":"keep"}', { mode: 0o000 });
+  try {
+    const answer = await save("claude-work", "fake-key-for-test");
+    chmodSync(file, 0o600);
+    expect(answer.kind).toBe("refused");
+    expect(JSON.stringify(answer)).not.toContain(dir);
+    expect(readFileSync(file, "utf8")).toBe('{"model":"keep"}');
+  } finally {
+    await scope.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
