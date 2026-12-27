@@ -734,6 +734,8 @@ Measured on 12-27, started as Paseo 0.22.3 (Agent SDK 0.3.354) starts them, in m
 
 A session that is connected gets a 503 as the error of that one call, and its next call works.
 
+What the hold costs: Claude Code's first turn waits for the first try, so it can begin up to 30 s later while home is away. The turn then starts without the tools and gets them in the middle, as soon as home is back (seen with a turn of 57 s, home back at 40 s, the tools in the model's next request).
+
 | | Old | New |
 |---|---|---|
 | Home is away, and a lead's session starts | 503 after 2 s | the broker holds the request until home is there, 40 s at most; the client lets go first and asks again |
