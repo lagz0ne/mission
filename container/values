@@ -10,7 +10,10 @@
 #   mission-values names
 #   mission-values forget [name…]  all, or these
 set -euo pipefail
+# no value goes to a program by its environment, nor to a trace, whatever the caller has set or exported
+{ set +axv; } 2>/dev/null; export -n line all first
 umask 077
+most=60; SECONDS=0 # seconds for one change; what comes in gets half of them, the change before it the rest
 at=${MISSION_VALUES:-/run/mission-values} wanted=${MISSION_VALUES_WANTED:-$HOME/.config/mission/values-wanted}
 stop() { echo "stop: $*" >&2; exit 2; }
 name='^[A-Z][A-Z0-9_]*$'
@@ -26,9 +29,10 @@ memory() { [ "$(stat -f -c %T "$at" 2>/dev/null)" = tmpfs ] || stop "$at is not 
 # The one form in which something comes in: a first line with the count of bytes and the sha256 of what follows it, one line, the end. All
 # of it is in memory and compared before anything is kept. What is wrong is told with no number, no sum and no part of it
 piece() {
-  { set +xv; } 2>/dev/null
   local LC_ALL=C all first
-  ! IFS= read -r -d '' all < <(head -c 1000100) || stop "there is a zero byte in it: nothing is taken"
+  ! IFS= read -r -d '' all < <(timeout $((most / 2)) head -c 1000100) || stop "there is a zero byte in it: nothing is taken"
+  # what was read can be a whole piece and still not all that came
+  wait $! || stop "it could not be read to its end: nothing is taken"
   first=${all%%$'\n'*}
   [ ${#first} -lt ${#all} ] && [[ $first =~ ^([1-9][0-9]{0,5})\ ([0-9a-f]{64})$ ]] || stop "it does not begin with its count of bytes and its sha256: nothing is taken"
   line=${all:${#first}+1}
@@ -40,7 +44,7 @@ piece() {
   # it is whole
 }
 # one change at a time; what a killed one left half goes. The folder itself is the lock
-hold() { exec 9<"$at"; flock -w 20 9 || stop "another change of the values does not end: nothing is changed"; rm -f "$at"/.new.*; }
+hold() { exec 9<"$at"; flock -w $((most - SECONDS)) 9 || stop "another change of the values does not end: nothing is changed"; rm -f "$at"/.new.*; }
 
 what=${1:-}; shift || true
 case $what in
@@ -49,6 +53,8 @@ put)
   [[ ! $1 =~ $own ]] || stop "$1 is not a name for a project's value: nothing is taken"
   [ ${#1} -le 255 ] || stop "a name is longer than the name of a file may be: nothing is taken"
   memory; piece; [[ $line == "$1="* ]] || stop "the line is not $1=value: nothing is taken"
+  # Linux starts no program with a longer one
+  [ "$(LC_ALL=C; echo $((${#line} - ${#1} - 1)))" -le 100000 ] || stop "the value has more than 100000 bytes: nothing is taken"
   hold; f=$at/$1; [ ! -L "$f" ] && { [ ! -e "$f" ] || [ -f "$f" ]; } || stop "$1 is there and is not a plain file: nothing is taken"
   # it is there whole, the old or the new: an agent can start at any moment, and this can be killed at any
   new=; trap '[ -z "$new" ] || rm -f "$new"' EXIT
