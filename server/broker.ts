@@ -21,6 +21,11 @@ const [leadPort, poolPort] = process.argv.slice(-2).map(Number);
 const WAIT_MS = Number(process.env.MISSION_BROKER_WAIT_MS) || 2000;
 const FIRST_MS = Number(process.env.MISSION_BROKER_FIRST_MS) || 30000;
 const MAX_IDLE = 32;
+// a session's start is held longer than any other request: Claude Code makes 4 tries, each of 30 s at most, and Codex waits
+// 30 s in all; after that neither asks again, and the session works on without its tools. The client lets go first.
+const HOLD_MS = Number(process.env.MISSION_BROKER_HOLD_MS) || 40000;
+const STARTS = ["server/discover", "initialize", "notifications/initialized", "tools/list"];
+const PEEK_MAX = 65536;
 // how long it waits for a lead port that is still taken: an old broker that home ended may need a moment to go
 const PORT_MS = Number(process.env.MISSION_BROKER_PORT_MS) || 8000;
 // with no pool stream from home for this long, the broker goes: it frees the lead port for the next one home starts
@@ -50,7 +55,14 @@ function join(lead, pool) {
 }
 function give(p) {
   const w = waiting.shift();
-  if (w) { clearTimeout(w.timer); join(w.sock, p); return; }
+  if (w) {
+    clearTimeout(w.timer);
+    // paused first: what was read of the request goes back and is the first the stream gets
+    w.sock.pause(); w.sock.removeListener("data", w.read);
+    if (w.head.length > 0) w.sock.unshift(w.head);
+    join(w.sock, p);
+    return;
+  }
   if (idle.length >= MAX_IDLE) { p.destroy(); return; }
   idle.push(p);
   const out = () => { const i = idle.indexOf(p); if (i !== -1) idle.splice(i, 1); };
@@ -82,17 +94,32 @@ const pool = net.createServer((s) => {
   };
   s.on("data", onData);
 });
+// is this whole HTTP request one of a session's start? Anything else, or a request not yet whole, is not
+function starts(b) {
+  const i = b.indexOf("\r\n\r\n");
+  const n = i === -1 ? null : /\r\ncontent-length: *(\d+)/i.exec(b.toString("latin1", 0, i));
+  if (!n || b.length < i + 4 + Number(n[1])) return false;
+  try { return STARTS.includes(JSON.parse(b.toString("utf8", i + 4, i + 4 + Number(n[1]))).method); } catch { return false; }
+}
 const leads = net.createServer((l) => {
   l.on("error", () => {});
-  const p = idle.shift();
+  // the newest stream: one of a tunnel that went away may still be here, until Paseo's host closes it
+  const p = idle.pop();
   if (p) { join(l, p); return; }
-  const w = { sock: l, timer: setTimeout(() => {
-    const i = waiting.indexOf(w);
-    if (i !== -1) waiting.splice(i, 1);
+  const out = () => { clearTimeout(w.timer); const i = waiting.indexOf(w); if (i !== -1) waiting.splice(i, 1); };
+  const no = () => {
+    out();
     l.end("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: " + BUSY.length + "\r\nConnection: close\r\n\r\n" + BUSY);
-  }, WAIT_MS) };
+  };
+  // a call of a session that runs gets its 503 after WAIT_MS: its turn goes on, and a later call works
+  const w = { sock: l, head: Buffer.alloc(0), held: false, timer: setTimeout(no, WAIT_MS), read: (d) => {
+    w.head = Buffer.concat([w.head, d]);
+    if (!w.held && starts(w.head)) { w.held = true; clearTimeout(w.timer); w.timer = setTimeout(no, HOLD_MS); }
+    if (w.head.length > PEEK_MAX) l.pause();
+  } };
   waiting.push(w);
-  l.once("close", () => { const i = waiting.indexOf(w); if (i !== -1) { clearTimeout(w.timer); waiting.splice(i, 1); } });
+  l.once("close", out);
+  l.on("data", w.read);
 });
 pool.maxConnections = 64;
 leads.maxConnections = 256;
