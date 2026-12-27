@@ -1,0 +1,24 @@
+#!/bin/bash
+# A browser for one agent: with a profile of its own, new and empty, in a temporary folder that is gone when the browser ends. So two
+# at once do not see each other's cookies, and no profile of a person is ever used. It takes Chromium's own words.
+#
+#   mission-browser <url or words>              with no display when there is none
+#   mission-display mission-browser <url …>     on a display of its own, 1280x800, which ends with the command
+#   mission-display bash                        a shell on such a display; scrot <file.png> takes a picture of it
+# --screenshot, --dump-dom and --print-to-pdf do not end with an empty profile in this Chromium: take a picture of a display, or drive it
+# by --remote-debugging-port=0
+set -euo pipefail
+if [ "$(basename "$0")" = mission-display ]; then
+  [ $# -gt 0 ] || { sed -n '5,/^set /{/^#/p}' "$0" >&2; exit 2; }
+  exec xvfb-run -a -s "-screen 0 1280x800x24 -nolisten tcp" "$@"
+fi
+chrome=${MISSION_CHROME:-$(echo /opt/browsers/chromium-*/chrome-linux*/chrome)}
+profile=$(mktemp -d /tmp/mission-browser.XXXXXX) pid=
+end() { trap - EXIT; if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; for i in 1 2 3 4 5; do rm -rf "$profile" 2>/dev/null && return; sleep 0.2; done; }
+trap end EXIT; trap 'exit 143' TERM INT HUP
+# with these two features on it refuses a page by plain http, and so gets none through a key of the gate nor from a test server with a name
+words=(--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable --user-data-dir="$profile" --no-first-run --no-default-browser-check --disable-background-networking --disable-sync --disable-component-update --password-store=basic --no-sandbox)
+if [ -n "${DISPLAY:-}" ]; then words+=(--window-position=0,0 --window-size=1280,800); else words+=(--headless --window-size=1280,800); fi
+"$chrome" "${words[@]}" "$@" &
+pid=$!; r=0; wait $pid || r=$?; pid=
+exit $r

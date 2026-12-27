@@ -1,0 +1,20 @@
+# Every version in the image of Mission's container (container/README.md), one NAME=value on a line. A change here is a new image.
+# The base is Debian trixie-slim, by its digest. What apt installs is the Debian of the day of the build: the image is made
+# once and sent as a file, so each machine has the same.
+BASE=docker.io/library/debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+NODE=26.4.0
+NODE_SHA256=5c4286dcd5bbd5acb1ccc7eb0e088bd5eb1e3affad671ee9364004f8f6a4a431
+# the baseline build: the other one needs a processor with AVX2
+BUN=1.5.0
+BUN_SHA256=95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d
+GH=2.93.0
+GH_SHA256=02d1290eba130e0b896f3709ffff22e1c75a51475ddb70476a85abc6b5807af0
+JQ=1.8.2
+JQ_SHA256=b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
+PNPM=11.21.0
+CLAUDE=2.1.358
+CODEX=0.180.0
+# Paseo's server and its command line: the version that package.json names for the client
+PASEO=0.22.3
+# as app/package.json has it: the browser of another version is not found by the tests
+PLAYWRIGHT=1.63.0

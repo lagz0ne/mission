@@ -1,0 +1,296 @@
+#!/bin/bash
+# The gate of Mission's container: the one way out to the internet. It runs in a container of its own beside it (container/run, word
+# GATE), from the same image and in the same network, so nothing in Mission's container can change it. Every name leads to the gate, also
+# for a program that knows nothing of a proxy; the gate reads the name that a connection asks for and goes there itself. What it carries
+# stays closed: it writes down time, port, name and yes or no. Ready-made parts do the work: nftables, dnsmasq and HAProxy, twice: one
+# carries the connections, the other one alone has the keys, so that it can be ended with no other connection cut.
+#
+#   mission-gate walls              sets the rules of the network, once, before Mission's container starts; needs NET_ADMIN
+#   mission-gate up                 the gate; it needs no rights
+#   mission-gate again              takes the lists as they are now; connections that are open stay. Exit 2 when something in them is wrong
+#   mission-gate key <name> <Header>   reads a key from stdin: requests to that name, which is on a list, get it as this header. In memory only
+#   mission-gate forget [name]      takes the keys away, also from connections that are open; it comes back when that is so
+#   mission-gate ca                 prints the certificate of the gate, for programs that call a name with a key by https
+#
+# /etc/mission-gate comes from the machine: "mode" holds one word, write (a name that is not listed goes through and is written down) or
+# stop; "names/*" are the lists, one for all and one for each project: a name on a line, or .example.com for all below it. What is wrong
+# there is closed: a wrong line does not count, and as long as there is one, or a wrong mode, the mode is stop.
+set -euo pipefail
+umask 077
+# the image's PATH is a plain user's: nft, dnsmasq and haproxy are not on it
+PATH=$PATH:/usr/sbin:/sbin
+cd / # its folder is one that it may not read
+lists=${MISSION_GATE_LISTS:-/etc/mission-gate} at=${MISSION_GATE:-/run/mission-gate}
+stop() { echo "mission-gate: stop: $*" >&2; exit 2; }
+# ends the gate from any of its words: then there is no way out and no key, and the engine starts it again
+end() { echo "mission-gate: the gate ends itself" >&2; [ ! -f "$at/gate" ] || kill -USR1 "$(cat "$at/gate")"; }
+name='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+closed="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/3"
+
+# root here is the gate, everybody else is Mission's container. (Neither is root on the machine)
+walls() {
+  dns=$(sed -n 's/^nameserver \([0-9.]*\)$/\1/p' "${MISSION_GATE_RESOLV:-/etc/resolv.conf}" | head -1); [ -n "$dns" ] || stop "no server for names"
+  nft -f - <<END
+table inet gate
+delete table inet gate
+table inet gate {
+  chain lead {
+    type nat hook output priority dstnat; policy accept;
+    meta skuid 0 return
+    ip daddr 127.0.0.0/8 return
+    meta nfproto ipv4 udp dport 53 dnat ip to 127.0.0.1:10053
+    meta nfproto ipv4 tcp dport 53 dnat ip to 127.0.0.1:10053
+    meta nfproto ipv4 tcp dport 80 dnat ip to 127.0.0.1:10080
+    meta nfproto ipv4 tcp dport 443 dnat ip to 127.0.0.1:10443
+    # every other port is refused below
+  }
+  chain keep {
+    type filter hook output priority filter; policy drop;
+    ct state established,related accept
+    oifname "lo" accept
+    # what "lead" above has turned to the gate still has the name of the old interface here
+    ip daddr 127.0.0.0/8 accept
+    meta skuid != 0 counter reject
+    ip daddr $dns udp dport 53 accept
+    ip daddr $dns tcp dport 53 accept
+    ip daddr { $(echo $closed | sed 's/ /, /g') } reject
+    meta skuid 0 accept
+  }
+}
+END
+}
+
+wrong=0
+wrong() { echo "mission-gate: wrong: $*" >&2; wrong=1; }
+# one change at a time
+alone() { mkdir -p "$at/keys"; exec 9>"$at/lock"; flock 9; }
+
+# bash leaves a zero byte out when it reads, so "exa\0mple.com" would be another name
+text() { [ -f "$1" ] && [ -r "$1" ] && [ "$(tr -dc '\0' <"$1" | wc -c)" = 0 ]; }
+# the lists, whole lines only. It never stops at a wrong one: the setting from before, which may let more through, would stay
+lists() {
+  local f l n cut
+  mode=stop; if [ -e "$lists/mode" ]; then text "$lists/mode" && mode=$(cat "$lists/mode") || mode=; fi; case $mode in write | stop) ;; *) wrong "mode is write or stop" ;; esac
+  : >"$at/exact"; : >"$at/below"
+  [ -d "$lists/names" ] && [ -r "$lists/names" ] && [ -x "$lists/names" ] || wrong "names is not a folder that can be read"
+  for f in "$lists"/names/*; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    n=0 cut=
+    text "$f" || { wrong "${f##*/} is not a file of plain text that can be read: none of it counts"; continue; }
+    while IFS= read -r l || { [ -n "$l" ] && cut=1; }; do
+      n=$((n + 1))
+      [ -z "$cut" ] || { wrong "${f##*/}, line $n has no end: is the file there whole?"; break; }
+      case $l in '' | '#'*) continue ;; esac
+      [[ ${l#.} =~ $name ]] || { wrong "${f##*/}, line $n is not a name"; continue; }
+      case $l in .*) echo "$l" >>"$at/below" ;; *) echo "$l" >>"$at/exact" ;; esac
+    done <"$f"
+  done
+  [ $wrong = 0 ] || { mode=stop; echo "mission-gate: closed for every name that is on no list, until that is put right" >&2; }
+}
+listed() { local l; ! grep -qxF -- "$1" "$at/exact" || return 0; while read -r l; do [[ $1 != *"$l" ]] || return 0; done <"$at/below"; return 1; }
+
+common() {
+  cat <<END
+global
+  log stdout format raw local0
+  maxconn 4000
+  hard-stop-after 24h
+resolvers net
+  parse-resolv-conf
+  hold valid 60s
+defaults
+  log global
+  timeout connect 10s
+  timeout client 24h
+  timeout server 24h
+  timeout http-request 30s
+END
+}
+# where a request goes, once its name may go: the address is asked for here, and a closed one is refused
+address() {
+  cat <<END
+  http-request do-resolve(txn.ip,net,ipv4) var(txn.name)
+  http-request set-var(txn.say) str(NO:no-address)
+  http-request deny deny_status 502 content-type text/plain string "mission gate: no address for this name" if !{ var(txn.ip) -m found }
+  http-request set-var(txn.say) str(NO:closed-address)
+  http-request deny deny_status 403 content-type text/plain string "mission gate: a closed address" if { var(txn.ip) -m ip $closed }
+  http-request set-dst var(txn.ip)
+END
+}
+
+# ends the part with the keys, and every connection through it; it comes back when it is gone. Without its settings none starts again.
+# Only "no process matched" (1) says that it is gone; when that is not to be had the gate ends, and the part with it
+keyless() {
+  local i c; rm -f "$at/keys.cfg" "$at/values" "$at/made"
+  for i in $(seq 100); do
+    c=0; pkill -KILL -f -- "haproxy .*-f $at/keys.cfg$" || c=$?
+    case $c in 0) sleep 0.1 ;; 1) rm -f "$at/keys.sock" "$at/own.sock"; return 0 ;; *) break ;; esac
+  done
+  end; stop "nothing shows that the part with the keys has ended"
+}
+# the names that have a key: only those that are on a list now
+names= headers= values=
+held() {
+  local f n h l
+  for f in "$at"/keys/*; do
+    [ -f "$f" ] || continue
+    n=${f##*/}; { IFS= read -r h && IFS= read -r l; } <"$f" || { echo "mission-gate: the key of $n is not whole: it is gone" >&2; rm -f "$f"; continue; }
+    listed "$n" || { echo "mission-gate: $n is on no list now: its key is gone" >&2; rm -f "$f"; continue; }
+    names+=$n$'\n' values+="$n $l"$'\n'
+    headers+="  http-request set-header $h %[var(txn.name),map($at/values)] if { var(txn.name) -m str $n }"$'\n'
+  done
+  printf %s "$names" >"$at/key-names"
+}
+# its socket is there as long as it runs; "up" starts it
+ready() {
+  local i; [ -f "$at/pid" ] || return 0
+  for i in $(seq 100); do [ ! -S "$at/own.sock" ] || return 0; sleep 0.1; done
+  stop "the part with the keys does not start: no name has one"
+}
+# the part with the keys. It is ended and made anew when a key or a name has changed
+keys() {
+  local new=$values$headers.; if [ -f "$at/keys.cfg" ] && [ "$new" = "$(cat "$at/made")" ]; then ready; return; fi
+  keyless
+  [ -n "$names" ] || return 0
+  own; printf %s "$values" >"$at/values"
+  { common; cat <<END
+frontend keys
+  bind unix@$at/keys.sock
+  bind unix@$at/own.sock ssl crt $at/own.pem alpn h2,http/1.1
+  mode http
+  option http-server-close
+  log-format "%[date,utime(%Y-%m-%dT%H:%M:%SZ)] web %[var(txn.port)] %[var(txn.name)] %[var(txn.say)] %ST"
+  http-request set-var(txn.port) int(80)
+  http-request set-var(txn.port) int(443) if { ssl_fc }
+  http-request set-var(txn.name) str(-)
+  http-request set-var(txn.name) req.hdr(host),host_only,lower if { req.hdr(host) -m found }
+  http-request set-var(txn.say) str(NO:no-key)
+  http-request deny deny_status 403 content-type text/plain string "mission gate: no key for this name" if !{ var(txn.name) -m str -f $at/key-names }
+$(address)
+  http-request set-var(txn.say) str(key)
+  default_backend keyed
+# whatever came in for that header is taken out, and it goes on by https to the real service
+backend keyed
+  mode http
+  http-reuse never
+$headers
+  server any 0.0.0.0:443 ssl verify required ca-file /etc/ssl/certs/ca-certificates.crt sni var(txn.name) alpn h2,http/1.1
+END
+  } >"$at/keys.new"
+  haproxy -c -f "$at/keys.new" >/dev/null || stop "HAProxy does not take the settings for the keys: no name has one"
+  printf %s "$new" >"$at/made"; mv "$at/keys.new" "$at/keys.cfg"; ready
+}
+
+# the part that carries the connections. It has no key
+way() {
+  { common; cat <<END
+frontend tls
+  bind 127.0.0.1:10443
+  mode tcp
+  option logasap
+  log-format "%[date,utime(%Y-%m-%dT%H:%M:%SZ)] tls 443 %[var(txn.name)] %[var(txn.say)]"
+  tcp-request inspect-delay 3s
+  tcp-request content set-var(txn.say) str(NO:no-name)
+  tcp-request content set-var(txn.name) str(-)
+  tcp-request content reject if !{ req.ssl_hello_type 1 }
+  tcp-request content reject if !{ req.ssl_sni -m found }
+  tcp-request content set-var(txn.name) req.ssl_sni,lower
+  acl keyed var(txn.name) -m str -f $at/key-names
+  acl listed var(txn.name) -m str -f $at/exact
+  acl listed var(txn.name) -m end -f $at/below
+  tcp-request content set-var(txn.say) str(key) if keyed
+  tcp-request content accept if keyed
+  tcp-request content set-var(txn.say) str($( [ $mode = stop ] && echo NO:not-listed || echo not-listed:let-through )) if !listed
+  $([ $mode = stop ] || echo '#') tcp-request content reject if !listed
+  tcp-request content do-resolve(txn.ip,net,ipv4) var(txn.name)
+  tcp-request content set-var(txn.say) str(NO:no-address) if !{ var(txn.ip) -m found }
+  tcp-request content reject if !{ var(txn.ip) -m found }
+  acl closed var(txn.ip) -m ip $closed
+  tcp-request content set-var(txn.say) str(NO:closed-address) if closed
+  tcp-request content reject if closed
+  tcp-request content set-dst var(txn.ip)
+  tcp-request content set-var(txn.say) str(yes) if listed
+  use_backend own if keyed
+  default_backend out
+backend out
+  mode tcp
+  server any 0.0.0.0:443
+backend own
+  mode tcp
+  server own unix@$at/own.sock
+frontend web
+  bind 127.0.0.1:10080
+  mode http
+  option http-server-close
+  log-format "%[date,utime(%Y-%m-%dT%H:%M:%SZ)] web 80 %[var(txn.name)] %[var(txn.say)] %ST"
+  http-request set-var(txn.say) str(NO:no-name)
+  http-request set-var(txn.name) req.hdr(host),host_only,lower
+  http-request deny deny_status 403 content-type text/plain string "mission gate: no name" if !{ var(txn.name) -m found }
+  acl keyed var(txn.name) -m str -f $at/key-names
+  acl listed var(txn.name) -m str -f $at/exact
+  acl listed var(txn.name) -m end -f $at/below
+  # the part with the keys writes these down
+  http-request set-log-level silent if keyed
+  http-request allow if keyed
+  http-request set-var(txn.say) str(NO:not-listed)
+  $([ $mode = stop ] || echo '#') http-request deny deny_status 403 content-type text/plain string "mission gate: this name is not on the list" if !listed
+$(address)
+  http-request set-var(txn.say) str(not-listed:let-through)
+  http-request set-var(txn.say) str(yes) if listed
+  use_backend keys if keyed
+  default_backend plain
+backend plain
+  mode http
+  http-reuse never
+  server any 0.0.0.0:80
+backend keys
+  mode http
+  http-reuse never
+  server keys unix@$at/keys.sock
+END
+  } >"$at/haproxy.new"
+  # its settings are ours, so this is a fault of the gate itself: then it ends, and with it the way out
+  haproxy -c -f "$at/haproxy.new" >/dev/null || { end; stop "HAProxy does not take its settings: there is no way out"; }
+  mv "$at/haproxy.new" "$at/haproxy.cfg"
+}
+# the gate's own certificate, for the names with a key only. "ca" may ask for it before there is a key
+ca() { [ -f "$at/ca.pem" ] || { openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj "/CN=mission gate" -addext "keyUsage=critical,keyCertSign" -keyout "$at/ca.key" -out "$at/ca.new" 2>/dev/null; mv "$at/ca.new" "$at/ca.pem"; }; }
+own() {
+  ca
+  local names; names=$(sed 's/^/DNS:/' "$at/key-names" | paste -sd,)
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 397 -subj "/CN=mission gate, a name with a key" -addext "basicConstraints=critical,CA:FALSE" -addext "extendedKeyUsage=serverAuth" -addext "subjectAltName=${names:-DNS:none.invalid}" \
+    -CA "$at/ca.pem" -CAkey "$at/ca.key" -keyout "$at/own.key" -out "$at/own.crt" 2>/dev/null
+  cat "$at/own.crt" "$at/own.key" >"$at/own.pem"
+}
+# the way first: a stricter setting does not wait for the keys, nor for a fault there. A fault in the way ends the gate, the keys too
+again() { held; way; if [ -f "$at/pid" ]; then kill -USR2 "$(cat "$at/pid")"; fi; keys; }
+
+what=${1:-}; shift || true
+case $what in
+walls) walls ;;
+up)
+  # exit 1: the engine starts it again, exit 0 not
+  trap 'kill $(jobs -p) 2>/dev/null; exit 1' USR1
+  alone; rm -f "$at/pid" "$at/gate"; lists; held; way; keys; echo $$ >"$at/gate"; exec 9>&-
+  # every name has the same address, which is nowhere: the gate asks for the real one itself. No question of the container leaves
+  dnsmasq --keep-in-foreground --no-resolv --no-hosts --no-daemon --user=root --group=root --pid-file= --bind-interfaces --listen-address=127.0.0.1 --port=10053 --address=/#/198.18.0.1 --local-ttl=60 --log-facility=/dev/null &
+  haproxy -W -p "$at/pid" -f "$at/haproxy.cfg" &
+  while :; do [ ! -f "$at/keys.cfg" ] || haproxy -db -f "$at/keys.cfg" || true; rm -f "$at/keys.sock" "$at/own.sock"; sleep 0.2; done &
+  trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM INT
+  # when one of them ends the gate ends: then there is no way out until it is there again
+  wait -n; kill $(jobs -p) 2>/dev/null; exit 1 ;;
+again) alone; lists; again; [ $wrong = 0 ] || exit 2 ;;
+key)
+  [[ ${1:-} =~ $name ]] || stop "key needs a name such as api.example.com"
+  [[ ${2:-} =~ ^[A-Za-z][A-Za-z0-9-]*$ ]] || stop "key needs a header such as Authorization"
+  IFS= read -r k || [ -n "$k" ] || stop "no key on stdin"
+  [[ $k =~ ^[[:graph:]]([\ -~]*[[:graph:]])?$ ]] || stop "the key has a sign that no header takes"
+  alone; lists; listed "$1" || stop "$1 is on no list: put it there first, then again, then its key"
+  printf '%s\n%s\n' "$2" "$k" >"$at/keys/$1"; again; echo "mission-gate: requests to $1 get the key" ;;
+forget)
+  [ $# = 0 ] || [[ $1 =~ $name ]] || stop "not a name"
+  alone; if [ $# = 0 ]; then rm -f "$at"/keys/*; else rm -f "$at/keys/$1"; fi
+  lists; again; echo "mission-gate: no request${1:+ to $1} gets a key any more" ;;
+ca) alone; ca; cat "$at/ca.pem" ;;
+*) sed -n '8,/^set /{/^#/p}' "$0" >&2; exit 2 ;;
+esac

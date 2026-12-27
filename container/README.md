@@ -1,0 +1,114 @@
+# The container of Mission
+
+One image for each machine that works for Mission, so that a lead and its doers have the same tools everywhere. The image holds
+tools only. Mission, the clones, the logins and the settings are in the home folder that the container gets; the projects' values come
+in by memory. x86-64, also without AVX2.
+
+| File | What it is |
+|---|---|
+| `versions` | every version, with the checksum of what is loaded by hand. A change here is a new image |
+| `Containerfile` | the image |
+| `build <file>` | makes it, looks through it, writes it to a file. `ENGINE=docker` for docker |
+| `check <file>` | looks through each layer for a secret, a login, a clone or Mission |
+| `start` | what the container runs |
+| `run <settings> …` | the container on one machine: `up`, `stop`, `in`, `values`, `forget`, `key`, `gate`, `unit` |
+| `values` | in the container: `mission-values`, the projects' values in memory |
+| `gate`, `names-all` | the one way out to the internet, and the names that every project may reach |
+| `browser` | in the container: `mission-browser` and `mission-display` |
+
+## Make it once, send the file
+
+`container/build image.tar` prints the id of the image. Apt and npm give what they have on the day of the build, so do not build it
+again on another machine: send the file, `podman load -i image.tar`, and the id there is the same. `/etc/mission-image/packages` in
+the image lists all that is in it, to compare two images.
+
+## Put it on a machine
+
+It needs podman 5 with no root rights and with pasta (`loginctl enable-linger` for the user, so that it runs with nobody logged in) and a cgroup v2
+that gives the user cpu, memory and pids.
+
+1. A settings file; the words are at the top of `run`:
+
+       IMAGE=sha256:<the id>
+       NAME=mission
+       HOME_DIR=<an empty folder of this machine>
+       GATE=<a folder with mode and names/, see below>
+
+2. `container/run <settings> unit > ~/.config/systemd/user/mission.service`, `systemctl --user daemon-reload`,
+   `systemctl --user enable --now mission`. With no Mission in its home yet, the container waits.
+3. Mission goes into the home as on any machine, by `container/run <settings> in bash`; build it inside, so that it has the image's
+   Bun. In its config: `"daemon": "own"`, `"daemonUnit": ""`, `"daemonServer": "/opt/paseo-server"`, and `"linkedHost": true` when home
+   is another machine.
+4. `systemctl --user restart mission`.
+
+## The projects' values
+
+`container/run <settings> values` reads lines `NAME=value` from stdin into the memory of the container. The next agent that starts has
+them: no new start of the container or of its Paseo. They are not in the image, not in what `podman inspect` tells, and not on a disk:
+the container has no swap. So a new start of the container has none of them, and home has to send them again. The file
+`~/.config/mission/values-wanted` in the home names what the projects need, one on a line; `mission-values missing` and the first
+lines of the container's log say which are not there. `forget` takes them away.
+
+`claude` and `codex` in the image take the values by themselves. Another agent takes them with `mission-values run <command>`.
+
+**Projects on one machine can reach each other's values and allowed names.** There is one container and one gate for a machine, and all
+programs in the container run as one user: an agent of one project can read the values of another one there, and reach every name that
+is on any project's list. Projects that must not see each other need two machines.
+
+A value cannot have a name that changes how Mission, an agent, git, gh, a language or a shell runs: `PATH`, `HOME`, `XDG_*`, `TMPDIR`,
+`NODE_OPTIONS`, `PYTHON*`, `NPM_CONFIG_*`, `BUN_*`, `BASH_*`, `LC_*`, `LD_*`, `SSH_*`, `SSL_CERT_*`, `GIT_*`, `*_PROXY`, `MISSION_*`,
+`PASEO_*`, `CLAUDE_*`, `ANTHROPIC_*`, `CODEX_*`, `OPENAI_*` and more: the list is at the top of `values`. One such name on stdin and
+nothing is taken; one in `values-wanted` is told in the container's log.
+
+A login that Mission's accounts keep, or that Claude Code, Codex or gh writes, is a file in the home folder, on the disk of the machine.
+
+## The gate
+
+With `GATE` in the settings the container reaches the internet only through a second container beside it, `<name>-gate`, also with a
+program that knows nothing of a proxy. Podman only, no root. The folder:
+
+    mode          one word: write (a name that is not listed goes through and is written down) or stop
+    names/all     the names for every project; begin with a copy of names-all
+    names/<one>   the names of one project: a name on a line, or .example.com for all below it
+
+The files must be readable for all, as the gate has no rights on the machine. Put a list there whole: write it beside the old one with a dot
+before its name, which the gate does not read, then move it: `cp my-list names/.demo && chmod 644 names/.demo && mv names/.demo names/demo`.
+Then `container/run <settings> gate again`; connections that are open stay. What is wrong is closed: a line that is not a name, or a last line with no
+end, does not count, nor does anything of a list that is not a file of plain text; until it is put right the mode is stop. `again` says which line, with exit 2.
+`podman logs <name>-gate` shows what was asked for: time, port, name, and yes, no or let through. No contents and no path.
+
+It passes names, not projects: all lists in the folder count for the whole container. It takes ports 80 and 443 and no other, by name,
+over TCP with IPv4; it goes on to the same port. Another port is refused at once and is not written down. ssh, UDP, an address with no
+name and an address of a private network never go, in both modes. The names of the internet have a made-up address inside, 198.18.0.1.
+A name that is allowed can still be used to send data out.
+
+**A key that stays outside.** `container/run <settings> key <name> <Header>` reads the key from stdin into the gate's memory. The name
+must be on a list; when it goes off the lists, its key goes too. A program in the container calls `http://<name>/…` with no key; the
+gate adds the header and goes on by https. For a program that can only call https, the gate has a certificate of its own for these
+names alone: `container/run <settings> gate ca` prints it, and the program must be told to trust it. All other names keep their own
+certificates. Without that every program refuses such a name by https. Tried, with that certificate in a file: Node and Bun take it
+from `NODE_EXTRA_CA_CERTS`. curl, gh and Python want `SSL_CERT_FILE`, git `GIT_SSL_CAINFO`: a file with the usual certificates
+(`/etc/ssl/certs/ca-certificates.crt`) and this one. Chromium takes neither: let it call by http. A new start of the gate has no key:
+send it again. `forget` takes a key away, or all: when it comes back no request gets it, also on a connection that was open. For that
+it cuts the connections to names with a key, and no other one. When nothing shows that they are cut, the gate ends itself, says so with exit 2,
+and starts again with no key. A changed key does the same. The answer of the service goes back as it
+is, so a service that repeats the key would show it.
+
+## Browser
+
+`mission-browser <url>` is Chromium with a new, empty profile that is gone when it ends. `mission-display <command>` gives a command a
+display of 1280x800 in memory; `scrot <file.png>` there takes a picture. Chromium's own `--screenshot` does not end with an empty
+profile. Nothing of it runs when nobody asks. Playwright's tests work as they are.
+
+## Limits
+
+3 processors, 12 GB of memory (the folders in memory count) and 2048 processes, if the settings do not say another. The image is
+read-only; only the home, `/tmp`, `/var/tmp` and `/run` can be written. No rights beyond those of a plain user, no socket of an engine.
+Of the machine it sees its own home folder and nothing else. With podman its network goes out by the interface that leads to the
+internet, and by no other: it reaches no address of the machine, no private network the machine is in, and no other container, and only
+IPv4. With docker (its own bridge) it does reach what the machine listens on at all its addresses: use that to try things, not for work.
+
+## A new image, and back
+
+Load the new file, change `IMAGE` in the settings, restart the unit. The home stays. For the way back put the old id there again;
+so keep the old image until the new one has worked.
