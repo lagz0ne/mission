@@ -138,6 +138,9 @@ export async function daemonClient(cfg: Config, env: Record<string, string | und
   return c;
 }
 
+/** Paseo's words for a workspace that is not there ("Workspace wks_... not found", "Workspace not found: ..."), and for nothing else */
+export const workspaceGone = (said: string): boolean => /\bworkspace (\S+ )?not found\b/i.test(said);
+
 /** The port over one client of a daemon: a client of the daemon itself, or one routed to a host through it (hostPort). */
 export function portOn(c: any, localProfiles = false, unread?: (line: string) => void): PaseoPort {
   const profiles = async (ids: string[]) => {
@@ -318,9 +321,12 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     // each account's usage, as the Paseo app shows it (mission/account-auto-rotation)
     heartbeat: (h) => as("Failed to create agent", async () => {
       const room = (fresh: string) => c.createWorkspace({ source: { kind: "directory", path: h.dir }, title: "mission heartbeat", background: true, idempotencyKey: "mission-heartbeat:" + h.dir + fresh });
+      let listed = false;
       const make = async (fresh = ""): Promise<string> => {
         // one that is there and not archived first (a fresh one made after an archive has its own key)
-        const live = (await c.fetchWorkspaces({ filter: { includeBackground: true, query: "mission heartbeat" }, page: { limit: 200 } }).catch(() => null))?.entries
+        const list = await c.fetchWorkspaces({ filter: { includeBackground: true, query: "mission heartbeat" }, page: { limit: 200 } }).catch(() => null);
+        listed = !!list?.entries;
+        const live = list?.entries
           ?.find((e: any) => e.name === "mission heartbeat" && e.background === true && e.workspaceDirectory === h.dir && !e.archivedAt && !e.archivingAt);
         let w = live && !fresh ? { workspace: live } : await room(fresh);
         // a workspace someone archived keeps its key: a fresh one (as the broker's); only then, so a chat that fails
@@ -331,9 +337,11 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
           ...(h.thinking ? { thinkingOptionId: h.thinking } : {}), initialPrompt: h.prompt, labels: { role: "heartbeat", account: h.account, owner: h.owner }, background: true });
         return String(a.id);
       };
-      // a workspace whose archive the reply does not show: a fresh one, when the start says so
+      // a workspace whose archive the reply does not show, or one deleted since, whose id its key still gives back: a fresh one, when
+      // the start says so. For a deleted one only with a list that reads: with none the next beat would not find it, and make one more
       return make().catch(async (e: unknown) => {
-        if (!/archiv/i.test(e instanceof Error ? e.message : String(e))) throw e;
+        const said = e instanceof Error ? e.message : String(e);
+        if (!/archiv/i.test(said) && !(listed && workspaceGone(said))) throw e;
         return make(":" + String(Date.now()));
       });
     }),

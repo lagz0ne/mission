@@ -705,6 +705,17 @@ and does not say whose they are (0.22.4 is the same). So the controller took the
 - What it cannot see: an agent that was open before somebody changed the folder of its profile still runs on the old one, and gives that one's reading until it is started anew.
 - The code: `server/profile-usage.ts`, asked by `usage()` of `server/daemon-port.ts`; so the rotation, the Codex watch, the heartbeats, `mission ready` and a start all have it.
 
+### A heartbeat whose workspace was deleted (12-27)
+
+| On a host where the hidden workspace "mission heartbeat" was deleted | Old | New |
+|---|---|---|
+| The first chat of an account there | "its heartbeat did not start: Failed to create agent: Workspace wks_... not found", again at each beat | it starts in a fresh workspace |
+| The beats after it | the same line | they find the fresh workspace by its name; no new one |
+
+- Why: Paseo gives the same key the same answer for good, also the id of a workspace that is gone. The fresh one has a key with the time in it, as after an archive.
+- Only when Paseo's words say that a workspace is not found, one more try at a beat, and only when its list of workspaces reads: with no list the next beat would make one more. Another thing that is not found is said as before.
+- The broker's workspace does not have the fault: when it takes no terminal, for any reason, the broker goes to another of Mission's workspaces there and then to a fresh one. `scripts/far-lead-proof.ts`, run by hand, had it, and now makes a fresh one too (no test).
+
 ## Cloudflare for a project (12-26, cloudflare-use, awaiting install)
 
 Duke, 12-26: Q53 A, agents of the project use the key directly.
