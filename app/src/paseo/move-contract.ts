@@ -53,4 +53,6 @@ export type MoveAnswer = {
 export type MoveReply =
   | { kind: "list"; rows: MoveRow[] }
   | { kind: "check"; answer: MoveAnswer }
+  | { kind: "unsupported" }
+  | { kind: "unanswered" }
   | null;

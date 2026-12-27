@@ -112,13 +112,29 @@ test("Move appears only for a command that knows the read-only check", () =>
   fake(async (read, reply) => {
     reply("echo 'Unknown command' >&2; exit 2");
     expect(await read({ kind: "list" })).toBeNull();
-    expect(await read(input)).toBeNull();
+    expect(await read(input)).toEqual({ kind: "unsupported" });
+    reply("echo 'mission: usage: mission start|new|send|status' >&2; exit 1");
+    expect(await read(input)).toEqual({ kind: "unsupported" });
 
     reply(say(yes));
     expect(await read({ kind: "list" })).toEqual({ kind: "list", rows: [row] });
     expect(await read(input)).toEqual({ kind: "check", answer: yes });
     reply(say(no));
     expect(await read(input)).toEqual({ kind: "check", answer: no });
+  }));
+
+test("An exit-zero refusal on this machine is a check answer", () =>
+  fake(async (read, reply) => {
+    const message = "Two Paseos run on this machine, so one lead can not be confirmed.";
+    const answer = { ...no, checks: [{ code: "host", ok: false, message }] };
+    reply(say(answer));
+    expect(await read(input)).toEqual({ kind: "check", answer });
+  }));
+
+test("A broken command sends only the failure kind", () =>
+  fake(async (read, reply) => {
+    reply(probe + "echo private >&2; exit 2");
+    expect(await read(input)).toEqual({ kind: "unanswered" });
   }));
 
 test("A malformed, contradictory, wrong-version or unrelated reply never permits a move", () =>
@@ -134,10 +150,10 @@ test("A malformed, contradictory, wrong-version or unrelated reply never permits
       { since: "yesterday" },
     ]) {
       reply(say({ ...yes, ...change }));
-      expect(await read(input)).toBeNull();
+      expect(await read(input)).toEqual({ kind: "unanswered" });
     }
     reply("echo broken; echo private >&2");
-    expect(await read(input)).toBeNull();
+    expect(await read(input)).toEqual({ kind: "unanswered" });
   }));
 
 test("Only the listed lead and its choices reach the command", () =>
@@ -161,7 +177,7 @@ test("Only the listed lead and its choices reach the command", () =>
 test("A stalled check is stopped", { timeout: 20000 }, () =>
   fake(async (read, reply) => {
     reply(probe + "exec /bin/sleep 30");
-    expect(await read(input)).toBeNull();
+    expect(await read(input)).toEqual({ kind: "unanswered" });
   }),
 );
 

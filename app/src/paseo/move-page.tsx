@@ -90,11 +90,15 @@ function Review({ row, target }: { row: MoveRow; target: MoveLogin }) {
   const current = () =>
     !pending && !read.isError && read.data?.kind === "check" ? read.data.answer : null;
   const answer = current();
+  const passed = () => (answer?.canMove ? answer.checks : []);
 
   const when = answer && device.instant(answer.since);
   const decision = () => {
     if (pending) return "Checking…";
-    if (!answer) return "This server's Mission can't check a move yet.";
+    if (!read.isError && read.data?.kind === "unsupported") {
+      return "This server's Mission can't check a move yet.";
+    }
+    if (!answer) return "The check gave no answer. Try Check again.";
     return answer.canMove ? "Ready to move" : answer.checks.find((one) => !one.ok)?.message;
   };
   return (
@@ -119,11 +123,9 @@ function Review({ row, target }: { row: MoveRow; target: MoveLogin }) {
         <div role="status" className="px-4 py-3 font-medium">
           {decision()}
         </div>
-        {answer?.checks
-          .filter((one) => one.ok)
-          .map((one) => (
-            <Line key={one.code} mark={<Check className={icon} />} name={one.message} />
-          ))}
+        {passed().map((one) => (
+          <Line key={one.code} mark={<Check className={icon} />} name={one.message} />
+        ))}
         {answer?.stays.map((one) => (
           <Line key={one.kind} mark={<Laptop className={icon} />} name={one.why} />
         ))}

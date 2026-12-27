@@ -480,7 +480,7 @@ missions.uses exits{value} faults{} reads{} writes{} calls{missions.uses.agents,
 missions.uses.agents exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{fn(&& ||) fn(.find(.some(&&)) fn(||(.find) && ||) fn(&&) fn(&& || ?:(?: ?:)) .filter(&&(??)) .forEach(?? || && if ?? .some(&&) if ??)) .map} own{30} depth{4} reach{0} weight{30}
 missions.uses.read exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/missions.uses} uses{} needs{await} tables{} tree{paseo.bridge.api/missions.uses .catch} own{0} depth{1} reach{1} weight{0}
 missions.uses.unavailable exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter .map if for(&& || if(||))} own{7} depth{2} reach{0} weight{7}
-move.read exits{check,list,value} faults{} reads{} writes{} calls{} uses{move.roster} needs{await,bun,given,node} tables{} tree{if if fn(?? ?? || if Promise(execFile(?:(&& ?:)))) if(if) .some(&&(.some)) if fn(&& || && ||) if catch} own{26} depth{5} reach{0} weight{26}
+move.read exits{check,list,unanswered,unsupported,value} faults{} reads{} writes{} calls{} uses{move.roster} needs{await,bun,given,node} tables{} tree{fn(&&) if fn(?? ?? || if Promise(execFile(if && if fn(|| && || &&) ?:))) if(if) .some(&&(.some)) if if fn(&& || && ||) if catch} own{34} depth{4} reach{0} weight{34}
 move.select exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 move.show exits{value} faults{} reads{} writes{move.opened.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 page.addProject exits{added,failed} faults{} reads{?} writes{} calls{page.config.change,page.where} uses{?} needs{await,given} tables{} tree{page.where if || if page.config.change fn(?:) if} own{6} depth{3} reach{5} weight{46}
@@ -1537,4 +1537,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{206}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{321} lines{81045}
+outside tests files{321} lines{81087}

@@ -195,16 +195,16 @@ export const moveRead = operation({
   input: paseoApi["move.read"].input,
   depends: { env, moveRoster },
   run: async ({ env, moveRoster }, { input }): Promise<MoveReply> => {
-    if (env.APP_ONE_PLACE !== "1") return null;
-    if (!moveRequest.safeParse(input).success) return null;
+    const allowed = () => env.APP_ONE_PLACE === "1" && moveRequest.safeParse(input).success;
+    if (!allowed()) return null;
 
     try {
       const run = async (args: string[]) => {
         const path = (env.PATH ?? "") + ":" + (env.HOME ?? "") + "/.local/bin";
         const bin = env.APP_MISSION_BIN || Bun.which("mission", { PATH: path });
-        if (!bin) return "";
+        if (!bin) return null;
 
-        return new Promise<string>((resolve) => {
+        return new Promise<string | null>((resolve) => {
           execFile(
             bin,
             ["move", ...args],
@@ -220,8 +220,16 @@ export const moveRead = operation({
               maxBuffer: 16384,
               encoding: "utf8",
             },
-            (error, out, err) =>
-              resolve(error ? (error.code === 2 && err.trim() === usage ? usage : "") : out),
+            (error, out, err) => {
+              if (!error) return resolve(out);
+              if (error.code === 2 && err.trim() === usage) return resolve(usage);
+              // An older Mission prints its general usage for an unknown command.
+              const missing = () =>
+                error.code === "ENOENT" ||
+                (error.code === 1 && err.startsWith("mission: usage: mission ")) ||
+                (error.code === 2 && err.trim() === "Unknown command");
+              resolve(missing() ? null : "");
+            },
           );
         });
       };
@@ -247,15 +255,16 @@ export const moveRead = operation({
       }
 
       const text = await run([mission, "--part", part, "--to", to, "--check", "--json"]);
+      if (text === null) return { kind: "unsupported" };
       const answer = moveAnswer.parse(JSON.parse(text));
       const matches = () =>
         answer.mission === mission &&
         (!answer.from || answer.from === from) &&
         (!answer.to || answer.to === to);
-      if (!matches()) return null;
+      if (!matches()) return { kind: "unanswered" };
       return { kind: "check", answer };
     } catch {
-      return null;
+      return { kind: "unanswered" };
     }
   },
 });

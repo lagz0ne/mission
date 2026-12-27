@@ -31,8 +31,13 @@ const row = {
 const list: MoveReply = { kind: "list", rows: [row] };
 const blocked = "The lead is in a turn. Check again when the turn ends.";
 const unavailable = "This server's Mission can't check a move yet.";
+const unanswered = "The check gave no answer. Try Check again.";
+const machine = "Two Paseos run on this machine, so one lead can not be confirmed.";
 
-function answer(ok: boolean): MoveReply {
+function answer(
+  ok: boolean,
+  reason = { code: "running", message: blocked },
+): Extract<MoveReply, { kind: "check" }> {
   return {
     kind: "check",
     answer: {
@@ -66,7 +71,7 @@ function answer(ok: boolean): MoveReply {
                 "The lead can move to sky now, with 68% left. This holds only for this moment: the move itself looks again.",
             },
           ]
-        : [{ code: "running", ok: false, message: blocked }],
+        : [{ ...reason, ok: false }],
     },
   };
 }
@@ -189,11 +194,22 @@ for (const [w, h] of sizes) {
     await click("Check again");
     await shot("blocked", blocked);
 
-    next = null;
+    next = { kind: "unsupported" };
     await click("Check again");
     await shot("unavailable", unavailable);
+    next = { kind: "unanswered" };
+    await click("Check again");
+    await shot("unanswered", unanswered);
+    expect(text()).not.toContain(unavailable);
+
+    next = answer(false, { code: "host", message: machine });
+    await click("Check again");
+    await shot("machine", machine);
+    expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe(machine);
+    expect(text()?.split(machine)).toHaveLength(2);
+    expect(dialog()?.querySelector(".lucide-check")).toBeNull();
     expect(seen).toEqual(
-      Array(3).fill({
+      Array(5).fill({
         kind: "check",
         mission: "mission/index",
         part: "lead",
@@ -205,6 +221,22 @@ for (const [w, h] of sizes) {
     );
   });
 }
+
+test("a refusal after an idle lead check shows the reason without partial ticks", async () => {
+  await page.viewport(390, 844);
+  const fake = await open("actions");
+  await click("Lead");
+
+  const message = "The new login was refused.";
+  const no = answer(false, { code: "refused", message });
+  no.answer.checks.unshift(answer(true).answer.checks[0]!);
+  fake.read = async () => no;
+
+  await click("Sky");
+  await expect.poll(text).toContain(message);
+  expect(text()).not.toContain("The lead is idle");
+  expect(dialog()?.querySelector(".lucide-check")).toBeNull();
+});
 
 test("a late reply cannot replace the next choice from the project", async () => {
   await page.viewport(1400, 900);
