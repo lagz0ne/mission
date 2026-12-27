@@ -60,16 +60,14 @@ const page = async (
   document.head.append(meta);
 
   const seen = { reloads: 0 };
-  const target = new EventTarget();
   const kit = stale({
-    page: target,
     store,
     tab: { reload: () => void seen.reloads++ },
     online: { onLine },
     workers,
   });
   const scope = await createScope({ capsules: [exits({ store: localStorage }), kit] }).ready;
-  return { scope, seen, store, target };
+  return { scope, seen, store };
 };
 
 test("no worker: a reload once for a build, a wait while it reloads, a spent build after it; off line no reload", async () => {
@@ -135,16 +133,6 @@ test("a store that refuses the write: no reload, and the error page shows the er
   expect(await tab.scope.run(check, {})).toEqual({ kind: "unstored" });
   expect(tab.seen.reloads).toBe(0);
   expect(tab.scope.controller(reloading).get()).toBe(false);
-  await tab.scope.close();
-});
-
-test("Vite's preloadError reloads the tab, and is left to throw on into the import", async () => {
-  const tab = await page("2026.12.14-1700");
-  const event = new Event("vite:preloadError", { cancelable: true });
-  tab.target.dispatchEvent(event);
-
-  expect(event.defaultPrevented).toBe(false);
-  await expect.poll(() => tab.seen.reloads).toBe(1);
   await tab.scope.close();
 });
 

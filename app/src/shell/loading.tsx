@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { createPortal } from "react-dom";
 
-// Vite reports a failed import first. Let stale.ts own the one automatic reload.
+// Only a mounted error page can ask for the one automatic reload.
 // A fresh error keeps the router from also reloading for each missing file.
 export class PageMissing extends Error {}
 

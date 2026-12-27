@@ -165,9 +165,8 @@ const app = createScope({
     // The build the server serves: another than this page's, and the frame offers the update (src/shell/build.ts).
     pageBuild,
     // A file of an older build is gone after a deploy: the worker takes the new page, then the tab reloads on it, once
-    // per build (src/shell/stale.ts; Vite's advice for `vite:preloadError`).
+    // per build, only if the person opened that page (src/shell/stale-error.tsx).
     stale({
-      page: window,
       store: sessionStorage,
       tab: location,
       online: navigator,

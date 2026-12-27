@@ -1,12 +1,13 @@
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { isModuleNotFoundError } from "@tanstack/router-core";
-import { useData } from "@tinkered/react";
+import { useData, useRun } from "@tinkered/react";
 
 import { TinkerError } from "~/base/fallbacks";
 
+import { drafts } from "@/paseo/outbox";
 import { LoadingPlace, LoadingMissions, PageMissing, places } from "@/shell/loading";
 
-import { reloading } from "./stale";
+import { check, reloading } from "./stale";
 
 /**
  * The app's error page. While the tab reloads onto a new build (a file of the old one was gone, stale.ts), it says so
@@ -14,12 +15,19 @@ import { reloading } from "./stale";
  */
 export function AppError(props: ErrorComponentProps) {
   const updating = useData(reloading);
+  const reload = useRun(check);
+  // Drafts survive Back, but live only in this tab's scope. Leave Reload to the person.
+  const hasDraft = useData(drafts, (all) => all.size > 0);
+
   if (!updating) {
     if (!(props.error instanceof PageMissing) && !isModuleNotFoundError(props.error)) {
       return <TinkerError {...props} />;
     }
     return (
       <div
+        ref={(node) => {
+          if (node && !hasDraft && reload.isIdle) reload.run();
+        }}
         role="alert"
         className="m-auto flex flex-col items-center gap-3 text-sm text-muted-foreground"
       >
@@ -33,6 +41,7 @@ export function AppError(props: ErrorComponentProps) {
       </div>
     );
   }
+
   const name = Object.entries(places).find(([path]) =>
     new RegExp("^/" + path + "(/|$)").test(location.pathname),
   )?.[1];

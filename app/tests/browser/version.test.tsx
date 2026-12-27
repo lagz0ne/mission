@@ -183,7 +183,6 @@ async function freshPage(
       builds.live({ read: memory.client }),
       // the tab's worker, as the app installs it (cmds/browser.tsx): the self update asks it for the new page
       stale({
-        page: new EventTarget(),
         store: session(),
         tab: { reload: () => undefined },
         online: { onLine: true },
