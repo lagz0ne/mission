@@ -21,15 +21,16 @@ Each answer and each refusal is this object with exit 0; without `--json` it is 
 
 The request id is made from the check id: a second tap gives the status of the first. `revision` and `since` change with state or
 reason. `stale`: an open request that no controller looked at for 3 minutes. `canRetry`: after a new review.
-With the code `other` the `requestId` is that of the open one, also in the answer of `--check`: a page that was loaded again, or
-another phone, finds it so. `--status` only reads the file and never asks a daemon (the page asks it every 10 s while one is open).
+The code `other` means an open request for this same agent, not for the mission: doer-3 may be asked while doer-2 is open, and is then
+`pending`, `other_move`. Its `requestId` is that of the open one, also in the answer of `--check`: a page that was loaded again, or
+another phone, finds it so. A tap whose answer was lost is found the same way, and is never repeated by the page itself. `--status` only reads the file and never asks a daemon (the page asks it every 10 s while one is open).
 
 | state | final | codes |
 |---|---|---|
 | pending: nothing was sent | no | `queued`, `turn`, `permission`, `messages`, `other_move`, `host`, `guard` (a keeper's rule) |
 | moving: the one switch may be out | no | `switch`, `tools` (on the new account, proof not complete) |
 | moved | yes | `done` |
-| refused: it is on its old account | yes | before a request is saved (`requestId` null, but for `other`): the codes of `--check`, `check` (not what was reviewed), `other` (one is open). After: the codes of `--check`, `declined`, `not_taken`, `waited`, `ended` |
+| refused: it is on its old account | yes | before a request is saved (`requestId` null, but for `other`): the codes of `--check`, `check` (not what was reviewed), `busy`, `other` (one is open). After: the codes of `--check`, `declined`, `not_taken`, `waited`, `ended` |
 | unknown: being checked, never sent again | no | `reply_lost`, `no_reply`, `no_tools`, `other_account`, `gone`; `no_request` for an id with no file |
 
 Wrong words: exit 2 and a usage line of their own. An agent, a sender or a far caller: exit 2, "Only a person can move an
@@ -37,6 +38,10 @@ account." (The app calls as a person today.) The agents' tools and a linked host
 
 At `waited` the person reads: "The move did not start within an hour, so it was taken back. The chat is still on <old account>. Review it
 again to move it." The old check id does not work again.
+
+**Time.** The app ends the command after 12 s. So a tap waits at most 3 s for the mission's lock and answers within 10 s in all; when it
+cannot, nothing is saved and the answer is `refused`, code `busy`, `requestId` null, `canRetry` true. A tap that was cut off has saved the
+whole request or none (section 2), and no switch goes out from the command itself.
 
 **What stays**: `--check` with its words, codes and JSON fields (`canWait`, `requestId` and `until` are added); with none of the three
 words still "Moving is not available yet, only the check.", exit 2 (move-check.ts:74); the usage line (:78) to the letter, as the
@@ -46,18 +51,20 @@ app reads it.
   would fail. Way: hash only what the person agreed to (mission, part, accounts and logins, server, agent, generation,
   workspace, model, effort, permission) and the agent's last request id, so an old review does not work twice.
 - **Gap, doers** (:83): `--check` refuses each doer. Way: the proof that doer recovery reads (doer-heal.ts `assignment`, not exported), and
-  `part` is the one that was asked.
+  `part` is the one that was asked. A yes has the same three rows in the same order (`agent`, `model`, `account`), and the words say doer.
 - **Gap, a busy lead** (:147): `--check` says no while a turn runs, so a busy agent could almost never be moved. Way: that answer stays
   (code `running`, `canMove` false, its row the last and only failed one), with a new field, `canWait`:
-  true when the turn is the only thing in the way: the other checks run too and add no row. The `checkId` is then the one that
+  true when the turn is the only thing in the way: the other checks run too and add no row. The field is in every answer of `--check`, true
+  or false: an answer without it comes from an older command. With true, `from`, `to` and `stays` are filled as at rest. The `checkId` is then the one that
   `--check-id` takes, the same as at rest, and the page can offer "Move after this turn". The request is `pending`, `turn`.
 - **Gap, the 6 hours** (:203): `--check` refuses a lead that a keeper moved less than 6 hours ago. For a person that ends. See 3.
 
 ## 2. The saved request
 
 `<ledger folder>/.account-move-<16 hex>.json`, mode 0600: ids, the facts agreed to, state, reason, times, the switch's message id.
-No secret, no mail address, no chat text. The ledger does not change. The command makes the file once (exclusive, fsync)
-under the mission's lock. After that only the controller writes it, under the same lock; a retire, migrate or start may
+No secret, no mail address, no chat text. The ledger does not change. The command makes the file once
+under the mission's lock: a temporary file, fsync, then a link to the final name, which fails when that name is there. So nobody reads a
+half file. After that only the controller writes it, under the same lock; a retire, migrate or start may
 end a *pending* one. Final files go after 30 days.
 
 A keeper of its own in the controller (made beside lead-mcp.ts:437) looks every 10 s while one is open. **Gap**: the rotation's look
@@ -93,7 +100,9 @@ while it carries a switch out. The build looks at that first, on the test daemon
 
 **Each hold ends.** Pending: after 1 hour, `waited`. A lost reply: `not_taken` after 10 minutes, only when queue and timeline were both
 read to the end, the message id is in neither, and the agent rests on its old account. Else it stays unknown and the
-holds go after 6 hours, as today for a keeper's move. **Gap**: `messageSeen` (daemon-port.ts:400) says false for "not there"
+holds go after 6 hours, as today for a keeper's move. `other` ends with them: a person may review and move that agent again. The new look
+still refuses while a switch waits in Paseo's queue or the queue does not read, so the old one cannot come after the new one. The old
+request stays `unknown` with `stale` true, and nothing looks at it again. **Gap**: `messageSeen` (daemon-port.ts:400) says false for "not there"
 and for "one did not read". Way: a third answer.
 
 **One move at a time for each Paseo**, in the order asked. A request waits (`other_move`) while another one, a stopped-turn move, a
