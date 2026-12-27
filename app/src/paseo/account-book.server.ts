@@ -924,18 +924,38 @@ export const mergeLogins = operation({
       const now = all.filter((one) => !one.place.old);
       const said = now.length ? now : all;
       const probed = first.kind === "token" ? input.probes?.[key] : undefined;
-      const roomIn = (some: Placed[]) =>
-        probed ??
-        some
-          .map((one) => one.room)
-          .filter((one) => one.source !== "none" || one.failed)
-          .sort((a, b) =>
-            input.measured
-              ? (Date.parse(b.failed?.at ?? b.at) || 0) - (Date.parse(a.failed?.at ?? a.at) || 0)
-              : b.at.localeCompare(a.at),
-          )
-          .at(0) ??
-        first.room;
+      const roomIn = (some: Placed[]) => {
+        if (probed) return probed;
+        // A later refusal belongs to its place. Neither it nor its cached balance
+        // can displace a reading from a subscription that still works.
+        const working = some.filter((one) => one.place.signedIn === true);
+        const [live] = working;
+        if (
+          first.kind === "subscription" &&
+          live &&
+          some.some((one) => one.place.signedIn === false)
+        ) {
+          return (
+            working
+              .map((one) => one.room)
+              .filter((room) => room.left !== null)
+              .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+              .at(0) ?? live.room
+          );
+        }
+
+        return (
+          some
+            .map((one) => one.room)
+            .filter((one) => one.source !== "none" || one.failed)
+            .sort((a, b) =>
+              input.measured
+                ? (Date.parse(b.failed?.at ?? b.at) || 0) - (Date.parse(a.failed?.at ?? a.at) || 0)
+                : b.at.localeCompare(a.at),
+            )
+            .at(0) ?? first.room
+        );
+      };
 
       const { kind, named } = first;
       return {

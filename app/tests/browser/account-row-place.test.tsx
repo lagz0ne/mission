@@ -1,7 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import { page } from "vite-plus/test/browser/context";
 
-import { fakeBook, fakeLogin, openAccounts, sizes } from "./accounts-place";
+import { fakeBook, fakeLogin, openAccounts, silentBook, sizes } from "./accounts-place";
 import { pairNow } from "./paseo-side";
 
 import "@/style.css";
@@ -128,6 +128,40 @@ test("a partial refusal leaves old, reset and missed readings faded", async () =
         .toBe("0.6");
     }
   } finally {
+    await one.close();
+  }
+});
+
+test("a refused place goes offline: retry there, never start on a working server", async () => {
+  const book = mixedBook();
+  const login = book.logins[0]!;
+  login.room.failed = { why: "rejected", at: login.room.at };
+  const started: string[] = [];
+  pairNow.answer = (req) => {
+    if (req.action === "start") started.push(req.server ?? "home");
+    return { phase: "waiting", attempt: "fake", message: "Getting the link…" };
+  };
+  const one = await openAccounts({ book, managed: silentBook(book, "away") });
+  const button = (word: string) =>
+    one.rows().find((row) => row.matches("button") && row.textContent?.startsWith(word));
+
+  try {
+    await one.atList();
+    await one.tap(one.rowOf(login.name), "left");
+    await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe(login.name);
+    await expect.poll(() => button("Try again")?.textContent).toContain("Studio did not answer");
+    expect(button("Sign in again")).toBeUndefined();
+    one.loginsNow.managed = book;
+
+    await one.tap(button("Try again")!, "bottom");
+    await expect.poll(() => button("Sign in again")?.textContent).toContain("Studio");
+    expect(started).toEqual([]);
+
+    await one.tap(button("Sign in again")!, "bottom");
+    await expect.poll(() => started).toEqual(["away"]);
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  } finally {
+    delete pairNow.answer;
     await one.close();
   }
 });
