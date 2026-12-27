@@ -753,6 +753,24 @@ What the hold costs: Claude Code's first turn waits for the first try, so it can
 - The broker says no word of a request in its lines, so no token either.
 - Way back: an older version does not read `.tools-missing.json`.
 
+## The leads' port on a host can be taken by chance (12-27, order 48; the container's part is in the code, no container has it yet)
+
+The broker listens on 47100 on each linked host. Linux gives the ports 32768 to 60999 to outgoing connections, so while no broker holds 47100, a connection of any program there to 127.0.0.1 can get it as its own port. Not seen live; found when a test failed the same way.
+
+Measured on 12-27 in a network namespace of its own (Linux 6.12, the broker's code of fbb524e1, the range made narrow so that it happens at once):
+
+| | 47100 not reserved | 47100 in `net.ipv4.ip_local_reserved_ports` |
+|---|---|---|
+| Outgoing loopback connections until no port is left | one gets 47100 | 47100 is the one port that none gets |
+| The broker starts while they are open | fails after 8 s: "lead port: listen EADDRINUSE" | up in 0.1 s on 47100 |
+| The one on 47100 closed | the broker fails for about 60 s more, then it is up | does not come up |
+
+- What it does: home tries again until the port is free, so it heals by itself. Until then the leads on that host have no Mission tools: about a minute after a short connection, as long as it is open for a lasting one. It can begin only while no broker holds the port: a new controller, a restart of the host, home away for over 2 minutes. A connection to another machine does not count. It is as old as the broker.
+- The container: `container/run` reserves the port in the container's own network, at the pod when there is a gate. That needs no root on the machine. It counts from the next start of a container with this `run`; the image does not change.
+- NOT tried with podman or docker: no container was started for it. By podman's manual a `net.*` setting is allowed for a container or a pod with a network of its own. When an engine refuses it, the container does not start, so try it on a container for trials first.
+- The normal hosts do not have it. There it is root work, and it waits for the human: `net.ipv4.ip_local_reserved_ports = 47100` in a file in `/etc/sysctl.d`, then `sysctl --system`. The setting is one list: when the machine has ports in it already, add 47100 to them.
+- The broker did not change (the lead, 12-27): it is rare, and another default port would cost each running lead a reload, since its URL holds the port.
+
 ## Cloudflare for a project (12-26, cloudflare-use, awaiting install)
 
 Duke, 12-26: Q53 A, agents of the project use the key directly.
