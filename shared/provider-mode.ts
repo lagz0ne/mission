@@ -1,7 +1,7 @@
 import { readsUsed } from "./model-window.ts";
 
 /** What a profile is built on in the end: profiles can extend other profiles. A cycle ends where it closes. */
-function rootOf(provider: string, bases: Record<string, string> = {}): string {
+export function rootOf(provider: string, bases: Record<string, string> = {}): string {
   const seen = new Set<string>();
   let id = provider.split("/")[0] ?? "";
   for (let next: string | undefined = id; next !== undefined; next = bases[id]) {

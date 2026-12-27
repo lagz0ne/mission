@@ -29,9 +29,12 @@ try {
       const cwd = word("--cwd"), cfg = word("--config"), cli = word("--cli"), dash = argv.indexOf("--");
       if (!cwd.startsWith("/") || !cfg || !cli || dash < 0) throw new Error("give --cwd (a full path), --config, --cli and -- <mission words>");
       const words = argv.slice(dash + 1);
-      const ws = await r.c.createWorkspace({ source: { kind: "directory", path: cwd }, title: "mission proof", background: true, idempotencyKey: "mission-proof:" + cwd });
-      const workspaceId = ws?.workspace?.id ?? ws?.id;
-      if (!workspaceId) throw new Error("no workspace there: " + JSON.stringify(ws?.error ?? ws).slice(0, 200));
+      const room = async (fresh = ""): Promise<string> => {
+        const ws = await r.c.createWorkspace({ source: { kind: "directory", path: cwd }, title: "mission proof", background: true, idempotencyKey: "mission-proof:" + cwd + fresh });
+        const id = ws?.workspace?.id ?? ws?.id;
+        if (!id) throw new Error("no workspace there: " + JSON.stringify(ws?.error ?? ws).slice(0, 200));
+        return id;
+      };
       const script = [
         'cfg=$1; cli=$2; shift 2',
         'case $cfg in "~/"*) cfg="$HOME/${cfg#"~/"}";; esac',
@@ -39,7 +42,9 @@ try {
         'MISSION_CONFIG="$cfg" "$cli" "$@" 2>&1',
       ].join("\n");
       const t0 = Date.now();
-      const out = await termRunOn(r.c, { cwd, workspaceId, name: "mission proof: " + words.slice(0, 2).join(" "), ms: 600_000 })(script, [cfg, cli, ...words], "");
+      const run = (workspaceId: string) => termRunOn(r.c, { cwd, workspaceId, name: "mission proof: " + words.slice(0, 2).join(" "), ms: 600_000 })(script, [cfg, cli, ...words], "");
+      // the key gives back the id of a workspace that was archived or deleted since, and that one takes no terminal: a fresh one. No terminal: nothing ran yet
+      const out = await run(await room()).catch(async (e: Error) => { if (!e.message.startsWith("the host made no terminal")) throw e; return run(await room(":" + String(Date.now()))); });
       const text = "$ mission " + words.join(" ") + "\n" + out.out + "\n[exit " + out.code + " in " + ((Date.now() - t0) / 1000).toFixed(1) + " s]\n";
       console.log(text);
       mkdirSync("/tmp/opencode", { recursive: true });

@@ -1,5 +1,6 @@
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
+import { profileUsage, windowsOf } from "./profile-usage.ts";
 import { tokenKeys } from "./token-room.ts";
 import { BeforeCreate, OldHost } from "../shared/home-launch.ts";
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
@@ -137,8 +138,11 @@ export async function daemonClient(cfg: Config, env: Record<string, string | und
   return c;
 }
 
+/** Paseo's words for a workspace that is not there ("Workspace wks_... not found", "Workspace not found: ..."), and for nothing else */
+export const workspaceGone = (said: string): boolean => /\bworkspace (\S+ )?not found\b/i.test(said);
+
 /** The port over one client of a daemon: a client of the daemon itself, or one routed to a host through it (hostPort). */
-export function portOn(c: any, localProfiles = false): PaseoPort {
+export function portOn(c: any, localProfiles = false, unread?: (line: string) => void): PaseoPort {
   const profiles = async (ids: string[]) => {
     const providers = c.getDaemonConfig ? (await c.getDaemonConfig()).config?.providers ?? {} : {};
     const bases = Object.fromEntries(Object.entries(providers).flatMap(([id, p]: [string, any]) => (typeof p?.extends === "string" ? [[id, p.extends]] : [])));
@@ -317,9 +321,12 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     // each account's usage, as the Paseo app shows it (mission/account-auto-rotation)
     heartbeat: (h) => as("Failed to create agent", async () => {
       const room = (fresh: string) => c.createWorkspace({ source: { kind: "directory", path: h.dir }, title: "mission heartbeat", background: true, idempotencyKey: "mission-heartbeat:" + h.dir + fresh });
+      let listed = false;
       const make = async (fresh = ""): Promise<string> => {
         // one that is there and not archived first (a fresh one made after an archive has its own key)
-        const live = (await c.fetchWorkspaces({ filter: { includeBackground: true, query: "mission heartbeat" }, page: { limit: 200 } }).catch(() => null))?.entries
+        const list = await c.fetchWorkspaces({ filter: { includeBackground: true, query: "mission heartbeat" }, page: { limit: 200 } }).catch(() => null);
+        listed = !!list?.entries;
+        const live = list?.entries
           ?.find((e: any) => e.name === "mission heartbeat" && e.background === true && e.workspaceDirectory === h.dir && !e.archivedAt && !e.archivingAt);
         let w = live && !fresh ? { workspace: live } : await room(fresh);
         // a workspace someone archived keeps its key: a fresh one (as the broker's); only then, so a chat that fails
@@ -330,15 +337,18 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
           ...(h.thinking ? { thinkingOptionId: h.thinking } : {}), initialPrompt: h.prompt, labels: { role: "heartbeat", account: h.account, owner: h.owner }, background: true });
         return String(a.id);
       };
-      // a workspace whose archive the reply does not show: a fresh one, when the start says so
+      // a workspace whose archive the reply does not show, or one deleted since, whose id its key still gives back: a fresh one, when
+      // the start says so. For a deleted one only with a list that reads: with none the next beat would not find it, and make one more
       return make().catch(async (e: unknown) => {
-        if (!/archiv/i.test(e instanceof Error ? e.message : String(e))) throw e;
+        const said = e instanceof Error ? e.message : String(e);
+        if (!/archiv/i.test(said) && !(listed && workspaceGone(said))) throw e;
         return make(":" + String(Date.now()));
       });
     }),
+    // the list names a harness, not a profile: with two of one harness each has the reading of an agent of its own (server/profile-usage.ts)
     usage: () => as("Failed to list provider usage", async () =>
-      ((await c.listProviderUsage()).providers ?? []).map((p: any) => ({ id: p.providerId, status: p.status, error: p.error ?? "",
-        windows: (p.windows ?? []).map((w: any) => ({ id: w.id, usedPct: typeof w.usedPct === "number" ? w.usedPct : null, resetsAt: w.resetsAt ?? "" })) }))),
+      profileUsage(c, ((await c.listProviderUsage()).providers ?? []).map((p: any) => ({ id: p.providerId, status: p.status, error: p.error ?? "", windows: windowsOf(p.windows) })), {
+        agents: async () => (await pages((page) => c.fetchAgents({ filter: { includeBackground: true }, page }))).map((e) => e.agent), ...(unread ? { unread } : {}) })),
     providers: () => as("Failed to list providers", async () =>
       ((await c.getProvidersSnapshot({})).entries ?? []).filter((e: any) => e.enabled !== false).map((e: any) => String(e.provider))),
     // each provider's base in the daemon's config ("extends"): a profile account of claude is claude (idle compaction)
@@ -473,7 +483,7 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
 /** The port of a host through the daemon of origin (a client of Mission's daemon): a whole DaemonClient over the host's
  *  route, as Paseo's hosts.client opens one (@getpaseo/client dist/hosts/index.js client), so every call of portOn works
  *  there, schedules too. These two imports are the package's internal paths: check them at a Paseo update. */
-export async function hostPort(origin: any, serverId: string, confirm = false): Promise<{ pluginCheck: (plugin: string, request: unknown) => Promise<unknown>; port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
+export async function hostPort(origin: any, serverId: string, confirm = false, unread?: (line: string) => void): Promise<{ pluginCheck: (plugin: string, request: unknown) => Promise<unknown>; port: PaseoPort; close: () => Promise<void>; alive: () => boolean }> {
   const [{ DaemonClient }, { createHostChannelTransport }] = await Promise.all([import("@getpaseo/client/internal/daemon-client"), import("@getpaseo/client/internal/hosts")]);
   const scopeId = `mission-${crypto.randomUUID()}`;
   let routeId: string;
@@ -496,7 +506,7 @@ export async function hostPort(origin: any, serverId: string, confirm = false): 
   } catch (err) { try { origin.closeHostRoute?.(routeId); } catch { /* gone */ } throw fail(err); }
   try { await c.connect(); }
   catch (err) { await c.close().catch(() => {}); try { origin.closeHostRoute?.(routeId); } catch { /* gone */ } throw fail(err); }
-  return { pluginCheck: (plugin, request) => c.invokePluginRpc(plugin, "mission.check", request), port: portOn(c), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
+  return { pluginCheck: (plugin, request) => c.invokePluginRpc(plugin, "mission.check", request), port: portOn(c, false, unread), close: async () => { await c.close().catch(() => {}); }, alive: () => c.isConnected === true };
 }
 
 type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean };

@@ -687,6 +687,35 @@ Only what `mission ready` and the look of a start say; the look still changes no
 - The rules a lead gets still say "Mail waits for the lead's next turn": not changed here.
 - The pick of a machine never sends the project chat to a host, so it goes by the lead's account as before.
 
+## Each profile has its own usage reading (12-27, leg usage-names; not installed)
+
+Seen on a host with Paseo 0.22.3: "claude" and a profile that extends it with a folder of its own. Paseo's list gives two reports with the one id "claude"
+and does not say whose they are (0.22.4 is the same). So the controller took the first for "claude" and had none for the other.
+
+| On a machine with two profiles of one harness | Old | New |
+|---|---|---|
+| The reading of "claude", the daemon's own login | the first "claude" of the list, which can be the other profile's | that of an open agent that runs on "claude" |
+| The reading of a profile that extends it | none, ever | that of an open agent that runs on it |
+| Before the first agent of a profile is open there | "claude" had a reading, maybe a wrong one | none for that profile: `mission ready` says that only its first turn tells, the accounts page and the probes say "no usage read: waits on a heartbeat", and no move that wants a reading takes it. For an account of the rotation the next heartbeat opens a chat (one short turn on the cheapest model), and from the look after it that chat gives the reading. A profile outside the rotation has none until somebody starts an agent on it |
+| The controller's log | no word | "accounts: <host>: no usage reading for claude-b (no open agent)", once, and again when it changes or after an hour |
+
+- One profile of a harness, under the harness's own name, and one report: the list as before, and nobody is asked.
+- How: Paseo's `listUsageReports` with an agent's id goes by the login of that agent's own environment. Each profile gets one question at a look, all at once, 5 s each with its checks. The agent must run on that profile, with no move to another one in its queue, and must still do so after the answer; the answer must have exactly one report of the harness. Else there is no reading for that profile, and the others keep theirs. The name of the account in a report is not looked at, kept or logged.
+- Other words in the log for "no open agent": "no agent that stays on it", "its agent moved", "no single report" (a sign-in by token has none), "no answer in time", "Paseo does not say", "its agents do not read".
+- What it cannot see: an agent that was open before somebody changed the folder of its profile still runs on the old one, and gives that one's reading until it is started anew.
+- The code: `server/profile-usage.ts`, asked by `usage()` of `server/daemon-port.ts`; so the rotation, the Codex watch, the heartbeats, `mission ready` and a start all have it.
+
+### A heartbeat whose workspace was deleted (12-27)
+
+| On a host where the hidden workspace "mission heartbeat" was deleted | Old | New |
+|---|---|---|
+| The first chat of an account there | "its heartbeat did not start: Failed to create agent: Workspace wks_... not found", again at each beat | it starts in a fresh workspace |
+| The beats after it | the same line | they find the fresh workspace by its name; no new one |
+
+- Why: Paseo gives the same key the same answer for good, also the id of a workspace that is gone. The fresh one has a key with the time in it, as after an archive.
+- Only when Paseo's words say that a workspace is not found, one more try at a beat, and only when its list of workspaces reads: with no list the next beat would make one more. Another thing that is not found is said as before.
+- The broker's workspace does not have the fault: when it takes no terminal, for any reason, the broker goes to another of Mission's workspaces there and then to a fresh one. `scripts/far-lead-proof.ts`, run by hand, had it, and now makes a fresh one too (no test).
+
 ## Cloudflare for a project (12-26, cloudflare-use, awaiting install)
 
 Duke, 12-26: Q53 A, agents of the project use the key directly.
