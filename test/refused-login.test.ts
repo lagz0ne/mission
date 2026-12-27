@@ -298,9 +298,10 @@ test("a lead that is refused wherever it runs is told to go on three times, that
   expect([goOns(), ends()]).toEqual([6, 2]);
 }, 60_000);
 
-test("each sentence of the installed Claude Code on a refused login puts its account out, and no other one", () => {
-  const lines = readFileSync(join(import.meta.dir, "fixtures", "claude-login-words.txt"), "utf8").split("\n").filter((l) => l !== "" && !l.startsWith("#")).map((l) => l.split("\t"));
-  expect(lines.length).toBeGreaterThan(40);
+test("each sentence of the installed Claude Code and of Codex on a refused login puts its account out, and no other one", () => {
+  const [claude, codex] = ["claude", "codex"].map((x) => readFileSync(join(import.meta.dir, "fixtures", x + "-login-words.txt"), "utf8").split("\n").filter((l) => l !== "" && !l.startsWith("#")).map((l) => l.split("\t")));
+  expect([claude!.length > 40, codex!.length > 10]).toEqual([true, true]);
+  const lines = [...claude!, ...codex!];
   expect(lines.map(([, text]) => [REFUSED.test(text!) ? "refused" : "other", text])).toEqual(lines);
 });
 

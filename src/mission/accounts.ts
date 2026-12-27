@@ -33,7 +33,8 @@ export const MODEL_LIMIT = new RegExp("^\\s*" + ONE_MODEL, "i");
 export const LIMIT = new RegExp("^\\s*(?!" + ONE_MODEL + ")(?:Error: )?(?:You(?:['’]ve| have) (?:hit|reached) your (?!rate\\b|fast\\b)[^\\n.]{0,60}\\blimit\\b|(?:[\\w ]{1,30} )?usage limit (?:has been )?reached\\b)", "i");
 /** A login that was refused, as the text of a turn's error starts (Paseo's lastError is the turn's own last words, never a
  *  tool's). Claude Code's own sentences, as 2.1.358 says them to a refused request (test/fixtures/claude-login-words.txt); "API
- *  Error: 403" alone is also a proxy's or a model's, so it needs the login's words. */
+ *  Error: 403" alone is also a proxy's or a model's, so it needs the login's words. Codex's: the last two, from the source of
+ *  its 0.180.0 (test/fixtures/codex-login-words.txt). */
 export const REFUSED = new RegExp("^\\s*(?:" + [
   "Claude Code can(?:no|['’])t use your Claude subscription",
   "Failed to authenticate(?:\\. API Error: 40[13]\\b|: (?:OAuth (?:token revoked|session expired)|your claude\\.ai login expired|this login reached its time limit))",
@@ -47,6 +48,8 @@ export const REFUSED = new RegExp("^\\s*(?:" + [
   "API Error: 40[03] (?:\\{\"type\":\\s*\"error\",\\s*\"error\":\\s*\\{\"type\":\\s*\"\\w+\",\\s*\"message\":\\s*\")?(?:OAuth (?:token|authentication)\\b|This organization has been disabled|Your account does not have access to Claude Code)",
   "Your organization has disabled (?:Claude subscription access|API key authentication)\\b",
   "Your ANTHROPIC_API_KEY belongs to a disabled organization\\b",
+  "Your access token could not be refreshed(?: because (?:your refresh token (?:has expired|was already used|was revoked)|you have since logged out or signed in to another account))?\\. Please (?:log out and )?sign in again\\.",
+  "unexpected status 401 Unauthorized:",
 ].join("|") + ")", "i");
 /** A limit error whose reset reads the same whenever it is read: a time in seconds, or a day. */
 const DATED = /\|\d{9,11}\b|resets [A-Z][a-z]{2} \d/;
