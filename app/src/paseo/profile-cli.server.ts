@@ -187,9 +187,13 @@ export type CheckedPlace = {
   server?: string;
   folder?: string;
   reported?: string;
+  fetchedAt?: number;
   local?: string;
   recheck?: boolean;
 };
+
+type Verdict = { signedIn: string; email?: string | null };
+type CheckedLogin = { ok: boolean; at: number; email?: string; changedAt?: number };
 
 const checkKey = operation({
   label: "accounts.login.checkKey",
@@ -203,25 +207,42 @@ export const loginChecks = resource({
   label: "accounts.login.checks",
   depends: { checkKey },
   factory: ({ checkKey }, { clock }) => {
-    const checks = new Map<string, { ok: boolean; at: number; email?: string }>();
+    const checks = new Map<string, CheckedLogin>();
     const pending = new Map<string, Promise<void>>();
     const asked = new Map<string, number>();
     const put = (p: CheckedPlace, ok: boolean, changed = false, email?: string | null) => {
       const k = checkKey.run({ input: p });
-      const previous = changed ? undefined : checks.get(k)?.email;
-      checks.set(k, { ok, at: clock.currentTimeMillis(), email: (ok && email) || previous });
+      const at = clock.currentTimeMillis();
+      const previous = changed ? undefined : checks.get(k);
+      checks.set(k, {
+        ok,
+        at,
+        email: (ok && email) || previous?.email,
+        changedAt: changed ? at : previous?.changedAt,
+      });
     };
     const get = (p: CheckedPlace) => {
       const check = checks.get(checkKey.run({ input: p }));
       return check && { ...check, recent: clock.currentTimeMillis() - check.at < 900_000 };
     };
 
+    // The object is this folder's generation. A completed sign-in wins even
+    // when it and the old question have the same clock time.
+    const read = async <T extends Verdict>(p: CheckedPlace, query: () => Promise<T>) => {
+      const k = checkKey.run({ input: p });
+      const before = checks.get(k);
+      const answer = await query();
+      const latest = checks.get(k);
+
+      if (latest && latest !== before) {
+        return { signedIn: latest.ok ? "yes" : "no", how: "" } as const;
+      }
+      if (answer.signedIn) put(p, answer.signedIn === "yes", false, answer.email);
+      return answer;
+    };
+
     // Share active questions. Only automatic reads wait before retrying an inconclusive one.
-    const ask = async (
-      p: CheckedPlace,
-      read: () => Promise<{ signedIn: string; email?: string | null }>,
-      manual: boolean,
-    ) => {
+    const ask = async (p: CheckedPlace, query: () => Promise<Verdict>, manual: boolean) => {
       const k = checkKey.run({ input: p });
       const running = pending.get(k);
       if (running) return running;
@@ -233,20 +254,16 @@ export const loginChecks = resource({
       if (!manual && last !== undefined && at - last < 300_000) return;
       asked.set(k, at);
 
-      const before = checks.get(k);
-      const done = read()
-        .then(({ signedIn: word, email }) => {
-          // A sign-in completed while this question was out wins even in the same millisecond.
-          if (checks.get(k) !== before || !word) return;
-          put(p, word === "yes", false, email);
-        })
-        .catch(() => undefined);
+      const done = read(p, query).then(
+        () => undefined,
+        () => undefined,
+      );
       pending.set(k, done);
       await done;
       pending.delete(k);
     };
     const same = (a: CheckedPlace, b: CheckedPlace) =>
       checkKey.run({ input: a }) === checkKey.run({ input: b });
-    return { get, put, ask, same };
+    return { get, put, read, ask, same };
   },
 });

@@ -3168,6 +3168,143 @@ for (const ids of [
   ["one", "two"],
   ["two", "one"],
 ]) {
+  for (const reply of ["yes", ""] as const) {
+    test(
+      "cold linked Codex keeps its report without a CLI email: " +
+        (reply || "silent") +
+        ", first " +
+        ids[0],
+      async () => {
+        const { made, read } = await codexOwners(ids);
+        made.status.reply = reply;
+        const current = {
+          name: "pat@example.com",
+          room: { left: 88 },
+          places: [{ provider: "two" }],
+        };
+
+        expect(await read()).toMatchObject(current);
+        expect(await read(true)).toMatchObject(current);
+        expect(await read()).toMatchObject(current);
+      },
+    );
+  }
+
+  test("a changed Codex folder takes only usage after the change, first " + ids[0], async () => {
+    const { made, read, away, profile } = await codexOwners(ids);
+    made.clock.advance(2_000);
+    made.scope.resolve(loginChecks).put(profile, true, true);
+    const hidden = { room: { left: null }, places: [{ provider: "two", signedIn: true }] };
+    const old = await read();
+    expect(old).toMatchObject(hidden);
+    expect(old?.places[0]?.signInLabel).toBeUndefined();
+
+    // Even a report without an email must be newer. A later status check
+    // without an address must not advance the time of the sign-in.
+    away.reports.b = [codexUsage("pat", now + 2_000, "")];
+    made.clock.advance(2_000);
+    expect(await read(true)).toMatchObject(hidden);
+    expect((await read())?.places[0]?.signInLabel).toBeUndefined();
+    away.reports.b = [codexUsage("pat", now + 3_000)];
+    expect(await read()).toMatchObject({ name: "pat@example.com", room: { left: 88 } });
+    away.reports.b = [codexUsage("ann", now + 1_000)];
+    expect(await read()).toMatchObject(hidden);
+  });
+
+  for (const ok of [false, true]) {
+    test(
+      "matching usage cannot outlive a CLI verdict without asking again: " +
+        ok +
+        ", first " +
+        ids[0],
+      async () => {
+        const { made, away, read } = await owners(ids);
+        away.reports.b = [usageOf("lee", 12)];
+        const checks = made.scope.resolve(loginChecks);
+        const profile = { server: "away", id: "two", base: "claude", folder: "/fake/two" };
+        checks.put(profile, ok);
+        made.status.reply = "";
+        const lee = { name: "lee@example.com", places: [{ provider: "two", signedIn: ok }] };
+        expect(await read()).toMatchObject(lee);
+        expect(made.status.remote).toBe(0);
+
+        made.clock.advance(900_001);
+        // Keep the other folder current so only the one under test is due.
+        checks.put({ ...profile, id: "one", folder: "/fake/one" }, true);
+        expect(await read()).toMatchObject(lee);
+        expect(made.status.remote).toBe(1);
+        expect(await read()).toMatchObject(lee);
+        expect(made.status.remote).toBe(1);
+
+        made.status.reply = "yes";
+        made.status.mail = "pat@example.com";
+        made.clock.advance(300_001);
+        expect(await read()).toMatchObject({
+          name: "pat@example.com",
+          room: { left: null },
+          places: [{ provider: "two", signedIn: true }],
+        });
+        expect(made.status.remote).toBe(2);
+      },
+    );
+  }
+
+  test("a delayed profile read cannot undo a sign-in, first " + ids[0], async () => {
+    const made = await side(
+      (root) => ({
+        home: {
+          entries: ids.map((provider) => ({ provider })),
+          agents: [],
+          reports: {},
+          providers: Object.fromEntries(
+            ids.map((id) => [
+              id,
+              { extends: "claude", env: { CLAUDE_CONFIG_DIR: root + "/" + id } },
+            ]),
+          ),
+        },
+      }),
+      [],
+      true,
+    );
+    onTestFinished(made.close);
+    const gate = gated();
+    made.status.wait = gate.promise;
+    made.status.custom = JSON.stringify({ loggedIn: false });
+
+    const profiles = Promise.all(
+      ids.map((id) =>
+        made.scope.run(profileOf, {
+          input: {
+            entry: { provider: id, source: "custom", status: "ready", models: [], modes: [] },
+            set: { extends: "claude", env: { CLAUDE_CONFIG_DIR: made.root + "/" + id } },
+          },
+        }),
+      ),
+    );
+    try {
+      await expect.poll(() => made.status.asked.length).toBe(2);
+      made.scope
+        .resolve(loginChecks)
+        .put(
+          { base: "claude", id: "two", folder: made.root + "/two" },
+          true,
+          true,
+          "pat@example.com",
+        );
+    } finally {
+      gate.resolve();
+    }
+    const result = await profiles;
+    const scan = follow(made);
+    await scan.end;
+    expect(
+      scan.book().logins.find((row) => row.name === "pat@example.com")?.places[0]?.signedIn,
+    ).toBe(true);
+    expect(result.find((p) => p.id === "two")?.signedIn).toBe("yes");
+    expect(result.find((p) => p.id === "one")?.signedIn).toBe("no");
+  });
+
   test("Check finds the new owner after the chat closes, first " + ids[0], async () => {
     const { made, away, read } = await owners(ids);
     away.agents = away.agents.filter((a) => a.provider !== "two");
@@ -3248,4 +3385,45 @@ async function owners(ids: string[]) {
     return scan.book().logins.find((row) => row.places.some((place) => place.provider === "two"));
   };
   return { made, away, read };
+}
+
+function codexUsage(name: string, at: number, label = name + "@example.com") {
+  return {
+    ...report(name, 12),
+    id: "codex:" + name,
+    sourceId: "codex",
+    account: { label },
+    fetchedAt: new Date(at).toISOString(),
+  };
+}
+
+async function codexOwners(ids: string[]) {
+  const away: Server = {
+    entries: ids.map((provider) => ({ provider })),
+    providers: Object.fromEntries(
+      ids.map((id) => [id, { extends: "codex", env: { CODEX_HOME: "/fake/" + id } }]),
+    ),
+    agents: [
+      { id: "a", provider: "one" },
+      { id: "b", provider: "two" },
+    ],
+    reports: { a: [codexUsage("ann", now)], b: [codexUsage("pat", now + 1_000)] },
+  };
+  const made = await side(
+    () => ({ home: { entries: [], providers: {}, agents: [], reports: {} }, away }),
+    [online("away")],
+    true,
+  );
+  onTestFinished(made.close);
+
+  const profile = { server: "away", id: "two", base: "codex", folder: "/fake/two" };
+  const read = async (manual = false) => {
+    const scan = follow(made, {
+      fresh: true,
+      check: manual ? { server: "away", provider: "two" } : undefined,
+    });
+    await scan.end;
+    return scan.book().logins.find((row) => row.places.some((place) => place.provider === "two"));
+  };
+  return { made, away, profile, read };
 }

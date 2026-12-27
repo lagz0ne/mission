@@ -742,11 +742,13 @@ const placedOf = operation({
       return isolatedLogin.run({ input: { base: entry.base, env: envOf } });
     };
     const eligible = () => measured && who.kind === "subscription" && isolated();
+    const label = () => report?.account?.label?.trim().toLowerCase();
     const consider = () => {
       if (!eligible()) return;
-      const reported = report ? (report.account?.label ?? "").trim().toLowerCase() : undefined;
+      const fetchedAt = report && Date.parse(report.fetchedAt);
       const local = "email" in who ? who.email : undefined;
-      facts.pending.set(entry.id, { ...profile, reported, local });
+
+      facts.pending.set(entry.id, { ...profile, reported: label(), fetchedAt, local });
       if (!home && sign.signedIn === null) place.unchecked = true;
     };
     consider();
@@ -798,24 +800,30 @@ export const applyOwner = operation({
   run: (
     { loginChecks, roomOf },
     {
-      input: { read, reading },
+      input: { read, reading, checking },
       clock,
     }: {
-      input: { read: ServerRead; reading: Reading };
+      input: { read: ServerRead; reading: Reading; checking?: boolean };
       clock: { currentTimeMillis: () => number };
     },
   ) => {
     const { profile, index, list, managed } = reading;
     const check = loginChecks.get(profile);
     const email = check?.email ?? profile.local;
-    // Local login metadata already filtered the local report in loginOf.
-    const different = check?.email
-      ? profile.reported !== check.email.toLowerCase()
-      : !profile.local && !!profile.reported?.includes("@");
-    profile.recheck = different && profile.reported !== undefined;
+    // A first question can still name someone else. If it cannot, a cold
+    // start can use Paseo's report. A known change needs a newer report.
+    const first = () => !check && !email && !!profile.reported?.includes("@");
+    const mismatch = () => {
+      if (check?.email) return profile.reported !== check.email.toLowerCase();
+      if (check?.changedAt === undefined) return checking && first();
+      return !(profile.fetchedAt !== undefined && profile.fetchedAt > check.changedAt);
+    };
+    const different = mismatch();
+    const due = () => (check ? !check.recent : first());
+    profile.recheck = due() || (different && profile.fetchedAt !== undefined);
 
     const status = (place: LoginPlace) => {
-      if (check?.recent) {
+      if (check && (check.recent || !check.ok)) {
         place.signedIn = check.ok;
         place.signedAt = new Date(check.at).toISOString();
         delete place.unchecked;
@@ -857,14 +865,13 @@ export const serverLogins = operation({
   depends: {
     accountInventory,
     placedOf,
-    applyOwner,
     reportOf,
     wholeReports,
     seenTick,
     env: daemonEnv,
   },
   run: async (
-    { accountInventory, placedOf, applyOwner, reportOf, wholeReports, seenTick, env },
+    { accountInventory, placedOf, reportOf, wholeReports, seenTick, env },
     {
       input,
       clock,
@@ -923,9 +930,7 @@ export const serverLogins = operation({
       const row = read.managed[index];
       if (!profile || !row) return [];
 
-      const reading = { profile, index, list, managed: row };
-      applyOwner.run({ input: { read, reading } });
-      return [reading];
+      return [{ profile, index, list, managed: row }];
     });
     return read;
   },

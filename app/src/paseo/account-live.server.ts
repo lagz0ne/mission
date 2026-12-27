@@ -458,6 +458,7 @@ const askAll = operation({
     link,
     targetsOf,
     timedLogins,
+    applyOwner,
     fillProfiles,
     seenFile,
     seenRead,
@@ -483,12 +484,18 @@ const askAll = operation({
           : [],
       ),
     );
+    const keep = (read: ServerRead, checking = false) => {
+      for (const reading of read.pending ?? []) {
+        d.applyOwner.run({ input: { read, reading, checking } });
+      }
+      d.live.keep(read);
+    };
     const ask = async (target: Target) => {
       const { read, later } = await d.timedLogins.run({ input: { ...target, saved } });
-      if (!read.note) d.live.keep(read);
+      if (!read.note) keep(read, !!scan.follow);
       if (!read.note && target.server === undefined) d.live.home = read.server;
       // one that answers after its time: its rows are there for the next look
-      void later?.then((one) => one && d.live.keep(one));
+      void later?.then((one) => one && keep(one));
 
       scan.said.set(target.id, read);
       d.live.wake(scan);

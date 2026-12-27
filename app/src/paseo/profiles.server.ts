@@ -174,18 +174,11 @@ export const profileOf = operation({
     },
   ): Promise<Omit<Profile, "usage">> => {
     const base = set?.extends ?? entry.provider;
-    const signed = await signedIn.run({
-      input: { base, custom: entry.source === "custom", env: set?.env ?? {} },
-    });
-    const folder = () => (base === "claude" ? set?.env?.CLAUDE_CONFIG_DIR : set?.env?.CODEX_HOME);
-    if (signed.signedIn) {
-      loginChecks.put(
-        { id: entry.provider, base, folder: folder() },
-        signed.signedIn === "yes",
-        false,
-        "email" in signed ? signed.email : undefined,
-      );
-    }
+    const env = set?.env ?? {};
+    const folder = base === "claude" ? env.CLAUDE_CONFIG_DIR : env.CODEX_HOME;
+    const signed = await loginChecks.read({ id: entry.provider, base, folder }, () =>
+      signedIn.run({ input: { base, custom: entry.source === "custom", env } }),
+    );
     return {
       id: entry.provider,
       label: entry.label ?? entry.provider,
