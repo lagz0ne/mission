@@ -3,31 +3,35 @@
 // with a subscription (Paseo's listProviderUsage asks the provider's API); the rotation keeper does that read each minute
 // anyway, so the probe makes no new call. "available": ok; any other status: not ok, with the daemon's words (a token
 // that expired waits on a human to sign in again). An account the daemon says nothing of (a sign-in by long-term token:
-// Paseo shows no usage for it) is not known yet: it waits on a heartbeat session.
+// Paseo shows no usage for it) is not known yet: it waits on a heartbeat session. One of a kind that no heartbeat asks (no cheap
+// model for it: server/heartbeat.ts) says that nothing checks it.
 import type { PortUsage } from "mission-core/types.ts";
 
 import { BEAT_DAY_MS, PROBE_OUT_MS } from "../shared/beat-pace.ts";
 
-/** One account's probe on one host. ok: it can be used; null: not known yet (it waits on a heartbeat). why: the daemon's
+/** One account's probe on one host. ok: it can be used; null: not known (it waits on a heartbeat, or nothing checks it). why: the daemon's
  *  words when not ok. by: what proved it. at: when (ms). until: how long a failed heartbeat holds, where its next one is a
  *  day off. */
 export interface Probe { id: string; host: string; by: "usage" | "heartbeat"; ok: boolean | null; why: string; at: number; until?: number }
 
 /** Why an account with no usage read is not known yet. */
 export const NO_READ = "no usage read: waits on a heartbeat";
+/** The same, of one that no heartbeat asks. */
+export const NO_CHECK = "no usage read, and no cheap model for its kind: nothing checks it";
 
 /**
  * The probes of one look at a host: each account whose usage its daemon read, then each of ids (the rotation's and its
- * fallback's) that the host has (have; null: all) but said nothing of. A usage read that failed says nothing: no probes.
+ * fallback's) that the host has (have; null: all) but said nothing of. beaten: does a heartbeat ask it. A usage read that failed
+ * says nothing: no probes.
  */
-export function probesOf(host: string, usage: PortUsage[] | null, ids: string[], have: string[] | null, at: number): Probe[] {
+export function probesOf(host: string, usage: PortUsage[] | null, ids: string[], have: string[] | null, at: number, beaten: (id: string) => boolean = () => true): Probe[] {
   if (!usage) return [];
 
   const read = usage.map((u): Probe => (u.status === "available"
     ? { id: u.id, host, by: "usage", ok: true, why: "", at }
     : { id: u.id, host, by: "usage", ok: false, why: u.error || u.status, at }));
   const quiet = [...new Set(ids)].filter((id) => !usage.some((u) => u.id === id) && (!have || have.includes(id)));
-  return [...read, ...quiet.map((id): Probe => ({ id, host, by: "heartbeat", ok: null, why: NO_READ, at }))];
+  return [...read, ...quiet.map((id): Probe => ({ id, host, by: "heartbeat", ok: null, why: beaten(id) ? NO_READ : NO_CHECK, at }))];
 }
 
 /** A probe as a file kept it: one that does not read is left out. */

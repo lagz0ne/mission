@@ -23,6 +23,7 @@ import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
 import { type AccountMemory, accountMemory, GO_ONS, type Good, ON_ITS_WAY, TOLD_MS, weekLine } from "./account-memory.ts";
+import { probeWord } from "./heartbeat.ts";
 import { type Probe, probesOf } from "./probe.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 
@@ -180,9 +181,6 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const policy = (c: Config) => JSON.stringify([c.ledgerDir, c.projects, c.rotation, c.rotationStrategy, c.doerModes]);
     const approved = policy(now0);
     const [reported, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
-    // the probes only report: one that is not kept is said, and the rotation goes on
-    try { if (reported) o.probes?.(key, probesOf(name, reported, [...every(now0), ...(o.also?.()[name] ?? [])], have, now())); }
-    catch (e) { o.say?.(`accounts: ${name}: its probes were not kept: ${e instanceof Error ? e.message : String(e)}`); }
     const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornHand(a.metadata?.mission) && ours(a));
     const c = here(now0, have);
     const ids = every(c);
@@ -190,6 +188,10 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       ? await within(port.rotationProfiles(ids).catch(() => null), PROFILES_MS) : undefined;
     const got = profiles === undefined ? await within(port.providerBases?.().catch(() => undefined) ?? Promise.resolve(undefined), MODES_MS) : profiles?.bases;
     const bases = got ?? {}, based = got != null;
+    // the probes only report: one that is not kept is said, and the rotation goes on
+    const cheap = probeWord(now0).cheap, beaten = (id: string): boolean => !based || cheap[bases[id] ?? id] !== undefined;
+    try { if (reported) o.probes?.(key, probesOf(name, reported, [...every(now0), ...(o.also?.()[name] ?? [])], have, now(), beaten)); }
+    catch (e) { o.say?.(`accounts: ${name}: its probes were not kept: ${e instanceof Error ? e.message : String(e)}`); }
     const families = new Set(ids.map((id) => providerFamily(id, bases)));
     // each account by itself, with a time of its own: one that does not answer takes only its own list away
     const modes = !c.rotation?.fallback?.length && !(families.has("claude") && families.has("codex")) ? null

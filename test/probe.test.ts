@@ -25,6 +25,21 @@ test("a rotation account with no read waits on a heartbeat, once, and only on a 
   ]);
 });
 
+test("an account with no read that no heartbeat asks says that nothing checks it, and takes no old heartbeat's word away", async () => {
+  expect(probesOf("box", [], ["claude-t", "codex"], null, AT, (id) => id !== "codex").map((p) => [p.id, p.by, p.ok, p.why])).toEqual([
+    ["claude-t", "heartbeat", null, NO_READ], ["codex", "heartbeat", null, "no usage read, and no cheap model for its kind: nothing checks it"]]);
+  const got: string[][] = [], bases: { of: Record<string, string> | null } = { of: { "claude-t": "claude", gpt: "codex", odd: "kimi" } };
+  const cfg: Config = { ...base, rotation: { accounts: ["claude-t"], switchAt: 95, fallback: ["codex", "gpt", "odd"] }, probe: { beatMs: 1, dir: "/tmp", cheap: { kimi: { model: "k", thinking: "" } } } };
+  const port = { ...portOf(async () => []), providerBases: async () => { if (!bases.of) throw new Error("no answer"); return bases.of; } } as PaseoPort;
+  const k = keepAccounts({ cfg, now: () => AT, everyMs: 0, probes: (_h, list) => got.push(list.map((p) => p.id + (p.why === NO_READ ? " waits" : " unchecked"))), ports: async () => ({ ports: [{ name: "home", port }], close: async () => {} }) });
+  await k.look();
+  // what a profile is built on does not read: it is not said that nothing checks it
+  bases.of = null;
+  await k.look();
+  k.close();
+  expect(got).toEqual([["claude-t waits", "codex unchecked", "gpt unchecked", "odd waits"], ["claude-t waits", "codex waits", "gpt waits", "odd waits"]]);
+});
+
 test("a usage read that failed says nothing", () => {
   expect(probesOf("home", null, ["claude"], null, AT)).toEqual([]);
 });
