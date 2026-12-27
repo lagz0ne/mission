@@ -4,7 +4,7 @@ Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: p
 
 ### Resume on 2026-12-24
 
-Live now: `3ea7d10c` on smith since 09:04 UTC on 12-27 (which mode a lead has after a move), and `80a0f59a` on vibea and vibea2 since 06:12 and 06:17; both on the human's yes, no hooks. Check: `sh dist/mediator-2/model-map/install/check-up.sh 3ea7d10c`. The way back on smith to `80a0f59a`: `sh dist/mediator-2/model-map/install/goback.sh 3ea7d10c`; after that, on all three machines to `5b1436f5` (live from 12-27 00:20): `sh dist/mediator-2/join-3/install/goback.sh 80a0f59a`. Still true: the Mission app has its own pin of the command, which mission/app owns, and a session that was open at an install keeps its older mission tool until it restarts.
+Live now: `fbb524e1` on smith since 22:01 UTC on 12-27 (known-room and tools-after-move together), and `80a0f59a` on vibea and vibea2 since 06:12 and 06:17; both on the human's yes, no hooks. The human said yes to the new line of `mission road` too. The next kit starts from `fbb524e1`. Check: `sh dist/mediator-2/tools-after/install/check-up.sh fbb524e1`. The way back on smith to `3ea7d10c` (live from 09:04 UTC on 12-27): `sh dist/mediator-2/tools-after/install/goback.sh fbb524e1`; then to `80a0f59a`: `sh dist/mediator-2/model-map/install/goback.sh 3ea7d10c`; after that, on all three machines to `5b1436f5` (live from 12-27 00:20): `sh dist/mediator-2/join-3/install/goback.sh 80a0f59a`. Still true: the Mission app has its own pin of the command, which mission/app owns, and a session that was open at an install keeps its older mission tool until it restarts.
 
 Before that: `3cf5327c` (the first doer that the controller starts, the memory of moves and limits, the command as machine code), command and controller at home, since 00:12 UTC on 12-25 on the human's yes. Check: `sh dist/mediator-2/check-up.sh 3cf5327c`. To undo that install: `sh dist/mediator-2/goback-7.sh 3cf5327c`, which puts `ec108f7b` back. (`goback-7.sh` takes the version to undo, never the one to go to.) Before it `0d9a8de6` was live from 10:40 UTC on 12-24, and `f7ef8229` from 07:41 UTC. The Mission app has its own pin of the command, which mission/app owns. A session that was open at an install keeps its older mission tool until it restarts.
 
@@ -504,7 +504,7 @@ What people notice without a command:
 
 - The project chat speaks of ordinary changes once in 30 minutes at most. A question to you, a stopped doer and a retired mission come at once.
 - Leads and doers on the other Claude accounts get Mission's hooks for the first time: a goal can hold a turn open, the rules come back after a compaction, and held mail arrives.
-- The folder `container/` builds and starts one image of Mission's machine. `mission fill` (not installed) brings it a project's values.
+- The folder `container/` builds and starts one image of Mission's machine. `mission fill` brings it a project's values.
 
 ## One place for claude and codex in the container (12-27, leg one-image, branch one-place; not in an image yet)
 
@@ -521,9 +521,9 @@ What people notice without a command:
 - A home on another path (`INNER`): the same, as `container/run` gives HOME and the PATH for it. A home that starts by an old `~/start-worker` with a PATH of its own: the npm line holds there too, but the launchers count only when that PATH has their folder first. Without it all is as before: the home's claude and codex get no values, the image's do. The same for a shell that sets its own PATH and for a call by the full path.
 - It comes with a new image. Tried on 12-27 on the machine of a linked host, in two containers of the image that is there with these files mounted over its own, with made-up homes and a made-up value: `claude update` (2.1.355 to 2.1.358) and `codex update` (0.177.4 to 0.180.0) replace the ones that run, there is one copy, their programs have the value, and a second start runs them. With the old start the same `claude update` said "Successfully updated" and 2.1.355 kept running. In a home with claude in it `claude update` can warn of two installations at one path; it goes on. Not tried: a build, and an update from the app.
 
-## Secrets for a container (12-27, leg host-fill; on main 3e126224, not installed)
+## Secrets for a container (12-27, leg host-fill; the command is live on smith since 12-27 22:01 UTC, no real value goes yet)
 
-New output, none of it in the bash CLI. The command name waits for the human's yes; it goes live only with an install, which has its own yes.
+New output, none of it in the bash CLI. The command is live with `fbb524e1`; a real value goes only after a yes of its own (below).
 
 - `mission fill <project> --host <name> [--check|--forget]`: a line for each name with its state (there, may be there, would go, not allowed, marked production, no value at its place, not Mission's, pending). Exit 0: all that the list asks for is there; 1: not so. It sends names only; the values go from `container/send` beside the human's folder to `container/receive` on the machine of the container (container/README.md).
 - `mission ready` on a host whose entry in the config has `"fill"`: rows `fill sender` and `key <name>`, and the env values and secrets go by the sender's word. When the human's table does not give that machine to the project, `start`, `new` and `migrate` stop, also with `--anyway`. Other hosts: as before, but for a list with the new field `keys`.
@@ -531,7 +531,7 @@ New output, none of it in the bash CLI. The command name waits for the human's y
 
 Decided by the lead (evidence folder, host-fill-plan-v3.md): no container for two projects; nothing fills by itself; the image's id is in the human's table; the table ends access, no date does. Before the first real value: a yes of the human, and on a machine with swap, dumps or a crash kernel either root work there or the word `disk-ok` in the table.
 
-## Words for a project chat and a doer (12-27, leg role-defaults; not installed)
+## Words for a project chat and a doer (12-27, leg role-defaults; live on smith since 12-27 22:01 UTC)
 
 Four new words in the config (README has them; one reader for both cores, `shared/role-defaults.ts`). Each is a text; none: as before.
 
@@ -551,7 +551,7 @@ Without them every lead, doer and reviewer starts as before; one start of a proj
 
 A rotation of Claude accounts with no strategy never starts a Codex project chat: it goes by the lead's words. The app shows no shared choice there.
 
-## A lead goes only to a Codex that is known to work (12-27, leg lead-known-room; not installed)
+## A lead goes only to a Codex that is known to work (12-27, leg lead-known-room; live on smith since 12-27 22:01 UTC)
 
 Seen live on 12-27 at 13:26 UTC: Claude near `switchAt`, a fallback `codex` with no sign-in and so no usage reading. The rotation took "nothing known" for room, sent leads there and, with `running: "interrupt"`, stopped their turns. The changes are in the controller and in a new lead's start; one sentence of a start is new, all other words of the CLI are as before.
 
@@ -661,7 +661,7 @@ What it cannot see: a stored sign-in can be out of date. For Claude and Codex it
 tried there with an empty session and no turn. When that Paseo has no usage to ask for an agent, the line says that only the first turn tells, and does not hold a start back. A question that failed is unknown, and does. A dry-run push shows the right to push, not
 a rule of a branch or a hook at origin. A project with no remote at home may go to a host with none (the human, 12-16).
 
-## What "ready" says more exactly (12-27, leg ready-more; not installed)
+## What "ready" says more exactly (12-27, leg ready-more; live on smith since 12-27 22:01 UTC)
 
 Only what `mission ready` and the look of a start say; the look still changes nothing on a machine and shows names only.
 
@@ -687,7 +687,7 @@ Only what `mission ready` and the look of a start say; the look still changes no
 - The rules a lead gets still say "Mail waits for the lead's next turn": not changed here.
 - The pick of a machine never sends the project chat to a host, so it goes by the lead's account as before.
 
-## Each profile has its own usage reading (12-27, leg usage-names; not installed)
+## Each profile has its own usage reading (12-27, leg usage-names; live on smith since 12-27 22:01 UTC)
 
 Seen on a host with Paseo 0.22.3: "claude" and a profile that extends it with a folder of its own. Paseo's list gives two reports with the one id "claude"
 and does not say whose they are (0.22.4 is the same). So the controller took the first for "claude" and had none for the other.
@@ -716,7 +716,7 @@ and does not say whose they are (0.22.4 is the same). So the controller took the
 - Only when Paseo's words say that a workspace is not found, one more try at a beat, and only when its list of workspaces reads: with no list the next beat would make one more. Another thing that is not found is said as before.
 - The broker's workspace does not have the fault: when it takes no terminal, for any reason, the broker goes to another of Mission's workspaces there and then to a fresh one. `scripts/far-lead-proof.ts`, run by hand, had it, and now makes a fresh one too (no test).
 
-## A lead keeps its Mission tools when home was away at its start (12-27, tools-after-move; not installed)
+## A lead keeps its Mission tools when home was away at its start (12-27, tools-after-move; live on smith since 12-27 22:01 UTC)
 
 Two leads on a linked host changed their account while that host's Paseo stood still for 60 to 90 s. Their new Claude Code got "home not reached" from the broker, marked the server mission as failed, and both worked for two hours without `mission_doer`.
 
@@ -744,7 +744,7 @@ What the hold costs: Claude Code's first turn waits for the first try, so it can
 | Home is away, and a running lead calls a tool, or the `mission` command of the host asks | 503 after 2 s | the same |
 | Home comes back after its link to the host ended | it killed the broker there and started a new one: what waited was cut, and the port refused for a moment | it goes on with the broker that runs; a new one only when a list that reads has not that terminal, or when it gives no stream in 5 s. A list that fails ends the round, and the next one looks again. A controller that starts anew still makes a new broker |
 | The account of a far lead changed, or of a doer with home's own credential, and its session never asked for its tools | nobody saw it | when a turn on the new account is seen for 3 minutes: one line for that change in the controller's log, `tools: lead <id> (<key>) on <host> changed to <account> and its session never asked for its Mission tools: ...` |
-| `mission road` of that mission | no word | under the count, a line for each such agent, until its session asks, it changes again, or it is archived or retired: `The Mission tools of the lead did not come after its change to <account>. Reload the agent in Paseo when no turn of it runs.` (or `of doer <id>`). Only for an agent that still holds its credential for home, so never of an old lead. A new lead sees the lines in its first words too, for these hold the road (`src/mission/rules.ts`). A new line of output: it waits for the human's word |
+| `mission road` of that mission | no word | under the count, a line for each such agent, until its session asks, it changes again, or it is archived or retired: `The Mission tools of the lead did not come after its change to <account>. Reload the agent in Paseo when no turn of it runs.` (or `of doer <id>`). Only for an agent that still holds its credential for home, so never of an old lead. A new lead sees the lines in its first words too, for these hold the road (`src/mission/rules.ts`). A new line of output: the human said yes to it on 12-27 |
 
 - What waiting does not cover: Codex when home is away for more than 30 s, Claude Code for more than about 2 minutes, and a port that refuses (a host that starts, a controller that starts anew). There the new line says it.
 - Nothing reloads the agent. Paseo's reload ends a turn that runs, and it has no "only at rest", so a turn that begins between the look and the call would be cut.
