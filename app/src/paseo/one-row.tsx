@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
+import { useResource } from "@tinkered/react";
 import { ArrowLeft, ChevronRight, ExternalLink } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 
@@ -25,13 +26,26 @@ export const title = "text-xl font-semibold tracking-tight";
 export const link =
   "rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground";
 
-/** Where each list was scrolled when it was left: Back, or the back arrow, finds it there again. */
-const scroll = { accounts: { top: 0 }, settings: { top: 0 }, more: { top: 0 } };
+/** Back and the back arrow share a position only within this app session. */
+const listPositions = resource({
+  label: "accounts.listPositions",
+  factory: () => ({ accounts: { top: 0 }, settings: { top: 0 }, more: { top: 0 } }),
+});
 
-export function Column({ children, keep }: { children: ReactNode; keep?: keyof typeof scroll }) {
+export function Column({
+  children,
+  keep,
+}: {
+  children: ReactNode;
+  keep?: "accounts" | "settings" | "more";
+}) {
+  const scroll = useResource(listPositions);
+  // The long Accounts list must not increase the flex frame's minimum height.
+  // Other pages can stand outside a flex frame and need their content height.
+  const size = keep === "accounts" ? " contain-size" : "";
   return (
     <div
-      className="min-h-0 min-w-0 flex-1 overflow-y-auto"
+      className={"min-h-0 min-w-0 flex-1 overflow-y-auto" + size}
       ref={(box) => {
         if (!box || !keep) return;
         const listAt = scroll[keep];

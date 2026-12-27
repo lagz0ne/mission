@@ -68,6 +68,45 @@ async function shot(name: string, width: number) {
 }
 
 for (const [width, height] of sizes) {
+  test(
+    "Accounts starts at the top and keeps its place through role edits and Back at " + width,
+    async () => {
+      await page.viewport(width, height);
+      roleSide.book = fakeRoles();
+      const one = await openAccounts();
+      try {
+        await one.atList();
+        await expect.poll(() => one.main().textContent).toContain("Mission lead");
+        const box = one.scroller();
+        expect(box.scrollTop).toBe(0);
+        expect(one.main().querySelector("h1")!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+          box.getBoundingClientRect().top,
+        );
+
+        const lead = one.rowOf("Mission lead");
+        lead.scrollIntoView({ block: "start" });
+        const top = box.scrollTop;
+        expect(top).toBeGreaterThan(0);
+        const at = lead.getBoundingClientRect().top;
+        for (const expanded of ["true", "false"]) {
+          await page.elementLocator(lead).click();
+          expect(lead.getAttribute("aria-expanded")).toBe(expanded);
+          expect(lead.getBoundingClientRect().top).toBe(at);
+          expect(box.scrollTop).toBe(top);
+        }
+
+        await page.elementLocator(one.rowOf("Orders")).click();
+        await expect.poll(one.at).toBe("/accounts/mission/Orders");
+        one.router.history.back();
+        await one.atList();
+        expect(one.scroller().scrollTop).toBe(top);
+      } finally {
+        roleSide.book = null;
+        await one.close();
+      }
+    },
+  );
+
   test("For new work edits one role at " + width, async () => {
     await page.viewport(width, height);
     roleSide.book = fakeRoles();
