@@ -951,3 +951,30 @@ test.each([undefined, 2])(
     }
   },
 );
+
+test("the rollout route includes agents in workspaces without a project", async () => {
+  const { DaemonClient } = await import("@getpaseo/client/internal/daemon-client");
+  const home = mkdtempSync(tmpdir() + "/roll-route-");
+  const connect = vi.spyOn(DaemonClient.prototype, "connect").mockResolvedValue();
+  const open = vi.spyOn(DaemonClient.prototype, "openHostRoute").mockResolvedValue("route");
+
+  try {
+    const scope = await createScope({
+      capsules: [
+        exits({ file: process.env.TINKER_EXITS }),
+        paseoServer({ url: "ws://test/ws", env: { HOME: home } }),
+      ],
+    }).ready;
+    try {
+      // Without this opt-in even totalCount leaves out a running agent there.
+      const client = await (await scope.resolve(link)).via?.("far");
+      expect(client).toHaveProperty("config.capabilities.projectless_workspaces", true);
+    } finally {
+      await scope.close();
+    }
+  } finally {
+    open.mockRestore();
+    connect.mockRestore();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
