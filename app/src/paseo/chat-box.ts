@@ -1,7 +1,6 @@
 import { resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { chatListed } from "./chat-listed";
 import { chatPlace } from "./chat-place";
 import { pictures, type Picture } from "./feed";
 import { homes } from "./homes";
@@ -23,9 +22,8 @@ type Box = {
 };
 
 /**
- * Keeps one box for each server of an agent's id. The cells of a box go by the id: when it means another server's agent
- * now (`homes`), the box of the one before is put away and the other one's comes back. An agent that moved to another
- * server is the same one: its box goes with it.
+ * A box belongs to one server and agent. A missing row can mean a server is offline or still loading.
+ * Even if the agent really moved, keep the box where the person wrote it.
  */
 export const chatBoxes = resource({
   label: "paseo.chat.boxes",
@@ -35,11 +33,10 @@ export const chatBoxes = resource({
     pictures: pictures.controller,
     files: messageFiles.controller,
     profiles: nextProfiles.controller,
-    listed: chatListed,
     place: chatPlace,
     upload,
   },
-  factory: ({ homes, drafts, pictures, files, profiles, listed, place, upload }, { defer }) => {
+  factory: ({ homes, drafts, pictures, files, profiles, place, upload }, { defer }) => {
     const away = new Map<string, Box>();
     const unopened = new Map<string, Draft>();
     let before = homes.get();
@@ -76,16 +73,19 @@ export const chatBoxes = resource({
       }
     };
 
-    const swap = (agent: string, from: string, to: string) => {
-      // the same agent, by another way
-      if (place({ agent, server: from }) === place({ agent, server: to })) return;
+    const occupied = (agent: string) =>
+      drafts.get().has(agent) ||
+      Object.hasOwn(pictures.get(), agent) ||
+      Object.hasOwn(profiles.get(), agent) ||
+      [...files.get()].some((file) => file.agent === agent && !file.message);
 
-      // a box put away for this server means two agents of the id, also when the other's row is gone by now
+    const swap = (agent: string, from: string, to: string) => {
+      // Two routes confirmed to reach the same server share one box.
+      if (place({ agent, server: from }) === place({ agent, server: to })) return;
+      if (occupied(agent)) away.set(JSON.stringify([from, agent]), take(agent));
+
       const key = JSON.stringify([to, agent]);
       const back = away.get(key);
-      if (!back && !unopened.has(key) && !listed({ agent, server: from })) return;
-
-      away.set(JSON.stringify([from, agent]), take(agent));
       if (!back) return;
 
       away.delete(key);

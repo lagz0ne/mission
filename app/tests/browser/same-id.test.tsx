@@ -150,10 +150,10 @@ test("a box for each: words and a picture for one server's agent are not in the 
   await expect.poll(() => screen.box().value).toBe("For far only");
 });
 
-const reload = async (path: string) => {
+const reload = async (path: string, more?: Parameters<typeof open>[1]) => {
   window.dispatchEvent(new PageTransitionEvent("pagehide"));
   await opened.pop()?.();
-  const fresh = await open(path);
+  const fresh = await open(path, more);
   await expect.poll(fresh.chat).toContain(path === home ? "From home." : "From far.");
   return fresh;
 };
@@ -192,6 +192,51 @@ test.each([390, 1400])(
     const last = await reload(home);
     expect(last.box().value).toBe("");
     expect(sessionStorage.getItem("mission.chat-drafts")).toBeNull();
+  },
+);
+
+test.each([
+  { side: "linked", from: far, other: home, missing: { farAssigned: [] } },
+  { side: "local", from: home, other: far, missing: { leads: {}, farAssigned: [] } },
+])(
+  "a restored $side draft stays on its server while its agent is unlisted",
+  async ({ side, from, other, missing }) => {
+    const first = await open(from);
+    const line = (where: string) => (where === home ? "From home." : "From far.");
+    await expect.poll(first.chat).toContain(line(from));
+    const words = "Only for the " + side + " agent";
+    await userEvent.fill(first.box(), words);
+
+    // The tab reopens its old address but the original server has no row for this id.
+    const next = await reload(from, missing);
+    expect(next.box().value).toBe(words);
+
+    await next.go(other);
+    await expect.poll(next.chat).toContain(line(other));
+    expect(next.box().value).toBe("");
+
+    await userEvent.type(next.box(), "{Enter}");
+    expect(next.sends).toEqual([]);
+    expect(next.messages).toEqual([]);
+    const again = await reload(other, missing);
+    expect(again.box().value).toBe("");
+
+    // The first server answers again. Only its own chat gets the draft.
+    if (from === home) {
+      again.leadsNow({ "home-one": "idle" });
+    } else {
+      again.farAssignedNow([
+        { slug: "far-one", id: same, status: "idle", created: "2026-12-11T11:00:00Z" },
+      ]);
+    }
+
+    await again.go(from);
+    await expect.poll(again.chat).toContain(line(from));
+    await expect.poll(() => again.box().value).toBe(words);
+
+    await userEvent.type(again.box(), "{Enter}");
+    await expect.poll(() => again.messages).toEqual(from === far ? [words] : []);
+    await expect.poll(() => again.sends).toEqual(from === home ? [same + " home: " + words] : []);
   },
 );
 
