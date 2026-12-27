@@ -3,6 +3,7 @@ import { useData, useResource } from "@tinkered/react";
 import { bridge } from "./bridge";
 import { offDay } from "./far";
 import { hostList } from "./hosts";
+import { serverNames } from "./server-names";
 
 /**
  * The empty option always names home. Unavailable links stay visible with their status; one that was switched off for
@@ -18,6 +19,7 @@ export function ServerField({
   onPick?: (server: string) => void;
 }) {
   const servers = useData(hostList);
+  const names = useResource(serverNames);
 
   const day = useResource(offDay);
   const known = useData(bridge.live.farReach);
@@ -36,7 +38,7 @@ export function ServerField({
         {automatic ? <option value={automatic}>Least busy server</option> : null}
         {missing ? (
           <option value={initial} disabled>
-            Unavailable · {initial}
+            Unavailable
           </option>
         ) : null}
         {hosts.map((one) => (
@@ -45,7 +47,9 @@ export function ServerField({
             value={one.serverId ?? ""}
             disabled={!one.serverId || one.status !== "online" || one.enabled === false}
           >
-            {one.label || one.targetDescription || one.serverId}
+            {[one.label || "Linked server", names.linked(servers.self, hosts, one.label ?? "")]
+              .filter(Boolean)
+              .join(" · ")}
             {one.status !== "online" ? " · " + one.status : ""}
           </option>
         ))}

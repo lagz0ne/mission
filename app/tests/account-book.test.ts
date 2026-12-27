@@ -107,6 +107,7 @@ async function side(
   preview = false,
   more: Record<string, string> = {},
   checked = false,
+  beside?: string,
 ) {
   const root = mkdtempSync(`${tmpdir()}/book-`);
   const world = build(root);
@@ -175,7 +176,8 @@ async function side(
     claude: checked ? '{"loggedIn":true}' : "",
     codex: "",
   };
-  const fake = fakeLink([], false, { call });
+  const fake = fakeLink([], false, { call, besideId: () => beside });
+  if (beside) fake.link.localId = () => "home";
   const scope = await createScope({
     clock,
     capsules: [
@@ -322,6 +324,24 @@ function world(root: string): { home: Server; srv_a: Server; srv_none: Server } 
 }
 
 const named = (logins: readonly Login[], name: string) => logins.find((one) => one.name === name);
+
+test("only a confirmed second daemon identifies Mission’s Paseo among same-name links", async () => {
+  const links = [online("srv_a", "Home"), online("srv_none", "Home")];
+  for (const [beside, expected] of [
+    [undefined, undefined],
+    ["srv_a", "srv_a"],
+    ["srv_a", "home"],
+  ] as const) {
+    const env: Record<string, string> = expected === "home" ? { MISSION_DAEMON: "own" } : {};
+    const made = await side(world, links, true, env, false, beside);
+    try {
+      const read = await made.scope.run(accountBook, { input: {} });
+      expect(read.kind === "read" && read.mission).toBe(expected);
+    } finally {
+      await made.close();
+    }
+  }
+});
 
 test("one Claude subscription on two servers is one row with two places; two logins on one server stay two rows", async () => {
   const made = await side(world, [
@@ -524,7 +544,7 @@ test("a host that does not answer in time shows none and says so; the other serv
     expect(read.servers).toEqual([
       { server: "home", name: "Home", note: "" },
       { server: "srv_a", name: "Box A", note: "" },
-      { server: "srv_slow", name: "srv_slow", note: "no answer in 5 s" },
+      { server: "srv_slow", name: "Linked server", note: "no answer in 5 s" },
     ]);
     expect(read.logins.flatMap((one) => one.places.map((place) => place.server))).not.toContain(
       "srv_slow",

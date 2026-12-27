@@ -25,6 +25,7 @@ import {
 } from "./github-acts";
 import type { GithubRemoved, GithubSignIn } from "./github-contract";
 import { ages, serviceMinute } from "./one-read";
+import { serverNames } from "./server-names";
 
 // The two dialogs of a GitHub login: sign in (again), and remove (services-accounts/step-2.md). On a phone each fills
 // the screen, with its one button at the foot, as Hand-over does (account-retire-dialog.tsx).
@@ -94,7 +95,16 @@ function SignSheet() {
   const uses = useData(githubUses);
   const rows = useData(githubNow);
 
-  const machine = words.nameOf(draft.server, uses, rows);
+  const names = useResource(serverNames);
+  const options = words.picks(draft.login, uses, rows);
+  const labels = options.map((one) => one.name);
+  const picks = options.map((one) => ({
+    ...one,
+    role: names.role(labels, one.name, one.server === ""),
+  }));
+  const name = words.nameOf(draft.server, uses, rows);
+  const role = picks.find((one) => one.server === draft.server)?.role;
+  const machine = role ? name + " · " + role : name;
   const title = () => {
     if (draft.server !== null) return "Sign in on " + machine;
     return draft.login ? "Sign in again as " + draft.login : "Add a GitHub account";
@@ -108,7 +118,7 @@ function SignSheet() {
       about="GitHub's own sign-in, with a code"
       foot={<SignFoot failed={Boolean(failed)} />}
     >
-      {draft.server === null ? <Pick /> : null}
+      {draft.server === null ? <Pick picks={picks} /> : null}
       {failed ? (
         <p role="alert" className="text-destructive">
           {failed}
@@ -120,19 +130,17 @@ function SignSheet() {
 }
 
 /** Which machine to sign in on; one that did not answer cannot be picked. */
-function Pick() {
-  const { login } = useData(signDraft);
-  const words = useResource(githubWords);
+function Pick({
+  picks,
+}: {
+  picks: { server: string; name: string; silent: boolean; role: string }[];
+}) {
   const start = useRun(startSign);
-
-  const uses = useData(githubUses);
-  const rows = useData(githubNow);
-  const picks = words.picks(login, uses, rows);
   if (!picks.length) return <Waits>Reading the machines…</Waits>;
 
   return (
     <div className={box}>
-      {picks.map(({ server, name, silent }) => (
+      {picks.map(({ server, name, silent, role }) => (
         <button
           key={server}
           type="button"
@@ -144,7 +152,10 @@ function Pick() {
           }
           onClick={() => start.run({ input: { server } })}
         >
-          <span className="min-w-0 flex-1 wrap-anywhere">{name}</span>
+          <span className="min-w-0 flex-1 text-left wrap-anywhere">
+            {name}
+            {role && <span className={"block " + quiet}>{role}</span>}
+          </span>
           {silent ? <span className={quiet}>Did not answer</span> : null}
         </button>
       ))}
@@ -342,6 +353,7 @@ function Plan({ plan }: { plan: readonly RemoveRow[] }) {
 /** One machine to sign out on, with whom Git pushes as there now. */
 function Tick({ row, plan }: { row: RemoveRow; plan: readonly RemoveRow[] }) {
   const set = useRun(setRemove);
+  const role = useResource(serverNames).github(plan, row);
   const { server, serverName, state, active, ticked } = row;
   const word = () => {
     if (state === "silent") return "Did not answer";
@@ -365,7 +377,10 @@ function Tick({ row, plan }: { row: RemoveRow; plan: readonly RemoveRow[] }) {
       />
       <span className="min-w-0 flex-1 wrap-anywhere">
         {serverName}
-        <span className={"block " + quiet}>{word()}</span>
+        <span className={"block " + quiet}>
+          {role && role + " · "}
+          {word()}
+        </span>
       </span>
     </label>
   );

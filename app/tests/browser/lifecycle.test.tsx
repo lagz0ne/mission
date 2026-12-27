@@ -117,7 +117,7 @@ const leads = fakeLink(
     call: async (method, args) => {
       if (method === "listHosts") {
         return {
-          self: { label: "home" },
+          self: { label: "Away" },
           hosts: [{ label: "Away", serverId: "srv-far", status: "online", enabled: true }],
         };
       }
@@ -454,6 +454,10 @@ test("a lead starts where none runs, a mission retires after a yes, and a new mi
   const choice = serverChoice();
   if (!choice) throw new Error("no choice picker");
   expect(choice.value).toBe("");
+  expect([...choice.options].map((row) => row.text)).toEqual([
+    "Home · Away",
+    "Away · Linked server",
+  ]);
   await userEvent.selectOptions(choice, "srv-far");
   await fill("taken");
   await expect.poll(() => form()?.textContent).toContain("mission/taken has a lead");

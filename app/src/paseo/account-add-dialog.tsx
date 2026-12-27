@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { Check, CircleAlert, KeyRound, Plus, User } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import { RemoteLogin } from "./account-controls";
 import { loginBook } from "./account-logins";
 import { natures } from "./harnesses";
 import { profileList } from "./profiles";
+import { serverNames } from "./server-names";
 import { SignIn } from "./sign-in";
 
 // Accounts > Add an account (docs/research/horrible-account/ux.md 5.1 and 5.8): six steps in a dialog. On a desktop
@@ -242,12 +243,19 @@ function KindStep() {
   );
 }
 
+function ServerName({ place }: { place: { server: string; name: string } }) {
+  const book = useData(loginBook);
+  const names = useResource(serverNames);
+  return <>{names.label(book.kind === "read" ? book : undefined, place.server, place.name)}</>;
+}
+
 /** Step 3: its servers (a token: one) and its name. */
 function ServersStep() {
   const draft = useData(addDraft);
   const set = useRun(setAdd);
   const book = useData(loginBook);
 
+  const names = useResource(serverNames);
   const servers = book.kind === "read" ? book.servers : [];
   const one = draft.kind === "token";
   const here = draft.harness === "codex" && draft.kind === "apikey";
@@ -296,7 +304,18 @@ function ServersStep() {
               />
               <span className="flex flex-col">
                 <span className="text-sm">{server.name}</span>
-                <span className={why}>{noteOf(server)}</span>
+                <span className={why}>
+                  {[
+                    names.detail(
+                      book.kind === "read" ? book : undefined,
+                      server.server,
+                      server.name,
+                    ),
+                    noteOf(server),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
               </span>
             </label>
           ))}
@@ -350,7 +369,9 @@ function SubscriptionSignIn() {
             data-sign-on={one.server}
             className="flex flex-col gap-2 rounded-md border bg-card p-3 text-xs"
           >
-            <span className="text-sm font-medium">{one.name}</span>
+            <span className="text-sm font-medium">
+              <ServerName place={one} />
+            </span>
             {one.state === "failed" ? (
               <span className="flex flex-wrap items-center gap-2">
                 <span role="alert" className="text-destructive">
@@ -398,9 +419,12 @@ function SecretForm() {
   const forget = useRun(forgetAdd);
   const step = useRun(stepAdd);
   const check = useRun(checkAdd);
-  const server = useData(loginBook, (book) =>
-    book.kind === "read" ? book.servers.find((one) => one.server === draft.servers[0])?.name : "",
-  );
+  const names = useResource(serverNames);
+  const server = useData(loginBook, (book) => {
+    if (book.kind !== "read") return "";
+    const one = book.servers.find((at) => at.server === draft.servers[0]);
+    return one && names.label(book, one.server, one.name);
+  });
 
   const [hint, holder] = pasteWords[draft.harness][draft.kind === "token" ? "token" : "apikey"];
   const word = draft.kind === "token" ? "token" : "key";
@@ -511,7 +535,7 @@ function Unsure({ servers }: { servers: AccountAddedOn[] }) {
       {servers.map((one) => (
         <span key={one.server} className="flex items-start gap-2 text-signal-text">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          Not sure it arrived on {one.name}. Check again.
+          Not sure it arrived on <ServerName place={one} />. Check again.
         </span>
       ))}
       <span className={why}>Check again reads the server again. It writes nothing.</span>
@@ -646,7 +670,7 @@ function FailedAll({ servers, text }: { servers: AccountAddedOn[]; text: string 
     >
       {servers.map((one) => (
         <span key={one.server}>
-          Not added on {one.name}: {one.why}
+          Not added on <ServerName place={one} />: {one.why}
         </span>
       ))}
       <RetryButton />
@@ -750,7 +774,9 @@ function CheckStep() {
                 ) : (
                   <CircleAlert aria-hidden="true" className="size-4 text-signal-text" />
                 )}
-                <span className="flex-1 font-medium">{one.name}</span>
+                <span className="flex-1 font-medium">
+                  <ServerName place={one} />
+                </span>
                 <span>{stateWords[one.state]}</span>
                 {one.room === null ? null : (
                   <span className="tabular-nums text-muted-foreground">

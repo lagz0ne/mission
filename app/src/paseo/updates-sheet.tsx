@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 import { bridge } from "./bridge";
-import { RowEnd, serverNames } from "./one-row";
+import { RowEnd } from "./one-row";
+import { serverNames } from "./server-names";
 import {
   toolNames,
   type Roll,
@@ -33,15 +34,17 @@ const updateWords = resource({
   factory: ({ servers }) => {
     const self = {
       heading: (place: UpdatePlace, book: UpdateBook) => {
-        const same = book.places.filter((one) => one.name === place.name);
-        if (same.length < 2) return place.name;
-
-        // The check visits this server first, then its links.
-        const home = book.places[0]?.id;
-        const links = same.map((one) => one.id).filter((id) => id !== home);
-        const extra =
-          links.length > 1 ? servers.distinct(links)[links.indexOf(place.id)] : undefined;
-        return place.name + " · " + servers.side(place.id === home, extra);
+        const home =
+          book.home ??
+          book.places.find((one) => one.items.some((item) => item.name === "Paseo client"))?.id;
+        const role =
+          home &&
+          servers.role(
+            book.places.map((one) => one.name),
+            place.name,
+            place.id === home,
+          );
+        return role ? place.name + " · " + role : place.name;
       },
       differs: (item: UpdateItem) =>
         item.running && item.installed && item.running !== item.installed,

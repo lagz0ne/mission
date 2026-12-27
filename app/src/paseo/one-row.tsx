@@ -4,22 +4,6 @@ import { useResource } from "@tinkered/react";
 import { ArrowLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { useCallback, type ReactNode, type Ref } from "react";
 
-/** Accounts and Updates use the same names for Paseos on one machine. */
-export const serverNames = resource({
-  label: "accounts.serverNames",
-  factory: () => ({
-    side: (local: boolean, qualifier?: string) =>
-      local ? "This server" : qualifier ? "Linked server · " + qualifier : "Linked server",
-    distinct: (ids: string[]) => {
-      let size = 6;
-      const suffixes = () => ids.map((id) => id.slice(-size));
-      const count = new Set(ids).size;
-      while (new Set(suffixes()).size < count) size++;
-      return suffixes();
-    },
-  }),
-});
-
 export const group = "divide-y overflow-hidden rounded-xl border bg-card";
 export const title = "text-xl font-semibold tracking-tight";
 

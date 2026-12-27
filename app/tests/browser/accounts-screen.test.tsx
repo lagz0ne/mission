@@ -296,6 +296,7 @@ test("two servers of one name: a login signed out on both says the name once", a
   await page.viewport(1440, 900);
   const twins = book();
   if (twins.kind !== "read") throw new Error("Missing the book");
+  twins.mission = "lab-2";
   twins.servers.push({ server: "lab-2", name: "lab", note: "" });
   twins.logins
     .find((one) => one.key === "tok-out")
@@ -305,6 +306,11 @@ test("two servers of one name: a login signed out on both says the name once", a
   try {
     await expect.poll(() => text(host, "[data-needs='tok-out']")).toContain("Signed out on lab");
     expect(text(host, "[data-needs='tok-out']")).not.toContain("lab, lab");
+
+    await follow(host.querySelector("[data-login='tok-out']"));
+    await expect.poll(() => host.querySelector("[data-place='lab-2']")).not.toBeNull();
+    expect(text(host, "[data-place='lab']")).toContain("Linked server · signed out");
+    expect(text(host, "[data-place='lab-2']")).toContain("Mission's Paseo · signed out");
   } finally {
     await close();
   }
