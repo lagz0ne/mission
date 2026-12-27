@@ -505,22 +505,32 @@ const withChecks = operation({
   run: (
     _,
     {
-      input: { logins, home, checks },
+      input: { placed, home, checks },
     }: {
       input: {
-        logins: Login[];
+        placed: Placed[];
         home: string;
         checks: Record<string, Record<string, AccountCheck>>;
       };
     },
-  ): Login[] =>
-    logins.map((login) => ({
-      ...login,
-      places: login.places.map((place) => {
-        const check = checks[place.server === home ? "home" : place.server]?.[place.provider];
-        return check ? { ...place, check } : place;
-      }),
-    })),
+  ): Placed[] =>
+    placed.map((one) => {
+      const { place, kind } = one;
+      const check = checks[place.server === home ? "home" : place.server]?.[place.provider];
+      if (!check) return one;
+
+      // Resolve the sign before grouping. A row, its status and its actions must
+      // all use the same answer. A plan ending is not a request to sign in.
+      const sign = () => {
+        if (kind !== "subscription" || typeof check.ok !== "boolean") return place;
+        if (!check.ok && unpaidWords.test(check.why)) return place;
+        if (Date.parse(place.signedAt ?? "") >= check.at) return place;
+
+        const { unchecked: _unchecked, ...rest } = place;
+        return { ...rest, signedIn: check.ok, signedAt: new Date(check.at).toISOString() };
+      };
+      return { ...one, place: { ...sign(), check } };
+    }),
 });
 
 /** A count of the server reads in this process: the tie-breaker of two reads in the same millisecond. */
@@ -1466,13 +1476,17 @@ export const bookOf = operation({
       probed.map((probe) => [probe.key, d.probeRoom.run({ input: { probe, now: at, measured } })]),
     );
     const merged = d.mergeLogins.run({
-      input: { placed, switchAt: d.switchAtOf.run(), probes, measured },
+      input: {
+        placed: d.withChecks.run({ input: { placed, home, checks } }),
+        switchAt: d.switchAtOf.run(),
+        probes,
+        measured,
+      },
     });
 
     const silent = new Map(servers.filter((one) => one.note).map((one) => [one.server, one.name]));
-    const told = d.withChecks.run({ input: { logins: merged, home, checks } });
     const beaten = d.withBeats.run({
-      input: d.withFresh.run({ input: { logins: told, seen: from.before } }),
+      input: d.withFresh.run({ input: { logins: merged, seen: from.before } }),
     });
     const checked = d.withMissed.run({ input: beaten });
     const logins = d.withSilent.run({ input: { logins: checked, silent } });

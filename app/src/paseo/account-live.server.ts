@@ -399,7 +399,7 @@ const fillProfiles = operation({
     await Promise.all(
       wanted.map(async (p) => {
         if (!p.server && typeof checks?.home?.[p.id]?.ok === "boolean") return;
-        await loginChecks.ask(p, () => askProfile.run({ input: p }));
+        await loginChecks.ask(p, () => askProfile.run({ input: p }), !!p.server);
         const known = loginChecks.get(p);
         if (!known) return;
 

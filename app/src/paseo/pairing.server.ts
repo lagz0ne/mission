@@ -28,7 +28,7 @@ type Job = {
   send?: (code: string, lost: () => void) => void;
   stop?: () => void;
   result: Pairing;
-  exit?: number;
+  end: (code: number) => void;
 };
 
 /** Only the provider's authorization page or short device pairing challenge may cross the wire.
@@ -98,7 +98,7 @@ export const loginProcess = resource({
       const kill = () => void link.call("killTerminal", [id], server).catch(() => undefined);
       job.stop = kill;
       let text = "";
-      const pending = () => !job.result.url && job.exit === undefined && !job.submitted;
+      const pending = () => !job.result.url && !job.outcome && !job.submitted;
       // Some CLIs print a refusal and wait for input again instead of exiting.
       const refused = () =>
         job.submitted &&
@@ -109,13 +109,13 @@ export const loginProcess = resource({
         id,
         (seen) => {
           if (seen.kind === "end") {
-            job.exit ??= 1;
+            job.end(1);
             return;
           }
           if (seen.kind !== "data") return;
           text = (text + atob(seen.data)).slice(-16384);
-          if (text.includes("\nMISSION_LOGIN_OK")) job.exit = 0;
-          else if (refused()) job.exit = 1;
+          if (text.includes("\nMISSION_LOGIN_OK")) job.end(0);
+          else if (refused()) job.end(1);
           if (!pending()) return;
 
           const prompt = loginPrompt.run({ input: { base, text } });
@@ -164,7 +164,7 @@ const sessions = resource({
       job.timer = setTimeout(() => remove(attempt), 900_000);
       return new Promise<void>((resolve) => {
         job.promptTimer = setTimeout(() => {
-          if (job.outcome || job.exit !== undefined || job.result.url || job.submitted) return;
+          if (job.outcome || job.result.url || job.submitted) return;
           console.warn("sign-in: unrecognized");
           const tool = job.base === "claude" ? "Claude" : "Codex";
           job.result = { phase: "failed", message: tool + " gave no sign-in link." };
@@ -179,7 +179,9 @@ const sessions = resource({
     };
 
     const submit = (job: Job, attempt: string, code: string) => {
-      const lost = () => remove(attempt);
+      const lost = () => {
+        if (!job.outcome) remove(attempt);
+      };
       job.checking = new Promise<Pairing>((resolve) => {
         job.release = () => resolve(failed);
         job.checkTimer = setTimeout(lost, 60_000);
@@ -217,49 +219,6 @@ const profile = operation({
   },
 });
 
-const beginLogin = operation({
-  label: "accounts.begin",
-  depends: { profile, placeOf, signInLine, loginProcess, sessions },
-  run: async (
-    { profile, placeOf, signInLine, loginProcess, sessions },
-    { input }: { input: { id: string; server?: string } },
-  ): Promise<Pairing> => {
-    const { id, server } = input;
-    const set = await profile.run({ input });
-    const place = placeOf.run({ input: { id, set } });
-    if (place.kind === "refused") return failed;
-    const { base, folder, own } = place;
-    const isolated = () => {
-      const allowed: string[] = [own, ...Object.values(COMPACT_KEYS)];
-      return Object.keys(set?.env ?? {}).every((key) => allowed.includes(key));
-    };
-    if (!isolated()) return failed;
-
-    const line = await signInLine.run({ input: { id, set, how: "login", remote: !!server } });
-    if (line.kind === "refused") return failed;
-    const existing = [...sessions.jobs.values()].find(
-      (job) => !job.outcome && job.base === base && job.folder === folder && job.server === server,
-    );
-    if (existing) return existing.id === id ? existing.result : failed;
-
-    const attempt = crypto.randomUUID();
-    const result: Pairing = { phase: "waiting", attempt, message: "Getting the link…" };
-    const job: Job = { base, id, server, folder, result };
-    const deadline = sessions.watch(attempt, job);
-    try {
-      // A linked terminal may open only after the deadline or cancellation.
-      const opened = loginProcess(base, folder, own, job, line.args).then(() => {
-        if (!sessions.jobs.has(attempt) || job.outcome) job.stop?.();
-      });
-      await Promise.race([opened, deadline]);
-      return job.result;
-    } catch {
-      sessions.remove(attempt);
-      return failed;
-    }
-  },
-});
-
 const verifyLogin = operation({
   label: "accounts.verify",
   depends: { profile, signedIn, placeOf, accountLogin, loginChecks },
@@ -282,6 +241,91 @@ const verifyLogin = operation({
     loginChecks.put(job, true, true);
     const email = "email" in check && check.email;
     return { phase: "finished", message: email ? "Signed in as " + email : "Signed in" };
+  },
+});
+
+/** The CLI owns the end of a sign-in. The tab may be asleep or gone.
+ * A success marker and the terminal closing can both arrive. Verify only once. */
+const finishLogin = resource({
+  label: "accounts.pair.finish",
+  depends: { verifyLogin, noteChange, sessions },
+  factory:
+    ({ verifyLogin, noteChange, sessions }) =>
+    (job: Job, code: number) => {
+      if (job.removed || job.outcome) return;
+      clearTimeout(job.promptTimer);
+      clearTimeout(job.checkTimer);
+      const { id, server, result } = job;
+
+      const complete = async () => {
+        job.stop?.();
+        job.stop = undefined;
+        job.send = undefined;
+        job.draft = undefined;
+        job.result = { phase: "waiting", attempt: result.attempt, message: "Checking sign-in…" };
+
+        if (code !== 0 || job.removed) return failed;
+        const said = await verifyLogin.run({ input: job });
+        clearTimeout(job.checkTimer);
+        if (said.phase === "finished") await noteChange.run({ input: { server, provider: id } });
+        return said;
+      };
+
+      // Give an unanswered verification its own bound. A CLI that took 59 s
+      // must not leave the verifier just one second.
+      const verifying = Promise.resolve()
+        .then(complete)
+        .catch(() => failed);
+      const attempt = result.attempt;
+      if (job.release && attempt) {
+        job.checkTimer = setTimeout(() => sessions.remove(attempt), 60_000);
+      }
+
+      const checked = job.checking ? Promise.race([verifying, job.checking]) : verifying;
+      job.outcome = checked.finally(() => clearTimeout(job.checkTimer));
+    },
+});
+
+const beginLogin = operation({
+  label: "accounts.begin",
+  depends: { profile, placeOf, signInLine, loginProcess, sessions, finishLogin },
+  run: async (
+    { profile, placeOf, signInLine, loginProcess, sessions, finishLogin },
+    { input }: { input: { id: string; server?: string } },
+  ): Promise<Pairing> => {
+    const { id, server } = input;
+    const set = await profile.run({ input });
+    const place = placeOf.run({ input: { id, set } });
+    if (place.kind === "refused") return failed;
+    const { base, folder, own } = place;
+    const isolated = () => {
+      const allowed: string[] = [own, ...Object.values(COMPACT_KEYS)];
+      return Object.keys(set?.env ?? {}).every((key) => allowed.includes(key));
+    };
+    if (!isolated()) return failed;
+
+    const line = await signInLine.run({ input: { id, set, how: "login", remote: !!server } });
+    if (line.kind === "refused") return failed;
+    const existing = [...sessions.jobs.values()].find(
+      (job) => !job.outcome && job.base === base && job.folder === folder && job.server === server,
+    );
+    if (existing) return existing.id === id ? existing.result : failed;
+
+    const attempt = crypto.randomUUID();
+    const result: Pairing = { phase: "waiting", attempt, message: "Getting the link…" };
+    const job: Job = { base, id, server, folder, result, end: (code) => finishLogin(job, code) };
+    const deadline = sessions.watch(attempt, job);
+    try {
+      // A linked terminal may open only after the deadline or cancellation.
+      const opened = loginProcess(base, folder, own, job, line.args).then(() => {
+        if (!sessions.jobs.has(attempt) || job.outcome) job.stop?.();
+      });
+      await Promise.race([opened, deadline]);
+      return job.result;
+    } catch {
+      sessions.remove(attempt);
+      return failed;
+    }
   },
 });
 
@@ -320,11 +364,8 @@ const enterCode = operation({
 export const pairAccount = operation({
   label: "accounts.pair",
   input: paseoApi["profiles.pair"].input,
-  depends: { sessions, beginLogin, verifyLogin, noteChange, enterCode },
-  run: async (
-    { sessions, beginLogin, verifyLogin, noteChange, enterCode },
-    { input },
-  ): Promise<Pairing> => {
+  depends: { sessions, beginLogin, enterCode },
+  run: async ({ sessions, beginLogin, enterCode }, { input }): Promise<Pairing> => {
     const { action, id, server, attempt } = input;
     try {
       if (action === "start") return await beginLogin.run({ input: { id, server } });
@@ -338,32 +379,11 @@ export const pairAccount = operation({
         sessions.remove(attempt);
         return { phase: "finished", message: "Login cancelled." };
       }
-      const submit = () => {
-        const next = enterCode.run({ input: { job, request: input } });
-        if (next.phase === "failed") sessions.remove(attempt);
-        return next;
-      };
+
       if (job.outcome) return job.outcome;
-      if (job.exit === undefined) return submit();
-
-      // A late draft, a reload or another tab can race the poll. Verify once and keep only the
-      // outcome until the handle expires. A new start can already get its own attempt.
-      const complete = async () => {
-        job.stop?.();
-        job.stop = undefined;
-        job.send = undefined;
-        job.draft = undefined;
-        job.result = failed;
-
-        if (job.exit !== 0) return failed;
-        const said = await verifyLogin.run({ input: job });
-        if (said.phase === "finished") await noteChange.run({ input: { server, provider: id } });
-        return said;
-      };
-      const verifying = complete().catch(() => failed);
-      const result = job.checking ? Promise.race([verifying, job.checking]) : verifying;
-      job.outcome = result.finally(() => clearTimeout(job.checkTimer));
-      return job.outcome;
+      const next = enterCode.run({ input: { job, request: input } });
+      if (next.phase === "failed") sessions.remove(attempt);
+      return next;
     } catch {
       return failed;
     }

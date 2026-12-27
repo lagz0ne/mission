@@ -426,8 +426,13 @@ test("on a phone, an account saves its defaults and signs in again by the guided
       preset(
         loginProcess,
         async () =>
-          async (_base: string, _folder: string, _key: string, job: { exit?: number }) => {
-            job.exit = 0;
+          async (
+            _base: string,
+            _folder: string,
+            _key: string,
+            job: { end: (code: number) => void },
+          ) => {
+            job.end(0);
           },
       ),
     ],

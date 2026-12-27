@@ -38,6 +38,8 @@ async function fixture() {
     exit: 0,
     stopped: 0,
     code: "none",
+    end: () => {},
+    verified: 0,
     checking: Promise.resolve(),
     launching: Promise.resolve(),
     logged: true,
@@ -101,10 +103,15 @@ async function fixture() {
       }
     },
   });
-  const run = async () =>
-    state.logged
+  const run = async (tool: string) => {
+    if (tool === "claude") {
+      state.verified++;
+      return { code: 0, out: '{"loggedIn":true}' };
+    }
+    return state.logged
       ? { code: 0, out: "Logged in using API key: secret-suffix" }
       : { code: 1, out: "unavailable" };
+  };
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
     presets: [
@@ -118,7 +125,7 @@ async function fixture() {
             folder: string,
             _own: string,
             job: {
-              exit?: number;
+              end: (code: number) => void;
               stop?: () => void;
               send?: (code: string, lost: () => void) => void;
               result: { url?: string };
@@ -130,15 +137,18 @@ async function fixture() {
               if (state.code === "none") return;
 
               job.result.url = "https://example.org/";
+              state.end = () => {
+                job.end(0);
+              };
               job.send = () => {
                 if (state.code === "lost") throw Error("link gone");
-                if (state.code === "verifying") job.exit = 0;
+                if (state.code === "verifying") job.end(0);
               };
               return;
             }
             expect(base).toBe("codex");
             expect(folder).toBe("/b");
-            job.exit = state.exit;
+            if (state.code !== "pending") job.end(state.exit);
           },
       ),
     ],
@@ -346,6 +356,7 @@ test("a second tap returns the same sign-in, scoped to its server", async () => 
   const start = (server?: string) =>
     scope.run(pairAccount, { input: { action: "start", id: "b", attempt: "", server } });
   try {
+    state.code = "pending";
     const first = await start();
     expect(first.attempt).toBeTruthy();
     expect(await start()).toEqual(first);
@@ -493,6 +504,7 @@ for (const code of ["lost", "silent", "verifying"]) {
     try {
       const { attempt = "" } = await start();
       const poll = () => scope.run(pairAccount, { input: { id, action: "poll", attempt } });
+      state.checking = check.promise;
       const answer = await scope.run(pairAccount, {
         input: { id, action: "finish", attempt, value: "fake" },
       });
@@ -500,7 +512,6 @@ for (const code of ["lost", "silent", "verifying"]) {
       if (code === "lost") expect(answer.phase).toBe("failed");
       else {
         expect(answer.phase).toBe("waiting");
-        state.checking = check.promise;
         const reading = poll();
         await vi.advanceTimersByTimeAsync(59999);
         if (code === "silent") expect((await reading).phase).toBe("waiting");
@@ -521,6 +532,39 @@ for (const code of ["lost", "silent", "verifying"]) {
       expect(fresh.attempt).not.toBe(attempt);
     } finally {
       check.resolve();
+      vi.useRealTimers();
+      await scope.close();
+    }
+  });
+}
+
+for (const delay of [0, 59000]) {
+  test("a sleeping tab finds the verified outcome after the CLI ended at " + delay, async () => {
+    const { scope, state } = await fixture();
+    state.code = "accepted";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const id = "claude";
+      const { attempt = "" } = await scope.run(pairAccount, {
+        input: { id, action: "start", attempt: "" },
+      });
+      const gate = Promise.withResolvers<void>();
+      state.checking = gate.promise;
+      await scope.run(pairAccount, { input: { id, action: "finish", attempt, value: "fake" } });
+
+      await vi.advanceTimersByTimeAsync(delay);
+      state.end();
+      await vi.advanceTimersByTimeAsync(delay ? 2000 : 0);
+      gate.resolve();
+      await vi.advanceTimersByTimeAsync(61000);
+      expect.soft(state.verified).toBe(1);
+      expect.soft(state.stopped).toBe(1);
+
+      const resume = () => scope.run(pairAccount, { input: { id, action: "resume", attempt } });
+      expect((await resume()).phase).toBe("finished");
+      expect((await resume()).phase).toBe("finished");
+      expect(state.verified).toBe(1);
+    } finally {
       vi.useRealTimers();
       await scope.close();
     }

@@ -22,7 +22,7 @@ import { missionPage } from "@/board/page.server";
 import { seenWrite } from "@/paseo/account-book.server";
 import type { Login, LoginBook, LoginsFrame } from "@/paseo/account-contract";
 import { accountBook, accountFollow } from "@/paseo/account-live.server";
-import { keepLogins, loginBook, loginsWait, readLogins } from "@/paseo/account-logins";
+import { keepLogins, loginFixes, loginBook, loginsWait, readLogins } from "@/paseo/account-logins";
 import { accountLogin } from "@/paseo/accounts.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { readUses } from "@/paseo/mission-uses";
@@ -156,6 +156,7 @@ async function side(
     asked: [] as string[],
     wait: Promise.resolve(),
     remote: 0,
+    reply: "yes" as "yes" | "",
     claude: checked ? '{"loggedIn":true}' : "",
     codex: "",
   };
@@ -195,7 +196,8 @@ async function side(
       })),
       preset(accountLogin, async () => {
         status.remote++;
-        return "yes" as const;
+        await status.wait;
+        return status.reply;
       }),
     ],
   }).ready;
@@ -2336,4 +2338,91 @@ test("two simultaneous overview reads share the CLI when the controller has no v
   expect(other.book().logins.find((row) => row.harness === "claude")?.places[0]?.signedIn).toBe(
     true,
   );
+});
+
+for (const ok of [true, false]) {
+  test(
+    "the newest definite login answer controls the row and its action, controller says " + ok,
+    async () => {
+      const made = await side(
+        () => ({
+          home: { entries: [{ provider: "claude" }], providers: {}, agents: [], reports: {} },
+        }),
+        [],
+        true,
+      );
+      onTestFinished(made.close);
+      made.status.claude = JSON.stringify({ loggedIn: !ok });
+      const first = follow(made);
+      await first.end;
+      expect(first.book().logins[0]?.places[0]?.signedIn).toBe(!ok);
+
+      const live = await joined(fakeLink([]).link, {
+        first: () => exits({ file: process.env.TINKER_EXITS }),
+        capsules: [],
+      });
+      onTestFinished(async () => {
+        await live.close();
+      });
+      const tags = [
+        daemonEnv({
+          APP_ONE_PLACE: "1",
+          APP_STATE_DIR: made.root,
+          HOME: made.root,
+          APP_LEDGER_DIR: made.root,
+        }),
+      ];
+      const verify = async (at: number, answer: boolean | null, want: boolean) => {
+        const check = { id: "claude", by: "usage", ok: answer, why: answer ? "" : "expired", at };
+        writeFileSync(
+          made.root + "/.account-probes.json",
+          JSON.stringify({ home: { shown: [check] } }),
+        );
+        for (const management of [false, true]) {
+          const book = await made.scope.run(accountBook, { input: { management }, tags });
+          const login = book.logins[0]!;
+          expect(login.places[0]?.signedIn).toBe(want);
+          expect(login.status === "signedout").toBe(!want);
+
+          live.run(keepLogins, { input: book });
+          expect(live.resolve(loginFixes).some((one) => one.fix.kind === "signin")).toBe(!want);
+        }
+      };
+      made.clock.advance(1000);
+      await verify(now - 100, ok, !ok);
+      await verify(now + 100, null, !ok);
+      await verify(now + 100, ok, ok);
+    },
+  );
+}
+
+test("a second explicit linked Check retries a failed answer and shares an outstanding one", async () => {
+  const made = await side(
+    () => ({
+      home: { entries: [], providers: {}, agents: [], reports: {} },
+      away: { entries: [{ provider: "codex" }], providers: {}, agents: [], reports: {} },
+    }),
+    [online("away")],
+    true,
+  );
+  onTestFinished(made.close);
+  const check = () => follow(made, { fresh: true, check: { server: "away", provider: "codex" } });
+  made.status.reply = "";
+  await check().end;
+  expect(made.status.remote).toBe(1);
+
+  const gate = gated();
+  made.status.wait = gate.promise;
+  made.status.reply = "yes";
+  const left = check();
+  const right = check();
+  try {
+    await expect.poll(() => left.frames.length && right.frames.length).toBeGreaterThan(0);
+    await expect.poll(() => made.status.remote).toBe(2);
+  } finally {
+    gate.resolve();
+    await Promise.all([left.end, right.end]);
+  }
+  expect(made.status.remote).toBe(2);
+  expect(right.book().logins[0]?.places[0]?.signedIn).toBe(true);
 });

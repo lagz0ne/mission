@@ -195,7 +195,8 @@ export const loginChecks = resource({
   depends: { checkKey },
   factory: ({ checkKey }, { clock }) => {
     const checks = new Map<string, { ok: boolean; at: number; changed: number }>();
-    const pending = new Map<string, { at: number; done: Promise<void> }>();
+    const pending = new Map<string, Promise<void>>();
+    const asked = new Map<string, number>();
     const put = (p: CheckedPlace, ok: boolean, changed = false) => {
       const at = clock.currentTimeMillis();
       const k = checkKey.run({ input: p });
@@ -207,13 +208,17 @@ export const loginChecks = resource({
       return undefined;
     };
 
-    // All tabs share one question, including when the CLI cannot give a definite answer.
-    const ask = async (p: CheckedPlace, read: () => Promise<string>) => {
+    // Share active questions. Only automatic reads wait before retrying an inconclusive one.
+    const ask = async (p: CheckedPlace, read: () => Promise<string>, manual: boolean) => {
       const k = checkKey.run({ input: p });
-      const last = pending.get(k);
+      const running = pending.get(k);
+      if (running) return running;
+      if (!manual && get(p)) return;
+
       const at = clock.currentTimeMillis();
-      if (get(p)) return;
-      if (last && at - last.at < 300_000) return last.done;
+      const last = asked.get(k);
+      if (!manual && last !== undefined && at - last < 300_000) return;
+      asked.set(k, at);
 
       const before = checks.get(k);
       const done = read()
@@ -223,8 +228,9 @@ export const loginChecks = resource({
           put(p, word === "yes");
         })
         .catch(() => undefined);
-      pending.set(k, { at, done });
+      pending.set(k, done);
       await done;
+      pending.delete(k);
     };
     return { get, put, ask };
   },
