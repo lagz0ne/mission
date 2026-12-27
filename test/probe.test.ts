@@ -2,13 +2,13 @@
 // heartbeat; the rotation keeper hands each host's probes on, and a read that failed hands none.
 import { expect, test } from "bun:test";
 
-import { hostRead, NO_READ, probesOf, probesRead, shownProbes, withBeats, withRead } from "../server/probe.ts";
+import { hostRead, NO_READ, probeBook, probesOf, probesRead, shownProbes, withBeats, withRead } from "../server/probe.ts";
 import { PROBE_OUT_MS } from "../server/rotation.ts";
 import { keepKnown as keepAccounts } from "./known-kinds.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
 
 const AT = Date.parse("2026-12-21T06:00:00Z");
-const usage = (id: string, status = "available", error = ""): PortUsage => ({ id, status, error, windows: [] });
+const usage = (id: string, status = "available", error = ""): PortUsage => ({ id, status, error, windows: status === "available" ? [{ id: "five_hour", usedPct: 10, resetsAt: "" }] : [] });
 
 test("a usage read proves an account; another status is not ok, with the daemon's words", () => {
   expect(probesOf("home", [usage("claude"), usage("claude-b", "unavailable", "token expired"), usage("codex", "error")], [], null, AT)).toEqual([
@@ -28,6 +28,9 @@ test("a rotation account with no read waits on a heartbeat, once, and only on a 
 test("an account with no read that no heartbeat asks says that nothing checks it, and takes no old heartbeat's word away", async () => {
   expect(probesOf("box", [], ["claude-t", "codex"], null, AT, (id) => id !== "codex").map((p) => [p.id, p.by, p.ok, p.why])).toEqual([
     ["claude-t", "heartbeat", null, NO_READ], ["codex", "heartbeat", null, "no usage read, and no cheap model for its kind: nothing checks it"]]);
+  const old = { id: "codex", host: "box", by: "heartbeat" as const, ok: true, why: "", at: AT - 5 }, book = probeBook({ box: { read: null, beats: [old] } }, () => [], () => {});
+  book.put("box", probesOf("box", [], ["codex"], null, AT, () => false), true);
+  expect(book.shown("box")).toEqual([old]);
   const got: string[][] = [], bases: { of: Record<string, string> | null } = { of: { "claude-t": "claude", gpt: "codex", odd: "kimi" } };
   const cfg: Config = { ...base, rotation: { accounts: ["claude-t"], switchAt: 95, fallback: ["codex", "gpt", "odd"] }, probe: { beatMs: 1, dir: "/tmp", cheap: { kimi: { model: "k", thinking: "" } } } };
   const port = { ...portOf(async () => []), providerBases: async () => { if (!bases.of) throw new Error("no answer"); return bases.of; } } as PaseoPort;
@@ -38,6 +41,17 @@ test("an account with no read that no heartbeat asks says that nothing checks it
   await k.look();
   k.close();
   expect(got).toEqual([["claude-t waits", "codex unchecked", "gpt unchecked", "odd waits"], ["claude-t waits", "codex waits", "gpt waits", "odd waits"]]);
+});
+
+test("an available reading with no used percentage of now is no reading: the account waits on its heartbeat, and keeps its last word", () => {
+  const odd = (id: string, ...windows: PortUsage["windows"]): PortUsage => ({ ...usage(id), windows }), w = (usedPct: number | null, resetsAt = ""): PortUsage["windows"][number] => ({ id: "five_hour", usedPct, resetsAt });
+  const read = [odd("claude"), odd("claude-n", w(null)), odd("claude-o", w(40, "2026-12-21T05:59:00Z")), usage("claude-t"), odd("elsewhere")], ids = ["claude", "claude-n", "claude-o", "claude-t"];
+  const got = probesOf("home", read, ids, null, AT);
+  expect(got.map((p) => [p.id, p.by, p.ok, p.why])).toEqual([["claude-t", "usage", true, ""], ["elsewhere", "usage", true, ""], ["claude", "heartbeat", null, NO_READ], ["claude-n", "heartbeat", null, NO_READ], ["claude-o", "heartbeat", null, NO_READ]]);
+  const beat = { id: "claude", host: "home", by: "heartbeat" as const, ok: false, why: "expired", at: AT - 5 };
+  const book = probeBook({}, () => [], () => {});
+  book.put("home", probesOf("home", [], ids, null, AT - 10), true); book.put("home", [beat], false); book.put("home", got, true);
+  expect([book.shown("home").find((p) => p.id === "claude"), book.outs("home")]).toEqual([beat, [{ id: "claude", at: AT - 5, why: "expired" }]]);
 });
 
 test("a usage read that failed says nothing", () => {

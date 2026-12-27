@@ -57,6 +57,10 @@ const usedNow = (u: Read, now: number): boolean => u.status === "available"
 /** Whether a reading says how much of an account is used now: its daemon can use its sign-in then. */
 export const readsUsed = (usage: readonly Read[] | null | undefined, id: string, now: number): boolean => usage?.some((u) => u.id === id && usedNow(u, now)) === true;
 
+/** Whether a reading says a thing of its account: how much is used now, or why it is out. "available" with nothing used said is as
+ *  no reading: a heartbeat asks that account. */
+export const tells = (u: Read, now: number): boolean => u.status !== "available" || usedNow(u, now);
+
 const SCOPED = /^weekly_(?:model|surface)_/;
 /** Whether the window is the account's own, not one model's or one surface's. */
 export const accountWindow = (id: string): boolean => !SCOPED.test(id);

@@ -8,6 +8,7 @@
 import type { PortUsage } from "mission-core/types.ts";
 
 import { BEAT_DAY_MS, PROBE_OUT_MS } from "../shared/beat-pace.ts";
+import { tells } from "../shared/model-window.ts";
 
 /** One account's probe on one host. ok: it can be used; null: not known (it waits on a heartbeat, or nothing checks it). why: the daemon's
  *  words when not ok. by: what proved it. at: when (ms). until: how long a failed heartbeat holds, where its next one is a
@@ -21,16 +22,16 @@ export const NO_CHECK = "no usage read, and no cheap model for its kind: nothing
 
 /**
  * The probes of one look at a host: each account whose usage its daemon read, then each of ids (the rotation's and its
- * fallback's) that the host has (have; null: all) but said nothing of. beaten: does a heartbeat ask it. A usage read that failed
+ * fallback's) that the host has (have; null: all) but said nothing of (or not how much of it is used: tells). beaten: does a heartbeat ask it. A usage read that failed
  * says nothing: no probes.
  */
 export function probesOf(host: string, usage: PortUsage[] | null, ids: string[], have: string[] | null, at: number, beaten: (id: string) => boolean = () => true): Probe[] {
   if (!usage) return [];
 
-  const read = usage.map((u): Probe => (u.status === "available"
+  const quiet = [...new Set(ids)].filter((id) => !usage.some((u) => u.id === id && tells(u, at)) && (!have || have.includes(id)));
+  const read = usage.filter((u) => !quiet.includes(u.id)).map((u): Probe => (u.status === "available"
     ? { id: u.id, host, by: "usage", ok: true, why: "", at }
     : { id: u.id, host, by: "usage", ok: false, why: u.error || u.status, at }));
-  const quiet = [...new Set(ids)].filter((id) => !usage.some((u) => u.id === id) && (!have || have.includes(id)));
   return [...read, ...quiet.map((id): Probe => ({ id, host, by: "heartbeat", ok: null, why: beaten(id) ? NO_READ : NO_CHECK, at }))];
 }
 

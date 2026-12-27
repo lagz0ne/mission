@@ -135,7 +135,7 @@ test.skipIf(!haveWriters && process.env.MISSION_TEST_NEED_PASEO !== "1")(`move a
     const { live, stored, queue } = JSON.parse(readFileSync(join(dir, "answers.json"), "utf8"));
     const ids = ["ink", "sky"];
     const probes = probeBook({}, () => [], all => writeFileSync(join(dir, ".account-probes.json"), JSON.stringify(all), { mode: 0o600 }));
-    probes.put("home", probesOf("home", ids.map(id => ({ id, status: "available", error: "", windows: [] })), ids, ids, now), true);
+    probes.put("home", probesOf("home", ids.map(id => ({ id, status: "available", error: "", windows: [{ id: "five_hour", usedPct: 10, resetsAt: "" }] })), ids, ids, now), true);
     accountMemory(() => now, memoryFile(join(dir, ".account-memory.json"))).limits("home", [], ids);
     for (const page of [live, stored]) {
       expect(page.pageInfo).toMatchObject({ totalCount: 2, hasMore: false, nextCursor: null });
