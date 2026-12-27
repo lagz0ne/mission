@@ -10,7 +10,7 @@ import { accountMemory, memoryFile } from "../server/account-memory.ts";
 import { portOn } from "../server/daemon-port.ts";
 import { interrupter, LOOKS, moveFiles, type MoveStore } from "../server/interrupt.ts";
 import { RecoveryRefused } from "../server/recovery-receipt.ts";
-import { keepAccounts } from "../server/rotation.ts";
+import { keepKnown as keepAccounts } from "./known-kinds.ts";
 import type { RotationStrategy } from "../shared/rotation-strategy.ts";
 import type { Config, PaseoPort, PortAgent } from "../src/mission/types.ts";
 

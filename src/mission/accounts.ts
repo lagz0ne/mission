@@ -357,11 +357,13 @@ export interface Move { id: string; from: string; to: string; model: string | nu
  * is still out, and the next look moves it then. Every account out: no move, the lead waits. A lead is never moved back
  * when its first account resets: each move costs a cold cache. A lead on a fallback that is out moves too: back to a
  * rolling account with room, or to another fallback. not: accounts a lead (by its id) does not go to now.
+ * To the other kind of account a lead goes only with a mode that is known there; else it stays for this look, and held
+ * says why.
  */
 export const planMoves = operation({
   label: "account.moves",
   depends: { accountRooms, pickAccount, cfg },
-  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]> }>): Move[] => {
+  run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; bases?: Record<string, string>; modes?: Record<string, string[]> | null; not?: Record<string, string[]>; held?: (lead: string, why: string) => void }>): Move[] => {
     const fallback = d.cfg.rotation?.fallback ?? [];
     // every account a lead can be on: the rotation's, then the fallback's
     const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
@@ -378,15 +380,24 @@ export const planMoves = operation({
         + "Your context is a handoff of your last turns: read your road and the ledger, then go on with your work.";
       // a fallback is another account, maybe another harness: its own defaults, not the lead's model and thinking
       // and a lead on a fallback has its model, not the rotation's: it takes the account's own defaults back too.
-      // The mode stays when the target lists it (modes: the daemon's list of each account's modes): with none, Paseo gives Codex
-      // no sandbox, and Codex picks read-only in a home that trusts no project (the human's yes, 12-21). A mode the
-      // target does not list would fail the move, or name another agent (OpenCode): none then, as before.
       const old = providerFamily(from.id, input.bases), next = providerFamily(picked.provider, input.bases);
       const listed = input.modes?.[picked.provider] ?? [];
       const review = old === "claude" && next === "codex" && lead.mode === "auto" ? "auto-review"
         : old === "codex" && next === "claude" && lead.mode === "auto-review" ? "auto" : null;
       const mapped = review && listed.includes(review) ? review : null;
-      const mode = mapped ?? (lead.mode && listed.includes(lead.mode) ? lead.mode : null);
+      let mode = mapped ?? (lead.mode && listed.includes(lead.mode) ? lead.mode : null);
+      // A lead never goes with no mode, nor with a word that only looks the same: with none, Paseo gives Codex no sandbox and
+      // no reviewer, and the settings of its home decide. (A doer's move is judged in server/doer-heal.ts safePlan)
+      if (lead.labels.role !== "doer") {
+        const stay = (why: string): Move[] => { input.held?.(lead.id, `${why}: no move to ${picked.provider}`); return []; };
+        if (!old || !next) return stay(`the kind of account ${old ? picked.provider : from.id} is not known`);
+        if (old === next) {
+          if (lead.mode && listed.length > 0 && !listed.includes(lead.mode)) return stay(`${picked.provider} does not list its mode ${lead.mode}`);
+          mode = lead.mode ?? null;
+        }
+        else if (!review) return stay(`its mode ${lead.mode || "(none)"} has no equal on ${next === "codex" ? "Codex" : "Claude"}`);
+        else if (!mapped) return stay(listed.length === 0 ? `the modes of ${picked.provider} do not read` : `${picked.provider} does not list the mode ${review}`);
+      }
       if (picked.fallback || fallback.includes(from.id) || (old && next && old !== next)) return [{ id: lead.id, from: from.id, to: picked.provider, model: null, mode, thinking: null, text }];
       return [{ id: lead.id, from: from.id, to: picked.provider, model: lead.model ?? null, mode: mapped ?? lead.mode ?? null, thinking: lead.thinking ?? null, text }];
     });

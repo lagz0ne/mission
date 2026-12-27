@@ -35,7 +35,7 @@ export type Keeper = "rotation" | "Codex watch";
 export const ON_ITS_WAY: readonly string[] = ["its move is asked already", "its move is under way", "a switch waits in its queue"];
 
 /** What a keeper reads of an agent to move it. */
-type Moved = Pick<PortAgent, "id" | "provider" | "status" | "lastError" | "updatedAt">;
+type Moved = Pick<PortAgent, "id" | "provider" | "mode" | "status" | "lastError" | "updatedAt">;
 
 /** An account that a reading shows with room, or where a turn worked (turn): when. */
 export interface Good { id: string; at: number; turn?: boolean }
@@ -344,6 +344,8 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         const a = (await port.agents("all")).find((x) => x.id === planned.id);
         if (!a) return "it is gone";
         if (a.provider !== planned.provider) return `it is on ${a.provider ?? "no provider"} now`;
+        // the move was planned for the mode of that look: the next one plans it again
+        if ((a.mode || null) !== (planned.mode || null)) return `its mode is ${a.mode || "(none)"} now`;
         if (idle && running(a)) return "a turn runs again";
         const { why, not } = held(by, host, a);
         if (why !== "") return why;

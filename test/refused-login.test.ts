@@ -9,7 +9,7 @@ import { accountMemory, memoryFile, weekLine } from "../server/account-memory.ts
 import { portOn } from "../server/daemon-port.ts";
 import { keepHeartbeats } from "../server/heartbeat.ts";
 import { probeBook } from "../server/probe.ts";
-import { keepAccounts } from "../server/rotation.ts";
+import { keepKnown as keepAccounts } from "./known-kinds.ts";
 import { limitModel, sameModel } from "../shared/model-window.ts";
 import { type Limit, LIMIT, MODEL_LIMIT, REFUSED } from "../src/mission/accounts.ts";
 import type { Config, PaseoPort, PortAgent, PortTimelineItem, PortUsage } from "../src/mission/types.ts";

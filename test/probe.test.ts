@@ -3,7 +3,8 @@
 import { expect, test } from "bun:test";
 
 import { hostRead, NO_READ, probesOf, probesRead, shownProbes, withBeats, withRead } from "../server/probe.ts";
-import { keepAccounts, PROBE_OUT_MS } from "../server/rotation.ts";
+import { PROBE_OUT_MS } from "../server/rotation.ts";
+import { keepKnown as keepAccounts } from "./known-kinds.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
 
 const AT = Date.parse("2026-12-21T06:00:00Z");
