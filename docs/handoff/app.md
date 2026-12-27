@@ -11,20 +11,20 @@ Before acting on streams, inspect their checks. `mission ledger mission/app --ve
 Private evidence paths below start at `$data/mission/evidence/app/`. Keep them out of Git.
 
 ## What is live and how to see it
-Release 38 is live at `14993f27`, build `2026.12.27-1019`, since 27 December at 10:20 UTC.
-All 11 parts passed at home. Mission and Project chat use `cli-80a0f59a`. See `release-38/result.md`.
-New mission shows what a chosen server lacks under **Paseo server**. If a linked server is missing something, use **Check again**.
-Home stays advisory. A real check can fetch or leave a workspace. A stored sign-in can be stale.
+Release 39 is live at `6a0c15a9`, build `2026.12.27-1228`, since 27 December at 12:29 UTC.
+Mission and Project chat use `cli-80a0f59a`. See `release-39/result.md`.
+New mission shows what a linked server lacks under **Paseo server**. Use **Check again**. Home stays advisory. A real check can fetch or leave a workspace. Stored sign-ins can be stale.
 **Check a move** appears only on a machine with a second login of the same kind. It checks a lead’s move without making it.
 
 **For new work** sets model, effort and permission for new work only. **When tokens run out** edits rotation.
 Accounts warns within 14 days of a known GitHub or Cloudflare expiry. Check unseen servers before replacing logins.
-**Release 39** shows a sign-in link without showing a terminal. Paste Claude’s returned code in the field. Enter Codex’s code on its site.
-Claude can put one opaque word after `?`. Take the full OSC 8 hyperlink target after its terminator, never the label.
+Accounts shows a sign-in link without a terminal. Paste Claude’s returned code in the field. Enter Codex’s code on its site.
 Chat keeps unsent words per server and agent in the tab across reloads. Sent and cleared words stay gone. Reattach files and pictures.
 The idle check alone opens a separate link for work outside projects. It rereads agents after queues, then closes the link.
 An idle scheduled heartbeat is fine. Unknown activity holds the update and the Updates sheet says why.
-**Way back.** To undo 38, restore `src-80ba13f3/app`. To undo 39, restore `src-14993f27/app`. Keep both pins. Restart and verify.
+**Release 40 candidate.** Accounts names the servers that need sign-in. Only Claude and Codex usage proves sign-in. Stale balances fade.
+Tap or click an HTTP(S) link in a terminal to open it. A different host in the label prompts for confirmation. Test taps only with fakes.
+**Way back.** To undo 40, restore `src-6a0c15a9/app`. To undo 39, restore `src-14993f27/app`. Keep both pins. Restart and verify.
 
 ```sh
 data=$(systemd-path user-shared)
@@ -47,7 +47,7 @@ Compare the stamp with Settings → Version in a fresh tab. Health shows the tem
    Check `git diff --check origin/main...HEAD` too. Never publish machine names, paths identifying users,
    addresses, identities, credentials, live screenshots or raw logs. Keep the scan result with the release.
 3. Save `previous` as above. From the clean release root set the following in the same shell.
-   The last argument to the check is the live **folder name** such as `src-14993f27`.
+   The last argument to the check is the live **folder name** such as `src-6a0c15a9`.
 
    ```sh
    export PATH="$data/vite-plus/package_manager/bun/1.5.0/bun/bin:$PATH"
@@ -71,7 +71,7 @@ Compare the stamp with Settings → Version in a fresh tab. Health shows the tem
    If broken, run `ln -sfn "$previous" "$root/current" && systemctl --user restart mission-app` and verify again.
    Leave the command, controller, daemon and provider settings alone. Keep the previous build available.
 7. Record UTC time, SHA, build, checks, scan, previous target, what you saw and what remains unproved
-   on the release leg and in private evidence. Use `release-38/result.md` as the example.
+   on the release leg and in private evidence. Use `release-39/result.md` as the example.
 
 ## How to check
 Use Bun 1.5 as above. Prepare dependencies with `bun install --frozen-lockfile` in the root and then `app/`.
@@ -97,8 +97,8 @@ Home takes over if the peer is busy or unreachable. A peer test failure stays re
 For a peer trial only, replace the last argument with `--trial`. It runs static, server and browser shard 1 only.
 
 **Live sweep.** From `$cache/m-live-checks/app/` use the read-only relay. Leave `YCLIENT` unset. Never use `--direct` or exercise a live write.
-`DEVICE=phone THEME=light flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-39.ts`
-Repeat with `DEVICE=desktop`. Check home subscriptions, draft reload and clearing, and rollout status. Keep pictures private.
+`flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-40.ts`
+Both widths check Accounts for unsupported sign-ins, mixed status, wrapping and page errors. Keep pictures private.
 Switching tools by hand shows **Next message** with the tool and permission by the chat box. If no safe mode fits, Send waits for your choice.
 
 ## How the parts fit
