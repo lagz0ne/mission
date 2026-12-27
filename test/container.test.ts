@@ -34,7 +34,7 @@ case "$1 $2" in "pod create") [ ! -f "${d}/taken" ] || { echo "0ther other" >"${
 }
 
 test("the scripts are bash that reads", () => {
-  for (const f of ["browser", "build", "check", "gate", "run", "start", "values"]) expect([f, spawnSync("bash", ["-n", join(DIR, f)]).status]).toEqual([f, 0]);
+  for (const f of ["browser", "build", "check", "gate", "receive", "run", "send", "start", "values"]) expect([f, spawnSync("bash", ["-n", join(DIR, f)]).status]).toEqual([f, 0]);
 });
 
 test("every version is one number, the base goes by its digest, and what is loaded by hand has a checksum", () => {
@@ -464,8 +464,12 @@ test.skipIf(!memory)("one piece: a put that is killed while it writes, or before
   const bin = folder(), real = Bun.which("mv"), put = () => v.put("DB_URL", "new", { PATH: bin + ":" + process.env.PATH }).code;
   script(join(bin, "mv"), "kill -KILL $PPID\n"); expect(put()).not.toBe(0); expect(old()).toEqual(["DB_URL\n", OLD]);
   script(join(bin, "mv"), `${real} "$@"; kill -KILL $PPID\n`); expect(put()).not.toBe(0); expect(old()).toEqual(["DB_URL\n", "new"]);
-  // one that cannot be written leaves the old one too
-  script(join(bin, "mv"), "exit 1\n"); expect(v.put("DB_URL", "newer", { PATH: bin + ":" + process.env.PATH })).toEqual({ code: 2, out: "stop: DB_URL could not be written: it is as it was\n" }); expect([old(), readdirSync(v.at)]).toEqual([["DB_URL\n", "new"], ["DB_URL"]]);
+  // one that cannot be written leaves the old one too; when the last step fails or is killed, that is not sure, and it says so
+  const by = { PATH: bin + ":" + process.env.PATH }, unsure = { code: 3, out: "nothing says whether DB_URL changed: look at the names\n" };
+  script(join(bin, "mv"), "exit 1\n"); script(join(bin, "mktemp"), "exit 1\n"); expect(v.put("DB_URL", "newer", by)).toEqual({ code: 2, out: "stop: DB_URL could not be written: it is as it was\n" }); rmSync(join(bin, "mktemp")); expect(v.put("DB_URL", "newer", by)).toEqual(unsure); expect([old(), readdirSync(v.at)]).toEqual([["DB_URL\n", "new"], ["DB_URL"]]);
+  script(join(bin, "mv"), `${real} "$@"; kill -KILL $$\n`); expect(v.put("DB_URL", "newer", by)).toEqual({ code: 3, out: expect.stringContaining(unsure.out) }); expect([old(), readdirSync(v.at)]).toEqual([["DB_URL\n", "newer"], ["DB_URL"]]);
+  script(join(bin, "rm"), `[[ "$*" == *DB_URL* ]] || exec ${Bun.which("rm")} "$@"; ${Bun.which("rm")} "$@"; kill -KILL $$\n`); expect(v.run(["forget", "DB_URL"], "", by)).toEqual({ code: 3, out: expect.stringContaining(unsure.out) }); expect(readdirSync(v.at)).toEqual([]);
+  v.put("DB_URL", "x"); expect(v.run(["forget", "DB_URL", "no-name"])).toEqual({ code: 2, out: "stop: not a name: nothing is changed\n" }); expect(readdirSync(v.at)).toEqual(["DB_URL"]);
 }, 60_000);
 
 test.skipIf(!Bun.which("openssl"))("one piece: a key that is killed while it is written leaves the old key whole; the next word takes away what is half", async () => {
@@ -507,7 +511,9 @@ test.skipIf(!Bun.which("openssl"))("one piece: names tells what the gate that ru
   const g = gate("stop", { all: "a.example.com\nb.example.com\n" }, quick("gate")), names = () => { const r = g.run(["names"]); return [r.code, r.out]; };
   g.run(["again"]); expect(names()).toEqual([0, ""]); expect(g.key("a.example.com", "X-Key", "made-up\n").code).toBe(0); expect(names()).toEqual([0, "a.example.com\n"]);
   // a file that no part has read is no name
-  writeFileSync(join(g.at_, "keys/b.example.com"), "X-Key\nmade-up\n"); expect(names()).toEqual([0, "a.example.com\n"]); g.run(["forget", "b.example.com"]);
+  writeFileSync(join(g.at_, "keys/b.example.com"), "X-Key\nmade-up\n"); expect(names()).toEqual([0, "a.example.com\n"]);
+  // to forget it takes also one that is stored and not in use, and is done when it is not there
+  for (let i = 0; i < 2; i++) expect([g.run(["forget", "b.example.com"]).code, g.has("keys/b.example.com"), names()]).toEqual([0, false, [0, "a.example.com\n"]]);
   // one part still runs with what was before
   for (const part of ["way", "keys"]) {
     const was = g.at(part + ".said"); g.says(part, was); const r = g.key("b.example.com", "X-Key", "made-up\n"); expect([part, r.code, r.out]).toEqual([part, 2, expect.stringContaining("it is not known if the gate that runs has taken it")]); expect(names()).toEqual([0, "a.example.com\n"]);

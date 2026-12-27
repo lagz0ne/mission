@@ -180,9 +180,16 @@ test("a list that does not read holds a start back, and what is wrong in it is n
     expect(said).toContain("entry 2 of " + k + " is not a name");
     expect(said).not.toMatch(/geheim|ggg/);
   }
+  // for a fill also a field that is not known, or is null, is no list; for the look they are as before
+  for (const [k, v] of [["secre ts", ["GEHEIM"]], ["geheim", 1], ["env", null], ["tools", null], ["setup", null]] as const) {
+    const list = JSON.stringify({ secrets: ["A"], [k]: v }); expect(needsOf(list).secrets).toEqual(["A"]);
+    let said = ""; try { needsOf(list, true); } catch (e) { said = String(e); }
+    expect(said).toContain(v === null ? k + " is null" : "it has a field that is none of tools, env, secrets, keys, signins, setup"); expect(said).not.toMatch(/geheim|secre ts/i);
+  }
+  expect(needsOf("{}", true)).toEqual(needsOf("{}"));
   const text = await w.look({ list: { text: "geheim: 1", doubt: "" } });
   expect(says(text, "git list")).toBe("mission-needs.json on origin/main does not read: it is not JSON.");
-  expect(needsOf("{}")).toEqual({ tools: [], env: [], secrets: [], signins: [], setup: "" });
+  expect(needsOf("{}")).toEqual({ tools: [], env: [], secrets: [], keys: [], signins: [], setup: "" });
 });
 
 test("a script that ends early leaves its lines unknown, never ready", async () => {

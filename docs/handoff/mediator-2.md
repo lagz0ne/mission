@@ -504,7 +504,17 @@ What people notice without a command:
 
 - The project chat speaks of ordinary changes once in 30 minutes at most. A question to you, a stopped doer and a retired mission come at once.
 - Leads and doers on the other Claude accounts get Mission's hooks for the first time: a goal can hold a turn open, the rules come back after a compaction, and held mail arrives.
-- The folder `container/` builds and starts one image of Mission's machine. No command uses it yet.
+- The folder `container/` builds and starts one image of Mission's machine. `mission fill` (not installed) brings it a project's values.
+
+## Secrets for a container (12-27, leg host-fill; on main 3e126224, not installed)
+
+New output, none of it in the bash CLI. The command name waits for the human's yes; it goes live only with an install, which has its own yes.
+
+- `mission fill <project> --host <name> [--check|--forget]`: a line for each name with its state (there, may be there, would go, not allowed, marked production, no value at its place, not Mission's, pending). Exit 0: all that the list asks for is there; 1: not so. It sends names only; the values go from `container/send` beside the human's folder to `container/receive` on the machine of the container (container/README.md).
+- `mission ready` on a host whose entry in the config has `"fill"`: rows `fill sender` and `key <name>`, and the env values and secrets go by the sender's word. When the human's table does not give that machine to the project, `start`, `new` and `migrate` stop, also with `--anyway`. Other hosts: as before, but for a list with the new field `keys`.
+- A fill that did not go through stands as a pin in the project chat, until one does.
+
+Decided by the lead (evidence folder, host-fill-plan-v3.md): no container for two projects; nothing fills by itself; the image's id is in the human's table; the table ends access, no date does. Before the first real value: a yes of the human, and on a machine with swap, dumps or a crash kernel either root work there or the word `disk-ok` in the table.
 
 ## What the output says that is new (12-26, next-join-2; installed 12-27)
 

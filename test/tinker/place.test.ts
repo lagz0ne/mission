@@ -870,6 +870,21 @@ test("--anyway goes on, says what is missing, and is only the human's", async ()
   } finally { w.end(); }
 }, 30000);
 
+test("a machine with a fill that is not for this project: start, new and the pick are refused, also with --anyway", async () => {
+  const w = await world(), asked: ReadyAsk[] = [];
+  try {
+    const look = pushless(asked); w.setReady({ ...look, look: async (a) => [...(await look.look(a)), { project: a.project, machine: a.host, kind: "fill", name: "sender", state: "missing", says: "Not for gamma.", at: a.at, firm: true }] });
+    for (const argv of [["start", "gamma/far", "--host", "hostb"], ["new", "gamma/fresh", "a goal", "--host", "hostb"]]) for (const more of [[], ["--anyway"]]) {
+      const r = await w.run(...argv, ...more);
+      expect([argv[0], r.code, r.out.includes("so nothing was changed:\n  missing git push         No right to push.\n  missing fill sender      Not for gamma.\n"), r.out.includes("--anyway does not go past this")]).toEqual([argv[0], 1, true, true]);
+    }
+    expect([w.runs(w.bState), w.ledger("far"), w.ledger("fresh")]).toEqual([0, "", ""]);
+    w.setLoads([home(40), hostb(0.1)]);
+    const r = await w.run("start", "gamma/far", "--anyway");
+    expect([r.code, w.runs(w.bState), w.runs(w.homeState)], r.out).toEqual([0, 0, 1]);
+  } finally { w.end(); }
+}, 30000);
+
 test("the pick passes over a host that is not ready, and looks no further than it takes", async () => {
   const w = await world(), asked: ReadyAsk[] = [];
   try {

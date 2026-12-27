@@ -48,6 +48,7 @@ cmd.claim value writes{}
 cmd.cloudflare value writes{}
 cmd.doctor value writes{}
 cmd.doer value writes{}
+cmd.fill value writes{}
 cmd.free value writes{}
 cmd.inbox value writes{}
 cmd.lead value writes{}
@@ -172,6 +173,8 @@ doer.treeNamed value writes{}
 doer.treeUsers value writes{}
 doer.treeWhose value writes{}
 doer.trees value writes{}
+fill.list value writes{}
+fill.pin value writes{}
 lead.canHost value writes{}
 lead.dirtyOf value writes{}
 lead.endLedger value writes{}
@@ -270,6 +273,7 @@ pins.tidy value writes{}
 pins.why value writes{}
 pins.words value writes{}
 ready.gate value writes{}
+ready.list value writes{}
 ready.rows value writes{}
 road.keepPrint value writes{}
 rules.takeover value writes{}

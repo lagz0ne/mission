@@ -15,6 +15,7 @@ import { cmdMove } from "./move-check.ts";
 import { cmdRoad } from "./road-print.ts";
 import { cmdCard, cmdNews } from "./news-card.ts";
 import { cmdPin, cmdUnpin } from "./pins.ts";
+import { cmdFill } from "./fill.ts";
 import { cmdReady } from "./ready.ts";
 import { cmdRules } from "./rules.ts";
 import { cmdTerm } from "./term.ts";
@@ -32,7 +33,7 @@ const main = operation({
   label: "mission.main",
   depends: {
     caller: caller.controller, names: namesData.controller, host: host.required, cfg, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
-    cmdCloudflare, cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdReady, cmdStart, cmdMove, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead, cmdPin, cmdUnpin, cmdVerdict,
+    cmdCloudflare, cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdReady, cmdFill, cmdStart, cmdMove, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead, cmdPin, cmdUnpin, cmdVerdict,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
     d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}), ...(input.farReviewer ? { farReviewer: true } : {}), ...(input.tool ? { tool: true } : {}) });
@@ -81,6 +82,7 @@ const main = operation({
         case "list": code = await d.cmdList.run({ input: a }); break;
         case "doctor": code = await d.cmdDoctor.run({ input: a }); break;
         case "ready": code = await d.cmdReady.run({ input: a }); break;
+        case "fill": code = await d.cmdFill.run({ input: a }); break;
         case "start": code = await d.cmdStart.run({ input: a }); break;
         case "move": code = await d.cmdMove.run({ input: { argv: a, bookFile: input.bookFile } }); break;
         case "migrate": code = await d.cmdMigrate.run({ input: a }); break;

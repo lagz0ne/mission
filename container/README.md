@@ -12,6 +12,8 @@ in by memory. x86-64, also without AVX2.
 | `check <file>` | looks through each layer for a secret, a login, a clone or Mission |
 | `start` | what the container runs |
 | `run <settings> …` | the container on one machine: `up`, `stop`, `in`, `piece`, `values`, `forget`, `put-key`, `gate`, `unit` |
+| `receive` | on the machine: what home's side of a fill starts there by ssh, for this one container |
+| `send` | beside the human's folder with values and keys: what a fill sends from there, by the human's table |
 | `values` | in the container: `mission-values`, the projects' values in memory |
 | `gate`, `names-all` | the one way out to the internet, and the names that every project may reach |
 | `browser` | in the container: `mission-browser` and `mission-display` |
@@ -51,7 +53,7 @@ lines of the container's log say which are not there. `forget` takes them away.
 
 **A value or a key comes in one piece**: a first line with the count of bytes and the sha256 of the line after it, then that line, then the
 end. What was cut on the way, is too long, has another sum, a zero byte, a second line or another name than the one asked for is not
-taken: exit 2, and what was there before stays, whole. No message has a part of it, its count or its sum. `piece` makes it of one plain line:
+taken: exit 2, and what was there before stays, whole. Exit 3 of a change: its last step failed or was killed, and nothing says whether it is done. No message has a part of it, its count or its sum. `piece` makes it of one plain line:
 
     <a command that prints DB_URL=value> | container/run <settings> piece | container/run <settings> values DB_URL
 
@@ -71,6 +73,56 @@ A value cannot have a name that changes how Mission, an agent, git, gh, a langua
 nothing is taken; one in `values-wanted` is told in the container's log.
 
 A login that Mission's accounts keep, or that Claude Code, Codex or gh writes, is a file in the home folder, on the disk of the machine.
+
+## Values and keys from home, by ssh
+
+`receive` is the one thing that home's ssh key can start on the machine, for one container. Its line in `~/.ssh/authorized_keys` there:
+
+    restrict,command="<this folder>/receive <NAME of the settings>" ssh-ed25519 …
+
+It takes one request, on stdin: look, put or take a value, put or take a key (the forms are at its top). A look finds the container and
+its gate by name and tells their full ids and images, when each was started, the names of the values and keys that are there, and what follows
+below. Every other request says one of these ids: when that container is gone or was started again since the look, nothing is done, also when a
+new one has its name. The value goes on to the helper as it came; the receiver keeps none, and tells none. Requests have a number that only goes up, and go one at a time. When a receiver was
+killed, the next one first waits for the helper that it left. Exit 0: done; 2: refused, nothing is changed; 3: it began, and nothing says how it ended: look.
+Its folder `~/.local/state/mission-receive/<NAME>` holds numbers and ids only.
+
+**A value can still reach a disk of the machine**, outside the container: by swap, by the dump of a crashed program, and by a crash kernel. The
+receiver itself has no swap and no dump, but sshd is not its own. The look tells which of these is open (`disk swap`, `disk dumps`,
+`disk crash-kernel`). Root ends them: no swap, or swap on a key made at each start (`/dev/urandom` in `/etc/crypttab`); `Storage=none` in
+`/etc/systemd/coredump.conf`; no crash kernel.
+
+**The other end is `send`**, on the machine that has the folder with the values and keys. It reads the human's table and sends only what that allows. It
+needs a folder of its own, mode 700, with these files (its top says what each request and each answer is):
+
+    table         who may have what, below
+    folder        the folder with the values and keys, or the one link to it
+    ssh           for each machine: Host, HostName, User, Port
+    key           an ssh key for this alone; its other half is in the line above
+    known_hosts   the machine's own key, taken from the machine itself and not from the first answer
+
+Its path has no `\`, `"`, `$` or `%`: ssh reads these. A machine whose key starts the receiver of another container than the row's gets nothing.
+
+The table is the human's alone. A row is words with spaces between them; `#` begins a line that does not count:
+
+    container  <machine>  <NAME of the settings>  sha256:<id of the image>  <project>
+    value      <project>  DB_URL           test  demo/env#DB_URL
+    key        <project>  api.example.com  dev   demo/api-key  X-Api-Key
+
+- Only `dev` and `test` go. Another word, or none, is production and never goes. No program can check that word.
+- A container is one project's, and a machine has one row. A new image needs a new id in the row: until then nothing goes, and the answer has both ids.
+- The place of a value is in `folder`: a plain file of at most 64 KB, with no link on the way, of which the whole counts, or its one line `NAME=value`
+  after a `#`. It is read as it stands there: quotes, `$` and a comment after the value are a part of it. A value is one line.
+- One row that is wrong, or a name twice: nothing goes for that project and nothing is taken away. The answer has the number of the line, not its text.
+- A name that is taken out of the table, or out of the project's list, is taken out of the container by the next fill, not before.
+- A fill is done when it has sent every name of the list. One that has no value at its place now, or that a disk stops, stays there as it was sent
+  before, and the answer says so.
+- A step whose end is not known is told as `may be there`, also when the look does not show it: the next fill sends it again, and a forget takes it.
+- What is in the container and not in the sender's record is not Mission's: it is never written over and never taken away. A fill that wants that name sends nothing.
+- Where a value could reach a disk, on one of the two machines, nothing goes. The word `disk-ok` at the end of a container's row lets it go all the same: for test values.
+
+`record` there says what was sent where, and to which start of it: after a restart the memory is empty, and what the record had counts no more.
+`last` has a number. No file of the sender has a value or a sum.
 
 ## The gate
 
