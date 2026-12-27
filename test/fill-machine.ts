@@ -54,3 +54,31 @@ top*) x=$(of "$2") || exit 125; echo COMMAND; pgrep -af "$x/bin/mission-" | sed 
 }
 export const until = async (is: () => boolean, ms = 10_000) => { for (let i = 0; i < ms / 25 && !is(); i++) await Bun.sleep(25); expect(is()).toBe(true); };
 export const LOOK = `machine ${MACHINE}\ncontainer ${C} sha256:${IMAGE} ${START} one\ngate ${G} sha256:${IMAGE} ${START}\n`, line = `DB_URL=${SECRET}\n`;
+
+/** what the made-up folder and table of the sender have */
+export const KEY = "Bearer Kp4sT8wV2nQx6Lz", ROW = `container vibea2 one sha256:${IMAGE} demo`, VALUE = "value demo DB_URL test demo/env#DB_URL", API = "key demo api.example.com dev demo/api-key X-Api-Key", BOTH = ["value DB_URL", "key api.example.com"];
+
+/** home's side of a fill beside the made-up machine. fault: a change in the sender's text, planted */
+export function home(fault: (text: string) => string = (t) => t) {
+  const m = machine(), d = join(m.d, "sender"), bin = join(d, "bin"), place = join(d, "place"), at = join(place, "folder"), log = join(d, "log"); for (const x of [d, bin, place, at, join(at, "demo")]) mkdirSync(x);
+  const put = (f: string, t: string) => writeFileSync(join(d, f), t), table = (...rows: string[]) => put("place/table", rows.join("\n") + "\n");
+  put("log", ""); put("swaps", "Filename Type Size Used Priority\n"); put("core", "|/bin/false\n"); put("crash", "0\n"); put("crypttab", ""); table(ROW, VALUE, API); put("place/ssh", "Host vibea2\n  HostName 192.0.2.7\n");
+  put("place/folder/demo/env", `OTHER=1\nDB_URL=${SECRET}\n# DB_URL=no\nMY_DB_URL=no\n`); put("place/folder/demo/api-key", KEY + "\n");
+  let text = readFileSync(join(DIR, "send"), "utf8");
+  for (const [a, b] of [["LC_ALL=C PATH=", `LC_ALL=C PATH=${bin}:`], ["/proc/swaps", join(d, "swaps")], ["/proc/sys/kernel/core_pattern", join(d, "core")], ["/sys/kernel/kexec_crash_loaded", join(d, "crash")], ["/etc/crypttab", join(d, "crypttab")]] as const) { expect([a, text.includes(a)]).toEqual([a, true]); text = text.replaceAll(a, b); }
+  const file = join(d, "send"); writeFileSync(file, fault(text)); script(join(bin, "systemd-run"), readFileSync(join(m.d, "bin/systemd-run"), "utf8").replace("#!/bin/bash\n", "").replaceAll(join(m.d, "log"), log));
+  // "cut" has the word of a request and where its way is cut: before the machine has it, or after it is done
+  script(join(bin, "ssh"), `{ echo "ssh dumps $(ulimit -c) no-swap \${NO_SWAP:-0} \${*@Q}"; env; } >>"${log}"; [ ! -e "${d}/down" ] || { echo "no route" >&2; exit 255; }
+while [[ $1 == -* ]]; do case $1 in -F | -o) shift 2 ;; *) shift ;; esac; done; [ "$*" = vibea2 ] || exit 255
+IFS= read -r l; echo "asks \${l#* }" >>"${log}"; read -r w how 2>/dev/null <"${d}/cut"; r=(env -i "PATH=$PATH" "HOME=${m.env.HOME}" bash "${m.file}" one)
+if [[ $l == *" $w "* ]] && [ -n "$w" ]; then [ "$how" = before ] || { echo "$l"; cat; } | "\${r[@]}" >/dev/null 2>&1; exit 255; fi
+{ echo "$l"; cat; } | "\${r[@]}"; exit "\${PIPESTATUS[1]}"\n`); put("cut", "");
+  const env = { PATH: process.env.PATH ?? "", HOME: m.env.HOME }, words = (what: string, names: string[]) => `${what} demo vibea2 ${names.length}\n${names.map((n) => n + "\n").join("")}`;
+  const raw = (input: string, args = [place], more: Record<string, string> = {}) => { const r = spawnSync("bash", [file, ...args], { encoding: "utf8", input, env: { ...env, ...more } }); return { code: r.status, out: r.stdout, err: r.stderr }; };
+  return { m, d, place, at, file, env, put, table, raw, words, log: () => readFileSync(log, "utf8"), read: (f: string) => readFileSync(join(d, f), "utf8"),
+    ask: (what: string, names: string[] = BOTH) => { const r = raw(words(what, names)); return [r.code, r.out.split("\n").filter(Boolean), r.err] as const; },
+    /** the requests that reached the machine since the last call, without number and id */
+    asks: (() => { let n = 0; return () => { const all = readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("asks ")).map((l) => l.slice(5).replace(/ [0-9a-f]{64}/, "")), out = all.slice(n); n = all.length; return out; }; })(),
+    /** what the record says, without number and time */
+    record: () => (existsSync(join(place, "record")) ? readFileSync(join(place, "record"), "utf8").trim().split("\n").map((l) => l.split(" ").slice(2).join(" ")) : []) };
+}
