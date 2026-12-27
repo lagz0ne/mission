@@ -40,6 +40,7 @@ import { running } from "./state";
 import { offer, offerCommands, offerFiles, stepOffer, unoffer } from "./suggest";
 import {
   chatProfiles,
+  profileChoice,
   nextProfiles,
   planProfile,
   chooseModel,
@@ -52,6 +53,7 @@ import {
   unlisted,
   type Model,
   type Pick,
+  type Selection,
 } from "./tune";
 import { ContextRing, Working, type Work } from "./working";
 
@@ -172,7 +174,12 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
   // (sending.ts), the next one can be written now. A picture still being read holds the send, so the two stay one; a
   // file still going up does not (its message waits in the chat), but one that can never go does: it says why.
   const filed = useData(messageFiles.where({ agent }));
-  const stuck = filed.some((one) => !one.message && one.stand === "failed" && !one.again);
+  const next = useData(nextProfiles, (list) => list[agent]);
+  const view = useResource(pickView);
+  const picked = useData(picks, (all) => all[agent]);
+  const reason = view.blocked(next, row, picked);
+  const stuck =
+    !!reason || filed.some((one) => !one.message && one.stand === "failed" && !one.again);
   const submit = (original: string, queue: boolean) => {
     const text = original.trim();
     const now = read();
@@ -302,6 +309,7 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
         data-composer-column
         className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl"
       >
+        <NextPermission next={next} reason={reason} />
         <Pictures agent={agent} />
         <BoxFiles agent={agent} />
         <div
@@ -364,6 +372,21 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
         </div>
       </div>
     </form>
+  );
+}
+
+function NextPermission({ next, reason }: { next?: Selection; reason?: string }) {
+  if (!next) return null;
+  const mode = next.modes?.find((one) => one.id === next.mode);
+  const detail = reason ?? (mode && `permission: ${mode.label}`);
+  if (!detail) return null;
+
+  const name =
+    next.provider === "codex" ? "Codex" : next.provider === "claude" ? "Claude" : next.provider;
+  return (
+    <p role="status" className="px-3 text-xs text-muted-foreground wrap-anywhere">
+      Next message · {name} · {detail}
+    </p>
   );
 }
 
@@ -658,11 +681,18 @@ function ChatSettings({ current, server }: { current: Agent; server?: string }) 
   const mine = useData(picks, (all) => all[agent] ?? noPicks);
   const view = useResource(pickView);
 
-  const base = next
-    ? { ...current, provider: next.provider, model: next.model ?? null, thinking: next.thinking }
-    : current;
-  // a planned profile ("Next") shows what it plans, not the picks of the agent now
-  const { row, pending } = next ? { row: base, pending: noPending } : view.of(base, mine);
+  const live = view.of(current, mine);
+  const row = next
+    ? {
+        ...current,
+        provider: next.provider,
+        model: next.model ?? null,
+        thinking: next.thinking,
+        mode: next.mode,
+        modes: next.modes,
+      }
+    : live.row;
+  const pending = next ? noPending : live.pending;
   const catalog = server ? JSON.stringify([server, row.provider]) : row.provider;
 
   return (
@@ -713,21 +743,23 @@ function ChatSettings({ current, server }: { current: Agent; server?: string }) 
           </button>
         </div>
         <div className="flex flex-col gap-2 px-3">
-          <ProfileRow current={current} row={row} server={server} planned={!!next} />
+          <ProfileRow current={live.row} row={row} server={server} planned={next} />
           <ModelRow
             row={row}
             catalog={catalog}
             server={server}
-            planned={!!next}
+            planned={next}
             pending={pending.includes("model")}
           />
-          {!next ? (
+          {next ? (
+            <Modes row={row} planned={next} />
+          ) : (
             <>
               <Thinking row={row} catalog={catalog} pending={pending} />
               <Toggles row={row} pending={pending} />
               <Modes row={row} pending={pending} />
             </>
-          ) : null}
+          )}
           <Unlisted provider={catalog} />
         </div>
       </div>
@@ -744,11 +776,13 @@ function ProfileRow({
   current: Agent;
   row: Agent;
   server?: string;
-  planned: boolean;
+  planned?: Selection;
 }) {
   const agent = current.id;
   const plan = useRun(planProfile);
   const profiles = useRun(chatProfiles);
+  const view = useResource(pickView);
+  const list = profiles.data?.kind === "read" ? profiles.data : null;
   const load = useRun(loadModels);
 
   return (
@@ -759,38 +793,36 @@ function ProfileRow({
         aria-expanded={profiles.data?.kind === "read"}
         className="flex h-9 w-full items-center gap-2 rounded-md border bg-card px-3 text-left text-sm"
         onClick={() =>
-          profiles.data?.kind === "read" ? profiles.reset() : profiles.run({ input: agent })
+          profiles.data?.kind === "read"
+            ? profiles.reset()
+            : profiles.run({
+                input: { agent, from: current.provider },
+              })
         }
       >
         <span className="flex-1">Profile</span>
         <span className="truncate text-muted-foreground">{row.provider}</span>
         <ChevronRight className="size-4" />
       </button>
-      {profiles.data?.kind === "read" ? (
+      {list ? (
         <div className="rounded-md border bg-card p-1">
-          {[...new Set([current.provider, ...profiles.data.profiles])].map((provider) => (
-            <button
-              type="button"
-              key={provider}
-              aria-label={provider}
-              aria-pressed={provider === row.provider}
-              className="flex min-h-8 w-full items-center gap-2 rounded-md px-3 text-sm hover:bg-muted"
-              onClick={() => {
-                if (provider !== row.provider) {
+          {list.profiles.map((provider) => (
+            <ProfileOption
+              key={JSON.stringify([current.provider, current.mode, provider])}
+              provider={provider}
+              current={current}
+              bases={list.bases}
+              chosen={provider === row.provider}
+              onPick={(choice) => {
+                if (provider !== row.provider || view.blocked(planned, current)) {
                   plan.run({
-                    input: {
-                      agent,
-                      choice: provider === current.provider ? undefined : { provider },
-                    },
+                    input: { agent, choice: provider === current.provider ? undefined : choice },
                   });
                   load.run({ input: { provider, cwd: current.cwd, server, again: true } });
                 }
                 profiles.reset();
               }}
-            >
-              {provider}
-              {provider === row.provider ? <Check className="size-4" /> : null}
-            </button>
+            />
           ))}
         </div>
       ) : null}
@@ -808,6 +840,56 @@ function ProfileRow({
         </p>
       ) : null}
     </>
+  );
+}
+
+function ProfileOption({
+  current,
+  provider,
+  bases,
+  chosen,
+  onPick,
+}: {
+  current: Agent;
+  provider: string;
+  bases: Record<string, string>;
+  chosen: boolean;
+  onPick: (choice: Selection) => void;
+}) {
+  const read = useRun(profileChoice);
+  const waiting = read.isIdle || read.isPending;
+  const why = waiting ? "Checking…" : "No safe permission available.";
+  return (
+    <button
+      type="button"
+      ref={(node) => {
+        if (node && read.isIdle) {
+          read.run({
+            input: {
+              agent: current.id,
+              from: current.provider,
+              mode: current.mode,
+              cwd: current.cwd,
+              provider,
+              bases,
+            },
+          });
+        }
+      }}
+      aria-busy={waiting}
+      disabled={!read.data}
+      aria-label={provider}
+      aria-description={read.data ? undefined : why}
+      aria-pressed={chosen}
+      className="flex min-h-8 w-full items-center gap-2 rounded-md px-3 text-sm hover:bg-muted disabled:text-muted-foreground"
+      onClick={() => {
+        if (read.data) onPick(read.data);
+      }}
+    >
+      {provider}
+      {!read.data ? <span className="text-xs">{why}</span> : null}
+      {chosen ? <Check className="size-4" /> : null}
+    </button>
   );
 }
 
@@ -853,7 +935,7 @@ function ModelRow({
   row: Agent;
   catalog: string;
   server?: string;
-  planned: boolean;
+  planned?: Selection;
   /** the model picked is on its way to the daemon */
   pending: boolean;
 }) {
@@ -894,7 +976,7 @@ function ModelRow({
         onChoose={(model, thinking) =>
           planned
             ? plan.run({
-                input: { agent: row.id, choice: { provider: row.provider, model, thinking } },
+                input: { agent: row.id, choice: { ...planned, model, thinking } },
               })
             : choose.run({ input: { agent: row.id, provider: row.provider, model, thinking } })
         }
@@ -1094,7 +1176,16 @@ function Toggle({ row, one, pending }: { row: Agent; one: Feature; pending: bool
 }
 
 /** The provider's modes, each with its shield; the one now has a check. */
-function Modes({ row, pending = noPending }: { row: Agent; pending?: readonly string[] }) {
+function Modes({
+  row,
+  pending = noPending,
+  planned,
+}: {
+  row: Agent;
+  pending?: readonly string[];
+  planned?: Selection;
+}) {
+  const plan = useRun(planProfile);
   const set = useRun(pick);
   const list = row.modes ?? noOptions;
   return list.length ? (
@@ -1109,13 +1200,15 @@ function Modes({ row, pending = noPending }: { row: Agent; pending?: readonly st
             chosen={one.id === row.mode}
             pending={one.id === row.mode && pending.includes("mode")}
             onChoose={() =>
-              set.run({
-                input: {
-                  agent: row.id,
-                  provider: row.provider,
-                  sets: [{ control: "mode", value: one.id }],
-                },
-              })
+              planned
+                ? plan.run({ input: { agent: row.id, choice: { ...planned, mode: one.id } } })
+                : set.run({
+                    input: {
+                      agent: row.id,
+                      provider: row.provider,
+                      sets: [{ control: "mode", value: one.id }],
+                    },
+                  })
             }
           />
         ))}

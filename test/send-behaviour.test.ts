@@ -14,7 +14,7 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { disk } from "../server/disk.ts";
 import { type Opener, paseoLink } from "../cmds/link.ts";
 import { portOn } from "../server/daemon-port.ts";
-import { keepAccounts } from "../server/rotation.ts";
+import { keepKnown as keepAccounts } from "./known-kinds.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config, Host, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";

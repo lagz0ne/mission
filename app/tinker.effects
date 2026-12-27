@@ -179,7 +179,7 @@ board.doerRefused value writes{}
 board.makeDoerArgs value writes{}
 board.makeStep value writes{board.making}
 board.newMission failed writes{}
-board.newMission ran writes{board.firstStarts,board.making}
+board.newMission ran writes{board.firstStarts,board.making,board.ready.wait}
 board.newRefused value writes{}
 board.order.kept value writes{board.order}
 board.order.kept value writes{}
@@ -757,6 +757,7 @@ push.test off writes{}
 push.test sent writes{}
 push.unsubscribe dropped writes{}
 push.unsubscribe off writes{}
+ready.read value writes{}
 report.board value writes{}
 report.board.parts value writes{}
 report.board.row value writes{}

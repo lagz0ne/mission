@@ -20,7 +20,7 @@ import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
 import { running, seed, type Running } from "./state";
 import { subagents, subagentViews, watchSubagents } from "./subagents";
-import { nextProfiles, pickWaits, selection } from "./tune";
+import { listedNow, nextProfiles, picks, pickView, pickWaits, selection } from "./tune";
 
 // A chat's feed and its sending: they load with the chat screen, not at start.
 
@@ -1498,17 +1498,30 @@ const outgoing = resource({
 const switchAndSend = operation({
   label: "paseo.chat.switchAndSend",
   input: z.object({ agent: z.string(), text: z.string(), ...attachmentFields }),
-  depends: { next: nextProfiles.controller, outgoing, call: agentCall },
-  run: async ({ next, outgoing, call }, { input }) => {
+  depends: {
+    next: nextProfiles.controller,
+    outgoing,
+    call: agentCall,
+    listedNow,
+    pickView,
+    picks: picks.controller,
+  },
+  run: async ({ next, outgoing, call, listedNow, pickView, picks }, { input }) => {
     const { agent, text } = input;
     const choice = input.profile ?? next.get()[agent];
-    if (!choice) return { kind: "failed", error: "Choose a profile again." } as const;
+    const live = listedNow.run({ input: agent });
+    if (!choice || pickView.blocked(choice, live, picks.get()[agent])) {
+      const plain = "Edit the message and choose the profile again to check permissions.";
+      return { kind: "failed", error: plain, plain, unsent: true } as const;
+    }
+
     const { images, accepted } = outgoing.take(agent, input.images);
 
     const options = {
       provider: choice.provider,
       model: choice.model,
       thinkingOptionId: choice.thinking,
+      modeId: choice.mode ?? undefined,
       text,
       images,
       attachments: input.attachments,

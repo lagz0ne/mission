@@ -4,9 +4,11 @@ Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: p
 
 ### Resume on 2026-12-24
 
-Live now: `3cf5327c` (the first doer that the controller starts, the memory of moves and limits, the command as machine code), command and controller at home, since 00:12 UTC on 12-25 on the human's yes. Check: `sh dist/mediator-2/check-up.sh 3cf5327c`. To undo that install: `sh dist/mediator-2/goback-7.sh 3cf5327c`, which puts `ec108f7b` back. (`goback-7.sh` takes the version to undo, never the one to go to.) Before it `0d9a8de6` was live from 10:40 UTC on 12-24, and `f7ef8229` from 07:41 UTC. The Mission app has its own pin of the command, which mission/app owns. A session that was open at an install keeps its older mission tool until it restarts.
+Live now: `80a0f59a` on smith (06:12 UTC), vibea (06:12) and vibea2 (06:17), 12-27, on the human's yes, files only: no hooks. Check: `sh dist/mediator-2/join-3/install/check-up.sh 80a0f59a`. The way back to `5b1436f5` (live from 12-27 00:20): `sh dist/mediator-2/join-3/install/goback.sh 80a0f59a`. Still true: the Mission app has its own pin of the command, which mission/app owns, and a session that was open at an install keeps its older mission tool until it restarts.
 
-Ready to install, not installed: branch `next` (12-25), one version of three parts. The install asks the human.
+Before that: `3cf5327c` (the first doer that the controller starts, the memory of moves and limits, the command as machine code), command and controller at home, since 00:12 UTC on 12-25 on the human's yes. Check: `sh dist/mediator-2/check-up.sh 3cf5327c`. To undo that install: `sh dist/mediator-2/goback-7.sh 3cf5327c`, which puts `ec108f7b` back. (`goback-7.sh` takes the version to undo, never the one to go to.) Before it `0d9a8de6` was live from 10:40 UTC on 12-24, and `f7ef8229` from 07:41 UTC. The Mission app has its own pin of the command, which mission/app owns. A session that was open at an install keeps its older mission tool until it restarts.
+
+Installed since, all of it is in `5b1436f5` (kept as the record): branch `next` (12-25), one version of three parts.
 - main `a5080cd2`: what mission/app shipped up to app release 16 (the ledger lock in open, log, close and retire; claims refused for a mission with no live lead; the road's recheck), the first doer that the controller starts, Mission's daemon on a linked host, Tinker 0.58.1.
 - `strategy-ready` `50189367`: a refused login puts its account out, moves that stop a running turn have an end, and the limit of one model is no limit of the account; on `next` itself that limit is kept by account and model.
 - `crew` `ea8656f3` (slice crew-far): up to five doers on a linked host, a place for each doer, one start and stop code. Not in it: strays shown and adopted (crew-see), the reviewer's place, the refusal of an agent's own starts.
@@ -106,6 +108,7 @@ Rotation strategy (12-24, the human, Q38: "Cùng loại trước, rồi đến d
 - `fallback`: `configured` (as before), `same-family-first` (the human's), `same-family-only`. It also picks the account a new lead starts on. With the last two, when what the accounts are built on does not read, no lead or doer moves in that look (said once until it reads), and a new lead starts on the config's own account, or a free one that is plainly the same (`claude`, `codex`).
 - `running`: `after-turn` (as before), `interrupt` (the human's).
 - `recover`: `stay` (as before, and the human's).
+- Which mode a lead has after a move (12-27, not installed): to the other kind of account it goes only with a mode that is known there, Claude `auto` to Codex `auto-review` and back. Another mode, no list of modes from that account, or an account of a kind that Mission does not know: the lead stays for this look, the controller's log says why once, and the next look tries again. Before, it could go with no mode, and then the settings of the Codex home decided.
 - A value that is not known here (`ask`, `return-after-turn` are not built) keeps what was before, and the controller's log says so once. `.lead-mcp.json` lists the values this controller can do as `rotationStrategy`: the app offers only those.
 
 A move that stops a turn (`server/interrupt.ts`) writes each step to `.move-<hash>.json` in the ledger folder before it does it: the facts (turn, accounts, HEAD, branch, first changed paths), no text. It stops the turn, reads Git again, and switches with one message under a fixed id, so a restart or a lost answer at any call gives one stop, one move, one message. The message tells the agent what Git showed and to check the stopped command before running it again; the controller repeats nothing. These are not stopped and move after their turn, and the log says why: a message in the queue, an open question, a Git command that holds the index for more than 3 s, an agent on a linked host (its Git does not read from here), a folder that does not read, a daemon that does not say it has the queue and the switch under a message id. A failure before the stop is sent leaves nothing under way, and the next look plans the agent again; the same failure is said once, and after five looks the move goes after the turn. A turn that goes on after it was asked to stop is asked five times more at most (counted by each start of the controller); then the move waits for its end. A move file that does not read is said once for each start of the controller and stays there for a human. When the daemon refuses the move after the stop, the agent is told to go on where it is, and its next move waits for the turn. The Codex watch keeps its own way: after the turn.
@@ -447,9 +450,9 @@ After a rollback to a controller without v1 nothing serves an open request. A co
 
 The controller writes `firstDoer: 1` in its state file, so v1 is on where this command and controller run.
 
-## What the output says that is new (12-27, join-3; not installed)
+## What the output says that is new (12-27, join-3; live since 12-27 06:17 UTC)
 
-Before is 5b1436f5, the build that runs since 12-27. Each row is a thing that a person sees. All other words are as before. The parts below have the details:
+Before is 5b1436f5, the build that ran until then. Each row is a thing that a person sees. All other words are as before. The parts below have the details:
 "Which commit a start puts the lead on", "Is a machine ready for a project", "Slice crew-door" and "Slice quiet-reporter".
 
 New commands and new flags:
