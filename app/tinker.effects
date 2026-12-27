@@ -110,6 +110,7 @@ accounts.one.opens subscription writes{}
 accounts.pair value writes{}
 accounts.pair.activate value writes{}
 accounts.pair.code value writes{}
+accounts.pair.mark value writes{}
 accounts.pair.profile value writes{}
 accounts.pendingProfile value writes{}
 accounts.plan.alive value writes{}
@@ -158,6 +159,7 @@ accounts.retire.why value writes{}
 accounts.retire.wipe value writes{}
 accounts.retire.write value writes{}
 accounts.rows value writes{}
+accounts.serverNames.ending value writes{}
 accounts.subscriptionConflict value writes{}
 accounts.toggle value writes{}
 accounts.token.back value writes{}
