@@ -137,6 +137,7 @@ function LeadFields({ entries, got }: { entries: readonly AccountEntry[]; got: R
         select={select}
       />
       <Permission
+        chosen={draft?.choice?.mode}
         name="mode"
         modes={options()}
         value={mode}

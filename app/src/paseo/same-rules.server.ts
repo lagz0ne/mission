@@ -49,6 +49,14 @@ exec 2>/dev/null
   case "$base" in "$here"|"$here"/*) exit 1 ;; esac
 
   exists() { [ -e "$1" ] || [ -L "$1" ]; }
+  # Hold the profile directory itself across recovery, sharing and cleanup.
+  # A process paused before rename can outlive the stale interval.
+  locked=no
+  if command -v flock >/dev/null; then
+    exec 9<.
+    flock -n 9 || exit 1
+    locked=yes
+  fi
   lock=.mission-rules-lock
   stale="$lock.old-$$"
   recover() (
@@ -56,6 +64,7 @@ exec 2>/dev/null
     stamp=$(stat -c %Y . || stat -f %m .) || exit 1
     now=$(date +%s) || exit 1
     [ "$((now-stamp))" -gt 120 ] || exit 1
+    [ "$locked" = yes ] || { echo RULES_NEED_flock; exit 1; }
 
     # Claim inside the directory we timed. A rival that saw the same
     # timestamp cannot claim it, or rename a new lock in its place.
@@ -155,7 +164,7 @@ const reasons = [
 const answer = operation({
   label: "accounts.rules.answer",
   run: (_, { input: lines }: { input: string[] }) => {
-    const missingTool = [...commonTools, ...shareTools].find((tool) =>
+    const missingTool = [...commonTools, ...shareTools, "flock"].find((tool) =>
       lines.includes("RULES_NEED_" + tool),
     );
     if (missingTool) return "Couldn’t share rules. This server needs " + missingTool + ".";

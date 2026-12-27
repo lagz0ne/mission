@@ -452,7 +452,13 @@ test("the page asks the daemon once for each fact, also with many agents", async
 
   try {
     await scope.run(enginesRead, { input: {} });
-    const facts = ["fetchAgents", "getDaemonConfig", "getProvidersSnapshot", "listProviderUsage"];
+    const facts = [
+      "fetchAgents",
+      "getDaemonConfig",
+      "getProvidersSnapshot",
+      "listProviderUsage",
+      "listUsageReports",
+    ];
     expect(calls.toSorted()).toEqual(facts);
   } finally {
     await close();
@@ -1072,29 +1078,106 @@ test("a stalled usage read expires after thirty seconds and cannot replace its s
   }
 });
 
-test("a single profile checks the owner's label without changing the command's number", async () => {
-  const window = (usedPct: number) => ({ id: "day", label: "Daily", usedPct });
-  const { scope, close } = await server(shape, async (method) => {
-    if (method === "getDaemonConfig") return { config: {} };
-    if (method === "listProviderUsage") {
-      return { providers: [{ providerId: "claude", status: "available", windows: [window(60)] }] };
+test.each([
+  ["Other", "available", undefined],
+  ["First", "available", 10],
+  ["", "available", undefined],
+  ["First", "error", undefined],
+  ["First", "offline", undefined],
+] as const)(
+  "one cached profile uses the verified report for %s (%s) only in chat",
+  async (label, status, expected) => {
+    let reads = 0;
+    const window = (usedPct: number) => ({ id: "day", label: "Daily", usedPct });
+    const { scope, close } = await server(shape, async (method) => {
+      if (method === "getDaemonConfig") return { config: {} };
+      if (method === "listProviderUsage") {
+        reads++;
+        return {
+          providers: [{ providerId: "claude", status: "available", windows: [window(60)] }],
+        };
+      }
+      if (status === "offline") throw Error("Offline");
+      return {
+        reports: [
+          {
+            sourceId: "claude",
+            account: { label },
+            report: { status, planLabel: "New", windows: [window(10)] },
+          },
+        ],
+      };
+    });
+    try {
+      const before = await scope.run(usageRead, { input: {} });
+      expect(before.kind === "read" && before.byId.claude?.windows[0]?.usedPct).toBe(60);
+
+      // The CLI learned the new owner after we cached the old report.
+      scope.resolve(loginChecks).put({ id: "claude", base: "claude" }, true, false, "First");
+      const shown = await scope.run(usageRead, { input: {} });
+      const row = shown.kind === "read" && shown.byId.claude;
+      if (expected === undefined) expect(row).toBeUndefined();
+      else expect(row).toMatchObject({ plan: "New", windows: [window(expected)] });
+      expect(reads).toBe(1);
+      expect(await scope.run(usageOf, { input: {} })).toMatchObject([
+        { windows: [{ usedPct: 60 }] },
+      ]);
+    } finally {
+      await close();
     }
-    return {
-      reports: [
-        {
+  },
+);
+
+test.each([
+  ["Second", "First", 10],
+  ["First", "Second", 10],
+  ["Second", "Other", undefined],
+  ["First", " FIRST ", undefined],
+] as const)(
+  "two Claude reports without an agent show only First's windows (%s, %s)",
+  async (a, b, expected) => {
+    const windows = (usedPct: number) => [{ id: "day", label: "Daily", usedPct }];
+    const { scope, clock, close } = await server(shape, async (method) => {
+      if (method === "getDaemonConfig") return { config: {} };
+      if (method === "listProviderUsage") {
+        return { providers: [{ providerId: "claude", status: "available", windows: windows(60) }] };
+      }
+      if (method !== "listUsageReports") return answers[method];
+      return {
+        reports: [a, b].map((label) => ({
           sourceId: "claude",
-          account: { label: "Other" },
-          report: { status: "available", windows: [window(10)] },
-        },
-      ],
+          account: { label },
+          successfulAt: new Date(
+            clock.currentTimeMillis() - (label === "First" ? 100 : 2000),
+          ).toISOString(),
+          report: { status: "available", windows: windows(label === "First" ? 10 : 90) },
+        })),
+      };
+    });
+    const chat = async () => {
+      const shown = await scope.run(usageRead, { input: {} });
+      return shown.kind === "read" && shown.byId.claude?.windows[0]?.usedPct;
     };
-  });
-  try {
-    scope.resolve(loginChecks).put({ id: "claude", base: "claude" }, true, false, "First");
-    const shown = await scope.run(usageRead, { input: {} });
-    expect(shown.kind === "read" && shown.byId.claude).toBeUndefined();
-    expect(await scope.run(usageOf, { input: {} })).toMatchObject([{ windows: [{ usedPct: 60 }] }]);
-  } finally {
-    await close();
-  }
-});
+    try {
+      const checks = scope.resolve(loginChecks);
+      const place = { id: "claude", base: "claude" };
+      expect(await chat()).toBe(60);
+      checks.put(place, true, false, "First");
+      expect(await chat()).toBe(expected);
+      expect(await scope.run(usageOf, { input: {} })).toMatchObject([
+        { windows: [{ usedPct: 60 }] },
+      ]);
+
+      // Only First's report was taken after the sign-in. The old list has no date.
+      clock.advance(61_000);
+      checks.put(place, true, true, "First");
+      clock.advance(1000);
+      expect(await chat()).toBe(expected);
+      checks.put(place, true, false, "Second");
+      expect(await chat()).toBeUndefined();
+      expect(await scope.run(usageOf, { input: {} })).toEqual([]);
+    } finally {
+      await close();
+    }
+  },
+);

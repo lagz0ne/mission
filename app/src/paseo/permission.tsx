@@ -8,17 +8,21 @@ type Mode = { id: string; label?: string };
 export function Permission({
   modes,
   value,
+  chosen,
   onPick,
   name,
 }: {
   modes: readonly Mode[];
   value: string | null;
+  chosen?: string;
   onPick?: (mode: string) => void;
   name?: string;
 }) {
   const words = useResource(permissions);
   if (value === null) {
-    return <p className="text-sm text-muted-foreground">No permissions in this tool</p>;
+    const note = () =>
+      words.plan(chosen ?? "") ? "Plan won’t apply in this tool." : "No permissions in this tool";
+    return <p className="text-sm text-muted-foreground">{note()}</p>;
   }
   const missing = () => (modes.length ? "Choose a permission" : "Not reported");
   const known = modes.some((one) => one.id === value);

@@ -22,7 +22,13 @@ import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { afterAll, expect, test, vi } from "vite-plus/test";
 
-import { accountAdd, claudeTokenOff, freeId, tokenReplace } from "@/paseo/account-add.server";
+import {
+  accountAdd,
+  claudeTokenOff,
+  freeId,
+  tokenPlaces,
+  tokenReplace,
+} from "@/paseo/account-add.server";
 import { printOf, serverLogins } from "@/paseo/account-book.server";
 import type { AccountAdd } from "@/paseo/account-contract";
 import { accountRetire, wipeFolder } from "@/paseo/account-retire.server";
@@ -31,7 +37,7 @@ import { link, paseoServer } from "@/paseo/bridge.server";
 import { daemonEnv } from "@/paseo/own.server";
 import { loginProcess, pairAccount } from "@/paseo/pairing.server";
 import { cli } from "@/paseo/profile-cli.server";
-import { osModule, profileToken } from "@/paseo/profiles.server";
+import { linkedSettings, osModule, profileToken } from "@/paseo/profiles.server";
 import { sameRules } from "@/paseo/same-rules.server";
 
 import { fakeLink } from "./browser/paseo-side";
@@ -1574,20 +1580,25 @@ for (const share of ["link", "local tilde"]) {
   });
 }
 
+function sharedSettings(made: Awaited<ReturnType<typeof servers>>) {
+  const first = made.folder("first"),
+    second = made.folder("second");
+  mkdirSync(first, { recursive: true });
+  mkdirSync(second);
+  const file = first + "/settings.json";
+  symlinkSync(file, second + "/settings.json");
+  made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: first } } };
+  made.providers.lab = {
+    team: { extends: "claude", label: "Team", env: { CLAUDE_CONFIG_DIR: second } },
+  };
+
+  return file;
+}
+
 test("Replace uses its first linked read and keeps the reader until a good read replaces it", async () => {
   const made = await servers({ home: {}, lab: {} });
   try {
-    const first = made.folder("first"),
-      second = made.folder("second");
-    mkdirSync(first, { recursive: true });
-    mkdirSync(second);
-    const file = first + "/settings.json";
-    symlinkSync(file, second + "/settings.json");
-    made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: first } } };
-    made.providers.lab = {
-      team: { extends: "claude", label: "Team", env: { CLAUDE_CONFIG_DIR: second } },
-    };
-
+    const file = sharedSettings(made);
     const config = made.answers.getDaemonConfig;
     const directory = made.answers.listHosts;
     let reads = 0,
@@ -1780,7 +1791,7 @@ const excluded = [
 function shellTools(home: string, without = "") {
   const bin = home + "/bin";
   mkdirSync(bin);
-  const tools = "chmod ln mv mkdir rmdir readlink grep date rm sleep stat";
+  const tools = "chmod ln mv mkdir rmdir readlink grep date rm sleep stat flock";
   for (const tool of tools.split(" ")) {
     if (tool !== without) symlinkSync("/usr/bin/" + tool, bin + "/" + tool);
   }
@@ -1887,29 +1898,120 @@ test("a CLAUDE.md alias cannot share history", async () => {
   expect(result.files).toEqual([]);
 });
 
-test("a fresh rules lock holds, but two contenders can recover a stale lock without losing files", async () => {
+// Pause the first recovery in the old directory. If the second gets in,
+// let it reach cleanup or the file move before releasing the first.
+function recoveryTools(home: string, pause: string) {
+  const bin = shellTools(home);
+  const script = `#!/bin/sh
+    wait_for() {
+      i=0
+      until [ -e "$HOME/$1" ]; do
+        i=$((i+1))
+        [ "$i" -lt 300 ] || exit 1
+        sleep 0.01
+      done
+    }
+    tool=\${0##*/}
+    case "$tool:$1" in
+      ${pause})
+        if /usr/bin/mkdir "$HOME/paused"; then
+          wait_for go
+          /usr/bin/"$tool" "$@" || exit 1
+          : >"$HOME/resumed"
+          wait_for finish
+          exit 0
+        fi ;;
+      rmdir:.mission-rules-lock.old-*/*) ;;
+      rmdir:.mission-rules-lock.old-*)
+        if [ -e "$HOME/claim" ]; then
+          : >"$HOME/go"
+          wait_for resumed
+        fi ;;
+      mv:CLAUDE.md)
+        if [ ! -e "$HOME/finish" ]; then
+          : >"$HOME/inside"
+          wait_for done
+        fi ;;
+    esac
+    exec /usr/bin/"$tool" "$@"
+  `;
+  for (const tool of ["mkdir", "rmdir", "mv"]) {
+    rmSync(bin + "/" + tool);
+    writeFileSync(bin + "/" + tool, script, { mode: 0o700 });
+  }
+  return bin;
+}
+
+test.each(["claim", "rename"])(
+  "a fresh rules lock holds, but two contenders can recover a stale lock without losing files (pause at %s)",
+  async (pause) => {
+    const made = await servers({ home: {}, lab: {} });
+    const folder = made.home + "/.mission-profile-" + crypto.randomUUID() + "-rules";
+    const lock = folder + "/.mission-rules-lock";
+    mkdirSync(lock, { recursive: true });
+    mkdirSync(made.home + "/.claude");
+    writeFileSync(made.home + "/.claude/CLAUDE.md", "first");
+    writeFileSync(folder + "/CLAUDE.md", "mine");
+
+    made.status.script = true;
+    made.status.path = recoveryTools(
+      made.home,
+      pause === "claim" ? "mkdir:claim-*" : "mv:../.mission-rules-lock",
+    );
+    const share = () => made.scope.run(sameRules, { input: { folder }, tags: [made.env] });
+    const mark = (name: string) => writeFileSync(made.home + "/" + name, "");
+    const seen = (name: string) => existsSync(made.home + "/" + name);
+
+    try {
+      expect(await share()).toContain("Couldn’t share");
+      expect(readFileSync(folder + "/CLAUDE.md", "utf8")).toBe("mine");
+      const old = new Date(Date.now() - 250000);
+      utimesSync(lock, old, old);
+      mark(pause);
+      const first = share();
+      await expect.poll(() => seen("paused")).toBe(true);
+
+      // The claim itself can age past the stale interval while the process sleeps.
+      if (pause === "rename") {
+        const again = new Date(Date.now() - 125000);
+        utimesSync(lock, again, again);
+      }
+      const second = share().finally(() => mark("returned"));
+      await expect.poll(() => seen("returned") || seen("inside")).toBe(true);
+      mark("finish");
+      mark("go");
+      const result = await first;
+      mark("done");
+      const other = await second;
+
+      const files = readdirSync(folder).sort();
+      expect(files).toEqual(["CLAUDE.md", expect.stringMatching(/^CLAUDE\.md\.own-/)]);
+      expect(readFileSync(folder + "/" + files[1], "utf8")).toBe("mine");
+      expect(readFileSync(folder + "/CLAUDE.md", "utf8")).toBe("first");
+      expect([result, other]).toEqual(["", expect.stringContaining("Couldn’t share")]);
+      expect(seen("inside")).toBe(false);
+    } finally {
+      await made.scope.close();
+    }
+  },
+);
+
+test("without flock a stale rules lock stays in place and the missing tool is named", async () => {
   const made = await servers({ home: {}, lab: {} });
   const folder = made.home + "/.mission-profile-" + crypto.randomUUID() + "-rules";
   const lock = folder + "/.mission-rules-lock";
   mkdirSync(lock, { recursive: true });
-  mkdirSync(made.home + "/.claude");
-  writeFileSync(made.home + "/.claude/CLAUDE.md", "first");
-  writeFileSync(folder + "/CLAUDE.md", "mine");
-  made.status.script = true;
-  made.status.path = shellTools(made.home);
+  const old = new Date(Date.now() - 121000);
+  utimesSync(lock, old, old);
 
+  made.status.script = true;
+  made.status.path = shellTools(made.home, "flock");
   const share = () => made.scope.run(sameRules, { input: { folder }, tags: [made.env] });
   try {
-    expect(await share()).toContain("Couldn’t share");
-    expect(readFileSync(folder + "/CLAUDE.md", "utf8")).toBe("mine");
-    const old = new Date(Date.now() - 121000);
-    utimesSync(lock, old, old);
-    expect(await Promise.all([share(), share()])).toContain("");
-
-    const files = readdirSync(folder).sort();
-    expect(files).toEqual(["CLAUDE.md", expect.stringMatching(/^CLAUDE\.md\.own-/)]);
-    expect(readFileSync(folder + "/" + files[1], "utf8")).toBe("mine");
-    expect(readFileSync(folder + "/CLAUDE.md", "utf8")).toBe("first");
+    expect(await share()).toContain("needs flock");
+    expect(readdirSync(folder)).toEqual([".mission-rules-lock"]);
+    rmSync(lock, { recursive: true });
+    expect(await share()).toBe("");
   } finally {
     await made.scope.close();
   }
@@ -2141,3 +2243,95 @@ test("a rule name pointing into private files is left alone without blocking sig
     await made.scope.close();
   }
 });
+
+test.each(["accounts", "places", "refresh"])(
+  "a late %s read cannot erase a newer linked settings reader",
+  async (from) => {
+    const made = await servers({ home: {}, lab: {} });
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    try {
+      const settings = await made.scope.resolve(linkedSettings);
+      const target = { server: "lab", name: "lab", id: "lab" };
+      const input = { server: "lab", name: "lab", saved: {} };
+      const tags = [made.env];
+      made.answers.getProvidersSnapshot = () => ({ entries: [] });
+
+      let held = true;
+      made.answers.getDaemonConfig = async () => {
+        if (held) {
+          held = false;
+          started.resolve();
+          await release.promise;
+          return { config: { providers: {} } };
+        }
+        const claude = { label: "Studio", env: { CLAUDE_CONFIG_DIR: made.folder("other") } };
+        return { config: { providers: { claude } } };
+      };
+
+      const earlier = async () => {
+        if (from === "refresh") return settings.refresh();
+        if (from === "accounts") return made.scope.run(serverLogins, { input, tags });
+        return made.scope.run(tokenPlaces, { input: { targets: [target], print: "unused" }, tags });
+      };
+      const stale = earlier();
+      await started.promise;
+      expect(await settings.refresh()).toEqual([]);
+      release.resolve();
+      const result = await stale;
+      if (from === "places") expect(result).toEqual({ kind: "read", places: [] });
+      expect(settings.servers()).toMatchObject([{ profiles: [{ name: "Studio" }] }]);
+    } finally {
+      release.resolve();
+      await made.scope.close();
+    }
+  },
+);
+
+test.each(["open", "failed"])(
+  "a newer linked read that is %s cannot hide a shared settings file",
+  async (state) => {
+    const made = await servers({ home: {}, lab: {} });
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const next = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+
+    try {
+      const file = sharedSettings(made);
+      const config = made.answers.getDaemonConfig;
+      let reads = 0;
+      made.answers.getDaemonConfig = async (at, args) => {
+        if (at !== "lab") return config?.(at, args);
+        if (++reads === 1) {
+          started.resolve();
+          await release.promise;
+          return config?.(at, args);
+        }
+        next.resolve();
+        if (state === "open") await finish.promise;
+        throw Error("Disconnected");
+      };
+
+      const save = made.scope.run(tokenReplace, {
+        input: { id: "claude", token: TOKEN },
+        tags: [made.env],
+      });
+      await started.promise;
+      const later = (await made.scope.resolve(linkedSettings)).refresh();
+      await next.promise;
+      if (state === "failed") await later;
+
+      release.resolve();
+      const saved = await save;
+      finish.resolve();
+      expect(await later).toEqual(["lab"]);
+      expect(saved).toMatchObject({ kind: "refused", why: expect.stringContaining("Team on lab") });
+      expect(existsSync(file)).toBe(false);
+    } finally {
+      finish.resolve();
+      release.resolve();
+      await made.scope.close();
+    }
+  },
+);

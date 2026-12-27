@@ -146,11 +146,12 @@ export const tokenPlaces = operation({
   ): Promise<{ kind: "read"; places: TokenPlace[] } | { kind: "failed"; why: string }> => {
     const read = await Promise.all(
       input.targets.map(async (target) => {
+        const keep = linkedSettings.begin(target.server, target.name);
         const got = await configAt.run({ input: target.server });
         if (got.kind === "failed") return { target, error: got.error, places: [] };
 
         const providers = got.config.providers ?? {};
-        if (target.server) linkedSettings.keep(target.server, target.name, providers);
+        keep?.(providers);
 
         const places = await Promise.all(
           Object.entries(providers).map(async ([id, set]) => {
