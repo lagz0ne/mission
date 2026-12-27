@@ -366,7 +366,7 @@ const seenNow = operation({
 });
 
 /** Ask only about the folder of the subscription in this read. A linked question
- * needs a temporary terminal, so only a tap on Check starts one. */
+ * uses a hidden terminal for a remembered login that lost its reading, or on Check. */
 const askProfile = operation({
   label: "paseo.accounts.live.profile",
   depends: { signedIn, accountLogin },
@@ -391,8 +391,17 @@ const fillProfiles = operation({
   ) => {
     if (!scan.follow || !read.pending?.length) return;
     const { check } = scan.follow;
+    const manual = (p: CheckedPlace) =>
+      !!p.server && check?.server === p.server && check.provider === p.id;
+    // A balance on another server can hide a lost sign-in here. Ask the CLI
+    // only for a previously identified subscription, with the usual cooldown.
     const wanted = read.pending.filter(
-      (p) => !p.server || (check?.server === p.server && check.provider === p.id),
+      (p) =>
+        !p.server ||
+        manual(p) ||
+        read.list.some(
+          (one) => one.place.provider === p.id && one.place.enabled && one.named && !one.live,
+        ),
     );
     if (!wanted.length) return;
     const checks = await accountChecks.run().catch(() => undefined);
@@ -409,7 +418,7 @@ const fillProfiles = operation({
           },
         });
         if (!p.server && typeof knownCheck?.ok === "boolean") return;
-        await loginChecks.ask(p, () => askProfile.run({ input: p }), !!p.server);
+        await loginChecks.ask(p, () => askProfile.run({ input: p }), manual(p));
         const known = loginChecks.get(p);
         if (!known) return;
 

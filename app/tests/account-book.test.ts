@@ -170,7 +170,7 @@ async function side(
     asked: [] as string[],
     wait: Promise.resolve(),
     remote: 0,
-    reply: "yes" as "yes" | "",
+    reply: "yes" as "yes" | "no" | "",
     custom: undefined as string | undefined,
     claude: checked ? '{"loggedIn":true}' : "",
     codex: "",
@@ -2680,3 +2680,32 @@ for (const cached of [false, true]) {
     expect(login.room.failed).toBeUndefined();
   });
 }
+
+test("a remembered linked Codex login that lost its file reports signed out beside the working balance", async () => {
+  const usage = { ...report("same", 51), sourceId: "codex", id: "codex:same" };
+  const server = (): Server => ({
+    entries: [{ provider: "codex" }],
+    providers: {},
+    agents: [{ id: "chat", provider: "codex" }],
+    reports: { chat: [usage] },
+  });
+  const away = server();
+  const made = await side(() => ({ home: server(), away }), [online("away", "Studio")], true);
+  onTestFinished(made.close);
+  await follow(made).end;
+  away.reports = {};
+  made.status.reply = "no";
+  const lost = follow(made, { fresh: true });
+  await lost.end;
+  expect(lost.book().logins).toMatchObject([
+    {
+      room: { left: 49 },
+      places: [
+        { server: "home", signedIn: true },
+        { serverName: "Studio", signedIn: false },
+      ],
+    },
+  ]);
+  await follow(made, { fresh: true }).end;
+  expect(made.status.remote).toBe(1);
+});
