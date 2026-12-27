@@ -15,7 +15,7 @@ if m=$(mission-values never) && [ -n "$m" ]; then say "values: never taken, so n
 # folder of the node it runs by: an update of claude went there, and the old one kept running. Only a line in ~/.npmrc is added, when
 # there is none. A prefix that somebody set, in any file that npm reads, stays, and so does every line. This installs nothing and stops no start
 npmrc="$HOME/.npmrc"
-if ! now=$(timeout 20 npm config list --no-update-notifier 2>/dev/null </dev/null); then say "npm: it does not say where it installs, so that stays as it is"
+if ! now=$(timeout -k 5 20 npm config list --json=false --no-update-notifier 2>/dev/null </dev/null); then say "npm: it does not say where it installs, so that stays as it is"
 elif grep -q '^prefix = ' <<<"$now"; then :
 elif grep -qs '^[[:space:]]*\[' "$npmrc"; then say "npm: ~/.npmrc has a part in brackets, so it stays as it is. For one place put this line at its top: prefix=\${HOME}/.local"
 elif { [ -z "$(tail -c 1 "$npmrc" 2>/dev/null)" ] || echo; echo 'prefix=${HOME}/.local'; } 2>/dev/null >>"$npmrc"; then say "npm: what it installs for all goes to ~/.local from now on (~/.npmrc)"

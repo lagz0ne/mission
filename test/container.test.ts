@@ -387,6 +387,9 @@ test("claude and codex are the home's when it has one that runs, else the image'
     expect(run(n, "child")).toEqual([0, `home ${n} one child\nhome ${n} one in it\n`]);
     chmodSync(join(p, "run"), 0o644); expect(run(n)).toEqual([7, `image ${n} one \n`]); chmodSync(join(p, "run"), 0o755);
   }
+  // the same for one by claude's own installer
+  const v = join(d, ".local/share/claude/versions"); mkdirSync(v, { recursive: true }); script(join(v, "9.9.9"), `echo "own $MADE_UP $*"; [ "$1" != child ] || bash -c 'claude "in it"'\n`); rmSync(join(bin, "claude")); symlinkSync(join(v, "9.9.9"), join(bin, "claude"));
+  expect(run("claude", "child")).toEqual([0, "own one child\nown one in it\n"]);
   // a person's own that calls the same name again, as itself or as a child, ends at the image's; the other name is not in it
   rmSync(join(bin, "claude")); for (const again of ['exec claude "$@"', 'claude "$@"; exit $?', 'echo "$(claude "$@")"; exit 7', 'bash -c "claude $*"; exit $?']) { script(join(bin, "claude"), `echo "mine $MADE_UP"; ${again}\n`); expect([again, run("claude", "x")]).toEqual([again, [7, "mine one\nimage claude one x\n"]]); }
   script(join(bin, "claude"), "codex y\n"); expect(run("claude")).toEqual([0, "home codex one y\n"]);
