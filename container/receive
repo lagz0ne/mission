@@ -14,7 +14,8 @@
 #
 # The number only goes up. "look" finds the container and its gate by name, once; every other request has the id that it told. It says:
 #
-#   machine <id>, container <id> <image>, gate <id> <image>, value <NAME>, key <name>
+#   machine <id>, container <id> <image> <started> <its name>, gate <id> <image> <started>, value <NAME>, key <name>
+#   started: in billionths of a second since 1970. The same container has another one after a restart, and its memory is empty then
 #   keys no-answer   the gate that runs does not say which it has
 #   disk <what>      what can bring a value to a disk of this machine: swap, dumps, crash-kernel (container/README.md)
 #
@@ -48,7 +49,8 @@ n=${BASH_REMATCH[1]}
 # what is left is for the helper alone: no other program here reads it
 exec 3<&0 0</dev/null
 
-# one at a time. last: the number of the last request; pair: the two ids of the last look; open: the id where a request began and has no end
+# one at a time. last: the number of the last request; pair: the two ids of the last look, and when each was started; open: the id where a
+# request began and has no end
 at=$HOME/.local/state/mission-receive/$name
 mkdir -p "$at"; exec 9>"$at/lock"; flock -w 120 9 || stop "another request does not end"
 rm -f "$at"/.new.*
@@ -57,7 +59,7 @@ last=0; [ ! -e "$at/last" ] || last=$(cat "$at/last"); [[ $last =~ ^(0|$number)$
 [ "$n" -gt "$last" ] || stop "the number is not higher than the last one"
 keep last "$n"
 
-runs() { [ "$(podman container inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
+runs() { [ "$(podman container inspect -f '{{.State.Running}} {{.State.StartedAt.UnixNano}}' "$1" 2>/dev/null)" = "true $2" ]; }
 # whether a helper that changes something still runs in it. No answer is a yes, but for a container that is gone
 busy() {
   local c=0 all; podman container exists "$1" || c=$?; [ $c != 1 ] || return 1
@@ -93,32 +95,33 @@ disk() {
 }
 
 if [ $do = look ]; then
-  # id, image, pod, whether it runs, and its folder in memory
-  see() { podman container inspect -f "{{.Id}} {{.Image}} {{.Pod}} {{.State.Running}} {{index .HostConfig.Tmpfs \"$2\"}}" "$1" 2>/dev/null || stop "there is no $1"; }
+  # id, image, pod, whether it runs, since when, and its folder in memory
+  see() { podman container inspect -f "{{.Id}} {{.Image}} {{.Pod}} {{.State.Running}} {{.State.StartedAt.UnixNano}} {{index .HostConfig.Tmpfs \"$2\"}}" "$1" 2>/dev/null || stop "there is no $1"; }
   c=$(see "$name" /run/mission-values); g=$(see "$name-gate" /run/mission-gate)
-  read -r cid cimage cpod crun cmem <<<"$c"; read -r gid gimage gpod grun gmem <<<"$g"
+  read -r cid cimage cpod crun cstart cmem <<<"$c"; read -r gid gimage gpod grun gstart gmem <<<"$g"
   for x in "$cid" "$gid" "$cpod" "$gpod" "${cimage#sha256:}" "${gimage#sha256:}"; do [[ $x =~ ^$id$ ]] || stop "podman does not say what $name and its gate are"; done
   [ "$crun $grun" = "true true" ] || stop "$name or its gate does not run"
+  [[ "$cstart $gstart" =~ ^[1-9][0-9]{9,18}\ [1-9][0-9]{9,18}$ ]] || stop "podman does not say when $name and its gate were started"
   [ -n "$cmem" ] && [ -n "$gmem" ] || stop "a folder for the values or the keys is not in memory"
   [ "$cpod" = "$gpod" ] && [ "$(podman pod inspect -f '{{.Id}} {{index .Labels "mission"}}' "$cpod")" = "$cpod $name" ] || stop "$name and its gate are not in the one pod that container/run makes"
   values=$(helper "$cid" /usr/local/bin/mission-values names) || stop "$name does not say which values it has"
   keys=$(helper "$gid" /usr/local/bin/mission-gate names 2>/dev/null) && known=1 || known=
   machine=$(systemd-id128 machine-id -a 6d697373696f6e2d7265636569766521) && [ -n "$machine" ] || stop "this machine has no id"
-  told="machine $machine"$'\n'"container $cid sha256:${cimage#sha256:}"$'\n'"gate $gid sha256:${gimage#sha256:}"
+  told="machine $machine"$'\n'"container $cid sha256:${cimage#sha256:} $cstart $name"$'\n'"gate $gid sha256:${gimage#sha256:} $gstart"
   for x in $values; do [[ $x =~ ^$value$ ]] || stop "$name says a name that is none"; told+=$'\n'"value $x"; done
   if [ -z "$known" ]; then told+=$'\n'"keys no-answer"; else for x in $keys; do [[ $x =~ ^$host$ ]] || stop "the gate says a name that is none"; told+=$'\n'"key $x"; done; fi
   open=$(disk)
   # a look that was refused changes nothing: the ids count only now
-  keep pair "$cid $gid"
+  keep pair "$cid $gid $cstart $gstart"
   printf '%s\n' "$told" ${open:+"$open"}
   exit 0
 fi
 
 [ -e "$at/pair" ] || stop "look first"
-read -r cid gid <"$at/pair"
-case $do in put | take) mine=$cid ;; *) mine=$gid ;; esac
+read -r cid gid cstart gstart <"$at/pair"
+case $do in put | take) mine=$cid start=$cstart ;; *) mine=$gid start=$gstart ;; esac
 [ "$to" = "$mine" ] || stop "that is not what the last look found: look again"
-runs "$to" || stop "it is gone since the look: look again"
+runs "$to" "$start" || stop "it is gone since the look, or started again: look again"
 case $do in
 put) words=(/usr/local/bin/mission-values put "$what") ;;
 take) words=(/usr/local/bin/mission-values forget "$what") ;;

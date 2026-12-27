@@ -81,9 +81,9 @@ A login that Mission's accounts keep, or that Claude Code, Codex or gh writes, i
     restrict,command="<this folder>/receive <NAME of the settings>" ssh-ed25519 …
 
 It takes one request, on stdin: look, put or take a value, put or take a key (the forms are at its top). A look finds the container and
-its gate by name and tells their full ids and images, the names of the values and keys that are there, and what follows below. Every other
-request says one of these ids: when that container is gone, nothing is done, also when a new one has its name. The value goes on to the helper
-as it came; the receiver keeps none, and tells none. Requests have a number that only goes up, and go one at a time. When a receiver was
+its gate by name and tells their full ids and images, when each was started, the names of the values and keys that are there, and what follows
+below. Every other request says one of these ids: when that container is gone or was started again since the look, nothing is done, also when a
+new one has its name. The value goes on to the helper as it came; the receiver keeps none, and tells none. Requests have a number that only goes up, and go one at a time. When a receiver was
 killed, the next one first waits for the helper that it left. Exit 0: done; 2: refused, nothing is changed; 3: it began, and nothing says how it ended: look.
 Its folder `~/.local/state/mission-receive/<NAME>` holds numbers and ids only.
 
@@ -101,6 +101,8 @@ needs a folder of its own, mode 700, with these files (its top says what each re
     key           an ssh key for this alone; its other half is in the line above
     known_hosts   the machine's own key, taken from the machine itself and not from the first answer
 
+Its path has no `\`, `"`, `$` or `%`: ssh reads these. A machine whose key starts the receiver of another container than the row's gets nothing.
+
 The table is the human's alone. A row is words with spaces between them; `#` begins a line that does not count:
 
     container  <machine>  <NAME of the settings>  sha256:<id of the image>  <project>
@@ -113,10 +115,14 @@ The table is the human's alone. A row is words with spaces between them; `#` beg
   after a `#`. It is read as it stands there: quotes, `$` and a comment after the value are a part of it. A value is one line.
 - One row that is wrong, or a name twice: nothing goes for that project and nothing is taken away. The answer has the number of the line, not its text.
 - A name that is taken out of the table, or out of the project's list, is taken out of the container by the next fill, not before.
+- A fill is done when it has sent every name of the list. One that has no value at its place now, or that a disk stops, stays there as it was sent
+  before, and the answer says so.
+- A step whose end is not known is told as `may be there`, also when the look does not show it: the next fill sends it again, and a forget takes it.
 - What is in the container and not in the sender's record is not Mission's: it is never written over and never taken away. A fill that wants that name sends nothing.
 - Where a value could reach a disk, on one of the two machines, nothing goes. The word `disk-ok` at the end of a container's row lets it go all the same: for test values.
 
-`record` there says what was sent where, and `last` has a number; no file of the sender has a value or a sum.
+`record` there says what was sent where, and to which start of it: after a restart the memory is empty, and what the record had counts no more.
+`last` has a number. No file of the sender has a value or a sum.
 
 ## The gate
 

@@ -4,8 +4,9 @@ import { afterEach, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { C, C2, CLEAN, G, G2, IMAGE, LOOK, OTHER, POD, POD2, SECRET, ends, line, machine, memory, piece, script, sum, until } from "./fill-machine";
+import { C, C2, CLEAN, G, G2, IMAGE, LOOK, OTHER, POD, POD2, SECRET, START, ends, line, machine, memory, piece, script, sum, until } from "./fill-machine";
 
+const PAIR = [C, G, START, START].join(" ");
 afterEach(() => { for (const e of ends.splice(0)) e(); });
 
 test.skipIf(!memory)("a value and a key go in and out by the ids that the look told, and by nothing else than the helper's full path; none of it is kept or told here", () => {
@@ -20,7 +21,7 @@ test.skipIf(!memory)("a value and a key go in and out by the ids that the look t
   // its programs have no dumps, also when its caller's may, and no swap; its folder is the user's own and has no more than numbers and ids
   const loud = spawnSync("bash", ["-c", 'ulimit -S -c "$(ulimit -H -c)"; ulimit -c; exec bash "$@"', "x", m.file, "one"], { encoding: "utf8", input: "8 look\n", env: m.env }); expect([loud.status, loud.stdout.split("\n").slice(1).join("\n")]).toEqual([0, LOOK]); expect(loud.stdout.split("\n")[0]).not.toBe("0");
   expect(m.log().split("\n").filter((l) => l.startsWith("scope ")).slice(0, 2)).toEqual(["true", `${Bun.which("bash")} ${m.file} one no-swap`].map((x) => "scope --user --scope -q -p MemorySwapMax=0 " + x));
-  expect([...new Set(m.log().match(/^dumps \S+ no-swap \S+/gm))]).toEqual(["dumps 0 no-swap 1"]); expect([m.state("last"), m.state("pair"), m.state("open"), statSync(m.at).mode & 0o777]).toEqual(["8", C + " " + G, null, 0o700]);
+  expect([...new Set(m.log().match(/^dumps \S+ no-swap \S+/gm))]).toEqual(["dumps 0 no-swap 1"]); expect([m.state("last"), m.state("pair"), m.state("open"), statSync(m.at).mode & 0o777]).toEqual(["8", PAIR, null, 0o700]);
   expect(readdirSync(m.at).sort()).toEqual(["last", "lock", "pair"]); for (const s of [SECRET, sum(line), sum(`Bearer ${SECRET}\n`)]) expect(m.log().includes(s)).toBe(false);
 }, 60_000);
 
@@ -77,7 +78,7 @@ test.skipIf(!memory || !Bun.which("pkill"))("nor when podman had not started the
 
 test.skipIf(!memory || !Bun.which("pgrep"))("a helper that does not end: the next request is refused; one whose container is gone holds nothing", async () => {
   const m = machine((t) => t.replace("-lt 30 ]", "-lt 1 ]")); await left(m); expect(await ask(m, `3 take ${C} DB_URL\n`)).toEqual({ code: 2, err: "mission-receive: stop: a helper of an earlier request still runs\n" }); expect(m.state("open")).toBe(C);
-  m.c(C).gone(); m.c(G).gone(); m.make(C2, G2, POD2); expect((await ask(m, "4 look\n")).code).toBe(0); expect([m.state("open"), m.state("pair")]).toEqual([null, C2 + " " + G2]);
+  m.c(C).gone(); m.c(G).gone(); m.make(C2, G2, POD2); expect((await ask(m, "4 look\n")).code).toBe(0); expect([m.state("open"), m.state("pair")]).toEqual([null, PAIR.replace(C, C2).replace(G, G2)]);
 }, 60_000);
 
 test.skipIf(!memory)("two at once: the second waits until the first has ended", async () => {
@@ -87,19 +88,26 @@ test.skipIf(!memory)("two at once: the second waits until the first has ended", 
 
 test.skipIf(!memory)("another container of the same name and the same image after the look: refused, and it holds nothing", () => {
   const m = machine(); m.ask("1 look\n"); m.c(C).gone(); m.c(G).gone(); m.make(C2, G2, POD2);
-  expect(m.ask(`2 put ${C} DB_URL\n${piece(line)}`)).toEqual({ code: 2, out: "", err: "mission-receive: stop: it is gone since the look: look again\n" });
+  expect(m.ask(`2 put ${C} DB_URL\n${piece(line)}`)).toEqual({ code: 2, out: "", err: "mission-receive: stop: it is gone since the look, or started again: look again\n" });
   // a look that is refused changes nothing
-  const v = join(m.d, "c", C2, "bin/mission-values"), was = readFileSync(v, "utf8"); script(v, "exit 1\n"); expect(m.ask("3 look\n")).toEqual({ code: 2, out: "", err: "mission-receive: stop: one does not say which values it has\n" }); expect(m.state("pair")).toBe(C + " " + G); script(v, "echo no-name\n"); expect(m.ask("4 look\n")).toEqual({ code: 2, out: "", err: "mission-receive: stop: one says a name that is none\n" }); expect(m.state("pair")).toBe(C + " " + G); writeFileSync(v, was);
+  const v = join(m.d, "c", C2, "bin/mission-values"), was = readFileSync(v, "utf8"); script(v, "exit 1\n"); expect(m.ask("3 look\n")).toEqual({ code: 2, out: "", err: "mission-receive: stop: one does not say which values it has\n" }); expect(m.state("pair")).toBe(PAIR); script(v, "echo no-name\n"); expect(m.ask("4 look\n")).toEqual({ code: 2, out: "", err: "mission-receive: stop: one says a name that is none\n" }); expect(m.state("pair")).toBe(PAIR); writeFileSync(v, was);
   // its id is not taken before a look has found it, and the old one not after
   for (const [n, id] of [[5, C2], [6, G2], [7, G]] as const) expect(m.ask(`${n} put ${id} DB_URL\n${piece(line)}`).err).toContain("not what the last look found"); expect([m.c(C2).values(), m.c(G2).values()]).toEqual([[], []]);
   expect(m.ask("8 look\n").out).toContain("container " + C2); expect(m.ask(`9 put ${C} DB_URL\n${piece(line)}`).code).toBe(2); expect(m.ask(`10 put ${C2} DB_URL\n${piece(line)}`).code).toBe(0); expect(m.c(C2).values()).toEqual(["DB_URL"]);
 }, 60_000);
 
+test.skipIf(!memory)("the same container, started again after the look: its memory is another one, and nothing goes there before a new look", () => {
+  const m = machine(), no = { code: 2, out: "", err: "mission-receive: stop: it is gone since the look, or started again: look again\n" }; m.ask("1 look\n"); m.c(C).restart(); expect(m.ask(`2 put ${C} DB_URL\n${piece(line)}`)).toEqual(no); expect(m.ask(`3 key ${G} api.example.com X-Key\n${piece(line)}`).code).toBe(0); m.c(G).restart(); expect(m.ask(`4 take-key ${G} api.example.com\n`)).toEqual(no);
+  expect(m.ask("5 look\n").out).toBe(LOOK.replaceAll(START, String(BigInt(START) + 7n))); expect(m.ask(`6 put ${C} DB_URL\n${piece(line)}`).code).toBe(0); expect(m.c(C).values()).toEqual(["DB_URL"]);
+  // to take away what is not there is done
+  expect([m.ask(`7 take ${C} OTHER\n`), m.ask(`8 take ${C} DB_URL\n`), m.ask(`9 take ${C} DB_URL\n`)].map((r) => r.code)).toEqual([0, 0, 0]);
+}, 60_000);
+
 test("the look takes only the two that run in the one pod of container/run, with their folders in memory", () => {
   const m = machine(), bad = (why: string, change: () => void, back: () => void) => { change(); const r = m.ask(`${++n} look\n`); expect([why, r.code, r.out, r.err.includes(why), m.state("pair")]).toEqual([why, 2, "", true, null]); back(); }; let n = 0;
-  for (const x of [C, G]) for (const [f, t, was, why] of [["runs", "false", "true", "does not run"], ["tmpfs", "", "rw", "not in memory"], ["pod", POD2, POD, "not in the one pod"], ["pod", "", POD, "does not say what"], ["image", "latest", IMAGE, "does not say what"]] as const) bad(why, () => m.c(x).set(f, t + "\n"), () => m.c(x).set(f, was + "\n"));
+  for (const x of [C, G]) for (const [f, t, was, why] of [["runs", "false", "true", "does not run"], ["tmpfs", "", "rw", "not in memory"], ["pod", POD2, POD, "not in the one pod"], ["pod", "", POD, "does not say what"], ["image", "latest", IMAGE, "does not say what"], ["started", "-62135596800000000000", START, "does not say when"], ["started", "", START, "does not say when"]] as const) bad(why, () => m.c(x).set(f, t + "\n"), () => m.c(x).set(f, was + "\n"));
   bad("not in the one pod", () => m.put("pods/" + POD, POD + " other\n"), () => m.put("pods/" + POD, POD + " one\n")); for (const x of [C, G]) bad("there is no one", () => renameSync(join(m.d, "c", x), join(m.d, "away")), () => renameSync(join(m.d, "away"), join(m.d, "c", x)));
-  expect(m.ask("50 look\n").code).toBe(0); m.c(G).set("image", OTHER + "\n"); expect(m.ask("51 look\n").out).toContain(`gate ${G} sha256:${OTHER}\n`);
+  expect(m.ask("50 look\n").code).toBe(0); m.c(G).set("image", OTHER + "\n"); expect(m.ask("51 look\n").out).toContain(`gate ${G} sha256:${OTHER} ${START}\n`);
   m.put("mute", ""); expect(m.ask("52 look\n").out).toEndWith("keys no-answer\n");
 }, 60_000);
 

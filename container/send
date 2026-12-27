@@ -12,6 +12,8 @@
 #   key, known_hosts   the ssh key that is for this alone, and the machines' own keys
 #   record, last, lock the sender's: what it sent where, with no value and no sum; the number of its last request
 #
+# ssh reads a \, ", $ or % in a path as more than a sign: the path of the place has none.
+#
 # One request comes on stdin: a line, then as many names as it says:
 #
 #   <check|fill|forget> <project> <machine> <count>
@@ -23,7 +25,8 @@
 #
 #   <value|key> <name> <there | may be there | would go | not allowed | marked production | no value at its place | not Mission's | pending>
 #
-# Exit 0: every name that was asked for is there, and none that has to go; after forget: none of ours is there. 1: not so. 2: refused.
+# Exit 0: every name that was asked for is there, and sent now when it is a fill, and none is there that has to go; after forget: none of ours
+# is there. 1: not so. 2: refused.
 set -euo pipefail
 # no value goes to a program by its environment, nor to a trace, whatever the caller has set or exported
 { set +axv; } 2>/dev/null; export -n text line rest sum
@@ -33,6 +36,7 @@ export LC_ALL=C PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR=${XDG_RUNTIME_
 stop() { echo "mission-send: stop: $*" >&2; exit 2; }
 self=$(realpath "$0") place=${1:-}
 [[ $place == /* ]] && [ -d "$place" ] || { sed -n '2,/^set /{/^#/p}' "$self" >&2; exit 2; }
+[[ $place != *[\\\"\$%]* ]] || stop "the path of the place has a sign that ssh reads: \\ \" \$ or %"
 cd /
 # none of its memory goes to swap, nor of its ssh
 if [ "${2:-}" != no-swap ]; then
@@ -45,9 +49,9 @@ id='[0-9a-f]{64}' value='[A-Z][A-Z0-9_]{0,254}' header='[A-Za-z][A-Za-z0-9-]{0,9
 host='[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+'
 good() { case $1 in value) [[ $2 =~ ^$value$ ]] ;; key) [[ $2 =~ ^$host$ ]] ;; *) false ;; esac; }
 
-# by "kind name": what is asked for; the table's mark, place and header; what is there; the record's last word; what this run took away or was refused;
-# and what goes
-declare -A go=() asked=() mark=() source=() head=() has=() rec=() gone=() refused=()
+# by "kind name": what is asked for; the table's mark, place and header; what is there; the record's last word; what goes; what this run sent,
+# took away or was refused
+declare -A go=() sent=() asked=() mark=() source=() head=() has=() rec=() gone=() refused=()
 # whole, or not at all: a list that was cut would take away what it no longer names
 IFS= read -r -t 30 -n 1000 l || stop "no request came"
 [[ $l =~ ^(check|fill|forget)\ ($word)\ ($word)\ (0|[1-9][0-9]{0,2})$ ]] || stop "that is no request"
@@ -57,6 +61,8 @@ while [ "$n" -gt 0 ]; do
   good "${l%% *}" "${l#* }" || stop "the list has a line that is no name"
   asked[$l]=1 n=$((n - 1))
 done
+# its end is where its count says: names after a count of 0 would be a list that takes all away
+n=$(timeout 30 head -c 1 | wc -c) && [ "$n" = 0 ] || stop "that is no request: it does not end where it says"
 exec </dev/null 9>"$place/lock"; flock -w 120 9 || stop "another request does not end"
 
 # the table. What is wrong is told by the number of its line, never by its text
@@ -152,15 +158,15 @@ disk() {
 }
 
 # the look: what runs there, which names it has, and what is open to a disk
-cid= gid= mid= runs= gate= open= nokeys= line=
+cid= gid= mid= cstart= gstart= runs= gate= called= open= nokeys= line=
 look() {
-  local a b c
+  local a b c d e
   next; request look || return 1
-  while read -r a b c; do
+  while read -r a b c d e; do
     case $a in
     machine) [[ $b =~ ^[0-9a-f]{32}$ ]] && mid=$b ;;
-    container) [[ $b =~ ^$id$ && $c =~ ^sha256:$id$ ]] && cid=$b runs=$c ;;
-    gate) [[ $b =~ ^$id$ && $c =~ ^sha256:$id$ ]] && gid=$b gate=$c ;;
+    container) [[ $b =~ ^$id$ && $c =~ ^sha256:$id$ && $d =~ ^[0-9]+$ && $e =~ ^$word$ ]] && cid=$b runs=$c cstart=$d called=$e ;;
+    gate) [[ $b =~ ^$id$ && $c =~ ^sha256:$id$ && $d =~ ^[0-9]+$ ]] && gid=$b gate=$c gstart=$d ;;
     value | key) good "$a" "$b" && has["$a $b"]=1 ;;
     keys) nokeys=1 ;;
     disk) [[ $b =~ ^[a-z-]+$ ]] && open+=" $b" ;;
@@ -170,29 +176,34 @@ look() {
   [ -n "$mid" ] && [ -n "$cid" ] && [ -n "$gid" ]
 }
 
-# the record: number, time, project, machine, container, gate, image, value or key, name, state. A line for each step, on disk before the
-# step. The last one of a name counts, for the container or the gate with this id; those of another id are of no name here
+# the record: number, time, project, machine, container and its start, gate and its start, image, value or key, name, state. A line for each step,
+# on disk before the step. The last one of a name counts, for the container or the gate with this id and this start: what another one had, or
+# this one before it was started again, is gone with that memory
 note() { # value or key, its name, may-be-there there or gone
-  echo "$num $(date -u +%FT%TZ) $project $mid $cid $gid $runs $1 $2 $3" >>"$place/record" && sync "$place/record" "$place" || stop "the record cannot be written: $1 $2 is not sent, or it may be there"
+  echo "$num $(date -u +%FT%TZ) $project $mid $cid $cstart $gid $gstart $runs $1 $2 $3" >>"$place/record" && sync "$place/record" "$place" || stop "the record cannot be written: $1 $2 is not sent, or it may be there"
   rec["$1 $2"]=$3
 }
 records() {
-  local t p m c g i kind n s
+  local t p m c cs g gs i kind n s
   [ -e "$place/record" ] || return 0
   # a line that was cut ends here
   [ -z "$(tail -c 1 "$place/record")" ] || echo >>"$place/record"
-  while read -r _ t p m c g i kind n s; do
-    if [ "$m" = "$mid" ] && { [ "$kind $c" = "value $cid" ] || [ "$kind $g" = "key $gid" ]; }; then rec["$kind $n"]=$s; fi
+  while read -r _ t p m c cs g gs i kind n s; do
+    # a line that was cut leaves the state before it
+    [[ $s =~ ^(may-be-there|there|gone)$ ]] || continue
+    if [ "$m" = "$mid" ] && { [ "$kind $c $cs" = "value $cid $cstart" ] || [ "$kind $g $gs" = "key $gid $gstart" ]; }; then rec["$kind $n"]=$s; fi
   done <"$place/record"
 }
 ours() { [ "${rec[$1]:-gone}" != gone ]; }
 unknown() { [[ $1 == key\ * ]] && [ -n "$nokeys" ]; }
+# ours, and seen, or not known to be gone: a gate can hold a key that it does not use yet, and tells it only after its next reload
+still() { ours "$1" && { [ -n "${has[$1]:-}" ] || [ "${rec[$1]}" = may-be-there ]; }; }
 
 state() { # value or key, its name
   local k="$1 $2"
   if [ -z "$cid" ] || unknown "$k" || [ -n "${refused[$k]:-}" ]; then echo pending
   elif [ -n "${has[$k]:-}" ] && ! ours "$k"; then echo "not Mission's"
-  elif [ -n "${has[$k]:-}" ] && [ "${rec[$k]}" != there ]; then echo "may be there"
+  elif [ "${rec[$k]:-}" = may-be-there ]; then echo "may be there"
   elif [ -z "${mark[$k]:-}" ] || { [ $do != forget ] && [ -z "${asked[$k]:-}" ]; }; then echo "not allowed"
   elif [[ ${mark[$k]} != dev && ${mark[$k]} != test ]]; then echo "marked production"
   elif [ -n "${has[$k]:-}" ]; then echo there
@@ -200,21 +211,26 @@ state() { # value or key, its name
 }
 # says how every name stands, and ends
 tell() {
-  local k s c=0; local -A all=()
+  local k s c=0 old=; local -A all=()
   [ -n "$cid" ] || c=1
   for k in "${!asked[@]}" "${!has[@]}" "${!gone[@]}"; do all[$k]=1; done
-  for k in "${!rec[@]}"; do ! ours "$k" || ! unknown "$k" || all[$k]=1; done
+  for k in "${!rec[@]}"; do if still "$k" || { ours "$k" && unknown "$k"; }; then all[$k]=1; fi; done
   while read -r k; do
     [ -n "$k" ] || continue
     s=$(state ${k% *} "${k#* }"); echo "$k $s"
-    if [ $do != forget ] && [ -n "${asked[$k]:-}" ]; then [ "$s" = there ] || c=1
-    elif [ "$s" = pending ] || { [ -n "${has[$k]:-}" ] && ours "$k"; }; then c=1; fi
+    if [ $do != forget ] && [ -n "${asked[$k]:-}" ]; then
+      [ "$s" = there ] || c=1
+      # a fill that did not send it is not done, whatever is there
+      [ $do != fill ] || [ -n "${sent[$k]:-}" ] || { c=1; [ "$s" != there ] || old+=", $k"; }
+    elif [ "$s" = pending ] || still "$k"; then c=1; fi
   done < <(printf '%s\n' "${!all[@]}" | sort)
+  [ -z "$old" ] || echo "mission-send: not sent now, the older one is still there: ${old#, }" >&2
   exit $c
 }
 
 look || { echo "mission-send: $machine does not answer, or not as it should" >&2; cid= has=(); tell; }
 records
+[ "$called" = "$name" ] || stop "the key for $machine leads to $called: the table has $name"
 [ $do = forget ] || [ "$runs $gate" = "$image $image" ] || stop "$name on $machine is of another image: the table has $image, there run $runs and its gate $gate"
 
 # what both allow, but no key for a gate that does not answer
@@ -235,7 +251,7 @@ step() { # kind and name, the state after it, the request
   local k=$1 to=$2 was=${rec[$1]:-gone} c=0; shift 2
   next; note $k may-be-there; request "$@" || c=$?
   case $c in
-  0) note $k "$to"; if [ "$to" = there ]; then has[$k]=1; else unset "has[$k]"; fi ;;
+  0) note $k "$to"; if [ "$to" = there ]; then has[$k]=1 sent[$k]=1; else unset "has[$k]"; fi ;;
   # nothing was changed there. Any other number but 0 does not say so
   2) note $k "$was"; refused[$k]=1 ;;
   *) has[$k]=1; [ $c -lt 124 ] || { echo "mission-send: $machine does not answer any more" >&2; return 1; } ;;
@@ -244,7 +260,7 @@ step() { # kind and name, the state after it, the request
 
 # first what goes away
 for k in "${!rec[@]}"; do
-  ours "$k" && [ -n "${has[$k]:-}" ] && [ -z "${go[$k]:-}" ] || continue
+  still "$k" && ! unknown "$k" && [ -z "${go[$k]:-}" ] || continue
   gone[$k]=1
   case $k in value*) step "$k" gone take "$cid" "${k#* }" ;; *) step "$k" gone take-key "$gid" "${k#* }" ;; esac || tell
 done

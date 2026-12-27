@@ -511,7 +511,9 @@ test.skipIf(!Bun.which("openssl"))("one piece: names tells what the gate that ru
   const g = gate("stop", { all: "a.example.com\nb.example.com\n" }, quick("gate")), names = () => { const r = g.run(["names"]); return [r.code, r.out]; };
   g.run(["again"]); expect(names()).toEqual([0, ""]); expect(g.key("a.example.com", "X-Key", "made-up\n").code).toBe(0); expect(names()).toEqual([0, "a.example.com\n"]);
   // a file that no part has read is no name
-  writeFileSync(join(g.at_, "keys/b.example.com"), "X-Key\nmade-up\n"); expect(names()).toEqual([0, "a.example.com\n"]); g.run(["forget", "b.example.com"]);
+  writeFileSync(join(g.at_, "keys/b.example.com"), "X-Key\nmade-up\n"); expect(names()).toEqual([0, "a.example.com\n"]);
+  // to forget it takes also one that is stored and not in use, and is done when it is not there
+  for (let i = 0; i < 2; i++) expect([g.run(["forget", "b.example.com"]).code, g.has("keys/b.example.com"), names()]).toEqual([0, false, [0, "a.example.com\n"]]);
   // one part still runs with what was before
   for (const part of ["way", "keys"]) {
     const was = g.at(part + ".said"); g.says(part, was); const r = g.key("b.example.com", "X-Key", "made-up\n"); expect([part, r.code, r.out]).toEqual([part, 2, expect.stringContaining("it is not known if the gate that runs has taken it")]); expect(names()).toEqual([0, "a.example.com\n"]);

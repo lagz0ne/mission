@@ -2,7 +2,7 @@
 // gate, and container/receive with the paths of this machine changed. Each test file calls the "ends" after each test.
 import { expect } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,7 +11,7 @@ export const memory = spawnSync("stat", ["-f", "-c", "%T", "/dev/shm"], { encodi
 export const folder = (at: string) => { const d = mkdtempSync(join(at, "receive-")); ends.push(() => rmSync(d, { recursive: true, force: true })); return d; };
 export const script = (file: string, text: string) => { writeFileSync(file, "#!/bin/bash\n" + text); chmodSync(file, 0o755); };
 export const sum = (b: string) => new Bun.CryptoHasher("sha256").update(b).digest("hex"), piece = (line: string) => `${Buffer.byteLength(line)} ${sum(line)}\n${line}`;
-export const SECRET = "Zq7vK2mX9pLw4RtB8nHc3JdF6sGy1TaE", [C, G, C2, G2, POD, POD2, IMAGE, OTHER] = [..."abcdef12"].map((x) => x.repeat(64)) as [string, string, string, string, string, string, string, string], MACHINE = "0123456789abcdef".repeat(2);
+export const SECRET = "Zq7vK2mX9pLw4RtB8nHc3JdF6sGy1TaE", [C, G, C2, G2, POD, POD2, IMAGE, OTHER] = [..."abcdef12"].map((x) => x.repeat(64)) as [string, string, string, string, string, string, string, string], MACHINE = "0123456789abcdef".repeat(2), START = "1798365600123456789";
 
 /** a machine with the container "one" and its gate. fault: a change in the receiver's text, planted */
 export function machine(fault: (text: string) => string = (t) => t) {
@@ -27,18 +27,22 @@ export function machine(fault: (text: string) => string = (t) => t) {
   script(join(bin, "podman"), `echo "dumps $(ulimit -c) no-swap \${NO_SWAP:-0} podman $*" >>"${log}"; shopt -s nullglob
 of() { for x in "${d}"/c/*; do if [ "\${x##*/}" = "$1" ] || [ "$(cat "$x/name")" = "$1" ]; then echo "$x"; return 0; fi; done; return 1; }
 case "$1 $2" in
-"container inspect") x=$(of "$5") || exit 125; if [ "$4" = "{{.State.Running}}" ]; then cat "$x/runs"; else echo "\${x##*/} $(cat "$x/image") $(cat "$x/pod") $(cat "$x/runs") $(cat "$x/tmpfs")"; fi ;;
+"container inspect") x=$(of "$5") || exit 125; if [ "$4" = "{{.State.Running}}" ]; then cat "$x/runs"; elif [ "$4" = "{{.State.Running}} {{.State.StartedAt.UnixNano}}" ]; then echo "$(cat "$x/runs") $(cat "$x/started")"; else echo "\${x##*/} $(cat "$x/image") $(cat "$x/pod") $(cat "$x/runs") $(cat "$x/started") $(cat "$x/tmpfs")"; fi ;;
 "container exists") of "$3" >/dev/null || exit 1 ;;
 "pod inspect") cat "${d}/pods/$5" ;;
 top*) x=$(of "$2") || exit 125; echo COMMAND; pgrep -af "$x/bin/mission-" | sed "s,$x/bin/,/usr/local/bin/," ;;
 "exec -i") x=$(of "$3") || exit 125; shift 3; a=("$@"); [ "\${a[4]%/*}" = /usr/local/bin ] || exit 127; a[4]=$x/bin/\${a[4]##*/}; if [ -e "${d}/late" ] && [[ " $* " == *" put "* ]]; then : >"${d}/begun"; while [ ! -e "${d}/go" ]; do sleep 0.05; done; fi; setsid "\${a[@]}" <&0 9>&- & wait $! ;;
 *) exit 125 ;; esac\n`);
-  const c = (id: string) => ({ at: join(mem, id), values: () => readdirSync(join(mem, id)).sort(), get: (n: string) => readFileSync(join(mem, id, n), "utf8"), set: (f: string, t: string) => writeFileSync(join(d, "c", id, f), t), slow: () => { const f = join(d, "c", id, "bin/mission-values"), t = readFileSync(f, "utf8"); expect(t).toContain("  # it is whole\n"); script(f, t.replace("  # it is whole\n", `  : >"${d}/whole"; while [ ! -e "${d}/go" ]; do sleep 0.05; done\n`)); }, gone: () => rmSync(join(d, "c", id), { recursive: true }) });
+  const c = (id: string) => ({ at: join(mem, id), values: () => readdirSync(join(mem, id)).sort(), get: (n: string) => readFileSync(join(mem, id, n), "utf8"), set: (f: string, t: string) => writeFileSync(join(d, "c", id, f), t), slow: () => { const f = join(d, "c", id, "bin/mission-values"), t = readFileSync(f, "utf8"); expect(t).toContain("  # it is whole\n"); script(f, t.replace("  # it is whole\n", `  : >"${d}/whole"; while [ ! -e "${d}/go" ]; do sleep 0.05; done\n`)); }, gone: () => rmSync(join(d, "c", id), { recursive: true }),
+    /** a key that this gate holds and does not use yet: it does not name it */
+    hide: (n: string) => { mkdirSync(join(mem, id, ".held"), { recursive: true }); renameSync(join(mem, id, n), join(mem, id, ".held", n)); }, hidden: () => readdirSync(join(mem, id, ".held")),
+    /** the same container, started again: its memory is empty */
+    restart: () => { rmSync(join(mem, id), { recursive: true }); mkdirSync(join(mem, id)); const f = join(d, "c", id, "started"); writeFileSync(f, String(BigInt(readFileSync(f, "utf8").trim()) + 7n) + "\n"); } });
   /** makes a container and its gate, with a pod */
   const make = (id: string, gate: string, pod: string) => {
-    for (const [x, name] of [[id, "one"], [gate, "one-gate"]] as const) { mkdirSync(join(d, "c", x, "bin"), { recursive: true }); mkdirSync(join(mem, x)); for (const [f, t] of [["name", name], ["image", IMAGE], ["pod", pod], ["runs", "true"], ["tmpfs", "rw,size=1m"]] as const) c(x).set(f, t + "\n"); }
+    for (const [x, name] of [[id, "one"], [gate, "one-gate"]] as const) { mkdirSync(join(d, "c", x, "bin"), { recursive: true }); mkdirSync(join(mem, x)); for (const [f, t] of [["name", name], ["image", IMAGE], ["pod", pod], ["runs", "true"], ["started", START], ["tmpfs", "rw,size=1m"]] as const) c(x).set(f, t + "\n"); }
     writeFileSync(join(d, "pods", pod), pod + " one\n"); const v = join(d, "c", id, "bin/mission-values"); writeFileSync(v, readFileSync(join(DIR, "values"), "utf8").replaceAll("/run/mission-values", join(mem, id))); chmodSync(v, 0o755);
-    script(join(d, "c", gate, "bin/mission-gate"), `at="${join(mem, gate)}"; case $1 in names) [ ! -e "${d}/mute" ] || exit 2; ls "$at" ;; put-key) cat >"$at/$2"; echo "header $3" >>"${log}" ;; forget) rm -f "$at/$2" ;; esac\n`);
+    script(join(d, "c", gate, "bin/mission-gate"), `at="${join(mem, gate)}"; case $1 in names) [ ! -e "${d}/mute" ] || exit 2; ls "$at" ;; put-key) cat >"$at/$2"; echo "header $3" >>"${log}" ;; forget) rm -f "$at/$2" "$at/.held/$2" ;; esac\n`);
   };
   make(C, G, POD);
   const env = { PATH: process.env.PATH ?? "", HOME: home }, m = {
@@ -49,4 +53,4 @@ top*) x=$(of "$2") || exit 125; echo COMMAND; pgrep -af "$x/bin/mission-" | sed 
   return m;
 }
 export const until = async (is: () => boolean, ms = 10_000) => { for (let i = 0; i < ms / 25 && !is(); i++) await Bun.sleep(25); expect(is()).toBe(true); };
-export const LOOK = `machine ${MACHINE}\ncontainer ${C} sha256:${IMAGE}\ngate ${G} sha256:${IMAGE}\n`, line = `DB_URL=${SECRET}\n`;
+export const LOOK = `machine ${MACHINE}\ncontainer ${C} sha256:${IMAGE} ${START} one\ngate ${G} sha256:${IMAGE} ${START}\n`, line = `DB_URL=${SECRET}\n`;
