@@ -150,6 +150,20 @@ async function lab(flag?: string, tool = "claude") {
     return read(at, args);
   };
 
+  const routes = { opened: 0, closed: 0 };
+  const idleRoute = async (server: string) => {
+    routes.opened++;
+    return {
+      getLastServerInfoMessage: () =>
+        reads.getLastServerInfoMessage!(problems.has("wrong idle route") ? "here" : server, []),
+      fetchAgents: (ask: unknown) => call("fetchAgents", [ask], server),
+      listAgentQueue: (id: string) => call("listAgentQueue", [id], server),
+      close: async () => {
+        routes.closed++;
+      },
+    };
+  };
+
   const observe: Link["observe"] = (method, args, listener, server) => {
     pending.set(method, listener);
     if (method === "observeAgents") {
@@ -187,7 +201,18 @@ async function lab(flag?: string, tool = "claude") {
         updateWorker(),
       ],
       presets: [
-        preset(link, async () => fakeLink([], false, { call, observe }).link),
+        preset(link, async () => ({
+          ...fakeLink([], false, {
+            call: async (method, args, server) => {
+              if (method === "fetchAgents" || method === "listAgentQueue") {
+                throw Error("The shared client cannot see the whole roster");
+              }
+              return call(method, args, server);
+            },
+            observe,
+          }).link,
+          idleRoute,
+        })),
         preset(updateFetch, () => async () => ({ version: "0.22.3" })),
       ],
     }).ready;
@@ -246,6 +271,7 @@ async function lab(flag?: string, tool = "claude") {
     book,
     saved: () => updateBook.parse(JSON.parse(readFileSync(root + "/updates.json", "utf8"))),
     reads,
+    routes,
     agent,
     calls,
     problems,
@@ -357,6 +383,8 @@ test("only one linked server updates, after five minutes and a fresh release che
       "a fetchAgents",
       "a listAgentQueue",
       "a listAgentQueue",
+      "a fetchAgents",
+      "a fetchAgents",
     ]);
     expect(w.calls.slice(i, i + 4)).toEqual([
       "a updateProvider",
@@ -818,6 +846,15 @@ test("an interrupted update keeps only the former version until a successful ins
 // Paseo 0.22.3 AgentBackgroundWorkStore.summary omits runningCount whenever it equals count.
 // A stored agent can have no activeTurn. A closed agent still has a queue.
 test.each([
+  [
+    "scheduled heartbeat",
+    { backgroundWork: { count: 1, runningCount: 0, heartbeatCount: 1 } },
+    "idle",
+  ],
+  ["running heartbeat", { backgroundWork: { count: 1, heartbeatCount: 1 } }, "busy"],
+  ["part running", { backgroundWork: { count: 2, runningCount: 1, heartbeatCount: 2 } }, "busy"],
+  ["another task", { backgroundWork: { count: 2, runningCount: 0, heartbeatCount: 1 } }, "busy"],
+  ["bad heartbeat count", { backgroundWork: { count: 0, heartbeatCount: 1 } }, "unknown"],
   ["finished work", { backgroundWork: { count: 0 } }, "idle"],
   ["running work", { backgroundWork: { count: 1 }, waitingOn: 1 }, "busy"],
   ["pending work", { backgroundWork: { count: 1, runningCount: 0 } }, "busy"],
@@ -844,6 +881,8 @@ test.each([
 
     await w.tick();
     expect(w.writes()).toEqual(state === "idle" ? ["a updateProvider"] : []);
+    expect(w.routes.opened).toBeGreaterThan(0);
+    expect(w.routes.closed).toBe(w.routes.opened);
   } finally {
     await w.close();
   }
@@ -905,6 +944,7 @@ test.each([
   ["old", "Queue checks unavailable"],
   ["workspaces", "Background checks unavailable"],
   ["wrong route", "Link not confirmed"],
+  ["wrong idle route", "Link not confirmed"],
   ["listHosts", "Link not confirmed"],
   ["fetchAgents", "Couldn’t read agents"],
   ["checkProviderUpdates", "Couldn’t confirm versions"],
@@ -951,3 +991,74 @@ test.each([undefined, 2])(
     }
   },
 );
+
+test.each(["active", "replaced", "worked"])("during a queue read an agent %s", async (change) => {
+  const w = await lab("server:a");
+  try {
+    await w.ready();
+
+    let changed = false;
+    w.reads.listAgentQueue = () => {
+      changed = true;
+      return { held: false, items: [] };
+    };
+
+    w.reads.fetchAgents = () => {
+      const agent = {
+        ...w.agent,
+        id: changed && change === "replaced" ? "next" : "first",
+        status: changed && change === "active" ? "running" : "idle",
+        updatedAt: new Date(changed && change === "worked" ? 1 : 0).toISOString(),
+      };
+      return {
+        entries: [{ agent }],
+        pageInfo: { totalCount: 1, hasMore: false, nextCursor: null },
+      };
+    };
+
+    await w.tick();
+    expect(w.writes()).toEqual([]);
+    expect(w.book().rolls?.[0]?.state).toBe("busy");
+    expect(w.routes.closed).toBe(w.routes.opened);
+  } finally {
+    await w.close();
+  }
+});
+
+test("only the separate idle route includes agents outside projects", async () => {
+  const { DaemonClient } = await import("@getpaseo/client/internal/daemon-client");
+  const home = mkdtempSync(tmpdir() + "/roll-route-");
+  const connect = vi.spyOn(DaemonClient.prototype, "connect").mockResolvedValue();
+  const open = vi.spyOn(DaemonClient.prototype, "openHostRoute").mockResolvedValue("route");
+
+  try {
+    const scope = await createScope({
+      capsules: [
+        exits({ file: process.env.TINKER_EXITS }),
+        paseoServer({ url: "ws://test/ws", env: { HOME: home } }),
+      ],
+    }).ready;
+    try {
+      const on = await scope.resolve(link);
+      const shared = await on.via?.("far");
+      expect(shared).not.toHaveProperty("config.capabilities.projectless_workspaces");
+
+      const check = await on.idleRoute?.("far");
+      expect(check).toHaveProperty("config.capabilities.projectless_workspaces", true);
+      expect(check).not.toBe(shared);
+      await check?.close();
+      expect(await on.via?.("far")).toBe(shared);
+
+      connect.mockRejectedValueOnce(Error("gone"));
+      await expect(on.idleRoute!("far")).rejects.toThrow("gone");
+      expect(await on.via?.("far")).toBe(shared);
+      expect(new Set(open.mock.calls.map(([, scope]) => scope)).size).toBe(3);
+    } finally {
+      await scope.close();
+    }
+  } finally {
+    open.mockRestore();
+    connect.mockRestore();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

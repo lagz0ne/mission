@@ -16,7 +16,7 @@ import {
   type UpdateIssue,
 } from "./updates";
 
-const info = z.object({
+export const serverInfo = z.object({
   serverId: z.string(),
   version: reportedVersion,
   features: z.optional(
@@ -187,7 +187,7 @@ export const probes = resource({
         ),
       identity: (at?: string, expected?: string) =>
         self.within("server", 5000, async () => {
-          const server = info.parse(await link.call("getLastServerInfoMessage", [], at));
+          const server = serverInfo.parse(await link.call("getLastServerInfoMessage", [], at));
           if (expected && server.serverId !== expected) throw mismatch;
           return server;
         }),

@@ -1,9 +1,9 @@
 import { resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { link } from "./bridge.server";
+import { link, type IdleRoute } from "./bridge.server";
 import type { Observed } from "./contract";
-import { probes } from "./update-read.server";
+import { probes, serverInfo } from "./update-read.server";
 import type { Roll, RollReason } from "./updates";
 
 const count = z.int().check(z.nonnegative());
@@ -11,15 +11,17 @@ const count = z.int().check(z.nonnegative());
 const agent = z.object({
   id: z.string().check(z.minLength(1)),
   status: z.enum(["idle", "error", "closed", "initializing", "running"]),
+  updatedAt: z.optional(z.string()),
   pendingPermissions: z.array(z.unknown()),
   activeTurn: z.nullish(z.object({ turnId: z.string() })),
   waitingOn: count,
   nextTurnPending: z.optional(z.boolean()),
   // Paseo omits runningCount when all work runs, including an empty list.
   backgroundWork: z.optional(
-    z
-      .object({ count, runningCount: z.optional(count) })
-      .check(z.refine((work) => (work.runningCount ?? work.count) <= work.count)),
+    z.object({ count, runningCount: z.optional(count), heartbeatCount: z.optional(count) }).check(
+      z.refine((work) => (work.runningCount ?? work.count) <= work.count),
+      z.refine((work) => (work.heartbeatCount ?? 0) <= work.count),
+    ),
   ),
 });
 
@@ -72,22 +74,27 @@ export const rollPort = resource({
         }
         return self.featureProblem(server);
       },
-      featureProblem: async (server: string): Promise<RollReason | undefined> => {
-        const remote = (await probe.identity(server, server)).data;
-        if (!remote) return "Link not confirmed";
+      featureProblem: async (
+        server: string,
+        route?: IdleRoute,
+      ): Promise<RollReason | undefined> => {
+        const remote = route
+          ? serverInfo.safeParse(route.getLastServerInfoMessage()).data
+          : (await probe.identity(server, server)).data;
+        if (remote?.serverId !== server) return "Link not confirmed";
 
         const features = remote.features;
         if (!features?.providerInstallation) return "Provider updates unavailable";
 
         // The client also requires backgroundWorkspaces for includeBackground.
-        if (!features.backgroundAgents || !features.backgroundWorkspaces) {
+        if (![features.backgroundAgents, features.backgroundWorkspaces].every(Boolean)) {
           return "Background checks unavailable";
         }
         if (!features.agentMessageQueue) return "Queue checks unavailable";
         return;
       },
-      agents: async (server: string) => {
-        const ids = new Set<string>();
+      agents: async (route: IdleRoute) => {
+        const ids = new Map<string, string>();
         let cursor: string | null = null;
         const cursors = new Set<string>();
         let total: number | undefined;
@@ -109,7 +116,12 @@ export const rollPort = resource({
         };
         const add = (one: z.infer<typeof agent>) => {
           if (ids.has(one.id)) throw Error("Duplicate agent");
-          ids.add(one.id);
+          ids.set(one.id, JSON.stringify(one));
+          const working = () => {
+            const work = one.backgroundWork;
+            if (!work?.count) return false;
+            return work.runningCount !== 0 || work.heartbeatCount !== work.count;
+          };
 
           return (
             ["idle", "error", "closed"].includes(one.status) &&
@@ -117,17 +129,18 @@ export const rollPort = resource({
             !one.activeTurn &&
             !one.nextTurnPending &&
             !one.waitingOn &&
-            !one.backgroundWork?.count
+            !working()
           );
         };
 
         do {
+          closing.throwIfAborted();
           const ask = {
             filter: { includeBackground: true },
             page: { limit: 200, ...(cursor ? { cursor } : {}) },
           };
 
-          const answer = page.parse(await link.call("fetchAgents", [ask], server));
+          const answer = page.parse(await route.fetchAgents(ask));
           if (!answer.entries.length && answer.pageInfo.hasMore) throw Error("Empty page");
           for (const { agent: one } of answer.entries) {
             if (!add(one)) return;
@@ -141,16 +154,39 @@ export const rollPort = resource({
         const problem = await self.linkProblem(home, server);
         if (problem) return problem;
 
-        const ids = await self.agents(server).catch(() => null);
-        if (ids === null) return "Couldn’t read agents";
-        if (!ids) return "busy";
-        return self.queues(server, ids);
+        const route = await link.idleRoute?.(server);
+        if (!route) return "Link not confirmed";
+        try {
+          const wrong = await self.featureProblem(server, route);
+          if (wrong) return wrong;
+
+          return await self.scan(route).catch(() => "Couldn’t read agents" as const);
+        } finally {
+          await route.close();
+        }
       },
-      queues: async (server: string, ids: Set<string>): Promise<"busy" | "idle" | RollReason> => {
+      // Internal agents and the last instant before update are unseen. Running programs keep their version until next start.
+      scan: async (route: IdleRoute): Promise<"busy" | "idle" | RollReason> => {
+        const before = await self.agents(route);
+        if (!before) return "busy";
+        const queues = await self.queues(route, before.keys());
+        if (queues !== "idle") return queues;
+
+        const after = await self.agents(route);
+        if (!after || before.size !== after.size) return "busy";
+        for (const [id, state] of before) {
+          if (after.get(id) !== state) return "busy";
+        }
+        return "idle";
+      },
+      queues: async (
+        route: IdleRoute,
+        ids: Iterable<string>,
+      ): Promise<"busy" | "idle" | RollReason> => {
         try {
           for (const id of ids) {
             closing.throwIfAborted();
-            const { held, items } = queue.parse(await link.call("listAgentQueue", [id], server));
+            const { held, items } = queue.parse(await route.listAgentQueue(id));
             if (held || items.length) return "busy";
           }
           return "idle";

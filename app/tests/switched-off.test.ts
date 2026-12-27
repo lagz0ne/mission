@@ -102,7 +102,9 @@ async function linked(hosts: Record<string, unknown>) {
   const { file, set } = await config(hosts);
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
-    presets: [preset(daemonLinks, async () => ({ home: { ...fake.link, via }, other: null }))],
+    presets: [
+      preset(daemonLinks, async () => ({ home: { ...fake.link, via, idleRoute: via }, other: null })),
+    ],
     tags: [daemonEnv({ MISSION_CONFIG: file })],
   }).ready;
   onTestFinished(async () => void (await scope.close()));
@@ -133,6 +135,7 @@ async function everyCall(on: Link, server: string) {
   await settle("file", () => on.file("/srv", "a.txt", 5, server));
   await settle("host", () => on.host(server));
   await settle("via", () => on.via?.(server));
+  await settle("idleRoute", () => on.idleRoute?.(server));
 
   const seen: {
     observe: Heard<"observe">[];
