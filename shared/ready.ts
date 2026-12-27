@@ -223,6 +223,33 @@ export function chatRow(all: readonly AccountLook[]): Fact {
     : r.says.replace("A lead can", "The project chat can") + (own?.good === false || own?.good === "failed" ? " Not on " + own.id + ", which the config names for it: " + (own.why || "no reason given") + "." : "") };
 }
 
+/** Do the settings of these Claude accounts there have Mission's hooks? out: what the program of mission-setup --host says it would
+ *  do, one line for each settings file; dirs: the folder of an account, where it has its own; no: why there is no answer.
+ *  Never "missing", as a lead runs without them. */
+export function hooksRow(a: { host: string; accounts: readonly string[]; dirs: Record<string, string>; out: string; no: string }): Fact {
+  const row = (says: string): Fact => ({ kind: "paseo", name: "hooks", state: "ready", says });
+  if (a.no !== "" || !/^mission-settings-ok \d+\s*$/m.test(a.out)) return row("Whether Mission's hooks are in the settings there is not known: " + (a.no || tidy(a.out.trim().split("\n").pop() ?? "") || "no answer") + ".");
+  const said = a.out.split("\n").flatMap((l) => { const m = /^(.*?\/settings\.json): (.+?)\s*$/.exec(l); return m ? [{ file: m[1] ?? "", what: m[2] ?? "" }] : []; });
+  const there: string[] = [], not: string[] = [], out: string[] = [], odd: string[] = [];
+  for (const id of a.accounts) {
+    // the first file is the one of an account with no folder of its own; a path in the home there comes with ~
+    const own = (a.dirs[id] ?? "").replace(/^\$HOME(?=\/)/, "~").replace(/\/+$/, "") + "/settings.json";
+    const file = a.dirs[id] === undefined ? said[0]?.file : (said.find((x) => x.file === own) ?? said.find((x) => x.file.startsWith("~/") && own.endsWith(x.file.slice(1))))?.file;
+    const what = said.filter((x) => x.file === file).map((x) => x.what);
+    if (what.some((x) => x.startsWith("would have put"))) not.push(id);
+    else if (what.some((x) => x.startsWith("left out by hand"))) out.push(id);
+    else if (what.some((x) => x === "as is" || x.startsWith("it has the mission-hook of a checkout"))) there.push(id);
+    else odd.push(id + " (" + (what[0]?.replace(/, left alone$/, "") ?? "its settings were not looked at") + ")");
+  }
+  const put = "mission-setup --host " + a.host;
+  return row([
+    there.length ? "Mission's hooks are in the settings of " + there.join(", ") + "." : "",
+    not.length ? "Mission's hooks are not all in the settings of " + not.join(", ") + ": a lead runs without them. To put them there: " + put + "." : "",
+    out.length ? "Taken out by hand for " + out.join(", ") + ", and they stay out. To put them back: " + put + " --hooks-again." : "",
+    odd.length ? "Not known for " + odd.join(", ") + "." : "",
+  ].filter((x) => x !== "").join(" "));
+}
+
 /** The rows of the project's list, from what READY_ITEMS said and the accounts of the machine's Paseo. */
 export function needRows(n: Needs, said: readonly Said[], accounts: readonly (AccountLook & { base: string })[]): Fact[] {
   const of = (kind: string, name: string): Said | undefined => said.find((x) => x.kind === kind && x.name === name);

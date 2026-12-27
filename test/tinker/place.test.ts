@@ -903,17 +903,17 @@ test("the pick passes over a host that is not ready, and looks no further than i
   } finally { w.end(); }
 }, 30000);
 
-test("the account that is looked at is the one a start takes: the project chat's own for reporter; mission ready names both", async () => {
+test("the account that is looked at is the one a start takes: the project chat's own for reporter; mission ready names both, and only it asks for the hooks", async () => {
   const w = await world(undefined, undefined, undefined, { reporter: "codex/gpt-5.6-sol", rotation: { accounts: ["claude", "claude-b"], fallback: ["omp"] } }), asked: ReadyAsk[] = [];
-  const seen = () => asked.splice(0).map((a) => [a.host, a.accounts, a.chat]), lead = ["claude", "claude-b", "omp"], chat = ["codex", ...lead];
+  const seen = () => asked.splice(0).map((a) => [a.host, a.accounts, a.chat, a.hooks]), lead = ["claude", "claude-b", "omp"], chat = ["codex", ...lead];
   try {
     w.setReady(pushless(asked));
     for (const argv of [["start", "gamma/reporter"], ["new", "gamma/reporter", "a chat"]]) expect((await w.run(...argv, "--host", "hostb")).out).toContain("host hostb is not ready for gamma");
-    expect(seen()).toEqual([["hostb", chat, undefined], ["hostb", chat, undefined]]);
+    expect(seen()).toEqual([["hostb", chat, undefined, undefined], ["hostb", chat, undefined, undefined]]);
     expect((await w.run("start", "gamma/far", "--host", "hostb")).code).toBe(1);
-    expect(seen()).toEqual([["hostb", lead, undefined]]);
+    expect(seen()).toEqual([["hostb", lead, undefined, undefined]]);
     await w.run("ready", "gamma", "--host", "hostb");
-    expect(seen()).toEqual([["hostb", lead, chat]]);
+    expect(seen()).toEqual([["hostb", lead, chat, true]]);
   } finally { w.end(); }
 }, 30000);
 

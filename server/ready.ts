@@ -3,12 +3,13 @@
 // and nothing at origin. A machine whose Paseo has no workspace to open a terminal in gets a hidden one for the look.
 import type { Config, Host, PortUsage, ReadyAsk } from "mission-core/types.ts";
 import { besideFill, type FillAsk, fillInput, fillNames, fillRows, fillSaid, type FillSaid, noFill } from "../shared/fill.ts";
-import { type AccountLook, chatRow, generalRows, itemWords, leadRow, NEEDS_FILE, type Needs, needRows, needsOf, READY_ITEMS, READY_LOOK, type ReadyRow, saidOf, tidy } from "../shared/ready.ts";
+import { type AccountLook, chatRow, generalRows, hooksRow, itemWords, leadRow, NEEDS_FILE, type Needs, needRows, needsOf, READY_ITEMS, READY_LOOK, type ReadyRow, saidOf, tidy } from "../shared/ready.ts";
 import { spaceKey } from "../shared/far-lead.ts";
 import { daemonClient, portOn } from "./daemon-port.ts";
 import { findHost } from "./host-list.ts";
 import { hostTarget, knownHosts } from "./host-start.ts";
 import { readLeadState } from "./lead-mcp.ts";
+import { settingsScript } from "./lead-shim.ts";
 import { type TermOut, termRunOn } from "./term-run.ts";
 import { routedClient } from "./tunnel-client.ts";
 
@@ -29,6 +30,8 @@ export interface ReadyLink {
   providers: (again?: string[]) => Promise<{ id: string; status: string; error: string; on: boolean }[]>;
   usage: () => Promise<PortUsage[]>;
   bases: () => Promise<Record<string, string>>;
+  /** the folder that an account there has for Claude Code (CLAUDE_CONFIG_DIR), for those that have one */
+  folders: () => Promise<Record<string, string>>;
   close: () => Promise<void>;
 }
 /** Opens it: "" is this machine. */
@@ -61,6 +64,7 @@ export function readyOpener(cfg: Config, env: Record<string, string | undefined>
         },
         usage: () => port.usage!(),
         bases: () => port.providerBases!(),
+        folders: async () => Object.fromEntries(Object.entries<any>((await r.c.getDaemonConfig()).config?.providers ?? {}).map(([id, p]) => [id, p?.env?.CLAUDE_CONFIG_DIR]).filter(([, dir]) => typeof dir === "string" && dir !== "")),
         close: async () => { await r.close().catch(() => {}); await shut(); },
       };
     } catch (e) { await shut(); throw e; }
@@ -198,6 +202,12 @@ export function readyWords(o: { cfg: Config; env: Record<string, string | undefi
         put(mine === null ? { kind: "signin", name: "lead", state: "unknown", says: "The accounts of its Paseo do not read." } : leadRow(looks(a.accounts)));
         if (mine !== null && a.chat) put(chatRow(looks(a.chat)));
         if (gone) { await filled(null); return rows; }
+        // the hooks help a lead there, and it runs without them: no start asks for them, so none waits for this
+        const claude = !a.hooks || sid === "" ? [] : (mine ?? []).filter((x) => a.accounts.includes(x.id) && x.good !== false && x.base === "claude").map((x) => x.id);
+        if (claude.length > 0) {
+          const said = await Promise.all([inTime(l.folders(), ms.list), run(settingsScript(), ["dry-add"], "", ms.look)]).then(([dirs, r]) => ({ dirs, out: r.out, no: "" }), (e) => ({ dirs: {}, out: "", no: why(e) }));
+          put(hooksRow({ host, accounts: claude, ...said }));
+        }
         if (doubt !== "") put({ kind: "git", name: "list", state: "unknown", says: doubt });
         if (list === null) { if (doubt === "") put({ kind: "git", name: "list", state: "ready", says: "The project has no " + NEEDS_FILE + ", so only the general part above was looked at: not its tools, values, secrets and sign-ins." }); await filled(null); return rows; }
         let needs: Needs;

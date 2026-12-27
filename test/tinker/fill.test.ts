@@ -54,7 +54,7 @@ function world(list: object | string | undefined = LIST) {
         const r = spawnSync("sh", ["-c", text, "mission-term", ...args], { cwd: w.dir, input, encoding: "utf8", env: { HOME: sid === "srv-v" ? user : join(dir, "u"), PATH: "/usr/bin:/bin", SHELL: "/bin/sh", ...ID } }), out = r.stdout + r.stderr;
         if (sid === "srv-v") wire.push(input, out); if (w.id === "cut") throw new Error("no end in 1 s"); return { code: r.status, out };
       },
-      providers: async () => [{ id: "claude", status: "ready", error: "", on: true }], usage: async () => [{ id: "claude", status: "available", error: "", windows: [] }], bases: async () => ({}),
+      providers: async () => [{ id: "claude", status: "ready", error: "", on: true }], usage: async () => [{ id: "claude", status: "available", error: "", windows: [] }], bases: async () => ({}), folders: async () => ({}),
     };
   };
   let said = "";

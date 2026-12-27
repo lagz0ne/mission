@@ -28,7 +28,7 @@ export const needsList = operation({
 });
 
 /** The rows of a machine ("here", or a host's name) for a project; dir: its folder at home; s: the mission that would start there; shown:
- *  the caller shows every row, so also one that holds back no start: the project chat's account. */
+ *  the caller shows every row, so also those that hold back no start: the project chat's account and the hooks. */
 export const readyRows = operation({
   label: "ready.rows",
   depends: { cfg, host: host.required, heartbeatOuts, needsList },
@@ -43,7 +43,7 @@ export const readyRows = operation({
     const accounts = on(input.s ?? ""), chat = on("reporter");
     const sid = name === "here" ? "home" : h.ready.serverId(name);
     const refused = sid === "" ? [] : d.heartbeatOuts.run({ input: { host: sid, now } }).map((x) => ({ id: x.id, why: x.why ?? "its last try failed" }));
-    const rows = await h.ready.look({ project: p, host: name, dir, wantsRemote: home, list: home ? { text: list, doubt } : "there", accounts, refused, at: new Date(now).toISOString(), ...(input.shown && chat.join() !== accounts.join() ? { chat } : {}) });
+    const rows = await h.ready.look({ project: p, host: name, dir, wantsRemote: home, list: home ? { text: list, doubt } : "there", accounts, refused, at: new Date(now).toISOString(), ...(input.shown ? { hooks: true as const, ...(chat.join() !== accounts.join() ? { chat } : {}) } : {}) });
     // what the look left on the machine is the human's to know, also when only what is not ready is shown
     if (!input.shown) for (const x of rows) if (x.kind === "paseo" && x.name === "workspace") h.err("host " + name + ": " + x.says + "\n");
     return rows;
