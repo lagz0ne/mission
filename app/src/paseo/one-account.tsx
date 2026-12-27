@@ -382,11 +382,18 @@ const accountPage = resource({
       return [...state, work.join(" · ") || "No work"].join(" · ");
     },
     rowsOf: (books: Books, login: Login) => machines.run({ input: { books, login } }),
-    /** Only linked siblings need a qualifier. Use only recognizable profile names, never server ids. */
-    qualifiers: (books: Books, rows: Machine[], home: string) => {
+    /** Prefer a profile label, then its provider. Only identical linked rows need a target or id ending. */
+    qualifiers: (
+      books: Books,
+      rows: Machine[],
+      home: string,
+      book: LoginsRead | { kind: "loading" },
+    ) => {
       const names = new Map<LoginPlace, string>();
       for (const { places } of rows) {
-        const linked = places.filter((one) => one.server !== home);
+        const linked = places.filter(
+          (one) => one.server !== home && !(book.kind === "read" && book.mission === one.server),
+        );
         if (linked.length < 2) continue;
 
         const labels = linked.map(
@@ -397,8 +404,19 @@ const accountPage = resource({
         const unique = (words: string[]) => new Set(words).size === linked.length;
 
         const words = unique(labels) ? labels : unique(providers) ? providers : undefined;
-        if (!words) continue;
-        linked.forEach((place, index) => names.set(place, words[index] ?? place.provider));
+        const peers = linked.map(
+          ({ server, serverName }) =>
+            (book.kind === "read" && book.servers.find((one) => one.server === server)) || {
+              server,
+              name: serverName,
+            },
+        );
+        linked.forEach((place, index) =>
+          names.set(
+            place,
+            words?.[index] ?? servers.ending.run({ input: { peers, server: place.server } }),
+          ),
+        );
       }
       return names;
     },
@@ -472,12 +490,12 @@ function Parts({
   const home = useData(profileList, (list) => list.book?.server ?? "");
 
   const own = useData(loginBook, (book) => (book.kind === "read" ? book.home : ""));
-  const mission = useData(loginBook, (book) => book.kind === "read" && book.mission);
+  const book = useData(loginBook);
   const act = together(targets);
   const pending = login.places.find((one) => one.pendingSignIn);
   if (pending) return <PendingSignIn login={login} pending={pending} act={act} />;
   const rows = rowsOf(books, login);
-  const linked = qualifiers(books, rows, own || home);
+  const linked = qualifiers(books, rows, own || home, book);
   const names = Object.fromEntries(
     rows.flatMap((row) => row.places.map((one) => [keyOf(one), row.name])),
   );
@@ -485,7 +503,12 @@ function Parts({
     rows.flatMap(({ name, places }) =>
       places.map((one) => {
         const label =
-          linked.get(one) ?? side(one.server === (own || home), undefined, mission === one.server);
+          linked.get(one) ??
+          side(
+            one.server === (own || home),
+            undefined,
+            book.kind === "read" && book.mission === one.server,
+          );
         return [keyOf(one), places.length === 1 ? name : name + " · " + label];
       }),
     ),

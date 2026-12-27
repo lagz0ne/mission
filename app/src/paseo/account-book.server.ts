@@ -36,6 +36,7 @@ import { displayIdentity, localEmail } from "./one-identity.server";
 import { daemonEnv, fsModule, jsonOf, ownDaemon, stateFile, textOf } from "./own.server";
 import { type CheckedPlace, loginChecks } from "./profile-cli.server";
 import { accountChecks } from "./profiles.server";
+import { targetName } from "./server-names";
 
 // Accounts as logins (the human, 12-21: "Accounts lists each login once"): every server Mission sees, each profile on
 // it named by who it signs in as, so one subscription on three servers is one row. A token or a key is named by a hash
@@ -104,6 +105,7 @@ export const directorySaid = z.object({
     z.object({
       serverId: z.nullable(z.string()),
       label: z.nullable(z.string()),
+      targetDescription: z.optional(targetName),
       status: z.string(),
       enabled: z.boolean(),
     }),
@@ -1634,7 +1636,12 @@ export const bookOf = operation({
       ...(servers.some((one) => one.server === mission) ? { mission } : {}),
       logins: d.signedIn.run({ input: { logins, measured } }),
       ...(gone.length ? { kept: [...gone] } : {}),
-      servers: servers.map(({ server, name, note }) => ({ server, name, note })),
+      servers: servers.map(({ server, name, note }) => {
+        const targetDescription = from.directory?.hosts.find(
+          (one) => one.serverId === server,
+        )?.targetDescription;
+        return { server, name, note, ...(targetDescription ? { targetDescription } : {}) };
+      }),
       ...(reading.length ? { reading } : {}),
       note: from.note,
     };

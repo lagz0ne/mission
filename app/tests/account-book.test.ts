@@ -325,6 +325,20 @@ function world(root: string): { home: Server; srv_a: Server; srv_none: Server } 
 
 const named = (logins: readonly Login[], name: string) => logins.find((one) => one.name === name);
 
+test("Accounts shares only safe target descriptions for same-name links", async () => {
+  const made = await side(world, [
+    { ...online("srv_a", "Studio"), targetDescription: "East" },
+    { ...online("srv_none", "Studio"), targetDescription: "ssh://10.0.0.1" },
+  ]);
+  try {
+    const read = await made.scope.run(accountBook, { input: {} });
+    expect(read.servers[1]).toHaveProperty("targetDescription", "East");
+    expect(read.servers[2]).not.toHaveProperty("targetDescription");
+  } finally {
+    await made.close();
+  }
+});
+
 test("only a confirmed second daemon identifies Mission’s Paseo among same-name links", async () => {
   const links = [online("srv_a", "Home"), online("srv_none", "Home")];
   for (const [beside, expected] of [

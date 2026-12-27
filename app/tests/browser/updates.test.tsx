@@ -159,6 +159,19 @@ test("More shows release news while Accounts only shows a long failure or mismat
       [...document.querySelectorAll("[data-updates-sheet] h3")].map((h) => h.textContent),
     ).toEqual(["Studio · This server", "Studio · Linked server"]);
     await shot("servers-390");
+    set.set({
+      ...quiet,
+      places: [place, { ...place, id: "first-shared" }, { ...place, id: "second-shared" }],
+    });
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll("[data-updates-sheet] h3")].map((h) => h.textContent),
+      )
+      .toEqual([
+        "Studio · This server",
+        "Studio · Linked server · t-shared",
+        "Studio · Linked server · d-shared",
+      ]);
 
     await page.getByRole("button", { name: "Check now" }).click();
     await expect.poll(() => updateNow.calls).toBe(1);

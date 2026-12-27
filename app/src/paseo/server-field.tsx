@@ -47,7 +47,7 @@ export function ServerField({
             value={one.serverId ?? ""}
             disabled={!one.serverId || one.status !== "online" || one.enabled === false}
           >
-            {[one.label || "Linked server", names.linked(servers.self, hosts, one.label ?? "")]
+            {[names.hostName(one), names.linked(servers.self, hosts, one)]
               .filter(Boolean)
               .join(" · ")}
             {one.status !== "online" ? " · " + one.status : ""}
