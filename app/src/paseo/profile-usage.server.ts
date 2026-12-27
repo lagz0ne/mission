@@ -107,8 +107,11 @@ export const usageReader = resource({
   label: "accounts.usageReader",
   depends: { link, loginChecks, usageTime },
   factory: async ({ link, loginChecks, usageTime }, { clock }) => {
-    type Answer = ((display: boolean) => Reading[]) | null | undefined;
-    const cache = new Map<string | undefined, { until: number; answer: Promise<Answer> }>();
+    type Answer = Awaited<ReturnType<typeof read>> | undefined;
+    const cache = new Map<
+      string | undefined,
+      { until: number; chat: Promise<Answer>; rolling: Promise<Answer> }
+    >();
     const keyOf = (server?: string) => (server === link.localId?.() ? undefined : server);
 
     const successful = (entry?: z.infer<typeof report>) => {
@@ -134,7 +137,7 @@ export const usageReader = resource({
         planLabel: one.planLabel,
       }));
 
-      if (!rows.length) return () => [];
+      if (!rows.length) return { show: async () => [], dates: undefined };
       const sets =
         providers ?? settings.parse(await call("getDaemonConfig")).config.providers ?? {};
       const bases = Object.fromEntries(
@@ -184,11 +187,10 @@ export const usageReader = resource({
         },
       });
 
-      // The legacy list omits the owner. Keep the report alongside it even
-      // before the first login check, since the CLI can change while cached.
+      // A single profile needs a report only for a sign-in date or a verified
+      // chat owner. Share that lookup without holding up the command's list.
       const legacy = own.filter((row) => rows.some((one) => one === row));
       const dated = async () => {
-        if (!legacy.length) return;
         const answer = await call("listUsageReports", {}).catch(() => null);
         const all = reports.safeParse(answer).data?.reports ?? [];
         for (const row of legacy) {
@@ -198,7 +200,19 @@ export const usageReader = resource({
           );
         }
       };
-      await dated();
+      const undated = legacy.filter(({ id }) => verdict(id)?.changedAt === undefined);
+      const dates = undated.length === legacy.length ? undefined : dated();
+      let pending = dates;
+      const waitForOwner = async () => {
+        if (!dates && !legacy.some(({ id }) => verdict(id)?.email)) return;
+        pending ??= dated();
+        const stop = new AbortController();
+        try {
+          await Promise.race([pending, clock.sleep(1000, stop.signal)]);
+        } finally {
+          stop.abort();
+        }
+      };
 
       // Only chat may disambiguate reports by the owner known at display time.
       const unique = (id: string, owner?: string) => {
@@ -211,8 +225,9 @@ export const usageReader = resource({
         return matches.length === 1 ? matches[0] : undefined;
       };
 
-      const readings = own.map((row): Reading => {
-        const found = unique(row.id);
+      const readingOf = (row: PortUsage): Reading => {
+        // An owner lookup started later cannot date a cached list for Rolling.
+        const found = undated.includes(row) ? undefined : unique(row.id);
         const entry = found?.report.status === row.status ? found : undefined;
         const from = rows.find((one) => one === row) ?? entry?.report;
         return {
@@ -226,7 +241,7 @@ export const usageReader = resource({
             label: from?.windows.find((v) => v.id === w.id)?.label || w.id,
           })),
         };
-      });
+      };
 
       // Only the display checks ownership. Rolling still uses the command's reading.
       const verified = (id: string, owner: string): Reading | undefined => {
@@ -244,8 +259,9 @@ export const usageReader = resource({
       };
 
       // A sign-in or refusal can land while the answer is in flight or cached.
-      return (display: boolean) =>
-        readings.flatMap((reading) => {
+      const show = async (display: boolean) => {
+        if (display) await waitForOwner();
+        return own.map(readingOf).flatMap((reading) => {
           const check = verdict(reading.id);
           if (!check) return [reading];
 
@@ -256,6 +272,8 @@ export const usageReader = resource({
             check.changedAt === undefined || Date.parse(row.successfulAt ?? "") > check.changedAt;
           return fresh() ? [row] : [];
         });
+      };
+      return { show, dates };
     };
 
     const active = () => {
@@ -275,22 +293,25 @@ export const usageReader = resource({
       const now = clock.currentTimeMillis();
       const key = keyOf(server);
       const last = active().get(key);
-      if (!fresh && last) return last.answer;
+      if (!fresh && last) return last;
 
       // Bound both the caller's wait and the shared entry. A late answer
       // can only touch its own entry, never a replacement.
       const stop = new AbortController();
       const late = clock.sleep(30_000, stop.signal).then(() => undefined);
       const query = read(server, agents, providers).catch(() => undefined);
+      const dated = query.then(async (answer) => {
+        await answer?.dates;
+        if (!stop.signal.aborted) entry.until = now + 60_000;
+        return answer;
+      });
       const entry = {
         until: now + 30_000,
-        answer: Promise.race([query, late]).finally(() => stop.abort()),
+        chat: Promise.race([query, late]),
+        rolling: Promise.race([dated, late]).finally(() => stop.abort()),
       };
       cache.set(key, entry);
-      void query.then(() => {
-        if (!stop.signal.aborted) entry.until = now + 60_000;
-      });
-      return entry.answer;
+      return entry;
     };
 
     return {
@@ -301,8 +322,9 @@ export const usageReader = resource({
         agents: () => Promise<Source[]>,
         options: { providers?: Providers; fresh?: boolean; display?: boolean },
       ) => {
-        const answer = await ask(server, agents, options.providers, options.fresh);
-        return answer ? answer(!!options.display) : answer;
+        const entry = ask(server, agents, options.providers, options.fresh);
+        const answer = await (options.display ? entry.chat : entry.rolling);
+        return answer ? answer.show(!!options.display) : answer;
       },
     };
   },
