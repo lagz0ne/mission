@@ -122,6 +122,24 @@ test("a usage reading of Codex ends its refusal after 30 minutes, and after 24 h
   expect((await at(second + 24 * HOUR, second))[1]).toEqual([back]);
 });
 
+test("after a reading ended a refusal, only an answer from after that end shows that the account works", async () => {
+  let kept: unknown = null;
+  const store: MemoryStore = { read: () => structuredClone(kept), write: (k) => { kept = k; } }, full = room("claude", 94), codex = { ...room("codex", 20), windows: [{ id: "weekly", usedPct: 20, resetsAt: "" }] };
+  // one chat was refused at NOW; another one was answered there, and a heartbeat too, at the given time
+  const at = async (now: number, usage: PortUsage[], turn: number, beat = turn) => {
+    const t = world({ usage, store, now, beats: [{ id: "codex", at: beat }], others: [{ provider: "codex", status: "error", lastError: REFUSAL, lastUserMessageAt: iso(NOW - 1000), updatedAt: iso(NOW) }, { provider: "codex", lastUserMessageAt: iso(turn - 1000), updatedAt: iso(turn) }], answers: { other1: [{ at: iso(turn), type: "assistant_message" }] } });
+    await t.look();
+    return t.went;
+  };
+  const before = NOW - 9 * MIN;
+  expect(await at(NOW, [full, codex], before)).toEqual([]);
+  // the lead has room here: it is not sent, and the refusal ends
+  expect([await at(NOW + 31 * MIN, [room("claude", 40), codex], before), JSON.stringify(kept).includes('"reads":true')]).toEqual([[], true]);
+  // the reading is gone again
+  expect(await at(NOW + 40 * MIN, [full], before)).toEqual([]);
+  expect(await at(NOW + 41 * MIN, [full], NOW + 35 * MIN, before)).toEqual(["lead codex"]);
+});
+
 test("an answer sets the wait back to 30 minutes; a Claude reading ends no refusal", async () => {
   const w = { now: NOW }, m = accountMemory(() => w.now);
   const see = (min: number, good: Omit<Good, "at"> | null, refused?: boolean): boolean => {

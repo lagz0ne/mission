@@ -560,6 +560,7 @@ Seen live on 12-27 at 13:26 UTC: Claude near `switchAt`, a fallback `codex` with
 - The 24 h are this leg's own choice. An idle Codex chat of last week shows nothing of a sign-in that is gone today.
 - The Codex texts are from its source at 0.180.0 (test/fixtures/codex-login-words.txt has the files and lines). Nothing asks Codex by itself while `probe.cheap` has no `codex`: after a refusal and a new sign-in its usage reading ends the wait, or sooner one message to any chat on that account (README).
 - A hole that is left: Paseo 0.22.3 gives its Codex reading under the one id `codex`, and that reading can come from an OpenCode or a Pi login while Codex itself has none. A lead sent there for it is refused; that costs one try, and after it one a day.
+- After a reading ended a refusal, only an answer from after that end shows that the account works; one from before the refusal does not.
 - A start looks at one moment and does not read turns: an account that only a chat's turn shows to work takes no new lead, though a move may go there. It also counts an agent that stands refused for up to a day, when the controller has ended that refusal by a reading. The rolling accounts of a rotation of both kinds are picked at a start as before: the rule is for `fallback`.
 - A first refusal is each one with no reading that ended an earlier one: several agents refused in the same minutes stay at 30 minutes, counted from the last of them.
 - The app shows nothing for a check that is not known, and compares neither text.

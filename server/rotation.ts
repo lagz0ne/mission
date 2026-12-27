@@ -230,13 +230,15 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       // only then (planMoves; a refusal after it puts the account out). Turns are read only for one that nothing else shows,
       // and only while a lead there is on an account that is out or as good as full and may go to another kind: a quiet look reads none
       const day = now() - REFUSED_NEW_MS;
-      const told = [...(o.beats?.(key) ?? []), ...memory.worked(key).filter((w) => !w.reads)].filter((g) => g.at > day).map((g) => g.id);
+      // of an account whose refusal only a reading ended, an answer counts from that end on
+      const since = (id: string): number => Math.max(day, ...memory.worked(key).filter((w) => w.reads && w.id === id).map((w) => w.at));
+      const told = [...(o.beats?.(key) ?? []), ...memory.worked(key).filter((w) => !w.reads)].filter((g) => g.at > since(g.id)).map((g) => g.id);
       const away: PortAgent[] = [];
       if (c.rotationStrategy?.fallback !== "same-family-only") for (const a of leads) {
         if ((await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: [a.provider ?? ""], model: modelNow(a) } })).some((r) => r.out)) away.push(a);
       }
       const quiet = ids.filter((id) => away.some((a) => unproven(a.provider ?? "", id, { usage, now: now(), bases, answered: told })));
-      const answered = [...told, ...(await answers(port, clean, quiet.map((id) => ({ id, at: day })))).map((g) => g.id)];
+      const answered = [...told, ...(await answers(port, clean, quiet.map((id) => ({ id, at: since(id) })))).map((g) => g.id)];
       if (o.waits) {
         // a fallback with room: no lead waits
         // with a strategy that allows its own harness only, a lead waits for those accounts
