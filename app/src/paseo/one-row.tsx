@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { resource } from "@tinkered/core";
 import { useResource } from "@tinkered/react";
 import { ArrowLeft, ChevronRight, ExternalLink } from "lucide-react";
-import type { ReactNode, Ref } from "react";
+import { useCallback, type ReactNode, type Ref } from "react";
 
 /** Accounts and Updates use the same names for Paseos on one machine. */
 export const serverNames = resource({
@@ -40,52 +40,56 @@ export function Column({
   keep?: "accounts" | "settings" | "more";
 }) {
   const scroll = useResource(listPositions);
+  // Restore only when entering the list. A new reading can render before the
+  // browser reports a scroll, while the saved position is still the old one.
+  const enter = useCallback(
+    (box: HTMLDivElement | null) => {
+      if (!box) return;
+      const heading = box.querySelector("h1");
+      if (heading && !heading.hasAttribute("tabindex") && !document.hidden) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+      if (!keep) return;
+      const listAt = scroll[keep];
+
+      // while it loads it is too short to reach that place: it goes on as it grows, until the human scrolls
+      let short = true;
+      const put = () => {
+        if (!short) return;
+        box.scrollTop = listAt.top;
+        short = box.scrollTop < listAt.top - 1;
+      };
+      put();
+      const grows = new ResizeObserver(put);
+      for (const part of box.children) grows.observe(part);
+
+      const gone = new AbortController();
+      const heard = { passive: true, signal: gone.signal };
+      for (const act of ["wheel", "touchmove", "pointerdown", "keydown"]) {
+        box.addEventListener(act, () => (short = false), heard);
+      }
+      box.addEventListener(
+        "scroll",
+        () => {
+          if (!short) listAt.top = box.scrollTop;
+        },
+        heard,
+      );
+
+      return () => {
+        gone.abort();
+        grows.disconnect();
+      };
+    },
+    [keep, scroll],
+  );
+
   // The long Accounts list must not increase the flex frame's minimum height.
   // Other pages can stand outside a flex frame and need their content height.
   const size = keep === "accounts" ? " contain-size" : "";
   return (
-    <div
-      className={"min-h-0 min-w-0 flex-1 overflow-y-auto" + size}
-      ref={(box) => {
-        if (!box) return;
-        const heading = box.querySelector("h1");
-        if (heading && !heading.hasAttribute("tabindex") && !document.hidden) {
-          heading.tabIndex = -1;
-          heading.focus({ preventScroll: true });
-        }
-        if (!keep) return;
-        const listAt = scroll[keep];
-
-        // while it loads it is too short to reach that place: it goes on as it grows, until the human scrolls
-        let short = true;
-        const put = () => {
-          if (!short) return;
-          box.scrollTop = listAt.top;
-          short = box.scrollTop < listAt.top - 1;
-        };
-        put();
-        const grows = new ResizeObserver(put);
-        for (const part of box.children) grows.observe(part);
-
-        const gone = new AbortController();
-        const heard = { passive: true, signal: gone.signal };
-        for (const act of ["wheel", "touchmove", "pointerdown", "keydown"]) {
-          box.addEventListener(act, () => (short = false), heard);
-        }
-        box.addEventListener(
-          "scroll",
-          () => {
-            if (!short) listAt.top = box.scrollTop;
-          },
-          heard,
-        );
-
-        return () => {
-          gone.abort();
-          grows.disconnect();
-        };
-      }}
-    >
+    <div className={"min-h-0 min-w-0 flex-1 overflow-y-auto" + size} ref={enter}>
       <div className="mx-auto w-full max-w-xl px-4 pt-3 pb-8 sm:px-6 sm:pt-6">{children}</div>
     </div>
   );

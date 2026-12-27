@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 
 import { addDraft } from "@/paseo/account-add";
+import { readLogins } from "@/paseo/account-logins";
 
 import { fakeBook, fakeGithub, openAccounts, sizes, type Accounts } from "./accounts-place";
 
@@ -367,10 +368,24 @@ async function checkKeys(one: Accounts) {
 /** Back, by the arrow or by the browser, finds the list where it was */
 async function checkBack(one: Accounts, width: number) {
   const box = one.scroller();
+  // A late overview answer lands between moving the list and the browser's scroll event.
+  const held = Promise.withResolvers<void>();
+  const asked = Promise.withResolvers<void>();
+  one.loginsNow.follow = async (send) => {
+    asked.resolve();
+    await held.promise;
+    send({ book: { ...one.loginsNow.book }, done: true });
+  };
+  const read = one.tab.run(readLogins, { input: { overview: true } });
+  await asked.promise;
   // the row it taps shows: a tap on one that does not would scroll the list first
   one.rowOf("Labels").scrollIntoView({ block: "center" });
-  await expect.poll(() => box.scrollTop).toBeGreaterThan(0);
   const top = box.scrollTop;
+  held.resolve();
+  await read;
+  delete one.loginsNow.follow;
+  expect(top).toBeGreaterThan(0);
+  expect(box.scrollTop).toBe(top);
 
   const started = performance.now();
   await page.elementLocator(one.rowOf("Labels")).click();
