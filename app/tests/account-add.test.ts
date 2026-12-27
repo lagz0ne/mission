@@ -1292,6 +1292,28 @@ test("a linked retry skips an abandoned folder and finds its replacement", async
   }
 });
 
+test("different names competing for claude-team-2 on Home keep both login folders", async () => {
+  const made = await servers({ home: { "claude-team": { extends: "claude" } }, lab: {} });
+  privateFolders(made);
+  const add = (name: string) =>
+    made.add({ ...team, name, servers: ["home", "lab"], requestId: crypto.randomUUID() });
+  try {
+    const answers = await Promise.all([add("Team"), add("Team 2")]);
+    const ids = answers.map((answer) =>
+      answer.kind === "added"
+        ? answer.servers.find((one) => one.server === "home" && one.state === "added")?.id
+        : undefined,
+    );
+    expect(new Set(ids).size).toBe(2);
+
+    const profiles = ids.map((id) => made.providers.home?.[id!]);
+    expect(profiles.map((one) => one?.label)).toEqual(["Team", "Team 2"]);
+    expect(new Set(profiles.map((one) => one?.env?.CLAUDE_CONFIG_DIR)).size).toBe(2);
+  } finally {
+    await made.scope.close();
+  }
+});
+
 test("concurrent and lost replies to one mixed add return one profile per server", async () => {
   const made = await servers({ home: {}, lab: {} });
   privateFolders(made);
