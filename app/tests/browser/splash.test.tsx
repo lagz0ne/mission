@@ -10,7 +10,7 @@ import "@/style.css";
 import { openAccounts, sizes } from "./accounts-place";
 
 // Run only the inline fallback in a tab with no entry module or network. Advance the ten-second wait.
-test("a missing entry file offers a reload in the opening pane", async () => {
+test("a slow entry file offers Reload and can still take over", async () => {
   const frame = document.createElement("iframe");
   const body = html
     .slice(html.indexOf("<body>"), html.indexOf('<script type="module"'))
@@ -25,8 +25,15 @@ test("a missing entry file offers a reload in the opening pane", async () => {
   try {
     const doc = () => frame.contentDocument;
     await expect.poll(() => doc()?.querySelector("button")?.textContent?.trim()).toBe("Reload");
-    expect(doc()?.querySelector("#opening [role=alert]")).toBeTruthy();
+    expect(doc()?.querySelector("#opening [role=alert]")?.textContent).toContain(
+      "This takes longer than usual.",
+    );
     expect(doc()?.querySelector("[data-loading]")).toBeNull();
+
+    const app = doc()?.getElementById("app");
+    app?.append(document.createElement("main"));
+    await expect.poll(() => doc()?.querySelector("[data-splash]")).toBeNull();
+    expect(app?.firstElementChild?.tagName).toBe("MAIN");
   } finally {
     frame.remove();
   }
