@@ -162,9 +162,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     if (hit) return no("account_out", `the account ${account} is at its ${hit.model} limit until ${new Date(hit.until).toISOString()}`);
     const full = (await port.usage?.().catch(() => []) ?? []).find((u) => u.id === account)?.windows.find((x) => (x.usedPct ?? 0) >= 100 && windowCounts(x.id, model));
     if (full) return no("account_out", `the account ${account} has no room left (${full.id}${full.resetsAt ? ", back at " + full.resetsAt : ""})`);
-    // the config's own effort and mode of a doer: what its account is built on, home says; what this one is, its own daemon
-    const read = (P?: PaseoPort) => Promise.resolve(P?.providerBases?.()).catch(() => undefined);
-    const { thinking, firstMode, said } = await doerWords(c, provider, r, async () => Promise.all([read(at.open.find((x) => x.id === "home")?.port), read(port)]));
+    const { thinking, firstMode, said } = await doerWords(c, provider, r, port, at.far ? at.open.find((x) => x.id === "home")!.port : undefined);
     try {
       const mode = await doerMode(port, "", { provider, firstMode, explicit: r.mode ?? undefined, cap, key: w.key }, (line) => { throw new Error(line); });
       return { provider, mode, thinking: r.effort ?? thinking, said };

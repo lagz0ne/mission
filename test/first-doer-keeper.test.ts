@@ -279,6 +279,23 @@ test("the first doer takes the config's own effort and mode of a doer; what the 
   }
 });
 
+test("the first doer on a host whose accounts do not read: not known to be of the doer's kind, so the config's words are not used", async () => {
+  const w = await world("srv");
+  Object.assign(w.cfg, { doer: "work/any", doerThinking: "low", doerMode: "acceptEdits" });
+  w.set("srv", (s) => { Object.assign(s.agents[0]!, { provider: "work" }); });
+  w.providers = ["claude", "codex", "work"];
+  w.over.home = { providerBases: async () => ({ work: "claude" }) };
+  w.over.srv = { providerBases: async () => { throw new Error("offline"); } };
+  await w.look();
+  // its mode is asked with the same read: it waits, and takes nothing from home's list
+  expect([w.runs().length, w.said.filter((l) => l.includes("the config's doer")).length]).toEqual([0, 0]);
+  w.cfg.doerModes = ["acceptEdits", "auto"];
+  w.now += 60_000;
+  await w.look();
+  expect(w.runs().map((r) => [r.provider, r.mode, r.thinking])).toEqual([["work/gpt", "acceptEdits", "high"]]);
+  expect(w.said.filter((l) => l.includes("the config's doer"))).toEqual([`first doer: ${KEY}: the config's doerThinking and doerMode are for accounts of the same kind as work; work, where the doer starts, is not known to be one: not used`]);
+});
+
 test("an agent that has only a doer's labels takes no place, so the first doer comes; one that the page names has it (crew-door)", async () => {
   const labels = { project: "proj", mission: "one", role: "doer" }, id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   for (const named of [false, true]) {

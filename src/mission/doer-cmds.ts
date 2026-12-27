@@ -657,10 +657,7 @@ export const doerStart = operation({
     if (reads && f.model === undefined && word === undefined) throw new Die(`the config names no model for a reviewer (${REVIEWER_WORD}): add it, or give --model <provider/model>`);
     const provider = f.model ?? (reads ? await d.reviewerModel.run({ input: { P, model: word?.model ?? "", lead } }) : leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), cap = d.cfg.doerModes ?? DOER_MODES;
     // the config's own effort and mode of a doer (shared/role-defaults.ts): a reviewer has its word instead
-    const own = reads ? undefined : await doerWords(d.cfg, provider, f, async () => {
-      const there = await P.providerBases?.().catch(() => undefined);
-      return [far === null ? there : await (await d.paseo.get().open()).providerBases?.().catch(() => undefined), there];
-    });
+    const own = reads ? undefined : await doerWords(d.cfg, provider, f, P, far === null ? undefined : await d.paseo.get().open());
     for (const line of own?.said ?? []) h.err(`mission: ${line}\n`);
     const thinking = f.effort ?? own?.thinking ?? word?.effort ?? d.cfg.thinking, firstMode = own?.firstMode ?? word?.mode ?? cap[0] ?? "auto";
     // the daemon that holds the mission's workspace, as mission start asks it (src/mission/lead-cmds.ts spawnLead): none yet, it is made at home

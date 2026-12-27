@@ -37,7 +37,7 @@ const BASES = { "claude-b": "claude", "codex-b": "codex" };
 
 let n = 0;
 /** One home with a project, and a linked host with a clone of it. config: the words of this case. */
-function world(config: Record<string, unknown>, o: { env?: Record<string, string>; usage?: PortUsage[]; bases?: (() => Promise<Record<string, string>>); there?: Record<string, string> } = {}) {
+function world(config: Record<string, unknown>, o: { env?: Record<string, string>; usage?: PortUsage[]; bases?: () => Promise<Record<string, string>>; there?: () => Promise<Record<string, string>> } = {}) {
   const dir = join(top, "w" + ++n), proj = join(dir, "proj"), led = join(dir, "led"), origin = join(dir, "origin.git"), clone = join(dir, "b", "proj");
   for (const d of [join(dir, "home", ".paseo", "agents"), join(led, "gamma"), join(dir, "b")]) mkdirSync(d, { recursive: true });
   spawnSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -53,7 +53,7 @@ function world(config: Record<string, unknown>, o: { env?: Record<string, string
   for (const f of Object.values(files)) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
   const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: file, ...o.env });
   const on = (f: string, bases: () => Promise<Record<string, string>>): PaseoPort => ({ ...fakePort(f, NOW), providerBases: bases, usage: async () => o.usage ?? [], providers: async () => ["claude", "claude-b", "codex", "codex-b"] });
-  const home = on(files.home, o.bases ?? (async () => BASES)), b = on(files.b, async () => o.there ?? BASES);
+  const home = on(files.home, o.bases ?? (async () => BASES)), b = on(files.b, o.there ?? (async () => BASES));
   const term: TermOpen = async (_id, cwd) => ({ run: async (script, args) => branchTerm(script, args, cwd) ?? { code: 0, out: "mission-shim-ok" }, close: async () => {} });
   /** the mission command (src/mission) */
   const app = async (argv: string[], id = "") => {
@@ -174,6 +174,11 @@ test("with a rotation the chat's words go with it to an account of the same kind
   expect(ok(await blind.app(["reporter", "gamma"])).err).toContain("the config's reporterMode is for accounts of the same kind as claude; claude-b, where the chat starts, is not known to be one");
   expect(blind.last()).toEqual(["claude-b/lead-model", "auto", "medium"]);
 
+  // the very account of its words is of their kind without a reading
+  const its = world({ reporter: "claude-b/chat-model", ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)], bases: async () => { throw new Error("offline"); } });
+  expect(ok(await its.app(["reporter", "gamma"])).err).not.toContain("the config's reporter");
+  expect(its.last()).toEqual(["claude-b/chat-model", "auto", "medium"]);
+
   // with no word of its own, nothing is said and nothing else is read
   let reads = 0;
   const none = world(accounts("claude", "codex-b"), { usage: [used("claude", 80), used("codex-b", 10)], bases: async () => { reads++; return BASES; } });
@@ -270,9 +275,12 @@ test("the reviewer keeps its own word: neither the doer's effort nor its mode", 
 }, 30_000);
 
 test("a doer on a linked host: its words when its lead's account there is of their kind, by what each side says its own accounts are", async () => {
-  const go = async (config: Record<string, unknown>, account: string, there?: Record<string, string>) => {
-    const w = world({ lead: account, ...config }, there ? { there } : {});
+  let down = false;
+  const go = async (config: Record<string, unknown>, account: string, o: Parameters<typeof world>[1] = {}) => {
+    down = false;
+    const w = world({ lead: account, ...config }, o);
     ok(await w.app(["start", "gamma/one", "--host", "hostb"]));
+    down = true;
     // as the daemon there lists its lead
     const st = loadState(join(w.dir, "b.json")), slash = account.indexOf("/");
     Object.assign(st.agents.find((a) => a.labels.role === "lead") ?? {}, { provider: account.slice(0, slash), model: account.slice(slash + 1) });
@@ -286,5 +294,17 @@ test("a doer on a linked host: its words when its lead's account there is of the
   // the doer's own account is of the other kind than the lead's there
   expect(await go({ ...WORDS, doer: "codex/doer-model" }, "claude/lead-model")).toEqual({ got: ["claude/lead-model", "auto", "high"], err: "mission: the config's doerThinking and doerMode are for accounts of the same kind as codex; claude, where the doer starts, is not known to be one: not used\n" });
   // claude-b is a Claude account at home and a Codex one on that host
-  expect(await go({ ...WORDS, doer: "claude-b/x" }, "claude-b/lead-model", { "claude-b": "codex" })).toEqual({ got: ["claude-b/lead-model", "auto-review", "high"], err: "mission: the config's doerThinking and doerMode are for accounts of the same kind as claude-b; claude-b, where the doer starts, is not known to be one: not used\n" });
+  expect(await go({ ...WORDS, doer: "claude-b/x" }, "claude-b/lead-model", { there: async () => ({ "claude-b": "codex" }) })).toEqual({ got: ["claude-b/lead-model", "auto-review", "high"], err: "mission: the config's doerThinking and doerMode are for accounts of the same kind as claude-b; claude-b, where the doer starts, is not known to be one: not used\n" });
+  // a read that fails, there or at home, is not made good by the other side's: the same name can be another account
+  const gone = async (): Promise<Record<string, string>> => { if (down) throw new Error("offline"); return BASES; }, cap = { ...WORDS, doerModes: ["plan", "acceptEdits"] };
+  const left = { got: ["claude-b/lead-model", "plan", "high"], err: "mission: the config's doerThinking and doerMode are for accounts of the same kind as claude-b; claude-b, where the doer starts, is not known to be one: not used\n" };
+  for (const o of [{ there: gone }, { bases: gone }, { there: gone, bases: gone }]) expect(await go(cap, "claude-b/lead-model", o)).toEqual(left);
+  expect(await go(cap, "claude-b/lead-model")).toEqual({ got: ["claude-b/lead-model", "acceptEdits", "low"], err: "" });
+  // claude and codex say it by their names
+  expect(await go(WORDS, "claude/lead-model", { there: gone, bases: gone })).toEqual({ got: ["claude/lead-model", "acceptEdits", "low"], err: "" });
 }, 60_000);
+
+test("at home one account is of its own kind, also when what it is built on does not read", async () => {
+  const r = await doer({ ...WORDS, lead: "claude-b/lead-model" }, [], { bases: async () => { throw new Error("offline"); } });
+  expect({ got: r.got, code: r.code }).toEqual({ got: ["claude-b/lead-model", "acceptEdits", "low"], code: 0 });
+});

@@ -14,8 +14,13 @@ export function providerFamily(provider: string, bases?: Record<string, string>)
   const id = rootOf(provider, bases);
   return id === "claude" || id === "codex" ? id : null;
 }
-/** Are two accounts known to be of one harness? there: what the second one's daemon says, when it is another daemon. */
-export const sameKind = (a: string, b: string, bases?: Record<string, string>, there = bases): boolean => rootOf(a, bases) === rootOf(b, there);
+type Bases = Record<string, string> | undefined;
+/** Are two accounts known to be of one harness? Each by what its own daemon says it is built on; undefined: that did not
+ *  read, and then only claude and codex say it by their names. */
+export function sameKind(a: string, aBases: Bases, b: string, bBases: Bases): boolean {
+  const known = (id: string, bases: Bases): string | null => (bases ? rootOf(id, bases) : providerFamily(id)), kind = known(a, aBases);
+  return kind !== null && kind === known(b, bBases);
+}
 
 /** The accounts new leads start on by a config (its JSON): the rotation's and its fallback's, else its lead's own. */
 export function startAccounts(config: unknown): string[] {

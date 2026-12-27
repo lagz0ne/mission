@@ -18,29 +18,32 @@ export function roleWordsOf(raw: unknown): RoleWords {
 /** What a config says of the three roles. */
 interface Roles extends RoleWords { lead: string; mode: string; thinking: string; reporterThinking: string; doer?: string; doerModes?: string[] }
 type Bases = Record<string, string> | undefined;
+interface Port { providerBases?(): Promise<Record<string, string>> }
+const basesOn = async (port: Port): Promise<Bases> => port.providerBases?.().catch(() => undefined);
 const id = (provider: string): string => provider.split("/")[0] ?? "";
-const notFor = (words: string[], own: string, got: string, who: string): string =>
-  `the config's ${words.join(" and ")} ${words.length > 1 ? "are" : "is"} for accounts of the same kind as ${id(own)}; ${id(got)}, where the ${who} starts, is not known to be one: `;
+const notFor = (words: string[], own: string, got: string, how: string): string =>
+  `the config's ${words.join(" and ")} ${words.length > 1 ? "are" : "is"} for accounts of the same kind as ${id(own)}; ${id(got)}, ${how}, is not known to be one: `;
 
 /** What a lead starts on, or with the slug reporter the project chat. own: the words that are the chat's alone. */
 export const leadStart = (c: Roles, slug: string): { provider: string; mode: string; thinking: string; own: string[] } => (slug !== "reporter"
   ? { provider: c.lead, mode: c.mode, thinking: c.thinking, own: [] }
   : { provider: c.reporter ?? c.lead, mode: c.reporterMode ?? c.mode, thinking: c.reporterThinking, own: ROLE_DEFAULTS.slice(0, 2).filter((k) => c[k] !== undefined) });
 
-/** The chat's words are for its own kind of account: on another one that a rotation picked they are not used. "" when they hold. */
+/** The chat's words are for its own kind of account: with another one picked for them they are not used. "" when they hold. */
 export const chatElsewhere = (start: ReturnType<typeof leadStart>, got: string, bases: Bases): string =>
-  (start.own.length === 0 || sameKind(start.provider, got, bases) ? "" : notFor(start.own, start.provider, got, "chat") + "it starts by the lead's words");
+  (start.own.length === 0 || id(start.provider) === id(got) || sameKind(start.provider, bases, got, bases) ? "" : notFor(start.own, start.provider, got, "where the chat starts") + "it starts by the lead's words");
 
-/** Effort and first mode of a new doer on got; a value given with the command goes before both. bases: what the accounts
- *  are built on at home and where the doer starts, asked only when a word is there. said: the words of the config that are
- *  not used, and why. The cap holds: a mode above it is never the first one. */
-export async function doerWords(c: Roles, got: string, given: { effort?: string | null; mode?: string | null }, bases: () => Promise<[home: Bases, there: Bases]>): Promise<{ thinking: string; firstMode: string; said: string[] }> {
+/** Effort and first mode of a new doer on got; a value given with the command goes before both. port: the daemon it
+ *  starts on; home: Mission's own, when that is another one. Each is asked what its account is built on, only when a word is
+ *  there; on one daemon an account is of its own kind. said: the words of the config that are not used, and why. The cap
+ *  holds: a mode above it is never the first one. */
+export async function doerWords(c: Roles, got: string, given: { effort?: string | null; mode?: string | null }, port: Port, home?: Port): Promise<{ thinking: string; firstMode: string; said: string[] }> {
   const cap = c.doerModes ?? DOER_MODES, said: string[] = [], old = { thinking: c.thinking, firstMode: cap[0] ?? "auto" }, own = c.doer ?? c.lead;
   const effort = given.effort ? undefined : c.doerThinking;
   let mode = given.mode ? undefined : c.doerMode;
   if (mode !== undefined && !cap.includes(mode)) { said.push("the config's doerMode " + mode + " is above the doer cap (" + cap.join(", ") + "): not used"); mode = undefined; }
   const words = [...(effort !== undefined ? ["doerThinking"] : []), ...(mode !== undefined ? ["doerMode"] : [])];
   if (words.length === 0) return { ...old, said };
-  if (!sameKind(own, got, ...(await bases()))) return { ...old, said: [...said, notFor(words, own, got, "doer") + "not used"] };
+  if ((home || id(own) !== id(got)) && !sameKind(own, await basesOn(home ?? port), got, await basesOn(port))) return { ...old, said: [...said, notFor(words, own, got, "where the doer starts") + "not used"] };
   return { thinking: effort ?? old.thinking, firstMode: mode ?? old.firstMode, said };
 }
