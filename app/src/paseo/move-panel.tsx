@@ -4,6 +4,8 @@ import { lazy, Suspense } from "react";
 
 import type { MoveRow } from "./move-contract";
 
+export const moveTitle = "Check a move";
+
 export type MoveStart = { rows: MoveRow[]; project?: string; slug?: string };
 
 const opened = data<MoveStart | null>({ label: "move.opened", initial: null });

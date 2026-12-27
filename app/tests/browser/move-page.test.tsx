@@ -73,6 +73,7 @@ function answer(ok: boolean): MoveReply {
 
 const dialog = () => document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
 const text = () => dialog()?.textContent;
+const title = () => dialog()?.querySelector('[data-slot="dialog-title"]')?.textContent;
 
 const button = (word: string) =>
   [...(dialog()?.querySelectorAll("button") ?? [])].find(
@@ -86,7 +87,7 @@ const click = async (word: string) => {
 
 const entry = () =>
   [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((one) =>
-    /^Move( \d+ missions?)?$/.test(one.textContent ?? ""),
+    /^Check a move( · \d+ missions?)?$/.test(one.textContent ?? ""),
   );
 
 async function open(selector: string, enabled = true) {
@@ -133,8 +134,9 @@ async function open(selector: string, enabled = true) {
   }
   await expect.poll(hold, { interval: 200, timeout: 10000 }).toBeGreaterThan(0);
   if (enabled) {
-    await expect.poll(entry).toBeTruthy();
+    await expect.poll(() => entry()?.textContent).toBe("Check a move");
     await page.elementLocator(entry()!).click();
+    await expect.poll(title).toBe("Check a move");
   }
   return moveNow;
 }
@@ -180,6 +182,7 @@ for (const [w, h] of sizes) {
     };
 
     await shot("ready", "Ready to move");
+    expect(title()).toBe("Review");
     expect(text()).toContain("No recent session");
 
     next = answer(false);
@@ -224,7 +227,7 @@ test("a late reply cannot replace the next choice from the project", async () =>
   expect(text()).not.toContain("Ready to move");
 });
 
-test("a low account offers only its own missions", async () => {
+test.each(["1 mission", "2 missions"])("low account · %s", async (count) => {
   await page.viewport(390, 844);
   const book = fakeBook();
   book.logins[0]!.status = "low";
@@ -237,16 +240,21 @@ test("a low account offers only its own missions", async () => {
 
   moveNow.read = async () => ({
     kind: "list",
-    rows: [row, { ...row, mission: "mission/unrelated", server: "other" }],
+    rows: [
+      row,
+      ...(count === "2 missions" ? [{ ...row, mission: "mission/second" }] : []),
+      { ...row, mission: "mission/unrelated", server: "other" },
+    ],
   });
 
   await expect.poll(() => one.main().textContent).toContain("12% left");
   await page.elementLocator(one.rowOf("12% left")).click({ button: "right" });
   await expect.poll(entry).toBeTruthy();
-  expect(entry()?.textContent).toBe("Move 1 mission");
+  expect(entry()?.textContent).toBe("Check a move · " + count);
   await page.elementLocator(entry()!).click();
 
   await expect.poll(text).toContain("mission / index");
+  expect(title()).toBe("Check a move");
   expect(text()).not.toContain("unrelated");
   await click("mission / index");
   await expect.poll(text).toContain("Change Lead");

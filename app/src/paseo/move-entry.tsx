@@ -7,7 +7,7 @@ import { onePlace } from "@/shell/one-place";
 
 import type { Login } from "./account-contract";
 import { bridge } from "./bridge";
-import { show } from "./move-panel";
+import { moveTitle, show } from "./move-panel";
 
 // Only a held row asks. An old command, a failed read and no applicable lead all leave the menu alone.
 export function MoveEntry({
@@ -55,7 +55,7 @@ export function MoveEntry({
       onClick={() => set.run({ input: { rows, project, slug } })}
     >
       <ArrowRightLeft className="size-4 text-muted-foreground" />
-      {login ? "Move " + count() : "Move"}
+      {login ? moveTitle + " · " + count() : moveTitle}
     </Item>
   );
 }

@@ -9,7 +9,7 @@ import { bridge } from "./bridge";
 import { clock } from "./chat-time";
 import type { MoveLogin, MoveRow } from "./move-contract";
 import { group, heading, icon, Line } from "./move-line";
-import type { MoveStart } from "./move-panel";
+import { moveTitle, type MoveStart } from "./move-panel";
 import { Vendor } from "./one-service";
 
 type Choice = { row?: MoveRow; change?: boolean; target?: MoveLogin };
@@ -155,7 +155,7 @@ export function MovePage({ start, close }: { start: MoveStart; close: () => void
 
   const first = start.rows[0];
   if (!first) return null;
-  const title = target ? "Review" : "Move";
+  const title = target ? "Review" : moveTitle;
   const body = () => {
     if (!row) {
       return (
