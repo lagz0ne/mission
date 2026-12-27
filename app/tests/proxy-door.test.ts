@@ -309,11 +309,13 @@ test("each HTTP route, asset and socket service requires a proxy before dispatch
 
 test("the proxy replaces caller input for upgrades, reads, attachments and byte uploads", async () => {
   const { direct, via, word } = await boot();
+  expect(await call(direct, "ready.read", "", { project: "journal", host: "" })).toBe("denied");
   expect(await call(direct, "move.read", "", { kind: "list" })).toBe("denied");
 
   for (const [action, input] of [
     ["link.ping", {}],
     ["strategy.read", {}],
+    ["ready.read", { project: "", host: "" }],
     ["move.read", { kind: "list" }],
     ["accounts.cloudflare", { action: "list" }],
   ] as const) {

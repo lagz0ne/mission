@@ -2987,3 +2987,160 @@ test.each<[string, FirstView]>([
     }
   },
 );
+
+async function readyPictures(state: string) {
+  if (!import.meta.env.VITE_SHOT) return;
+  for (const width of [390, 1400]) {
+    await browser.viewport(width, width === 390 ? 844 : 900);
+    for (const tone of ["light", "dark"]) {
+      document.documentElement.classList.toggle("dark", tone === "dark");
+      await Promise.allSettled(document.getAnimations().map((one) => one.finished));
+      await browser.screenshot({
+        path: "../../.shots/machine-" + state + "-" + width + "-" + tone + ".png",
+      });
+    }
+  }
+  document.documentElement.classList.remove("dark");
+  await browser.viewport(1024, 768);
+}
+
+test("machine readiness checks another listed project with the same server", async () => {
+  const { readyNow } = await import("./paseo-side");
+  const { element, page, server, tab } = await mount();
+  const calls: string[] = [];
+  readyNow.read = async ({ project, host }) => {
+    calls.push(project + " " + host);
+    return project === "mission"
+      ? ["The secret INK is not there.", "The env value COLOR is not there."]
+      : [];
+  };
+  try {
+    await open(element);
+    tab.run(freshNew, { input: { project: "journal" } });
+    const field = (name: string) =>
+      form()?.querySelector<HTMLSelectElement>("select[name=" + name + "]");
+    await expect.poll(() => field("project")?.value).toBe("journal");
+    await expect.poll(() => field("host")?.options.length).toBe(3);
+
+    await userEvent.selectOptions(field("host") ?? document.body, "far-id");
+    await expect.poll(() => calls).toEqual(["journal far-id"]);
+    await userEvent.selectOptions(field("project") ?? document.body, "mission");
+    await expect.poll(() => dialog()?.textContent).toContain("The env value COLOR is not there.");
+
+    expect(button("Check again")?.disabled).toBe(false);
+    expect(calls).toEqual(["journal far-id", "mission far-id"]);
+    await readyPictures("missing");
+  } finally {
+    readyNow.read = async () => "unsupported";
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("machine readiness follows a pick, keeps the draft and ignores a late server", async () => {
+  const { readyNow } = await import("./paseo-side");
+  const { element, page, server, tab, clock } = await mount();
+  const calls: string[] = [];
+  const late = Promise.withResolvers<string[]>();
+
+  const gaps = [
+    "The secret INK is not there.",
+    "Not signed in: gh has no sign-in.",
+    "Origin gave no answer in 20 s.",
+    "Git needs a clone.",
+    "The look at it gave no answer.",
+  ];
+  readyNow.read = async ({ host }) => {
+    calls.push(host);
+    if (calls.length === 1) return late.promise;
+    if (!host) return ["Check home."];
+    return calls.length === 3 ? gaps : [];
+  };
+
+  try {
+    await open(element);
+    const host = () => form()?.querySelector<HTMLSelectElement>("select[name=host]");
+    await expect.poll(() => host()?.options.length).toBe(3);
+    const pick = (id: string) => userEvent.selectOptions(host() ?? document.body, id);
+    await browser.getByRole("textbox", { name: "Slug", exact: true }).fill("journal");
+
+    await pick(":least");
+    expect(calls).toEqual([]);
+
+    await pick("far-id");
+    await expect.poll(() => dialog()?.textContent).toContain("Checking Build Mac…");
+
+    await pick("");
+    await expect.poll(() => dialog()?.textContent).toContain("Check home.");
+
+    await act(async () => late.resolve(["Old result."]));
+    await expect.poll(() => dialog()?.textContent).toContain("Check home.");
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+
+    await pick("far-id");
+    await expect.poll(() => dialog()?.textContent).toContain("Old result.");
+    expect(calls).toEqual(["far-id", ""]);
+
+    await pick(":least");
+    expect(dialog()?.textContent).not.toContain("Old result.");
+    await act(async () => clock.advance(61000));
+
+    await pick("far-id");
+    await expect.poll(() => dialog()?.textContent).toContain("and 2 more");
+    expect(button("Start")).toBeUndefined();
+    await expect.poll(() => button("Check again")?.disabled).toBe(false);
+    await readyPictures("five");
+
+    await expect.poll(() => form()?.querySelector("details")?.open).toBe(false);
+    await click(form()?.querySelector("summary"));
+    await expect.poll(() => form()?.querySelector("details")?.open).toBe(true);
+    for (const line of gaps) expect(dialog()?.textContent).toContain(line);
+
+    await click(button("Check again"));
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+    await expect.poll(() => dialog()?.textContent).not.toContain(gaps[0]);
+    await readyPictures("ready");
+
+    await expect
+      .poll(() => form()?.querySelector<HTMLInputElement>("[name=slug]")?.value)
+      .toBe("journal");
+    expect(calls.length).toBe(4);
+  } finally {
+    readyNow.read = async () => "unsupported";
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("machine readiness leaves Start alone for old commands and unanswered checks", async () => {
+  const { readyNow } = await import("./paseo-side");
+  const { element, page, server, tab } = await mount();
+  let answer: "unanswered" | "unsupported" = "unanswered";
+  readyNow.read = async () => answer;
+
+  try {
+    await open(element);
+    const host = () => form()?.querySelector<HTMLSelectElement>("select[name=host]");
+    await expect.poll(() => host()?.options.length).toBe(3);
+
+    await userEvent.selectOptions(host() ?? document.body, "far-id");
+    await expect.poll(() => dialog()?.textContent).toContain("Could not check this server.");
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+    await readyPictures("unanswered");
+
+    answer = "unsupported";
+    await userEvent.selectOptions(host() ?? document.body, "");
+    await expect.poll(() => dialog()?.textContent).not.toContain("Could not check this server.");
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+  } finally {
+    readyNow.read = async () => "unsupported";
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});

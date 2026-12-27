@@ -243,9 +243,22 @@ export const strategyNow: {
   changes: [],
 };
 
+export const readyNow: {
+  read: (input: {
+    project: string;
+    host: string;
+  }) => Promise<string[] | "unsupported" | "unanswered">;
+} = { read: async () => "unsupported" };
+
 export const moveNow: { read: (input: MoveRequest) => Promise<MoveReply> } = {
   read: async () => null,
 };
+
+const readySaid = operation({
+  label: "test.ready.read",
+  input: paseoApi["ready.read"].input,
+  run: (_, { input }) => readyNow.read(input),
+});
 
 const moveSaid = operation({
   label: "test.move.read",
@@ -612,6 +625,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "roles.set": rolesWrote,
           "strategy.read": strategySaid,
           "move.read": moveSaid,
+          "ready.read": readySaid,
           "strategy.set": strategyWrote,
           "engines.set": enginesWrote,
           "accounts.book": loginsSaid,

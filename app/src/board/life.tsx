@@ -58,6 +58,7 @@ import { goalMax, type Page, type Ran } from "./contract";
 import { DoerAsks, DoerFields, DoerItems, type DoerAsk } from "./doer-admin";
 import { board } from "./index";
 import { listed } from "./list";
+import { MachineNotice, checkMachine } from "./machine-ready";
 import { making, editDraft, newDraft, freshNew } from "./new-draft";
 import {
   makeSteps,
@@ -1044,7 +1045,7 @@ const NewProject = lazy(() => import("./new-project").then((m) => ({ default: m.
  * The project of a new mission: each one of the mission config file and each one with missions; one just made in
  * the dialog is picked. The draft keeps a selection even before the board lists it.
  */
-function ProjectField() {
+function ProjectField({ onPick }: { onPick: (name: string) => void }) {
   const lines = useData(listed({}));
   const list = useData(projectList);
   const picked = useData(newDraft, (d) => d.project);
@@ -1066,7 +1067,7 @@ function ProjectField() {
         ref={(node) => {
           if (node && open && !picked && projects[0]) edit.run({ input: { project: projects[0] } });
         }}
-        onChange={(event) => edit.run({ input: { project: event.currentTarget.value } })}
+        onChange={(event) => onPick(event.currentTarget.value)}
       >
         {projects.map((one) => (
           <option key={one} value={one}>
@@ -1414,6 +1415,22 @@ export function NewMission() {
   const draft = useData(newDraft);
   const edit = useRun(editDraft);
   const selected = draft.host;
+  const machine = useRun(checkMachine);
+  const look = (project: string, host: string, again = false) => {
+    if (!project || host === leastBusy) return machine.reset();
+    machine.run({ input: { project, host, again } });
+  };
+  // useRun publishes only the latest check. A fresh draft must match it too.
+  const result = () => {
+    const current = machine.variables?.input;
+    if (current?.host !== selected || current.project !== draft.project) return;
+    if (machine.isPending) return "checking" as const;
+    if (machine.isError) return "unanswered" as const;
+    return machine.data;
+  };
+  const ready = result();
+  const blocked = () => selected !== "" && Array.isArray(ready) && ready.length > 0;
+
   const automatic = useData(projectList, (list) => (list.least ? leastBusy : undefined));
   const farDoer = useData(projectList, (list) => list.farDoer);
   const engines = useData(enginesDefaults);
@@ -1451,7 +1468,10 @@ export function NewMission() {
   const busy =
     going || check.status === "pending" || life.status === "pending" || retry.status === "pending";
 
-  const disabled = () => uncertain || (!pick && !pending && unavailable());
+  const label = () => (action === "Start" && blocked() ? "Check again" : action);
+  const disabled = () =>
+    uncertain ||
+    (!pick && !pending && (unavailable() || (selected !== "" && ready === "checking")));
   return (
     <Dialog
       open={open}
@@ -1483,7 +1503,7 @@ export function NewMission() {
         title="New mission"
         description="A lead will draft the mission page and ask you to review it."
         disabled={disabled()}
-        action={action}
+        action={label()}
         busy={busy}
       >
         {pick ? (
@@ -1534,10 +1554,13 @@ export function NewMission() {
             </Suspense>
             <form
               id="new-mission"
+              noValidate={blocked()}
               className="flex flex-col gap-4"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (busy || unavailable() || uncertain || !draft.project) return;
+                if (busy || disabled() || !draft.project) return;
+                if (blocked()) return look(draft.project, selected, true);
+
                 const { project, slug, goal, long, main, host, from, model, effort, mode } = draft;
                 const picks = () => {
                   if (host === leastBusy || engines.kind !== "read") {
@@ -1560,13 +1583,22 @@ export function NewMission() {
               }}
             >
               <div className="grid gap-4 sm:grid-cols-2">
-                <ProjectField />
+                <ProjectField
+                  onPick={(project) => {
+                    edit.run({ input: { project } });
+                    look(project, selected);
+                  }}
+                />
                 <ServerField
                   automatic={automatic}
                   initial={selected}
-                  onPick={(host) => edit.run({ input: { host } })}
+                  onPick={(host) => {
+                    edit.run({ input: { host } });
+                    look(draft.project, host);
+                  }}
                 />
               </div>
+              <MachineNotice host={selected} ready={ready} />
               <label className="flex flex-col gap-1.5 text-sm">
                 Slug
                 <Input
