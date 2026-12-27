@@ -8,8 +8,8 @@
 // progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
 import { beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
-import { accountWindow, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, readsUsed, windowCounts } from "../../shared/model-window.ts";
-import { providerFamily } from "../../shared/provider-mode.ts";
+import { accountWindow, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
+import { providerFamily, unproven, unprovenSays } from "../../shared/provider-mode.ts";
 import { chatElsewhere, leadStart } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -201,6 +201,23 @@ export const heartbeatOuts = operation({
   },
 });
 
+/** The accounts where a heartbeat of the controller was answered on one host in the last day (host as in heartbeatOuts). */
+export const heartbeatAnswers = operation({
+  label: "account.heartbeatAnswers",
+  depends: { cfg, host: host.required },
+  run: (d, { input }: Operation.Ctx<{ host: string; now: number }>): string[] => {
+    let said: unknown = null;
+    try { said = input.host === "" ? null : JSON.parse(d.host.get().read(`${d.cfg.ledgerDir}/${PROBE_FILE}`) ?? "null"); } catch { return []; }
+    const one: unknown = typeof said === "object" && said !== null ? Object.entries(said).find(([k]) => k === input.host)?.[1] : null;
+    const shown: unknown = typeof one === "object" && one !== null ? Object.entries(one).find(([k]) => k === "shown")?.[1] : null;
+    return (Array.isArray(shown) ? shown : []).flatMap((p: unknown) => {
+      if (typeof p !== "object" || p === null) return [];
+      const o: Record<string, unknown> = { ...p };
+      return o.by === "heartbeat" && o.ok === true && typeof o.id === "string" && typeof o.at === "number" && o.at + REFUSED_NEW_MS > input.now ? [o.id] : [];
+    });
+  },
+});
+
 /** What the controller's keepers know together of accounts and agents, in the ledger folder (server/account-memory.ts). */
 export const MEMORY_FILE = ".account-memory.json";
 
@@ -289,11 +306,13 @@ export const accountRooms = operation({
  * The provider a new lead runs on: `lead` with its provider swapped for the account with the most room (its model
  * stays). model: the lead's model, when `lead` is a provider only. bases: what each profile is built on, for a strategy that asks for the same harness. Accounts the daemon says nothing of come after those with room; out ones last, the first back first. No
  * rotation: `lead` as it is. why: what the human should know ("" when nothing).
+ * A fallback of another kind is taken only when it is known to work (unproven). answered: the accounts where a heartbeat or a
+ * turn was answered in the last day, when the caller knows it; any: the caller asks that itself.
  */
 export const pickAccount = operation({
   label: "account.pick",
   depends: { accountRooms, cfg },
-  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string> }>): { provider: string; why: string; fallback?: true } => {
+  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[]; any?: true }>): { provider: string; why: string; fallback?: true } => {
     const model = input.model ?? input.lead.split("/").slice(1).join("/");
     const strategy = d.cfg.rotationStrategy?.fallback ?? "configured", rot = d.cfg.rotation;
     if (rot && strategy !== "configured") {
@@ -316,12 +335,15 @@ export const pickAccount = operation({
     const rooms = d.accountRooms.run({ input: { model, usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
     // the first fallback that is not out (the lead's model is another account's: it runs on its own defaults)
     const fallback = d.cfg.rotation?.fallback ?? [];
+    const passed: string[] = [];
     const spare = (): AccountRoom | undefined => (fallback.length === 0 ? undefined
-      : d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: fallback } }).find((r) => !r.out));
+      : d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: fallback } })
+        .find((r) => { const no = !r.out && !input.any && unproven(input.lead, r.id, input); if (no) passed.push(r.id); return !r.out && !no; }));
+    const noStart = (): string => (passed.length === 0 ? "" : `${unprovenSays(passed)}: the lead does not start there`);
     // a host with none of the rolling accounts: a fallback it has, else the lead as it is
     if (rooms.length === 0) {
       const one = spare();
-      return one ? { provider: one.id, why: "", fallback: true } : { provider: input.lead, why: "" };
+      return one ? { provider: one.id, why: "", fallback: true } : { provider: input.lead, why: noStart() };
     }
 
     // rank: with room (most first), then not known, then out (the first back first; one that waits on a human last)
@@ -345,9 +367,9 @@ export const pickAccount = operation({
 
     return {
       provider,
-      why: best.r.back
+      why: (best.r.back
         ? `every account is out; ${best.r.id} is back first, at ${best.r.back}: the lead waits until then`
-        : `every account is out; ${best.r.id} waits on a sign-in (${best.r.why})`,
+        : `every account is out; ${best.r.id} waits on a sign-in (${best.r.why})`) + (passed.length > 0 ? "; " + noStart() : ""),
     };
   },
 });
@@ -358,7 +380,7 @@ export const pickAccount = operation({
 export const startAccount = operation({
   label: "account.start",
   depends: { pickAccount, cfg },
-  run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string> }>): { provider: string; why: string; fallback?: true; lead: string; mode: string; thinking?: string; said: string } => {
+  run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[] }>): { provider: string; why: string; fallback?: true; lead: string; mode: string; thinking?: string; said: string } => {
     const c = d.cfg, own = leadStart(c, slug), pick = (lead: string) => ({ ...d.pickAccount.run({ input: { ...look, lead } }), lead });
     const first = pick(own.provider), not = first.fallback ? "" : chatElsewhere(own, first.provider, look.bases), got = not === "" ? first : pick(c.lead);
     return { ...got, said: not && not + (got.provider.split("/")[0] ?? ""), mode: not !== "" || got.fallback ? c.mode : own.mode, ...(got.fallback ? {} : { thinking: own.thinking }) };
@@ -390,15 +412,14 @@ export const planMoves = operation({
       if (!from || (lead.status !== "running" && lead.status !== "error" && ![LIMIT, MODEL_LIMIT, REFUSED].some((re) => re.test(lead.lastError ?? "")))) return [];
 
       const not = input.not?.[lead.id] ?? [];
-      const pick = (no: string[]) => d.pickAccount.run({ input: { lead: lead.provider ?? "", model: modelNow(lead) ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, ...(no.length > 0 ? { have: ids.filter((id) => !no.includes(id)) } : {}) } });
+      const pick = (no: string[]) => d.pickAccount.run({ input: { lead: lead.provider ?? "", model: modelNow(lead) ?? "", usage: input.usage, now: input.now, limits: input.limits, bases: input.bases, any: true, ...(no.length > 0 ? { have: ids.filter((id) => !no.includes(id)) } : {}) } });
       const old = providerFamily(from.id, input.bases);
       // an account of the other kind that nothing shows to work: a lead sent there may stand with no sign-in. (A doer's: safePlan)
-      const dark = (id: string): boolean => { const kind = providerFamily(id, input.bases); return old !== null && kind !== null && kind !== old && !readsUsed(input.usage, id, input.now) && !input.answered?.includes(id); };
       const passed: string[] = [];
       let picked = pick(not);
-      while (lead.labels.role !== "doer" && picked.why === "" && !passed.includes(picked.provider) && dark(picked.provider)) { passed.push(picked.provider); picked = pick([...not, ...passed]); }
+      while (lead.labels.role !== "doer" && picked.why === "" && !passed.includes(picked.provider) && unproven(from.id, picked.provider, input)) { passed.push(picked.provider); picked = pick([...not, ...passed]); }
       if (picked.why !== "" || picked.provider === from.id) {
-        if (passed.length > 0) input.held?.(lead.id, `${passed.join(" and ")} ${passed.length > 1 ? "give" : "gives"} no usage reading and no answer: no move to ${passed.length > 1 ? "them" : "it"}`);
+        if (passed.length > 0) input.held?.(lead.id, `${unprovenSays(passed)}: no move to ${passed.length > 1 ? "them" : "it"}`);
         return [];
       }
 

@@ -1,3 +1,5 @@
+import { readsUsed } from "./model-window.ts";
+
 /** What a profile is built on in the end: profiles can extend other profiles. A cycle ends where it closes. */
 function rootOf(provider: string, bases: Record<string, string> = {}): string {
   const seen = new Set<string>();
@@ -21,6 +23,16 @@ export function sameKind(a: string, aBases: Bases, b: string, bBases: Bases): bo
   const known = (id: string, bases: Bases): string | null => (bases ? rootOf(id, bases) : providerFamily(id)), kind = known(a, aBases);
   return kind !== null && kind === known(b, bBases);
 }
+
+/** Is account to of the other kind than from, with nothing that shows that it works? A lead sent there may stand with no
+ *  sign-in, so no start and no move takes it. What shows it: a usage reading (readsUsed), or an answer there in the last day
+ *  (answered). Of a kind that is not known: no. */
+export function unproven(from: string, to: string, o: { usage: Parameters<typeof readsUsed>[0]; now: number; bases?: Record<string, string>; answered?: readonly string[] }): boolean {
+  const a = providerFamily(from, o.bases), b = providerFamily(to, o.bases);
+  return a !== null && b !== null && a !== b && !readsUsed(o.usage, to, o.now) && !o.answered?.includes(to);
+}
+/** The words on those that were passed over for it. */
+export const unprovenSays = (ids: readonly string[]): string => ids.join(" and ") + (ids.length > 1 ? " give" : " gives") + " no usage reading and no answer";
 
 /** The accounts new leads start on by a config (its JSON): the rotation's and its fallback's, else its lead's own. */
 export function startAccounts(config: unknown): string[] {

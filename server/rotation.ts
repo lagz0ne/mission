@@ -13,8 +13,8 @@ import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts"
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most. One whose login was refused
 // is told once, when a turn or a heartbeat was answered there.
 import { beatOutMs, PROBE_OUT_MS } from "../shared/beat-pace.ts";
-import { modelNow, readsUsed } from "../shared/model-window.ts";
-import { providerFamily } from "../shared/provider-mode.ts";
+import { modelNow } from "../shared/model-window.ts";
+import { providerFamily, unproven } from "../shared/provider-mode.ts";
 import { createHash } from "node:crypto";
 import { capsule, createScope, operation } from "@tinkered/core";
 
@@ -226,13 +226,13 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       // where a heartbeat or a turn was answered in the last day: an account of another kind with no usage reading takes a lead
       // only then (planMoves; a refusal after it puts the account out). Turns are read only for one that nothing else shows,
       // and only while a lead there is on an account that is out or as good as full and may go to another kind: a quiet look reads none
-      const day = now() - REFUSED_NEW_MS, kindOf = (id: string | undefined) => providerFamily(id ?? "", bases);
+      const day = now() - REFUSED_NEW_MS;
       const told = [...(o.beats?.(key) ?? []), ...memory.worked(key)].filter((g) => g.at > day).map((g) => g.id);
       const away: PortAgent[] = [];
       if (c.rotationStrategy?.fallback !== "same-family-only") for (const a of leads) {
         if ((await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: [a.provider ?? ""], model: modelNow(a) } })).some((r) => r.out)) away.push(a);
       }
-      const quiet = ids.filter((id) => !told.includes(id) && !readsUsed(usage, id, now()) && away.some((a) => kindOf(a.provider) !== kindOf(id)));
+      const quiet = ids.filter((id) => away.some((a) => unproven(a.provider ?? "", id, { usage, now: now(), bases, answered: told })));
       const answered = [...told, ...(await answers(port, clean, quiet.map((id) => ({ id, at: day })))).map((g) => g.id)];
       if (o.waits) {
         // a fallback with room: no lead waits
@@ -241,7 +241,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         for (const a of leads) {
           // one that takes no lead of another kind, as nothing shows that it works, is no room for it
           const all = (await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: every(c), model: modelNow(a) } }))
-            .filter((r) => r.out || kindOf(r.id) === kindOf(a.provider) || readsUsed(usage, r.id, now()) || answered.includes(r.id));
+            .filter((r) => r.out || !unproven(a.provider ?? "", r.id, { usage, now: now(), bases, answered }));
           if (only || (all.length && all.every(r => r.out))) {
             const rooms = only ? all.filter(r => providerFamily(r.id, bases) === providerFamily(a.provider ?? "", bases)) : all;
             if (!rooms.length || !rooms.every(r => r.out)) continue;

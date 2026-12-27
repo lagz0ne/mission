@@ -93,6 +93,18 @@ test("a new Codex lead and a Codex fallback profile start in auto review", async
   expect([direct.provider, direct.mode, fallback.provider, fallback.mode]).toEqual(["codex/gpt-5", "auto-review", "reserve", "auto-review"]);
 });
 
+test("every account out: a fallback of the other kind takes the lead only when a reading, or a heartbeat of the last day, shows that it works", async () => {
+  const full = [used("claude", 99, at(1)), used("claude-b", 100, at(3))], beat = (h: number, ok = true) => ({ home: { shown: [{ id: "reserve", host: "home", by: "heartbeat", ok, why: "", at: NOW - h * 3_600_000 }] } });
+  const go = (slug: string, usage = full, probes?: object) => start({ ...rotation, fallback: ["reserve"] }, usage, slug, probes);
+  const stays = "mission: every account is out; claude is back first, at " + at(1) + ": the lead waits until then; reserve gives no usage reading and no answer: the lead does not start there\n";
+  for (const [slug, r] of [["dark1", await go("dark1")], ["dark2", await go("dark2", full, beat(25))], ["dark3", await go("dark3", [...full, { ...used("reserve", 0, ""), windows: [] }])]] as const) {
+    expect([slug, r.code, r.provider]).toEqual([slug, 0, "claude/claude-opus-5-5"]);
+    expect(r.err).toContain(stays);
+    expect(r.err).not.toContain("starts on the fallback");
+  }
+  for (const r of [await go("lit1", [...full, used("reserve", 10, at(3))]), await go("lit2", full, beat(1))]) expect([r.code, r.provider, r.err.replace(/^Using workspace .*\n/, "")]).toEqual([0, "reserve", "mission: every account is out; the lead starts on the fallback reserve\n"]);
+});
+
 test("mission new starts the lead on the account with the most room; the model stays", async () => {
   const r = await start(rotation, [used("claude", 80, at(1)), used("claude-b", 10, at(2))], "rot1");
   expect(r.code).toBe(0);
