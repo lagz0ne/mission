@@ -44,6 +44,7 @@ import {
 } from "@/paseo/github-acts.server";
 import { githubFollow } from "@/paseo/github.server";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
+import { readyRead } from "@/paseo/machine-ready.server";
 import { missionUses } from "@/paseo/mission-uses.server";
 import { moveRead } from "@/paseo/move-check.server";
 import { pairAccount } from "@/paseo/pairing.server";
@@ -302,6 +303,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "roles.read": rolesRead,
           "roles.set": rolesSet,
           "strategy.read": strategyRead,
+          "ready.read": readyRead,
           "move.read": moveRead,
           "strategy.set": strategySet,
           "engines.set": enginesSet,
