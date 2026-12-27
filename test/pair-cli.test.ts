@@ -34,7 +34,6 @@ const agent = (id: string, labels: Record<string, string>, status: string, ctx: 
   return { id, title: null, status, labels, metadata: {}, workspaceId: null, cwd: proj, createdAt: "2026-12-21T10:00:00Z", background: false, archivedAt: null };
 };
 beforeEach(() => {
-  bases = undefined; own = undefined;
   for (const s of ["one", "two", "solo", "three", "four"]) writeFileSync(join(root, "ledgers", "proj", s + ".jsonl"), JSON.stringify({ t: "2026-12-21T14:00:00Z", by: "paseo-lead001", kind: "leg", leg: "build", state: "now", text: "the build" }) + "\n");
   // two: its page names a doer that Paseo here does not list (a doer on a far host)
   writeFileSync(join(proj, "docs", "handoff", "two.md"), "# Mission: two\n\nLead: paseo-lead002.\nDoer: ffff1234 (2026-12-21).\n");
@@ -57,9 +56,10 @@ beforeEach(() => {
   writeFileSync(state, JSON.stringify(s));
 });
 
-// what the daemon's config says of the accounts (providerBases), and the daemon that has the agent
-let bases: (() => Promise<Record<string, string>>) | undefined, own: ((id: string) => Promise<Record<string, string>>) | undefined;
-const daemon = (): PaseoPort => ({ ...fakePort(state, NOW), ...(bases ? { providerBases: bases } : {}), ...(own ? { agentProviderBases: own } : {}) });
+// how often the daemon's config was asked what the accounts run; it never answers
+let asked = 0;
+const never = (): Promise<Record<string, string>> => { asked++; return new Promise(() => {}); };
+const daemon = (): PaseoPort => ({ ...fakePort(state, NOW), providerBases: never, agentProviderBases: never });
 
 const core = async (argv: string[]) => {
   const r = await runCli(argv, { cfg, cwd: proj, agentId: "", taskActor: "", now: () => NOW, check: runCheckProcess, paseo: async () => daemon() });
@@ -122,24 +122,25 @@ test("board: DOER after LEAD, CTX lead/doer, a ! on each one near its window; th
 
 // The context comes from the agent as Paseo lists it: an account with a folder of its own and Codex have no transcript
 // below ~/.claude, and showed 0k.
-test("CTX: Paseo's own number for each agent, Codex's input tokens, else the transcript; the ! at 80%; the same in both cores", async () => {
+test("CTX: Paseo's own number for each agent, else the transcript, and no other count; the ! at 80%; the same in both cores, with no question to the daemon's config", async () => {
   const s = JSON.parse(readFileSync(state, "utf8")) as FakeState;
   const set = (id: string, o: Partial<FakeAgent>): void => { Object.assign(s.agents.find((x) => x.id === id)!, o); };
   const gone = (id: string): void => rmSync(join(home, ".claude", "projects", "p", "s-" + id + ".jsonl"));
   // an account with a folder of its own: no transcript here, Paseo has the number; 80% of the window is 80k
   set("lead001-aaaa", { provider: "claude-longterm/opus", contextTokens: 80_000 }); gone("lead001-aaaa");
-  // Codex by its own name and by a name of the config, with input tokens only
-  set("doer001-bbbb", { provider: "codex/gpt", inputTokens: 79_999 }); gone("doer001-bbbb");
-  set("doer004-ffff", { provider: "codex-work/gpt", inputTokens: 90_000 }); gone("doer004-ffff");
+  // Codex, by its own name and by a name of the config
+  set("doer001-bbbb", { provider: "codex/gpt", contextTokens: 79_999, inputTokens: 900_000 }); gone("doer001-bbbb");
+  set("doer004-ffff", { provider: "codex-work/gpt", contextTokens: 90_000 }); gone("doer004-ffff");
   // Paseo's number goes before an older one of the transcript (40k)
   set("lead002-cccc", { provider: "claude/opus", contextTokens: 55_000 });
-  // no number from Paseo: Claude's input tokens are no context size, so the transcript (10k)
+  // no number from Paseo: the input tokens are no context size, also Codex's, so the transcript (10k, 20k)
   set("lead003-dddd", { provider: "claude-longterm/opus", inputTokens: 900_000 });
+  set("lead004-eeee", { provider: "codex/gpt", inputTokens: 900_000 });
   // a doer on a far host: Paseo's number although its record is not here
   set("doer005-hhhh", { contextTokens: 33_000 }); rmSync(join(root, "ph", "agents", "w", "doer005-hhhh.json"));
   writeFileSync(state, JSON.stringify(s));
-  let asked = 0;
-  bases = async () => { asked++; return { "codex-work": "codex", "claude-longterm": "claude" }; };
+  // a config that never answers holds nothing up
+  asked = 0;
   const cells = { one: ["80k", "79k"], two: ["55k", "-"], solo: ["10k", "-"], three: ["20k", "90k"], four: ["20k", "33k"] };
   const st = [await core(["status"]), await app(["status"])], bo = [await core(["board", "proj"]), await app(["board", "proj"])];
   expect(st[1]).toEqual(st[0]!); expect(bo[1]).toEqual(bo[0]!);
@@ -148,13 +149,31 @@ test("CTX: Paseo's own number for each agent, Codex's input tokens, else the tra
     expect(st[0]!.out).toMatch(new RegExp(`^proj +${name} .* ${l}/${d} +5 `, "m"));
     expect(bo[0]!.out).toMatch(new RegExp(`^  proj/${name} .* ${near(l)}/${near(d)}  `, "m"));
   }
-  expect(asked).toBe(4); // once for each command, not for each agent
-  // the config cannot be read, and a host's own daemon knows the account: its answer counts; neither: as before, no number
-  bases = async () => { throw new Error("no config"); };
-  own = async (id): Promise<Record<string, string>> => (id === "doer004-ffff" ? { "codex-work": "codex" } : {});
-  for (const run of [core, app]) expect((await run(["status"])).out).toMatch(/^proj +three .* 20k\/90k +5 /m);
-  own = async () => { throw new Error("gone"); };
-  for (const run of [core, app]) expect((await run(["status"])).out).toMatch(/^proj +three .* 20k\/0k +5 /m);
+  expect(asked).toBe(0);
+});
+
+// A "retired" line wakes the project's chat, so it stands only where the leads are archived.
+for (const what of ["pause", "archive"]) test(`retire that Paseo stops at the ${what}: the ledger is as before in both cores; run again, all of it is written, once`, async () => {
+  const file = join(root, "ledgers", "proj", "solo.jsonl"), start = readFileSync(state, "utf8");
+  const line = (o: object): string => JSON.stringify({ t: "2026-12-21T14:10:00Z", by: "paseo-lead003", ...o }) + "\n";
+  const before = readFileSync(file, "utf8") + line({ kind: "claim", files: ["a.ts"] }) + line({ stream: "build.1", kind: "open", text: "the work" });
+  const got: string[] = [];
+  for (const run of [core, app]) {
+    writeFileSync(file, before);
+    const s = JSON.parse(start) as FakeState;
+    s.schedules = [{ id: "sch_1", name: "watch", cwd: proj, cadence: "every 5m", agentId: "lead003-dddd", status: "active", nextRunAt: null, lastRunAt: null } as unknown as FakeState["schedules"][number]];
+    s.fail = { [what]: "refused" }; writeFileSync(state, JSON.stringify(s));
+    expect((await run(["retire", "proj/solo"])).code).not.toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(before);
+    const now = JSON.parse(readFileSync(state, "utf8")) as FakeState;
+    expect(now.agents.find((x) => x.id === "lead003-dddd")).toMatchObject({ archivedAt: null, labels: { role: "lead" } });
+    now.fail = {}; writeFileSync(state, JSON.stringify(now));
+    const again = await run(["retire", "proj/solo"]); expect(again.code, again.err).toBe(0);
+    const more = readFileSync(file, "utf8").slice(before.length);
+    expect(more.match(/parked at retire/g)).toHaveLength(1); expect(more.match(/"kind":"free"/g)).toHaveLength(1); expect(more.match(/"text":"retired: 1 open/g)).toHaveLength(1);
+    got.push(more);
+  }
+  expect(got[1]).toBe(got[0]!);
 });
 
 test("retire: the doer is archived with its lead, running or not; the same in both cores", async () => {

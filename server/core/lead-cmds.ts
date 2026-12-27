@@ -644,7 +644,6 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   const leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
   const dirty = dirtyOf(c, m, ids), f = lfile(c, m);
-  const { n, held } = await endLedger(c, m, now, dirty);
   const own = scheduleOf(nodeLook, c.cfg, m);
   for (const s of await P.schedules()) if (s.agentId ? ids.includes(s.agentId) : own(s.name, s.cwd, s.serverId ? "" : m.dir)) c.w(table(SCHEDULE, await P.pauseSchedule(s.id, s.agentId)));
   for (const id of ids) {
@@ -665,6 +664,9 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   }
   for (const x of crews) x.end();
   if (mine !== null) asked.stopped(went, new Date(c.now()).toISOString(), true);
+  // the ledger only after the schedules and the agents, as src/mission does it: a retire that a refusal stopped leaves the mission as
+  // it is, claims and streams too, and a "retired" line would wake the project's chat. Run again, it does the rest and writes it then
+  const { n, held } = await endLedger(c, m, now, dirty);
   // a worktree goes with its workspace (Paseo removes the folder, uncommitted files too), so only when it holds
   // nothing that origin/main lacks (MT5); else it stays for a ship or the next lead
   const keep = m.wt ? unlanded(c, m.wt) : "", branch = m.wt ? (gitOut(m.wt, ["rev-parse", "--abbrev-ref", "HEAD"]) ?? "").trim() : "";
