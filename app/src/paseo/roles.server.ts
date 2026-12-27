@@ -143,6 +143,9 @@ const settings = resource({
         ],
       } as const;
 
+      const keep = (["reporter", "doer"] as const).filter(
+        (role) => !fixedFor(role).model && !raw[keys[role].model],
+      );
       const codex = new Set(profiles.filter((p) => p.base === "codex").map((p) => p.id));
       const rows = roles.map((role): RoleRow => {
         const [engine, effort, permission] = values[role];
@@ -157,6 +160,7 @@ const settings = resource({
           effort,
           mode: auto ? "auto-review" : permission,
           automatic: permission === "auto",
+          keep: role === "lead" ? keep : undefined,
           fixed: fixedFor(role),
         };
         const saved = Object.values(keys[role]).map((key) => word(key, ""));
@@ -240,7 +244,7 @@ const updatesFor = operation({
 /** Keep inherited settings separate when this controller has a field for them. */
 const preserve = resource({
   label: "roles.preserve",
-  factory: () => (book: RoleBook, raw: Raw, updates: Raw) => {
+  factory: () => (book: RoleBook, raw: Raw, updates: Raw, engines: RoleRow["keep"]) => {
     const keep: Raw = {};
     const find = (role: Role) => {
       const row = book.rows.find((r) => r.role === role);
@@ -255,8 +259,7 @@ const preserve = resource({
     const hold = (source: string, target: string, old: string) => {
       if (source in updates && !raw[target] && updates[source] !== old) keep[target] = old;
     };
-    hold("lead", "doer", engine);
-    if (!reporter.fixed.model) hold("lead", "reporter", engine);
+    for (const role of engines ?? []) keep[keys[role].model] = engine;
     if (!reporter.fixed.mode) hold("mode", "reporterMode", lead.automatic ? "auto" : lead.mode);
     if (!doer.fixed.effort) hold("thinking", "doerThinking", lead.effort);
     return { ...keep, ...updates };
@@ -286,12 +289,12 @@ const roleWrite = operation({
 
     const updates = updatesFor.run({ input: { book, row, patch: change.patch } });
     if (!updates) return failed;
-    const { blocked } = roleImpact(book, row, change.patch);
+    const { blocked, keep } = roleImpact(book, row, change.patch);
     if (blocked) {
       return { kind: "refused", why: blocked + " couldn’t start with these settings." } as const;
     }
 
-    const kept = row.role === "lead" ? preserve(book, raw, updates) : updates;
+    const kept = row.role === "lead" ? preserve(book, raw, updates, keep) : updates;
     const next = roleText.run({ input: { text, updates: kept } });
     return configPut.run({ input: { file, was: text, text: next } });
   },

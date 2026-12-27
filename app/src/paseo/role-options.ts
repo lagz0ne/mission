@@ -136,7 +136,8 @@ export const roleImpact = resource({
     ({ roleOptions }) =>
     (book: RoleBook, row: RoleRow, patch: Patch) => {
       const affected: Partial<Record<keyof Patch, string>> = {};
-      const result = { affected, blocked: "" };
+      const keep = patch.model && patch.model !== row.model ? row.keep : undefined;
+      const result = { affected, blocked: "", keep };
       if (row.role !== "lead") return result;
 
       const changes = (other: RoleRow, keys: (keyof Patch)[]) => {

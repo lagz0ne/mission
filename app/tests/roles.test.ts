@@ -403,3 +403,42 @@ test("a strategy this app does not understand is read only", async () => {
   expect((await w.save(await w.row("lead"), { model: "sonnet" })).kind).toBe("refused");
   expect(w.text()).toBe(before);
 });
+
+test("the lead preview names exactly the missing engines the save will write", async () => {
+  const w = await world();
+  writeFileSync(w.file, JSON.stringify({ lead: "mia/opus" }));
+  expect((await w.row("lead")).keep).toEqual(["doer"]);
+  w.support(["reporter"]);
+  const lead = await w.row("lead");
+  expect(lead.keep).toEqual(["reporter", "doer"]);
+
+  writeFileSync(w.file, JSON.stringify({ lead: "mia/opus", reporter: "mia/opus" }));
+  expect(await w.save(lead, { model: "sonnet" })).toMatchObject({ kind: "refused", changed: true });
+  const current = await w.row("lead");
+  expect(current.keep).toEqual(["doer"]);
+  expect((await w.save(current, { model: "sonnet" })).kind).toBe("saved");
+  expect((await w.row("lead")).keep).toEqual([]);
+});
+
+test("the command reads the role edit and unrelated file values survive exactly", async () => {
+  const w = await world();
+  const unknown = '"futureSetting": "leave this field alone"';
+  const large = '"count": 900719925474099312345';
+  writeFileSync(
+    w.file,
+    "{" +
+      unknown +
+      "," +
+      large +
+      ',"lead":"mia/opus","doer":"codex/gpt","mode":"plan","thinking":"high"}',
+  );
+  const read = () => loadConfig({ HOME: "/fake" }, w.file);
+  const before = read();
+
+  expect(await w.save(await w.row("lead"), { model: "sonnet", effort: "medium" })).toEqual({
+    kind: "saved",
+  });
+  expect(read()).toEqual({ ...before, lead: "mia/sonnet", thinking: "medium" });
+  expect(w.text()).toContain(large);
+  expect(w.text()).toContain(unknown);
+});

@@ -27,6 +27,8 @@ export type RoleRow = {
   effort: string;
   mode: string;
   automatic?: boolean;
+  /** Missing entries a change of lead engine would make explicit. */
+  keep?: ("reporter" | "doer")[];
   fixed: Partial<Record<keyof Patch, string>>;
   was: string;
 };

@@ -52,13 +52,13 @@ export const readRoles = operation({
 const roleWords = resource({
   label: "accounts.roles.words",
   factory: () => {
-    const names: Record<string, string> = {
+    const words: Record<string, string> = {
       claude: "Claude",
       codex: "Codex",
       "auto-review": "Auto review",
     };
     const word = (id: string) =>
-      names[id] ||
+      words[id] ||
       id.charAt(0).toUpperCase() +
         id
           .slice(1)
@@ -71,7 +71,15 @@ const roleWords = resource({
         ? "Depends on the account"
         : label(field.options.find((o) => o.id === field.value) ?? { id: field.value }) ||
           "Default";
-    return { label, shown, word };
+
+    const stays = (book: RoleBook, row: RoleRow, keep: RoleRow["keep"]) => {
+      const profile = book.profiles.find((p) => p.id === row.provider);
+      const who = profile?.label || row.provider;
+      const model = profile?.models.find((m) => m.id === row.model);
+      const title = label(model ?? { id: row.model }) || "Default";
+      return keep?.map((role) => names[role] + " stays on " + who + " · " + title);
+    };
+    return { label, shown, word, stays };
   },
 });
 
@@ -161,7 +169,8 @@ function RoleEditor({ book, row, patch }: Line & { patch: Patch }) {
   const save = useRun(bridge.api["roles.set"]);
   const read = useRun(readRoles);
   const fields = useResource(roleOptions)(book, row, patch);
-  const { affected } = useResource(roleImpact)(book, row, patch);
+  const { affected, keep } = useResource(roleImpact)(book, row, patch);
+  const kept = useResource(roleWords).stays(book, row, keep);
 
   const choices = Object.values(fields).some((field) => !field.why);
   const busy = save.isPending || read.isPending;
@@ -190,6 +199,7 @@ function RoleEditor({ book, row, patch }: Line & { patch: Patch }) {
       <Choice
         title="Model"
         also={affected.model}
+        kept={kept}
         field={fields.model}
         pick={(v) => change("model", v)}
       />
@@ -231,11 +241,13 @@ function RoleEditor({ book, row, patch }: Line & { patch: Patch }) {
 function Choice({
   title,
   also,
+  kept,
   field,
   pick,
 }: {
   title: string;
   also?: string;
+  kept?: string[];
   field: Field;
   pick: (value: string) => void;
 }) {
@@ -276,6 +288,11 @@ function Choice({
           </div>
         )}
       </div>
+      {kept?.map((line) => (
+        <p key={line} className="pb-2 text-xs text-muted-foreground wrap-anywhere">
+          {line}
+        </p>
+      ))}
       {also ? <p className="pb-2 text-xs text-muted-foreground">Also changes: {also}</p> : null}
     </div>
   );

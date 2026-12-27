@@ -89,6 +89,7 @@ for (const [width, height] of sizes) {
       await shot("lead", width);
 
       await region.getByLabelText("Model", { exact: true }).selectOptions("sonnet");
+      expect(region.element().textContent).not.toContain("stays on");
       await region.getByLabelText("Effort", { exact: true }).selectOptions("medium");
       await region.getByRole("button", { name: "Save" }).click();
       await expect
@@ -283,6 +284,36 @@ test("an unknown strategy leaves the whole role read only", async () => {
     expect(region.element().textContent).toContain("Unknown token strategy");
     expect(region.element().querySelector("select")).toBeNull();
     expect(region.element().textContent).not.toContain("Save");
+  } finally {
+    roleSide.book = null;
+    await one.close();
+  }
+});
+
+test("a lead model change shows the entries that will keep their old engine", async () => {
+  await page.viewport(390, 844);
+  const book = fakeRoles();
+  const lead = book.rows[1]!;
+  lead.keep = ["reporter", "doer"];
+  book.rows[0] = { ...lead, role: "reporter" };
+  book.rows[2] = { ...lead, role: "doer" };
+
+  roleSide.book = book;
+  const one = await openAccounts();
+  try {
+    await one.atList();
+    const region = page.getByRole("region", { name: "For new work" });
+    await region.getByRole("button", { name: /Mission lead/ }).click();
+    const model = region.getByLabelText("Model", { exact: true });
+    expect(region.element().textContent).not.toContain("stays on");
+
+    await model.selectOptions("sonnet");
+    expect(region.element().textContent).toContain("Doer stays on Claude · Opus 5.5");
+    expect(region.element().textContent).toContain("Project manager stays on Claude · Opus 5.5");
+    await shot("stays", 390);
+
+    await model.selectOptions("opus");
+    expect(region.element().textContent).not.toContain("stays on");
   } finally {
     roleSide.book = null;
     await one.close();
