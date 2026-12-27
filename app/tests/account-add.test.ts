@@ -1244,29 +1244,83 @@ test("a base login added during pairing prevents activation", async () => {
   }
 });
 
-test("concurrent and lost replies to one linked add return one profile", async () => {
-  const made = await servers({ home: {}, lab: {} });
-  const create = vi.fn((_at: string, args: readonly unknown[]) => ({
-    directoryPath: "/fake/" + Object(args[0]).name,
-  }));
-  made.answers.createProjectDirectory = create;
+function privateFolders(made: Awaited<ReturnType<typeof servers>>) {
+  const dirs = new Set<string>();
+  made.answers.createProjectDirectory = (_at, args) => {
+    const name = Object(args[0]).name;
+    const directoryPath = "/fake/" + name;
+    if (dirs.has(name)) {
+      return { directoryPath, error: "Already exists", errorCode: "directory_exists" };
+    }
+    dirs.add(name);
+    return { directoryPath };
+  };
   made.answers.createWorkspace = (_at, args) => ({
     workspace: { id: "space", workspaceDirectory: Object(args[0]).source.path },
   });
 
   made.answers.createTerminal = () => ({ terminal: { id: "private" } });
   made.answers.captureTerminal = () => ({ lines: ["PRIVATE_OK"] });
+  return dirs;
+}
+
+test("a linked retry skips an abandoned folder and finds its replacement", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  const dirs = privateFolders(made);
   const ask = { ...team, servers: ["lab"], requestId: crypto.randomUUID() };
+  const folders = () => [...dirs].filter((name) => name.startsWith(".mission-profile-"));
+  try {
+    made.answers.captureTerminal = () => {
+      made.broken.add("lab");
+      return { lines: ["PRIVATE_OK"] };
+    };
+    expect(await made.add(ask)).toMatchObject({ servers: [{ state: "failed" }] });
+    expect(folders()).toHaveLength(1);
+    expect(made.patched).toHaveLength(0);
+
+    made.broken.clear();
+    made.answers.captureTerminal = () => ({ lines: ["PRIVATE_OK"] });
+    const added = await made.add(ask);
+    expect(added).toMatchObject({ servers: [{ id: target.id, state: "added" }] });
+    expect(await made.add(ask)).toEqual(added);
+
+    expect(folders()).toHaveLength(2);
+    expect(made.providers.lab?.[target.id]?.env?.CLAUDE_CONFIG_DIR).toBe("/fake/" + folders()[1]);
+    expect(made.patched).toHaveLength(1);
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("concurrent and lost replies to one mixed add return one profile per server", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  privateFolders(made);
+  const ask = { ...team, servers: ["home", "lab"], requestId: crypto.randomUUID() };
   try {
     const [first, second] = await Promise.all([made.add(ask), made.add(ask)]);
-    expect(first).toMatchObject({ servers: [{ id: target.id, state: "added" }] });
+    expect(first).toMatchObject({
+      servers: [
+        { server: "home", id: target.id, state: "added" },
+        { server: "lab", id: target.id, state: "added" },
+      ],
+    });
     expect(second).toEqual(first);
     expect(await made.add(ask)).toEqual(first);
 
-    expect(made.patched).toHaveLength(1);
+    expect(made.patched).toHaveLength(2);
+    expect(Object.keys(made.providers.home!)).toEqual([target.id]);
     expect(Object.keys(made.providers.lab!)).toEqual([target.id]);
+
+    const restarted = await servers(made.providers);
+    try {
+      expect(await restarted.add(ask)).toEqual(first);
+      expect(restarted.patched).toHaveLength(0);
+    } finally {
+      await restarted.scope.close();
+    }
+
     expect(await made.add({ ...ask, requestId: crypto.randomUUID() })).toMatchObject({
-      servers: [{ id: "claude-team-2" }],
+      servers: [{ id: "claude-team-2" }, { id: "claude-team-2" }],
     });
   } finally {
     await made.scope.close();

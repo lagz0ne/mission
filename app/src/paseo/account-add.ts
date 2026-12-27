@@ -320,7 +320,7 @@ const askOf = operation({
     const { was, secret, move, back } = input;
     const { before, servers } = targetOf.run({ input: { was, back: back === true } });
 
-    const linked = was.kind === "subscription" && servers.some((server) => server !== was.home);
+    const linked = was.kind === "subscription" && was.servers.some((server) => server !== was.home);
     const ask: AccountAdd = {
       ...(linked ? { requestId: was.requestId } : {}),
       harness: was.harness,

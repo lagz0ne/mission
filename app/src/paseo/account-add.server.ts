@@ -321,7 +321,11 @@ export const freshFolder = operation({
   depends: { fs: fsModule, folderOf, profilesHome, freeId },
   run: async (
     { fs, folderOf, profilesHome, freeId },
-    { input }: { input: { base: string; taken: readonly string[]; at: string | undefined } },
+    {
+      input,
+    }: {
+      input: { base: string; taken: readonly string[]; at: string | undefined; request?: string };
+    },
   ) => {
     const taken = [...input.taken];
     if (input.at === undefined) {
@@ -330,7 +334,8 @@ export const freshFolder = operation({
 
     for (let tries = 0; tries < 50; tries++) {
       const id = freeId.run({ input: { base: input.base, taken } });
-      const folder = await folderOf.run({ input: id });
+      const name = input.request ? input.request + "-" + crypto.randomUUID() : id;
+      const folder = await folderOf.run({ input: name });
       // mkdir without recursive fails on a folder that is there: that id is taken
       const made =
         input.at !== undefined ||
@@ -643,6 +648,30 @@ export const addOn = operation({
     const said = { server: target.id, name: target.name, id: "" };
     const plain = (text: string) => scrubbed.run({ input: { text, secret } });
 
+    // The name lock surrounds this read and the write. A lost reply, even
+    // across a restart, finds the original profile by its private folder.
+    const request = () =>
+      ask.kind === "subscription" && ask.requestId
+        ? ".mission-profile-" + ask.requestId
+        : undefined;
+    const prefix = request();
+    const repeated = (config: Settings): AccountAddedOn | undefined => {
+      if (!prefix) return undefined;
+      const own = ask.harness === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
+      const previous = Object.entries(config.providers ?? {}).find(([, set]) => {
+        const name = set.env?.[own]?.split(/[/\\]/).at(-1);
+        return name === prefix || name?.startsWith(prefix + "-");
+      });
+      if (!previous) return undefined;
+
+      const [id, set] = previous;
+      const label = pendingProfile.run({ input: set }) || set.label;
+      if (set.extends !== ask.harness || label !== ask.name.trim()) {
+        return { ...said, state: "failed", why: "This request already added a different profile." };
+      }
+      return { ...said, id, state: "added", why: "" };
+    };
+
     const read = async () => {
       const got = await configAt.run({ input: at });
       if (got.kind === "failed" || !at || ask.kind !== "subscription") return got;
@@ -689,11 +718,14 @@ export const addOn = operation({
       const got = await read();
       if (got.kind === "failed") return { ...said, state: "failed", why: got.error };
 
+      const prior = repeated(got.config);
+      if (prior) return prior;
+
       const taken = Object.keys(got.config.providers ?? {});
       const base = `${ask.harness}-${slug}`;
       const { id, folder } = remote
         ? { id: freeId.run({ input: { base, taken } }), folder: remote }
-        : await freshFolder.run({ input: { base, taken, at } });
+        : await freshFolder.run({ input: { base, taken, at, request: prefix } });
       const placed = await placeOn.run({ input: { at, ask, id, folder, secret } });
       if (placed.kind === "failed") return { ...said, id, state: "failed", why: plain(placed.why) };
 
@@ -705,30 +737,15 @@ export const addOn = operation({
       });
       return { ...said, id, ...verdict };
     };
-    // The name lock surrounds this read and the write. A lost reply, even
-    // across a restart, finds the original profile by its private folder.
-    const repeated = (config: Settings, name: string): AccountAddedOn | undefined => {
-      const own = ask.harness === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
-      const previous = Object.entries(config.providers ?? {}).find(([, set]) =>
-        set.env?.[own]?.endsWith("/" + name),
-      );
-      if (!previous) return undefined;
-
-      const [id, set] = previous;
-      const label = pendingProfile.run({ input: set }) || set.label;
-      if (set.extends !== ask.harness || label !== ask.name.trim()) {
-        return { ...said, state: "failed", why: "This request already added a different profile." };
-      }
-      return { ...said, id, state: "added", why: "" };
-    };
-
     const linked = async (at: string): Promise<AccountAddedOn> => {
       const before = await read();
       if (before.kind === "failed") return { ...said, state: "failed", why: before.error };
-      const name = ".mission-profile-" + (ask.requestId ?? crypto.randomUUID());
-      const prior = repeated(before.config, name);
+      const prior = repeated(before.config);
       if (prior) return prior;
 
+      // The previous attempt may have created a directory but saved no profile.
+      // Never take over a directory, even one named for this request.
+      const name = (prefix ? prefix + "-" : ".mission-profile-") + crypto.randomUUID();
       const dir = await linkedFolder.run({ input: { server: at, name } }).catch(() => "");
       if (!dir) {
         return {

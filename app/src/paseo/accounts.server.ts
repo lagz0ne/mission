@@ -100,7 +100,7 @@ export const pendingProfile = operation({
     const folderOf = () =>
       set.extends === "claude" ? set.env?.CLAUDE_CONFIG_DIR : set.env?.CODEX_HOME;
     const folder = folderOf();
-    if (!folder || !/\/\.mission-profile-[a-f0-9-]{36}$/.test(folder)) return "";
+    if (!folder || !/\/\.mission-profile-[a-f0-9-]{36}(?:-[a-f0-9-]{36})?$/.test(folder)) return "";
     return set.label.slice(0, -PENDING_LABEL.length);
   },
 });
