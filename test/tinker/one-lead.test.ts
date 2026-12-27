@@ -473,6 +473,8 @@ test("retire: B did not list the lead at first and lists it at the second look: 
 test("retire: a lead on B whose labels changed is archived by its id, but not in the middle of a turn, nor as the lead of another mission", inWorld(async (w) => {
   const id = await w.startB(), at = (labels: Record<string, string>, status: string): void => w.edit(w.bState, (st) => { for (const a of st.agents) { a.labels = labels; a.status = status; } });
   const kept = (why: string, when: string) => `mission: the lead on host hostb (${id.slice(0, 7)}) was not archived: ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${KEY} again ${when} (start refuses until then).\n`;
+  // while the lead may still be there, the ledger does not call the mission retired (that line wakes the project's chat), and its claims stay
+  const retired = (): number => (readFileSync(join(w.led, "gamma", "far.jsonl"), "utf8").match(/"text":"retired: /g) ?? []).length;
   at({}, "running");
   const busy = await w.run("retire", KEY);
   expect([busy.code, w.tokens().parked]).toEqual([1, [id]]);
@@ -487,8 +489,10 @@ test("retire: a lead on B whose labels changed is archived by its id, but not in
   const failed = await w.run("retire", KEY);
   expect([failed.code, w.tokens().parked]).toEqual([1, [id]]);
   expect(failed.out).toEndWith(kept("that host could not archive it (no)", "to try it again"));
+  expect(retired()).toBe(0);
   w.edit(w.bState, (st) => { delete st.fail; });
   expect((await w.run("retire", KEY)).code).toBe(0);
+  expect(retired()).toBe(1);
   expect([w.calls(w.bState, "archive").length, w.tokens()]).toEqual([1, { leads: "", parked: [], held: [] }]);
   expect((await w.run(...HERE)).code).toBe(0);
 }));

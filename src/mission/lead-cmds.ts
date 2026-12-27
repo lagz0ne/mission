@@ -1713,6 +1713,50 @@ export const cmdRetire = operation({
     asked.stopped(went, new Date(clock.currentTimeMillis()).toISOString(), true);
     // the terminals the mission owns go with its leads (mission/terminal): none is left unmanaged
     const termsEnded = await d.endOwned.run({ input: { P, owner: `${m.p}/${m.s}` } });
+    // a lead the reads above did not show: let go only on proof, the list of its host that does not have it (archived
+    // there already), the same one that said which doers are there. A host that opens a link is no proof: its list can still fail. Else it stays parked: its host stays
+    // in the reads, start refuses, and the next retire archives it. Say so, and end as a retire that did not finish
+    const left: { x: FarLeadInfo; why: string; when: string; done?: boolean }[] = [];
+    for (const x of aways) {
+      if (leftBehind.has(x.agentId)) continue;
+      const look = looks.get(x.serverId), it = look?.list.find((y) => y.id === x.agentId);
+      if (ids.includes(x.agentId)) {
+        if (!look) left.push({ x, done: true, why: "that host did not list its agents after that, so a doer or a reviewer of the mission may still run there", when: `when ${x.name} is back` });
+        continue;
+      }
+      if (!look && answered.has(x.serverId) && a.includes(RISK)) {
+        left.push({ x, done: !!x.archived, why: "that host answered but did not list its agents", when: "when it can list them" });
+        continue;
+      }
+      if (!look && x.archived) { left.push({ x, done: true, why: "that host did not answer, so a doer or a reviewer of the mission may still run there", when: `when ${x.name} is back` }); continue; }
+      if (!look) { left.push({ x, why: "that host did not answer", when: `when ${x.name} is back, and it archives it there` }); continue; }
+      if (!it) {
+        // a start that lost its answer may still land there: one list without it is no proof until that host had its time
+        const ago = look.at - Date.parse(x.launched ?? "");
+        if (!x.archived && ago >= 0 && ago < RELEASE_MS) { left.push({ x, why: `its start there lost its answer ${Math.floor(ago / 1000)} s ago, so that host may still make it`, when: "in a minute or two" }); continue; }
+        h.say(`the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`); h.unpark?.(x.agentId);
+        continue;
+      }
+      // it is there, and the reads by its labels did not find it: archived by its id
+      const theirs = `${it.labels.project ?? ""}/${it.labels.mission ?? ""}`;
+      if (it.status === "running") { left.push({ x, why: "it is running there", when: "when its turn has ended" }); continue; }
+      if (it.labels.mission && theirs !== key) { left.push({ x, why: `its labels name ${theirs}`, when: "when you have archived it there by hand, or put its labels right" }); continue; }
+      try { h.say(t.table(TABLES.ARCHIVE, { agentId: x.agentId, status: "archived", archivedAt: await look.B.archiveAgent(x.agentId) })); h.unpark?.(x.agentId); }
+      catch (err) { left.push({ x, why: `that host could not archive it (${err instanceof Error ? err.message : String(err)})`, when: "to try it again" }); }
+    }
+    const notDone = (some: typeof left): string => some.map(({ x, why, when, done }) => {
+      const kept = `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was ${done ? "archived, but" : "not archived:"} ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${key} again ${when} (start refuses until then).`;
+      if (!a.includes(RISK)) {
+        if (!h.missedHost?.(x.serverId) || answered.has(x.serverId)) return kept;
+        return kept + ` If the machine is gone for good: mission retire ${key} ${RISK}. ${risk}`;
+      }
+      if (looks.has(x.serverId)) return kept;
+      if (answered.has(x.serverId)) return kept + " A release is unsafe.";
+      return kept + " Could not confirm an enabled, configured host was offline on this try. Exactly one config entry must match exactly one host in the fresh list by server id or unique label.";
+    }).join("\n");
+    // one that may still be there: nothing of it is retired in the ledger, as with a lead here whose archive is refused
+    const open = left.filter((y) => !y.done);
+    if (open.length > 0) { if (termsEnded.length > 0) h.say(`terminals ended: ${termsEnded.join(" ")}`); throw new Die(notDone(left)); }
     // the ledger only after every lead is archived (the bash CLI wrote it first, so a failed archive left a mission the
     // ledger called retired with a lead still on it; road-loop lifecycle, the human's yes 12-08). A retire run again
     // archives the rest and writes it then.
@@ -1752,47 +1796,7 @@ export const cmdRetire = operation({
     const st = pg && pg.text !== "" ? (/(?:^|[^A-Za-z])[*_]{0,2}State[*_]{0,2}:[*_]{0,2}\s*[*_]{0,2}([A-Za-z]+)/i.exec(head)?.[1] ?? "").toLowerCase() : null;
     if (st === "open") h.say(`page ${pg?.path} still says State: open: write State: done <date> there when Done when is met, or leave it open for a start again`);
     else if (st === "") h.say(`page ${pg?.path} has no State line: write State: done <date> there when Done when is met`);
-    // a lead the reads above did not show: let go only on proof, the list of its host that does not have it (archived
-    // there already), the same one that said which doers are there. A host that opens a link is no proof: its list can still fail. Else it stays parked: its host stays
-    // in the reads, start refuses, and the next retire archives it. Say so, and end as a retire that did not finish
-    const left: { x: FarLeadInfo; why: string; when: string; done?: boolean }[] = [];
-    for (const x of aways) {
-      if (leftBehind.has(x.agentId)) continue;
-      const look = looks.get(x.serverId), it = look?.list.find((y) => y.id === x.agentId);
-      if (ids.includes(x.agentId)) {
-        if (!look) left.push({ x, done: true, why: "that host did not list its agents after that, so a doer or a reviewer of the mission may still run there", when: `when ${x.name} is back` });
-        continue;
-      }
-      if (!look && answered.has(x.serverId) && a.includes(RISK)) {
-        left.push({ x, done: !!x.archived, why: "that host answered but did not list its agents", when: "when it can list them" });
-        continue;
-      }
-      if (!look && x.archived) { left.push({ x, done: true, why: "that host did not answer, so a doer or a reviewer of the mission may still run there", when: `when ${x.name} is back` }); continue; }
-      if (!look) { left.push({ x, why: "that host did not answer", when: `when ${x.name} is back, and it archives it there` }); continue; }
-      if (!it) {
-        // a start that lost its answer may still land there: one list without it is no proof until that host had its time
-        const ago = look.at - Date.parse(x.launched ?? "");
-        if (!x.archived && ago >= 0 && ago < RELEASE_MS) { left.push({ x, why: `its start there lost its answer ${Math.floor(ago / 1000)} s ago, so that host may still make it`, when: "in a minute or two" }); continue; }
-        h.say(`the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was not there to archive (archived or gone already); its token is taken back`); h.unpark?.(x.agentId);
-        continue;
-      }
-      // it is there, and the reads by its labels did not find it: archived by its id
-      const theirs = `${it.labels.project ?? ""}/${it.labels.mission ?? ""}`;
-      if (it.status === "running") { left.push({ x, why: "it is running there", when: "when its turn has ended" }); continue; }
-      if (it.labels.mission && theirs !== key) { left.push({ x, why: `its labels name ${theirs}`, when: "when you have archived it there by hand, or put its labels right" }); continue; }
-      try { h.say(t.table(TABLES.ARCHIVE, { agentId: x.agentId, status: "archived", archivedAt: await look.B.archiveAgent(x.agentId) })); h.unpark?.(x.agentId); }
-      catch (err) { left.push({ x, why: `that host could not archive it (${err instanceof Error ? err.message : String(err)})`, when: "to try it again" }); }
-    }
-    if (left.length > 0) throw new Die(left.map(({ x, why, when, done }) => {
-      const kept = `the lead on host ${x.name} (${x.agentId.slice(0, 7)}) was ${done ? "archived, but" : "not archived:"} ${why}. Its token is taken back, so it reaches no ledger here. Mission keeps it: run mission retire ${key} again ${when} (start refuses until then).`;
-      if (!a.includes(RISK)) {
-        if (!h.missedHost?.(x.serverId) || answered.has(x.serverId)) return kept;
-        return kept + ` If the machine is gone for good: mission retire ${key} ${RISK}. ${risk}`;
-      }
-      if (looks.has(x.serverId)) return kept;
-      if (answered.has(x.serverId)) return kept + " A release is unsafe.";
-      return kept + " Could not confirm an enabled, configured host was offline on this try. Exactly one config entry must match exactly one host in the fresh list by server id or unique label.";
-    }).join("\n"));
+    if (left.length > 0) throw new Die(notDone(left));
     } finally { await free(); }
   },
 });
