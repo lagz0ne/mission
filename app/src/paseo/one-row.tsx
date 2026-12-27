@@ -24,7 +24,7 @@ export const group = "divide-y overflow-hidden rounded-xl border bg-card";
 export const title = "text-xl font-semibold tracking-tight";
 
 export const link =
-  "rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground";
+  "-my-2 -ml-2 grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground";
 
 /** Back and the back arrow share a position only within this app session. */
 const listPositions = resource({
@@ -47,7 +47,13 @@ export function Column({
     <div
       className={"min-h-0 min-w-0 flex-1 overflow-y-auto" + size}
       ref={(box) => {
-        if (!box || !keep) return;
+        if (!box) return;
+        const heading = box.querySelector("h1");
+        if (heading && !heading.hasAttribute("tabindex") && !document.hidden) {
+          heading.tabIndex = -1;
+          heading.focus({ preventScroll: true });
+        }
+        if (!keep) return;
         const listAt = scroll[keep];
 
         // while it loads it is too short to reach that place: it goes on as it grows, until the human scrolls
@@ -100,7 +106,7 @@ export function PageTitle({
         <Link
           to={back}
           aria-label={back === "/settings" ? "Back to settings" : "Back to accounts"}
-          className="-my-2 -ml-2 grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          className={link}
         >
           <ArrowLeft className="size-5" />
         </Link>
@@ -183,7 +189,7 @@ export function Row({
   return link ? (
     <Link
       {...link}
-      preload={false}
+      preload={link.to === "/hosts/$server" ? "intent" : false}
       aria-label={label}
       aria-describedby={description}
       draggable={!menu}

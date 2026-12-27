@@ -80,7 +80,7 @@ test("Accounts shows defaults, keeps unknown answers, and changes only a support
     toggle();
     const radio = (name: string) => page.getByRole("radio", { name, exact: false });
     await shot("defaults", 390);
-    expect(radio("The account with the most room, from my list").element()).toBeChecked();
+    await expect.element(radio("The account with the most room, from my list")).toBeChecked();
 
     expect(element.querySelectorAll("[data-strategy] fieldset")).toHaveLength(3);
     expect(element.querySelectorAll("[data-strategy] input")).toHaveLength(6);

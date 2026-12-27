@@ -1,5 +1,6 @@
 import { Navigate, useLocation } from "@tanstack/react-router";
-import { useData } from "@tinkered/react";
+import { resource } from "@tinkered/core";
+import { useData, useResource } from "@tinkered/react";
 
 import { NewMission } from "@/board/life";
 import { listed } from "@/board/list";
@@ -11,22 +12,34 @@ import { pagesOf } from "./pages";
 // remove the home and all mission screen"): it goes to the mission the tab showed last, else the first of the menu,
 // where the menu is. With no mission at all, one line and a new one.
 
-/** Goes to the last mission shown, or the first one; none yet: a new mission. */
+export const homeMission = resource({
+  label: "chats.homeMission",
+  factory: () => (first?: { project: string; slug: string }) => {
+    const kept = /^\/m\/([^/]+)\/([^/]+)$/.exec(
+      String(globalThis.localStorage?.getItem(lastChatKey)),
+    );
+    return kept ? { project: String(kept[1]), slug: String(kept[2]) } : first;
+  },
+});
+
+/** A first visit can reach the page before any missions have arrived. */
 export function Start() {
   const menu = useLocation({ select: (location) => location.hash === "missions" });
-  const pages = useData(pagesOf({}));
+  const to = useResource(homeMission)(useData(pagesOf({}))[0]);
   const lines = useData(listed({}));
-  const kept = /^\/m\/([^/]+)\/([^/]+)$/.exec(
-    String(globalThis.localStorage?.getItem(lastChatKey)),
-  );
-  const to = kept ? { project: String(kept[1]), slug: String(kept[2]) } : pages[0];
 
   if (to) {
     return (
       <Navigate to="/m/$project/$slug" params={to} hash={menu ? "missions" : undefined} replace />
     );
   }
-  if (lines === "loading") return null;
+  if (lines === "loading") {
+    return (
+      <p role="status" className="p-4">
+        Loading missions…
+      </p>
+    );
+  }
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">

@@ -1567,6 +1567,7 @@ function Strip({ lead, children }: { lead: string; children: ReactNode }) {
   return (
     <div
       data-swipe
+      data-mission-pane
       ref={reveal}
       // the mission's width, not the window's, says whether the chat and its brief fit side by side (@container)
       className="@container/mission relative z-10 flex min-h-0 min-w-0 flex-1 touch-pan-y flex-col bg-background"

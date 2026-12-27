@@ -189,7 +189,7 @@ const missions = async () => {
   };
 };
 
-test("switching missions crossfades the mission pane, 200 ms on ease-out by opacity and transform; the rest stays; nothing else does", async () => {
+test("switching missions crossfades the mission pane, 200 ms on ease-out by opacity and transform; the rest stays", async () => {
   const { host, router, started, close } = await missions();
   await expect.poll(() => host.querySelector("[data-panes]")?.textContent).toBe("a");
 
@@ -214,12 +214,14 @@ test("switching missions crossfades the mission pane, 200 ms on ease-out by opac
   }
   await expect.poll(() => host.querySelector("[data-panes]")?.textContent).toBe("b");
 
-  // to another place, or the same mission again: no transition
+  // Crossing places has its own fade, never the mission slide.
   await act(async () => router.navigate({ to: "/settings" }));
+  await started[1]?.ready;
   await act(async () =>
     router.navigate({ to: "/m/$project/$slug", params: { project: "demo", slug: "b" } }),
   );
-  expect(started).toHaveLength(1);
+  await started[2]?.ready;
+  expect(started.slice(1).map((one) => one.types)).toEqual([["place-switch"], ["place-switch"]]);
 
   // a phone set to reduce motion swaps the pane in place
   const still = reduced().filter((rule) => rule.selectorText.includes("(mission-pane)"));
@@ -230,15 +232,15 @@ test("switching missions crossfades the mission pane, 200 ms on ease-out by opac
   await close();
 });
 
-test("a view transition only from one mission to another", async () => {
+test("only a move between missions uses the mission pane", async () => {
   const { tab, frame, close } = await missions();
   const types = (from: string, to: string) => tab.run(frame.switchTypes, { input: { from, to } });
 
   expect(types("/m/demo/a", "/m/demo/b")).toEqual([switchType]);
   expect(types("/m/demo/a", "/m/other/a")).toEqual([switchType]);
   expect(types("/m/demo/a", "/m/demo/a")).toBe(false);
-  expect(types("/m/demo/a", "/settings")).toBe(false);
-  expect(types("/agents/a1", "/m/demo/a")).toBe(false);
+  expect(types("/m/demo/a", "/settings")).toEqual(["place-switch"]);
+  expect(types("/agents/a1", "/m/demo/a")).toEqual(["place-switch"]);
   expect(types("", "/m/demo/a")).toBe(false);
 
   await close();
