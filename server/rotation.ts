@@ -13,7 +13,7 @@ import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts"
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most. One whose login was refused
 // is told once, when a turn or a heartbeat was answered there.
 import { beatOutMs, PROBE_OUT_MS } from "../shared/beat-pace.ts";
-import { modelNow } from "../shared/model-window.ts";
+import { modelNow, readsUsed } from "../shared/model-window.ts";
 import { providerFamily, unproven } from "../shared/provider-mode.ts";
 import { createHash } from "node:crypto";
 import { capsule, createScope, operation } from "@tinkered/core";
@@ -122,9 +122,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // why a planned move was not sent, as last said: said once, until it changes or the lead has no move planned
   const left = new Map<string, string>();
   // the accounts a turn found out, until their reset, as the memory keeps them
-  const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: Good[], agents: PortAgent[]): Limit[] =>
+  const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: Good[], agents: PortAgent[], reads: (id: string) => boolean): Limit[] =>
     memory.limits(key, found, accounts, (l) => o.say?.(l.model !== undefined ? `accounts: ${l.id} on ${name} hit its ${l.model} limit: out for agents on that model until ${new Date(l.until).toISOString()}` : l.refused === undefined ? `accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`
-      : `accounts: ${l.id} on ${name}: its login is refused: out until a turn works there again`),
+      : `accounts: ${l.id} on ${name}: its login is refused: out until a turn works there again${reads(l.id) ? ", or its usage reads after 30 minutes (24 hours when that did not hold before)" : ""}`),
       good, (id, refused) => o.say?.(refused ? `accounts: ${id} on ${name} works again after its login was refused` : `accounts: ${id} on ${name} has room: the limit kept from before this controller started is dropped`),
       (id) => o.say?.(`accounts: ${weekLine(id, name, agents, now())}`));
   // the turns that worked on these accounts, each after its time: the model answered (a turn that was stopped, or whose
@@ -142,8 +142,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     }
     return found;
   };
-  /** The accounts whose login was refused, and when: also by what was just seen. */
-  const refusals = (key: string, seen: Limit[]): { id: string; at: number }[] => [...memory.refused(key), ...seen.flatMap((l) => (l.refused === undefined ? [] : [{ id: l.id, at: l.refused }]))];
+  /** The accounts whose login was refused, and when: also by what was just seen, and those that only a reading showed to work since. */
+  const refusals = (key: string, seen: Limit[]): { id: string; at: number }[] => [...memory.refused(key), ...memory.worked(key).filter((w) => w.reads), ...seen.flatMap((l) => (l.refused === undefined ? [] : [{ id: l.id, at: l.refused }]))];
   // The agents to plan, with the limits that hold for them. A refusal just seen may be its agent's own, and the turns that
   // run there show it: one that is refused too fails at its next call, and one that is not goes on. So a turn that runs is
   // not moved for a refusal alone in its first TOLD_MS; nor is anybody moved to that account
@@ -214,20 +214,23 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     try {
       // a heartbeat that failed puts its account out too, for a while from that beat (its next beats, or a turn that worked, may say otherwise)
       const failed = () => (o.outs?.(key) ?? [])
-        .filter((f) => every(c).includes(f.id) && !memory.worked(key).some((w) => w.id === f.id && w.at > f.at) && f.at + beatOutMs(REFUSED.test(f.why)) > now())
+        .filter((f) => every(c).includes(f.id) && !memory.worked(key).some((w) => w.id === f.id && !w.reads && w.at > f.at) && f.at + beatOutMs(REFUSED.test(f.why)) > now())
         .map((f) => ({ id: f.id, until: f.at + beatOutMs(REFUSED.test(f.why)), why: `heartbeat failed: ${f.why}` }));
       seen = await live.run(p.limits, { input: { agents, now: now() } });
       const news = await memory.news(key, port, seen, (said) => live.run(p.reset, { input: said }));
       const clean = await live.run(p.clean, { input: { agents } });
       memory.fine(key, clean.filter((t) => !t.runs));
+      const codex = (id: string): boolean => providerFamily(id, bases) === "codex";
       const out = [...outOn(name, key, news, every(c),
-        [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? []).map((b) => ({ ...b, turn: true })), ...await answers(port, clean, refusals(key, news))], agents), ...failed()];
+        [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? []).map((b) => ({ ...b, turn: true })), ...await answers(port, clean, refusals(key, news)),
+          // nothing asks a Codex account by itself (no cheap model for it), so its usage tells of a new sign-in; a Claude one's does not
+          ...ids.filter((id) => codex(id) && readsUsed(reported, id, now())).map((id) => ({ id, at: now(), reads: true as const }))], agents, codex), ...failed()];
       known = out;
       // where a heartbeat or a turn was answered in the last day: an account of another kind with no usage reading takes a lead
       // only then (planMoves; a refusal after it puts the account out). Turns are read only for one that nothing else shows,
       // and only while a lead there is on an account that is out or as good as full and may go to another kind: a quiet look reads none
       const day = now() - REFUSED_NEW_MS;
-      const told = [...(o.beats?.(key) ?? []), ...memory.worked(key)].filter((g) => g.at > day).map((g) => g.id);
+      const told = [...(o.beats?.(key) ?? []), ...memory.worked(key).filter((w) => !w.reads)].filter((g) => g.at > day).map((g) => g.id);
       const away: PortAgent[] = [];
       if (c.rotationStrategy?.fallback !== "same-family-only") for (const a of leads) {
         if ((await live.run(p.roomList, { input: { usage, now: now(), limits: out, ids: [a.provider ?? ""], model: modelNow(a) } })).some((r) => r.out)) away.push(a);

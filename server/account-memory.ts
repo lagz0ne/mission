@@ -37,8 +37,12 @@ export const ON_ITS_WAY: readonly string[] = ["its move is asked already", "its 
 /** What a keeper reads of an agent to move it. */
 type Moved = Pick<PortAgent, "id" | "provider" | "mode" | "status" | "lastError" | "updatedAt">;
 
-/** An account that a reading shows with room, or where a turn worked (turn): when. */
-export interface Good { id: string; at: number; turn?: boolean }
+/** An account that a reading shows with room, or where a turn worked (turn): when. reads: a Codex account whose usage reads:
+ *  nothing asks one by itself, so that ends a refusal too, some time later. */
+export interface Good { id: string; at: number; turn?: boolean; reads?: true }
+/** How old a refusal is before a usage reading ends it: a Codex reading can be up to 5 minutes old (Paseo's cache). And one that
+ *  came after such an end, with no answer between: the reading may be of another program's login. */
+export const READ_MS = 30 * 60_000, READ_AGAIN_MS = 24 * 3_600_000;
 
 export interface AccountMemory {
   /** Keeps the limits just found of these accounts of a host until their reset; gives those that still hold, also the
@@ -47,7 +51,7 @@ export interface AccountMemory {
    *  heartbeat shows with room, and when: a limit an earlier controller left in the file goes on one that is TOLD_MS newer
    *  than it (a restart cleared it before there was a file; a reading can lag a little), and back hears it. One whose
    *  reset its error stated holds until then, whatever a reading shows. A refused login holds until a turn (turn) that
-   *  came later worked there: no reading and no time tells that. week: hears once that one was refused for REFUSED_MS. */
+   *  came later worked there: no reading and no time tells that, but for one that reads (READ_MS). week: hears once that one was refused for REFUSED_MS. */
   limits(host: string, found: Limit[], ids: string[], fresh?: (l: Limit) => void, good?: Good[], back?: (id: string, refused: boolean) => void, week?: (id: string) => void): Limit[];
   /** The limits of one model that hold on a host now, as the memory knows them. */
   models(host: string): Limit[];
@@ -60,8 +64,9 @@ export interface AccountMemory {
   news(host: string, port: Pick<PaseoPort, "timeline">, found: Limit[], reset: (said: { text: string; at: number }) => number | Promise<number>): Promise<Limit[]>;
   /** The accounts of a host whose login was refused, and when. */
   refused(host: string): { id: string; at: number }[];
-  /** The accounts of a host whose login works again after it was refused, and when the turn that showed it came. */
-  worked(host: string): { id: string; at: number }[];
+  /** The accounts of a host whose login works again after it was refused, and when the turn that showed it came. reads: only a
+   *  usage reading showed it, no answer yet. */
+  worked(host: string): { id: string; at: number; reads?: true }[];
   /** What the other keeper did with an agent. why: this keeper leaves it where it is; "": it may move it. not: the
    *  accounts the other took it off, where it does not go back; and for one whose login is refused where it is, those it
    *  was refused on before. */
@@ -90,8 +95,9 @@ interface Out { until: number; at: number; stated?: number }
 
 /** A refused login: when, and when the last prompt it failed came. On one that worked again: when that was, and the last
  *  prompt of the refusal it ended: its agents stand with the error, and their last change moves on. Both by the host's
- *  clock. here: when it was kept, by this controller's. week: that it was refused for REFUSED_MS was said. */
-interface Told { at: number; asked: number; here: number; week?: true }
+ *  clock. here: when it was kept, by this controller's. week: that it was refused for REFUSED_MS was said. reads: on one that
+ *  works, that only a reading showed it; on a refusal, that it came after such a one. */
+interface Told { at: number; asked: number; here: number; week?: true; reads?: true }
 /** An agent told to go on after a refused login: of which turn that worked (its host's clock), when it was told, and how
  *  often with no turn of its own that ended well since. */
 interface Went { of: number; at: number; n: number }
@@ -168,7 +174,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     for (const [name, map] of [["refused", refusals], ["worked", worked]] as const) for (const [key, r] of pairs(get(kept, name))) {
       const at = get(r, "at"), asked = get(r, "asked"), here = get(r, "here");
       // the host's clock may be ahead of this one: only this controller's own time says that the file is of now
-      if (typeof at === "number" && past(here)) map.set(key, { at, asked: typeof asked === "number" ? asked : 0, here, ...(get(r, "week") === true ? { week: true as const } : {}) });
+      if (typeof at === "number" && past(here)) map.set(key, { at, asked: typeof asked === "number" ? asked : 0, here, ...(get(r, "week") === true ? { week: true as const } : {}), ...(get(r, "reads") === true ? { reads: true as const } : {}) });
     }
     for (const [key, w] of pairs(get(kept, "went"))) {
       const of = get(w, "of"), at = get(w, "at"), n = get(w, "n");
@@ -227,7 +233,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     const failed = (a.status === "error" || [LIMIT, MODEL_LIMIT, REFUSED].some((re) => re.test(a.lastError ?? ""))) && Number.isFinite(at) && !(at <= Date.parse(put.seen));
     return { why: failed ? "" : `the ${put.by} moved it to ${here} at ${minute(put.at)}: it stays there for ${ASKED_MS / 3_600_000} h`, not };
   };
-  const ofHost = (map: Map<string, Told>, host: string): { id: string; at: number }[] => [...map].flatMap(([key, { at }]) => (key.startsWith(host + "\n") ? [{ id: key.slice(host.length + 1), at }] : []));
+  const ofHost = (map: Map<string, Told>, host: string): { id: string; at: number; reads?: true }[] => [...map].flatMap(([key, { at, reads }]) => (key.startsWith(host + "\n") ? [{ id: key.slice(host.length + 1), at, ...(reads ? { reads } : {}) }] : []));
   // whether a refusal is known, or over: its agent keeps the error, and its last change moves on
   const heard = (host: string, l: Limit): boolean => {
     const key = keyOf(host, l.id), was = refusals.get(key), well = worked.get(key), asked = l.asked ?? 0;
@@ -284,7 +290,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
           if (heard(host, l)) continue;
           const was = refusals.get(key), asked = Math.max(l.asked ?? 0, was?.asked ?? 0, worked.get(key)?.asked ?? 0);
           // a heartbeat that fails again tells nothing new: the refusal's week goes on from the last turn of work
-          refusals.set(key, was && l.beat ? { ...was, asked } : { at: Math.max(l.refused, was?.at ?? 0), asked, here: now() });
+          refusals.set(key, was && l.beat ? { ...was, asked } : { at: Math.max(l.refused, was?.at ?? 0), asked, here: now(), ...(was?.reads || worked.get(key)?.reads ? { reads: true } : {}) });
           continue;
         }
         old.delete(key);
@@ -294,9 +300,11 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       }
       for (const g of good ?? []) {
         const key = keyOf(host, g.id);
-        const was = refusals.get(key);
-        if (!g.turn || !was || g.at <= was.at) continue;
-        refusals.delete(key); worked.set(key, { at: g.at, asked: was.asked, here: now() });
+        const was = refusals.get(key), well = worked.get(key);
+        // answered now, after only a reading had shown it: a later refusal is a first one again
+        if (!was && g.turn && well?.reads && g.at > well.at) worked.set(key, { at: g.at, asked: well.asked, here: now() });
+        if (!was || g.at <= was.at || !(g.turn || (g.reads && now() - was.at >= (was.reads ? READ_AGAIN_MS : READ_MS)))) continue;
+        refusals.delete(key); worked.set(key, { at: g.at, asked: was.asked, here: now(), ...(g.turn ? {} : { reads: true }) });
         // one that nobody heard of needs no word
         if (known.delete(key + REFUSAL)) back?.(g.id, true);
       }
