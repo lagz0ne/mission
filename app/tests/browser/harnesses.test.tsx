@@ -635,3 +635,25 @@ test("all start argument fields stay locked while Save runs", async () => {
     await close();
   }
 });
+
+test("all Auto compact fields stay locked while Save runs", async () => {
+  const slow = Promise.withResolvers<void>();
+  const { host, close } = await mount({ saved: () => slow.promise });
+  try {
+    await expect.poll(() => shows(host, "claude")).toBe(true);
+    const { form, window, pct } = compactForm(host, "claude");
+    window.value = "400";
+    pct.value = "80";
+    await act(async () => form.requestSubmit());
+
+    await expect.poll(() => form.querySelector("button")).toBeDisabled();
+    const fields = [form.querySelector("input[name=on]"), window, pct];
+    for (const field of fields) expect(field).toBeDisabled();
+
+    slow.resolve();
+    await expect.poll(() => fields.every((field) => field?.matches(":enabled"))).toBe(true);
+  } finally {
+    slow.resolve();
+    await close();
+  }
+});

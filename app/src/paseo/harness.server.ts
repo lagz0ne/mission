@@ -778,7 +778,7 @@ const optionsLock = operation({
     } catch {
       // The file operation's error may include a private path.
     }
-    throw new Error("Couldn’t lock the settings. Try again.");
+    return "busy" as const;
   },
 });
 
@@ -797,12 +797,13 @@ const writeServer = operation({
     const configOf = async () =>
       settingsSaid.parse(await link.call("getDaemonConfig", [], at)).config;
     try {
-      const { patch, after } = await turn.run(at, async () => {
+      const written = await turn.run(at, async () => {
         const file =
           change.kind === "args" || change.kind === "compact"
             ? stateFile.run({ input: "harness-" + encodeURIComponent(server) + ".lock" })
             : "";
         const release = file ? await optionsLock.run({ input: file }) : undefined;
+        if (release === "busy") return;
         try {
           // the first read waited for every server: the config can be another one now
           const patch = patchOf.run({
@@ -815,7 +816,10 @@ const writeServer = operation({
           await release?.();
         }
       });
-      return keptOf.run({ input: { patch, config: after } })
+      if (!written) {
+        return { server, name, state: "failed", why: "Couldn’t lock the settings. Try again." };
+      }
+      return keptOf.run({ input: { patch: written.patch, config: written.after } })
         ? { server, name, state: "set", why: "" }
         : { server, name, state: "failed", why: "Paseo did not keep the change" };
     } catch (failed) {
