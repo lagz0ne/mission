@@ -119,7 +119,7 @@ function RollRow({ room, label }: { room: Room; label: string }) {
   const said = room.out
     ? "out: " + room.why + back
     : room.room === null
-      ? "usage unknown"
+      ? "Not known"
       : Math.round(room.room) + "% room";
   return (
     <div data-roll={room.id}>

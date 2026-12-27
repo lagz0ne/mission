@@ -128,7 +128,20 @@ const boxUsage = {
 const answers =
   (said: unknown = usage) =>
   async (method: string, _args?: readonly unknown[], server?: string) => {
+    const agents = ["claude", "codex"].map((provider) => ({
+      id: provider,
+      provider,
+      status: "idle",
+    }));
+    const id = Object(_args?.[0]).agentId;
     const byMethod: Record<string, unknown> = {
+      getDaemonConfig: server === "srv_box" ? { config: {} } : config,
+      fetchAgents: { entries: agents.map((agent) => ({ agent })), pageInfo: { nextCursor: null } },
+      listAgentQueue: { items: [] },
+      listUsageReports: {
+        reports: [{ sourceId: id, report: usage.providers.find((one) => one.providerId === id) }],
+      },
+      fetchAgent: { agent: agents.find((one) => one.id === _args?.[0]) },
       getProvidersSnapshot: listed,
       listProviderUsage: server === "srv_box" ? boxUsage : said,
       listHosts: hosts,

@@ -45,7 +45,15 @@ export async function commandPick({ home, config, state, call }) {
     }),
   });
   // the daemon's words through the command's own port; the changes go to the made-up state
-  const asks = ["listProviderUsage", "getProvidersSnapshot", "getDaemonConfig", "fetchAgents"];
+  const asks = [
+    "listProviderUsage",
+    "getProvidersSnapshot",
+    "getDaemonConfig",
+    "fetchAgents",
+    "fetchAgent",
+    "listAgentQueue",
+    "listUsageReports",
+  ];
   const client = Object.fromEntries(asks.map((name) => [name, (...args) => call(name, args)]));
   const read = portOn(client, true);
   const made = fakePort(paseoState, Date.now());

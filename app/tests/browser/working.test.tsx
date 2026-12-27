@@ -81,6 +81,7 @@ test("while the agent works the strip over the box counts its time and jobs; the
   const fake = fakeLink([entry("running", since)], false, {
     call: async (method, _args, server) => {
       calls.push(method + " " + (server ?? "local"));
+      if (method === "getDaemonConfig") return { config: {} };
       return {
         providers: [
           {
@@ -255,6 +256,7 @@ test("a mission without context still reads the accounts of its own host", async
     missions: [mission("design", [leg("build", "now")])],
     farLeads: { design: "idle" },
     calls: {
+      getDaemonConfig: () => ({ config: {} }),
       listProviderUsage: () => ({
         providers: [
           {
@@ -276,7 +278,7 @@ test("a mission without context still reads the accounts of its own host", async
 
     const text = () => document.querySelector("[data-ring-accounts]")?.textContent;
     await expect.poll(text).toContain("2 unknown");
-    expect(text()).toContain("claudeCurrentNo limits reported");
+    expect(text()).toContain("claudeCurrentNot known");
     expect(screen.routed).toContain("listProviderUsage srv-far");
     expect(screen.routed).not.toContain("listProviderUsage home");
   } finally {

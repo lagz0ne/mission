@@ -107,11 +107,31 @@ async function fixture() {
       entries: agents.map((agent) => ({ agent: { ...agent } })),
       pageInfo: { nextCursor: null },
     }),
+    listAgentQueue: () => ({ items: [] }),
+    fetchAgent: ([id]) => ({ agent: agents.find((one) => one.id === id) }),
+    listUsageReports: ([ask]) => ({
+      reports: [
+        {
+          sourceId: "codex",
+          report: {
+            status: "available",
+            windows: [
+              { id: "daily", usedPct: Object(ask).agentId === "chat-4" && state.full ? 100 : 10 },
+            ],
+          },
+        },
+      ],
+    }),
     listProviderUsage: () => {
       if (state.usageDown) throw new Error("usage offline");
       return {
         providers: [
-          { providerId: "b", status: "available", windows: [{ usedPct: state.full ? 100 : 10 }] },
+          { providerId: "codex", status: "available", windows: [{ usedPct: 10 }] },
+          {
+            providerId: "codex",
+            status: "available",
+            windows: [{ usedPct: state.full ? 100 : 10 }],
+          },
         ],
       };
     },
@@ -409,7 +429,7 @@ test("one move with no account under it fails its line", async () => {
 });
 
 test("a move reads each agent again before its switch, and a line that cannot be checked fails alone", async () => {
-  const { scope, state, agents, switched, move } = await fixture();
+  const { scope, agents, switched, move } = await fixture();
   const chat = agents.find((one) => one.id === "chat-3");
   if (chat) chat.provider = "z";
 
@@ -420,6 +440,11 @@ test("a move reads each agent again before its switch, and a line that cannot be
   ]);
   expect(switched.map((one) => one.id)).toEqual(["lead-1"]);
 
+  await scope.close();
+});
+
+test("a move with no usage answer fails only the line that needs a check", async () => {
+  const { scope, state, move } = await fixture();
   state.usageDown = true;
   expect(await move({ server: "far", to: "b", agents: ["chat-4", "chat-1"] })).toEqual({
     kind: "moved",

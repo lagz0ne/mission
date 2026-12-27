@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import { accountReasons } from "./account-reasons.server";
 import { noteChange } from "./account-reload.server";
-import { accountInventory, type Provider } from "./accounts.server";
+import { accountInventory, type Provider, usageOf } from "./accounts.server";
 import { link } from "./bridge.server";
 import { configTurn } from "./config-turn.server";
 import {
@@ -25,67 +25,34 @@ import { cli, settingsSaid, snapshotSaid, signedIn, loginChecks } from "./profil
 // label and env (agents.providers.<id> in the daemon's config: extends, label, env such as CLAUDE_CONFIG_DIR). Paseo says
 // whether a provider runs here, not whether its CLI is signed in: the server asks the CLI, with that profile's env only.
 
-/** What Paseo says of each account's usage: its plan, and each window with how full it is and when it resets. */
-const usageSaid = z.object({
-  providers: z.array(
-    z.object({
-      providerId: z.string(),
-      status: z.string(),
-      planLabel: z.optional(z.nullable(z.string())),
-      error: z.optional(z.nullable(z.string())),
-      windows: z.array(
-        z.object({
-          id: z.string(),
-          label: z.string(),
-          usedPct: z.optional(z.nullable(z.number())),
-          resetsAt: z.optional(z.nullable(z.string())),
-        }),
-      ),
-    }),
-  ),
-});
-
-/**
- * Each account's usage, by its provider id, as the daemon reports it (the human, 12-16: "the account doesn't seem to
- * report to the smith's mission, as such, the ui doesn't pick it up"). Paseo reads it with each provider's own env,
- * so a profile with its own sign-in has its own usage. A failure here never stops the profiles from showing.
- */
+/** Only the resolved profile owns its windows. A failure never stops profiles from showing. */
 export const usageRead = operation({
   label: "paseo.profiles.usage",
   input: paseoApi["profiles.usage"].input,
-  depends: { link, accountReasons },
-  run: async ({ link, accountReasons }, { input }: { input: { server?: string } }) => {
-    try {
-      const said = usageSaid.safeParse(await link.call("listProviderUsage", [], input.server));
-      if (!said.success) {
-        return {
-          kind: "failed",
-          error: "Paseo's usage list is not one Mission can read.",
-        } as const;
-      }
-
-      const byId: Record<string, AccountUsage> = Object.fromEntries(
-        said.data.providers.map((one) => [
-          one.providerId,
-          {
-            plan: one.planLabel ?? "",
-            windows: one.windows.map((window) => ({
-              id: window.id,
-              label: window.label,
-              usedPct: window.usedPct ?? null,
-              resetsAt: window.resetsAt ?? "",
-            })),
-            note: one.status === "available" ? "" : accountReasons.reason(one.error || one.status),
-          },
-        ]),
-      );
-      return { kind: "read", byId } as const;
-    } catch {
+  depends: { usageOf, accountReasons },
+  run: async ({ usageOf, accountReasons }, { input }: { input: { server?: string } }) => {
+    const said = await usageOf.run({ input });
+    if (!said) {
       return {
         kind: "failed",
-        error: accountReasons.unknown,
+        error:
+          said === null
+            ? "Paseo's usage list is not one Mission can read."
+            : accountReasons.unknown,
       } as const;
     }
+
+    const byId: Record<string, AccountUsage> = Object.fromEntries(
+      said.map((one) => [
+        one.id,
+        {
+          plan: one.plan,
+          windows: one.windows,
+          note: one.status === "available" ? "" : accountReasons.reason(one.error || one.status),
+        },
+      ]),
+    );
+    return { kind: "read", byId } as const;
   },
 });
 

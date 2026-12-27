@@ -89,7 +89,7 @@ export function RingAccounts({
             </p>
             {usage ? <Usage id={id} usage={usage} /> : null}
             {visible && missing ? (
-              <p className="px-3 pb-2 text-muted-foreground">No limits reported</p>
+              <p className="px-3 pb-2 text-muted-foreground">Not known</p>
             ) : null}
           </div>
         );

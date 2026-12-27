@@ -17,7 +17,7 @@ import { disk } from "@repo/server/disk.ts";
 import { hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
-import { preset } from "@tinkered/core/testing";
+import { makeTestClock, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
@@ -27,6 +27,7 @@ import { link, paseoServer } from "@/paseo/bridge.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
 import { hostEntries } from "@/paseo/far-names.server";
 import { homesOf } from "@/paseo/own.server";
+import { usageRead } from "@/paseo/profiles.server";
 
 import { fakeLink } from "./browser/paseo-side";
 import { commandPick } from "./command-pick.mjs";
@@ -110,7 +111,9 @@ const sharedDisk = resource({
 /** The app's server on a config file of the test's own, 0600 as the live one, and in a folder with nothing else. */
 async function server(
   config: unknown = shape,
-  call: (method: string) => Promise<unknown> = async (method) => answers[method] ?? null,
+  call: (method: string, args: readonly unknown[], server?: string) => Promise<unknown> = async (
+    method,
+  ) => answers[method] ?? null,
 ) {
   const root = mkdtempSync(`${tmpdir()}/config-shape-`);
   mkdirSync(`${root}/mission`);
@@ -120,12 +123,14 @@ async function server(
   const env = { HOME: root, MISSION_CONFIG: file };
   const sent: string[] = [];
   const fake = fakeLink([], false, {
-    call: async (method) => call(method),
+    call: (method, args, server) => call(method, args, server),
     send: async (agent, text, at) => {
       sent.push(`${at ?? "home"} ${agent}: ${text}`);
     },
   });
+  const clock = makeTestClock({ now: Date.now() });
   const scope = await createScope({
+    clock,
     capsules: [
       exits({ file: process.env.TINKER_EXITS }),
       paseoServer({ url: "ws://test/ws", env }),
@@ -139,6 +144,7 @@ async function server(
   }).ready;
   return {
     scope,
+    clock,
     root,
     file,
     sent,
@@ -700,6 +706,130 @@ test("a change made from an old read of the defaults is refused, and says so", a
 
     writeFileSync(file, JSON.stringify(shape));
     expect(await scope.run(enginesSet, { input: { ...change, was } })).toEqual({ kind: "saved" });
+  } finally {
+    await close();
+  }
+});
+
+/** Paseo names both readings after the tool. Only an agent can identify its profile. */
+function mixedUsage(reverse: boolean, switching = false) {
+  const agents = [
+    { ...agentAt("a", 2, 1), provider: "claude", usageScopeKey: "first" },
+    { ...agentAt("b", 2, 1), usageScopeKey: "second" },
+  ];
+  const windows = (usedPct: number) => [
+    { id: "weekly", label: "Weekly", usedPct, resetsAt: later },
+  ];
+  const calls: string[] = [];
+
+  const answers: Record<string, (args: readonly unknown[], server?: string) => unknown> = {
+    listProviderUsage: () => ({
+      providers: (reverse ? [10, 97] : [97, 10]).map((n) => ({
+        providerId: "claude",
+        status: "available",
+        windows: windows(n),
+      })),
+    }),
+    getDaemonConfig: () => ({ config: { providers: { work: { extends: "claude" } } } }),
+    getProvidersSnapshot: () => ({
+      entries: agents.map(({ provider }) => ({
+        provider,
+        enabled: true,
+        status: "ready",
+        models: levels,
+      })),
+    }),
+    fetchAgents: () => ({
+      entries: agents.map((agent) => ({ agent })),
+      pageInfo: { nextCursor: null },
+    }),
+    fetchAgent: ([id]) => ({ agent: agents.find((a) => a.id === id) }),
+    listAgentQueue: ([id]) => ({ items: switching && id === "a" ? [{ providerSwitch: {} }] : [] }),
+    listUsageReports: ([ask], server) => {
+      const n = Object(ask).agentId === "a" ? 97 : server ? 25 : 10;
+      return {
+        reports: [
+          {
+            sourceId: "claude",
+            report: { status: "available", planLabel: "Plan " + n, windows: windows(n) },
+          },
+        ],
+      };
+    },
+  };
+
+  const call = async (method: string, args: readonly unknown[], server?: string) => {
+    calls.push(method + " " + (server ?? "local"));
+    return answers[method]?.(args, server) ?? null;
+  };
+  return { call, calls };
+}
+
+test.each([true, false])(
+  "Rolling and the chat agree with the command on two Claude profiles, reversed %s",
+  async (reverse) => {
+    const cfg = {
+      ...shape,
+      lead: "claude/opus",
+      rotation: { accounts: ["claude", "work"], switchAt: 90 },
+    };
+    const { call, calls } = mixedUsage(reverse);
+    const { scope, root, file, close } = await server(cfg, call);
+    try {
+      const command = await commandPick({ home: root, config: file, state: root, call });
+      calls.length = 0;
+
+      // The two screens can open together or Rolling can be the first to read.
+      const pageRead = scope.run(enginesRead, { input: {} });
+      if (reverse) await pageRead;
+      const [page, usage] = await Promise.all([pageRead, scope.run(usageRead, { input: {} })]);
+      expect(command).toBe("work");
+      expect(page.kind === "read" && page.rotation).toMatchObject({
+        next: { account: command },
+        rooms: [
+          { id: "claude", room: 3 },
+          { id: "work", room: 90 },
+        ],
+      });
+
+      expect(usage).toMatchObject({
+        kind: "read",
+        byId: {
+          claude: { plan: "Plan 97", windows: [{ label: "Weekly", usedPct: 97 }] },
+          work: { plan: "Plan 10", windows: [{ label: "Weekly", usedPct: 10 }] },
+        },
+      });
+      if (reverse) {
+        expect(calls.filter((c) => c.startsWith("fetchAgents"))).toHaveLength(1);
+        expect(calls.filter((c) => c.startsWith("getDaemonConfig"))).toHaveLength(1);
+      }
+      expect(calls.filter((c) => c.startsWith("listProviderUsage"))).toHaveLength(1);
+      expect(calls.filter((c) => c.startsWith("listUsageReports"))).toHaveLength(2);
+    } finally {
+      await close();
+    }
+  },
+);
+
+test("one usage read per minute per server, and no number for a profile whose agent is moving", async () => {
+  const { call, calls } = mixedUsage(false, true);
+  const { scope, clock, close } = await server(shape, call);
+  const read = (server?: string) => scope.run(usageRead, { input: { server } });
+  try {
+    const [here, there] = await Promise.all([read(), read("far"), read("far")]);
+    expect(here).toMatchObject({ kind: "read", byId: { work: { windows: [{ usedPct: 10 }] } } });
+    expect(there).toMatchObject({ kind: "read", byId: { work: { windows: [{ usedPct: 25 }] } } });
+    expect(there.kind === "read" && there.byId.claude).toBeUndefined();
+
+    clock.advance(59_999);
+    await read("far");
+    expect(calls.filter((c) => c === "listProviderUsage far")).toHaveLength(1);
+    expect(calls.filter((c) => c === "listUsageReports far")).toHaveLength(1);
+    expect(calls.filter((c) => c === "listUsageReports local")).toHaveLength(1);
+
+    clock.advance(1);
+    await read("far");
+    expect(calls.filter((c) => c === "listProviderUsage far")).toHaveLength(2);
   } finally {
     await close();
   }

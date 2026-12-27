@@ -10,7 +10,7 @@ import {
   turnLimits,
 } from "@repo/src/mission/accounts.ts";
 import { cfg, host, hostOf } from "@repo/src/mission/deps.ts";
-import type { PortAgent, PortUsage } from "@repo/src/mission/types.ts";
+import type { PortAgent } from "@repo/src/mission/types.ts";
 import { capsule, createScope, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
@@ -19,38 +19,16 @@ import { configChange, configOf, env } from "@/board/page.server";
 import type { EnginesChange, EnginesRead, EnginesSaved, EnginesWords } from "./account-contract";
 import { probesFile } from "./account-probes.server";
 import { accountReasons } from "./account-reasons.server";
+import { usageOf } from "./accounts.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { settingsSaid, snapshotSaid } from "./profile-cli.server";
+import type { Source } from "./profile-usage.server";
 import { roleSupport } from "./roles.server";
 
 // Engines > Defaults and Rolling: the lead's engine as `mission` reads the config file (server/core/config.ts of the
 // repo), and rolling as its keeper judges each account (src/mission/accounts.ts), so the page cannot tell another story.
 // The shell's MISSION_* overrides are not the server's to see: the page shows the file.
-
-/** The daemon's word on usage, as the keeper reads it (server/daemon-port.ts). */
-const usageSaid = z.object({
-  providers: z.catch(
-    z.array(
-      z.object({
-        providerId: z.string(),
-        status: z.string(),
-        error: z.catch(z.string(), ""),
-        windows: z.catch(
-          z.array(
-            z.object({
-              id: z.string(),
-              usedPct: z.catch(z.nullable(z.number()), null),
-              resetsAt: z.catch(z.string(), ""),
-            }),
-          ),
-          [],
-        ),
-      }),
-    ),
-    [],
-  ),
-});
 
 /** The rotation of the file, as far as a change keeps it: its other keys, and its fallback. */
 const rotationSaid = z.catch(z.record(z.string(), z.unknown()), {});
@@ -109,30 +87,38 @@ const daemonPort = resource({
   factory: () => import("./command-port.mjs"),
 });
 
-/** The daemon's agents, every page, as the command reads them: its judges need more of an agent than its error. */
+// The command's port keeps the turn facts. Keep the original usage scope too, so a
+// change of login during the read discards the answer without a second list of agents.
+const sources = z.object({
+  entries: z.array(
+    z.object({
+      agent: z.object({
+        id: z.string(),
+        provider: z.string(),
+        status: z.string(),
+        updatedAt: z.nullish(z.string()),
+        archivedAt: z.nullish(z.string()),
+        usageScopeKey: z.nullish(z.string()),
+      }),
+    }),
+  ),
+});
+
 const turnAgents = operation({
   label: "engines.agents",
   depends: { link, daemonPort },
-  run: ({ link, daemonPort }) =>
-    daemonPort
-      .portOn({ fetchAgents: (ask: unknown) => link.call("fetchAgents", [ask]) })
-      .agents("all"),
-});
-
-/** Each account's usage as the keeper reads it; null when the daemon does not say. */
-const usageOf = operation({
-  label: "engines.usage",
-  depends: { link },
-  run: async ({ link }) => {
-    const said = usageSaid.safeParse(await link.call("listProviderUsage", []).catch(() => null));
-    if (!said.success) return null;
-
-    return said.data.providers.map((one) => ({
-      id: one.providerId,
-      status: one.status,
-      error: one.error,
-      windows: one.windows,
-    }));
+  run: async ({ link, daemonPort }) => {
+    const rows: Source[] = [];
+    const port = daemonPort.portOn({
+      fetchAgents: async (ask: unknown) => {
+        const page = await link.call("fetchAgents", [ask]);
+        for (const { agent } of sources.safeParse(page).data?.entries ?? []) {
+          if (!agent.archivedAt) rows.push(agent);
+        }
+        return page;
+      },
+    });
+    return { agents: await port.agents("all"), rows };
   },
 });
 
@@ -169,7 +155,7 @@ const onHere = operation({
   },
 });
 
-type Pick = { config: Config; usage: PortUsage[] | null; agents: PortAgent[]; now: number };
+type Pick = { config: Config; rows: Source[]; agents: PortAgent[]; now: number };
 
 /**
  * What the command knows when it picks a new lead's account (src/mission/lead-cmds.ts, spawnLead), beside its usage and
@@ -177,13 +163,21 @@ type Pick = { config: Config; usage: PortUsage[] | null; agents: PortAgent[]; no
  */
 const pickFacts = operation({
   label: "engines.next.facts",
-  depends: { settingsOf, onHere, probesFile, tokenRoom },
+  depends: { settingsOf, onHere, probesFile, tokenRoom, usageOf },
   run: async (
-    { settingsOf, onHere, probesFile, tokenRoom },
-    { input: { config, usage, now } }: { input: Pick },
+    { settingsOf, onHere, probesFile, tokenRoom, usageOf },
+    { input: { config, rows, now } }: { input: Pick },
   ) => {
     const [have, sets] = await Promise.all([onHere.run(), settingsOf.run()]);
-    if (!sets) return { have, usage, bases: undefined };
+    if (!sets) return { have, usage: null, bases: undefined };
+
+    const providers = Object.fromEntries(
+      Object.entries(sets).map(([id, { enabled, extends: base }]) => [
+        id,
+        { enabled, extends: base },
+      ]),
+    );
+    const usage = (await usageOf.run({ input: { agents: rows, providers } })) ?? null;
 
     const bases = Object.fromEntries(
       Object.entries(sets).flatMap(([id, set]) => (set.extends ? [[id, set.extends]] : [])),
@@ -300,9 +294,9 @@ const judged = operation({
 export const enginesRead = operation({
   label: "engines.read",
   input: paseoApi["engines.read"].input,
-  depends: { configOf, env, leadParts, usageOf, turnAgents, judged, roleSupport },
+  depends: { configOf, env, leadParts, turnAgents, judged, roleSupport },
   run: async (
-    { configOf, env, leadParts, usageOf, turnAgents, judged, roleSupport },
+    { configOf, env, leadParts, turnAgents, judged, roleSupport },
     { clock },
   ): Promise<EnginesRead> => {
     const { file, home, raw } = configOf.run();
@@ -336,9 +330,9 @@ export const enginesRead = operation({
     } as const;
     if (!config.rotation) return { ...base, rotation: null };
 
-    const [usage, agents] = await Promise.all([usageOf.run(), turnAgents.run().catch(() => [])]);
+    const { agents, rows } = await turnAgents.run().catch(() => ({ agents: [], rows: [] }));
     const now = clock.currentTimeMillis();
-    const { rooms, next } = await judged.run({ input: { config, usage, agents, now } });
+    const { rooms, next } = await judged.run({ input: { config, rows, agents, now } });
 
     return {
       ...base,

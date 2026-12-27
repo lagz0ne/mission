@@ -235,8 +235,8 @@ test("a remote lead on page two moves in place and only its host is changed, the
   }
 });
 
-test("wrong host, stale plan, alias, full quota, failed login and unverified queued moves never disable", async () => {
-  const { scope, change, state, config, calls } = await fixture();
+test("wrong host, stale plan, alias and full quota never disable", async () => {
+  const { scope, change, state, config } = await fixture();
   const move = () => change({ ...disable, leads: ["lead"] });
   try {
     state.wrong = true;
@@ -251,7 +251,15 @@ test("wrong host, stale plan, alias, full quota, failed login and unverified que
     state.full = true;
 
     expect((await move()).ok).toBe(false);
-    state.full = false;
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a failed login and an unverified queued move never disable", async () => {
+  const { scope, change, state, calls } = await fixture();
+  const move = () => change({ ...disable, leads: ["lead"] });
+  try {
     state.login = "LOGIN_NO";
 
     expect((await move()).ok).toBe(false);

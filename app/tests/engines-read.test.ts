@@ -42,6 +42,7 @@ const usage = {
 
 const answers: Record<string, unknown> = {
   listProviderUsage: usage,
+  getDaemonConfig: { config: {} },
   // one page of agents: a turn on codex stopped on a usage limit (codex is not in any rolling here), and one archived
   fetchAgents: {
     entries: [

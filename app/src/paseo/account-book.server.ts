@@ -526,6 +526,7 @@ export const profileCheck = operation({
     if (!check || kind !== "subscription") return check;
     const sibling = (one: Placed) =>
       one.place.server === server && one.harness === id && one.place.provider !== id;
+    // The saved check has a time but no reader version or cutover time. An older reading can belong to a sibling.
     if (check.by === "usage" && rows.some(sibling)) return undefined;
 
     // A rate limit, a failed fetch or an interrupted heartbeat proves nothing about sign-in.

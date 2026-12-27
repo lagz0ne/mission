@@ -226,7 +226,8 @@ test("each harness of every server: its accounts, pins and compact; one not used
       claude.servers.map((at) => [at.server, at.name, at.accounts.map((one) => one.id)]),
     ).toEqual([
       ["home", "This server", ["claude", "work"]],
-      ["srv_box", "box", ["claude", "work"]],
+      // The unscoped Claude reading on box cannot prove the built-in login has a subscription.
+      ["srv_box", "box", ["work"]],
     ]);
     // box's own compact is Claude Code's default: it differs from this server's
     expect(claude.servers.map((at) => at.compact.window)).toEqual([400_000, null]);

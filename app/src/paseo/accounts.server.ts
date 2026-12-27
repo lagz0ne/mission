@@ -14,6 +14,7 @@ import { paseoApi } from "./contract";
 import { modelRows } from "./engines";
 import { loginTerminal } from "./login-terminal.server";
 import { settingsSaid, snapshotSaid, signedIn } from "./profile-cli.server";
+import { type Source, usageReader } from "./profile-usage.server";
 
 const identity = z.object({ serverId: z.string().check(z.minLength(1)) });
 
@@ -54,7 +55,7 @@ type Snapshot = z.infer<typeof snapshotSaid>;
 export const liveAgents = operation({
   label: "accounts.agents",
   depends: { link },
-  run: async ({ link }, { input: server }: { input: string }) => {
+  run: async ({ link }, { input: server }: { input: string | undefined }) => {
     const seen = new Set<string>();
     const agents: Lead[] = [];
     let cursor: string | null | undefined;
@@ -453,21 +454,36 @@ export const accountLogin = operation({
   },
 });
 
-const quota = z.object({
-  providers: z.array(
-    z.object({
-      providerId: z.string(),
-      status: z.string(),
-      windows: z.array(z.object({ usedPct: z.nullish(z.number()) })),
-    }),
-  ),
+/** The same per-profile readings for Rolling, the chat, a move and Harnesses. */
+export const usageOf = operation({
+  label: "accounts.usage",
+  depends: { link, usageReader, liveAgents },
+  run: (
+    { link, usageReader, liveAgents },
+    {
+      input,
+    }: {
+      input: {
+        server?: string;
+        agents?: Source[];
+        providers?: Record<string, Pick<Provider, "enabled" | "extends">>;
+      };
+    },
+  ) => {
+    const server = input.server ?? link.localId?.();
+    return usageReader(
+      server,
+      async () => input.agents ?? liveAgents.run({ input: server }),
+      input.providers,
+    );
+  },
 });
 
 export const eligible = operation({
   label: "accounts.eligible",
-  depends: { accountLogin, link },
+  depends: { accountLogin, usageOf },
   run: async (
-    { accountLogin, link },
+    { accountLogin, usageOf },
     { input }: { input: { server: string; from: AccountEntry; to: AccountEntry; set?: Provider } },
   ) => {
     const { server, from, to, set } = input;
@@ -475,11 +491,12 @@ export const eligible = operation({
       to.id !== from.id && to.base === from.base && !from.shared.includes(to.id);
     if (!to.enabled || to.status !== "ready" || !different()) return false;
 
-    const answer = quota.parse(await link.call("listProviderUsage", [], server));
-    const item = answer.providers.find((one) => one.providerId === to.id);
-    if (item?.status === "error" || item?.windows.some((window) => (window.usedPct ?? 0) >= 100)) {
-      return false;
-    }
+    const answer = await usageOf.run({ input: { server } });
+    if (!answer) throw new Error("Could not read usage");
+    const item = answer.find((one) => one.id === to.id);
+    const refused = () =>
+      item?.status === "error" || item?.windows.some((window) => (window.usedPct ?? 0) >= 100);
+    if (refused()) return false;
     return (await accountLogin.run({ input: { entry: to, set, server } })) === "yes";
   },
 });

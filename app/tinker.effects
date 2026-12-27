@@ -179,6 +179,7 @@ accounts.token.stays failed writes{}
 accounts.token.write failed writes{}
 accounts.token.write refused writes{}
 accounts.token.write saved writes{}
+accounts.usage value writes{}
 accounts.verify value writes{}
 accounts.work failed writes{}
 accounts.work read writes{}
@@ -252,7 +253,6 @@ engines.set refused writes{}
 engines.set saved writes{}
 engines.settings value writes{}
 engines.still value writes{}
-engines.usage value writes{}
 engines.words value writes{}
 first.page value writes{}
 first.screen value writes{}
@@ -294,7 +294,6 @@ harness.set refused writes{}
 harness.set saved writes{}
 harness.signed value writes{}
 harness.targets value writes{}
-harness.used value writes{}
 harness.why value writes{}
 harness.why.leads value writes{}
 harness.why.login value writes{}

@@ -12,7 +12,7 @@ import {
   type HarnessSaved,
   type HarnessServer,
 } from "./account-contract";
-import { accountLogin, leadInventory } from "./accounts.server";
+import { accountLogin, leadInventory, usageOf } from "./accounts.server";
 import { link } from "./bridge.server";
 import { configTurn } from "./config-turn.server";
 import { paseoApi } from "./contract";
@@ -183,20 +183,6 @@ const OWN_LOGIN = [
   "CLAUDE_CONFIG_DIR",
 ];
 
-/** Paseo's usage list: a provider whose usage it read holds a login. */
-const usageSaid = z.object({
-  providers: z.array(z.object({ providerId: z.string(), status: z.string() })),
-});
-
-/** The providers of a server that Paseo read usage for. */
-const usedOf = operation({
-  label: "harness.used",
-  run: (_, { input }: { input: unknown }) =>
-    (usageSaid.safeParse(input).data?.providers ?? [])
-      .filter((one) => one.status === "available")
-      .map((one) => one.providerId),
-});
-
 /** Whether a provider holds its own login env, or Paseo read its usage. */
 const holdsLogin = operation({
   label: "harness.holds",
@@ -246,8 +232,8 @@ const signedOf = operation({
 /** One server's providers and config, read with HOST_MS to answer; null when it does not. */
 const readServer = operation({
   label: "harness.server",
-  depends: { link, usedOf, signedOf },
-  run: async ({ link, usedOf, signedOf }, { input }: { input: { server?: string } }) => {
+  depends: { link, usageOf, signedOf },
+  run: async ({ link, usageOf, signedOf }, { input }: { input: { server?: string } }) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<null>((done) => {
       timer = setTimeout(() => done(null), HOST_MS);
@@ -255,11 +241,11 @@ const readServer = operation({
     const read = Promise.all([
       link.call("getProvidersSnapshot", [{}], input.server),
       link.call("getDaemonConfig", [], input.server),
-      link.call("listProviderUsage", [], input.server).catch(() => null),
+      usageOf.run({ input }),
     ]).then(async ([listed, said, usage]) => {
       const snapshot = snapshotSaid.parse(listed);
       const config = settingsSaid.parse(said).config;
-      const used = usedOf.run({ input: usage });
+      const used = (usage ?? []).filter((one) => one.status === "available").map((one) => one.id);
       const home = input.server === undefined;
 
       const { signed, unknown } = await signedOf.run({
