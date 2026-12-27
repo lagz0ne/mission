@@ -171,6 +171,7 @@ async function side(
     asked: [] as string[],
     wait: Promise.resolve(),
     remote: 0,
+    mail: "",
     reply: "yes" as "yes" | "no" | "",
     custom: undefined as string | undefined,
     claude: checked ? '{"loggedIn":true}' : "",
@@ -216,9 +217,10 @@ async function side(
           return { code: out.startsWith("Logged in") ? 0 : 1, out };
         },
       })),
-      preset(accountLogin, async () => {
+      preset(accountLogin, async (_, { input }) => {
         status.remote++;
         await status.wait;
+        if (status.mail) input.onEmail?.(status.mail);
         return status.reply;
       }),
     ],
@@ -2964,3 +2966,72 @@ test("a changed linked login loses its old grouping key until new usage arrives"
     room: { left: 88 },
   });
 });
+
+for (const label of ["ann@example.com", ""]) {
+  test("a newer usage report cannot undo a checked login: " + (label || "no address"), async () => {
+    const usage = {
+      ...report("shared", 31),
+      account: { label },
+      fetchedAt: new Date(now + 1000).toISOString(),
+    };
+    const away: Server = {
+      entries: [{ provider: "one" }, { provider: "two" }],
+      providers: {
+        one: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/fake/one" } },
+        two: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/fake/two" } },
+      },
+      agents: [
+        { id: "a", provider: "one" },
+        { id: "b", provider: "two" },
+      ],
+      reports: { a: [{ ...usage, account: { label: "ann@example.com" } }], b: [usage] },
+    };
+    const made = await side(
+      () => ({ home: { entries: [], providers: {}, agents: [], reports: {} }, away }),
+      [online("away")],
+      true,
+    );
+    onTestFinished(made.close);
+    const checks = made.scope.resolve(loginChecks);
+    checks.put(
+      { server: "away", id: "two", folder: "/fake/two", base: "claude" },
+      true,
+      true,
+      "lee@example.com",
+    );
+    made.clock.advance(2000);
+
+    const read = async () => {
+      const scan = follow(made, { fresh: true });
+      await scan.end;
+      return scan.book().logins.find((row) => row.places.some((p) => p.provider === "two"));
+    };
+    made.status.mail = "lee@example.com";
+    const own = { name: "lee@example.com", key: "away/two", room: { left: null } };
+    expect(await read()).toMatchObject(own);
+    expect(made.status.remote).toBe(1);
+
+    made.status.mail = "pat@example.com";
+    expect(await read()).toMatchObject(own);
+    expect(made.status.remote).toBe(1);
+    made.clock.advance(301_000);
+
+    expect(await read()).toMatchObject({ ...own, name: "pat@example.com" });
+    expect(made.status.remote).toBe(2);
+    expect(await read()).toMatchObject({ ...own, name: "pat@example.com" });
+
+    away.reports.b = [
+      {
+        ...report("right", 12),
+        account: { label: "pat@example.com" },
+        fetchedAt: new Date(now + 302_000).toISOString(),
+      },
+    ];
+    expect(await read()).toMatchObject({
+      key: "sub:" + hex("claude:right"),
+      name: "pat@example.com",
+      room: { left: 88 },
+    });
+    expect(made.status.remote).toBe(2);
+  });
+}

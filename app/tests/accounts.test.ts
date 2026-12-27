@@ -746,3 +746,27 @@ test("a lost verdict compares the checked login to the one before this attempt",
     await scope.close();
   }
 });
+
+test("a sleeping tab cannot claim a sign-in replaced by a later attempt", async () => {
+  const { scope, state } = await fixture(true);
+  const pair = (action: "start" | "poll" | "resume", attempt = "") =>
+    scope.run(pairAccount, { input: { action, attempt, server: "lab", id: "claude" } });
+  try {
+    const { attempt } = await pair("start");
+    state.screens.push(["LOGIN_EMAIL ann@example.com", "LOGIN_YES"]);
+    state.output({ kind: "data", data: btoa("\nMISSION_LOGIN_OK\n") });
+    expect((await pair("poll", attempt)).email).toBe("ann@example.com");
+
+    const next = await pair("start");
+    expect(next.attempt).not.toBe(attempt);
+    const replaced = { phase: "finished", message: "A newer sign-in took its place." };
+    expect(await pair("resume", attempt)).toEqual(replaced);
+
+    state.screens.push(["LOGIN_EMAIL lee@example.com", "LOGIN_YES"]);
+    state.output({ kind: "data", data: btoa("\nMISSION_LOGIN_OK\n") });
+    expect((await pair("poll", next.attempt)).email).toBe("lee@example.com");
+    expect(await pair("poll", attempt)).toEqual(replaced);
+  } finally {
+    await scope.close();
+  }
+});

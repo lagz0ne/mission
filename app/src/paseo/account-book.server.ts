@@ -724,7 +724,7 @@ const placedOf = operation({
     const status = () => {
       const subscription = who.kind === "subscription";
       const change = subscription
-        ? loginChecks.changeSince(profile, who.report?.fetchedAt)
+        ? loginChecks.changeSince(profile, who.report?.fetchedAt, who.report?.account?.label)
         : undefined;
       const verified = subscription ? loginChecks.get(profile) : undefined;
       const sign = () => {
@@ -743,8 +743,9 @@ const placedOf = operation({
         (entry.label !== entry.id ? entry.label : "");
       // A linked profile may have no usage yet, or still show the previous owner.
       const label = () => {
+        if (change?.email) return change.email;
         if ("email" in who) return who.email;
-        return report?.account?.label || change?.email;
+        return report?.account?.label;
       };
       return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
     };
@@ -767,9 +768,12 @@ const placedOf = operation({
       return Object.keys(envOf ?? {}).every((key) => allowed.includes(key));
     };
     const consider = () => {
-      if (who.kind !== "subscription" || sign.signedIn !== null || !isolated()) return;
-      if (measured) facts.pending.push(profile);
-      if (!home && env.APP_ONE_PLACE === "1") place.unchecked = true;
+      if (who.kind !== "subscription" || !isolated()) return;
+      const unknown = sign.signedIn === null;
+      const ask = () => measured && (unknown || change?.recheck);
+
+      if (ask()) facts.pending.push({ ...profile, recheck: change?.recheck });
+      if (unknown && !home && env.APP_ONE_PLACE === "1") place.unchecked = true;
     };
     consider();
     const bound = () => (folderMark && who.kind === "subscription" ? { folderMark } : {});

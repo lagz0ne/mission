@@ -210,6 +210,11 @@ const sessions = resource({
       for (const prior of jobs.values()) {
         if (prior.server === job.server && prior.base === job.base && prior.folder === job.folder) {
           prior.before = "";
+          prior.outcome = prior.outcome?.then((answer): Pairing =>
+            answer.phase === "finished"
+              ? { phase: "finished", message: "A newer sign-in took its place." }
+              : answer,
+          );
         }
       }
 

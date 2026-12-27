@@ -180,7 +180,13 @@ export const settingsSaid = z.object({
   }),
 });
 
-export type CheckedPlace = { id: string; base: string; server?: string; folder?: string };
+export type CheckedPlace = {
+  id: string;
+  base: string;
+  server?: string;
+  folder?: string;
+  recheck?: boolean;
+};
 
 const checkKey = operation({
   label: "accounts.login.checkKey",
@@ -210,24 +216,33 @@ export const loginChecks = resource({
       return undefined;
     };
 
-    // The answer can expire while Paseo is still reporting the previous login.
-    // Only a newer usage report retires this folder's change.
-    const changeSince = (p: CheckedPlace, fetchedAt?: string) => {
+    // A new timestamp can still be the old agent reporting its own login.
+    // If we know the owner, only a matching report can supply the balance.
+    const changeSince = (p: CheckedPlace, fetchedAt?: string, label?: string | null) => {
       const k = checkKey.run({ input: p });
       const change = changes.get(k);
-      if (change && fetchedAt && Date.parse(fetchedAt) > change.at) {
+      if (!change) return undefined;
+
+      const newer = !!fetchedAt && Date.parse(fetchedAt) > change.at;
+      const matches = () =>
+        !change.email || label?.trim().toLowerCase() === change.email.toLowerCase();
+      if (newer && matches()) {
         changes.delete(k);
         return undefined;
       }
-      return change;
+      return { ...change, recheck: newer };
     };
 
     // Share active questions. Only automatic reads wait before retrying an inconclusive one.
-    const ask = async (p: CheckedPlace, read: () => Promise<string>, manual: boolean) => {
+    const ask = async (
+      p: CheckedPlace,
+      read: () => Promise<{ signedIn: string; email?: string | null }>,
+      manual: boolean,
+    ) => {
       const k = checkKey.run({ input: p });
       const running = pending.get(k);
       if (running) return running;
-      if (!manual && get(p)) return;
+      if (!manual && !p.recheck && get(p)) return;
 
       const at = clock.currentTimeMillis();
       const last = asked.get(k);
@@ -235,11 +250,15 @@ export const loginChecks = resource({
       asked.set(k, at);
 
       const before = checks.get(k);
+      const owner = changes.get(k);
       const done = read()
-        .then((word) => {
+        .then(({ signedIn: word, email }) => {
           // A sign-in completed while this question was out wins even in the same millisecond.
           if (checks.get(k) !== before || !word) return;
           put(p, word === "yes");
+          // Keep the boundary at the in-app sign-in, even if the person
+          // subsequently changed accounts in the CLI.
+          if (owner && changes.get(k) === owner && word === "yes" && email) owner.email = email;
         })
         .catch(() => undefined);
       pending.set(k, done);

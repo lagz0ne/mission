@@ -385,12 +385,20 @@ const askProfile = operation({
   depends: { signedIn, accountLogin },
   run: async (
     { signedIn, accountLogin },
-    { input: { id, base, folder, server } }: { input: CheckedPlace },
+    { input: { id, base, folder, server, recheck } }: { input: CheckedPlace },
   ) => {
     const own = base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
     const env = folder ? { [own]: folder } : {};
-    if (server) return accountLogin.run({ input: { server, entry: { id, base }, set: { env } } });
-    return (await signedIn.run({ input: { base, env, custom: id !== base } })).signedIn;
+    if (!server) return signedIn.run({ input: { base, env, custom: id !== base } });
+
+    let email: string | undefined;
+    const onEmail = (name: string) => {
+      email = name;
+    };
+    const word = await accountLogin.run({
+      input: { server, entry: { id, base }, set: { env }, onEmail: recheck ? onEmail : undefined },
+    });
+    return { signedIn: word, email };
   },
 });
 
@@ -411,6 +419,7 @@ const fillProfiles = operation({
     const wanted = read.pending.filter(
       (p) =>
         !p.server ||
+        p.recheck ||
         manual(p) ||
         read.list.some(
           (one) => one.place.provider === p.id && one.place.enabled && one.named && !one.live,
@@ -430,23 +439,30 @@ const fillProfiles = operation({
             check: checks?.home?.[p.id],
           },
         });
-        if (!p.server && typeof knownCheck?.ok === "boolean") return;
+        if (!p.recheck && !p.server && typeof knownCheck?.ok === "boolean") return;
         await loginChecks.ask(p, () => askProfile.run({ input: p }), manual(p));
         const known = loginChecks.get(p);
         if (!known) return;
 
-        const apply = (rows: ServerRead["list"]) =>
+        const owner = () => (p.recheck ? loginChecks.changeSince(p)?.email : undefined);
+        const email = owner();
+        const apply = (rows: ServerRead["list"], overview = false) =>
           rows.map((row) => {
-            if (row.place.provider !== p.id || row.place.signedIn !== null) return row;
+            if (row.place.provider !== p.id || (!p.recheck && row.place.signedIn !== null)) {
+              return row;
+            }
             const place = {
               ...row.place,
               signedIn: known.ok,
               signedAt: new Date(known.at).toISOString(),
             };
             delete place.unchecked;
+            if (overview && email) {
+              return { ...row, name: email, place: { ...place, signInLabel: email } };
+            }
             return { ...row, place };
           });
-        read.list = apply(read.list);
+        read.list = apply(read.list, true);
         read.managed = apply(read.managed);
         live.wake(scan);
       }),
