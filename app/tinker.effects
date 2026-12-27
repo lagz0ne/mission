@@ -69,6 +69,9 @@ accounts.change value writes{}
 accounts.cloudflare value writes{}
 accounts.defaults value writes{}
 accounts.eligible value writes{}
+accounts.fix.signedout signin writes{}
+accounts.fix.signedout value writes{}
+accounts.fix.unchecked value writes{}
 accounts.github.machine value writes{}
 accounts.github.machines value writes{}
 accounts.github.others value writes{}
@@ -80,6 +83,7 @@ accounts.identity.github.folder value writes{}
 accounts.inventory value writes{}
 accounts.leads value writes{}
 accounts.login value writes{}
+accounts.login.checkKey value writes{}
 accounts.login.credential value writes{}
 accounts.login.remote value writes{}
 accounts.logins.follow failed writes{}
@@ -103,6 +107,8 @@ accounts.old.load read writes{accounts.old.book}
 accounts.one.members value writes{}
 accounts.one.opens subscription writes{}
 accounts.pair value writes{}
+accounts.pair.code value writes{}
+accounts.pair.profile value writes{}
 accounts.plan.alive value writes{}
 accounts.plan.picks value writes{}
 accounts.plan.retired value writes{}
@@ -440,6 +446,8 @@ paseo.accounts.live.file value writes{}
 paseo.accounts.live.home value writes{}
 paseo.accounts.live.load value writes{}
 paseo.accounts.live.once value writes{}
+paseo.accounts.live.profile value writes{}
+paseo.accounts.live.profiles value writes{}
 paseo.accounts.live.rows value writes{}
 paseo.accounts.live.run value writes{}
 paseo.accounts.live.seen value writes{}

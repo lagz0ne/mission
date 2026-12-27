@@ -74,7 +74,11 @@ export const cli = resource({
 });
 
 /** What `claude auth status --json` says. */
-const claudeStatus = z.object({ loggedIn: z.boolean(), authMethod: z.optional(z.string()) });
+const claudeStatus = z.object({
+  loggedIn: z.boolean(),
+  email: z.nullish(z.string()),
+  authMethod: z.optional(z.string()),
+});
 
 /** Whether a profile's CLI is signed in, asked with that profile's env: "" when Mission has no way to ask it. */
 export const signedIn = operation({
@@ -97,7 +101,10 @@ export const signedIn = operation({
       const read = claudeStatus.safeParse(jsonOf.run({ input: said.out }));
       if (!read.success) return { signedIn: "", how: "" } as const;
 
+      const email = () =>
+        z.email().safeParse(read.data.email).success ? { email: read.data.email } : {};
       return {
+        ...email(),
         signedIn: read.data.loggedIn ? "yes" : "no",
         how:
           ["oauth_token", "claude.ai", "api_key", "console", "oauth", "claudeAi"].find(
@@ -171,4 +178,60 @@ export const settingsSaid = z.object({
       ),
     ),
   }),
+});
+
+export type CheckedPlace = { id: string; base: string; server?: string; folder?: string };
+
+const checkKey = operation({
+  label: "accounts.login.checkKey",
+  run: (_, { input: p }: { input: CheckedPlace }) =>
+    JSON.stringify([p.server, p.id, p.base, p.folder ?? ""]),
+});
+
+/** A recent CLI answer proves this folder's sign-in even when Paseo has no usage for it.
+ * Never carry a check across a change of provider, server or folder. */
+export const loginChecks = resource({
+  label: "accounts.login.checks",
+  depends: { checkKey },
+  factory: ({ checkKey }, { clock }) => {
+    const checks = new Map<string, { ok: boolean; at: number; changed: number }>();
+    const pending = new Map<string, Promise<void>>();
+    const asked = new Map<string, number>();
+    const put = (p: CheckedPlace, ok: boolean, changed = false) => {
+      const at = clock.currentTimeMillis();
+      const k = checkKey.run({ input: p });
+      checks.set(k, { ok, at, changed: changed ? at : (checks.get(k)?.changed ?? 0) });
+    };
+    const get = (p: CheckedPlace) => {
+      const check = checks.get(checkKey.run({ input: p }));
+      if (check && clock.currentTimeMillis() - check.at < 900_000) return check;
+      return undefined;
+    };
+
+    // Share active questions. Only automatic reads wait before retrying an inconclusive one.
+    const ask = async (p: CheckedPlace, read: () => Promise<string>, manual: boolean) => {
+      const k = checkKey.run({ input: p });
+      const running = pending.get(k);
+      if (running) return running;
+      if (!manual && get(p)) return;
+
+      const at = clock.currentTimeMillis();
+      const last = asked.get(k);
+      if (!manual && last !== undefined && at - last < 300_000) return;
+      asked.set(k, at);
+
+      const before = checks.get(k);
+      const done = read()
+        .then((word) => {
+          // A sign-in completed while this question was out wins even in the same millisecond.
+          if (checks.get(k) !== before || !word) return;
+          put(p, word === "yes");
+        })
+        .catch(() => undefined);
+      pending.set(k, done);
+      await done;
+      pending.delete(k);
+    };
+    return { get, put, ask };
+  },
 });

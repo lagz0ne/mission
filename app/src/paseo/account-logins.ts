@@ -123,7 +123,7 @@ const signedOutFix = operation({
   },
 });
 
-/** A login whose room is not known: a token is probed (again, when its last probe failed); another signs in again. */
+/** A login whose room is not known: a token can be probed. Missing usage alone never calls for sign-in. */
 const uncheckedFix = operation({
   label: "accounts.fix.unchecked",
   run: (_, { input: login }: { input: Login }) => {
@@ -144,16 +144,7 @@ const uncheckedFix = operation({
       return { kind: "probe", place, label: "Probe now", why: "Never probed" } as const;
     }
 
-    // a sign-in fixes nothing where Paseo gives no usage of the harness at all: none is offered there
-    const where = login.places.find((one) => one.enabled && one.usage !== "none");
-    return where
-      ? ({
-          kind: "signin",
-          place: where,
-          label: "Sign in again",
-          why: "Its usage does not read",
-        } as const)
-      : null;
+    return null;
   },
 });
 
@@ -239,7 +230,14 @@ const followBook = operation({
     {
       input: { ask, show },
     }: {
-      input: { ask: { management?: boolean; fresh?: boolean }; show: (book: LoginBook) => void };
+      input: {
+        ask: {
+          management?: boolean;
+          fresh?: boolean;
+          check?: { server: string; provider: string };
+        };
+        show: (book: LoginBook) => void;
+      };
     },
   ): Promise<LoginsRead> => {
     const lost = { kind: "failed", error: "Connection lost. Refresh to try again." } as const;
@@ -262,7 +260,11 @@ const followBook = operation({
  */
 export const readLogins = operation({
   label: "accounts.logins.read",
-  input: z.object({ overview: z.optional(z.boolean()), automatic: z.optional(z.boolean()) }),
+  input: z.object({
+    overview: z.optional(z.boolean()),
+    automatic: z.optional(z.boolean()),
+    check: z.optional(z.object({ server: z.string(), provider: z.string() })),
+  }),
   depends: {
     followBook,
     freshLogins,
@@ -294,7 +296,10 @@ export const readLogins = operation({
       else keepLogins.run({ input: book });
     };
     const fresh = input.automatic ? {} : { fresh: true };
-    const ask = input.overview ? fresh : { management: true, ...fresh };
+    const requested = () => (input.check ? { check: input.check } : {});
+    const ask = input.overview
+      ? { ...fresh, ...requested() }
+      : { management: true, ...fresh, ...requested() };
     const answer = await followBook.run({ input: { ask, show: keep } });
     answered.abort();
     // also when the keeping fails: the menu does not wait for a read that has ended

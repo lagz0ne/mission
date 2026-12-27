@@ -14,6 +14,7 @@ import { expect, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { paseo } from "@/paseo";
+import { PRIVATE_LOGIN } from "@/paseo/account-contract";
 import type { TermInput, TermSeen } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
 import { Permits } from "@/paseo/permits";
@@ -94,7 +95,10 @@ async function setUp(
         if (method === "listTerminals") await gate.held;
 
         const answers: Record<string, unknown> = {
-          listTerminals: { terminals: [...terms], requestId: "r" },
+          listTerminals: {
+            terminals: [...terms, { id: "private", name: PRIVATE_LOGIN }],
+            requestId: "r",
+          },
           createTerminal: {
             terminal: { id: "t2", name: "Terminal 2", cwd: "/mission/w1" },
             error: null,
@@ -226,6 +230,7 @@ test("a workspace's terminals: one opens live, takes keys and the key bar's, end
       timeout: 15_000,
     })
     .toBe("honest-stork");
+  expect(host.querySelector("[data-terminal=private]")).toBeNull();
   expect(calls[0]).toBe('listTerminals ["/mission/w1",null,{"workspaceId":"w1"}]');
 
   // one opens whole: its screen as the daemon replays it, then live at this box's size

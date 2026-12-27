@@ -2,6 +2,7 @@ import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { board } from "@/board";
+import { PRIVATE_LOGIN } from "@/paseo/account-contract";
 import { bridge } from "@/paseo/bridge";
 import { hostList, hostViews, loadHosts } from "@/paseo/hosts";
 import { farTerms, killTerminal } from "@/paseo/terminals";
@@ -74,7 +75,9 @@ const loadHost = operation({
       return answer.kind === "failed" ? answer.error : `Host ${server} gave no terminals`;
     }
 
-    const fresh = got.data.terminals.map((each) => ({ ...each, server }));
+    const fresh = got.data.terminals
+      .filter((term) => term.name !== PRIVATE_LOGIN)
+      .map((each) => ({ ...each, server }));
     const now = list.get();
     // Each host owns a contiguous group. Appending it again would move every later row on each reply.
     const start = now.terms.findIndex((each) => each.server === server);
@@ -123,7 +126,11 @@ export const loadAll = operation({
     const there = () =>
       list.get().terms.filter((each) => each.server !== undefined && servers.includes(each.server));
     // Keep the last warning above the rows until all hosts have had a chance to clear it.
-    list.set({ ...list.get(), terms: [...read.data.terminals, ...there()], read: true });
+    list.set({
+      ...list.get(),
+      terms: [...read.data.terminals.filter((term) => term.name !== PRIVATE_LOGIN), ...there()],
+      read: true,
+    });
 
     const errors = (await away).filter((error) => error !== "");
     list.set({ ...list.get(), error: errors.join("; ") });

@@ -119,8 +119,13 @@ async function servers() {
       preset(
         loginProcess,
         async () =>
-          async (_base: unknown, _folder: unknown, _own: unknown, job: { exit?: number }) => {
-            job.exit = 0;
+          async (
+            _base: unknown,
+            _folder: unknown,
+            _own: unknown,
+            job: { end: (code: number) => void },
+          ) => {
+            job.end(0);
           },
       ),
       preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),

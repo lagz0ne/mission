@@ -1,7 +1,7 @@
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
-import { test, expect } from "vite-plus/test";
+import { test, expect, vi } from "vite-plus/test";
 
 import type { AccountRequest } from "@/paseo/account-contract";
 import { accountInventory, accountChange } from "@/paseo/accounts.server";
@@ -36,6 +36,12 @@ async function fixture() {
     pending: false,
     login: "LOGIN_YES",
     exit: 0,
+    stopped: 0,
+    code: "none",
+    end: () => {},
+    verified: 0,
+    checking: Promise.resolve(),
+    launching: Promise.resolve(),
     logged: true,
   };
 
@@ -44,7 +50,10 @@ async function fixture() {
       calls.push({ method, args, server });
       const reads: Record<string, () => unknown> = {
         getLastServerInfoMessage: () => ({ serverId: state.wrong ? "wrong" : (server ?? "home") }),
-        getDaemonConfig: () => structuredClone({ config }),
+        getDaemonConfig: async () => {
+          await state.checking;
+          return structuredClone({ config });
+        },
         getProvidersSnapshot: () => ({
           entries: ["a", "b"].map((provider) => ({
             provider,
@@ -94,10 +103,15 @@ async function fixture() {
       }
     },
   });
-  const run = async () =>
-    state.logged
+  const run = async (tool: string) => {
+    if (tool === "claude") {
+      state.verified++;
+      return { code: 0, out: '{"loggedIn":true}' };
+    }
+    return state.logged
       ? { code: 0, out: "Logged in using API key: secret-suffix" }
       : { code: 1, out: "unavailable" };
+  };
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), paseoServer({ url: "ws://test/ws" })],
     presets: [
@@ -105,11 +119,37 @@ async function fixture() {
       preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
       preset(
         loginProcess,
-        async () => async (base: string, folder: string, _own: string, job: { exit?: number }) => {
-          expect(base).toBe("codex");
-          expect(folder).toBe("/b");
-          job.exit = state.exit;
-        },
+        async () =>
+          async (
+            base: string,
+            folder: string,
+            _own: string,
+            job: {
+              end: (code: number) => void;
+              stop?: () => void;
+              send?: (code: string, lost: () => void) => void;
+              result: { url?: string };
+            },
+          ) => {
+            if (base === "claude") {
+              await state.launching;
+              job.stop = () => state.stopped++;
+              if (state.code === "none") return;
+
+              job.result.url = "https://example.org/";
+              state.end = () => {
+                job.end(0);
+              };
+              job.send = () => {
+                if (state.code === "lost") throw Error("link gone");
+                if (state.code === "verifying") job.end(0);
+              };
+              return;
+            }
+            expect(base).toBe("codex");
+            expect(folder).toBe("/b");
+            if (state.code !== "pending") job.end(state.exit);
+          },
       ),
     ],
   }).ready;
@@ -240,9 +280,10 @@ test("a successful login process alone cannot verify a profile, and prompts neve
     const prompt = (text: string, base = "claude") =>
       scope.run(loginPrompt, { input: { base, text } });
     expect(prompt("https://claude.ai.evil.invalid/oauth/authorize?state=1")).toBeUndefined();
-    const url =
-      "https://claude.ai/oauth/authorize?state=test&response_type=code&code_challenge=test";
+    const url = "https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd";
 
+    expect(prompt("\x1b]8;;" + url)).toBeUndefined();
+    expect(prompt("\x1b]8;;" + url + "\x07short\x1b]8;;\x07")).toEqual({ url });
     expect(prompt("Open " + url + "\nprivate")).toEqual({ url });
     expect(prompt(url + "&access_token=sensitive")).toBeUndefined();
     expect(prompt("https://auth.openai.com/codex/device\nABCD-1234\nsecret", "codex")).toEqual({
@@ -309,3 +350,223 @@ test("each account lists its harness's pins first, in pin order: its own pins, e
     await scope.close();
   }
 });
+
+test("a second tap returns the same sign-in, scoped to its server", async () => {
+  const { scope, state } = await fixture();
+  const start = (server?: string) =>
+    scope.run(pairAccount, { input: { action: "start", id: "b", attempt: "", server } });
+  try {
+    state.code = "pending";
+    const first = await start();
+    expect(first.attempt).toBeTruthy();
+    expect(await start()).toEqual(first);
+    expect((await start("away")).attempt).not.toBe(first.attempt);
+
+    state.wrong = true;
+    expect((await start("elsewhere")).phase).toBe("failed");
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a late draft cannot take the outcome from the tab or expose it to a different server", async () => {
+  const { scope } = await fixture();
+  try {
+    const id = "b";
+    const start = await scope.run(pairAccount, { input: { id, action: "start", attempt: "" } });
+    const attempt = start.attempt ?? "";
+    const ask = (server?: string) =>
+      scope.run(pairAccount, { input: { id, action: "poll", attempt, server } });
+    expect((await ask("away")).phase).toBe("failed");
+
+    await scope.run(pairAccount, {
+      input: { id, action: "draft", attempt, value: "ignored", revision: 1 },
+    });
+    expect((await ask()).phase).toBe("finished");
+    expect((await ask()).phase).toBe("finished");
+  } finally {
+    await scope.close();
+  }
+});
+
+test("Claude's short OSC 8 address and the long authorization forms are kept whole", async () => {
+  const { scope } = await fixture();
+  try {
+    const prompt = (text: string) => scope.run(loginPrompt, { input: { base: "claude", text } });
+    const osc = (target: string) =>
+      "\x1b]8;;" + target + "\x07" + target + "\x1b]8;;\x07\r\nPaste code here if prompted > ";
+    const word = "Fake_-".repeat(7) + "123";
+    const short = "https://claude.ai/oauth/authorize?" + word;
+
+    expect(short).toHaveLength(79);
+    expect(prompt(osc(short))).toEqual({ url: short });
+    expect(prompt("\x1b]8;;" + short)).toBeUndefined();
+
+    for (const prefix of [
+      "claude.ai",
+      "claude.com/cai",
+      "platform.claude.com",
+      "console.anthropic.com",
+    ]) {
+      const url =
+        "https://" +
+        prefix +
+        "/oauth/authorize?code=true&response_type=code&state=test&code_challenge=test";
+      expect(prompt(osc(url))).toEqual({ url });
+      expect(prompt(url + "\r\n")).toEqual({ url });
+      expect(prompt(osc(url + "&access_token=test"))).toBeUndefined();
+    }
+
+    for (const bad of [
+      "http://claude.ai",
+      "https://claude.ai:443",
+      "https://x@claude.ai",
+      "https://claude.ai.evil.invalid",
+      "https://else.invalid/https://claude.ai",
+      "https://claude.ai:8888",
+    ]) {
+      expect(prompt(osc(bad + "/oauth/authorize?" + word))).toBeUndefined();
+    }
+    for (const suffix of ["=no", "&foo", "#fragment", "/more", ".bad"]) {
+      expect(prompt(osc(short + suffix))).toBeUndefined();
+    }
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a missing sign-in link stops the CLI at 20 seconds and warns once without its output", async () => {
+  const { scope, state } = await fixture();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const id = "claude";
+    const { attempt = "" } = await scope.run(pairAccount, {
+      input: { id, action: "start", attempt: "" },
+    });
+    const poll = () => scope.run(pairAccount, { input: { id, action: "poll", attempt } });
+
+    await vi.advanceTimersByTimeAsync(19999);
+    expect((await poll()).phase).toBe("waiting");
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await poll()).toEqual({ phase: "failed", message: "Claude gave no sign-in link." });
+    expect((await poll()).phase).toBe("failed");
+    expect(state.stopped).toBe(1);
+    expect(warn.mock.calls).toEqual([["sign-in: unrecognized"]]);
+  } finally {
+    vi.useRealTimers();
+    warn.mockRestore();
+    await scope.close();
+  }
+});
+
+test("a slow terminal cannot leave the start call waiting after the link deadline", async () => {
+  const { scope, state } = await fixture();
+
+  let release = () => {};
+  state.launching = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const started = scope.run(pairAccount, {
+      input: { id: "claude", action: "start", attempt: "" },
+    });
+
+    await vi.advanceTimersByTimeAsync(20001);
+    const answer = await Promise.race([started, Promise.resolve(null)]);
+
+    release();
+    await started;
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(answer).toEqual({ phase: "failed", message: "Claude gave no sign-in link." });
+    expect(state.stopped).toBe(1);
+  } finally {
+    release();
+    vi.useRealTimers();
+    warn.mockRestore();
+    await scope.close();
+  }
+});
+
+for (const code of ["lost", "silent", "verifying"]) {
+  test("Finish frees the sign-in for a fresh try when the terminal is " + code, async () => {
+    const { scope, state } = await fixture();
+    state.code = code;
+    const id = "claude";
+    const start = () => scope.run(pairAccount, { input: { id, action: "start", attempt: "" } });
+    const check = Promise.withResolvers<void>();
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { attempt = "" } = await start();
+      const poll = () => scope.run(pairAccount, { input: { id, action: "poll", attempt } });
+      state.checking = check.promise;
+      const answer = await scope.run(pairAccount, {
+        input: { id, action: "finish", attempt, value: "fake" },
+      });
+
+      if (code === "lost") expect(answer.phase).toBe("failed");
+      else {
+        expect(answer.phase).toBe("waiting");
+        const reading = poll();
+        await vi.advanceTimersByTimeAsync(59999);
+        if (code === "silent") expect((await reading).phase).toBe("waiting");
+
+        await vi.advanceTimersByTimeAsync(1);
+        if (code === "verifying") {
+          const result = await Promise.race([reading, Promise.resolve(null)]);
+          expect(result?.phase).toBe("failed");
+        }
+      }
+
+      check.resolve();
+      expect((await poll()).phase).toBe("failed");
+      expect(state.stopped).toBe(1);
+
+      const fresh = await start();
+      expect(fresh.attempt).toBeTruthy();
+      expect(fresh.attempt).not.toBe(attempt);
+    } finally {
+      check.resolve();
+      vi.useRealTimers();
+      await scope.close();
+    }
+  });
+}
+
+for (const delay of [0, 59000]) {
+  test("a sleeping tab finds the verified outcome after the CLI ended at " + delay, async () => {
+    const { scope, state } = await fixture();
+    state.code = "accepted";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const id = "claude";
+      const { attempt = "" } = await scope.run(pairAccount, {
+        input: { id, action: "start", attempt: "" },
+      });
+      const gate = Promise.withResolvers<void>();
+      state.checking = gate.promise;
+      await scope.run(pairAccount, { input: { id, action: "finish", attempt, value: "fake" } });
+
+      await vi.advanceTimersByTimeAsync(delay);
+      state.end();
+      await vi.advanceTimersByTimeAsync(delay ? 2000 : 0);
+      gate.resolve();
+      await vi.advanceTimersByTimeAsync(61000);
+      expect.soft(state.verified).toBe(1);
+      expect.soft(state.stopped).toBe(1);
+
+      const resume = () => scope.run(pairAccount, { input: { id, action: "resume", attempt } });
+      expect((await resume()).phase).toBe("finished");
+      expect((await resume()).phase).toBe("finished");
+      expect(state.verified).toBe(1);
+    } finally {
+      vi.useRealTimers();
+      await scope.close();
+    }
+  });
+}

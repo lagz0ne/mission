@@ -202,7 +202,9 @@ export function Reading({
   name,
   where,
   split = false,
+  places,
 }: {
+  places?: readonly LoginPlace[];
   room: LoginRoom;
   name: ReactNode;
   /** the machine, before the age, when two rows have one name */
@@ -223,6 +225,13 @@ export function Reading({
       : "Try again later";
   };
   const problem = issue();
+  // A subscription may be verified even though Paseo has no usage to measure.
+  const unread = () =>
+    places?.length && places.every((place) => place.signedIn === true && !place.old)
+      ? "Signed in"
+      : places?.some((place) => place.unchecked)
+        ? "Not checked yet"
+        : "Not known";
   // why there is no new number, after the last one's age
   const reason = () => {
     if (!missed) return "";
@@ -278,7 +287,7 @@ export function Reading({
             return each(tick);
           }}
         >
-          {problem ? "" : "Not known"}
+          {problem ? "" : unread()}
         </span>
         {left !== null && !problem && <LeftBar left={left} />}
         {problem && <span className="block text-signal-text">{problem}</span>}
@@ -589,7 +598,9 @@ export const accountRows = resource({
   factory: ({ opens, members, refused }) => {
     const rows = {
       essential: (one: Login) => {
-        const signedIn = one.places.some((place) => place.signInLabel || place.signedIn === true);
+        const signedIn = one.places.some(
+          (place) => place.signInLabel || place.unchecked || place.signedIn === true,
+        );
         const reading = one.room.source !== "none" && one.room.left !== null;
         const used = one.places.some((place) => place.leads > 0 || place.chats > 0);
         const failed =
@@ -799,7 +810,7 @@ export function ReadAccounts({ book }: { book: LoginBook }) {
             key: one.key,
             link: { to: "/accounts/$login", params: { login: one.key } },
             menu: { name: shown, listed: one },
-            content: <Reading room={room} name={shown} />,
+            content: <Reading room={room} name={shown} places={one.places} />,
           };
         })
         .concat(harness === "claude" ? kept : []),

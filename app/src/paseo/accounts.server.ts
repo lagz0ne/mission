@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import {
   COMPACT_KEYS,
+  PRIVATE_LOGIN,
   type AccountBook,
   type AccountEntry,
   type AccountRequest,
@@ -199,7 +200,7 @@ const remoteStatus = operation({
       (folder ? own + '="$1" ' : "") +
       '/bin/sh -c "$2"';
 
-    const { id } = await loginTerminal(server, "Check profile login", [
+    const { id } = await loginTerminal(server, PRIVATE_LOGIN, [
       "-c",
       command,
       "check",
