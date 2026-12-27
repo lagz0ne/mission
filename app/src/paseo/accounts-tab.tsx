@@ -349,6 +349,8 @@ export function RollingLine({ logins }: { logins: readonly Login[] }) {
   const said =
     got.kind === "failed" ? (
       <span className="text-destructive">Could not read the defaults: {got.error}</span>
+    ) : got.rotation?.next.account === null ? (
+      <span>New leads · {got.rotation.next.why}</span>
     ) : (
       <>
         New leads go to{" "}
