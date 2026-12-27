@@ -34,7 +34,7 @@ case "$1 $2" in "pod create") [ ! -f "${d}/taken" ] || { echo "0ther other" >"${
 }
 
 test("the scripts are bash that reads", () => {
-  for (const f of ["browser", "build", "check", "gate", "receive", "run", "start", "values"]) expect([f, spawnSync("bash", ["-n", join(DIR, f)]).status]).toEqual([f, 0]);
+  for (const f of ["browser", "build", "check", "gate", "receive", "run", "send", "start", "values"]) expect([f, spawnSync("bash", ["-n", join(DIR, f)]).status]).toEqual([f, 0]);
 });
 
 test("every version is one number, the base goes by its digest, and what is loaded by hand has a checksum", () => {

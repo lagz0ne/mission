@@ -1,0 +1,257 @@
+#!/bin/bash
+# The sender: beside the human's folder with values and keys, what home's side of "mission fill" starts. Home tells it names only. It
+# sends what the human's table allows to the receiver (container/receive) on the machine of a container, by ssh, and tells names, each with a state.
+#
+#   send <place>
+#
+# The place is a folder of the human. In it:
+#
+#   table              who may have what (container/README.md). Without it nothing goes and nothing is taken away
+#   folder             the folder with the values and keys, or the one link to it
+#   ssh                for each machine its Host, HostName, User and Port, as in ~/.ssh/config
+#   key, known_hosts   the ssh key that is for this alone, and the machines' own keys
+#   record, last, lock the sender's: what it sent where, with no value and no sum; the number of its last request
+#
+# One request comes on stdin: a line, then as many names as it says:
+#
+#   <check|fill|forget> <project> <machine> <count>
+#   value <NAME>
+#   key <name>
+#
+# check changes nothing. fill takes away what the record has and list or table no longer allow, then sends all that both allow. forget takes
+# away all that the record has. Each then says how it stands, a line for each name:
+#
+#   <value|key> <name> <there | may be there | would go | not allowed | marked production | no value at its place | not Mission's | pending>
+#
+# Exit 0: every name that was asked for is there, and none that has to go; after forget: none of ours is there. 1: not so. 2: refused.
+set -euo pipefail
+# no value goes to a program by its environment, nor to a trace, whatever the caller has set or exported
+{ set +axv; } 2>/dev/null; export -n text line rest sum
+umask 077
+ulimit -c 0
+export LC_ALL=C PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+stop() { echo "mission-send: stop: $*" >&2; exit 2; }
+self=$(realpath "$0") place=${1:-}
+[[ $place == /* ]] && [ -d "$place" ] || { sed -n '2,/^set /{/^#/p}' "$self" >&2; exit 2; }
+cd /
+# none of its memory goes to swap, nor of its ssh
+if [ "${2:-}" != no-swap ]; then
+  scope=(systemd-run --user --scope -q -p MemorySwapMax=0)
+  "${scope[@]}" true </dev/null >/dev/null 2>&1 || stop "it cannot keep its memory out of swap: systemd-run --user --scope"
+  exec "${scope[@]}" "$BASH" "$self" "$place" no-swap
+fi
+
+id='[0-9a-f]{64}' value='[A-Z][A-Z0-9_]{0,254}' header='[A-Za-z][A-Za-z0-9-]{0,99}' word='[A-Za-z0-9][A-Za-z0-9_.-]*'
+host='[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+'
+good() { case $1 in value) [[ $2 =~ ^$value$ ]] ;; key) [[ $2 =~ ^$host$ ]] ;; *) false ;; esac; }
+
+# by "kind name": what is asked for; the table's mark, place and header; what is there; the record's last word; what this run took away or was refused;
+# and what goes
+declare -A go=() asked=() mark=() source=() head=() has=() rec=() gone=() refused=()
+# whole, or not at all: a list that was cut would take away what it no longer names
+IFS= read -r -t 30 -n 1000 l || stop "no request came"
+[[ $l =~ ^(check|fill|forget)\ ($word)\ ($word)\ (0|[1-9][0-9]{0,2})$ ]] || stop "that is no request"
+do=${BASH_REMATCH[1]} project=${BASH_REMATCH[2]} machine=${BASH_REMATCH[3]} n=${BASH_REMATCH[4]}
+while [ "$n" -gt 0 ]; do
+  IFS= read -r -t 30 -n 1000 l || stop "the list is cut short"
+  good "${l%% *}" "${l#* }" || stop "the list has a line that is no name"
+  asked[$l]=1 n=$((n - 1))
+done
+exec </dev/null 9>"$place/lock"; flock -w 120 9 || stop "another request does not end"
+
+# the table. What is wrong is told by the number of its line, never by its text
+[ -f "$place/table" ] && [ -r "$place/table" ] || stop "there is no table that can be read: nothing goes and nothing is taken away"
+name= image= owner= diskok= n=0
+wrong() { stop "line $n of the table $1: nothing goes for $project and nothing is taken away"; }
+while IFS= read -r l || [ -n "$l" ]; do
+  n=$((n + 1)); read -r -a w <<<"$l"
+  case ${w[0]:-} in
+  '' | '#'*) ;;
+  container)
+    [ "${w[1]:-}" = "$machine" ] || [ "${w[4]:-}" = "$project" ] || continue
+    [ ${#w[@]} = 5 ] || { [ ${#w[@]} = 6 ] && [ "${w[5]}" = disk-ok ]; } || wrong "is not a machine, a container, its image and its one project"
+    [[ ${w[1]} =~ ^$word$ && ${w[2]} =~ ^$word$ && ${w[3]} =~ ^sha256:$id$ && ${w[4]} =~ ^$word$ ]] || wrong "has a word that is not right"
+    [ "${w[1]}" = "$machine" ] || continue
+    # the ssh key leads to one container there
+    [ -z "$name" ] || wrong "is a second container on $machine"
+    name=${w[2]} image=${w[3]} owner=${w[4]} diskok=${w[5]:-} ;;
+  value | key)
+    [ "${w[1]:-}" = "$project" ] || continue
+    # a row with no mark counts as production
+    if [ ${w[0]} = value ]; then
+      [ ${#w[@]} != 4 ] || w=("${w[@]:0:3}" production "${w[3]}")
+      [ ${#w[@]} = 5 ] || wrong "is not a project, a name, its mark and its place"
+    else
+      [ ${#w[@]} != 5 ] || w=("${w[@]:0:3}" production "${w[@]:3}")
+      [ ${#w[@]} = 6 ] && [[ ${w[5]} =~ ^$header$ ]] || wrong "is not a project, a name, its mark, its place and its header"
+    fi
+    good "${w[0]}" "${w[2]}" || wrong "has a word that is not right"
+    k="${w[0]} ${w[2]}"; [ -z "${mark[$k]:-}" ] || wrong "has a name that stands there already"
+    mark[$k]=${w[3]} source[$k]=${w[4]} head[$k]=${w[5]:-} ;;
+  *) wrong "begins with a word that is not known" ;;
+  esac
+done <"$place/table"
+[ -n "$name" ] && [ "$owner" = "$project" ] || stop "the table has no container for $project on $machine"
+
+# the value at its place in the folder, as text, never run: a plain file with no link on the way, the whole of it or its one line NAME=value.
+# Then "line" is what goes; empty: there is none
+fetch() { # value or key, its name
+  local f=${source["$1 $2"]} in= at base text rest; line=
+  [[ $f != *'#'* ]] || { in=${f#*#} f=${f%%#*}; [[ $in =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 0; }
+  base=$(realpath -e "$place/folder" 2>/dev/null) && at=$(realpath -e "$base/$f" 2>/dev/null) || return 0
+  [ "$at" = "$base/$f" ] && [ -f "$at" ] && [ -r "$at" ] && [ "$(stat -c %s "$at")" -le 65536 ] || return 0
+  # a zero byte. No <<< with it here: bash can write that to a file
+  ! IFS= read -r -d '' text <"$at" || return 0
+  if [ -n "$in" ]; then
+    text=$'\n'$text rest=${text#*$'\n'"$in="}
+    [ ${#rest} != ${#text} ] && [[ $rest != *$'\n'"$in="* ]] || return 0
+    line=${rest%%$'\n'*}
+  else
+    line=${text%$'\n'}; [[ $line != *$'\n'* ]] || line=
+  fi
+  [ -z "$line" ] || [ "$1" = key ] || line="$2=$line"
+}
+
+# These win over the file "ssh": the one machine key that is known, no agent, nothing forwarded, no terminal, no shared connection, no way
+# through another machine
+o=(-T -F "$place/ssh")
+for x in BatchMode=yes StrictHostKeyChecking=yes "UserKnownHostsFile=\"$place/known_hosts\"" GlobalKnownHostsFile=/dev/null UpdateHostKeys=no IdentitiesOnly=yes "IdentityFile=\"$place/key\"" IdentityAgent=none \
+  ForwardAgent=no ForwardX11=no ClearAllForwardings=yes ControlMaster=no ControlPath=none ProxyCommand=none PermitLocalCommand=no RequestTTY=no LogLevel=ERROR ConnectTimeout=10 ServerAliveInterval=10 ServerAliveCountMax=3; do o+=(-o "$x"); done
+said= num=0
+next() {
+  local last=0 f; [ ! -e "$place/last" ] || last=$(cat "$place/last"); [[ $last =~ ^(0|[1-9][0-9]{0,14})$ ]] || stop "the number of the last request does not read: $place/last"
+  # by the clock, so that it goes up also when that file was lost
+  num=$(date +%s%3N); [ "$num" -gt "$last" ] || num=$((last + 1))
+  f=$(mktemp "$place/.last.XXXXXX") && echo "$num" >"$f" && sync "$f" && mv -T "$f" "$place/last" || stop "the number of this request cannot be written"
+}
+# one request to the receiver; what it answers is in "said", what it complains of goes on with no sign that a screen obeys. What is in "line"
+# goes with it, in one piece. Its exit is the receiver's, or 255 of ssh, or 124
+request() { # its words
+  local c=0
+  said=$({
+    { printf '%s %s\n' "$num" "$*"; [ -z "$line" ] || { sum=$(printf '%s\n' "$line" | sha256sum); printf '%s %s\n%s\n' $((${#line} + 1)) "${sum%% *}" "$line"; }; } |
+      timeout -k 5 300 ssh "${o[@]}" "$machine" 2>&1 >&3 9>&- | head -c 2000 | tr -cd '\n -~' >&2
+    exit ${PIPESTATUS[1]}
+  } 3>&1) || c=$?
+  return $c
+}
+
+# what can bring a value to a disk of this machine, beside the container, which has no swap
+disk() {
+  local dev n s
+  while read -r dev _; do
+    # one on a key that is made at each start is none
+    n=$(cat "/sys/block/${dev#/dev/}/dm/name" 2>/dev/null) && awk -v n="$n" '$1 == n && $3 ~ "^/dev/u?random$" { ok = 1 } END { exit !ok }' /etc/crypttab 2>/dev/null || { echo "disk swap"; break; }
+  done < <(tail -n +2 /proc/swaps || echo unknown)
+  case $(cat /proc/sys/kernel/core_pattern) in
+    '|/bin/false'*) ;;
+    '|'*/systemd-coredump\ *) s=$(systemd-analyze cat-config systemd/coredump.conf 2>/dev/null | sed -n 's/^[[:blank:]]*Storage[[:blank:]]*=[[:blank:]]*//p' | tail -1); [ "$s" = none ] || echo "disk dumps" ;;
+    *) echo "disk dumps" ;;
+  esac
+  [ ! -e /sys/kernel/kexec_crash_loaded ] || [ "$(cat /sys/kernel/kexec_crash_loaded)" = 0 ] || echo "disk crash-kernel"
+}
+
+# the look: what runs there, which names it has, and what is open to a disk
+cid= gid= mid= runs= gate= open= nokeys= line=
+look() {
+  local a b c
+  next; request look || return 1
+  while read -r a b c; do
+    case $a in
+    machine) [[ $b =~ ^[0-9a-f]{32}$ ]] && mid=$b ;;
+    container) [[ $b =~ ^$id$ && $c =~ ^sha256:$id$ ]] && cid=$b runs=$c ;;
+    gate) [[ $b =~ ^$id$ && $c =~ ^sha256:$id$ ]] && gid=$b gate=$c ;;
+    value | key) good "$a" "$b" && has["$a $b"]=1 ;;
+    keys) nokeys=1 ;;
+    disk) [[ $b =~ ^[a-z-]+$ ]] && open+=" $b" ;;
+    *) false ;;
+    esac || return 1
+  done <<<"$said"
+  [ -n "$mid" ] && [ -n "$cid" ] && [ -n "$gid" ]
+}
+
+# the record: number, time, project, machine, container, gate, image, value or key, name, state. A line for each step, on disk before the
+# step. The last one of a name counts, for the container or the gate with this id; those of another id are of no name here
+note() { # value or key, its name, may-be-there there or gone
+  echo "$num $(date -u +%FT%TZ) $project $mid $cid $gid $runs $1 $2 $3" >>"$place/record" && sync "$place/record" "$place" || stop "the record cannot be written: $1 $2 is not sent, or it may be there"
+  rec["$1 $2"]=$3
+}
+records() {
+  local t p m c g i kind n s
+  [ -e "$place/record" ] || return 0
+  # a line that was cut ends here
+  [ -z "$(tail -c 1 "$place/record")" ] || echo >>"$place/record"
+  while read -r _ t p m c g i kind n s; do
+    if [ "$m" = "$mid" ] && { [ "$kind $c" = "value $cid" ] || [ "$kind $g" = "key $gid" ]; }; then rec["$kind $n"]=$s; fi
+  done <"$place/record"
+}
+ours() { [ "${rec[$1]:-gone}" != gone ]; }
+unknown() { [[ $1 == key\ * ]] && [ -n "$nokeys" ]; }
+
+state() { # value or key, its name
+  local k="$1 $2"
+  if [ -z "$cid" ] || unknown "$k" || [ -n "${refused[$k]:-}" ]; then echo pending
+  elif [ -n "${has[$k]:-}" ] && ! ours "$k"; then echo "not Mission's"
+  elif [ -n "${has[$k]:-}" ] && [ "${rec[$k]}" != there ]; then echo "may be there"
+  elif [ -z "${mark[$k]:-}" ] || { [ $do != forget ] && [ -z "${asked[$k]:-}" ]; }; then echo "not allowed"
+  elif [[ ${mark[$k]} != dev && ${mark[$k]} != test ]]; then echo "marked production"
+  elif [ -n "${has[$k]:-}" ]; then echo there
+  else fetch "$1" "$2"; [ -n "$line" ] && echo "would go" || echo "no value at its place"; fi
+}
+# says how every name stands, and ends
+tell() {
+  local k s c=0; local -A all=()
+  [ -n "$cid" ] || c=1
+  for k in "${!asked[@]}" "${!has[@]}" "${!gone[@]}"; do all[$k]=1; done
+  for k in "${!rec[@]}"; do ! ours "$k" || ! unknown "$k" || all[$k]=1; done
+  while read -r k; do
+    [ -n "$k" ] || continue
+    s=$(state ${k% *} "${k#* }"); echo "$k $s"
+    if [ $do != forget ] && [ -n "${asked[$k]:-}" ]; then [ "$s" = there ] || c=1
+    elif [ "$s" = pending ] || { [ -n "${has[$k]:-}" ] && ours "$k"; }; then c=1; fi
+  done < <(printf '%s\n' "${!all[@]}" | sort)
+  exit $c
+}
+
+look || { echo "mission-send: $machine does not answer, or not as it should" >&2; cid= has=(); tell; }
+records
+[ $do = forget ] || [ "$runs $gate" = "$image $image" ] || stop "$name on $machine is of another image: the table has $image, there run $runs and its gate $gate"
+
+# what both allow, but no key for a gate that does not answer
+if [ $do != forget ]; then for k in "${!asked[@]}"; do [[ ${mark[$k]:-} != dev && ${mark[$k]:-} != test ]] || unknown "$k" || go[$k]=1; done; fi
+# whether they may go: nothing of somebody else is in the way, and nothing is open to a disk
+free() {
+  local k here c=0
+  for k in "${!go[@]}"; do [ -z "${has[$k]:-}" ] || ours "$k" || { echo "mission-send: nothing is sent: $k is there and is not Mission's" >&2; c=1; }; done
+  [ -z "$diskok" ] || return $c
+  here=$(disk | sed 's/^disk//' | tr -d '\n') || here=" unknown"
+  [ -z "$here$open" ] || { echo "mission-send: nothing is sent: a value could reach a disk. Open here:${here:- nothing}; on $machine:${open:- nothing}" >&2; c=1; }
+  return $c
+}
+[ $do != check ] || { [ ${#go[@]} = 0 ] || free || true; tell; }
+
+# one step at a name: the record says "may be there" before it, and what is so after it. No answer ends it all
+step() { # kind and name, the state after it, the request
+  local k=$1 to=$2 was=${rec[$1]:-gone} c=0; shift 2
+  next; note $k may-be-there; request "$@" || c=$?
+  case $c in
+  0) note $k "$to"; if [ "$to" = there ]; then has[$k]=1; else unset "has[$k]"; fi ;;
+  # nothing was changed there. Any other number but 0 does not say so
+  2) note $k "$was"; refused[$k]=1 ;;
+  *) has[$k]=1; [ $c -lt 124 ] || { echo "mission-send: $machine does not answer any more" >&2; return 1; } ;;
+  esac
+}
+
+# first what goes away
+for k in "${!rec[@]}"; do
+  ours "$k" && [ -n "${has[$k]:-}" ] && [ -z "${go[$k]:-}" ] || continue
+  gone[$k]=1
+  case $k in value*) step "$k" gone take "$cid" "${k#* }" ;; *) step "$k" gone take-key "$gid" "${k#* }" ;; esac || tell
+done
+[ ${#go[@]} -gt 0 ] && free || tell
+for k in "${!go[@]}"; do
+  fetch ${k% *} "${k#* }"; [ -n "$line" ] || continue
+  case $k in value*) step "$k" there put "$cid" "${k#* }" ;; *) step "$k" there key "$gid" "${k#* }" "${head[$k]}" ;; esac || tell
+  line=
+done
+tell

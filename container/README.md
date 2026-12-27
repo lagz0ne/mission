@@ -13,6 +13,7 @@ in by memory. x86-64, also without AVX2.
 | `start` | what the container runs |
 | `run <settings> …` | the container on one machine: `up`, `stop`, `in`, `piece`, `values`, `forget`, `put-key`, `gate`, `unit` |
 | `receive` | on the machine: what home's side of a fill starts there by ssh, for this one container |
+| `send` | beside the human's folder with values and keys: what a fill sends from there, by the human's table |
 | `values` | in the container: `mission-values`, the projects' values in memory |
 | `gate`, `names-all` | the one way out to the internet, and the names that every project may reach |
 | `browser` | in the container: `mission-browser` and `mission-display` |
@@ -90,6 +91,32 @@ Its folder `~/.local/state/mission-receive/<NAME>` holds numbers and ids only.
 receiver itself has no swap and no dump, but sshd is not its own. The look tells which of these is open (`disk swap`, `disk dumps`,
 `disk crash-kernel`). Root ends them: no swap, or swap on a key made at each start (`/dev/urandom` in `/etc/crypttab`); `Storage=none` in
 `/etc/systemd/coredump.conf`; no crash kernel.
+
+**The other end is `send`**, on the machine that has the folder with the values and keys. It reads the human's table and sends only what that allows. It
+needs a folder of its own, mode 700, with these files (its top says what each request and each answer is):
+
+    table         who may have what, below
+    folder        the folder with the values and keys, or the one link to it
+    ssh           for each machine: Host, HostName, User, Port
+    key           an ssh key for this alone; its other half is in the line above
+    known_hosts   the machine's own key, taken from the machine itself and not from the first answer
+
+The table is the human's alone. A row is words with spaces between them; `#` begins a line that does not count:
+
+    container  <machine>  <NAME of the settings>  sha256:<id of the image>  <project>
+    value      <project>  DB_URL           test  demo/env#DB_URL
+    key        <project>  api.example.com  dev   demo/api-key  X-Api-Key
+
+- Only `dev` and `test` go. Another word, or none, is production and never goes. No program can check that word.
+- A container is one project's, and a machine has one row. A new image needs a new id in the row: until then nothing goes, and the answer has both ids.
+- The place of a value is in `folder`: a plain file of at most 64 KB, with no link on the way, of which the whole counts, or its one line `NAME=value`
+  after a `#`. It is read as it stands there: quotes, `$` and a comment after the value are a part of it. A value is one line.
+- One row that is wrong, or a name twice: nothing goes for that project and nothing is taken away. The answer has the number of the line, not its text.
+- A name that is taken out of the table, or out of the project's list, is taken out of the container by the next fill, not before.
+- What is in the container and not in the sender's record is not Mission's: it is never written over and never taken away. A fill that wants that name sends nothing.
+- Where a value could reach a disk, on one of the two machines, nothing goes. The word `disk-ok` at the end of a container's row lets it go all the same: for test values.
+
+`record` there says what was sent where, and `last` has a number; no file of the sender has a value or a sum.
 
 ## The gate
 
