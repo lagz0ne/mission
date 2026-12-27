@@ -660,5 +660,5 @@ const cmd = operation({
 /** The command and its parts, as the cmd installs them; a test swaps the runner and the io. */
 export const daemonTool = capsule({
   label: "daemon",
-  exports: { cmd, runner, io, procs, homeConfig, carriedConfig, childEnv, nodeOk },
+  exports: { cmd, runner, io, procs, files, homeConfig, carriedConfig, childEnv, nodeOk },
 });

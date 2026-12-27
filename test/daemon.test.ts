@@ -1,7 +1,7 @@
 // mission daemon: what it writes, what it gives the child, and the lines it prints, with a made-up Node; and the runner
 // itself, in a real Node, against a made-up @getpaseo/server. scripts/daemon-smoke.ts starts a real daemon.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
@@ -13,12 +13,14 @@ import { exits } from "@tinkered/cli/test";
 
 import { type DaemonWhere, daemonTool, type Io, MARK, PIN, type Ran, RUNNER, type Runner, USAGE_DAEMON } from "../cmds/daemon.ts";
 
+/** the files of a home, as the command writes them */
+type HomeFiles = { put: (home: string, f: string, text: string) => void; replace: (home: string, text: string, f?: string) => string; drop: (p: string, whole?: boolean) => void; read: (home: string, f: string) => string };
 /** one operation of mission daemon, through a scope of its own, with a made-up runner and io when given */
-const through = async <T, I>(op: Operation.Handle<T, I>, input: I, io?: Io, run?: Runner): Promise<Awaited<T>> => {
-  const s = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), daemonTool], presets: [...(io ? [preset(daemonTool.io, () => io)] : []), ...(run ? [preset(daemonTool.runner, () => run)] : [])] }).ready;
+const through = async <T, I>(op: Operation.Handle<T, I>, input: I, io?: Io, run?: Runner, files?: HomeFiles): Promise<Awaited<T>> => {
+  const s = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), daemonTool], presets: [...(io ? [preset(daemonTool.io, () => io)] : []), ...(run ? [preset(daemonTool.runner, () => run)] : []), ...(files ? [preset(daemonTool.files, () => files)] : [])] }).ready;
   try { return await s.run(op, { input }); } finally { await s.close(); }
 };
-const daemonCmd = (argv: string[], where: DaemonWhere, env: Record<string, string | undefined>, io: Io, run: Runner) => through(daemonTool.cmd, { argv, where, env }, io, run);
+const daemonCmd = (argv: string[], where: DaemonWhere, env: Record<string, string | undefined>, io: Io, run: Runner, files?: HomeFiles) => through(daemonTool.cmd, { argv, where, env }, io, run, files);
 const homeConfig = (home: string) => through(daemonTool.homeConfig, { home });
 const carriedConfig = (home: string, live: Record<string, unknown>, mine: Record<string, unknown> = {}) => through(daemonTool.carriedConfig, { home, live, mine });
 const childEnv = (env: Record<string, string | undefined>) => through(daemonTool.childEnv, env);
@@ -585,7 +587,7 @@ describe("mission daemon", () => {
     config({ pluginsEnabled: true });
     return {
       w, from, record, config,
-      start: async (more: Partial<DaemonWhere> = {}, run: Runner = ok) => { const c = io(); expect({ code: await daemonCmd(["start"], { ...w, from, ...more }, {}, c.io, run), err: c.o.err }).toEqual({ code: 0, err: "" }); return c.o.out; },
+      start: async (more: Partial<DaemonWhere> = {}, run: Runner = ok, files?: HomeFiles) => { const c = io(); expect({ code: await daemonCmd(["start"], { ...w, from, ...more }, {}, c.io, run, files), err: c.o.err }).toEqual({ code: 0, err: "" }); return c.o.out; },
       no: async () => { const c = io(); expect(await daemonCmd(["start"], { ...w, from }, {}, c.io, ok)).toBe(1); return c.o.err; },
       here: (f: string) => { try { return readFileSync(at(w.home, f), "utf8"); } catch { return null; } },
       set: (home: string, f: string, text: string) => { mkdirSync(join(at(home, f), ".."), { recursive: true }); writeFileSync(at(home, f), text); },
@@ -800,19 +802,34 @@ describe("mission daemon", () => {
     await p.start();
     expect([existsSync(join(far, "other", id, "a.js")), existsSync(join(copies, "genui", id))]).toEqual([true, false]);
   });
-  test("two starts at once: the copy that the other one made is used, and nothing is said", async () => {
+  // two starts at once. Each makes its copy beside, then renames it into place; the other one is played by its rename alone, at a step of
+  // this start that is known, so no run depends on which process is faster
+  const both = async () => {
     const p = pair(), id = "5c2e8bff-263f-46f3-8422-1fcfb53c08f5", dir = join(p.from, "plugins", "genui", id), copy = join(p.w.home, "carried-plugins", "genui", id);
     mkdirSync(dir, { recursive: true });
     for (let i = 0; i < 3000; i++) writeFileSync(join(dir, i + ".js"), "one");
     p.config({ plugins: { genui: { source: "directory", path: dir, enabled: true } } });
-    // the other start's copy comes while this one copies: this one's rename finds it there
     const other = join(p.w.home, "..", "other"), beside = join(p.w.home, ".carried-plugins." + process.pid); cpSync(dir, other, { recursive: true });
-    const by = spawn("sh", ["-c", 'while [ ! -d "$1" ]; do :; done; mkdir -p "${3%/*}"; mv "$2" "$3"', "sh", beside, other, copy]), ended = new Promise((ok) => { by.once("exit", ok); });
-    let said = "";
-    // a start that fails before its copy must not leave it running
-    try { said = await p.start(); expect(await ended).toBe(0); } finally { by.kill("SIGKILL"); }
-    expect(said).toBe("daemon: started · pid 1 · /s\n");
+    const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), daemonTool] }).ready, real = await scope.resolve(daemonTool.files); await scope.close();
+    return { p, copy, other, beside, real };
+  };
+  test("two starts at once, the other one's copy is in place before this one's rename: it is used, and nothing is said", async () => {
+    const { p, copy, other, beside, real } = await both(), seen: boolean[] = [];
+    // this one's copy is whole, and it takes away what is no whole copy: right after that the other one's rename
+    const drop = (at: string, whole = false): void => { real.drop(at, whole); if (at === copy) { seen.push(readdirSync(beside).length === 3000 && !existsSync(copy)); renameSync(other, copy); } };
+    expect(await p.start({}, undefined, { ...real, drop })).toBe("daemon: started · pid 1 · /s\n");
+    expect(seen).toEqual([true]);
     expect([p.plugins().genui.path, readdirSync(copy).length, existsSync(beside)]).toEqual([copy, 3000, false]);
+  });
+  test("two starts at once, this one's rename comes first: the other one's fails, and the copy stays whole", async () => {
+    const { p, copy, other, beside, real } = await both(), seen: unknown[] = [];
+    // the config is written right after the rename
+    const replace = (home: string, text: string, f?: string): string => { if (seen.length === 0) { seen.push(readdirSync(copy).length); try { renameSync(other, copy); seen.push("renamed"); } catch (e) { seen.push(e instanceof Error && "code" in e ? e.code : e); } } return real.replace(home, text, f); };
+    expect(await p.start({}, undefined, { ...real, replace })).toBe("daemon: started · pid 1 · /s\n");
+    expect(seen).toEqual([3000, "ENOTEMPTY"]);
+    expect([p.plugins().genui.path, readdirSync(copy).length, readdirSync(other).length, existsSync(beside)]).toEqual([copy, 3000, 3000, false]);
+    expect(await p.start()).toBe("daemon: started · pid 1 · /s\n");
+    expect(readdirSync(copy).length).toBe(3000);
   });
   test("a copy that is there but empty, or with parts missing, is made again; one that is whole, or behind a link, is not touched", async () => {
     const p = pair(), id = "5c2e8bff-263f-46f3-8422-1fcfb53c08f5", dir = join(p.from, "plugins", "genui", id), copy = join(p.w.home, "carried-plugins", "genui", id);
