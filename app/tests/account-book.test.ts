@@ -136,7 +136,7 @@ async function side(
     }
     const id = server ?? "home";
     const one = world[id];
-    if (!one) throw new Error(`no server ${id}`);
+    if (!one) throw new Error("read failed at /private/place");
     if (one.hang) return new Promise((done) => hung.add(() => done(null)));
     await one.gate;
 
@@ -427,6 +427,16 @@ test("one Claude subscription on two servers is one row with two places; two log
   } finally {
     await made.close();
   }
+});
+
+test("a server read failure never puts the provider's path in the book", async () => {
+  const made = await side(world, [online("missing")]);
+  onTestFinished(made.close);
+  const book = await made.scope.run(accountBook, { input: {} });
+  expect(book.servers.find((one) => one.server === "missing")?.note).toBe(
+    "Could not read accounts on this server.",
+  );
+  expect(JSON.stringify(book)).not.toContain("/private/place");
 });
 
 test("a token or a key is named by a hash of it, and no secret or account label reaches the answer", async () => {
@@ -1035,7 +1045,7 @@ test("keeping the logins seen is best-effort, one write at a time, and forgets a
     writeFileSync(`${made.root}/blocked`, "");
     const blocked = await read(`${made.root}/blocked/state`);
     expect(blocked.logins.map((login) => login.places.length)).toEqual([2]);
-    expect(blocked.note).toMatch(/^Could not read the logins seen, so they stay as they were: /);
+    expect(blocked.note).toBe("Could not read saved logins. They were left unchanged.");
 
     // two reads at once: both keys are kept, and no temp file is left
     expect((await Promise.all([read(), read()])).map((book) => book.note)).toEqual(["", ""]);
@@ -1082,14 +1092,14 @@ test("a file that is there but does not read is never replaced; a failed write l
       preset(fsModule, async () => ({
         ...fsp,
         readFile: async (...args: unknown[]) => {
-          if (odd.unread) throw new Error("EACCES (test)");
+          if (odd.unread) throw new Error("EACCES /private/place");
           return Reflect.apply(fsp.readFile, fsp, args);
         },
         // a full disk: part of the file is written, then the write fails
         writeFile: async (...args: unknown[]) => {
           if (!odd.unwritten) return Reflect.apply(fsp.writeFile, fsp, args);
           await fsp.writeFile(String(args[0]), '{"se');
-          throw new Error("ENOSPC (test)");
+          throw new Error("ENOSPC /private/place");
         },
       })),
     ],
@@ -1111,17 +1121,17 @@ test("a file that is there but does not read is never replaced; a failed write l
 
     // the file is there but cannot be read: it stays as it was, and the note says why
     odd.unread = true;
-    expect(await keep(seen("sub:bbbbbbbbbbbb", "2026-12-21T11:00:00.000Z"))).toBe(
-      "Could not read the logins seen, so they stay as they were: EACCES (test)",
-    );
+    expect
+      .soft(await keep(seen("sub:bbbbbbbbbbbb", "2026-12-21T11:00:00.000Z")))
+      .toBe("Could not read saved logins. They were left unchanged.");
     expect(kept()).toEqual([seen(a, "2026-12-21T10:00:00.000Z")]);
     odd.unread = false;
 
-    // the write fails half way: the first error is the note, the temp file is gone, the file is as it was
+    // the write fails half way: the note stays private, the temp file is gone, the file is as it was
     odd.unwritten = true;
-    expect(await keep(seen("sub:bbbbbbbbbbbb", "2026-12-21T11:00:00.000Z"))).toBe(
-      "Could not keep the logins seen: ENOSPC (test)",
-    );
+    expect
+      .soft(await keep(seen("sub:bbbbbbbbbbbb", "2026-12-21T11:00:00.000Z")))
+      .toBe("Could not save the latest logins.");
     expect(readdirSync(root)).toEqual(["account-logins.json"]);
     expect(kept()).toEqual([seen(a, "2026-12-21T10:00:00.000Z")]);
     odd.unwritten = false;

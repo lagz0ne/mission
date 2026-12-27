@@ -823,6 +823,8 @@ export type ServerRead = {
   pending?: CheckedPlace[];
 };
 
+const noServer = "Paseo did not say which server it is.";
+
 /** Each profile of one server (this daemon's when no server is given), in both books from one read of it. */
 export const serverLogins = operation({
   label: "paseo.accounts.book.server",
@@ -845,7 +847,7 @@ export const serverLogins = operation({
     const { book, config, agents } = await accountInventory.run({
       input: input.server === undefined ? {} : { server: input.server },
     });
-    if (!book.server) throw new Error("Paseo did not say which server it is.");
+    if (!book.server) throw new Error(noServer);
 
     // each agent's report once, though both books ask; the whole list too, and only when a profile has no report
     const reports = new Map<string, Promise<Report | undefined>>();
@@ -947,7 +949,10 @@ export const timedLogins = operation({
     const got = await Promise.race([
       reading.catch((failed: unknown) => ({
         ...none,
-        note: (failed instanceof Error ? failed.message : String(failed)) || "It failed.",
+        note:
+          failed instanceof Error && failed.message === noServer
+            ? noServer
+            : "Could not read accounts on this server.",
       })),
       late,
     ]);
@@ -1112,20 +1117,15 @@ export const seenLoad = operation({
   label: "paseo.accounts.book.seenLoad",
   depends: { fs: fsModule, jsonOf },
   run: async ({ fs, jsonOf }, { input: path }: { input: string }) => {
-    const text = await fs.readFile(path, "utf8").then(
-      (read) => ({ read, error: "" }),
-      (failed: unknown) => ({
-        read: "",
-        error:
-          failed instanceof Error && "code" in failed && failed.code === "ENOENT"
-            ? ""
-            : String(failed instanceof Error ? failed.message : failed),
-      }),
-    );
-    if (text.error) return { kind: "failed", error: text.error } as const;
+    const text = await fs
+      .readFile(path, "utf8")
+      .catch((error: unknown) =>
+        error instanceof Error && "code" in error && error.code === "ENOENT" ? "" : undefined,
+      );
+    if (text === undefined) return { kind: "failed" } as const;
 
     // a file that is not the logins seen is no keys to lose: it is replaced
-    const read = seenFileSaid.safeParse(jsonOf.run({ input: text.read }));
+    const read = seenFileSaid.safeParse(jsonOf.run({ input: text }));
     return { kind: "read", seen: read.success ? read.data.seen : [] } as const;
   },
 });
@@ -1202,7 +1202,7 @@ export const seenWrite = operation({
     const keep = async () => {
       const loaded = await seenLoad.run({ input: path });
       if (loaded.kind === "failed") {
-        return `Could not read the logins seen, so they stay as they were: ${loaded.error}`;
+        return "Could not read saved logins. They were left unchanged.";
       }
 
       const seen = seenNext.run({ input: { before: loaded.seen, now } });
@@ -1219,12 +1219,7 @@ export const seenWrite = operation({
       }
       return "";
     };
-    return seenQueue
-      .run(keep)
-      .catch(
-        (failed: unknown) =>
-          `Could not keep the logins seen: ${failed instanceof Error ? failed.message : String(failed)}`,
-      );
+    return seenQueue.run(keep).catch(() => "Could not save the latest logins.");
   },
 });
 
