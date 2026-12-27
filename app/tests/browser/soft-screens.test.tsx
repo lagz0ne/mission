@@ -1,12 +1,12 @@
-import { Outlet } from "@tanstack/react-router";
-import { expect, test } from "vite-plus/test";
+import { Outlet, type AnyRoute } from "@tanstack/react-router";
+import { expect, test, vi } from "vite-plus/test";
 import { cdp, page } from "vite-plus/test/browser/context";
 
 import "@/style.css";
 import { fakeBook } from "./accounts-place";
 
 // Keep the actual routes, dock, swipe and view transitions, with the tab's services faked.
-async function open() {
+async function open(path = "/accounts", pair = false) {
   await page.viewport(390, 844);
   document.documentElement.dataset.onePlace = "1";
   const { routeTree } = await import("@/routes");
@@ -14,7 +14,7 @@ async function open() {
   const { PagePane } = await import("@/shell/frame");
   const { PhonePlaces } = await import("@/shell/rail");
   const { BackSwipe } = await import("@/shell/back-swipe");
-  const { openMission, memoryStore } = await import("./mission-screen");
+  const { openMission, memoryStore, mission } = await import("./mission-screen");
   const { loginsNow } = await import("./paseo-side");
 
   loginsNow.managed = loginsNow.book = fakeBook();
@@ -32,12 +32,15 @@ async function open() {
     ),
   });
 
-  const one = await openMission("/accounts", {
+  const one = await openMission(path, {
+    appRoutes: true,
     store: memoryStore(),
     intent: true,
     switchFade: true,
     fill: true,
-    missions: [],
+    missions: pair ? [mission("a", []), mission("b", [])] : [],
+    leads: pair ? { a: "idle", b: "idle" } : {},
+    timelines: { "lead-a": [], "lead-b": [] },
     calls: {
       listHosts: () => ({
         self: { label: "Loft" },
@@ -55,7 +58,9 @@ async function open() {
   });
 
   const get = (q: string) => one.element.querySelector<HTMLElement>(q)!;
-  await expect.poll(() => get('a[href^="/accounts/claude"]')).toBeTruthy();
+  if (path === "/accounts") {
+    await expect.poll(() => get('a[href^="/accounts/claude"]')).toBeTruthy();
+  }
 
   const moves: string[][] = [];
   const pictures: Promise<{
@@ -104,10 +109,12 @@ async function open() {
 
   return {
     get,
+    router: one.router,
     moves,
     pictures,
     close: async () => {
       document.startViewTransition = start;
+      await Promise.all(pictures);
       await one.close();
       routeTree.update({ component: frame });
       delete document.documentElement.dataset.onePlace;
@@ -116,6 +123,129 @@ async function open() {
 }
 
 const paint = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+const start = vi.hoisted(() => ({
+  requested: Promise.withResolvers<void>(),
+  release: Promise.withResolvers<void>(),
+}));
+
+vi.mock("@/chats/start", async (original) => {
+  start.requested.resolve();
+  await start.release.promise;
+  return original();
+});
+
+test("a first visit without missions shows the dock while Start is still on the wire", async () => {
+  const { get, close } = await open("/");
+  try {
+    await start.requested.promise;
+    await expect.poll(() => get("main [role=status]")?.textContent).toBe("Loading missions…");
+    expect(get("[data-phone-dock]").clientHeight).toBeGreaterThan(0);
+    start.release.resolve();
+    await expect.poll(() => get("main")?.textContent).toContain("No active missions.");
+  } finally {
+    start.release.resolve();
+    await close();
+  }
+});
+
+function delay(route: AnyRoute) {
+  const loader = route.options.loader;
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  Object.assign(route.options, {
+    loader: () => {
+      requested.resolve();
+      return release.promise;
+    },
+  });
+  return {
+    requested: requested.promise,
+    finish() {
+      Object.assign(route.options, { loader });
+      release.resolve();
+    },
+  };
+}
+
+test("from Accounts a slow mission shows Missions loading beside the selected dock entry", async () => {
+  const { get, close } = await open("/accounts", true);
+  const { missionChat } = await import("@/routes");
+  const slow = delay(missionChat);
+  const link = '[data-phone-dock] [aria-label="Missions"]';
+  try {
+    get(link).click();
+    await slow.requested;
+    await expect.poll(() => get("main [role=status]")?.textContent).toBe("Loading missions…");
+    expect(get(link).getAttribute("aria-current")).toBe("page");
+    expect(get("main h1")?.textContent).not.toBe("Accounts");
+
+    slow.finish();
+    await expect.poll(() => get("[data-mission-name]")).toBeTruthy();
+  } finally {
+    slow.finish();
+    await close();
+  }
+});
+
+test("a slow mission switch keeps the chat and draft until the crossfade", async () => {
+  const { get, router, moves, close } = await open("/m/mission/a", true);
+  const { missionChat } = await import("@/routes");
+  const box = () => get("[data-lead-chat] [data-composer] textarea");
+  await expect.poll(box).toBeTruthy();
+  const old = box();
+  await page.elementLocator(old).fill("Keep this draft");
+
+  const visit = (slug: string) =>
+    router.navigate({ to: "/m/$project/$slug", params: { project: "mission", slug } });
+  const slow = delay(missionChat);
+  try {
+    const switching = visit("b");
+    await slow.requested;
+    // Hold the new mission beyond the pending threshold, checking every paint.
+    const until = performance.now() + 350;
+    do {
+      await paint();
+      expect(get("main").textContent).not.toContain("Loading missions…");
+      expect(box()).toBe(old);
+      expect(old).toHaveValue("Keep this draft");
+    } while (performance.now() < until);
+
+    slow.finish();
+    await switching;
+    await expect.poll(() => get("[data-mission-name]")?.title).toBe("mission/b");
+    expect(moves.at(-1)).toEqual(["mission-switch"]);
+    await visit("a");
+    await expect.poll(() => get("[data-mission-name]")?.title).toBe("mission/a");
+    await expect.element(page.elementLocator(box())).toHaveValue("Keep this draft");
+  } finally {
+    slow.finish();
+    await close();
+  }
+});
+
+test.each([
+  ["/settings", "/settings", "Settings"],
+  ["/hosts/$server", "/hosts/studio", "Server"],
+  ["/settings/plugins/$plugin/$screen", "/settings/plugins/demo/about", "Settings"],
+])("a slow %s shows its frame while its module loads", async (pattern, to, title) => {
+  const { get, router, close } = await open();
+  const route = Object.values(router.routesById).find((item) => item.fullPath === pattern);
+  if (!route) throw Error(pattern);
+  const slow = delay(route);
+  try {
+    const visit = router.navigate({ to });
+    await slow.requested;
+    await expect.poll(() => get("main h1")?.textContent).toBe(title);
+    expect(get("main [role=status]")?.textContent).toBe("Loading " + title.toLowerCase() + "…");
+
+    slow.finish();
+    await visit;
+  } finally {
+    slow.finish();
+    await close();
+  }
+});
 
 test("Accounts to a login and back keeps the heading, focus and first painted list position", async () => {
   const { get, moves, pictures, close } = await open();

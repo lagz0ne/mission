@@ -113,6 +113,14 @@ const root = createRootRouteWithContext<{ scope: Scope.Starting }>()({
   ),
 });
 
+function LoadingMissions() {
+  return (
+    <p role="status" className="p-4">
+      Loading missions…
+    </p>
+  );
+}
+
 // No home (the human, 12-13): "/" goes to the last mission shown, or the first of the menu. A fresh tab goes to its
 // last chat before it draws (cmds/browser.tsx).
 const index = createRoute({
@@ -131,6 +139,9 @@ const index = createRoute({
       throw redirect({ to: "/m/$project/$slug", params, hash: location.hash, replace: true });
     }
   },
+  pendingMs: 150,
+  pendingMinMs: 0,
+  pendingComponent: LoadingMissions,
   component: Start,
 });
 
@@ -138,6 +149,13 @@ const index = createRoute({
 export const missionChat = createRoute({
   getParentRoute: () => root,
   path: "/m/$project/$slug",
+  // Keep the old mission and its composer mounted until the crossfade. From another place
+  // the dock already says Missions, so give it a matching frame even on a slow connection.
+  get pendingMs() {
+    return globalThis.document?.querySelector("[data-mission-pane]") ? Infinity : 150;
+  },
+  pendingMinMs: 0,
+  pendingComponent: LoadingMissions,
   // Shown (entered, or another mission on the same route), not when its loader runs: a link pointed at preloads it,
   // and the click shows that match without running the loader again (shell.showMission). A scope that closed before
   // the router's commit landed (a test's end) refuses the call (Disposed): no fault; any other failure stays loud.
@@ -689,6 +707,9 @@ const pluginSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings/plugins/$plugin/$screen",
   loader: () => PluginSettingsScreen.preload?.(),
+  pendingMs: 150,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Settings" />,
   component: () => (
     <PluginSettingsScreen {...useHeld(pluginSettings.useParams({ shouldThrow: false }))} />
   ),
