@@ -535,7 +535,7 @@ async function questionLedger() {
   const { server, tab } = await joined(dir);
 
   const since = "2026-12-24T10:02:00Z";
-  const ask = { project: "p", slug: "one", leg: "a", text: "left", since };
+  const ask = { project: "p", slug: "one", leg: "a", text: "left", since, answered: "" };
   const later = {
     ...leg,
     t: "2026-12-24T10:03:00Z",
@@ -1393,10 +1393,54 @@ test("only an exact human note on this leg counts, and old tabs still append", a
     expect(await answer()).toEqual({ kind: "noted" });
     expect(read().slice(before.length)).toContain("human: left");
 
-    const { since: _since, ...old } = ask;
+    const { since: _since, answered: _answered, ...old } = ask;
     const saved = read();
     expect(await tab.run(board.api["ask.answer"], { input: old })).toEqual({ kind: "noted" });
     expect(read().slice(saved.length)).toContain("human: left");
+  } finally {
+    await close();
+  }
+});
+
+test("a lead question without a doer stays ask and gets an answer time", async () => {
+  const { append, later, ask, read, close, answer, tab } = await questionLedger();
+  try {
+    append({
+      kind: "leg",
+      leg: "a",
+      by: "paseo-a",
+      state: "ask",
+      review: "ask",
+      t: later.t,
+      text: "Publish now?",
+    });
+    const send = () => answer({ ...ask, since: later.t });
+    expect(await send()).toEqual({ kind: "noted" });
+    const saved = read();
+
+    const { asks } = await tab.run(board.api["board.read"], { input: {} });
+    expect(asks).toMatchObject([{ leg: "a", answered: expect.any(String) }]);
+    expect(await send()).toEqual({ kind: "noted" });
+    expect(read()).toBe(saved);
+  } finally {
+    await close();
+  }
+});
+
+test("a different answer under the lock refuses the stale draft but accepts a fresh one", async () => {
+  const { append, ask, answer, read, close } = await questionLedger();
+  try {
+    const t = "2026-12-24T10:04:00Z";
+    append({ kind: "note", by: "human", leg: "a", text: "human: right", t });
+    const saved = read();
+    expect(await answer()).toEqual({
+      kind: "refused",
+      why: "Another answer came first. Check it before trying again.",
+    });
+    expect(read()).toBe(saved);
+
+    expect(await answer({ ...ask, answered: t, text: "bottom" })).toEqual({ kind: "noted" });
+    expect(read().slice(saved.length)).toContain("human: bottom");
   } finally {
     await close();
   }

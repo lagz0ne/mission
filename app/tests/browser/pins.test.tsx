@@ -743,7 +743,7 @@ test("a pinned form in the sheet keeps its words on fold and has room for its bu
 });
 
 /** Hold the note, not the tab. Every test ends the hold even on a failed assertion. */
-async function answering(failure = "", wide = false, answerNotes?: string[]) {
+async function answering(failure = "", wide = false, answerNotes?: string[], owner = true) {
   const gate = Promise.withResolvers<void>();
 
   const chat = await open(
@@ -769,7 +769,7 @@ async function answering(failure = "", wide = false, answerNotes?: string[]) {
       answerHold: { held: gate.promise },
       answerRefuses: failure,
       answerNotes,
-      answerMoves: answerNotes ? "Building" : undefined,
+      answerMoves: answerNotes && owner ? "Building" : undefined,
       places: true,
     },
     wide ? [1400, 900] : [390, 844],
@@ -1046,13 +1046,15 @@ test("fresh answer after other device answered while this tab was queued", async
   release();
   await expect
     .poll(() => find("[data-ask-panel=title]")?.textContent)
-    .toContain("question changed");
+    .toContain("Another answer came first");
   expect(chip("title")?.textContent).toContain("Answered");
 
   await send("title", "new title");
   await expect.poll(() => field("title")?.form?.querySelector("button")?.disabled).toBe(false);
   expect(field("title")?.value).toBe("");
-  expect.soft(find("[data-ask-panel=title]")?.textContent).not.toContain("question changed");
+  expect
+    .soft(find("[data-ask-panel=title]")?.textContent)
+    .not.toContain("Another answer came first");
   expect(answers).toContain("title: new title");
 });
 
@@ -1104,4 +1106,39 @@ test("same leg on two missions counts separately", async () => {
       .find("[aria-label='Missions menu'] [data-lead-of=orders]")
       ?.classList.contains("text-signal-text"),
   ).toBe(true);
+});
+
+test("retry delivers a saved answer when the lead asked without a doer", async () => {
+  const notes: string[] = [];
+  const a = await answering("", false, notes, false);
+  await a.send("date", "Use today");
+  const first = a.find("[data-outgoing]")?.dataset.outgoing;
+  expect(first).toBeTruthy();
+
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
+  a.release();
+  await expect.poll(() => notes.length).toBe(1);
+  await expect
+    .poll(() => a.find("[data-ask-panel=date]")?.textContent)
+    .toContain("Note not confirmed");
+  expect(a.sends).toHaveLength(0);
+  await a.close();
+
+  const b = await answering("", false, notes, false);
+  await act(async () =>
+    b.write.set(
+      mission("app", [leg("date", "ask", "Show the date?", { answered: "2026-12-11T11:00:00Z" })]),
+    ),
+  );
+  await click(b.chip("date"));
+  expect(b.field("date")?.value).toBe("Use today");
+  await click(b.button("Try again"));
+  b.release();
+  await expect.poll(() => b.field("date")?.form?.querySelector("button")?.disabled).toBe(false);
+
+  expect(notes).toHaveLength(1);
+  expect.soft(b.find("[data-ask-panel=date]")?.textContent).not.toContain("question changed");
+  expect.soft(b.answers).toHaveLength(1);
+  expect(b.sends).toHaveLength(1);
+  expect(b.sendIds).toEqual([first]);
 });

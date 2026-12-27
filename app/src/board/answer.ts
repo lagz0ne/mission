@@ -67,30 +67,16 @@ const holdAsk = operation({
 /** Do not let later messages pass the note. The question may have changed while this one waited in line. */
 const saveNote = operation({
   label: "board.answer.note",
-  depends: { currentLeg, beginReply, note: board.api["ask.answer"] },
-  run: async (
-    { currentLeg, beginReply, note },
-    { input }: { input: Delivery & { reply: Reply } },
-  ) => {
+  depends: { beginReply, note: board.api["ask.answer"] },
+  run: async ({ beginReply, note }, { input }: { input: Delivery & { reply: Reply } }) => {
     const { held, line, reply } = input;
     if (line && !(await beginReply.run({ input: line }))) {
       return { kind: "refused", why: "Not sent." } as const;
     }
-    const changed = () => {
-      const now = currentLeg.run({ input: reply });
-      if (now?.state !== "ask") return false;
-      return now.since !== reply.since || (!held.noted && now.answered !== held.asked?.answered);
-    };
-    if (changed()) {
-      return {
-        kind: "refused",
-        why: "The question changed. Check it before trying again.",
-      } as const;
-    }
-
+    // The answer seen after a lost reply may be ours. Only the locked ledger can tell.
     if (held.noted) return { kind: "noted" } as const;
     const { agent: _agent, ...ask } = reply;
-    return note.run({ input: ask });
+    return note.run({ input: { ...ask, answered: held.asked?.answered ?? "" } });
   },
 });
 

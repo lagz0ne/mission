@@ -356,6 +356,7 @@ export async function openMission(
   const routed: string[] = [];
   // each message as `<agent> <server>: <text>`, "home" for none
   const sends: string[] = [];
+  const sendIds: (string | undefined)[] = [];
   // each timeline read, as "<agent> <limit>"
   const timelineReads: string[] = [];
   // the agents whose timeline read fails now (a daemon that is down for them)
@@ -419,8 +420,9 @@ export async function openMission(
         return true;
       },
       // as fakeLink's own send (a text that ends "unsent" fails, as a lead out of reach), and kept with its host
-      send: async (agent, text, server) => {
+      send: async (agent, text, server, id) => {
         if (text.endsWith("unsent")) throw new Error("Paseo is down");
+        sendIds.push(id);
         sends.push(`${agent} ${server ?? "home"}: ${text}`);
       },
       observe: (_method, _args, listener) => {
@@ -494,26 +496,27 @@ export async function openMission(
           await given.answerHold?.held;
           if (given.answerRefuses) return { kind: "refused", why: given.answerRefuses } as const;
 
-          const key = JSON.stringify(input);
-          const changed = () => {
+          const { answered, ...question } = input;
+          const key = JSON.stringify(question);
+          const conflict = (): string | undefined => {
             const current = write
               .get()
               .find((m) => m.slug === input.slug && m.project === input.project)
               ?.legs.find((l) => l.leg === input.leg);
-            return (
-              input.since &&
-              current?.state === "ask" &&
-              input.since !== (current.textAt ?? current.since)
-            );
+            if (current?.state !== "ask") return undefined;
+            if (input.since && input.since !== (current.textAt ?? current.since)) {
+              return "The question changed. Check it before trying again.";
+            }
+            return otherAnswer(current.answered);
           };
+          const otherAnswer = (at?: string) =>
+            answered !== undefined && answered !== (at ?? "")
+              ? "Another answer came first. Check it before trying again."
+              : undefined;
           const prior = () => {
             if (input.since && given.answerNotes?.includes(key)) return { kind: "noted" } as const;
-            if (changed()) {
-              return {
-                kind: "refused",
-                why: "The question changed. Check it before trying again.",
-              } as const;
-            }
+            const why = conflict();
+            if (why) return { kind: "refused", why } as const;
             return undefined;
           };
           const known = prior();
@@ -742,6 +745,7 @@ export async function openMission(
     stopped,
     routed,
     sends,
+    sendIds,
     timelineReads,
     timelineFails,
     answers,

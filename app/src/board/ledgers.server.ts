@@ -446,7 +446,16 @@ export const detailOf = operation({
 export const answerOf = operation({
   label: "ledgers.answer",
   input: boardApi["ask.answer"].input,
-  depends: { dir: ledgerDir, host: host.required, readLedger, legs, retiredOf, append, text },
+  depends: {
+    dir: ledgerDir,
+    host: host.required,
+    readLedger,
+    legs,
+    retiredOf,
+    append,
+    text,
+    answeredOf,
+  },
   run: async (d, { input, clock }) => {
     const file = `${d.dir}/${input.project}/${input.slug}.jsonl`;
     const missing = {
@@ -479,13 +488,22 @@ export const answerOf = operation({
       const road = d.legs.run({ input: lines });
       const current = road.find((one) => one.leg === input.leg && one.state !== "cut");
       if (!current) return missing;
-      const changed = () => since !== undefined && current.state === "ask" && current.at !== since;
-      if (changed()) {
-        return {
-          kind: "refused",
-          why: "The question changed. Check it before trying again.",
-        } as const;
-      }
+
+      const conflict = () => {
+        const { since: asked = current.at, answered } = input;
+        if (current.state === "ask" && current.at !== asked) {
+          return "The question changed. Check it before trying again.";
+        }
+
+        if (answered === undefined) return undefined;
+        const { answered: latest = "" } = d.answeredOf.run({
+          input: { lines, leg: input.leg, asked },
+        });
+        if (latest !== answered) return "Another answer came first. Check it before trying again.";
+        return undefined;
+      };
+      const why = conflict();
+      if (why) return { kind: "refused", why } as const;
 
       const line: Line = {
         t: d.text.iso(clock.currentTimeMillis()),
