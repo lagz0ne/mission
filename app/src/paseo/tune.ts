@@ -1,4 +1,5 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { providerFamily, startMode } from "@repo/shared/provider-mode.ts";
 import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
@@ -192,31 +193,119 @@ export const closePicker = operation({
   },
 });
 
-/** Profiles are provider ids on the daemon that runs this chat, including custom accounts. */
+const permission = z.object({ id: z.string(), label: z.string() });
+
+export const selection = z.object({
+  // Absent on old outbox entries. A switch needs a fresh pick if either value has changed.
+  source: z.optional(z.object({ provider: z.string(), mode: z.nullable(z.string()) })),
+  provider: z.string(),
+  model: z.optional(z.string()),
+  thinking: z.optional(z.string()),
+  // null keeps an unset mode on the same tool. Older outboxes have no mode field at all.
+  mode: z.nullish(z.string()),
+  modes: z.optional(z.array(permission)),
+});
+
+export type Selection = z.infer<typeof selection>;
+
+const modesSaid = z.object({
+  modes: z.array(z.object({ id: z.string(), label: z.optional(z.string()) })),
+  error: z.nullish(z.string()),
+});
+
+/** Resolve both profiles on the chat's own server. Only a listed mode can cross tools. */
 export const chatProfiles = operation({
   label: "paseo.chat.profiles",
-  input: z.string(),
+  input: z.object({
+    agent: z.string(),
+    from: z.string(),
+  }),
   depends: { call: agentCall },
-  run: async ({ call }, { input: agent }) => {
+  run: async ({ call }, { input: { agent, from } }) => {
     const result = await call.run({ input: { agent, method: "listAvailableProviders", args: [] } });
     if (result.kind === "failed") return result;
+
     const list = z
       .object({ providers: z.array(z.object({ provider: z.string(), available: z.boolean() })) })
       .safeParse(result.value);
     if (!list.success) {
       return { kind: "failed", error: "Paseo returned an unreadable profile list." } as const;
     }
-    return {
-      kind: "read",
-      profiles: list.data.providers.filter((one) => one.available).map((one) => one.provider),
-    } as const;
+
+    const ids = new Set([
+      from,
+      ...list.data.providers.filter((one) => one.available).map((one) => one.provider),
+    ]);
+
+    const bases: Record<string, string> = {};
+    if ([...ids].some((id) => !providerFamily(id))) {
+      const read = await call.run({ input: { agent, method: "getDaemonConfig", args: [] } });
+      const sets = pinsSaid.safeParse(read.kind === "done" ? read.value : null).data?.config
+        .providers;
+      Object.entries(sets ?? {}).forEach(([id, one]) => {
+        if (one.extends) bases[id] = one.extends;
+      });
+    }
+
+    return { kind: "read", profiles: [...ids], bases } as const;
   },
 });
 
-export const selection = z.object({
-  provider: z.string(),
-  model: z.optional(z.string()),
-  thinking: z.optional(z.string()),
+/** Read just one row. A slow profile must not hold up the rest of the list. */
+export const profileChoice = operation({
+  label: "paseo.chat.profileChoice",
+  input: z.object({
+    agent: z.string(),
+    from: z.string(),
+    mode: z.nullish(z.string()),
+    cwd: z.string(),
+    bases: z.record(z.string(), z.string()),
+    provider: z.string(),
+  }),
+  depends: { call: agentCall },
+  run: async ({ call }, { input, clock }): Promise<Selection | null> => {
+    const { agent, from, mode, cwd, bases, provider } = input;
+    const source = { provider: from, mode: mode ?? null };
+    const family = providerFamily(from, bases);
+    const target = providerFamily(provider, bases);
+    if (provider === from) return { provider, source };
+    if (!family || !target) return null;
+    if (family === target) return { provider, source, mode: source.mode };
+
+    const available = async () => {
+      const stop = new AbortController();
+      const late = clock.sleep(3000, stop.signal).then(
+        () => null,
+        () => null,
+      );
+      const ask = call.run({
+        input: { agent, method: "listProviderModes", args: [provider, { cwd }] },
+      });
+
+      const answer = await Promise.race([ask, late]).finally(() => stop.abort());
+      const read = modesSaid.safeParse(answer?.kind === "done" ? answer.value : null).data;
+      return read?.modes.length && !read.error ? read.modes : null;
+    };
+    const listed = await available();
+    if (!listed) return null;
+
+    const cross = async (list: NonNullable<typeof listed>) => {
+      const automatic = mode === (await startMode({}, "", family, "auto"));
+      const review = await startMode({}, "", target, "auto");
+
+      // Codex default permits workspace writes. Claude default asks only on first use of a tool.
+      const strict = target === "codex" ? "read-only" : "plan";
+      const match = automatic && list.find((m) => m.id === review);
+      const selected = match || list.find((m) => m.id === strict);
+
+      const modes = list.map(({ id, label }) => ({
+        id,
+        label: id === review ? "Auto review" : label || id,
+      }));
+      return { provider, source, mode: selected?.id, modes };
+    };
+    return cross(listed);
+  },
 });
 
 export const nextProfiles = data<Readonly<Record<string, z.infer<typeof selection>>>>({
@@ -387,7 +476,7 @@ const pickLate = 30_000;
 const pickLook = 250;
 
 /** The agent as its own server lists it now, its picks aside; none when Mission does not have it. */
-const listedNow = operation({
+export const listedNow = operation({
   label: "paseo.chat.picks.listed",
   depends: {
     agents: agents.controller,
@@ -560,6 +649,20 @@ export const pick = operation({
 export const pickView = resource({
   label: "paseo.chat.pickView",
   factory: () => ({
+    blocked: (choice?: Selection, row?: Agent, mine?: Readonly<Record<string, Pick>>) => {
+      if (!choice) return;
+      const { source, mode } = choice;
+      const picked = mine?.mode;
+
+      // A local change can have been accepted while the live row still has the old permission.
+      const same = () =>
+        source &&
+        source.provider === row?.provider &&
+        source.mode === (row.mode ?? null) &&
+        (!picked || picked.value === source.mode);
+      if (!same()) return "choose the profile again";
+      return mode === undefined ? "choose a permission" : undefined;
+    },
     of: (row: Agent, mine: Readonly<Record<string, Pick>>) => {
       // the model, thinking and mode picked, each by its name in Agent
       const said = Object.fromEntries(
