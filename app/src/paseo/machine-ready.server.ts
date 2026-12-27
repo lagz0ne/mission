@@ -109,8 +109,26 @@ export const gateReply = resource({
       });
       return { state, text };
     };
+
     const details = (err: string, project: string, host: string) => {
       const lines = err.replace(/\r?\n$/, "").split(/\r?\n/);
+      // server/ready.ts emits at most one workspace warning. Its reason is
+      // one line (tidy, up to 200 characters) and must never reach the page.
+      const workspace = () => {
+        const line = lines[0] ?? "";
+        const prefix = "host " + host + ": ";
+        if (!line.startsWith(prefix)) return false;
+        const text = line.slice(prefix.length);
+        return (
+          /^A hidden workspace, "mission ready", was asked for and did not come \(.{0,200}\): when it is there, archive it in that Paseo\.$/.test(
+            text,
+          ) ||
+          /^The hidden workspace \S+ of this look could not be taken away \(.{0,200}\): archive it in that Paseo\.$/.test(
+            text,
+          )
+        );
+      };
+      if (workspace()) lines.shift();
       if (
         lines.shift() !==
         "mission: host " + host + " is not ready for " + project + ", so nothing was changed:"
@@ -137,17 +155,19 @@ export const gateReply = resource({
       }
       return lines.length ? [...missing, ...unknown] : undefined;
     };
+
     const diagnostic =
       /is not ready for |Every line: mission ready |^  (?:missing|unknown) |hidden workspace.*archive it in that Paseo/m;
     const start = (err: string, project: string) => {
       // Start uses the ledger pin. No draft is unlocked here.
       const text = err.replace(/^host: [^\r\n]+ \(pinned\)\r?\n/, "");
-      const pin = /^mission: host (.+) is not ready for /.exec(text)?.[1];
+      const pin = /^mission: host (.+) is not ready for /m.exec(text)?.[1];
       return pin ? details(text, project, pin) : undefined;
     };
     return (
       input: { project: string; command: string; host?: string; least?: boolean },
       result: Ran,
+      limit: number,
     ): Ran => {
       const { command, project, host } = input;
       if (!["new", "start"].includes(command)) return result;
@@ -161,7 +181,7 @@ export const gateReply = resource({
       if (result.kind === "failed") {
         return diagnostic.test(result.why) ? uncertain() : result;
       }
-      if (!diagnostic.test(result.err)) return result;
+      if (!diagnostic.test(result.err)) return { ...result, err: result.err.slice(-limit) };
       if (result.code === 0) return { ...result, err: "" };
 
       const refusal = () => {
@@ -172,10 +192,19 @@ export const gateReply = resource({
       };
       const lines = refusal();
       if (!lines) return uncertain();
+
+      // Shorten only safe, complete rows after the entire refusal matched.
+      const notice = () => {
+        const text = lines.join("\n");
+        if (text.length <= limit) return text;
+        const end = text.lastIndexOf("\n", limit - 2);
+        return text.slice(0, end + 1) + "…";
+      };
+      const why = notice();
       return {
         kind: "failed",
-        why: lines.join("\n"),
-        ...(command === "new" ? { notReady: lines } : {}),
+        why,
+        ...(command === "new" ? { notReady: why.split("\n") } : {}),
       };
     };
   },

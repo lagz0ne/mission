@@ -187,13 +187,19 @@ export const runArgv = operation({
       const begun = clock.currentTimeMillis();
       const heard = { out: "", err: "", last: "", at: begun, stopped: "" };
       readers.push(run.stdout.getReader(), run.stderr.getReader());
+      // A readyGate refusal must match from the first line through the last.
+      // Keep the usual tail for the watchdog and all other commands.
+      const checkGate = command === "new" || command === "start";
+      const gateText: string[] = [];
       const reading = Promise.all(
         readers.map(async (reader, at) => {
           const side = at === 0 ? "out" : "err";
           const text = new TextDecoder();
           try {
             for (let next = await reader.read(); !next.done; next = await reader.read()) {
-              heard[side] = (heard[side] + text.decode(next.value, { stream: true })).slice(-kept);
+              const chunk = text.decode(next.value, { stream: true });
+              if (checkGate && side === "err") gateText.push(chunk);
+              heard[side] = (heard[side] + chunk).slice(-kept);
               heard.last = heard[side].trimEnd().split("\n").pop()?.trim() || heard.last;
               heard.at = clock.currentTimeMillis();
             }
@@ -220,7 +226,8 @@ export const runArgv = operation({
       // stopped while it ran, however it ended then (a command that traps the stop ends with a code)
       if (heard.stopped !== "") return { kind: "failed", why: heard.stopped } as const;
 
-      return { kind: "ran", code, out: heard.out, err: heard.err } as const;
+      const err = checkGate ? gateText.join("") : heard.err;
+      return { kind: "ran", code, out: heard.out, err } as const;
     } catch (error) {
       // a throw once it runs: stopped, killed hard after the grace, its pipes let go
       held.forEach((one) => one.kill());
@@ -476,7 +483,7 @@ const runLead = operation({
     const words = input.command === "new" ? [input.goal, ...flags, ...pin(), ...doer()] : [];
     const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
 
-    return gateReply(input, await runArgv.run({ input: { argv, command: input.command } }));
+    return gateReply(input, await runArgv.run({ input: { argv, command: input.command } }), kept);
   },
 });
 

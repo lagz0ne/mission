@@ -21,7 +21,7 @@ import { expect, test } from "vite-plus/test";
 import type { z } from "zod/mini";
 
 import { board } from "@/board";
-import { boardApi, doerRun, firstHeld, ownerUnknown } from "@/board/contract";
+import { boardApi, doerRun, firstHeld, ownerUnknown, type Ran } from "@/board/contract";
 import { firstStarts } from "@/board/contract";
 import { type Cli, missionLife } from "@/board/lifecycle.server";
 import { making } from "@/board/new-draft";
@@ -1089,17 +1089,21 @@ test("the human's moves go to the command with the request and the revision they
   }
 });
 
-test("ready gate only unlocks the exact named refusal and keeps diagnostics private", async () => {
-  const first = "mission: host loft is not ready for mission, so nothing was changed:";
-  const last =
-    "Every line: mission ready mission --host loft. To go on all the same (the human only): --anyway";
-  // Literal readyGate rows, including the padding of shared/ready.ts readyLine.
-  const full = [
-    first,
-    "  unknown git fetch        Origin cannot be read: /private/place",
-    "  missing secret INK       Look in /private/place.",
-    last,
-  ].join("\n");
+const refusal = [
+  "mission: host loft is not ready for mission, so nothing was changed:",
+  "  unknown git fetch        Origin cannot be read: /private/place",
+  "  missing secret INK       Look in /private/place.",
+  "Every line: mission ready mission --host loft. To go on all the same (the human only): --anyway",
+];
+
+const full = refusal.join("\n");
+
+async function withRefusal(
+  check: (
+    read: (err: string, command?: "start" | "new", host?: string, extra?: string) => Promise<Ran>,
+    tab: Awaited<ReturnType<typeof joined>>["tab"],
+  ) => Promise<void>,
+) {
   const dir = mkdtempSync(tmpdir() + "/refusal-");
   const bin = dir + "/fake";
 
@@ -1119,6 +1123,16 @@ test("ready gate only unlocks the exact named refusal and keeps diagnostics priv
     });
   };
   try {
+    await check(read, tab);
+  } finally {
+    await tab.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("ready gate only unlocks the exact named refusal and keeps diagnostics private", () =>
+  withRefusal(async (read, tab) => {
     const answer = await read(full);
     expect(answer).toMatchObject({
       kind: "failed",
@@ -1134,7 +1148,7 @@ test("ready gate only unlocks the exact named refusal and keeps diagnostics priv
       full.replaceAll("for mission,", "for other,"),
       full + "\nmore",
       "more\n" + full,
-      full.replace(last, ""),
+      refusal.slice(0, -1).join("\n"),
       full.replace("  unknown", "  ready  "),
       full.replace("missing secret", "missing  secret"),
     ]) {
@@ -1155,9 +1169,53 @@ test("ready gate only unlocks the exact named refusal and keeps diagnostics priv
     );
     expect(skipped).toMatchObject({ kind: "ran", code: 0, out: "started\n" });
     expect(JSON.stringify(skipped)).not.toContain("/private/");
-  } finally {
-    await tab.close();
-    await server.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+  }));
+
+// The two warnings from server/ready.ts are ready rows and never part of the refusal itself.
+const warning =
+  'host loft: A hidden workspace, "mission ready", was asked for and did not come (timeout): when it is there, archive it in that Paseo.';
+
+const cleanup =
+  "host loft: The hidden workspace w-1 of this look could not be taken away (see /private/place): archive it in that Paseo.";
+
+test.each([warning, cleanup])("ready gate accepts its own workspace warning %#", (prefix) =>
+  withRefusal(async (read) => {
+    const answer = await read(prefix + "\n" + full);
+    expect(answer).toMatchObject({
+      kind: "failed",
+      notReady: ["The secret INK is not there.", "Not known: git fetch."],
+    });
+    expect(JSON.stringify(answer)).not.toMatch(/private|workspace/);
+  }),
+);
+
+const longRefusal = full.replace(
+  "  unknown",
+  "  missing secret sk_live_ink See /private/place.\n".repeat(240) + "  unknown",
+);
+
+test("ready gate checks a long refusal in full before limiting the safe notice", () =>
+  withRefusal(async (read) => {
+    const answer = await read(longRefusal);
+    expect(answer.kind === "failed" && answer.notReady?.[0]).toBe("A secret is missing.");
+    expect(JSON.stringify(answer)).not.toMatch(/private|sk_live/);
+    if (answer.kind === "failed") {
+      expect(answer.why.length).toBeLessThanOrEqual(4000);
+      expect(answer.notReady?.join("\n")).toBe(answer.why);
+    }
+  }));
+
+test.each([
+  warning.replace("loft", "away") + "\n" + full,
+  cleanup.replace("of this look", "of another look") + "\n" + full,
+  "other output\n" + warning + "\n" + longRefusal,
+  longRefusal.slice(0, -3),
+  longRefusal.replace("  unknown", "  malformed"),
+])("ready gate keeps a draft locked for unexpected or incomplete output %#", (err) =>
+  withRefusal(async (read, tab) => {
+    const result = await read(err);
+    expect(result).not.toHaveProperty("notReady");
+    expect(JSON.stringify(result)).not.toMatch(/private|sk_live/);
+    expect(tab.run(newRefused, { input: { project: "mission", slug: "app", result } })).toBe(false);
+  }),
+);
