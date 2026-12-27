@@ -7,14 +7,16 @@
 export const NEEDS_FILE = "mission-needs.json";
 
 /** One thing of one machine. unknown is not ready, and says why. */
-export interface ReadyRow { project: string; machine: string; kind: ReadyKind; name: string; state: ReadyState; says: string; at: string }
-export type ReadyKind = "git" | "paseo" | "room" | "tool" | "env" | "secret" | "signin";
+/** firm: it holds also against --anyway. */
+export interface ReadyRow { project: string; machine: string; kind: ReadyKind; name: string; state: ReadyState; says: string; at: string; firm?: true }
+export type ReadyKind = "git" | "paseo" | "room" | "tool" | "env" | "secret" | "key" | "fill" | "signin";
 export type ReadyState = "ready" | "missing" | "unknown";
 type Fact = Pick<ReadyRow, "kind" | "name" | "state" | "says">;
 
-/** The list: tools with their lowest version ("" for any), names of env values and secrets, sign-ins (each a choice of
+/** The list: tools with their lowest version ("" for any), names of env values and secrets, the services whose key a program
+ *  needs (by the name it calls, api.example.com), sign-ins (each a choice of
  *  one or more), and the setup command. */
-export interface Needs { tools: { name: string; lowest: string }[]; env: string[]; secrets: string[]; signins: string[][]; setup: string }
+export interface Needs { tools: { name: string; lowest: string }[]; env: string[]; secrets: string[]; keys: string[]; signins: string[][]; setup: string }
 
 /** The sign-ins the check can look at. */
 export const SIGNINS = ["github", "claude", "codex"];
@@ -34,7 +36,7 @@ const SAID_MAX = 400;
 
 /** A name that is a key by its look: somebody wrote the value in place of its name. */
 const KEYLIKE = /^(gh[a-z]_|github_pat_|sk-)|^.{65}/;
-const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/, TOOL = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/, VERSION = /^\d+(\.\d+)*$/;
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/, TOOL = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/, VERSION = /^\d+(\.\d+)*$/, SERVICE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
 /** The list as it is written. An Error for one that does not read; it never repeats an entry, which could be a value. */
 export function needsOf(text: string): Needs {
@@ -57,6 +59,7 @@ export function needsOf(text: string): Needs {
     }),
     env: names("env", (x) => NAME.test(x), "a name"),
     secrets: names("secrets", (x) => NAME.test(x), "a name"),
+    keys: names("keys", (x) => SERVICE.test(x), "the name of a service"),
     signins: names("signins", (x) => x.split(" or ").every((y) => SIGNINS.includes(y)), "one of " + SIGNINS.join(", ") + ' (or two with "or")').map((x) => x.split(" or ")),
     setup,
   };
@@ -221,6 +224,8 @@ export function needRows(n: Needs, said: readonly Said[], accounts: readonly (Ac
     }),
     ...n.env.map((x) => has("env", x)),
     ...n.secrets.map((x) => has("secret", x)),
+    // only the gate of a container adds a key; elsewhere the project has its own way
+    ...n.keys.map((x): Fact => ({ kind: "key", name: x, state: "ready", says: "The key for " + x + " was not looked at: only a machine with a fill gets it from Mission." })),
     ...n.signins.map((any): Fact => {
       const kind = "signin", name = any.join(" or ");
       const looks = any.map((one) => {

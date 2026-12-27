@@ -1,5 +1,6 @@
 import type { BranchNow } from "../../shared/branch.ts";
 import type { Birth } from "../../shared/first-doer.ts";
+import type { FillAsk, FillSaid } from "../../shared/fill.ts";
 import type { Creation, LaunchStore } from "../../shared/home-launch.ts";
 import type { ReviewerWord } from "../../shared/provider-mode.ts";
 import type { ReadyRow } from "../../shared/ready.ts";
@@ -196,7 +197,9 @@ export interface Host {
   allLoads?(): Promise<HostLoad[]>;
   /** is a machine ready for a project (server/ready.ts): the hosts with a clone of it, a host's serverId ("" for none), and
    *  the look at one. None: this command line reaches no Paseo that way, and nothing is held back. */
-  ready?: { hosts(project: string): string[]; serverId(name: string): string; look(a: ReadyAsk): Promise<ReadyRow[]> };
+  ready?: { hosts(project: string): string[]; serverId(name: string): string; look(a: ReadyAsk): Promise<ReadyRow[]>;
+    /** a fill of a host whose config names a sender (shared/fill.ts); an Error when nothing was asked for */
+    fill?(a: FillAsk): Promise<FillSaid> };
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
   flock(path: string, wait: number, shared?: boolean): Promise<"busy" | (() => Promise<void>)>;
   out(text: string): void;

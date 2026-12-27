@@ -9,12 +9,16 @@ export const LEAD_PORT = 47100;
 
 /** A host as Paseo lists it (listHosts on Mission's daemon). */
 export interface PaseoHost { label: string; serverId: string; online: boolean }
-/** A host entry of the config: hosts.<label or serverId> = { projects, port?, serverId? }. */
-export interface HostWords { key: string; serverId: string; port: number; projects: Record<string, string> }
+/** A host entry of the config: hosts.<label or serverId> = { projects, port?, serverId?, fill? }. fill: the host with the sender (container/send)
+ *  that brings this one its values and keys. */
+export interface HostWords { key: string; serverId: string; port: number; projects: Record<string, string>; fill?: string }
 /** A host as the commands see it: the Paseo row and the config's words joined. */
-export interface HostEntry { name: string; serverId: string; online: boolean; listed: boolean; port: number; projects: Record<string, string> }
+export interface HostEntry { name: string; serverId: string; online: boolean; listed: boolean; port: number; projects: Record<string, string>; fill?: string }
 
 const goodPort = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0 && n < 65536;
+
+// a word that is there and is no name still makes it such a host: its look then says that this sender is not known
+const fillWord = (x: unknown): { fill?: string } => (x === undefined || x === null || x === "" ? {} : { fill: typeof x === "string" ? x : "?" });
 
 export function hostWordsOf(configFile: string): HostWords[] {
   let raw: any = null;
@@ -26,7 +30,7 @@ export function hostWordsOf(configFile: string): HostWords[] {
     if (v === null || typeof v !== "object") continue;
     const projects: Record<string, string> = {};
     if (v.projects !== null && typeof v.projects === "object") for (const [p, dir] of Object.entries(v.projects)) if (typeof dir === "string" && dir.startsWith("/")) projects[p] = dir;
-    out.push({ key, serverId: typeof v.serverId === "string" ? v.serverId : "", port: goodPort(v.port) ? v.port : 0, projects });
+    out.push({ key, serverId: typeof v.serverId === "string" ? v.serverId : "", port: goodPort(v.port) ? v.port : 0, projects, ...fillWord(v.fill) });
   }
   return out;
 }
@@ -57,9 +61,9 @@ export function joinHosts(words: HostWords[], rows: PaseoHost[]): HostEntry[] {
     const w = by.get(r.serverId);
     let name = w?.key ?? (r.label || r.serverId);
     if (!w) { if (names.has(name)) name = r.serverId; names.add(name); }
-    out.push({ name, serverId: r.serverId, online: r.online, listed: true, port: w?.port || LEAD_PORT, projects: w?.projects ?? {} });
+    out.push({ name, serverId: r.serverId, online: r.online, listed: true, port: w?.port || LEAD_PORT, projects: w?.projects ?? {}, ...fillWord(w?.fill) });
   }
-  for (const w of words) if (!used.has(w.key) && w.serverId !== "" && !names.has(w.key)) out.push({ name: w.key, serverId: w.serverId, online: false, listed: false, port: w.port || LEAD_PORT, projects: w.projects });
+  for (const w of words) if (!used.has(w.key) && w.serverId !== "" && !names.has(w.key)) out.push({ name: w.key, serverId: w.serverId, online: false, listed: false, port: w.port || LEAD_PORT, projects: w.projects, ...fillWord(w.fill) });
   return out;
 }
 

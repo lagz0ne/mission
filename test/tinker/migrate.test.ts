@@ -611,6 +611,14 @@ test("migrate asks the new host first (host-ready): not ready leaves the lead an
   expect(asked).toEqual(["hostc"]);
   expect([W.ledger(), W.tokens()]).toEqual([before, tokens]);
   expect(loadState(W.cState).calls.filter((c) => c.op === "wt-create" || c.op === "run")).toEqual([]);
+  // a machine with a fill that is for another project: --anyway does not go past it
+  const plain = W.hooks.ready;
+  W.hooks.ready = { ...plain, look: async (a) => [{ ...row(a, "missing"), kind: "fill", name: "sender", says: "Not for gamma.", firm: true }] };
+  const firm = await W.run("migrate", "gamma/far", "--host", "hostc", "--anyway");
+  expect(firm.code).toBe(1);
+  expect(firm.out).toContain("preflight FAIL host hostc: ready for gamma: missing fill sender      Not for gamma. (also with --anyway)");
+  expect([W.ledger(), W.tokens()]).toEqual([before, tokens]);
+  W.hooks.ready = plain;
   const go = await W.run("migrate", "gamma/far", "--host", "hostc", "--anyway");
   expect(go.out).toContain("preflight note host hostc is not ready, and it goes on all the same (--anyway): missing signin lead");
   expect(W.tokens()).toEqual([expect.objectContaining({ serverId: "srv-c" })]);

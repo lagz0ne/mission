@@ -182,7 +182,7 @@ test("a list that does not read holds a start back, and what is wrong in it is n
   }
   const text = await w.look({ list: { text: "geheim: 1", doubt: "" } });
   expect(says(text, "git list")).toBe("mission-needs.json on origin/main does not read: it is not JSON.");
-  expect(needsOf("{}")).toEqual({ tools: [], env: [], secrets: [], signins: [], setup: "" });
+  expect(needsOf("{}")).toEqual({ tools: [], env: [], secrets: [], keys: [], signins: [], setup: "" });
 });
 
 test("a script that ends early leaves its lines unknown, never ready", async () => {

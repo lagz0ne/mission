@@ -1054,7 +1054,7 @@ export const cmdMigrate = operation({
       // the new host, as a start asks it (host-ready): its remote, a push, an account for the lead, the project's list
       if (target && h.ready) {
         const all = await d.readyRows.run({ input: { p: m.p, dir: m.dir, name: target.name } }), no = notReady(all);
-        for (const r of no) if (anyway) note(`host ${to} is not ready, and it goes on all the same (--anyway): ${readyLine(r)}`); else row(`host ${to}: ready for ${m.p}`, `${readyLine(r)} (to go on all the same: --anyway)`);
+        for (const r of no) if (r.firm) row(`host ${to}: ready for ${m.p}`, `${readyLine(r)} (also with --anyway)`); else if (anyway) note(`host ${to} is not ready, and it goes on all the same (--anyway): ${readyLine(r)}`); else row(`host ${to}: ready for ${m.p}`, `${readyLine(r)} (to go on all the same: --anyway)`);
         if (no.length === 0) row(`host ${to}: ready for ${m.p} (${all.length} lines: mission ready ${m.p} --host ${to})`, "");
       }
       const idle = (x: PortAgent | null | undefined): string => d.idleSays.run({ input: x });

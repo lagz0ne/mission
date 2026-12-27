@@ -10,21 +10,32 @@ import type { Mission } from "./ctx.ts";
 import { cfg, host } from "./deps.ts";
 import { Die } from "./fail.ts";
 
+/** The project's list on origin/main, by the clone at home (dir), as a start on a host reads it: a git project of its own. home: there is one.
+ *  text: null for no list. fetched: origin answered now. read: git says whether there is a list, and gives it. */
+export const needsList = operation({
+  label: "ready.list",
+  depends: { host: host.required },
+  run: async (d, { input: dir }: Operation.Ctx<string>): Promise<{ home: boolean; fetched: boolean; read: boolean; text: string | null }> => {
+    const h = d.host.get(), top = h.exists(dir + "/.git") ? await h.gitAsync(dir, ["rev-parse", "--show-prefix"]) : null;
+    if (top?.trim() !== "") return { home: false, fetched: false, read: false, text: null };
+    const fetched = (await h.gitAsync(dir, ["fetch", "-q", "origin", "main"])) !== null;
+    if ((await h.gitAsync(dir, ["rev-parse", "--verify", "--quiet", "origin/main"])) === null) return { home: false, fetched, read: false, text: null };
+    const said = await h.gitAsync(dir, ["ls-tree", "--name-only", "origin/main", "--", NEEDS_FILE]);
+    const text = said === null || said.trim() === "" ? null : await h.gitAsync(dir, ["show", "origin/main:" + NEEDS_FILE]);
+    return { home: true, fetched, read: said !== null && (said.trim() === "" || text !== null), text };
+  },
+});
+
 /** The rows of a machine ("here", or a host's name) for a project; dir: its folder at home; shown: the caller shows every row. */
 export const readyRows = operation({
   label: "ready.rows",
-  depends: { cfg, host: host.required, heartbeatOuts },
+  depends: { cfg, host: host.required, heartbeatOuts, needsList },
   run: async (d, { input, clock }: Operation.Ctx<{ p: string; dir: string; name: string; shown?: boolean }>): Promise<ReadyRow[]> => {
     const h = d.host.get(), { p, dir, name } = input, c = d.cfg, now = clock.currentTimeMillis();
     if (!h.ready) throw new Die("this command line cannot look at a machine");
-    // the clone at home, as a start on a host reads it: a git project of its own with origin/main
-    const top = h.exists(dir + "/.git") ? await h.gitAsync(dir, ["rev-parse", "--show-prefix"]) : null;
-    const fetched = top?.trim() === "" ? await h.gitAsync(dir, ["fetch", "-q", "origin", "main"]) : null;
-    const home = top?.trim() === "" && (await h.gitAsync(dir, ["rev-parse", "--verify", "--quiet", "origin/main"])) !== null;
     // home's clone says whether there is a list; with no clone here, the one on the machine does
-    const said = home ? await h.gitAsync(dir, ["ls-tree", "--name-only", "origin/main", "--", NEEDS_FILE]) : null;
-    const list = said === null || said.trim() === "" ? null : await h.gitAsync(dir, ["show", "origin/main:" + NEEDS_FILE]);
-    const doubt = said === null || (said.trim() !== "" && list === null) ? "Git at home does not read whether the project has a list." : fetched === null ? "Origin did not answer, so its list may be old." : "";
+    const { home, fetched, read, text: list } = await d.needsList.run({ input: dir });
+    const doubt = !read ? "Git at home does not read whether the project has a list." : !fetched ? "Origin did not answer, so its list may be old." : "";
     const accounts = [...new Set([c.lead.split("/")[0] ?? "", ...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])].map((x) => x.split("/")[0] ?? "").filter((x) => x !== ""))];
     const sid = name === "here" ? "home" : h.ready.serverId(name);
     const refused = sid === "" ? [] : d.heartbeatOuts.run({ input: { host: sid, now } }).map((x) => ({ id: x.id, why: x.why ?? "its last try failed" }));
@@ -36,7 +47,7 @@ export const readyRows = operation({
 });
 
 /** Stops a start, a new or a migrate on a host that is not ready, with what is missing. anyway: only the human's (the commands ask who calls); it says
- *  the same and goes on. A command line that cannot look (the plugin's tools start no lead on a host) asks nothing. */
+ *  the same and goes on, but not past a row that is firm (a machine with a fill, and not for this project). A command line that cannot look (the plugin's tools start no lead on a host) asks nothing. */
 export const readyGate = operation({
   label: "ready.gate",
   depends: { host: host.required, readyRows },
@@ -46,6 +57,8 @@ export const readyGate = operation({
     const no = notReady(await d.readyRows.run({ input: { p: m.p, dir: m.dir, name } }));
     if (no.length === 0) return;
     const rows = no.map((x) => "  " + readyLine(x) + "\n").join("");
+    const firm = no.some((x) => x.firm);
+    if (firm) throw new Die("host " + name + " is not ready for " + m.p + ", so nothing was changed:\n" + rows + "Every line: mission ready " + m.p + " --host " + name + ". --anyway does not go past this: a machine with a fill is for the one project that the human's table names");
     if (!anyway) throw new Die("host " + name + " is not ready for " + m.p + ", so nothing was changed:\n" + rows + "Every line: mission ready " + m.p + " --host " + name + ". To go on all the same (the human only): --anyway");
     h.err("host " + name + " is not ready for " + m.p + "; it goes on all the same (--anyway):\n" + rows);
   },

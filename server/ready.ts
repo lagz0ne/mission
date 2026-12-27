@@ -2,7 +2,9 @@
 // the scripts of shared/ready.ts in a terminal of it, so it sees what an agent there sees. It changes nothing in the project
 // and nothing at origin. A machine whose Paseo has no workspace to open a terminal in gets a hidden one for the look.
 import type { Config, Host, PortUsage, ReadyAsk } from "mission-core/types.ts";
+import { besideFill, type FillAsk, fillInput, fillNames, fillRows, fillSaid, type FillSaid, noFill } from "../shared/fill.ts";
 import { type AccountLook, generalRows, itemWords, leadRow, NEEDS_FILE, type Needs, needRows, needsOf, READY_ITEMS, READY_LOOK, type ReadyRow, saidOf, tidy } from "../shared/ready.ts";
+import { farKey } from "../shared/far-lead.ts";
 import { daemonClient, portOn } from "./daemon-port.ts";
 import { findHost } from "./host-list.ts";
 import { hostTarget, knownHosts } from "./host-start.ts";
@@ -13,7 +15,8 @@ import { routedClient } from "./tunnel-client.ts";
 /** One machine's Paseo, as the look uses it. */
 export interface ReadyLink {
   version: string;
-  spaces: () => Promise<{ id: string; dir: string }[]>;
+  /** key: the mission of a workspace that a start of home made there */
+  spaces: () => Promise<{ id: string; dir: string; key?: string }[]>;
   /** may a workspace of ours be made in dir and ended again? Not in a worktree or a folder that its Paseo itself made: the end of
    *  the last workspace there deletes the folder (@getpaseo/server 0.22.3: server/workspace-registry-model.js keeps isPaseoOwnedWorktree
    *  for any workspace on such a folder, server/workspace-archive/internal/backing.js takes it away) */
@@ -44,7 +47,7 @@ export function readyOpener(cfg: Config, env: Record<string, string | undefined>
       const r = sid === "" ? { c: origin, close: async () => {} } : await routedClient(origin, sid), port = portOn(r.c);
       return {
         version: String(r.c.getLastServerInfoMessage?.()?.version ?? ""),
-        spaces: async () => (await port.workspaces("all")).map((w) => ({ id: w.id, dir: w.dir })),
+        spaces: async () => (await port.workspaces("all")).map((w) => ({ id: w.id, dir: w.dir, key: farKey(w) })),
         may: async (dir) => mayHold(dir, await r.c.getCheckoutStatus(dir)),
         make: async (dir) => {
           const w = await r.c.createWorkspace({ source: { kind: "directory", path: dir }, title: "mission ready", background: true });
@@ -71,8 +74,8 @@ async function inTime<T>(p: Promise<T>, ms: number): Promise<T> {
   finally { clearTimeout(timer); }
 }
 
-/** How long each step may take. late: for a hidden workspace that did not come in time, at the end of the look. */
-const WAITS = { open: 20_000, list: 15_000, look: 75_000, items: 120_000, again: 45_000, late: 30_000 };
+/** How long each step may take. check, fill: the sender's, which waits for the one before it and for each request. late: for a hidden workspace that did not come in time, at the end of the look. */
+const WAITS = { open: 20_000, list: 15_000, look: 75_000, items: 120_000, again: 45_000, late: 30_000, check: 180_000, fill: 900_000 };
 const why = (e: unknown): string => tidy(e instanceof Error ? e.message : String(e));
 /** A sentence of a reason. */
 const ended = (s: string): string => (/[.!?]$/.test(s) ? s : s + ".");
@@ -100,27 +103,69 @@ async function accountsOf(l: ReadyLink, ms: Waits, lead: readonly string[], refu
   });
 }
 
+/** What a machine with a fill starts there: the human's own file, which knows where the sender (container/send) and its folder are, and who runs it. */
+const SENDER = 'f=$HOME/.local/bin/mission-send; [ -x "$f" ] || { echo "~/.local/bin/mission-send is not there"; exit 90; }; exec "$f"';
+
+/** Asks the sender on l, in a terminal of a workspace that is there; names go in and states come out. Asked once: a run whose end was not seen may
+ *  have gone on. */
+export async function askSender(l: ReadyLink, a: FillAsk, ms: Waits): Promise<FillSaid> {
+  const all = await inTime(l.spaces(), ms.list);
+  for (const at of all.slice(0, 5)) {
+    try { return fillSaid(await l.run(at, SENDER, [], fillInput(a), a.what === "check" ? ms.check : ms.fill)); }
+    // a workspace that lost its folder: nothing ran
+    catch (e) { if (!why(e).startsWith("the host made no terminal")) throw e; }
+  }
+  throw new Error("its Paseo has no workspace to ask from");
+}
+
 export function readyWords(o: { cfg: Config; env: Record<string, string | undefined>; ledgerDir: string; configFile: string; verify?: (serverId: string) => Promise<string>; open?: ReadyOpen; waits?: Partial<Waits> }): NonNullable<Host["ready"]> {
   const ms: Waits = { ...WAITS, ...o.waits }, open = o.open ?? readyOpener(o.cfg, o.env), known = (): ReturnType<typeof knownHosts> => knownHosts(o.ledgerDir, o.configFile);
+  const find = (name: string): ReturnType<typeof findHost> => findHost(known(), name, readLeadState(o.ledgerDir)?.paseo !== undefined);
+  /** a link to a host that the config names, for one use */
+  const linked = async <T>(name: string, use: (l: ReadyLink) => Promise<T>): Promise<T> => {
+    const { serverId } = find(name);
+    if (o.verify) await inTime(o.verify(serverId), ms.list);
+    const opening = open(serverId);
+    let l: ReadyLink;
+    try { l = await inTime(opening, ms.open); } catch (e) { void opening.then((x) => x.close(), () => {}); throw e; }
+    try { return await use(l); } finally { await l.close().catch(() => {}); }
+  };
+  const send = async (by: string, a: FillAsk): Promise<FillSaid> => {
+    try { return await linked(by, (l) => askSender(l, a, ms)); } catch (e) { return noFill("the sender on " + by + " gives no answer: " + why(e)); }
+  };
   return {
+    fill: async (a) => {
+      const { name: host, fill: by } = find(a.host);
+      if (by === undefined) throw new Error("host " + host + " takes no fill: the config has no hosts." + host + ".fill");
+      // one container is one project's: a fill beside somebody else's work there would give it to them
+      if (a.what === "fill") {
+        const spaces = await linked(host, (l) => inTime(l.spaces(), ms.list)).catch((e) => { throw new Error("whose work is on host " + host + " is not known, so nothing was sent: " + why(e)); });
+        const other = spaces.find((w) => w.key !== undefined && w.key !== "" && w.key.split("/")[0] !== a.project);
+        if (other) throw new Error(other.key + " has a workspace on host " + host + ", so nothing was sent: that machine would be one project's");
+      }
+      return send(by, { ...a, host });
+    },
     hosts: (project) => known().filter((h) => (h.projects[project] ?? "") !== "").map((h) => h.name),
-    serverId: (name) => { try { return findHost(known(), name, readLeadState(o.ledgerDir)?.paseo !== undefined).serverId; } catch { return ""; } },
+    serverId: (name) => { try { return find(name).serverId; } catch { return ""; } },
     look: async (a: ReadyAsk): Promise<ReadyRow[]> => {
       const rows: ReadyRow[] = [], put = (...x: Pick<ReadyRow, "kind" | "name" | "state" | "says">[]): void => { for (const r of x) rows.push({ project: a.project, machine: a.host, ...r, at: a.at }); };
-      let sid = "", repo = a.dir;
+      let sid = "", repo = a.dir, by: string | undefined, host = a.host;
+      // a machine with a fill: whose it is counts also when nothing else of it can be looked at, as --anyway goes past the rest
+      const filled = async (needs: Needs | null): Promise<void> => { if (by !== undefined) put(...fillRows({ project: a.project, host, needs, said: await send(by, { what: "check", project: a.project, host, names: needs ? fillNames(needs).names : [] }) })); };
       if (a.host !== "here") {
         // the config's words and the controller's link first: with no clone or no link nothing else can be looked at
         try {
-          const h = findHost(known(), a.host, readLeadState(o.ledgerDir)?.paseo !== undefined);
+          const h = find(a.host);
+          ({ fill: by, name: host } = h);
           if (!h.projects[a.project]) { put({ kind: "git", name: "clone", state: "missing", says: "The config names no clone of " + a.project + " on host " + h.name + ": clone it there once, then add hosts." + h.name + ".projects." + a.project + ' = "<its path there>".' }); return rows; }
           if (o.verify) await inTime(o.verify(h.serverId), ms.list);
           ({ repo, h: { serverId: sid } } = hostTarget({ ledgerDir: o.ledgerDir, configFile: o.configFile, project: a.project, host: a.host, ...(o.verify ? { managed: { serverId: h.serverId } } : {}) }));
-        } catch (e) { put({ kind: "paseo", name: "answers", state: "missing", says: ended(why(e)) }); return rows; }
+        } catch (e) { put({ kind: "paseo", name: "answers", state: "missing", says: ended(why(e)) }); await filled(null); return rows; }
       }
       const opening = open(sid);
       let l: ReadyLink;
       try { l = await inTime(opening, ms.open); }
-      catch (e) { void opening.then((x) => x.close(), () => {}); put({ kind: "paseo", name: "answers", state: "missing", says: "Mission's Paseo there gives no answer: " + ended(why(e)) }); return rows; }
+      catch (e) { void opening.then((x) => x.close(), () => {}); put({ kind: "paseo", name: "answers", state: "missing", says: "Mission's Paseo there gives no answer: " + ended(why(e)) }); await filled(null); return rows; }
       let own = "", refused = false;
       const making: { p: ReturnType<ReadyLink["make"]> | null } = { p: null };
       try {
@@ -151,12 +196,14 @@ export function readyWords(o: { cfg: Config; env: Record<string, string | undefi
         const mine = await accounts;
         put(mine === null ? { kind: "signin", name: "lead", state: "unknown", says: "The accounts of its Paseo do not read." }
           : leadRow(a.accounts.map((id) => mine.find((x) => x.id === id) ?? { id, good: false, why: "its Paseo does not have it" })));
-        if (gone) return rows;
+        if (gone) { await filled(null); return rows; }
         if (doubt !== "") put({ kind: "git", name: "list", state: "unknown", says: doubt });
-        if (list === null) { if (doubt === "") put({ kind: "git", name: "list", state: "ready", says: "The project has no " + NEEDS_FILE + ": its tools, values, secrets and sign-ins were not looked at." }); return rows; }
+        if (list === null) { if (doubt === "") put({ kind: "git", name: "list", state: "ready", says: "The project has no " + NEEDS_FILE + ": its tools, values, secrets and sign-ins were not looked at." }); await filled(null); return rows; }
         let needs: Needs;
         try { needs = needsOf(list); }
-        catch (e) { if (doubt === "") put({ kind: "git", name: "list", state: "unknown", says: NEEDS_FILE + " on origin/main does not read: " + ended(why(e)) }); return rows; }
+        catch (e) { if (doubt === "") put({ kind: "git", name: "list", state: "unknown", says: NEEDS_FILE + " on origin/main does not read: " + ended(why(e)) }); await filled(null); return rows; }
+        await filled(needs);
+        if (by !== undefined) needs = besideFill(needs);
         const words = itemWords(needs);
         let said: ReturnType<typeof saidOf>["said"] = [];
         if (words !== "") try { said = saidOf(await run(READY_ITEMS, [repo], words, ms.items)).said; } catch { /* each row says it is not known */ }
