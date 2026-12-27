@@ -2,6 +2,7 @@
 // Paseo runs them there. After a standstill the old broker still holds the lead port; the new one is up within a few seconds.
 import { afterEach, expect, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer as httpServer, request } from "node:http";
 import { connect, createServer } from "node:net";
 
@@ -10,7 +11,15 @@ import type { Tunnel, TunnelStream } from "../server/tunnel-client.ts";
 
 const running: ChildProcess[] = [];
 afterEach(() => { for (const p of running.splice(0)) p.kill("SIGKILL"); });
-const freePort = (): Promise<number> => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const a = s.address(); s.close(() => ok(a !== null && typeof a === "object" ? a.port : 0)); }); });
+// The port is free again until the broker takes it, and between two brokers. One that the system gave (listen on 0) it can give to another
+// program in that time, and a broker waits 8 s for it at most. So it is one below the system's own range, the next one when it is taken.
+const RANGE = "/proc/sys/net/ipv4/ip_local_port_range", LOW = 20_000, low = existsSync(RANGE) ? Number(readFileSync(RANGE, "utf8").split(/\s+/)[0]) : 32_768, SPAN = (low > LOW + 1000 ? low : 32_768) - LOW;
+let next = Math.floor(Math.random() * SPAN);
+const isFree = (port: number): Promise<boolean> => new Promise((ok) => { const s = createServer(); s.once("error", () => ok(false)); s.listen(port, "127.0.0.1", () => s.close(() => ok(true))); });
+async function freePort(): Promise<number> {
+  for (let i = 0; i < SPAN; i++) { const port = LOW + next++ % SPAN; if (await isFree(port)) return port; }
+  throw new Error("no free port from " + LOW + " to " + (LOW + SPAN - 1));
+}
 
 /** kill: what the host does on a kill of a terminal: end it, end it late and say yes at once, say it could not, or break. lists: false:
  *  the list of terminals breaks; "empty": it fails and says there are none, as Paseo 0.21 does. */
