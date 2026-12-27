@@ -250,16 +250,12 @@ function ServersStep() {
 
   const servers = book.kind === "read" ? book.servers : [];
   const one = draft.kind === "token";
-  // a subscription and a Codex key are added on this server only
-  const here =
-    draft.kind === "subscription" || (draft.harness === "codex" && draft.kind === "apikey");
+  const here = draft.harness === "codex" && draft.kind === "apikey";
   const noteOf = (server: { server: string; note: string }) =>
     server.note
       ? "offline: add it later"
       : here && book.kind === "read" && server.server !== book.home
-        ? draft.kind === "subscription"
-          ? "a subscription is added on this server for now"
-          : "Codex keeps its key on this server only"
+        ? "Codex keeps its key on this server only"
         : "online";
   // the profile id the name makes, as the server makes it
   const slug = draft.name

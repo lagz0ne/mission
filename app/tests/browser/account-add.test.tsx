@@ -372,14 +372,12 @@ test("phone: full screen with a step bar; a subscription on this server signs in
     await expect.poll(step).toBe("1");
     await click(inDialog("[data-next]"));
 
-    // subscription: checkboxes, on this server only for now (Paseo does not say where lab keeps its folders)
+    // subscription: checkboxes on both servers
     await expect.poll(step).toBe("2");
     expect(words("[data-step-bar]")).toBe("Add an account · step 3 of 6");
     expect(attr("[data-add-dialog] [data-server-pick='lab'] input", "type")).toBe("checkbox");
-    expect(inDialog("[data-server-pick='lab'] input")?.hasAttribute("disabled")).toBe(true);
-    expect(words("[data-server-pick='lab']")).toContain(
-      "a subscription is added on this server for now",
-    );
+    expect(inDialog("[data-server-pick='lab'] input")?.hasAttribute("disabled")).toBe(false);
+    expect(words("[data-server-pick='lab']")).toContain("online");
     await type("input[name='name']", "Team");
     // Back and Next sit at the bottom, full width between them
     expect(boxOf("[data-back]").width + boxOf("[data-next]").width).toBeGreaterThan(340);
@@ -538,7 +536,7 @@ test("an add that fails on a server: Try again asks only there; failed everywher
     // a kind only this server takes drops the others picked
     await live.run(setAdd, { input: { kind: "apikey", servers: ["home", "lab"] } });
     await live.run(setAdd, { input: { kind: "subscription" } });
-    expect(live.resolve(addDraft).servers).toEqual(["home"]);
+    expect(live.resolve(addDraft).servers).toEqual(["home", "lab"]);
     await live.run(setAdd, { input: { kind: "apikey", servers: ["home", "lab"] } });
     await live.run(setAdd, { input: { harness: "codex" } });
     expect(live.resolve(addDraft).servers).toEqual(["home"]);

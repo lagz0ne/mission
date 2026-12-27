@@ -242,11 +242,13 @@ export function Reading({
   };
   // A subscription may be verified even though Paseo has no usage to measure.
   const unread = () =>
-    places?.length && places.every((place) => place.signedIn === true && !place.old)
-      ? "Signed in"
-      : places?.some((place) => place.unchecked)
-        ? "Not checked yet"
-        : "Not known";
+    places?.some((place) => place.pendingSignIn)
+      ? "Not signed in yet"
+      : places?.length && places.every((place) => place.signedIn === true && !place.old)
+        ? "Signed in"
+        : places?.some((place) => place.unchecked)
+          ? "Not checked yet"
+          : "Not known";
   // why there is no new number, after the last one's age
   const reason = () => {
     if (!missed) return "";
@@ -621,7 +623,8 @@ export const accountRows = resource({
     const rows = {
       essential: (one: Login) => {
         const signedIn = one.places.some(
-          (place) => place.signInLabel || place.unchecked || place.signedIn === true,
+          (place) =>
+            place.pendingSignIn || place.signInLabel || place.unchecked || place.signedIn === true,
         );
         const reading = one.room.source !== "none" && one.room.left !== null;
         const used = one.places.some((place) => place.leads > 0 || place.chats > 0);

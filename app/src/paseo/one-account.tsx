@@ -426,6 +426,29 @@ const accountPage = resource({
   }),
 });
 
+function PendingSignIn({
+  login,
+  act,
+  pending,
+}: {
+  login: Login;
+  act: Login | undefined;
+  pending: LoginPlace;
+}) {
+  const vendor = vendors[login.harness] ?? login.harness;
+  return (
+    <>
+      <div className={group}>
+        <Row mark={<Vendor name={vendor} />}>
+          <RowText name={vendor + " on " + pending.serverName} detail="Not signed in yet" />
+        </Row>
+        {act && !pending.old ? <SignInRow subscription place={pending} name={undefined} /> : null}
+      </div>
+      {act ? <RetireCard login={act} /> : <SilentCard login={login} />}
+    </>
+  );
+}
+
 /** Each action uses the management login of the selected profile on a server that answered. */
 function Parts({
   login: held,
@@ -446,6 +469,8 @@ function Parts({
 
   const own = useData(loginBook, (book) => (book.kind === "read" ? book.home : ""));
   const act = together(targets);
+  const pending = login.places.find((one) => one.pendingSignIn);
+  if (pending) return <PendingSignIn login={login} pending={pending} act={act} />;
   const rows = rowsOf(books, login);
   const linked = qualifiers(books, rows, own || home);
   const names = Object.fromEntries(
@@ -617,7 +642,12 @@ function SignInRow({
           : open.run({ input: { key: keyOf(place), sheet: true, action: "signin" } })
       }
     >
-      <RowText detail={name} name={<span className="text-signal-text">Sign in again</span>} />
+      <RowText
+        detail={name}
+        name={
+          place.pendingSignIn ? "Sign in" : <span className="text-signal-text">Sign in again</span>
+        }
+      />
     </RowButton>
   );
 }

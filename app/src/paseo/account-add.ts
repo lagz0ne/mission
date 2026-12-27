@@ -12,6 +12,7 @@ import type {
 import { actLogins, loginBook, readLogins } from "./account-logins";
 import { bridge } from "./bridge";
 import { readHarnesses } from "./harness";
+import { signInDialog } from "./pair-dialog";
 import { readProfiles } from "./profiles";
 import { providers } from "./start-agent";
 
@@ -100,7 +101,7 @@ export const openAdd = operation({
   },
 });
 
-/** The servers a kind can use: a token one (the last picked); a subscription and a Codex key only this server (home). */
+/** The servers a kind can use: a token one (the last picked); a Codex key only this server (home). */
 const usableOf = operation({
   label: "accounts.add.usable",
   run: (
@@ -117,7 +118,7 @@ const usableOf = operation({
     },
   ) => {
     const { harness, kind, servers, home } = input;
-    const here = kind === "subscription" || (harness === "codex" && kind === "apikey");
+    const here = harness === "codex" && kind === "apikey";
     const usable = here ? servers.filter((one) => one === home) : servers;
     return kind === "token" ? usable.slice(-1) : usable;
   },
@@ -125,7 +126,7 @@ const usableOf = operation({
 
 /**
  * The choices after a change: Codex has no token (a subscription then); a token keeps one server, the last picked; a
- * subscription and a Codex key keep only this server (home), as only it can take them.
+ * Codex key keeps only this server (home).
  */
 const choiceOf = operation({
   label: "accounts.add.choice",
@@ -672,19 +673,60 @@ export const finishAdd = operation({
 export const nextAdd = operation({
   label: "accounts.add.next",
   input: z.object({}),
-  depends: { draft: addDraft.controller, addAccount, checkAdd, finishAdd, stepAdd, addedSome },
-  run: async ({ draft, addAccount, checkAdd, finishAdd, stepAdd, addedSome }) => {
+  depends: {
+    draft: addDraft.controller,
+    addAccount,
+    checkAdd,
+    finishAdd,
+    stepAdd,
+    addedSome,
+    book: loginBook.controller,
+    signInDialog,
+    readLogins,
+  },
+  run: async ({
+    draft,
+    addAccount,
+    checkAdd,
+    finishAdd,
+    stepAdd,
+    addedSome,
+    book,
+    signInDialog,
+    readLogins,
+  }) => {
     const was = draft.get();
     if (was.step === ADD_STEPS.length - 1) {
       finishAdd.run({ input: {} });
       return { kind: "done" } as const;
     }
 
-    const makes =
+    const adding = () =>
       was.step === 2 && was.kind === "subscription" && !addedSome.run({ input: was.added });
+    const makes = adding();
     if (makes && (await addAccount.run({ input: {} })).kind !== "added") {
       return { kind: "stopped" } as const;
     }
+
+    const signIn = () => {
+      const now = draft.get();
+      const got = book.get();
+      if (!now.open || now.gen !== was.gen || got.kind !== "read" || now.added?.kind !== "added") {
+        return false;
+      }
+
+      const servers = now.added.servers;
+      const linked = servers.find((one) => one.state === "added" && one.server !== got.home);
+      if (!linked) return false;
+
+      // For a single linked add, Cancel returns to its pending row.
+      if (servers.length === 1) draft.set({ ...now, open: false });
+      else stepAdd.run({ input: { step: 3 } });
+      void readLogins.run({ input: { overview: true } });
+      signInDialog.start({ server: linked.server, id: linked.id }, was.name.trim(), linked.name);
+      return true;
+    };
+    if (makes && signIn()) return { kind: "step" } as const;
 
     stepAdd.run({ input: { step: was.step + 1 } });
     if (was.step === 3) await checkAdd.run({ input: {} });
