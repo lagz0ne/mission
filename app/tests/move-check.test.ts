@@ -10,10 +10,12 @@ import { expect, test } from "vite-plus/test";
 
 import { missions } from "@/board/contract";
 import { missionPage } from "@/board/page.server";
+import { mergeLogins } from "@/paseo/account-book.server";
 import { keptLoad } from "@/paseo/account-live.server";
 import { agents } from "@/paseo/contract";
 import { farLeads } from "@/paseo/far";
 import { moveRead, moveRoster } from "@/paseo/move-check.server";
+import type { MoveRow } from "@/paseo/move-contract";
 import { daemonEnv } from "@/paseo/own.server";
 
 const input = {
@@ -23,6 +25,8 @@ const input = {
   from: "ink",
   to: "sky",
   server: "local",
+  fromMark: "move:123456789abc",
+  toMark: "move:123456789def",
   agent: "lead",
 } as const;
 
@@ -33,22 +37,23 @@ const row = {
   server,
   agent,
   machine: "Studio",
+  linked: false,
   model: "Opus",
   vendor: "Claude",
-  current: { profile: from, name: "Ink" },
-  choices: [{ profile: to, name: "Sky" }],
+  current: { profile: from, mark: input.fromMark, name: "Ink" },
+  choices: [{ profile: to, mark: input.toMark, name: "Sky" }],
   tools: [],
   doers: [],
 };
 
-const yes = {
+const yes = () => ({
   version: 1,
   mission,
   part,
   from,
   to,
   canMove: true,
-  since: "2026-12-26T10:00:00.000Z",
+  since: new Date().toISOString(),
   checkId: "a".repeat(64),
   checks: ["agent", "model", "account"].map((code) => ({
     code,
@@ -56,15 +61,15 @@ const yes = {
     message: code + " passed.",
   })),
   stays: [{ kind: "workspace", name: "This machine", why: "Files stay here." }],
-};
+});
 
-const no = {
-  ...yes,
+const no = () => ({
+  ...yes(),
   from: "",
   to: "",
   canMove: false,
   checks: [{ code: "running", ok: false, message: "The lead is in a turn." }],
-};
+});
 
 async function fake(
   run: (
@@ -72,6 +77,7 @@ async function fake(
     reply: (text: string) => void,
     ran: () => boolean,
   ) => Promise<void>,
+  roster: () => MoveRow[] = () => [row],
 ) {
   const root = mkdtempSync(tmpdir() + "/move-");
   const bin = root + "/fake mission";
@@ -83,7 +89,7 @@ async function fake(
       exits({ file: process.env.TINKER_EXITS }),
       missionPage({ env, ledgers: root, host: hostOf({ backend: disk }) }),
     ],
-    presets: [preset(moveRoster, () => async () => [row])],
+    presets: [preset(moveRoster, () => async () => roster())],
   }).ready;
   try {
     await run(
@@ -108,6 +114,55 @@ const say = (answer: unknown) =>
   `[ "$MISSION_TELEMETRY" = off ] && [ "$MISSION_HUMAN" = 1 ] && [ "$#" = 8 ] && [ "$*" = "move journal/index --part lead --to sky --check --json" ] || exit 1
 echo '${JSON.stringify(answer)}'`;
 
+test("freshness rejects a yes from before this check", () =>
+  fake(async (read, reply) => {
+    reply(say({ ...yes(), since: new Date(Date.now() - 10000).toISOString() }));
+    expect(await read(input)).toEqual({ kind: "unanswered" });
+  }));
+
+test("freshness rejects a linked workspace for a home lead", () =>
+  fake(async (read, reply) => {
+    const other = yes();
+    other.stays[0]!.name = "Linked machine";
+    reply(say(other));
+    expect(await read(input)).toEqual({ kind: "unanswered" });
+  }));
+
+const changed = {
+  source: { ...row, current: { ...row.current, mark: input.toMark } },
+  target: { ...row, choices: [{ ...row.choices[0]!, mark: input.fromMark }] },
+  machine: { ...row, server: "other" },
+  lead: { ...row, agent: "next" },
+  mission: { ...row, mission: "journal/other" },
+  profile: { ...row, choices: [{ ...row.choices[0]!, profile: "other" }] },
+};
+
+test.each(["source", "target"] as const)("freshness checks the %s owner before running", (field) =>
+  fake(
+    async (read, reply, ran) => {
+      reply('echo ran > "$HOME/ran"');
+      await read(input);
+      expect(ran()).toBe(false);
+    },
+    () => [changed[field]],
+  ),
+);
+
+test.each(Object.entries(changed))("freshness rechecks %s after the command", (_, next) => {
+  let first = true;
+  return fake(
+    async (read, reply) => {
+      reply(say(yes()));
+      expect(await read(input)).toEqual({ kind: "unanswered" });
+    },
+    () => {
+      const value = first ? row : next;
+      first = false;
+      return [value];
+    },
+  );
+});
+
 test("Move appears only for a command that knows the read-only check", () =>
   fake(async (read, reply) => {
     reply("echo 'Unknown command' >&2; exit 2");
@@ -116,17 +171,22 @@ test("Move appears only for a command that knows the read-only check", () =>
     reply("echo 'mission: usage: mission start|new|send|status' >&2; exit 1");
     expect(await read(input)).toEqual({ kind: "unsupported" });
 
-    reply(say(yes));
+    const ready = yes();
+    reply(say(ready));
     expect(await read({ kind: "list" })).toEqual({ kind: "list", rows: [row] });
-    expect(await read(input)).toEqual({ kind: "check", answer: yes });
-    reply(say(no));
-    expect(await read(input)).toEqual({ kind: "check", answer: no });
+    expect(await read(input)).toEqual({ kind: "check", answer: ready });
+    const refused = no();
+    reply(say(refused));
+    expect(await read(input)).toEqual({ kind: "check", answer: refused });
   }));
 
 test("An exit-zero refusal on this machine is a check answer", () =>
   fake(async (read, reply) => {
     const message = "Two Paseos run on this machine, so one lead can not be confirmed.";
-    const answer = { ...no, checks: [{ code: "host", ok: false, message }] };
+    const answer = {
+      ...no(),
+      checks: [{ code: "host", ok: false, message }],
+    };
     reply(say(answer));
     expect(await read(input)).toEqual({ kind: "check", answer });
   }));
@@ -145,11 +205,11 @@ test("A malformed, contradictory, wrong-version or unrelated reply never permits
       { from: "mist" },
       { to: "another" },
       { checks: [] },
-      { checks: no.checks },
-      { checks: yes.checks.slice(0, 2) },
+      { checks: no().checks },
+      { checks: yes().checks.slice(0, 2) },
       { since: "yesterday" },
     ]) {
-      reply(say({ ...yes, ...change }));
+      reply(say({ ...yes(), ...change }));
       expect(await read(input)).toEqual({ kind: "unanswered" });
     }
     reply("echo broken; echo private >&2");
@@ -223,6 +283,7 @@ const seed = operation({
 
 test("The board and saved Accounts list give only separate logins on that lead's machine and tool, with no scan", async () => {
   const root = mkdtempSync(tmpdir() + "/review-");
+
   const env = {
     HOME: root,
     APP_MISSION_BIN: root + "/fake",
@@ -254,7 +315,7 @@ test("The board and saved Accounts list give only separate logins on that lead's
     room: { source: "usage", at, resetsAt: "", left: 65 },
   });
 
-  const write = (target: string) =>
+  const write = (owner: string) =>
     writeFileSync(
       book,
       JSON.stringify({
@@ -268,7 +329,7 @@ test("The board and saved Accounts list give only separate logins on that lead's
             managed: [],
             list: [
               login(server, from),
-              login(server, target),
+              login(server, to, owner),
               login(server, "second", from),
               login(server, "bad", "bad", "codex"),
             ],
@@ -286,7 +347,7 @@ test("The board and saved Accounts list give only separate logins on that lead's
 
   write(to);
   const before = statSync(book).mtimeMs;
-  writeFileSync(env.APP_MISSION_BIN, "#!/bin/sh\n" + say(yes), { mode: 0o700 });
+  writeFileSync(env.APP_MISSION_BIN, "#!/bin/sh\n" + probe, { mode: 0o700 });
 
   const scope = await createScope({
     tags: [daemonEnv(env)],
@@ -299,21 +360,39 @@ test("The board and saved Accounts list give only separate logins on that lead's
     scope.run(seed);
     expect(scope.resolve(missions.where({})).get()).toHaveLength(2);
     expect(scope.resolve(agents.where({})).get()).toHaveLength(1);
-    expect((await scope.run(keptLoad)).servers).toHaveLength(2);
+    const saved = await scope.run(keptLoad);
+    const accounts = scope.run(mergeLogins, {
+      input: { placed: saved.servers[0]!.list, switchAt: 95, measured: true },
+    });
 
     const result = await scope.run(moveRead, { input: { kind: "list" } });
     expect(result).toMatchObject({
       kind: "list",
       rows: [
-        { mission, choices: [{ profile: to }] },
-        { mission: "journal/far", choices: [{ profile: "over" }] },
+        { mission, linked: false, choices: [{ profile: to }] },
+        { mission: "journal/far", linked: true, choices: [{ profile: "over" }] },
       ],
     });
-    expect(await scope.run(moveRead, { input })).toMatchObject({ kind: "check", answer: yes });
+    if (result?.kind !== "list") throw new Error("Missing list");
+    const first = result.rows[0]!;
+    const fromMark = first.current.mark;
+    const toMark = first.choices[0]!.mark;
+    expect(fromMark).toMatch(/^move:[0-9a-f]{12}$/);
+    expect(toMark).not.toBe(fromMark);
+    expect(accounts[0]?.places[0]?.moveMark).toBe(fromMark);
+    expect(accounts[1]?.places[0]?.moveMark).toBe(toMark);
+
+    const fresh = yes();
+    writeFileSync(env.APP_MISSION_BIN, "#!/bin/sh\n" + say(fresh));
+    const request = { ...input, fromMark, toMark };
+    expect(await scope.run(moveRead, { input: request })).toMatchObject({
+      kind: "check",
+      answer: fresh,
+    });
     expect(statSync(book).mtimeMs).toBe(before);
 
     write("different");
-    expect(await scope.run(moveRead, { input })).toBeNull();
+    expect(await scope.run(moveRead, { input: request })).toBeNull();
   } finally {
     await scope.close();
     rmSync(root, { recursive: true, force: true });

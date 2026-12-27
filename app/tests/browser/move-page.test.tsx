@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import type { MoveReply } from "@/paseo/move-contract";
@@ -13,17 +13,22 @@ const row = {
   mission,
   server: "home",
   machine: "Studio",
+  linked: false,
   reach: "Reachable",
   agent: "one",
   vendor: "Claude",
   model: "Opus",
-  current: { profile: "claude", name: "Ink", room: room(12) },
+  current: { profile: "claude", mark: "move:aaaaaaaaaaaa", name: "Ink", room: room(12) },
   choices: [
-    { profile: "sky", name: "Sky", room: room(68) },
-    { profile: "rain", name: "Rain", room: room(44) },
+    { profile: "sky", mark: "move:bbbbbbbbbbbb", name: "Sky", room: room(68) },
+    { profile: "rain", mark: "move:cccccccccccc", name: "Rain", room: room(44) },
   ],
   doers: [
-    { vendor: "Codex", login: { profile: "oak", name: "Oak", room: room(36) }, model: "GPT" },
+    {
+      vendor: "Codex",
+      login: { profile: "oak", mark: "move:dddddddddddd", name: "Oak", room: room(36) },
+      model: "GPT",
+    },
   ],
   tools: ["Git", "Bun"],
 };
@@ -216,6 +221,8 @@ for (const [w, h] of sizes) {
         agent: "one",
         server: "home",
         from: "claude",
+        fromMark: row.current.mark,
+        toMark: row.choices[0]!.mark,
         to: "sky",
       }),
     );
@@ -263,6 +270,7 @@ test.each(["1 mission", "2 missions"])("low account · %s", async (count) => {
   await page.viewport(390, 844);
   const book = fakeBook();
   book.logins[0]!.status = "low";
+  book.logins[0]!.places[0]!.moveMark = row.current.mark;
   const one = await openAccounts({ book });
   const { moveNow } = await import("./paseo-side");
   onTestFinished(async () => {
@@ -276,6 +284,7 @@ test.each(["1 mission", "2 missions"])("low account · %s", async (count) => {
       row,
       ...(count === "2 missions" ? [{ ...row, mission: "mission/second" }] : []),
       { ...row, mission: "mission/unrelated", server: "other" },
+      { ...row, mission: "mission/reused", current: { ...row.current, mark: "move:eeeeeeeeeeee" } },
     ],
   });
 
@@ -291,4 +300,39 @@ test.each(["1 mission", "2 missions"])("low account · %s", async (count) => {
   await click("mission / index");
   await expect.poll(text).toContain("Change Lead");
   expect(one.probed.count).toBe(0);
+});
+
+test.each(["hidden", "minute"])("freshness ends Ready on %s until a new check", async (why) => {
+  await page.viewport(390, 844);
+  const fake = await open("actions");
+  await click("Lead");
+  fake.read = async () => answer(true);
+
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    button("Sky")!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    await expect.poll(text).toContain("Ready to move");
+    expect(text()).toContain("No recent session");
+
+    if (why === "hidden") {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Reflect.deleteProperty(document, "visibilityState");
+      document.dispatchEvent(new Event("visibilitychange"));
+    } else {
+      await vi.advanceTimersByTimeAsync(58000);
+      expect(text()).toContain("Ready to move");
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+  } finally {
+    Reflect.deleteProperty(document, "visibilityState");
+    vi.useRealTimers();
+  }
+
+  await expect.poll(text).toContain("This check is old. Check again.");
+  expect(text()).not.toContain("Ready to move");
+  expect(text()).not.toContain("No recent session");
+  await click("Check again");
+  await expect.poll(text).toContain("Ready to move");
 });

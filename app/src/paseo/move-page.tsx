@@ -1,6 +1,7 @@
 import { operation } from "@tinkered/core";
-import { useData, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import { ArrowLeft, Check, CircleDot, Folder, Laptop, Wrench } from "lucide-react";
+import { useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -11,6 +12,7 @@ import type { MoveLogin, MoveRow } from "./move-contract";
 import { group, heading, icon, Line } from "./move-line";
 import { moveTitle, type MoveStart } from "./move-panel";
 import { Vendor } from "./one-service";
+import { screen } from "./screen";
 
 type Choice = { row?: MoveRow; change?: boolean; target?: MoveLogin };
 const select = operation({ label: "move.select", run: (_, { input }: { input: Choice }) => input });
@@ -73,7 +75,10 @@ function Review({ row, target }: { row: MoveRow; target: MoveLogin }) {
   const device = useData(clock({}));
   const read = useRun(bridge.api["move.read"]);
 
-  const check = () =>
+  const tab = useResource(screen);
+  const until = useRef(0);
+  const check = () => {
+    until.current = Date.now() + 60_000;
     read.run({
       input: {
         kind: "check",
@@ -83,10 +88,14 @@ function Review({ row, target }: { row: MoveRow; target: MoveLogin }) {
         agent: row.agent,
         from: row.current.profile,
         to: target.profile,
+        fromMark: row.current.mark,
+        toMark: target.mark,
       },
     });
+  };
 
-  const pending = read.isIdle || read.isPending;
+  const old = () => read.isIdle && until.current !== 0;
+  const pending = read.isPending || (read.isIdle && !old());
   const current = () =>
     !pending && !read.isError && read.data?.kind === "check" ? read.data.answer : null;
   const answer = current();
@@ -94,8 +103,9 @@ function Review({ row, target }: { row: MoveRow; target: MoveLogin }) {
 
   const when = answer && device.instant(answer.since);
   const decision = () => {
+    if (old()) return "This check is old. Check again.";
     if (pending) return "Checking…";
-    if (!read.isError && read.data?.kind === "unsupported") {
+    if (read.data?.kind === "unsupported") {
       return "This server's Mission can't check a move yet.";
     }
     if (!answer) return "The check gave no answer. Try Check again.";
@@ -117,7 +127,19 @@ function Review({ row, target }: { row: MoveRow; target: MoveLogin }) {
       <div
         className={group}
         ref={(node) => {
-          if (node && read.isIdle) check();
+          if (!node || old()) return;
+          if (read.isIdle) check();
+          if (!pending && !passed().length) return;
+
+          // Reset also discards an in-flight reply if the tab went away during the check.
+          const left = until.current - Date.now();
+          if (!tab.visible() || left <= 0) return read.reset();
+          const timer = setTimeout(read.reset, left);
+          const stop = tab.watch(read.reset);
+          return () => {
+            clearTimeout(timer);
+            stop();
+          };
         }}
       >
         <div role="status" className="px-4 py-3 font-medium">

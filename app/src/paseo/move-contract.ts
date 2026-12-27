@@ -6,6 +6,8 @@ export const profileName = z
 
 export const missionKey = z.string().check(z.regex(/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/));
 
+const mark = z.string().check(z.regex(/^move:[0-9a-f]{12}$/));
+
 export const moveRequest = z.union([
   z.strictObject({ kind: z.literal("list") }),
   z.strictObject({
@@ -16,18 +18,26 @@ export const moveRequest = z.union([
     agent: z.string(),
     from: profileName,
     to: profileName,
+    fromMark: mark,
+    toMark: mark,
   }),
 ]);
 
 export type MoveRequest = z.infer<typeof moveRequest>;
 
-export type MoveLogin = { profile: string; name: string; room?: { left: number; at: string } };
+export type MoveLogin = {
+  mark: string;
+  profile: string;
+  name: string;
+  room?: { left: number; at: string };
+};
 
 export type MoveRow = {
   mission: string;
   agent: string;
   server: string;
   machine: string;
+  linked: boolean;
   reach?: string;
   model: string | null;
   vendor: string;

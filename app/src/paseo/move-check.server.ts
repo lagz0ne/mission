@@ -7,6 +7,7 @@ import { z } from "zod/mini";
 import { missions } from "@/board/contract";
 import { configOf, env } from "@/board/page.server";
 
+import { printOf } from "./account-book.server";
 import { keptLoad } from "./account-live.server";
 import { agents, daemonReach, paseoApi } from "./contract";
 import { farDoers, farLeads, farReach } from "./far";
@@ -62,6 +63,7 @@ export const moveRoster = resource({
     reach: daemonReach.controller,
     leadOf,
     keptLoad,
+    printOf,
     configOf,
   },
   factory: (d) => async (): Promise<MoveRow[]> => {
@@ -90,6 +92,7 @@ export const moveRoster = resource({
             harness === "claude" ? "Claude" : harness === "codex" ? "Codex" : harness;
           const login: MoveLogin = {
             profile: place.provider,
+            mark: d.printOf.run({ input: { prefix: "move", secret: key } }),
             name: place.signInLabel || place.profileLabel || place.provider,
           };
           if (
@@ -131,7 +134,7 @@ export const moveRoster = resource({
             .filter((one) => one.server === server)
             .map((one) => one.agent)
         : here;
-      return { machine, agent, crew, reach: reachOf(server, pick.lead.stale) };
+      return { machine, agent, crew, linked: !!server, reach: reachOf(server, pick.lead.stale) };
     };
 
     for (const { project, slug, host } of d.missions.get()) {
@@ -173,6 +176,7 @@ export const moveRoster = resource({
         server,
         agent: agent.id,
         machine: machine.name,
+        linked: lead.linked,
         reach: lead.reach,
         vendor: current.vendor,
         model: agent.model,
@@ -194,7 +198,7 @@ export const moveRead = operation({
   label: "move.read",
   input: paseoApi["move.read"].input,
   depends: { env, moveRoster },
-  run: async ({ env, moveRoster }, { input }): Promise<MoveReply> => {
+  run: async ({ env, moveRoster }, { input, clock }): Promise<MoveReply> => {
     const allowed = () => env.APP_ONE_PLACE === "1" && moveRequest.safeParse(input).success;
     if (!allowed()) return null;
 
@@ -239,25 +243,39 @@ export const moveRead = operation({
         return { kind: "list", rows: await moveRoster() };
       }
 
-      const { mission, part, server, agent, from, to } = input;
-      const rows = await moveRoster();
-      if (
-        !rows.some(
+      const { mission, part, server, agent, from, to, fromMark, toMark } = input;
+      const selected = async () =>
+        (await moveRoster()).find(
           (row) =>
             row.mission === mission &&
             row.server === server &&
             row.agent === agent &&
             row.current.profile === from &&
-            row.choices.some((one) => one.profile === to),
-        )
-      ) {
-        return null;
-      }
+            row.current.mark === fromMark &&
+            row.choices.some((one) => one.profile === to && one.mark === toMark),
+        );
 
+      const before = await selected();
+      if (!before) return null;
+
+      const start = clock.currentTimeMillis();
       const text = await run([mission, "--part", part, "--to", to, "--check", "--json"]);
       if (text === null) return { kind: "unsupported" };
       const answer = moveAnswer.parse(JSON.parse(text));
+      const after = await selected();
+      const since = Date.parse(answer.since);
+      // Early refusals can precede host lookup. A yes always names the workspace class.
+      const sameMachine = () => {
+        const workspace = before.linked ? "Linked machine" : "This machine";
+        return (
+          after?.linked === before.linked &&
+          (!answer.canMove || answer.stays[0]?.name === workspace)
+        );
+      };
+      const fresh = () => since >= start - 2000 && since <= clock.currentTimeMillis() + 2000;
       const matches = () =>
+        sameMachine() &&
+        fresh() &&
         answer.mission === mission &&
         (!answer.from || answer.from === from) &&
         (!answer.to || answer.to === to);

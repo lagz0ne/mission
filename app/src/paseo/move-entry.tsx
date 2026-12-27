@@ -41,7 +41,10 @@ export function MoveEntry({
   const rows = list.data.rows.filter((row) => {
     if (login) {
       return login.places.some(
-        (place) => place.server === row.server && place.provider === row.current.profile,
+        (place) =>
+          place.server === row.server &&
+          place.provider === row.current.profile &&
+          place.moveMark === row.current.mark,
       );
     }
     return slug ? row.mission === project + "/" + slug : row.mission.startsWith(project + "/");
