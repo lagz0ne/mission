@@ -1,0 +1,305 @@
+import { existsSync, statSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+import { disk } from "@repo/server/disk.ts";
+import { hostOf } from "@repo/src/mission/deps.ts";
+import { exits } from "@tinkered/cli/test";
+import { createScope, operation } from "@tinkered/core";
+import { preset } from "@tinkered/core/testing";
+import { expect, test } from "vite-plus/test";
+
+import { missions } from "@/board/contract";
+import { missionPage } from "@/board/page.server";
+import { keptLoad } from "@/paseo/account-live.server";
+import { agents } from "@/paseo/contract";
+import { farLeads } from "@/paseo/far";
+import { moveRead, moveRoster } from "@/paseo/move-check.server";
+import { daemonEnv } from "@/paseo/own.server";
+
+const input = {
+  kind: "check",
+  mission: "journal/index",
+  part: "lead",
+  from: "ink",
+  to: "sky",
+  server: "local",
+  agent: "lead",
+} as const;
+
+const { mission, part, from, to, server, agent } = input;
+
+const row = {
+  mission,
+  server,
+  agent,
+  machine: "Studio",
+  model: "Opus",
+  vendor: "Claude",
+  current: { profile: from, name: "Ink" },
+  choices: [{ profile: to, name: "Sky" }],
+  tools: [],
+  doers: [],
+};
+
+const yes = {
+  version: 1,
+  mission,
+  part,
+  from,
+  to,
+  canMove: true,
+  since: "2026-12-26T10:00:00.000Z",
+  checkId: "a".repeat(64),
+  checks: ["agent", "model", "account"].map((code) => ({
+    code,
+    ok: true,
+    message: code + " passed.",
+  })),
+  stays: [{ kind: "workspace", name: "This machine", why: "Files stay here." }],
+};
+
+const no = {
+  ...yes,
+  from: "",
+  to: "",
+  canMove: false,
+  checks: [{ code: "running", ok: false, message: "The lead is in a turn." }],
+};
+
+async function fake(
+  run: (
+    read: (query: typeof input | { kind: "list" }) => ReturnType<typeof moveRead.run>,
+    reply: (text: string) => void,
+    ran: () => boolean,
+  ) => Promise<void>,
+) {
+  const root = mkdtempSync(tmpdir() + "/move-");
+  const bin = root + "/fake mission";
+  const env = { HOME: root, APP_MISSION_BIN: bin, APP_ONE_PLACE: "1" };
+  const reply = (text: string) => writeFileSync(bin, "#!/bin/sh\n" + text, { mode: 0o700 });
+
+  const scope = await createScope({
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      missionPage({ env, ledgers: root, host: hostOf({ backend: disk }) }),
+    ],
+    presets: [preset(moveRoster, () => async () => [row])],
+  }).ready;
+  try {
+    await run(
+      (query) => scope.run(moveRead, { input: query }),
+      reply,
+      () => existsSync(root + "/ran"),
+    );
+  } finally {
+    await scope.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const probe = `if [ "$*" = "move --check" ]; then
+echo 'Use mission move <project/slug> --part lead --to <profile> --check [--json].' >&2
+exit 2
+fi
+`;
+
+const say = (answer: unknown) =>
+  probe +
+  `[ "$MISSION_TELEMETRY" = off ] && [ "$MISSION_HUMAN" = 1 ] && [ "$#" = 8 ] && [ "$*" = "move journal/index --part lead --to sky --check --json" ] || exit 1
+echo '${JSON.stringify(answer)}'`;
+
+test("Move appears only for a command that knows the read-only check", () =>
+  fake(async (read, reply) => {
+    reply("echo 'Unknown command' >&2; exit 2");
+    expect(await read({ kind: "list" })).toBeNull();
+    expect(await read(input)).toBeNull();
+
+    reply(say(yes));
+    expect(await read({ kind: "list" })).toEqual({ kind: "list", rows: [row] });
+    expect(await read(input)).toEqual({ kind: "check", answer: yes });
+    reply(say(no));
+    expect(await read(input)).toEqual({ kind: "check", answer: no });
+  }));
+
+test("A malformed, contradictory, wrong-version or unrelated reply never permits a move", () =>
+  fake(async (read, reply) => {
+    for (const change of [
+      { version: 2 },
+      { mission: "journal/other" },
+      { from: "mist" },
+      { to: "another" },
+      { checks: [] },
+      { checks: no.checks },
+      { checks: yes.checks.slice(0, 2) },
+      { since: "yesterday" },
+    ]) {
+      reply(say({ ...yes, ...change }));
+      expect(await read(input)).toBeNull();
+    }
+    reply("echo broken; echo private >&2");
+    expect(await read(input)).toBeNull();
+  }));
+
+test("Only the listed lead and its choices reach the command", () =>
+  fake(async (read, reply, ran) => {
+    reply('echo started > "$HOME/ran"');
+    for (const change of [
+      { mission: "journal/other" },
+      { part: "doer" },
+      { from: "other" },
+      { to: "unknown" },
+      { server: "elsewhere" },
+      { agent: "old" },
+      { to: "--help" },
+      { mission: "../other" },
+    ]) {
+      expect(await read({ ...input, ...change } as typeof input).catch(() => null)).toBeNull();
+      expect(ran(), JSON.stringify(change)).toBe(false);
+    }
+  }));
+
+test("A stalled check is stopped", { timeout: 20000 }, () =>
+  fake(async (read, reply) => {
+    reply(probe + "exec /bin/sleep 30");
+    expect(await read(input)).toBeNull();
+  }),
+);
+
+const seed = operation({
+  label: "test.move.seed",
+  depends: { here: agents.controller, far: farLeads.controller, board: missions.controller },
+  run: ({ here, far, board }) => {
+    const lead = {
+      id: agent,
+      status: "idle",
+      provider: from,
+      labels: { project: "journal", mission: "index", role: "lead" },
+      model: "Opus",
+      createdAt: "",
+      updatedAt: "",
+      title: "",
+      project: "",
+      workspaceId: "",
+      cwd: "",
+      attention: false,
+      asks: [],
+    };
+    const card = {
+      project: "journal",
+      slug: "index",
+      legs: [],
+      state: "now" as const,
+      last: "",
+      focus: { leg: "", text: "", more: 0 },
+    };
+    board.setMany([card, { ...card, slug: "far", host: "Loft" }]);
+    here.setMany([lead]);
+    far.setMany([
+      {
+        server: "linked",
+        host: "Loft",
+        stale: false,
+        agent: { ...lead, id: "far", labels: { ...lead.labels, mission: "far" } },
+      },
+    ]);
+  },
+});
+
+test("The board and saved Accounts list give only separate logins on that lead's machine and tool, with no scan", async () => {
+  const root = mkdtempSync(tmpdir() + "/review-");
+  const env = {
+    HOME: root,
+    APP_MISSION_BIN: root + "/fake",
+    APP_STATE_DIR: root,
+    APP_ONE_PLACE: "1",
+  };
+  const at = new Date().toISOString();
+  const book = root + "/account-book.json";
+
+  const login = (machine: string, provider: string, key = provider, harness = "claude") => ({
+    key,
+    harness,
+    seenKey: key,
+    seenAt: at,
+    seenSeq: 1,
+    name: key,
+    named: true,
+    live: true,
+    kind: "subscription",
+    place: {
+      server: machine,
+      serverName: machine,
+      provider,
+      enabled: true,
+      signedIn: true,
+      chats: 0,
+      leads: 0,
+    },
+    room: { source: "usage", at, resetsAt: "", left: 65 },
+  });
+
+  const write = (target: string) =>
+    writeFileSync(
+      book,
+      JSON.stringify({
+        home: server,
+        gone: [],
+        servers: [
+          {
+            server,
+            name: "Studio",
+            at,
+            managed: [],
+            list: [
+              login(server, from),
+              login(server, target),
+              login(server, "second", from),
+              login(server, "bad", "bad", "codex"),
+            ],
+          },
+          {
+            server: "linked",
+            name: "Loft",
+            at,
+            managed: [],
+            list: [login("linked", from), login("linked", "over")],
+          },
+        ],
+      }),
+    );
+
+  write(to);
+  const before = statSync(book).mtimeMs;
+  writeFileSync(env.APP_MISSION_BIN, "#!/bin/sh\n" + say(yes), { mode: 0o700 });
+
+  const scope = await createScope({
+    tags: [daemonEnv(env)],
+    capsules: [
+      exits({ file: process.env.TINKER_EXITS }),
+      missionPage({ env, ledgers: root, host: hostOf({ backend: disk }) }),
+    ],
+  }).ready;
+  try {
+    scope.run(seed);
+    expect(scope.resolve(missions.where({})).get()).toHaveLength(2);
+    expect(scope.resolve(agents.where({})).get()).toHaveLength(1);
+    expect((await scope.run(keptLoad)).servers).toHaveLength(2);
+
+    const result = await scope.run(moveRead, { input: { kind: "list" } });
+    expect(result).toMatchObject({
+      kind: "list",
+      rows: [
+        { mission, choices: [{ profile: to }] },
+        { mission: "journal/far", choices: [{ profile: "over" }] },
+      ],
+    });
+    expect(await scope.run(moveRead, { input })).toMatchObject({ kind: "check", answer: yes });
+    expect(statSync(book).mtimeMs).toBe(before);
+
+    write("different");
+    expect(await scope.run(moveRead, { input })).toBeNull();
+  } finally {
+    await scope.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

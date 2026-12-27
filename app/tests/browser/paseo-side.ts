@@ -37,6 +37,7 @@ import type { CloudAsk, CloudBook } from "@/paseo/cloudflare-contract";
 import { paseoApi, type ProfileTokenSaved } from "@/paseo/contract";
 import type { GithubFrame, GithubLogin } from "@/paseo/github-contract";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
+import type { MoveReply, MoveRequest } from "@/paseo/move-contract";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
 import { termOwners, terms, termsApi } from "@/terms/contract";
@@ -220,6 +221,16 @@ export const strategyNow: {
   current: {},
   changes: [],
 };
+
+export const moveNow: { read: (input: MoveRequest) => Promise<MoveReply> } = {
+  read: async () => null,
+};
+
+const moveSaid = operation({
+  label: "test.move.read",
+  input: paseoApi["move.read"].input,
+  run: (_, { input }) => moveNow.read(input),
+});
 
 const strategySaid = operation({
   label: "test.strategy.read",
@@ -577,6 +588,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "profiles.read": profilesRead,
           "engines.read": enginesSaid,
           "strategy.read": strategySaid,
+          "move.read": moveSaid,
           "strategy.set": strategyWrote,
           "engines.set": enginesWrote,
           "accounts.book": loginsSaid,
