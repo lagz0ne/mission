@@ -38,6 +38,9 @@ import { fsModule, jsonOf, textOf } from "./own.server";
 import { settingsSaid } from "./profile-cli.server";
 import {
   writeSettings,
+  foldersChecked,
+  linkedSettings,
+  settingsReaders,
   claudeToken,
   codexToken,
   osModule,
@@ -135,9 +138,9 @@ export const configAt = operation({
  */
 export const tokenPlaces = operation({
   label: "accounts.add.where",
-  depends: { configAt, keptEnv, secretOf, printOf },
+  depends: { configAt, keptEnv, secretOf, printOf, linkedSettings },
   run: async (
-    { configAt, keptEnv, secretOf, printOf },
+    { configAt, keptEnv, secretOf, printOf, linkedSettings },
     { input }: { input: { targets: readonly Target[]; print: string } },
   ): Promise<{ kind: "read"; places: TokenPlace[] } | { kind: "failed"; why: string }> => {
     const read = await Promise.all(
@@ -145,8 +148,11 @@ export const tokenPlaces = operation({
         const got = await configAt.run({ input: target.server });
         if (got.kind === "failed") return { target, error: got.error, places: [] };
 
+        const providers = got.config.providers ?? {};
+        if (target.server) linkedSettings.keep(target.server, target.name, providers);
+
         const places = await Promise.all(
-          Object.entries(got.config.providers ?? {}).map(async ([id, set]) => {
+          Object.entries(providers).map(async ([id, set]) => {
             const env = set.env ?? {};
             const kept = await keptEnv.run({
               input: { home: target.server === undefined, base: set.extends ?? id, env },
@@ -1153,7 +1159,10 @@ export const tokenAdd = operation({
     const left = await leaveFrom.run({ input: { places, here, targets, print, secret } });
     if (left) return left;
 
-    const one = await addOn.run({ input: { target: here, ask, slug, secret, print } });
+    const one = await addOn.run({
+      input: { target: here, ask, slug, secret, print },
+      tags: [foldersChecked(true)],
+    });
     return savedHere.run({ input: { one, from: places[0], here, print } });
   },
 });
@@ -1270,6 +1279,7 @@ export const tokenReplace = operation({
     tokenGuard,
     replaceWhy,
     profileToken,
+    settingsReaders,
     unguarded,
     forgetLogin,
     placedKeep,
@@ -1284,6 +1294,7 @@ export const tokenReplace = operation({
       tokenGuard,
       replaceWhy,
       profileToken,
+      settingsReaders,
       unguarded,
       forgetLogin,
       placedKeep,
@@ -1294,6 +1305,18 @@ export const tokenReplace = operation({
     if (got.kind === "failed") return { kind: "failed", error: got.error };
     const set = got.config.providers?.[input.id];
     if (await unguarded.run({ input: { id: input.id, set } })) return profileToken.run({ input });
+
+    // A silent server also stops the token guard. If it was a known reader,
+    // give the person the specific conflict instead of just a connection error.
+    const conflict = async () => {
+      const folder = set?.env?.CLAUDE_CONFIG_DIR;
+      if (!folder) return "";
+      const saved = { folder, id: input.id, providers: got.config.providers ?? {} };
+      return settingsReaders.run({ input: saved, tags: [foldersChecked(true)] }).then(
+        (result) => result.why,
+        () => "",
+      );
+    };
 
     const print = printOf.run({ input: { prefix: "tok", secret: input.token.trim() } });
     return printLocks.run(print, async () => {
@@ -1309,9 +1332,10 @@ export const tokenReplace = operation({
       const guard = await tokenGuard.run({
         input: { targets, here, print, move: false, listed, self },
       });
-      if (guard.kind === "refused" || guard.kind === "elsewhere") {
-        return replaceWhy.run({ input: guard });
+      if (guard.kind === "refused") {
+        return { kind: "refused", why: (await conflict()) || guard.why };
       }
+      if (guard.kind === "elsewhere") return replaceWhy.run({ input: guard });
 
       // Only a different token starts a new history of plan checks on this profile.
       const replaced = async () => {
@@ -1320,7 +1344,7 @@ export const tokenReplace = operation({
         await forgetLogin.run({ input: place });
         await placedKeep.run({ input: [{ ...place, key: print, set: true }] });
       };
-      const saved = await profileToken.run({ input });
+      const saved = await profileToken.run({ input, tags: [foldersChecked(true)] });
       if (saved.kind === "saved") await replaced();
       return saved;
     });

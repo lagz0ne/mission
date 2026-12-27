@@ -23,7 +23,7 @@ import { preset } from "@tinkered/core/testing";
 import { afterAll, expect, test, vi } from "vite-plus/test";
 
 import { accountAdd, claudeTokenOff, freeId, tokenReplace } from "@/paseo/account-add.server";
-import { printOf } from "@/paseo/account-book.server";
+import { printOf, serverLogins } from "@/paseo/account-book.server";
 import type { AccountAdd } from "@/paseo/account-contract";
 import { accountRetire, wipeFolder } from "@/paseo/account-retire.server";
 import { accountLogin, accountChange } from "@/paseo/accounts.server";
@@ -1523,7 +1523,27 @@ for (const alias of ["linked settings", "same folder", "missing target"]) {
   });
 }
 
-for (const share of ["link", "folder", "local tilde"]) {
+test("Replace accepts the same Claude login folder through a linked Paseo", async () => {
+  const made = await servers({ home: {}, lab: {} }, "lab");
+  try {
+    const first = made.home + "/.claude";
+    mkdirSync(first);
+    symlinkSync(first, made.home + "/alias");
+    made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: first } } };
+    made.providers.lab = { claude: { env: { CLAUDE_CONFIG_DIR: "~/alias" } } };
+
+    const saved = await made.scope.run(tokenReplace, {
+      input: { id: "claude", token: TOKEN },
+      tags: [made.env],
+    });
+    expect(saved).toEqual({ kind: "saved" });
+    expect(existsSync(first + "/settings.json")).toBe(true);
+  } finally {
+    await made.scope.close();
+  }
+});
+
+for (const share of ["link", "local tilde"]) {
   test("Replace protects a Claude reader on a linked server via " + share, async () => {
     const made = await servers({ home: {}, lab: {} }, share === "local tilde" ? "lab" : undefined);
     try {
@@ -1537,12 +1557,9 @@ for (const share of ["link", "folder", "local tilde"]) {
       const folder = share === "local tilde" ? "~/profiles/reader" : second;
       made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: first } } };
       made.providers.lab = {
-        claude: { env: { CLAUDE_CONFIG_DIR: made.folder("elsewhere") } },
+        claude: { env: { CLAUDE_CONFIG_DIR: first } },
         team: { extends: "claude", label: "Team", env: { CLAUDE_CONFIG_DIR: folder } },
       };
-      if (share === "folder") {
-        made.providers.lab = { claude: { label: "Team", env: { CLAUDE_CONFIG_DIR: first } } };
-      }
 
       const saved = await made.scope.run(tokenReplace, {
         input: { id: "claude", token: TOKEN },
@@ -1556,6 +1573,91 @@ for (const share of ["link", "folder", "local tilde"]) {
     }
   });
 }
+
+test("Replace uses its first linked read and keeps the reader until a good read replaces it", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  try {
+    const first = made.folder("first"),
+      second = made.folder("second");
+    mkdirSync(first, { recursive: true });
+    mkdirSync(second);
+    const file = first + "/settings.json";
+    symlinkSync(file, second + "/settings.json");
+    made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: first } } };
+    made.providers.lab = {
+      team: { extends: "claude", label: "Team", env: { CLAUDE_CONFIG_DIR: second } },
+    };
+
+    const config = made.answers.getDaemonConfig;
+    const directory = made.answers.listHosts;
+    let reads = 0,
+      lists = 0;
+    made.answers.listHosts = (at, args) => {
+      lists++;
+      return directory?.(at, args);
+    };
+    made.answers.getDaemonConfig = (at, args) => {
+      if (at === "lab" && ++reads > 1) throw Error("Disconnected");
+      return config?.(at, args);
+    };
+
+    const refused = { kind: "refused", why: expect.stringContaining("Team on lab") };
+    const call = { input: { id: "claude", token: TOKEN }, tags: [made.env] };
+    expect(await made.scope.run(tokenReplace, call)).toMatchObject(refused);
+    expect([lists, reads]).toEqual([1, 1]);
+    expect(await made.scope.run(profileToken, call)).toMatchObject(refused);
+    expect(await made.scope.run(tokenReplace, call)).toMatchObject(refused);
+    expect(reads).toBe(3);
+
+    made.answers.listHosts = () => ({
+      self: { serverId: "home", label: "Home" },
+      hosts: [{ serverId: "lab", label: "lab", enabled: true, status: "offline" }],
+    });
+    expect(await made.scope.run(tokenReplace, call)).toMatchObject(refused);
+    expect(reads).toBe(3);
+    expect(existsSync(file)).toBe(false);
+
+    made.answers.listHosts = (at, args) => directory?.(at, args);
+    made.answers.getDaemonConfig = (at, args) => config?.(at, args);
+    made.providers.lab = {};
+    expect(await made.scope.run(tokenReplace, call)).toEqual({ kind: "saved" });
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("a reader seen in Accounts is still known when that server later goes offline", async () => {
+  const made = await servers({ home: {}, far: {} });
+  try {
+    const first = made.folder("first"),
+      second = made.folder("second");
+    mkdirSync(first, { recursive: true });
+    mkdirSync(second);
+    made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: first } } };
+    made.providers.far = { claude: { label: "Studio", env: { CLAUDE_CONFIG_DIR: second } } };
+
+    made.answers.getProvidersSnapshot = () => ({
+      entries: [{ provider: "claude", status: "ready", models: [], modes: [] }],
+    });
+    const book = await made.scope.run(serverLogins, {
+      input: { server: "far", name: "Loft", saved: {} },
+      tags: [made.env],
+    });
+    expect(book.server).toBe("far");
+    symlinkSync("../first/settings.json", second + "/settings.json");
+    const saved = await made.scope.run(tokenReplace, {
+      input: { id: "claude", token: TOKEN },
+      tags: [made.env],
+    });
+    expect(saved).toMatchObject({
+      kind: "refused",
+      why: expect.stringContaining("Studio on Loft"),
+    });
+    expect(existsSync(first + "/settings.json")).toBe(false);
+  } finally {
+    await made.scope.close();
+  }
+});
 
 test("an absent folder, a distant home and an offline server are not local readers", async () => {
   const made = await servers({ home: {}, lab: {} });
@@ -1585,7 +1687,10 @@ test("a silent server cannot hide an answering reader or stall a private setting
     const folder = made.folder("first");
     mkdirSync(folder, { recursive: true });
     made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: folder } } };
-    made.providers.lab = { claude: { label: "Team", env: { CLAUDE_CONFIG_DIR: folder } } };
+    const other = made.folder("other");
+    mkdirSync(other);
+    symlinkSync("../first/settings.json", other + "/settings.json");
+    made.providers.lab = { claude: { label: "Team", env: { CLAUDE_CONFIG_DIR: other } } };
     made.answers.listHosts = () => ({
       hosts: ["busy", "lab"].map((serverId) => ({
         serverId,
