@@ -144,6 +144,8 @@ export type HarnessServer = {
    */
   unknown: { id: string; label: string }[];
   pins: string[];
+  models?: Harness["models"];
+  start?: { values: Record<string, string>; hidden: boolean };
   compact: HarnessCompact;
 };
 
@@ -187,8 +189,15 @@ export const harnessChange = z.discriminatedUnion("kind", [
   /** the models pinned, in order: the first is the default */
   z.object({
     kind: z.literal("pins"),
+    server: z.optional(z.string().check(z.minLength(1))),
     harness: harnessId,
     pins: z.array(z.string().check(z.minLength(1))).check(z.maxLength(50)),
+  }),
+  z.object({
+    kind: z.literal("args"),
+    harness: harnessId,
+    server: z.string().check(z.minLength(1)),
+    extraArgs: z.record(z.string(), z.nullable(z.string())),
   }),
   z.object({
     kind: z.literal("compact"),

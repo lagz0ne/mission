@@ -226,13 +226,32 @@ export const sent = z.union([
   z.object({ kind: z.literal("failed"), error: z.string() }),
 ]);
 
-/** A daemon call by its client's method name, with its arguments as the page gave them. */
-const daemonCall = z.object({
-  method: z.string(),
-  args: z.array(z.unknown()),
-  // a call to a host's daemon, through its route; none: this daemon
-  server: z.optional(z.string()),
+// A tab edits start arguments only through harness.set, including on older providers using params.
+const withoutArgs = z.optional(z.object({ extraArgs: z.optional(z.never()) }));
+
+const plainPatch = z.object({
+  providers: z.optional(
+    z.record(z.string(), z.object({ options: withoutArgs, params: withoutArgs })),
+  ),
 });
+
+/** A daemon call by its client's method name, with its arguments as the page gave them. */
+export const daemonCall = z
+  .object({
+    method: z.string(),
+    args: z.array(z.unknown()),
+    // a call to a host's daemon, through its route; none: this daemon
+    server: z.optional(z.string()),
+  })
+  .check(
+    z.refine(
+      ({ method, args }) =>
+        method !== "patchDaemonConfig" ||
+        typeof args[0] !== "object" ||
+        plainPatch.safeParse(args[0]).success,
+      "Change start arguments in Harnesses.",
+    ),
+  );
 
 /** A daemon call's answer: what the daemon gave, or its error. The server makes it; the wire has no schema here. */
 export type Called = { kind: "done"; value: unknown } | { kind: "failed"; error: string };

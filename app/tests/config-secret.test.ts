@@ -4,6 +4,7 @@ import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { callOf, hiddenValue, link, paseoServer } from "@/paseo/bridge.server";
+import { daemonCall } from "@/paseo/contract";
 
 import { fakeLink } from "./browser/paseo-side";
 
@@ -118,4 +119,18 @@ test("a tab's patch that writes a provider's env is refused before the daemon; a
     'patchDaemonConfig ["odd"]',
   ]);
   await close();
+});
+
+test("a tab cannot patch start arguments outside Harnesses", () => {
+  for (const key of ["options", "params"]) {
+    const parsed = daemonCall.safeParse({
+      method: "patchDaemonConfig",
+      args: [
+        {
+          providers: { claude: { [key]: { extraArgs: { "dangerously-skip-permissions": null } } } },
+        },
+      ],
+    });
+    expect(parsed.success).toBe(false);
+  }
 });

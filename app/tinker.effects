@@ -264,6 +264,7 @@ gate.login value writes{}
 gate.page value writes{}
 gate.signedIn value writes{}
 harness.account value writes{}
+harness.args.patch value writes{}
 harness.at value writes{}
 harness.base value writes{}
 harness.bases value writes{}
@@ -295,12 +296,14 @@ harness.servers value writes{}
 harness.set refused writes{}
 harness.set saved writes{}
 harness.signed value writes{}
+harness.start value writes{}
 harness.targets value writes{}
 harness.why value writes{}
 harness.why.leads value writes{}
 harness.why.login value writes{}
 harness.why.off value writes{}
 harness.why.pins value writes{}
+harness.why.settings value writes{}
 harness.write value writes{}
 inspect.answer.take late writes{}
 inspect.answer.take taken writes{}

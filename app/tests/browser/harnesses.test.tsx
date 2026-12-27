@@ -34,6 +34,7 @@ import { fakeLink, joined } from "./paseo-side";
 
 type Provider = {
   extends?: string;
+  options?: unknown;
   env?: Record<string, string>;
   shownModels?: string[];
   enabled?: boolean;
@@ -50,9 +51,17 @@ async function mount(
   {
     login = { said: '{"loggedIn":true}' },
     profile = true,
+    linked,
     at = "/harnesses/claude",
     pins = ["opus"],
     saved = () => Promise.resolve(),
+  }: {
+    login?: { said: string };
+    linked?: boolean;
+    profile?: boolean;
+    at?: string;
+    pins?: string[];
+    saved?: () => Promise<void>;
   } = {},
   savedMode?: string,
 ) {
@@ -60,6 +69,12 @@ async function mount(
     claude: { env: { OTHER: "x" }, shownModels: pins },
     ...(profile ? { work: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/c" } } } : {}),
     codex: { enabled: false },
+  };
+  const loft: Record<string, Provider> = {
+    claude: {
+      shownModels: ["sonnet", "opus"],
+      options: { extraArgs: { "max-turns": "25", settings: "private text" } },
+    },
   };
   const snapshot = () => ({
     entries: [
@@ -77,7 +92,9 @@ async function mount(
   });
   const reads: Record<string, (args: readonly unknown[]) => unknown> = {
     getLastServerInfoMessage: () => ({ serverId: "home" }),
-    listHosts: () => ({ hosts: [] }),
+    listHosts: () => ({
+      hosts: linked ? [{ serverId: "loft", label: "Loft", enabled: true, status: "online" }] : [],
+    }),
     getProvidersSnapshot: snapshot,
     getDaemonConfig: () => ({
       config: {
@@ -105,7 +122,14 @@ async function mount(
     },
   };
   const fake = fakeLink([], false, {
-    call: async (method, args) => {
+    call: async (method, args, server) => {
+      if (server === "loft") {
+        if (method === "getDaemonConfig") return { config: { providers: structuredClone(loft) } };
+        if (method === "patchDaemonConfig") {
+          loft.claude = { ...loft.claude, ...Object(args[0]).providers.claude };
+          return {};
+        }
+      }
       if (method === "patchDaemonConfig") await saved();
       return (reads[method] ?? (() => null))(args);
     },
@@ -151,7 +175,7 @@ async function mount(
     await act(async () => root.unmount());
     host.remove();
   };
-  return { live, host, providers, close, router };
+  return { live, host, providers, loft, close, router };
 }
 
 /** What a tab holds: the accounts as last read, and the providers a new agent can start on. */
@@ -529,6 +553,65 @@ test("a pin dragged while the last order is still being saved does not undo that
     expect(providers.claude?.shownModels).toEqual(["haiku", "opus", "sonnet"]);
   } finally {
     slow.resolve();
+    await close();
+  }
+});
+
+const takePictures = async () => {
+  if (import.meta.env.VITE_SHOT) {
+    for (const tone of ["light", "dark"]) {
+      document.documentElement.classList.toggle("dark", tone === "dark");
+      await page.screenshot({ path: "../../.shots/harness-" + tone + ".png" });
+    }
+  }
+};
+
+test("on a phone the selected server owns its pins and start arguments", async () => {
+  await page.viewport(390, 844);
+  const { host, providers, loft, close } = await mount({ linked: true });
+  try {
+    await expect.poll(() => host.querySelector("[data-pin=opus]")).not.toBeNull();
+    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Server"]');
+    if (!select) throw new Error("No server choice");
+    const choose = async (value: string) =>
+      act(async () => {
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    await choose("loft");
+    expect(host.querySelector("[data-pin]")).toHaveAttribute("data-pin", "sonnet");
+
+    const turns = () => {
+      const field = host.querySelector<HTMLInputElement>('input[name="max-turns"]');
+      if (!field) throw new Error("Missing turn limit");
+      return field;
+    };
+    expect(turns().value).toBe("25");
+    expect(turns().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    expect(host.querySelector("[data-start] button")).toBeDisabled();
+    expect(host.innerHTML).not.toContain("private text");
+
+    expect(host.scrollWidth).toBeLessThanOrEqual(390);
+
+    await takePictures();
+
+    await click(host.querySelector("[aria-label='Move Opus up']"));
+    await expect.poll(() => loft.claude?.shownModels).toEqual(["opus", "sonnet"]);
+    expect(providers.claude?.shownModels).toEqual(["opus"]);
+
+    await page.getByRole("spinbutton", { name: "Turn limit" }).fill("50");
+    expect(turns().value).toBe("50");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect
+      .poll(() => loft.claude?.options)
+      .toEqual({ extraArgs: { "max-turns": "50", settings: "private text" } });
+
+    expect(providers.claude?.options).toBeUndefined();
+    await choose("home");
+    expect(turns().value).toBe("");
+    expect(host.querySelector("[data-pin=sonnet]")).toBeNull();
+  } finally {
+    document.documentElement.classList.remove("dark");
     await close();
   }
 });

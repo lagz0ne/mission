@@ -1,4 +1,5 @@
 import { Link, useParams } from "@tanstack/react-router";
+import { operation } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import {
   ArrowDown,
@@ -19,10 +20,11 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Spinner } from "@/components/ui/spinner";
 import { Loading } from "@/shell/loading";
 
-import type { Harness, HarnessSaved } from "./account-contract";
+import type { Harness, HarnessSaved, HarnessServer } from "./account-contract";
 import { harnessError, harnessRows, turned } from "./harness";
 import { permissions } from "./permission-rule";
 import { saveHarness } from "./profiles";
+import { serverNames } from "./server-names";
 
 // Engines > Harnesses (docs/research/horrible-account/ux.md 5.7): the harnesses with an account, each with its pins,
 // its auto compact and how its accounts work; the rest fold away, off on every server. At 1024 px and up the list
@@ -288,7 +290,7 @@ function HarnessDetail({
         </div>
       </div>
       <Turned harnesses={[harness]} only={harness.id} />
-      <MyModels harness={harness} offline={offline} />
+      <ServerSettings harness={harness} offline={offline} />
       <AutoCompact harness={harness} offline={offline} />
       <Nature harness={harness} />
       <section className={section}>
@@ -382,11 +384,200 @@ function PinPermission({ harness }: { harness: Harness }) {
   );
 }
 
+const pickServer = operation({
+  label: "harness.server.pick",
+  run: (_, { input }: { input: string }) => input,
+});
+
+function ServerSettings({
+  harness,
+  offline,
+}: {
+  harness: Harness;
+  offline: readonly { server: string; name: string }[];
+}) {
+  const pick = useRun(pickServer);
+  const names = useResource(serverNames);
+  const servers = harness.servers;
+  const home = servers.find((at) => at.home)?.server ?? "";
+  const id = pick.data ?? servers[0]?.server;
+
+  return (
+    <>
+      <label className={"flex items-center gap-4 pt-4 text-sm " + pad}>
+        Server
+        <select
+          className={field + " h-11 flex-1"}
+          aria-label="Server"
+          value={id}
+          onChange={(e) => pick.run({ input: e.currentTarget.value })}
+        >
+          {servers.map((at) => (
+            <option key={at.server} value={at.server} disabled={at.stale}>
+              {names.label({ home, servers }, at.server, at.name)}
+              {at.stale ? " · offline" : ""}
+            </option>
+          ))}
+          {servers.length > 1 && <option value="">All servers with accounts · models only</option>}
+        </select>
+      </label>
+      <OnServer key={id} id={id} harness={harness} offline={offline} />
+    </>
+  );
+}
+
+function OnServer({
+  id,
+  harness,
+  offline,
+}: {
+  id?: string;
+  harness: Harness;
+  offline: readonly { server: string; name: string }[];
+}) {
+  if (id === "") return <MyModels harness={harness} offline={offline} />;
+  const selected = harness.servers.find((at) => at.server === id);
+  if (!selected || selected.stale) {
+    return <p className={sub}>Server unavailable. Refresh to try again.</p>;
+  }
+  const here = {
+    ...harness,
+    pins: selected.pins,
+    models: selected.models ?? harness.models,
+    servers: [selected],
+  };
+  return (
+    <>
+      <MyModels harness={here} server={selected.server} offline={offline} />
+      {selected.start && (
+        <StartArguments
+          key={JSON.stringify(selected.start.values)}
+          server={selected.server}
+          start={selected.start}
+        />
+      )}
+    </>
+  );
+}
+
+function Limit({
+  name,
+  label,
+  value,
+  step,
+}: {
+  name: string;
+  label: string;
+  value?: string;
+  step: string;
+}) {
+  const saved = value && value !== "varies" ? value : "";
+  return (
+    <label className="grid grid-cols-2 items-center gap-2">
+      {label}
+      <input
+        className={field + " min-h-11!"}
+        type="number"
+        name={name}
+        step={step}
+        min={step}
+        max={step === "1" ? "99999" : "99999.99"}
+        inputMode={step === "1" ? "numeric" : "decimal"}
+        defaultValue={saved}
+        required={!!saved}
+        placeholder={value === "varies" ? "Varies" : "Not set"}
+      />
+    </label>
+  );
+}
+
+const editStart = operation({
+  label: "harness.start.edit",
+  run: (_, { input }: { input: Record<string, string> }) => input,
+});
+
+function StartArguments({
+  server,
+  start,
+}: {
+  server: string;
+  start: NonNullable<HarnessServer["start"]>;
+}) {
+  const save = useRun(saveHarness);
+  const { values } = start;
+  const display = values["thinking-display"];
+
+  const draft = useRun(editStart);
+  const changed = !!Object.keys(draft.data ?? {}).length;
+  return (
+    <section data-start className={section}>
+      <h3 className={sub}>Start arguments</h3>
+      <form
+        className={"flex flex-col gap-2 border-y bg-card py-3 text-sm " + pad}
+        onInput={(event) => {
+          const entries: Record<string, string> = {};
+          for (const [name, value] of new FormData(event.currentTarget)) {
+            if (typeof value === "string" && value && value !== values[name]) {
+              entries[name] = value;
+            }
+          }
+          draft.run({ input: entries });
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (draft.data && changed) {
+            save.run({ input: { kind: "args", harness: "claude", server, extraArgs: draft.data } });
+          }
+        }}
+      >
+        <label className="grid grid-cols-2 items-center gap-2">
+          Thinking summary
+          <select
+            className={field + " min-h-11!"}
+            name="thinking-display"
+            defaultValue={display === "varies" ? "" : (display ?? "")}
+          >
+            <option value="" disabled>
+              {display === "varies" ? "Varies" : "Default"}
+            </option>
+            <option value="summarized">Show</option>
+            <option value="omitted">Hide</option>
+          </select>
+        </label>
+        <Limit name="max-turns" label="Turn limit" value={values["max-turns"]} step="1" />
+        <Limit
+          name="max-budget-usd"
+          label="Budget (USD)"
+          value={values["max-budget-usd"]}
+          step="0.01"
+        />
+        <p className={why}>
+          New sessions only. You can change a limit later, but can’t clear it here.
+        </p>
+        {start.hidden && <p className={why}>Other arguments stay private and unchanged.</p>}
+        <div className="flex items-center justify-between gap-2">
+          <Said said={save.data} what="Saved" />
+          <Button
+            type="submit"
+            className="ml-auto min-h-11! min-w-20"
+            variant="primary"
+            disabled={!changed || save.status === "pending"}
+          >
+            Save
+          </Button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
 /** My models: the pins in order, the first the default; drag or the arrows order them. The rest fold below. */
 function MyModels({
   harness,
   offline,
+  server,
 }: {
+  server?: string;
   harness: Harness;
   offline: readonly { server: string; name: string }[];
 }) {
@@ -401,7 +592,7 @@ function MyModels({
     return [...rest.slice(0, at), id, ...rest.slice(at)];
   };
   const write = (next: string[]) =>
-    save.run({ input: { kind: "pins", harness: harness.id, pins: next } });
+    save.run({ input: { kind: "pins", harness: harness.id, server, pins: next } });
 
   return (
     <section data-my-models className={section}>
@@ -409,10 +600,7 @@ function MyModels({
         <h3>My models</h3>
         {busy ? <Spinner /> : null}
       </div>
-      <p className={sub}>
-        Pinned models come first in every model picker. Drag to order. The first pin is the default:
-        the star moves a model to the top.
-      </p>
+      <p className={sub}>Pins come first. The star sets the default.</p>
       <PinPermission harness={harness} />
       <div className="divide-y border-y bg-card" onDragOver={(event) => event.preventDefault()}>
         {pins.map((id, index) => (

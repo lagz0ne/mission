@@ -35,6 +35,7 @@ type Daemon = {
   leads?: string[];
   /** its snapshot names a harness by its id ("claude"), or not at all, as Paseo can */
   bare?: boolean;
+  limited?: boolean;
   /** what a login check in a terminal on it says: LOGIN_YES, LOGIN_NO, or UNKNOWN */
   login?: string;
 };
@@ -65,7 +66,7 @@ const snapshotOf = (daemon: Daemon) => ({
       models: [
         { id: "opus", label: "Opus", contextWindowMaxTokens: 1_000_000 },
         { id: "sonnet", label: "Sonnet" },
-        { id: "haiku", label: "Haiku" },
+        ...(daemon.limited ? [] : [{ id: "haiku", label: "Haiku" }]),
       ],
     },
     { provider: "work", label: "Work", status: "ready", enabled: true, models: [{ id: "opus" }] },
@@ -738,6 +739,134 @@ test("a token taken off a server while a compact save waits for another server s
     });
   } finally {
     slow.resolve();
+    await scope.close();
+  }
+});
+
+test("a single server offers and pins its own models without changing another server", async () => {
+  const { scope, box, patches } = await servers(daemon(), daemon({ limited: true }));
+  try {
+    const input = {
+      kind: "pins" as const,
+      harness: "claude",
+      server: "srv_box",
+      pins: ["sonnet", "opus"],
+    };
+
+    expect(states(await scope.run(harnessSet, { input }))).toEqual(["set"]);
+    expect(patches()).toEqual([]);
+    expect(onDisk(box, "work").shownModels).toEqual(input.pins);
+
+    const got = harnessIn(await scope.run(harnessRead, { input: {} }), "claude");
+    expect(got.servers[1]?.models?.map((m) => m.id)).toEqual(["opus", "sonnet"]);
+    expect((await scope.run(harnessSet, { input: { ...input, pins: ["haiku"] } })).kind).toBe(
+      "refused",
+    );
+    expect((await scope.run(harnessSet, { input: { ...input, server: "missing" } })).kind).toBe(
+      "refused",
+    );
+
+    expect(patches("srv_box")).toHaveLength(1);
+    expect(
+      states(
+        await scope.run(harnessSet, {
+          input: { ...input, server: "home", harness: "codex", pins: ["gpt"] },
+        }),
+      ),
+    ).toEqual(["set"]);
+    expect(patches()).toEqual([{ providers: { codex: { shownModels: ["gpt"] } } }]);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("Claude start arguments stay on one server and keep compact and private options intact", async () => {
+  const { scope, box, patches } = await servers();
+  const settings = JSON.stringify({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "400000" } });
+  const saved = {
+    extraArgs: { settings, other: "private text", "max-turns": "25" },
+    fast_mode: true,
+  };
+
+  box.memory.claude = { options: saved };
+  box.memory.work = { extends: "claude", options: { extraArgs: { "max-turns": "20" } } };
+  try {
+    const read = async () => harnessIn(await scope.run(harnessRead, { input: {} }), "claude");
+    const before = await read();
+    expect(before.servers[1]?.start).toEqual({ values: { "max-turns": "varies" }, hidden: true });
+    expect(JSON.stringify(before)).not.toContain("private text");
+
+    const extraArgs = { "thinking-display": "omitted", "max-budget-usd": "2.50" };
+    const input = { kind: "args" as const, server: "srv_box", harness: "claude", extraArgs };
+
+    expect(states(await scope.run(harnessSet, { input }))).toEqual(["set"]);
+    expect(patches()).toEqual([]);
+
+    expect(onDisk(box, "claude").options).toEqual({
+      ...saved,
+      extraArgs: { ...saved.extraArgs, ...extraArgs },
+    });
+    expect(onDisk(box, "work").options).toEqual({ extraArgs: { "max-turns": "20", ...extraArgs } });
+    expect((await read()).servers[1]?.start?.values).toEqual({
+      "max-turns": "varies",
+      ...extraArgs,
+    });
+
+    expect(
+      states(
+        await scope.run(harnessSet, {
+          input: { kind: "compact", harness: "claude", window: 300000, pct: null, off: false },
+        }),
+      )[1],
+    ).toBe("set");
+    expect(onDisk(box, "claude").options).toMatchObject({ extraArgs });
+
+    box.keeps = false;
+    expect(
+      states(await scope.run(harnessSet, { input: { ...input, extraArgs: { "max-turns": "8" } } })),
+    ).toEqual(["failed"]);
+    box.fails = "private text";
+    expect(JSON.stringify(await scope.run(harnessSet, { input }))).not.toContain("private text");
+  } finally {
+    await scope.close();
+  }
+});
+
+test("only known Claude start arguments and their checked values can be written", async () => {
+  const { scope, patches } = await servers();
+  try {
+    const input = {
+      kind: "args" as const,
+      server: "home",
+      harness: "claude",
+      extraArgs: { "max-turns": "10" },
+    };
+    const bad: Record<string, string | null>[] = [
+      { "dangerously-skip-permissions": null },
+      { "permission-mode": "auto" },
+      { settings: "{}" },
+      { "max-turns": "10 --unsafe" },
+      { "max-budget-usd": "0" },
+      { "thinking-display": "private text" },
+      { "api-key": "private text" },
+      {},
+    ];
+    for (const extraArgs of bad) {
+      const result = await scope.run(harnessSet, { input: { ...input, extraArgs } });
+      expect(result).toMatchObject({ kind: "refused", why: expect.stringContaining("Only") });
+      expect(JSON.stringify(result)).not.toContain("private text");
+    }
+
+    expect((await scope.run(harnessSet, { input: { ...input, harness: "codex" } })).kind).toBe(
+      "refused",
+    );
+    expect(patches()).toEqual([]);
+
+    expect(states(await scope.run(harnessSet, { input }))).toEqual(["set"]);
+    expect(patches()).toEqual([
+      { providers: { claude: { options: { extraArgs: input.extraArgs } } } },
+    ]);
+  } finally {
     await scope.close();
   }
 });
