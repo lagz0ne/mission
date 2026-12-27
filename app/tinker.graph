@@ -1068,7 +1068,7 @@ view src/chats/menu-groups.tsx#NewIn reads{} runs{board.freshNew}
 view src/chats/menu-groups.tsx#ProjectGroup reads{?,shell.folded.get} runs{board.order.moveProject}
 view src/chats/menu-groups.tsx#ProjectLines reads{} runs{board.order.moveMission}
 view src/chats/menu-groups.tsx#ProjectName reads{?} runs{shell.foldGroup}
-view src/chats/mission-chat.tsx#AskBar reads{?,board.missions.of,board.unsent.get} runs{}
+view src/chats/mission-chat.tsx#AskBar reads{?,board.missions.of,board.unsent.get} runs{chat.showPanel}
 view src/chats/mission-chat.tsx#AskLine reads{board.unsent.get} runs{chat.showPanel}
 view src/chats/mission-chat.tsx#BackToLead reads{} runs{chats.showDoer}
 view src/chats/mission-chat.tsx#BriefPane reads{shell.briefOpen.get,shell.chat.get} runs{}
@@ -1099,6 +1099,7 @@ view src/chats/pin-bar.tsx#PinFoot reads{} runs{board.unpin}
 view src/chats/pin-bar.tsx#PinList reads{chat.openPin.get} runs{}
 view src/chats/pin-bar.tsx#PinPanel reads{?} runs{}
 view src/chats/pin-bar.tsx#PinUndo reads{?} runs{board.undoUnpin}
+view src/chats/pin-bar.tsx#QuestionSheet reads{} runs{chat.showPanel}
 view src/chats/pin-bar.tsx#ShutPanel reads{} runs{chat.showPanel}
 view src/chats/place-panes.tsx#PlaceFrame reads{shell.panes.get} runs{}
 view src/chats/place-panes.tsx#PlaceMenu reads{shell.menu.get} runs{shell.setMenu}
@@ -1590,4 +1591,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{333} lines{91116}
+outside tests files{333} lines{91281}

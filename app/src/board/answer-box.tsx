@@ -2,6 +2,7 @@ import { data, operation } from "@tinkered/core";
 import { useData, useRun, useResource } from "@tinkered/react";
 import { cn } from "cn";
 import { Check, SendHorizontal } from "lucide-react";
+import type { ReactNode } from "react";
 import { z } from "zod/mini";
 
 import { Button } from "@/components/ui/button";
@@ -119,7 +120,9 @@ const answerFromDraft = operation({
  * (`agent`) when one runs; with none, the next lead finds it there. Once on the leg it stays in sight, labelled, under
  * the question. Answered (answerSays) says it waits on the lead; the box stays, so the human can answer again.
  */
-export function Answer(props: { ask: AskOf; agent: string }) {
+type AnswerProps = { ask: AskOf; agent: string; children?: ReactNode; onSent?: () => void };
+
+export function Answer(props: AnswerProps) {
   const { project, slug, leg, since } = props.ask;
   // a run of its own for each ask: a caller keys its line by the leg's name alone, so another mission's leg of that
   // name, or the leg asked again (a new since), would show the last answer and its outcome under the new question
@@ -127,7 +130,7 @@ export function Answer(props: { ask: AskOf; agent: string }) {
 }
 
 /** Answer's body, for one ask: the run it sends, what it kept, and the box. */
-function AnswerTo({ ask, agent }: { ask: AskOf; agent: string }) {
+function AnswerTo({ ask, agent, children, onSent }: AnswerProps) {
   const says = useResource(answerSays);
   const open = useData(unsent);
   const done = says.shown(ask, open);
@@ -145,7 +148,9 @@ function AnswerTo({ ask, agent }: { ask: AskOf; agent: string }) {
   // the last text the leg kept for this ask: a refused resend leaves it, a newer kept one takes its place
   const kept = useData(keptAnswers.of(to))?.text ?? "";
 
-  return (
+  const placeholder = () =>
+    done ? "Answer again" : agent ? "Answer" : "Answer, for its next lead";
+  const history = (
     <>
       <AnswerSaid text={kept} />
       {done ? (
@@ -153,14 +158,41 @@ function AnswerTo({ ask, agent }: { ask: AskOf; agent: string }) {
           Answered, waits on the lead
         </p>
       ) : null}
+    </>
+  );
+  return (
+    <>
+      {children ? (
+        <div
+          data-question-scroll
+          className="flex min-h-0 flex-col gap-2.5 overflow-y-auto overscroll-contain px-6 py-3 max-sm:px-3"
+        >
+          {children}
+          {history}
+        </div>
+      ) : (
+        history
+      )}
       <AnswerBox
         leg={ask.leg}
         draft={draft}
         onType={(text) => type.run({ input: { key, text } })}
-        placeholder={done ? "Answer again" : agent ? "Answer" : "Answer, for its next lead"}
+        placeholder={placeholder()}
         pending={sending || send.status === "pending"}
         done={failed ?? send.data}
-        onSend={(typed) => send.run({ input: { ...to, text: typed.trim(), agent, typed } })}
+        onSend={(typed, form) => {
+          void send
+            .runAsync({ input: { ...to, text: typed.trim(), agent, typed } })
+            .then((result) => {
+              if (
+                (result.kind === "sent" || result.kind === "noted") &&
+                form.isConnected &&
+                !form.closest("[hidden]")
+              ) {
+                onSent?.();
+              }
+            });
+        }}
       />
     </>
   );
@@ -176,7 +208,7 @@ function AnswerBox(props: {
   pending: boolean;
   done: Done | undefined;
   /** sends the draft as typed (the answer is it, trimmed) */
-  onSend: (typed: string) => void;
+  onSend: (typed: string, form: HTMLFormElement) => void;
 }) {
   return (
     <form
@@ -190,7 +222,7 @@ function AnswerBox(props: {
         if (!typed.trim() || props.pending) return;
 
         props.onType(typed);
-        props.onSend(typed);
+        props.onSend(typed, event.currentTarget);
       }}
     >
       <textarea

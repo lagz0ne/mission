@@ -70,7 +70,15 @@ import { Bar } from "./bar";
 import { BriefMore, HowItRuns } from "./brief-more";
 import { MenuGroups } from "./menu-groups";
 import { doerShown, plainLine, showDoer } from "./pair";
-import { PinChip, PinOpen, PinPanel, PinUndo, panelShown, ShutPanel, showPanel } from "./pin-bar";
+import {
+  PinChip,
+  PinOpen,
+  PinPanel,
+  PinUndo,
+  panelShown,
+  QuestionSheet,
+  showPanel,
+} from "./pin-bar";
 import { PlaceFrame, PlaceMenu } from "./place-panes";
 import { openReporter, ProjectChat } from "./project-chat";
 import { Splitter } from "./splitter";
@@ -417,6 +425,7 @@ function AskBar({
   const prefix = useId();
   const { pins } = useData(pinsShown({ project, slug }));
   const active = useData(panelShown({ lead }));
+  const show = useRun(showPanel);
   const panels = asks.map(({ leg, since, answered, text }) => ({
     ask: { project, slug, leg, since, answered },
     id: prefix + encodeURIComponent(JSON.stringify([project, slug, leg])),
@@ -424,6 +433,8 @@ function AskBar({
     pins: pins.filter((one) => one.leg === leg),
   }));
   const loose = pins.filter((one) => !asks.some(({ leg }) => leg === one.leg));
+  const shown =
+    panels.some(({ id }) => id === active) || (loose.length && active === `${prefix}pins`);
 
   return (
     <div
@@ -431,26 +442,37 @@ function AskBar({
       className="min-w-0 shrink-0 not-has-[:is(button,a,[data-working],[data-work-stale],[data-first-doer])]:hidden"
     >
       <FirstDoer project={project} slug={slug} />
-      <Working {...work} start={start}>
-        <PinChip project={project} slug={slug} pins={loose} panel={`${prefix}pins`} lead={lead} />
-        <PinUndo project={project} slug={slug} />
-        {panels.length ? (
-          <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1">
-            {panels.map(({ ask, id }) => (
-              <AskLine
-                key={id}
-                ask={ask}
-                id={id}
-                expanded={id === active}
-                lead={lead}
-                quiet={!!mission?.retired}
-              />
-            ))}
-          </ol>
-        ) : null}
-        {children}
-      </Working>
-      <div className="mx-auto max-w-[30rem] md:max-w-3xl">
+      <QuestionSheet
+        active={shown ? active : ""}
+        lead={lead}
+        rail={
+          <Working {...work} start={start}>
+            <PinChip
+              project={project}
+              slug={slug}
+              pins={loose}
+              panel={`${prefix}pins`}
+              lead={lead}
+            />
+            <PinUndo project={project} slug={slug} />
+            {panels.length ? (
+              <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1">
+                {panels.map(({ ask, id }) => (
+                  <AskLine
+                    key={id}
+                    ask={ask}
+                    id={id}
+                    expanded={id === active}
+                    lead={lead}
+                    quiet={!!mission?.retired}
+                  />
+                ))}
+              </ol>
+            ) : null}
+            {children}
+          </Working>
+        }
+      >
         <PinPanel project={project} slug={slug} pins={loose} panel={`${prefix}pins`} lead={lead} />
         {panels.map(({ ask, id, text, pins }) => (
           <div
@@ -458,20 +480,21 @@ function AskBar({
             id={id}
             data-ask-panel={ask.leg}
             hidden={id !== active}
-            className="flex max-h-[50dvh] flex-col gap-2.5 overflow-y-auto px-6 pt-1 pb-3 max-sm:px-3"
+            className="flex min-h-0 flex-col"
           >
-            <AskPins
-              open={id === active}
-              pins={pins}
-              text={text}
-              project={project}
-              slug={slug}
-              lead={lead}
-            />
-            <Answer ask={ask} agent={lead} />
+            <Answer ask={ask} agent={lead} onSent={() => show.run({ input: { id: "", lead } })}>
+              <AskPins
+                open={id === active}
+                pins={pins}
+                text={text}
+                project={project}
+                slug={slug}
+                lead={lead}
+              />
+            </Answer>
           </div>
         ))}
-      </div>
+      </QuestionSheet>
     </div>
   );
 }
@@ -484,7 +507,6 @@ function AskPins(
   return (
     <>
       {pins.some((one) => one.card !== "") ? null : <AskText text={text} small />}
-      {open && pins.length > 0 ? <ShutPanel lead={at.lead} /> : null}
       {open
         ? pins.map((pin) => <PinOpen key={pin.pin} {...at} pin={pin} line={pin.card !== ""} />)
         : null}
@@ -510,6 +532,7 @@ function AskLine(props: {
     <li data-ask={ask.leg}>
       <button
         type="button"
+        id={id + "-chip"}
         aria-expanded={expanded}
         aria-controls={id}
         onClick={() => show.run({ input: { id: expanded ? "" : id, lead } })}

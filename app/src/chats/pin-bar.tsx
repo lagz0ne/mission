@@ -2,14 +2,15 @@ import { ContextMenu } from "@base-ui/react/context-menu";
 import { data, operation, resource, tag } from "@tinkered/core";
 import { useController, useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
-import { ChevronRight, Pin, PinOff } from "lucide-react";
-import { useId } from "react";
+import { ChevronDown, ChevronRight, Pin, PinOff } from "lucide-react";
+import { useId, type ReactNode } from "react";
 import { z } from "zod/mini";
 
 import { Age } from "@/board/mission-row";
 import { pinsShown, type PinShown, undoUnpin, unpin } from "@/board/pins";
 import { chatCard, chatChip } from "@/components/chat-chip";
 import { Button } from "@/components/ui/button";
+import { sheetSurface } from "@/components/ui/sheet";
 import { cardSends } from "@/paseo/card-sends";
 import { agents } from "@/paseo/chat";
 import { CardText } from "@/paseo/chat-screen";
@@ -118,6 +119,7 @@ export function PinChip(props: Key & { pins: readonly PinShown[]; panel: string;
       <ContextMenu.Trigger data-pin-chip className="flex min-w-0 shrink-0">
         <button
           type="button"
+          id={panel + "-chip"}
           aria-expanded={open === panel}
           aria-controls={panel}
           aria-label={`Pinned: ${newest.text}${many ? `, ${pins.length} pins` : ""}`}
@@ -241,11 +243,10 @@ export function PinPanel(props: PinsHere) {
       id={panel}
       data-pin-panel
       hidden={!shown}
-      className="flex max-h-[50dvh] flex-col gap-2.5 overflow-y-auto overscroll-contain px-6 pt-1 pb-3 max-sm:px-3"
+      className="min-h-0 overflow-y-auto overscroll-contain px-6 py-3 max-sm:px-3"
     >
       {shown ? (
         <>
-          <ShutPanel lead={lead} />
           {more.length > 0 ? (
             <PinList {...props} />
           ) : (
@@ -257,15 +258,86 @@ export function PinPanel(props: PinsHere) {
   );
 }
 
+/** The same strip stays mounted when it moves into the sheet, including the chip that gets focus back. */
+function enterSheet(button: HTMLButtonElement | null) {
+  const sheet = button?.closest<HTMLElement>("[data-question-sheet]");
+  if (!sheet) return;
+  const chip = sheet.querySelector<HTMLElement>("button[aria-controls][aria-expanded=true]");
+  sheet.focus({ preventScroll: true });
+  return () => {
+    if (sheet.contains(document.activeElement) || document.activeElement === document.body) {
+      chip?.focus({ preventScroll: true });
+    }
+  };
+}
+
+/** A non-modal bottom sheet. Its height follows the chat inside the visual viewport, above the keyboard. */
+export function QuestionSheet({
+  active,
+  lead,
+  rail,
+  children,
+}: {
+  active: string;
+  lead: string;
+  rail: ReactNode;
+  children: ReactNode;
+}) {
+  const show = useRun(showPanel);
+  return (
+    <div
+      {...(active
+        ? {
+            "data-question-sheet": active,
+            role: "region",
+            "aria-labelledby": active + "-chip",
+            tabIndex: -1,
+          }
+        : {})}
+      className={
+        active
+          ? cn(
+              sheetSurface,
+              "absolute inset-x-0 bottom-0 z-10 mx-auto max-h-[calc(100%-0.5rem)] max-w-[30rem] overflow-hidden rounded-t-2xl border-t outline-none sm:border-x md:max-w-3xl motion-safe:animate-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-150",
+            )
+          : "contents"
+      }
+    >
+      <div
+        className={
+          active
+            ? "flex shrink-0 items-center gap-1 border-b py-1 pr-2 [&_[data-chat-items]]:mt-0 [&_[data-chat-items]]:min-w-0 [&_[data-chat-items]]:flex-1 [&_[data-chat-items]]:bg-transparent"
+            : "contents"
+        }
+      >
+        {rail}
+        {active ? (
+          <Button
+            key={active}
+            ref={enterSheet}
+            variant="ghost"
+            size="icon"
+            aria-label="Close"
+            onClick={() => show.run({ input: { id: "", lead } })}
+          >
+            <ChevronDown />
+          </Button>
+        ) : null}
+      </div>
+      {children}
+      {active ? <ShutPanel lead={lead} /> : null}
+    </div>
+  );
+}
+
 /** What lies over the page: a press in it, or Esc while it shows, is its own. */
 const over =
   "[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [aria-modal=true], [data-find]";
 
 /**
- * While a pin is open: Esc, a tap outside it, or a swipe right on the screen shuts it, and does nothing else. A tap in
- * the message box shuts it and still counts there. What lies over the page (a card's dialog, a file it opened) comes first.
+ * Escape, a tap on the chat behind the sheet or a swipe right closes it. The brief and menu stay free. What lies over the page (a card's dialog, a file it opened) comes first.
  */
-export function ShutPanel({ lead }: { lead: string }) {
+function ShutPanel({ lead }: { lead: string }) {
   const swiper = useResource(swipe);
   const show = useRun(showPanel);
   return (
@@ -283,8 +355,10 @@ export function ShutPanel({ lead }: { lead: string }) {
           // a press on what went from the page meanwhile (a row that shut) says nothing
           if (!target?.isConnected || strip.contains(target) || target.closest(over)) return;
 
+          if (!strip.closest("[data-chat-body]")?.contains(target)) return;
+          // As before, a link beside an ordinary ask is still a link. Only an open pin takes the tap.
+          if (!strip.querySelector("[data-pin]")) return;
           shut();
-          if (target.closest("[data-composer]")) return;
           event.preventDefault();
           event.stopPropagation();
         };
@@ -314,15 +388,21 @@ export function ShutPanel({ lead }: { lead: string }) {
 export function PinDock({ project, slug, lead, work }: Key & { lead: string; work: Work }) {
   const { pins } = useData(pinsShown({ project, slug }));
   const panel = useId();
+  const active = useData(panelShown({ lead }));
   return (
     <div data-over-box className="min-w-0 shrink-0">
-      <Working {...work}>
-        <PinChip project={project} slug={slug} pins={pins} panel={panel} lead={lead} />
-        <PinUndo project={project} slug={slug} />
-      </Working>
-      <div className="mx-auto max-w-[30rem] md:max-w-3xl">
+      <QuestionSheet
+        active={active === panel && pins.length ? panel : ""}
+        lead={lead}
+        rail={
+          <Working {...work}>
+            <PinChip project={project} slug={slug} pins={pins} panel={panel} lead={lead} />
+            <PinUndo project={project} slug={slug} />
+          </Working>
+        }
+      >
         <PinPanel project={project} slug={slug} pins={pins} panel={panel} lead={lead} />
-      </div>
+      </QuestionSheet>
     </div>
   );
 }
