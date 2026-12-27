@@ -198,7 +198,7 @@ export function readyWords(o: { cfg: Config; env: Record<string, string | undefi
           : leadRow(a.accounts.map((id) => mine.find((x) => x.id === id) ?? { id, good: false, why: "its Paseo does not have it" })));
         if (gone) { await filled(null); return rows; }
         if (doubt !== "") put({ kind: "git", name: "list", state: "unknown", says: doubt });
-        if (list === null) { if (doubt === "") put({ kind: "git", name: "list", state: "ready", says: "The project has no " + NEEDS_FILE + ": its tools, values, secrets and sign-ins were not looked at." }); await filled(null); return rows; }
+        if (list === null) { if (doubt === "") put({ kind: "git", name: "list", state: "ready", says: "The project has no " + NEEDS_FILE + ", so only the general part above was looked at: not its tools, values, secrets and sign-ins." }); await filled(null); return rows; }
         let needs: Needs;
         try { needs = needsOf(list); }
         catch (e) { if (doubt === "") put({ kind: "git", name: "list", state: "unknown", says: NEEDS_FILE + " on origin/main does not read: " + ended(why(e)) }); await filled(null); return rows; }

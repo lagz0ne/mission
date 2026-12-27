@@ -55,7 +55,7 @@ test("a machine that is ready: every general line, nothing changed there or at o
   expect(rows.map((x) => x.kind + " " + x.name)).toEqual(["paseo answers", "git clone", "room disk", "git remote", "git fetch", "git push", "signin lead", "git list"]);
   expect(rows.filter((x) => x.name !== "disk" && x.state !== "ready")).toEqual([]);
   expect(rows[0]).toEqual({ project: "demo", machine: "far", kind: "paseo", name: "answers", state: "ready", says: "Mission's Paseo 0.22.3 answers.", at: "T" });
-  expect(says(rows, "git list")).toContain("has no mission-needs.json");
+  expect([state(rows, "git list"), says(rows, "git list")]).toEqual(["ready", "The project has no mission-needs.json, so only the general part above was looked at: not its tools, values, secrets and sign-ins."]);
   expect([w.git(w.far, "for-each-ref"), w.git(w.far, "status", "--porcelain"), w.git(w.origin, "for-each-ref")]).toEqual(before);
   expect(w.calls).toEqual(["run w1", "close"]);
 });
