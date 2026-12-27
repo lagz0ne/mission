@@ -23,10 +23,12 @@ import { expect, test } from "vite-plus/test";
 import { missionPage } from "@/board/page.server";
 import { switchAtOf } from "@/paseo/account-book.server";
 import type { EnginesChange } from "@/paseo/account-contract";
+import { usageOf } from "@/paseo/accounts.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
 import { hostEntries } from "@/paseo/far-names.server";
 import { homesOf } from "@/paseo/own.server";
+import { loginChecks } from "@/paseo/profile-cli.server";
 import { usageRead } from "@/paseo/profiles.server";
 
 import { fakeLink } from "./browser/paseo-side";
@@ -830,6 +832,128 @@ test("one usage read per minute per server, and no number for a profile whose ag
     clock.advance(1);
     await read("far");
     expect(calls.filter((c) => c === "listProviderUsage far")).toHaveLength(2);
+  } finally {
+    await close();
+  }
+});
+
+test("cached and deferred readings cannot follow a linked login to its new owner", async () => {
+  const { call, calls } = mixedUsage(false);
+  const place = { server: "far", id: "work", base: "claude", folder: "second" };
+  const date = (at: number) => new Date(at).toISOString();
+  const old = date(Date.now() - 10_000);
+  let success: string | undefined = old;
+  let observed: string | undefined;
+
+  const { scope, clock, close } = await server(shape, async (method, args, server) => {
+    if (method === "getDaemonConfig") {
+      return {
+        config: {
+          providers: { work: { extends: "claude", env: { CLAUDE_CONFIG_DIR: place.folder } } },
+        },
+      };
+    }
+    if (method !== "listUsageReports" || Object(args[0]).agentId !== "b") {
+      return call(method, args, server);
+    }
+
+    calls.push("listUsageReports " + server);
+    return {
+      reports: [
+        {
+          sourceId: "claude",
+          fetchedAt: date(clock.currentTimeMillis()),
+          successfulAt: success,
+          refreshDeferred: { reason: "waiting" },
+          report: {
+            status: "available",
+            observedAt: observed,
+            windows: [{ id: "hour", label: "Hour", usedPct: 30 }],
+          },
+        },
+      ],
+    };
+  });
+
+  const used = async () => {
+    const answer = await scope.run(usageRead, { input: { server: "far" } });
+    if (answer.kind !== "read") throw new Error("no usage");
+    expect(answer.byId.claude?.windows[0]?.usedPct).toBe(97);
+    return answer.byId.work?.windows[0]?.usedPct;
+  };
+  try {
+    const checks = scope.resolve(loginChecks);
+    expect(await used()).toBe(30);
+    checks.put(place, true, true);
+    expect(await used()).toBeUndefined();
+    expect(calls.filter((c) => c === "listProviderUsage far")).toHaveLength(1);
+
+    clock.advance(60_000);
+    expect(await used()).toBeUndefined();
+    success = undefined;
+    clock.advance(60_000);
+    expect(await used()).toBeUndefined();
+
+    observed = old;
+    success = date(clock.currentTimeMillis());
+    clock.advance(60_000);
+    expect(await used()).toBeUndefined();
+    observed = undefined;
+    clock.advance(60_000);
+    expect(await used()).toBe(30);
+    checks.put(place, false);
+    expect(await used()).toBeUndefined();
+  } finally {
+    await close();
+  }
+});
+
+test("one changed profile needs a dated success, never the list time or the latest failed attempt", async () => {
+  const { call } = mixedUsage(false);
+  const when = (ms: number) => new Date(ms).toISOString();
+  let failed = false;
+  const windows = [{ id: "day", label: "Daily", usedPct: 42 }];
+
+  const { scope, clock, close } = await server(shape, async (method, args, server) => {
+    if (method === "getDaemonConfig") return { config: {} };
+    const fetchedAt = when(clock.currentTimeMillis());
+    if (method === "listProviderUsage") {
+      return {
+        fetchedAt,
+        providers: [
+          {
+            providerId: "claude",
+            status: failed ? "error" : "available",
+            windows: failed ? [] : windows,
+          },
+        ],
+      };
+    }
+    if (method !== "listUsageReports") return call(method, args, server);
+
+    const last = {
+      fetchedAt: when(clock.currentTimeMillis() - 1000),
+      report: { status: "available", windows },
+    };
+    const answer = failed
+      ? { lastSuccessful: last, report: { status: "error" } }
+      : { successfulAt: last.fetchedAt, report: last.report };
+    return { reports: [{ sourceId: "claude", fetchedAt, ...answer }] };
+  });
+  const read = () => scope.run(usageOf, { input: {} });
+  try {
+    scope.resolve(loginChecks).put({ id: "claude", base: "claude" }, true, true);
+    expect(await read()).toEqual([]);
+    clock.advance(60_000);
+    expect(await read()).toMatchObject([
+      { successfulAt: when(clock.currentTimeMillis() - 1000), windows: [{ usedPct: 42 }] },
+    ]);
+
+    failed = true;
+    clock.advance(60_000);
+    expect(await read()).toMatchObject([
+      { successfulAt: when(clock.currentTimeMillis() - 1000), status: "error", windows: [] },
+    ]);
   } finally {
     await close();
   }

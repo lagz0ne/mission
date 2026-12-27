@@ -172,9 +172,13 @@ const pickFacts = operation({
     if (!sets) return { have, usage: null, bases: undefined };
 
     const providers = Object.fromEntries(
-      Object.entries(sets).map(([id, { enabled, extends: base }]) => [
+      Object.entries(sets).map(([id, { enabled, extends: base, env }]) => [
         id,
-        { enabled, extends: base },
+        {
+          enabled,
+          extends: base,
+          env: { CLAUDE_CONFIG_DIR: env?.CLAUDE_CONFIG_DIR, CODEX_HOME: env?.CODEX_HOME },
+        },
       ]),
     );
     const usage = (await usageOf.run({ input: { agents: rows, providers } })) ?? null;

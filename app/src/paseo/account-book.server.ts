@@ -34,6 +34,7 @@ import type { AccountCheck } from "./contract";
 import { displayIdentity, localEmail } from "./one-identity.server";
 import { daemonEnv, fsModule, jsonOf, ownDaemon, stateFile, textOf } from "./own.server";
 import { type CheckedPlace, loginChecks } from "./profile-cli.server";
+import { usageTime } from "./profile-usage.server";
 import { accountChecks } from "./profiles.server";
 import { targetName } from "./server-names";
 
@@ -69,6 +70,7 @@ const reportSaid = z.object({
   account: z.catch(z.optional(z.object({ label: z.optional(z.string()) })), undefined),
   fetchedAt: z.string(),
   successfulAt: z.optional(z.string()),
+  refreshDeferred: z.optional(z.object({})),
   report: z.object({
     status: z.string(),
     observedAt: z.optional(z.string()),
@@ -117,9 +119,9 @@ export const HOST_MS = 5_000;
 /** The room a report gives: 100 - its most used window whose reset has not passed; none when there is no report. */
 export const roomOf = operation({
   label: "paseo.accounts.book.room",
-  depends: { usedOf, fullestOf, windowName },
+  depends: { usedOf, fullestOf, windowName, usageTime },
   run: (
-    { usedOf, fullestOf, windowName },
+    { usedOf, fullestOf, windowName, usageTime },
     { input }: { input: { report: Report | undefined; now: number; measured?: boolean } },
   ): LoginRoom => {
     const { report, now } = input;
@@ -143,17 +145,12 @@ export const roomOf = operation({
     const failed = failure();
     const observation = () => {
       if (report.report.status === "available") {
-        const observed = input.measured ? report.report.observedAt : undefined;
-        return {
-          windows: report.report.windows ?? [],
-          at: observed ?? report.successfulAt ?? report.fetchedAt,
-        };
+        const at = usageTime.available(report, !!input.measured);
+        if (at) return { windows: report.report.windows ?? [], at };
       }
       const last = report.lastSuccessful;
       if (!last) return null;
-      const at = () =>
-        input.measured ? (last.report.observedAt ?? last.fetchedAt) : last.fetchedAt;
-      return { windows: last.report.windows, at: at() };
+      return { windows: last.report.windows, at: usageTime.previous(last, !!input.measured) };
     };
     const read = observation();
     if (!read) return { ...none, ...failed };
@@ -512,26 +509,27 @@ export const profileCheck = operation({
   run: (
     { accountReasons },
     {
-      input: { rows, server, id, kind, check },
+      input: { rows, row, check },
     }: {
-      input: {
-        rows: Placed[];
-        server: string;
-        id: string;
-        kind: Login["kind"];
-        check: AccountCheck | undefined;
-      };
+      input: { rows: Placed[]; row: Placed; check: AccountCheck | undefined };
     },
-  ) => {
-    if (!check || kind !== "subscription") return check;
+  ): { check?: AccountCheck; recheck?: boolean } => {
+    if (!check) return {};
+    if (row.kind !== "subscription") return { check };
+    const { server, provider: id } = row.place;
     const sibling = (one: Placed) =>
       one.place.server === server && one.harness === id && one.place.provider !== id;
-    // The saved check has a time but no reader version or cutover time. An older reading can belong to a sibling.
-    if (check.by === "usage" && rows.some(sibling)) return undefined;
-
     // A rate limit, a failed fetch or an interrupted heartbeat proves nothing about sign-in.
-    if (check.ok !== false) return check;
-    return accountReasons.rejected(check.why) ? check : undefined;
+    if (check.ok === false && !accountReasons.rejected(check.why)) return {};
+    if (check.by !== "usage") return { check };
+    // The saved check has a time but no reader version or cutover time. An older reading can belong to a sibling.
+    if (rows.some(sibling)) return {};
+
+    // The controller can still see usage for an old chat. Ask the program
+    // again at the usual pace, without sending a conflicting check to the page.
+    const conflict = () => check.ok && row.cliRefused;
+    const newer = () => check.at > Date.parse(row.place.signedAt ?? "");
+    return conflict() ? { recheck: newer() } : { check };
   },
 });
 
@@ -561,9 +559,7 @@ const withChecks = operation({
       // heartbeat still proves that another tool actually ran.
       const supported = ["claude", "codex"].includes(one.harness);
       if (raw && !supported && (raw.by === "usage" || raw.ok === false)) return one;
-      const check = profileCheck.run({
-        input: { rows: placed, server: place.server, id: place.provider, kind, check: raw },
-      });
+      const { check } = profileCheck.run({ input: { rows: placed, row: one, check: raw } });
       if (!check) return one;
 
       // Resolve the sign before grouping. A row, its status and its actions must
@@ -743,11 +739,12 @@ const placedOf = operation({
       return isolatedLogin.run({ input: { base: entry.base, env: envOf } });
     };
     const eligible = () => measured && who.kind === "subscription" && isolated();
+    const label = () => report && (report.account?.label ?? "").trim().toLowerCase();
     const consider = () => {
       if (!eligible()) return;
-      const reported = report ? (report.account?.label ?? "").trim().toLowerCase() : undefined;
       const local = "email" in who ? who.email : undefined;
-      facts.pending.set(entry.id, { ...profile, reported, local });
+
+      facts.pending.set(entry.id, { ...profile, reported: label(), local });
       if (!home && sign.signedIn === null) place.unchecked = true;
     };
     consider();
@@ -772,7 +769,7 @@ const placedOf = operation({
   },
 });
 
-export type Placed = Awaited<ReturnType<typeof placedOf.run>>;
+export type Placed = Awaited<ReturnType<typeof placedOf.run>> & { cliRefused?: boolean };
 
 /** One server's profiles as rows of each book: `list`, what Accounts shows; `managed`, what its pages act on. */
 export type ServerRead = {
@@ -799,24 +796,30 @@ export const applyOwner = operation({
   run: (
     { loginChecks, roomOf },
     {
-      input: { read, reading },
+      input: { read, reading, checking },
       clock,
     }: {
-      input: { read: ServerRead; reading: Reading };
+      input: { read: ServerRead; reading: Reading; checking?: boolean };
       clock: { currentTimeMillis: () => number };
     },
   ) => {
     const { profile, index, list, managed } = reading;
     const check = loginChecks.get(profile);
     const email = check?.email ?? profile.local;
-    // Local login metadata already filtered the local report in loginOf.
-    const different = check?.email
-      ? profile.reported !== check.email.toLowerCase()
-      : !profile.local && !!profile.reported?.includes("@");
-    profile.recheck = different && profile.reported !== undefined;
+    // A first question can still name someone else. If it cannot, a cold
+    // start can use Paseo's report. A known change needs a newer report.
+    const first = () => !check && !email && !!profile.reported?.includes("@");
+    const mismatch = () => {
+      if (check?.email) return profile.reported !== check.email.toLowerCase();
+      if (check?.changedAt === undefined) return checking && first();
+      return !(list.room.source === "usage" && Date.parse(list.room.at) > check.changedAt);
+    };
+    const different = mismatch();
+    const due = () => (check ? !check.recent : first());
+    profile.recheck = due() || (different && profile.reported !== undefined);
 
     const status = (place: LoginPlace) => {
-      if (check?.recent) {
+      if (check && (check.recent || !check.ok)) {
         place.signedIn = check.ok;
         place.signedAt = new Date(check.at).toISOString();
         delete place.unchecked;
@@ -826,18 +829,18 @@ export const applyOwner = operation({
         if (profile.server) place.unchecked = true;
       }
     };
+    const cliRefused = check?.ok === false;
     const apply = (row: Placed, overview: boolean): Placed => {
       const place = { ...row.place };
       status(place);
       if (overview && (different || email)) place.signInLabel = email;
       const name = overview ? place.signInLabel || place.profileLabel || "" : row.name;
 
-      if (!different) return { ...row, name, place };
+      const updated = { ...row, name, place, cliRefused };
+      if (!different) return updated;
       // No stale key in either book or the next read's saved matches.
       return {
-        ...row,
-        name,
-        place,
+        ...updated,
         key: read.server + "/" + profile.id,
         seenKey: "",
         named: false,
@@ -858,14 +861,13 @@ export const serverLogins = operation({
   depends: {
     accountInventory,
     placedOf,
-    applyOwner,
     reportOf,
     wholeReports,
     seenTick,
     env: daemonEnv,
   },
   run: async (
-    { accountInventory, placedOf, applyOwner, reportOf, wholeReports, seenTick, env },
+    { accountInventory, placedOf, reportOf, wholeReports, seenTick, env },
     {
       input,
       clock,
@@ -924,9 +926,7 @@ export const serverLogins = operation({
       const row = read.managed[index];
       if (!profile || !row) return [];
 
-      const reading = { profile, index, list, managed: row };
-      applyOwner.run({ input: { read, reading } });
-      return [reading];
+      return [{ profile, index, list, managed: row }];
     });
     return read;
   },

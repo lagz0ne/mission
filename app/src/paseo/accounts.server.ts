@@ -14,7 +14,7 @@ import { paseoApi } from "./contract";
 import { modelRows } from "./engines";
 import { loginTerminal } from "./login-terminal.server";
 import { settingsSaid, snapshotSaid, signedIn } from "./profile-cli.server";
-import { type Source, usageReader } from "./profile-usage.server";
+import { type Providers, type Source, usageReader } from "./profile-usage.server";
 
 const identity = z.object({ serverId: z.string().check(z.minLength(1)) });
 
@@ -466,7 +466,7 @@ export const usageOf = operation({
       input: {
         server?: string;
         agents?: Source[];
-        providers?: Record<string, Pick<Provider, "enabled" | "extends">>;
+        providers?: Providers;
       };
     },
   ) => {

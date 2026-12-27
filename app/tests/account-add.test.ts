@@ -31,7 +31,7 @@ import { link, paseoServer } from "@/paseo/bridge.server";
 import { daemonEnv } from "@/paseo/own.server";
 import { loginProcess, pairAccount } from "@/paseo/pairing.server";
 import { cli } from "@/paseo/profile-cli.server";
-import { osModule } from "@/paseo/profiles.server";
+import { osModule, profileToken } from "@/paseo/profiles.server";
 import { sameRules } from "@/paseo/same-rules.server";
 
 import { fakeLink } from "./browser/paseo-side";
@@ -74,7 +74,7 @@ const seenPath = (home: string) => `${home}/.local/share/mission/account-logins.
  * `<server> <patch>`; "far" is linked but offline. `broken` lists the servers whose config does not read; `deaf` those
  * whose patch is not kept; `wrong` those whose route another server answers; `failOn` says why a patch throws.
  */
-async function servers(start: Record<string, Record<string, Set>>) {
+async function servers(start: Record<string, Record<string, Set>>, beside?: string) {
   const home = mkdtempSync(`${root}/home-`);
   const providers = start;
   const agents: Record<
@@ -134,6 +134,7 @@ async function servers(start: Record<string, Record<string, Set>>) {
     }),
   };
   const fake = fakeLink([], false, {
+    besideId: () => beside,
     call: async (method, args, server) => (answers[method] ?? (() => null))(server ?? "home", args),
   });
 
@@ -1521,6 +1522,109 @@ for (const alias of ["linked settings", "same folder", "missing target"]) {
     }
   });
 }
+
+for (const share of ["link", "folder", "local tilde"]) {
+  test("Replace protects a Claude reader on a linked server via " + share, async () => {
+    const made = await servers({ home: {}, lab: {} }, share === "local tilde" ? "lab" : undefined);
+    try {
+      const first = made.home + "/.claude";
+      const second = made.folder("reader");
+      mkdirSync(first);
+      mkdirSync(second, { recursive: true });
+      const file = first + "/settings.json";
+      writeFileSync(file, "{}");
+      symlinkSync(file, second + "/settings.json");
+      const folder = share === "local tilde" ? "~/profiles/reader" : second;
+      made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: first } } };
+      made.providers.lab = {
+        claude: { env: { CLAUDE_CONFIG_DIR: made.folder("elsewhere") } },
+        team: { extends: "claude", label: "Team", env: { CLAUDE_CONFIG_DIR: folder } },
+      };
+      if (share === "folder") {
+        made.providers.lab = { claude: { label: "Team", env: { CLAUDE_CONFIG_DIR: first } } };
+      }
+
+      const saved = await made.scope.run(tokenReplace, {
+        input: { id: "claude", token: TOKEN },
+        tags: [made.env],
+      });
+      expect(saved).toMatchObject({ kind: "refused", why: expect.stringContaining("Team on lab") });
+      expect(JSON.stringify(saved)).not.toContain(made.home);
+      expect(readFileSync(file, "utf8")).toBe("{}");
+    } finally {
+      await made.scope.close();
+    }
+  });
+}
+
+test("an absent folder, a distant home and an offline server are not local readers", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  try {
+    const folder = made.folder("first");
+    mkdirSync(folder, { recursive: true });
+    made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: folder } } };
+    made.providers.lab = {
+      claude: { env: { CLAUDE_CONFIG_DIR: "~/profiles/first" } },
+      other: { extends: "claude", env: { CLAUDE_CONFIG_DIR: made.folder("absent") } },
+    };
+    made.providers.far = made.providers.home;
+
+    const saved = await made.scope.run(tokenReplace, {
+      input: { id: "claude", token: TOKEN },
+      tags: [made.env],
+    });
+    expect(saved).toEqual({ kind: "saved" });
+  } finally {
+    await made.scope.close();
+  }
+});
+
+test("a silent server cannot hide an answering reader or stall a private settings check", async () => {
+  const made = await servers({ home: {}, lab: {} });
+  try {
+    const folder = made.folder("first");
+    mkdirSync(folder, { recursive: true });
+    made.providers.home = { claude: { env: { CLAUDE_CONFIG_DIR: folder } } };
+    made.providers.lab = { claude: { label: "Team", env: { CLAUDE_CONFIG_DIR: folder } } };
+    made.answers.listHosts = () => ({
+      hosts: ["busy", "lab"].map((serverId) => ({
+        serverId,
+        label: serverId,
+        status: "online",
+        enabled: true,
+      })),
+    });
+    let asked = Promise.withResolvers<void>();
+    made.answers.getDaemonConfig = (at) => {
+      if (at === "busy") {
+        asked.resolve();
+        return new Promise(() => {});
+      }
+      return { config: { providers: made.providers[at] } };
+    };
+    const save = async () => {
+      const answer = made.scope.run(profileToken, {
+        input: { id: "claude", token: TOKEN },
+        tags: [made.env],
+      });
+      await Promise.race([asked.promise, answer]);
+      await vi.advanceTimersByTimeAsync(3_000);
+      return answer;
+    };
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    expect(await save()).toMatchObject({
+      kind: "refused",
+      why: expect.stringContaining("Team on lab"),
+    });
+    asked = Promise.withResolvers<void>();
+    made.providers.lab = {};
+    expect(await save()).toEqual({ kind: "saved" });
+  } finally {
+    vi.useRealTimers();
+    await made.scope.close();
+  }
+});
 
 test("an unrelated broken settings link cannot block saving a private token", async () => {
   const made = await servers({ home: {}, lab: {} });
