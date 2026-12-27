@@ -298,7 +298,7 @@ who.pageDoers exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tabl
 who.recordOf exits{value} faults{} reads{?} writes{} calls{ctx.liveAgentFiles} uses{?,mission.text} needs{given} tables{} tree{?:(ctx.liveAgentFiles .find) ??(?:) catch && || ?:} own{6} depth{5} reach{2} weight{30}
 who.roleOf exits{value} faults{} reads{} writes{} calls{who.doerBorn,who.leadOf} uses{mission.text} needs{} tables{} tree{&& if && if if(?:) if(?:) who.leadOf if && if who.doerBorn if && ?:} own{16} depth{2} reach{2} weight{21}
 who.soleLead exits{value} faults{} reads{} writes{} calls{ctx.missionLeads,who.ledLegs} uses{mission.text} needs{} tables{} tree{|| if || if ctx.missionLeads &&(who.ledLegs)} own{5} depth{4} reach{9} weight{75}
-capsule daemon exports{carriedConfig=daemon.carriedConfig,childEnv=daemon.childEnv,cmd=daemon.cmd,homeConfig=daemon.homeConfig,io=daemon.io,nodeOk=daemon.nodeOk,procs=daemon.procs,runner=daemon.runner} governs{} config{} hooks{}
+capsule daemon exports{carriedConfig=daemon.carriedConfig,childEnv=daemon.childEnv,cmd=daemon.cmd,files=daemon.files,homeConfig=daemon.homeConfig,io=daemon.io,nodeOk=daemon.nodeOk,procs=daemon.procs,runner=daemon.runner} governs{} config{} hooks{}
 capsule mcp exports{argv=mcp.argv,handle=mcp.handle,refusal=mcp.refusal,runner=mcp.runner,serve=mcp.serve,wire=mcp.wire} governs{} config{} hooks{}
 capsule mission exports{main=mission.main} governs{} config{cfg,host,paseo} hooks{}
 capsule telemetry exports{record=telemetry.record,ship=telemetry.ship} governs{} config{conf,spoolHost} hooks{start}
@@ -319,5 +319,5 @@ outside client files{3} lines{160}
 outside scripts files{57} lines{6733}
 outside server files{98} lines{13570}
 outside shared files{28} lines{2007}
-outside test files{198} lines{36051}
+outside test files{198} lines{36065}
 outside tla files{12} lines{467}

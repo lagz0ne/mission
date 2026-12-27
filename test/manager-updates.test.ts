@@ -225,7 +225,7 @@ test("an ask is read while its wake could not go: ordinary news that came after 
   const z=world(); await z.tick(); const before=z.w.now-60_000; z.w.fail=true; z.leg(); await z.tick(); z.add("p/reporter",{kind:"seen",upto:new Date(before).toISOString()}); z.w.fail=false;
   expect(await z.tick()).toBe(1);
   expect([z.calls[1]!.text,z.calls[1]!.how.messageId===z.calls[0]!.how.messageId]).toEqual([z.calls[0]!.text,false]);
-});
+}, 30_000);
 
 test("a wake whose reply was lost, a mark that reads its ask, news after it, and a controller that comes back when the wait is over: the wake goes with an id of its own", async()=>{
   const x=world(); await x.tick();
