@@ -194,10 +194,12 @@ test("on Accounts the update line stays at the foot of the viewport during a tra
   const root = createRoot(host);
   await act(async () => root.render(<LoadingPlace name="Accounts" updating />));
   const note = () => document.querySelector("[data-updating]");
+
   const splash = document.createElement("span");
   splash.setAttribute("data-loading-note", "");
   splash.textContent = "Mission · test";
   document.body.append(splash);
+
   const position = (el: Element | null) => {
     const rect = el?.getBoundingClientRect();
     return rect && [Math.round(rect.x + rect.width / 2), rect.y];
@@ -205,6 +207,7 @@ test("on Accounts the update line stays at the foot of the viewport during a tra
   const first = position(splash);
   splash.remove();
   expect(position(note())).toEqual(first);
+
   await act(async () => root.unmount());
   host.remove();
 });
