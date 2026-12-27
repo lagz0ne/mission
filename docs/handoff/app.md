@@ -104,6 +104,7 @@ In release 37, switching tools by hand shows **Next message** with the tool and 
 ## How the parts fit
 - After 150 ms the splash and pending routes show shapes from `app/src/shell/loading.tsx`. Vite builds the static bars
   from `app/src/shell/places.tsx`. If the app takes ten seconds to open, Reload appears. A late page still takes over.
+- Chat reserves space for the time, Copy and Fork. They appear together when the reply finishes. Failed sends can still be copied.
 - The board reads ledgers. Lifecycle actions run the Mission command through `app/src/board/lifecycle.server.ts`.
   The road fence parses CLI output. Keep `app/src/components/road-fence.tsx` in sync with `server/core/ledger-cmds.ts`.
 - Each app server needs a unique Paseo client identity or a probe can resume the live session.
@@ -125,8 +126,7 @@ In release 37, switching tools by hand shows **Next message** with the tool and 
 - Keep page writes batched with `setMany`. Repeated keyed writes copy the growing map.
   A bottom sheet height needs the same `data-[side=bottom]` variant as the default.
   Create terminals by workspace. An exited terminal vanishes, so the shell waits after printing the exit mark.
-- A label alone cannot prove identity. Two daemons can share a machine or label.
-  The command can refuse doer controls when metadata and labels disagree. Check before retrying.
+- Two daemons can share a label or machine. Check for a mismatch between metadata and labels before retrying refused doer controls.
 
 ## Open work by leg
 - Q55. The door switch still needs the human’s yes.
