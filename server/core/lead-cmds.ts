@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { join } from "node:path";
 import { contextTokens } from "./budget.ts";
 import { agentRecordsLike, activeClaims, holdClaims } from "./claims.ts";
-import { callerMission, actor, agentRecord, agentRecords, type Ctx, Die, die, lfile, type Mission, quit, split, title, checkoutOf, worktreeMade, worktreeSetup } from "./ctx.ts";
+import { callerMission, actor, agentFiles, agentRecord, agentRecords, type Ctx, Die, die, lfile, type Mission, quit, split, title, checkoutOf, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { collate, cps, iso, padBytes, S, tsvRead } from "./jq.ts";
 import { hasData, legs, lstate, readLedger } from "./ledger.ts";
 import { append, crewOut, holdLedger, roadShort } from "./ledger-cmds.ts";
@@ -582,6 +582,20 @@ function dirtyOf(c: Ctx, m: Mission, ids: string[]): string[] {
   return g.stdout.split("\n").filter((l) => l !== "").map((l) => l.slice(3).replace(/.* -> /, "")).filter((x) => want.has(x));
 }
 
+/** The leads of a mission that Paseo lists no more, by their records: made after its last retired line (one with no createdAt too: better a
+ *  file listed once more than a file lost). The same as src/mission/lead-cmds.ts cmdRetire. */
+function leadsGone(c: Ctx, m: Mission, ids: readonly string[]): string[] {
+  const f = lfile(c, m), last = hasData(f) ? readLedger(f).filter((l) => l.kind === "step" && l.stream === "-" && S(l.text).startsWith("retired: ")).at(-1) : undefined, since = Date.parse(S(last?.t ?? ""));
+  const out = new Set<string>();
+  for (const file of agentFiles(c.cfg, (n) => n.endsWith(".json"))) {
+    let r: Record<string, any> | null = null;
+    try { r = JSON.parse(readFileSync(file, "utf8")); } catch { /* none */ }
+    const l = r?.labels ?? {}, id = String(r?.id ?? ""), made = Date.parse(String(r?.createdAt ?? ""));
+    if (id !== "" && (l.role === "lead" || l.role === "retired") && l.project === m.p && l.mission === m.s && !ids.includes(id) && (Number.isNaN(since) || Number.isNaN(made) || made > since)) out.add(id);
+  }
+  return [...out];
+}
+
 /** Frees a lead launch that nobody can speak for, on the human's word (shared/home-launch.ts release). Under the lock. */
 async function release(c: Ctx, P: PaseoPort, m: Mission): Promise<void> {
   const r = await homeLaunch(launchStore, c.cfg.ledgerDir, m).release(P, c.now());
@@ -633,17 +647,19 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   // its lead on another host is not in this core's lists: a retire here would leave it live, with its claims free
   const far = farSaid(c, m);
   if (far.length > 0) die(`${far[0]} This command does not reach that host: run mission retire ${m.p}/${m.s} with the installed mission command`);
-  const now = iso(c.now()), P = await c.paseo();
-  // a first doer that is still asked for ends with its lead: no launch of it runs beside this, and its record is written
-  // only under the lock; a lead launch that nobody can speak for is settled there too
-  const asked = first(c, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(launchStore, c.cfg.ledgerDir, m, die, hand)), mine = asked.there() || launch.pending() || crews.some((x) => x.there()) ? await lock(c, m) : null;
+  // always under the lock, taken before Paseo is read, as src/mission does it: no start, move or launch of the mission runs beside this.
+  // The ledger is ended after the archive, so a lead that started between the two would lose its claims. A first doer that is still
+  // asked for ends with its lead, and its record is written only under the lock; a lead launch that nobody can speak for is settled there too
+  const asked = first(c, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(launchStore, c.cfg.ledgerDir, m, die, hand)), free = await lock(c, m);
   try {
+  const now = iso(c.now()), P = await c.paseo();
   // before the leads are read: a launch that is known now may have its lead in that list
   const at = await launch.settle(P);
   if (at !== "free") { if (a.includes(RISK)) await release(c, P, m); else die(launch.refusal(at, true)); }
   const leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
-  const dirty = dirtyOf(c, m, ids), f = lfile(c, m);
+  // with the leads that a retire before this one archived and then stopped: Paseo lists them no more, their edits are this one's too
+  const dirty = dirtyOf(c, m, [...ids, ...leadsGone(c, m, ids)]), f = lfile(c, m);
   const own = scheduleOf(nodeLook, c.cfg, m);
   for (const s of await P.schedules()) if (s.agentId ? ids.includes(s.agentId) : own(s.name, s.cwd, s.serverId ? "" : m.dir)) c.w(table(SCHEDULE, await P.pauseSchedule(s.id, s.agentId)));
   for (const id of ids) {
@@ -663,7 +679,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
     went.push(d.id);
   }
   for (const x of crews) x.end();
-  if (mine !== null) asked.stopped(went, new Date(c.now()).toISOString(), true);
+  asked.stopped(went, new Date(c.now()).toISOString(), true);
   // the ledger only after the schedules and the agents, as src/mission does it: a retire that a refusal stopped leaves the mission as
   // it is, claims and streams too, and a "retired" line would wake the project's chat. Run again, it does the rest and writes it then
   const { n, held } = await endLedger(c, m, now, dirty);
@@ -675,7 +691,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   c.w(`retired ${m.p}/${m.s}: ${n} open streams parked, claims freed: ${held || "none"}`);
   if (m.wt) c.w(retireWorktree(c, m, keep, archived, branch, (text) => append(f, { t: now, by: actor(c), stream: "-", kind: "step", text })));
   if (dirty.length > 0) { c.w(`uncommitted files its leads edited (still in ${m.dir}; ship them, or a lead takes them):`); for (const x of dirty) c.w(`  ${x}`); }
-  } finally { await mine?.(); }
+  } finally { await free(); }
 }
 
 /** adopt <project/slug>: this chat becomes the lead of the mission (the only way to take over by hand) */
