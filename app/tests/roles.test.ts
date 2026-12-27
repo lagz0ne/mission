@@ -1,15 +1,18 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+import { loadConfig } from "@repo/server/core/config.ts";
 import { disk } from "@repo/server/disk.ts";
-import { hostOf } from "@repo/src/mission/deps.ts";
+import { pickAccount } from "@repo/src/mission/accounts.ts";
+import { cfg, hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
-import { createScope } from "@tinkered/core";
+import { capsule, createScope } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { expect, test, onTestFinished } from "vite-plus/test";
 
 import { missionPage } from "@/board/page.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
+import { startAccounts, roleOptions } from "@/paseo/role-options";
 import type { Patch, RoleRow, Role } from "@/paseo/roles-contract";
 import { rolesRead, rolesSet } from "@/paseo/roles.server";
 
@@ -66,7 +69,16 @@ async function world(env: Record<string, string> = {}, agentProfiles: unknown[] 
   };
   const save = ({ role, was }: RoleRow, patch: Patch) =>
     scope.run(rolesSet, { input: { role, was, patch } });
-  return { file, support, row, save, read, text: () => readFileSync(file, "utf8") };
+  return {
+    file,
+    support,
+    row,
+    save,
+    read,
+    starts: scope.resolve(startAccounts),
+    options: scope.resolve(roleOptions),
+    text: () => readFileSync(file, "utf8"),
+  };
 }
 
 test("one role saves atomically, keeps exact numbers and refuses a stale edit", async () => {
@@ -285,5 +297,109 @@ test("a rolling pin on just one account still prevents saving shared effort", as
   writeFileSync(w.file, before);
 
   expect((await w.save(await w.row("lead"), { effort: "medium" })).kind).toBe("refused");
+  expect(w.text()).toBe(before);
+});
+
+const command = capsule({ label: "role-picker", config: { cfg }, exports: { pickAccount } });
+
+// Give each account the most room once. All are available, so the union is the
+// set that can start with this role's settings. Fallback starts use their own.
+async function commandStarts(file: string, accounts: string[]) {
+  const config = loadConfig({ HOME: "/fake" }, file);
+  const picker = command({ cfg: { ...config, cacheDir: config.home } });
+  const live = await createScope({ capsules: [picker] }).ready;
+  const picked = new Set<string>();
+  try {
+    for (const most of ["mia", ...accounts]) {
+      const usage = accounts.map((id) => ({
+        id,
+        status: "available",
+        error: "",
+        windows: [{ id: "5h", usedPct: id === most ? 5 : 50, resetsAt: "" }],
+      }));
+      const input = { lead: config.lead, usage, now: 1000, bases: { mia: "claude" } };
+      const result = live.run(picker.pickAccount, { input });
+      if (!result.fallback) picked.add(result.provider);
+    }
+    return picked;
+  } finally {
+    await live.close();
+  }
+}
+
+for (const fallback of [undefined, "configured", "same-family-first", "same-family-only"]) {
+  for (const accounts of [["claude", "mia", "codex"], ["codex"], []]) {
+    test(
+      "role starts match pickAccount for " +
+        (fallback ?? "default") +
+        " on " +
+        (accounts.join(",") || "empty"),
+      async () => {
+        const w = await world();
+        writeFileSync(
+          w.file,
+          JSON.stringify({ lead: "mia", rotation: { accounts }, rotationStrategy: { fallback } }),
+        );
+        const book = await w.read();
+        const expected = await commandStarts(w.file, accounts);
+
+        for (const role of ["lead", "reporter"] as const) {
+          expect(new Set(w.starts(book!, await w.row(role)))).toEqual(expected);
+        }
+        expect(w.starts(book!, await w.row("doer"))).toEqual(["mia"]);
+      },
+    );
+  }
+}
+
+test("same family only keeps the original tool and rejects another tool's model", async () => {
+  const w = await world({}, [
+    { provider: "mia", id: "mission-mia", model: "opus", thinkingOptionId: "medium" },
+    { provider: "codex", id: "mission-codex", model: "gpt", thinkingOptionId: "high" },
+  ]);
+  const before = JSON.stringify({
+    lead: "mia",
+    rotation: { accounts: ["codex"] },
+    rotationStrategy: { fallback: "same-family-only" },
+  });
+  writeFileSync(w.file, before);
+  const lead = await w.row("lead");
+
+  expect((await w.save(lead, { model: "mini" })).kind).toBe("refused");
+  expect(w.text()).toBe(before);
+  expect(w.options((await w.read())!, lead, {})).toMatchObject({
+    model: { value: "opus" },
+    effort: { value: "medium" },
+    mode: { value: "auto" },
+  });
+});
+
+for (const change of [
+  { rotationStrategy: { fallback: "same-family-only" } },
+  { rotationStrategy: { running: "interrupt" } },
+  { rotation: { accounts: ["mia"], fallback: ["codex"] } },
+]) {
+  test("stale role form after " + JSON.stringify(change), async () => {
+    const w = await world();
+    const initial = { lead: "mia/opus", rotation: { accounts: ["mia"] } };
+    writeFileSync(w.file, JSON.stringify(initial));
+    const lead = await w.row("lead");
+
+    const next = JSON.stringify({ ...initial, ...change });
+    writeFileSync(w.file, next);
+    expect(await w.save(lead, { model: "sonnet" })).toMatchObject({
+      kind: "refused",
+      changed: true,
+    });
+    expect(w.text()).toBe(next);
+  });
+}
+
+test("a strategy this app does not understand is read only", async () => {
+  const w = await world();
+  const before = JSON.stringify({ lead: "mia/opus", rotationStrategy: { fallback: "future" } });
+  writeFileSync(w.file, before);
+
+  expect((await w.save(await w.row("lead"), { model: "sonnet" })).kind).toBe("refused");
   expect(w.text()).toBe(before);
 });

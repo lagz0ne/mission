@@ -1,3 +1,4 @@
+import { providerFamily } from "@repo/shared/provider-mode.ts";
 import { resource } from "@tinkered/core";
 
 import type { Patch, Profile, RoleBook, RoleRow } from "./roles-contract";
@@ -57,10 +58,35 @@ const start = resource({
   },
 });
 
+/** Fallback starts have their own defaults. Only the primary accounts constrain these choices. */
+export const roleRotation = resource({
+  label: "roles.rotation",
+  factory: () => (book: Pick<RoleBook, "rolling" | "profiles" | "strategy">, provider: string) => {
+    const strategy = book.strategy?.fallback ?? "configured";
+    const rolling = book.rolling;
+    if (strategy === "configured") return { rolling, otherTool: false };
+
+    const bases = Object.fromEntries(book.profiles.map((p) => [p.id, p.base]));
+    const tool = providerFamily(provider, bases);
+    const same = rolling.filter((id) => tool !== null && providerFamily(id, bases) === tool);
+    const first = strategy === "same-family-first";
+    return {
+      rolling: first && !same.length ? rolling : same,
+      otherTool: first && same.length < rolling.length,
+    };
+  },
+});
+
 export const startAccounts = resource({
   label: "roles.accounts",
-  factory: () => (book: RoleBook, row: RoleRow) =>
-    row.role === "doer" || !book.rolling.length ? [row.provider] : book.rolling,
+  depends: { roleRotation },
+  factory:
+    ({ roleRotation }) =>
+    (book: RoleBook, row: RoleRow) => {
+      if (row.role === "doer") return [row.provider];
+      const { rolling } = roleRotation(book, row.provider);
+      return rolling.length ? rolling : [row.provider];
+    },
 });
 
 /** Show what every start gets. An edit must count on every account that can be picked. */
@@ -70,6 +96,7 @@ export const roleOptions = resource({
   factory:
     ({ start, startAccounts }) =>
     (book: RoleBook, row: RoleRow, patch: Patch) => {
+      const lock = book.strategy?.unknown?.length ? "Unknown token strategy" : "";
       const providers = startAccounts(book, row);
       const starts = providers.map((id) =>
         start(
@@ -95,7 +122,7 @@ export const roleOptions = resource({
         const why = all.some((v) => v.pinned)
           ? "Set by profile"
           : (row.fixed[key] ?? (options.length ? "" : unavailable));
-        return { value: mixed ? "" : first.value, options, valid, why, mixed };
+        return { value: mixed ? "" : first.value, options, valid, why: lock || why, mixed };
       };
       return { model: field("model"), effort: field("effort"), mode: field("mode") };
     },

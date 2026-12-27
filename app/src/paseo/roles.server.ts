@@ -1,6 +1,7 @@
 import { rotationOf } from "@repo/server/core/config.ts";
 import { leadStateFile } from "@repo/server/lead-state.ts";
 import { DOER_MODES, providerFamily } from "@repo/shared/provider-mode.ts";
+import { rotationStrategyOf } from "@repo/shared/rotation-strategy.ts";
 import { host } from "@repo/src/mission/deps.ts";
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
@@ -101,7 +102,11 @@ const settings = resource({
         typeof raw[key] === "string" && raw[key] ? raw[key] : fallback;
       const extra = (key: string, fallback: string) => (has(key) ? word(key, fallback) : fallback);
       const cap = modes.safeParse(raw.doerModes).data ?? [...DOER_MODES];
-      const rolling = rotationOf(raw.rotation).rotation?.accounts ?? [];
+
+      const { rotation } = rotationOf(raw.rotation);
+      const { rotationStrategy: strategy } = rotationStrategyOf(raw.rotationStrategy);
+      const rolling = rotation?.accounts ?? [];
+      const fallback = rotation?.fallback ?? [];
 
       const fixedFor = (role: Role): RoleRow["fixed"] => {
         if (role === "lead") return leadLocks;
@@ -160,12 +165,14 @@ const settings = resource({
           saved,
           cap,
           rolling,
+          strategy,
+          fallback,
           profiles.map((p) => [p.id, p.base, p.thinkingOptionId, p.model]),
           role === "lead" ? [values, support, word("doer", "")] : null,
         ]);
         return { ...current, was };
       });
-      return { profiles, rows, cap, rolling };
+      return { profiles, rows, cap, rolling, strategy, fallback };
     };
   },
 });

@@ -10,6 +10,7 @@ import { Vendor } from "./one-service";
 import { readTurns } from "./read-turns";
 import {
   startAccounts,
+  roleRotation,
   names,
   roleImpact,
   roleOptions,
@@ -74,6 +75,19 @@ const roleWords = resource({
   },
 });
 
+function StartsNote({ book }: { book: RoleBook | null | undefined }) {
+  const rotation = useResource(roleRotation);
+  const fallback =
+    book?.fallback?.length ||
+    book?.rows.some((row) => row.role !== "doer" && rotation(book, row.provider).otherTool);
+  return (
+    <p className="mt-2 px-1 text-xs text-muted-foreground">
+      Only new starts use these settings.
+      {fallback ? " When tokens run out, another account may start with its own." : ""}
+    </p>
+  );
+}
+
 export function RoleDefaults() {
   const read = useRun(readRoles);
   const book = useData(current);
@@ -102,7 +116,7 @@ export function RoleDefaults() {
           </p>
         ) : null}
       </div>
-      <p className="mt-2 px-1 text-xs text-muted-foreground">Only new starts use these settings.</p>
+      <StartsNote book={book} />
     </section>
   );
 }

@@ -1,3 +1,4 @@
+import type { RotationStrategy } from "@repo/shared/rotation-strategy.ts";
 import { z } from "zod/mini";
 
 import type { AccountEntry } from "./account-contract";
@@ -40,4 +41,6 @@ export type RoleBook = {
   profiles: Profile[];
   cap: string[];
   rolling: string[];
+  strategy?: RotationStrategy;
+  fallback?: string[];
 };

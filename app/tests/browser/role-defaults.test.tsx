@@ -239,3 +239,52 @@ test("Full warns about the project manager before the lead saves", async () => {
     await one.close();
   }
 });
+
+for (const [fallback, rolling, spare, show] of [
+  ["same-family-only", ["codex"], [], false],
+  ["same-family-first", ["claude", "codex"], [], true],
+  ["same-family-first", ["claude"], [], false],
+  ["configured", ["claude"], ["codex"], true],
+] as const) {
+  test("fallback note for " + fallback + " on " + rolling.join(","), async () => {
+    const book = fakeRoles();
+    book.strategy = { fallback };
+    book.rolling = [...rolling];
+    book.fallback = [...spare];
+    roleSide.book = book;
+
+    const one = await openAccounts();
+    try {
+      await one.atList();
+      const region = page.getByRole("region", { name: "For new work" });
+      const lead = region.getByRole("button", { name: /Mission lead/ });
+      await expect.element(lead).toBeVisible();
+      expect(lead.element().textContent).toContain("Opus 5.5 · High · Auto");
+
+      const note = "When tokens run out, another account may start with its own.";
+      expect(region.element().textContent?.split(note).length).toBe(show ? 2 : 1);
+    } finally {
+      roleSide.book = null;
+      await one.close();
+    }
+  });
+}
+
+test("an unknown strategy leaves the whole role read only", async () => {
+  const book = fakeRoles();
+  book.strategy = { unknown: ["fallback"] };
+  roleSide.book = book;
+  const one = await openAccounts();
+  try {
+    await one.atList();
+    const region = page.getByRole("region", { name: "For new work" });
+    await region.getByRole("button", { name: /Mission lead/ }).click();
+
+    expect(region.element().textContent).toContain("Unknown token strategy");
+    expect(region.element().querySelector("select")).toBeNull();
+    expect(region.element().textContent).not.toContain("Save");
+  } finally {
+    roleSide.book = null;
+    await one.close();
+  }
+});
