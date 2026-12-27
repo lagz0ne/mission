@@ -159,16 +159,18 @@ function RollLine({ row, name }: { row: Roll; name: string }) {
   const { target, installed, previous, at, state } = row;
   const old = previous ? (installed === previous ? " · still " : " · was ") + previous : "";
   const time = at ? " " + new Date(at).toLocaleTimeString([], { timeStyle: "short" }) : "";
+  const needsChat = "Waits for one good " + toolNames[row.tool] + " chat on Mission’s Paseo";
   const labels: Record<Roll["state"], string> = {
     preview: "Would update " + name + " when idle",
-    wait: target ? target + " is out · waits until it is used here" : "Waiting for a release check",
+    wait: target ? target + " is out · " + needsChat : "Waiting for a release check",
+    proved: "Waiting for idle checks",
     idle: "Waiting for a second idle check",
     busy: target + " is tested here · waits for a job on " + name,
     unknown: row.reason ?? "Waiting for a reliable check",
     release: "Cannot confirm which version would install",
     updating: "Updating " + name,
     updated: "Updated" + time + old,
-    untested: "Updated" + (installed ? " to " + installed : "") + " · not tested here yet",
+    untested: "Updated" + (installed ? " to " + installed : "") + " · " + needsChat,
     failed:
       ["Update failed", row.reason].filter(Boolean).join(" · ") + old + " · Check now to try again",
     held: "Updates paused",

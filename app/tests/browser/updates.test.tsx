@@ -316,7 +316,30 @@ test("More shows release news while Accounts only shows a long failure or mismat
       }
     };
     await status("preview", "Would update Loft when idle");
-    await status("wait", "2.1.358 is out · waits until it is used here");
+    await status("wait", "2.1.358 is out · Waits for one good Claude Code chat on Mission’s Paseo");
+    await status("proved", "Waiting for idle checks");
+    const waiting: Roll = {
+      state: "wait",
+      tool: "codex",
+      server: "other",
+      previous: "0.179.0",
+      target: "0.180.0",
+    };
+    set.set({
+      ...quiet,
+      places: [
+        { ...place, items: [{ name: "Codex", installed: waiting.target, checked: attempt }] },
+        { ...other, items: [{ ...rollItem(waiting), name: "Codex" }] },
+      ],
+      rolls: [waiting],
+    });
+    await expect.poll(contents).toContain("Waits for one good Codex chat on Mission’s Paseo");
+    fits();
+    for (const tone of ["light", "dark"]) {
+      document.documentElement.classList.toggle("dark", tone === "dark");
+      await shot("proof-" + tone);
+    }
+    document.documentElement.classList.remove("dark");
 
     await status("idle", "Waiting for a second idle check");
     await status("busy", "2.1.358 is tested here · waits for a job on Loft");
@@ -325,7 +348,11 @@ test("More shows release news while Accounts only shows a long failure or mismat
     expect.soft(contents()).not.toContain("Checking…");
     const time = new Date(attempt).toLocaleTimeString([], { timeStyle: "short" });
     await status("updated", "Updated " + time + " · was 2.1.354", "2.1.358");
-    await status("untested", "Updated to 2.1.359 · not tested here yet", "2.1.359");
+    await status(
+      "untested",
+      "Updated to 2.1.359 · Waits for one good Claude Code chat on Mission’s Paseo",
+      "2.1.359",
+    );
     await status("failed", "Update failed · still 2.1.354 · Check now to try again", "2.1.354");
     await status("held", "Updates paused");
     await status("unknown", "Couldn’t read a queue");

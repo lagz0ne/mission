@@ -80,6 +80,7 @@ const rollout = z.object({
   state: z.enum([
     "preview",
     "wait",
+    "proved",
     "idle",
     "busy",
     "unknown",
