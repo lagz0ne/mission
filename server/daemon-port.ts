@@ -27,7 +27,7 @@ function scheduleRow(s: any): PortSchedule {
   const cadence = s.cadence.type === "cron" ? `cron:${s.cadence.expression}${s.cadence.timezone ? ` (${s.cadence.timezone})` : ""}` : `every:${hours(s.cadence.everyMs)}`;
   const target = s.target.type === "self" ? `self:${s.target.agentId.slice(0, 7)}` : s.target.type === "agent" ? `agent:${s.target.agentId.slice(0, 7)}`
     : `new-agent:${s.target.config.provider}${s.target.config.model ? `/${s.target.config.model}` : ""}`;
-  return { id: s.id, name: s.name ?? null, cadence, target, status: s.status, nextRunAt: s.nextRunAt ?? null };
+  return { id: s.id, name: s.name ?? null, cadence, target, ...(s.target.type === "new-agent" ? { cwd: s.target.config.cwd } : { agentId: s.target.agentId }), status: s.status, nextRunAt: s.nextRunAt ?? null };
 }
 /** The files of a unified diff: its headers (diff --git, ---, +++, rename and copy from/to), never a line of a hunk (a
  *  hunk's own counts say where it ends). unsure: a name Git quoted (an escape, a space), which this does not decode. */
@@ -281,11 +281,13 @@ export function portOn(c: any, localProfiles = false): PaseoPort {
     schedules: async () => {
       const r = await c.scheduleList();
       if (r.error) throw new Error(r.error);
-      return r.schedules.filter((s: any) => s.target.type === "new-agent").map(scheduleRow);
+      return r.schedules.filter((s: any) => s.target.type === "new-agent" || (["self", "agent"].includes(s.target.type) && s.target.agentId)).map(scheduleRow);
     },
-    pauseSchedule: async (id) => {
+    pauseSchedule: async (id, agentId) => {
       const have = await c.scheduleInspect({ id });
-      if (have.error || !have.schedule || have.schedule.target.type !== "new-agent") throw new Error(have.error ?? `Schedule not found: ${id}`);
+      const target = have.schedule?.target;
+      const same = agentId ? target?.agentId === agentId && ["self", "agent"].includes(target.type) : target?.type === "new-agent";
+      if (have.error || !same) throw new Error(have.error ?? `Schedule not found: ${id}`);
       const r = await c.schedulePause({ id });
       if (r.error || !r.schedule) throw new Error(r.error ?? `Failed to pause schedule: ${id}`);
       return scheduleRow(r.schedule);

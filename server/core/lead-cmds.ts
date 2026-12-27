@@ -1,5 +1,7 @@
 import { BRANCH_SYNC, branchNow, branchSays, notOurs, ownerOf } from "../../shared/branch.ts";
 import { cameHome, farLines, farSpace, farTrees, HERE, notedHost } from "../../shared/far-lead.ts";
+import { scheduleOf } from "../../shared/names.ts";
+import { nodeLook } from "../names-file.ts";
 import { homeLaunch, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { farLeads } from "../lead-tokens.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
@@ -642,7 +644,8 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
   const dirty = dirtyOf(c, m, ids), f = lfile(c, m);
   const { n, held } = await endLedger(c, m, now, dirty);
-  for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) c.w(table(SCHEDULE, await P.pauseSchedule(s.id)));
+  const own = scheduleOf(nodeLook, c.cfg, m);
+  for (const s of await P.schedules()) if (s.agentId ? ids.includes(s.agentId) : own(s.name, s.cwd, s.serverId ? "" : m.dir)) c.w(table(SCHEDULE, await P.pauseSchedule(s.id, s.agentId)));
   for (const id of ids) {
     let at = "";
     try { at = await P.archiveAgent(id); } catch (err) { c.e(`Error: ${(err as Error).message}`); die(`could not archive lead ${short(id)}`); }

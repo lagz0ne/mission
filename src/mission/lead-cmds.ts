@@ -1,5 +1,6 @@
 import { BRANCH_SYNC, branchNow, type BranchNow, branchSays, notOurs, ONLY_THERE, onlyThere, ownerOf, unseen } from "../../shared/branch.ts";
 import { cameHome, farLines, farSpace, farTrees, HERE } from "../../shared/far-lead.ts";
+import { scheduleOf } from "../../shared/names.ts";
 import { homeLaunch, RELEASE_MS, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { crewBook } from "../../shared/crew.ts";
@@ -1116,7 +1117,9 @@ export const cmdMigrate = operation({
       if (TB?.plans && TB.setPlan) {
         const all = await TB.plans().catch(() => null);
         if (all === null) { h.err(`mission: the schedules on host ${from.name} cannot be read; the lead there is unchanged and goes on\n`); return 1; }
-        for (const s of all.filter((x) => x.status === "active" && ((x.target.type === "agent" && x.target.agentId === old0.agentId) || (x.name ?? "").startsWith(`m: ${m.s} ·`)))) {
+        const own = scheduleOf(h, c, m);
+        for (const s of all.filter((x) => x.status === "active" && (x.target.type === "agent"
+          ? x.target.agentId === old0.agentId : x.target.type === "new-agent" && own(x.name, x.target.config.cwd, bDir)))) {
           try { await TB.setPlan(s.id, "pause"); paused.push(s); }
           catch (e) { h.err(`mission: could not pause the schedule ${s.name ?? s.id} on host ${from.name} (${e instanceof Error ? e.message : String(e)}); the lead there is unchanged and goes on\n`); return 1; }
         }
@@ -1640,7 +1643,11 @@ export const cmdRetire = operation({
       && !ids.some((i) => i.startsWith(x.id7)) && (Number.isNaN(lastRet) || Number.isNaN(Date.parse(x.created)) || Date.parse(x.created) > lastRet)).map((x) => x.id7);
     // a lead on another host has no agent record here, and its edits are in its own checkout there
     const dirty = d.dirtyOf.run({ input: { m, ids: [...ids.filter((i) => !aways.some((x) => x.agentId === i)), ...new Set(gone)] } });
-    for (const s of (await P.schedules()).filter((x) => (x.name ?? "").startsWith(`m: ${m.s} ·`))) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id) }));
+    const own = scheduleOf(h, d.cfg, m);
+    for (const s of await P.schedules()) {
+      const dir = s.serverId ? listed.find(l => aways.some(x => x.serverId === s.serverId && x.agentId === l.id))?.cwd : m.dir;
+      if (s.agentId ? ids.includes(s.agentId) : own(s.name, s.cwd, dir ?? "")) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id, s.agentId) }));
+    }
     for (const id of ids) {
       let at = "";
       try { at = await P.archiveAgent(id); } catch (err) {

@@ -250,7 +250,7 @@ export interface PortAgent {
   asks?: { id: string; provider?: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean }[];
 }
 export interface PortWorkspace { id: string; name: string; dir: string; createdAt: string; metadata: Record<string, unknown>; background: boolean }
-export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
+export interface PortSchedule { id: string; agentId?: string; cwd?: string; serverId?: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
 /** A schedule with all a copy of it needs, any target, as Paseo stores it (a migrate moves a lead's schedules) */
 export interface PortPlan {
   id: string; name: string | null; status: string; prompt: string;
@@ -321,7 +321,7 @@ export interface PaseoPort {
    *  is there (fresh: false). Gives the workspace id and the folder. */
   createWorktree(req: WorktreeRequest): Promise<{ id: string; dir: string }>;
   schedules(): Promise<PortSchedule[]>;
-  pauseSchedule(id: string): Promise<PortSchedule>;
+  pauseSchedule(id: string, agentId?: string): Promise<PortSchedule>;
   /** every schedule of this daemon, any target, with its prompt (a migrate moves a lead's schedules); only a port on a daemon */
   plans?(): Promise<PortPlan[]>;
   /** pauses or resumes a schedule of any target */

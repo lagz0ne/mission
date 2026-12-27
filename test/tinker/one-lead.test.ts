@@ -16,7 +16,7 @@ import { loadConfig } from "../../server/core/config.ts";
 import { audit } from "../../server/core/doctor.ts";
 import { tryFlock } from "../../server/core/lock.ts";
 import type { PaseoPort } from "../../server/core/port.ts";
-import { hostPort } from "../../server/daemon-port.ts";
+import { hostPort, portOn } from "../../server/daemon-port.ts";
 import { disk } from "../../server/disk.ts";
 import { hostLeads, hostMembers, type HostTerm, type LinkWords, type TermOpen } from "../../server/host-start.ts";
 import { leadStateFile } from "../../server/lead-mcp.ts";
@@ -123,11 +123,38 @@ async function world(worktrees = false) {
   const crew = () => loadState(bState).agents.filter((a) => !a.archivedAt && a.labels.role !== "lead").map((a) => a.labels.role);
   /** the next read of B's agents waits: there says that a command got to it, go lets it on */
   const stopAtRead = () => { let go = (): void => {}, came = (): void => {}; const there = new Promise<void>((r) => { came = r; }), on = new Promise<void>((r) => { go = r; }); k.atRead = () => { came(); return on; }; return { there, go: () => { go(); } }; };
-  return { dir, proj, led, bRepo, k, run, old, oldAs, paseoHome: cfg.paseoHome, command, crew, stopAtRead, git, store, tokens, calls, edit, leads, idle, startB, homeState, bState, end: () => rmSync(dir, { recursive: true, force: true }) };
+  return { projects: cfg.projects, dir, proj, led, bRepo, k, run, old, oldAs, paseoHome: cfg.paseoHome, command, crew, stopAtRead, git, store, tokens, calls, edit, leads, idle, startB, homeState, bState, end: () => rmSync(dir, { recursive: true, force: true }) };
 }
 type World = Awaited<ReturnType<typeof world>>;
 const inWorld = (f: (w: World) => Promise<void>, worktrees = false) => async (): Promise<void> => { const w = await world(worktrees); try { await f(w); } finally { w.end(); } };
 const HERE = ["start", KEY, "--host", "here"];
+
+for (const core of ["command", "old"]) test(`${core}: retire at home keeps another project's schedules with the same slug`, inWorld(async w => {
+  const delta = join(w.proj, "delta");
+  w.git(w.dir, "clone", "-q", w.proj, delta);
+  w.projects.delta = delta;
+  const run = core === "command" ? w.run : w.old;
+  expect((await run("start", "delta/far")).code).toBe(0);
+  const other = loadState(w.homeState);
+  expect((await run("start", KEY)).code).toBe(0);
+  const rows = [w.proj, delta, undefined].map((cwd, i) => ({ id: "night" + i, name: "m: far · nightly", status: "active",
+    cadence: { type: "every", everyMs: 60_000 }, target: { type: "new-agent", config: { provider: "claude", cwd } } }));
+  const lead = loadState(w.homeState).agents.find(a => a.labels.project === "gamma")!;
+  const aimed = (id: string, type: string, agentId: string, name: string | null) => ({ ...rows[0], id, name, target: { type, agentId } });
+  const extras = [aimed("own", "self", lead.id, null), aimed("check", "agent", lead.id, "review"),
+    aimed("other", "agent", other.agents[0]!.id, "m: far · nightly"), aimed("prefix", "self", lead.id + "-other", "m: far · nightly")];
+  const schedules = await portOn({ scheduleList: async () => ({ schedules: [...rows, ...extras], error: null }) }).schedules();
+  w.edit(w.homeState, st => {
+    st.schedules = schedules;
+    for (const a of st.agents) if (a.labels.project === "gamma") a.status = "idle";
+  });
+  expect((await run("retire", KEY)).code).toBe(0);
+  const now = loadState(w.homeState);
+  expect(now.agents[0]).toEqual(other.agents[0]);
+  expect(now.workspaces[0]).toEqual(other.workspaces[0]);
+  expect(now.schedules.filter(s => s.status === "paused").map(s => s.id)).toEqual(["night0", "own", "check"]);
+  expect(now.schedules.filter(s => s.status === "active").map(s => s.id)).toEqual(["night1", "night2", "other", "prefix"]);
+}));
 
 // the lock: a start on a host makes the token before its lead runs, so a retire beside it took the token of a lead that
 // was being made, and called it gone

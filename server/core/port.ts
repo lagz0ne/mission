@@ -48,8 +48,8 @@ export interface PortWorkspace {
   metadata: Record<string, any>;
   background: boolean;
 }
-/** A schedule that starts a new agent, as "paseo schedule ls" shows it. */
-export interface PortSchedule { id: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
+/** The displayed target abbreviates ids. Keep the full agentId for schedules aimed at an existing agent. */
+export interface PortSchedule { id: string; agentId?: string; cwd?: string; serverId?: string; name: string | null; cadence: string; target: string; status: string; nextRunAt: string | null }
 /** A schedule with all a copy of it needs, any target, as Paseo stores it (a migrate moves a lead's schedules) */
 export interface PortPlan {
   id: string; name: string | null; status: string; prompt: string;
@@ -107,7 +107,7 @@ export interface PaseoPort extends MoveRead {
    *  is there (fresh: false). Gives the workspace id and the folder. */
   createWorktree(req: WorktreeRequest): Promise<{ id: string; dir: string }>;
   schedules(): Promise<PortSchedule[]>;
-  pauseSchedule(id: string): Promise<PortSchedule>;
+  pauseSchedule(id: string, agentId?: string): Promise<PortSchedule>;
   /** every schedule of this daemon, any target, with its prompt (a migrate moves a lead's schedules); only a port on a daemon */
   plans?(): Promise<PortPlan[]>;
   /** pauses or resumes a schedule of any target */
@@ -215,7 +215,7 @@ export function remember(p: PaseoPort): PaseoPort {
     run: change((r) => p.run(r)), send: change((a, t, h) => p.send(a, t, h)), updateAgent: change((a, ch) => p.updateAgent(a, ch)),
     setAgentMetadata: change((a, m) => p.setAgentMetadata(a, m)), archiveAgent: change((a) => p.archiveAgent(a)),
     createWorkspace: change((d, t, m) => p.createWorkspace(d, t, m)), setWorkspaceMetadata: change((i, m) => p.setWorkspaceMetadata(i, m)),
-    setWorkspaceTitle: change((i, t) => p.setWorkspaceTitle(i, t)), archiveWorkspace: change((i) => p.archiveWorkspace(i)), createWorktree: change((r) => p.createWorktree(r)), pauseSchedule: change((i) => p.pauseSchedule(i)),
+    setWorkspaceTitle: change((i, t) => p.setWorkspaceTitle(i, t)), archiveWorkspace: change((i) => p.archiveWorkspace(i)), createWorktree: change((r) => p.createWorktree(r)), pauseSchedule: change((i, agentId) => p.pauseSchedule(i, agentId)),
     ...(cancel ? { cancelAgent: change((a: string) => cancel(a)) } : {}), ...(setA ? { setAgent: change((a: string, ch: { model?: string; thinking?: string; mode?: string }) => setA(a, ch)) } : {}),
     ...(answer ? { answerAgent: change((a: string, r: string, x: { allow: boolean; why: string }) => answer(a, r, x)) } : {}),
   };
