@@ -1736,7 +1736,8 @@ export const cmdRetire = operation({
       const x = aways.find((y) => y.serverId === sid), spaces = await B.workspaces("all").catch(() => null);
       if (!x) continue;
       if (!spaces) h.say(`mission could not look at what only host ${x.name} has of ${key}: the workspaces there do not read. Look there before you take that machine away.`);
-      for (const w of (spaces ?? []).filter((y) => y.metadata[ON_HOST] === key && y.metadata[HOST_KEY] === sid)) {
+      // the lead's worktree there, and each that a doer of its own had (doerTree)
+      for (const w of (spaces ?? []).filter((y) => (y.metadata[ON_HOST] === key && y.metadata[HOST_KEY] === sid) || t.get(y.metadata.doerTree, "key") === key)) {
         const out = await termOn(x.serverId, w.dir, w.id).then(async (t) => { try { return (await t.run(ONLY_THERE, [], "")).out; } finally { await t.close().catch(() => {}); } }).catch(() => "");
         const only = onlyThere(out, { dir: w.dir, host: x.name, key });
         if (only !== "") h.say(only);

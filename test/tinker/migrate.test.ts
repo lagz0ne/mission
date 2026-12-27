@@ -636,6 +636,21 @@ test("retire names what is only on the host: the commit that its lead did not pu
   expect(r.out).toContain(`only in ${at} on host hostb, not at origin: 1 commit (${sha} only on B) and 1 uncommitted file. They stay there: push them there, or start there again: mission start gamma/far --host hostb\n`);
 }), 30000);
 
+test("retire names what is only in the worktree of a doer there, beside the lead's", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  W.setAgents(W.bState, { status: "idle" });
+  const at = W.bCwd(), own = at + "-d2", other = at + "-x2";
+  for (const [d, key] of [[own, "gamma/far"], [other, "gamma/other"]] as const) {
+    expect(W.git(at, "worktree", "add", "-q", "-b", d.slice(-2), d).status).toBe(0); writeFileSync(join(d, "loose"), "x");
+    const st = loadState(W.bState); st.workspaces.push({ id: "wks" + d.slice(-2), name: "d2", dir: d, createdAt: "2026-12-21T10:00:00Z", metadata: { doerTree: { key, branch: d.slice(-2) } }, background: false, archivedAt: null }); writeFileSync(W.bState, JSON.stringify(st));
+  }
+  const r = await W.run("retire", "gamma/far");
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain(`only in ${own} on host hostb, not at origin: 1 uncommitted file. `);
+  expect(r.out).not.toContain(other);
+}), 30000);
+
 test("retire says so when the workspaces of the host do not read: what is only there was not looked at", () => withWait0(async (dir) => {
   const W = await world(dir);
   expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
