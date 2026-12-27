@@ -36,8 +36,7 @@ grep -o 'mission-build[^>]*' "$previous/dist/client/index.html"
 systemctl --user is-active mission-app
 ```
 
-Compare that stamp with Settings → Version in a fresh tab. A cached tab can show an older build.
-Health shows the template version. Test Accounts reads in production mode and exclude preview code from the build.
+Compare the stamp with Settings → Version in a fresh tab. Health shows the template version. Test Accounts reads in production mode and exclude preview code from the build.
 
 ## Release an app revision
 1. Give a registered doer a clean worktree off current main. Use Bun 1.5 as below. Test with fakes, red first.
@@ -98,12 +97,13 @@ Home takes over if the peer is busy or unreachable. A peer test failure stays re
 For a peer trial only, replace the last argument with `--trial`. It runs static, server and browser shard 1 only.
 
 **Live sweep.** From `$cache/m-live-checks/app/` use the read-only relay. Leave `YCLIENT` unset. Never use `--direct` or exercise a live write.
-`DEVICE=phone THEME=light flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-37.ts`
-Repeat with `DEVICE=desktop`. Keep the output and pictures private. Check errors, blocked calls and overflow.
+`DEVICE=phone THEME=light flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-38.ts`
+Repeat with `DEVICE=desktop`. Check errors, blocked calls and overflow. Keep results private. Test diagram gestures in separate tabs with `scripts/check-29.ts`.
 In release 37, switching tools by hand shows **Next message** with the tool and permission by the chat box. If no safe mode fits, Send waits for your choice.
-Use `scripts/check-29.ts` there for diagram gestures. Use separate test tabs.
 
 ## How the parts fit
+- After 150 ms the splash and pending routes show shapes from `app/src/shell/loading.tsx`. Vite builds the static bars
+  from `app/src/shell/places.tsx`. If the app takes ten seconds to open, Reload appears. A late page still takes over.
 - The board reads ledgers. Lifecycle actions run the Mission command through `app/src/board/lifecycle.server.ts`.
   The road fence parses CLI output. Keep `app/src/components/road-fence.tsx` in sync with `server/core/ledger-cmds.ts`.
 - Each app server needs a unique Paseo client identity or a probe can resume the live session.
