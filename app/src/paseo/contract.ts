@@ -227,7 +227,7 @@ export const sent = z.union([
 ]);
 
 /** A daemon call by its client's method name, with its arguments as the page gave them. */
-const daemonCall = z.object({
+export const daemonCall = z.object({
   method: z.string(),
   args: z.array(z.unknown()),
   // a call to a host's daemon, through its route; none: this daemon

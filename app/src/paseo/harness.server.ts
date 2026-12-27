@@ -99,10 +99,9 @@ const optionsOf = operation({
   label: "harness.options",
   run: (_, { input }: { input: { id: string; config: Config } }) => {
     const sets = input.config.providers ?? {};
-    const set = sets[input.id];
-    const base = set?.extends ? sets[set.extends] : undefined;
-
-    const read = optionsSaid.safeParse(set?.options ?? base?.options);
+    const base = sets[input.id]?.extends;
+    const from = (id: string) => sets[id]?.options ?? sets[id]?.params;
+    const read = optionsSaid.safeParse(from(input.id) ?? (base ? from(base) : undefined));
     return read.success ? read.data : undefined;
   },
 });
@@ -335,12 +334,81 @@ const baseOn = operation({
   },
 });
 
+/** Each model of a harness's providers once, with its whole window (null: not said). */
+const modelsOf = operation({
+  label: "harness.models",
+  depends: { baseOf },
+  run: ({ baseOf }, { input: { id, seen } }: { input: { id: string; seen: readonly Seen[] } }) => {
+    const listed = seen.flatMap((one) => {
+      const config = one.read?.config ?? {};
+      return (one.read?.windows ?? [])
+        .filter((entry) => baseOf.run({ input: { id: entry.provider, config } }) === id)
+        .flatMap((entry) => entry.models);
+    });
+
+    const first = listed.filter(
+      (model, at) => listed.findIndex((one) => one.id === model.id) === at,
+    );
+    return first.map((model) => ({
+      id: model.id,
+      label: model.label || model.id,
+      max: model.contextWindowMaxTokens ?? null,
+    }));
+  },
+});
+
+// Claude's options.extraArgs maps a flag name (without --) to a string, or null for a switch.
+// Only these values may cross the window in either direction. Never send raw arguments or --settings.
+const startArgs = z
+  .strictObject({
+    "thinking-display": z.optional(z.enum(["summarized", "omitted"])),
+    "max-turns": z.optional(z.string().check(z.regex(/^[1-9][0-9]{0,4}$/))),
+    "max-budget-usd": z.optional(
+      z.string().check(
+        z.regex(/^(?:[1-9][0-9]{0,4}|0)(?:\.[0-9]{1,2})?$/),
+        z.refine((v) => Number(v) > 0),
+      ),
+    ),
+  })
+  .check(z.refine((args) => Object.keys(args).length > 0));
+
+const startOf = operation({
+  label: "harness.start",
+  depends: { optionsOf },
+  run: (
+    { optionsOf },
+    { input: { providers, config } }: { input: { providers: string[]; config: Config } },
+  ) => {
+    let hidden = false;
+    const rows = providers.map((id) => {
+      const args = optionsOf.run({ input: { id, config } })?.extraArgs ?? {};
+      return Object.fromEntries(
+        Object.entries(args).filter(([key, value]) => {
+          if (key === "settings") return false;
+          if (startArgs.safeParse({ [key]: value }).success) return true;
+          hidden = true;
+          return false;
+        }),
+      );
+    });
+
+    const keys = new Set(rows.flatMap((row) => Object.keys(row)));
+    const values: Record<string, string> = {};
+    for (const key of keys) {
+      const first = rows[0]?.[key];
+      values[key] =
+        typeof first === "string" && rows.every((row) => row[key] === first) ? first : "varies";
+    }
+    return { values, hidden };
+  },
+});
+
 /** A harness at one server: on or off, its accounts there, its pins and compact; null when the server lacks it. */
 const serverOf = operation({
   label: "harness.at",
-  depends: { baseOf, baseOn, compactOf, isAccount, runEnvOf },
+  depends: { baseOf, baseOn, compactOf, isAccount, runEnvOf, modelsOf, startOf },
   run: (
-    { baseOf, baseOn, compactOf, isAccount, runEnvOf },
+    { baseOf, baseOn, compactOf, isAccount, runEnvOf, modelsOf, startOf },
     { input: { id, seen, read } }: { input: { id: string; seen: Seen; read: Read } },
   ): HarnessServer | null => {
     const { snapshot, config } = read;
@@ -349,6 +417,7 @@ const serverOf = operation({
     );
     if (!mine.length) return null;
 
+    const providers = mine.map((entry) => entry.provider);
     const base = config.providers?.[id] ?? {};
     const some = (state: string) =>
       mine
@@ -358,7 +427,9 @@ const serverOf = operation({
       server: seen.server,
       name: seen.name,
       home: seen.home,
-      providers: mine.map((entry) => entry.provider),
+      providers,
+      models: modelsOf.run({ input: { id, seen: [seen] } }),
+      start: id === "claude" ? startOf.run({ input: { providers, config } }) : undefined,
       permissions: mine.map(({ provider, modes, defaultModeId }) => ({
         defaultModeId,
         provider,
@@ -408,29 +479,6 @@ const labelOf = operation({
       ),
     );
     return labels[0] ?? KNOWN[id] ?? id;
-  },
-});
-
-/** Each model of a harness's providers once, with its whole window (null: not said). */
-const modelsOf = operation({
-  label: "harness.models",
-  depends: { baseOf },
-  run: ({ baseOf }, { input: { id, seen } }: { input: { id: string; seen: readonly Seen[] } }) => {
-    const listed = seen.flatMap((one) => {
-      const config = one.read?.config ?? {};
-      return (one.read?.windows ?? [])
-        .filter((entry) => baseOf.run({ input: { id: entry.provider, config } }) === id)
-        .flatMap((entry) => entry.models);
-    });
-
-    const first = listed.filter(
-      (model, at) => listed.findIndex((one) => one.id === model.id) === at,
-    );
-    return first.map((model) => ({
-      id: model.id,
-      label: model.label || model.id,
-      max: model.contextWindowMaxTokens ?? null,
-    }));
   },
 });
 
@@ -592,21 +640,47 @@ const compactPatch = operation({
   },
 });
 
+/** Profiles with options replace all base options. Leave inheriting profiles inheriting. */
+const argumentPatch = operation({
+  label: "harness.args.patch",
+  run: (
+    _,
+    {
+      input: { ids, config, extraArgs },
+    }: { input: { ids: string[]; config: Config; extraArgs: Record<string, string | null> } },
+  ): Patch => {
+    const patch: Patch = {};
+    for (const id of ids) {
+      const current = config.providers?.[id] ?? {};
+      const raw = current.options ?? current.params;
+      if (id !== "claude" && raw === undefined) continue;
+
+      const options = optionsSaid.parse(raw ?? {});
+      patch[id] = { options: { ...options, extraArgs: { ...options.extraArgs, ...extraArgs } } };
+    }
+    return patch;
+  },
+});
+
 /**
  * What a change writes on one server, by provider id. Pins go on the base and each profile on it. Compact goes on the
  * base, and on a profile that has its own compact keys. Off goes on the base and each profile on it; on, on the base.
  */
 const patchOf = operation({
   label: "harness.patch",
-  depends: { profilesOf, ownCompact, compactPatch },
+  depends: { profilesOf, ownCompact, compactPatch, argumentPatch },
   run: (
-    { profilesOf, ownCompact, compactPatch },
+    { profilesOf, ownCompact, compactPatch, argumentPatch },
     { input: { change, read } }: { input: { change: HarnessChange; read: Read } },
   ): Patch => {
     const base = change.harness;
     const on = profilesOf.run({ input: { id: base, read } });
 
     switch (change.kind) {
+      case "args":
+        return argumentPatch.run({
+          input: { ids: [base, ...on], config: read.config, extraArgs: change.extraArgs },
+        });
       case "pins":
         return Object.fromEntries([base, ...on].map((id) => [id, { shownModels: change.pins }]));
       case "compact": {
@@ -637,9 +711,9 @@ const keptEnv = operation({
       return false;
     }
 
-    const settings = want.options?.extraArgs?.settings;
-    return (
-      !want.options || optionsSaid.safeParse(got.options).data?.extraArgs?.settings === settings
+    const read = optionsSaid.safeParse(got.options).data?.extraArgs;
+    return Object.entries(want.options?.extraArgs ?? {}).every(
+      ([key, value]) => read?.[key] === value,
     );
   },
 });
@@ -712,7 +786,12 @@ const writeServer = operation({
         server,
         name,
         state: "failed",
-        why: failed instanceof Error ? failed.message : String(failed),
+        why:
+          change.kind === "args"
+            ? "Couldn’t save start arguments."
+            : failed instanceof Error
+              ? failed.message
+              : String(failed),
       };
     }
   },
@@ -732,17 +811,47 @@ const pinsWhy = operation({
   },
 });
 
-/** Why a change cannot go to this harness ("" when it can). */
-const changeWhy = operation({
-  label: "harness.why",
+/** A scoped change cannot fall back to another server or its model catalogue. */
+const settingsWhy = operation({
+  label: "harness.why.settings",
   depends: { pinsWhy },
   run: (
     { pinsWhy },
+    {
+      input: { change, harness },
+    }: { input: { change: Extract<HarnessChange, { kind: "args" | "pins" }>; harness: Harness } },
+  ) => {
+    const selected = harness.servers.find((one) => one.server === change.server);
+    if (change.server !== undefined && !selected) {
+      return "This server is unavailable. Refresh and try again.";
+    }
+    if (change.kind === "pins") {
+      return pinsWhy.run({
+        input: {
+          pins: change.pins,
+          harness: selected?.models ? { ...harness, models: selected.models } : harness,
+        },
+      });
+    }
+    if (harness.id !== "claude") return "Only Claude Code takes start arguments.";
+    return startArgs.safeParse(change.extraArgs).success
+      ? ""
+      : "Only thinking summaries, a turn limit and a budget are allowed. No permissions or secrets.";
+  },
+});
+
+/** Why a change cannot go to this harness ("" when it can). */
+const changeWhy = operation({
+  label: "harness.why",
+  depends: { settingsWhy },
+  run: (
+    { settingsWhy },
     { input: { change, harness } }: { input: { change: HarnessChange; harness: Harness } },
   ) => {
     switch (change.kind) {
+      case "args":
       case "pins":
-        return pinsWhy.run({ input: { pins: change.pins, harness } });
+        return settingsWhy.run({ input: { harness, change } });
       case "compact":
         return harness.compacts
           ? ""
@@ -834,6 +943,7 @@ const targetsOf = operation({
     }: { input: { change: HarnessChange; harness: Harness; seen: readonly Seen[] } },
   ) =>
     seen.filter((one) => {
+      if ("server" in change && change.server !== undefined) return change.server === one.server;
       const here = harness.servers.find((at) => at.server === one.server);
       // a server that did not answer may have it: it is named offline
       if (!one.read) return true;
