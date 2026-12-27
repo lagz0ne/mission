@@ -103,7 +103,7 @@ const signLine = (asked: readonly string[]) =>
 test("a profiles read from a daemon that does not answer fails and says why", async () => {
   const fake = fakeLink([], false, {
     call: async () => {
-      throw new Error("Paseo is down");
+      throw new Error("Paseo is down /private/place");
     },
   });
   const live = await joined(fake.link, {
@@ -114,7 +114,7 @@ test("a profiles read from a daemon that does not answer fails and says why", as
 
   expect(await live.run(readProfiles, { input: {} })).toMatchObject({
     kind: "failed",
-    error: expect.stringContaining("Paseo is down"),
+    error: "Could not read the accounts.",
   });
 
   await live.close();
@@ -366,7 +366,8 @@ test("a signed-out token or key is pasted from its account: Claude's in its fold
   const make = host.querySelector("[aria-label='Make a token for Work']");
   if (!(make instanceof HTMLButtonElement)) throw new Error("no make");
   // A changed profile or an unavailable daemon must leave this page open for another try.
-  const problem = () => host.querySelector('[data-token="claude-work"] span[role=alert]')?.textContent;
+  const problem = () =>
+    host.querySelector('[data-token="claude-work"] span[role=alert]')?.textContent;
   providers["claude-work"].extends = "opencode";
   await act(async () => make.click());
   await expect.poll(problem).toContain("claude-work is on opencode.");

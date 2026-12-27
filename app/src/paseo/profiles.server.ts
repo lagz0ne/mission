@@ -1,6 +1,7 @@
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { accountReasons } from "./account-reasons.server";
 import { noteChange } from "./account-reload.server";
 import { accountInventory } from "./accounts.server";
 import { link } from "./bridge.server";
@@ -51,8 +52,8 @@ const usageSaid = z.object({
 export const usageRead = operation({
   label: "paseo.profiles.usage",
   input: paseoApi["profiles.usage"].input,
-  depends: { link },
-  run: async ({ link }, { input }: { input: { server?: string } }) => {
+  depends: { link, accountReasons },
+  run: async ({ link, accountReasons }, { input }: { input: { server?: string } }) => {
     try {
       const said = usageSaid.safeParse(await link.call("listProviderUsage", [], input.server));
       if (!said.success) {
@@ -73,15 +74,15 @@ export const usageRead = operation({
               usedPct: window.usedPct ?? null,
               resetsAt: window.resetsAt ?? "",
             })),
-            note: one.status === "available" ? "" : one.error || one.status,
+            note: one.status === "available" ? "" : accountReasons.reason(one.error || one.status),
           },
         ]),
       );
       return { kind: "read", byId } as const;
-    } catch (failed) {
+    } catch {
       return {
         kind: "failed",
-        error: failed instanceof Error ? failed.message : String(failed),
+        error: accountReasons.unknown,
       } as const;
     }
   },
@@ -267,14 +268,22 @@ export const accountChecks = operation({
 export const profilesRead = operation({
   label: "paseo.profiles.read",
   input: paseoApi["profiles.read"].input,
-  depends: { localProfiles, usageRead, hostsUsage, accountChecks },
+  depends: { localProfiles, usageRead, hostsUsage, accountChecks, accountReasons },
   run: async (
-    { localProfiles, usageRead, hostsUsage, accountChecks },
+    { localProfiles, usageRead, hostsUsage, accountChecks, accountReasons },
     { input },
   ): Promise<ProfilesRead> => {
     try {
       // each account's last check rides on its usage; a host also gives all of its own (an account it reads no usage of)
-      const checks = await accountChecks.run();
+      const raw = await accountChecks.run();
+      const checks = Object.fromEntries(
+        Object.entries(raw).map(([host, rows]) => [
+          host,
+          Object.fromEntries(
+            Object.entries(rows).map(([id, one]) => [id, accountReasons.check(one)]),
+          ),
+        ]),
+      );
       const withCheck = <T extends AccountUsage>(usage: T, host: string, id: string): T => {
         const check = checks[host]?.[id];
         return check ? { ...usage, check } : usage;
@@ -307,8 +316,8 @@ export const profilesRead = operation({
         usage: withCheck(byId[one.id] ?? unread, "home", one.id),
       }));
       return { kind: "read", profiles, hosts, ...(local.book ? { book: local.book } : {}) };
-    } catch (failed) {
-      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
+    } catch {
+      return { kind: "failed", error: "Could not read the accounts." };
     }
   },
 });

@@ -87,7 +87,7 @@ const usage = {
       displayName: "Codex",
       status: "error",
       planLabel: null,
-      error: "token expired",
+      error: "Login rejected (HTTP 401). Run claude to refresh it. /private/place",
       windows: [],
     },
     {
@@ -207,7 +207,7 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
         enabled: true,
         signedIn: "yes",
         how: "ChatGPT",
-        usage: { plan: "", windows: [], note: "token expired" },
+        usage: { plan: "", windows: [], note: "Sign in again" },
       },
       {
         id: "codex-b",
@@ -218,7 +218,7 @@ test("each profile with whether its CLI is signed in, asked with that profile's 
         enabled: true,
         signedIn: "no",
         how: "",
-        usage: { plan: "", windows: [], note: "unavailable" },
+        usage: { plan: "", windows: [], note: "No answer from its last check" },
       },
       {
         id: "opencode",
@@ -270,7 +270,7 @@ test("usage that the daemon cannot give, or gives in a shape Mission cannot read
         if (method === "listProviderUsage") throw new Error("no usage here");
         return answers()(method);
       },
-      "Could not read its usage: no usage here",
+      "Could not read its usage: No answer from its last check",
     ],
     [
       answers({ odd: true }),
@@ -302,7 +302,7 @@ test("a host whose usage cannot be read says why; a host list that cannot be rea
       serverId: "srv_box",
       name: "box",
       accounts: [],
-      note: "Could not read its usage: route down",
+      note: "Could not read its usage: No answer from its last check",
     },
   ]);
   await scope.close();
@@ -322,7 +322,7 @@ test("a daemon that does not answer: the profiles say why", async () => {
   });
   expect(await scope.run(profilesRead, { input: {} })).toEqual({
     kind: "failed",
-    error: "Paseo is down",
+    error: "Could not read the accounts.",
   });
   await scope.close();
 });
@@ -352,11 +352,20 @@ test("each account's last check rides on its usage: this server's from home, a h
         beats: [],
         shown: [
           { id: "claude", host: "home", by: "usage", ok: true, why: "", at: 1 },
-          { id: "work", host: "home", by: "heartbeat", ok: false, why: "Invalid API key", at: 2 },
+          {
+            id: "work",
+            host: "home",
+            by: "heartbeat",
+            ok: false,
+            why: "Login rejected (HTTP 403). /private/place",
+            at: 2,
+          },
         ],
       },
       srv_box: {
-        shown: [{ id: "claude", host: "box", by: "heartbeat", ok: null, why: "waits", at: 3 }],
+        shown: [
+          { id: "claude", host: "box", by: "heartbeat", ok: null, why: "/private/place", at: 3 },
+        ],
       },
     }),
   );
@@ -367,7 +376,7 @@ test("each account's last check rides on its usage: this server's from home, a h
 
   expect(read.profiles.map((one) => [one.id, one.usage.check])).toEqual([
     ["claude", { ok: true, why: "", at: 1, by: "usage" }],
-    ["work", { ok: false, why: "Invalid API key", at: 2, by: "heartbeat" }],
+    ["work", { ok: false, why: "Sign in again", at: 2, by: "heartbeat" }],
     ["odd", undefined],
     ["codex", undefined],
     ["codex-b", undefined],
@@ -375,11 +384,11 @@ test("each account's last check rides on its usage: this server's from home, a h
   ]);
   expect(read.hosts[0]?.accounts[0]?.check).toEqual({
     ok: null,
-    why: "waits",
+    why: "",
     at: 3,
     by: "heartbeat",
   });
-  expect(read.hosts[0]?.checks?.claude?.why).toBe("waits");
+  expect(read.hosts[0]?.checks?.claude?.why).toBe("");
   await scope.close();
 });
 
@@ -390,7 +399,16 @@ test("the hosts section carries checks too; a checks file that does not read giv
     file,
     JSON.stringify({
       srv_box: {
-        shown: [{ id: "claude", host: "box", by: "heartbeat", ok: false, why: "x", at: 3 }],
+        shown: [
+          {
+            id: "claude",
+            host: "box",
+            by: "heartbeat",
+            ok: false,
+            why: "Failed to authenticate. API Error: 401 /private/place",
+            at: 3,
+          },
+        ],
       },
     }),
   );
@@ -398,6 +416,9 @@ test("the hosts section carries checks too; a checks file that does not read giv
   const { scope } = await side(answers(), { APP_LEDGER_DIR: dir });
   const hostsOnly = await scope.run(profilesRead, { input: { section: "hosts" } });
   expect(hostsOnly.kind === "read" && hostsOnly.hosts[0]?.accounts[0]?.check?.by).toBe("heartbeat");
+
+  expect(JSON.stringify(hostsOnly)).not.toContain("/private/");
+  expect(hostsOnly).toMatchObject({ hosts: [{ checks: { claude: { why: "Sign in again" } } }] });
 
   writeFileSync(file, "not json");
   const again = await scope.run(profilesRead, { input: {} });

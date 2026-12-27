@@ -466,6 +466,8 @@ test("what the accounts are built on does not read: the next lead stays on its o
 
 test.each([
   ["Failed to authenticate. API Error: 401 at /private/place", "Sign in again"],
+  ["Login rejected (HTTP 401). Run claude to refresh it. /private/place", "Sign in again"],
+  ["Login rejected (HTTP 403). Run claude to refresh it. /private/place", "Sign in again"],
   ["Connection failed at /private/place", "No answer from its last check"],
 ])("no provider error reaches Rolling or the next lead (%#)", async (error, why) => {
   const config = { ...shape, rotation: { accounts: ["work"] } };

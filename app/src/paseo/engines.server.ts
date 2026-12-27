@@ -5,7 +5,6 @@ import {
   heartbeatAnswers,
   heartbeatOuts,
   modelOuts,
-  REFUSED,
   refusalOuts,
   startAccount,
   turnLimits,
@@ -19,6 +18,7 @@ import { configChange, configOf, env } from "@/board/page.server";
 
 import type { EnginesChange, EnginesRead, EnginesSaved, EnginesWords } from "./account-contract";
 import { probesFile } from "./account-probes.server";
+import { accountReasons } from "./account-reasons.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { settingsSaid, snapshotSaid } from "./profile-cli.server";
@@ -201,27 +201,19 @@ const pickFacts = operation({
 // Only these labels and a reset time may leave the server.
 const reasons = resource({
   label: "engines.reasons",
-  factory: () => {
+  depends: { accountReasons },
+  factory: ({ accountReasons }) => {
     const room = (one: AccountRoom, have: string[] | null) => {
       const back = z.iso.datetime({ offset: true }).safeParse(one.back).data ?? "";
       if (have && !have.includes(one.id)) {
         return { ...one, back, out: true, why: "Not on this server" };
       }
 
-      const why = () => {
-        if (!one.out) return "";
-        const text = one.why.replace(/^heartbeat failed: /, "");
-        if (REFUSED.test(text) || /login refused|sign in again|token expired/i.test(text)) {
-          return "Sign in again";
-        }
-
-        if (one.why.includes("heartbeat failed:")) return "No answer from its last check";
-        if (one.back || one.why.endsWith(" full") || one.why.endsWith(" limit")) {
-          return "Limit reached";
-        }
-        return "No answer from its last check";
-      };
-      return { ...one, back, why: why() };
+      const limited =
+        !one.why.startsWith("heartbeat failed:") &&
+        (!!back || one.why.endsWith(" full") || one.why.endsWith(" limit"));
+      const why = one.out ? accountReasons.reason(one.why, limited) : "";
+      return { ...one, back, why };
     };
     const next = (account: string, reason: string, rooms: AccountRoom[]) => {
       if (!reason) return "";

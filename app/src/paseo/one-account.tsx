@@ -14,7 +14,6 @@ import {
   type LoginPlace,
   type LoginsRead,
   UNPAID,
-  unpaidWords,
 } from "./account-contract";
 import { DefaultsForm } from "./account-controls";
 import { actionPlaces, actLogins, loginBook, overviewBook, readLogins } from "./account-logins";
@@ -150,7 +149,7 @@ const placeSigns = operation({
             ok: check.ok,
             word: check.ok
               ? "Signed in"
-              : unpaidWords.test(check.why)
+              : check.why === UNPAID
                 ? UNPAID
                 : "Check failed: " + check.why,
             at: check.at,

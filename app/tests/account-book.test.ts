@@ -496,7 +496,7 @@ test("each server row carries its account's last check: this server's from home,
     expect(at("srv_a", "claude")).toBeUndefined();
     expect(at("srv_a", "work")).toEqual({
       ok: false,
-      why: "Invalid API key",
+      why: "Sign in again",
       at: 2,
       by: "heartbeat",
     });
@@ -1584,7 +1584,7 @@ for (const [state, time, unpaid] of [
       const { list, pages, lead } = await beaten(state, [beat], { at: "2026-12-21T11:57:00Z" });
       const logins = [list.logins[2], named(pages.logins, "Studio")];
       const why = unpaid ? "Plan ended or unpaid" : "request failed: status 403";
-      const word = unpaid ? ended : undefined;
+      const word = unpaid ? "Plan ended or unpaid" : undefined;
 
       expect(logins.map((login) => login?.status === "unpaid")).toEqual([unpaid, unpaid]);
       expect(logins.map((login) => login?.places[0]?.check?.why)).toEqual([word, word]);
@@ -2869,4 +2869,22 @@ test("a linked login saved before folder marks keeps its balance only in the old
   await next.end;
   expect(next.book().logins[0]?.key).not.toBe(old.key);
   expect(next.book().logins[0]?.room.left).toBeNull();
+});
+
+test("a heartbeat refusal reaches the account list and detail without the provider's text", async () => {
+  const { list, pages } = await beaten("failed", [
+    {
+      id: "claude",
+      ok: false,
+      why: "Login rejected (HTTP 403). Run claude to refresh it. /private/place",
+      at: "2026-12-21T11:58:00Z",
+    },
+  ]);
+  for (const book of [list, pages]) {
+    expect(JSON.stringify(book)).not.toContain("/private/");
+    const place = book.logins
+      .flatMap((login) => login.places)
+      .find((one) => one.provider === "claude");
+    expect(place?.check).toMatchObject({ ok: false, why: "Sign in again" });
+  }
 });

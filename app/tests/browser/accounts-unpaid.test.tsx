@@ -9,15 +9,12 @@ import "@/style.css";
 
 // An account whose plan ended (the controller's heartbeat says so): a new sign-in does not help, a payment does.
 
-const said =
-  "Claude Code can't use your Claude subscription, usually because your plan has ended or a payment is past due · Pay or renew at https://claude.ai/settings/billing";
-
 /** Work is a token whose plan ended, as the server sends it; signedIn: Paseo says that its sign-in was refused too. */
 function unpaidBook(signedIn: false | null): LoginBook {
   const book = fakeBook();
   const at = new Date(Date.now() - 5 * 60_000).toISOString();
   const [ann, work, ...rest] = book.logins;
-  const check = { ok: false, why: said, at: Date.parse(at), by: "heartbeat" } as const;
+  const check = { ok: false, why: UNPAID, at: Date.parse(at), by: "heartbeat" } as const;
   return {
     ...book,
     logins: [
