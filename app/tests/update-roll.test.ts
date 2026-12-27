@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 import { exits } from "@tinkered/cli/test";
@@ -270,6 +270,8 @@ async function lab(flag?: string, tool = "claude") {
     },
     book,
     saved: () => updateBook.parse(JSON.parse(readFileSync(root + "/updates.json", "utf8"))),
+    raw: () => readFileSync(root + "/updates.json", "utf8"),
+    seed: (book: unknown) => writeFileSync(root + "/updates.json", JSON.stringify(book)),
     reads,
     routes,
     agent,
@@ -448,13 +450,185 @@ test("a good unexpected version holds every link across restart until the same v
   }
 });
 
+// Advance the fake clock only after the post-install inspection has answered.
+async function stillOld(w: Awaited<ReturnType<typeof lab>>, late = false) {
+  w.clock.advance(5 * minute);
+  expect(await w.start()).toBe(true);
+
+  const after = () => w.calls.slice(w.calls.indexOf("a updateProvider") + 1);
+  await expect.poll(() => w.writes().length && after()).toEqual(["a inspectProviderInstallation"]);
+
+  if (late) w.running.set("a", tested);
+  w.clock.advance(2000);
+  await expect.poll(() => w.book().checking).toBe(false);
+}
+
+const privateText = "private diagnostic";
+
+async function failedWatch(w: Awaited<ReturnType<typeof lab>>, message: string, output: string) {
+  w.problems.add("hold");
+  w.problems.add("unchanged");
+  w.clock.advance(5 * minute);
+  expect(await w.start()).toBe(true);
+
+  await expect.poll(() => w.pending.has("observeProviderUpdates")).toBe(true);
+  const send = w.pending.get("observeProviderUpdates")!;
+  if (message === "deadline") return w.clock.advance(10 * minute);
+  if (message === "watch") return send({ kind: "error", error: privateText });
+
+  send({
+    kind: "snapshot",
+    value: {
+      provider: "claude",
+      error: null,
+      update: {
+        operation: { id: "step", status: "running" },
+        output: [{ type: "stderr", text: output + "\n" + privateText }],
+      },
+    },
+  });
+  w.clock.advance(3000);
+  send({
+    kind: "update",
+    message: {
+      type: "provider.installation.update.progress",
+      payload: {
+        provider: "claude",
+        operation: {
+          id: "step",
+          status: "failed",
+          startedAt: "now",
+          finishedAt: "now",
+          message: message + " " + privateText,
+        },
+        output: [],
+      },
+    },
+  });
+}
+
+async function failedUpdate(w: Awaited<ReturnType<typeof lab>>, message: string, output: string) {
+  if (message === "inspect") {
+    w.reads.updateProvider = () => {
+      w.problems.add("inspect");
+      return {
+        provider: "claude",
+        error: null,
+        update: { operation: { id: "step", status: "succeeded" } },
+      };
+    };
+    await w.tick();
+    return;
+  }
+
+  if (message === "refused" || message === "models") {
+    w.problems.add(message);
+    await w.tick();
+    return message === "models" ? tested : before;
+  }
+
+  await failedWatch(w, message, output);
+  await expect.poll(() => w.book().checking).toBe(false);
+  return before;
+}
+
+test.each([
+  ["fake exited with code 1", "", "Updater failed", 3],
+  ["spawn fake EACCES", "", "Permission denied", 3],
+  ["exit 1", "Another update is already running", "Installer locked", 3],
+  ["exit 1", "Please update using your package manager", "Package manager required", 3],
+  ["lock file", "npm warning", "Updater failed", 3],
+  ["refused", "", "Couldn’t start update", 0],
+  ["watch", "", "Lost update status", 0],
+  ["deadline", "", "Update timed out", 600],
+  ["inspect", "", "Couldn’t read version", 0],
+  ["models", "", "Couldn’t verify models", 0],
+] as const)(
+  "a failed rollout keeps only the safe cause: %s %s",
+  async (message, output, reason, seconds) => {
+    const w = await lab("1");
+    const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await w.ready();
+      const installed = await failedUpdate(w, message, output);
+
+      const failed = { state: "failed", reason };
+      expect(w.book().rolls?.[0]).toMatchObject(failed);
+      expect(w.saved().rolls?.[0]).toMatchObject(failed);
+
+      const item = w.saved().places[1]?.items.find((i) => i.name === "Claude Code");
+      expect(item).toMatchObject({ name: "Claude Code" });
+      expect(item!.installed).toBe(installed);
+      expect(item!.out).toBe(installed === before ? tested : undefined);
+      expect(w.raw() + JSON.stringify(w.book())).not.toContain(privateText);
+
+      await w.restart();
+      await w.advance(6);
+      expect(w.book().rolls?.[0]).toMatchObject(failed);
+      expect(w.writes()).toHaveLength(1);
+      expect(log.mock.calls).toEqual([["Claude Code · " + reason + " · " + seconds + " s"]]);
+    } finally {
+      log.mockRestore();
+      await w.close();
+    }
+  },
+);
+
+test.each([true, false])(
+  "success with the old version reads once more, late change: %s",
+  async (late) => {
+    const w = await lab("1");
+    const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await w.ready();
+      w.problems.add("unchanged");
+      await stillOld(w, late);
+
+      expect(w.writes()).toHaveLength(1);
+      const after = w.calls.slice(w.calls.indexOf("a updateProvider") + 1);
+      expect(after.filter((call) => call === "a inspectProviderInstallation")).toHaveLength(2);
+
+      expect(w.saved().rolls?.[0]).toMatchObject(
+        late
+          ? { state: "updated", installed: tested }
+          : { state: "failed", installed: before, reason: "Version unchanged" },
+      );
+      expect(log.mock.calls).toEqual(late ? [] : [["Claude Code · Version unchanged · 2 s"]]);
+    } finally {
+      log.mockRestore();
+      await w.close();
+    }
+  },
+);
+
+test("a release 39 stop without a reason still blocks both links", async () => {
+  const w = await lab("1");
+  try {
+    await w.ready();
+    const old = w.saved();
+    w.seed({
+      ...old,
+      rolls: old.rolls?.map((row, i) => ({ ...row, state: i ? "held" : "failed" })),
+    });
+
+    await w.restart();
+    await w.advance(6);
+    expect(w.book().rolls?.map((r) => r.state)).toEqual(["failed", "held"]);
+    expect(w.book().rolls?.[0]?.reason).toBeUndefined();
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
+
 for (const why of ["refused", "unchanged", "models", "stale models"]) {
   test("a bad update stops all servers even after restart: " + why, async () => {
     const w = await lab("1");
     try {
       await w.ready();
       w.problems.add(why);
-      await w.tick();
+      if (why === "unchanged") await stillOld(w);
+      else await w.tick();
       expect(w.book().rolls?.[0]).toMatchObject({ state: "failed", previous: before });
 
       await w.restart();
@@ -649,7 +823,7 @@ test("only Check now can release an unchanged installation, with two new idle re
   try {
     await w.ready();
     w.problems.add("unchanged");
-    await w.tick();
+    await stillOld(w);
     expect(w.book().rolls?.[0]?.state).toBe("failed");
 
     w.problems.clear();

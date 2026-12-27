@@ -4,7 +4,7 @@ import { z } from "zod/mini";
 import { link, type IdleRoute } from "./bridge.server";
 import type { Observed } from "./contract";
 import { probes, serverInfo } from "./update-read.server";
-import type { Roll, RollReason } from "./updates";
+import { toolNames, type Roll, type RollFailure, type RollReason } from "./updates";
 
 const count = z.int().check(z.nonnegative());
 
@@ -39,9 +39,19 @@ const queue = z.object({ items: z.array(z.unknown()), held: z.boolean() });
 const operation = z.object({
   id: z.string().check(z.minLength(1)),
   status: z.enum(["running", "succeeded", "failed"]),
+  message: z.optional(z.string()),
 });
 
-const reply = z.object({ provider: z.string(), error: z.null(), update: z.object({ operation }) });
+const progress = z.object({
+  operation,
+  output: z.optional(z.array(z.object({ type: z.string(), text: z.string() }))),
+});
+
+const reply = z.object({
+  provider: z.string(),
+  error: z.nullable(z.string()),
+  update: z.nullable(progress),
+});
 
 const refreshed = z.object({ acknowledged: z.literal(true) });
 
@@ -56,6 +66,34 @@ export const rollPort = resource({
   label: "updates.rollPort",
   depends: { link, probe: probes },
   factory: async ({ link, probe }, { clock, closing }) => {
+    // Never carry a command, path or provider text past this read. A mere mention of npm
+    // or a lock file proves nothing. Keep only a fixed hint until the operation settles.
+    const causes: [RegExp, RollFailure][] = [
+      [/\b(EACCES|EPERM|permission denied|operation not permitted)\b/i, "Permission denied"],
+      [
+        /\b(another (?:update|installation) is (?:already )?(?:running|in progress)|(?:could not|failed to) acquire (?:the )?(?:update|install) lock)\b/i,
+        "Installer locked",
+      ],
+      [
+        /\b(?:update|upgrade)d? (?:using|with|via|through) (?:(?:your|the) )?(?:package manager|npm|pnpm|yarn|brew|homebrew)\b/i,
+        "Package manager required",
+      ],
+      [/^(?:Claude Code|Codex) is not installed$/, "Couldn’t start update"],
+    ];
+    const hint = (text = "") => causes.find(([pattern]) => pattern.test(text))?.[1];
+
+    const evidence = (update: z.infer<typeof progress>) => {
+      const cause = hint(update.operation.message);
+      if (cause) return cause;
+
+      for (const part of update.output ?? []) {
+        if (part.type !== "stdout" && part.type !== "stderr") continue;
+        const found = hint(part.text);
+        if (found) return found;
+      }
+      return;
+    };
+
     const self = {
       linkProblem: async (home: string, server: string): Promise<RollReason | undefined> => {
         if (server === home || server === link.besideId?.()) return "Link not confirmed";
@@ -219,12 +257,18 @@ export const rollPort = resource({
         if (check.status !== "available" || check.versions?.length !== 1) return "";
         return check.versions[0];
       },
-      wait: async (row: Roll, id: string) => {
-        const status = (value: Observed) => {
+      wait: async (
+        row: Roll,
+        id: string,
+        cause?: RollFailure,
+      ): Promise<RollFailure | undefined> => {
+        const observed = (value: Observed) => {
           const tool = row.tool;
           if (value.kind === "snapshot") {
             const snapshot = reply.safeParse(value.value).data;
-            return snapshot?.provider === tool ? snapshot.update.operation : undefined;
+            return snapshot?.provider === tool && snapshot.error === null
+              ? snapshot.update
+              : undefined;
           }
           if (
             value.kind !== "update" ||
@@ -233,33 +277,42 @@ export const rollPort = resource({
             return;
           }
           const change = value.message.payload;
-          return change.provider === tool ? operation.safeParse(change.operation).data : undefined;
+          return change.provider === tool ? progress.safeParse(change).data : undefined;
         };
 
         const until = new AbortController();
         const signal = AbortSignal.any([closing, until.signal]);
         let release: (() => void) | undefined;
         try {
-          const done = new Promise<boolean>((resolve) => {
+          const done = new Promise<RollFailure | undefined>((resolve) => {
             const receive = (value: Observed) => {
-              const current = status(value);
-              if (!current || current.id !== id) resolve(false);
-              else if (current.status !== "running") resolve(current.status === "succeeded");
+              const update = observed(value);
+              if (!update || update.operation.id !== id) return resolve("Lost update status");
+              if (update.operation.status === "succeeded") return resolve(undefined);
+
+              cause = evidence(update) ?? cause;
+              if (update.operation.status === "failed") resolve(cause ?? "Updater failed");
             };
             release = link.observe("observeProviderUpdates", [row.tool], receive, row.server);
           });
-          return await Promise.race([done, clock.sleep(10 * 60000, signal).then(() => false)]);
+          const timeout = clock.sleep(10 * 60000, signal).then(() => "Update timed out" as const);
+          return await Promise.race([done, timeout]);
         } finally {
           release?.();
           until.abort();
         }
       },
-      update: async (row: Roll) => {
+      update: async (row: Roll): Promise<RollFailure | undefined> => {
         closing.throwIfAborted();
         const answer = reply.parse(await link.call("updateProvider", [row.tool], row.server));
-        if (answer.provider !== row.tool) return false;
+        if (answer.provider !== row.tool) return "Lost update status";
+        if (answer.error !== null) return hint(answer.error) ?? "Couldn’t start update";
+        if (!answer.update) return "Lost update status";
+
         const { status, id } = answer.update.operation;
-        return status === "running" ? self.wait(row, id) : status === "succeeded";
+        if (status === "running") return self.wait(row, id, evidence(answer.update));
+        if (status === "failed") return evidence(answer.update) ?? "Updater failed";
+        return;
       },
       verify: async (row: Roll) => {
         // The daemon emits success before its own catalog refresh finishes.
@@ -269,15 +322,30 @@ export const rollPort = resource({
         const result = models.parse(await link.call("listProviderModels", [row.tool], row.server));
         return result.provider === row.tool && result.error == null && result.models.length > 0;
       },
-      apply: async (row: Roll): Promise<Roll> => {
-        const ok = await self.update(row).catch(() => false);
-        const installed = (await probe.inspect(row.server, row.tool)).data?.version;
-        const result = { ...row, at: clock.currentTimeMillis(), installed };
-        if (!ok || !installed || !Bun.semver.satisfies(installed, ">" + row.previous)) {
-          return { ...result, state: "failed" };
-        }
+      afterUpdate: async (row: Roll, success: boolean) => {
+        const inspect = async () => (await probe.inspect(row.server, row.tool)).data?.version;
+        const installed = await inspect();
+        if (!success || installed !== row.previous) return installed;
 
-        if (!(await self.verify(row).catch(() => false))) return { ...result, state: "failed" };
+        await clock.sleep(2000, closing);
+        return inspect();
+      },
+      apply: async (row: Roll): Promise<Roll> => {
+        const start = clock.currentTimeMillis();
+        const failure = await self.update(row).catch(() => "Lost update status" as const);
+        const installed = await self.afterUpdate(row, !failure);
+        const result = { ...row, at: clock.currentTimeMillis(), installed };
+        const fail = (reason: RollFailure): Roll => {
+          const seconds = Math.round((clock.currentTimeMillis() - start) / 1000);
+          console.warn(toolNames[row.tool] + " · " + reason + " · " + seconds + " s");
+          return { ...result, state: "failed", reason };
+        };
+
+        if (failure) return fail(failure);
+        if (!installed) return fail("Couldn’t read version");
+        if (installed === row.previous) return fail("Version unchanged");
+        if (!Bun.semver.satisfies(installed, ">" + row.previous)) return fail("Updater failed");
+        if (!(await self.verify(row).catch(() => false))) return fail("Couldn’t verify models");
         return { ...result, state: installed === row.target ? "updated" : "untested" };
       },
     };

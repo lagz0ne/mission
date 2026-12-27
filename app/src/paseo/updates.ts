@@ -60,8 +60,23 @@ const reason = z.enum([
 
 export type RollReason = z.infer<typeof reason>;
 
+const failure = z.enum([
+  "Couldn’t start update",
+  "Permission denied",
+  "Installer locked",
+  "Package manager required",
+  "Updater failed",
+  "Lost update status",
+  "Update timed out",
+  "Couldn’t read version",
+  "Version unchanged",
+  "Couldn’t verify models",
+]);
+
+export type RollFailure = z.infer<typeof failure>;
+
 const rollout = z.object({
-  reason: z.catch(z.optional(reason), undefined),
+  reason: z.catch(z.optional(z.union([reason, failure])), undefined),
   server: z.string(),
   tool: z.enum(["claude", "codex"]),
   state: z.enum([
