@@ -38,7 +38,7 @@ test("the model, profiles, and the next message use the far chat's server", asyn
     const click = async (name: string) => {
       const button = () =>
         document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
-      await expect.poll(button).toBeTruthy();
+      await expect.poll(() => button()?.disabled).toBe(false);
       button()?.click();
     };
 
@@ -95,7 +95,7 @@ test("bad profile results and an unreachable server leave an error in the picker
   try {
     const read = () =>
       screen.tab.run(chatProfiles, {
-        input: { agent: "far-design", from: "claude", cwd: "/repo" },
+        input: { agent: "far-design", from: "claude" },
       });
     expect(await read()).toMatchObject({
       kind: "failed",
@@ -109,7 +109,15 @@ test("bad profile results and an unreachable server leave an error in the picker
 
     const agent = "far-design";
     screen.tab.run(planProfile, {
-      input: { agent, choice: { provider: "codex", mode: "auto-review" } },
+      input: {
+        agent,
+        choice: {
+          provider: "codex",
+          source: { provider: "claude", mode: null },
+          mode: "auto-review",
+          modes: [{ id: "auto-review", label: "Auto review" }],
+        },
+      },
     });
     const refused = await screen.tab.run(say, {
       input: { agent, text: "Keep the choice", composer: true },

@@ -495,7 +495,10 @@ test("a profile switch keeps the picture name local too", async () => {
   const ui = await open();
   try {
     ui.live.run(planProfile, {
-      input: { agent: "a1", choice: { provider: "other", mode: "auto" } },
+      input: {
+        agent: "a1",
+        choice: { provider: "other", mode: null, source: { provider: "claude", mode: null } },
+      },
     });
     await ui.pick(png());
     await expect.poll(() => ui.host.querySelector("[data-picture]")).not.toBeNull();

@@ -40,6 +40,7 @@ import { running } from "./state";
 import { offer, offerCommands, offerFiles, stepOffer, unoffer } from "./suggest";
 import {
   chatProfiles,
+  profileChoice,
   nextProfiles,
   planProfile,
   chooseModel,
@@ -173,7 +174,12 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
   // (sending.ts), the next one can be written now. A picture still being read holds the send, so the two stay one; a
   // file still going up does not (its message waits in the chat), but one that can never go does: it says why.
   const filed = useData(messageFiles.where({ agent }));
-  const stuck = filed.some((one) => !one.message && one.stand === "failed" && !one.again);
+  const next = useData(nextProfiles, (list) => list[agent]);
+  const view = useResource(pickView);
+  const picked = useData(picks, (all) => all[agent]);
+  const reason = view.blocked(next, row, picked);
+  const stuck =
+    !!reason || filed.some((one) => !one.message && one.stand === "failed" && !one.again);
   const submit = (original: string, queue: boolean) => {
     const text = original.trim();
     const now = read();
@@ -303,7 +309,7 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
         data-composer-column
         className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl"
       >
-        <NextPermission agent={agent} />
+        <NextPermission next={next} reason={reason} />
         <Pictures agent={agent} />
         <BoxFiles agent={agent} />
         <div
@@ -369,15 +375,17 @@ function MessageBox({ agent, since, row, server, phoneAction, to, focus }: Box) 
   );
 }
 
-function NextPermission({ agent }: { agent: string }) {
-  const next = useData(nextProfiles, (list) => list[agent]);
-  const mode = next?.modes?.find((one) => one.id === next.mode);
-  if (!next || !mode) return null;
+function NextPermission({ next, reason }: { next?: Selection; reason?: string }) {
+  if (!next) return null;
+  const mode = next.modes?.find((one) => one.id === next.mode);
+  const detail = reason ?? (mode && `permission: ${mode.label}`);
+  if (!detail) return null;
+
   const name =
     next.provider === "codex" ? "Codex" : next.provider === "claude" ? "Claude" : next.provider;
   return (
     <p role="status" className="px-3 text-xs text-muted-foreground wrap-anywhere">
-      Next message · {name} · permission: {mode.label}
+      Next message · {name} · {detail}
     </p>
   );
 }
@@ -735,7 +743,7 @@ function ChatSettings({ current, server }: { current: Agent; server?: string }) 
           </button>
         </div>
         <div className="flex flex-col gap-2 px-3">
-          <ProfileRow current={live.row} row={row} server={server} planned={!!next} />
+          <ProfileRow current={live.row} row={row} server={server} planned={next} />
           <ModelRow
             row={row}
             catalog={catalog}
@@ -768,11 +776,13 @@ function ProfileRow({
   current: Agent;
   row: Agent;
   server?: string;
-  planned: boolean;
+  planned?: Selection;
 }) {
   const agent = current.id;
   const plan = useRun(planProfile);
   const profiles = useRun(chatProfiles);
+  const view = useResource(pickView);
+  const list = profiles.data?.kind === "read" ? profiles.data : null;
   const load = useRun(loadModels);
 
   return (
@@ -786,7 +796,7 @@ function ProfileRow({
           profiles.data?.kind === "read"
             ? profiles.reset()
             : profiles.run({
-                input: { agent, from: current.provider, mode: current.mode, cwd: current.cwd },
+                input: { agent, from: current.provider },
               })
         }
       >
@@ -794,36 +804,25 @@ function ProfileRow({
         <span className="truncate text-muted-foreground">{row.provider}</span>
         <ChevronRight className="size-4" />
       </button>
-      {profiles.data?.kind === "read" ? (
+      {list ? (
         <div className="rounded-md border bg-card p-1">
-          {profiles.data.profiles.map(({ provider, choice }) => (
-            <button
-              type="button"
-              key={provider}
-              disabled={!choice}
-              aria-label={provider}
-              aria-description={choice ? undefined : "No safe permission available."}
-              aria-pressed={provider === row.provider}
-              className="flex min-h-8 w-full items-center gap-2 rounded-md px-3 text-sm hover:bg-muted"
-              onClick={() => {
-                if (provider !== row.provider || row.mode === undefined) {
+          {list.profiles.map((provider) => (
+            <ProfileOption
+              key={JSON.stringify([current.provider, current.mode, provider])}
+              provider={provider}
+              current={current}
+              bases={list.bases}
+              chosen={provider === row.provider}
+              onPick={(choice) => {
+                if (provider !== row.provider || view.blocked(planned, current)) {
                   plan.run({
-                    input: {
-                      agent,
-                      choice: provider === current.provider ? undefined : choice,
-                    },
+                    input: { agent, choice: provider === current.provider ? undefined : choice },
                   });
                   load.run({ input: { provider, cwd: current.cwd, server, again: true } });
                 }
                 profiles.reset();
               }}
-            >
-              {provider}
-              {!choice ? (
-                <span className="text-xs text-muted-foreground">No safe permission available.</span>
-              ) : null}
-              {provider === row.provider ? <Check className="size-4" /> : null}
-            </button>
+            />
           ))}
         </div>
       ) : null}
@@ -841,6 +840,56 @@ function ProfileRow({
         </p>
       ) : null}
     </>
+  );
+}
+
+function ProfileOption({
+  current,
+  provider,
+  bases,
+  chosen,
+  onPick,
+}: {
+  current: Agent;
+  provider: string;
+  bases: Record<string, string>;
+  chosen: boolean;
+  onPick: (choice: Selection) => void;
+}) {
+  const read = useRun(profileChoice);
+  const waiting = read.isIdle || read.isPending;
+  const why = waiting ? "Checking…" : "No safe permission available.";
+  return (
+    <button
+      type="button"
+      ref={(node) => {
+        if (node && read.isIdle) {
+          read.run({
+            input: {
+              agent: current.id,
+              from: current.provider,
+              mode: current.mode,
+              cwd: current.cwd,
+              provider,
+              bases,
+            },
+          });
+        }
+      }}
+      aria-busy={waiting}
+      disabled={!read.data}
+      aria-label={provider}
+      aria-description={read.data ? undefined : why}
+      aria-pressed={chosen}
+      className="flex min-h-8 w-full items-center gap-2 rounded-md px-3 text-sm hover:bg-muted disabled:text-muted-foreground"
+      onClick={() => {
+        if (read.data) onPick(read.data);
+      }}
+    >
+      {provider}
+      {!read.data ? <span className="text-xs">{why}</span> : null}
+      {chosen ? <Check className="size-4" /> : null}
+    </button>
   );
 }
 

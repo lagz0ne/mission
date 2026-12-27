@@ -559,7 +559,10 @@ test("a profile picked after the second Send belongs to the third message", asyn
     await expect.poll(() => ui.held.length).toBe(1);
     await ui.send("second");
     ui.live.run(planProfile, {
-      input: { agent: "a1", choice: { provider: "other", mode: "auto" } },
+      input: {
+        agent: "a1",
+        choice: { provider: "other", mode: null, source: { provider: "claude", mode: null } },
+      },
     });
     await ui.send("third");
 
@@ -579,9 +582,19 @@ test("Edit gives a message's profile back to the box; Remove drops it", async ()
   try {
     await ui.send("first");
     await expect.poll(() => ui.row("first")?.querySelector("[data-trouble=unsent]")).not.toBeNull();
-    ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "kept" } } });
+    ui.live.run(planProfile, {
+      input: {
+        agent: "a1",
+        choice: { provider: "kept", mode: null, source: { provider: "claude", mode: null } },
+      },
+    });
     await ui.send("second");
-    ui.live.run(planProfile, { input: { agent: "a1", choice: { provider: "dropped" } } });
+    ui.live.run(planProfile, {
+      input: {
+        agent: "a1",
+        choice: { provider: "dropped", mode: null, source: { provider: "claude", mode: null } },
+      },
+    });
     await ui.send("third");
     expect(pick()).toBeUndefined();
 
@@ -595,7 +608,11 @@ test("Edit gives a message's profile back to the box; Remove drops it", async ()
       ui.row("second")?.querySelector<HTMLButtonElement>("[data-edit]")?.click(),
     );
     expect(ui.field.value).toBe("second");
-    expect(pick()).toEqual({ provider: "kept" });
+    expect(pick()).toEqual({
+      provider: "kept",
+      mode: null,
+      source: { provider: "claude", mode: null },
+    });
   } finally {
     await ui.close();
   }
