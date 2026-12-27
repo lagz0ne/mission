@@ -2641,3 +2641,42 @@ for (const [by, ok] of [
     expect(place?.check).toBeUndefined();
   });
 }
+
+for (const cached of [false, true]) {
+  test("a refused place cannot replace a working balance, cached " + cached, async () => {
+    const on = (reading: unknown): Server => ({
+      entries: [{ provider: "claude" }],
+      providers: {},
+      agents: [{ id: "first", provider: "claude" }],
+      reports: { first: [reading] },
+    });
+    const good = report("ann", 51);
+    const earlier = { ...report("ann", 77), fetchedAt: "2026-12-21T10:59:00Z" };
+    const refused = {
+      ...good,
+      fetchedAt: new Date(Date.parse(good.fetchedAt) + 60_000).toISOString(),
+      report: { status: "unavailable", problem: { kind: "rejected", status: 401 } },
+      lastSuccessful: cached
+        ? { ...report("ann", 84), fetchedAt: "2026-12-21T10:58:00Z" }
+        : undefined,
+    };
+    const made = await side(
+      () => ({
+        home: on(cached ? good : earlier),
+        away: on(refused),
+        desk: on(cached ? earlier : good),
+      }),
+      [online("away"), online("desk")],
+      true,
+    );
+    onTestFinished(made.close);
+
+    const seen = follow(made);
+    await seen.end;
+    const login = seen.book().logins[0]!;
+    expect(login.places.find((place) => place.server === "away")?.signedIn).toBe(false);
+    expect(login.room.left).toBe(49);
+    expect(login.room.at).toBe(good.fetchedAt);
+    expect(login.room.failed).toBeUndefined();
+  });
+}
