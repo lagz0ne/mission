@@ -12,6 +12,7 @@ in by memory. x86-64, also without AVX2.
 | `check <file>` | looks through each layer for a secret, a login, a clone or Mission |
 | `start` | what the container runs |
 | `run <settings> …` | the container on one machine: `up`, `stop`, `in`, `piece`, `values`, `forget`, `put-key`, `gate`, `unit` |
+| `receive` | on the machine: what home's side of a fill starts there by ssh, for this one container |
 | `values` | in the container: `mission-values`, the projects' values in memory |
 | `gate`, `names-all` | the one way out to the internet, and the names that every project may reach |
 | `browser` | in the container: `mission-browser` and `mission-display` |
@@ -71,6 +72,24 @@ A value cannot have a name that changes how Mission, an agent, git, gh, a langua
 nothing is taken; one in `values-wanted` is told in the container's log.
 
 A login that Mission's accounts keep, or that Claude Code, Codex or gh writes, is a file in the home folder, on the disk of the machine.
+
+## Values and keys from home, by ssh
+
+`receive` is the one thing that home's ssh key can start on the machine, for one container. Its line in `~/.ssh/authorized_keys` there:
+
+    restrict,command="<this folder>/receive <NAME of the settings>" ssh-ed25519 …
+
+It takes one request, on stdin: look, put or take a value, put or take a key (the forms are at its top). A look finds the container and
+its gate by name and tells their full ids and images, the names of the values and keys that are there, and what follows below. Every other
+request says one of these ids: when that container is gone, nothing is done, also when a new one has its name. The value goes on to the helper
+as it came; the receiver keeps none, and tells none. Requests have a number that only goes up, and go one at a time. When a receiver was
+killed, the next one first waits for the helper that it left. Exit 0: done; 2: refused, nothing is changed; 3: it began, and nothing says how it ended: look.
+Its folder `~/.local/state/mission-receive/<NAME>` holds numbers and ids only.
+
+**A value can still reach a disk of the machine**, outside the container: by swap, by the dump of a crashed program, and by a crash kernel. The
+receiver itself has no swap and no dump, but sshd is not its own. The look tells which of these is open (`disk swap`, `disk dumps`,
+`disk crash-kernel`). Root ends them: no swap, or swap on a key made at each start (`/dev/urandom` in `/etc/crypttab`); `Storage=none` in
+`/etc/systemd/coredump.conf`; no crash kernel.
 
 ## The gate
 

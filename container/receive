@@ -1,0 +1,128 @@
+#!/bin/bash
+# The receiver: what home's side of "mission fill" starts on the machine of a container, and the one thing that its ssh key can start. It
+# takes one request, does it in the one container that the key's line names, or in its gate, and ends. The line in ~/.ssh/authorized_keys:
+#
+#   restrict,command="<this folder>/receive <container>" ssh-ed25519 …
+#
+# A request is one line on stdin; after put and key comes the value or the key in one piece (container/values), which this only passes on:
+#
+#   <number> look
+#   <number> put      <container id> <NAME>
+#   <number> take     <container id> <NAME>
+#   <number> key      <gate id> <name> <Header>
+#   <number> take-key <gate id> <name>
+#
+# The number only goes up. "look" finds the container and its gate by name, once; every other request has the id that it told. It says:
+#
+#   machine <id>, container <id> <image>, gate <id> <image>, value <NAME>, key <name>
+#   keys no-answer   the gate that runs does not say which it has
+#   disk <what>      what can bring a value to a disk of this machine: swap, dumps, crash-kernel (container/README.md)
+#
+# Exit 0: done. 2: refused, and nothing is changed. 3: it began, and nothing says how it ended: look.
+set -euo pipefail
+umask 077
+ulimit -c 0
+export LC_ALL=C PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+stop() { echo "mission-receive: stop: $*" >&2; exit 2; }
+self=$(realpath "$0") name=${1:-}
+cd /
+[[ $name =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { sed -n '2,/^set /{/^#/p}' "$self" >&2; exit 2; }
+[ -z "${SSH_ORIGINAL_COMMAND:-}" ] || stop "this key starts no command"
+# none of its memory goes to swap
+if [ "${2:-}" != no-swap ]; then
+  scope=(systemd-run --user --scope -q -p MemorySwapMax=0)
+  "${scope[@]}" true </dev/null >/dev/null 2>&1 || stop "it cannot keep its memory out of swap: systemd-run --user --scope"
+  exec "${scope[@]}" "$BASH" "$self" "$name" no-swap
+fi
+
+number='[1-9][0-9]{0,14}' id='[0-9a-f]{64}' value='[A-Z][A-Z0-9_]{0,254}' header='[A-Za-z][A-Za-z0-9-]{0,99}'
+host='[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+'
+# from a pipe bash takes one sign at a time: what comes after the line stays there for the helper
+IFS= read -r -t 30 -n 1000 line || stop "no request came"
+if [[ $line =~ ^($number)\ look$ ]]; then do=look
+elif [[ $line =~ ^($number)\ (put|take)\ ($id)\ ($value)$ || $line =~ ^($number)\ (key)\ ($id)\ ($host\ $header)$ || $line =~ ^($number)\ (take-key)\ ($id)\ ($host)$ ]]; then
+  do=${BASH_REMATCH[2]} to=${BASH_REMATCH[3]} what=${BASH_REMATCH[4]}
+else stop "that is no request"; fi
+n=${BASH_REMATCH[1]}
+# what is left is for the helper alone: no other program here reads it
+exec 3<&0 0</dev/null
+
+# one at a time. last: the number of the last request; pair: the two ids of the last look; open: the id where a request began and has no end
+at=$HOME/.local/state/mission-receive/$name
+mkdir -p "$at"; exec 9>"$at/lock"; flock -w 120 9 || stop "another request does not end"
+rm -f "$at"/.new.*
+keep() { local f; f=$(mktemp "$at/.new.XXXXXX"); echo "$2" >"$f"; sync "$f"; mv -T "$f" "$at/$1"; sync "$at"; }
+last=0; [ ! -e "$at/last" ] || last=$(cat "$at/last"); [[ $last =~ ^(0|$number)$ ]] || stop "the number of the last request does not read: $at/last"
+[ "$n" -gt "$last" ] || stop "the number is not higher than the last one"
+keep last "$n"
+
+runs() { [ "$(podman container inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
+# whether a helper that changes something still runs in it. No answer is a yes, but for a container that is gone
+busy() {
+  local c=0 all; podman container exists "$1" || c=$?; [ $c != 1 ] || return 1
+  all=$(podman top "$1" args 2>/dev/null) || { [ "$(podman container inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" != false ]; return; }
+  [[ $all =~ /usr/local/bin/mission-(values\ (put|forget)|gate\ (put-key|forget)) ]]
+}
+# the one that began and was killed can have left a helper that has its whole piece: it must not write after this request. A helper ends by
+# itself within about a minute
+if [ -e "$at/open" ]; then
+  old=$(cat "$at/open"); SECONDS=0
+  while busy "$old"; do [ $SECONDS -lt 30 ] || stop "a helper of an earlier request still runs"; sleep 0.5; done
+  rm "$at/open"
+fi
+
+# the lock is not the helper's: one that is left when this is killed would hold it. What it reads comes as its stdin
+helper() { local c=$1; shift; timeout -k 5 100 podman exec -i "$c" /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/nonexistent "$@" 3<&- 9>&-; }
+
+# what can bring a value to a disk of this machine, beside the container, which has no swap
+disk() {
+  local dev n s
+  while read -r dev _; do
+    # one on a key that is made at each start is none
+    n=$(cat "/sys/block/${dev#/dev/}/dm/name" 2>/dev/null) && awk -v n="$n" '$1 == n && $3 ~ "^/dev/u?random$" { ok = 1 } END { exit !ok }' /etc/crypttab 2>/dev/null || { echo "disk swap"; break; }
+  done < <(tail -n +2 /proc/swaps || echo unknown)
+  case $(cat /proc/sys/kernel/core_pattern) in
+    '|/bin/false'*) ;;
+    '|'*/systemd-coredump\ *) s=$(systemd-analyze cat-config systemd/coredump.conf 2>/dev/null | sed -n 's/^Storage=//p' | tail -1); [ "$s" = none ] || echo "disk dumps" ;;
+    *) echo "disk dumps" ;;
+  esac
+  [ ! -e /sys/kernel/kexec_crash_loaded ] || [ "$(cat /sys/kernel/kexec_crash_loaded)" = 0 ] || echo "disk crash-kernel"
+}
+
+if [ $do = look ]; then
+  # id, image, pod, whether it runs, and its folder in memory
+  see() { podman container inspect -f "{{.Id}} {{.Image}} {{.Pod}} {{.State.Running}} {{index .HostConfig.Tmpfs \"$2\"}}" "$1" 2>/dev/null || stop "there is no $1"; }
+  c=$(see "$name" /run/mission-values); g=$(see "$name-gate" /run/mission-gate)
+  read -r cid cimage cpod crun cmem <<<"$c"; read -r gid gimage gpod grun gmem <<<"$g"
+  for x in "$cid" "$gid" "$cpod" "$gpod" "${cimage#sha256:}" "${gimage#sha256:}"; do [[ $x =~ ^$id$ ]] || stop "podman does not say what $name and its gate are"; done
+  [ "$crun $grun" = "true true" ] || stop "$name or its gate does not run"
+  [ -n "$cmem" ] && [ -n "$gmem" ] || stop "a folder for the values or the keys is not in memory"
+  [ "$cpod" = "$gpod" ] && [ "$(podman pod inspect -f '{{.Id}} {{index .Labels "mission"}}' "$cpod")" = "$cpod $name" ] || stop "$name and its gate are not in the one pod that container/run makes"
+  keep pair "$cid $gid"
+  values=$(helper "$cid" /usr/local/bin/mission-values names) || stop "$name does not say which values it has"
+  keys=$(helper "$gid" /usr/local/bin/mission-gate names 2>/dev/null) && known=1 || known=
+  machine=$(systemd-id128 machine-id -a 6d697373696f6e2d7265636569766521) && [ -n "$machine" ] || stop "this machine has no id"
+  echo "machine $machine"; echo "container $cid sha256:${cimage#sha256:}"; echo "gate $gid sha256:${gimage#sha256:}"
+  for x in $values; do [[ $x =~ ^$value$ ]] || stop "$name says a name that is none"; echo "value $x"; done
+  if [ -z "$known" ]; then echo "keys no-answer"; else for x in $keys; do [[ $x =~ ^$host$ ]] || stop "the gate says a name that is none"; echo "key $x"; done; fi
+  disk
+  exit 0
+fi
+
+[ -e "$at/pair" ] || stop "look first"
+read -r cid gid <"$at/pair"
+case $do in put | take) mine=$cid ;; *) mine=$gid ;; esac
+[ "$to" = "$mine" ] || stop "that is not what the last look found: look again"
+runs "$to" || stop "it is gone since the look: look again"
+case $do in
+put) words=(/usr/local/bin/mission-values put "$what") ;;
+take) words=(/usr/local/bin/mission-values forget "$what") ;;
+key) words=(/usr/local/bin/mission-gate put-key $what) ;;
+take-key) words=(/usr/local/bin/mission-gate forget "$what") ;;
+esac
+keep open "$to"
+c=0; case $do in put | key) out=$(helper "$to" "${words[@]}" 2>&1 <&3) || c=$? ;; *) out=$(helper "$to" "${words[@]}" 2>&1) || c=$? ;; esac
+# from 124 on it is not the helper's word: it may run still
+[ $c -ge 124 ] || rm "$at/open"
+[ $c = 0 ] || printf '%s\n' "$out" >&2
+case $c$do in 0*) ;; 2put | 2take) exit 2 ;; *) echo "mission-receive: nothing says how it ended: look" >&2; exit 3 ;; esac
