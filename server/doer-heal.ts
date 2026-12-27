@@ -79,6 +79,7 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: s
   if (new Set(team.map(r => r.host + "/" + r.workspaceId)).size !== team.length) return no("two doers of " + key + " have one workspace");
   const matches = (r: Seen, b: typeof grants[number]) => b.agentId === r.id && b.serverId === r.host
     && Date.parse(b.at) === Date.parse(doerSince(r));
+  if (remote && a.host !== lead.host) return no("it is on another host than its lead");
   const lost = grants.find(b => !team.some(r => matches(r,b)));
   if (lost) return no("a credential of doer " + short(lost.agentId) + " is for an agent that is not there");
   for (const r of team) {

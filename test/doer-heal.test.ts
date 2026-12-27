@@ -213,6 +213,17 @@ test("a second doer on the host stays when its worktree, its workspace or its le
   }
 });
 
+test("a doer that is at home still, while its lead is on a host, stays", async () => {
+  const w = onHost();
+  w.far.splice(w.far.findIndex((a) => a.id === id), 1);
+  w.home.push(w.a);
+  w.spaces[0]!.metadata = {};
+  const k = w.keeper();
+  await k.look(); await k.look();
+  expect(w.events).toEqual([]);
+  expect(w.logs.filter((l) => l.includes("doer aaaaaaa on home stays on claude: it is on another host than its lead"))).toHaveLength(1);
+});
+
 test("a doer whose turn runs moves though no leg names it; one that stopped on the limit needs its leg", async () => {
   const came = { kind: "step", stream: "-", text: "decided: doer " + id + " start: model claude: build it" };
   const stopped = { status: "idle", busy: false, lastError: "usage limit reached|" + (now / 1000 + 3600) };
