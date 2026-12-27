@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 
 import type { AccountBook, AccountEntry } from "./account-contract";
 import { signInDialog } from "./pair-dialog";
+import { Permission, permissions } from "./permission";
 import { changeAccount } from "./profiles";
 
 const field = "mt-1 block w-full border bg-background";
@@ -12,6 +13,8 @@ type Target = { book: AccountBook; entry: AccountEntry };
 /** An account's default model and thinking on one server. */
 export function DefaultsForm({ book, entry }: Target) {
   const save = useRun(changeAccount);
+  const initial = useResource(permissions).first(entry.base, entry.modes ?? []);
+  const current = entry.modeId || initial;
   const levels = [
     ...new Set(
       entry.models.flatMap((model) => model.thinkingOptions?.map((level) => level.id) ?? []),
@@ -33,6 +36,8 @@ export function DefaultsForm({ book, entry }: Target) {
             server: book.server,
             id: entry.id,
             model: value("model"),
+            wasMode: entry.modeId ?? "",
+            mode: value("mode") && value("mode") !== current ? value("mode") : undefined,
             thinking: value("thinking"),
           },
         });
@@ -84,6 +89,10 @@ export function DefaultsForm({ book, entry }: Target) {
           ))}
         </select>
       </label>
+      <div className="sm:col-span-2">
+        <Permission key={current} name="mode" value={current} modes={entry.modes ?? []} />
+        <p className="text-xs text-muted-foreground">For new chats. Missions use For new work.</p>
+      </div>
       <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
         <Button variant="plain" type="submit" disabled={save.status === "pending"}>
           Save defaults

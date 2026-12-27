@@ -69,12 +69,20 @@ export const loadProviders = operation({
   },
 });
 
-/** Notes the provider a form's human chose ("" when the form opens: none yet). */
+/** The picker and form share the same permission until the form closes. */
+export const pickedPermissions = data<Record<string, { provider: string; mode: string }>>({
+  label: "paseo.new.permissions",
+  initial: {},
+});
+
 export const pickProvider = operation({
   label: "paseo.new.pick",
-  input: z.object({ form: z.string(), provider: z.string() }),
-  depends: { picked: pickedProvider.controller },
-  run: ({ picked }, { input }) => {
+  input: z.object({ form: z.string(), provider: z.string(), mode: z.optional(z.string()) }),
+  depends: { picked: pickedProvider.controller, permissions: pickedPermissions.controller },
+  run: ({ picked, permissions }, { input }) => {
+    const { [input.form]: _previous, ...rest } = permissions.get();
+    if (input.mode !== undefined) rest[input.form] = { provider: input.provider, mode: input.mode };
+    permissions.set(rest);
     picked.set({ ...picked.get(), [input.form]: input.provider });
     return { kind: "picked" } as const;
   },
@@ -97,6 +105,7 @@ const choices = z.object({
         z.object({
           provider: z.string(),
           id: z.string(),
+          modeId: z.optional(z.string()),
           model: z.optional(z.string()),
           thinkingOptionId: z.optional(z.string()),
         }),
@@ -172,6 +181,8 @@ export const start = operation({
     provider: z.string().check(z.minLength(1)),
     cwd: z.string().check(z.minLength(1)),
     prompt: z.string().check(z.minLength(1)),
+    mode: z.optional(z.string()),
+    wasMode: z.optional(z.string()),
     purpose: z.optional(z.string().check(z.maxLength(40))),
     place: z.optional(z.enum(["agents", "chats"])),
     model: z.optional(z.string()),
@@ -180,11 +191,27 @@ export const start = operation({
   depends: { call: bridge.api["daemon.call"], go, startDefaults, firstPin },
   run: async (
     { call, go, startDefaults, firstPin },
-    { input: { provider, cwd, prompt, purpose = "", place = "agents", model, thinking } },
+    {
+      input: {
+        provider,
+        cwd,
+        prompt,
+        purpose = "",
+        place = "agents",
+        model,
+        thinking,
+        mode,
+        wasMode,
+      },
+    },
   ) => {
     const defaults = await startDefaults.run({ input: provider });
     if (defaults.kind === "failed") return defaults;
 
+    const changed = () => (defaults.profile?.modeId ?? "") !== wasMode || !mode;
+    if (changed()) {
+      return { kind: "failed", error: "Check the permission and open the form again." } as const;
+    }
     const selected = () => ({
       model: model || defaults.profile?.model,
       thinkingOptionId: thinking || (!model ? defaults.profile?.thinkingOptionId : undefined),
@@ -202,7 +229,7 @@ export const start = operation({
     const answer = await call.run({
       input: {
         method: "createAgent",
-        args: [{ provider, cwd, initialPrompt: prompt, ...labels, ...picked }],
+        args: [{ provider, cwd, initialPrompt: prompt, ...labels, ...picked, modeId: mode }],
       },
     });
     switch (answer.kind) {
@@ -221,7 +248,7 @@ export const start = operation({
 // belong to the tab. Only the form opened by the human should show.
 export const scratchForm = data<{
   owner?: string;
-  submitted?: () => { provider: string; prompt: string };
+  submitted?: () => { provider: string; prompt: string; mode: string; wasMode: string };
   error?: string;
 }>({ label: "paseo.new.scratchForm", initial: {} });
 
@@ -235,14 +262,24 @@ export const startScratch = operation({
   input: z.object({
     provider: z.string().check(z.minLength(1)),
     prompt: z.string().check(z.minLength(1)),
+    mode: z.string(),
+    wasMode: z.string(),
   }),
   depends: { make: bridge.api["scratch.make"], start },
-  run: async ({ make, start }, { input: { provider, prompt } }) => {
+  run: async ({ make, start }, { input: { provider, prompt, mode, wasMode } }) => {
     const folder = await make.run({ input: {} });
     if (folder.kind === "failed") return folder;
 
     return start.run({
-      input: { provider, cwd: folder.cwd, prompt, purpose: "scratch", place: "chats" },
+      input: {
+        provider,
+        cwd: folder.cwd,
+        prompt,
+        mode,
+        wasMode,
+        purpose: "scratch",
+        place: "chats",
+      },
     });
   },
 });

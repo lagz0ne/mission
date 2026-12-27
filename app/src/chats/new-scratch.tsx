@@ -6,7 +6,7 @@ import { CreateDialog } from "@/components/create-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { defaultProvider, readHarnesses } from "@/paseo/harness";
-import { ProviderField } from "@/paseo/new-agent";
+import { ProviderField, StartPermission } from "@/paseo/new-agent";
 import {
   loadProviders,
   pickProvider,
@@ -52,7 +52,13 @@ export function NewScratch() {
         }
 
         held.set({ ...current, owner });
-        pick.run({ input: { form: sheet, provider: current.submitted?.().provider ?? "" } });
+        pick.run({
+          input: {
+            form: sheet,
+            provider: current.submitted?.().provider ?? "",
+            mode: current.submitted?.().mode,
+          },
+        });
         // once the providers are read, the form's provider is set: the first in use
         void load.runAsync().then(() => first.run({ input: { form: sheet } }));
         refresh.run({ input: {} });
@@ -80,11 +86,16 @@ export function NewScratch() {
             if ((current.submitted && current.error === undefined) || !listed.length) return;
 
             const form = new FormData(event.currentTarget);
-            const [provider = "", prompt = ""] = ["provider", "prompt"].map((name) =>
-              String(form.get(name) ?? "").trim(),
-            );
-
-            const input = { provider, prompt };
+            const text = (key: string) => {
+              const field = form.get(key);
+              return typeof field === "string" ? field.trim() : "";
+            };
+            const input = {
+              provider: text("provider"),
+              prompt: text("prompt"),
+              mode: text("mode"),
+              wasMode: text("wasMode"),
+            };
             const submitted = () => input;
             held.set({ owner, submitted });
             void scope.run(startScratch, { input }).then(
@@ -95,6 +106,7 @@ export function NewScratch() {
           }}
         >
           <ProviderField form={sheet} />
+          <StartPermission form={sheet} />
           <label className="flex flex-col gap-1.5">
             First message
             <textarea

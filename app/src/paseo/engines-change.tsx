@@ -1,10 +1,13 @@
-import { useData, useRun } from "@tinkered/react";
+import { data } from "@tinkered/core";
+import { useData, useRun, useController, useResource } from "@tinkered/react";
+import { useId } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 
 import type { AccountEntry, EnginesRead, EnginesSaved } from "./account-contract";
 import { saveEngines } from "./engines";
+import { Permission, permissions } from "./permission";
 import { profileList } from "./profiles";
 
 // Engines > Change: one form for what a new lead runs on and its rolling. The choices are what this server's accounts
@@ -21,7 +24,6 @@ export function ChangeEngines({ got }: { got: Read }) {
   const entries = (book?.entries ?? []).filter((one) => one.enabled);
   if (!entries.length) return null;
 
-  const modes = [...new Set(entries.flatMap((one) => one.modes?.map((mode) => mode.id) ?? []))];
   const levels = [
     ...new Set(
       entries.flatMap((one) =>
@@ -69,9 +71,8 @@ export function ChangeEngines({ got }: { got: Read }) {
       >
         {/* a new read remounts the fields only, so they show the file as it is now and the save still says its word */}
         <div key={JSON.stringify(got)} className="flex flex-col gap-3">
-          <LeadField entries={entries} value={got.lead.provider + "/" + got.lead.model} />
-          <div className="grid grid-cols-2 gap-2">
-            <Pick name="mode" label="Mode" value={got.mode} choices={modes} />
+          <LeadFields entries={entries} got={got} />
+          <div className="grid gap-2">
             <Pick name="thinking" label="Thinking" value={got.thinking} choices={levels} />
           </div>
           <RollFields entries={entries} rotation={got.rotation} />
@@ -89,15 +90,78 @@ export function ChangeEngines({ got }: { got: Read }) {
   );
 }
 
+const editing = data<{ form: string; provider: string; mode: string } | null>({
+  label: "engines.permission",
+  initial: null,
+});
+
+/** Keep the config spelling of automatic review on model-only saves. */
+function LeadFields({ entries, got }: { entries: readonly AccountEntry[]; got: Read }) {
+  const form = useId();
+  const change = useController(editing);
+  const draft = useData(editing, (one) => (one?.form === form ? one : null));
+  const words = useResource(permissions);
+  const of = (id: string) => entries.find((e) => e.id === id);
+  const family = (provider: string) => of(provider)?.base ?? provider;
+  const provider = draft?.provider ?? got.lead.provider;
+  const mode = draft?.mode ?? got.mode;
+
+  const display = () => (mode === "auto" && family(provider) === "codex" ? "auto-review" : mode);
+  const select = (id: string) => {
+    const target = family(id);
+    const next = words.transfer(family(provider), target, display(), of(id)?.modes ?? []);
+    const keep = mode === "auto" && next === words.first(target, []);
+    change.set({ form, provider: id, mode: keep ? mode : next });
+  };
+  const options = () => {
+    const modes = of(provider)?.modes ?? [];
+    if (family(provider) !== "codex") return modes;
+    return modes
+      .filter((o) => o.id !== "auto")
+      .map((o) =>
+        o.id === "auto-review" && mode === "auto" ? { id: "auto", label: "Auto review" } : o,
+      );
+  };
+
+  return (
+    <>
+      <LeadField
+        entries={entries}
+        value={got.lead.provider + "/" + got.lead.model}
+        select={select}
+      />
+      <Permission
+        name="mode"
+        modes={options()}
+        value={mode}
+        onPick={(mode) => change.set({ form, provider, mode })}
+      />
+    </>
+  );
+}
+
 /** Each account's own default and each of its models, as "account/model". */
-function LeadField({ entries, value }: { entries: readonly AccountEntry[]; value: string }) {
+function LeadField({
+  entries,
+  value,
+  select,
+}: {
+  entries: readonly AccountEntry[];
+  value: string;
+  select: (id: string) => void;
+}) {
   const offered = entries.some((entry) =>
     [entry.id + "/", ...entry.models.map((model) => entry.id + "/" + model.id)].includes(value),
   );
   return (
     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
       Lead model
-      <select name="lead" className={field} defaultValue={value}>
+      <select
+        name="lead"
+        className={field}
+        defaultValue={value}
+        onChange={(e) => select(e.target.value.split("/")[0] ?? "")}
+      >
         {offered ? null : <option value={value}>{value}: not offered here now</option>}
         {entries.flatMap((entry) => [
           <option key={entry.id + "/"} value={entry.id + "/"}>

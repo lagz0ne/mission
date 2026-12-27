@@ -70,7 +70,7 @@ const roleWords = resource({
     const label = (option: Option) => option.label || word(option.id);
     const shown = (field: Field) =>
       field.mixed
-        ? "Depends on the account"
+        ? (field.summary ?? "Depends on the account")
         : label(field.options.find((o) => o.id === field.value) ?? { id: field.value }) ||
           "Default";
 

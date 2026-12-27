@@ -373,6 +373,13 @@ const serverOf = operation({
       name: seen.name,
       home: seen.home,
       providers: mine.map((entry) => entry.provider),
+      permissions: mine.map(({ provider, modes }) => ({
+        provider,
+        modes,
+        saved: config.agentProfiles?.find(
+          (p) => p.provider === provider && p.id === "mission-" + provider,
+        )?.modeId,
+      })),
       on: baseOn.run({ input: { id, read } }),
       accounts: some("yes"),
       unknown: some("unknown"),

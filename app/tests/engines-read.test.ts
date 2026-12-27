@@ -433,3 +433,26 @@ test("an unreadable strategy or file is never replaced", async () => {
     }
   }
 });
+
+test("a configured doer permission only applies when the controller supports it", async () => {
+  const { scope, close, file } = await server(
+    JSON.stringify({
+      lead: "claude/opus",
+      doer: "codex/gpt",
+      doerMode: "read-only",
+      doerModes: ["auto", "auto-review", "read-only"],
+    }),
+  );
+  try {
+    const engines = () => scope.run(enginesRead, { input: {} });
+    expect(await engines()).toMatchObject({ doerProvider: "codex" });
+    expect(await engines()).not.toHaveProperty("doerMode");
+
+    const folder = file.slice(0, file.lastIndexOf("/")) + "/.local/share/mission";
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(folder + "/.lead-mcp.json", JSON.stringify({ roleDefaults: ["doerMode"] }));
+    expect(await engines()).toMatchObject({ doerProvider: "codex", doerMode: "read-only" });
+  } finally {
+    await close();
+  }
+});

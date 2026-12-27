@@ -1,5 +1,5 @@
 import { Link, useParams } from "@tanstack/react-router";
-import { useData, useRun } from "@tinkered/react";
+import { useData, useResource, useRun } from "@tinkered/react";
 import {
   ArrowDown,
   ArrowUp,
@@ -21,6 +21,7 @@ import { Loading } from "@/shell/loading";
 
 import type { Harness, HarnessRead, HarnessSaved } from "./account-contract";
 import { harnessError, harnessRows, turned } from "./harness";
+import { permissions } from "./permission";
 import { saveHarness } from "./profiles";
 
 // Engines > Harnesses (docs/research/horrible-account/ux.md 5.7): the harnesses with an account, each with its pins,
@@ -359,6 +360,26 @@ function Turned({
   );
 }
 
+/** A pin sets a fallback model across profiles. It must never set their permissions. */
+function PinPermission({ harness }: { harness: Harness }) {
+  const words = useResource(permissions);
+  const choices = harness.servers.flatMap((one) => one.permissions ?? []);
+  const distinct = new Set(
+    choices.map(({ modes, saved }) => {
+      const id = saved || words.first(harness.id, modes);
+      return words.label(modes.find((mode) => mode.id === id) ?? { id });
+    }),
+  );
+
+  const [only] = distinct;
+  if (!only || distinct.has("")) return null;
+  return (
+    <p className={sub}>
+      Permission · {distinct.size === 1 ? only : "Varies by account"}. Set in account Defaults.
+    </p>
+  );
+}
+
 /** My models: the pins in order, the first the default; drag or the arrows order them. The rest fold below. */
 function MyModels({
   harness,
@@ -390,6 +411,7 @@ function MyModels({
         Pinned models come first in every model picker. Drag to order. The first pin is the default:
         the star moves a model to the top.
       </p>
+      <PinPermission harness={harness} />
       <div className="divide-y border-y bg-card" onDragOver={(event) => event.preventDefault()}>
         {pins.map((id, index) => (
           <div

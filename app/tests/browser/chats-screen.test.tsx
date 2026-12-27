@@ -407,7 +407,8 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
   await userEvent.click(plus);
   const form = document.querySelector<HTMLElement>("[data-create=new-scratch]");
   if (!form) throw new Error("no form");
-  await expect.poll(() => form.querySelectorAll("option").length).toBe(1);
+  await expect.poll(() => form.querySelectorAll("[name=provider] option").length).toBe(1);
+  expect(form.querySelector<HTMLSelectElement>("[name=mode]")!.value).toBe("auto");
   expect(form.querySelector("[name='cwd']")).toBeNull();
   const prompt = form.querySelector("textarea");
   if (!prompt) throw new Error("no prompt");
@@ -416,6 +417,7 @@ test("Scratch: always the first group, in its own look; a scratch chat sits ther
   await expect
     .poll(() => calls.find((one) => one.startsWith("createAgent")) ?? "")
     .toContain('"cwd":"/scratch/2026-12-16-test"');
+  expect(calls.find((one) => one.startsWith("createAgent"))).toContain('"modeId":"auto"');
   expect(calls.find((one) => one.startsWith("createAgent"))).toContain(
     '"labels":{"purpose":"scratch"}',
   );

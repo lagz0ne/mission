@@ -1,5 +1,5 @@
 import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { useData, useRun } from "@tinkered/react";
+import { useController, useData, useResource, useRun } from "@tinkered/react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useRef } from "react";
 
@@ -11,8 +11,10 @@ import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { agents } from "./chat";
 import { defaultProvider, harnessRows, readHarnesses } from "./harness";
 import { ModelPicker } from "./model-picker";
+import { Permission, permissions } from "./permission";
 import {
   loadProviders,
+  pickedPermissions,
   pickedProvider,
   pickProvider,
   providers,
@@ -47,6 +49,28 @@ function Folders() {
   );
 }
 
+/** The form and its picker share one choice. A profile permission goes before the tool default. */
+export function StartPermission({ form, inside = false }: { form: string; inside?: boolean }) {
+  const provider = useData(pickedProvider, (all) => all[form] ?? "");
+  const settings = useResource(permissions).forStart(useData(harnessRows), provider);
+  const { modes, initial } = settings;
+  const picked = useData(pickedPermissions, (all) => all[form]);
+  const choose = useController(pickedPermissions);
+
+  const current = () => (picked?.provider === provider ? picked.mode : settings.saved || initial);
+  return (
+    <>
+      {!inside ? <input type="hidden" name="wasMode" value={settings.saved} /> : null}
+      <Permission
+        name={inside ? undefined : "mode"}
+        modes={modes}
+        value={current()}
+        onPick={(mode) => choose.set({ ...choose.get(), [form]: { provider, mode } })}
+      />
+    </>
+  );
+}
+
 /** The form's model: a field that opens the model picker for the provider picked, and the model it gave. */
 function ModelField({ form }: { form: string }) {
   const draft = useData(drafts, (all) => all[form]);
@@ -78,6 +102,7 @@ function ModelField({ form }: { form: string }) {
       <input type="hidden" name="thinking" value={draft?.thinking ?? ""} />
       <ModelPicker
         id={form}
+        permission={<StartPermission form={form} inside />}
         model={draft?.model}
         thinking={draft?.thinking}
         onChoose={(model, thinking) => pick.run({ input: { for: form, model, thinking } })}
@@ -126,6 +151,17 @@ export function ProviderField({ form }: { form: string }) {
   const pick = useRun(pickProvider);
   const undraft = useRun(undraftModel);
 
+  const rows = useData(harnessRows);
+  const words = useResource(permissions);
+  const current = useData(pickedPermissions, (all) => all[form]);
+  const carry = (provider: string) => {
+    const next = words.forStart(rows, provider);
+    const was = words.forStart(rows, picked);
+    const chosen = current?.mode ?? was.saved;
+    if (!chosen || next.saved) return undefined;
+    return words.transfer(was.base, next.base, chosen, next.modes);
+  };
+
   const usable = all.filter((one) => !unused.includes(one));
   const shown = all.filter((one) => usable.includes(one) || one === picked || one === drafted);
   // the field's own check, set as it shows: a provider not in use now, or none chosen, stops the start
@@ -146,7 +182,8 @@ export function ProviderField({ form }: { form: string }) {
         value={picked}
         // a model is the provider's: another provider starts on its own default
         onChange={(event) => {
-          pick.run({ input: { form, provider: event.currentTarget.value } });
+          const provider = event.currentTarget.value;
+          pick.run({ input: { form, provider, mode: carry(provider) } });
           undraft.run({ input: form });
         }}
       >
@@ -220,20 +257,34 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
             starting.current = true;
 
             const form = new FormData(event.currentTarget);
-            const [provider = "", cwd = "", prompt = "", purpose = "", model, thinking] = [
+            const [
+              provider = "",
+              cwd = "",
+              prompt = "",
+              purpose = "",
+              model,
+              thinking,
+              mode,
+              wasMode,
+            ] = [
               "provider",
               "cwd",
               "prompt",
               "purpose",
               "model",
               "thinking",
-            ].map((name) => String(form.get(name) ?? "").trim());
+              "mode",
+              "wasMode",
+            ].map((name) => {
+              const field = form.get(name);
+              return typeof field === "string" ? field.trim() : "";
+            });
             const chat = place === "chats" ? { purpose, place } : {};
 
             // the picked model only with the provider it was picked for (no branch: another provider reads nothing)
             const own = { [provider]: { model, thinking } }[String(drafted)];
             void begin
-              .runAsync({ input: { provider, cwd, prompt, ...chat, ...own } })
+              .runAsync({ input: { provider, cwd, prompt, mode, wasMode, ...chat, ...own } })
               .then((answer) => {
                 if (answer.kind === "started") dialog?.close();
               })
@@ -247,6 +298,7 @@ export function NewAgent({ place = "agents" }: { place?: "agents" | "chats" }) {
             Model
             <ModelField form={sheet} />
           </div>
+          <StartPermission form={sheet} />
           <label className="flex flex-col gap-1.5">
             Working folder
             <input

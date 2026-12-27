@@ -165,6 +165,7 @@ test("read-only choices name their source and have no Save", async () => {
     const region = page.getByRole("region", { name: "For new work" });
     await region.getByRole("button", { name: /Project manager/ }).click();
 
+    expect(region.element().textContent).toContain("PermissionAutoFrom mission lead");
     expect(region.element().textContent).toContain("Set by environment");
     expect(region.element().textContent).toContain("From mission lead");
     expect(region.element().querySelector("select")).toBeNull();
@@ -225,6 +226,7 @@ test("provider-only defaults come from the rolling accounts, with no guessed val
     const lead = region.getByRole("button", { name: /Mission lead/ });
     await expect.element(lead).toBeVisible();
     expect(lead.element().textContent).toContain("Depends on the account");
+    expect(lead.element().textContent).toContain("Auto / Auto review");
 
     await lead.click();
     expect(region.element().querySelector('select[aria-label="Effort"]')).toBeNull();

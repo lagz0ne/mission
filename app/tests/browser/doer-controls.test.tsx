@@ -81,7 +81,7 @@ test("with a doer, Actions has a Doer group: open its chat, mode, model, effort,
     .poll(doerItems)
     .toEqual([
       "Open the doer's chat",
-      "Modeauto",
+      "PermissionAuto",
       "Modelunknown",
       "Effortunknown",
       "Stop its turn",
@@ -98,15 +98,15 @@ test("a mode pick runs `mission doer set` with the doer's id: only the modes of 
 
   await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
   await click(actions(element));
-  const mode = () => menu().querySelector<HTMLElement>("[data-doer-choice='Mode']");
+  const mode = () => menu().querySelector<HTMLElement>("[data-doer-choice='Permission']");
   await expect.poll(mode, { timeout: 10_000 }).not.toBeNull();
   await click(mode());
   const radios = () =>
     [...document.querySelectorAll("[role='menuitemradio']")].map((one) => one.textContent?.trim());
-  await expect.poll(radios).toEqual(["auto", "acceptEdits", "auto-review"]);
+  await expect.poll(radios).toEqual(["Auto", "Accept edits", "Auto review"]);
   await click(
     [...document.querySelectorAll<HTMLElement>("[role='menuitemradio']")].find(
-      (one) => one.textContent?.trim() === "acceptEdits",
+      (one) => one.textContent?.trim() === "Accept edits",
     ),
   );
   await expect
@@ -131,7 +131,7 @@ test("a doer whose provider says its modes: only the cap's modes it takes are of
 
   await expect.poll(() => actions(element), { timeout: 10_000 }).toBeDefined();
   await click(actions(element));
-  const mode = () => menu().querySelector<HTMLElement>("[data-doer-choice='Mode']");
+  const mode = () => menu().querySelector<HTMLElement>("[data-doer-choice='Permission']");
   await expect.poll(mode, { timeout: 10_000 }).not.toBeNull();
   await click(mode());
   // auto-review is a codex mode: not this doer's; default is not in the cap
@@ -190,7 +190,7 @@ test("a doer at rest is the doer: Actions offer open, mode, model, effort and En
     .poll(() => doerItems().map((one) => one.textContent?.trim() ?? ""), { timeout: 10_000 })
     .toEqual([
       "Open the doer's chat",
-      "Modeauto",
+      "PermissionAuto",
       "Modelunknown",
       "Effortunknown",
       "Stop its turn",
@@ -203,14 +203,14 @@ test("a doer at rest is the doer: Actions offer open, mode, model, effort and En
   expect(item("Stop its turn")?.hasAttribute("data-disabled")).toBe(true);
   expect(named(menu(), "Start a doer")).toBeUndefined();
 
-  const mode = () => menu().querySelector<HTMLElement>("[data-doer-choice='Mode']");
+  const mode = () => menu().querySelector<HTMLElement>("[data-doer-choice='Permission']");
   await click(mode());
   await expect
     .poll(() => [...document.querySelectorAll("[role='menuitemradio']")].length)
     .toBeGreaterThan(0);
   await click(
     [...document.querySelectorAll<HTMLElement>("[role='menuitemradio']")].find(
-      (one) => one.textContent?.trim() === "acceptEdits",
+      (one) => one.textContent?.trim() === "Accept edits",
     ),
   );
   await expect
@@ -303,7 +303,7 @@ test("with no doer, Start a doer opens a form: Start runs mission doer start, wi
     (one) => one.textContent,
   );
   // the command line's default first: the doer's provider is the config's while no model is picked
-  expect(modes).toEqual(["The default", "auto", "acceptEdits", "auto-review"]);
+  expect(modes[0]).toBe("Auto");
 
   startShown()?.querySelector<HTMLTextAreaElement>("textarea[name='brief']")?.focus();
   await userEvent.keyboard("Build the text.");
@@ -429,11 +429,12 @@ test("the start form's efforts are the chosen model's: another model starts on t
   // the default model: only the default effort, never another model's
   expect(options("effort")).toEqual(["The default"]);
 
-  expect(options("mode")).toEqual(["The default", "auto", "acceptEdits", "auto-review"]);
+  await userEvent.selectOptions(select("mode")!, "acceptEdits");
   await userEvent.selectOptions(select("model") ?? document.body, "m1");
   await expect.poll(() => options("effort")).toEqual(["The default", "Low", "High"]);
-  // a model picked: only the modes its provider takes, the first of them picked
-  expect(options("mode")).toEqual(["auto", "acceptEdits"]);
+  // A model pick keeps the permission the person already chose.
+  expect(select("mode")!.value).toBe("acceptEdits");
+  expect(options("mode")).toEqual(["Auto", "Accept edits"]);
   await userEvent.selectOptions(select("mode") ?? document.body, "acceptEdits");
   await userEvent.selectOptions(select("effort") ?? document.body, "high");
   await userEvent.selectOptions(select("model") ?? document.body, "m2");

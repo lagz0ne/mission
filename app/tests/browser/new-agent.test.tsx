@@ -10,7 +10,7 @@ import { z } from "zod/mini";
 
 import { NewScratch } from "@/chats/new-scratch";
 import { paseo } from "@/paseo";
-import type { HarnessRead } from "@/paseo/account-contract";
+import type { HarnessRead, HarnessServer } from "@/paseo/account-contract";
 import type { Daemon } from "@/paseo/daemon";
 import { defaultProvider, harnessError, harnessRows, readHarnesses } from "@/paseo/harness";
 import { harnessRead } from "@/paseo/harness.server";
@@ -114,7 +114,10 @@ test("a new agent starts with a provider, a folder and a prompt, and its chat op
     )
     .toEqual(["/repo"]);
 
+  const permission = () => the(host, 'select[name="mode"]', HTMLSelectElement);
+  expect(permission().value).toBe("auto");
   await userEvent.selectOptions(provider, "codex");
+  expect(permission().value).toBe("auto-review");
   the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
   the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Fix the build";
   the(host, 'button[type="submit"]', HTMLButtonElement).click();
@@ -126,7 +129,7 @@ test("a new agent starts with a provider, a folder and a prompt, and its chat op
   expect(calls.filter((one) => !harness.includes(one))).toEqual([
     "listAvailableProviders []",
     "getDaemonConfig []",
-    'createAgent [{"provider":"codex","cwd":"/repo","initialPrompt":"Fix the build"}]',
+    'createAgent [{"provider":"codex","cwd":"/repo","initialPrompt":"Fix the build","modeId":"auto-review"}]',
   ]);
 
   await expect.poll(() => document.querySelector("[data-create]")).toBeNull();
@@ -158,6 +161,7 @@ test("a new chat from the chats: what it is for goes on it as its label, and its
                 id: "mission-claude",
                 provider: "claude",
                 model: "chosen",
+                modeId: "plan",
                 thinkingOptionId: "high",
               },
             ],
@@ -173,6 +177,12 @@ test("a new chat from the chats: what it is for goes on it as its label, and its
     capsules: [backend],
     presets: [preset(backend.daemon, async () => daemon)],
   });
+  const book = readOf([]);
+  if (book.kind !== "read") throw Error("missing profile");
+  book.harnesses[0]!.servers[0]!.permissions = [
+    { provider: "claude", saved: "plan", modes: [{ id: "auto" }, { id: "plan" }] },
+  ];
+  live.run(keep, { input: book });
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -187,13 +197,14 @@ test("a new chat from the chats: what it is for goes on it as its label, and its
   await userEvent.click(the(host, 'button[aria-label="New chat"]', HTMLElement));
   const provider = the(host, 'select[name="provider"]', HTMLSelectElement);
   await expect.poll(() => provider.options.length).toBe(2);
+  expect(the(host, 'select[name="mode"]', HTMLSelectElement).value).toBe("plan");
   the(host, 'input[name="cwd"]', HTMLInputElement).value = "/repo";
   the(host, 'input[name="purpose"]', HTMLInputElement).value = "research";
   the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Why is it slow";
   the(host, 'button[type="submit"]', HTMLButtonElement).click();
   await expect.poll(() => went).toEqual(["/chats/a9"]);
   expect(calls.at(-1)).toBe(
-    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Why is it slow","labels":{"purpose":"research"},"model":"chosen","thinkingOptionId":"high"}]',
+    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Why is it slow","labels":{"purpose":"research"},"model":"chosen","thinkingOptionId":"high","modeId":"plan"}]',
   );
 
   await act(async () => root.unmount());
@@ -250,7 +261,7 @@ test("with no model picked and no account default, a new chat runs on the harnes
   // the first pin claude lists for the folder
   expect(calls).toContain('listProviderModels ["claude",{"cwd":"/repo"}]');
   expect(calls.at(-1)).toBe(
-    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Why is it slow","labels":{"purpose":"research"},"model":"pinned-two"}]',
+    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Why is it slow","labels":{"purpose":"research"},"model":"pinned-two","modeId":"auto"}]',
   );
 
   await act(async () => root.unmount());
@@ -286,6 +297,7 @@ test("a new agent's model comes from the model picker, as in Paseo, and goes wit
   const fake = fakeLink([entry], false, {
     call: async (method, args) => {
       calls.push(`${method} ${JSON.stringify(args)}`);
+
       if (method === "getDaemonConfig") {
         return {
           config: {
@@ -311,6 +323,16 @@ test("a new agent's model comes from the model picker, as in Paseo, and goes wit
     capsules: [backend],
     presets: [preset(backend.daemon, async () => daemon)],
   });
+  const choices = () => {
+    const book = readOf([]);
+    if (book.kind === "read") {
+      book.harnesses[0]!.servers[0]!.permissions = [
+        { provider: "claude", modes: [{ id: "auto" }, { id: "plan" }] },
+      ];
+    }
+    live.run(keep, { input: book });
+  };
+  choices();
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -335,6 +357,8 @@ test("a new agent's model comes from the model picker, as in Paseo, and goes wit
     .poll(() => [...(picker()?.querySelectorAll("[data-model] > button") ?? [])].length)
     .toBe(2);
   expect(calls.at(-1)).toBe('listProviderModels ["claude",{"cwd":"/repo"}]');
+  const permission = picker()!.querySelector<HTMLSelectElement>('select[aria-label="Permission"]');
+  await userEvent.selectOptions(permission!, "plan");
   const one = [...(picker()?.querySelectorAll("[data-model] > button") ?? [])].find(
     (each) => each.textContent === "Model One",
   );
@@ -353,12 +377,13 @@ test("a new agent's model comes from the model picker, as in Paseo, and goes wit
   low.click();
   await expect.poll(picker).toBeNull();
   await expect.poll(() => model.textContent).toBe("Model One Low");
+  expect(the(host, 'select[name="mode"]', HTMLSelectElement).value).toBe("plan");
 
   the(host, 'textarea[name="prompt"]', HTMLTextAreaElement).value = "Fix the build";
   the(host, 'button[type="submit"]', HTMLButtonElement).click();
   await expect.poll(() => went).toEqual(["/agents/a9"]);
   expect(calls.at(-1)).toBe(
-    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Fix the build","model":"m1","thinkingOptionId":"low"}]',
+    'createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Fix the build","model":"m1","thinkingOptionId":"low","modeId":"plan"}]',
   );
 
   await expect.poll(() => document.querySelector("[data-create]")).toBeNull();
@@ -375,7 +400,9 @@ test("a new agent's model comes from the model picker, as in Paseo, and goes wit
   the(host, 'button[type="submit"]', HTMLButtonElement).click();
   await expect
     .poll(() => calls.at(-1))
-    .toBe('createAgent [{"provider":"codex","cwd":"/repo","initialPrompt":"Fix the build"}]');
+    .toBe(
+      'createAgent [{"provider":"codex","cwd":"/repo","initialPrompt":"Fix the build","modeId":"auto-review"}]',
+    );
 
   await act(async () => root.unmount());
   host.remove();
@@ -442,7 +469,7 @@ test("a model picked for one provider never goes with another, also after the fo
   the(host, 'button[type="submit"]', HTMLButtonElement).click();
   await expect
     .poll(() => calls.at(-1))
-    .toBe('createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Go"}]');
+    .toBe('createAgent [{"provider":"claude","cwd":"/repo","initialPrompt":"Go","modeId":"auto"}]');
 
   await act(async () => root.unmount());
   host.remove();
@@ -518,7 +545,7 @@ const at = (server: string, home: boolean, ids: string[], signed: string[] = [])
 });
 
 /** A harness, in use or not, at these servers. */
-const harnessAt = (id: string, inUse: boolean, servers: ReturnType<typeof at>[]) => ({
+const harnessAt = (id: string, inUse: boolean, servers: HarnessServer[]) => ({
   id,
   label: id,
   inUse,
@@ -973,6 +1000,56 @@ test("a harness kept only on a server that did not answer is in use as that serv
       rows.harnesses.map((one) => [one.id, one.inUse, one.servers.map((at) => at.server)]),
     ).toEqual([["claude", false, ["home"]]]);
   } finally {
+    await live.close();
+  }
+});
+
+test("a provider switch keeps a restriction within a family and asks for read only across tools", async () => {
+  const { live, reads } = await heldReads(async (method) =>
+    method === "listAvailableProviders"
+      ? {
+          providers: ["claude", "second", "codex", "other"].map((provider) => ({
+            provider,
+            available: true,
+          })),
+        }
+      : null,
+  );
+  const { host, close } = await form(live);
+  const choices = (id: string, ids: string[], modes: string[]) =>
+    harnessAt(id, true, [
+      {
+        ...at("home", true, ids, ids),
+        permissions: ids.map((provider) => ({ provider, modes: modes.map((id) => ({ id })) })),
+      },
+    ]);
+  try {
+    await userEvent.click(the(host, 'button[aria-label="New agent"]', HTMLElement));
+    await expect.poll(() => reads.length).toBe(1);
+    await act(async () =>
+      reads[0]!({
+        kind: "read",
+        offline: [],
+        harnesses: [
+          choices("claude", ["claude", "second"], ["auto", "plan"]),
+          choices("codex", ["codex"], ["auto-review", "read-only"]),
+          choices("other", ["other"], ["ask", "allow"]),
+        ],
+      }),
+    );
+
+    const provider = the(host, "[name=provider]", HTMLSelectElement);
+    const mode = the(host, "[name=mode]", HTMLSelectElement);
+    await userEvent.selectOptions(mode, "plan");
+    await userEvent.selectOptions(provider, "second");
+    expect(mode.value).toBe("plan");
+    await userEvent.selectOptions(provider, "codex");
+    expect(mode.value).toBe("read-only");
+
+    await userEvent.selectOptions(provider, "other");
+    expect(mode.value).toBe("ask");
+  } finally {
+    await close();
     await live.close();
   }
 });

@@ -1,5 +1,5 @@
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
-import { providerFamily, startMode } from "@repo/shared/provider-mode.ts";
+import { providerFamily } from "@repo/shared/provider-mode.ts";
 import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
@@ -8,6 +8,7 @@ import { agents } from "./chat";
 import type { Agent } from "./contract";
 import { agentCall, homes } from "./homes";
 import { hostViews } from "./hosts";
+import { permissions } from "./permission";
 import { readFault } from "./read-fault";
 
 // An agent's mode, model and thinking, set as Paseo's composer sets them. A provider's models are read when the human
@@ -34,6 +35,12 @@ export const unlisted = data<Readonly<Record<string, string>>>({
 /** The models pinned on each provider, in order (its harness's pins): they come first in the picker. */
 export const pinned = data<Readonly<Record<string, readonly string[]>>>({
   label: "paseo.chat.pinned",
+  initial: {},
+});
+
+/** Families from the same server and config as the model list, for new doer permissions. */
+export const modelBases = data<Record<string, Record<string, string>>>({
+  label: "paseo.models.bases",
   initial: {},
 });
 
@@ -98,6 +105,7 @@ export const loadModels = operation({
   }),
   depends: {
     call: bridge.api["daemon.call"],
+    bases: modelBases.controller,
     models: models.controller,
     unlisted: unlisted.controller,
     pinned: pinned.controller,
@@ -106,7 +114,7 @@ export const loadModels = operation({
     modelsKey,
   },
   run: async (
-    { call, models, unlisted, pinned, pinFirst, pinsOf, modelsKey },
+    { call, bases, models, unlisted, pinned, pinFirst, pinsOf, modelsKey },
     { input: { provider, cwd, server, again } },
   ) => {
     const key = modelsKey.run({ input: { server, provider } });
@@ -127,6 +135,18 @@ export const loadModels = operation({
       case "done": {
         const read = listed.parse(answer.value);
         const said = config.kind === "done" ? config.value : null;
+        const remember = () => {
+          const providers = pinsSaid.safeParse(said).data?.config.providers;
+          if (providers) {
+            bases.set({
+              ...bases.get(),
+              [server ?? ""]: Object.fromEntries(
+                Object.entries(providers).map(([id, p]) => [id, p.extends ?? id]),
+              ),
+            });
+          }
+        };
+        remember();
         const pins = pinsOf.run({ input: { config: said, provider } });
 
         pinned.set({ ...pinned.get(), [key]: pins });
@@ -262,8 +282,8 @@ export const profileChoice = operation({
     bases: z.record(z.string(), z.string()),
     provider: z.string(),
   }),
-  depends: { call: agentCall },
-  run: async ({ call }, { input, clock }): Promise<Selection | null> => {
+  depends: { call: agentCall, permissions },
+  run: async ({ call, permissions }, { input, clock }): Promise<Selection | null> => {
     const { agent, from, mode, cwd, bases, provider } = input;
     const source = { provider: from, mode: mode ?? null };
     const family = providerFamily(from, bases);
@@ -289,20 +309,14 @@ export const profileChoice = operation({
     const listed = await available();
     if (!listed) return null;
 
-    const cross = async (list: NonNullable<typeof listed>) => {
-      const automatic = mode === (await startMode({}, "", family, "auto"));
-      const review = await startMode({}, "", target, "auto");
-
-      // Codex default permits workspace writes. Claude default asks only on first use of a tool.
-      const strict = target === "codex" ? "read-only" : "plan";
-      const match = automatic && list.find((m) => m.id === review);
-      const selected = match || list.find((m) => m.id === strict);
-
+    const cross = (list: NonNullable<typeof listed>) => {
+      const review = permissions.first(target, list);
+      const selected = permissions.transfer(family, target, mode ?? "", list);
       const modes = list.map(({ id, label }) => ({
         id,
-        label: id === review ? "Auto review" : label || id,
+        label: id === review ? permissions.label({ id }) : label || id,
       }));
-      return { provider, source, mode: selected?.id, modes };
+      return { provider, source, mode: selected || undefined, modes };
     };
     return cross(listed);
   },

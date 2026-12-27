@@ -23,12 +23,14 @@ export function ModelPicker({
   model,
   thinking,
   onChoose,
+  permission,
   failed,
 }: {
   id: string;
   model?: string | null;
   thinking?: string | null;
   onChoose: (model: string, thinking: string | undefined) => void;
+  permission?: React.ReactNode;
   failed?: string;
 }) {
   const open = useData(picker, (one) => one?.for === id);
@@ -61,6 +63,7 @@ export function ModelPicker({
         className="flex max-h-[80dvh] flex-col gap-0 p-0 max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none max-sm:pb-[env(safe-area-inset-bottom)] sm:max-w-md"
       >
         <DialogTitle className="px-4 pt-4 pb-3">Model</DialogTitle>
+        {permission ? <div className="mx-3 mb-2">{permission}</div> : null}
         <label className="mx-3 mb-2 flex h-7 shrink-0 items-center gap-1 rounded-md border bg-card px-2 focus-within:border-ring/50">
           <Search className="size-4 shrink-0 text-muted-foreground" />
           <input

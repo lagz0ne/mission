@@ -1,3 +1,4 @@
+import { providerFamily } from "@repo/shared/provider-mode.ts";
 import { data, operation } from "@tinkered/core";
 import { useData, useResource, useRun } from "@tinkered/react";
 import { type FormEvent, type ReactNode, useCallback } from "react";
@@ -40,13 +41,14 @@ import type { Agent } from "@/paseo/contract";
 import { doerOf } from "@/paseo/doer-of";
 import { enginesDefaults, readEngines } from "@/paseo/engines";
 import { homes } from "@/paseo/homes";
-import { loadModels, models } from "@/paseo/tune";
+import { permissions } from "@/paseo/permission";
+import { loadModels, models, modelBases } from "@/paseo/tune";
 import { setChat } from "@/shell/state";
 
 import { askFoot, footAsked } from "./admin";
 import { briefMax, type DoerCommand, type Ran } from "./contract";
-import { board } from "./index";
 import { firstHolds, firstViews } from "./first-doer";
+import { board } from "./index";
 import { editDraft, making, type Draft } from "./new-draft";
 import { awaitingDoer, clearDoerWait } from "./new-mission";
 
@@ -321,17 +323,18 @@ function ModeChoice({
   const read = useRun(readEngines);
   const mode = doer.mode ?? "";
   const known = doer.modes ?? [];
-  const label = known.find((one) => one.id === mode)?.label ?? mode;
+  const words = useResource(permissions);
+  const label = words.label(known.find((one) => one.id === mode) ?? { id: mode });
   // the cap holds modes of more than one provider (auto, auto-review): only those this doer's provider takes, when known
   const offered = cap.flatMap((id) => {
     const its = known.find((one) => one.id === id);
-    if (its) return [{ id, label: its.label }];
-    return known.length === 0 ? [{ id, label: id }] : [];
+    if (its) return [{ id, label: words.label(its) }];
+    return known.length === 0 ? [{ id, label: words.label({ id }) }] : [];
   });
 
   return (
     <Choice
-      title="Mode"
+      title="Permission"
       value={mode}
       shown={label}
       options={offered}
@@ -660,10 +663,11 @@ export function DoerFields(props: {
         options={efforts}
         first="The default"
       />
-      {/* the modes are the provider's, not the model's: a choice stays over a change of model, and resets only as one is first picked */}
+      {/* A first model pick must keep a permission already chosen. */}
       <ModePick
         value={mode}
-        key={picked ? "picked" : "default"}
+        provider={provider}
+        server={server}
         picked={picked}
         lead={props.lead}
       />
@@ -773,35 +777,59 @@ function StartForm(props: {
   );
 }
 
-/**
- * The start form's modes, of the doer cap: a model picked is of the lead's provider, so only the cap's modes that
- * provider takes, when it says them; none picked, the doer's provider is the config's: the cap whole, and the command
- * line's own default first.
- */
+/** With no explicit flag the command chooses the cap's first permission, resolving Auto on the owning machine. */
 function ModePick({
   picked,
   lead,
   value,
+  provider,
+  server,
 }: {
   value?: string;
   picked: string;
   lead: Agent | undefined;
+  provider?: string;
+  server?: string;
 }) {
-  const cap = useData(enginesDefaults, (got) => (got.kind === "read" ? got.doerModes : noModes));
-  const takes = picked ? (lead?.modes ?? []) : [];
-  const modes = cap.filter((id) => takes.length === 0 || takes.some((one) => one.id === id));
+  const read = useData(enginesDefaults);
+  const bases = useData(modelBases, (by) => by[server ?? ""]);
+  const words = useResource(permissions);
+  const got = read.kind === "read" ? read : null;
+  const cap = got?.doerModes ?? noModes;
+
+  const resolve = () => {
+    const own = got ? (got.doerProvider ?? got.lead.provider) : "";
+    const target = (picked || server) && provider ? provider : own;
+    const family = providerFamily(target, bases);
+
+    const same = target === own || (family && family === providerFamily(own, bases));
+    return { same, family };
+  };
+  const { same, family } = resolve();
+  const initialMode = () => {
+    const first = (same && got?.doerMode) || cap[0] || "";
+    return first === "auto" && family === "codex" ? "auto-review" : first;
+  };
+  const initial = initialMode();
+  const taking = () => (picked ? (lead?.modes ?? []) : []);
+  const takes = taking();
+  const modes = cap.filter((id) => !takes.length || takes.some((one) => one.id === id));
+
+  const label = (id: string) => words.label(takes.find((one) => one.id === id) ?? { id });
+
+  const available = modes.includes(initial);
+  const placeholder = () =>
+    available ? label(initial) : modes.length ? "Choose a permission" : "None of the doer cap";
   return (
     <Pick
       name="mode"
       value={value}
-      label="Mode"
-      options={modes.map((id) => ({ id, label: id }))}
-      // the provider says its modes: the first it takes is picked, never the command line's cap[0] it may not take;
-      // it takes none of the cap: the form does not go, and says why
-      first={
-        takes.length === 0 ? "The default" : modes.length === 0 ? "None of the doer cap" : undefined
-      }
-      required={takes.length > 0}
+      label="Permission"
+      options={modes
+        .filter((id) => id !== initial || id === value)
+        .map((id) => ({ id, label: label(id) }))}
+      first={placeholder()}
+      required={!!cap.length && !available}
     />
   );
 }

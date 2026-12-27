@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
+import { DefaultsForm } from "@/paseo/account-controls";
 import { readEngines, saveEngines } from "@/paseo/engines";
 import { ChangeEngines } from "@/paseo/engines-change";
 import { DefaultsSection } from "@/paseo/engines-defaults";
@@ -23,6 +24,7 @@ const answers: Record<string, unknown> = {
       {
         provider: "claude",
         label: "Claude",
+        modes: [{ id: "auto" }, { id: "plan" }],
         status: "ready",
         enabled: true,
         source: "builtin",
@@ -34,10 +36,19 @@ const answers: Record<string, unknown> = {
       {
         provider: "work",
         label: "Claude (work)",
+        modes: [{ id: "auto" }, { id: "plan" }],
         status: "ready",
         enabled: true,
         source: "custom",
         models: [{ id: "opus", label: "Opus" }],
+      },
+      {
+        provider: "codex",
+        enabled: true,
+        status: "ready",
+        label: "Codex",
+        modes: [{ id: "auto-review" }, { id: "read-only" }],
+        models: [{ id: "gpt" }],
       },
     ],
   },
@@ -168,6 +179,20 @@ test("the change form saves the lead and the rolling order, and says so", async 
     const fall = need(form.querySelector<HTMLInputElement>("input[name='fall:claude']"));
 
     details.open = true;
+    const mode = need(form.querySelector<HTMLSelectElement>("select[name=mode]"));
+    const choose = async (field: HTMLSelectElement, value: string) =>
+      act(async () => {
+        field.value = value;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    await choose(mode, "plan");
+    await choose(lead, "work/opus");
+    expect(mode.value).toBe("plan");
+    await choose(lead, "codex/gpt");
+    expect(mode.value).toBe("read-only");
+    await choose(lead, "claude/opus");
+    expect(mode.value).toBe("plan");
+    await choose(mode, "auto");
     lead.value = "work/opus";
     claude.value = "";
     work.value = "1";
@@ -307,5 +332,56 @@ test("a config file that does not read says why; a change the server refuses say
     enginesDown.now = false;
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+test("account permission is Auto review on Codex and a model change preserves a restriction", async () => {
+  const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+
+  const entry = {
+    id: "codex",
+    label: "Codex",
+    base: "codex",
+    status: "ready",
+    enabled: true,
+    leads: [],
+    shared: [],
+    models: [{ id: "gpt" }],
+    modes: [
+      { id: "read-only", label: "Read only" },
+      { id: "auto-review", label: "Review" },
+    ],
+  };
+  const book = { server: "home", models: [], entries: [entry] };
+  try {
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={live}>
+          <div className="max-w-md mx-auto px-4 pt-6">
+            <h2 className="mb-4">Defaults</h2>
+            <DefaultsForm book={book} entry={entry} />
+          </div>
+        </ScopeProvider>,
+      ),
+    );
+    const permission = need(host.querySelector<HTMLSelectElement>("select[name=mode]"));
+    expect(permission.selectedOptions[0]!.textContent).toBe("Auto review");
+
+    permission.value = "read-only";
+    const model = need(host.querySelector<HTMLSelectElement>("select[name=model]"));
+    model.value = "gpt";
+    model.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(permission.value).toBe("read-only");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    await live.close();
   }
 });

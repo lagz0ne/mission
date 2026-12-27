@@ -1014,6 +1014,10 @@ test("every new mission includes a doer: once the lead is there the app starts t
   expect(doerPart()?.querySelector('[name="model"]')).not.toBeNull();
   expect(doerPart()?.querySelector('[name="effort"]')).not.toBeNull();
   expect(doerPart()?.querySelector('[name="mode"]')).not.toBeNull();
+  expect(
+    doerPart()?.querySelector<HTMLSelectElement>('select[name="mode"]')?.selectedOptions[0]
+      ?.textContent,
+  ).toBe("Auto");
   await fill(form(), "paired", "a pair goal");
 
   await expect.poll(steps).toEqual(["new done", "lead waiting", "doer later", "board later"]);

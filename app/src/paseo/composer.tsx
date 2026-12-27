@@ -34,6 +34,7 @@ import { homes } from "./homes";
 import { hostViews } from "./hosts";
 import { ModelPicker } from "./model-picker";
 import { drafts, justSent, type Draft } from "./outbox";
+import { Permission } from "./permission";
 import { addFiles, messageFiles } from "./send-files";
 import { post } from "./sending";
 import { running } from "./state";
@@ -985,6 +986,7 @@ function ModelRow({
       <Failed answer={choose.data} />
       <ModelPicker
         id={row.id}
+        permission={<Modes row={row} planned={planned} compact />}
         model={row.model}
         thinking={row.thinking}
         onChoose={(model, thinking) =>
@@ -1191,20 +1193,42 @@ function Toggle({ row, one, pending }: { row: Agent; one: Feature; pending: bool
 
 /** The provider's modes, each with its shield; the one now has a check. */
 function Modes({
+  compact,
   row,
   pending = noPending,
   planned,
 }: {
   row: Agent;
   pending?: readonly string[];
+  compact?: boolean;
   planned?: Selection;
 }) {
   const plan = useRun(planProfile);
   const set = useRun(pick);
   const list = row.modes ?? noOptions;
+
+  const choose = (mode: string) =>
+    planned
+      ? plan.run({ input: { agent: row.id, choice: { ...planned, mode } } })
+      : set.run({
+          input: {
+            agent: row.id,
+            provider: row.provider,
+            sets: [{ control: "mode", value: mode }],
+          },
+        });
+
+  if (compact) {
+    return (
+      <>
+        <Permission value={row.mode ?? ""} modes={list} onPick={choose} />
+        <Failed answer={set.data} />
+      </>
+    );
+  }
   return list.length ? (
     <section className="flex flex-col gap-2">
-      <h3 className="px-1 text-sm text-muted-foreground">Mode</h3>
+      <h3 className="px-1 text-sm text-muted-foreground">Permission</h3>
       <div className="flex flex-col rounded-md border bg-card p-1">
         {list.map((one) => (
           <Choice
@@ -1213,17 +1237,7 @@ function Modes({
             Icon={shields[one.id] ?? Shield}
             chosen={one.id === row.mode}
             pending={one.id === row.mode && pending.includes("mode")}
-            onChoose={() =>
-              planned
-                ? plan.run({ input: { agent: row.id, choice: { ...planned, mode: one.id } } })
-                : set.run({
-                    input: {
-                      agent: row.id,
-                      provider: row.provider,
-                      sets: [{ control: "mode", value: one.id }],
-                    },
-                  })
-            }
+            onChoose={() => choose(one.id)}
           />
         ))}
       </div>

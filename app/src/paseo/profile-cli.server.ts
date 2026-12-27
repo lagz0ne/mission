@@ -157,6 +157,7 @@ export const settingsSaid = z.object({
         z.looseObject({
           id: z.string(),
           provider: z.string(),
+          modeId: z.optional(z.string()),
           model: z.optional(z.string()),
           thinkingOptionId: z.optional(z.string()),
         }),

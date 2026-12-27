@@ -3,7 +3,7 @@ import { z } from "zod/mini";
 
 import type { AccountCheck } from "./contract";
 
-export type Defaults = { model?: string; thinkingOptionId?: string };
+export type Defaults = { modeId?: string; model?: string; thinkingOptionId?: string };
 
 export type AccountEntry = Defaults & {
   id: string;
@@ -33,6 +33,8 @@ export type EnginesRead =
       /** the context window of a lead, in tokens */
       ctxMax: number;
       /** the doer cap (config doerModes, or the command line's default): the modes a doer may run in */
+      doerProvider?: string;
+      doerMode?: string;
       doerModes: readonly string[];
       /** rolling, as the mission tools judge it (src/mission/accounts.ts): each account in the config's order with its
        *  room (100 - its most used live window; null: not known), out and why; the used % at which one is out; and the
@@ -125,6 +127,7 @@ export type HarnessServer = {
   stale?: boolean;
   /** each provider id on this harness there: the base and each profile (a profile id may be another harness elsewhere) */
   providers: string[];
+  permissions?: { provider: string; modes: NonNullable<AccountEntry["modes"]>; saved?: string }[];
   /** the base provider is on there */
   on: boolean;
   /** the accounts of this harness there: on, and able to run */
@@ -222,7 +225,14 @@ export const accountRequest = z.discriminatedUnion("action", [
     replacement: z.string(),
     leads: z.array(z.string()),
   }),
-  z.object({ ...target, action: z.literal("defaults"), model: z.string(), thinking: z.string() }),
+  z.object({
+    ...target,
+    action: z.literal("defaults"),
+    mode: z.optional(z.string().check(z.minLength(1))),
+    wasMode: z.optional(z.string()),
+    model: z.string(),
+    thinking: z.string(),
+  }),
 ]);
 
 export type AccountRequest = z.infer<typeof accountRequest>;

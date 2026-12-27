@@ -46,13 +46,16 @@ const models = [
 ];
 
 /** One daemon with a Claude profile, Codex off and Gemini not installed; patches merge as Paseo's do in memory. */
-async function mount({
-  login = { said: '{"loggedIn":true}' },
-  profile = true,
-  at = "/harnesses/claude",
-  pins = ["opus"],
-  saved = () => Promise.resolve(),
-} = {}) {
+async function mount(
+  {
+    login = { said: '{"loggedIn":true}' },
+    profile = true,
+    at = "/harnesses/claude",
+    pins = ["opus"],
+    saved = () => Promise.resolve(),
+  } = {},
+  savedMode?: string,
+) {
   const providers: Record<string, Provider> = {
     claude: { env: { OTHER: "x" }, shownModels: pins },
     ...(profile ? { work: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/c" } } } : {}),
@@ -76,7 +79,14 @@ async function mount({
     getLastServerInfoMessage: () => ({ serverId: "home" }),
     listHosts: () => ({ hosts: [] }),
     getProvidersSnapshot: snapshot,
-    getDaemonConfig: () => ({ config: { providers: structuredClone(providers) } }),
+    getDaemonConfig: () => ({
+      config: {
+        providers: structuredClone(providers),
+        agentProfiles: savedMode
+          ? [{ id: "mission-work", provider: "work", modeId: savedMode }]
+          : [],
+      },
+    }),
     listProviderModels: (args) => ({ provider: args[0], models, error: null, fetchedAt: "" }),
     listAvailableProviders: () => ({
       providers: ["claude", "work", "codex", "gemini"].map((provider) => ({
@@ -217,6 +227,22 @@ test("the list holds only harnesses with an account; the rest fold away, and one
       .toContain("Off on every server");
   } finally {
     await close();
+  }
+});
+
+test("model pins show the default permission and keep separate choices on their accounts", async () => {
+  for (const [savedMode, word] of [
+    ["", "Auto"],
+    ["plan", "Varies by account"],
+  ] as const) {
+    const { host, close } = await mount({}, savedMode);
+    try {
+      await expect
+        .poll(() => host.querySelector("[data-my-models]")?.textContent)
+        .toContain("Permission · " + word);
+    } finally {
+      await close();
+    }
   }
 });
 

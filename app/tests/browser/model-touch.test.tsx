@@ -300,6 +300,9 @@ for (const [view, width, height] of [
     // a tap on a model: the picker shuts, and the chip and the Model row say the new model at once, quietly
     await tap(sheet.querySelector('button[aria-label="Model"]'));
     await expect.poll(picker).not.toBeNull();
+    expect(
+      picker()!.querySelector<HTMLSelectElement>('select[aria-label="Permission"]')!.value,
+    ).toBe("default");
     await tap(button(picker() ?? document.body, "Model Two"));
     expect(chip()).toBe("Model Two");
     await expect.poll(picker).toBeNull();

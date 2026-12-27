@@ -22,6 +22,7 @@ import { accountReasons } from "./account-reasons.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { settingsSaid, snapshotSaid } from "./profile-cli.server";
+import { roleSupport } from "./roles.server";
 
 // Engines > Defaults and Rolling: the lead's engine as `mission` reads the config file (server/core/config.ts of the
 // repo), and rolling as its keeper judges each account (src/mission/accounts.ts), so the page cannot tell another story.
@@ -299,9 +300,9 @@ const judged = operation({
 export const enginesRead = operation({
   label: "engines.read",
   input: paseoApi["engines.read"].input,
-  depends: { configOf, env, leadParts, usageOf, turnAgents, judged },
+  depends: { configOf, env, leadParts, usageOf, turnAgents, judged, roleSupport },
   run: async (
-    { configOf, env, leadParts, usageOf, turnAgents, judged },
+    { configOf, env, leadParts, usageOf, turnAgents, judged, roleSupport },
     { clock },
   ): Promise<EnginesRead> => {
     const { file, home, raw } = configOf.run();
@@ -316,6 +317,12 @@ export const enginesRead = operation({
       return unread;
     }
 
+    const doerDefault = (current: Config) =>
+      current.doerMode &&
+      current.doerModes?.includes(current.doerMode) &&
+      roleSupport.run({ input: raw }).includes("doerMode")
+        ? { doerMode: current.doerMode }
+        : {};
     const base = {
       kind: "read",
       lead: leadParts.run({ input: config.lead }),
@@ -323,6 +330,8 @@ export const enginesRead = operation({
       thinking: config.thinking,
       ctxMax: config.ctxMax,
       // the config's doer cap; the loader fills the command line's default when the file names none
+      ...(config.doer ? { doerProvider: leadParts.run({ input: config.doer }).provider } : {}),
+      ...doerDefault(config),
       doerModes: [config.doerModes].flat().filter((one) => typeof one === "string"),
     } as const;
     if (!config.rotation) return { ...base, rotation: null };

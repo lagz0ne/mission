@@ -11,6 +11,7 @@ export type Field = {
   valid: boolean;
   why: string;
   mixed: boolean;
+  summary?: string;
 };
 
 export const names = { reporter: "Project manager", lead: "Mission lead", doer: "Doer" };
@@ -45,7 +46,15 @@ const start = resource({
         patch.mode || (automatic ? (profile?.base === "codex" ? "auto-review" : "auto") : row.mode);
       const allowed = (m: Option) =>
         (!doer || book.cap.includes(m.id)) && (profile?.base !== "codex" || m.id !== "auto");
-      const options = (profile?.modes ?? []).filter(allowed);
+      const options = (profile?.modes ?? [])
+        .filter(allowed)
+        .map((o) =>
+          o.id === "auto-review"
+            ? { ...o, label: "Auto review" }
+            : o.id === "auto"
+              ? { ...o, label: "Auto" }
+              : o,
+        );
       return { value: mode, options, valid: options.some((o) => o.id === mode) };
     };
 
@@ -122,7 +131,15 @@ export const roleOptions = resource({
         const why = all.some((v) => v.pinned)
           ? "Set by profile"
           : (row.fixed[key] ?? (options.length ? "" : unavailable));
-        return { value: mixed ? "" : first.value, options, valid, why: lock || why, mixed };
+        const summary = () => (key === "mode" && mixed ? "Auto / Auto review" : undefined);
+        return {
+          summary: summary(),
+          value: mixed ? "" : first.value,
+          options,
+          valid,
+          why: lock || why,
+          mixed,
+        };
       };
       return { model: field("model"), effort: field("effort"), mode: field("mode") };
     },

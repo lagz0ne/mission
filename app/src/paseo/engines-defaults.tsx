@@ -1,10 +1,11 @@
-import { useData } from "@tinkered/react";
+import { useData, useResource } from "@tinkered/react";
 
 import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 
 import type { EnginesRead } from "./account-contract";
 import { enginesDefaults } from "./engines";
 import { ChangeEngines } from "./engines-change";
+import { permissions } from "./permission";
 import { profileList } from "./profiles";
 
 // Engines > Defaults and Rolling, as the mission config file says them; the form under them changes them.
@@ -38,8 +39,14 @@ export function DefaultsSection() {
 
 /** A new lead's account and model, mode, thinking and context window. */
 function LeadDefaults({ got }: { got: Read }) {
-  const { profiles } = useData(profileList);
+  const { profiles, book } = useData(profileList);
+  const words = useResource(permissions);
+
+  const family = () =>
+    book?.entries.find((e) => e.id === got.lead.provider)?.base ?? got.lead.provider;
+  const mode = got.mode === "auto" && family() === "codex" ? "auto-review" : got.mode;
   const account = profiles.find((one) => one.id === got.lead.provider)?.label ?? got.lead.provider;
+
   return (
     <SettingsSection
       title="Defaults"
@@ -52,8 +59,8 @@ function LeadDefaults({ got }: { got: Read }) {
               {got.lead.model || "the account's default"} on {account}
             </span>
           </SettingsRow>
-          <SettingsRow label="Mode">
-            <span className="text-sm">{got.mode}</span>
+          <SettingsRow label="Permission">
+            <span className="text-sm">{words.label({ id: mode })}</span>
           </SettingsRow>
           <SettingsRow label="Thinking">
             <span className="text-sm">{got.thinking}</span>

@@ -71,6 +71,7 @@ async function fixture(terminal = false) {
             provider,
             status: "ready",
             source: "custom",
+            modes: [{ id: "read-only" }, { id: "auto-review" }],
             models: [{ id: "new", thinkingOptions: [{ id: "high" }] }],
           })),
         }),
@@ -766,6 +767,31 @@ test("a sleeping tab cannot claim a sign-in replaced by a later attempt", async 
     state.output({ kind: "data", data: btoa("\nMISSION_LOGIN_OK\n") });
     expect((await pair("poll", next.attempt)).email).toBe("lee@example.com");
     expect(await pair("poll", attempt)).toEqual(replaced);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a saved permission survives a model change and clearing the model, and must be offered", async () => {
+  const { scope, change, config } = await fixture();
+  const request = {
+    server: "home",
+    action: "defaults",
+    model: "new",
+    thinking: "",
+    id: "b",
+  } as const;
+  try {
+    expect((await change({ ...request, mode: "read-only" })).ok).toBe(true);
+    expect(config.agentProfiles.at(-1)).toMatchObject({ modeId: "read-only" });
+
+    expect((await change({ ...request, mode: "full" })).ok).toBe(false);
+    expect((await change({ ...request, mode: "auto", wasMode: "" })).message).toBe(
+      "Permission changed. Read again.",
+    );
+    expect((await change({ ...request, model: "" })).ok).toBe(true);
+    expect(config.agentProfiles.at(-1)).toMatchObject({ provider: "b", modeId: "read-only" });
+    expect(config.agentProfiles.at(-1)?.model).toBeUndefined();
   } finally {
     await scope.close();
   }

@@ -36,7 +36,7 @@ const advertised = z.object({ roleDefaults: z.array(z.string()) });
 const modes = z.array(z.string().check(z.minLength(1))).check(z.minLength(1));
 
 /** Only the controller can opt into the extra config fields, one field at a time. */
-const roleSupport = operation({
+export const roleSupport = operation({
   label: "roles.support",
   depends: { env, host: host.required, jsonOf },
   run: ({ env, host, jsonOf }, { input: raw }: { input: Raw }) => {
