@@ -1,6 +1,7 @@
 // board [<project>]: the live missions of a project (or all) on one screen, in its reporter's order.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { listedContexts } from "../../shared/agent-context.ts";
 import { contextTokens } from "./budget.ts";
 import { type Ctx, die, lfile, type Mission, split } from "./ctx.ts";
 import { cmp, collate, cut, fromdate, iso, mdhm, pad, rep, S, sl, sortBy, tsvRead, groupBy, last } from "./jq.ts";
@@ -18,7 +19,7 @@ interface Row {
 }
 
 /** One board row of a mission. */
-function brow(c: Ctx, m: Mission, id: string, gen: string, st: string, A: readonly PortAgent[]): Row {
+function brow(c: Ctx, m: Mission, id: string, gen: string, st: string, A: readonly PortAgent[], ctxs?: ReadonlyMap<string, number>): Row {
   const all = readLedger(lfile(c, m)), S0 = lstate(all), R = legs(all).filter((l) => l.state !== "cut");
   const said = all.filter((l) => l.by !== "mission" && l.by != null);
   const noteOf = (leg: string): Ask["note"] => {
@@ -28,10 +29,10 @@ function brow(c: Ctx, m: Mission, id: string, gen: string, st: string, A: readon
   };
   let lastT = "";
   for (const l of said) if (cmp(l.t ?? null, lastT) > 0) lastT = l.t;
-  const doer = doerOf(c.cfg, A, m, pageText(m));
+  const doer = doerOf(c.cfg, A, m, pageText(m), ctxs);
   return {
     doer: doerCell(doer), dctx: doerK(doer),
-    ps: `${m.p}/${m.s}`, slug: m.s, id: short(id), gen, st, ctx: Math.trunc(contextTokens(c.cfg, id) / 1000),
+    ps: `${m.p}/${m.s}`, slug: m.s, id: short(id), gen, st, ctx: Math.trunc((ctxs?.get(id) ?? contextTokens(c.cfg, id)) / 1000),
     done: R.filter((l) => l.state === "done").length, n: R.length, proven: R.filter((l) => l.state === "done" && proven(S0, l.leg)).length,
     now: R.filter((l) => l.state === "now").map((l) => l.leg),
     asks: R.filter((l) => l.state === "ask").map((l) => ({ leg: l.leg, text: l.text, at: l.at, since: l.since, note: noteOf(l.leg) })),
@@ -76,14 +77,14 @@ export async function cmdBoard(c: Ctx, a: string[]): Promise<void> {
   if (P !== "" && !Object.hasOwn(c.cfg.projects, P)) die(`unknown project: ${P}`);
   const rows: Row[] = [], seen = new Set<string>();
   // when Paseo gives no leads, the bash CLI shows the line of the paseo CLI and a board with no live lead
-  let leads: PortAgent[] = [], A: PortAgent[] = [];
+  let leads: PortAgent[] = [], A: PortAgent[] = [], said: ReadonlyMap<string, number> | undefined;
   // a doer can run in the background: its finder reads every agent that is not archived (view all)
-  try { const P = await c.paseo(); leads = lsRows(await P.agents("ls"), { role: "lead" }); A = await P.agents("all"); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); }
+  try { const P = await c.paseo(); leads = lsRows(await P.agents("ls"), { role: "lead" }); A = await P.agents("all"); said = await listedContexts(P, [...leads, ...A]); } catch (err) { if (!(err instanceof PaseoFail)) throw err; c.e(`Error: ${err.message}`); }
   for (const r of leads) {
     const [id, pr, mi, gen, st] = tsvRead([r.id, r.labels.project, r.labels.mission, r.labels.gen ?? "?", r.status], 5);
     if (id === "" || mi === "reporter" || (P !== "" && pr !== P)) continue;
     if (!Object.hasOwn(c.cfg.projects, pr)) continue;
-    rows.push(brow(c, split(c, `${pr}/${mi}`), id, gen, st, A)); seen.add(`${pr}/${mi}`);
+    rows.push(brow(c, split(c, `${pr}/${mi}`), id, gen, st, A, said)); seen.add(`${pr}/${mi}`);
   }
   const order = P === "" ? [] : legs(readLedger(join(c.cfg.ledgerDir, P, "reporter.jsonl"))).filter((l) => l.state !== "cut").map((l) => l.leg);
   const idle = fresh(c.cfg.ledgerDir, P).filter((m) => !seen.has(m)).join(" ");

@@ -34,6 +34,7 @@ const agent = (id: string, labels: Record<string, string>, status: string, ctx: 
   return { id, title: null, status, labels, metadata: {}, workspaceId: null, cwd: proj, createdAt: "2026-12-21T10:00:00Z", background: false, archivedAt: null };
 };
 beforeEach(() => {
+  bases = undefined; own = undefined;
   for (const s of ["one", "two", "solo", "three", "four"]) writeFileSync(join(root, "ledgers", "proj", s + ".jsonl"), JSON.stringify({ t: "2026-12-21T14:00:00Z", by: "paseo-lead001", kind: "leg", leg: "build", state: "now", text: "the build" }) + "\n");
   // two: its page names a doer that Paseo here does not list (a doer on a far host)
   writeFileSync(join(proj, "docs", "handoff", "two.md"), "# Mission: two\n\nLead: paseo-lead002.\nDoer: ffff1234 (2026-12-21).\n");
@@ -56,14 +57,18 @@ beforeEach(() => {
   writeFileSync(state, JSON.stringify(s));
 });
 
+// what the daemon's config says of the accounts (providerBases), and the daemon that has the agent
+let bases: (() => Promise<Record<string, string>>) | undefined, own: ((id: string) => Promise<Record<string, string>>) | undefined;
+const daemon = (): PaseoPort => ({ ...fakePort(state, NOW), ...(bases ? { providerBases: bases } : {}), ...(own ? { agentProviderBases: own } : {}) });
+
 const core = async (argv: string[]) => {
-  const r = await runCli(argv, { cfg, cwd: proj, agentId: "", taskActor: "", now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(state, NOW) });
+  const r = await runCli(argv, { cfg, cwd: proj, agentId: "", taskActor: "", now: () => NOW, check: runCheckProcess, paseo: async () => daemon() });
   return { out: r.stdout, err: r.stderr, code: r.code };
 };
 const app = async (argv: string[]) => {
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
-  const port: PaseoPort = fakePort(state, NOW);
+  const port: PaseoPort = daemon();
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
   const a = mission({ cfg: { ...cfg, cacheDir: join(root, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [a] }).ready;
@@ -113,6 +118,43 @@ test("board: DOER after LEAD, CTX lead/doer, a ! on each one near its window; th
   expect(a.out).toMatch(/^  proj\/two +lead002 ffff123 unknown 2   40k\/-  /m);
   expect(a.out).toMatch(/^  proj\/solo +lead003 - +1   10k\/-  /m);
   expect(a.out).toContain("! = context at 80% of the window");
+});
+
+// The context comes from the agent as Paseo lists it: an account with a folder of its own and Codex have no transcript
+// below ~/.claude, and showed 0k.
+test("CTX: Paseo's own number for each agent, Codex's input tokens, else the transcript; the ! at 80%; the same in both cores", async () => {
+  const s = JSON.parse(readFileSync(state, "utf8")) as FakeState;
+  const set = (id: string, o: Partial<FakeAgent>): void => { Object.assign(s.agents.find((x) => x.id === id)!, o); };
+  const gone = (id: string): void => rmSync(join(home, ".claude", "projects", "p", "s-" + id + ".jsonl"));
+  // an account with a folder of its own: no transcript here, Paseo has the number; 80% of the window is 80k
+  set("lead001-aaaa", { provider: "claude-longterm/opus", contextTokens: 80_000 }); gone("lead001-aaaa");
+  // Codex by its own name and by a name of the config, with input tokens only
+  set("doer001-bbbb", { provider: "codex/gpt", inputTokens: 79_999 }); gone("doer001-bbbb");
+  set("doer004-ffff", { provider: "codex-work/gpt", inputTokens: 90_000 }); gone("doer004-ffff");
+  // Paseo's number goes before an older one of the transcript (40k)
+  set("lead002-cccc", { provider: "claude/opus", contextTokens: 55_000 });
+  // no number from Paseo: Claude's input tokens are no context size, so the transcript (10k)
+  set("lead003-dddd", { provider: "claude-longterm/opus", inputTokens: 900_000 });
+  // a doer on a far host: Paseo's number although its record is not here
+  set("doer005-hhhh", { contextTokens: 33_000 }); rmSync(join(root, "ph", "agents", "w", "doer005-hhhh.json"));
+  writeFileSync(state, JSON.stringify(s));
+  let asked = 0;
+  bases = async () => { asked++; return { "codex-work": "codex", "claude-longterm": "claude" }; };
+  const cells = { one: ["80k", "79k"], two: ["55k", "-"], solo: ["10k", "-"], three: ["20k", "90k"], four: ["20k", "33k"] };
+  const st = [await core(["status"]), await app(["status"])], bo = [await core(["board", "proj"]), await app(["board", "proj"])];
+  expect(st[1]).toEqual(st[0]!); expect(bo[1]).toEqual(bo[0]!);
+  const near = (k: string): string => (["80k", "90k"].includes(k) ? k + "!" : k);
+  for (const [name, [l, d]] of Object.entries(cells) as [string, [string, string]][]) {
+    expect(st[0]!.out).toMatch(new RegExp(`^proj +${name} .* ${l}/${d} +5 `, "m"));
+    expect(bo[0]!.out).toMatch(new RegExp(`^  proj/${name} .* ${near(l)}/${near(d)}  `, "m"));
+  }
+  expect(asked).toBe(4); // once for each command, not for each agent
+  // the config cannot be read, and a host's own daemon knows the account: its answer counts; neither: as before, no number
+  bases = async () => { throw new Error("no config"); };
+  own = async (id): Promise<Record<string, string>> => (id === "doer004-ffff" ? { "codex-work": "codex" } : {});
+  for (const run of [core, app]) expect((await run(["status"])).out).toMatch(/^proj +three .* 20k\/90k +5 /m);
+  own = async () => { throw new Error("gone"); };
+  for (const run of [core, app]) expect((await run(["status"])).out).toMatch(/^proj +three .* 20k\/0k +5 /m);
 });
 
 test("retire: the doer is archived with its lead, running or not; the same in both cores", async () => {

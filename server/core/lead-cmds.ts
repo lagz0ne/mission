@@ -1,3 +1,4 @@
+import { listedContexts } from "../../shared/agent-context.ts";
 import { BRANCH_SYNC, branchNow, branchSays, notOurs, ownerOf } from "../../shared/branch.ts";
 import { cameHome, farLines, farSpace, farTrees, HERE, notedHost } from "../../shared/far-lead.ts";
 import { scheduleOf } from "../../shared/names.ts";
@@ -504,15 +505,15 @@ export async function cmdStatus(c: Ctx, a: string[]): Promise<void> {
   if (a.length > 0) { const m = split(c, a[0]); want.project = m.p; want.mission = m.s; }
   c.w(statusLine(["PROJECT", "MISSION", "LEAD", "STATUS", "DOER", "GEN", "CTX", "AGE-H", "ROAD"]));
   // a doer can run in the background: its finder reads every agent that is not archived (view all)
-  const P = await c.paseo(), A = await P.agents("ls"), all = await P.agents("all");
+  const P = await c.paseo(), A = await P.agents("ls"), all = await P.agents("all"), seen = await listedContexts(P, [...A, ...all]);
   for (const r of lsRows(A, want)) {
     if (!a.length && r.labels.mission === "reporter") continue;
     const [id, pr, mi, st, gen] = tsvRead([r.id, r.labels.project, r.labels.mission, r.status, r.labels.gen ?? "?"], 5);
     const road = roadShort(legs(readLedger(join(c.cfg.ledgerDir, pr, mi + ".jsonl"))));
     let page = "";
     try { page = pageText(split(c, `${pr}/${mi}`)); } catch (err) { if (!(err instanceof Die)) throw err; }
-    const doer = doerOf(c.cfg, all, { p: pr, s: mi }, page), dk = doerK(doer);
-    c.w(statusLine([pr, mi, short(id), st, doerCell(doer), gen, `${Math.trunc(contextTokens(c.cfg, id) / 1000)}k/${dk === null ? "-" : `${dk}k`}`, ageH(c, r), road]));
+    const doer = doerOf(c.cfg, all, { p: pr, s: mi }, page, seen), dk = doerK(doer);
+    c.w(statusLine([pr, mi, short(id), st, doerCell(doer), gen, `${Math.trunc((seen.get(id) ?? contextTokens(c.cfg, id)) / 1000)}k/${dk === null ? "-" : `${dk}k`}`, ageH(c, r), road]));
     let wl = "";
     try { wl = worktreeStatus(c.cfg.home, split(c, `${pr}/${mi}`)); } catch (err) { if (!(err instanceof Die)) throw err; }
     if (wl !== "") c.w(wl);

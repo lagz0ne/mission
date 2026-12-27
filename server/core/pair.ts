@@ -1,6 +1,6 @@
 // The doer of a mission (mission/mediator-2 pair): the one agent that builds while the lead talks. Paseo's record of it
 // (labels role=doer and the mission's project and mission, not archived, the newest), else the page's "Doer: <id>" line.
-// What it gives: its id, its status, its context (as a lead's is read: the last usage in its transcript) and its leg.
+// What it gives: its id, its status, its context (as a lead's: Paseo's number, else the last usage in its transcript) and its leg.
 // The same as src/mission/pair.ts doerOf.
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
@@ -16,8 +16,8 @@ export interface Doer {
   id: string;
   /** Paseo's status of it; "unknown" when only the page names it and Paseo here does not list it (a doer on a far host) */
   status: string;
-  /** the tokens in its context at its last model call; 0 when it cannot be read; null when its record is not on this
-   *  machine (a doer on a far host: its context is on its host, doer-far) */
+  /** the tokens in its context at its last model call; 0 when it cannot be read; null when Paseo gives no number and its
+   *  record is not on this machine (a doer on a far host: its transcript is there) */
   ctx: number | null;
   /** the leg label Paseo has on it ("" for none) */
   leg: string;
@@ -64,8 +64,8 @@ export function doersToRetire<T extends Listed & { labels: Record<string, string
 }
 
 /** A mission's doer among the agents Paseo lists (A, not archived) and on its page; null when it has none. One with a place goes
- *  before one that has only the labels. */
-export function doerOf(cfg: Config, A: readonly PortAgent[], m: { p: string; s: string }, page: string): Doer | null {
+ *  before one that has only the labels. seen: the contexts Paseo gave (shared/agent-context.ts). */
+export function doerOf(cfg: Config, A: readonly PortAgent[], m: { p: string; s: string }, page: string, seen?: ReadonlyMap<string, number>): Doer | null {
   const named = pageIds(page), has = (a: PortAgent): boolean => placedDoer(a, `${m.p}/${m.s}`, named);
   const mine = A.map((a, i) => ({ a, i }))
     .filter(({ a }) => a.labels.role === "doer" && a.labels.project === m.p && a.labels.mission === m.s)
@@ -74,5 +74,5 @@ export function doerOf(cfg: Config, A: readonly PortAgent[], m: { p: string; s: 
   if (id === "") return null;
   const a = mine ?? only(A, id);
   if (!a) return { id, status: "unknown", ctx: 0, leg: "", from: "page" };
-  return { id: a.id, status: a.status, ctx: agentRecord(cfg, a.id) === null ? null : contextTokens(cfg, a.id), leg: a.labels.leg ?? "", from: mine ? "paseo" : "page" };
+  return { id: a.id, status: a.status, ctx: seen?.get(a.id) ?? (agentRecord(cfg, a.id) === null ? null : contextTokens(cfg, a.id)), leg: a.labels.leg ?? "", from: mine ? "paseo" : "page" };
 }
