@@ -2,9 +2,11 @@
 // Paseo runs them there. After a standstill the old broker still holds the lead port; the new one is up within a few seconds.
 import { afterEach, expect, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
-import { createServer } from "node:net";
+import { createServer as httpServer, request } from "node:http";
+import { connect, createServer } from "node:net";
 
-import { startBroker, tidyBrokerSpaces } from "../server/host-broker.ts";
+import { type HostState, keepHost, startBroker, tidyBrokerSpaces } from "../server/host-broker.ts";
+import type { Tunnel, TunnelStream } from "../server/tunnel-client.ts";
 
 const running: ChildProcess[] = [];
 afterEach(() => { for (const p of running.splice(0)) p.kill("SIGKILL"); });
@@ -198,6 +200,95 @@ test("the first workspace is there: the old broker is ended; a broker of another
   expect(two.b.leadPort).toBe(port);
   expect([...h.terms.values()].map((t) => [t.cwd, t.name]).sort()).toEqual([["/clone", "mission broker"], ["/clone", "my shell"], ["/other", "mission broker"]]);
   expect(h.terms.has(shell)).toBe(true);
+}, 30_000);
+
+/** keepHost on that host; away(): the link goes as in a standstill of the host's Paseo (no call answers, each stream ends), back() ends it. */
+async function kept(h: ReturnType<typeof host>) {
+  const svc = httpServer((req, res) => { let b = ""; req.on("data", (d) => { b += d; }); req.on("end", () => res.end("home got " + b)); });
+  await new Promise<void>((ok) => svc.listen(0, "127.0.0.1", ok));
+  const at = svc.address(), home = at !== null && typeof at === "object" ? at.port : 0, port = await freePort();
+  const said: string[] = [], states: boolean[] = [];
+  let on = true, end = (_: string) => {};
+  const stream = (c: ReturnType<typeof connect>): TunnelStream => ({
+    id: 0, write: (b) => new Promise((ok, no) => c.write(b, (e) => (e ? no(e) : ok()))), end: () => c.end(), close: () => c.destroy(),
+    onData: (f) => { c.on("data", (d: Buffer) => void f(d)); }, onEnd: (f) => { c.on("end", f); },
+    ended: new Promise((ok) => c.once("close", () => ok({ reason: 11, message: "closed" }))),
+  });
+  const k = keepHost({
+    serverId: "srv_1", leadPort: port, leadMcpPort: () => home, cwd: "/clone", backoff: [100], onState: (s: HostState) => states.push(s.up), say: (l) => said.push(l),
+    origin: async () => { if (!on) throw new Error("the host stands still"); return { c: {}, close: async () => {} }; },
+    link: {
+      routed: async () => ({ c: h.rc, close: async () => {} }) as never,
+      tunnel: async () => {
+        const open = new Set<ReturnType<typeof connect>>();
+        const closed = new Promise<string>((ok) => { end = (why) => { for (const c of open) c.destroy(); ok(why); }; });
+        return { closed, close: (why = "") => end(why), size: 0, ping: async () => 0, stats: () => ({ connSend: 0, connRecv: 0, streams: [] }),
+          open: (at: string, p: number) => new Promise<TunnelStream>((ok, no) => { const c = connect(p, at); open.add(c); c.once("error", no); c.once("connect", () => ok(stream(c))); }) } satisfies Tunnel;
+      },
+    },
+  });
+  const post = (method: string) => new Promise<string>((ok) => {
+    const q = request({ host: "127.0.0.1", port, path: "/mcp", method: "POST", agent: false }, (res) => { let t = ""; res.on("data", (d) => { t += d; }); res.on("end", () => ok(res.statusCode + " " + t)); });
+    q.on("error", (e) => ok(e.message)); q.end(JSON.stringify({ method }));
+  });
+  const ups = async (n: number) => { while (states.filter((x) => x).length < n) await new Promise((r) => setTimeout(r, 20)); };
+  return { post, ups, said, away: () => { on = false; end("no answer to 3 pings"); }, back: () => { on = true; }, close: async () => { await k.close(); svc.close(); } };
+}
+
+test("home comes back after a standstill of the host: the same broker goes on, so a session that started meanwhile is not cut", async () => {
+  const h = host(), k = await kept(h);
+  await k.ups(1);
+  const first = [...h.terms.keys()];
+  expect(await k.post("tools/call")).toBe('200 home got {"method":"tools/call"}');
+  k.away();
+  await new Promise((r) => setTimeout(r, 200));
+  const start = k.post("initialize"), call = k.post("tools/call");
+  expect(await call).toBe("503 mission: home not reached\n");
+  k.back();
+  expect(await start).toBe('200 home got {"method":"initialize"}');
+  await k.ups(2);
+  expect([[...h.terms.keys()], h.killed]).toEqual([first, []]);
+  // the end of the controller ends the broker
+  await k.close();
+  expect([h.terms.size, h.killed]).toEqual([0, first]);
+}, 30_000);
+
+test("home comes back and the list of terminals fails: no new broker; the next round finds the old one, with what it holds", async () => {
+  const h = host(), k = await kept(h);
+  await k.ups(1);
+  const first = [...h.terms.keys()];
+  k.away();
+  await new Promise((r) => setTimeout(r, 200));
+  const start = k.post("initialize");
+  h.o.lists = false;
+  k.back();
+  while (k.said.filter((l) => l.includes("cannot tell if the broker still runs: no answer")).length < 3) await new Promise((r) => setTimeout(r, 20));
+  expect([[...h.terms.keys()], h.killed]).toEqual([first, []]);
+  h.o.lists = true;
+  expect(await start).toBe('200 home got {"method":"initialize"}');
+  await k.ups(2);
+  expect([[...h.terms.keys()], h.killed]).toEqual([first, []]);
+  await k.close();
+}, 30_000);
+
+test("the broker went while home was away, or its terminal is there and does not answer: a new one", async () => {
+  const h = host(), k = await kept(h);
+  await k.ups(1);
+  const [id, was] = [...h.terms.entries()][0]!;
+  k.away();
+  was.p.kill(); while (h.terms.size > 0) await new Promise((r) => setTimeout(r, 20));
+  k.back();
+  await k.ups(2);
+  expect([h.terms.size, h.terms.has(id), await k.post("initialize")]).toEqual([1, false, '200 home got {"method":"initialize"}']);
+  const [id2, two] = [...h.terms.entries()][0]!;
+  k.away();
+  two.p.kill(); while (h.terms.size > 0) await new Promise((r) => setTimeout(r, 20));
+  const dead = spawn("sleep", ["60"]); running.push(dead); dead.on("exit", () => h.terms.delete(id2));
+  h.terms.set(id2, { ...two, p: dead });
+  k.back();
+  await k.ups(3);
+  expect([h.killed, h.terms.has(id2), await k.post("initialize")]).toEqual([[id2], false, '200 home got {"method":"initialize"}']);
+  await k.close();
 }, 30_000);
 
 test("a kill that is answered before the old one is gone: the new broker waits for the port", async () => {
