@@ -122,10 +122,12 @@ function watched(rc: any, id: string, on: (bytes: string | Uint8Array | null) =>
   } };
 }
 
-/** The broker an earlier round started, when its terminal still runs, over a new link; null: start one. */
+/** The broker an earlier round started, when its terminal still runs, over a new link; null: it is gone, start one. A list that fails
+ *  says nothing of it: that throws, so the round ends and the next one looks again. */
 export async function sameBroker(rc: any, was: HostBroker): Promise<HostBroker | null> {
-  const list = await Promise.resolve().then(() => rc.listTerminals()).catch(() => null);
-  if (!list?.terminals?.some((t: any) => String(t.id) === was.terminalId)) return null;
+  const list = await Promise.resolve().then(() => rc.listTerminals()).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
+  if (!Array.isArray(list?.terminals) || list.error) throw new Error("cannot tell if the broker still runs: " + String(list?.error ?? "no list of terminals"));
+  if (!list.terminals.some((t: any) => String(t.id) === was.terminalId)) return null;
   return { ...was, ...watched(rc, was.terminalId, () => {}) };
 }
 
@@ -179,7 +181,8 @@ export function keepHost(o: { origin: () => Promise<{ c: any; close: () => Promi
   const backoff = o.backoff ?? [1000, 2000, 5000, 10_000, 30_000];
   const link = o.link ?? { routed: routedClient, tunnel: openTunnel }, SAME_MS = 5000;
   // the broker of a round whose link ended: it runs on and holds the start of a lead's session (server/broker.ts), so the
-  // next round goes on with it. One started anew would cut what the old one holds and refuse the port for a moment.
+  // next round goes on with it. One started anew would cut what the old one holds and refuse the port for a moment. Kept until
+  // another one is up.
   let left: { b: HostBroker; secret: string } | null = null;
   let closed = false, fails = 0, stopNow: () => Promise<void> = async () => {};
   const state = (up: boolean, error: string): void => o.onState({ serverId: o.serverId, remotePort: o.leadPort, via: "broker", up, error });
@@ -213,7 +216,6 @@ export function keepHost(o: { origin: () => Promise<{ c: any; close: () => Promi
       let b = was && await step(sameBroker(r.c, was.b), async (x) => { if (x) await undo(x); });
       if (was && b) await join(b, was.secret, SAME_MS).catch((e: unknown) => { if (closed || late) throw e; b = null; });
       if (!b) {
-        left = null;
         const secret = randomBytes(32).toString("hex");
         b = await step(startBroker(r.c, { cwd: o.cwd, leadPort: o.leadPort, secret, say: (l) => o.say?.("host " + o.serverId.slice(0, 12) + ": " + l) }), undo);
         await join(b, secret, 20_000);

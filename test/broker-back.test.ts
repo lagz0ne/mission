@@ -253,6 +253,24 @@ test("home comes back after a standstill of the host: the same broker goes on, s
   expect([h.terms.size, h.killed]).toEqual([0, first]);
 }, 30_000);
 
+test("home comes back and the list of terminals fails: no new broker; the next round finds the old one, with what it holds", async () => {
+  const h = host(), k = await kept(h);
+  await k.ups(1);
+  const first = [...h.terms.keys()];
+  k.away();
+  await new Promise((r) => setTimeout(r, 200));
+  const start = k.post("initialize");
+  h.o.lists = false;
+  k.back();
+  while (k.said.filter((l) => l.includes("cannot tell if the broker still runs: no answer")).length < 3) await new Promise((r) => setTimeout(r, 20));
+  expect([[...h.terms.keys()], h.killed]).toEqual([first, []]);
+  h.o.lists = true;
+  expect(await start).toBe('200 home got {"method":"initialize"}');
+  await k.ups(2);
+  expect([[...h.terms.keys()], h.killed]).toEqual([first, []]);
+  await k.close();
+}, 30_000);
+
 test("the broker went while home was away, or its terminal is there and does not answer: a new one", async () => {
   const h = host(), k = await kept(h);
   await k.ups(1);
