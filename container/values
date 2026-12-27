@@ -3,14 +3,17 @@
 # container, which has no swap: so no value is in the image, in what the engine tells of the container, or on a disk. A new start of
 # the container has none of them, and home sends them again. Only names are ever printed.
 #
-#   mission-values put             reads lines NAME=value from stdin; the next agent has them, with no new start of anything
+#   mission-values put <NAME>      reads the line NAME=value from stdin, in one piece (below); the next agent has it, with no new start of anything
 #   mission-values run <command>   runs a command with all of them; claude and codex in this image go by it
 #   mission-values missing         the names in ~/.config/mission/values-wanted (one on a line) that are not there; exit 1 when there is one
 #   mission-values never           the names in that file that this never takes
 #   mission-values names
 #   mission-values forget [name…]  all, or these
 set -euo pipefail
+# no value goes to a program by its environment, nor to a trace, whatever the caller has set or exported
+{ set +axv; } 2>/dev/null
 umask 077
+most=60; SECONDS=0 # seconds for one change; what comes in gets half of them, the change before it the rest
 at=${MISSION_VALUES:-/run/mission-values} wanted=${MISSION_VALUES_WANTED:-$HOME/.config/mission/values-wanted}
 stop() { echo "stop: $*" >&2; exit 2; }
 name='^[A-Z][A-Z0-9_]*$'
@@ -23,18 +26,42 @@ own+='|NODE_EXTRA_CA_CERTS|SSL_CERT_.*|CURL_CA_BUNDLE|SSH_.*|GIT_.*|.*_PROXY'
 own+='|MISSION_.*|PASEO_.*|CLAUDE_.*|ANTHROPIC_.*|CODEX_.*|OPENAI_.*)$'
 names() { local f; for f in "$at"/*; do if [ -f "$f" ] && [ ! -L "$f" ] && [[ ${f##*/} =~ $name && ! ${f##*/} =~ $own ]]; then printf '%s\n' "${f##*/}"; fi; done; }
 memory() { [ "$(stat -f -c %T "$at" 2>/dev/null)" = tmpfs ] || stop "$at is not in memory: the values would be on a disk"; }
+# The one form in which something comes in: a first line with the count of bytes and the sha256 of what follows it, one line, the end. All
+# of it is in memory and compared before anything is kept. What is wrong is told with no number, no sum and no part of it
+piece() {
+  local LC_ALL=C all first
+  ! IFS= read -r -d '' all < <(timeout $((most / 2)) head -c 1000100) || stop "there is a zero byte in it: nothing is taken"
+  # what was read can be a whole piece and still not all that came
+  wait $! || stop "it could not be read to its end: nothing is taken"
+  first=${all%%$'\n'*}
+  [ ${#first} -lt ${#all} ] && [[ $first =~ ^([1-9][0-9]{0,5})\ ([0-9a-f]{64})$ ]] || stop "it does not begin with its count of bytes and its sha256: nothing is taken"
+  line=${all:${#first}+1}
+  [ ${#line} -ge "${BASH_REMATCH[1]}" ] || stop "it is cut short: nothing is taken"
+  [ ${#line} -le "${BASH_REMATCH[1]}" ] || stop "there is more than it says: nothing is taken"
+  [ "$(printf %s "$line" | sha256sum)" = "${BASH_REMATCH[2]}  -" ] || stop "it is not what its sha256 says: nothing is taken"
+  [[ $line == *$'\n' ]] || stop "its line has no end: nothing is taken"
+  line=${line%$'\n'}; [[ $line != *$'\n'* ]] || stop "there is more than one line: nothing is taken"
+  # it is whole
+}
+# one change at a time; what a killed one left half goes. The folder itself is the lock
+hold() { exec 9<"$at"; flock -w $((most - SECONDS)) 9 || stop "another change of the values does not end: nothing is changed"; rm -f "$at"/.new.*; }
 
 what=${1:-}; shift || true
 case $what in
 put)
-  memory; lines=() new=; trap '[ -z "$new" ] || rm -f "$new"' EXIT
-  while IFS= read -r l || [ -n "$l" ]; do [[ $l == *=* && ${l%%=*} =~ $name ]] || stop "a line on stdin is not NAME=value: nothing is taken"
-    [[ ! ${l%%=*} =~ $own ]] || stop "${l%%=*} is not a name for a project's value: nothing is taken"
-    n=${l%%=*}; [ ${#n} -le 255 ] || stop "a name is longer than the name of a file may be: nothing is taken"
-    f=$at/${l%%=*}; [ ! -L "$f" ] && { [ ! -e "$f" ] || [ -f "$f" ]; } || stop "${l%%=*} is there and is not a plain file: nothing is taken"; lines+=("$l"); done
-  # each file is there whole or not at all: an agent can start at any moment
-  for l in "${lines[@]}"; do new=$(mktemp "$at/.new.XXXXXX"); printf %s "${l#*=}" >"$new"; mv -T "$new" "$at/${l%%=*}"; done
-  names ;;
+  # here only: the command of "run" keeps what its caller gave it
+  export -n line all first
+  [ $# = 1 ] && [[ $1 =~ $name ]] || stop "put needs the one name that comes, such as DB_URL"
+  [[ ! $1 =~ $own ]] || stop "$1 is not a name for a project's value: nothing is taken"
+  [ ${#1} -le 255 ] || stop "a name is longer than the name of a file may be: nothing is taken"
+  memory; piece; [[ $line == "$1="* ]] || stop "the line is not $1=value: nothing is taken"
+  # our own limit: a program can start with it
+  [ "$(LC_ALL=C; echo $((${#line} - ${#1} - 1)))" -le 100000 ] || stop "the value has more than 100000 bytes: nothing is taken"
+  hold; f=$at/$1; [ ! -L "$f" ] && { [ ! -e "$f" ] || [ -f "$f" ]; } || stop "$1 is there and is not a plain file: nothing is taken"
+  # it is there whole, the old or the new: an agent can start at any moment, and this can be killed at any
+  new=; trap '[ -z "$new" ] || rm -f "$new"' EXIT
+  new=$(mktemp "$at/.new.XXXXXX") && printf %s "${line#*=}" >"$new" && mv -T "$new" "$f" || stop "$1 could not be written: it is as it was"
+  echo "$1" ;;
 run)
   [ $# -gt 0 ] || stop "run needs a command"
   # not by this shell: none of them is ever a variable of it. Python turns into the command; its own SIGPIPE goes back to the usual
@@ -58,6 +85,7 @@ missing | never)
   exit $bad ;;
 names) names ;;
 forget)
+  hold
   if [ $# = 0 ]; then find "$at" -mindepth 1 -maxdepth 1 -type f -delete
   else for n; do [[ $n =~ $name ]] || stop "not a name"; rm -f "$at/$n"; done; fi ;;
 *) sed -n '6,/^set /{/^#/p}' "$0" >&2; exit 2 ;;

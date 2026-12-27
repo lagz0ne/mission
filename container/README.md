@@ -11,7 +11,7 @@ in by memory. x86-64, also without AVX2.
 | `build <file>` | makes it, looks through it, writes it to a file. `ENGINE=docker` for docker |
 | `check <file>` | looks through each layer for a secret, a login, a clone or Mission |
 | `start` | what the container runs |
-| `run <settings> …` | the container on one machine: `up`, `stop`, `in`, `values`, `forget`, `key`, `gate`, `unit` |
+| `run <settings> …` | the container on one machine: `up`, `stop`, `in`, `piece`, `values`, `forget`, `put-key`, `gate`, `unit` |
 | `values` | in the container: `mission-values`, the projects' values in memory |
 | `gate`, `names-all` | the one way out to the internet, and the names that every project may reach |
 | `browser` | in the container: `mission-browser` and `mission-display` |
@@ -43,11 +43,21 @@ that gives the user cpu, memory and pids.
 
 ## The projects' values
 
-`container/run <settings> values` reads lines `NAME=value` from stdin into the memory of the container. The next agent that starts has
-them: no new start of the container or of its Paseo. They are not in the image, not in what `podman inspect` tells, and not on a disk:
-the container has no swap. So a new start of the container has none of them, and home has to send them again. The file
+`container/run <settings> values <NAME>` reads one line `NAME=value` from stdin into the memory of the container. The next agent that
+starts has it: no new start of the container or of its Paseo. The values are not in the image, not in what `podman inspect` tells, and not
+on a disk: the container has no swap. So a new start of the container has none of them, and home has to send them again. The file
 `~/.config/mission/values-wanted` in the home names what the projects need, one on a line; `mission-values missing` and the first
 lines of the container's log say which are not there. `forget` takes them away.
+
+**A value or a key comes in one piece**: a first line with the count of bytes and the sha256 of the line after it, then that line, then the
+end. What was cut on the way, is too long, has another sum, a zero byte, a second line or another name than the one asked for is not
+taken: exit 2, and what was there before stays, whole. No message has a part of it, its count or its sum. `piece` makes it of one plain line:
+
+    <a command that prints DB_URL=value> | container/run <settings> piece | container/run <settings> values DB_URL
+
+A value typed into a command stays in the shell's history. A value has at most 100,000 bytes: Mission's own limit, so that
+every program can start with it; all values together have 1 MB. A change of a value or a key ends within about a minute, also when the input or another change does not:
+it is then refused, or the answer says what is not known.
 
 `claude` and `codex` in the image take the values by themselves. Another agent takes them with `mission-values run <command>`.
 
@@ -82,15 +92,16 @@ over TCP with IPv4; it goes on to the same port. Another port is refused at once
 name and an address of a private network never go, in both modes. The names of the internet have a made-up address inside, 198.18.0.1.
 A name that is allowed can still be used to send data out.
 
-**A key that stays outside.** `container/run <settings> key <name> <Header>` reads the key from stdin into the gate's memory. The name
-must be on a list; when it goes off the lists, its key goes too. A program in the container calls `http://<name>/…` with no key; the
-gate adds the header and goes on by https. For a program that can only call https, the gate has a certificate of its own for these
-names alone: `container/run <settings> gate ca` prints it, and the program must be told to trust it. All other names keep their own
+**A key that stays outside.** `container/run <settings> put-key <name> <Header>` reads the key, in one piece as above, from stdin into
+the gate's memory, and says yes only when the gate that runs has taken it. The name must be on a list; when it goes off the lists, its
+key goes too. A program in the container calls `http://<name>/…` with no key; the gate adds the header and goes on by https. For a
+program that can only call https, the gate has a certificate of its own for these names alone: `container/run <settings> gate ca` prints it, and the program must be told to trust it. All other names keep their own
 certificates. Without that every program refuses such a name by https. Tried, with that certificate in a file: Node and Bun take it
 from `NODE_EXTRA_CA_CERTS`. curl, gh and Python want `SSL_CERT_FILE`, git `GIT_SSL_CAINFO`: a file with the usual certificates
 (`/etc/ssl/certs/ca-certificates.crt`) and this one. Chromium takes neither: let it call by http. A new start of the gate has no key:
-send it again. `forget` takes a key away, or all: when it comes back no request gets it, also on a connection that was open. For that
-it cuts the connections to names with a key, and no other one. When nothing shows that they are cut, the gate ends itself, says so with exit 2,
+send it again. `container/run <settings> gate names` tells the names that have a key now, as the running gate says it; exit 2 when one of its
+two parts does not answer: then it is not known which name has one. All names with a key together have at most 12,000 bytes. `forget` takes
+a key away, or all: when it comes back no request gets it, also on a connection that was open. For that it cuts the connections to names with a key, and no other one. When nothing shows that they are cut, the gate ends itself, says so with exit 2,
 and starts again with no key. A changed key does the same. The answer of the service goes back as it
 is, so a service that repeats the key would show it.
 
