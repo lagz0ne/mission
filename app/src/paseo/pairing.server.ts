@@ -1,17 +1,26 @@
 import { operation, resource } from "@tinkered/core";
+import { z } from "zod/mini";
 
-import type { Pairing } from "./account-contract";
+import { COMPACT_KEYS, PRIVATE_LOGIN, type Pairing, type pairing } from "./account-contract";
 import { noteChange } from "./account-reload.server";
+import { accountLogin } from "./accounts.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
-import { daemonEnv } from "./own.server";
-import { cli, childModule, settingsSaid, signedIn } from "./profile-cli.server";
-import { placeOf } from "./profiles.server";
+import { loginTerminal } from "./login-terminal.server";
+import { loginChecks, settingsSaid, signedIn } from "./profile-cli.server";
+import { placeOf, signInLine } from "./profiles.server";
 
 type Job = {
   id: string;
   folder: string;
   base: "claude" | "codex";
+  server?: string;
+  submitted?: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  outcome?: Promise<Pairing>;
+  revision?: number;
+  draft?: string;
+  send?: (code: string) => void;
   stop?: () => void;
   result: Pairing;
   exit?: number;
@@ -34,16 +43,31 @@ export const loginPrompt = operation({
       return undefined;
     }
 
-    const found = plain.match(
-      /https:\/\/(?:claude\.ai|platform\.claude\.com|console\.anthropic\.com)\/oauth\/authorize\?[^\s<>"']+/,
-    )?.[0];
+    const address = () => {
+      // A PTY can split an OSC hyperlink anywhere. Wait for its terminator and ignore the printed label.
+      // oxlint-disable-next-line no-control-regex
+      const target = plain.match(/\x1b\]8;[^;\x1b]*;([^\x07\x1b]+)(?:\x07|\x1b\\)/)?.[1];
+      if (!target && plain.includes("\x1b]8;")) return undefined;
+      const found = (target ?? plain).match(
+        /https:\/\/(?:claude\.ai|platform\.claude\.com|console\.anthropic\.com)\/oauth\/authorize\?[^\s<>"']+/,
+      )?.[0];
+      const complete = () => (target ? target === found : found && !plain.endsWith(found));
+      return complete() ? found : undefined;
+    };
+    const found = address();
     if (!found) return undefined;
     const url = new URL(found);
     const params = url.searchParams;
     const valid = () =>
       params.get("response_type") === "code" && params.has("state") && params.has("code_challenge");
     if (!valid()) return undefined;
-    if ([...params.keys()].some((key) => /token|secret|^code$|verifier/i.test(key))) {
+    const sensitive = (names: string[]) =>
+      names.some(
+        (key) =>
+          /token|secret|verifier/i.test(key) ||
+          (key.toLowerCase() === "code" && params.getAll(key).some((value) => value !== "true")),
+      );
+    if (sensitive([...params.keys()])) {
       return undefined;
     }
     return { url: url.href };
@@ -52,45 +76,60 @@ export const loginPrompt = operation({
 
 export const loginProcess = resource({
   label: "accounts.process",
-  depends: { env: daemonEnv, cli, loginPrompt, child: childModule },
-  factory: async ({ env, cli, loginPrompt, child: { spawn } }) => {
-    return async (base: "claude" | "codex", folder: string, own: string, job: Job) => {
-      const file = await cli.where(base);
-      const args = base === "claude" ? ["auth", "login"] : ["login", "--device-auth"];
-      const child = spawn(file, args, {
-        cwd: env.HOME,
-        env: {
-          HOME: env.HOME,
-          PATH: env.PATH,
-          LANG: "C.UTF-8",
-          NO_COLOR: "1",
-          ...(folder ? { [own]: folder } : {}),
-        },
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      let prefix = "";
-      const receive = (data: Uint8Array) => {
-        if (job.result.url) return;
-        prefix = (prefix + new TextDecoder().decode(data)).slice(-8192);
-        const prompt = loginPrompt.run({ input: { base, text: prefix } });
-        if (prompt) {
-          prefix = "";
-          job.result = { ...job.result, ...prompt };
-        }
-      };
+  depends: { link, loginTerminal, loginPrompt },
+  factory: async ({ link, loginTerminal, loginPrompt }) => {
+    return async (
+      base: "claude" | "codex",
+      _folder: string,
+      _own: string,
+      job: Job,
+      args: string[],
+    ) => {
+      const { server } = job;
+      // No shell prompt, echoed input or secrets in argv. The timeout also bounds an orphan on a lost link.
+      const command =
+        'stty -echo cols 512 rows 40 && timeout --foreground 900 env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 NO_COLOR=1 "$@" && printf "\\nMISSION_LOGIN_OK\\n"';
+      const { id } = await loginTerminal(server, PRIVATE_LOGIN, ["-c", command, "login", ...args]);
+      const kill = () => void link.call("killTerminal", [id], server).catch(() => undefined);
+      job.stop = kill;
+      let text = "";
+      const pending = () => !job.result.url && job.exit === undefined && !job.submitted;
+      // Some CLIs print a refusal and wait for input again instead of exiting.
+      const refused = () =>
+        job.submitted &&
+        /\b(?:invalid|expired|incorrect) (?:authorization |verification )?code\b|\bcode (?:is |has )?(?:invalid|expired)\b/i.test(
+          text,
+        );
+      const stop = link.term(
+        id,
+        (seen) => {
+          if (seen.kind === "end") {
+            job.exit ??= 1;
+            return;
+          }
+          if (seen.kind !== "data") return;
+          text = (text + atob(seen.data)).slice(-16384);
+          if (text.includes("\nMISSION_LOGIN_OK")) job.exit = 0;
+          else if (refused()) job.exit = 1;
+          if (!pending()) return;
 
-      child.stdout.on("data", receive);
-      child.stderr.on("data", receive);
-      child.once("error", () => {
-        job.exit = 1;
-      });
-      child.once("close", (code) => {
-        prefix = "";
-        job.exit = code ?? 1;
-        job.result = { phase: "waiting", attempt: job.result.attempt, message: "Checking login…" };
-      });
+          const prompt = loginPrompt.run({ input: { base, text } });
+          if (prompt) job.result = { ...job.result, ...prompt };
+        },
+        server,
+        () => ({ cols: 512, rows: 40 }),
+      );
+
+      job.send = (code) => {
+        text = "";
+        link.input(id, { type: "input", data: code + "\r" }, server, (why) => {
+          if (why) job.exit = 1;
+        });
+      };
       job.stop = () => {
-        if (job.exit === undefined) child.kill();
+        text = "";
+        stop();
+        kill();
       };
     };
   },
@@ -101,7 +140,9 @@ const sessions = resource({
   factory: (_, { defer }) => {
     const jobs = new Map<string, Job>();
     const remove = (key: string) => {
-      jobs.get(key)?.stop?.();
+      const job = jobs.get(key);
+      clearTimeout(job?.timer);
+      job?.stop?.();
       jobs.delete(key);
     };
     defer(() => jobs.forEach((_, key) => remove(key)));
@@ -111,52 +152,61 @@ const sessions = resource({
 
 const failed: Pairing = {
   phase: "failed",
-  message:
-    "Login could not be verified. Use the provider terminal, then return to Accounts and check login.",
+  message: "Sign-in failed or the code expired.",
 };
+
+const profile = operation({
+  label: "accounts.pair.profile",
+  depends: { link },
+  run: async ({ link }, { input: { id, server } }: { input: { id: string; server?: string } }) => {
+    if (server) {
+      const info = z
+        .object({ serverId: z.string() })
+        .parse(await link.call("getLastServerInfoMessage", [], server));
+      if (info.serverId !== server) throw new Error("Server changed");
+    }
+    const sets = settingsSaid.parse(await link.call("getDaemonConfig", [], server)).config
+      .providers;
+    return sets?.[id];
+  },
+});
 
 const beginLogin = operation({
   label: "accounts.begin",
-  depends: { link, placeOf, loginProcess, sessions },
+  depends: { profile, placeOf, signInLine, loginProcess, sessions },
   run: async (
-    { link, placeOf, loginProcess, sessions },
-    { input: id }: { input: string },
+    { profile, placeOf, signInLine, loginProcess, sessions },
+    { input }: { input: { id: string; server?: string } },
   ): Promise<Pairing> => {
-    const sets = settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers ?? {};
-    const set = sets[id];
+    const { id, server } = input;
+    const set = await profile.run({ input });
     const place = placeOf.run({ input: { id, set } });
     if (place.kind === "refused") return failed;
-    const { folder, base, own } = place;
-    const isolated = () =>
-      (id === base || folder) && Object.keys(set?.env ?? {}).every((key) => key === own);
+    const { base, folder, own } = place;
+    const isolated = () => {
+      const allowed: string[] = [own, ...Object.values(COMPACT_KEYS)];
+      return Object.keys(set?.env ?? {}).every((key) => allowed.includes(key));
+    };
     if (!isolated()) return failed;
 
-    const conflict = [...sessions.jobs.values()].some(
-      (job) => job.base === base && job.folder === folder,
+    const line = await signInLine.run({ input: { id, set, how: "login", remote: !!server } });
+    if (line.kind === "refused") return failed;
+    const existing = [...sessions.jobs.values()].find(
+      (job) => !job.outcome && job.base === base && job.folder === folder && job.server === server,
     );
-    if (conflict) {
-      return {
-        phase: "failed",
-        message: "A login for this account is already open. Cancel it or wait for it to expire.",
-      };
-    }
-    const attempt = crypto.randomUUID();
-    const result: Pairing = {
-      phase: "waiting",
-      attempt,
-      message: "Waiting for provider approval…",
-    };
-    const job: Job = { base, id, folder, result };
-    sessions.jobs.set(attempt, job);
+    if (existing) return existing.id === id ? existing.result : failed;
 
+    const attempt = crypto.randomUUID();
+    const result: Pairing = { phase: "waiting", attempt, message: "Getting the link…" };
+    const job: Job = { base, id, server, folder, result };
+    sessions.jobs.set(attempt, job);
+    job.timer = setTimeout(() => sessions.remove(attempt), 900_000);
     try {
-      await loginProcess(base, folder, own, job);
-      const timer = setTimeout(() => sessions.remove(attempt), 300_000);
-      const stop = job.stop;
-      job.stop = () => {
-        clearTimeout(timer);
-        stop?.();
+      await loginProcess(base, folder, own, job, line.args);
+      const expired = () => {
+        if (!sessions.jobs.has(attempt)) job.stop?.();
       };
+      expired();
       return job.result;
     } catch {
       sessions.remove(attempt);
@@ -167,51 +217,100 @@ const beginLogin = operation({
 
 const verifyLogin = operation({
   label: "accounts.verify",
-  depends: { link, signedIn, placeOf },
+  depends: { profile, signedIn, placeOf, accountLogin, loginChecks },
   run: async (
-    { link, signedIn, placeOf },
-    { input: { id, job } }: { input: { id: string; job: Job } },
+    { profile, signedIn, placeOf, accountLogin, loginChecks },
+    { input: job }: { input: Job },
   ): Promise<Pairing> => {
-    const set = settingsSaid.parse(await link.call("getDaemonConfig", [])).config.providers?.[id];
+    const { id, server, base } = job;
+    const set = await profile.run({ input: { id, server } });
     const place = placeOf.run({ input: { id, set } });
     const unchanged = () =>
-      place.kind !== "refused" && place.folder === job.folder && place.base === job.base;
+      place.kind !== "refused" && place.folder === job.folder && place.base === base;
     if (!unchanged()) return failed;
 
-    const check = await signedIn.run({
-      input: { base: job.base, env: set?.env ?? {}, custom: job.base !== id },
-    });
-    const success = () => job.exit === 0 && check.signedIn === "yes";
-    return success()
-      ? { phase: "finished", message: "Signed in and verified for this profile." }
-      : failed;
+    const check = server
+      ? { signedIn: await accountLogin.run({ input: { server, entry: { id, base }, set } }) }
+      : await signedIn.run({ input: { base, env: set?.env ?? {}, custom: base !== id } });
+    if (check.signedIn !== "yes") return failed;
+    loginChecks.put(job, true, true);
+    const email = "email" in check && check.email;
+    return { phase: "finished", message: email ? "Signed in as " + email : "Signed in" };
+  },
+});
+
+type Request = z.infer<typeof pairing>;
+
+const enterCode = operation({
+  label: "accounts.pair.code",
+  run: (_, { input: { job, request } }: { input: { job: Job; request: Request } }): Pairing => {
+    const accepts = () => job.base === "claude" && job.result.url;
+    if (!accepts()) return job.result;
+    const { action } = request;
+    const save = () => {
+      if (request.revision && request.revision > (job.revision ?? 0)) {
+        job.draft = request.value;
+        job.revision = request.revision;
+      }
+    };
+    if (action === "resume") return { ...job.result, draft: job.draft, revision: job.revision };
+    if (action === "draft") save();
+    if (action !== "finish") return job.result;
+
+    const code = (request.value ?? "").trim();
+    if (!job.send || !/^[!-~]+$/.test(code)) return failed;
+
+    job.submitted = true;
+    job.draft = undefined;
+    job.result = { attempt: job.result.attempt, phase: "waiting", message: "Checking sign-in…" };
+    job.send(code);
+    return job.result;
   },
 });
 
 export const pairAccount = operation({
   label: "accounts.pair",
   input: paseoApi["profiles.pair"].input,
-  depends: { sessions, beginLogin, verifyLogin, noteChange },
+  depends: { sessions, beginLogin, verifyLogin, noteChange, enterCode },
   run: async (
-    { sessions, beginLogin, verifyLogin, noteChange },
-    { input: { id, attempt, action } },
+    { sessions, beginLogin, verifyLogin, noteChange, enterCode },
+    { input },
   ): Promise<Pairing> => {
+    const { action, id, server, attempt } = input;
     try {
-      if (action === "start") return await beginLogin.run({ input: id });
-      const job = sessions.jobs.get(attempt);
-      if (!job || job.id !== id) return failed;
+      if (action === "start") return await beginLogin.run({ input: { id, server } });
+      const find = () => {
+        const job = sessions.jobs.get(attempt);
+        return job && job.id === id && job.server === server ? job : undefined;
+      };
+      const job = find();
+      if (!job) return failed;
       if (action === "cancel") {
         sessions.remove(attempt);
         return { phase: "finished", message: "Login cancelled." };
       }
+      const submit = () => {
+        const next = enterCode.run({ input: { job, request: input } });
+        if (next.phase === "failed") sessions.remove(attempt);
+        return next;
+      };
+      if (job.exit === undefined) return submit();
 
-      if (job.exit === undefined) return job.result;
-      sessions.remove(attempt);
-      const said = await verifyLogin.run({ input: { id, job } });
-      if (said.phase === "finished") {
-        await noteChange.run({ input: { server: undefined, provider: id } });
-      }
-      return said;
+      // A late draft, a reload or another tab can race the poll. Verify once and keep only the
+      // outcome until the handle expires. A new start can already get its own attempt.
+      const complete = async () => {
+        job.stop?.();
+        job.stop = undefined;
+        job.send = undefined;
+        job.draft = undefined;
+        job.result = failed;
+
+        if (job.exit !== 0) return failed;
+        const said = await verifyLogin.run({ input: job });
+        if (said.phase === "finished") await noteChange.run({ input: { server, provider: id } });
+        return said;
+      };
+      return (job.outcome ??= complete().catch(() => failed));
     } catch {
       return failed;
     }

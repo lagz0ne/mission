@@ -228,13 +228,20 @@ export const accountRequest = z.discriminatedUnion("action", [
 export type AccountRequest = z.infer<typeof accountRequest>;
 export type AccountResult = { ok: boolean; message: string };
 
+export const PRIVATE_LOGIN = "Mission account authorization";
+
 export const pairing = z.object({
   id,
   attempt: z.string(),
-  action: z.enum(["start", "poll", "cancel"]),
+  server: z.optional(z.string().check(z.minLength(1))),
+  action: z.enum(["start", "poll", "resume", "draft", "finish", "cancel"]),
+  value: z.optional(z.string().check(z.maxLength(4096))),
+  revision: z.optional(z.number()),
 });
 
 export type Pairing = {
+  draft?: string;
+  revision?: number;
   phase: "waiting" | "finished" | "failed";
   message: string;
   attempt?: string;

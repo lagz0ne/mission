@@ -16,7 +16,7 @@ import {
 } from "./contract";
 import { loginTerminal } from "./login-terminal.server";
 import { configWords, daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
-import { cli, settingsSaid, snapshotSaid, signedIn } from "./profile-cli.server";
+import { cli, settingsSaid, snapshotSaid, signedIn, loginChecks } from "./profile-cli.server";
 
 // Provider profiles (the human, 12-15: "let user managing profiles (as in claude and codex etc) and then should have a
 // proper channel to help user login"). A profile is one of Paseo's providers, or one built on another with its own
@@ -159,9 +159,9 @@ export const hostsUsage = operation({
 /** One profile: Paseo's entry, its settings, and its CLI's word on signing in. */
 export const profileOf = operation({
   label: "paseo.profiles.one",
-  depends: { signedIn },
+  depends: { signedIn, loginChecks },
   run: async (
-    { signedIn },
+    { signedIn, loginChecks },
     {
       input: { entry, set },
     }: {
@@ -175,6 +175,8 @@ export const profileOf = operation({
     const signed = await signedIn.run({
       input: { base, custom: entry.source === "custom", env: set?.env ?? {} },
     });
+    const folder = () => (base === "claude" ? set?.env?.CLAUDE_CONFIG_DIR : set?.env?.CODEX_HOME);
+    loginChecks.put({ id: entry.provider, base, folder: folder() }, signed.signedIn === "yes");
     return {
       id: entry.provider,
       label: entry.label ?? entry.provider,
@@ -182,7 +184,8 @@ export const profileOf = operation({
       custom: entry.source !== "builtin",
       status: entry.status,
       enabled: entry.enabled !== false,
-      ...signed,
+      signedIn: signed.signedIn,
+      how: signed.how,
     };
   },
 });

@@ -634,7 +634,17 @@ test("a machine with two Paseos is one row: its chats added up, the worse word, 
     logins: [ann],
     servers: [...servers, { server: "twin", name: "Home", note: "" }],
   };
-  const one = await openAccounts({ book, managed: book });
+  const checked: string[] = [];
+  const one = await openAccounts({
+    book,
+    managed: book,
+    calls: {
+      getLastServerInfoMessage: (_args, server = "home") => {
+        checked.push(server);
+        return { serverId: server };
+      },
+    },
+  });
 
   try {
     await page.viewport(390, 844);
@@ -660,10 +670,11 @@ test("a machine with two Paseos is one row: its chats added up, the worse word, 
     expect(
       sides().map((side) => side.querySelector("[data-take-off]")?.getAttribute("data-take-off")),
     ).toEqual(["home", "twin"]);
+    checked.length = 0;
     await page.elementLocator(sides()[1]!.querySelector("[data-action=signin]")!).click();
-    await expect.poll(() => document.querySelector("[data-fix-for]")).not.toBeNull();
-    expect(document.querySelector("[data-fix-for]")!.getAttribute("data-fix-for")).toBe("twin");
-    expect(sides().map((side) => side.dataset.paseo)).toEqual(["twin"]);
+    await expect.poll(() => document.querySelector("[data-pair]")).not.toBeNull();
+    await expect.poll(() => checked).toContain("twin");
+    expect(checked).not.toContain("home");
   } finally {
     await one.close();
   }
@@ -976,3 +987,23 @@ for (const from of ["/accounts/manage", "/harnesses"] as const) {
     },
   );
 }
+
+test("verified without usage says Signed in on the list and its account, unknown asks for nothing", async () => {
+  for (const ok of [true, null]) {
+    const book = overview(ok);
+    const one = await openAccounts({ book, managed: book });
+    try {
+      await one.atList();
+      const label = ok ? "Signed in" : "Not known";
+      expect(one.rowOf("ann@example.com").textContent).toContain(label);
+
+      await one.tap(one.rowOf("ann@example.com"), "left");
+      // On one server the sign-in is given once, in the reading at the top.
+      await expect.poll(() => one.main().querySelector("[data-place]")).not.toBeNull();
+      expect(one.main().querySelector("[data-end]")?.textContent).toContain(label);
+      expect(one.main().textContent).not.toContain("Sign in again");
+    } finally {
+      await one.close();
+    }
+  }
+});

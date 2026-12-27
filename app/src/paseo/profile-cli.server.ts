@@ -74,7 +74,11 @@ export const cli = resource({
 });
 
 /** What `claude auth status --json` says. */
-const claudeStatus = z.object({ loggedIn: z.boolean(), authMethod: z.optional(z.string()) });
+const claudeStatus = z.object({
+  loggedIn: z.boolean(),
+  email: z.nullish(z.string()),
+  authMethod: z.optional(z.string()),
+});
 
 /** Whether a profile's CLI is signed in, asked with that profile's env: "" when Mission has no way to ask it. */
 export const signedIn = operation({
@@ -97,7 +101,10 @@ export const signedIn = operation({
       const read = claudeStatus.safeParse(jsonOf.run({ input: said.out }));
       if (!read.success) return { signedIn: "", how: "" } as const;
 
+      const email = () =>
+        z.email().safeParse(read.data.email).success ? { email: read.data.email } : {};
       return {
+        ...email(),
         signedIn: read.data.loggedIn ? "yes" : "no",
         how:
           ["oauth_token", "claude.ai", "api_key", "console", "oauth", "claudeAi"].find(
@@ -171,4 +178,35 @@ export const settingsSaid = z.object({
       ),
     ),
   }),
+});
+
+type CheckedPlace = { id: string; base: string; server?: string; folder?: string };
+
+const checkKey = operation({
+  label: "accounts.login.checkKey",
+  run: (_, { input: p }: { input: CheckedPlace }) =>
+    JSON.stringify([p.server, p.id, p.base, p.folder ?? ""]),
+});
+
+/** A recent CLI answer proves this folder's sign-in even when Paseo has no usage for it.
+ * Never carry a check across a change of provider, server or folder. */
+export const loginChecks = resource({
+  label: "accounts.login.checks",
+  depends: { checkKey },
+  factory: ({ checkKey }, { clock }) => {
+    const checks = new Map<string, { at: number; changed: number }>();
+    return {
+      put: (p: CheckedPlace, ok: boolean, changed = false) => {
+        const at = clock.currentTimeMillis();
+        const k = checkKey.run({ input: p });
+        if (ok) checks.set(k, { at, changed: changed ? at : (checks.get(k)?.changed ?? 0) });
+        else checks.delete(k);
+      },
+      get: (p: CheckedPlace) => {
+        const check = checks.get(checkKey.run({ input: p }));
+        if (check && clock.currentTimeMillis() - check.at < 900_000) return check;
+        return undefined;
+      },
+    };
+  },
 });

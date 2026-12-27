@@ -20,6 +20,7 @@ import { board } from "@/board";
 import { boardApi, missions, type Mission } from "@/board/contract";
 import { MissionRow } from "@/board/mission-row";
 import { paseo } from "@/paseo";
+import { PRIVATE_LOGIN } from "@/paseo/account-contract";
 import type { Daemon } from "@/paseo/daemon";
 import { PhonePlaces } from "@/shell/rail";
 import { termOwners } from "@/terms/contract";
@@ -182,9 +183,10 @@ async function setUp(first: string, fails: string[] = [], extra: string[] = []) 
             ],
           },
           listTerminals: {
-            terminals: terms.filter((one) =>
-              server ? one.name === "Remote" : one.name !== "Remote",
-            ),
+            terminals: [
+              { id: server ? "privateAway" : "privateHome", name: PRIVATE_LOGIN },
+              ...terms.filter((one) => (server ? one.name === "Remote" : one.name !== "Remote")),
+            ],
             requestId: "r",
           },
           createTerminal: { terminal: terms.at(-1), error: null, requestId: "r" },
@@ -378,6 +380,7 @@ test("every live terminal in one list: its name, its owner or unmanaged, a lead 
   const { calls, host, router, close } = await setUp("/terminals");
 
   await expect.poll(() => part(host, "t1", "name"), { timeout: 15_000 }).toBe("Build");
+  expect(host.querySelector("[data-terminal^=private]")).toBeNull();
   expect(calls[0]).toBe("listTerminals []");
   expect(part(host, "t1", "owner")).toBe("mission/app");
   expect(part(host, "t1", "waits")).toBe("waits on you");

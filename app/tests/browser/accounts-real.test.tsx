@@ -272,7 +272,7 @@ test("one row with a refused place of another login: that login's page and More 
     await expect.poll(() => one.main().querySelector("h1")?.textContent).toBe("Work");
     await expect.poll(signIn).toBeDefined();
     await one.tap(signIn()!, "left");
-    await expect.poll(() => document.querySelector("[data-place-sheet]")).not.toBeNull();
+    await expect.poll(() => document.querySelector("[data-pair]")).not.toBeNull();
     await one.shut();
   } finally {
     await one.close();

@@ -32,6 +32,7 @@ import { link } from "./bridge.server";
 import type { AccountCheck } from "./contract";
 import { displayIdentity, localEmail } from "./one-identity.server";
 import { daemonEnv, fsModule, jsonOf, stateFile, textOf } from "./own.server";
+import { loginChecks } from "./profile-cli.server";
 import { accountChecks } from "./profiles.server";
 
 // Accounts as logins (the human, 12-21: "Accounts lists each login once"): every server Mission sees, each profile on
@@ -557,9 +558,9 @@ const signedPlace = operation({
 /** One profile of a server, as a place of the login it signs in as, for one of the two books. */
 const placedOf = operation({
   label: "paseo.accounts.book.placed",
-  depends: { loginOf, roomOf, displayIdentity, signed: signedPlace, env: daemonEnv },
+  depends: { loginOf, roomOf, displayIdentity, loginChecks, signed: signedPlace, env: daemonEnv },
   run: async (
-    { loginOf, roomOf, displayIdentity, signed, env },
+    { loginOf, roomOf, displayIdentity, loginChecks, signed, env },
     {
       input: { facts, entry, management },
       clock,
@@ -598,12 +599,34 @@ const placedOf = operation({
       return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
     };
 
+    const proof = () => {
+      if (who.kind !== "subscription") return undefined;
+      const envOf = config.providers?.[entry.id]?.env;
+      const folder = entry.base === "claude" ? envOf?.CLAUDE_CONFIG_DIR : envOf?.CODEX_HOME;
+      return loginChecks.get({
+        id: entry.id,
+        base: entry.base,
+        folder,
+        server: home ? undefined : book.server,
+      });
+    };
+    const status = () => {
+      const verified = proof();
+      const replaced = verified && verified.changed > Date.parse(who.report?.fetchedAt ?? "");
+      const sign =
+        verified && (who.signedIn === null || replaced)
+          ? { signedIn: true, signedAt: new Date(verified.at).toISOString() }
+          : signed.run({ input: who });
+      return { sign, report: replaced ? undefined : who.report };
+    };
+    const { sign, report } = status();
+
     const place: LoginPlace = {
       server: book.server,
       serverName: facts.name,
       provider: entry.id,
       enabled: entry.enabled,
-      ...signed.run({ input: who }),
+      ...sign,
       leads: entry.leads.length,
       ...identity(),
       chats: on.filter((one) => one.labels?.role !== "lead").length,
@@ -621,7 +644,7 @@ const placedOf = operation({
       seenSeq,
       harness: entry.base,
       name: name(),
-      room: roomOf.run({ input: { report: who.report, now, measured } }),
+      room: roomOf.run({ input: { report, now, measured } }),
       // Joined to login evidence on the server only. Never send agent records with the account list.
       agents: on,
       place,

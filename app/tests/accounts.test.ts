@@ -241,8 +241,10 @@ test("a successful login process alone cannot verify a profile, and prompts neve
       scope.run(loginPrompt, { input: { base, text } });
     expect(prompt("https://claude.ai.evil.invalid/oauth/authorize?state=1")).toBeUndefined();
     const url =
-      "https://claude.ai/oauth/authorize?state=test&response_type=code&code_challenge=test";
+      "https://claude.ai/oauth/authorize?state=ab&response_type=code&code_challenge=cd";
 
+    expect(prompt("\x1b]8;;" + url)).toBeUndefined();
+    expect(prompt("\x1b]8;;" + url + "\x07short\x1b]8;;\x07")).toEqual({ url });
     expect(prompt("Open " + url + "\nprivate")).toEqual({ url });
     expect(prompt(url + "&access_token=sensitive")).toBeUndefined();
     expect(prompt("https://auth.openai.com/codex/device\nABCD-1234\nsecret", "codex")).toEqual({
@@ -305,6 +307,43 @@ test("each account lists its harness's pins first, in pin order: its own pins, e
       ["claude", ["m3", "m1", "m2"]],
       ["work", ["m3", "m1", "m2"]],
     ]);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a second tap returns the same sign-in, scoped to its server", async () => {
+  const { scope, state } = await fixture();
+  const start = (server?: string) =>
+    scope.run(pairAccount, { input: { action: "start", id: "b", attempt: "", server } });
+  try {
+    const first = await start();
+    expect(first.attempt).toBeTruthy();
+    expect(await start()).toEqual(first);
+    expect((await start("away")).attempt).not.toBe(first.attempt);
+
+    state.wrong = true;
+    expect((await start("elsewhere")).phase).toBe("failed");
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a late draft cannot take the outcome from the tab or expose it to a different server", async () => {
+  const { scope } = await fixture();
+  try {
+    const id = "b";
+    const start = await scope.run(pairAccount, { input: { id, action: "start", attempt: "" } });
+    const attempt = start.attempt ?? "";
+    const ask = (server?: string) =>
+      scope.run(pairAccount, { input: { id, action: "poll", attempt, server } });
+    expect((await ask("away")).phase).toBe("failed");
+
+    await scope.run(pairAccount, {
+      input: { id, action: "draft", attempt, value: "ignored", revision: 1 },
+    });
+    expect((await ask()).phase).toBe("finished");
+    expect((await ask()).phase).toBe("finished");
   } finally {
     await scope.close();
   }

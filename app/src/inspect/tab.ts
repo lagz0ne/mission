@@ -390,6 +390,7 @@ export const ownTextOf = operation({
   label: "inspect.own-text",
   input: z.object({ element: z.instanceof(Element) }),
   run: (_, { input: { element } }) => {
+    if (element.closest("[data-left-out]")) return "";
     const own = [...element.childNodes]
       .filter((one) => one.nodeType === Node.TEXT_NODE)
       .map((one) => one.textContent ?? "")

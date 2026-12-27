@@ -123,7 +123,7 @@ const signedOutFix = operation({
   },
 });
 
-/** A login whose room is not known: a token is probed (again, when its last probe failed); another signs in again. */
+/** A login whose room is not known: a token can be probed. Missing usage alone never calls for sign-in. */
 const uncheckedFix = operation({
   label: "accounts.fix.unchecked",
   run: (_, { input: login }: { input: Login }) => {
@@ -144,16 +144,7 @@ const uncheckedFix = operation({
       return { kind: "probe", place, label: "Probe now", why: "Never probed" } as const;
     }
 
-    // a sign-in fixes nothing where Paseo gives no usage of the harness at all: none is offered there
-    const where = login.places.find((one) => one.enabled && one.usage !== "none");
-    return where
-      ? ({
-          kind: "signin",
-          place: where,
-          label: "Sign in again",
-          why: "Its usage does not read",
-        } as const)
-      : null;
+    return null;
   },
 });
 

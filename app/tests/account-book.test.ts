@@ -28,7 +28,9 @@ import { readUses } from "@/paseo/mission-uses";
 import { missionUses } from "@/paseo/mission-uses.server";
 import { accountRows } from "@/paseo/one-read";
 import { daemonEnv, fsModule } from "@/paseo/own.server";
+import { signedIn } from "@/paseo/profile-cli.server";
 import { readProfiles } from "@/paseo/profiles";
+import { profileOf } from "@/paseo/profiles.server";
 
 import { fakeLink, joined, loginsNow, serverSide, tabSide } from "./browser/paseo-side";
 
@@ -89,6 +91,7 @@ async function side(
   hosts: unknown[],
   preview = false,
   more: Record<string, string> = {},
+  checked = false,
 ) {
   const root = mkdtempSync(`${tmpdir()}/book-`);
   const world = build(root);
@@ -166,7 +169,12 @@ async function side(
         host: hostOf({ backend: disk }),
       }),
     ],
-    presets: [preset(link, async () => fake.link)],
+    presets: [
+      preset(link, async () => fake.link),
+      ...(checked
+        ? [preset(signedIn, async () => ({ signedIn: "yes" as const, how: "claude.ai" }))]
+        : []),
+    ],
   }).ready;
   return {
     scope,
@@ -2136,4 +2144,47 @@ test("two pages that look at the same time share one read; a read after a change
   } finally {
     await made.close();
   }
+});
+
+test("a verified profile with an email but no usage is signed in, without inventing room", async () => {
+  const made = await side(
+    (root) => {
+      writeFileSync(
+        root + "/.claude.json",
+        JSON.stringify({ oauthAccount: { emailAddress: "ann@example.com" } }),
+      );
+      return {
+        home: {
+          entries: [{ provider: "claude" }],
+          providers: {},
+          agents: [],
+          reports: {},
+          whole: [],
+        },
+      };
+    },
+    [],
+    true,
+    {},
+    true,
+  );
+  onTestFinished(made.close);
+
+  const read = async () => (await made.scope.run(accountBook, { input: {} })).logins[0]?.places[0];
+  expect(await read()).toMatchObject({
+    signInLabel: "ann@example.com",
+    signedIn: null,
+    usage: "none",
+  });
+  await made.scope.run(profileOf, {
+    input: {
+      entry: { provider: "claude", source: "builtin", status: "ready", models: [], modes: [] },
+      set: undefined,
+    },
+  });
+  expect(await read()).toMatchObject({
+    signInLabel: "ann@example.com",
+    signedIn: true,
+    usage: "none",
+  });
 });
