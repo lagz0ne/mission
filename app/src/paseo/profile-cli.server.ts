@@ -183,6 +183,7 @@ export const settingsSaid = z.object({
           env: z.optional(z.record(z.string(), z.string())),
           // the harness's own options, opaque here (Claude's --settings text is read in harness.server.ts)
           options: z.optional(z.unknown()),
+          additionalModels: z.optional(z.array(z.unknown())),
           /** the models pinned, in order: Paseo shows them first */
           shownModels: z.optional(z.array(z.string())),
         }),
@@ -196,52 +197,34 @@ export type CheckedPlace = {
   base: string;
   server?: string;
   folder?: string;
+  reported?: string;
+  local?: string;
   recheck?: boolean;
 };
 
 const checkKey = operation({
   label: "accounts.login.checkKey",
   run: (_, { input: p }: { input: CheckedPlace }) =>
-    JSON.stringify([p.server, p.id, p.base, p.folder ?? ""]),
+    JSON.stringify([p.server, p.base, p.folder || p.id]),
 });
 
-/** A recent CLI answer proves this folder's sign-in even when Paseo has no usage for it.
- * Never carry a check across a change of provider, server or folder. */
+/** Sign-in status ages out. The last owner the CLI identified for this folder
+ * stays until the CLI identifies another one, even after matching usage. */
 export const loginChecks = resource({
   label: "accounts.login.checks",
   depends: { checkKey },
   factory: ({ checkKey }, { clock }) => {
-    const checks = new Map<string, { ok: boolean; at: number }>();
-    const changes = new Map<string, { at: number; email?: string }>();
+    const checks = new Map<string, { ok: boolean; at: number; email?: string }>();
     const pending = new Map<string, Promise<void>>();
     const asked = new Map<string, number>();
-    const put = (p: CheckedPlace, ok: boolean, changed = false, email?: string) => {
-      const at = clock.currentTimeMillis();
+    const put = (p: CheckedPlace, ok: boolean, changed = false, email?: string | null) => {
       const k = checkKey.run({ input: p });
-      checks.set(k, { ok, at });
-      if (changed) changes.set(k, { at, email });
+      const previous = changed ? undefined : checks.get(k)?.email;
+      checks.set(k, { ok, at: clock.currentTimeMillis(), email: (ok && email) || previous });
     };
     const get = (p: CheckedPlace) => {
       const check = checks.get(checkKey.run({ input: p }));
-      if (check && clock.currentTimeMillis() - check.at < 900_000) return check;
-      return undefined;
-    };
-
-    // A new timestamp can still be the old agent reporting its own login.
-    // If we know the owner, only a matching report can supply the balance.
-    const changeSince = (p: CheckedPlace, fetchedAt?: string, label?: string | null) => {
-      const k = checkKey.run({ input: p });
-      const change = changes.get(k);
-      if (!change) return undefined;
-
-      const newer = !!fetchedAt && Date.parse(fetchedAt) > change.at;
-      const matches = () =>
-        !change.email || label?.trim().toLowerCase() === change.email.toLowerCase();
-      if (newer && matches()) {
-        changes.delete(k);
-        return undefined;
-      }
-      return { ...change, recheck: newer };
+      return check && { ...check, recent: clock.currentTimeMillis() - check.at < 900_000 };
     };
 
     // Share active questions. Only automatic reads wait before retrying an inconclusive one.
@@ -253,7 +236,8 @@ export const loginChecks = resource({
       const k = checkKey.run({ input: p });
       const running = pending.get(k);
       if (running) return running;
-      if (!manual && !p.recheck && get(p)) return;
+      const current = () => !p.recheck && get(p)?.recent;
+      if (!manual && current()) return;
 
       const at = clock.currentTimeMillis();
       const last = asked.get(k);
@@ -261,21 +245,19 @@ export const loginChecks = resource({
       asked.set(k, at);
 
       const before = checks.get(k);
-      const owner = changes.get(k);
       const done = read()
         .then(({ signedIn: word, email }) => {
           // A sign-in completed while this question was out wins even in the same millisecond.
           if (checks.get(k) !== before || !word) return;
-          put(p, word === "yes");
-          // Keep the boundary at the in-app sign-in, even if the person
-          // subsequently changed accounts in the CLI.
-          if (owner && changes.get(k) === owner && word === "yes" && email) owner.email = email;
+          put(p, word === "yes", false, email);
         })
         .catch(() => undefined);
       pending.set(k, done);
       await done;
       pending.delete(k);
     };
-    return { get, put, ask, changeSince };
+    const same = (a: CheckedPlace, b: CheckedPlace) =>
+      checkKey.run({ input: a }) === checkKey.run({ input: b });
+    return { get, put, ask, same };
   },
 });

@@ -136,7 +136,7 @@ async function side(
     }
     const id = server ?? "home";
     const one = world[id];
-    if (!one) throw new Error(`no server ${id}`);
+    if (!one) throw new Error("read failed at /private/place");
     if (one.hang) return new Promise((done) => hung.add(() => done(null)));
     await one.gate;
 
@@ -427,6 +427,16 @@ test("one Claude subscription on two servers is one row with two places; two log
   } finally {
     await made.close();
   }
+});
+
+test("a server read failure never puts the provider's path in the book", async () => {
+  const made = await side(world, [online("missing")]);
+  onTestFinished(made.close);
+  const book = await made.scope.run(accountBook, { input: {} });
+  expect(book.servers.find((one) => one.server === "missing")?.note).toBe(
+    "Could not read accounts on this server.",
+  );
+  expect(JSON.stringify(book)).not.toContain("/private/place");
 });
 
 test("a token or a key is named by a hash of it, and no secret or account label reaches the answer", async () => {
@@ -883,6 +893,10 @@ test("a Codex key kept in CODEX_HOME is its login; a report that proves nothing 
   }
 });
 
+function verifiedOn(made: Awaited<ReturnType<typeof side>>, server: string, email: string) {
+  made.scope.resolve(loginChecks).put({ server, id: "claude", base: "claude" }, true, true, email);
+}
+
 /** The old agent still reports Bea on both servers. Ann now owns the profile here. */
 async function handedOver(quiet = false) {
   const live = (): Server => ({
@@ -906,10 +920,11 @@ async function handedOver(quiet = false) {
   onTestFinished(made.close);
 
   if (quiet) {
-    // The linked profile keeps its last management key even after the agent is closed.
-    await made.scope.run(accountBook, { input: { management: true } });
+    // A quiet profile remembered by the old management book, before a CLI check.
+    const tags = [daemonEnv({ APP_STATE_DIR: made.root, HOME: made.root })];
+    await made.scope.run(accountBook, { input: { management: true }, tags });
     away.agents = [];
-  }
+  } else verifiedOn(made, "srv_a", "bea@example.com");
 
   const list = await made.scope.run(accountBook, { input: {} });
   const managed = await made.scope.run(accountBook, { input: { management: true } });
@@ -967,6 +982,8 @@ test("with APP_ONE_PLACE on, account reads keep the logins seen exactly as with 
     };
   const run = async (label: string, on: boolean) => {
     const made = await side(build(label), [online("srv_a", "Box A")]);
+    verifiedOn(made, "srv_a", label);
+
     const env = {
       ...(on ? { APP_ONE_PLACE: "1" } : {}),
       APP_STATE_DIR: made.root + "/state",
@@ -1035,7 +1052,7 @@ test("keeping the logins seen is best-effort, one write at a time, and forgets a
     writeFileSync(`${made.root}/blocked`, "");
     const blocked = await read(`${made.root}/blocked/state`);
     expect(blocked.logins.map((login) => login.places.length)).toEqual([2]);
-    expect(blocked.note).toMatch(/^Could not read the logins seen, so they stay as they were: /);
+    expect(blocked.note).toBe("Could not read saved logins. They were left unchanged.");
 
     // two reads at once: both keys are kept, and no temp file is left
     expect((await Promise.all([read(), read()])).map((book) => book.note)).toEqual(["", ""]);
@@ -1082,14 +1099,14 @@ test("a file that is there but does not read is never replaced; a failed write l
       preset(fsModule, async () => ({
         ...fsp,
         readFile: async (...args: unknown[]) => {
-          if (odd.unread) throw new Error("EACCES (test)");
+          if (odd.unread) throw new Error("EACCES /private/place");
           return Reflect.apply(fsp.readFile, fsp, args);
         },
         // a full disk: part of the file is written, then the write fails
         writeFile: async (...args: unknown[]) => {
           if (!odd.unwritten) return Reflect.apply(fsp.writeFile, fsp, args);
           await fsp.writeFile(String(args[0]), '{"se');
-          throw new Error("ENOSPC (test)");
+          throw new Error("ENOSPC /private/place");
         },
       })),
     ],
@@ -1111,17 +1128,17 @@ test("a file that is there but does not read is never replaced; a failed write l
 
     // the file is there but cannot be read: it stays as it was, and the note says why
     odd.unread = true;
-    expect(await keep(seen("sub:bbbbbbbbbbbb", "2026-12-21T11:00:00.000Z"))).toBe(
-      "Could not read the logins seen, so they stay as they were: EACCES (test)",
-    );
+    expect
+      .soft(await keep(seen("sub:bbbbbbbbbbbb", "2026-12-21T11:00:00.000Z")))
+      .toBe("Could not read saved logins. They were left unchanged.");
     expect(kept()).toEqual([seen(a, "2026-12-21T10:00:00.000Z")]);
     odd.unread = false;
 
-    // the write fails half way: the first error is the note, the temp file is gone, the file is as it was
+    // the write fails half way: the note stays private, the temp file is gone, the file is as it was
     odd.unwritten = true;
-    expect(await keep(seen("sub:bbbbbbbbbbbb", "2026-12-21T11:00:00.000Z"))).toBe(
-      "Could not keep the logins seen: ENOSPC (test)",
-    );
+    expect
+      .soft(await keep(seen("sub:bbbbbbbbbbbb", "2026-12-21T11:00:00.000Z")))
+      .toBe("Could not save the latest logins.");
     expect(readdirSync(root)).toEqual(["account-logins.json"]);
     expect(kept()).toEqual([seen(a, "2026-12-21T10:00:00.000Z")]);
     odd.unwritten = false;
@@ -1428,6 +1445,7 @@ for (const state of ["normal", "old", "unknown", "shared", "failed"]) {
       state === "shared" ? [online("host")] : [],
       true,
     );
+    if (state === "shared") verifiedOn(made, "host", "ann@example.com");
     try {
       const read = await made.scope.run(accountBook, { input: {} });
       expect(read.logins.map((one) => one.name)).toEqual([
@@ -1718,6 +1736,7 @@ test("mission uses only its labelled agents, a project groups missions across ho
     [online("host"), { ...online("away", "Away"), status: "offline" }],
     true,
   );
+  verifiedOn(made, "host", "ann@example.com");
   try {
     writeFileSync(
       made.root + "/config.json",
@@ -2851,6 +2870,7 @@ test("a linked login saved before folder marks keeps its balance only in the old
     at: usage.fetchedAt,
     seq: 1,
   };
+  made.status.mail = "ann@example.org";
   const seed = () => writeFileSync(file, JSON.stringify({ seen: [old] }));
   seed();
   const first = follow(made);
@@ -2933,10 +2953,12 @@ test("a changed linked login loses its old grouping key until new usage arrives"
     true,
   );
   onTestFinished(made.close);
+  made.status.mail = "ann@example.com";
   const before = follow(made);
   await before.end;
   expect(before.book().logins).toHaveLength(1);
 
+  made.status.mail = "lee@example.com";
   const checks = made.scope.resolve(loginChecks);
   checks.put(
     { server: "away", id: "two", folder: "/fake/two", base: "claude" },
@@ -2953,6 +2975,7 @@ test("a changed linked login loses its old grouping key until new usage arrives"
     places: [{ provider: "two" }],
   });
 
+  made.status.reply = ""; // The paced question about the old report gets no answer.
   made.clock.advance(16 * 60_000);
   const expired = follow(made, { fresh: true });
   await expired.end;
@@ -3010,6 +3033,14 @@ for (const label of ["ann@example.com", ""]) {
       true,
     );
     onTestFinished(made.close);
+    made.scope
+      .resolve(loginChecks)
+      .put(
+        { server: "away", id: "one", folder: "/fake/one", base: "claude" },
+        true,
+        true,
+        "ann@example.com",
+      );
     const checks = made.scope.resolve(loginChecks);
     checks.put(
       { server: "away", id: "two", folder: "/fake/two", base: "claude" },
@@ -3052,4 +3083,169 @@ for (const label of ["ann@example.com", ""]) {
     });
     expect(made.status.remote).toBe(2);
   });
+}
+
+test("a fresh linked read waits for the CLI owner before showing a reported address", async () => {
+  const away: Server = {
+    entries: [{ provider: "claude" }],
+    providers: {},
+    agents: [{ id: "a", provider: "claude" }],
+    reports: { a: [usageOf("ann", 99)] },
+  };
+  const made = await side(
+    () => ({ home: { entries: [], providers: {}, agents: [], reports: {} }, away }),
+    [online("away")],
+    true,
+  );
+  onTestFinished(made.close);
+  made.status.mail = "pat@example.com";
+
+  const first = follow(made);
+  await first.end;
+  expect(first.frames.flatMap((f) => f.book.logins.map((row) => row.name))).not.toContain(
+    "ann@example.com",
+  );
+  expect(first.book().logins).toMatchObject([{ name: "pat@example.com", room: { left: null } }]);
+  expect(made.status.remote).toBe(1);
+});
+
+test("the CLI owner of a shared folder keeps an unlabelled balance out of both profiles", async () => {
+  const made = await side(
+    (root) => {
+      writeFileSync(
+        root + "/.claude.json",
+        JSON.stringify({ oauthAccount: { emailAddress: "pat@example.com" } }),
+      );
+      const one = { extends: "claude", env: { CLAUDE_CONFIG_DIR: root } };
+      const usage = { ...report("old", 90), account: { label: "" } };
+      return {
+        home: {
+          entries: [{ provider: "one" }, { provider: "two" }],
+          providers: { one, two: one },
+          agents: [
+            { id: "a", provider: "one" },
+            { id: "b", provider: "two" },
+          ],
+          reports: { a: [usageOf("pat", 12)], b: [usage] },
+        },
+      };
+    },
+    [],
+    true,
+  );
+  onTestFinished(made.close);
+  made.status.custom = JSON.stringify({ loggedIn: true, email: "pat@example.com" });
+  await made.scope.run(profileOf, {
+    input: {
+      entry: { provider: "one", source: "custom", status: "ready", models: [], modes: [] },
+      set: { extends: "claude", env: { CLAUDE_CONFIG_DIR: made.root } },
+    },
+  });
+
+  const result = follow(made);
+  await result.end;
+  expect(result.book().logins).toMatchObject([
+    {
+      name: "pat@example.com",
+      room: { left: 88 },
+      places: [{ provider: "one" }, { provider: "two" }],
+    },
+  ]);
+
+  made.status.custom = JSON.stringify({ loggedIn: true, email: "lee@example.com" });
+  const next = follow(made, { fresh: true, check: { server: "home", provider: "two" } });
+  await next.end;
+  expect(next.book().logins).toMatchObject([
+    {
+      name: "lee@example.com",
+      room: { left: null },
+      places: [{ provider: "one" }, { provider: "two" }],
+    },
+  ]);
+});
+
+for (const ids of [
+  ["one", "two"],
+  ["two", "one"],
+]) {
+  test("Check finds the new owner after the chat closes, first " + ids[0], async () => {
+    const { made, away, read } = await owners(ids);
+    away.agents = away.agents.filter((a) => a.provider !== "two");
+    made.status.mail = "pat@example.com";
+
+    expect(await read(true)).toMatchObject({ name: "pat@example.com", room: { left: null } });
+    expect(made.status.remote).toBe(1);
+    expect(await read()).toMatchObject({ name: "pat@example.com", room: { left: null } });
+  });
+
+  test("an old chat after matching usage cannot reclaim the profile, first " + ids[0], async () => {
+    const { made, away, read } = await owners(ids);
+    made.status.mail = "pat@example.com";
+    made.clock.advance(2_000);
+    expect(await read(true)).toMatchObject({ name: "pat@example.com" });
+
+    away.reports.b = [usageOf("pat", 12)];
+    expect(await read()).toMatchObject({ name: "pat@example.com", room: { left: 88 } });
+
+    made.clock.advance(301_000);
+    away.reports.b = [usageOf("ann", 99)];
+    const pat = { name: "pat@example.com", room: { left: null }, places: [{ provider: "two" }] };
+    expect(await read()).toMatchObject(pat);
+    expect(made.status.remote).toBe(2);
+    expect(await read()).toMatchObject(pat);
+    expect(made.status.remote).toBe(2);
+
+    made.clock.advance(301_000);
+    expect(await read()).toMatchObject(pat);
+    expect(made.status.remote).toBe(3);
+  });
+}
+
+function usageOf(name: string, used: number) {
+  return {
+    ...report(name, used),
+    account: { label: name + "@example.com" },
+    fetchedAt: new Date(now + 1000).toISOString(),
+  };
+}
+
+async function owners(ids: string[]) {
+  const away: Server = {
+    entries: ids.map((provider) => ({ provider })),
+    providers: {
+      one: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/fake/one" } },
+      two: { extends: "claude", env: { CLAUDE_CONFIG_DIR: "/fake/two" } },
+    },
+    agents: [
+      { id: "a", provider: "one" },
+      { id: "b", provider: "two" },
+    ],
+    reports: { a: [usageOf("ann", 99)], b: [usageOf("ann", 99)] },
+  };
+  const made = await side(
+    () => ({ home: { entries: [], providers: {}, agents: [], reports: {} }, away }),
+    [online("away")],
+    true,
+  );
+  onTestFinished(made.close);
+
+  const checks = made.scope.resolve(loginChecks);
+  for (const id of ids) {
+    checks.put(
+      { server: "away", id, folder: "/fake/" + id, base: "claude" },
+      true,
+      true,
+      (id === "one" ? "ann" : "lee") + "@example.com",
+    );
+  }
+
+  const read = async (manual = false) => {
+    const scan = follow(made, {
+      fresh: true,
+      check: manual ? { server: "away", provider: "two" } : undefined,
+    });
+    await scan.end;
+    return scan.book().logins.find((row) => row.places.some((place) => place.provider === "two"));
+  };
+  return { made, away, read };
 }

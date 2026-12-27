@@ -2,6 +2,7 @@ import { channel, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import {
+  applyOwner,
   type BookFrom,
   bookOf,
   directorySaid,
@@ -385,7 +386,7 @@ const askProfile = operation({
   depends: { signedIn, accountLogin },
   run: async (
     { signedIn, accountLogin },
-    { input: { id, base, folder, server, recheck } }: { input: CheckedPlace },
+    { input: { id, base, folder, server } }: { input: CheckedPlace },
   ) => {
     const own = base === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME";
     const env = folder ? { [own]: folder } : {};
@@ -396,7 +397,7 @@ const askProfile = operation({
       email = name;
     };
     const word = await accountLogin.run({
-      input: { server, entry: { id, base }, set: { env }, onEmail: recheck ? onEmail : undefined },
+      input: { server, entry: { id, base }, set: { env }, onEmail },
     });
     return { signedIn: word, email };
   },
@@ -405,31 +406,26 @@ const askProfile = operation({
 /** The list has already been sent. Tell it each definite answer as soon as it comes. */
 const fillProfiles = operation({
   label: "paseo.accounts.live.profiles",
-  depends: { live: accountsLive, loginChecks, askProfile, accountChecks, profileCheck },
+  depends: { live: accountsLive, loginChecks, askProfile, applyOwner, accountChecks, profileCheck },
   run: async (
-    { live, loginChecks, askProfile, accountChecks, profileCheck },
+    { live, loginChecks, askProfile, applyOwner, accountChecks, profileCheck },
     { input: { scan, read } }: { input: { scan: Scan; read: ServerRead } },
   ) => {
-    if (!scan.follow || !read.pending?.length) return;
+    const profiles = read.pending;
+    if (!scan.follow || !profiles?.length) return;
     const { check } = scan.follow;
-    const manual = (p: CheckedPlace) =>
-      !!p.server && check?.server === p.server && check.provider === p.id;
-    // A balance on another server can hide a lost sign-in here. Ask the CLI
-    // only for a previously identified subscription, with the usual cooldown.
-    const wanted = read.pending.filter(
-      (p) =>
-        !p.server ||
-        p.recheck ||
-        manual(p) ||
-        read.list.some(
-          (one) => one.place.provider === p.id && one.place.enabled && one.named && !one.live,
-        ),
-    );
+    const manual = (p: CheckedPlace) => check?.server === read.server && check.provider === p.id;
+    const wanted = profiles.filter(({ profile: p, list: one }) => {
+      if (manual(p) || p.recheck) return true;
+      if (one.place.signedIn !== null) return false;
+      return !p.server || (one.place.enabled && (one.named || !!loginChecks.get(p)?.email));
+    });
     if (!wanted.length) return;
     const checks = await accountChecks.run().catch(() => undefined);
 
     await Promise.all(
-      wanted.map(async (p) => {
+      wanted.map(async (reading) => {
+        const p = reading.profile;
         const knownCheck = profileCheck.run({
           input: {
             rows: read.list,
@@ -439,31 +435,15 @@ const fillProfiles = operation({
             check: checks?.home?.[p.id],
           },
         });
-        if (!p.recheck && !p.server && typeof knownCheck?.ok === "boolean") return;
-        await loginChecks.ask(p, () => askProfile.run({ input: p }), manual(p));
-        const known = loginChecks.get(p);
-        if (!known) return;
 
-        const owner = () => (p.recheck ? loginChecks.changeSince(p)?.email : undefined);
-        const email = owner();
-        const apply = (rows: ServerRead["list"], overview = false) =>
-          rows.map((row) => {
-            if (row.place.provider !== p.id || (!p.recheck && row.place.signedIn !== null)) {
-              return row;
-            }
-            const place = {
-              ...row.place,
-              signedIn: known.ok,
-              signedAt: new Date(known.at).toISOString(),
-            };
-            delete place.unchecked;
-            if (overview && email) {
-              return { ...row, name: email, place: { ...place, signInLabel: email } };
-            }
-            return { ...row, place };
-          });
-        read.list = apply(read.list, true);
-        read.managed = apply(read.managed);
+        if (!manual(p) && !p.recheck && !p.server && typeof knownCheck?.ok === "boolean") return;
+        await loginChecks.ask(p, () => askProfile.run({ input: p }), manual(p));
+        // Two profile names can use the same login folder.
+        profiles.forEach((other) => {
+          if (loginChecks.same(p, other.profile)) {
+            applyOwner.run({ input: { read, reading: other } });
+          }
+        });
         live.wake(scan);
       }),
     );

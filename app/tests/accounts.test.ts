@@ -696,9 +696,9 @@ for (const previous of ["LOGIN_YES", "UNKNOWN", "LOGIN_NO"]) {
   });
 }
 
-test("a later attempt cannot supply the change missing from the first one", async () => {
+test("a later attempt replaces an unconfirmed sign-in, including on Check again", async () => {
   const { scope, state } = await fixture(true);
-  const pair = (action: "start" | "poll" | "check", attempt = "") =>
+  const pair = (action: "start" | "poll" | "check" | "resume", attempt = "") =>
     scope.run(pairAccount, { input: { action, server: "lab", id: "claude", attempt } });
   try {
     state.login = "LOGIN_NO";
@@ -712,7 +712,9 @@ test("a later attempt cannot supply the change missing from the first one", asyn
     const next = await pair("start");
     expect(next.attempt).not.toBe(attempt);
     state.login = "LOGIN_YES";
-    expect((await pair("check", attempt)).phase).not.toBe("finished");
+    const replaced = { phase: "finished", message: "A newer sign-in took its place." };
+    expect(await pair("resume", attempt)).toEqual(replaced);
+    expect(await pair("check", attempt)).toEqual(replaced);
   } finally {
     await scope.close();
   }

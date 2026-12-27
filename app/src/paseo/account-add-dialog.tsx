@@ -26,6 +26,7 @@ import type { AccountAdd, AccountAdded, AccountAddedOn } from "./account-contrac
 import { RemoteLogin } from "./account-controls";
 import { loginBook } from "./account-logins";
 import { natures } from "./harnesses";
+import { signInDialog } from "./pair-dialog";
 import { profileList } from "./profiles";
 import { serverNames } from "./server-names";
 import { SignIn } from "./sign-in";
@@ -331,11 +332,30 @@ function ServersStep() {
           onChange={(event) => set.run({ input: { name: event.currentTarget.value } })}
         />
       </label>
+      <ShareRules />
       <p data-id-preview className={why}>
         Its id: <span className="font-mono">{draft.harness + "-" + (slug || "…")}</span>. A server
         that has it already adds a number.
       </p>
     </div>
+  );
+}
+
+function ShareRules() {
+  const draft = useData(addDraft);
+  const set = useRun(setAdd);
+  if (draft.kind !== "subscription" || draft.harness !== "claude") return null;
+  return (
+    <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+      <input
+        name="sameRules"
+        type="checkbox"
+        className="size-4 shrink-0"
+        checked={draft.sameRules ?? true}
+        onChange={(event) => set.run({ input: { sameRules: event.currentTarget.checked } })}
+      />
+      Same rules, skills and hooks as the first Claude on this server
+    </label>
   );
 }
 
@@ -349,6 +369,7 @@ function SignInStep() {
 function SubscriptionSignIn() {
   const draft = useData(addDraft);
   const list = useData(profileList);
+  const flow = useResource(signInDialog);
   const added = draft.added;
   if (added?.kind !== "added" || !added.servers.some((one) => one.state === "added")) {
     return <AddSaid />;
@@ -359,10 +380,12 @@ function SubscriptionSignIn() {
       <p className="text-sm text-muted-foreground">Sign in on each server.</p>
       {added.servers.map((one) => {
         const machine = added.servers.length > 1 ? one.name : undefined;
-        const profile =
+        const home = () => draft.harness === "claude" && draft.home === one.server;
+        const find = () =>
           list.book?.server === one.server
             ? list.profiles.find((profile) => profile.id === one.id)
             : undefined;
+        const profile = find();
         return (
           <div
             key={one.server}
@@ -379,6 +402,13 @@ function SubscriptionSignIn() {
                 </span>
                 <RetryButton />
               </span>
+            ) : home() ? (
+              <Button
+                variant="plain"
+                onClick={() => flow.start({ id: one.id }, draft.name, machine)}
+              >
+                Sign in
+              </Button>
             ) : profile ? (
               <>
                 <span className="flex flex-wrap items-center gap-2">

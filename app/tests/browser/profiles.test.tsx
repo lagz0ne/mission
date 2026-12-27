@@ -267,21 +267,33 @@ test("a signed-out token or key is pasted from its account: Claude's in its fold
     return { code: 0, out: "" };
   };
   const wrote: string[] = [];
+  const files = new Map<unknown, unknown>();
+  function realpath(path: unknown, options: unknown): Promise<never>;
+  function realpath(path: unknown): Promise<string>;
+  async function realpath(path: unknown, options?: unknown) {
+    if (options !== undefined) throw new Error("expected a string path");
+    return String(path);
+  }
   const disk = {
+    lstat: async () => {
+      throw Object.assign(new Error("missing"), { code: "ENOENT" });
+    },
     readFile: async () => {
-      throw new Error("no file");
+      throw Object.assign(new Error("no file"), { code: "ENOENT" });
     },
     mkdir: async () => undefined,
     chmod: async () => undefined,
     writeFile: async (file: unknown, text: unknown) => {
-      wrote.push(`${typeof file === "string" ? file : ""} ${typeof text === "string" ? text : ""}`);
+      files.set(file, text);
       return undefined;
     },
-    rename: async () => undefined,
+    rename: async (file: unknown, next: unknown) => {
+      wrote.push(String(next) + " " + String(files.get(file)));
+    },
     rm: async () => undefined,
-    // no disk here: a caller falls back to the path as written
-    realpath: async () => {
-      throw new Error("no disk in this test");
+    realpath,
+    readlink: async () => {
+      throw new Error("not a link");
     },
     stat: async () => {
       throw new Error("no disk in this test");

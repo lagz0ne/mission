@@ -82,6 +82,7 @@ accounts.identity.email value writes{}
 accounts.identity.github value writes{}
 accounts.identity.github.folder value writes{}
 accounts.inventory value writes{}
+accounts.isolated value writes{}
 accounts.leads value writes{}
 accounts.login value writes{}
 accounts.login.checkKey value writes{}
@@ -159,6 +160,8 @@ accounts.retire.why value writes{}
 accounts.retire.wipe value writes{}
 accounts.retire.write value writes{}
 accounts.rows value writes{}
+accounts.rules value writes{}
+accounts.rules.answer value writes{}
 accounts.serverNames.ending value writes{}
 accounts.subscriptionConflict value writes{}
 accounts.toggle value writes{}
@@ -403,6 +406,7 @@ paseo.accounts.book.merge value writes{}
 paseo.accounts.book.missed nowhere writes{}
 paseo.accounts.book.missed silent writes{}
 paseo.accounts.book.other value writes{}
+paseo.accounts.book.owner value writes{}
 paseo.accounts.book.placed apikey writes{}
 paseo.accounts.book.placed subscription writes{}
 paseo.accounts.book.placed token writes{}
@@ -637,6 +641,7 @@ paseo.profiles.place place writes{}
 paseo.profiles.place refused writes{}
 paseo.profiles.read failed writes{}
 paseo.profiles.read read writes{}
+paseo.profiles.settings.private value writes{}
 paseo.profiles.signed value writes{}
 paseo.profiles.signin failed writes{}
 paseo.profiles.signin opened writes{}

@@ -115,6 +115,8 @@ for (const [width, height] of sizes) {
           ids.push(ask.requestId);
           if (retry && ids.length === 1) throw new Error("Lost reply");
           expect(ask.servers).toEqual(["away"]);
+          if (tool === "claude") expect(ask.sameRules).toBe(scenario !== "twins");
+
           loginsNow.book = { ...list, logins: [login, ...list.logins] };
           return {
             kind: "added",
@@ -125,6 +127,7 @@ for (const [width, height] of sizes) {
         };
 
         pairNow.answer = ({ action, id, server }) => {
+          if (action === "share") return { phase: "finished", message: "Signed in" };
           if (action === "start") started.push(server + "/" + id);
           if (action === "finish" || done) {
             loginsNow.book = {
@@ -140,6 +143,14 @@ for (const [width, height] of sizes) {
                 ...list.logins,
               ],
             };
+            if (scenario === "claude") {
+              return {
+                phase: "finished",
+                attempt: "test",
+                message: "Signed in",
+                sharing: "Settings weren’t shared because they contain a login.",
+              };
+            }
             return { phase: "finished", message: "Signed in" };
           }
           return {
@@ -180,6 +191,17 @@ for (const [width, height] of sizes) {
             .elementLocator(document.querySelector<HTMLInputElement>("input[name=name]")!)
             .fill("Team");
 
+          const chooseRules = async () => {
+            const rules = document.querySelector<HTMLInputElement>("input[name=sameRules]");
+            if (tool === "claude") {
+              expect(rules?.checked).toBe(true);
+              expect(one.dialog()?.textContent).toContain(
+                "Same rules, skills and hooks as the first Claude on this server",
+              );
+              if (scenario === "twins") await page.elementLocator(rules!).click();
+            } else expect(rules).toBeNull();
+          };
+          await chooseRules();
           await shot(scenario + "-pick", width);
           await next();
 
@@ -207,6 +229,18 @@ for (const [width, height] of sizes) {
 
           await expect.poll(() => one.dialog()?.textContent).toContain("Signed in");
 
+          const retrySharing = async () => {
+            if (scenario === "claude") {
+              expect(one.dialog()?.textContent).toContain("Settings weren’t shared");
+              await shot("sharing", width);
+              await button("Try again").click();
+              await expect
+                .poll(() => one.dialog()?.textContent)
+                .not.toContain("Settings weren’t shared");
+              expect(started).toHaveLength(1);
+            }
+          };
+          await retrySharing();
           await button("Done").click();
 
           await expect.poll(() => one.rowOf("Team").textContent).toContain("Signed in");

@@ -250,7 +250,7 @@ export const pairing = z.object({
   id,
   attempt: z.string(),
   server: z.optional(z.string().check(z.minLength(1))),
-  action: z.enum(["start", "poll", "resume", "draft", "finish", "check", "cancel"]),
+  action: z.enum(["start", "poll", "resume", "draft", "finish", "check", "share", "cancel"]),
   value: z.optional(z.string().check(z.maxLength(4096))),
   revision: z.optional(z.number()),
 });
@@ -262,6 +262,7 @@ export type Pairing = {
   phase: "waiting" | "finished" | "failed" | "unconfirmed";
   message: string;
   attempt?: string;
+  sharing?: string;
   url?: string;
   code?: string;
 };
@@ -390,6 +391,7 @@ export type LoginsRead = LoginBook | { kind: "failed"; error: string };
  */
 export const accountAdd = z.object({
   requestId: z.optional(z.uuidv4()),
+  sameRules: z.optional(z.boolean()),
   harness: z.enum(["claude", "codex"]),
   kind: z.enum(["subscription", "token", "apikey"]),
   servers: z.array(z.string().check(z.minLength(1))).check(z.minLength(1), z.maxLength(20)),

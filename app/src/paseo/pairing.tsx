@@ -169,6 +169,21 @@ function Challenge({
   );
 }
 
+function Sharing({ view }: { view: Panel }) {
+  const flow = useResource(signInDialog);
+  if (!view.sharing) return null;
+  return (
+    <>
+      <p role="status" className="text-sm text-muted-foreground">
+        {view.sharing}
+      </p>
+      <Button variant="plain" className="min-h-11!" onClick={flow.share}>
+        Try again
+      </Button>
+    </>
+  );
+}
+
 export function PairDialog() {
   const flow = useResource(signInDialog);
   const view = useData(pairPanel);
@@ -197,6 +212,7 @@ export function PairDialog() {
         className="top-[calc(var(--app-h,100dvh)/2)] max-h-[calc(var(--app-h,100dvh)-1rem)] grid-cols-1 gap-2 overflow-y-auto p-4"
       >
         <PairContent view={view} />
+        <Sharing view={view} />
         {view.phase === "unconfirmed" ? (
           <Button variant="primary" className="min-h-11!" onClick={flow.check}>
             Check again
