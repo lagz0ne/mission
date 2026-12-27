@@ -194,13 +194,13 @@ export const loginChecks = resource({
   label: "accounts.login.checks",
   depends: { checkKey },
   factory: ({ checkKey }, { clock }) => {
-    const checks = new Map<string, { ok: boolean; at: number; changed: number }>();
+    const checks = new Map<string, { ok: boolean; at: number; changed: number; email?: string }>();
     const pending = new Map<string, Promise<void>>();
     const asked = new Map<string, number>();
-    const put = (p: CheckedPlace, ok: boolean, changed = false) => {
+    const put = (p: CheckedPlace, ok: boolean, changed = false, email?: string) => {
       const at = clock.currentTimeMillis();
       const k = checkKey.run({ input: p });
-      checks.set(k, { ok, at, changed: changed ? at : (checks.get(k)?.changed ?? 0) });
+      checks.set(k, { ok, at, email, changed: changed ? at : (checks.get(k)?.changed ?? 0) });
     };
     const get = (p: CheckedPlace) => {
       const check = checks.get(checkKey.run({ input: p }));

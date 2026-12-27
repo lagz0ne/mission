@@ -30,7 +30,7 @@ import { readUses } from "@/paseo/mission-uses";
 import { missionUses } from "@/paseo/mission-uses.server";
 import { accountRows } from "@/paseo/one-read";
 import { daemonEnv, fsModule } from "@/paseo/own.server";
-import { cli } from "@/paseo/profile-cli.server";
+import { cli, loginChecks } from "@/paseo/profile-cli.server";
 import { readProfiles } from "@/paseo/profiles";
 import { profileOf } from "@/paseo/profiles.server";
 
@@ -2869,4 +2869,25 @@ test("a linked login saved before folder marks keeps its balance only in the old
   await next.end;
   expect(next.book().logins[0]?.key).not.toBe(old.key);
   expect(next.book().logins[0]?.room.left).toBeNull();
+});
+
+test("a second linked sign-in can see the first profile's verified address even before usage arrives", async () => {
+  const made = await side(
+    () => ({
+      home: { entries: [], providers: {}, agents: [], reports: {} },
+      away: { entries: [{ provider: "claude" }], providers: {}, agents: [], reports: {} },
+    }),
+    [online("away")],
+    true,
+  );
+  onTestFinished(made.close);
+
+  const checks = made.scope.resolve(loginChecks);
+  checks.put({ server: "away", base: "claude", id: "claude" }, true, true, "lee@example.com");
+  const seen = follow(made);
+  await seen.end;
+  expect(seen.book().logins[0]?.places[0]).toMatchObject({
+    signedIn: true,
+    signInLabel: "lee@example.com",
+  });
 });

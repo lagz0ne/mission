@@ -17,6 +17,7 @@ type Job = {
   base: "claude" | "codex";
   server?: string;
   submitted?: boolean;
+  verifying?: boolean;
   removed?: boolean;
   checking?: Promise<Pairing>;
   release?: () => void;
@@ -93,8 +94,10 @@ export const loginProcess = resource({
     ) => {
       const { server } = job;
       // No shell prompt, echoed input or secrets in argv. The timeout also bounds an orphan on a lost link.
+      // Hold the final marker for the observer. It closes the terminal immediately
+      // on either marker, but the shell also ends if that observer went away.
       const command =
-        'stty -echo cols 512 rows 40 && timeout --foreground 900 env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 NO_COLOR=1 "$@" && printf "\\nMISSION_LOGIN_OK\\n"';
+        'stty -echo cols 512 rows 40 && timeout --foreground 900 env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 NO_COLOR=1 "$@" && printf "\\nMISSION_LOGIN_OK\\n" || printf "\\nMISSION_LOGIN_FAILED\\n"; sleep 15';
       const { id } = await loginTerminal(server, PRIVATE_LOGIN, ["-c", command, "login", ...args]);
       const kill = () => void link.call("killTerminal", [id], server).catch(() => undefined);
       job.stop = kill;
@@ -106,17 +109,18 @@ export const loginProcess = resource({
         /\b(?:invalid|expired|incorrect) (?:authorization |verification )?code\b|\bcode (?:is |has )?(?:invalid|expired)\b/i.test(
           text,
         );
+      const ended = (error: string | null) => {
+        // Output and exit travel independently. Verify even if the last output was lost.
+        job.end(!error && (job.submitted || job.result.url) ? 0 : 1);
+      };
       const stop = link.term(
         id,
         (seen) => {
-          if (seen.kind === "end") {
-            job.end(1);
-            return;
-          }
+          if (seen.kind === "end") return ended(seen.error);
           if (seen.kind !== "data") return;
           text = (text + atob(seen.data)).slice(-16384);
           if (text.includes("\nMISSION_LOGIN_OK")) job.end(0);
-          else if (refused()) job.end(1);
+          else if (text.includes("\nMISSION_LOGIN_FAILED") || refused()) job.end(1);
           if (!pending()) return;
 
           const prompt = loginPrompt.run({ input: { base, text } });
@@ -272,8 +276,20 @@ const verifyLogin = operation({
       place.kind !== "refused" && place.folder === job.folder && place.base === base;
     if (!unchanged()) return failed;
 
+    const linked = async (server: string) => {
+      let email: string | undefined;
+      const onEmail = (name: string) => {
+        email = name;
+      };
+      const read = () => accountLogin.run({ input: { server, entry: { id, base }, set, onEmail } });
+
+      const first = await (preflight ? read() : read().catch(() => ""));
+      // A linked status terminal can miss the first read just after the CLI exits.
+      const again = !preflight && !job.removed && first !== "yes";
+      return { signedIn: again ? await read() : first, email };
+    };
     const check = server
-      ? { signedIn: await accountLogin.run({ input: { server, entry: { id, base }, set } }) }
+      ? await linked(server)
       : await signedIn.run({ input: { base, env: set?.env ?? {}, custom: base !== id } });
     const verified = () => !job.removed && check.signedIn === "yes";
     if (!verified()) return preflight ? job.result : failed;
@@ -283,10 +299,14 @@ const verifyLogin = operation({
     };
     const why = await enable();
     if (why) return { phase: "failed", message: why };
-    loginChecks.put(job, true, true);
-    const message = () =>
-      "email" in check && check.email ? "Signed in as " + check.email : "Signed in";
-    return { phase: "finished", message: message() };
+    const finish = (): Pairing => {
+      const email = ("email" in check && check.email) || undefined;
+      loginChecks.put(job, true, true, email);
+      return email
+        ? { phase: "finished", message: "Signed in as " + email, email }
+        : { phase: "finished", message: "Signed in" };
+    };
+    return finish();
   },
 });
 
@@ -328,7 +348,11 @@ const finishLogin = resource({
       }
 
       const checked = job.checking ? Promise.race([verifying, job.checking]) : verifying;
-      job.outcome = checked.finally(() => clearTimeout(job.checkTimer));
+      job.verifying = true;
+      job.outcome = checked.finally(() => {
+        job.verifying = false;
+        clearTimeout(job.checkTimer);
+      });
     },
 });
 
@@ -374,7 +398,11 @@ const beginLogin = operation({
     const line = await signInLine.run({ input: { id, set, how: "login", remote: !!server } });
     if (line.kind === "refused") return failed;
     const existing = [...sessions.jobs.values()].find(
-      (job) => !job.outcome && job.base === base && job.folder === folder && job.server === server,
+      (job) =>
+        (!job.outcome || job.verifying) &&
+        job.base === base &&
+        job.folder === folder &&
+        job.server === server,
     );
     if (existing) return existing.id === id ? existing.result : failed;
 
@@ -395,7 +423,9 @@ const beginLogin = operation({
     try {
       const checked = await recover();
       if (checked) {
-        sessions.remove(attempt);
+        // A second window can already be polling this handle during recovery.
+        clearTimeout(job.promptTimer);
+        job.outcome = Promise.resolve(checked);
         return checked;
       }
       // A linked terminal may open only after the deadline or cancellation.

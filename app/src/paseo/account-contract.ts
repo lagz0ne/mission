@@ -240,6 +240,7 @@ export const pairing = z.object({
 });
 
 export type Pairing = {
+  email?: string;
   draft?: string;
   revision?: number;
   phase: "waiting" | "finished" | "failed";

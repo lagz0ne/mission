@@ -721,16 +721,20 @@ const placedOf = operation({
     // the room is judged when its usage report came back, so a window that reset meanwhile is not counted
     const now = clock.currentTimeMillis();
     const measured = env.APP_ONE_PLACE === "1" && !management;
+    const proof = () => (who.kind === "subscription" ? loginChecks.get(profile) : undefined);
     const identity = () => {
       if (!measured) return {};
       const profile =
         config.providers?.[entry.id]?.label?.trim() ||
         (entry.label !== entry.id ? entry.label : "");
-      const label = () => ("email" in who ? who.email : who.report?.account?.label);
+      // A linked profile may have no usage yet, or still show the previous owner.
+      const label = () => {
+        if ("email" in who) return who.email;
+        return report?.account?.label || verified?.email;
+      };
       return displayIdentity.run({ input: { base: entry.base, profile, label: label() } });
     };
 
-    const proof = () => (who.kind === "subscription" ? loginChecks.get(profile) : undefined);
     const status = () => {
       const verified = proof();
       const replaced = verified && verified.changed > Date.parse(who.report?.fetchedAt ?? "");
@@ -738,9 +742,9 @@ const placedOf = operation({
         verified && (who.signedIn === null || replaced)
           ? { signedIn: verified.ok, signedAt: new Date(verified.at).toISOString() }
           : signed.run({ input: who });
-      return { sign, report: replaced ? undefined : who.report };
+      return { sign, verified, report: replaced ? undefined : who.report };
     };
-    const { sign, report } = status();
+    const { sign, verified, report } = status();
 
     const place: LoginPlace = {
       server: book.server,

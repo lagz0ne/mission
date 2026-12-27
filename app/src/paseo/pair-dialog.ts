@@ -9,7 +9,8 @@ import { readProfiles } from "./profiles";
 type Request = z.infer<typeof pairing>;
 type Target = Pick<Request, "id" | "server">;
 
-type Panel = {
+export type Panel = {
+  email?: string;
   phase: Pairing["phase"];
   message: string;
   ready?: boolean;
@@ -72,7 +73,7 @@ export const signInDialog = resource({
     const show = (answer: Pairing) => {
       if (answer.phase !== "waiting") {
         clear();
-        panel.set({ phase: answer.phase, message: answer.message });
+        panel.set({ phase: answer.phase, message: answer.message, email: answer.email });
         if (answer.phase === "finished") {
           void readProfiles.run({ input: {} });
           void readLogins.run({ input: { overview: true } });
