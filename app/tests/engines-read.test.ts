@@ -228,9 +228,9 @@ test("the lead of the config file, and each rolling account as the keeper judges
       switchAt: 90,
       next: { account: "home", why: "" },
       rooms: [
-        { id: "work", out: true, why: "weekly full", back: "2999-01-01T00:00:00Z" },
+        { id: "work", out: true, why: "Limit reached", back: "2999-01-01T00:00:00Z" },
         { id: "home", out: false, room: null },
-        { id: "gone", out: true, why: "sign in again" },
+        { id: "gone", out: true, why: "Not on this server" },
       ],
     },
   });
@@ -296,7 +296,7 @@ test("a file that is there but does not read, or a write that fails, is never ca
     odd.unwritten = true;
     const unwritten = await scope.run(enginesSet, { input: change });
     odd.unwritten = false;
-    expect(unwritten).toEqual({ kind: "refused", why: `Could not write ${file}` });
+    expect(unwritten).toEqual({ kind: "refused", why: "Couldn’t save the settings file." });
   } finally {
     odd.unread = false;
     odd.unwritten = false;

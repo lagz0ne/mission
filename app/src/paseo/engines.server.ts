@@ -1,9 +1,11 @@
 import { type Config, loadConfig } from "@repo/server/core/config.ts";
 import {
+  type AccountRoom,
   accountRooms,
   heartbeatAnswers,
   heartbeatOuts,
   modelOuts,
+  REFUSED,
   refusalOuts,
   startAccount,
   turnLimits,
@@ -195,11 +197,48 @@ const pickFacts = operation({
   },
 });
 
+// The picker quotes provider errors, which can include a path or account details.
+// Only these labels and a reset time may leave the server.
+const reasons = resource({
+  label: "engines.reasons",
+  factory: () => {
+    const room = (one: AccountRoom, have: string[] | null) => {
+      const back = z.iso.datetime({ offset: true }).safeParse(one.back).data ?? "";
+      if (have && !have.includes(one.id)) {
+        return { ...one, back, out: true, why: "Not on this server" };
+      }
+
+      const why = () => {
+        if (!one.out) return "";
+        const text = one.why.replace(/^heartbeat failed: /, "");
+        if (REFUSED.test(text) || /login refused|sign in again|token expired/i.test(text)) {
+          return "Sign in again";
+        }
+
+        if (one.why.includes("heartbeat failed:")) return "No answer from its last check";
+        if (one.back || one.why.endsWith(" full") || one.why.endsWith(" limit")) {
+          return "Limit reached";
+        }
+        return "No answer from its last check";
+      };
+      return { ...one, back, why: why() };
+    };
+    const next = (account: string, reason: string, rooms: AccountRoom[]) => {
+      if (!reason) return "";
+      if (reason.startsWith("what the accounts are built on")) {
+        return "Couldn’t read the account types.";
+      }
+      return rooms.find((one) => one.id === account)?.why || "No eligible account has room.";
+    };
+    return { room, next };
+  },
+});
+
 /** How each rolling account stands, and the account a new lead starts on: the command's own pick, from the same facts. */
 const judged = operation({
   label: "engines.judged",
-  depends: { host: host.required, pickFacts },
-  run: async ({ host, pickFacts }, { input }: { input: Pick }) => {
+  depends: { host: host.required, pickFacts, reasons, leadParts },
+  run: async ({ host, pickFacts, reasons, leadParts }, { input }: { input: Pick }) => {
     const { config, agents, now } = input;
     const facts = await pickFacts.run({ input });
 
@@ -251,14 +290,13 @@ const judged = operation({
       // each account of the rolling keeps its place in it, also one that is not on here: the pick leaves that one out
       const model = config.lead.split("/").slice(1).join("/");
       const all = { input: { ...known, model, have: null } };
-      const rooms = scope
-        .run(judges.accountRooms, all)
-        .map((one) =>
-          !facts.have || facts.have.includes(one.id)
-            ? one
-            : { ...one, out: true, why: one.why || "not on this server" },
-        );
-      return { rooms, next };
+      const rooms = scope.run(judges.accountRooms, all).map((one) => reasons.room(one, facts.have));
+
+      if (!next) {
+        return { rooms, next: { account: null, why: "Couldn’t read Mission’s account checks." } };
+      }
+      const account = leadParts.run({ input: next.provider }).provider;
+      return { rooms, next: { account, why: reasons.next(account, next.why, rooms) } };
     } finally {
       await scope.close();
     }
@@ -276,13 +314,14 @@ export const enginesRead = operation({
   ): Promise<EnginesRead> => {
     const { file, home, raw } = configOf.run();
     // not the parser's own word: it can hold a piece of the file, and a tab gets no key of it that is not shown here
-    if (!raw) return { kind: "failed", error: `${file} is no JSON object` };
+    const unread = { kind: "failed", error: "Couldn’t read the settings file." } as const;
+    if (!raw) return unread;
 
     let config;
     try {
       config = loadConfig({ HOME: home, MISSION_LEDGER_DIR: env.MISSION_LEDGER_DIR }, file);
-    } catch (failed) {
-      return { kind: "failed", error: failed instanceof Error ? failed.message : String(failed) };
+    } catch {
+      return unread;
     }
 
     const base = {
@@ -306,9 +345,7 @@ export const enginesRead = operation({
         switchAt: config.rotation.switchAt,
         fallback: config.rotation.fallback ?? [],
         rooms,
-        next: next
-          ? { account: leadParts.run({ input: next.provider }).provider, why: next.why }
-          : { account: null, why: "Couldn’t read Mission’s account checks." },
+        next,
       },
     };
   },
@@ -534,6 +571,9 @@ export const enginesSet = operation({
           ? { next: nextConfig.run({ input: { raw, change: input } }) }
           : changed,
     });
-    return said.kind === "refused" ? said : { kind: "saved" };
+    if (said.kind !== "refused") return { kind: "saved" };
+    return "changed" in said
+      ? changed
+      : { kind: "refused", why: "Couldn’t save the settings file." };
   },
 });

@@ -456,8 +456,30 @@ test("what the accounts are built on does not read: the next lead stays on its o
   try {
     expect(await scope.run(enginesRead, { input: {} })).toMatchObject({
       rotation: {
-        next: { account: "work", why: expect.stringContaining("the lead stays on it") },
+        next: { account: "work", why: "Couldn’t read the account types." },
       },
+    });
+  } finally {
+    await close();
+  }
+});
+
+test.each([
+  ["Failed to authenticate. API Error: 401 at /private/place", "Sign in again"],
+  ["Connection failed at /private/place", "No answer from its last check"],
+])("no provider error reaches Rolling or the next lead (%#)", async (error, why) => {
+  const config = { ...shape, rotation: { accounts: ["work"] } };
+  const daemon = daemonOf({ used: {}, account: "work", out: [] });
+  const { scope, close } = await server(config, async (method) =>
+    method === "listProviderUsage"
+      ? { providers: [{ providerId: "work", status: "error", error, windows: [] }] }
+      : daemon(method),
+  );
+  try {
+    const page = await scope.run(enginesRead, { input: {} });
+    expect(JSON.stringify(page)).not.toContain("/private/");
+    expect(page).toMatchObject({
+      rotation: { rooms: [{ id: "work", why }], next: { account: "work", why } },
     });
   } finally {
     await close();
@@ -476,10 +498,10 @@ test("no other key of the config goes to a tab", async () => {
     ];
     expect(JSON.stringify(said)).not.toContain(secret);
 
-    // a file cut in the middle: the word says which file, and nothing of what is in it
+    // a file cut in the middle: keep its path and contents off the page
     writeFileSync(file, `{ "codexWatch": ${secret}`);
     const broken = await scope.run(enginesRead, { input: {} });
-    expect(broken).toEqual({ kind: "failed", error: `${file} is no JSON object` });
+    expect(broken).toEqual({ kind: "failed", error: "Couldn’t read the settings file." });
   } finally {
     await close();
   }
