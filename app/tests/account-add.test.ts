@@ -1791,7 +1791,7 @@ const excluded = [
 function shellTools(home: string, without = "") {
   const bin = home + "/bin";
   mkdirSync(bin);
-  const tools = "chmod ln mv mkdir rmdir readlink grep date rm sleep stat";
+  const tools = "chmod ln mv mkdir rmdir readlink grep date rm sleep stat flock";
   for (const tool of tools.split(" ")) {
     if (tool !== without) symlinkSync("/usr/bin/" + tool, bin + "/" + tool);
   }
@@ -1898,29 +1898,120 @@ test("a CLAUDE.md alias cannot share history", async () => {
   expect(result.files).toEqual([]);
 });
 
-test("a fresh rules lock holds, but two contenders can recover a stale lock without losing files", async () => {
+// Pause the first recovery in the old directory. If the second gets in,
+// let it reach cleanup or the file move before releasing the first.
+function recoveryTools(home: string, pause: string) {
+  const bin = shellTools(home);
+  const script = `#!/bin/sh
+    wait_for() {
+      i=0
+      until [ -e "$HOME/$1" ]; do
+        i=$((i+1))
+        [ "$i" -lt 300 ] || exit 1
+        sleep 0.01
+      done
+    }
+    tool=\${0##*/}
+    case "$tool:$1" in
+      ${pause})
+        if /usr/bin/mkdir "$HOME/paused"; then
+          wait_for go
+          /usr/bin/"$tool" "$@" || exit 1
+          : >"$HOME/resumed"
+          wait_for finish
+          exit 0
+        fi ;;
+      rmdir:.mission-rules-lock.old-*/*) ;;
+      rmdir:.mission-rules-lock.old-*)
+        if [ -e "$HOME/claim" ]; then
+          : >"$HOME/go"
+          wait_for resumed
+        fi ;;
+      mv:CLAUDE.md)
+        if [ ! -e "$HOME/finish" ]; then
+          : >"$HOME/inside"
+          wait_for done
+        fi ;;
+    esac
+    exec /usr/bin/"$tool" "$@"
+  `;
+  for (const tool of ["mkdir", "rmdir", "mv"]) {
+    rmSync(bin + "/" + tool);
+    writeFileSync(bin + "/" + tool, script, { mode: 0o700 });
+  }
+  return bin;
+}
+
+test.each(["claim", "rename"])(
+  "a fresh rules lock holds, but two contenders can recover a stale lock without losing files (pause at %s)",
+  async (pause) => {
+    const made = await servers({ home: {}, lab: {} });
+    const folder = made.home + "/.mission-profile-" + crypto.randomUUID() + "-rules";
+    const lock = folder + "/.mission-rules-lock";
+    mkdirSync(lock, { recursive: true });
+    mkdirSync(made.home + "/.claude");
+    writeFileSync(made.home + "/.claude/CLAUDE.md", "first");
+    writeFileSync(folder + "/CLAUDE.md", "mine");
+
+    made.status.script = true;
+    made.status.path = recoveryTools(
+      made.home,
+      pause === "claim" ? "mkdir:claim-*" : "mv:../.mission-rules-lock",
+    );
+    const share = () => made.scope.run(sameRules, { input: { folder }, tags: [made.env] });
+    const mark = (name: string) => writeFileSync(made.home + "/" + name, "");
+    const seen = (name: string) => existsSync(made.home + "/" + name);
+
+    try {
+      expect(await share()).toContain("Couldn’t share");
+      expect(readFileSync(folder + "/CLAUDE.md", "utf8")).toBe("mine");
+      const old = new Date(Date.now() - 250000);
+      utimesSync(lock, old, old);
+      mark(pause);
+      const first = share();
+      await expect.poll(() => seen("paused")).toBe(true);
+
+      // The claim itself can age past the stale interval while the process sleeps.
+      if (pause === "rename") {
+        const again = new Date(Date.now() - 125000);
+        utimesSync(lock, again, again);
+      }
+      const second = share().finally(() => mark("returned"));
+      await expect.poll(() => seen("returned") || seen("inside")).toBe(true);
+      mark("finish");
+      mark("go");
+      const result = await first;
+      mark("done");
+      const other = await second;
+
+      const files = readdirSync(folder).sort();
+      expect(files).toEqual(["CLAUDE.md", expect.stringMatching(/^CLAUDE\.md\.own-/)]);
+      expect(readFileSync(folder + "/" + files[1], "utf8")).toBe("mine");
+      expect(readFileSync(folder + "/CLAUDE.md", "utf8")).toBe("first");
+      expect([result, other]).toEqual(["", expect.stringContaining("Couldn’t share")]);
+      expect(seen("inside")).toBe(false);
+    } finally {
+      await made.scope.close();
+    }
+  },
+);
+
+test("without flock a stale rules lock stays in place and the missing tool is named", async () => {
   const made = await servers({ home: {}, lab: {} });
   const folder = made.home + "/.mission-profile-" + crypto.randomUUID() + "-rules";
   const lock = folder + "/.mission-rules-lock";
   mkdirSync(lock, { recursive: true });
-  mkdirSync(made.home + "/.claude");
-  writeFileSync(made.home + "/.claude/CLAUDE.md", "first");
-  writeFileSync(folder + "/CLAUDE.md", "mine");
-  made.status.script = true;
-  made.status.path = shellTools(made.home);
+  const old = new Date(Date.now() - 121000);
+  utimesSync(lock, old, old);
 
+  made.status.script = true;
+  made.status.path = shellTools(made.home, "flock");
   const share = () => made.scope.run(sameRules, { input: { folder }, tags: [made.env] });
   try {
-    expect(await share()).toContain("Couldn’t share");
-    expect(readFileSync(folder + "/CLAUDE.md", "utf8")).toBe("mine");
-    const old = new Date(Date.now() - 121000);
-    utimesSync(lock, old, old);
-    expect(await Promise.all([share(), share()])).toContain("");
-
-    const files = readdirSync(folder).sort();
-    expect(files).toEqual(["CLAUDE.md", expect.stringMatching(/^CLAUDE\.md\.own-/)]);
-    expect(readFileSync(folder + "/" + files[1], "utf8")).toBe("mine");
-    expect(readFileSync(folder + "/CLAUDE.md", "utf8")).toBe("first");
+    expect(await share()).toContain("needs flock");
+    expect(readdirSync(folder)).toEqual([".mission-rules-lock"]);
+    rmSync(lock, { recursive: true });
+    expect(await share()).toBe("");
   } finally {
     await made.scope.close();
   }
