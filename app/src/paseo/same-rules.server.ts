@@ -22,80 +22,99 @@ const failed = "Couldn’t share the rules, skills and hooks.";
 
 // Run the same allowlist on the machine holding both folders. Arguments
 // never enter shell code. Only fixed status words come back from the terminal.
-const program = String.raw`
-import os, sys, datetime, json, fcntl
-from pathlib import Path
-target, first, action, *names = sys.argv[1:]
-root = Path(target)
-base = Path(first or "~/.claude").expanduser()
-if not root.is_absolute() or not base.is_absolute() or root.is_symlink():
-    sys.exit(1)
-fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-fcntl.flock(fd, fcntl.LOCK_EX)
-os.fchdir(fd)
-base = base.resolve()
-here = Path.cwd()
-private = {".credentials.json", ".claude.json", "projects", "sessions", "history", "stats",
-           "backups", "policy-limits", "remote-settings"}
-if base == here or here in base.parents:
-    sys.exit(1)
+const commonTools = ["mkdir", "rmdir", "readlink", "rm"];
+const shareTools = ["ln", "mv", "grep", "date"];
 
-def share(i, name):
-    src = base / name
-    dst = Path(name)
-    ours = dst.is_symlink() and os.readlink(dst) == str(src)
-    if action == "remove":
-        if ours:
-            dst.unlink()
-        return
-    if i >= 4 and not src.exists():
-        return
-    resolved = src.resolve(strict=True)
-    parts = resolved.relative_to(base).parts if base in resolved.parents else resolved.parts
-    if resolved in (here, base) or here in resolved.parents or private.intersection(parts):
-        raise ValueError()
-    if not (src.is_file() if i < 2 else src.is_dir()):
-        raise ValueError()
-    if name == "settings.json":
-        with src.open(encoding="utf-8") as f:
-            env = json.load(f).get("env", {})
-        if not isinstance(env, dict):
-            raise ValueError()
-        if any(k in env for k in ${JSON.stringify(Object.keys(blankClaude))}):
-            if ours:
-                dst.unlink()
-            print("RULES_PRIVATE")
-            return
-    if ours:
-        return
-    backup = None
-    if os.path.lexists(dst):
-        stem = name + ".own-" + datetime.date.today().isoformat()
-        backup = stem
-        n = 1
-        while os.path.lexists(backup):
-            n += 1
-            backup = stem + "-" + str(n)
-        dst.rename(backup)
-    try:
-        dst.symlink_to(src)
-    except OSError:
-        if backup and not os.path.lexists(dst):
-            os.rename(backup, dst)
-        raise
+const program = `
+exec 2>/dev/null
+(
+  action=$3
+  tools="${commonTools.join(" ")}"
+  [ "$action" = remove ] || tools="$tools ${shareTools.join(" ")}"
+  for tool in $tools; do
+    command -v "$tool" >/dev/null || { echo "RULES_NEED_$tool"; exit 1; }
+  done
+  readlink -f / >/dev/null || { echo RULES_NEED_readlink; exit 1; }
 
-for i, name in enumerate(names):
-    try:
-        share(i, name)
-    except Exception:
-        print("RULES_MISS_" + str(i))
-print("RULES_DONE")
+  first=$2
+  case "$first" in
+    "") first="$HOME/.claude" ;;
+    "~/"*) first="$HOME/\${first#??}" ;;
+  esac
+  case "$first" in /*) ;; *) exit 1 ;; esac
+  case "$1" in /*) ;; *) exit 1 ;; esac
+  [ ! -L "$1" ] && cd -P "$1" && [ ! -L "$1" ] || exit 1
+  here=$(pwd -P) || exit 1
+  base=$(readlink -f "$first") || exit 1
+  case "$base" in "$here"|"$here"/*) exit 1 ;; esac
+
+  mkdir .mission-rules-lock || exit 1
+  trap 'rmdir .mission-rules-lock' 0
+  trap 'exit 1' HUP INT TERM
+  exists() { [ -e "$1" ] || [ -L "$1" ]; }
+  share() {
+    src="$base/$name"
+    ours=no
+    if [ -L "$name" ] && [ "$(readlink "$name")" = "$src" ]; then ours=yes; fi
+    if [ "$action" = remove ]; then
+      [ "$ours" = no ] || rm "$name"
+      return
+    fi
+    [ -e "$src" ] || return 0
+    resolved=$(readlink -f "$src") || return 1
+    case "$resolved" in
+      "$here"|"$here"/*|"$base"|*/.credentials.json|*/.claude.json) return 1 ;;
+      "$base"/*)
+        case "/\${resolved#"$base"/}/" in
+          */.credentials.json/*|*/.claude.json/*|*/projects/*|*/sessions/*|*/history/*|*/stats/*|*/backups/*|*/policy-limits/*|*/remote-settings/*) return 1 ;;
+        esac ;;
+    esac
+    case "$name" in
+      settings.json|CLAUDE.md) [ -f "$src" ] || return 1 ;;
+      *) [ -d "$src" ] || return 1 ;;
+    esac
+    if [ "$name" = settings.json ]; then
+      grep -Eq '${Object.keys(blankClaude).join("|")}' "$src"
+      case $? in
+        0) echo RULES_PRIVATE; [ "$ours" = no ] || rm "$name"; return ;;
+        1) ;;
+        *) return 1 ;;
+      esac
+    fi
+    [ "$ours" = no ] || return 0
+    backup=
+    if exists "$name"; then
+      day=$(date +%Y-%m-%d) || return 1
+      stem="$name.own-$day"
+      backup=$stem
+      n=1
+      while exists "$backup"; do n=$((n+1)); backup="$stem-$n"; done
+      mv "$name" "$backup" || return 1
+    fi
+    if ! ln -s "$src" "$name"; then
+      if [ -n "$backup" ] && ! exists "$name"; then mv "$backup" "$name"; fi
+      return 1
+    fi
+  }
+
+  shift 3
+  i=0
+  for name do
+    share || echo "RULES_MISS_$i"
+    i=$((i+1))
+  done
+) && echo RULES_DONE || echo RULES_FAILED
 `;
 
 const answer = operation({
   label: "accounts.rules.answer",
   run: (_, { input: lines }: { input: string[] }) => {
+    const missingTool = [...commonTools, ...shareTools].find((tool) =>
+      lines.includes("RULES_NEED_" + tool),
+    );
+    if (missingTool) return "Couldn’t share rules. This server needs " + missingTool + ".";
     if (!lines.includes("RULES_DONE")) return failed;
+
     const missing = names.filter((_, i) => lines.includes("RULES_MISS_" + i));
     const words = lines.includes("RULES_PRIVATE")
       ? "Settings weren’t shared because they contain a login."
@@ -121,13 +140,10 @@ export const sameRules = operation({
   ) => {
     const { server, folder, first, remove } = input;
     if (!/[\\/]\.mission-profile-[a-f0-9-]{36}(?:-[a-f0-9-]{36})?-rules$/.test(folder)) return "";
-    const command =
-      'env -i HOME="$HOME" PATH="$PATH" python3 -I -S -c "$@" 2>/dev/null || echo RULES_FAILED';
     const args = [
       "-c",
-      command + (server ? "; sleep 15" : ""),
+      program + (server ? "sleep 15 || read -r ignored" : ""),
       "rules",
-      program,
       folder,
       first || "",
       remove ? "remove" : "share",

@@ -146,14 +146,14 @@ async function servers(start: Record<string, Record<string, Set>>) {
     );
     return { code: text === TOKEN ? 0 : 1, out: "" };
   };
-  const status = { signed: false, script: false };
+  const status = { signed: false, script: false, path: "/usr/bin:/bin" };
   const exec = async (name: string, args: readonly string[]) => {
     if (name !== "/bin/sh" || !status.script) return run();
     return {
       code: 0,
       out: execFileSync(name, args, {
         encoding: "utf8",
-        env: { HOME: home, PATH: "/usr/bin:/bin" },
+        env: { HOME: home, PATH: status.path },
       }),
     };
   };
@@ -1510,6 +1510,78 @@ const excluded = [
   "remote-settings",
 ];
 
+function shellTools(home: string, without = "") {
+  const bin = home + "/bin";
+  mkdirSync(bin);
+  const tools = "chmod ln mv mkdir rmdir readlink grep date rm sleep";
+  for (const tool of tools.split(" ")) {
+    if (tool !== without) symlinkSync("/usr/bin/" + tool, bin + "/" + tool);
+  }
+  return bin;
+}
+
+async function shareFiles(prepare: (source: string) => void, without = "") {
+  const made = await servers({ home: {}, lab: {} });
+  try {
+    const source = made.home + "/.claude";
+    mkdirSync(source);
+    prepare(source);
+
+    made.status.path = shellTools(made.home, without);
+    made.status.script = true;
+    made.status.signed = true;
+    await made.add({ ...team, servers: ["home"] });
+    const result = await made.scope.run(pairAccount, {
+      input: { action: "start", id: target.id, attempt: "" },
+      tags: [made.env],
+    });
+
+    const profile = made.providers.home?.[target.id];
+    expect(profile?.enabled).toBe(true);
+    expect(result.phase).toBe("finished");
+    const folder = profile?.env?.CLAUDE_CONFIG_DIR ?? "";
+    return { folder, sharing: result.sharing, files: readdirSync(folder).sort() };
+  } finally {
+    await made.scope.close();
+  }
+}
+
+test("absent Claude files need no warning", async () => {
+  const result = await shareFiles(() => {});
+  expect(result.sharing).toBeFalsy();
+  expect(result.files).toEqual([]);
+});
+
+test("external rules under projects are allowed but login files are still private", async () => {
+  const outside = mkdtempSync(root + "/outside-") + "/projects/dotfiles";
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(outside + "/CLAUDE.md", "rules");
+  writeFileSync(outside + "/.claude.json", "{}");
+
+  const result = await shareFiles((source) => {
+    symlinkSync(outside + "/CLAUDE.md", source + "/CLAUDE.md");
+    symlinkSync(outside + "/.claude.json", source + "/settings.json");
+  });
+  expect(result.sharing).toBe("Couldn’t share settings.json.");
+  expect(realpathSync(result.folder + "/CLAUDE.md")).toBe(outside + "/CLAUDE.md");
+  expect(result.files).toEqual(["CLAUDE.md"]);
+});
+
+test("a credential name anywhere in settings skips only settings", async () => {
+  const result = await shareFiles((source) => {
+    mkdirSync(source + "/skills");
+    writeFileSync(source + "/settings.json", '{"note":"ANTHROPIC_AUTH_TOKEN"}');
+  });
+  expect(result.sharing).toContain("Settings weren’t shared");
+  expect(result.files).toEqual(["skills"]);
+});
+
+test("the window names the missing tool without failing sign-in", async () => {
+  const result = await shareFiles((source) => mkdirSync(source + "/skills"), "ln");
+  expect(result.sharing).toContain("ln");
+  expect(result.files).toEqual([]);
+});
+
 for (const remote of [false, true]) {
   test(
     "Claude shares only rules after verification and unlinks on remove, linked " + remote,
@@ -1538,13 +1610,15 @@ for (const remote of [false, true]) {
           mkdirSync(directoryPath, { recursive: true });
           return { directoryPath };
         };
+
+        const bin = shellTools(made.home);
         let screen = "";
         answers.createTerminal = (_at, args) => {
           const words = Object(args[3]).args;
           const fake = "sleep() { :; }; " + words[1];
           screen = execFileSync("/bin/sh", ["-c", fake, ...words.slice(2)], {
             encoding: "utf8",
-            env: { HOME: made.home, PATH: "/usr/bin:/bin" },
+            env: { HOME: made.home, PATH: bin },
           });
 
           expect(screen).not.toContain(made.home);
