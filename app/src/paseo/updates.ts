@@ -63,8 +63,6 @@ export type RollReason = z.infer<typeof reason>;
 const failure = z.enum([
   "Couldn’t start update",
   "Permission denied",
-  "Installer locked",
-  "Package manager required",
   "Updater failed",
   "Lost update status",
   "Update timed out",

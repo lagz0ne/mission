@@ -499,7 +499,7 @@ async function failedWatch(w: Awaited<ReturnType<typeof lab>>, message: string, 
           status: "failed",
           startedAt: "now",
           finishedAt: "now",
-          message: message + " " + privateText,
+          message,
         },
         output: [],
       },
@@ -508,6 +508,13 @@ async function failedWatch(w: Awaited<ReturnType<typeof lab>>, message: string, 
 }
 
 async function failedUpdate(w: Awaited<ReturnType<typeof lab>>, message: string, output: string) {
+  if (message.startsWith("request: ")) {
+    const error = message.slice("request: ".length);
+    w.reads.updateProvider = () => ({ provider: "claude", error, update: null });
+    await w.tick();
+    return before;
+  }
+
   if (message === "inspect") {
     w.reads.updateProvider = () => {
       w.problems.add("inspect");
@@ -534,9 +541,15 @@ async function failedUpdate(w: Awaited<ReturnType<typeof lab>>, message: string,
 
 test.each([
   ["fake exited with code 1", "", "Updater failed", 3],
-  ["spawn fake EACCES", "", "Permission denied", 3],
-  ["exit 1", "Another update is already running", "Installer locked", 3],
-  ["exit 1", "Please update using your package manager", "Package manager required", 3],
+  ["spawn private diagnostic EACCES", "", "Permission denied", 3],
+  ["Claude Code is not installed", "", "Couldn’t start update", 3],
+  ["request: spawn fake EPERM", "", "Permission denied", 0],
+  ["request: Codex is not installed", "", "Couldn’t start update", 0],
+  ["fake exited with code 1", "Running update via npm…\nENOSPC", "Updater failed", 3],
+  ["fake exited with code 1", "npm WARN cleanup EPERM\nENOSPC", "Updater failed", 3],
+  ["spawn fake EACCES update exited with code 1", "", "Updater failed", 3],
+  ["fake exited with code 1", "Another update is already running", "Updater failed", 3],
+  ["fake exited with code 1", "Please update using your package manager", "Updater failed", 3],
   ["lock file", "npm warning", "Updater failed", 3],
   ["refused", "", "Couldn’t start update", 0],
   ["watch", "", "Lost update status", 0],

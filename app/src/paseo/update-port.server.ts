@@ -42,10 +42,7 @@ const operation = z.object({
   message: z.optional(z.string()),
 });
 
-const progress = z.object({
-  operation,
-  output: z.optional(z.array(z.object({ type: z.string(), text: z.string() }))),
-});
+const progress = z.object({ operation });
 
 const reply = z.object({
   provider: z.string(),
@@ -66,33 +63,14 @@ export const rollPort = resource({
   label: "updates.rollPort",
   depends: { link, probe: probes },
   factory: async ({ link, probe }, { clock, closing }) => {
-    // Never carry a command, path or provider text past this read. A mere mention of npm
-    // or a lock file proves nothing. Keep only a fixed hint until the operation settles.
+    // Paseo includes the command in exit messages. Only a complete launch error
+    // can identify a cause. Installer output may include unrelated warnings.
     const causes: [RegExp, RollFailure][] = [
-      [/\b(EACCES|EPERM|permission denied|operation not permitted)\b/i, "Permission denied"],
-      [
-        /\b(another (?:update|installation) is (?:already )?(?:running|in progress)|(?:could not|failed to) acquire (?:the )?(?:update|install) lock)\b/i,
-        "Installer locked",
-      ],
-      [
-        /\b(?:update|upgrade)d? (?:using|with|via|through) (?:(?:your|the) )?(?:package manager|npm|pnpm|yarn|brew|homebrew)\b/i,
-        "Package manager required",
-      ],
+      [/^spawn .+ (?:EACCES|EPERM)$/, "Permission denied"],
+      [/^spawn .+ ENOENT$/, "Couldn’t start update"],
       [/^(?:Claude Code|Codex) is not installed$/, "Couldn’t start update"],
     ];
     const hint = (text = "") => causes.find(([pattern]) => pattern.test(text))?.[1];
-
-    const evidence = (update: z.infer<typeof progress>) => {
-      const cause = hint(update.operation.message);
-      if (cause) return cause;
-
-      for (const part of update.output ?? []) {
-        if (part.type !== "stdout" && part.type !== "stderr") continue;
-        const found = hint(part.text);
-        if (found) return found;
-      }
-      return;
-    };
 
     const self = {
       linkProblem: async (home: string, server: string): Promise<RollReason | undefined> => {
@@ -257,11 +235,7 @@ export const rollPort = resource({
         if (check.status !== "available" || check.versions?.length !== 1) return "";
         return check.versions[0];
       },
-      wait: async (
-        row: Roll,
-        id: string,
-        cause?: RollFailure,
-      ): Promise<RollFailure | undefined> => {
+      wait: async (row: Roll, id: string): Promise<RollFailure | undefined> => {
         const observed = (value: Observed) => {
           const tool = row.tool;
           if (value.kind === "snapshot") {
@@ -286,12 +260,10 @@ export const rollPort = resource({
         try {
           const done = new Promise<RollFailure | undefined>((resolve) => {
             const receive = (value: Observed) => {
-              const update = observed(value);
-              if (!update || update.operation.id !== id) return resolve("Lost update status");
-              if (update.operation.status === "succeeded") return resolve(undefined);
-
-              cause = evidence(update) ?? cause;
-              if (update.operation.status === "failed") resolve(cause ?? "Updater failed");
+              const current = observed(value)?.operation;
+              if (!current || current.id !== id) return resolve("Lost update status");
+              if (current.status === "succeeded") resolve(undefined);
+              if (current.status === "failed") resolve(hint(current.message) ?? "Updater failed");
             };
             release = link.observe("observeProviderUpdates", [row.tool], receive, row.server);
           });
@@ -309,9 +281,9 @@ export const rollPort = resource({
         if (answer.error !== null) return hint(answer.error) ?? "Couldn’t start update";
         if (!answer.update) return "Lost update status";
 
-        const { status, id } = answer.update.operation;
-        if (status === "running") return self.wait(row, id, evidence(answer.update));
-        if (status === "failed") return evidence(answer.update) ?? "Updater failed";
+        const { status, id, message } = answer.update.operation;
+        if (status === "running") return self.wait(row, id);
+        if (status === "failed") return hint(message) ?? "Updater failed";
         return;
       },
       verify: async (row: Roll) => {
