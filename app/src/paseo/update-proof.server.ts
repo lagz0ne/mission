@@ -42,6 +42,7 @@ export const homeUse = resource({
   factory: async ({ link }, { clock, defer }) => {
     const seen = new Map<string, Proof>();
     const streams = new Map<string, () => void>();
+    const settling = new Map<string, number>();
     let home: string | undefined;
     let stop: (() => void) | undefined;
 
@@ -79,21 +80,30 @@ export const homeUse = resource({
           passed ? [{ server: home, tool, version, since, ...passed }] : [],
         ),
 
+      closeStreams: () => {
+        for (const close of streams.values()) close();
+        streams.clear();
+        settling.clear();
+        for (const proof of seen.values()) proof.pending.clear();
+      },
       disconnect: () => {
         stop?.();
         stop = undefined;
-        for (const close of streams.values()) close();
-        streams.clear();
-        for (const proof of seen.values()) proof.pending.clear();
+        self.closeStreams();
       },
       clear: () => {
         self.disconnect();
         seen.clear();
       },
-      forget: (id: string) => {
+      forget: (id: string, close = false) => {
         for (const proof of seen.values()) proof.pending.delete(id);
+        if (settling.delete(id) || close) {
+          streams.get(id)?.();
+          streams.delete(id);
+        }
       },
       begin: (id: string, provider: string, turnId: string | undefined, timestamp: string) => {
+        if (settling.has(id)) return;
         self.forget(id);
         const proof = seen.get(provider);
         const start = Date.parse(timestamp);
@@ -116,7 +126,7 @@ export const homeUse = resource({
         const pending = proof.pending.get(id);
         if (!pending || pending.turnId !== turnId) return;
 
-        proof.pending.delete(id);
+        self.forget(id);
         const end = Date.parse(timestamp);
         if (!(end >= pending.start && end <= clock.currentTimeMillis() + 1000)) return;
         proof.passed = { start: pending.start, at: end };
@@ -124,22 +134,38 @@ export const homeUse = resource({
         if (self.enough()) self.disconnect();
       },
       enough: () => Array.from(seen.values()).every((p) => p.passed),
+      idle: (id: string, proof: Proof) => {
+        // Paseo sends idle before the timeline's terminal event. Hold only the
+        // named turn we saw running. Idle itself proves nothing.
+        if (!proof.pending.get(id)?.turnId) return self.forget(id, true);
+        if (!settling.has(id)) settling.set(id, clock.currentTimeMillis());
+      },
       watch: (agent: z.infer<typeof running>) => {
         const { id } = agent;
         const proof = seen.get(agent.provider);
-        if (agent.status !== "running" || !proof || proof.passed) {
-          streams.get(id)?.();
-          streams.delete(id);
-          return self.forget(id);
-        }
+        if (!proof || proof.passed) return self.forget(id, true);
+
+        if (agent.status === "idle") return self.idle(id, proof);
+        if (agent.status !== "running") return self.forget(id, true);
+        self.follow(agent);
+      },
+      follow: ({ id, provider, activeTurn: turn }: z.infer<typeof running>) => {
+        if (settling.delete(id)) self.forget(id);
 
         // Subscription can start after turn_started. Paseo also identifies the live turn.
-        const turn = agent.activeTurn;
-        if (turn?.startedAt) self.begin(id, agent.provider, turn.turnId, turn.startedAt);
+        if (turn?.startedAt) self.begin(id, provider, turn.turnId, turn.startedAt);
         if (!streams.has(id)) {
           streams.set(
             id,
-            link.observe("observeTimeline", [[id]], (event) => self.stream(id, event), home),
+            link.observe(
+              "observeTimeline",
+              [[id]],
+              (event) => {
+                if (event.kind === "error") return self.forget(id, true);
+                self.stream(id, event);
+              },
+              home,
+            ),
           );
         }
       },
@@ -159,9 +185,7 @@ export const homeUse = resource({
         }
       },
       snapshot: (value: unknown) => {
-        for (const close of streams.values()) close();
-        streams.clear();
-        for (const proof of seen.values()) proof.pending.clear();
+        self.closeStreams();
         for (const { agent } of listed.safeParse(value).data?.entries ?? []) {
           self.watch(agent);
         }
@@ -180,6 +204,10 @@ export const homeUse = resource({
       },
       listen: () => {
         if (self.enough()) return self.disconnect();
+        // Reap a lost final event on a later roll pass, without racing a tick at idle.
+        for (const [id, at] of settling) {
+          if (clock.currentTimeMillis() - at >= 60000) self.forget(id, true);
+        }
         stop ??= link.observe(
           "observeAgents",
           [{ filter: { includeBackground: true } }],
