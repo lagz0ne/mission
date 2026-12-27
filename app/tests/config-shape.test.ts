@@ -452,13 +452,7 @@ test("the page asks the daemon once for each fact, also with many agents", async
 
   try {
     await scope.run(enginesRead, { input: {} });
-    const facts = [
-      "fetchAgents",
-      "getDaemonConfig",
-      "getProvidersSnapshot",
-      "listProviderUsage",
-      "listUsageReports",
-    ];
+    const facts = ["fetchAgents", "getDaemonConfig", "getProvidersSnapshot", "listProviderUsage"];
     expect(calls.toSorted()).toEqual(facts);
   } finally {
     await close();
@@ -1181,3 +1175,106 @@ test.each([
     }
   },
 );
+
+test("a stalled owner report cannot delay Rolling, and a late answer fills the chat", async () => {
+  const hold = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let lists = 0;
+  let reports = 0;
+  const windows = (usedPct: number) => [{ id: "weekly", usedPct }];
+
+  const { scope, clock, close } = await server(shape, async (method) => {
+    if (method === "listProviderUsage") {
+      lists++;
+      return { providers: [{ providerId: "codex", status: "available", windows: windows(32) }] };
+    }
+    if (method !== "listUsageReports") return answers[method];
+
+    reports++;
+    started.resolve();
+    await hold.promise;
+    return {
+      reports: [
+        {
+          sourceId: "codex",
+          successfulAt: new Date(clock.currentTimeMillis()).toISOString(),
+          account: { label: "First" },
+          report: { status: "available", windows: windows(14) },
+        },
+      ],
+    };
+  });
+
+  const rolling = () =>
+    scope.run(usageOf, { input: { providers: { codex: { enabled: true } }, agents: [] } });
+  const chat = () => scope.run(usageRead, { input: {} });
+  try {
+    const reading = rolling();
+    await Promise.race([reading, started.promise]);
+    clock.advance(30_001);
+    expect((await reading)?.[0]?.windows[0]?.usedPct).toBe(32);
+
+    scope.resolve(loginChecks).put({ id: "codex", base: "codex" }, true, false, "First");
+    const waiting = chat();
+    await started.promise;
+    expect((await rolling())?.[0]?.windows[0]?.usedPct).toBe(32);
+
+    clock.advance(1000);
+    expect(await waiting).toEqual({ kind: "read", byId: {} });
+
+    // A later owner report cannot put a new date on the old list.
+    scope.resolve(loginChecks).put({ id: "codex", base: "codex" }, true, true, "First");
+    clock.advance(1);
+    hold.resolve();
+    await expect.poll(chat).toMatchObject({ byId: { codex: { windows: [{ usedPct: 14 }] } } });
+    expect(await rolling()).toEqual([]);
+    expect([lists, reports]).toEqual([1, 1]);
+  } finally {
+    hold.resolve();
+    await close();
+  }
+});
+
+test("a required date shares Rolling's original deadline and can be read again after it", async () => {
+  const hold = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let reports = 0;
+
+  const { scope, clock, close } = await server(shape, async (method) => {
+    if (method === "listProviderUsage") {
+      return {
+        providers: [{ providerId: "codex", status: "available", windows: [{ usedPct: 32 }] }],
+      };
+    }
+    if (method !== "listUsageReports") return answers[method];
+
+    if (++reports === 1) {
+      started.resolve();
+      await hold.promise;
+    }
+    return {
+      reports: [
+        {
+          sourceId: "codex",
+          successfulAt: new Date(clock.currentTimeMillis()).toISOString(),
+          report: { status: "available" },
+        },
+      ],
+    };
+  });
+
+  const read = () => scope.run(usageOf, { input: { providers: {}, agents: [] } });
+  try {
+    scope.resolve(loginChecks).put({ id: "codex", base: "codex" }, true, true);
+    const first = read();
+    await started.promise;
+
+    clock.advance(30_000);
+    expect(await first).toBeUndefined();
+    expect((await read())?.[0]?.windows[0]?.usedPct).toBe(32);
+    expect(reports).toBe(2);
+  } finally {
+    hold.resolve();
+    await close();
+  }
+});
