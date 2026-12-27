@@ -10,6 +10,7 @@ import { bridge } from "@/paseo/bridge";
 import { agents } from "@/paseo/chat";
 import { finds, toggleFind } from "@/paseo/find";
 import { leadOf } from "@/paseo/lead-of";
+import { MoveEntry } from "@/paseo/move-entry";
 import { setChat } from "@/shell/state";
 
 import { board } from "./index";
@@ -178,6 +179,7 @@ export function RowMenu({
                 <ClipboardCopy />
                 Copy {project}/{slug}
               </ContextMenu.Item>
+              <MoveEntry project={project} slug={slug} />
               <MoveItems project={project} slug={slug} />
               {/* what to do with its lead, as the brief's foot: start one, or stop its turn; retire */}
               <ContextMenu.Separator className="-mx-1 my-1 h-px bg-border" />

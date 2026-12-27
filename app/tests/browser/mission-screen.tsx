@@ -35,6 +35,7 @@ import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import { farLeads, farReach } from "@/paseo/far";
 import { chatOnHost } from "@/paseo/far-homes";
 import { hostEntries } from "@/paseo/far-names.server";
+import { MovePanel } from "@/paseo/move-panel";
 import { PluginToasts } from "@/paseo/slots";
 import { TerminalScreen } from "@/paseo/terminal-screen";
 import { missionChat, routeTree } from "@/routes";
@@ -678,6 +679,7 @@ export async function openMission(
       <ScopeProvider scope={tab}>
         <RouterProvider router={router} />
         <PluginToasts />
+        <MovePanel />
       </ScopeProvider>,
     );
   });

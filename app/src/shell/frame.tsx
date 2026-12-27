@@ -4,6 +4,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 
 import { board } from "@/board";
 import { bridge } from "@/paseo/bridge";
+import { MovePanel } from "@/paseo/move-panel";
 import { PluginToasts } from "@/paseo/slots";
 
 import { BackSwipe } from "./back-swipe";
@@ -111,6 +112,7 @@ export function Frame({ children }: { children: ReactNode }) {
         </Suspense>
       ) : null}
       <PluginToasts />
+      <MovePanel />
       <SignedOut />
     </Desk>
   );

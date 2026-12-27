@@ -308,10 +308,13 @@ test("each HTTP route, asset and socket service requires a proxy before dispatch
 }, 20000);
 
 test("the proxy replaces caller input for upgrades, reads, attachments and byte uploads", async () => {
-  const { via, word } = await boot();
+  const { direct, via, word } = await boot();
+  expect(await call(direct, "move.read", "", { kind: "list" })).toBe("denied");
+
   for (const [action, input] of [
     ["link.ping", {}],
     ["strategy.read", {}],
+    ["move.read", { kind: "list" }],
     ["accounts.cloudflare", { action: "list" }],
   ] as const) {
     const raw = await call(via, action, "wrong", input);

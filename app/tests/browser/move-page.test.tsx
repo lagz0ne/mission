@@ -1,0 +1,254 @@
+import { expect, onTestFinished, test } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import type { MoveReply } from "@/paseo/move-contract";
+
+import "@/style.css";
+import { fakeBook, openAccounts, sizes } from "./accounts-place";
+
+const mission = "mission/index";
+const room = (left: number) => ({ left, at: new Date().toISOString() });
+
+const row = {
+  mission,
+  server: "home",
+  machine: "Studio",
+  reach: "Reachable",
+  agent: "one",
+  vendor: "Claude",
+  model: "Opus",
+  current: { profile: "claude", name: "Ink", room: room(12) },
+  choices: [
+    { profile: "sky", name: "Sky", room: room(68) },
+    { profile: "rain", name: "Rain", room: room(44) },
+  ],
+  doers: [
+    { vendor: "Codex", login: { profile: "oak", name: "Oak", room: room(36) }, model: "GPT" },
+  ],
+  tools: ["Git", "Bun"],
+};
+
+const list: MoveReply = { kind: "list", rows: [row] };
+const blocked = "The lead is in a turn. Check again when the turn ends.";
+const unavailable = "This server's Mission can't check a move yet.";
+
+function answer(ok: boolean): MoveReply {
+  return {
+    kind: "check",
+    answer: {
+      version: 1,
+      mission,
+      part: "lead",
+      from: ok ? "claude" : "",
+      to: ok ? "sky" : "",
+      canMove: ok,
+      since: new Date().toISOString(),
+      checkId: "a".repeat(64),
+      stays: [
+        {
+          kind: "workspace",
+          name: "This machine",
+          why: "Files, services and container data stay on the same machine.",
+        },
+      ],
+      checks: ok
+        ? [
+            { code: "agent", ok: true, message: "The lead is idle on this machine." },
+            {
+              code: "model",
+              ok: true,
+              message: "No recent session shows this model on that account yet.",
+            },
+            {
+              code: "account",
+              ok: true,
+              message:
+                "The lead can move to sky now, with 68% left. This holds only for this moment: the move itself looks again.",
+            },
+          ]
+        : [{ code: "running", ok: false, message: blocked }],
+    },
+  };
+}
+
+const dialog = () => document.querySelector<HTMLElement>('[data-slot="dialog-content"]');
+const text = () => dialog()?.textContent;
+
+const button = (word: string) =>
+  [...(dialog()?.querySelectorAll("button") ?? [])].find(
+    (one) => one.textContent?.includes(word) || one.getAttribute("aria-label") === word,
+  );
+
+const click = async (word: string) => {
+  await expect.poll(() => button(word)).toBeTruthy();
+  await page.elementLocator(button(word)!).click();
+};
+
+const entry = () =>
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((one) =>
+    /^Move( \d+ missions?)?$/.test(one.textContent ?? ""),
+  );
+
+async function open(selector: string, enabled = true) {
+  document.documentElement.dataset.onePlace = "1";
+  const { openMission, mission, leg } = await import("./mission-screen");
+  const { moveNow } = await import("./paseo-side");
+
+  let reads = 0;
+  moveNow.read = async () => {
+    reads++;
+    return enabled ? list : null;
+  };
+
+  const one = await openMission("/m/mission/index", {
+    fill: true,
+    timelines: { "lead-index": [] },
+    missions: [mission("index", [leg("one", "now")])],
+    leads: { index: "idle" },
+  });
+  onTestFinished(async () => {
+    await one.close();
+    moveNow.read = async () => null;
+    document.documentElement.classList.remove("dark");
+    delete document.documentElement.dataset.onePlace;
+  });
+
+  const hold = () => {
+    if (selector === "actions") return reads;
+    if (!document.querySelector('[role="menu"]')) {
+      one.element.querySelector(selector)?.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 38,
+          clientY: 128,
+        }),
+      );
+    }
+    return reads;
+  };
+
+  if (selector === "actions") {
+    await page.getByRole("button", { name: "Actions", exact: true }).click();
+  }
+  await expect.poll(hold, { interval: 200, timeout: 10000 }).toBeGreaterThan(0);
+  if (enabled) {
+    await expect.poll(entry).toBeTruthy();
+    await page.elementLocator(entry()!).click();
+  }
+  return moveNow;
+}
+
+const line = 'li[data-mission="mission/index"] a';
+
+test("no menu entry before the command ships", async () => {
+  await page.viewport(1400, 900);
+  await open(line, false);
+  expect(entry()).toBeUndefined();
+});
+
+for (const [w, h] of sizes) {
+  test("Review from a mission at " + w, async () => {
+    await page.viewport(w, h);
+    const fake = await open(w === 390 ? "actions" : line);
+    await click("Lead");
+
+    let next: MoveReply = answer(true);
+    const seen: unknown[] = [];
+    fake.read = async (input) => {
+      seen.push(input);
+      return next;
+    };
+    await click("Sky");
+
+    const shot = async (state: string, word: string) => {
+      await expect.poll(text).toContain(word);
+      expect(!!text()?.includes("Ready to move")).toBe(state === "ready");
+      expect(button("Move")).toBeUndefined();
+      const box = dialog()!;
+      expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+
+      if (import.meta.env.VITE_SHOT) {
+        for (const tone of ["light", "dark"]) {
+          document.documentElement.classList.toggle("dark", tone === "dark");
+          await new Promise((resolve) => setTimeout(resolve, 320));
+          await page.screenshot({
+            path: "../../.shots/move-" + state + "-" + w + "-" + tone + ".png",
+          });
+        }
+      }
+    };
+
+    await shot("ready", "Ready to move");
+    expect(text()).toContain("No recent session");
+
+    next = answer(false);
+    await click("Check again");
+    await shot("blocked", blocked);
+
+    next = null;
+    await click("Check again");
+    await shot("unavailable", unavailable);
+    expect(seen).toEqual(
+      Array(3).fill({
+        kind: "check",
+        mission: "mission/index",
+        part: "lead",
+        agent: "one",
+        server: "home",
+        from: "claude",
+        to: "sky",
+      }),
+    );
+  });
+}
+
+test("a late reply cannot replace the next choice from the project", async () => {
+  await page.viewport(1400, 900);
+  const fake = await open('[data-project-chat="mission"]');
+  await click("mission / index");
+  await click("Lead");
+
+  const first = Promise.withResolvers<MoveReply>();
+  fake.read = async (input) =>
+    input.kind === "check" && input.to === "sky" ? first.promise : answer(false);
+  await click("Sky");
+  await expect.poll(text).toContain("Checking");
+  await click("Back");
+  await click("Rain");
+  await expect.poll(text).toContain(blocked);
+
+  first.resolve(answer(true));
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  expect(text()).toContain(blocked);
+  expect(text()).not.toContain("Ready to move");
+});
+
+test("a low account offers only its own missions", async () => {
+  await page.viewport(390, 844);
+  const book = fakeBook();
+  book.logins[0]!.status = "low";
+  const one = await openAccounts({ book });
+  const { moveNow } = await import("./paseo-side");
+  onTestFinished(async () => {
+    moveNow.read = async () => null;
+    await one.close();
+  });
+
+  moveNow.read = async () => ({
+    kind: "list",
+    rows: [row, { ...row, mission: "mission/unrelated", server: "other" }],
+  });
+
+  await expect.poll(() => one.main().textContent).toContain("12% left");
+  await page.elementLocator(one.rowOf("12% left")).click({ button: "right" });
+  await expect.poll(entry).toBeTruthy();
+  expect(entry()?.textContent).toBe("Move 1 mission");
+  await page.elementLocator(entry()!).click();
+
+  await expect.poll(text).toContain("mission / index");
+  expect(text()).not.toContain("unrelated");
+  await click("mission / index");
+  await expect.poll(text).toContain("Change Lead");
+  expect(one.probed.count).toBe(0);
+});
