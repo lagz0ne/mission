@@ -22,6 +22,9 @@
 set -euo pipefail
 # no value goes to a program by its environment, nor to a trace, whatever the caller has set or exported
 { set +axv; } 2>/dev/null; export -n l
+# the port of the leads' broker (LEAD_PORT in server/host-list.ts) lies among those that the system gives to outgoing connections. Kept back
+# here, no program gets it by chance while no broker holds it; the broker, which asks for it by number, does
+keep=--sysctl=net.ipv4.ip_local_reserved_ports=47100
 stop() { echo "stop: $*" >&2; exit 2; }
 settings=${1:-} what=${2:-}
 [ -f "$settings" ] || { sed -n '3,/^set /{/^#/p}' "$0" >&2; exit 2; }
@@ -72,7 +75,7 @@ up)
     # other: so no way to the machine's own loopback, nor to the private networks it is in
     out=$(ip -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
     [ -n "$out" ] || stop "this machine has no way out: ip -4 route show default"
-    net=(--userns=keep-id:uid=1000,gid=1000 "--network=pasta:--ipv4-only,--outbound-if4,$out,--map-guest-addr,none")
+    net=(--userns=keep-id:uid=1000,gid=1000 "--network=pasta:--ipv4-only,--outbound-if4,$out,--map-guest-addr,none" "$keep")
     o+=(--replace --pull=never --http-proxy=false --hosts-file=none --user 1000:1000 --passwd-entry "mission:*:1000:1000::$INNER:/bin/bash")
     # what a start before this one left: the gate and its network
     ours; drop
@@ -98,7 +101,7 @@ up)
     fi
   else
     [ -z "$GATE" ] || stop "GATE needs podman"
-    o+=(--pull=never --user 1000:1000)
+    o+=(--pull=never --user 1000:1000 "$keep")
   fi
   exec "$ENGINE" run "${o[@]}" "$IMAGE"
   ;;

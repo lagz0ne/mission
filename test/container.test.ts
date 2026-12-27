@@ -6,6 +6,8 @@ import { chmodSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, op
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { LEAD_PORT } from "../server/host-list.ts";
+
 const DIR = join(import.meta.dir, "..", "container"), CLEAN = ["/usr/bin/env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/nonexistent"], roots: string[] = [], ID = "sha256:" + "a".repeat(64);
 const ends: (() => void)[] = [];
 afterEach(() => { for (const e of ends.splice(0)) e(); for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
@@ -57,6 +59,14 @@ test("up gives the engine a container with its home, its limits and no more", ()
   expect([after("-v"), after("--tmpfs").at(-1)]).toEqual([[m.home + ":/home/mission"], "/run/mission-values:rw,noexec,nosuid,nodev,mode=1777,size=1m"]);
   expect(s.at(-1)).toBe(ID);
 });
+
+test("the port of the leads' broker is kept back where the network is made: at the container, with a gate at the pod and nowhere else", () => {
+  const word = "--sysctl=net.ipv4.ip_local_reserved_ports=" + LEAD_PORT, lists = join(folder(), "gate"); mkdirSync(join(lists, "names"), { recursive: true }); for (const f of [lists, join(lists, "names")]) chmodSync(f, 0o755);
+  for (const [words, at] of [[{}, "podman run "], [{ ENGINE: "docker" }, "docker run "], [{ GATE: lists }, "podman pod create "]] as const) {
+    const m = machine(words); expect(m.run(["up"])).toEqual({ code: 0, out: "" });
+    const c = m.calls().filter((x) => x.includes("--sysctl")); expect([at, c.length, c[0]?.startsWith(at), c[0]?.split(" ").includes(word)]).toEqual([at, 1, true, true]);
+  }
+}, 30_000);
 
 test("with a gate: the rules of the network come first, then the gate with no rights, then Mission's container in that network with no way of its own", () => {
   const lists = join(folder(), "gate"); mkdirSync(join(lists, "names"), { recursive: true }); writeFileSync(join(lists, "names/all"), "github.com\n"); chmodSync(lists, 0o755); chmodSync(join(lists, "names"), 0o755); chmodSync(join(lists, "names/all"), 0o644);

@@ -183,6 +183,9 @@ Of the machine it sees its own home folder and nothing else. With podman its net
 internet, and by no other: it reaches no address of the machine, no private network the machine is in, and no other container, and only
 IPv4. With docker (its own bridge) it does reach what the machine listens on at all its addresses: use that to try things, not for work.
 
+Port 47100, where the leads' broker listens, is kept back in the container's own network (`net.ipv4.ip_local_reserved_ports`): the system gives it to
+no outgoing connection. A `"port"` of its own for this machine in home's config is not kept back: take one below 32768. A container has this from its next start with this `run`.
+
 ## A new image, and back
 
 Load the new file, change `IMAGE` in the settings, restart the unit. The home stays. For the way back put the old id there again;
