@@ -523,7 +523,7 @@ What people notice without a command:
 
 ## Secrets for a container (12-27, leg host-fill; the command is live on smith since 12-27 22:01 UTC, no real value goes yet)
 
-New output, none of it in the bash CLI. The command is live with `fbb524e1`; a real value goes only after a yes of its own (below).
+New output, none of it in the bash CLI. The command is live with `fbb524e1`; its name still waits for the human's word (ask-fill), and a real value goes only after a yes of its own (below).
 
 - `mission fill <project> --host <name> [--check|--forget]`: a line for each name with its state (there, may be there, would go, not allowed, marked production, no value at its place, not Mission's, pending). Exit 0: all that the list asks for is there; 1: not so. It sends names only; the values go from `container/send` beside the human's folder to `container/receive` on the machine of the container (container/README.md).
 - `mission ready` on a host whose entry in the config has `"fill"`: rows `fill sender` and `key <name>`, and the env values and secrets go by the sender's word. When the human's table does not give that machine to the project, `start`, `new` and `migrate` stop, also with `--anyway`. Other hosts: as before, but for a list with the new field `keys`.
