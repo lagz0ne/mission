@@ -13,6 +13,7 @@ import {
 } from "./accounts.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
+import { usageReader } from "./profile-usage.server";
 
 // Accounts > Move work here (docs/research/horrible-account/ux.md 5.2). Paseo's switchAgentProvider moves an agent to
 // another profile of its own daemon, so a move stays on one server. A running agent is never switched mid-turn: the
@@ -222,9 +223,9 @@ export const canTake = operation({
 /** The switch of one agent onto `to`, queued behind a running turn, then read back. */
 export const switchTo = operation({
   label: "accounts.move.switch",
-  depends: { link, movedTo },
+  depends: { link, movedTo, usageReader },
   run: async (
-    { link, movedTo },
+    { link, movedTo, usageReader },
     { input }: { input: { server: string; agent: Lead; to: string } },
   ): Promise<Pick<MoveLine, "state" | "why">> => {
     const { server, agent, to } = input;
@@ -240,6 +241,7 @@ export const switchTo = operation({
       .call("switchAgentProvider", [agent.id, options], server)
       .then((answer) => switchSaid.safeParse(answer))
       .catch(() => null);
+    usageReader.drop(server);
     if (!said?.success) return { state: "failed", why: "Paseo did not switch it. Try again." };
     if (said.data.deliveryStatus === "queued") {
       return { state: "queued", why: "Waits for its turn to end." };

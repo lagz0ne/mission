@@ -35,6 +35,7 @@ const listed = z.object({
 
 const report = z.object({
   sourceId: z.string(),
+  account: z.nullish(z.object({ label: z.nullish(z.string()) })),
   fetchedAt: z.optional(z.string()),
   successfulAt: z.optional(z.string()),
   refreshDeferred: z.optional(z.object({})),
@@ -106,10 +107,9 @@ export const usageReader = resource({
   label: "accounts.usageReader",
   depends: { link, loginChecks, usageTime },
   factory: async ({ link, loginChecks, usageTime }, { clock }) => {
-    const cache = new Map<
-      string | undefined,
-      { at: number; answer: Promise<(() => Reading[]) | null | undefined> }
-    >();
+    type Answer = ((display: boolean) => Reading[]) | null | undefined;
+    const cache = new Map<string | undefined, { until: number; answer: Promise<Answer> }>();
+    const keyOf = (server?: string) => (server === link.localId?.() ? undefined : server);
 
     const successful = (entry?: z.infer<typeof report>) => {
       if (!entry) return;
@@ -148,7 +148,7 @@ export const usageReader = resource({
           id,
           base,
           folder,
-          server: server === link.localId?.() ? undefined : server,
+          server: keyOf(server),
         });
       };
 
@@ -184,11 +184,12 @@ export const usageReader = resource({
         },
       });
 
-      // The legacy list dates the whole batch, never the successful reading. After
-      // a login change a single-profile tool also needs its own dated report.
-      const legacy = own.filter(
-        (row) => rows.some((one) => one === row) && verdict(row.id)?.changedAt !== undefined,
-      );
+      // The legacy list dates the batch and omits the owner. Get the report
+      // for a single profile too when we have a change or an owner to check.
+      const legacy = own.filter((row) => {
+        const check = verdict(row.id);
+        return rows.some((one) => one === row) && (check?.changedAt !== undefined || check?.email);
+      });
       const dated = async () => {
         if (!legacy.length) return;
         const answer = await call("listUsageReports", {}).catch(() => null);
@@ -204,26 +205,32 @@ export const usageReader = resource({
 
       const readings = own.map((row): Reading => {
         const entry = entries.get(row.id);
-        const from = entry?.report ?? rows.find((one) => one === row);
-        const windows = entry?.report.status === "available" ? entry.report.windows : row.windows;
+        const from = rows.find((one) => one === row) ?? entry?.report;
         return {
           id: row.id,
           status: row.status,
           error: row.error,
           successfulAt: successful(entry),
           plan: from?.planLabel ?? "",
-          windows: windows.map((w) => ({
+          windows: row.windows.map((w) => ({
             ...w,
             label: from?.windows.find((v) => v.id === w.id)?.label || w.id,
           })),
         };
       });
 
+      // Only the display compares names. Rolling must show the command's pick.
+      const different = (id: string, email?: string) => {
+        const label = entries.get(id)?.account?.label?.trim();
+        return email && label && email.toLowerCase() !== label.toLowerCase();
+      };
+
       // A sign-in or refusal can land while the answer is in flight or cached.
-      return () =>
+      return (display: boolean) =>
         readings.filter((row) => {
           const check = verdict(row.id);
           if (!check) return true;
+          if (display && different(row.id, check.email)) return false;
           if (!check.ok && row.status === "available") return false;
           return (
             check.changedAt === undefined || Date.parse(row.successfulAt ?? "") > check.changedAt
@@ -231,29 +238,52 @@ export const usageReader = resource({
         });
     };
 
-    const ask = (
-      key: string | undefined,
-      agents: () => Promise<Source[]>,
-      providers?: Providers,
-    ) => {
+    const active = () => {
       const now = clock.currentTimeMillis();
       for (const [id, past] of cache) {
-        if (now - past.at >= 60_000) cache.delete(id);
+        if (now >= past.until) cache.delete(id);
       }
-
-      const last = cache.get(key);
-      if (last) return last.answer;
-
-      const entry = { at: Infinity, answer: read(key, agents, providers).catch(() => undefined) };
-      cache.set(key, entry);
-      return entry.answer.finally(() => {
-        entry.at = now;
-      });
+      return cache;
     };
 
-    return async (...args: Parameters<typeof ask>) => {
-      const answer = await ask(...args);
-      return answer ? answer() : answer;
+    const ask = (
+      server: string | undefined,
+      agents: () => Promise<Source[]>,
+      providers?: Providers,
+      fresh?: boolean,
+    ) => {
+      const now = clock.currentTimeMillis();
+      const key = keyOf(server);
+      const last = active().get(key);
+      if (!fresh && last) return last.answer;
+
+      // Bound both the caller's wait and the shared entry. A late answer
+      // can only touch its own entry, never a replacement.
+      const stop = new AbortController();
+      const late = clock.sleep(30_000, stop.signal).then(() => undefined);
+      const query = read(server, agents, providers).catch(() => undefined);
+      const entry = {
+        until: now + 30_000,
+        answer: Promise.race([query, late]).finally(() => stop.abort()),
+      };
+      cache.set(key, entry);
+      void query.then(() => {
+        if (!stop.signal.aborted) entry.until = now + 60_000;
+      });
+      return entry.answer;
+    };
+
+    return {
+      active: () => [...active().keys()],
+      drop: (server?: string) => cache.delete(keyOf(server)),
+      read: async (
+        server: string | undefined,
+        agents: () => Promise<Source[]>,
+        options: { providers?: Providers; fresh?: boolean; display?: boolean },
+      ) => {
+        const answer = await ask(server, agents, options.providers, options.fresh);
+        return answer ? answer(!!options.display) : answer;
+      },
     };
   },
 });

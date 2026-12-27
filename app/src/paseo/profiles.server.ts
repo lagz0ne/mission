@@ -30,8 +30,8 @@ export const usageRead = operation({
   label: "paseo.profiles.usage",
   input: paseoApi["profiles.usage"].input,
   depends: { usageOf, accountReasons },
-  run: async ({ usageOf, accountReasons }, { input }: { input: { server?: string } }) => {
-    const said = await usageOf.run({ input });
+  run: async ({ usageOf, accountReasons }, { input }) => {
+    const said = await usageOf.run({ input: { ...input, display: true } });
     if (!said) {
       return {
         kind: "failed",

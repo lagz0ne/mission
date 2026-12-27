@@ -36,6 +36,7 @@ import { paseoApi, type ProfileTokenSaved } from "./contract";
 import { loginTerminal } from "./login-terminal.server";
 import { fsModule, jsonOf, textOf } from "./own.server";
 import { settingsSaid } from "./profile-cli.server";
+import { usageReader } from "./profile-usage.server";
 import {
   writeSettings,
   foldersChecked,
@@ -568,9 +569,9 @@ export const keptBack = operation({
  */
 export const placeOn = operation({
   label: "accounts.add.place",
-  depends: { fs: fsModule, secretKeep, profileWrite },
+  depends: { fs: fsModule, secretKeep, profileWrite, usageReader },
   run: async (
-    { fs, secretKeep, profileWrite },
+    { fs, secretKeep, profileWrite, usageReader },
     {
       input,
     }: {
@@ -592,6 +593,7 @@ export const placeOn = operation({
     }
 
     const why = await profileWrite.run({ input });
+    usageReader.drop(at);
     return why ? ({ kind: "sent", why } as const) : ({ kind: "written" } as const);
   },
 });

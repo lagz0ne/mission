@@ -19,11 +19,12 @@ import {
   timedLogins,
 } from "./account-book.server";
 import type { KeptLogin, LoginBook, LoginsFrame } from "./account-contract";
-import { accountLogin } from "./accounts.server";
+import { accountLogin, usageOf } from "./accounts.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { fsModule, jsonOf, textOf } from "./own.server";
 import { type CheckedPlace, loginChecks, signedIn } from "./profile-cli.server";
+import { usageReader } from "./profile-usage.server";
 import { accountChecks } from "./profiles.server";
 
 // One read of every server's accounts at a time for all who look (the human, 12-25: "Loading of accounts is super
@@ -610,8 +611,17 @@ const tellBook = operation({
 export const accountFollow = operation({
   label: "paseo.accounts.follow",
   input: paseoApi["accounts.follow"].input,
-  depends: { live: accountsLive, keptOnce, start: scanRunner, tellBook },
-  run: async ({ live, keptOnce, start, tellBook }, { input }) => {
+  depends: { live: accountsLive, keptOnce, start: scanRunner, tellBook, usageReader, usageOf },
+  run: async ({ live, keptOnce, start, tellBook, usageReader, usageOf }, { input }) => {
+    // Read again warms only servers whose usage was requested. A slow one
+    // must not delay the first frame of Accounts.
+    const refill = () => {
+      for (const server of usageReader.active()) {
+        void usageOf.run({ input: { server, fresh: true } }).catch(() => undefined);
+      }
+    };
+    if (input.fresh && !input.check) refill();
+
     const latest = input.fresh ? undefined : live.running();
     const running = latest?.follow ? latest : undefined;
     const scan = running ?? live.open();

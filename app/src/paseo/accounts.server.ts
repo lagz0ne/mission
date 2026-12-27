@@ -9,7 +9,7 @@ import {
   type AccountRequest,
   type AccountResult,
 } from "./account-contract";
-import { link } from "./bridge.server";
+import { callOf, link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { modelRows } from "./engines";
 import { loginTerminal } from "./login-terminal.server";
@@ -454,6 +454,19 @@ export const accountLogin = operation({
   },
 });
 
+/** A chat can switch accounts without going through Move. Keep the
+ * daemon's existing guarded call and discard that server's old reading. */
+export const accountCall = operation({
+  label: "accounts.call",
+  input: paseoApi["daemon.call"].input,
+  depends: { callOf, usageReader },
+  run: async ({ callOf, usageReader }, { input }) => {
+    const result = await callOf.run({ input });
+    if (input.method === "switchAgentProvider") usageReader.drop(input.server);
+    return result;
+  },
+});
+
 /** The same per-profile readings for Rolling, the chat, a move and Harnesses. */
 export const usageOf = operation({
   label: "accounts.usage",
@@ -467,14 +480,16 @@ export const usageOf = operation({
         server?: string;
         agents?: Source[];
         providers?: Providers;
+        fresh?: boolean;
+        display?: boolean;
       };
     },
   ) => {
     const server = input.server ?? link.localId?.();
-    return usageReader(
+    return usageReader.read(
       server,
       async () => input.agents ?? liveAgents.run({ input: server }),
-      input.providers,
+      input,
     );
   },
 });
@@ -491,7 +506,7 @@ export const eligible = operation({
       to.id !== from.id && to.base === from.base && !from.shared.includes(to.id);
     if (!to.enabled || to.status !== "ready" || !different()) return false;
 
-    const answer = await usageOf.run({ input: { server } });
+    const answer = await usageOf.run({ input: { server, fresh: true } });
     if (!answer) throw new Error("Could not read usage");
     const item = answer.find((one) => one.id === to.id);
     const refused = () =>
@@ -584,9 +599,9 @@ const saveDefaults = operation({
 
 const migrate = operation({
   label: "accounts.migrate",
-  depends: { link, eligible, leadInventory },
+  depends: { link, eligible, leadInventory, usageReader },
   run: async (
-    { link, eligible, leadInventory },
+    { link, eligible, leadInventory, usageReader },
     {
       input,
       clock,
@@ -618,21 +633,23 @@ const migrate = operation({
           (one) => one.id === lead.id,
         );
         if (current?.provider !== from.id) return false;
-        await link.call(
-          "switchAgentProvider",
-          [
-            lead.id,
-            {
-              provider: to.id,
-              model: current.model,
-              modeId: current.currentModeId,
-              thinkingOptionId: current.thinkingOptionId,
-              text: "Account migration only. Keep the current mission role. Do not run tools or start new work.",
-              activeTurnBehavior: "queue",
-            },
-          ],
-          server,
-        );
+        await link
+          .call(
+            "switchAgentProvider",
+            [
+              lead.id,
+              {
+                provider: to.id,
+                model: current.model,
+                modeId: current.currentModeId,
+                thinkingOptionId: current.thinkingOptionId,
+                text: "Account migration only. Keep the current mission role. Do not run tools or start new work.",
+                activeTurnBehavior: "queue",
+              },
+            ],
+            server,
+          )
+          .finally(() => usageReader.drop(server));
       }
 
       return true;

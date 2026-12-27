@@ -8,6 +8,7 @@ import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
 import { daemonEnv, fsModule, jsonOf, textOf } from "./own.server";
 import { settingsSaid } from "./profile-cli.server";
+import { usageReader } from "./profile-usage.server";
 
 // A chat reads its login once, when Paseo loads it: after a new token or sign-in, each loaded chat keeps the old login
 // until it is reloaded. Paseo does not say which login a chat runs on, nor when it was loaded. It does give each loaded
@@ -218,9 +219,9 @@ const signState = operation({
  */
 const changeNow = operation({
   label: "accounts.reload.now",
-  depends: { loadedOn, signState },
+  depends: { loadedOn, signState, usageReader },
   run: async (
-    { loadedOn, signState },
+    { loadedOn, signState, usageReader },
     {
       input: { change, agents },
       clock,
@@ -238,6 +239,7 @@ const changeNow = operation({
       return old ? null : { ...change, chats: loaded };
     }
 
+    if (change.sign) usageReader.drop(change.server);
     const chats = made.chats.filter((one) =>
       loaded.some((now) => now.id === one.id && now.key === one.key),
     );
@@ -341,9 +343,9 @@ const signWatch = resource({
  */
 export const noteChange = operation({
   label: "accounts.reload.note",
-  depends: { link, liveAgents, sameLogin, loadedOn, changesWrite, signWatch },
+  depends: { link, liveAgents, sameLogin, loadedOn, changesWrite, signWatch, usageReader },
   run: async (
-    { link, liveAgents, sameLogin, loadedOn, changesWrite, signWatch },
+    { link, liveAgents, sameLogin, loadedOn, changesWrite, signWatch, usageReader },
     {
       input,
       clock,
@@ -355,6 +357,7 @@ export const noteChange = operation({
     },
   ) => {
     const { provider, sign } = input;
+    if (!sign) usageReader.drop(input.server);
     try {
       const info = identity.parse(await link.call("getLastServerInfoMessage", [], input.server));
       const server = info.serverId;

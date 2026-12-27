@@ -24,7 +24,7 @@ import { seenWrite } from "@/paseo/account-book.server";
 import type { Login, LoginBook, LoginsFrame } from "@/paseo/account-contract";
 import { accountBook, accountFollow } from "@/paseo/account-live.server";
 import { keepLogins, loginFixes, loginBook, loginsWait, readLogins } from "@/paseo/account-logins";
-import { accountLogin } from "@/paseo/accounts.server";
+import { accountLogin, usageOf as usageList } from "@/paseo/accounts.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { readUses } from "@/paseo/mission-uses";
 import { missionUses } from "@/paseo/mission-uses.server";
@@ -141,6 +141,7 @@ async function side(
     await one.gate;
 
     const answers: Record<string, () => unknown> = {
+      listProviderUsage: () => ({ providers: [] }),
       getLastServerInfoMessage: () => (one.nameless ? {} : { serverId: id }),
       getProvidersSnapshot: () => ({
         entries: one.entries.map((entry) => ({ status: "ready", models: [], ...entry })),
@@ -3520,3 +3521,24 @@ async function codexOwners(ids: string[]) {
   };
   return { made, away, profile, read };
 }
+
+test("Read again refills the shared usage answer, an automatic visit reuses it", async () => {
+  const made = await apart().start();
+  const read = () => made.scope.run(usageList, { input: { server: "srv_a" } });
+  try {
+    await read();
+    await follow(made).end;
+    expect(made.calls.filter((one) => one.endsWith("listProviderUsage"))).toHaveLength(1);
+
+    await follow(made, { fresh: true }).end;
+    expect(made.calls.filter((one) => one.endsWith("listProviderUsage"))).toEqual([
+      "srv_a listProviderUsage",
+      "srv_a listProviderUsage",
+    ]);
+
+    await read();
+    expect(made.calls.filter((one) => one.endsWith("listProviderUsage"))).toHaveLength(2);
+  } finally {
+    await made.close();
+  }
+});

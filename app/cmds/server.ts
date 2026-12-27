@@ -29,7 +29,7 @@ import { accountProbe, accountProbes } from "@/paseo/account-probe.server";
 import { oldChats, reloadChats } from "@/paseo/account-reload.server";
 import { accountRetire } from "@/paseo/account-retire.server";
 import { tokenSave } from "@/paseo/account-token.server";
-import { accountChange } from "@/paseo/accounts.server";
+import { accountCall, accountChange } from "@/paseo/accounts.server";
 import { attachment, attachmentPicture } from "@/paseo/attachment.server";
 import { bridge } from "@/paseo/bridge";
 import { paseoServer } from "@/paseo/bridge.server";
@@ -287,7 +287,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "agent.timeline": daemonSide.timeline,
           "agent.follow": daemonSide.follow,
           "agent.permit": daemonSide.permit,
-          "daemon.call": daemonSide.call,
+          "daemon.call": accountCall,
           "daemon.observe": daemonSide.observe,
           "terminal.follow": daemonSide.termFollow,
           "terminal.input": daemonSide.termInput,

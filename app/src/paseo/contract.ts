@@ -448,7 +448,7 @@ export const paseoApi = rpc({
   },
   "host.read": { input: z.object({ server: z.string() }), output: z.custom<HostRead>() },
   "profiles.usage": {
-    input: z.object({ server: z.optional(z.string()) }),
+    input: z.object({ server: z.optional(z.string()), fresh: z.optional(z.boolean()) }),
     output: z.custom<
       { kind: "read"; byId: Record<string, AccountUsage> } | { kind: "failed"; error: string }
     >(),

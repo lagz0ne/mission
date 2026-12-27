@@ -23,6 +23,7 @@ import { expect, test } from "vite-plus/test";
 import { missionPage } from "@/board/page.server";
 import { switchAtOf } from "@/paseo/account-book.server";
 import type { EnginesChange } from "@/paseo/account-contract";
+import { noteChange } from "@/paseo/account-reload.server";
 import { usageOf } from "@/paseo/accounts.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
@@ -954,6 +955,145 @@ test("one changed profile needs a dated success, never the list time or the late
     expect(await read()).toMatchObject([
       { successfulAt: when(clock.currentTimeMillis() - 1000), status: "error", windows: [] },
     ]);
+  } finally {
+    await close();
+  }
+});
+
+test("the popover hides another owner's report, while Rolling follows the command", async () => {
+  const { call } = mixedUsage(false);
+  const { scope, close } = await server(
+    {
+      ...shape,
+      lead: "claude/opus",
+      rotation: { accounts: ["claude", "work"], switchAt: 90 },
+    },
+    async (method, args, server) => {
+      const result = await call(method, args, server);
+      if (method === "listUsageReports") {
+        Object(result).reports[0].account = { label: "  First  " };
+      }
+      return result;
+    },
+  );
+  try {
+    const checks = scope.resolve(loginChecks);
+    checks.put({ id: "claude", base: "claude" }, true, false, "first");
+    const read = () => scope.run(usageRead, { input: {} });
+    await read();
+
+    checks.put({ id: "work", base: "claude" }, true, false, "Second");
+    const shown = await read();
+    expect(shown.kind === "read" && shown.byId.claude?.windows[0]?.usedPct).toBe(97);
+    expect(shown.kind === "read" && shown.byId.work?.windows[0]).toBeUndefined();
+    expect(JSON.stringify(shown)).not.toContain("First");
+
+    const page = await scope.run(enginesRead, { input: {} });
+    expect(page.kind === "read" && page.rotation?.next.account).toBe("work");
+  } finally {
+    await close();
+  }
+});
+
+test("a manual refresh replaces only that server's shared reading", async () => {
+  const { call, calls } = mixedUsage(false);
+  const { scope, close } = await server(shape, call);
+  const read = (server: string, fresh = false) =>
+    scope.run(usageRead, { input: { server, fresh } });
+  try {
+    await read("far");
+    await read("other");
+
+    await read("far", true);
+    await read("far");
+    await read("other");
+
+    expect(calls.filter((c) => c === "listProviderUsage far")).toHaveLength(2);
+    expect(calls.filter((c) => c === "listProviderUsage other")).toHaveLength(1);
+  } finally {
+    await close();
+  }
+});
+
+test.each(["noted", "failed"] as const)(
+  "a sign-in or saved token drops usage when checking loaded chats says %s",
+  async (outcome) => {
+    const { call, calls } = mixedUsage(false);
+    const { scope, close } = await server(shape, async (method, args, server) => {
+      if (method === "getLastServerInfoMessage" && outcome === "noted") return { serverId: server };
+      return call(method, args, server);
+    });
+    const read = (server: string) => scope.run(usageRead, { input: { server } });
+    try {
+      await read("far");
+      await read("other");
+
+      const noted = await scope.run(noteChange, { input: { server: "far", provider: "work" } });
+      expect(noted.kind).toBe(outcome);
+      await read("far");
+      await read("other");
+
+      expect(calls.filter((c) => c === "listProviderUsage far")).toHaveLength(2);
+      expect(calls.filter((c) => c === "listProviderUsage other")).toHaveLength(1);
+    } finally {
+      await close();
+    }
+  },
+);
+
+test("a stalled usage read expires after thirty seconds and cannot replace its successor", async () => {
+  const { call } = mixedUsage(false);
+  const slow = Promise.withResolvers<void>();
+  let asks = 0;
+
+  const { scope, clock, close } = await server(shape, async (method, args, server) => {
+    if (method === "listProviderUsage" && ++asks === 1) {
+      await slow.promise;
+      return { providers: [] };
+    }
+    return call(method, args, server);
+  });
+  const read = () => scope.run(usageRead, { input: {} });
+  try {
+    const first = read();
+    await expect.poll(() => asks).toBe(1);
+
+    clock.advance(30_000);
+    const next = read();
+    expect((await first).kind).toBe("failed");
+    expect(await next).toMatchObject({ kind: "read", byId: { work: { plan: "Plan 10" } } });
+
+    slow.resolve();
+    expect(await read()).toEqual(await next);
+    expect(asks).toBe(2);
+  } finally {
+    slow.resolve();
+    await close();
+  }
+});
+
+test("a single profile checks the owner's label without changing the command's number", async () => {
+  const window = (usedPct: number) => ({ id: "day", label: "Daily", usedPct });
+  const { scope, close } = await server(shape, async (method) => {
+    if (method === "getDaemonConfig") return { config: {} };
+    if (method === "listProviderUsage") {
+      return { providers: [{ providerId: "claude", status: "available", windows: [window(60)] }] };
+    }
+    return {
+      reports: [
+        {
+          sourceId: "claude",
+          account: { label: "Other" },
+          report: { status: "available", windows: [window(10)] },
+        },
+      ],
+    };
+  });
+  try {
+    scope.resolve(loginChecks).put({ id: "claude", base: "claude" }, true, false, "First");
+    const shown = await scope.run(usageRead, { input: {} });
+    expect(shown.kind === "read" && shown.byId.claude).toBeUndefined();
+    expect(await scope.run(usageOf, { input: {} })).toMatchObject([{ windows: [{ usedPct: 60 }] }]);
   } finally {
     await close();
   }

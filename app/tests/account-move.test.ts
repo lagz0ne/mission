@@ -13,6 +13,7 @@ import {
   workFrom,
   workName,
 } from "@/paseo/account-move.server";
+import { accountCall, usageOf } from "@/paseo/accounts.server";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { cli } from "@/paseo/profile-cli.server";
 
@@ -300,6 +301,8 @@ test("each line says why it did not move: gone, already here, another harness, a
 test("a full account takes no work, and eligible is asked once for each account the work is on", async () => {
   const { scope, state, switched, move } = await fixture();
 
+  // The page just read room on b, but the last slot went before the move.
+  await scope.run(usageOf, { input: { server: "far" } });
   state.full = true;
   const moved = await move({ server: "far", to: "b", agents: ["lead-1", "chat-1"] });
   expect(moved.kind === "moved" && moved.lines.map((one) => one.state)).toEqual([
@@ -459,4 +462,36 @@ test("a move with no usage answer fails only the line that needs a check", async
     ],
   });
   await scope.close();
+});
+
+test("the next read after a move asks the server again", async () => {
+  const { scope, state, move } = await fixture();
+  try {
+    const result = await move({ server: "far", to: "b", agents: ["lead-1"] });
+    expect(result.kind === "moved" && result.lines[0]?.state).toBe("moved");
+    state.usageDown = true;
+    expect(await scope.run(usageOf, { input: { server: "far" } })).toBeUndefined();
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a chat switch clears the usage answer on the agent's server", async () => {
+  const { scope, state } = await fixture();
+  const read = () => scope.run(usageOf, { input: { server: "far" } });
+  try {
+    expect(await read()).toBeDefined();
+    const answer = await scope.run(accountCall, {
+      input: { method: "switchAgentProvider", args: ["lead-1", { provider: "b" }], server: "far" },
+    });
+    expect(answer.kind).toBe("done");
+
+    expect((await scope.run(accountCall, { input: { method: "unknown", args: [] } })).kind).toBe(
+      "failed",
+    );
+    state.usageDown = true;
+    expect(await read()).toBeUndefined();
+  } finally {
+    await scope.close();
+  }
 });

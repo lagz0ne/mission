@@ -32,7 +32,7 @@ import type {
 import { accountMove, accountWork } from "@/paseo/account-move.server";
 import type { OldRead, Reloaded, ReloadAsk } from "@/paseo/account-reload-contract";
 import { accountRetire } from "@/paseo/account-retire.server";
-import { accountChange } from "@/paseo/accounts.server";
+import { accountCall, accountChange } from "@/paseo/accounts.server";
 import { bridge } from "@/paseo/bridge";
 import { link, paseoServer, type Link, type SpaceTold, type Told } from "@/paseo/bridge.server";
 import type { CloudAsk, CloudBook } from "@/paseo/cloudflare-contract";
@@ -628,7 +628,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "agent.timeline": side.timeline,
           "agent.follow": side.follow,
           "agent.permit": side.permit,
-          "daemon.call": side.call,
+          "daemon.call": accountCall,
           "daemon.observe": side.observe,
           "terminal.follow": side.termFollow,
           "terminal.input": side.termInput,

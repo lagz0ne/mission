@@ -74,10 +74,11 @@ const profileReader = resource({
           error: "",
         });
         // the logins of Accounts come from the same profiles: a new or changed one shows there too
-        const [home, hosts] = await Promise.all([
+        // Start the shared refresh before its consumers.
+        const [, home, hosts] = await Promise.all([
+          readLogins.run({ input: { automatic } }),
           self.section("home", turn),
           self.section("hosts", turn),
-          readLogins.run({ input: { automatic } }),
           // an account that just changed: the chats still on its old login
           readOld.run({ input: {} }),
         ]);
