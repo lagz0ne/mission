@@ -167,11 +167,11 @@ test("with a rotation the chat's words go with it to an account of the same kind
   const other = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
   const said = ok(await other.app(["reporter", "gamma"]));
   expect(other.last()).toEqual(["codex-b/lead-model", "auto-review", "medium"]);
-  expect(said.err).toContain("mission: the config's reporter and reporterMode are for accounts of the same kind as claude; codex-b, where the chat starts, is not known to be one: it starts by the lead's words\n");
+  expect(said.err).toContain("mission: the config's reporter and reporterMode are for accounts of the same kind as claude; codex-b, picked for this chat, is not known to be one: it starts by the lead's words, on codex-b\n");
 
   // what the accounts are built on does not read: not known to be the same kind
   const blind = world({ reporterMode: "plan", ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)], bases: async () => { throw new Error("offline"); } });
-  expect(ok(await blind.app(["reporter", "gamma"])).err).toContain("the config's reporterMode is for accounts of the same kind as claude; claude-b, where the chat starts, is not known to be one");
+  expect(ok(await blind.app(["reporter", "gamma"])).err).toContain("the config's reporterMode is for accounts of the same kind as claude; claude-b, picked for this chat, is not known to be one");
   expect(blind.last()).toEqual(["claude-b/lead-model", "auto", "medium"]);
 
   // the very account of its words is of their kind without a reading
@@ -188,6 +188,18 @@ test("with a rotation the chat's words go with it to an account of the same kind
   const lead = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)], bases: async () => { reads++; return BASES; } });
   ok(await lead.app(["new", "gamma/fresh", "a goal"]));
   expect([lead.last(), reads - plain]).toEqual([["codex-b/lead-model", "auto-review", "high"], plain]);
+});
+
+test("the pick for the lead's words can be another account than the one for the chat's: the line names the one it starts on", async () => {
+  // codex-b has the most room, but not for the lead's model
+  const later = new Date(NOW + 3_600_000).toISOString(), full = { id: "codex-b", status: "available", error: "", windows: [{ id: "five_hour", usedPct: 10, resetsAt: later }, { id: "weekly_model_opus", usedPct: 100, resetsAt: later }] };
+  const config = { ...WORDS, lead: "claude/claude-opus-5-5", reporter: "claude/claude-sonnet-5-6", ...accounts("claude", "codex-b") };
+  const line = "mission: the config's reporter and reporterMode are for accounts of the same kind as claude; codex-b, picked for this chat, is not known to be one: it starts by the lead's words, on claude\n";
+  for (const at of ["home", "b"] as const) {
+    const w = world(config, { usage: [used("claude", 80), full] });
+    expect(ok(await w.app(at === "home" ? ["reporter", "gamma"] : ["start", "gamma/reporter", "--host", "hostb"])).err).toContain(line);
+    expect(w.last(at)).toEqual(["claude/claude-opus-5-5", "auto", "medium"]);
+  }
 });
 
 test("a strategy that keeps to one harness keeps the chat's, not the lead's", async () => {
@@ -214,7 +226,7 @@ test("on a linked host: a lead takes the lead's words, a project chat its own", 
   ok(await c.app(["start", "gamma/reporter", "--host", "hostb"]));
   expect(c.last("b")).toEqual(["claude/chat-model", "plan", "medium"]);
   const r = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
-  expect(ok(await r.app(["start", "gamma/reporter", "--host", "hostb"])).err).toContain("codex-b, where the chat starts, is not known to be one");
+  expect(ok(await r.app(["start", "gamma/reporter", "--host", "hostb"])).err).toContain("codex-b, picked for this chat, is not known to be one");
   expect(r.last("b")).toEqual(["codex-b/lead-model", "auto-review", "medium"]);
   const same = world({ ...WORDS, ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)] });
   expect(ok(await same.app(["start", "gamma/reporter", "--host", "hostb"])).err).not.toContain("the config's reporter");

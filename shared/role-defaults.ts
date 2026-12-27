@@ -29,9 +29,10 @@ export const leadStart = (c: Roles, slug: string): { provider: string; mode: str
   ? { provider: c.lead, mode: c.mode, thinking: c.thinking, own: [] }
   : { provider: c.reporter ?? c.lead, mode: c.reporterMode ?? c.mode, thinking: c.reporterThinking, own: ROLE_DEFAULTS.slice(0, 2).filter((k) => c[k] !== undefined) });
 
-/** The chat's words are for its own kind of account: with another one picked for them they are not used. "" when they hold. */
+/** The chat's words are for its own kind of account: with another one picked for them they are not used. "" when they hold.
+ *  Where it starts instead, a second pick says. */
 export const chatElsewhere = (start: ReturnType<typeof leadStart>, got: string, bases: Bases): string =>
-  (start.own.length === 0 || id(start.provider) === id(got) || sameKind(start.provider, bases, got, bases) ? "" : notFor(start.own, start.provider, got, "where the chat starts") + "it starts by the lead's words");
+  (start.own.length === 0 || id(start.provider) === id(got) || sameKind(start.provider, bases, got, bases) ? "" : notFor(start.own, start.provider, got, "picked for this chat") + "it starts by the lead's words, on ");
 
 /** Effort and first mode of a new doer on got; a value given with the command goes before both. port: the daemon it
  *  starts on; home: Mission's own, when that is another one. Each is asked what its account is built on, only when a word is
