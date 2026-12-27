@@ -6,7 +6,6 @@ import { page } from "vite-plus/test/browser/context";
 import { Logo } from "@/brand/logo";
 
 import "@/style.css";
-import { StaticBars } from "@/shell/places";
 
 import { openAccounts, sizes } from "./accounts-place";
 
@@ -38,6 +37,7 @@ test.each(sizes)(
   async (width, height) => {
     await page.viewport(width, height);
     const one = await openAccounts();
+    const { StaticBars } = await import("@/shell/places");
 
     const opening = document.createElement("div");
     opening.className = "fixed inset-0 flex flex-col sm:flex-row";

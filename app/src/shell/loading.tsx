@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { createPortal } from "react-dom";
 
 type Place = "Terminals" | "Server" | "Settings" | "Accounts" | "Harnesses" | "Chats";
 type Shape = "accounts" | "rows" | "menu" | "chat" | "strategy";
@@ -66,16 +67,19 @@ export function Loading({
 
   return (
     <div data-loading={kind} data-reading={!pending || undefined} ref={pending ? waited : delay}>
-      {label && (
-        <span
-          role="status"
-          data-updating={updating}
-          data-loading-note={updating}
-          className={updating ? undefined : "sr-only"}
-        >
-          {updating ? "Loading the new version…" : label}
-        </span>
-      )}
+      {/* A page transition transforms the pane. Keep the note fixed to the viewport like the splash. */}
+      {updating
+        ? createPortal(
+            <span role="status" data-updating data-loading-note>
+              Loading the new version…
+            </span>,
+            document.body,
+          )
+        : label && (
+            <span role="status" className="sr-only">
+              {label}
+            </span>
+          )}
       {kind === "chat" ? (
         <div aria-hidden className="space-y-5">
           <div className="ml-auto h-10 w-3/5 max-w-64 rounded-lg bg-card/80" />

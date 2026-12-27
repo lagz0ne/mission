@@ -114,7 +114,7 @@ export function RoleDefaults() {
       {book === undefined ? (
         <Loading />
       ) : (
-        <div className={group + " min-h-42"}>
+        <div className={group + " min-h-[calc(10.5rem+4px)]"}>
           {book?.rows.map((row) => (
             <RoleLine
               key={row.role}

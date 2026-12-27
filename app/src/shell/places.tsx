@@ -1,6 +1,7 @@
 import { Cpu, KeyRound, MessageCircleMore, Rocket, Settings, Terminal } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { onePlace } from "./one-place";
 import { selectedPlace } from "./selected";
 
 export const missions = { to: "/", label: "Missions", Icon: Rocket } as const;
@@ -11,7 +12,7 @@ export const places = [
   { to: "/chats", label: "Chats", Icon: MessageCircleMore },
   { to: "/terminals", label: "Terminals", Icon: Terminal },
   { to: "/accounts", label: "Accounts", Icon: KeyRound },
-  { to: "/harnesses", label: "Harnesses", Icon: Cpu },
+  ...(onePlace ? [] : ([{ to: "/harnesses", label: "Harnesses", Icon: Cpu }] as const)),
 ] as const;
 
 export const settings = {

@@ -7,7 +7,6 @@ import { swipe } from "@/chats/swipe";
 import { chatsWaiting } from "@/chats/threads";
 import { Tip } from "@/components/tip";
 
-import { onePlace } from "./one-place";
 import {
   places,
   missions,
@@ -21,8 +20,7 @@ import {
 } from "./places";
 import { placeOf, setMenu } from "./state";
 
-const visible = places.filter(({ to }) => !onePlace || to !== "/harnesses");
-const destinations = [missions, ...visible, settings];
+const destinations = [missions, ...places, settings];
 
 /**
  * The logo's red dot on a place's icon, while something there waits on the human (12-25: with Asks gone, a chat that
@@ -86,7 +84,7 @@ export function PhonePlaces() {
   const mission = path.startsWith("/m/");
   const owner = useResource(placeOf);
   const current = useLocation({ select: ({ pathname }) => owner(pathname) });
-  const selected = mission ? "/" : visible.find(({ to }) => path.startsWith(to + "/"))?.to;
+  const selected = mission ? "/" : places.find(({ to }) => path.startsWith(to + "/"))?.to;
   const toggle = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const strip = event.currentTarget
@@ -169,7 +167,7 @@ export function Rail() {
         <Logo word={false} />
       </Link>
       <MissionsToggle current={current} />
-      {visible.map((place) => (
+      {places.map((place) => (
         <RailLink
           key={place.to}
           place={place}
