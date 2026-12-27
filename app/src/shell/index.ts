@@ -23,8 +23,6 @@ import {
   older,
   palette,
   panes,
-  pick,
-  project,
   recents,
   setActiveDays,
   setOlder,
@@ -43,17 +41,15 @@ import {
 } from "./state";
 
 /**
- * The app's frame in the tab: the project shown, the theme, the ⌘K palette and the last chat.
+ * The app's frame in the tab: the missions menu, the theme, the ⌘K palette and the last chat.
  * Pages read the cells and run the ops.
  */
 export const shell = capsule({
   label: "shell",
   config: { store: store.optional },
   exports: {
-    project,
     dark,
     palette,
-    pick,
     toggleTheme,
     keptTheme,
     setPalette,
