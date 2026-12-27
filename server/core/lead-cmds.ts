@@ -644,14 +644,15 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
     ? { p: p0, s: k.slice(p0.length + 1), dir: "", hd: "" } : split(c, a[0] ?? die("give <project>/<slug>"));
   // the human's (roles-build.3): a lead leaves it to the human
   gate(c, m, { cmd: "retire" });
-  // its lead on another host is not in this core's lists: a retire here would leave it live, with its claims free
-  const far = farSaid(c, m);
-  if (far.length > 0) die(`${far[0]} This command does not reach that host: run mission retire ${m.p}/${m.s} with the installed mission command`);
   // always under the lock, taken before Paseo is read, as src/mission does it: no start, move or launch of the mission runs beside this.
   // The ledger is ended after the archive, so a lead that started between the two would lose its claims. A first doer that is still
   // asked for ends with its lead, and its record is written only under the lock; a lead launch that nobody can speak for is settled there too
   const asked = first(c, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(launchStore, c.cfg.ledgerDir, m, die, hand)), free = await lock(c, m);
   try {
+  // its lead on another host is not in this core's lists: a retire here would leave it live, with its claims free. Under the lock, so a
+  // start on a host that ran when this came is in it
+  const far = farSaid(c, m);
+  if (far.length > 0) die(`${far[0]} This command does not reach that host: run mission retire ${m.p}/${m.s} with the installed mission command`);
   const now = iso(c.now()), P = await c.paseo();
   // before the leads are read: a launch that is known now may have its lead in that list
   const at = await launch.settle(P);

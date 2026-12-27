@@ -173,6 +173,22 @@ test("retire beside a start on a host: it waits, says so, changes nothing, and t
   expect(w.leads()).toEqual({ home: 0, b: 1 });
 }), 20_000);
 
+test("the app's retire beside a start on a host: it waits, then sees that lead, and frees and writes nothing", inWorld(async (w) => {
+  const at = w.stopAtRead(), started = w.run("start", KEY, "--host", "hostb");
+  await at.there;
+  // nothing on this machine names that lead yet
+  expect(w.tokens()).toEqual({ leads: "", parked: [], held: [] });
+  const retired = w.old("retire", KEY);
+  await Bun.sleep(300); at.go();
+  expect((await started).code).toBe(0);
+  const id = w.tokens().leads, r = await retired;
+  expect(id).not.toBe("");
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("This command does not reach that host: run mission retire " + KEY);
+  expect(readFileSync(join(w.led, "gamma", "far.jsonl"), "utf8")).not.toMatch(/"text":"retired: |"kind":"free"/);
+  expect(w.leads()).toEqual({ home: 0, b: 1 });
+}), 20_000);
+
 test("retire goes on when the lock comes free in its 5 s", inWorld(async (w) => {
   await w.startB();
   const free = await tryFlock(join(w.led, "gamma", ".far.lock"), 0);
@@ -217,7 +233,10 @@ for (const [hand, argv] of [["doer", ["doer", "start", KEY, "build it"]], ["revi
 test("retire: B's list of agents fails after its link opened: the lead is kept, no second one starts, and the next retire archives it", inWorld(async (w) => {
   const id = await w.startB();
   w.k.bAgentsFail = true;
+  // no answer is no word that the lead is gone: the ledger does not get a line
+  const file = join(w.led, "gamma", "far.jsonl"), before = readFileSync(file, "utf8");
   const r = await w.run("retire", KEY);
+  expect(readFileSync(file, "utf8")).toBe(before);
   expect(r.code).toBe(1);
   expect(r.out).not.toContain("was not there to archive");
   expect(r.out).not.toContain("--accept-late-risk");
@@ -451,7 +470,9 @@ test("retire: a held lead whose host does not answer is kept, and the next retir
   const id = await w.startB();
   w.store.hold((x) => x.mission === KEY);
   w.k.bDown = true;
+  const file = join(w.led, "gamma", "far.jsonl"), before = readFileSync(file, "utf8");
   const r = await w.run("retire", KEY);
+  expect(readFileSync(file, "utf8")).toBe(before);
   expect([r.code, w.tokens()]).toEqual([1, { leads: "", parked: [id], held: [] }]);
   expect(r.out).toContain(`the lead on host hostb (${id.slice(0, 7)}) was not archived: that host did not answer`);
   expect((await w.run(...HERE)).code).toBe(1);
