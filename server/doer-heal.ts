@@ -7,9 +7,9 @@ import { launchStore } from "./core/launch-store.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import type { Config, Line, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 import { LIMIT, MODEL_LIMIT, REFUSED, type Move, type Resume } from "mission-core/accounts.ts";
-import { assigned, doerSince, exactRoster, MAX_DOERS, ordered, slots as named } from "../shared/doer-slots.ts";
+import { assigned, doerSince, exactRoster, MAX_DOERS, ordered, slots as onPage } from "../shared/doer-slots.ts";
 import { dependencies, latest } from "../shared/review.ts";
-import { PARENT } from "../shared/crew.ts";
+import { crewBook, PARENT, placeOf } from "../shared/crew.ts";
 import { spaceKey } from "../shared/far-lead.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
 import { DOER_MODES } from "./core/config.ts";
@@ -30,11 +30,13 @@ const blocked = (why: string): never => { throw new Stays(why); };
 const locked = () => blocked("its mission is being changed now");
 const short = (id: string) => id.slice(0, 7);
 
+/** Do its labels name a doer of a mission? Before anything makes a path of them. */
+export const named = (a: PortAgent) => a.labels.role === "doer" && !!a.labels.project && !!a.labels.mission && MISSION.test(keyOf(a));
 /** Why this agent is no doer to plan now; "" when it is one: a doer by its labels and its birth tag, whose turn runs or stopped on its account. */
 export function resting(a: PortAgent): string {
   const tag = tagOf(a), why = a.lastError ?? "";
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(a.id)) return "its id does not read";
-  if (a.labels.role !== "doer" || !a.labels.project || !a.labels.mission || !MISSION.test(keyOf(a))) return "its labels do not name it as a doer of a mission";
+  if (!named(a)) return "its labels do not name it as a doer of a mission";
   if (keyOf(a).endsWith("/reporter")) return "the project chat has no doers";
   if (!a.workspaceId || tag?.workspace !== a.workspaceId || tag.key !== keyOf(a) || tag.role !== "doer") return "its birth tag does not say that it is a doer of " + keyOf(a) + " in the workspace it has";
   if (a.asks?.length) return "it waits on an answer to a permission or a question";
@@ -50,10 +52,11 @@ export function resting(a: PortAgent): string {
 export const YOURS = "Continue only unfinished, unblocked work still assigned to your id, by a leg or by your lead's last order. Stop if ownership changed. Report blockers and proof to your lead.";
 export const candidate = (a: PortAgent) => resting(a) === "";
 
-/** The proof that this agent is a doer of its mission that may go on now, or no: what is missing. The proof of who its doers are is what is
- *  current at home: labels, birth tags, credentials, and the ledger's own lines (a start, an adopt, a worktree). A page is read only for
- *  a doer with none of these, one from before them: the clone at home of a lead on a host is as old as its last pull, and no start writes the Doer line. */
-function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: string; placed: "" | "lead" | "own" } | { no: string } {
+/** The proof that this agent is a doer of its mission that may go on now, or no: what is missing. Who its doers are is
+ *  proven by what is current at home, beside labels, birth tags and credentials: the book of places (shared/crew.ts) when the
+ *  mission has one, else the ledger's own lines (a start, an adopt, a worktree). A page is read only for a doer from before both:
+ *  the clone at home of a lead on a host is as old as its last pull, and no start writes the Doer line. */
+function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: string; space: "" | "lead" | "own" | "book" } | { no: string } {
   const no = (why: string) => ({ no: why });
   const key = keyOf(a), p = a.labels.project!, s = a.labels.mission!;
   const project = c.projects[p];
@@ -77,6 +80,8 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: s
   if (!team.includes(a) || slots.length !== team.length) return no("a doer of " + key + " is listed more than once");
   if (team.length > MAX_DOERS) return no(key + " has more than " + MAX_DOERS + " doers");
   if (new Set(team.map(r => r.host + "/" + r.workspaceId)).size !== team.length) return no("two doers of " + key + " have one workspace");
+  const folder = (r: Seen) => r.host + ":" + (r.cwd ?? "").replace(/\/+$/, "");
+  if (new Set(team.map(folder)).size !== team.length) return no("two doers of " + key + " have one folder");
   const matches = (r: Seen, b: typeof grants[number]) => b.agentId === r.id && b.serverId === r.host
     && Date.parse(b.at) === Date.parse(doerSince(r));
   if (remote && a.host !== lead.host) return no("it is on another host than its lead");
@@ -91,7 +96,7 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: s
   }
   // A local checkout, a sibling tree and a lead placed on a linked host each have
   // different ledger evidence. Never open a linked checkout on this machine.
-  let hd = project, host = "", tree = "", retired = -1;
+  let hd = project, host = "", tree = "", retired = -1, ended = -1;
   const siblings = new Map<string,string>(), said = new Map<string, { stop: boolean; at: number }>();
   for (const [i,l] of lines.entries()) {
     if (l.kind !== "step" || l.stream !== "-" || typeof l.text !== "string") continue;
@@ -101,6 +106,7 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: s
     // the last word of a doer holds: an adopt after a stop gives it its place again
     const word = /^decided: doer (\S+) (start|adopt|stop):/.exec(t);
     if (word) said.set(word[1]!, { stop: word[2] === "stop", at: i });
+    if (word?.[1] === a.id && word[2] === "stop") ended = i;
     if (t.startsWith("worktree: ")) hd = /^worktree: (.+) on \S+$/.exec(t)?.[1] ?? "";
     if (t.startsWith("worktree gone: ")) hd = project;
     const sibling = /^doer worktree: (.+) on \S+ for (\S+)$/.exec(t);
@@ -118,27 +124,46 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: s
     if (host && host !== "host: here") return no("the ledger puts its lead on a host, and its lead is at home");
     tree = hd;
   }
-  // since the mission was parked, nobody else's word but its lead's makes it this one's doer
-  const since = (said.get(a.id)?.at ?? -1) > retired;
-  if (remote && !since && a.labels[PARENT] !== lead.id) return no("another agent than its lead started it, and the ledger names no start of it since");
-  const old = (r: Seen) => !said.has(r.id) && ![...siblings.values()].includes(r.id) && tagOf(r)?.place !== true && !grants.some(b => matches(r,b));
-  const bare = team.filter(old);
-  if (bare.length) {
-    const page = hd && pageText({ hd, s }), of = bare.includes(a) ? a : bare[0]!;
-    // with a newer doer beside it, that one needs no word there: each old one stands in its own place
-    if (!page || !(bare.length === team.length ? exactRoster(slots, page) : bare.every(r => assigned(page, slots, slots.findIndex(x => x.id === r.id))))) {
-      return no("the ledger names no start of " + (of === a ? "it" : "doer " + short(of.id)) + " and the page" + (remote ? " at home" : "")
-        + (page && named(page).some(x => x.id) ? "'s Doer line is not the list of its doers" : " names no doer"));
+  // a start and an adopt there set it to the lead of then: one that went away and came back is another
+  if (remote && a.labels[PARENT] !== lead.id) return no("the lead it was started or adopted by is not the lead that is there now");
+  const places = crewBook(launchStore, c.ledgerDir, { p, s }, blocked).look();
+  if (places === "bad") return no("the book of " + key + "'s doers does not read");
+  const granted = (r: Seen) => grants.some(b => matches(r,b)), theirs = (r: Seen) => (r === a ? "it" : "doer " + short(r.id));
+  if (places !== "gone") {
+    for (const r of team) {
+      const own = placeOf(places, r.id), its = r === a ? "its" : "doer " + short(r.id) + ": its";
+      // one with a credential of its own is not in the book of its lead's host
+      if (!own && r.host !== lead.host && granted(r)) continue;
+      if (!own) return no(theirs(r) + " has no place in the book of " + key + "'s doers");
+      if (own.serverId !== (r.host === "home" ? "" : r.host)) return no(its + " place is on another host");
+      if (own.state !== "live") return no(its + " start is not finished");
+      if (own.workspaceId !== r.workspaceId) return no(its + " place is in another workspace");
+    }
+  } else {
+    // a mission from before the book
+    const old = (r: Seen) => !said.has(r.id) && ![...siblings.values()].includes(r.id) && !granted(r);
+    const bare = team.filter(old);
+    if (bare.length) {
+      const page = hd && pageText({ hd, s }), of = bare.includes(a) ? a : bare[0]!;
+      // with a newer doer beside it, that one needs no word there: each old one stands in its own place
+      if (!page || !(bare.length === team.length ? exactRoster(slots, page) : bare.every(r => assigned(page, slots, slots.findIndex(x => x.id === r.id))))) {
+        return no("the ledger names no start of " + theirs(of) + " and the page" + (remote ? " at home" : "")
+          + (page && onPage(page).some(x => x.id) ? "'s Doer line is not the list of its doers" : " names no doer"));
+      }
     }
   }
-  const own = a.host === lead.host && a.workspaceId !== lead.workspaceId;
-  if (a.host === lead.host && (own ? siblings.get(a.cwd) !== a.id : a.cwd !== tree)) return no("its folder is not the one the ledger gave it");
+  // Its folder: its lead's, or one of its own. That is the one of its place or of the ledger's worktree line; one that was
+  // adopted keeps the folder it had, and its place's workspace is the proof (its folder is checked against that)
+  const place = typeof places === "string" ? undefined : placeOf(places, a.id), own = a.host === lead.host && a.workspaceId !== lead.workspaceId, given = siblings.get(a.cwd ?? "");
+  const fits = !own ? a.cwd === tree : folder(a) !== folder({ ...a, cwd: tree }) && (given === undefined || given === a.id) && (place?.dir ? place.dir === a.cwd : place?.how === "adopt" || given === a.id);
+  if (a.host === lead.host && !fits) return no("its folder is not the one it was given");
   const by = "paseo-" + a.id.slice(0,7) + (a.host === "home" ? "" : "@" + (remote?.name || (remote ? a.host.slice(0,8) : a.host)));
   // A turn that runs is work, whatever the legs say: the switch waits for its end and takes the same agent on. One that
-  // stopped is started again by its move, so a leg must say that it still has work.
-  const task = a.status === "running" && (since || retired === -1) ? [] : legs(lines.slice(retired + 1), a.id, by);
+  // stopped is started again by its move, so a leg given since it was last stopped must say that it still has work.
+  const current = place !== undefined || (said.get(a.id)?.at ?? -1) > retired || retired === -1;
+  const task = a.status === "running" && current ? [] : legs(lines.slice(Math.max(retired, ended) + 1), a.id, by);
   if (typeof task === "string") return no(task);
-  return { stamp: hash([slots, task, lead.id, host, a.cwd, a.workspaceId, remote?.at, grants]), placed: !remote ? "" : own ? "own" : "lead" };
+  return { stamp: hash([slots, task, lead.id, host, a.cwd, a.workspaceId, remote?.at, grants, place]), space: !remote || a.host !== lead.host ? "" : !own ? "lead" : place ? "book" : "own" };
 }
 
 /** The legs that say this doer has work now, each with its line; a string: why none does. */
@@ -300,10 +325,13 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
   if (ws.length !== 1 || !a.cwd || ws[0]!.dir !== a.cwd) return blocked("its workspace is not listed with its folder");
   if (!port.queued) return blocked("its queue does not read");
   if (await port.queued(id)) return blocked("a message or a switch waits in its queue: a switch that Paseo could not do stays there and is tried again at its next message");
-  // its lead's workspace there is tagged with the mission; a worktree of its own has the tag that its start gave it
-  const meta = ws[0]!.metadata, theirs = task.placed === "own" ? spaceKey({ metadata: { doerTree: meta.doerTree } }) === key
-    : task.placed === "" || (meta["mission.onHost"] === key && meta["mission.host"] === host);
-  if (!theirs) return blocked("its workspace there is not marked as this mission's");
+  // A workspace of another mission too is that one's: a doer has one of its own (as mission doer adopt looks at it). Its lead's
+  // there has the mission's tag, and a worktree of its own the tag of its start; the book names the workspace itself
+  const meta = ws[0]!.metadata ?? {}, m = meta.mission as { project?: unknown; slug?: unknown } | undefined;
+  const tree = spaceKey({ metadata: { doerTree: meta.doerTree } }), there = String(meta["mission.onHost"] ?? "");
+  const other = [m?.project && m.slug ? m.project + "/" + m.slug : "", tree, there].find(k => k !== "" && k !== key);
+  if (other) return blocked("its workspace is of " + (MISSION.test(other) ? other : "another mission"));
+  if (task.space === "lead" ? there !== key || meta["mission.host"] !== host : task.space === "own" && tree !== key) return blocked("its workspace there is not marked as this mission's");
   const free = await flock(c.ledgerDir + "/" + a.labels.project + "/." + a.labels.mission + ".lock", 0, locked);
   try {
     const fresh = await snapshot(), me = find(fresh);

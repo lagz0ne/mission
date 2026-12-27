@@ -148,6 +148,7 @@ the doer makes the mission meet its goal (builds, commits, ships). Text: docs/re
 The account keeper resumes a doer at most once in ten minutes, as it does a lead (`TOLD_MS`, `server/rotation.ts`). The time is in the doer's receipt beside its ledger, so a controller restart keeps it. A move to another account waits as long after another move of that doer (both accounts can fail at once), and the log says it once; it does not wait after a resume. Known limits, neither reachable on Paseo 0.22.4:
 
 - A doer record with no `lastUserMessageAt` is known by its error text alone, so a later stop with the same text is not resumed (`server/doer-heal.ts`).
+- Open: a doer that is left on the old host after its lead moved holds back the new doers of that mission: each stays, and the controller's log names the one that has no place. The way out: the lead stops it (`mission doer stop <key> --id <id>`).
 - A daemon clock more than an hour behind can end the search for a resume's message too early; the doer then stays held, and nothing is sent twice (`server/daemon-port.ts`).
 
 ## Five doers (12-24, the human)

@@ -1,5 +1,5 @@
 import { bornDoer, bornHand } from "../shared/doer-slots.ts";
-import { observeRecovery, recover, releaseRecovery, resting, Stays, unsafe } from "./doer-heal.ts";
+import { named, observeRecovery, recover, releaseRecovery, resting, Stays, unsafe } from "./doer-heal.ts";
 import { interrupter, type MoveStore } from "./interrupt.ts";
 import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
@@ -101,6 +101,12 @@ export interface KeepAccounts {
   everyMs?: number;
 }
 
+/** How many reasons are kept of one doer: a longer list drops its oldest, which is said again when it comes back. */
+const SAID_MOST = 20;
+/** The text of a fault with its numbers and ids out: one that changes only in these is the same reason. */
+const sameFault = (text: string): string => text.replace(/[0-9a-f-]*\d[0-9a-f-]*/gi, "#").slice(0, 200);
+const wordsOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
 const running = (a: PortAgent): boolean => a.status === "running" || a.status === "initializing";
 /** How long a look waits for the modes of each account, all at once; past it that account's list is not known, and no lead moves to it as another kind. */
 const MODES_MS = 5000;
@@ -125,8 +131,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // why a planned move was not sent, as last said: said once, until it changes or the lead has no move planned
   const left = new Map<string, string>();
   // why a doer on an account that is out was not moved: each reason once, until it is on another account or its own has room
-  // again. All of them, as two that take turns would each be new at every look
-  const told = new Map<string, { on: string; said: Set<string> }>();
+  // again. All of them, as two that take turns would each be new at every look; the last SAID_MOST, by the agent's host and id
+  const told = new Map<string, { on: string; name: string; said: string[] }>();
   // the accounts a turn found out, until their reset, as the memory keeps them
   const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: Good[], agents: PortAgent[], reads: (id: string) => boolean): Limit[] =>
     memory.limits(key, found, accounts, (l) => o.say?.(l.model !== undefined ? `accounts: ${l.id} on ${name} hit its ${l.model} limit: out for agents on that model until ${new Date(l.until).toISOString()}` : l.refused === undefined ? `accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`
@@ -190,7 +196,20 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const approved = policy(now0), asked = now();
     const [reported, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
     o.tools?.look(key, name, agents, asked);
-    const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornHand(a.metadata?.mission) && ours(a));
+    const once = (a: PortAgent, line: string, reason = line): void => {
+      const mark = key + "\n" + a.id, on = a.provider ?? "", was = told.get(mark), said = was?.on === on ? was.said : [];
+      if (said.includes(reason)) return;
+      told.set(mark, { on, name, said: [...said, reason].slice(-SAID_MOST) });
+      o.say?.(line);
+    };
+    // an agent that is gone, or is no lead or doer any more, needs no memory
+    for (const mark of told.keys()) if (mark.startsWith(key + "\n") && !agents.some((a) => mark === key + "\n" + a.id && ["lead", "doer"].includes(a.labels.role ?? ""))) told.delete(mark);
+    // it reads a file by the labels: a fault in it is that one agent's
+    const mine = (a: PortAgent): boolean => {
+      try { return ours(a); }
+      catch { once(a, `accounts: ${a.labels.role} ${a.id.slice(0, 7)} on ${name} is not looked at: the ledger that its labels name does not read`); return false; }
+    };
+    const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornHand(a.metadata?.mission) && mine(a));
     const c = here(now0, have);
     const ids = every(c);
     const profiles = o.probeFile && port.rotationProfiles
@@ -274,10 +293,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const stands = (a: PortAgent): boolean => {
       if (running(a) || a.status === "closed" || !REFUSED.test(a.lastError ?? "") || !known.some((l) => l.id === a.provider && l.refused !== undefined)) return false;
       const why = "its login is refused, and no account it may go to has room: it waits, and is told to go on when that login works again";
-      if (left.get(key + "\n" + a.id) !== why) {
-        left.set(key + "\n" + a.id, why);
-        o.say?.(`accounts: ${a.labels.role ?? "agent"} ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) on ${name} stays on ${a.provider}: ${why}`);
-      }
+      const line = `accounts: ${a.labels.role ?? "agent"} ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) on ${name} stays on ${a.provider}: ${why}`;
+      if (a.labels.role === "doer") once(a, line);
+      else if (left.get(key + "\n" + a.id) !== why) { left.set(key + "\n" + a.id, why); o.say?.(line); }
       return true;
     };
     for (const a of leads) {
@@ -339,29 +357,26 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     // Doers need more evidence than a lead. Use the same planners and host limits,
     // but keep their pending switches, resume messages and retries independent.
     const doers: PortAgent[] = [], hands = agents.filter((a) => a.labels.role === "doer" && !mid.includes(a.id));
-    const once = (a: PortAgent, line: string): void => {
-      const mark = key + "\n" + a.id, on = a.provider ?? "", was = told.get(mark), said = was?.on === on ? was.said : new Set<string>();
-      if (said.has(line)) return;
-      told.set(mark, { on, said: said.add(line) });
-      o.say?.(line);
-    };
     const doerStays = (a: PortAgent, why: string): void => once(a, `accounts: doer ${a.id.slice(0, 7)} on ${name} stays on ${a.provider}: ${why}`);
+    const doerFault = (a: PortAgent, what: string, e: unknown): void => once(a, `accounts: doer ${a.id.slice(0, 7)} on ${name} ${what}: ${wordsOf(e)}`, what + sameFault(wordsOf(e)));
     const observed = (a: PortAgent) => observeRecovery(c, key, port, a, (line, over) => { if (over) { told.delete(key + "\n" + a.id); o.say?.(line); } else once(a, line); });
-    for (const mark of told.keys()) if (mark.startsWith(key + "\n") && !agents.some((a) => mark === key + "\n" + a.id)) told.delete(mark);
     if (!hands.length) return done;
     const check = await createScope({ capsules: [p] }).ready;
     try {
       // the doers whose account is out: of these every reason to stay is said. One that is closed has no work to move
       const out = new Set<string>();
       for (const a of hands) {
-        if (a.status !== "closed" && a.provider && ours(a) && (await check.run(p.roomList, { input: { usage, now: now(), limits: known, ids: [a.provider], model: modelNow(a) } })).some((r) => r.out)) out.add(a.id);
-        if (bornDoer(a.metadata?.mission) && await observed(a)) continue;
-        const why = resting(a) || (ids.includes(a.provider!) ? "" : a.provider + " is not an account of the rotation there");
-        if (why === "" && ours(a)) doers.push(a);
-        else if (out.has(a.id)) doerStays(a, why);
-        else told.delete(key + "\n" + a.id);
+        try {
+          // its labels first: what follows makes a path of them
+          const its = !named(a) || mine(a);
+          if (its && a.status !== "closed" && a.provider && (await check.run(p.roomList, { input: { usage, now: now(), limits: known, ids: [a.provider], model: modelNow(a) } })).some((r) => r.out)) out.add(a.id);
+          if (bornDoer(a.metadata?.mission) && await observed(a)) continue;
+          const why = resting(a) || (ids.includes(a.provider!) ? "" : a.provider + " is not an account of the rotation there");
+          if (why === "" && its) doers.push(a);
+          else if (out.has(a.id)) doerStays(a, why);
+          else if (its) told.delete(key + "\n" + a.id);
+        } catch (e) { doerFault(a, "could not be looked at", e); }
       }
-      for (const a of agents) if (a.labels.role === "doer" && !doers.includes(a)) left.delete(key + "\n" + a.id);
       if (!routes.length || !have || !usage || profiles === null) {
         for (const a of doers) if (out.has(a.id)) doerStays(a, !routes.length ? "the hosts are not all known" : "what its daemon says of the accounts does not read");
         return done;
@@ -374,8 +389,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       const proposals = (await propose(doers, usage, known, bases, modes)).filter((x) => !unsure || !("to" in x));
       for (const a of doers) if (!proposals.some((x) => x.id === a.id)) {
         if (!out.has(a.id)) told.delete(key + "\n" + a.id);
-        if (unsure || stands(a) || !out.has(a.id)) continue;
-        doerStays(a, running(a) && known.some((l) => l.id === a.provider && l.refused !== undefined && l.refused + TOLD_MS > now())
+        if (!out.has(a.id) || stands(a)) continue;
+        doerStays(a, unsure ? "which kind each account is does not read" : running(a) && known.some((l) => l.id === a.provider && l.refused !== undefined && l.refused + TOLD_MS > now())
           ? "its login was refused a moment ago, and a turn that runs shows first if that holds" : "no other account that it may go to has room");
       }
       for (const proposal of proposals) {
@@ -412,7 +427,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         } catch (e) {
           if (e instanceof Stays) { doerStays(a, e.message); continue; }
           if (await observed(a)) continue;
-          once(a, "accounts: doer " + a.id.slice(0,7) + " on " + name + " waits for verified recovery: " + (e instanceof Error ? e.message : String(e)));
+          doerFault(a, "waits for verified recovery", e);
         }
       }
     } finally { await check.close(); }
@@ -428,6 +443,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     if (unknown !== unread && unknown !== "") o.say?.(`accounts: rotationStrategy: ${unknown} not known here: what the rotation did before stays for it`);
     unread = unknown;
     const { ports, close, listed } = await o.ports();
+    // a host that is linked no more; one that only does not answer has its name here
+    if (listed !== false) for (const [mark, x] of told) if (!ports.some((r) => r.name === x.name || ("port" in r && mark.startsWith((r.id ?? r.name) + "\n")))) told.delete(mark);
     try {
       const done: Move[] = [];
       const waits: Record<string, number | "unknown"> = {};
