@@ -209,13 +209,13 @@ export const missionChat = createRoute({
   // and its box's reads start first, unawaited, so a move with no hover (a key, a link from elsewhere) does not start
   // them after the wait.
   beforeLoad: ({ context, params, preload }) => {
-    void MissionChat.preload?.();
+    const code = MissionChat.preload?.();
     // A reporter is resolved only by the verified Project chat picker.
-    if (params.slug === "reporter") return undefined;
+    if (params.slug === "reporter") return code;
     void import("@/paseo/warm")
       .then((m) => context.scope.run(m.warmChat, { input: { agent: "", ...params } }))
       .catch(() => undefined);
-    if (preload) return undefined;
+    if (preload) return code;
 
     return import("@/paseo/feed")
       .then(async (m) => {
@@ -225,14 +225,14 @@ export const missionChat = createRoute({
         const page = context.scope.resolve(m.firstPage({ agent }));
         await context.scope.run(m.switchChat, { input: { page } });
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .then(() => code);
   },
   loader: ({ context }) => {
     // this Paseo's name, for the brief's Host (a far lead's host comes with its live row)
     void import("@/paseo/hosts")
       .then((m) => context.scope.run(m.loadHosts, { input: {} }))
       .catch(() => undefined);
-    return MissionChat.preload?.();
   },
   component: () => <MissionChat {...useHeld(missionChat.useParams({ shouldThrow: false }))} />,
 });
@@ -256,7 +256,9 @@ const asks = createRoute({
   },
 });
 
-// A wrapped page needs its own preload: the router only sees the outer component.
+// A wrapped page needs its own preload. The router can reuse a hover's loader result
+// even when a lazy file failed. beforeLoad runs again on the click, and a page
+// that loaded successfully has already dropped its preload.
 const pending = { pendingMs: 150, pendingMinMs: 0 };
 
 // Agents: the daemon's list, live from Mission's server.
@@ -289,7 +291,7 @@ const spaceTerminals = createRoute({
   path: "/workspaces/$space/terminals",
   ...pending,
   pendingComponent: () => <LoadingPlace name="Terminals" />,
-  loader: () => TerminalsScreen.preload?.(),
+  beforeLoad: () => TerminalsScreen.preload?.(),
   component: () => (
     <TerminalsScreen {...useHeld(spaceTerminals.useParams({ shouldThrow: false }))} />
   ),
@@ -318,6 +320,7 @@ const spaceFiles = createRoute({
   }),
   // a workspace on another host: its host is read, for the workspace's folder
   loaderDeps: ({ search }) => ({ host: search.host }),
+  beforeLoad: () => FilesScreen.preload?.(),
   loader: ({ context, deps }) => {
     if (deps.host) {
       void import("@/paseo/hosts")
@@ -329,7 +332,6 @@ const spaceFiles = createRoute({
         )
         .catch(() => undefined);
     }
-    return FilesScreen.preload?.();
   },
   component: () => (
     <FilesScreen
@@ -382,6 +384,7 @@ const spaceFile = createRoute({
     ...wayBack.parse(search),
   }),
   loaderDeps: ({ search }) => ({ host: search.host }),
+  beforeLoad: () => FileScreen.preload?.(),
   loader: ({ context, deps }) => {
     if (deps.host) {
       void import("@/paseo/hosts")
@@ -393,7 +396,6 @@ const spaceFile = createRoute({
         )
         .catch(() => undefined);
     }
-    return FileScreen.preload?.();
   },
   component: () => {
     const { line = 0, ...search } = useHeld(spaceFile.useSearch({ shouldThrow: false }));
@@ -436,7 +438,9 @@ const terminal = createRoute({
         ? { host: search.host }
         : {}),
   }),
-  loader: () => Promise.all([TermsScreen.preload?.(), TerminalScreen.preload?.()]),
+  beforeLoad: async () => {
+    await Promise.all([TermsScreen.preload?.(), TerminalScreen.preload?.()]);
+  },
   component: () => (
     <TermsScreen>
       <TerminalScreen
@@ -471,13 +475,13 @@ const chat = createRoute({
   onEnter: ({ context, pathname }) => void context.scope.run(shell.keepChat, { input: pathname }),
   onStay: ({ context, pathname }) => void context.scope.run(shell.keepChat, { input: pathname }),
   // Pointed at or touched, the chat reads ahead what its box shows (src/paseo/warm.ts).
+  beforeLoad: () => ChatScreen.preload?.(),
   loader: ({ context, params }) => {
     void import("@/paseo/warm")
       .then((m) =>
         context.scope.run(m.warmChat, { input: { agent: params.agent, project: "", slug: "" } }),
       )
       .catch(() => undefined);
-    return ChatScreen.preload?.();
   },
   component: () => <ChatScreen {...useHeld(chat.useParams({ shouldThrow: false }))} />,
 });
@@ -498,21 +502,20 @@ const chats = createRoute({
   ...loadingChats,
   getParentRoute: () => root,
   path: "/chats",
-  loader: () => ChatsScreen.preload?.(),
-  component: () => <ChatsScreen />,
+  component: ChatsScreen,
 });
 
 const chatsChat = createRoute({
   ...loadingChats,
   getParentRoute: () => root,
   path: "/chats/$agent",
+  beforeLoad: () => ChatsScreen.preload?.(),
   loader: ({ context, params }) => {
     void import("@/paseo/warm")
       .then((m) =>
         context.scope.run(m.warmChat, { input: { agent: params.agent, project: "", slug: "" } }),
       )
       .catch(() => undefined);
-    return ChatsScreen.preload?.();
   },
   component: () => <ChatsScreen {...useHeld(chatsChat.useParams({ shouldThrow: false }))} />,
 });
@@ -526,11 +529,11 @@ const hostPage = createRoute({
     typeof search.registration === "string" || typeof search.registration === "number"
       ? { registration: String(search.registration) }
       : {},
+  beforeLoad: () => HostScreen.preload?.(),
   loader: ({ context }) => {
     void import("@/paseo/hosts")
       .then((m) => context.scope.run(m.loadHosts, { input: {} }))
       .catch(() => undefined);
-    return HostScreen.preload?.();
   },
   pendingMs: 150,
   pendingMinMs: 0,
@@ -550,6 +553,7 @@ const hostChat = createRoute({
   path: "/hosts/$server/a/$agent",
   ...pending,
   pendingComponent: () => <LoadingPlace name="Chat" />,
+  beforeLoad: () => HostChat.preload?.(),
   loader: ({ context, params }) =>
     import("@/paseo/hosts")
       .then((m) => {
@@ -559,15 +563,28 @@ const hostChat = createRoute({
         ]).catch(() => undefined);
         return context.scope.run(chatOnHost, { input: params });
       })
-      .catch(() => undefined)
-      .then(() => HostChat.preload?.()),
+      .catch(() => undefined),
   component: () => <HostChat {...useHeld(hostChat.useParams({ shouldThrow: false }))} />,
 });
+
+function LoadingAccounts() {
+  return <LoadingPlace name="Accounts" />;
+}
+
+// As soon as the parent is ready TanStack looks for a pending boundary on the
+// child itself. Keep the same frame there if its code is still on the way.
+const waitingForAccounts = {
+  pendingMs: 150,
+  pendingMinMs: 0,
+  pendingComponent: LoadingAccounts,
+};
 
 // Only the management routes start these reads. The overview and mission detail use their own loaders.
 const accountPlaces = createRoute({
   getParentRoute: () => root,
   id: "accountPlaces",
+  // A mission's beforeLoad can still be waiting before the child has its own boundary.
+  ...waitingForAccounts,
   beforeLoad: ({ context }) => ({
     loadSetup: () => {
       void import("@/paseo/profiles")
@@ -594,18 +611,6 @@ const harnesses = createRoute({
   pendingMinMs: 0,
   pendingComponent: () => <LoadingPlace name="Harnesses" />,
 });
-
-function LoadingAccounts() {
-  return <LoadingPlace name="Accounts" />;
-}
-
-// As soon as the parent is ready TanStack looks for a pending boundary on the
-// child itself. Keep the same frame there if its code is still on the way.
-const waitingForAccounts = {
-  pendingMs: 150,
-  pendingMinMs: 0,
-  pendingComponent: LoadingAccounts,
-};
 
 const accounts = createRoute({
   getParentRoute: () => accountPlaces,
@@ -682,13 +687,13 @@ const accountMission = createRoute({
   ...waitingForAccounts,
   beforeLoad: () => {
     if (!onePlace) throw redirect({ to: "/accounts", replace: true });
+    return Assignments.preload?.();
   },
   // not awaited: the page draws its title at once and its rows when the read comes (one-live.tsx OneMission)
-  loader: async ({ context, params }) => {
+  loader: ({ context, params }) => {
     const usage = import("@/paseo/mission-uses").then(({ readUses }) =>
       context.scope.run(readUses, { input: { project: params.project, mission: params.slug } }),
     );
-    await Assignments.preload?.();
     return { usage };
   },
   component: () => (
@@ -737,7 +742,7 @@ const settings = createRoute({
 const pluginSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings/plugins/$plugin/$screen",
-  loader: () => PluginSettingsScreen.preload?.(),
+  beforeLoad: () => PluginSettingsScreen.preload?.(),
   pendingMs: 150,
   pendingMinMs: 0,
   pendingComponent: () => <LoadingPlace name="Settings" />,
@@ -754,7 +759,7 @@ const pluginScreen = createRoute({
   pendingComponent: () => <LoadingPlace name="Plugin" />,
   validateSearch: (search: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(search).map(([key, value]) => [key, String(value)])),
-  loader: () => PluginScreen.preload?.(),
+  beforeLoad: () => PluginScreen.preload?.(),
   component: () => (
     <PluginScreen
       {...useHeld(pluginScreen.useParams({ shouldThrow: false }))}

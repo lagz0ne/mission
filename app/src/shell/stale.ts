@@ -2,16 +2,8 @@ import { capsule, data, operation, tag } from "@tinkered/core";
 
 import { ownBuild } from "./build";
 
-// A tab open across a deploy (b-stale-chunk): a lazy file of the old build is gone (a 404). The service worker takes the
-// new page, then the tab reloads on it (Vite's advice for `vite:preloadError`), once per build, so a file that is really
-// broken shows its error instead of a loop. The event reaches the operation through this capsule's start hook (the
-// capsule skill's "A foreign callback lives in a capsule").
-//
-// Vite fires the event before rejecting a dynamic import. Page imports in routes.tsx replace the error afterwards
-// so TanStack does not also reload for the missing file. The remaining dynamic imports report their own failures.
-
-/** The page that fires Vite's `vite:preloadError`: `window`, or a test's target. */
-const page = tag<EventTarget>({ label: "shell.stale.page" });
+// Only a missing page that the router actually shows may reload the tab (stale-error.tsx).
+// Vite also fires vite:preloadError on hover, focus and background imports.
 
 /** Where the tab keeps the build it reloaded for, across the reload: `sessionStorage`. */
 const store = tag<Pick<Storage, "getItem" | "setItem">>({ label: "shell.stale.store" });
@@ -117,29 +109,13 @@ export const check = operation({
   },
 });
 
-/**
- * The tab's reload on a missing file:
- * `stale({ page: window, store: sessionStorage, tab: location, online: navigator, workers })`.
- */
 export const stale = capsule({
   label: "stale",
   config: {
-    page: page.required,
     store: store.required,
     tab: tab.required,
     online: online.required,
     workers: workers.required,
   },
   exports: { check, refresh, reloading },
-  hooks: {
-    async start({ next, run, config, closing }) {
-      const why = { role: "handler", explain: "A file of this build did not load" } as const;
-      config.page.addEventListener(
-        "vite:preloadError",
-        () => void run(check, {}, why).catch(() => undefined),
-        { signal: closing },
-      );
-      return next();
-    },
-  },
 });

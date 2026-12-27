@@ -1389,7 +1389,7 @@ view src/shell/rail.tsx#MissionsToggle reads{} runs{shell.setMenu}
 view src/shell/rail.tsx#PhonePlaces reads{?} runs{}
 view src/shell/rail.tsx#Rail reads{?} runs{}
 view src/shell/rail.tsx#RailLink reads{} runs{shell.setMenu}
-view src/shell/stale-error.tsx#AppError reads{shell.stale.reloading.get} runs{}
+view src/shell/stale-error.tsx#AppError reads{paseo.chat.drafts.get,shell.stale.reloading.get} runs{shell.stale.check}
 view src/shell/update-banner.tsx#UpdateBanner reads{?,shell.build.get} runs{shell.update}
 view src/terms/owned.tsx#OwnedTerms reads{paseo.agents.get,terms.list.get,terms.owners.where} runs{}
 view src/terms/term-label.tsx#Notes reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where,paseo.terminals.get,terms.list.get,terms.owners.of} runs{}
@@ -1452,7 +1452,7 @@ capsule push.api exports{answer=rpc.answer,plainRuns=rpc.plainRuns,push.key=push
 capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,scanAsks=push.scan.asks,scanLeads=push.scan.leads,subscribe=push.subscribe,test=push.test,unsubscribe=push.unsubscribe} governs{} config{env} hooks{start}
 capsule serverHealth exports{check=serverHealth.check} governs{} config{} hooks{}
 capsule shell exports{activeDays=shell.activeDays,briefOpen=shell.briefOpen,chat=shell.chat,codeFace=shell.codeFace,dark=shell.dark,flipPalette=shell.flipPalette,foldGroup=shell.foldGroup,folded=shell.folded,keepChat=shell.keepChat,keepRecent=shell.keepRecent,keptActiveDays=shell.keptActiveDays,keptBrief=shell.keptBrief,keptFaces=shell.keptFaces,keptFolded=shell.keptFolded,keptMenu=shell.keptMenu,keptPanes=shell.keptPanes,keptRecents=shell.keptRecents,keptTheme=shell.keptTheme,keySheet=shell.keySheet,menu=shell.menu,older=shell.older,palette=shell.palette,panes=shell.panes,pick=shell.pick,project=shell.project,recents=shell.recents,setActiveDays=shell.setActiveDays,setBrief=shell.setBrief,setChat=shell.setChat,setCodeFace=shell.setCodeFace,setKeySheet=shell.setKeySheet,setMenu=shell.setMenu,setOlder=shell.setOlder,setPalette=shell.setPalette,setPane=shell.setPane,setTextFace=shell.setTextFace,setTip=shell.setTip,showMission=shell.showMission,switchTypes=shell.switchTypes,textFace=shell.textFace,tip=shell.tip,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
-capsule stale exports{check=shell.stale.check,refresh=shell.stale.refresh,reloading=shell.stale.reloading} governs{} config{online,page,store,tab,workers} hooks{start}
+capsule stale exports{check=shell.stale.check,refresh=shell.stale.refresh,reloading=shell.stale.reloading} governs{} config{online,store,tab,workers} hooks{}
 capsule terms exports{api=terms.api,live=terms.live} governs{} config{} hooks{}
 capsule terms.api exports{answer=rpc.answer,plainRuns=rpc.plainRuns,stream=rpc.stream,terms.end=terms.api/terms.end,terms.hand=terms.api/terms.hand,terms.own=terms.api/terms.own} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule terms.live exports{drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states,termOwners=terms.owners} governs{termOwners} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
@@ -1476,7 +1476,6 @@ hook paseo.accounts.probes#start reads{} writes{} runs{} wraps{} uses{paseo.acco
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.far,paseo.server.mirror,paseo.server.spaces}
 hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
 hook shell#start reads{} writes{} runs{shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptFolded,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
-hook stale#start reads{} writes{} runs{shell.stale.check} wraps{} uses{}
 hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook updates.worker#start reads{} writes{} runs{} wraps{} uses{updates.schedule}
 hook wake#start reads{} writes{} runs{shell.wake.check} wraps{} uses{}
@@ -1558,4 +1557,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{329} lines{83763}
+outside tests files{330} lines{83913}
