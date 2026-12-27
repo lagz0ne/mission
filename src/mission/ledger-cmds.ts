@@ -551,7 +551,7 @@ export const roadLines = operation({
     const wait = d.accountWait.run({ input: { raw: d.host.get().read(`${d.cfg.ledgerDir}/.account-waits.json`), key: ps } });
     if (wait) out.push(wait, "");
     const tools = d.toolsMissing.run({ input: { raw: d.host.get().read(`${d.cfg.ledgerDir}/.tools-missing.json`), key: ps } });
-    if (tools) out.push(tools, "");
+    if (tools.length > 0) out.push(...tools, "");
     const short = all ? null : shortRoad(plain, O.map((x) => ({ stream: x.stream, home: homes.get(x.stream) ?? "", line: step(x) })),
       { key: ps, proven: pv, word: hw, asked: (since) => { const a = t.askedAgo(since, clock.currentTimeMillis()); return a === "" ? "" : ` · asked ${a} ago`; } }, { clen: t.clen, cut: t.cut, pad: t.pad, wrap: t.wrapWords });
     if (short !== null) out.push(...short.lines);

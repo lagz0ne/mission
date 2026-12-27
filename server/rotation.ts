@@ -94,7 +94,7 @@ export interface KeepAccounts {
   /** where a move that stops a running turn is kept while it is under way (server/interrupt.ts), for rotationStrategy.running
    *  "interrupt"; none: every move waits for the turn's end */
   moves?: MoveStore;
-  /** did a lead's tools come after its account changed (server/tools-came.ts) */
+  /** did an agent's tools come after its account changed (server/tools-came.ts) */
   tools?: Pick<ToolsWatch, "look">;
   say?: (line: string) => void;
   now?: () => number;
@@ -186,7 +186,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const policy = (c: Config) => JSON.stringify([c.ledgerDir, c.projects, c.rotation, c.rotationStrategy, c.doerModes]);
     const approved = policy(now0), asked = now();
     const [reported, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
-    o.tools?.look(key, name, agents.filter((a) => a.labels.role === "lead" && ours(a)), asked);
+    o.tools?.look(key, name, agents, asked);
     const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornHand(a.metadata?.mission) && ours(a));
     const c = here(now0, have);
     const ids = every(c);

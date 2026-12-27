@@ -4,7 +4,7 @@ import { STRATEGY } from "../shared/rotation-strategy.ts";
 import { accountMemory, memoryFile } from "./account-memory.ts";
 import { moveFiles } from "./interrupt.ts";
 import { roomFile } from "./token-room.ts";
-import { toolsWatch } from "./tools-came.ts";
+import { farAgents, toolsWatch } from "./tools-came.ts";
 import { doerAccess } from "./remote-doer.ts";
 // The mission tools over HTTP for leads on other machines (docs/research/hosts.md, Ledger and Trust): MCP's Streamable
 // HTTP transport with JSON answers (no stream from the server), on this machine's loopback only; a lead on another
@@ -60,7 +60,7 @@ export interface LeadMcpOptions {
   /** the Stop hook of a lead on another host (docs/research/mediator-2/far-hold.md): what to tell the lead from the facts
    *  of its turn, or null; none: "mission/hold" is a method this server does not have, and the hook there says nothing */
   hold?: (lead: Lead, facts: TurnFacts) => Promise<string | null>;
-  /** a session of this lead asked for its tools, as each does at its start (server/tools-came.ts) */
+  /** a session of this lead, or of a doer with its own credential, asked for its tools, as each does at its start (server/tools-came.ts) */
   listed?: (agentId: string, serverId: string) => void;
 }
 export interface LeadMcp {
@@ -328,9 +328,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     return { c, close: async () => { await Promise.resolve().then(() => c.close()).catch(() => {}); } };
   };
   const tools = toolsWatch({
-    file: resolve(ledgerDir, ".tools-missing.json"), say: (l) => say("lead-mcp: " + l + "\n"),
-    // a lead of a host that holds a token; one with a plugin gets its tools another way
-    far: (agent, host) => tokenStore(leadTokensFile(ledgerDir)).has((l) => l.agentId === agent && l.serverId === host && l.kind !== "sender" && !l.plugin) !== null,
+    file: resolve(ledgerDir, ".tools-missing.json"), far: () => farAgents(ledgerDir), say: (l) => say("lead-mcp: " + l + "\n"),
   });
   let s: Awaited<ReturnType<typeof startLeadMcp>>;
   try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, listed: tools.came, doers: mail ? homeDoers(mail,ledgerDir,configFile) : undefined, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile), firstDoer: COMMAND_VERSION }); }
@@ -667,6 +665,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
           const m: Msg = JSON.parse(await body(req) ?? "");
           if (m.method === "notifications/initialized") { send(res, 202); return; }
           if (m.method === "tools/list") {
+            o.listed?.(binding.agentId, binding.serverId);
             send(res, 200, { jsonrpc: "2.0", id: m.id, result: { tools: toolList.filter(t => DOER_TOOLS.includes(t.name)) } });
             return;
           }
