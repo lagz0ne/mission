@@ -97,7 +97,8 @@ program that can only call https, the gate has a certificate of its own for thes
 certificates. Without that every program refuses such a name by https. Tried, with that certificate in a file: Node and Bun take it
 from `NODE_EXTRA_CA_CERTS`. curl, gh and Python want `SSL_CERT_FILE`, git `GIT_SSL_CAINFO`: a file with the usual certificates
 (`/etc/ssl/certs/ca-certificates.crt`) and this one. Chromium takes neither: let it call by http. A new start of the gate has no key:
-send it again. `forget` takes a key away, or all: when it comes back no request gets it, also on a connection that was open. For that
+send it again. `container/run <settings> gate names` tells the names that have a key now, as the running gate says it; exit 2 when it does
+not answer. `forget` takes a key away, or all: when it comes back no request gets it, also on a connection that was open. For that
 it cuts the connections to names with a key, and no other one. When nothing shows that they are cut, the gate ends itself, says so with exit 2,
 and starts again with no key. A changed key does the same. The answer of the service goes back as it
 is, so a service that repeats the key would show it.

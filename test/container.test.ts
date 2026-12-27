@@ -495,4 +495,39 @@ test.skipIf(both)("one piece: in the way it is called, by its full path and with
   expect(called(m, ["values"], piece(line), "values", lists).code).toBe(2);
   const g = gate("stop", { all: "a.example.com\n" }), at = { "/run/mission-gate": g.at_, "/etc/mission-gate": g.lists }, path = g.bin + ":/usr/local/bin:/usr/bin:/bin";
   expect(called(m, ["key", "a.example.com", "X-Key"], piece(SECRET + "\n"), "gate", at, path)).toEqual({ code: 0, out: "mission-gate: requests to a.example.com get the key\n" }); expect(g.at("values")).toBe(`a.example.com ${SECRET}\n`);
+  expect(called(m, ["gate", "names"], Buffer.alloc(0), "gate", at, path)).toEqual({ code: 0, out: "a.example.com\n" });
 });
+
+test.skipIf(!Bun.which("openssl"))("one piece: names tells what the gate that runs has, not the files there, and key says yes only when that gate has taken it", () => {
+  const g = gate("stop", { all: "a.example.com\nb.example.com\n" }), names = () => { const r = g.run(["names"]); return [r.code, r.out]; }; script(join(g.bin, "sleep"), "exit 0\n");
+  g.run(["again"]); expect(names()).toEqual([0, ""]); expect(g.key("a.example.com", "X-Key", "made-up\n").code).toBe(0); expect(names()).toEqual([0, "a.example.com\n"]);
+  // a file that no part has read is no name
+  writeFileSync(join(g.at_, "keys/b.example.com"), "X-Key\nmade-up\n"); expect(names()).toEqual([0, "a.example.com\n"]); g.run(["forget", "b.example.com"]);
+  // one part still runs with what was before
+  for (const part of ["way", "keys"]) {
+    const was = g.at(part + ".said"); g.says(part, was); const r = g.key("b.example.com", "X-Key", "made-up\n"); expect([part, r.code, r.out]).toEqual([part, 2, expect.stringContaining("has not taken it")]); expect(names()).toEqual([0, "a.example.com\n"]);
+    rmSync(join(g.d, "answers", part)); expect(names()).toEqual([0, "a.example.com\nb.example.com\n"]); expect(g.run(["forget", "b.example.com"]).code).toBe(0); expect(names()).toEqual([0, "a.example.com\n"]);
+  }
+  g.says("keys", ""); expect(names()).toEqual([2, "mission-gate: stop: the part with the keys does not answer: no name has one\n"]); g.says("way", ""); expect(names()).toEqual([2, "mission-gate: stop: the gate does not answer\n"]);
+  for (const p of ["way", "keys"]) rmSync(join(g.d, "answers", p)); expect(g.run(["forget"]).code).toBe(0); expect(names()).toEqual([0, ""]);
+  // no gate runs: it takes no key and says no names
+  rmSync(join(g.at_, "pid")); expect(names()).toEqual([2, "mission-gate: stop: the gate does not answer\n"]); const r = g.key("a.example.com", "X-Key", "made-up\n"); expect([r.code, r.out, readdirSync(join(g.at_, "keys"))]).toEqual([2, "mission-gate: stop: the gate does not run yet: nothing is taken\n", []]);
+}, 60_000);
+
+/** needs HAProxy itself: it is in the image, not on every machine */
+
+test.skipIf(!Bun.which("haproxy") || !Bun.which("openssl") || !Bun.which("curl"))("one piece: the real HAProxy says which names have a key, and a key is there at once", async () => {
+  const text = readFileSync(join(DIR, "gate"), "utf8"), port = () => { const s = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } }), p = s.port; s.stop(true); return String(p); }, web = port(), file = join(folder(), "gate"); writeFileSync(file, text.replaceAll("127.0.0.1:10080", "127.0.0.1:" + web).replaceAll("127.0.0.1:10443", "127.0.0.1:" + port()));
+  const g = gate("stop", { all: "a.example.com\nb.example.com\n" }, file); for (const p of ["haproxy", "curl"]) rmSync(join(g.bin, p)); rmSync(join(g.at_, "pid")); script(join(g.bin, "dnsmasq"), "exec sleep 60\n");
+  const up = Bun.spawn(["bash", file, "up"], { env: g.env, stdout: "ignore", stderr: "ignore" }), names = () => { const r = g.run(["names"]); return [r.code, r.out]; }, ask = (name: string) => spawnSync("curl", ["-q", "-s", "-H", "Host: " + name, `http://127.0.0.1:${web}/`], { encoding: "utf8" }).stdout;
+  try {
+    for (let i = 0; i < 200 && names()[0] !== 0; i++) await Bun.sleep(50); expect(names()).toEqual([0, ""]); expect(ask("c.example.com")).toContain("not on the list");
+    for (const n of ["a", "b"]) expect(g.key(n + ".example.com", "X-Key", "made-up\n")).toEqual({ code: 0, out: `mission-gate: requests to ${n}.example.com get the key\n` }); expect(names()).toEqual([0, "a.example.com\nb.example.com\n"]);
+    expect(g.run(["forget", "a.example.com"]).code).toBe(0); expect(names()).toEqual([0, "b.example.com\n"]);
+    writeFileSync(join(g.at_, "keys/a.example.com"), "X-Key\nmade-up\n"); expect(names()).toEqual([0, "b.example.com\n"]); expect(g.run(["forget", "a.example.com"]).code).toBe(0);
+    // the part that leads to the keys does not take its new settings
+    const main = Number(g.at("pid")); process.kill(main, "SIGSTOP"); let r; try { r = g.key("a.example.com", "X-Key", "made-up\n"); } finally { process.kill(main, "SIGCONT"); } expect([r.code, r.out]).toEqual([2, expect.stringContaining("has not taken it")]);
+    for (let i = 0; i < 100 && names()[1] !== "a.example.com\nb.example.com\n"; i++) await Bun.sleep(100); expect(names()).toEqual([0, "a.example.com\nb.example.com\n"]);
+    expect(g.run(["forget"]).code).toBe(0); for (let i = 0; i < 100 && names()[1] !== ""; i++) await Bun.sleep(100); expect(names()).toEqual([0, ""]);
+  } finally { up.kill("SIGTERM"); await up.exited; spawnSync("pkill", ["-KILL", "-f", "--", g.at_]); }
+}, 120_000);

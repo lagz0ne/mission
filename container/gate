@@ -10,6 +10,7 @@
 #   mission-gate again              takes the lists as they are now; connections that are open stay. Exit 2 when something in them is wrong
 #   mission-gate key <name> <Header>   reads a key from stdin, in one piece (below): requests to that name, which is on a list, get it as this
 #                                   header. In memory only. It says so when the gate that runs has taken it
+#   mission-gate names              the names with a key, as the gate that runs says them, not the files here. Exit 2 when it does not answer
 #   mission-gate forget [name]      takes the keys away, also from connections that are open; it comes back when that is so
 #   mission-gate ca                 prints the certificate of the gate, for programs that call a name with a key by https
 #
@@ -331,8 +332,14 @@ key)
   [ "$(ls "$at/keys" | wc -c)" -lt 12000 ] || stop "there are too many names with a key: nothing is taken"
   # it is there whole, the old or the new, also when this is killed
   new=$(mktemp "$at/.key.XXXXXX") && printf '%s\n%s\n' "$2" "$line" >"$new" && mv -T "$new" "$at/keys/$1" || stop "the key of $1 could not be written: it is as it was"
-  again; took || stop "the key of $1 is here, but the gate that runs has not taken it"
+  again; took || stop "the key of $1 is here, but the gate that runs has not taken it: \"names\" says what it has"
   echo "mission-gate: requests to $1 get the key" ;;
+names)
+  alone; running && w=$(ask way) || stop "the gate does not answer"
+  [[ $w == *$'\n'* ]] || exit 0
+  k=$(ask keys) || stop "the part with the keys does not answer: no name has one"
+  # a key is in use when the one part leads the name to the other, and that one has it
+  grep -xF -- "${w#*$'\n'}" < <(printf '%s\n' "${k#*$'\n'}") || true ;;
 forget)
   [ $# = 0 ] || [[ $1 =~ $name ]] || stop "not a name"
   alone; if [ $# = 0 ]; then rm -f "$at"/keys/*; else rm -f "$at/keys/$1"; fi
