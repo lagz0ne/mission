@@ -745,6 +745,7 @@ function AutoCompact({
     );
   }
 
+  const saving = save.status === "pending";
   const { compact } = harness;
   const same = (at: Harness["servers"][number]) =>
     JSON.stringify(at.compact) === JSON.stringify(compact);
@@ -774,10 +775,16 @@ function AutoCompact({
       >
         <span className="text-sm text-muted-foreground">Compact</span>
         <label className="flex items-center gap-2 text-sm sm:col-span-2">
-          <input name="on" type="checkbox" defaultChecked={!compact.off} className="size-4" />
+          <input
+            name="on"
+            disabled={saving}
+            type="checkbox"
+            defaultChecked={!compact.off}
+            className="size-4"
+          />
           On: it compacts by itself
         </label>
-        <CompactFields harness={harness} />
+        <CompactFields harness={harness} saving={saving} />
         <div className="col-span-full">
           {save.data ? (
             <Said said={save.data} what="Set" />
@@ -797,8 +804,8 @@ function AutoCompact({
           )}
         </div>
         <div className="col-span-full">
-          <Button type="submit" variant="primary" disabled={save.status === "pending"}>
-            {save.status === "pending" ? <Spinner /> : null}
+          <Button type="submit" variant="primary" disabled={saving}>
+            {saving ? <Spinner /> : null}
             Save for all servers
           </Button>
         </div>
@@ -808,7 +815,7 @@ function AutoCompact({
 }
 
 /** The window and the % of the compact form; an empty one keeps Claude Code's own. */
-function CompactFields({ harness }: { harness: Harness }) {
+function CompactFields({ harness, saving }: { harness: Harness; saving: boolean }) {
   const { compact } = harness;
   const biggest = Math.max(0, ...harness.models.map((one) => one.max ?? 0));
   const window = compact.window ?? biggest;
@@ -820,6 +827,7 @@ function CompactFields({ harness }: { harness: Harness }) {
       <span className="flex items-center gap-2">
         <input
           id={"window-" + harness.id}
+          disabled={saving}
           name="window"
           type="number"
           min={10}
@@ -839,6 +847,7 @@ function CompactFields({ harness }: { harness: Harness }) {
       <span className="flex items-center gap-2">
         <input
           id={"pct-" + harness.id}
+          disabled={saving}
           name="pct"
           type="number"
           min={1}

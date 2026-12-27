@@ -396,7 +396,7 @@ harness.save exits{refused,saved} faults{decode,encode,failed,invalid,link,missi
 harness.server exits{value} faults{} reads{} writes{} calls{accounts.usage,harness.signed} uses{paseo.server.link} needs{await,given,page} tables{} tree{Promise(setTimeout) accounts.usage .then(?? .filter .map harness.signed ??) catch} own{1} depth{5} reach{6} weight{80}
 harness.server.pick exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 harness.servers exits{value} faults{} reads{} writes{} calls{harness.server} uses{paseo.server.link} needs{await,given} tables{} tree{.catch ?? .flatMap(&& ?:(||)) harness.server .then .map(?:(harness.server))} own{6} depth{5} reach{7} weight{86}
-harness.set exits{refused,saved} faults{} reads{} writes{} calls{harness.list,harness.servers,harness.targets,harness.why,harness.why.off,harness.write} uses{} needs{await} tables{} tree{harness.servers catch(?:) harness.list .find if harness.why if && ?:(harness.why.off) if harness.targets .map(harness.write)} own{8} depth{7} reach{50} weight{565}
+harness.set exits{refused,saved} faults{} reads{} writes{} calls{harness.list,harness.servers,harness.targets,harness.why,harness.why.off,harness.write} uses{} needs{await} tables{} tree{harness.servers catch(?:) harness.list .find if harness.why if && ?:(harness.why.off) if harness.targets .map(harness.write)} own{8} depth{7} reach{50} weight{570}
 harness.signed exits{value} faults{} reads{} writes{} calls{harness.holds,paseo.profiles.signed} uses{} needs{await} tables{} tree{?? .map(?? ?? harness.holds if if if ?? paseo.profiles.signed) .filter .map .filter .map} own{6} depth{4} reach{3} weight{47}
 harness.start exits{value} faults{} reads{} writes{} calls{harness.options} uses{} needs{} tables{} tree{.map(??(harness.options) .filter(if if)) .flatMap for(&&(.every) ?:)} own{10} depth{3} reach{1} weight{15}
 harness.start.edit exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
@@ -407,7 +407,7 @@ harness.why.login exits{value} faults{} reads{} writes{} calls{accounts.login} u
 harness.why.off exits{value} faults{} reads{} writes{} calls{harness.why.leads,harness.why.login} uses{} needs{await} tables{} tree{.filter .map(harness.why.leads) if .flatMap(.map(harness.why.login)) ??} own{1} depth{6} reach{11} weight{192}
 harness.why.pins exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if .find(.some) ?:} own{2} depth{2} reach{0} weight{2}
 harness.why.settings exits{value} faults{} reads{} writes{} calls{harness.why.pins} uses{} needs{} tables{} tree{.find && if if(harness.why.pins ?:) if ?:} own{7} depth{3} reach{1} weight{12}
-harness.write exits{value} faults{} reads{} writes{} calls{harness.kept,harness.options.lock,harness.patch,paseo.own.state.file} uses{paseo.config.turn,paseo.server.link} needs{await,given,state} tables{} tree{if ?: fn .run(|| ?:(paseo.own.state.file) ?:(harness.options.lock) harness.patch) harness.kept ?: catch(?:(?:))} own{14} depth{5} reach{16} weight{140}
+harness.write exits{value} faults{} reads{} writes{} calls{harness.kept,harness.options.lock,harness.patch,paseo.own.state.file} uses{paseo.config.turn,paseo.server.link} needs{await,given,state} tables{} tree{if ?: fn .run(|| ?:(paseo.own.state.file) ?:(harness.options.lock) if harness.patch) if harness.kept ?: catch(?:(?:))} own{17} depth{5} reach{16} weight{143}
 inspect.answer.take exits{late,taken} faults{} reads{} writes{} calls{} uses{inspect.pending} needs{given,state} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 inspect.ask exits{answered,refused,silent} faults{} reads{} writes{inspect.asks.delete,inspect.asks.set} calls{} uses{inspect.pending,inspect.pictures.on} needs{await,given,page,state} tables{} tree{&& if ?:(?:) ?:} own{6} depth{2} reach{0} weight{6}
 inspect.at exits{value} faults{} reads{} writes{} calls{} uses{} needs{page} tables{} tree{if if ?:} own{3} depth{1} reach{0} weight{3}
@@ -1590,4 +1590,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{333} lines{90188}
+outside tests files{333} lines{90231}

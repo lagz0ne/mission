@@ -943,3 +943,29 @@ test("compact updates each profile's own legacy params before reporting set", as
     await scope.close();
   }
 });
+
+test("a busy compact lock reports only that server as failed", { timeout: 15000 }, async () => {
+  const root = mkdtempSync(tmpdir() + "/harness-");
+  const tags = [daemonEnv({ APP_STATE_DIR: root })];
+  const { scope, patches } = await servers();
+  const release = await tryFlock(root + "/harness-srv_box.lock", 0);
+  try {
+    if (release === "busy") throw Error("Expected to hold the lock");
+    const saved = await scope.run(harnessSet, { input: compactWindow, tags });
+
+    expect(states(saved)).toEqual(["set", "failed", "offline"]);
+    expect(saved).toMatchObject({
+      servers: [
+        { server: "home" },
+        { server: "srv_box", why: "Couldn’t lock the settings. Try again." },
+        { server: "srv_lab" },
+      ],
+    });
+    expect(patches()).toHaveLength(1);
+    expect(patches("srv_box")).toEqual([]);
+  } finally {
+    if (release !== "busy") await release();
+    await scope.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
