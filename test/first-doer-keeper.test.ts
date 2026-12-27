@@ -252,6 +252,33 @@ test("what cannot start is blocked with its reason and no doer; it waits for the
   }
 });
 
+test("the first doer takes the config's own effort and mode of a doer; what the human asked for goes first; a word that is not used is said", async () => {
+  type W = Awaited<ReturnType<typeof world>>;
+  const cap = "the config's doerMode plan is above the doer cap (auto, acceptEdits, auto-review): not used", kind = "the config's doerThinking and doerMode are for accounts of the same kind as claude; codex, where the doer starts, is not known to be one: not used";
+  const cases: [Place, string[], (w: W) => void, unknown[], string][] = [
+    ["home", [], (w) => Object.assign(w.cfg, { doerThinking: "low", doerMode: "acceptEdits" }), ["claude/opus", "acceptEdits", "low"], ""],
+    ["home", ["--doer-mode", "auto", "--doer-effort", "max"], (w) => Object.assign(w.cfg, { doerThinking: "low", doerMode: "acceptEdits" }), ["claude/opus", "auto", "max"], ""],
+    ["home", [], (w) => Object.assign(w.cfg, { doerMode: "plan" }), ["claude/opus", "auto", "high"], cap],
+    ["home", ["--doer-model", "codex/gpt"], (w) => Object.assign(w.cfg, { doerThinking: "low", doerMode: "acceptEdits" }), ["codex/gpt", "auto-review", "high"], kind],
+    // its lead there is on codex: the words are for the kind of the config's doer
+    ["srv", [], (w) => Object.assign(w.cfg, { doerThinking: "low", doerMode: "acceptEdits" }), ["codex/gpt", "auto-review", "high"], kind],
+    ["srv", [], (w) => Object.assign(w.cfg, { doer: "work/any", doerThinking: "low", doerMode: "auto" }), ["codex/gpt", "auto-review", "low"], ""],
+  ];
+  for (const [place, ask, change, want, said] of cases) {
+    const w = await world(place, { ask });
+    change(w);
+    // what an account is built on is asked at home for the config's doer, and on the lead's host for the one that starts
+    w.over.home = { ...w.over.home, providerBases: async () => ({ work: "codex" }) };
+    w.over.srv = { ...w.over.srv, providerBases: async () => ({ work: "claude" }) };
+    await w.look();
+    const [run] = w.runs();
+    expect([run?.provider, run?.mode, run?.thinking], JSON.stringify([place, ask, want])).toEqual(want);
+    const id = (await w.status()).doerId, line = w.ledger().map((l) => String(l.text)).find((l) => l.startsWith("decided: doer "));
+    expect(line).toBe(`decided: doer ${id} start: model ${want[0]}, effort ${want[2]}, mode ${want[1]}: asked by the human with the mission${said ? "; " + said : ""}`);
+    expect(w.said.filter((l) => l.includes("the config's doer"))).toEqual(said ? [`first doer: ${KEY}: ${said}`] : []);
+  }
+});
+
 test("an agent that has only a doer's labels takes no place, so the first doer comes; one that the page names has it (crew-door)", async () => {
   const labels = { project: "proj", mission: "one", role: "doer" }, id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   for (const named of [false, true]) {
