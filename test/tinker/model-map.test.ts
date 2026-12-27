@@ -136,3 +136,9 @@ test("an account has five seconds for its modes: an answer in that time is used,
     }
   } finally { globalThis.setTimeout = set; globalThis.clearTimeout = clear; }
 }, 30_000);
+
+test("no mode, read as nothing in one read and as an empty word in the next, is the same: the lead still moves to its own kind", async () => {
+  const m = machine({ to: "indigo" }); m.w.lead.mode = undefined;
+  m.w.modes = async (p) => { m.w.lead.mode = "" as never; return read(p); };
+  try { await m.look(); expect(m.sent.map((s) => s.provider)).toEqual(["indigo"]); } finally { m.end(); }
+});
