@@ -114,7 +114,7 @@ function streaming() {
         type: "agent_stream",
         payload: {
           agentId: "a1",
-          event: { type: "timeline", provider: "claude", item },
+          event: { type: "timeline", provider: "claude", turnId: "t1", item },
           timestamp: new Date(Date.UTC(2025, 0, 1, 23, at.seq + 10)).toISOString(),
           seq: at.seq,
           epoch: "e1",

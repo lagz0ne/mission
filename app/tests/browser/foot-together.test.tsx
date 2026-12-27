@@ -17,14 +17,17 @@ const reply = (text: string, messageId?: string) => ({
   messageId,
 });
 
-async function open(width: number) {
+async function open(width: number, where: "here" | "linked" | "idle" = "here") {
+  const id = where === "linked" ? "far-design" : agent;
   await page.viewport(width, 844);
   const chat = await openMission("/m/mission/design", {
     missions: [mission("design", [leg("preview", "now")])],
-    leads: { design: "idle" },
+    ...(where === "linked"
+      ? { farLeads: { design: "running" } }
+      : { leads: { design: where === "idle" ? "idle" : "running" } }),
     fill: true,
     timelines: {
-      [agent]: [
+      [id]: [
         { seqStart: 1, timestamp: time, item: reply("Earlier.", "old") },
         {
           seqStart: 2,
@@ -39,18 +42,18 @@ async function open(width: number) {
   const row = (at: number) => chat.element.querySelector<HTMLElement>(`[data-at="${at}"]`)!;
   let seq = 2;
 
-  const send = async (item?: object) => {
+  const send = async (item?: object, outside = false) => {
     const event = {
       type: item ? "timeline" : "turn_completed",
-      provider: "claude",
-      turnId: "turn",
+      provider: outside ? "codex" : "claude",
+      turnId: outside ? undefined : "turn",
       item,
     };
-    chat.stream.get(agent)?.(
+    chat.stream.get(id)?.(
       JSON.parse(
         JSON.stringify({
           type: "agent_stream",
-          payload: { agentId: agent, event, seq: ++seq, epoch: "e1", timestamp: time },
+          payload: { agentId: id, event, seq: ++seq, epoch: "e1", timestamp: time },
         }),
       ),
     );
@@ -179,6 +182,55 @@ test("a reply finished below the reader has no fade when scrolled into view", as
     await frame();
     expect(actions.getAnimations()).toHaveLength(0);
     expect(visible(row(3))).toBe(3);
+  } finally {
+    await close();
+  }
+});
+
+test("a Codex /goal answer outside a turn has time and copy without a turn end", async () => {
+  const { send, row, close } = await open(390, "idle");
+  try {
+    await send(reply("No current goal."), true);
+    await expect.poll(() => visible(row(3))).toBe(2);
+  } finally {
+    await close();
+  }
+});
+
+for (const [why, status] of [
+  ["stop", "idle"],
+  ["failure", "error"],
+] as const) {
+  test(`the agent's ${why} finishes a partial reply even without the turn event`, async () => {
+    const { send, row, leadsNow, close } = await open(390);
+    try {
+      await send(reply("So far"));
+      expect(visible(row(3))).toBe(0);
+      leadsNow({ design: status });
+      await expect.poll(() => visible(row(3))).toBe(2);
+
+      // A final chunk already on the wire can draw after the list update.
+      await send(reply("..."));
+      await expect.poll(() => visible(row(3))).toBe(2);
+    } finally {
+      await close();
+    }
+  });
+}
+
+test("a linked chat returns idle after the connection broke mid-reply, before the timeline is back", async () => {
+  const { send, row, dropRoute, farNow, timelineFails, follows, close } = await open(390, "linked");
+  try {
+    await send(reply("Almost done", "answer"));
+    expect(visible(row(3))).toBe(0);
+
+    timelineFails.add("far-design");
+    dropRoute("far-design");
+    await expect.poll(() => follows.length).toBeGreaterThan(1);
+    expect(visible(row(3))).toBe(0);
+
+    farNow({ design: "idle" });
+    await expect.poll(() => visible(row(3))).toBe(3);
   } finally {
     await close();
   }

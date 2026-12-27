@@ -7,11 +7,12 @@ import { pongRounds } from "@/shell/wake";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { chatPlace } from "./chat-place";
-import { firstItems, humanMessageId } from "./contract";
+import { type Agent, firstItems, humanMessageId } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { picture, sentFile } from "./file-contract";
 import { finds } from "./find";
 import { agentCall, chatHost, homes } from "./homes";
+import { hostViews } from "./hosts";
 import { leadOf as leadPick } from "./lead-of";
 import { outbox } from "./outbox";
 import { peerCalls } from "./peer";
@@ -232,6 +233,10 @@ const following = resource({
   config: { agent: agentId.required },
   depends: (c) => ({
     isMessage,
+    local: agents.controller,
+    leads: bridge.live.farLeads.where({}),
+    doers: bridge.live.farDoers.where({}),
+    views: hostViews.controller,
     timeline: bridge.api["agent.timeline"],
     stream: bridge.api["agent.follow"],
     rounds: linkRounds.controller,
@@ -248,6 +253,10 @@ const following = resource({
   factory: (
     {
       isMessage,
+      local,
+      leads,
+      doers,
+      views,
       timeline,
       stream,
       rounds,
@@ -313,6 +322,7 @@ const following = resource({
 
         batch(() => {
           work();
+          feed.stopped();
           feed.land(full);
         });
         return true;
@@ -385,6 +395,27 @@ const following = resource({
           older = true;
           feed.tell();
         }
+      },
+
+      // A stop or a lost connection can cost us the last turn event. The list can speak before
+      // the last chunk draws or after it. Only a fresh answer from this agent's own server counts.
+      status: () => {
+        const mine = (rows: readonly Agent[]) => rows.find((one) => one.id === agent)?.status;
+        if (!server) return mine(local.get());
+
+        const far = [...leads.get(), ...doers.get()].find(
+          (one) => one.server === server && one.agent.id === agent,
+        );
+        if (far) return far.stale ? undefined : far.agent.status;
+        const view = views.get()[server];
+        return view && !view.out ? mine(view.agents) : undefined;
+      },
+      stopped: () => {
+        const tail = shown.at(-1);
+        if (tail?.phase !== "streaming" || !grows.has(tail.item.type)) return;
+
+        const status = feed.status();
+        if (status && status !== "running") feed.settle();
       },
 
       settle: () => {
@@ -517,12 +548,20 @@ const following = resource({
         };
       },
 
+      // Paseo answers some commands itself. Outside a turn the answer stands alone and
+      // is already complete: there will be no turn end.
+      chunk: (item: TimelineItem, time: string, turn?: string) => {
+        if (!turn || shown.at(-1)?.turn !== turn) return false;
+        return feed.think(item, time) || feed.reply(item);
+      },
+
       place: (item: TimelineItem, seq: number, time: string, turn?: string) => {
-        if (feed.think(item, time) || feed.reply(item) || feed.again(item, time)) return;
+        if (feed.chunk(item, time, turn) || feed.again(item, time)) return;
 
         feed.settle();
         const busy =
-          grows.has(item.type) || (item.type === "tool_call" && item.status === "running");
+          (turn && grows.has(item.type)) ||
+          (item.type === "tool_call" && item.status === "running");
         feed.put({
           agent,
           id: String(seq),
@@ -734,7 +773,13 @@ const following = resource({
       // The agent's stream through Mission's server, until the feed pauses or opens again.
       listen: async (mine: number) => {
         const left = new AbortController();
-        stop = left.abort.bind(left);
+        const sources = server ? [leads, doers, views] : [local];
+        const leave = sources.map((source) => source.watch(feed.stopped));
+        stop = () => {
+          leave.forEach((off) => off());
+          left.abort();
+        };
+        feed.stopped();
 
         const events = await stream.run({ input: { agent, ...where }, signal: left.signal });
         for await (const message of events) {

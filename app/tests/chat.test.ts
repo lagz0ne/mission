@@ -81,7 +81,7 @@ function streamed(seq: number, event: object): TimelineMessage {
   );
 }
 
-const timeline = (item: object) => ({ type: "timeline", provider: "claude", item });
+const timeline = (item: object) => ({ type: "timeline", provider: "claude", turnId: "turn", item });
 
 /** A daemon with one agent; `emit` sends a stream event to whoever follows it. */
 function fakeDaemon(down = false) {
@@ -388,6 +388,26 @@ test("a chat's feed through the server: the newest items, then streamed chunks o
 
   chat.release();
   await live.close();
+});
+
+test("an answer without a turn stands alone even while the list still says running", async () => {
+  const fake = fakeDaemon();
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  try {
+    await tab.draw();
+    await expect.poll(() => fake.listeners.size).toBe(1);
+    const item = { type: "assistant_message", text: "No current goal." };
+    fake.emit(streamed(12, { type: "timeline", provider: "codex", item }));
+    await expect.poll(() => tab.pending()).toBe(1);
+    await tab.draw();
+
+    expect(chat.order()).toBe("10 11 12");
+    expect(chat.line("12")).toMatchObject({ line: { item, phase: "complete" } });
+  } finally {
+    chat.release();
+    await live.close();
+  }
 });
 
 test("a hidden tab follows nothing; shown again, it reads the timeline again", async () => {

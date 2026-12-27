@@ -225,6 +225,7 @@ const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 async function streaming(turns: object[][]) {
   const chat = await open(turns);
+  chat.leadsNow({ design: "running" });
   const listener = () => chat.stream.get("lead-design");
   await expect.poll(listener).toBeTruthy();
   let seq = entries(turns).length;
