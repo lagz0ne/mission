@@ -127,6 +127,14 @@ exec 2>/dev/null
       if [ -n "$backup" ] && ! exists "$name"; then mv "$backup" "$name"; fi
       return 1
     fi
+    # Another app may have saved a login after our first check.
+    if [ "$name" = settings.json ]; then
+      reason=$(settings) || reason=RULES_MISS_0
+      if [ -n "$reason" ]; then
+        echo "$reason"
+        [ "$(readlink "$name")" = "$src" ] && rm "$name"
+      fi
+    fi
   }
 
   shift 3

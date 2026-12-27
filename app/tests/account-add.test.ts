@@ -1583,9 +1583,8 @@ async function shareFiles(prepare: (source: string) => void, without = "") {
   try {
     const source = made.home + "/.claude";
     mkdirSync(source);
-    prepare(source);
-
     made.status.path = shellTools(made.home, without);
+    prepare(source);
     made.status.script = true;
     made.status.signed = true;
     await made.add({ ...team, servers: ["home"] });
@@ -1623,6 +1622,28 @@ test("external rules under projects are allowed but login files are still privat
   expect(result.sharing).toBe("Couldn’t share settings.json.");
   expect(realpathSync(result.folder + "/CLAUDE.md")).toBe(outside + "/CLAUDE.md");
   expect(result.files).toEqual(["CLAUDE.md"]);
+});
+
+test("a login saved between the check and ln removes just the new settings link", async () => {
+  const result = await shareFiles((source) => {
+    mkdirSync(source + "/skills");
+    writeFileSync(source + "/settings.json", "{}");
+    writeFileSync(
+      source + "/../bin/ln",
+      `#!/bin/sh
+if [ "$3" = settings.json ]; then
+  echo '{"env":{"ANTHROPIC_AUTH_TOKEN":"fake"}}' > "$2"
+fi
+exec /usr/bin/ln "$@"
+`,
+      { mode: 0o700 },
+    );
+  }, "ln");
+  expect(result.sharing).toContain("they contain a login");
+  expect(result.files).toEqual(["skills"]);
+  expect(
+    readFileSync(realpathSync(result.folder + "/skills") + "/../settings.json", "utf8"),
+  ).toContain("ANTHROPIC_AUTH_TOKEN");
 });
 
 test("a credential name anywhere in settings skips only settings", async () => {
