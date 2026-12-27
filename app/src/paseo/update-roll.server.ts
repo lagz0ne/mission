@@ -27,6 +27,23 @@ export const rollout = resource({
     const self = {
       enabled: flag === "1" || !!flag?.startsWith("server:"),
       allows: (server: string) => flag === "1" || flag === "server:" + server,
+      changed: async (book: UpdateBook) => {
+        const home = book.home;
+        const local = book.places.find((place) => place.id === home);
+        if (!home || !local) return false;
+
+        for (const tool of tools) {
+          const installed = local.items.find((item) => item.name === toolNames[tool])?.installed;
+          if (
+            installed &&
+            use.tested(tool, installed) &&
+            (await port.localVersion(home, tool)) !== installed
+          ) {
+            return true;
+          }
+        }
+        return false;
+      },
       candidate: (place: UpdatePlace, tool: Tool): Roll | undefined => {
         const row = place.items.find((i) => i.name === toolNames[tool]);
         if (!row || row.error || !row.installed || !row.out) return;

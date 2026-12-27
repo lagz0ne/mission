@@ -225,7 +225,7 @@ async function lab(flag?: string, tool = "claude") {
   };
 
   const event = (
-    type: "turn_started" | "turn_completed" | "turn_canceled",
+    type: "turn_started" | "turn_completed" | "turn_canceled" | "turn_failed",
     at = clock.currentTimeMillis() + 1,
     provider = tool,
     turnId = "next",
@@ -242,7 +242,9 @@ async function lab(flag?: string, tool = "claude") {
           event:
             type === "turn_canceled"
               ? { type, provider, turnId, reason: "stopped" }
-              : { type, provider, turnId },
+              : type === "turn_failed"
+                ? { type, provider, turnId, error: "failed" }
+                : { type, provider, turnId },
         },
       },
     });
@@ -271,6 +273,7 @@ async function lab(flag?: string, tool = "claude") {
     book,
     saved: () => updateBook.parse(JSON.parse(readFileSync(root + "/updates.json", "utf8"))),
     raw: () => readFileSync(root + "/updates.json", "utf8"),
+    damage: () => writeFileSync(root + "/updates.json", "{broken"),
     seed: (book: unknown) => writeFileSync(root + "/updates.json", JSON.stringify(book)),
     reads,
     routes,
@@ -843,7 +846,8 @@ test("only Check now can release an unchanged installation, with two new idle re
     await w.restart();
     await w.advance(24 * 60);
     await expect.poll(() => w.book().checking).toBe(false);
-    w.turn();
+    // Proof survived, but it cannot lift a failed update without a manual check.
+    expect(w.pending.has("observeTimeline")).toBe(false);
     await w.advance(5);
     expect(w.book().rolls?.[0]?.state).toBe("failed");
     expect(w.calls).not.toContain("a listProviderModels");
@@ -883,7 +887,9 @@ test("manual recovery verifies the exact link, a fresh version and nonempty mode
       installed: tested,
       previous: before,
     });
-    expect(w.book().rolls?.[1]?.state).toBe("wait");
+    // The second link can use the same home proof. Its idle checks start over.
+    expect(w.book().rolls?.[1]?.state).toBe("idle");
+    expect(w.writes()).toEqual(["a updateProvider"]);
 
     await w.restart();
     expect(w.book().rolls?.[0]).toMatchObject({ state: "updated" });
@@ -1247,5 +1253,137 @@ test("only the separate idle route includes agents outside projects", async () =
     open.mockRestore();
     connect.mockRestore();
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a good home turn survives a restart before the next tick, but neither idle reading survives", async () => {
+  const w = await lab("server:a", "codex");
+  try {
+    await w.check();
+    const since = w.clock.currentTimeMillis();
+    w.turn();
+    expect(w.book().rolls?.[0]?.state).toBe("proved");
+    await w.restart();
+    expect(JSON.parse(w.raw()).proofs).toEqual([
+      { server: "here", tool: "codex", version: tested, since, start: since + 1, at: since + 2 },
+    ]);
+    expect(w.book().rolls?.[0]?.state).toBe("proved");
+    expect(w.raw()).not.toContain("helper");
+    expect(w.book()).not.toHaveProperty("proofs");
+
+    await w.advance(6);
+    expect(w.book().rolls?.[0]?.state).toBe("idle");
+    expect(w.writes()).toEqual([]);
+    await w.restart();
+    await w.advance(6);
+    expect(w.writes()).toEqual([]);
+    await w.advance(5);
+    expect(w.writes()).toEqual(["a updateProvider"]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a newer check of the same installation keeps its proof, changing away and back loses it", async () => {
+  const w = await lab("1");
+  try {
+    await w.ready();
+    w.clock.advance(minute);
+    await w.check();
+    await w.restart();
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("idle");
+
+    w.running.set("here", newer);
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    w.running.set("here", tested);
+    await w.restart();
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("no proof from an old file, broken file, another installation or a turn outside its time", async () => {
+  const w = await lab("1");
+  try {
+    await w.ready();
+    const prior = w.saved();
+    const since = w.clock.currentTimeMillis();
+    const good = {
+      server: "here",
+      tool: "claude",
+      version: tested,
+      since,
+      start: since + 1,
+      at: since + 2,
+    };
+    for (const patch of [
+      { server: "b" },
+      { version: newer },
+      { tool: "codex" },
+      { start: since - 1 },
+      { at: since - 1 },
+      { at: since + 5000 },
+      { at: "broken" },
+    ]) {
+      w.seed({ ...prior, proofs: [{ ...good, ...patch }] });
+      await w.restart();
+      await w.check();
+      expect(w.book().rolls?.[0]?.state).toBe("wait");
+    }
+
+    w.seed(prior);
+    await w.restart();
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    w.damage();
+    await w.restart();
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("no failed or unfinished turn can be picked up after restart", async () => {
+  const w = await lab("1");
+  try {
+    await w.check();
+    w.event("turn_started");
+    w.event("turn_failed");
+    w.event("turn_completed");
+
+    w.event("turn_started");
+    await w.restart();
+    await w.check();
+    w.event("turn_completed");
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
+  }
+});
+
+test("a change while the app was down invalidates proof even before the daily release read", async () => {
+  const w = await lab("1");
+  try {
+    await w.ready();
+    w.running.set("here", newer);
+    await w.restart();
+    await w.advance(6);
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+
+    w.running.set("here", tested);
+    await w.check();
+    expect(w.book().rolls?.[0]?.state).toBe("wait");
+    expect(w.writes()).toEqual([]);
+  } finally {
+    await w.close();
   }
 });
