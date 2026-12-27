@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import type { Ran } from "@/board/contract";
 import { env, whereOf } from "@/board/page.server";
 
 import { link } from "./bridge.server";
@@ -18,11 +19,13 @@ const directory = z.object({
   ),
 });
 
+const kinds = z.enum(["git", "paseo", "room", "tool", "env", "secret", "signin"]);
+
 const row = z.object({
   project: z.string(),
   machine: z.string(),
   at: z.iso.datetime(),
-  kind: z.enum(["git", "paseo", "room", "tool", "env", "secret", "signin"]),
+  kind: kinds,
   name: z.string(),
   state: z.enum(["ready", "missing", "unknown"]),
   says: z.string().check(z.minLength(1)),
@@ -32,9 +35,10 @@ const row = z.object({
 // include arbitrary diagnostics, and a project can put a value in place of a name.
 const sentence = resource({
   label: "ready.sentence",
-  factory: () => (item: z.infer<typeof row>) => {
+  factory: () => (item: Pick<z.infer<typeof row>, "kind" | "name" | "state" | "says">) => {
     const { kind, name, says } = item;
-    const identifier = /^(?!gh[a-z]_|github_pat_|sk-|eyJ|[a-f0-9]{32})[\w.+-]{1,64}$/i;
+    const identifier =
+      /^(?!gh[a-z]_|github_pat_|sk[-_]|pk_|rk_|xox|AKIA|ASIA|eyJ|glpat-|npm_|pypi-|hf_|AIza|SG\.|sq0|whsec_)(?!.*[a-z0-9]{24})[\w.+-]{1,64}$/i;
     const named = name.split(" or ").every((word) => identifier.test(word));
     const fallback = () => {
       if (item.state === "unknown") return "Not known: " + (named ? kind + " " + name : kind) + ".";
@@ -80,6 +84,100 @@ const sentence = resource({
       return says === "Mission's Paseo there gives no answer." ? says : fallback();
     }
     return safe() ? says : fallback();
+  },
+});
+
+// readyGate is a preflight refusal only with its entire envelope and every
+// readyLine intact. An automatic pick can pass over a host and still succeed.
+export const gateReply = resource({
+  label: "ready.gateReply",
+  depends: { sentence },
+  factory: ({ sentence }) => {
+    const problem = (line: string) => {
+      const match = /^  (missing|unknown) (\w+) (\S+(?: or \S+)*) +(.+)$/.exec(line);
+      if (!match) return;
+      const [, state, kind, name, says] = match;
+      const read = kinds.safeParse(kind);
+      if (!read.success || !state || !name || !says) return;
+
+      if (line !== "  " + state.padEnd(8) + (kind + " " + name).padEnd(16) + " " + says) return;
+      const text = sentence({
+        kind: read.data,
+        name,
+        says,
+        state: state === "missing" ? "missing" : "unknown",
+      });
+      return { state, text };
+    };
+    const details = (err: string, project: string, host: string) => {
+      const lines = err.replace(/\r?\n$/, "").split(/\r?\n/);
+      if (
+        lines.shift() !==
+        "mission: host " + host + " is not ready for " + project + ", so nothing was changed:"
+      ) {
+        return;
+      }
+      if (
+        lines.pop() !==
+        "Every line: mission ready " +
+          project +
+          " --host " +
+          host +
+          ". To go on all the same (the human only): --anyway"
+      ) {
+        return;
+      }
+
+      const missing: string[] = [],
+        unknown: string[] = [];
+      for (const line of lines) {
+        const item = problem(line);
+        if (!item) return;
+        (item.state === "missing" ? missing : unknown).push(item.text);
+      }
+      return lines.length ? [...missing, ...unknown] : undefined;
+    };
+    const diagnostic =
+      /is not ready for |Every line: mission ready |^  (?:missing|unknown) |hidden workspace.*archive it in that Paseo/m;
+    const start = (err: string, project: string) => {
+      // Start uses the ledger pin. No draft is unlocked here.
+      const text = err.replace(/^host: [^\r\n]+ \(pinned\)\r?\n/, "");
+      const pin = /^mission: host (.+) is not ready for /.exec(text)?.[1];
+      return pin ? details(text, project, pin) : undefined;
+    };
+    return (
+      input: { project: string; command: string; host?: string; least?: boolean },
+      result: Ran,
+    ): Ran => {
+      const { command, project, host } = input;
+      if (!["new", "start"].includes(command)) return result;
+      const uncertain = () => ({
+        kind: "failed" as const,
+        why:
+          command === "new"
+            ? "The server did not confirm creation."
+            : "Mission did not confirm the start.",
+      });
+      if (result.kind === "failed") {
+        return diagnostic.test(result.why) ? uncertain() : result;
+      }
+      if (!diagnostic.test(result.err)) return result;
+      if (result.code === 0) return { ...result, err: "" };
+
+      const refusal = () => {
+        if (result.code !== 1 || result.out) return;
+        if (command === "start") return start(result.err, project);
+        if (!host || host === "here" || input.least) return;
+        return details(result.err, project, host);
+      };
+      const lines = refusal();
+      if (!lines) return uncertain();
+      return {
+        kind: "failed",
+        why: lines.join("\n"),
+        ...(command === "new" ? { notReady: lines } : {}),
+      };
+    };
   },
 });
 

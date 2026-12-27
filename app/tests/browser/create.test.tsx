@@ -189,7 +189,7 @@ const api = board.api({
     "project.add": operation({
       label: "test.create.addProject",
       input: boardApi["project.add"].input,
-      run: () => ({ kind: "failed", why: "not here" }) as const,
+      run: (_, { input }) => ({ kind: "added", name: input.name, dir: input.dir }) as const,
     }),
     // as `mission doer start` answers (a stub: no real doer); a slug that starts "nodoer-" is refused
     ...firstSide((slug) => {
@@ -324,7 +324,11 @@ async function mount(
         return;
       }
 
-      if (method !== "sendAgentMessage") throw new Error("no calls in this test");
+      const other = () => {
+        if (method === "createProjectDirectory") return { directoryPath: "/dev/journal" };
+        throw new Error("no calls in this test");
+      };
+      if (method !== "sendAgentMessage") return other();
       const target = () => (via ? via + " " + String(args[0]) : JSON.stringify(args));
       daemonCalls.push(`${method} ${target()}`);
       routes.push(via);
@@ -3201,3 +3205,87 @@ for (const start of [false, true]) {
     },
   );
 }
+
+test("ready gate checks an automatic project on a chosen link and a project made in the dialog", async () => {
+  const { readyNow } = await import("./paseo-side");
+  const { element, page, server, tab } = await mount();
+  const seen: string[] = [];
+  readyNow.read = async ({ project, host }) => {
+    seen.push(project + " " + host);
+    return ["Missing on " + project];
+  };
+
+  try {
+    tab.run(editDraft, { input: { host: "far-id" } });
+    await open(element);
+    await expect.poll(() => dialog()?.textContent).toContain("Missing on mission");
+    await closeDialog();
+    await open(element);
+
+    const fold = () => dialog()?.querySelector<HTMLElement>("[data-new-project] summary");
+    await expect.poll(fold).toBeTruthy();
+    await click(fold());
+    const box = document.querySelector<HTMLFormElement>('form[aria-label="New project"]');
+    if (!box) throw Error("Missing New project");
+
+    await userEvent.fill(box.querySelector("input[name=name]") ?? document.body, "journal");
+    await act(async () => box.requestSubmit());
+    await expect.poll(() => dialog()?.textContent).toContain("Missing on journal");
+    expect(seen).toEqual(["mission far-id", "journal far-id"]);
+    expect(button("Check again")?.disabled).toBe(false);
+  } finally {
+    readyNow.read = async () => "unsupported";
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});
+
+test("ready gate returns the editable draft and a fresh check after a sure refusal", async () => {
+  const { readyNow } = await import("./paseo-side");
+  const { element, page, server, tab } = await mount();
+  let reads = 0;
+  readyNow.read = async () => {
+    reads++;
+    return [];
+  };
+  const slug = "held-gate";
+
+  try {
+    await open(element);
+    await expect.poll(() => optionOf(form(), "far-id")).toBeTruthy();
+    await userEvent.selectOptions(
+      form()?.querySelector("select[name=host]") ?? document.body,
+      "far-id",
+    );
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+    await fill(form(), slug, "Keep this goal");
+
+    await expect.poll(() => held.has(slug)).toBe(true);
+    const reason = "The secret INK is not there.";
+    held.get(slug)?.({ kind: "failed", why: reason, notReady: [reason] });
+    await expect.poll(() => button("Check again")?.disabled).toBe(false);
+    expect(button("Check lead")).toBeUndefined();
+
+    const box = form();
+    if (!box) throw Error("Missing draft");
+    expect(new FormData(box).get("goal")).toBe("Keep this goal");
+    expect(dialog()?.textContent?.split(reason)).toHaveLength(2);
+    await browser.getByRole("textbox", { name: "Slug", exact: true }).fill("other");
+
+    await click(button("Check again"));
+    await expect.poll(() => button("Start")?.disabled).toBe(false);
+    expect(reads).toBe(2);
+    expect(dialog()?.textContent).not.toContain(reason);
+    expect(new FormData(box).get("slug")).toBe("other");
+  } finally {
+    held.delete(slug);
+    readyNow.read = async () => "unsupported";
+
+    await act(async () => page.unmount());
+    element.remove();
+    await tab.close();
+    await server.close();
+  }
+});

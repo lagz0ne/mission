@@ -179,7 +179,7 @@ board.doerRefused value writes{}
 board.makeDoerArgs value writes{}
 board.makeStep value writes{board.making}
 board.newMission failed writes{}
-board.newMission ran writes{board.firstStarts,board.making}
+board.newMission ran writes{board.firstStarts,board.making,board.ready.wait}
 board.newRefused value writes{}
 board.order.kept value writes{board.order}
 board.order.kept value writes{}

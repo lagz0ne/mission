@@ -58,13 +58,12 @@ import { goalMax, type Page, type Ran } from "./contract";
 import { DoerAsks, DoerFields, DoerItems, type DoerAsk } from "./doer-admin";
 import { board } from "./index";
 import { listed } from "./list";
-import { MachineNotice, checkMachine, machineWait } from "./machine-ready";
+import { MachineNotice, checkMachine, machineReady, leastBusy } from "./machine-ready";
 import { making, editDraft, newDraft, freshNew } from "./new-draft";
 import {
   makeSteps,
   checkLead,
   doerCommand,
-  leastBusy,
   newMission,
   resumeDoer,
   newOpen,
@@ -1045,7 +1044,7 @@ const NewProject = lazy(() => import("./new-project").then((m) => ({ default: m.
  * The project of a new mission: each one of the mission config file and each one with missions; one just made in
  * the dialog is picked. The draft keeps a selection even before the board lists it.
  */
-function ProjectField({ onPick }: { onPick: (name: string) => void }) {
+function ProjectField() {
   const lines = useData(listed({}));
   const list = useData(projectList);
   const picked = useData(newDraft, (d) => d.project);
@@ -1065,9 +1064,11 @@ function ProjectField({ onPick }: { onPick: (name: string) => void }) {
         required
         value={picked}
         ref={(node) => {
-          if (node && open && !picked && projects[0]) edit.run({ input: { project: projects[0] } });
+          if (node && open && !picked && projects[0]) {
+            edit.run({ input: { project: projects[0], initial: true } });
+          }
         }}
-        onChange={(event) => onPick(event.currentTarget.value)}
+        onChange={(event) => edit.run({ input: { project: event.currentTarget.value } })}
       >
         {projects.map((one) => (
           <option key={one} value={one}>
@@ -1416,20 +1417,9 @@ export function NewMission() {
   const edit = useRun(editDraft);
   const selected = draft.host;
   const machine = useRun(checkMachine);
-  const slow = useData(machineWait, (one) => selected !== "" && one.slow);
-  const look = (project: string, host: string, again = false) => {
-    if (!project || host === leastBusy) return machine.reset();
-    machine.run({ input: { project, host, again } });
-  };
-  // useRun publishes only the latest check. A fresh draft must match it too.
-  const result = () => {
-    const current = machine.variables?.input;
-    if (current?.host !== selected || current.project !== draft.project) return;
-    if (machine.isPending) return slow ? ("slow" as const) : ("checking" as const);
-    if (machine.isError) return "unanswered" as const;
-    return machine.data;
-  };
-  const ready = result();
+  const ready = useData(machineReady, (check) =>
+    check?.host === selected && check.project === draft.project ? check.value : undefined,
+  );
   const blocked = () => selected !== "" && Array.isArray(ready) && ready.length > 0;
 
   const automatic = useData(projectList, (list) => (list.least ? leastBusy : undefined));
@@ -1560,7 +1550,11 @@ export function NewMission() {
               onSubmit={(event) => {
                 event.preventDefault();
                 if (busy || disabled() || !draft.project) return;
-                if (blocked()) return look(draft.project, selected, true);
+                if (blocked()) {
+                  return machine.run({
+                    input: { project: draft.project, host: selected, again: true },
+                  });
+                }
 
                 const { project, slug, goal, long, main, host, from, model, effort, mode } = draft;
                 const picks = () => {
@@ -1569,7 +1563,6 @@ export function NewMission() {
                   }
                   return { provider: engines.lead.provider, model, effort, mode };
                 };
-                machine.reset();
                 life.run({
                   input: {
                     project,
@@ -1585,19 +1578,11 @@ export function NewMission() {
               }}
             >
               <div className="grid gap-4 sm:grid-cols-2">
-                <ProjectField
-                  onPick={(project) => {
-                    edit.run({ input: { project } });
-                    look(project, selected);
-                  }}
-                />
+                <ProjectField />
                 <ServerField
                   automatic={automatic}
                   initial={selected}
-                  onPick={(host) => {
-                    edit.run({ input: { host } });
-                    look(draft.project, host);
-                  }}
+                  onPick={(host) => edit.run({ input: { host } })}
                 />
               </div>
               <MachineNotice host={selected} ready={ready} />

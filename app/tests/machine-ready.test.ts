@@ -177,3 +177,25 @@ test("only listed projects and online servers can reach ready", async () => {
     expect(await run('echo "mission: usage: mission list" >&2; exit 1', choice)).toBe("unanswered");
   }
 });
+
+test("ready gate hides token prefixes and long unbroken names even in a safe sentence", async () => {
+  const names = [
+    "sk_live_ink",
+    "sk_test_ink",
+    "pk_ink",
+    "rk_ink",
+    "xoxb-ink",
+    "AKIAink",
+    "ASIAink",
+    "glpat-ink",
+    "npm_ink",
+    "abcdefghijklmnopqrstuvwxyz",
+    "ABC123456789012345678901_suffix",
+  ];
+  const items = names.map((name) => ({
+    ...missing,
+    name,
+    says: "The secret " + name + " is not there.",
+  }));
+  expect(await run(lines(1, ...items))).toEqual(items.map(() => "A secret is missing."));
+});

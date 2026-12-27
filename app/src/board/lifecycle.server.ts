@@ -8,6 +8,7 @@ import { z } from "zod/mini";
 import { agents } from "@/paseo/contract";
 import { farLeads } from "@/paseo/far";
 import { offPicked } from "@/paseo/far-names.server";
+import { gateReply } from "@/paseo/machine-ready.server";
 
 import {
   boardApi,
@@ -416,9 +417,9 @@ const runLead = operation({
   label: "lifecycle.lead",
   // first: Mission starts the first doer itself, with the picks of the request (contract v1)
   input: z.extend(missionRun, { first: z.optional(z.boolean()) }),
-  depends: { programOf, runArgv, reporters, cli, remoteMission, offPicked },
+  depends: { programOf, runArgv, reporters, cli, remoteMission, offPicked, gateReply },
   run: async (
-    { programOf, runArgv, reporters, cli, remoteMission, offPicked },
+    { programOf, runArgv, reporters, cli, remoteMission, offPicked, gateReply },
     { input },
   ): Promise<Ran> => {
     const farDisabled = () =>
@@ -475,7 +476,7 @@ const runLead = operation({
     const words = input.command === "new" ? [input.goal, ...flags, ...pin(), ...doer()] : [];
     const argv = [...programOf.run(), input.command, `${input.project}/${input.slug}`, ...words];
 
-    return runArgv.run({ input: { argv, command: input.command } });
+    return gateReply(input, await runArgv.run({ input: { argv, command: input.command } }));
   },
 });
 

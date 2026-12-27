@@ -8,17 +8,28 @@ import { hostList } from "@/paseo/hosts";
 
 // A look may fetch or create a temporary workspace. Share even the pending
 // answer in this tab. Only an explicit Check again bypasses the minute.
-const recent = resource({
+export const recentMachines = resource({
   label: "board.ready.recent",
   factory: () => new Map<string, { since: number; answer: Promise<ReadyReply> }>(),
 });
 
-export const machineWait = data({ label: "board.ready.wait", initial: { slow: false } });
+export const leastBusy = ":least";
+
+type Status = ReadyReply | "checking" | "slow";
+
+export const machineReady = data<{ project: string; host: string; value: Status } | null>({
+  label: "board.ready.wait",
+  initial: null,
+});
 
 export const checkMachine = operation({
   label: "board.ready",
   input: z.object({ project: z.string(), host: z.string(), again: z.boolean() }),
-  depends: { recent, wait: machineWait.controller, read: bridge.api["ready.read"] },
+  depends: {
+    recent: recentMachines,
+    wait: machineReady.controller,
+    read: bridge.api["ready.read"],
+  },
   run: async (
     { recent, wait, read },
     { input: { project, host, again }, clock, signal },
@@ -36,35 +47,41 @@ export const checkMachine = operation({
             answer: read.run({ input: { project, host } }).catch(() => "unanswered" as const),
           };
     recent.set(key, check);
-    if (!host) return check.answer;
 
-    // The same pending look keeps its original fifteen seconds on a return to this server.
-    const current = { slow: false };
+    // Only the same selection can update its notice. A start clears the
+    // notice too, so a later reply cannot overrule the command's own gate.
+    let current: { project: string; host: string; value: Status } = {
+      project,
+      host,
+      value: "checking",
+    };
     wait.set(current);
+    const show = (value: Status) => {
+      if (wait.get() !== current) return;
+      current = { project, host, value };
+      wait.set(current);
+    };
+
     const stop = new AbortController();
     const left = Math.max(0, check.since + 15_000 - now);
-    void clock.sleep(left, AbortSignal.any([signal, stop.signal])).then(
-      () => {
-        if (wait.get() === current) wait.set({ slow: true });
-      },
-      () => undefined,
-    );
+    if (host) {
+      void clock.sleep(left, AbortSignal.any([signal, stop.signal])).then(
+        () => show("slow"),
+        () => undefined,
+      );
+    }
 
     try {
-      return await check.answer;
+      const answer = await check.answer;
+      show(answer);
+      return answer;
     } finally {
       stop.abort();
     }
   },
 });
 
-export function MachineNotice({
-  host,
-  ready,
-}: {
-  host: string;
-  ready: ReadyReply | "checking" | "slow" | undefined;
-}) {
+export function MachineNotice({ host, ready }: { host: string; ready: Status | undefined }) {
   const name = useData(hostList, (list) => list.hosts.find((one) => one.serverId === host)?.label);
   const display = () => name || host || "Home";
   if (ready === "checking" || ready === "slow") {

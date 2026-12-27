@@ -1088,3 +1088,76 @@ test("the human's moves go to the command with the request and the revision they
     pin.remove();
   }
 });
+
+test("ready gate only unlocks the exact named refusal and keeps diagnostics private", async () => {
+  const first = "mission: host loft is not ready for mission, so nothing was changed:";
+  const last =
+    "Every line: mission ready mission --host loft. To go on all the same (the human only): --anyway";
+  // Literal readyGate rows, including the padding of shared/ready.ts readyLine.
+  const full = [
+    first,
+    "  unknown git fetch        Origin cannot be read: /private/place",
+    "  missing secret INK       Look in /private/place.",
+    last,
+  ].join("\n");
+  const dir = mkdtempSync(tmpdir() + "/refusal-");
+  const bin = dir + "/fake";
+
+  const { server, tab } = await joined({
+    argv: [bin],
+    env: { HOME: dir, APP_FAR_DOER: "1", APP_LEAST_BUSY: "1", MISSION_CONFIG: dir + "/empty" },
+  });
+  const read = async (err: string, command: "start" | "new" = "new", host = "loft", extra = "") => {
+    writeFileSync(
+      bin,
+      "#!/bin/sh\ncat >&2 <<'MESSAGE'\n" + err + "\nMESSAGE\n" + extra + "\nexit 1\n",
+      { mode: 0o700 },
+    );
+    const place = () => (host ? { host } : { least: true });
+    return tab.run(board.api["mission.run"], {
+      input: { ...call, goal: "a goal", command, ...(command === "start" ? {} : place()) },
+    });
+  };
+  try {
+    const answer = await read(full);
+    expect(answer).toMatchObject({
+      kind: "failed",
+      notReady: ["The secret INK is not there.", "Not known: git fetch."],
+    });
+    expect(JSON.stringify(answer)).not.toContain("/private/");
+    const start = await read("host: loft (pinned)\n" + full, "start");
+    expect(JSON.stringify(start)).not.toContain("/private/");
+    expect(JSON.stringify(start)).toContain("The secret INK is not there.");
+
+    for (const bad of [
+      full.replaceAll("loft", "away"),
+      full.replaceAll("for mission,", "for other,"),
+      full + "\nmore",
+      "more\n" + full,
+      full.replace(last, ""),
+      full.replace("  unknown", "  ready  "),
+      full.replace("missing secret", "missing  secret"),
+    ]) {
+      const refused = await read(bad);
+      expect(refused).not.toHaveProperty("notReady");
+      expect(JSON.stringify(refused)).not.toContain("/private/");
+      expect(
+        tab.run(newRefused, { input: { project: "mission", slug: "app", result: refused } }),
+      ).toBe(false);
+    }
+    expect(await read(full, "new", "loft", "echo started")).not.toHaveProperty("notReady");
+    expect(await read(full, "new", "")).not.toHaveProperty("notReady");
+    const skipped = await read(
+      "host: loft is not ready for mission, passed over (unknown git fetch /private/place): mission ready mission --host loft\nhost: home (the least loaded)",
+      "new",
+      "",
+      "echo started; exit 0",
+    );
+    expect(skipped).toMatchObject({ kind: "ran", code: 0, out: "started\n" });
+    expect(JSON.stringify(skipped)).not.toContain("/private/");
+  } finally {
+    await tab.close();
+    await server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
