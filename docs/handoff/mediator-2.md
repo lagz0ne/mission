@@ -10,11 +10,28 @@ through Mission on Pi. Switching an existing chat to Pi lacks its start record.
 The lead coordinates both teams and the manager. Check the live roster and
 the back-to-claude leg before acting. Q77 and Q78 remain separate.
 
-At 14:58 UTC the manager and both leads were seen on Opus 5.6 high. This
-lead's chat has no doer tool on Claude either: its saved Mission server is
-release 6994c6b, older than the doer word, and a reload keeps that path. So
-Q77 stays open, and the registered reviewer (`doer start --reviewer`) has
-the same gap.
+### For a new lead, 2026-12-28 15:40 UTC
+
+- Why there is a new lead: the chat of 64d5b05 kept the Mission server of its
+  start (6994c6b), with no doer and no verdict word. First check that your chat
+  has the Mission doer tool, and that you run on Opus 5.6 high.
+- Yes of the human, 15:32 UTC: Q77, the first DeepSeek doer; Q78, the five
+  Create agents stay on Astra until their Claude accounts work again.
+- First work, leg pi-first: start the DeepSeek doer with your doer tool, brief
+  `dist/mediator-2/pi-first/brief.md`, model
+  `pi/opencode-go/deepseek-v4.1-flash`, effort high, no mode. Check its commit.
+- Then leg move-account: candidate `f4c866f4` on branch move-account (worktree
+  `~/.cache/m-mediator-2/move-account`), not merged. Astra's review 2 says
+  return: `dist/mediator-2/astra/move-account-2.out.md`. The repair order is
+  ready: `dist/mediator-2/astra/next-1228-132.txt`. The whole suite runs once,
+  on the final sha; two tests timed out at f4c866f4, load suspected, not proven.
+  Send mission/app the changed answers with the new sha.
+- The Claude doer 1a0340b gets no building work. A retire archives it with the
+  lead; its commits stay in the branch.
+- Leg stated-limit: the watch of the app lead ends 17:30 UTC on 12-28. On
+  smith's old Paseo read the agent's model or runtimeModel, not inspect's line.
+- `dist/mediator-2` is not in git. Look at a retire's words before this
+  worktree goes: git keeps no copy of it.
 
 For each review, give the registered reviewer
 [the mediator brief](../../docs/research/mediator-2/reviewer.md) and append the
