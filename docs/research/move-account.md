@@ -99,8 +99,10 @@ nothing else for a person's move: a switch still in the queue shows in the queue
 not there yet in the open request. One thing it does cover: a keeper's switch that was sent a moment ago and is not in the queue yet.
 So a person may move again at once when the last request is final and nothing is under way. Only within 2 minutes of a keeper's
 ask (`START_MS`) the answer is no, code `pending`, with `until`: the time from which it can move. For the keepers the 6 hours stay,
-and a person's move is written in the memory as theirs, so that both keepers leave it. Not seen yet: what the daemon shows of an agent
-while it carries a switch out. The build looks at that first, on the test daemon.
+and a person's move is written in the memory as theirs, so that both keepers leave it. Seen on the test daemon (12-28): until the
+new account has opened, the agent stands as idle on its old account, and only the item in its queue ("dispatching") tells of the switch. Then it is on the new
+one as "initializing" with no permission mode, for some 20 ms, and the queue is empty shortly after. So the queue is what the
+look before asks, and a missing mode counts only after the 10 minutes of section 4.
 
 **Each hold ends.** Pending: after 1 hour, `waited`. A lost reply: `not_taken` after 10 minutes, only when queue and timeline were both
 read to the end, the message id is in neither, and the agent rests on its old account. Else it stays unknown and the

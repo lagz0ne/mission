@@ -168,6 +168,10 @@ describe("after the switch", () => {
       w.agents[0]!.lastError = ""; w.agents[0]!.model = "sonnet"; w.word(); w.road(); await k.look(); expect(w.says(s)).toBe("moved done");
     }
   });
+  test("the short moment while the new account opens, as Paseo 0.22.3 shows it: no mode yet", async () => {
+    const { w, s, k } = await out(), a = w.agents[0]!, mode = a.mode; w.carry(); Object.assign(a, { status: "initializing", mode: undefined }); await k.look(); expect(w.says(s)).toBe("moving tools");
+    Object.assign(a, { status: "idle", mode }); w.road(); w.word(); await k.look(); expect(w.says(s)).toBe("moved done");
+  });
   test("the tools by the plugin, by an old answer, and by the command of a doer on its lead's token", async () => {
     const a = await out(); a.w.carry(); a.w.word(); a.w.items.push({ type: "tool_call", at: a.w.iso(), tool: { name: "mcp__paseo__mission_road", server: "paseo", tool: "mission_road", status: "completed" } }); await a.k.look(); expect(a.w.says(a.s)).toBe("moved done");
     const b = await out(); b.w.carry(); b.w.items.unshift({ type: "tool_call", at: b.w.iso(-MIN), tool: { name: "mcp__mission__road", server: "mission", tool: "road", status: "completed" } }); b.w.word(); await b.k.look(); expect(b.w.says(b.s)).toBe("moving tools");
