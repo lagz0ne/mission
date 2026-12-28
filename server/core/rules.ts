@@ -1,6 +1,6 @@
 import { projectChatPrompt } from "../../shared/project-chat.ts";
 // The texts a lead gets: its rules, and the first message of a new lead.
-import { type Ctx, hfile, type Mission, split } from "./ctx.ts";
+import { type Ctx, die, hfile, type Mission, split } from "./ctx.ts";
 import { ledgerShow, roadLines } from "./ledger-cmds.ts";
 import { rulesLead, rulesReporter } from "./texts.ts";
 
@@ -10,7 +10,10 @@ export function rules(m: Mission, cfg?: { mediator?: string; mediatorWindow?: nu
   return m.s === "reporter" ? rulesReporter(v) : rulesLead(v);
 }
 /** rules <project>/<slug>: the rules of this mission, as a new lead gets them */
-export async function cmdRules(c: Ctx, a: string[]): Promise<void> { c.w(rules(split(c, a[0]), c.cfg)); }
+export async function cmdRules(c: Ctx, a: string[]): Promise<void> {
+  if (a.includes("--roles") || a.includes("--json")) die("use the mission command: mission rules [<project>/<slug>] --roles --json");
+  c.w(rules(split(c, a[0]), c.cfg));
+}
 
 /** The first message of a lead that takes over a mission from its handoff file. */
 export function takeover(c: Ctx, m: Mission): string {

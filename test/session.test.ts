@@ -284,3 +284,12 @@ test("role JSON abbreviates the home directory with and without a key", async ()
     }
   }
 });
+
+test("plugin refuses the role export and names the mission command", async () => {
+  owned();
+  for (const keys of [["gamma/solo"], []]) {
+    const r = await core(["rules", ...keys, "--roles", "--json"]);
+    expect([r.code, r.stdout, r.stderr]).toEqual([1, "", "mission: use the mission command: mission rules [<project>/<slug>] --roles --json\n"]);
+  }
+  expect((await core(["rules", "gamma/solo"])).stdout).toBe((await run(["rules", "gamma/solo"])).stdout);
+});
