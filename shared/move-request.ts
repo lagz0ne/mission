@@ -53,7 +53,7 @@ const SAYS: Record<State, Record<string, (from: string, to: string) => string>> 
     messages: () => "Waiting for the messages in the queue to be read.",
     other_move: () => "Waiting for another move on this machine to end.",
     host: () => "Waiting for the machine of this chat to answer.",
-    guard: () => "Waiting for a safety rule of Mission.",
+    guard: () => "Waiting for another step of Mission on this chat to end.",
   },
   moving: {
     switch: (_, to) => `Moving the chat to ${to} now.`,
