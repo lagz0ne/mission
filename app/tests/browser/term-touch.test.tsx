@@ -20,6 +20,7 @@ import { board } from "@/board";
 import { paseo } from "@/paseo";
 import type { TermInput, TermSeen } from "@/paseo/contract";
 import type { Daemon } from "@/paseo/daemon";
+import { termWaits } from "@/paseo/term-send";
 import { TerminalScreen } from "@/paseo/terminal-screen";
 import { shell } from "@/shell";
 import { builds } from "@/shell/build";
@@ -83,7 +84,10 @@ const clipboard = (read: () => Promise<string>) => {
  * A terminal of a linked host, whose every send is answered: `answer` says how ("later" waits for `told`). `typed`
  * keeps what reached the host, in order.
  */
-async function open(answer: () => string | null | "later" = () => null) {
+async function open(
+  answer: () => string | null | "later" = () => null,
+  waits = { slow: 3_000, lost: 30_000, clipboard: 10_000 },
+) {
   const typed: string[] = [];
   const waiting: ((error: string | null) => void)[] = [];
   const screens: ((seen: TermSeen) => void)[] = [];
@@ -121,7 +125,7 @@ async function open(answer: () => string | null | "later" = () => null) {
       probes(),
       connection({ probe: probes.ask }),
     ],
-    presets: [preset(backend.daemon, async () => daemon)],
+    presets: [preset(backend.daemon, async () => daemon), preset(termWaits, () => waits)],
   });
 
   const root = createRootRoute({
@@ -171,6 +175,8 @@ async function open(answer: () => string | null | "later" = () => null) {
     return found;
   };
   return {
+    /** The terminal's page closes. */
+    leave: () => act(async () => view.render(null)),
     host,
     field,
     dock,
@@ -395,15 +401,24 @@ test("Enter waits for the paste before it, and does not go when that paste faile
   waiting.shift()?.(null);
   await expect.poll(() => typed).toEqual([dummy, "\r"]);
 
+  // the error can hold what was typed: it is not on the page, and not in a log
+  const logs: unknown[] = [];
+  for (const name of ["log", "info", "warn", "error", "debug"] as const) {
+    const was = console[name];
+    console[name] = (...words: unknown[]) => void logs.push(...words);
+    onTestFinished(() => void (console[name] = was));
+  }
+
   how = "later";
   await tap("Paste");
   await tap("Enter");
-  waiting.shift()?.("the host is out of reach");
-  await expect.poll(says).toContain("Not sent: the host is out of reach");
+  waiting.shift()?.("cannot write " + dummy);
+  await expect.poll(says).toContain("Not sent: the terminal cannot be reached.");
   expect(says()).toContain("after it");
   await until(300);
   expect(typed).toEqual([dummy, "\r", dummy]);
   expect(document.documentElement.outerHTML).not.toContain(dummy);
+  expect(logs.map(String).join()).not.toContain(dummy);
 
   // nothing goes again by itself, and the next key goes
   how = null;
@@ -457,4 +472,97 @@ test("the soft keyboard's Enter is one Enter: as a key, with no name, and after 
   await nameless();
   await until(200);
   expect(typed.slice(2).join("")).toBe("ls\r\x1b\r");
+});
+
+test("Enter after a paste waits for a slow clipboard", async () => {
+  let give: (text: string) => void = () => undefined;
+  clipboard(() => new Promise((done) => (give = done)));
+  const { typed, tap } = await open();
+  await tap("Paste");
+  await tap("Enter");
+  await until(200);
+  expect(typed).toEqual([]);
+
+  give(dummy);
+  await expect.poll(() => typed).toEqual([dummy, "\r"]);
+});
+
+test("a clipboard with nothing, or with no answer: Enter after it does not go, and the box says so", async () => {
+  let give: (text: string) => void = () => undefined;
+  clipboard(() => new Promise((done) => (give = done)));
+  const waits = { slow: 3_000, lost: 30_000, clipboard: 1_000 };
+  const { typed, tap, box, host } = await open(undefined, waits);
+  const why = () => host.querySelector("[data-terminal-paste] p")?.textContent;
+  await tap("Paste");
+  await tap("Enter");
+  give("");
+  await expect.poll(why).toContain("no text. What you typed after it was not sent.");
+  await userEvent.click([...host.querySelectorAll("[data-terminal-paste] button")].at(-1) ?? host);
+  await expect.poll(box).toBeNull();
+
+  await tap("Paste");
+  await tap("Enter");
+  await expect
+    .poll(why, { timeout: 3_000 })
+    .toContain("did not answer. What you typed after it was not sent.");
+
+  // too late: it does not go behind the human's back
+  give(dummy);
+  await until(200);
+  expect(typed).toEqual([]);
+});
+
+test("a send with no answer for long counts as failed: what is behind it does not go, also when the answer comes", async () => {
+  let how: null | "later" = "later";
+  const waits = { slow: 100, lost: 1_000, clipboard: 10_000 };
+  const { typed, waiting, tap, says } = await open(() => how, waits);
+  clipboard(async () => dummy);
+  await tap("Paste");
+  await tap("Enter");
+  await expect
+    .poll(says, { timeout: 3_000 })
+    .toBe(
+      "The terminal did not answer. Look if it has what you sent. What you typed after it was not sent.",
+    );
+
+  waiting.shift()?.(null);
+  await until(200);
+  expect(typed).toEqual([dummy]);
+
+  how = null;
+  await tap("Tab");
+  await expect.poll(() => typed).toEqual([dummy, "\t"]);
+});
+
+test("a closed terminal gets nothing more: not what waits for a send, and not a late clipboard", async () => {
+  clipboard(async () => dummy);
+  const sent = await open(() => "later");
+  await sent.tap("Paste");
+  await sent.tap("Enter");
+  await sent.leave();
+  sent.waiting.shift()?.(null);
+  await until(200);
+  expect(sent.typed).toEqual([dummy]);
+
+  let give: (text: string) => void = () => undefined;
+  clipboard(() => new Promise((done) => (give = done)));
+  const read = await open();
+  await read.tap("Paste");
+  await read.leave();
+  give(dummy);
+  await until(200);
+  expect(read.typed).toEqual([]);
+});
+
+test("a line break while a word is composed waits for the word", async () => {
+  const { field, typed } = await open();
+  field.focus();
+  await cdp().send("Input.imeSetComposition", { text: "ls", selectionStart: 2, selectionEnd: 2 });
+  const how = { inputType: "insertLineBreak", isComposing: true, bubbles: true, cancelable: true };
+  field.dispatchEvent(new InputEvent("beforeinput", how));
+  await until(150);
+  expect(typed).toEqual([]);
+
+  await cdp().send("Input.insertText", { text: "ls" });
+  await expect.poll(() => typed.join("")).toBe("ls\r");
 });

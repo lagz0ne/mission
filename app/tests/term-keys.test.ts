@@ -3,19 +3,32 @@ import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
 import { encodeKey, heldData, holdTerminal, routeKey, terminalHeld } from "@/paseo/term-keys";
+import { pastedText } from "@/paseo/term-send";
 
 // A terminal's keys, as Paseo's terminal routes them: the bytes a key sends, where a key press goes on a Mac and off
 // one, and Ctrl or Alt held from the phone's key bar for the next key, typed or tapped.
 
 const scope = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS })] });
 
-const key = (input: { key: string; ctrl?: boolean; alt?: boolean; shift?: boolean; appCursor?: boolean }) =>
-  scope.run(encodeKey, { input });
+const key = (input: {
+  key: string;
+  ctrl?: boolean;
+  alt?: boolean;
+  shift?: boolean;
+  appCursor?: boolean;
+}) => scope.run(encodeKey, { input });
 
 /** A key press: none of Ctrl, Alt, Shift, ⌘; off a Mac; nothing selected; nothing held. */
 const route = (
   key: string,
-  more: Partial<{ ctrl: boolean; alt: boolean; shift: boolean; meta: boolean; mac: boolean; ios: boolean }> & {
+  more: Partial<{
+    ctrl: boolean;
+    alt: boolean;
+    shift: boolean;
+    meta: boolean;
+    mac: boolean;
+    ios: boolean;
+  }> & {
     selection?: boolean;
     held?: { ctrl: boolean; alt: boolean };
   } = {},
@@ -73,7 +86,9 @@ test("off a Mac: Ctrl+V pastes, Ctrl+C copies a selection and is ^C without one;
   expect(await route("c", { ctrl: true })).toEqual({ kind: "xterm" });
   expect(await route("C", { ctrl: true, shift: true })).toEqual({ kind: "none" });
   // the shell keeps its own Ctrl keys, and Alt or ⌘ with C or V is not copy or paste
-  for (const one of ["w", "t", "k", "r", "d"]) expect(await route(one, { ctrl: true })).toEqual({ kind: "xterm" });
+  for (const one of ["w", "t", "k", "r", "d"]) {
+    expect(await route(one, { ctrl: true })).toEqual({ kind: "xterm" });
+  }
   expect(await route("v", { ctrl: true, alt: true })).toEqual({ kind: "xterm" });
   expect(await route("v")).toEqual({ kind: "xterm" });
 });
@@ -93,7 +108,9 @@ test("on a Mac: ⌘ and ⌥ edit the line; ⌘C and ⌘V stay the browser's; ⌘
   expect(await route("c", { ...mac, ctrl: true })).toEqual({ kind: "xterm" });
 
   expect(await route("c", { ...mac, ios: true, ctrl: true })).toEqual(send("\x03"));
-  expect(await route("c", { ...mac, ios: true, ctrl: true, shift: true })).toEqual({ kind: "xterm" });
+  expect(await route("c", { ...mac, ios: true, ctrl: true, shift: true })).toEqual({
+    kind: "xterm",
+  });
   expect(await route("c", { ios: true, ctrl: true })).toEqual(send("\x03"));
 });
 
@@ -101,12 +118,16 @@ test("Ctrl or Alt held from the key bar goes with the next key and lets go; a lo
   const ctrl = { ctrl: true, alt: false };
   expect(await route("c", { held: ctrl })).toEqual(send("\x03", true));
   expect(await route("c", { mac: true, held: ctrl })).toEqual(send("\x03", true));
-  expect(await route("ArrowUp", { held: { ctrl: false, alt: true } })).toEqual(send("\x1b[1;3A", true));
+  expect(await route("ArrowUp", { held: { ctrl: false, alt: true } })).toEqual(
+    send("\x1b[1;3A", true),
+  );
 
   expect(await route("Shift", { held: ctrl })).toEqual({ kind: "xterm" });
   expect(await route("Unidentified", { held: ctrl })).toEqual({ kind: "xterm" });
   expect(await route("v", { mac: true, meta: true, held: ctrl })).toEqual({ kind: "xterm" });
-  expect(await route("ArrowLeft", { held: { ctrl: false, alt: true } })).toEqual(send("\x1bb", true));
+  expect(await route("ArrowLeft", { held: { ctrl: false, alt: true } })).toEqual(
+    send("\x1bb", true),
+  );
 });
 
 test("what the soft keyboard types while Ctrl or Alt is held: one key goes with it; a word or a paste as it is; a mouse report keeps it held", async () => {
@@ -131,4 +152,28 @@ test("a terminal's key bar holds Ctrl and Alt on its own, again lets go, and let
   expect(await hold("t1", "ctrl")).toEqual({ ctrl: false, alt: true });
   expect(await hold("t1", "clear")).toEqual({ ctrl: false, alt: false });
   expect((await scope.resolve(terminalHeld)).t1).toEqual({ ctrl: false, alt: false });
+});
+
+test("a paste of line ends alone sends nothing to a password prompt, and all of it to a shell that asks for brackets", async () => {
+  const paste = (brackets: boolean) =>
+    scope.run(pastedText, { input: { text: "\r\n\n", brackets } });
+
+  expect(await paste(false)).toEqual({ kind: "none" });
+  expect(await paste(true)).toMatchObject({ kind: "text", data: "\x1b[200~\r\r\x1b[201~" });
+});
+
+test("a pasted text cannot end its brackets: its control signs are left out, tab and line ends stay", async () => {
+  const paste = (text: string, brackets: boolean) =>
+    scope.run(pastedText, { input: { text, brackets } });
+
+  expect(await paste("one\x1b[201~two\x9b201~\tthree\n", true)).toEqual({
+    kind: "text",
+    data: "\x1b[200~one[201~two201~\tthree\r\x1b[201~",
+    says: "Pasted 22 characters. Control signs left out: 2.",
+  });
+  expect(await paste("a\x03\x7fb\n", false)).toMatchObject({
+    data: "ab",
+    says: "Pasted 2 characters. The line end was left out: press Enter. Control signs left out: 2.",
+  });
+  expect(await paste("\x1b", true)).toEqual({ kind: "none" });
 });

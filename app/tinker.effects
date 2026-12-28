@@ -757,9 +757,12 @@ paseo.terminals.heldKey send writes{}
 paseo.terminals.heldKey xterm writes{}
 paseo.terminals.hold value writes{paseo.terminals.held}
 paseo.terminals.hold value writes{}
+paseo.terminals.host value writes{}
 paseo.terminals.keyBytes value writes{}
 paseo.terminals.macKey send writes{}
 paseo.terminals.macKey xterm writes{}
+paseo.terminals.pastedText none writes{}
+paseo.terminals.pastedText text writes{}
 paseo.terminals.pcKey browser writes{}
 paseo.terminals.pcKey copy writes{}
 paseo.terminals.pcKey none writes{}
@@ -770,6 +773,7 @@ paseo.terminals.routeKey copy writes{}
 paseo.terminals.routeKey none writes{}
 paseo.terminals.routeKey send writes{}
 paseo.terminals.routeKey xterm writes{}
+paseo.terminals.type failed writes{}
 push.key off writes{}
 push.key on writes{}
 push.notify off writes{}

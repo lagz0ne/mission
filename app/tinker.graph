@@ -909,7 +909,7 @@ paseo.terminals.macKey exits{send,xterm} faults{} reads{} writes{} calls{} uses{
 paseo.terminals.mark exits{value} faults{} reads{paseo.terminals.state.get} writes{paseo.terminals.state.set} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 paseo.terminals.new exits{failed,made} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call,paseo.terminals.load} uses{} needs{await} tables{} tree{paseo.bridge.api/daemon.call if if paseo.terminals.load} own{2} depth{2} reach{7} weight{21}
 paseo.terminals.noteTerminal exits{value} faults{} reads{paseo.terminals.note.get} writes{paseo.terminals.note.set} calls{} uses{} needs{await,clock,signal} tables{} tree{|| if if} own{3} depth{1} reach{0} weight{3}
-paseo.terminals.pastedText exits{none,text} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: if ?: && ?: ?: ?:} own{7} depth{1} reach{0} weight{7}
+paseo.terminals.pastedText exits{none,text} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: if ?: && .filter ?: .map} own{5} depth{1} reach{0} weight{5}
 paseo.terminals.pcKey exits{browser,copy,none,send,xterm} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if if if(?:) if ?:} own{7} depth{2} reach{0} weight{7}
 paseo.terminals.routeKey exits{browser,copy,none,send,xterm} faults{} reads{} writes{} calls{paseo.terminals.heldKey,paseo.terminals.macKey,paseo.terminals.pcKey} uses{} needs{} tables{} tree{|| if(paseo.terminals.heldKey) ?:(paseo.terminals.macKey paseo.terminals.pcKey)} own{3} depth{4} reach{7} weight{86}
 paseo.terminals.type exits{failed,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/terminal.input,paseo.terminals.host} uses{} needs{?,await} tables{} tree{paseo.bridge.api/terminal.input paseo.terminals.host} own{0} depth{1} reach{2} weight{3}
@@ -1602,4 +1602,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{335} lines{92649}
+outside tests files{335} lines{92793}

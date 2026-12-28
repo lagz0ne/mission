@@ -6,6 +6,7 @@ import { expect, test } from "vite-plus/test";
 import { bridge } from "@/paseo/bridge";
 import { followTerm } from "@/paseo/bridge.server";
 import type { TermInput, TermSeen } from "@/paseo/contract";
+import { typeTerminal } from "@/paseo/terminals";
 
 import { fakeLink, joined } from "./browser/paseo-side";
 
@@ -118,6 +119,19 @@ test("a terminal that is not there ends its follow with why; keys to it fail wit
     kind: "failed",
     error: "Paseo is down",
   });
+
+  await live.close();
+});
+
+test("a new size for a terminal that is not there fails with why", async () => {
+  const { live, sent } = await tab();
+  const message = { type: "resize", rows: 30, cols: 90 } as const;
+
+  expect(await live.run(typeTerminal, { input: { terminal: "gone", message } })).toMatchObject({
+    kind: "failed",
+    error: expect.stringContaining("Paseo is down"),
+  });
+  expect(sent).toEqual([]);
 
   await live.close();
 });

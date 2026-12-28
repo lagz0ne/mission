@@ -8,7 +8,7 @@ import { bridge } from "./bridge";
 import type { TermInput, TermSeen } from "./contract";
 import { encodeKey, heldData, holdTerminal, type KeyRoute, routeKey } from "./term-keys";
 import { termLinks } from "./term-links";
-import { askPaste, noteTerminal, pastedText, termSend } from "./term-send";
+import { askPaste, noteTerminal, pastedText, termSend, termWaits } from "./term-send";
 
 // Paseo's terminals, as Paseo's app has them (the human, 12-14: "Just be terminal like paseo provided, sudo is just a
 // case"): each workspace's terminals, a new one, one open whole on the screen, live, with the keys a phone lacks. The
@@ -398,11 +398,12 @@ export const terminalKit = resource({
     askPaste,
     noteTerminal,
     pastedText,
+    termWaits,
   },
   factory: async (deps) => {
     const { follow, typeTerminal, markTerminal, termHost, listKit, xterm, fit } = deps;
     const { routeKey, heldData, holdTerminal, encodeKey, termSend, askPaste, noteTerminal } = deps;
-    const { pastedText } = deps;
+    const { pastedText, termWaits } = deps;
 
     // a Mac's keys, and an iPad's or iPhone's (an iPad says it is a Mac, with a touch screen)
     const agent = `${navigator.platform} ${navigator.userAgent}`;
@@ -445,45 +446,72 @@ export const terminalKit = resource({
       /** A key of the key bar, in its turn. */
       press: (terminal: string, key: { key: string; ctrl?: boolean }) => {
         const data = self.bytes(terminal, key);
-        if (data) termSend.type(terminal, hosts.get(terminal), { data });
+        if (data) termSend.type(terminal, hosts.get(terminal), { kind: "text", data });
       },
       /**
-       * The clipboard's text, pasted (`given`). With no text in it (a picture), or in a browser that will not read it
-       * (no permission, no https, its own Paste button not pressed), a box opens that says so and takes a paste.
+       * The clipboard's text, pasted. It has its place in the line from the tap on: what is typed after it waits for it.
+       * With no text in it (a picture), or in a browser that will not read it (no permission, no https, its own Paste
+       * button not pressed), a box opens that says so and takes a paste; what was typed after it does not go.
        */
-      paste: async (terminal: string) => {
-        const screen = screens.get(terminal);
-        if (!screen) return;
-
-        let text = "";
-        let why = "The clipboard has no text.";
-        try {
-          text = await navigator.clipboard.readText();
-        } catch {
-          why = "The browser did not give the clipboard.";
-        }
-        if (screens.get(terminal) !== screen) return;
-        if (!text) return void askPaste.run({ input: { terminal, why } });
-
-        self.given(terminal, text);
-      },
-      /** A pasted text, from wherever it came: to the terminal once, and the page says how long it was, never what. */
-      given: (terminal: string, text: string) => {
+      paste: (terminal: string) => {
         const screen = screens.get(terminal);
         if (!screen) return;
 
         // what is held is for a key: a pasted "c" is no ^C
         void holdTerminal.run({ input: { terminal, change: "clear" } });
+        const read = self.clipboard();
+        const get = async () => {
+          const got = await read;
+          if (got.text) return self.ready(terminal, screen, got.text);
+
+          const tell = (more: string) =>
+            void askPaste.run({ input: { terminal, why: got.why + more } });
+          return { kind: "none", tell } as const;
+        };
+        termSend.type(terminal, hosts.get(terminal), { kind: "later", get });
+      },
+      /** The clipboard's text, asked now, as a browser gives it only in a tap; or why there is none. */
+      clipboard: async () => {
+        let late: ReturnType<typeof setTimeout> | undefined;
+        const silence = new Promise<undefined>((done) => {
+          late = setTimeout(() => done(undefined), termWaits.clipboard);
+        });
+        try {
+          const text = await Promise.race([navigator.clipboard.readText(), silence]);
+          if (text === undefined) return { text: "", why: "The clipboard did not answer." };
+          return { text, why: "The clipboard has no text." };
+        } catch {
+          return { text: "", why: "The browser did not give the clipboard." };
+        } finally {
+          clearTimeout(late);
+        }
+      },
+      /** A pasted text as this screen takes it now; the page says how long it was, never what. */
+      ready: (terminal: string, screen: import("@xterm/xterm").Terminal, text: string) => {
         const brackets = screen.modes.bracketedPasteMode;
         const pasted = pastedText.run({ input: { text, brackets } });
-        if (pasted.kind === "none") {
-          const note = { kind: "said", text: "Nothing to paste: no text but a line end." } as const;
-          void noteTerminal.run({ input: { terminal, note } }).catch(() => undefined);
-          return;
+        if (pasted.kind === "text") {
+          screen.scrollToBottom();
+          return pasted;
         }
 
-        screen.scrollToBottom();
-        termSend.type(terminal, hosts.get(terminal), pasted);
+        const tell = (more: string) => {
+          const note = {
+            kind: more ? "failed" : "said",
+            text: "Nothing to paste: only line ends or control signs." + more,
+          } as const;
+          void noteTerminal.run({ input: { terminal, note } }).catch(() => undefined);
+        };
+        return { kind: "none", tell } as const;
+      },
+      /** A text the browser pasted, to the terminal once, in its turn. */
+      given: (terminal: string, text: string) => {
+        const screen = screens.get(terminal);
+        if (!screen) return;
+
+        void holdTerminal.run({ input: { terminal, change: "clear" } });
+        const get = async () => self.ready(terminal, screen, text);
+        termSend.type(terminal, hosts.get(terminal), { kind: "later", get });
       },
       /** The cursor stands in the lower half of the screen: what lies over the upper half hides no prompt. */
       low: (terminal: string) => {
@@ -517,7 +545,8 @@ export const terminalKit = resource({
         screen.loadAddon(fitter);
 
         screens.set(terminal, screen);
-        const send = (data: string) => void (data && termSend.type(terminal, server, { data }));
+        const send = (data: string) =>
+          void (data && termSend.type(terminal, server, { kind: "text", data }));
         const held = () => holdTerminal.run({ input: { terminal, change: "read" } });
         // the selection to the clipboard; with no Clipboard API, the browser's copy, which xterm fills
         const copy = async () => {
@@ -578,7 +607,11 @@ export const terminalKit = resource({
           if (!["insertLineBreak", "insertParagraph"].includes(event.inputType)) return;
 
           event.preventDefault();
-          setTimeout(() => screen.input("\r"), 0);
+          const enter = () => void setTimeout(() => !quit.signal.aborted && screen.input("\r"), 0);
+          if (!event.isComposing) return enter();
+
+          // the word is still composed: it goes first, when it is done
+          box.addEventListener("compositionend", enter, { once: true, signal: quit.signal });
         };
         box.addEventListener("beforeinput", broken, { capture: true, signal: quit.signal });
         // what the soft keyboard types goes with the bar's Ctrl or Alt, if it holds one
@@ -774,7 +807,10 @@ export const terminalKit = resource({
 
         return () => {
           quit.abort();
-          if (screens.get(terminal) === screen) screens.delete(terminal);
+          if (screens.get(terminal) === screen) {
+            screens.delete(terminal);
+            termSend.close(terminal);
+          }
           void holdTerminal.run({ input: { terminal, change: "clear" } });
           void askPaste.run({ input: { terminal } });
 
