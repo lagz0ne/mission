@@ -207,6 +207,12 @@ export interface Host {
   ready?: { hosts(project: string): string[]; serverId(name: string): string; look(a: ReadyAsk): Promise<ReadyRow[]>;
     /** a fill of a host whose config names a sender (shared/fill.ts); an Error when nothing was asked for. host: its name in the config */
     fill?(a: FillAsk): Promise<FillSaid & { host: string }> };
+  /** writes a whole file once, on the disk before it has its name: false when that name is there already, and then nothing changes */
+  once?(path: string, text: string): boolean;
+  /** the hosts that may have a doer of this mission, by its credentials and the book of its places; not home */
+  doerHosts?(mission: string): string[];
+  /** why this agent is no doer that may be moved (server/doer-heal.ts standing); "" when it is one. ports: home ("home") and every host of its doers */
+  doerStands?(ports: { id: string; port: PaseoPort }[], host: string, agentId: string): Promise<string>;
   /** takes the flock of a file (wait 0: -n); "busy" when another holds it; else the function that lets go */
   flock(path: string, wait: number, shared?: boolean): Promise<"busy" | (() => Promise<void>)>;
   out(text: string): void;

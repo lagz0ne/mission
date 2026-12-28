@@ -13,6 +13,7 @@ import { cloudflareHost } from "../server/cloudflare-run.ts";
 import { depLines, machineProbe, missingDeps } from "../server/deps-check.ts";
 import { daemonClient, hostPort, portOn, hostLink, otherHomeOf, pastHomeOf, running } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
+import { moveDoer } from "../server/move-doer.ts";
 import { hostLeads, linkAgain, linkAlone, managedVerifier, moveOwner, termOpener } from "../server/host-start.ts";
 import { senderTerm } from "../server/host-sender.ts";
 import { liveLoads } from "../server/host-load.ts";
@@ -306,7 +307,7 @@ else {
     factory: ({ b }): Host => ({ ...b,
       ...(!env.PASEO_HOST && !remote && !env.MISSION_FAR_SENDER ? { cloudflare: cloudflareHost((words.appStateDir ?? "").replace(tilde, home), home, env, b) } : {}),
       // a move check looks at the lead and nothing else: no look at a machine (host-ready), no write
-      ...(checkingMove ? moveOwner(cfg.ledgerDir) : { ready: readyWords({ cfg, env, ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", verify: managedVerifier(cfg, env) }) }),
+      ...(checkingMove ? { ...moveOwner(cfg.ledgerDir), ...moveDoer(cfg) } : { ready: readyWords({ cfg, env, ledgerDir: cfg.ledgerDir, configFile: cfg.configFile ?? "", verify: managedVerifier(cfg, env) }) }),
       ...liveLoads(cfg, env, cfg.ledgerDir, cfg.configFile ?? ""), controllerVersion: () => controllerVersion(cfg.ledgerDir) }),
   });
   // The joined port records offline marks. Open only the one route named by the active lead.

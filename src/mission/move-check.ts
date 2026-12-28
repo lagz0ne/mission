@@ -2,15 +2,16 @@
 // listProviderUsage and listUsageReports can fetch new data. Use the last Accounts reading instead.
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { ASKED_MS } from "../../server/account-memory.ts";
-import { bornHand } from "../../shared/doer-slots.ts";
+import { START_MS } from "../../server/account-memory.ts";
+import { bornHand, doerSince, ordered } from "../../shared/doer-slots.ts";
+import { type Answer, type Agreed, agreedText, answerOf, bare, holds, moveWords, ofAgent, ONLY_A_PERSON, type Part, profileId as profile, readRequest, REQUEST_FILE, requestFile, requestIdOf, requestText, type Saved } from "../../shared/move-request.ts";
 import { operation, type Operation } from "@tinkered/core";
 import { z } from "zod";
 import { modelNow } from "../../shared/model-window.ts";
 import { PROBE_OUT_MS } from "../../shared/beat-pace.ts";
 import { REFUSED, roomsAt, turnLimits, MEMORY_FILE, PROBE_FILE } from "./accounts.ts";
 import { liveAgentFiles } from "./ctx.ts";
-import { cfg, host, paseo } from "./deps.ts";
+import { caller, cfg, host, paseo } from "./deps.ts";
 import type { FarLeadInfo, PaseoPort, PortAgent } from "./types.ts";
 
 /** Read the lead on its own host. Keep the port for any further checks on that same connection. */
@@ -40,7 +41,6 @@ export interface MoveRead {
   } | null>;
 }
 type Check = { code: string; ok: boolean; message: string };
-const profile = z.string().regex(/^(?!sk[-_]|gh[pousr]_|github_pat_|eyJ|[a-f0-9]{32})[a-z0-9][a-z0-9_.-]{0,63}$/i);
 const pct = z.number().min(0).max(100);
 // Keep labels, provider errors and login identifiers out of the result.
 const login = z.object({
@@ -55,7 +55,7 @@ const signed = login.extend({
 const book = z.object({ home: z.string(), servers: z.array(z.object({ server: z.string(), at: z.string(),
   list: z.array(z.looseObject({ place: z.looseObject({ provider: z.string() }) })) })) });
 const limit = z.object({ until: z.number(), at: z.number() });
-const ask = z.object({ at: z.number(), to: z.string().optional(), failed: z.boolean().optional() });
+const ask = z.object({ at: z.number(), by: z.string().optional() });
 const memory = z.object({
   version: z.literal(1), asks: z.array(z.tuple([z.string(), z.array(ask)])),
   refused: z.array(z.tuple([z.string(), z.object({ at: z.number() })])).optional(),
@@ -65,45 +65,48 @@ const probes = z.record(z.string(), z.object({ shown: z.array(z.object({
   id: z.string(), host: z.string(), ok: z.boolean().nullable(), at: z.number(), by: z.enum(["usage", "heartbeat"]),
 })) }));
 
-export const cmdMove = operation({
-  label: "cmd.move",
-  depends: { cfg, host: host.required, paseo: paseo.required, idleSays, leadOnHost, roomsAt, turnLimits, liveAgentFiles },
-  run: async (d, { input: { argv, bookFile }, clock }: Operation.Ctx<{ argv: string[]; bookFile?: string }>): Promise<number> => {
-    const h = d.host.get(), c = d.cfg, dir = c.ledgerDir;
-    const refuse = (line: string) => { h.err(line + "\n"); return 2; };
-    if (!argv.includes("--check")) return refuse("Moving is not available yet, only the check.");
-    const [mission = "", ...args] = argv, [project = "", slug = ""] = mission.split("/");
-    const part = args[args.indexOf("--part") + 1], requested = args[args.indexOf("--to") + 1];
-    const json = args.includes("--json");
-    const usage = "Use mission move <project/slug> --part lead --to <profile> --check [--json].";
-    if (!/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(mission) || !requested || !profile.safeParse(requested).success ||
-        args.length !== (json ? 6 : 5) || !args.includes("--part") || !args.includes("--to") ||
-        !part || args.filter(word => word.startsWith("--")).length !== (json ? 4 : 3)) return refuse(usage);
-    if (part === "machine") return refuse("Moving to another machine is not available yet.");
-    if (/^doer(-[2-5])?$/.test(part)) return refuse("Checking a doer is not available yet.");
-    if (part !== "lead") return refuse(usage);
+/** Every saved move, the final ones too. One that does not read throws: it may be open. */
+export const savedMoves = operation({
+  label: "move.saved",
+  depends: { cfg, host: host.required },
+  run: (d): Saved[] => {
+    const h = d.host.get(), dir = d.cfg.ledgerDir;
+    return (h.list(dir) ?? []).filter(n => REQUEST_FILE.test(n)).flatMap(n => { const s = readRequest(h.read(dir + "/" + n, true)); return s ? [s] : []; });
+  },
+});
 
-    const checks: Check[] = [], since = new Date(clock.currentTimeMillis()).toISOString();
-    let from = "", to = "", machine = "This machine";
-    const finish = (code: string, message: string, evidence?: unknown) => {
-      checks.push({ code, ok: evidence !== undefined, message });
-      const canMove = checks.every(x => x.ok);
-      const why = "Files, services and container data stay on the same machine.";
-      const stays = [{ kind: "workspace", name: machine, why }];
-      const checkId = createHash("sha256").update(JSON.stringify([1, mission, part, from, to, checks, evidence])).digest("hex");
-      if (json) h.say(JSON.stringify({ version: 1, mission, part, from, to, checks, stays, canMove, checkId, since }));
-      else if (!canMove) h.say(message);
-      else {
-        for (const row of checks) h.say(row.message);
-        h.say("The chat stays. The new session gets the end of the conversation. " + why);
-      }
-      return 0;
+/** What the review found. at: what the person agrees to, when it may go: now, or after this turn (canWait). */
+interface Review {
+  from: string; to: string; checks: Check[]; stays: { kind: "workspace"; name: string; why: string }[]; canMove: boolean; canWait: boolean;
+  requestId: string | null; until: string | null; checkId: string; at?: Agreed & { place: string; born: string };
+}
+const WHY = "Files, services and container data stay on the same machine.";
+
+/** The whole look before a move of one agent. It reads only: the move itself looks again with it, under the mission's lock. */
+export const moveReview = operation({
+  label: "move.review",
+  depends: { cfg, host: host.required, paseo: paseo.required, idleSays, leadOnHost, roomsAt, turnLimits, liveAgentFiles, savedMoves },
+  run: async (d, { input: { mission, part, to: requested, bookFile }, clock }: Operation.Ctx<{ mission: string; part: Part; to: string; bookFile?: string }>): Promise<Review> => {
+    const h = d.host.get(), c = d.cfg, dir = c.ledgerDir, [project = "", slug = ""] = mission.split("/");
+    const role = part === "lead" ? "lead" : "doer", the = "The " + role;
+    const checks: Check[] = [];
+    let from = "", to = "", machine = "This machine", turn = false, at: Review["at"];
+    const finish = (code: string, message: string, more: { open?: string; until?: string; ok?: true } = {}): Review => {
+      const ok = more.ok === true;
+      checks.push({ code, ok, message });
+      // a turn is the only thing in the way, or it is not: that answer is the same, but for canWait
+      const canWait = turn && ok;
+      const rows = turn ? [{ code: "running", ok: false, message: the + " is in a turn. Check again when the turn ends." }] : checks;
+      if (turn && !ok) from = to = "";
+      const canMove = !turn && ok;
+      const checkId = createHash("sha256").update(ok && at ? agreedText(at) : JSON.stringify([1, mission, part, from, to, rows])).digest("hex");
+      return { from, to, checks: rows, stays: [{ kind: "workspace", name: machine, why: WHY }], canMove, canWait, requestId: more.open ?? null, until: more.until ?? null, checkId, ...(ok && at ? { at } : {}) };
     };
     const read = (file: string): unknown => JSON.parse(h.read(file, true) ?? "null");
     try {
       if (!Object.hasOwn(c.projects, project) || !h.exists(dir + "/" + mission + ".jsonl"))
         return finish("mission", "The mission could not be found.");
-      if (c.otherHome) return finish("host", "Two Paseos run on this machine, so one lead can not be confirmed.");
+      if (c.otherHome) return finish("host", `Two Paseos run on this machine, so one ${role} can not be confirmed.`);
       if (!h.farLeadOf || !h.parkedOf || !h.heldOf ||
           h.parkedOf(mission).length || h.heldOf(mission).length)
         return finish("host", "A single active machine could not be confirmed for the lead.");
@@ -111,7 +114,6 @@ export const cmdMove = operation({
       if (!launches || !intents || launches.includes("." + slug + ".home-launch"))
         return finish("pending", "A start or another move may still be in progress.");
       const far = h.farLeadOf(mission);
-      if (far) machine = "Linked machine";
       const home: PaseoPort & MoveRead = await d.paseo.get().open();
       const here = await home.serverId?.();
       if (!here || !home.moveAgents || (far && (!far.serverId || far.serverId === here || !far.agentId)))
@@ -122,49 +124,79 @@ export const cmdMove = operation({
         if (!peer?.moveAgents) throw new Error("Incomplete roster");
         return { ...peer, agents: peer.moveAgents };
       };
-      const owner = far ? await d.leadOnHost.run({ input: { port: { ...home, host: guarded }, far } }) : null;
-      if (far && (!owner?.agent || await owner.port.serverId?.() !== far.serverId))
-        return finish("host", "The linked machine did not confirm this lead.");
-      const p: PaseoPort & MoveRead = owner?.port ?? home;
-      const server = far?.serverId ?? here, place = far?.serverId ?? "home";
-      if (!p.moveProfiles || !p.moveAgents || !await p.movesOnce?.()) return finish("daemon", "This server cannot confirm a safe switch.");
       const matchesLead = (a: PortAgent) => a.labels.project === project && a.labels.mission === slug && a.labels.role === "lead" && !bornHand(a.metadata?.mission) && a.status !== "closed";
-      if (far && (await home.moveAgents()).some(a => matchesLead(a) && a.id !== far.agentId))
-        return finish("conflict", "Another lead is listed on this machine.");
-      const leads = (await p.moveAgents()).filter(matchesLead);
-      const lead = leads.length === 1 ? structuredClone(leads[0]) : undefined;
-      if (!lead?.id || !lead.workspaceId || !/^[1-9]\d*$/.test(lead.labels.gen ?? "") || h.leftBehind(dir, lead.id) ||
-          (far ? lead.id !== far.agentId || lead.labels.gen !== owner?.agent?.labels.gen : lead.labels.missionLink))
-        return finish("lead", "One active lead could not be confirmed.");
+      const matchesDoer = (a: PortAgent) => a.labels.project === project && a.labels.mission === slug && a.labels.role === "doer";
+      let p: PaseoPort & MoveRead = home, place = "home", agent: PortAgent | undefined, first: PortAgent | undefined;
+      if (role === "lead") {
+        if (far) machine = "Linked machine";
+        const owner = far ? await d.leadOnHost.run({ input: { port: { ...home, host: guarded }, far } }) : null;
+        if (far && (!owner?.agent || await owner.port.serverId?.() !== far.serverId))
+          return finish("host", "The linked machine did not confirm this lead.");
+        p = owner?.port ?? home;
+        place = far?.serverId ?? "home";
+        if (!p.moveProfiles || !p.moveAgents || !await p.movesOnce?.()) return finish("daemon", "This server cannot confirm a safe switch.");
+        if (far && (await home.moveAgents()).some(a => matchesLead(a) && a.id !== far.agentId))
+          return finish("conflict", "Another lead is listed on this machine.");
+        const leads = (await p.moveAgents()).filter(matchesLead);
+        agent = leads.length === 1 ? structuredClone(leads[0]) : undefined;
+        first = owner?.agent;
+        if (!agent?.id || !agent.workspaceId || !/^[1-9]\d*$/.test(agent.labels.gen ?? "") || h.leftBehind(dir, agent.id) ||
+            (far ? agent.id !== far.agentId || agent.labels.gen !== first?.labels.gen : agent.labels.missionLink))
+          return finish("lead", "One active lead could not be confirmed.");
+      } else {
+        // Its places are in the order of the page's Doer line. Every machine that may have one of them must answer.
+        if (!h.doerHosts || !h.doerStands) return finish("doer", "This command cannot confirm a doer.");
+        const ports: { id: string; port: PaseoPort & MoveRead }[] = [{ id: "home", port: { ...home, agents: home.moveAgents } }];
+        for (const id of new Set([...(far ? [far.serverId] : []), ...h.doerHosts(mission)])) ports.push({ id, port: await guarded(id) });
+        const team: (PortAgent & { at: string })[] = [];
+        for (const x of ports) for (const a of (await x.port.moveAgents?.()) ?? []) if (matchesDoer(a) && (x.id === "home" || a.status !== "closed")) team.push({ ...a, at: x.id });
+        const n = part === "doer" ? 0 : Number(part.slice(5)) - 1, id = ordered(team.map(a => ({ id: a.id, created: doerSince(a) })))[n]?.id;
+        const its = team.find(a => a.id === id);
+        if (!its) return finish("doer", n === 0 ? "The mission has no doer." : `The mission has no ${part}.`);
+        const { at: on, ...row } = its;
+        agent = structuredClone(row); place = on; p = ports.find(x => x.id === on)?.port ?? home;
+        if (place !== "home") machine = "Linked machine";
+        if (!p.moveProfiles || !p.moveAgents || !await p.movesOnce?.()) return finish("daemon", "This server cannot confirm a safe switch.");
+        const no = h.leftBehind(dir, agent.id) ? "it was left behind by a retire" : await h.doerStands(ports, place, agent.id);
+        if (no !== "" || !agent.workspaceId) return finish("doer", "This doer could not be confirmed" + (no === "" ? "." : ": " + no + "."));
+      }
+      // its birth time is one of the proofs after the move
+      if (!agent.createdAt) return finish("read", "A required check did not answer. Check again.");
+      const lead = agent, server = place === "home" ? here : place;
+      const same = (a: PortAgent) => (role === "lead" ? matchesLead(a) : a.id === lead.id && matchesDoer(a));
       const slot = place + "\n" + lead.id;
+      const asked = ofAgent(d.savedMoves.run(), place, lead.id), open = asked.find(s => holds(s, clock.currentTimeMillis()));
+      if (open) return finish("other", "A move of this " + role + " is open already.", { open: open.requestId });
       // The interrupted move file is scoped to the daemon and the agent (server/interrupt.ts).
       if (intents.includes(".move-" + createHash("sha256").update(slot).digest("hex").slice(0, 32) + ".json"))
         return finish("pending", "Another account switch may still be in progress.");
-      const first = owner?.agent;
       if (first && (!matchesLead(first) || first.workspaceId !== lead.workspaceId || first.provider !== lead.provider ||
           first.model !== lead.model || first.mode !== lead.mode || first.thinking !== lead.thinking))
-        return finish("changed", "The lead changed during the check. Check again.");
-      if (lead.status === "running") return finish("running", "The lead is in a turn. Check again when the turn ends.");
-      if (!far) {
+        return finish("changed", the + " changed during the check. Check again.");
+      // The other checks run too: a turn alone can be waited for.
+      turn = lead.status === "running";
+      if (place === "home") {
         // The daemon can also list a mirror. Match the exact live record, without agentIndex (which writes a cache).
         const name = lead.id + ".json";
         const files = d.liveAgentFiles.run({ input: { start: name, end: ".json" } }).filter(f => f.endsWith("/" + name));
         const file = files.length === 1 ? files[0] : undefined;
         const record = file && JSON.parse(h.read(file, true) ?? "null");
-        if (!record || record.id !== lead.id || record.workspaceId !== lead.workspaceId || record.archivedAt != null || record.lastStatus !== "idle" || record.provider !== lead.provider ||
-            record.labels?.role !== "lead" || record.labels.project !== project || record.labels.mission !== slug || record.labels.gen !== lead.labels.gen)
-          return finish("record", "The local record does not confirm this idle lead.");
+        if (!record || record.id !== lead.id || record.workspaceId !== lead.workspaceId || record.archivedAt != null || !(record.lastStatus === "idle" || (turn && record.lastStatus === "running")) || record.provider !== lead.provider ||
+            record.labels?.role !== role || record.labels.project !== project || record.labels.mission !== slug || record.labels.gen !== lead.labels.gen)
+          return finish("record", "The local record does not confirm this idle " + role + ".");
       }
-      if (!lead.provider || !profile.safeParse(lead.provider).success) return finish("source", "The lead’s current account is unknown.");
+      if (!lead.provider || !profile.safeParse(lead.provider).success) return finish("source", the + "’s current account is unknown.");
       from = lead.provider;
-      if (from === requested) return finish("same", "The lead is already on that account.");
-      if (d.idleSays.run({ input: lead }) || (owner && d.idleSays.run({ input: owner.agent })) ||
-          lead.busy !== false || lead.asks?.length || await p.moveQueueClear?.(lead.id) !== true)
-        return finish("busy", "Wait for the lead to be idle with no permissions or messages waiting.");
-      const agents = await p.moveAgents(), after = agents.filter(matchesLead);
-      if (after.length !== 1 || !isDeepStrictEqual(lead, after[0]))
-        return finish("changed", "The lead changed during the check. Check again.");
-      checks.push({ code: "agent", ok: true, message: far ? "The lead is idle on its linked machine." : "The lead is idle on this machine." });
+      if (from === requested) return finish("same", the + " is already on that account.");
+      if (!turn && (d.idleSays.run({ input: lead }) || (first && d.idleSays.run({ input: first })) || lead.busy !== false) ||
+          lead.asks?.length || await p.moveQueueClear?.(lead.id) !== true)
+        return finish("busy", "Wait for the " + role + " to be idle with no permissions or messages waiting.");
+      const agents = await p.moveAgents(), after = agents.filter(same), then = after[0];
+      // in a turn its times and its use change at each look
+      const facts = (a: PortAgent) => [a.id, a.workspaceId, a.provider, a.model, a.mode, a.thinking, a.labels, a.createdAt, a.asks?.length ?? 0];
+      if (after.length !== 1 || !then || !(turn ? isDeepStrictEqual(facts(lead), facts(then)) : isDeepStrictEqual(lead, then)))
+        return finish("changed", the + " changed during the check. Check again.");
+      checks.push({ code: "agent", ok: true, message: place !== "home" ? the + " is idle on its linked machine." : the + " is idle on this machine." });
       const target = await p.moveProfiles(from, requested);
       if (!target) return finish("profile", "The new profile is not on this machine.");
       to = requested;
@@ -200,12 +232,11 @@ export const cmdMove = operation({
       if (!proof?.ok || !fresh(proof.at)) return finish("probe", "The controller has no recent successful login check.");
       const kept = memory.safeParse(read(dir + "/" + MEMORY_FILE)).data;
       if (!kept) return finish("controller", "The controller’s move and limit records could not be checked.");
-      const lastAsk = kept.asks.find(([id]) => id === slot)?.[1].findLast(x => now - x.at < ASKED_MS);
+      // The 6 hours of the keepers are not for a person. A switch that a keeper asked for a moment ago may not be in the queue yet.
+      const lastAsk = kept.asks.find(([id]) => id === slot)?.[1].findLast(x => x.by !== "person" && now - x.at < START_MS);
       if (lastAsk) {
-        if (lastAsk.failed !== false || lastAsk.to !== from)
-          return finish("pending", "Another account switch may still be in progress.");
-        const when = new Date(lastAsk.at).toISOString().slice(0, 16) + "Z";
-        return finish("pending", "The lead was moved at " + when + " and stays there for 6 h.");
+        const until = new Date(lastAsk.at + START_MS).toISOString();
+        return finish("pending", "Mission asked to move this " + role + " a moment ago. Check again at " + until.slice(11, 16) + " UTC.", { until });
       }
       if (kept.refused?.some(([id]) => id === place + "\n" + to) ||
           agents.some(a => a.provider === to && REFUSED.test(a.lastError ?? "") && Date.parse(a.updatedAt ?? "") > proof.at))
@@ -219,10 +250,66 @@ export const cmdMove = operation({
       const [result] = d.roomsAt.run({ input: { now, ids: [to], switchAt, limits, model,
         usage: [{ id: to, status: "available", error: "", windows }] } });
       if (!result || result.out || result.room === null) return finish("room", "The new account has reached a usage limit.");
-      return finish("account", "The lead can move to " + to + " now, with " + Math.floor(result.room) + "% left. This holds only for this moment: the move itself looks again.", [
-        server, lead.id, lead.labels.gen, lead.workspaceId, lead.model, lead.mode, lead.thinking, model, usage?.id, usage?.updatedAt, old.key, next.key,
-        local.at, next.place.signedAt, room, proof.at, switchAt, c.rotationStrategy,
-      ]);
+      at = { mission, part, from, to, logins: [old.key, next.key], server, place, agentId: lead.id, born: lead.createdAt, gen: lead.labels.gen ?? "", workspace: lead.workspaceId ?? "",
+        model: lead.model ?? null, mode: lead.mode ?? null, thinking: lead.thinking ?? null, last: asked.at(-1)?.requestId ?? "" };
+      return finish("account", the + " can move to " + to + " now, with " + Math.floor(result.room) + "% left. This holds only for this moment: the move itself looks again.", { ok: true });
     } catch { return finish("read", "A required check did not answer. Check again."); }
+  },
+});
+
+/** A tap waits so long for the mission's lock, and has its answer after so long: the app ends the command after 12 s. */
+const LOCK_S = 3, ANSWER_MS = 9_000;
+
+export const cmdMove = operation({
+  label: "cmd.move",
+  depends: { cfg, host: host.required, caller: caller.controller, moveReview },
+  run: async (d, { input: { argv, bookFile }, clock }: Operation.Ctx<{ argv: string[]; bookFile?: string }>): Promise<number> => {
+    const h = d.host.get(), dir = d.cfg.ledgerDir, who = d.caller.get();
+    const refuse = (line: string) => { h.err(line + "\n"); return 2; };
+    const w = moveWords(argv);
+    if ("no" in w) return refuse(w.no);
+    if (w.kind === "check") {
+      const since = new Date(clock.currentTimeMillis()).toISOString(), r = await d.moveReview.run({ input: { mission: w.mission, part: w.part, to: w.to, bookFile } });
+      if (w.json) h.say(JSON.stringify({ version: 1, mission: w.mission, part: w.part, from: r.from, to: r.to, checks: r.checks, stays: r.stays, canMove: r.canMove, canWait: r.canWait, requestId: r.requestId, until: r.until, checkId: r.checkId, since }));
+      else if (!r.canMove) h.say(r.checks.at(-1)?.message ?? "");
+      else {
+        for (const row of r.checks) h.say(row.message);
+        h.say("The chat stays. The new session gets the end of the conversation. " + WHY);
+      }
+      return 0;
+    }
+    // The app calls as a person. A lead, a doer, a sender, a tool and a host's command do not move an account.
+    if (who.agentId || who.remote || who.sender || who.tool || who.farDoer) return refuse(ONLY_A_PERSON);
+    const say = (a: Answer) => { h.say(w.json ? JSON.stringify(a) : a.reason.message); return 0; }, now = () => clock.currentTimeMillis();
+    const find = (id: string) => readRequest(h.exists(dir + "/" + requestFile(id)) ? h.read(dir + "/" + requestFile(id), true) : null);
+    if (w.kind === "status") {
+      const s = find(w.request);
+      return say(s && s.mission === w.mission ? answerOf(s, now()) : bare({ mission: w.mission, state: "unknown", code: "no_request" }, now()));
+    }
+    const id = requestIdOf(w.checkId), began = now(), late = () => now() - began >= ANSWER_MS;
+    const no = (code: string, more: { from?: string; message?: string; open?: string } = {}) => say(bare({ mission: w.mission, part: w.part, to: w.to, state: "refused", code, ...more }, now()));
+    const had = find(id);
+    if (had) return say(answerOf(had, now()));
+    const [project = "", slug = ""] = w.mission.split("/");
+    if (!h.isDir(dir + "/" + project)) return no("mission", { message: "The mission could not be found." });
+    const free = await h.flock(`${dir}/${project}/.${slug}.lock`, LOCK_S);
+    if (free === "busy") return no("busy");
+    try {
+      // the first of two taps may have saved it while this one waited
+      const theirs = find(id);
+      if (theirs) return say(answerOf(theirs, now()));
+      let ring: ReturnType<typeof setTimeout> | undefined;
+      const r = await Promise.race([d.moveReview.run({ input: { mission: w.mission, part: w.part, to: w.to, bookFile } }), new Promise<null>(done => { ring = setTimeout(done, ANSWER_MS - (now() - began), null); })]);
+      clearTimeout(ring);
+      if (!r || late()) return no("busy");
+      const why = r.checks.at(-1);
+      if (r.requestId) return no("other", { from: r.from, open: r.requestId });
+      if (!r.at || !(r.canMove || r.canWait)) return no(why?.code ?? "read", { from: r.from, message: why?.message });
+      if (r.checkId !== w.checkId) return no("check", { from: r.from });
+      const { last: _, ...facts } = r.at, stamp = new Date(now()).toISOString();
+      const s: Saved = { version: 1, requestId: id, checkId: w.checkId, ...facts, state: "pending", code: r.canWait ? "turn" : "queued", revision: 1, at: stamp, since: stamp, looked: stamp, asked: "account-" + id };
+      const mine = h.once?.(dir + "/" + requestFile(id), requestText(s)) ?? false, kept = mine ? s : find(id);
+      return kept ? say(answerOf(kept, now())) : no("busy");
+    } finally { await free(); }
   },
 });
