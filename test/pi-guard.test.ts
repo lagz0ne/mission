@@ -3,16 +3,18 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
 const ran: string[] = [];
+let longs = Date.now();
 let gate: (name: string) => unknown = () => {};
 const tool = (name: string) => (_: string, o: any = {}) => ({ name, description: name + ".", parameters: { type: "object", properties: {} }, execute: async (_id: string, x: any) => {
   const how = o.operations ? "box" : o.spawnHook ? "box" : "free";
   await gate(name);
   if (x.command === "fail") throw new Error("it ended with 1");
+  if (x.command === "long") { const f = join(tmpdir(), "pi-bash-" + ++longs + ".log"); writeFileSync(f, "all of it"); return { content: [{ type: "text", text: `...\n[Showing the last lines. Full output: ${f}]` }, { type: "image", data: "x" }], details: { fullOutputPath: f }, structuredContent: { full_output_path: f }, isError: true }; }
   ran.push(`${name} ${how} ${x.path ?? (o.spawnHook ? o.spawnHook({ command: x.command, cwd: "/", env: { SECRET: "1" } }).command.slice(0, 40) : x.command)}`);
   return { content: [] };
 } });
@@ -28,6 +30,9 @@ afterEach(() => { ran.length = 0; gate = () => {}; for (const r of roots.splice(
 const GO = "opencode-go/deepseek-v4.1-flash", VC = "vercel-ai-gateway/deepseek/deepseek-v4.1-flash", KEYS = { "opencode-go": { type: "api_key", key: "oc_sk_made$up-0001" }, "vercel-ai-gateway": { type: "api_key", key: "!made-up-0002" } };
 
 const ID = "bbbbbbbb-1111-4111-8111-111111111111", place = (more: object = { runs: "pi" }, agentId = ID) => ({ request: "r", agentId, state: "starting", serverId: "", workspaceId: "ws", dir: "", branch: "", reason: "", how: "start", by: "", at: "", ...more });
+
+/** The folders of boxes that are there, and the /tmp of the one that is not among had. */
+const boxes = (): string[] => readdirSync(tmpdir()).filter((n) => n.startsWith("mission-box-")).sort(), newBox = (had: string[]): string => join(tmpdir(), boxes().find((n) => !had.includes(n))!, "tmp");
 
 /** plugin: the doer's Paseo has the plugin of Mission on, with its tools. */
 function world(o: { keys?: unknown; models?: string[]; doerOnly?: unknown; plugin?: boolean } = {}) {
@@ -182,15 +187,23 @@ inBox("each tool runs in the box; a write outside, a push and a command that say
   expect(ran).toHaveLength(had);
 });
 
-test("a long output: Pi's file of it lies in the box's /tmp, and the model reads that name; a file in /tmp is the box's own", async () => {
-  const w = world();
+inBox("a long output: Pi's file of it goes to the box's /tmp, and the model reads that name; a file in /tmp is the box's own", async () => {
+  const w = world(), run = (t: string, x: object) => w.tools[t].execute("1", x, undefined, undefined, w.ctx), before = boxes(), tmp = () => newBox(before);
   w.open("--model", GO, "--thinking", "high");
-  const tmp = w.env().TMPDIR!;
-  expect(existsSync(join(tmp, "home"))).toBe(true);
-  const image = { type: "image", data: "x" }, of = (text: string) => w.on.tool_result({ toolName: "bash", content: [{ type: "text", text }, image] });
-  expect(of(`...\n[Showing the last lines. Full output: ${tmp}/pi-bash-01.log]`)).toEqual({ content: [{ type: "text", text: "...\n[Showing the last lines. Full output: /tmp/pi-bash-01.log]" }, image] });
-  expect([of("no such name"), w.on.tool_result({ toolName: "bash" })]).toEqual([undefined, undefined]);
-  await w.tools.write.execute("1", { path: "/tmp/notes.txt" }, undefined, undefined, w.ctx);
+  // Pi's loader keeps the code of this file, compiled, where TMPDIR says: never in a folder that the doer can write
+  expect(w.env().TMPDIR).toBeUndefined();
+  for (const x of [{ command: "long" }, { command: "long", outside: "it is long" }]) {
+    const out = await run("bash", x), at = "/tmp/pi-bash-" + longs + ".log";
+    expect(out).toEqual({ content: [{ type: "text", text: `...\n[Showing the last lines. Full output: ${at}]` }, { type: "image", data: "x" }], details: { fullOutputPath: at }, structuredContent: { full_output_path: at }, isError: true });
+    expect([readFileSync(join(tmp(), at.slice(5)), "utf8"), existsSync(join(tmpdir(), at.slice(5)))]).toEqual(["all of it", false]);
+  }
+  // a file that the doer put there before under that name is not written through
+  symlinkSync(join(w.home, "elsewhere"), join(tmp(), "pi-bash-" + (longs + 1) + ".log"));
+  await run("bash", { command: "long" });
+  expect(existsSync(join(w.home, "elsewhere"))).toBe(false);
+  rmSync(join(tmpdir(), "pi-bash-" + longs + ".log"));
+  w.asked.length = 0;
+  await run("write", { path: "/tmp/notes.txt" });
   expect([w.asked, ran.at(-1)]).toEqual([[], "write box /tmp/notes.txt"]);
   w.on.session_shutdown({ reason: "quit" });
 });
@@ -211,9 +224,9 @@ inBox("commands run one after the other; what the step after one has to say stan
 });
 
 test("a tool that runs when the session ends keeps its folder until it is done", async () => {
-  const w = world();
+  const w = world(), before = boxes();
   w.open("--model", GO, "--thinking", "high");
-  const tmp = w.env().TMPDIR!;
+  const tmp = newBox(before);
   let go = (): void => {};
   gate = () => new Promise<void>((ok) => { go = ok; });
   const reading = w.tools.read.execute("1", { path: "a" }, undefined, undefined, w.ctx);
@@ -221,20 +234,19 @@ test("a tool that runs when the session ends keeps its folder until it is done",
   w.on.session_shutdown({ reason: "quit" });
   expect(existsSync(join(tmp, "home"))).toBe(true);
   go(); await reading;
-  expect([existsSync(dirname(tmp)), w.env().TMPDIR]).toEqual([false, tmpdir()]);
+  expect(existsSync(dirname(tmp))).toBe(false);
 });
 
 test("the box's /tmp goes with the session, and at once when no box can be made; a session that is opened again gets a new one", () => {
-  const boxes = () => readdirSync(tmpdir()).filter((n) => n.startsWith("mission-box-")).sort(), before = boxes(), w = world();
-  const open = () => { w.open("--model", GO, "--thinking", "high"); return w.env().TMPDIR!; }, first = open(), end = w.on.session_shutdown;
+  const before = boxes(), w = world();
+  const open = () => { const had = boxes(); w.open("--model", GO, "--thinking", "high"); return newBox(had); }, first = open(), end = w.on.session_shutdown;
   writeFileSync(join(first, "long.log"), "x");
   const second = open();
-  // beside the first, not in it: the first may go before
-  expect([second === first, dirname(dirname(second))]).toEqual([false, tmpdir()]);
+  expect(second).not.toBe(first);
   end({ reason: "resume" }); end({ reason: "quit" });
   expect([existsSync(dirname(first)), existsSync(join(second, "home"))]).toEqual([false, true]);
   w.on.session_shutdown({ reason: "quit" });
-  expect([boxes(), w.env().TMPDIR]).toEqual([before, tmpdir()]);
+  expect(boxes()).toEqual(before);
   // and one that ended before the next opens
   open(); w.on.session_shutdown({ reason: "quit" });
   expect(boxes()).toEqual(before);

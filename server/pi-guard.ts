@@ -2,8 +2,8 @@
 // limits of its own: here bash, read, edit and write run in a box (server/doer-box.ts), what must go outside asks the lead, only the
 // models of the config start, at the one level, only for a doer that Mission started, and only this file has the keys. Without it Pi has no key
 // and no model to ask.
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { constants, copyFileSync, existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBashTool, createEditTool, createReadTool, createWriteTool, type Tool } from "@earendil-works/pi-coding-agent";
@@ -55,25 +55,25 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
   // its place is given back: its chat can be read, and it does no more
   if (!doer.works()) return quiet();
   pi.on("input", () => (doer.works() ? undefined : { action: "handled" }));
-  // a session that Pi had open before in this process left its folder here: the next one lies beside it, not in it
-  const was = env.TMPDIR || tmpdir(), base = basename(was) === "tmp" && basename(dirname(was)).startsWith("mission-box-") ? dirname(dirname(was)) : was;
-  const cwd = realpathSync(at), tmp = boxTmp(base), layers = layersIn({ ...env, HOME: home });
+  const cwd = realpathSync(at), tmp = boxTmp(), layers = layersIn({ ...env, HOME: home });
   const { box, layer } = (() => { try { const box = boxAt(cwd, words, tmp, [keysFile, layers], home), layer = layerOf(box.at, layers, box.args); sweep(layers); return { box, layer }; } catch (e) { endTmp(tmp); throw e; } })();
   const top = box.at.top, mission = missionTools(program, env, "pi", cfg.ledgerDir);
   // Pi says this once for each session it ends, also when it goes on with another: that one loads this file anew. A tool that still runs has its folder until it ends
   let busy = 0, over = false;
-  const end = (): void => { if (!over || busy > 0) return; endTmp(tmp); if (env.TMPDIR === tmp) env.TMPDIR = base; };
+  const end = (): void => { if (!over || busy > 0) return; endTmp(tmp); };
   const during = async <T>(f: () => Promise<T>): Promise<T> => { busy++; try { return await f(); } finally { busy--; end(); } };
   pi.on("session_shutdown", () => { over = true; mission.end(); end(); });
   // The commands go one after the other, as only one box at a time may have the layer of git. A session that was cut left a step to do
   let told = "", last: Promise<unknown> = layer.open() ? during(async () => { told = await layer.after(); }).catch(() => { /* the next command does it */ }) : Promise.resolve();
   const inRow = <T>(f: () => Promise<T>): Promise<T> => { const r = during(() => last.then(f)); last = r.catch(() => { /* it said so itself */ }); return r; };
-  // Pi keeps the whole of a long output in a file and names it to the model: it lies where the box has its /tmp, and is named as the box sees it
-  env.TMPDIR = tmp;
-  pi.on("tool_result", (event: any) => {
-    const seen = (event.content ?? []).map((c: any) => (c?.type === "text" && String(c.text).includes(tmp + "/") ? { ...c, text: c.text.replaceAll(tmp + "/", () => "/tmp/") } : c));
-    return seen.some((c: unknown, i: number) => c !== event.content[i]) ? { content: seen } : undefined;
-  });
+  // Pi keeps the whole of a long output in a file and names it to the model: it is moved to where the box has its /tmp, and named as the box sees it.
+  // TMPDIR stays as it was: Pi's loader keeps the code of this file, compiled, in that folder, and takes it from there again
+  const moved = (out: any): any => {
+    const at: unknown = out?.details?.fullOutputPath, name = typeof at === "string" ? "/tmp/" + basename(at) : "";
+    if (typeof at !== "string") return out;
+    try { copyFileSync(at, join(dirname(tmp), name), constants.COPYFILE_EXCL); rmSync(at); } catch { return out; }
+    return JSON.parse(JSON.stringify(out).replaceAll(JSON.stringify(at).slice(1, -1), () => name));
+  };
   // "$" and a first "!" have a meaning for Pi in this word
   for (const p of routes) pi.registerProvider(p, { ...ROUTES[p], apiKey: key(p).replaceAll("$", () => "$$").replace(/^!/, () => "$!") });
   const secret = Object.keys(keys).map(key);
@@ -113,14 +113,14 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
       if (!outside && !/\bgit\b[^|;&\n]*\bpush\b/.test(String(x.command))) return inRow(async () => {
         await layer.before();
         let out: any, failed: unknown;
-        try { out = await shut.execute(id, rest, signal, up, ctx); } catch (e) { failed = e ?? new Error("it failed"); }
+        try { out = moved(await shut.execute(id, rest, signal, up, ctx)); } catch (e) { failed = e ?? new Error("it failed"); }
         const say = [told, await layer.after()].filter((s) => s !== "").join("\n");
         told = "";
         if (failed !== undefined) { if (say !== "" && failed instanceof Error) failed.message += "\n\n" + say; throw failed; }
         return say === "" ? out : { ...out, content: [...(out?.content ?? []), { type: "text", text: say }] };
       });
       await ask(ctx, "Run this outside the box?" + (outside ? " Why: " + outside : ""), String(x.command));
-      return inRow(() => free.execute(id, rest, signal, up, ctx));
+      return inRow(async () => moved(await free.execute(id, rest, signal, up, ctx)));
     } });
   pi.on("tool_call", (event: any, ctx: any) => {
     // a check that a mission tool brings runs in Mission's own box (shared/boxed-check.ts)
