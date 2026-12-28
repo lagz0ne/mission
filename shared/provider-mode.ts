@@ -73,6 +73,47 @@ export function reviewerOf(raw: unknown): { reviewer?: ReviewerWord } {
   return /^[^/\s]+\/\S+$/.test(model) ? { reviewer: { model, ...(effort === "" ? {} : { effort }), ...(mode === "" ? {} : { mode }) } } : {};
 }
 
+/** "doerOnly" in the config: a provider that only a doer runs on, and only when --model names it. models: the ones that may start there;
+ *  effort: the one level it starts at. It has no modes, so none is sent. read, path: what its box may read besides the worktree, and its
+ *  PATH (server/doer-box.ts). */
+export interface DoerOnly { models: string[]; effort: string; read?: string[]; path?: string }
+export function doerOnlyOf(raw: unknown): { doerOnly?: Record<string, DoerOnly> } {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, DoerOnly> = {}, names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
+  for (const [id, v] of Object.entries(raw)) {
+    const at = (k: string): unknown => (v !== null && typeof v === "object" ? Reflect.get(v, k) : undefined), effort = at("effort"), path = at("path"), read = names(at("read"));
+    // a word that does not read still closes the provider for every other role: no model of it starts
+    out[id] = { models: names(at("models")), effort: typeof effort === "string" ? effort : "", ...(read.length > 0 ? { read } : {}), ...(typeof path === "string" && path !== "" ? { path } : {}) };
+  }
+  return { doerOnly: out };
+}
+/** The first word of a config that puts another role on a provider for doers only, or a doer without its name given; "" for none. */
+export function doerOnlyFault(raw: unknown): string {
+  const at = (o: unknown, k: string): unknown => (o !== null && typeof o === "object" ? Reflect.get(o, k) : undefined), only = doerOnlyOf(at(raw, "doerOnly")).doerOnly ?? {}, rotation = at(raw, "rotation");
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const words: [string, unknown][] = [...["lead", "doer", "reporter"].map((k): [string, unknown] => [k, at(raw, k)]), ["reviewer", at(at(raw, "reviewer"), "model")],
+    ...["accounts", "fallback"].flatMap((k) => list(at(rotation, k)).map((x): [string, unknown] => [`rotation.${k}`, x]))];
+  for (const [k, v] of words) { const id = typeof v === "string" ? v.split("/")[0] ?? "" : ""; if (Object.hasOwn(only, id)) return `"${k}" names ${id}, and ${id} is for doers only, named at each start (doerOnly)`; }
+  return "";
+}
+/** The words in the name of each model that the guard of such a provider offers (server/pi-guard.ts): a model without them comes from a harness with no guard. */
+export const GUARDED = "in Mission's box";
+/** "" when Paseo lists this model with its guard, else the line that refuses the start. have: undefined when Paseo gave no list. */
+export function guardSays(provider: string, have: readonly { id: string; label: string }[] | undefined): string {
+  const it = have?.find((m) => m.id === provider.split("/").slice(1).join("/"));
+  return it?.label.includes(GUARDED) ? "" : `${provider} does not start here: its guard or its key is missing (Paseo lists ${have === undefined ? "nothing for it" : have.map((m) => m.id).join(", ") || "no model"}). No doer was started`;
+}
+/** Why this start does not go to a provider that is for doers only; "" when it may. */
+export function doerOnlyRefusal(rule: DoerOnly, x: { provider: string; hand: string; named: boolean; effort?: string; mode?: string }): string {
+  const [id = "", ...rest] = x.provider.split("/"), model = rest.join("/");
+  if (x.hand !== "doer") return `${id} is for doers only (config doerOnly): no ${x.hand} runs there`;
+  if (!x.named) return `${id} is for doers only, and only when it is named: give --model ${id}/<model>`;
+  if (!rule.models.includes(model)) return `${id} runs only ${rule.models.join(" or ") || "(no model: the config doerOnly names none)"}, not ${model || "a model of its own choice"}`;
+  if (x.effort !== undefined && x.effort !== rule.effort) return `a doer on ${id} runs at effort ${rule.effort} only, not ${x.effort}`;
+  if (x.mode !== undefined) return `${id} has no modes: leave --mode out`;
+  return "";
+}
+
 /** The modes a lead may give its doer when the config names none (doerModes). */
 export const DOER_MODES: readonly string[] = ["auto", "acceptEdits", "auto-review"];
 
