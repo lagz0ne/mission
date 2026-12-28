@@ -739,7 +739,7 @@ for (const core of ["app", "core"] as const) test(core + ": the second doer can 
   expect((await run(second.agentId, take)).err).toContain("needs a reason on the page");
 });
 
-test("an owned reviewer gets Mission MCP bound to its birth id across account and harness switches", async () => {
+test("an owned reviewer gets Mission MCP bound to its birth id at creation", async () => {
   for (const provider of ["codex", "custom", "claude", "pi", "unowned"]) {
     const w = world(), ph = join(w.dir, "ph"), file = join(w.dir, "config.json");
     if (provider !== "unowned") writeFileSync(join(ph, ".mission-daemon"), "");
@@ -846,5 +846,32 @@ test("the change", async () => expect((await Bun.file("code.ts").text()).trim())
     if (mode === "short" || mode === "landed") well(r);
     else no(r, "build needs a passing check on this clean commit. Run the check again on " + target + ".");
     if (mode !== "legacy" && mode !== "landed") expect(result.checkedSha).toBe(mode === "dirty" ? undefined : sha);
+  }
+});
+
+test("the saved server follows the actual launch workspace or the start refuses", async () => {
+  for (const scenario of ["retry", "unavailable", "reviewer"]) {
+    const w = world(), ph = join(w.dir, "ph"), file = join(w.dir, "config.json");
+    writeFileSync(join(ph, ".mission-daemon"), "");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), self: process.execPath }));
+    const calls: string[] = [];
+    w.port.workspaceHost = async id => {
+      calls.push(id);
+      if (scenario === "unavailable" || (scenario === "retry" && calls.length === 1)) throw new Error("unavailable");
+      return "home";
+    };
+    const r = scenario === "reviewer" ? await w.start("--model", "codex/review") :
+      await w.app(LEAD, ["doer", "start", KEY, "work", "--model", "codex/build"]);
+    if (scenario === "unavailable") {
+      expect(r.code).toBe(1);
+      expect(w.runs).toHaveLength(0);
+      expect(w.places("crew")).toHaveLength(0);
+    } else {
+      well(r);
+      const created = w.runs[0];
+      expect(created.session?.agentId).toBe(created.birth.agentId);
+      expect(calls).toContain(created.workspace);
+      expect(created.session.mcpServers.mission.env.PASEO_HOME).toBe(ph);
+    }
   }
 });

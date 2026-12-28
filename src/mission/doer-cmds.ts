@@ -714,10 +714,7 @@ export const doerStart = operation({
     const oncely = async (w: string): Promise<boolean> => far !== null || (await (await P.workspacePort?.(w) ?? P).startsOnce?.(w) ?? false);
     // the place, on disk before a thing is made for it
     const p: Place = open ?? { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "taken", serverId: at, workspaceId: "", dir: "", branch: reads ? reviewerBranch(mm.br ?? "") : slot > 1 ? `${mm.br ?? ""}-d${slot}` : "", reason: extra, how: "start", by: d.caller.agentId, at: d.text.iso(now), ...(runs ? { runs } : {}) };
-    const home = !far && !only && onHost === "home" ? ownHome(d.cfg, x => h.exists(x)) : "";
-    const baseProvider = home || far ? rootOf(provider, await P.providerBases?.().catch(() => undefined)) : "";
-    const session = baseProvider === "pi" || only ? undefined : far ? hostChildSession(p.agentId, hand) : toolSession(d.cfg, home, p.agentId, hand);
-    if (home && !session && baseProvider !== "pi" && d.cfg.selfWhy !== "remote") throw new Die(`cannot name the ${hand}'s Mission MCP server: set the config word self to the installed command`);
+    let session: ReturnType<typeof toolSession>;
     if (!open) {
       const now = base(book.look(), at, theirs()), next = take(now, p, reads ? 1 : MAX_DOERS);
       if (next === now) throw new Die(`${key} has no free place for a ${hand}`);
@@ -734,6 +731,14 @@ export const doerStart = operation({
       }
       w = tree?.id ?? there?.id ?? await d.ws.run({ input: m });
       if (live.some(a => a.workspaceId === w)) throw new Die(`a ${hand} already works in workspace ${w}`);
+      const home = !far && !only ? ownHome(d.cfg, x => h.exists(x)) : "";
+      // The earlier model-limit lookup may have failed or looked at the lead's
+      // workspace. Bind only after the actual launch workspace is known.
+      if (home && P.workspaceHost && await P.workspaceHost(w).catch(() => null) !== "home")
+        throw new Die(`cannot confirm the home daemon for the ${hand} of ${key} in workspace ${w}: no agent started`);
+      const baseProvider = home || far ? rootOf(provider, await P.providerBases?.().catch(() => undefined)) : "";
+      session = baseProvider === "pi" || only ? undefined : far ? hostChildSession(p.agentId, hand) : toolSession(d.cfg, home, p.agentId, hand);
+      if (home && !session && baseProvider !== "pi" && d.cfg.selfWhy !== "remote") throw new Die(`cannot name the ${hand}'s Mission MCP server: set the config word self to the installed command`);
       // a daemon that makes an agent once for a key gets the id and the key. Under an id of its own the guard of a doer would not find it
       once = await oncely(w);
       mode = only ? "" : tree?.mode ?? await doerMode(P, w, request, (message) => { throw new Die(message); });
