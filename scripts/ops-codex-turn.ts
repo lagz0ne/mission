@@ -45,8 +45,7 @@ function codexCommand(executable: string, port: number, base: string) {
 
 type Host = "home" | "b";
 type Stage = "control" | "start" | "reload" | "interrupted" | "revoked" | "restored" | "switch";
-// writable: the move must keep Mission's mode auto, so Codex runs workspace-write (a move by Mission's rotation).
-type Switch = { switchToCodex: (text: string) => Promise<unknown>; history: string[]; writable?: boolean };
+type Switch = { switchToCodex: (text: string) => Promise<unknown>; history: string[] };
 type Probe = ReturnType<typeof codexFixture>;
 type Message = { role?: string; content?: { text?: string }[] };
 type Turn = {
@@ -205,13 +204,13 @@ export function localCodex(executable: string, fixture: Probe, print: (message: 
           throw new Error(label + " missing unique assistant reply");
         }
         print(label + " launch home, instructions and reply verified" + (previous ? ", prior reply replayed" : ""));
+        const mode = (agent.current() as { currentModeId?: string | null } | null)?.currentModeId ?? null;
+        if (stage === "switch" || stage === "reload") guard?.switched(mode, turn.sandbox);
         if (stage === "control" || stage === "start" || stage === "switch") {
           const after = hookWords(), ran = (w: string) => after.filter(x => x === w).length - before.filter(x => x === w).length;
-          const mode = (agent.current() as { currentModeId?: string | null } | null)?.currentModeId ?? null;
           // Mission's mode auto is workspace-write in Paseo's Codex presets; its approvals are the mode's, not checked here.
           // The control too: the human's personal config trusts its checkout, so Codex picks workspace-write itself.
-          // The lead that rotation moved to Codex keeps Mission's mode auto (src/mission/accounts.ts planMoves).
-          if ((stage === "start" || stage === "control" || (typeof step !== "string" && step.writable)) && (mode !== "auto" || turn.sandbox !== "workspace-write")) {
+          if ((stage === "start" || stage === "control") && (mode !== "auto" || turn.sandbox !== "workspace-write")) {
             throw new Error(label + " runs in mode " + mode + " with sandbox " + turn.sandbox + ", not Mission's auto");
           }
           // Codex runs a hook only once its hash is trusted in user config, so neither hook runs: this proves nothing about hooks.

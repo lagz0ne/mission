@@ -26,7 +26,7 @@ export const INSTRUCTIONS = "The mission tools: the road and ledger of a mission
   + "Use git rebase to surface conflicts before shipping from a worktree. Keep the ledger current: open a stream with a check, log its state, close it with the sha. "
   + "A fact you learn goes on its leg with note. Coordinate through the project manager with send. The lead rules of a mission: rules.";
 
-import { changes, HTTP_TOOLS, LINK_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
+import { changes, HTTP_TOOLS, SHELL_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
 
 /** The tools as tools/list gives them. A loop, not TOOLS.map: a function at the top of a cmds file is a plain function
  *  to tinker check. */
@@ -38,7 +38,7 @@ for (const t of HTTP_TOOLS) {
   if (TOOLS.includes(t)) listed.push(entry);
 }
 export const toolList: readonly (typeof listed)[number][] = listed;
-const tools = { stdio: TOOLS, http: HTTP_TOOLS, plugin: LINK_TOOLS };
+const tools = { stdio: TOOLS, http: HTTP_TOOLS, plugin: SHELL_TOOLS };
 
 export interface Ran { code: number | null; out: string; err: string }
 /** Runs this program with these words; the signal ends it. env: who asks, over this process's own (the HTTP server of
@@ -73,6 +73,7 @@ const argv = operation({
   run: (d, { input }: Operation.Ctx<{ name: string; a: Record<string, unknown> }>): string[] => {
     const { str, list, opt, given } = d.words, a = input.a;
     switch (input.name) {
+      case "board": return ["board", str(a.project)];
       case "ledger": return ["ledger", str(a.mission), ...(a.all === true ? ["--all"] : [])];
       case "leg_show": return ["leg", "show", str(a.mission), str(a.leg), ...(a.all === true ? ["--all"] : [])];
       case "road": return ["road", str(a.mission), ...(a.memory === true ? ["--memory"] : []), ...(a.all === true ? ["--all"] : [])];

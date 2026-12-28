@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { inspectClaude } from "../scripts/ops-claude.ts";
-import { nativeSwitchGuard } from "../scripts/ops-native-switch.ts";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cleanScratchHome, nativeSwitchGuard } from "../scripts/ops-native-switch.ts";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
 
 const markers = { home: ["private-home"], b: ["private-b"], project: ["project-context"] };
@@ -87,4 +90,40 @@ test("Claude reload after return needs the entire handoff and the previous reply
   expect(() => inspectClaude({ ...body, messages: lost }, reload, markers)).toThrow("missing or reordered");
   const wrongRole = [user("reload-rule"), ...body.messages, user(turn.answer), user(reload.prompt)];
   expect(() => inspectClaude({ ...body, messages: wrongRole }, reload, markers)).toThrow("prior assistant");
+});
+
+test("a Claude Auto lead stays or switches only to Codex Auto review with workspace writes", () => {
+  const guard = nativeSwitchGuard();
+  expect(() => guard.rotation([], false)).not.toThrow();
+  expect(() => guard.rotation([], true)).toThrow();
+  expect(() => guard.rotation([{ to: "codex", mode: "auto-review" }], false)).toThrow();
+  for (const mode of ["auto", null, "full-access"]) {
+    expect(() => guard.rotation([{ to: "codex", mode }], true)).toThrow();
+    expect(() => guard.switched(mode, "workspace-write")).toThrow();
+  }
+  guard.rotation([{ to: "codex", mode: "auto-review" }], true);
+  expect(() => guard.switched("auto-review", "read-only")).toThrow();
+  guard.switched("auto-review", "workspace-write");
+});
+
+test("scratch HOME accepts only Mission's own records for leads of this run", () => {
+  const home = mkdtempSync(join(tmpdir(), "scratch-"));
+  const clean = () => cleanScratchHome(home, new Set(["probe"]), "ops/probe");
+  try {
+    expect(clean()).toBe(true);
+    const dir = join(home, ".cache", "lead-budget");
+    for (const name of ["turn-ended", "road-printed"]) mkdirSync(join(dir, name), { recursive: true });
+    writeFileSync(join(dir, "turn-ended", "probe.json"), "1000 999\n");
+    const file = join(dir, "road-printed", "probe.json");
+    const row = { key: "ops/probe", at: 123, mark: "a".repeat(64), t: 999 };
+    writeFileSync(file, JSON.stringify({ prints: [row] }) + "\n");
+    expect(clean()).toBe(true);
+    expect(cleanScratchHome(home, new Set(["another"]), "ops/probe")).toBe(false);
+    expect(cleanScratchHome(home, new Set(["probe"]), "other/probe")).toBe(false);
+    writeFileSync(file, "unexpected");
+    expect(clean()).toBe(false);
+    rmSync(file);
+    writeFileSync(join(home, ".cache", "anything"), "unexpected");
+    expect(clean()).toBe(false);
+  } finally { rmSync(home, { recursive: true }); }
 });

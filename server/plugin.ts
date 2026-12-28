@@ -20,7 +20,7 @@ import { controllerVersion } from "./lead-state.ts";
 import { runTool, TOOLS } from "./tools.ts";
 import { view } from "./view.ts";
 import { z } from "zod";
-import { LINK_TOOLS } from "../shared/lead-tools.ts";
+import { LINK_TOOLS, ownBoard } from "../shared/lead-tools.ts";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
 import { pluginChecks } from "./plugin-check.ts";
 import { pluginShim } from "./plugin-shim.ts";
@@ -207,7 +207,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       if (request.labels.missionLink === "home") {
         if (request.purpose === "history") return prepare();
         try {
-          const dir = await shim.open(request.agentId, request.workspaceId);
+          const linkedLead = leadOf(request.labels);
+          const dir = await shim.open(request.agentId, request.workspaceId, undefined,
+            linkedLead?.mission === "reporter" ? linkedLead.project : undefined);
           const clean = await prepare(dir);
           // Use the same clean environment for the lead and its checks. Only home
           // supplies grants, and only Mission supplies the linked lead skill.
@@ -237,8 +239,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       const dispatch: typeof call = async (agentId, tool, input) => {
         const spec = TOOLS.find(t => t.name === tool);
         const current = config();
-        if (!leadHere(current, request.labels, request.cwd) || input.mission !== mission ||
-            !spec || !["road", "rules", "ledger", "open", "log", "close"].includes(spec.command)) {
+        const allowed = spec?.command === "board" ? ownBoard(mission, input)
+          : input.mission === mission && spec && ["road", "rules", "ledger", "open", "log", "close"].includes(spec.command);
+        if (!spec || !allowed || !leadHere(current, request.labels, request.cwd)) {
           return { text: "mission: command or mission outside this isolated shell\n", isError: true };
         }
         // The shell's ledger command is read-only, including during a check.
@@ -256,7 +259,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
           run: { exit: result.code, out: result.stdout, err: result.stderr } };
       };
       const key = JSON.stringify([mission, request.cwd, request.provider]);
-      const dir = await shim.open(request.agentId, null, { key, call: dispatch });
+      const dir = await shim.open(request.agentId, null, { key, call: dispatch }, lead.mission === "reporter" ? lead.project : undefined);
       try {
         clean = await prepare(dir, lead);
         const grants = homeGrants(configPath(env), mission, () => {

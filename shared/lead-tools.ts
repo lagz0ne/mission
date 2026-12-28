@@ -64,3 +64,14 @@ export const HTTP_TOOLS: Tool[] = [...TOOLS,
 export const LINK_TOOLS: Tool[] = [...HTTP_TOOLS,
   { name: "leg_show", description: "Read the notes and streams of a leg.", props: { mission, leg: { type: "string", description: "leg name" }, all: { type: "boolean", description: "include all notes" } }, required: ["mission", "leg"], writes: false },
 ];
+
+// The private shell can request a board without advertising another agent tool.
+export const SHELL_TOOLS: Tool[] = [...LINK_TOOLS,
+  { name: "board", description: "Read the reporter's project board.",
+    props: { project: { type: "string", description: "the reporter's project" } }, required: ["project"], writes: false },
+];
+
+export function ownBoard(mission: string, input: Record<string, unknown>): boolean {
+  const p = input.project;
+  return Object.keys(input).length === 1 && typeof p === "string" && /^[a-z0-9][a-z0-9._-]*$/.test(p) && mission === p + "/reporter";
+}
