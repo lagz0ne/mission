@@ -113,7 +113,8 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     },
     // the daemon that holds the workspace it was sent to; none named, or none that lists it: the home
     creation: async (key, workspace) => { const p = workspace ? await spaceAt(workspace) : home; return p.creation ? p.creation(key, workspace) : null; },
-    ...(home.startsOnce ? { startsOnce: () => home.startsOnce!() } : {}),
+    // the daemon that a start in this workspace goes to; none named: the home
+    ...(all.some((p) => p.startsOnce) ? { startsOnce: async (workspace?: string) => (await (workspace ? spaceAt(workspace) : home)).startsOnce?.() ?? false } : {}),
     // an id means something on its own daemon only: a sender on another one than the receiver is named with that daemon
     send: async (id, text, how) => {
       const p = await agentAt(id), of = how.from === "" || how.from === "mission" || how.fromHost ? undefined : agentsAt.get(how.from);

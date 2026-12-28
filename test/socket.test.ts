@@ -227,6 +227,11 @@ describe("the socket", () => {
       await s.close(); stop();
     }
     expect(said).toEqual([true, false, undefined]);
+    // two daemons: the one that has the workspace is asked, whichever is the home
+    const { manyPort } = await import("../server/many-port.ts"), space = (id: string) => ({ ...bare, workspaces: async () => [{ id, name: id, dir: "/", createdAt: "2026-12-28T07:00:00Z", metadata: {}, background: false, archivedAt: null }] });
+    const both = manyPort({ ...space("h"), startsOnce: async () => true } as PaseoPort, [{ serverId: "srv", name: "beside", port: { ...space("w"), startsOnce: async () => false } as PaseoPort }] as never).port;
+    const path = join(dir, "two.sock"), stop = await serveSocket(path, async () => both as PaseoPort), s = await socketPort(path);
+    try { expect([await s.port.startsOnce?.("w"), await s.port.startsOnce?.("h"), await s.port.startsOnce?.()]).toEqual([false, true, true]); } finally { await s.close(); stop(); }
     expect(VERSION).toBeGreaterThan(8);
   });
   test("a plugin from before the creation read: the client leaves it, so the bin asks the daemon itself", async () => {

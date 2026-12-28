@@ -683,7 +683,7 @@ export const doerStart = operation({
     if (open && !reads && (open.branch === "") !== (extra === "")) throw new Die(`an earlier start of a doer of ${key} is not finished (${open.agentId.slice(0, 7)}${open.branch ? `, on ${open.branch}` : ""}): run that start again, or give its place back: mission doer stop ${key} --id ${open.agentId.slice(0, 7)}`);
     const slot = reads ? 0 : open?.branch ? Number(/-d(\d)$/.exec(open.branch)?.[1] ?? 0) : extra ? siblingSlot(live, d.doerTrees.run({ input: lines }), mm.br ?? "") : 1;
     // asked before a thing is made or written: one at home that cannot starts it as before
-    if (far !== null && !(await (await P.workspacePort?.(there?.id ?? "") ?? P).startsOnce?.() ?? true)) throw new Die(`the Paseo of host ${far.name} cannot promise to start a ${hand} only once: update it`);
+    if (far !== null && !(await (await P.workspacePort?.(there?.id ?? "") ?? P).startsOnce?.(there?.id) ?? true)) throw new Die(`the Paseo of host ${far.name} cannot promise to start a ${hand} only once: update it`);
     // the place, on disk before a thing is made for it
     const p: Place = open ?? { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "taken", serverId: at, workspaceId: "", dir: "", branch: reads ? reviewerBranch(mm.br ?? "") : slot > 1 ? `${mm.br ?? ""}-d${slot}` : "", reason: extra, how: "start", by: d.caller.agentId, at: d.text.iso(now) };
     if (!open) {
@@ -717,7 +717,7 @@ export const doerStart = operation({
     // the tag it has from birth: who.ts knows it by this (roles.md)
     const metadata = { mission: { key, project: m.p, slug: m.s, role: hand, by: d.caller.agentId, workspace: w, ...PLACED, ...(only ? { runs: provider.split("/")[0] ?? "" } : {}) } };
     // a daemon that makes an agent once for a key gets the id and the key
-    const once = far !== null || (await (await P.workspacePort?.(w) ?? P).startsOnce?.() ?? false);
+    const once = far !== null || (await (await P.workspacePort?.(w) ?? P).startsOnce?.(w) ?? false);
     book.change(p.request, { state: "starting", workspaceId: w });
     let id = "";
     try { id = await P.run({ workspace: w, provider, mode, thinking, title: `${reads ? "r" : "d"}: ${key}`, labels, prompt: (reads ? REVIEWER_ROLE : DOER_ROLE) + brief, ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) }); }

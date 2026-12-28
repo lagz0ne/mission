@@ -159,7 +159,7 @@ export interface PaseoPort extends MoveRead {
    *  older Paseo). It throws when it cannot be read. workspace: where it was sent: a port of several daemons asks the one that holds it */
   creation?(key: string, workspace?: string): Promise<Creation | null>;
   /** whether this daemon makes an agent only once for a key, under an id the caller chose (RunRequest birth) */
-  startsOnce?(): Promise<boolean>;
+  startsOnce?(workspace?: string): Promise<boolean>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */

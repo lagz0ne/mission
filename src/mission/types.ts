@@ -325,7 +325,7 @@ export interface PaseoPort {
    *  port on a daemon has it (mission doer answer) */
   answerAgent?(agentId: string, requestId: string, answer: { allow: boolean; why: string; option?: string }): Promise<void>;
   /** whether this daemon makes an agent only once for a key, under an id the caller chose (RunRequest birth) */
-  startsOnce?(): Promise<boolean>;
+  startsOnce?(workspace?: string): Promise<boolean>;
   createWorkspace(dir: string, title: string, metadata: Record<string, unknown>): Promise<string>;
   setWorkspaceMetadata(id: string, metadata: Record<string, unknown>): Promise<void>;
   setWorkspaceTitle(id: string, title: string): Promise<void>;
