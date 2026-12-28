@@ -673,7 +673,8 @@ From the guard: `mission guard: no doer` · `mission guard: no doer: Paseo names
 - The box works only in the top folder of a worktree, and not in a repository that keeps its branches in a reftable. Pi that is killed leaves its folder mission-box-... in the temporary folder.
 - A linked host: refused for now, also when the lead's workspace is on another host.
 - The box works in a git worktree only, and not with `extensions.worktreeConfig`. The repo's git config can be read in it: a login in a remote's address would be seen.
-- A provider of another name that extends pi is not in the word, so it is not held back. Name it there too.
+- Mission's config knows a provider for doers only by its exact name. One of another name that extends pi is not in the word, so the config does not hold it back.
+- A profile that a person writes with `"extends": "pi"` and a `command` of its own starts Pi without the kit's guard: no box, no list of models, no check of who started it.
 - A process left in the background ends with its command.
 - The usage view shows nothing for it: Go has no reading that Mission asks for.
 
