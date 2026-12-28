@@ -430,7 +430,8 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       const info = c.getLastServerInfoMessage?.();
       if (info && info.features?.agentMessageQueue !== true) return false;
       const q = await c.listAgentQueue(id);
-      return Array.isArray(q.items) && q.items.some((i: any) => i?.providerSwitch != null);
+      if (!Array.isArray(q.items)) throw new Error("incomplete queue");
+      return q.items.some((i: any) => i.providerSwitch != null);
     }),
     // a switch whose new account opens no session stays first in the queue, held: each next message tries it again, however
     // old it is, and is not delivered while it fails (seen on 0.22.3). One that waits for a turn's end is not held

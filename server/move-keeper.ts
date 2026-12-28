@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { MoveRead, Review } from "mission-core/move-check.ts";
 import type { PaseoPort, PortAgent, PortTimelineItem } from "mission-core/types.ts";
-import { age, hasWords, holds, isFollowed, latestRequest, isOpen, isSpent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
+import { age, guardsQueue, hasWords, holds, isFollowed, latestRequest, isOpen, isSpent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
 import { bornHand, doerSince, ordered } from "../shared/doer-slots.ts";
 import { tryFlock } from "./core/lock.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
@@ -77,7 +77,7 @@ async function follow(s: Saved, port: MovePort | null, now: number, called: numb
     if (!port) throw new Error("no port");
     a = await original(s, port);
   } catch { return late && s.state === "moving" ? { state: "unknown", code: s.there ? "no_reply" : "reply_lost" } : { state: s.state, code: s.code }; }
-  if (!a || a.status === "closed" || a.status === "archived") return { state: "unknown", code: "gone", queued: false };
+  if (!a || a.status === "closed" || a.status === "archived") return { state: "unknown", code: "gone" };
   const queued = await within(port.switching?.(a.id)).catch(() => undefined), here = account(a.provider), stands = () => within(port.messageStands?.(a.id, s.asked, s.seen)).catch(() => "unread" as const);
   if (here === s.to) {
     const items = queued === false ? await within(port.timeline?.(a.id, TAIL)).catch(() => []) : [];
@@ -110,7 +110,7 @@ const AWAY: Step = { state: "pending", code: "host" };
 async function waitsFor(s: Saved, r: Review, port: MovePort): Promise<Step> {
   const code = r.checks.at(-1)?.code ?? "read";
   if (code === "pending") return { state: "pending", code: "guard" };
-  if (code === "other") return { state: "pending", code: "other_move" };
+  if (code === "other" || code === "switch_pending") return { state: "pending", code: "other_move" };
   if (code === "changed") return { state: s.state, code: s.code };
   // what did not answer, and what has no words, is no refusal
   if (code !== "running" && code !== "busy") return hasWords("refused", code) ? { state: "refused", code } : AWAY;
@@ -237,7 +237,10 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
       try {
         for (const name of readdirSync(o.ledgerDir)) {
           const id = REQUEST_FILE.exec(name)?.[1];
-          if (id && !read(id)) return save(s, AWAY);
+          if (!id) continue;
+          const other = read(id);
+          if (!other) return save(s, AWAY);
+          if (other.place === s.place && guardsQueue(other, now())) return save(s, { state: "pending", code: "other_move" });
         }
       } catch { return save(s, AWAY); }
       if (last.others()) return save(s, { state: "pending", code: "other_move" });
@@ -293,7 +296,7 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
               noted(s, () => o.takesOut?.(s));
               step = await within(port?.withdrawQueued?.(s.agentId, s.asked)).catch(() => false) ? { state: "refused", code: "declined", queued: false } : { state: "unknown", code: "reply_lost" };
             }
-            before = holds(await settle(s, step, port), now()) || before;
+            before = guardsQueue(await settle(s, step, port), now()) || before;
           } catch (e) { before ||= x.state !== "pending"; o.say?.("move: " + x.mission + ": " + err(e)); }
         }
       }));

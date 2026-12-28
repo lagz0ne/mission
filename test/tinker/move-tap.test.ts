@@ -226,3 +226,10 @@ test("a cycle cannot authorize another tap", async () => {
   f.saves[requestFile(id)] = JSON.stringify({ ...JSON.parse(f.saves[requestFile(first.requestId)]!), checkId: second, requestId: id, asked: "account-" + id, last: first.requestId });
   expect((await check(f)).canMove).toBe(false);
 });
+
+test("a possible queued switch has its own check code even after arrival", async () => {
+  const f = facts(), id = JSON.parse((await tap(f, (await check(f)).checkId)).out).requestId;
+  later(f, { state: "unknown", code: "settings", there: true, queued: true, sent: at });
+  expect((await status(f, id)).canRetry).toBe(true);
+  expect((await check(f)).checks.at(-1).code).toBe("switch_pending");
+});

@@ -330,3 +330,15 @@ test("cleanup never cuts the middle, and a followed pending request still expire
   expect(w.says(c)).toBe("refused waited");
   expect(() => w.save({ last: a.requestId })).toThrow();
 });
+
+test("an omitted agent and an arrival with the switch queued keep the Paseo guarded", async () => {
+  const w = world(), s = w.save({ state: "moving", code: "switch", sent: w.iso(), queued: true });
+  const h = moveHolds(w.dir, () => w.now), k = w.keeper();
+  w.now += 11 * MIN;
+  w.queue.push({ id: s.asked, to: s.to });
+  const a = w.agents.shift()!;
+  await k.look(); expect(h.moving("home")).toBe(true);
+  a.provider = s.to; w.agents.push(a);
+  await k.look(); expect(h.agent("home", a.id)).toBe(false); expect(h.moving("home")).toBe(true);
+  w.queue = []; await k.look(); expect(h.moving("home")).toBe(false);
+});

@@ -21,6 +21,11 @@ Each answer and each refusal is this object with exit 0; without `--json` it is 
 
 The request id is made from the check id: a second tap gives the status of the first. `revision` and `since` change with state or
 reason. `stale`: an open request that no controller looked at for 3 minutes. `canRetry`: after a new review.
+A possible queued switch on the same Paseo blocks a new review with `switch_pending`, “A switch may still be queued on this machine. Check again later.”
+The tap returns `refused/switch_pending` with no request id. A saved tap waits as `pending/other_move`. An omitted agent or arrival alone cannot clear this guard.
+The keeper needs a queue read showing no switch, a confirmed withdrawal or the six-hour expiry of uncertainty.
+`unknown/settings` keeps `canRetry:true` for a fresh check. No automatic resend follows.
+
 The code `other` means an open request for this same agent, not for the mission: doer-3 may be asked while doer-2 is open, and is then
 `pending`, `other_move`. Its `requestId` is that of the open one, also in the answer of `--check`: a page that was loaded again, or
 another phone, finds it so. A tap whose answer was lost is found the same way, and is never repeated by the page itself. `--status` only reads the file and never asks a daemon (the page asks it every 10 s while one is open).

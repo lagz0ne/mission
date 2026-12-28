@@ -87,6 +87,7 @@ const SAYS: Record<State, Record<string, (from: string, to: string, the: string)
     mode: () => "The new account does not have this permission mode.",
     check: () => "Something changed since your review. Review it again.",
     busy: () => "Mission is busy with this mission now, so nothing was saved. Try again.",
+    switch_pending: () => "A switch may still be queued on this machine. Check again later.",
     other: () => "A move of this chat is open already.",
     declined: (from) => `Paseo did not take the move. The chat is still on ${from}.`,
     not_taken: (from) => `The move did not arrive. The chat is still on ${from}.`,
@@ -144,6 +145,9 @@ export const age = (at: string, now: number): number => Math.abs(now - Date.pars
 export const isSpent = (s: Pick<Saved, "state" | "sent" | "since">, now: number): boolean => s.state === "unknown" && age(s.sent ?? s.since, now) >= HOLD_MS;
 /** Who holds back asks this: pending, moving, or unknown with the agent not seen on the new account, for HOLD_MS at most. After it a person may review and move the agent again. */
 export const holds = (s: Pick<Saved, "state" | "sent" | "since" | "there">, now: number): boolean => isOpen(s) && !(s.state === "unknown" && (s.there === true || isSpent(s, now)));
+/** A queue guard is independent of whether the agent was seen at its destination. */
+export const guardsQueue = (s: Saved, now: number): boolean =>
+  s.state === "moving" || (s.state === "unknown" && s.queued === true && !isSpent(s, now));
 /** The files of the saved requests, as a command reaches them: it holds the mission's lock, as the controller does when it writes one. */
 export interface MoveFiles { list(): string[]; read(name: string): string | null; replace(name: string, text: string): void }
 /** What a start, a migrate or a retire does with the open moves of its mission: one that did not start yet ends, and the command goes on.

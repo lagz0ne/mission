@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { START_MS } from "../../server/account-memory.ts";
 import { bornHand, doerSince, ordered } from "../../shared/doer-slots.ts";
-import { type Answer, type Agreed, agreedText, answerOf, bare, endMoves, holds, latestRequest, moveWords, ONLY_A_PERSON, type Part, profileId as profile, readRequest, REQUEST_FILE, requestFile, requestIdOf, requestText, sayOf, type Saved, Unreadable, unreadable } from "../../shared/move-request.ts";
+import { type Answer, type Agreed, agreedText, answerOf, bare, endMoves, guardsQueue, holds, latestRequest, moveWords, ONLY_A_PERSON, type Part, profileId as profile, readRequest, REQUEST_FILE, requestFile, requestIdOf, requestText, sayOf, type Saved, Unreadable, unreadable } from "../../shared/move-request.ts";
 import { operation, type Operation } from "@tinkered/core";
 import { z } from "zod";
 import { modelNow } from "../../shared/model-window.ts";
@@ -209,6 +209,8 @@ export const moveReview = operation({
       if (lastId === null || (agreed && latestRequest(history) !== own)) return finish("read", NO_ANSWER);
       const open = asked.find(s => holds(s, clock.currentTimeMillis()));
       if (open) return finish("other", "A move of this " + role + " is open already.", { open: open.requestId });
+      if (moves.some(s => s !== agreed && s.place === place && guardsQueue(s, clock.currentTimeMillis())))
+        return finish("switch_pending");
       // The interrupted move file is scoped to the daemon and the agent (server/interrupt.ts).
       if (intents.includes(".move-" + createHash("sha256").update(slot).digest("hex").slice(0, 32) + ".json"))
         return finish("pending", "Another account switch may still be in progress.");

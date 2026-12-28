@@ -2,7 +2,7 @@
 // here, from the saved requests themselves, so a controller that restarts holds back from its first look on.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { holds, readRequest, REQUEST_FILE, type Saved } from "../shared/move-request.ts";
+import { guardsQueue, holds, readRequest, REQUEST_FILE, type Saved } from "../shared/move-request.ts";
 
 /** The saved moves of a ledger folder. bad: hears a file that does not read, by its name; it holds nobody, as it does not say whom. */
 export function savedMoves(dir: string, bad?: (name: string) => void): Saved[] {
@@ -27,6 +27,6 @@ export function moveHolds(dir: string, now: () => number = Date.now): MoveHolds 
   return {
     agent: (place, id) => open().some((s) => s.place === place && s.agentId === id),
     lead: (mission) => open().some((s) => s.part === "lead" && s.mission === mission),
-    moving: (place) => open().some((s) => s.place === place && (s.state === "moving" || s.queued === true)),
+    moving: (place) => savedMoves(dir).some((s) => s.place === place && guardsQueue(s, now())),
   };
 }
