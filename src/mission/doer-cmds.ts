@@ -378,12 +378,24 @@ export const treeNamed = operation({
   },
 });
 
+/** On a provider for doers only the ledger has the line of a start before Paseo is asked for the doer. No doer came of it: the ledger says so. */
+export const noneCame = operation({
+  label: "doer.noneCame",
+  depends: { lfile, readLedger, decided },
+  run: (d, { input: { m, hand, p } }: Operation.Ctx<{ m: Mission; hand: Hand; p: Place }>): void => {
+    if (p.runs === undefined) return;
+    const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) }), said = (verb: string): boolean => lines.some((l) => typeof l.text === "string" && l.text.startsWith(`decided: ${hand} ${p.agentId} ${verb}: `));
+    if (said("start") && !said("stop")) d.decided.run({ input: { m, said: `${hand} ${p.agentId} stop: its start made no ${hand}` } });
+  },
+});
+
 /** A place given back with its worktree there. */
 export const placeBack = operation({
   label: "doer.placeBack",
-  depends: { crewOf, treeNamed },
+  depends: { crewOf, treeNamed, noneCame },
   run: (d, { input }: Operation.Ctx<{ m: Mission; hand: Hand; p: Place; came?: boolean }>): void => {
     d.treeNamed.run({ input: { ...input, came: input.came === true } });
+    d.noneCame.run({ input });
     d.crewOf.run({ input: { ...input.m, hand: input.hand } }).leave(input.p.request);
   },
 });
@@ -393,7 +405,7 @@ export const placeBack = operation({
  *  the places are not known, and while the human's first doer is on its way. verb: what the caller does. */
 export const placesNow = operation({
   label: "doer.placesNow",
-  depends: { cfg, host: host.required, paseo: paseo.required, text, liveDoers, pageText, readLedger, doerTrees, lfile, farGone, hostNote, first, crewOf, doerCame, treeNamed },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, liveDoers, pageText, readLedger, doerTrees, lfile, farGone, hostNote, first, crewOf, doerCame, treeNamed, noneCame },
   run: async (d, { input: { m, hand, far, port, why, verb } }: Operation.Ctx<{ m: Mission; hand: Hand; far: Far | null; port?: PaseoPort; why: string; verb: "start" | "adopt" }>) => {
     const key = `${m.p}/${m.s}`, h = d.host.get(), again = `Run the same ${verb} again`;
     // the first doer the human asked for with the mission is the controller's to start, never a second launcher's
@@ -433,9 +445,11 @@ export const placesNow = operation({
     const leads = far ? [far.lead] : leadsIn(A, key);
     const theirs = (): PortAgent[] => (hand === "reviewer" ? reviewersBy(listed(), lines) : doers()), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }), leads);
     if (lost !== "") throw new Die(`${lost}. Nothing was ${verb}ed. Look first: mission status ${key}. Then run the same ${verb} again`);
+    const had = book.look();
     const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of ${hand} ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. ${again}`); }), async () => { A = await list(); return theirs(); }, leads);
     if (left.busy) throw new Die(`${hand} ${left.open?.agentId.slice(0, 7)} of ${key} is starting now. ${again} in a minute${verb === "start" ? ": it makes no second one" : ""}`);
     for (const p of left.gone) d.treeNamed.run({ input: { m, p, came: false } });
+    if (typeof had !== "string") for (const p of had) if (!holds(book.read(), p.agentId)) d.noneCame.run({ input: { m, hand, p } });
     if (left.gone.length > 0) lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
     const came: { x: PortAgent; p: Place; i: number; label: string; said: string }[] = [], all = listed();
     for (const p of left.came) {
@@ -697,7 +711,7 @@ export const doerStart = operation({
     }
     /** nothing runs for the place: it comes free, and the ledger names the worktree it leaves */
     const back = (): void => { const x = book.read().find((y) => y.request === p.request); if (x) d.placeBack.run({ input: { m, hand, p: x } }); };
-    let tree: Awaited<ReturnType<typeof d.secondTree.run>> | undefined, w = "", mode = "";
+    let tree: Awaited<ReturnType<typeof d.secondTree.run>> | undefined, w = "", mode = "", once = false;
     try {
       if (reads || slot > 1) {
         tree = await d.secondTree.run({ input: { on, m: mm, live, request, slot, branch: p.branch, making: open !== undefined && open.state !== "taken", note: () => { book.change(p.request, { state: "making" }); } } });
@@ -706,12 +720,13 @@ export const doerStart = operation({
       }
       w = tree?.id ?? there?.id ?? await d.ws.run({ input: m });
       if (live.some(a => a.workspaceId === w)) throw new Die(`a ${hand} already works in workspace ${w}`);
+      // a daemon that makes an agent once for a key gets the id and the key. Under an id of its own the guard of a doer would not find it
+      once = await oncely(w);
       mode = only ? "" : tree?.mode ?? await doerMode(P, w, request, (message) => { throw new Die(message); });
       if (only) {
         const dir = tree?.dir ?? there?.dir ?? (await P.workspaces("all")).find((x) => x.id === w)?.dir ?? "", no = guardSays(provider, await P.providerModels?.(provider.split("/")[0] ?? "", dir).catch(() => undefined));
         if (no !== "") throw new Die(no);
-        // under an id of its own its guard would not find it
-        if (!await oncely(w)) throw new Die(`the Paseo of this machine cannot promise to start a ${hand} only once: update it`);
+        if (!once) throw new Die(`the Paseo of this machine cannot promise to start a ${hand} only once: update it`);
       }
       checkRegistration();
     } catch (e) {
@@ -722,9 +737,11 @@ export const doerStart = operation({
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: hand, ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
     // the tag it has from birth: who.ts knows it by this (roles.md)
     const metadata = { mission: { key, project: m.p, slug: m.s, role: hand, by: d.caller.agentId, workspace: w, ...PLACED, ...(runs ? { runs } : {}) } };
-    // a daemon that makes an agent once for a key gets the id and the key
-    const once = await oncely(w);
     book.change(p.request, { state: "starting", workspaceId: w, runs });
+    const what = `model ${provider}, effort ${thinking}, mode ${mode || NO_MODE}`;
+    const note = (x: string): void => { d.doerCame.run({ input: { m, hand, again: runs !== undefined, id: x, dir: tree?.dir ?? "", br: tree?.br ?? "", extra, label: place?.label ?? "", what, why } }); };
+    // the ledger says for good that its checks run in a box: before there is a doer, so nothing that is cut can lose it
+    if (runs !== undefined) note(p.agentId);
     let id = "";
     try { id = await P.run({ workspace: w, provider, mode, thinking, title: `${reads ? "r" : "d"}: ${key}`, labels, prompt: (reads ? REVIEWER_ROLE : DOER_ROLE) + brief, ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) }); }
     catch (err) {
@@ -740,8 +757,7 @@ export const doerStart = operation({
     book.change(p.request, { agentId: id });
     const { ok } = await d.meta.run({ input: { kind: "tagAgent", id, metadata, ...(port !== undefined ? { port } : {}) } });
     if (!ok) h.err(`mission: could not tag ${id} as ${reads ? "the reviewer" : "a doer"} of ${key}\n`);
-    const what = `model ${provider}, effort ${thinking}, mode ${mode || NO_MODE}`;
-    d.doerCame.run({ input: { m, hand, again: false, id, dir: tree?.dir ?? "", br: tree?.br ?? "", extra, label: place?.label ?? "", what, why } });
+    note(id);
     book.change(p.request, { state: "live" });
     h.say(`${hand} ${id} of ${key}: ${what}${tree !== undefined ? `; its worktree: ${tree.dir} on ${tree.br} (${tree.how})` : ""}`);
     if (!reads) h.say(doerLine(live, id, day(now), extra, page, lines));

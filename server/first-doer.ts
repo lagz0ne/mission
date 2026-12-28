@@ -204,14 +204,23 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     say(`the lead of ${w.key} (${to.slice(0, 7)}) has the notice of doer ${r.doerId.slice(0, 7)}`);
   }
 
+  const startSays = (x: { provider: string; thinking: string; mode: string; said: string[] }): string => `model ${x.provider}, effort ${x.thinking}, mode ${x.mode || NO_MODE}: asked by the human with the mission${x.said.map((y) => "; " + y).join("")}`;
+  /** A line of the ledger that says one thing of a doer, once. after: only when that is there. */
+  const lineOf = (c: Config, w: Work, id: string, verb: "start" | "stop", text: string, after = ""): void => {
+    const file = `${c.ledgerDir}/${w.p}/${w.s}.jsonl`, has = (v: string): boolean => lines.some((l) => typeof l.text === "string" && l.text.startsWith(`decided: doer ${id} ${v}:`));
+    const lines: Line[] = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+    if (!has(verb) && (after === "" || has(after))) append(file, { t: iso(), by: "mission", stream: "-", kind: "step", text: `decided: doer ${id} ${verb}: ${text}` });
+  };
   /** One request, under its mission's lock. busy: a command holds that lock, so nothing was looked at. */
   async function step(c: Config, w: Work, listed: boolean, routes: Route[]): Promise<"busy" | void> {
     const free = await tryFlock(`${c.ledgerDir}/${w.p}/.${w.s}.lock`, 0);
     if (free === "busy") return free;
+    let ends = (): void => {};
     try {
       const F = record(c, w);
       let r = F.read();
       if (!isDue(r, now())) return;
+      ends = () => { for (const x of F.read()?.attempts ?? []) if (x.end === "no_create") lineOf(c, w, x.agentId, "stop", "its start made no doer", "start"); };
       const open = r.state === "pending" || r.state === "blocked", lost = r.attempts.some((a) => a.end === null), requestId = r.requestId;
       const unsure = (message: string): void => { if (F.read()?.state === "pending") F.wait({ code: lost ? "launch_unknown" : "lead_unconfirmed", message }, iso()); };
       const net = await netOf(listed, routes).catch((e) => words(e));
@@ -251,6 +260,8 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         chosen = go;
         for (const x of go.said) say(`${w.key}: ${x}`);
         const a = F.begin({ serverId: at.serverId, workspaceId: at.lead.workspaceId! }, iso());
+        // that its checks run in a box is in the ledger before there is a doer: nothing that is cut can lose it
+        if (go.runs) lineOf(c, w, a.agentId, "start", startSays(go));
         const labels = { project: w.p, mission: w.s, role: "doer", ...(at.far ? { "paseo.parent-agent-id": at.lead.id } : {}) };
         const birth = { agentId: a.agentId, key: a.id, metadata: { mission: { key: w.key, project: w.p, slug: w.s, role: "doer", by: at.lead.id, workspace: a.workspaceId, ...PLACED, ...(go.runs ? { runs: go.runs } : {}) } } };
         let late: ReturnType<typeof setTimeout> | undefined;
@@ -272,19 +283,16 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
       if ("none" in got) { say(`${w.key} is blocked: ${got.none}`); return F.block({ code: "launch_refused", message: words(got.none) }, iso(), got.attempt.id); }
       if ("why" in got) return F.wait({ code: r.state === "blocked" ? "late_doer" : "launch_unknown", message: got.why }, iso());
       if (typeof at === "string") return;
-      const { doer, attempt } = got, file = `${c.ledgerDir}/${w.p}/${w.s}.jsonl`, line = `decided: doer ${doer.id} start:`;
-      const lines: Line[] = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
-      const model = chosen?.provider ?? (doer.model ? `${doer.provider}/${doer.model}` : doer.provider ?? "?");
+      const { doer, attempt } = got, model = chosen?.provider ?? (doer.model ? `${doer.provider}/${doer.model}` : doer.provider ?? "?");
       // the ledger line first: a stop between the two writes finds it there and does not write it again
-      if (!lines.some((l) => typeof l.text === "string" && l.text.startsWith(line)))
-        append(file, { t: iso(), by: "mission", stream: "-", kind: "step", text: `${line} model ${model}, effort ${chosen?.thinking ?? doer.thinking ?? "?"}, mode ${(chosen?.mode ?? doer.mode ?? (c.doerOnly?.[doer.provider ?? ""] ? NO_MODE : "?")) || NO_MODE}: asked by the human with the mission${(chosen?.said ?? []).map((x) => "; " + x).join("")}` });
+      lineOf(c, w, doer.id, "start", startSays(chosen ?? { provider: model, thinking: doer.thinking ?? "?", mode: doer.mode ?? (c.doerOnly?.[doer.provider ?? ""] ? "" : "?"), said: [] }));
       // a file that does not read is written anew by the next start (shared/crew.ts mend)
       const book = places(c, w), look = book.look(), all = look === "gone" ? [] : look;
       if (all !== "bad" && !holds(all, doer.id)) book.save([...all, { ...old(doer, at.far ? at.serverId ?? "" : ""), how: "start", ...((x) => (c.doerOnly?.[x] ? { runs: x } : {}))(model.split("/")[0]!) }]);
       F.confirm(attempt.id, iso());
       say(`${w.key} has its doer ${doer.id.slice(0, 7)}`);
       await tell(c, w, at);
-    } finally { await free(); }
+    } finally { try { ends(); } finally { await free(); } }
   }
 
   async function lookOnce(all: boolean): Promise<void> {

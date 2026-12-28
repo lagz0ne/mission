@@ -64,6 +64,10 @@ test("a check runs here, on the far lead's host, or not at all", async () => {
     put([{ t: "2026-12-15T10:00:00Z", by: "mission", stream: "-", kind: "step", text: "host: b (worktree /w)" },
       { t: "2026-12-15T10:05:00Z", by: "mission", stream: "-", kind: "step", text: "host: here" }]);
     expect(await run("s", "true")).toEqual({ kind: "local" });
+    // a doer on a provider for doers only wrote it: in its box
+    put([{ t: "2026-12-15T10:00:00Z", by: "paseo-abc", stream: "-", kind: "step", text: "decided: doer abcdefgh start: model pi/a/b, effort high, mode none: w" },
+      { t: "2026-12-15T10:01:00Z", by: "paseo-abcdefg", stream: "s", kind: "open", text: "x", check: "true" }]);
+    expect(await run("s", "true")).toEqual({ kind: "box", provider: "pi", open: true });
     // a lead there with its token: on its host
     far = { agentId: "a1", serverId: "srv-b", name: "b" };
     expect(await run("s", "true")).toEqual({ kind: "remote", far });

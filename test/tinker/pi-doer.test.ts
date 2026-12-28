@@ -13,6 +13,7 @@ import { BWRAP_ENV } from "../../server/doer-box.ts";
 import { keepFirstDoers } from "../../server/first-doer.ts";
 import { startPlugin } from "../../server/plugin.ts";
 import { runOnApp } from "../../server/send-app.ts";
+import { BeforeCreate } from "../../shared/home-launch.ts";
 import { GUARDED } from "../../shared/provider-mode.ts";
 import { fakePort, type FakeState, loadState } from "../fake-paseo.ts";
 
@@ -127,6 +128,34 @@ test("a start that was cut and whose doer came: the ledger gets the same line as
   expect(model(w)).toBe(`model pi/${GO}, effort high, mode none`);
 });
 
+test("the ledger has the line of a start on it before Paseo is asked, so a cut or a model nobody names loses nothing; when no doer came it says that", async () => {
+  const ask = ["--model", "pi/" + GO], START = `model pi/${GO}, effort high, mode none: by the lead`;
+  const of = (w: ReturnType<typeof world>, id: string) => w.ledger().map((l) => String(l.text)).filter((t) => t.startsWith(`decided: doer ${id}`)).map((t) => t.replace(`decided: doer ${id} `, ""));
+  // seen at the moment of the call; the call has no answer, and its doer comes with no model
+  const w = world(); let id = "", then: string[] = [];
+  w.over = { run: async (x) => { id = x.birth!.agentId; then = of(w, id); throw new Error("the connection went"); }, creation: async () => ({ state: "running" }) as any };
+  expect((await w.run("app", ["doer", "start", KEY, "the brief", ...ask])).code).toBe(1);
+  expect([then, places(w)[0].state]).toEqual([["start: " + START], "starting"]);
+  w.over = {}; w.put((s) => { s.agents.push(w.row(id, "doer", { provider: "pi", model: null, mode: null }) as FakeState["agents"][number]); });
+  expect((await w.run("app", ["doer", "start", KEY, "the brief", ...ask])).out).toContain("(an earlier start made it)");
+  expect(of(w, id)).toEqual(["start: " + START]);
+  // surely none was made: at once, or found by the next start
+  const v = world();
+  v.over = { run: async (x) => { id = x.birth!.agentId; throw new BeforeCreate("no"); } };
+  expect((await v.run("app", ["doer", "start", KEY, "the brief", ...ask])).code).toBe(1);
+  expect([of(v, id), places(v)]).toEqual([["start: " + START, "stop: its start made no doer"], []]);
+  const u = world(), gone = await cut(u, false, ...ask); u.lines({ stream: "-", kind: "step", text: `decided: doer ${gone} start: ${START}` });
+  u.over = { creation: async () => ({ phase: "failed", agentId: null, error: "no", failedStage: "agent", outcomeUnknown: false }) };
+  expect((await u.run("app", ["doer", "start", KEY, "the brief", ...ask])).code).toBe(0);
+  const now = u.agents().at(-1)!.id;
+  expect([now === gone, of(u, gone), of(u, now)]).toEqual([false, ["start: " + START, "stop: its start made no doer"], ["start: " + START]]);
+  // any other doer: as before, after it came
+  const c = world(); let early = -1;
+  c.over = { run: async () => { early = c.ledger().length; throw new BeforeCreate("no"); } };
+  await c.run("app", ["doer", "start", KEY, "the brief"]);
+  expect([early, c.ledger().length]).toEqual([1, 1]);
+});
+
 test("the places written anew after their file was lost say again who runs there", async () => {
   for (const [ask, runs] of [[["--model", "pi/" + GO], "pi"], [[], undefined]] as const) {
     const w = world();
@@ -144,6 +173,11 @@ test("a Paseo that gives an agent an id of its own starts none there: its guard 
   const r = await w.run("app", ["doer", "start", KEY, "the brief", "--model", "pi/" + GO]);
   expect([r.code, r.out, w.runs(), places(w)]).toEqual([1, "mission: the Paseo of this machine cannot promise to start a doer only once: update it\n", [], []]);
   expect((await w.run("app", ["doer", "start", KEY, "the brief"])).code).toBe(0);
+  // asked once: a daemon that says yes, then no, gets no start without the id
+  const v = world(); let asks = 0;
+  v.over = { startsOnce: async () => ++asks === 1 };
+  await v.run("app", ["doer", "start", KEY, "the brief", "--model", "pi/" + GO]);
+  expect([asks, v.runs().map((x) => x.birth?.agentId)]).toEqual([1, [places(v)[0].agentId]]);
 });
 
 test("a start that was cut and is not cleared goes on with the provider it had, and with no other", async () => {
@@ -247,18 +281,23 @@ test("the first doer of a new mission: the same rule", async () => {
     [["--model", "pi/openai/gpt"], `pi runs only ${GO} or ${VC}, not openai/gpt`],
     [["--model", "pi/" + GO, "--effort", "low"], "a doer on pi runs at effort high only, not low"],
     [["--model", "pi/" + GO, "--mode", "auto"], "pi has no modes: leave --mode out"]];
-  for (const [ask, no] of [...cases, [["--model", "pi/" + GO], "unguarded"] as [string[], string]]) {
+  for (const [ask, no] of [...cases, [["--model", "pi/" + GO], "unguarded"], [["--model", "pi/" + GO], "not made"]] as [string[], string][]) {
     const w = world(), key = "p/first";
     if (no === "unguarded") w.listed = [];
+    const its = (): string[] => readFileSync(join(w.dir, "led", "p", "first.jsonl"), "utf8").split("\n").flatMap((l) => /"text":"decided: doer \S+ (\w+: [^"]*)"/.exec(l)?.[1] ?? []), start = `start: model pi/${GO}, effort high, mode none: asked by the human with the mission`; let then: string[] = [];
+    const run = w.port().run;
     const deps = { cfg: w.cfg(), agentId: "", tty: true, cwd: w.tree, now: () => NOW, paseo: async () => w.port(), check: async () => ({ rc: 0, out: "" }), controllerVersion: () => 1 };
     const made = await runCli(["new", key, "make it", "--first-doer", "v1", ...ask.map((x) => x.replace(/^--(model|effort|mode)$/, "--doer-$1"))], deps);
     expect([ask, made.code, made.stderr]).toEqual([ask, 0, expect.any(String)]);
+    w.over = { run: async (x) => { then = its(); if (no === "not made" && x.birth) throw new BeforeCreate("no such model"); return run(x); } };
     await keepFirstDoers({ cfg: () => w.cfg(), ports: async () => ({ listed: true, ports: [{ name: "home", id: "home", port: w.port() }], close: async () => {} }), now: () => NOW, everyMs: 0 }).look();
     const s = JSON.parse((await runCli(["doer", "status", key, "--json"], deps)).stdout), doers = w.runs().filter((r) => r.labels.role === "doer");
     if (no === "") {
       expect(doers).toEqual([expect.objectContaining({ provider: "pi/" + GO, mode: "", thinking: "high" })]);
       expect([doers[0]!.birth.metadata.mission.runs, places(w, "first").map((p) => p.runs)]).toEqual(["pi", ["pi"]]);
-      expect(readFileSync(join(w.dir, "led", "p", "first.jsonl"), "utf8")).toContain(`model pi/${GO}, effort high, mode none: asked by the human with the mission`);
+      expect([then, its()]).toEqual([[start], [start]]);
+    } else if (no === "not made") {
+      expect([s.state, then, its()]).toEqual(["blocked", [start], [start, "stop: its start made no doer"]]);
     } else expect([s.state, s.reason.message, doers]).toEqual(["blocked", no === "unguarded" ? `pi/${GO} does not start here: its guard or its key is missing (Paseo lists no model). No doer was started` : no, []]);
   }
 });
