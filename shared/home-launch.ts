@@ -26,8 +26,9 @@ export function releaseArgs(a: readonly string[]): { key: string; no: string } {
 export interface LaunchStore {
   read(path: string): string | null;
   create(path: string, text: string): void;
-  /** the whole file at once: a reader, or a start after a crash, sees the old text or the new */
-  replace(path: string, text: string): void;
+  /** the whole file at once: a reader, or a start after a crash, sees the old text or the new. by: the file it is written to first,
+   *  which a crash can leave there; none: the path and .tmp */
+  replace(path: string, text: string, by?: string): void;
   remove(path: string): void;
   /** when the file was written, in ms; null: no file */
   time(path: string): number | null;

@@ -269,17 +269,22 @@ export async function observeRecovery(c: Config, host: string, port: PaseoPort, 
   return true;
 }
 
+/** A receipt that is written again: by a name of its own. A crash leaves that file, and the .tmp means a dispatch that may have gone out. */
+const rewrite = (marker: string, receipt: object) => launchStore.replace(marker, JSON.stringify(receipt), marker + ".new");
+
 /** Takes a switch of this keeper that failed inside the daemon out of its queue, and gives the account it was for; "" when none stands there.
  *  The receipt says that it was sent, and the doer rests on its old account: left there, any later message would try the old
  *  switch again first, and wait while it fails. Only the very one of the receipt, by its message id. Fails when it stands
  *  there and does not come out. The receipt says so, and the doer is planned again: failed
- *  hears it once, before it is taken out, and keeps when (server/account-memory.ts). */
-export async function takeBack(c: Config, host: string, port: PaseoPort, a: PortAgent, now: number, failed: (to: string) => void): Promise<string> {
+ *  hears it before it is taken out, first only once, and keeps when (server/account-memory.ts). */
+export async function takeBack(c: Config, host: string, port: PaseoPort, a: PortAgent, now: number, failed: (to: string, first: boolean) => void): Promise<string> {
   const rests = (x: PortAgent) => x.status !== "running" && x.status !== "initializing";
   if (!named(a) || !born(a) || !rests(a) || !port.failedSwitch || !port.withdrawQueued) return "";
   const marker = receiptPath(c, a), text = launchStore.read(marker);
   if (text === null || !text.startsWith("{")) return "";
-  const receipt = JSON.parse(text), left = (x: PortAgent) => rests(x) && born(x) && binding(x, host) === receipt.binding && x.provider !== receipt.target;
+  const receipt = JSON.parse(text), left = (x: PortAgent) => rests(x) && born(x) && binding(x, host) === receipt.binding
+    // a receipt of before the update does not say where it was
+    && (typeof receipt.from === "string" ? x.provider === receipt.from : x.provider !== receipt.target);
   const stands = async () => (await port.failedSwitch!(a.id))?.id === receipt.event;
   if (receipt.version !== 1 || !receipt.target || !receipt.event || !left(a) || !await stands()) return "";
   const release = await flock(c.ledgerDir + "/" + a.labels.project + "/." + a.labels.mission + ".lock", 0, locked);
@@ -287,17 +292,17 @@ export async function takeBack(c: Config, host: string, port: PaseoPort, a: Port
     const rows = (await port.agents("all")).filter(r => r.id === a.id);
     if (launchStore.read(marker) !== text || launchStore.read(marker + ".tmp") !== null || rows.length !== 1 || !left(rows[0]!) || !await stands()) return "";
     // before the call: a controller that stops between the two finds it in the queue again, and takes it out then
-    if (!receipt.taken) failed(receipt.target);
-    launchStore.replace(marker, JSON.stringify({ ...receipt, taken: new Date(now).toISOString() }));
+    failed(receipt.target, !receipt.taken);
+    rewrite(marker, { ...receipt, taken: new Date(now).toISOString() });
     if (!await port.withdrawQueued(a.id, receipt.event)) throw Error("Paseo says that it is not there");
     return receipt.target;
   } finally { await release(); }
 }
 
 /** A move that stopped the doer's turn (server/interrupt.ts) failed inside the daemon: its receipt says so, as after takeBack. */
-export function didNotGo(c: Config, host: string, a: PortAgent, x: { event: string; to: string; mode: string | null }, now: number) {
+export function didNotGo(c: Config, host: string, a: PortAgent, x: { event: string; from: string; to: string; mode: string | null }, now: number) {
   const at = new Date(now).toISOString();
-  launchStore.replace(receiptPath(c, a), JSON.stringify({ version: 1, event: x.event, binding: binding(a, host), at, target: x.to, mode: x.mode, taken: at }));
+  rewrite(receiptPath(c, a), { version: 1, event: x.event, binding: binding(a, host), at, from: x.from, target: x.to, mode: x.mode, taken: at });
 }
 
 /** Why a doer whose turn this controller stopped may not be moved or told to go on now; "" when it may: its place may have been
@@ -358,9 +363,16 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
     return "no" in task ? blocked(task.no) : task;
   };
   const all = await snapshot(), a = find(all), task = proof(a, all);
-  const event = hash([key, host, id, a.createdAt, a.provider, a.workspaceId,
+  const episode = hash([key, host, id, a.createdAt, a.provider, a.workspaceId,
     // An out episode ends when a turn takes a message; a refreshed update time alone is the same episode.
     a.status === "running" ? turn(a) : [a.lastError, a.lastUserMessageAt ?? null]]);
+  // The message id of a move: Paseo takes each id once, so another account in the same turn has another one, and so has each try after
+  // one that failed (that one's id is in it). Asked again with nothing sent between, it is the same. A word to go on: one for each episode
+  const eventOf = (receipt: string | null) => {
+    if (!("to" in proposal)) return episode;
+    const prior = receipt?.startsWith("{") ? JSON.parse(receipt) : null;
+    return hash([episode, proposal.to, prior?.taken ? prior.event : null]);
+  };
   const minute = (t: number) => (Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16) + "Z" : "a time that does not read");
   /** Nothing goes out twice: not for one turn, and not again soon after. */
   const unsent = () => {
@@ -368,13 +380,13 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
     if (launchStore.read(marker + ".tmp") !== null) return blocked("what was sent to it before is not confirmed");
     const receipt = launchStore.read(marker);
     if (receipt === null) return;
-    if (/^[0-9a-f]{64}$/.test(receipt)) return receipt === event ? blocked("its move was asked for before, in this same turn") : undefined;
+    if (/^[0-9a-f]{64}$/.test(receipt)) return receipt === episode ? blocked("its move was asked for before, in this same turn") : undefined;
     const prior = JSON.parse(receipt);
     if (prior.version !== 1 || !prior.event) return blocked("the receipt of its last move does not read");
     // it was taken out of the queue (takeBack), so it was never made: the same turn may ask again. Where it failed is not proposed for a while
     if (prior.taken) return;
     const at = Date.parse(prior.at), asked = prior.target ? "its move to " + prior.target + " was asked for at " + minute(at) : "it was told to go on at " + minute(at);
-    if (prior.event === event) throw new Asked(asked + (a.status !== "running" ? ", and no turn of it ran since" : prior.target ? ": it goes when its turn ends" : ", in this same turn"));
+    if ((prior.episode ?? prior.event) === episode) throw new Asked(asked + (a.status !== "running" ? ", and no turn of it ran since" : prior.target ? ": it goes when its turn ends" : ", in this same turn"));
     // Each resume is itself a message, so a turn that fails at once looks like a new episode. The receipt's time
     // holds the next resume back, over a restart too. A move waits as long after another move: when both accounts fail
     // at once, with no reset time, the doer went to and fro at each look. It does not wait after a resume.
@@ -414,7 +426,8 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
       if ("to" in plan && !port.switchProvider) return blocked("its daemon gives no switch");
       // Exclusive create and fsync of both file and directory before the RPC.
       // If the process dies anywhere up to receipt commit, the intent remains.
-      const intent = { version: 1, event, binding: binding(a, host), at: new Date(now()).toISOString(),
+      const event = eventOf(launchStore.read(marker));
+      const intent = { version: 1, event, episode, binding: binding(a, host), at: new Date(now()).toISOString(), from: a.provider,
         target: "to" in plan ? plan.to : null, mode: "to" in plan ? plan.mode : null };
       launchStore.create(marker + ".tmp", JSON.stringify(intent));
       try {

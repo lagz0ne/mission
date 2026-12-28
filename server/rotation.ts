@@ -246,8 +246,13 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       if (was) o.say?.(`${who} is on ${a.provider} now: Paseo opened it there after ${was} failed ${was === 1 ? "try" : "tries"}`);
       try {
         const to = await takeOut();
-        if (!to) return true;
-        const behind = await port.letGo?.(a.id).catch(() => ({ n: -1, went: false })) ?? { n: 0, went: false };
+        // also at a later look, when the controller stopped before it, or the queue did not read
+        const behind = await memory.behind(key, a.id, port.letGo);
+        if (!behind) return true;
+        if (!to) {
+          if (behind.n > 0) o.say?.(`${who} is on ${a.provider} still: ${behind.n} message${behind.n === 1 ? "" : "s"} that waited behind its failed switch ${behind.went ? "went to it" : "stay held until the next one comes"}`);
+          return behind.n === 0;
+        }
         const wait = behind.n < 0 ? "; whether messages wait in its queue does not read" : behind.n === 0 ? "" : `; ${behind.n} message${behind.n === 1 ? "" : "s"} that waited behind it ${behind.went ? "went to it" : "stay held until the next one comes"}`;
         o.say?.(`${who} is on ${a.provider} still: ${notOpen(to, memory.broke(key, a.id).find((b) => b.to === to))}${wait}`);
         return behind.n === 0;
@@ -407,8 +412,14 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     }
     for (const r of goOn) {
       try {
-        // a message would set off a switch that stands there
-        if (await port.switching?.(r.id)) {
+        // a message would set off a switch that stands there. A queue that does not read may hold one: said once, and asked again at each look
+        const there = await port.switching?.(r.id).catch((e: unknown) => {
+          const why = `accounts: lead ${r.id.slice(0, 7)} on ${name} is not told to go on: its queue does not read`;
+          if (left.get(key + "\n" + r.id) !== why) { left.set(key + "\n" + r.id, why); o.say?.(`${why}: ${wordsOf(e)}`); }
+          return null;
+        });
+        if (there === null) continue;
+        if (there) {
           const lead = leads.find((l) => l.id === r.id);
           if (lead) once(lead, `accounts: lead ${r.id.slice(0, 7)} on ${name} is not told to go on: a switch waits in its queue`);
           continue;
@@ -446,8 +457,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
           else if (on && !on.out && on.room !== null) room.add(a.id);
           if (bornDoer(a.metadata?.mission) && await observed(a)) continue;
           if (its && named(a) && !await cleared(a, async () => {
-            // the Codex watch moves doers too, by the memory's own ids
-            return await takeBack(c, key, port, a, now(), (to) => { memory.didNotGo(key, a.id, to); }) || memory.failed(key, port, a);
+            // the Codex watch moves no doer. One that it moved while it had no role, and that was adopted since, is known by the memory's own id
+            return await takeBack(c, key, port, a, now(), (to, first) => { if (first) memory.didNotGo(key, a.id, to); memory.takesOut(key, a.id); }) || memory.failed(key, port, a);
           })) continue;
           const why = resting(a) || (ids.includes(a.provider!) ? "" : a.provider + " is not an account of the rotation there");
           if (why === "" && its) doers.push(a);

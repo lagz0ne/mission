@@ -23,7 +23,7 @@ export interface MoveIntent {
   step: "stop" | "switch" | "stay"; tries: number; before: GitState | null; after: GitState | null;
   /** its turn was asked to stop and went on: the move waits for its end */
   late?: true;
-  /** its switch failed inside the daemon and was taken out of the queue */
+  /** its switch failed inside the daemon: it is taken out of the queue, if it still stands there, and not asked again */
   broke?: true;
 }
 /** How a move under way stands. wait: at a later look; left: it is over with no move (the agent went, or moved otherwise);
@@ -165,10 +165,9 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
     }
     // It failed inside the daemon and stands first in the queue: out with it, or the word to go on would set it off again
     if (!running(a) && x.tries > 0 && port.withdrawQueued && (await port.failedSwitch?.(x.id))?.id === x.event) {
+      // on disk first: a controller that stops after it is out would ask the same move again at once
+      if (!x.broke) { x.broke = true; x.step = "stay"; put(x); }
       if (!await port.withdrawQueued(x.id, x.event)) return { kind: "wait", why: "its switch failed, and Paseo says that it is not there when it is taken out: nothing is sent to it in this look" };
-      x.broke = true;
-      x.step = "stay";
-      put(x);
     }
     if (await port.switching?.(x.id)) return { kind: "wait", why: running(a) || now() - Date.parse(x.at) < START_MS ? "" : "a switch waits in its queue and no turn runs" };
     const no = x.role === "doer" ? await may?.(x) ?? "" : "";

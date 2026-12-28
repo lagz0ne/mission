@@ -86,6 +86,12 @@ export interface AccountMemory {
    *  message id, while the agent rests on the account it was to leave. Gives the account it was for, "" when none stands there.
    *  Fails when one stands there and did not come out, or is not known by its id: nothing may be sent to the agent then. */
   failed(host: string, port: Pick<PaseoPort, "agents" | "failedSwitch" | "withdrawQueued">, a: Moved): Promise<string>;
+  /** The agent's failed switch is about to be taken out of its queue: what waits behind it has to be let go then. Kept, so that a
+   *  controller that stops between the two lets it go at a later look. */
+  takesOut(host: string, id: string): void;
+  /** Lets go what waited behind a failed switch that is out, by letGo (server/daemon-port.ts); it is asked at each call until it says
+   *  how many there are. null: nothing is left to let go; n -1: it did not say. */
+  behind(host: string, id: string, letGo: PaseoPort["letGo"]): Promise<{ n: number; went: boolean } | null>;
   /** A move that failed inside the daemon and was taken out of the queue by another part (server/doer-heal.ts, server/interrupt.ts). */
   didNotGo(host: string, id: string, to: string): void;
   /** The accounts where the agent's last moves failed so: how often in a row, and until when it is not moved there again. */
@@ -138,7 +144,9 @@ interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[];
   /** the full windows of each account's last reading, by host and account */
   full?: [string, LastRead][];
   /** the last switch of each agent, and the moves that failed inside the daemon, by host, agent and account */
-  sent?: [string, Sent][]; broke?: [string, Fail][] }
+  sent?: [string, Sent][]; broke?: [string, Fail][];
+  /** the agents whose failed switch was taken out, when, and what waited behind it is not let go yet, by host and agent */
+  behind?: [string, number][] }
 export interface MemoryStore { read(): unknown; write(kept: Kept): void }
 
 /** The memory's file, written whole each time. One that is not there or does not read is an empty memory. */
@@ -188,7 +196,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const told = new Map<string, { by: Keeper; at: number }>();
   const moving = new Set<string>();
   const refusals = new Map<string, Told>(), worked = new Map<string, Told>(), went = new Map<string, Went>();
-  const sent = new Map<string, Sent>(), fails = new Map<string, Fail>(), reads = new Map<string, LastRead>();
+  const sent = new Map<string, Sent>(), fails = new Map<string, Fail>(), reads = new Map<string, LastRead>(), waits = new Map<string, number>();
   const keyOf = (host: string, id: string): string => host + "\n" + id;
   const kept = store?.read();
   if (get(kept, "version") === 1) {
@@ -218,6 +226,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       const n = get(f, "n"), at = get(f, "at");
       if (typeof n === "number" && past(at)) fails.set(key, { n, at });
     }
+    for (const [key, at] of pairs(get(kept, "behind"))) if (past(at)) waits.set(key, at);
     const full = get(kept, "full");
     for (const o of Array.isArray(full) ? full : []) {
       const r = keptRead(o, now());
@@ -244,10 +253,11 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     for (const [key, word] of told) if (now() - word.at >= TOLD_MS) told.delete(key);
     for (const [key, w] of went) if (w.n < GO_ONS && w.at + REFUSED_MS <= now()) went.delete(key);
     for (const map of [sent, fails]) for (const [key, x] of map) if (now() - x.at >= SENT_MS) map.delete(key);
+    for (const [key, at] of waits) if (now() - at >= SENT_MS) waits.delete(key);
     const models = [...outs].flatMap(([host, m]) => [...m].flatMap(([slot, x]) => { const { id, model } = partsOf(slot); return model === undefined ? [] : [{ host, id, model, ...x }]; }));
     const all: Kept = { version: 1, outs: [...outs].map(([h, m]): [string, [string, Out][]] => [h, [...m].filter(([slot]) => !slot.includes(ONE))]).filter(([, m]) => m.length > 0), known: [...known], asks: [...asks], told: [...told],
       ...(models.length > 0 ? { models } : {}), ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}),
-      ...(sent.size > 0 ? { sent: [...sent] } : {}), ...(fails.size > 0 ? { broke: [...fails] } : {}), ...(reads.size > 0 ? { full: [...reads] } : {}) };
+      ...(sent.size > 0 ? { sent: [...sent] } : {}), ...(fails.size > 0 ? { broke: [...fails] } : {}), ...(waits.size > 0 ? { behind: [...waits] } : {}), ...(reads.size > 0 ? { full: [...reads] } : {}) };
     const text = JSON.stringify(all);
     if (text === wrote) return;
     try { store.write(all); wrote = text; unsaid = true; }
@@ -271,6 +281,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     if (s?.to === to) sent.set(keyOf(host, id), { ...s, out: true });
     keep();
   };
+  const takesOut = (host: string, id: string): void => { waits.set(keyOf(host, id), now()); keep(); };
   const held = (by: Keeper, host: string, a: Moved): { why: string; not: string[] } => {
     const key = keyOf(host, a.id), here = account(a.provider), all = asked(key);
     const refusedHere = REFUSED.test(a.lastError ?? "");
@@ -439,7 +450,16 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         return "";
       } finally { moving.delete(key); }
     },
-    didNotGo, broke,
+    didNotGo, broke, takesOut,
+    behind: async (host, id, letGo) => {
+      const key = keyOf(host, id);
+      if (!waits.has(key)) return null;
+      const r = letGo ? await letGo(id).catch(() => null) : { n: 0, went: false };
+      if (r === null) return { n: -1, went: false };
+      waits.delete(key);
+      keep();
+      return r;
+    },
     came: (host, a) => {
       const agent = keyOf(host, a.id), key = agent + "\n" + account(a.provider), n = fails.get(key)?.n ?? 0;
       const over = fails.delete(key), there = sent.get(agent)?.to === account(a.provider) && sent.delete(agent);
@@ -460,6 +480,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         if (!a || running(a) || account(a.provider) !== here || (await failedSwitch(planned.id))?.id !== s.event) return "";
         // before the call: a controller that stops between the two finds it in the queue again. One that does not come out counts once
         if (!s.out) didNotGo(host, planned.id, s.to);
+        takesOut(host, planned.id);
         if (!await withdrawQueued(planned.id, s.event)) throw new Error("Paseo says that it is not there");
         return s.to;
       } finally { moving.delete(key); }

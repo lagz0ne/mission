@@ -1,10 +1,11 @@
 import { RecoveryRefused } from "../server/recovery-receipt.ts";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { type AccountMemory, accountMemory, memoryFile } from "../server/account-memory.ts";
 import { LOOKS, moveFiles, type MoveStore } from "../server/interrupt.ts";
+import { launchStore } from "../server/core/launch-store.ts";
 import { type CodexWatchPort, keepCodexWatch } from "../server/codex-watch.ts";
 import { keepAccounts } from "../server/rotation.ts";
 import { doerCredentials } from "../server/remote-doer.ts";
@@ -621,8 +622,8 @@ test("a doer that stopped on the limit, whose switch failed at once, is asked ag
   w.clock.now += 11 * 60_000;
   await k.look();
   expect(w.asked).toHaveLength(2);
-  // the first never came there: the daemon takes its id again, and one that did come would be known by it
-  expect(w.asked[1]).toBe(w.asked[0]!);
+  // Paseo takes an id once: each try has its own
+  expect(w.asked[1]).not.toBe(w.asked[0]!);
 });
 
 test("only the doer's own failed switch is taken out, by its id, while it rests on its old account", async () => {
@@ -827,6 +828,103 @@ for (const role of ["doer", "lead"]) test("a " + role + " that was stopped for i
   w.clock.now += 60_000;
   await k.look();
   expect(w.asked).toHaveLength(1);
+});
+
+/** A controller that stops right after the switch is out of the queue: its call never comes back. */
+const stopsAfterIt = (w: { port: any; out: string[] }) => { const take = w.port.withdrawQueued; w.port.withdrawQueued = async (...x: unknown[]) => { await take(...x); w.port.withdrawQueued = take; return new Promise(() => {}); }; };
+const seenOut = async (w: { out: string[] }) => { while (w.out.length === 0) await Bun.sleep(1); };
+
+test("what waited behind a failed switch goes on at a later look when the controller stopped in between, or its queue did not read: asked until it says how many there are", async () => {
+  for (const role of ["lead", "doer"]) for (const how of ["stopped", "unread"]) {
+    const w = role === "lead" ? brokenLead() : broken(), look = () => (role === "lead" ? w.keeper((w as any).memory()) : (w as any).keeper()).look(), let_: string[] = [];
+    await look(); w.rest();
+    let dark = how === "unread";
+    w.port.letGo = async (x: string) => { let_.push(x); if (dark) throw new Error("no answer"); return { n: 2, went: true }; };
+    if (how === "stopped") { stopsAfterIt(w); void look(); await seenOut(w); }
+    else { await look(); await look(); }
+    expect([role, how, let_.length]).toEqual([role, how, how === "stopped" ? 0 : 2]);
+    dark = false; let_.length = 0;
+    await look(); await look();
+    expect([role, how, let_.length, w.out.length, w.asked.length]).toEqual([role, how, 1, 1, 1]);
+    expect(w.logs.filter((l) => l.includes(" is on claude still: 2 messages that waited behind its failed switch went to it"))).toHaveLength(1);
+  }
+});
+
+test("a controller that stops while it writes that a doer's switch was taken out leaves no dispatch that may have gone out", async () => {
+  const w = broken(), real = launchStore.replace;
+  await w.keeper().look(); w.rest();
+  const spy = spyOn(launchStore, "replace").mockImplementationOnce((path, text, by = path + ".tmp") => { writeFileSync(by, text); throw new Error("stopped"); });
+  try { await w.keeper().look(); } finally { spy.mockRestore(); }
+  expect(launchStore.replace).toBe(real);
+  expect(w.out).toEqual([]);
+  await w.keeper().look();
+  expect(w.logs.filter((l) => l.includes("unconfirmed"))).toEqual([]);
+  expect(w.out).toEqual([w.asked[0]!]);
+  // the look that stopped may count as a try of its own: the next one comes after an hour at the latest
+  w.clock.now += 61 * 60_000; w.run("t2");
+  await w.keeper().look();
+  expect(w.asked).toHaveLength(2);
+});
+
+test("each account and each try of a doer's move has a message id of its own, also in one turn: Paseo takes an id once", async () => {
+  const w = broken(), went: string[] = [], swap = w.port.switchProvider;
+  w.cfg.rotation = { accounts: ["claude", "other", "third"], switchAt: 95 }; w.f.installed = ["claude", "other", "third"];
+  w.local.providerBases = async () => ({ other: "codex", third: "codex" }); w.local.providerModes = async () => ({ other: ["auto-review"], third: ["auto-review"], claude: ["auto"] });
+  w.local.usage = async () => Object.entries({ claude: 97, other: 5, third: 50 }).map(([account, usedPct]) => ({ id: account, status: "available", error: "", windows: [{ id: "5h", usedPct, resetsAt: "" }] }));
+  w.port.switchProvider = async (...x: any[]) => { went.push(x[1].provider); return swap(...x); };
+  // the same last message all the time: no turn takes one
+  const stop = () => { w.rest("usage limit reached|" + (now / 1000 + 6 * 3600)); };
+  stop(); w.ledger({ kind: "leg", leg: "task", state: "now", review: "building", owner: "paseo-aaaaaaa", worker: id });
+  for (let i = 0; i < 3; i++) { await w.keeper().look(); await w.keeper().look(); w.clock.now += 11 * 60_000; }
+  expect(went).toEqual(["other", "third", "other", "third"]);
+  expect(new Set(w.asked).size).toBe(w.asked.length);
+});
+
+test("a doer's old switch is left in the queue when the doer is no longer on the account it was to leave", async () => {
+  const w = broken();
+  await w.keeper().look();
+  w.rest(); w.a.provider = "third";
+  await w.keeper().look();
+  expect([w.out, w.queue.length]).toEqual([[], 1]);
+  w.a.provider = "claude";
+  await w.keeper().look();
+  expect(w.out).toEqual([w.asked[0]!]);
+});
+
+for (const role of ["doer", "lead"]) test("a " + role + " whose turn was stopped and whose switch failed is not moved there at once by a controller that stopped right after it took the switch out, nor by one that stopped before", async () => {
+  for (const when of ["before", "after"]) {
+    const w = role === "doer" ? broken() : brokenLead(), a = role === "doer" ? w.a : w.lead, look = () => w.keeper(role === "lead" ? (w as any).memory() : undefined).look(), sent: string[] = [];
+    w.cfg.rotationStrategy = { running: "interrupt" };
+    Object.assign(w.port, { movesOnce: async () => true, switching: async () => w.queue.length > 0, failedSwitch: async () => (w.queue[0] && a.status !== "running" ? w.queue[0] : null),
+      cancelAgent: async () => { Object.assign(a, { status: "idle", busy: false, activeTurnId: undefined }); },
+      send: async (_to: string, text: string) => { sent.push(text); Object.assign(a, { status: "running", busy: true, activeTurnId: "t2" }); return {}; } });
+    a.activeTurnId = "t1";
+    await look();
+    expect(w.asked).toHaveLength(1);
+    w.clock.now += 60_000;
+    const take = w.port.withdrawQueued;
+    let called = false;
+    w.port.withdrawQueued = async (...x: unknown[]) => { if (when === "after") await take(...x); called = true; w.port.withdrawQueued = take; return new Promise(() => {}); };
+    void look(); while (!called) await Bun.sleep(1);
+    w.clock.now += 60_000;
+    await look();
+    expect([role, when, w.asked.length, w.queue.length, sent.length]).toEqual([role, when, 1, 0, 1]);
+    expect(sent[0]).toContain("the move did not go: you are still on claude");
+    expect(w.logs.filter((l) => l.includes(" goes on on claude: Paseo could not open it on other"))).toHaveLength(1);
+  }
+});
+
+test("a lead that waits for a word to go on, while its queue does not read, is said once, and gets the word when it reads", async () => {
+  const w = brokenLead(), k = w.keeper(w.memory());
+  w.rest("usage limit reached|" + (now / 1000 - 5)); w.f.full = false; w.f.target = 100;
+  let n = 0;
+  w.port.switching = async () => { throw new Error("Failed to list the agent queue: no answer " + ++n); };
+  await k.look(); await k.look(); await k.look();
+  expect(w.sent).toEqual([]);
+  expect(w.logs.filter((l) => l.includes("told to go on"))).toEqual(["accounts: lead bbbbbbb on home is not told to go on: its queue does not read: Failed to list the agent queue: no answer 1"]);
+  w.port.switching = async () => false;
+  await k.look();
+  expect(w.sent).toHaveLength(1);
 });
 
 test("a doer that lost its place after its turn was stopped is not moved and not told to go on", async () => {
