@@ -81,13 +81,13 @@ const SAYS: Record<State, Record<string, (from: string, to: string) => string>> 
 export const sayOf = (state: State, code: string, from: string, to: string): string => SAYS[state][code]?.(from, to) ?? "";
 
 /** The saved request. message: only where the code has no words of its own (a check's refusal). looked: when the controller looked at it last.
- *  asked: the message id of the one switch; sent: when it went. */
+ *  asked: the message id of the one switch; sent: when it went. there: the agent was seen on the new account. */
 const saved = z.object({
   version: z.literal(1), requestId: z.string().regex(REQUEST), checkId: z.string().regex(CHECK_ID), mission: z.string().regex(MISSION), part: z.enum(PARTS), from: profileId, to: profileId,
   place: z.string().min(1), server: z.string().min(1), agentId: z.string().min(1), born: z.string(), gen: z.string(), workspace: z.string().min(1), logins: z.tuple([z.string(), z.string()]),
   model: z.string().nullable(), mode: z.string().nullable(), thinking: z.string().nullable(),
   state: z.enum(["pending", "moving", "moved", "refused", "unknown"]), code: z.string().min(1), message: z.string().optional(), revision: z.number().int().positive(),
-  at: z.iso.datetime(), since: z.iso.datetime(), looked: z.iso.datetime(), asked: z.string().min(1), sent: z.iso.datetime().optional(),
+  at: z.iso.datetime(), since: z.iso.datetime(), looked: z.iso.datetime(), asked: z.string().min(1), sent: z.iso.datetime().optional(), there: z.literal(true).optional(),
 });
 export type Saved = z.infer<typeof saved>;
 /** The request of a file, or null for no file. One that does not read throws: it may be open. */
@@ -106,8 +106,10 @@ export const STALE_MS = 3 * MIN;
 /** So long an unknown one holds the keepers back and stands before another move of the agent. */
 export const HOLD_MS = 6 * 60 * MIN;
 export const isOpen = (s: Pick<Saved, "state">): boolean => s.state === "pending" || s.state === "moving" || s.state === "unknown";
-/** Open, and not an unknown one whose hold is over: then a person may review and move the agent again. */
-export const holds = (s: Pick<Saved, "state" | "sent" | "since">, now: number): boolean => isOpen(s) && !(s.state === "unknown" && now - Date.parse(s.sent ?? s.since) >= HOLD_MS);
+/** An unknown one that nobody looks at any more. */
+export const isSpent = (s: Pick<Saved, "state" | "sent" | "since">, now: number): boolean => s.state === "unknown" && now - Date.parse(s.sent ?? s.since) >= HOLD_MS;
+/** Who holds back asks this: pending, moving, or unknown with the agent not seen on the new account, for HOLD_MS at most. After it a person may review and move the agent again. */
+export const holds = (s: Pick<Saved, "state" | "sent" | "since" | "there">, now: number): boolean => isOpen(s) && !(s.state === "unknown" && (s.there === true || isSpent(s, now)));
 /** The request that stands before another move of this agent, and the last one it had. */
 export const ofAgent = (all: readonly Saved[], place: string, agentId: string): Saved[] => all.filter((s) => s.place === place && s.agentId === agentId).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 
@@ -116,9 +118,8 @@ export interface Answer {
   canRetry: boolean; canUndo: false; since: string; stale: boolean;
 }
 export function answerOf(s: Saved, now: number): Answer {
-  const over = isOpen(s) && !holds(s, now);
   return { version: 1, requestId: s.requestId, revision: s.revision, mission: s.mission, part: s.part, from: s.from, to: s.to, state: s.state, reason: { code: s.code, message: s.message ?? sayOf(s.state, s.code, s.from, s.to) },
-    canRetry: s.state === "refused" || over, canUndo: false, since: s.since, stale: over || (isOpen(s) && now - Date.parse(s.looked) >= STALE_MS) };
+    canRetry: s.state === "refused" || (isOpen(s) && !holds(s, now)), canUndo: false, since: s.since, stale: isSpent(s, now) || (isOpen(s) && now - Date.parse(s.looked) >= STALE_MS) };
 }
 /** An answer with no request behind it: refused before one was saved, or asked for by an id that has no file. open: the request that stands in the way. */
 export function bare(x: { mission: string; part?: string; from?: string; to?: string; state: "refused" | "unknown"; code: string; message?: string; open?: string }, now: number): Answer {

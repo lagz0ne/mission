@@ -76,17 +76,18 @@ export const savedMoves = operation({
 });
 
 /** What the review found. at: what the person agrees to, when it may go: now, or after this turn (canWait). */
-interface Review {
+export interface Review {
   from: string; to: string; checks: Check[]; stays: { kind: "workspace"; name: string; why: string }[]; canMove: boolean; canWait: boolean;
   requestId: string | null; until: string | null; checkId: string; at?: Agreed & { place: string; born: string };
 }
 const WHY = "Files, services and container data stay on the same machine.";
 
-/** The whole look before a move of one agent. It reads only: the move itself looks again with it, under the mission's lock. */
+/** The whole look before a move of one agent. It reads only: the move itself looks again with it, under the mission's lock. own: the
+ *  request that is looked at again, which does not stand in its own way. */
 export const moveReview = operation({
   label: "move.review",
   depends: { cfg, host: host.required, paseo: paseo.required, idleSays, leadOnHost, roomsAt, turnLimits, liveAgentFiles, savedMoves },
-  run: async (d, { input: { mission, part, to: requested, bookFile }, clock }: Operation.Ctx<{ mission: string; part: Part; to: string; bookFile?: string }>): Promise<Review> => {
+  run: async (d, { input: { mission, part, to: requested, bookFile, own }, clock }: Operation.Ctx<{ mission: string; part: Part; to: string; bookFile?: string; own?: string }>): Promise<Review> => {
     const h = d.host.get(), c = d.cfg, dir = c.ledgerDir, [project = "", slug = ""] = mission.split("/");
     const role = part === "lead" ? "lead" : "doer", the = "The " + role;
     const checks: Check[] = [];
@@ -165,7 +166,7 @@ export const moveReview = operation({
       const lead = agent, server = place === "home" ? here : place;
       const same = (a: PortAgent) => (role === "lead" ? matchesLead(a) : a.id === lead.id && matchesDoer(a));
       const slot = place + "\n" + lead.id;
-      const asked = ofAgent(d.savedMoves.run(), place, lead.id), open = asked.find(s => holds(s, clock.currentTimeMillis()));
+      const asked = ofAgent(d.savedMoves.run(), place, lead.id).filter(s => s.requestId !== own), open = asked.find(s => holds(s, clock.currentTimeMillis()));
       if (open) return finish("other", "A move of this " + role + " is open already.", { open: open.requestId });
       // The interrupted move file is scoped to the daemon and the agent (server/interrupt.ts).
       if (intents.includes(".move-" + createHash("sha256").update(slot).digest("hex").slice(0, 32) + ".json"))
