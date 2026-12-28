@@ -151,3 +151,9 @@ test("a reading that never comes does not hold the mission's lock: 5 seconds, th
   const w = world(), s = await saved(w); w.asks.answer = () => new Promise(() => {}); w.later(11);
   const t = Date.now(); expect(await keeper(w, s)()).toBe("pending host"); expect(Date.now() - t).toBeLessThan(8_000); expect(w.switched).toEqual([]);
 }, 15_000);
+
+test("a saved move of another chat that does not read: this one waits, and goes when the file is right", async () => {
+  const w = world(), s = await saved(w), look = keeper(w, s), other = join(w.led, requestFile("move-" + "1".repeat(16)));
+  writeFileSync(other, "{"); expect(await look()).toBe("pending host"); expect(w.switched).toEqual([]);
+  rmSync(other); expect(await look()).toBe("moving switch"); expect(w.switched.length).toBe(1);
+});

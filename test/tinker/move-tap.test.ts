@@ -9,6 +9,7 @@ const tap = async (f: Facts, checkId: string, part = "lead", agentId = "") => ru
 const status = async (f: Facts, id: string) => JSON.parse((await run(f, ["move", "journal/index", "--status", id, "--json"])).out);
 const later = (f: Facts, change: object) => { const n = Object.keys(f.saves)[0]!; f.saves[n] = JSON.stringify({ ...JSON.parse(f.saves[n]!), ...change }); };
 const turn = "The lead is in a turn. Check again when the turn ends.";
+const broken = (id: string) => "A saved move could not be read: .account-" + id + ".json. Nobody can move a chat on this machine until that file is right.";
 
 test("a turn alone can be waited for: the answer is still no, and its check id is the one at rest", async () => {
   const f = facts(), rest = await check(f);
@@ -98,16 +99,21 @@ test("an open request that nobody looks at is stale after 3 minutes; an unknown 
 });
 
 test("a saved move that does not read holds the agent back, and is never taken for none", async () => {
-  const f = facts(), { checkId } = await check(f); f.saves[requestFile(requestIdOf("1".repeat(64)))] = "{";
-  expect(await check(f)).toMatchObject({ canMove: false, checks: [{ code: "read", ok: false }] });
-  expect(JSON.parse((await tap(f, checkId)).out)).toMatchObject({ state: "refused", reason: { code: "read" }, requestId: null });
+  const f = facts(), { checkId } = await check(f), id = requestIdOf("1".repeat(64)); f.saves[requestFile(id)] = "{"; const before = { ...f.saves };
+  // of any chat on the machine: the check and a tap of this one say which file it is
+  expect(await check(f)).toMatchObject({ canMove: false, canWait: false, requestId: null, agentId: "one", checks: [{ code: "unreadable", ok: false, message: broken(id) }] });
+  expect((await run(f, argv)).out).toBe(broken(id) + "\n");
+  expect(JSON.parse((await tap(f, checkId)).out)).toMatchObject({ state: "refused", reason: { code: "unreadable", message: broken(id) }, requestId: null, canRetry: true });
+  expect(f.saves).toEqual(before);
+  // another cause keeps its word
+  const g = facts(); g.fail = "queue"; expect((await check(g)).checks).toEqual([{ code: "read", ok: false, message: "A required check did not answer. Check again." }]);
 });
 
 test("a saved move that does not read has an answer of its own, for its status and for its own tap, and nothing is written", async () => {
   const { checkId } = await check(facts()), id = requestIdOf(checkId), file = requestFile(id);
   for (const text of ["{", "{}", "null", JSON.stringify({ version: 1, requestId: id, mission: "journal/index" })]) {
     const f = facts(); f.saves[file] = text;
-    const said = { version: 1, requestId: id, revision: 0, mission: "journal/index", part: "", from: "", to: "", state: "unknown", reason: { code: "unreadable", message: "The saved move could not be read. Mission does not move this chat until the file is right." }, canRetry: false, canUndo: false, since: at, stale: false };
+    const said = { version: 1, requestId: id, revision: 0, mission: "journal/index", part: "", from: "", to: "", state: "unknown", reason: { code: "unreadable", message: broken(id) }, canRetry: false, canUndo: false, since: at, stale: false };
     for (const args of [["--status", id], ["--part", "lead", "--to", "sky", "--check-id", checkId]]) {
       const r = await run(f, ["move", "journal/index", ...args, "--json"]);
       expect([r.code, r.err]).toEqual([0, ""]); expect(JSON.parse(r.out)).toEqual(said);
@@ -124,7 +130,7 @@ test("--check names the agent it looked at from the moment that it is confirmed,
   expect(await id((f) => { f.probe.ok = false; })).toEqual(["probe", "one"]);
   expect(await id((f) => { f.fail = "config"; })).toEqual(["read", "one"]);
   // one saved move that does not read stops the check of every mission on that machine
-  expect(await id((f) => { f.saves[requestFile("move-" + "1".repeat(16))] = "{"; })).toEqual(["read", "one"]);
+  expect(await id((f) => { f.saves[requestFile("move-" + "1".repeat(16))] = "{"; })).toEqual(["unreadable", "one"]);
   const open = facts(), { checkId } = await check(open); await tap(open, checkId); expect(await check(open)).toMatchObject({ requestId: requestIdOf(checkId), agentId: "one" });
   expect(await id((f) => { f.agent.labels.gen = "x"; })).toEqual(["lead", null]); expect(await id((f) => { f.fail = "agents"; })).toEqual(["read", null]);
   expect(await id((f) => { f.doerNo = "no"; }, "doer")).toEqual(["doer", null]); expect(await id(() => {}, "doer-2")).toEqual(["doer", null]);

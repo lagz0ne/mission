@@ -690,7 +690,7 @@ lead names it in that question.
 |---|---|---|
 | `mission move <key> --part lead\|doer\|doer-2..5 --to <account> --check-id <id> [--json]` | "Moving is not available yet, only the check.", exit 2 | Saves what the person agreed to and says how it stands. It sends nothing itself: the controller does |
 | `mission move <key> --status <request> [--json]` | The same | How a saved move stands. It only reads the file |
-| The same two, when the file of that move does not read | – | "The saved move could not be read. Mission does not move this chat until the file is right.", code `unreadable`, exit 0. While it is there, `--check` says "A required check did not answer. Check again." for every mission on the machine |
+| `--status`, `--check` and a tap, when a saved move on the machine does not read (`--status`: the one that is asked for) | – | "A saved move could not be read: .account-move-<id>.json. Nobody can move a chat on this machine until that file is right.", code `unreadable`, exit 0. The rotation, `start`, `migrate` and `retire` pass over such a file: they go on, also with that chat |
 | `mission move … --part doer --check` | Refused for each doer | Checks that doer, with the three rows of a lead |
 | Each of them from an agent, a sender or a far caller | The same line as for a person | "Only a person can move an account.", exit 2 |
 | `mission start`, `migrate`, `retire` with a move that did not start | – | The move is taken back, code `ended`; the command goes on |

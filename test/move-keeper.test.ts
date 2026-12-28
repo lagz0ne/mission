@@ -77,7 +77,7 @@ describe("before the switch", () => {
   });
   test("it waits, says why, and goes when that is over", async () => {
     const w = world(), s = w.save(), k = w.keeper();
-    for (const [code, want] of [["host", "host"], ["daemon", "host"], ["read", "host"], ["pending", "guard"], ["other", "other_move"]] as const) { w.no(code); await k.look(); expect(w.says(s)).toBe("pending " + want); }
+    for (const [code, want] of [["host", "host"], ["daemon", "host"], ["read", "host"], ["unreadable", "host"], ["pending", "guard"], ["other", "other_move"]] as const) { w.no(code); await k.look(); expect(w.says(s)).toBe("pending " + want); }
     w.no("busy"); w.agents[0]!.asks = [{}]; await k.look(); expect(w.says(s)).toBe("pending permission");
     w.agents[0]!.asks = []; w.clear = false; await k.look(); expect(w.says(s)).toBe("pending messages");
     w.clear = true; w.canWait = true; w.look = { code: "running", ok: false, message: "in a turn" }; await k.look(); expect(w.says(s)).toBe("pending turn");

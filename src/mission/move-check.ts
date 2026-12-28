@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { START_MS } from "../../server/account-memory.ts";
 import { bornHand, doerSince, ordered } from "../../shared/doer-slots.ts";
-import { type Answer, type Agreed, agreedText, answerOf, bare, endMoves, holds, moveWords, ofAgent, ONLY_A_PERSON, type Part, profileId as profile, readRequest, REQUEST_FILE, requestFile, requestIdOf, requestText, type Saved } from "../../shared/move-request.ts";
+import { type Answer, type Agreed, agreedText, answerOf, bare, endMoves, holds, moveWords, ofAgent, ONLY_A_PERSON, type Part, profileId as profile, readRequest, REQUEST_FILE, requestFile, requestIdOf, requestText, type Saved, Unreadable, unreadable } from "../../shared/move-request.ts";
 import { operation, type Operation } from "@tinkered/core";
 import { z } from "zod";
 import { modelNow } from "../../shared/model-window.ts";
@@ -70,13 +70,16 @@ const probes = z.record(z.string(), z.object({ shown: z.array(z.object({
   id: z.string(), host: z.string(), ok: z.boolean().nullable(), at: z.number(), by: z.enum(["usage", "heartbeat"]),
 })) }));
 
-/** Every saved move, the final ones too. One that does not read throws: it may be open. */
+/** Every saved move, the final ones too. One that does not read throws Unreadable, with its name: it may be open. */
 export const savedMoves = operation({
   label: "move.saved",
   depends: { cfg, host: host.required },
   run: (d): Saved[] => {
     const h = d.host.get(), dir = d.cfg.ledgerDir;
-    return (h.list(dir) ?? []).filter(n => REQUEST_FILE.test(n)).flatMap(n => { const s = readRequest(h.read(dir + "/" + n, true)); return s ? [s] : []; });
+    return (h.list(dir) ?? []).filter(n => REQUEST_FILE.test(n)).flatMap(n => {
+      try { const s = readRequest(h.read(dir + "/" + n, true)); return s ? [s] : []; }
+      catch { throw new Unreadable(unreadable(REQUEST_FILE.exec(n)?.[1] ?? "")); }
+    });
   },
 });
 
@@ -289,7 +292,7 @@ export const moveReview = operation({
       at = { mission, part, from, to, logins: [old.key, next.key], server, place, agentId: lead.id, born: lead.createdAt, gen: lead.labels.gen ?? "", workspace: lead.workspaceId ?? "",
         model: lead.model ?? null, mode: lead.mode ?? null, thinking: lead.thinking ?? null, last: asked.at(-1)?.requestId ?? "" };
       return finish("account", the + " can move to " + to + " now, with " + Math.floor(result.room) + "% left. This holds only for this moment: the move itself looks again.", { ok: true });
-    } catch { return finish("read", "A required check did not answer. Check again."); }
+    } catch (e) { return e instanceof Unreadable ? finish("unreadable", e.message) : finish("read", NO_ANSWER); }
   },
 });
 
@@ -319,7 +322,7 @@ export const cmdMove = operation({
     const say = (a: Answer) => { h.say(w.json ? JSON.stringify(a) : a.reason.message); return 0; }, now = () => clock.currentTimeMillis();
     const find = (id: string): Saved | "unreadable" | null => { try { return readRequest(h.exists(dir + "/" + requestFile(id)) ? h.read(dir + "/" + requestFile(id), true) : null); } catch { return "unreadable"; } };
     // one that is there and does not read may be open: it is never taken for none, and never written over
-    const told = (id: string, s: Saved | "unreadable") => say(s === "unreadable" ? bare({ mission: w.mission, state: "unknown", code: s, open: id }, now()) : answerOf(s, now()));
+    const told = (id: string, s: Saved | "unreadable") => say(s === "unreadable" ? bare({ mission: w.mission, state: "unknown", code: s, message: unreadable(id), open: id }, now()) : answerOf(s, now()));
     if (w.kind === "status") {
       const s = find(w.request);
       return s === "unreadable" || s?.mission === w.mission ? told(w.request, s) : say(bare({ mission: w.mission, state: "unknown", code: "no_request" }, now()));

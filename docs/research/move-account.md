@@ -34,16 +34,24 @@ another phone, finds it so. A tap whose answer was lost is found the same way, a
 | unknown: being checked, never sent again | no | `reply_lost`, `no_reply`, `no_tools`, `other_account`, `gone`; `no_request` for an id with no file; `unreadable` for a file that does not read |
 
 `unreadable` is the answer of `--status` and of a tap whose own file does not read; nothing is written then. `part`, `from` and `to` are empty,
-as nothing of the file is believed. A file that reads and is of another mission stays `no_request`.
+as nothing of the file is believed. A file that reads and is of another mission stays `no_request`. It is a code of `--check` too, below.
 
 ```json
 {"version":1,"requestId":"move-3f9a0c2b7d1e4a58","revision":0,"mission":"journal/print","part":"","from":"","to":"",
- "state":"unknown","reason":{"code":"unreadable","message":"The saved move could not be read. Mission does not move this chat until the file is right."},
+ "state":"unknown","reason":{"code":"unreadable","message":"A saved move could not be read: .account-move-3f9a0c2b7d1e4a58.json. Nobody can move a chat on this machine until that file is right."},
  "canRetry":false,"canUndo":false,"since":"2026-12-27T22:00:00.000Z","stale":false}
 ```
 
-One such file stops more than its own chat: `--check` reads every saved move of the machine, so it says `read` for each mission there, a tap is refused
-with `read`, and an open request waits as `host` until its hour is over. It does not hold the keepers of section 3 back: it does not say whom.
+One such file stops more than its own chat, as nobody knows whose it is: `--check` reads every saved move of the machine, so it says `unreadable` for each
+mission there, a tap is refused with `unreadable` (`requestId` null), and an open request waits as `host` until its hour is over. The text is the same in
+all three places and names the file. It does not say whom to hold, so the rotation and the other keepers of section 3, and `start`, `migrate` and `retire`, pass over it.
+
+```json
+{"version":1,"mission":"journal/print","part":"lead","agentId":"5b1c9d3e-0f2a-4c67-8e14-a9d27b60f3c5","from":"","to":"",
+ "checks":[{"code":"unreadable","ok":false,"message":"A saved move could not be read: .account-move-3f9a0c2b7d1e4a58.json. Nobody can move a chat on this machine until that file is right."}],
+ "stays":[{"kind":"workspace","name":"This machine","why":"Files, services and container data stay on the same machine."}],
+ "canMove":false,"canWait":false,"requestId":null,"until":null,"checkId":"<64 hex>","since":"2026-12-27T22:00:00.000Z"}
+```
 
 `model` comes from the look just before the switch: the new account cannot take the chat as it is, and the message says which: "The models of
 the new account could not be read.", "The new account does not have this model.", "The new account does not have this effort for this

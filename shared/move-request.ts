@@ -76,7 +76,6 @@ const SAYS: Record<State, Record<string, (from: string, to: string) => string>> 
     other_account: () => "The chat is on another account than the one you asked for. Mission keeps looking.",
     gone: () => "The chat is not listed any more. Mission keeps looking.",
     no_request: () => "There is no saved move with this id.",
-    unreadable: () => "The saved move could not be read. Mission does not move this chat until the file is right.",
   },
 };
 export const sayOf = (state: State, code: string, from: string, to: string): string => SAYS[state][code]?.(from, to) ?? "";
@@ -91,6 +90,10 @@ const saved = z.object({
   at: z.iso.datetime(), since: z.iso.datetime(), looked: z.iso.datetime(), asked: z.string().min(1), sent: z.iso.datetime().optional(), there: z.literal(true).optional(),
 });
 export type Saved = z.infer<typeof saved>;
+/** What a person reads of a saved move that does not read. It may be an open one of any chat, so nobody moves one while it is there. */
+export const unreadable = (requestId: string): string => `A saved move could not be read: ${requestFile(requestId)}. Nobody can move a chat on this machine until that file is right.`;
+/** One saved move does not read; its message is that line. */
+export class Unreadable extends Error {}
 /** The request of a file, or null for no file. One that does not read throws: it may be open. */
 export function readRequest(text: string | null): Saved | null {
   if (text === null) return null;

@@ -90,7 +90,7 @@ async function follow(s: Saved, port: MovePort | null, now: number, called: numb
   return stands === "none" && !waits && a.status === "idle" && !a.busy ? { state: "refused", code: "not_taken" } : { state: "unknown", code: "reply_lost" };
 }
 
-const HOST = ["host", "daemon", "read"];
+const HOST = ["host", "daemon", "read", "unreadable"];
 /** Why a request does not start now. */
 async function waitsFor(s: Saved, r: Review, port: MovePort): Promise<Step> {
   const why = r.checks.at(-1), code = why?.code ?? "read";
