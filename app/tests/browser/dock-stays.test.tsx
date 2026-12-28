@@ -2,9 +2,12 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 import type {} from "vite-plus/test/browser-playwright";
 import { cdp, page, userEvent } from "vite-plus/test/browser/context";
 
-import "@/style.css";
 import type { LoginBook } from "@/paseo/account-contract";
+
+import "@/style.css";
 import type { Link } from "@/paseo/bridge.server";
+
+import { firstSide } from "./first-doer";
 
 // On a phone the dock stays at the foot of the screen on every page (the human, 12-28: "the account page the dock
 // insnt docked, it will move as we scroll"). The app's own frame, in the page's own flow: a stand-in frame that is
@@ -286,7 +289,7 @@ const reached = (one?: Element | null) => {
   const { left, top, right, bottom } = one.getBoundingClientRect();
   const { x, y } = middle(one);
   const hit = document.elementFromPoint(x, y);
-  const inside = [top >= 0, left >= 0, right <= 390, bottom <= 460].every(Boolean);
+  const inside = [top >= 0, left >= 0, right <= innerWidth, bottom <= 460].every(Boolean);
   return inside && one.contains(hit) ? "reached" : JSON.stringify({ top, bottom, x, y });
 };
 
@@ -311,15 +314,38 @@ const upload: Link["upload"] = async (_agent, { fileName, mimeType, bytes }) => 
   error: null,
 });
 
+/** The first doer that did not start: its reason and its moves stand over the box. */
+const blocked = firstSide(() => ({
+  kind: "read",
+  status: {
+    state: "blocked",
+    reason: {
+      code: "launch_refused",
+      message: "Paseo refused the launch: the model is not offered by this account.",
+    },
+    requestId: "r1",
+    revision: 1,
+    canRetry: true,
+    canCancel: true,
+    canRelease: false,
+    since: "2026-12-25T07:00:00Z",
+    stale: false,
+  },
+}));
+
 /** A chat on a phone, its box with ten files and these words, and the keyboard up. */
-async function withFiles(words: string) {
+async function withFiles(words: string, width: number, bar: boolean) {
   const sent: { text: unknown; files: unknown }[] = [];
   const sendAgentMessage = ([, text, how]: readonly unknown[]) => {
     const files: unknown = Reflect.get(Object(how), "attachments");
     sent.push({ text, files: Array.isArray(files) ? files.length : 0 });
     return true;
   };
-  const { element } = await open("/m/mission/app", 390, { upload, calls: { sendAgentMessage } });
+  const { element } = await open("/m/mission/app", width, {
+    upload,
+    calls: { sendAgentMessage },
+    ...(bar ? { firstDoer: blocked } : {}),
+  });
   await expect
     .poll(() => element.querySelector("[data-composer] textarea"), { timeout: 10_000 })
     .not.toBeNull();
@@ -345,32 +371,62 @@ async function withFiles(words: string) {
 
   await userEvent.fill(field, words);
   root.style.setProperty("--app-h", "460px");
-  return { composer, field, files, sent, send: the(composer, "[aria-label='Send']") };
+  return { element, composer, field, files, sent, send: the(composer, "[aria-label='Send']") };
 }
 
-test("ten files and a long text over the keyboard: the words, Send and each file's way off can be reached", async () => {
-  const words = Array.from({ length: 14 }, (_, at) => "Line " + (at + 1)).join("\n");
-  const { composer, field, files, sent, send } = await withFiles(words);
-  await expect.poll(() => reached(send)).toBe("reached");
-  expect(reached(field)).toBe("reached");
-  expect(pageGoes()).toEqual(still);
+test.each([
+  { width: 390, bar: false },
+  { width: 390, bar: true },
+  { width: 320, bar: true },
+])(
+  "ten files and a long text over the keyboard, $width px, a bar over the box: $bar: the words, Send and each file's way off can be reached",
+  async ({ width, bar }) => {
+    const words = Array.from({ length: 14 }, (_, at) => "Line " + (at + 1)).join("\n");
+    const page = await withFiles(words, width, bar);
+    const { element, composer, field, files, sent, send } = page;
+    const over = () => [...element.querySelectorAll("[data-first-doer] button")];
+    await expect.poll(() => over().length).toBe(bar ? 2 : 0);
 
-  // the first file's way off, then the last one's, after a finger scrolled the files
-  const offs = () => [...composer.querySelectorAll("[data-box-file] [aria-label$=' off']")];
-  expect(reached(offs().at(0))).toBe("reached");
-  await press(offs().at(0));
-  await expect.poll(files).toBe(9);
+    /** Send, the bar's moves, and at least one line of the words, inside their box. */
+    const all = () => {
+      const acts = the(composer, "[data-box-acts]").getBoundingClientRect();
+      const text = field.getBoundingClientRect();
+      const line = text.height >= 24 && text.bottom <= acts.top + 1 ? "reached" : "no line";
+      return [line, ...[send, field, ...over()].map(reached)].filter((one) => one !== "reached");
+    };
+    await expect.poll(all).toEqual([]);
+    expect(pageGoes()).toEqual(still);
 
-  const list = the(composer, "[data-box-carries]").getBoundingClientRect();
-  for (let at = 0; at < 20 && reached(offs().at(-1)) !== "reached"; at++) {
-    await swipe(Math.round(list.bottom - 8), Math.round(list.top + 8), () => undefined);
-  }
-  expect(reached(offs().at(-1))).toBe("reached");
-  await press(offs().at(-1));
-  await expect.poll(files).toBe(8);
-  expect(reached(send)).toBe("reached");
-  expect(reached(field)).toBe("reached");
+    // the first file's way off, then the last one's, after a finger scrolled the files
+    const offs = () => [...composer.querySelectorAll("[data-box-file] [aria-label$=' off']")];
+    expect(reached(offs().at(0))).toBe("reached");
+    await press(offs().at(0));
+    await expect.poll(files).toBe(9);
 
-  await press(send);
-  await expect.poll(() => sent).toEqual([{ text: words, files: 8 }]);
+    // a finger that starts on the files, and goes on over what stands above them
+    const foot = () => the(composer, "[data-box-carries]").getBoundingClientRect().bottom;
+    for (let at = 0; at < 30 && reached(offs().at(-1)) !== "reached"; at++) {
+      await swipe(Math.round(foot() - 6), 10, () => undefined);
+    }
+    expect(reached(offs().at(-1))).toBe("reached");
+    await press(offs().at(-1));
+    await expect.poll(files).toBe(8);
+    expect(all()).toEqual([]);
+
+    await press(send);
+    await expect.poll(() => sent).toEqual([{ text: words, files: 8 }]);
+  },
+);
+
+test("the box with one line and no files keeps its height", async () => {
+  const { element } = await open("/m/mission/app", 390);
+  await expect
+    .poll(() => element.querySelector("[data-composer] textarea"), { timeout: 10_000 })
+    .not.toBeNull();
+
+  // its line, its buttons and its own edges: the least height adds nothing to them
+  const acts = the(element, "[data-box-acts]").getBoundingClientRect();
+  const field = the(element, "[data-composer] textarea").getBoundingClientRect();
+  expect(field.height).toBe(24);
+  expect(Math.abs(acts.top - field.bottom)).toBeLessThan(1);
 });
