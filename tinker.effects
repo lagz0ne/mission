@@ -152,6 +152,7 @@ doer.gitTrees value writes{}
 doer.heldNow value writes{}
 doer.inside value writes{}
 doer.live value writes{}
+doer.noneCame value writes{}
 doer.nowhere value writes{}
 doer.pick value writes{}
 doer.pickAsk value writes{}
@@ -214,6 +215,7 @@ lead.wsOld value writes{}
 ledger.add value writes{}
 ledger.addResult value writes{}
 ledger.append value writes{}
+ledger.checkRoute box writes{}
 ledger.checkRoute local writes{}
 ledger.checkRoute notRun writes{}
 ledger.checkRoute remote writes{}
