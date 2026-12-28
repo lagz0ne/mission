@@ -22,6 +22,8 @@ export type Stand = "waiting" | "sending" | "sent" | "queued" | "unsent" | "uncl
 
 /** A message on its way, by its agent and id. */
 export type Outgoing = {
+  /** A ledger answer has its own recovery. Never restore it as a bare chat message. */
+  answer?: boolean;
   agent: string;
   /** the id the daemon gets for it (humanMessageId): its line comes back with it */
   id: string;
@@ -145,29 +147,35 @@ export const protectSends = resource({
         .filter((file) => file.message === one.id)
         .toSorted((a, b) => a.at - b.at)
         .map(({ id, name, size, mimeType, server, file }) => ({
-          ...{ id, name, size, mimeType, server },
+          id,
+          name,
+          size,
+          mimeType,
+          server,
           file,
         }));
     // with its pictures if the store takes them, else its words alone; a store that takes neither: the question only
     const write = (withPictures: boolean) => {
-      const items = kept().map((one) => {
-        const { text, images } = one.body();
-        return {
-          id: one.id,
-          agent: one.agent,
-          server: one.server,
-          at: one.at,
-          queue: one.queue,
-          command: one.command,
-          steer: one.steer,
-          profile: one.profile,
-          text,
-          images: withPictures ? images : [],
-          files: filesOf(one),
-          uncertain: !!one.priorUnclear || one.stand === "sending" || one.stand === "unclear",
-          ...(!withPictures && images.length ? { dropped: true } : {}),
-        };
-      });
+      const items = kept()
+        .filter((one) => !one.answer)
+        .map((one) => {
+          const { text, images } = one.body();
+          return {
+            id: one.id,
+            agent: one.agent,
+            server: one.server,
+            at: one.at,
+            queue: one.queue,
+            command: one.command,
+            steer: one.steer,
+            profile: one.profile,
+            text,
+            images: withPictures ? images : [],
+            files: filesOf(one),
+            uncertain: !!one.priorUnclear || one.stand === "sending" || one.stand === "unclear",
+            ...(!withPictures && images.length ? { dropped: true } : {}),
+          };
+        });
       try {
         sessionStorage.setItem(key, JSON.stringify(items));
         return true;

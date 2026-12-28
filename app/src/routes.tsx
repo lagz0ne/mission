@@ -605,7 +605,14 @@ const accountPlaces = createRoute({
 const harnesses = createRoute({
   getParentRoute: () => accountPlaces,
   path: "/harnesses",
-  loader: ({ context }) => context.loadSetup(),
+  loader: ({ context }) => {
+    context.loadSetup();
+    void import("@/paseo/account-logins")
+      .then(({ readLogins }) =>
+        context.scope.run(readLogins, { input: { overview: true, automatic: true } }),
+      )
+      .catch(() => undefined);
+  },
   component: HarnessesScreen,
   pendingMs: 150,
   pendingMinMs: 0,

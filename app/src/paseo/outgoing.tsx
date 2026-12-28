@@ -370,7 +370,7 @@ export function OutgoingRows({ agent }: { agent: string }) {
           <OutgoingRow
             key={one.id}
             one={one}
-            blocked={one.stand === "waiting" && one.at > firstStuck}
+            blocked={!one.answer && one.stand === "waiting" && one.at > firstStuck}
           />
         ))}
     </>

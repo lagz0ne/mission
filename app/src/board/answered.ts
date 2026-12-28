@@ -1,10 +1,10 @@
 import { data, resource } from "@tinkered/core";
+import { z } from "zod/mini";
 
-import type { Leg, Mission } from "./contract";
+import { humanMessageId } from "@/paseo/contract";
 
-// Whether an ask shows as answered: light, so the menu reads it at start without the answer's send (answer.ts).
+import { leg, type Leg, type Mission } from "./contract";
 
-/** An ask as its leg says it: its key, and when its answer came (the server's answered; none when none). */
 export type AskOf = {
   project: string;
   slug: string;
@@ -13,60 +13,120 @@ export type AskOf = {
   answered?: string;
 };
 
-/**
- * An ask this tab still holds: `key` (askKey), its leg as it asked (none when the board had none), and what its
- * last send came to, when it failed.
- */
-export type Unsent = {
-  readonly key: string;
-  readonly asked?: Leg;
-  readonly failed?: { readonly kind: "failed"; readonly error: string };
+/** A delivery belongs to one asking of one leg. Once noted, retry only the lead, with the original message id. */
+const delivery = z.object({
+  key: z.string(),
+  asked: z.optional(leg),
+  text: z.string(),
+  id: z.optional(humanMessageId),
+  noted: z.boolean(),
+  draft: z.optional(z.string()),
+});
+
+type Delivery = z.infer<typeof delivery>;
+
+export type Unsent = Delivery & {
+  /** A card is a message only. The chat outbox protects it on reload. */
+  card?: boolean;
+  failed?: { kind: "failed"; error: string } | { kind: "refused"; why: string };
 };
 
-/**
- * The asks whose answer this tab has not brought to the lead: on its way, or its send failed. The ledger says answered (a
- * human: note), and a leg that a doer holds is no ask any more, yet this tab keeps the ask open, its box and the error,
- * for a second try (b-answered).
- */
 export const unsent = data<readonly Unsent[]>({ label: "board.unsent", initial: [] });
 
-/**
- * How an ask's answer reads: `shown`, whether it shows as answered: its leg says so (the
- * server's answered, from the ledger: after a reload, on another device, by the chat or another lead), and no send of
- * it is on its way or failed in this tab. Answered leaves the red count only: the ask and its box stay.
- */
+export const answerDrafts = data<Readonly<Record<string, string>>>({
+  label: "board.answerDrafts",
+  initial: {},
+});
+
+/** The tab restores an interrupted answer for inspection, never automatic replay. A note may already have landed. */
+const protectAnswers = resource({
+  label: "board.protectAnswers",
+  depends: { open: unsent.controller, drafts: answerDrafts.controller },
+  factory: ({ open, drafts }, { defer }) => {
+    if (typeof window === "undefined") return;
+    const key = "mission.pending-answers";
+    const restore = (one: Delivery): Unsent => {
+      const why = "Page reloaded. Check before trying again.";
+      return {
+        ...one,
+        failed: one.noted ? { kind: "failed", error: why } : { kind: "refused", why },
+      };
+    };
+    try {
+      const rows = z.array(delivery).parse(JSON.parse(sessionStorage.getItem(key) ?? "[]"));
+      if (rows.length) {
+        open.set(rows.map(restore));
+        drafts.update((all) => ({
+          ...all,
+          ...Object.fromEntries(
+            rows.filter((row) => row.draft !== undefined).map((row) => [row.key, row.draft ?? ""]),
+          ),
+        }));
+      }
+      sessionStorage.removeItem(key);
+    } catch {
+      /* An unavailable store must not block answering. */
+    }
+
+    const save = (event: PageTransitionEvent) => {
+      if (event.persisted || !open.get().length) return;
+      const rows = open
+        .get()
+        .filter((one) => !one.card)
+        .map(({ failed: _why, ...one }) => ({ ...one, draft: drafts.get()[one.key] ?? one.draft }));
+      try {
+        sessionStorage.setItem(key, JSON.stringify(rows));
+      } catch {
+        /* The browser also warns before leaving. */
+      }
+    };
+    const warn = (event: BeforeUnloadEvent) => {
+      if (open.get().length) event.preventDefault();
+    };
+    window.addEventListener("pagehide", save, true);
+    window.addEventListener("beforeunload", warn);
+    defer(() => {
+      window.removeEventListener("pagehide", save, true);
+      window.removeEventListener("beforeunload", warn);
+    });
+  },
+});
+
+/** A refused note never overrides an answer from elsewhere. A known delivery failure still needs the human. */
+const showsAnswer = resource({
+  label: "board.showsAnswer",
+  factory: () => (ask: AskOf, open: readonly Unsent[]) => {
+    const key = `${ask.project}/${ask.slug} ${ask.leg} ${ask.since}`;
+    if (open.some((one) => one.key === key && one.card)) return true;
+    const held = open.find((one) => one.key === key);
+    if (!held || held.failed?.kind === "refused") return !!ask.answered;
+    return !held.failed;
+  },
+});
+
+/** A second ask can replace the first without a state change. Use the last ask line, as answeredOf does. */
+export const questionOf = resource({
+  label: "board.questionOf",
+  factory: () => (one: Leg) =>
+    one.state === "ask" && one.textAt ? { ...one, since: one.textAt } : one,
+});
+
 export const answerSays = resource({
   label: "board.answerSays",
-  factory: () => ({
-    shown: (ask: AskOf, open: readonly Unsent[]) =>
-      !!ask.answered &&
-      !open.some((one) => one.key === `${ask.project}/${ask.slug} ${ask.leg} ${ask.since}`),
-    /**
-     * The state of a mission that waits on nobody, as its server was switched off for good (far.ts): its asks wait for
-     * its next lead, as a retired one's do.
-     */
+  depends: { protectAnswers, shown: showsAnswer, questionOf },
+  factory: ({ shown, questionOf }) => ({
+    shown,
     resting: (mission: Mission): Mission["state"] =>
       mission.state === "ask" ? "next" : mission.state,
-    /**
-     * A mission's state as the menu shows it (red means it waits on the human): `ask` while one of its asks is open,
-     * or one this tab could not send, though its leg is with its doer again (list.ts); every ask answered, `now`
-     * unless an agent still waits on a permission. A mission whose state is ask with no ask leg to read keeps it. A
-     * retired mission's asks wait for its next lead, not on the human: `next`.
-     */
     stateOf: (mission: Mission, open: readonly Unsent[], permission = false): Mission["state"] => {
       if (mission.retired && !permission) return mission.state === "ask" ? "next" : mission.state;
-
-      const asks = mission.legs.filter((leg) => leg.state === "ask");
-      const waits = mission.legs.some((leg) => {
-        // the same rule as shown on an ask leg; on one with its doer, any ask of it
-        const since = leg.state === "ask" ? leg.since : "";
-        const key = `${mission.project}/${mission.slug} ${leg.leg} ${since}`;
-        return (
-          (since && !leg.answered) ||
-          ((since || leg.state === "now") && open.some((one) => one.key.startsWith(key)))
-        );
+      const asks = mission.legs.filter((one) => one.state === "ask");
+      const waits = mission.legs.some((one) => {
+        if (one.state === "ask") return !shown({ ...mission, ...questionOf(one) }, open);
+        const key = `${mission.project}/${mission.slug} ${one.leg} `;
+        return one.state === "now" && open.some((item) => item.failed && item.key.startsWith(key));
       });
-      return permission || waits ? "ask" : asks[0] ? "now" : mission.state;
+      return permission || waits ? "ask" : asks.length ? "now" : mission.state;
     },
   }),
 });

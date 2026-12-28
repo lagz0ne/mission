@@ -2,15 +2,15 @@ import { data, operation } from "@tinkered/core";
 import { useData, useRun, useResource } from "@tinkered/react";
 import { cn } from "cn";
 import { Check, SendHorizontal } from "lucide-react";
+import type { ReactNode } from "react";
 import { z } from "zod/mini";
 
 import { Button } from "@/components/ui/button";
 
 import { answerAndKeep, keptAnswers } from "./answer-kept";
-import { answerSays, unsent } from "./answered";
-import { AnswerSaid, AskText } from "./ask-view";
+import { answerDrafts, answerSays, unsent } from "./answered";
+import { AnswerSaid } from "./ask-view";
 import { answerMax } from "./contract";
-import { board } from "./index";
 import { askKey } from "./list";
 import { LegIcon } from "./road";
 
@@ -51,16 +51,6 @@ type AskKey = { project: string; slug: string; leg: string; since: string };
 /** An ask as its leg says it: its key, and when its answer came (the server's answered; none when none). */
 export type AskOf = AskKey & { answered?: string };
 
-/**
- * The answers typed and not taken yet, by ask (its mission, leg and when it was asked, joined by new lines): every place that shows
- * the ask (over the box, Blockers in the brief) shows the same draft, so a switch or a move loses no word; a new
- * question on the same leg starts empty.
- */
-const answerDrafts = data<Readonly<Record<string, string>>>({
-  label: "board.answerDrafts",
-  initial: {},
-});
-
 /** The asks whose answer is on its way, by the same key: every box of the ask waits, so none sends it twice. */
 const answerSending = data<readonly string[]>({ label: "board.answerSending", initial: [] });
 
@@ -70,15 +60,12 @@ const draftAnswer = operation({
   input: z.object({ key: z.string(), text: z.string() }),
   depends: { drafts: answerDrafts.controller },
   run: ({ drafts }, { input }) => {
-    drafts.update((all) => {
-      const rest = Object.fromEntries(Object.entries(all).filter(([key]) => key !== input.key));
-      return input.text ? { ...rest, [input.key]: input.text } : rest;
-    });
+    drafts.update((all) => ({ ...all, [input.key]: input.text }));
     return input.text;
   },
 });
 
-/** Sends an answer (answerAndKeep); its draft goes once the answer is taken, and stays when the send fails. */
+/** Clear only the text submitted. A retry of an older answer leaves a new draft alone. */
 const answerFromDraft = operation({
   label: "board.answer.fromDraft",
   input: z.object({
@@ -94,23 +81,25 @@ const answerFromDraft = operation({
   depends: {
     send: answerAndKeep,
     drafts: answerDrafts.controller,
+    keyOf: askKey,
     sending: answerSending.controller,
   },
-  run: async ({ send, drafts, sending }, { input }) => {
+  run: async ({ send, drafts, sending, keyOf }, { input }) => {
     const { typed, ...answer } = input;
-    const key = [input.project, input.slug, input.leg, input.since].join("\n");
-    sending.update((all) => [...all, key]);
-    const done = await send
-      .run({ input: answer })
-      .finally(() => sending.update((all) => all.filter((one) => one !== key)));
-    if (done.kind !== "noted" && done.kind !== "sent") return done;
+    const key = keyOf(input);
+    if (sending.get().includes(key)) return;
 
-    drafts.update((all) =>
-      all[key] === typed
-        ? Object.fromEntries(Object.entries(all).filter(([one]) => one !== key))
-        : all,
-    );
-    return done;
+    sending.update((all) => [...all, key]);
+    if (drafts.get()[key] === typed) {
+      drafts.update((all) =>
+        Object.fromEntries(Object.entries(all).filter(([one]) => one !== key)),
+      );
+    }
+    try {
+      return await send.run({ input: answer });
+    } finally {
+      sending.update((all) => all.filter((one) => one !== key));
+    }
   },
 });
 
@@ -119,7 +108,9 @@ const answerFromDraft = operation({
  * (`agent`) when one runs; with none, the next lead finds it there. Once on the leg it stays in sight, labelled, under
  * the question. Answered (answerSays) says it waits on the lead; the box stays, so the human can answer again.
  */
-export function Answer(props: { ask: AskOf; agent: string }) {
+type AnswerProps = { ask: AskOf; agent: string; children?: ReactNode; onSent?: () => void };
+
+export function Answer(props: AnswerProps) {
   const { project, slug, leg, since } = props.ask;
   // a run of its own for each ask: a caller keys its line by the leg's name alone, so another mission's leg of that
   // name, or the leg asked again (a new since), would show the last answer and its outcome under the new question
@@ -127,25 +118,45 @@ export function Answer(props: { ask: AskOf; agent: string }) {
 }
 
 /** Answer's body, for one ask: the run it sends, what it kept, and the box. */
-function AnswerTo({ ask, agent }: { ask: AskOf; agent: string }) {
+function AnswerTo({ ask, agent, children, onSent }: AnswerProps) {
   const says = useResource(answerSays);
   const open = useData(unsent);
   const done = says.shown(ask, open);
   const keyOf = useResource(askKey);
   // what the last send came to when it failed, from whichever box it went
-  const [failed] = open.flatMap((one) => (one.key === keyOf(ask) && one.failed) || []);
+  const held = open.find((one) => one.key === keyOf(ask));
+
   const { answered: _at, ...to } = ask;
   const send = useRun(answerFromDraft);
   const type = useRun(draftAnswer);
   // what is typed for this ask, kept by ask: the same in each place that shows it
-  const key = [ask.project, ask.slug, ask.leg, ask.since].join("\n");
-  const draft = useData(answerDrafts, (all) => all[key] ?? "");
+  const key = keyOf(ask);
+  const deliveryState = () => {
+    const done = send.data;
+    if (held?.failed) {
+      return { retry: held.text, done: held.failed, restored: held.text };
+    }
+    return {
+      retry: undefined,
+      done: done?.kind === "sent" || done?.kind === "noted" ? done : undefined,
+      restored: "",
+    };
+  };
+
+  const { retry, done: result, restored } = deliveryState();
+  const draft = useData(answerDrafts, (all) => all[key] ?? restored);
+  const submit = (typed: string) => {
+    send.run({ input: { ...to, text: typed.trim(), agent, typed } });
+    onSent?.();
+  };
   // on its way from any box of this ask: this one waits too
   const sending = useData(answerSending, (all) => all.includes(key));
   // the last text the leg kept for this ask: a refused resend leaves it, a newer kept one takes its place
   const kept = useData(keptAnswers.of(to))?.text ?? "";
 
-  return (
+  const placeholder = () =>
+    done ? "Answer again" : agent ? "Answer" : "Answer, for its next lead";
+  const history = (
     <>
       <AnswerSaid text={kept} />
       {done ? (
@@ -153,14 +164,30 @@ function AnswerTo({ ask, agent }: { ask: AskOf; agent: string }) {
           Answered, waits on the lead
         </p>
       ) : null}
+    </>
+  );
+  return (
+    <>
+      {children ? (
+        <div
+          data-question-scroll
+          className="flex min-h-0 flex-col gap-2.5 overflow-y-auto overscroll-contain px-6 py-3 max-sm:px-3"
+        >
+          {children}
+          {history}
+        </div>
+      ) : (
+        history
+      )}
       <AnswerBox
         leg={ask.leg}
         draft={draft}
         onType={(text) => type.run({ input: { key, text } })}
-        placeholder={done ? "Answer again" : agent ? "Answer" : "Answer, for its next lead"}
+        placeholder={placeholder()}
         pending={sending || send.status === "pending"}
-        done={failed ?? send.data}
-        onSend={(typed) => send.run({ input: { ...to, text: typed.trim(), agent, typed } })}
+        done={result}
+        retry={retry}
+        onSend={submit}
       />
     </>
   );
@@ -176,20 +203,20 @@ function AnswerBox(props: {
   pending: boolean;
   done: Done | undefined;
   /** sends the draft as typed (the answer is it, trimmed) */
+  retry?: string;
   onSend: (typed: string) => void;
 }) {
   return (
     <form
-      className="flex items-end gap-2"
+      className="flex min-w-0 flex-wrap items-end gap-2"
       onSubmit={(event) => {
         event.preventDefault();
-        // the field's own text (the draft, as typed), kept as the draft until the answer is taken (answerFromDraft)
+        // Read the field itself, including the last keystroke before submit.
         const value = new FormData(event.currentTarget).get("text");
         const typed = typeof value === "string" ? value : "";
         // one send at a time: Enter again while it runs sends nothing twice
         if (!typed.trim() || props.pending) return;
 
-        props.onType(typed);
         props.onSend(typed);
       }}
     >
@@ -201,7 +228,7 @@ function AnswerBox(props: {
         placeholder={props.placeholder}
         value={props.draft}
         onChange={(event) => props.onType(event.currentTarget.value)}
-        className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none rounded-md border bg-transparent px-3 py-2 text-sm"
+        className="field-sizing-content max-h-[min(12rem,25dvh)] min-h-9 min-w-0 flex-1 resize-none rounded-md border bg-transparent px-3 py-2 text-sm"
         onKeyDown={(event) => {
           // on a phone, Enter is a new line; the send button sends
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -213,7 +240,28 @@ function AnswerBox(props: {
       <Button type="submit" size="icon" aria-label="Send" disabled={props.pending}>
         <SendHorizontal />
       </Button>
-      {props.done ? <Outcome done={props.done} /> : null}
+      {props.retry && props.done ? (
+        <div
+          role="alert"
+          className="flex max-h-28 w-full flex-col items-start gap-1 overflow-y-auto text-sm [overflow-wrap:anywhere]"
+        >
+          {props.draft.trim() !== props.retry ? <p>Not sent: {props.retry}</p> : null}
+          <div className="flex w-full items-center justify-between gap-2">
+            <Outcome done={props.done} />
+            <Button
+              type="button"
+              size="sm"
+              variant="plain"
+              disabled={props.pending}
+              onClick={() => props.retry && props.onSend(props.retry)}
+            >
+              Try again
+            </Button>
+          </div>
+        </div>
+      ) : props.done ? (
+        <Outcome done={props.done} />
+      ) : null}
     </form>
   );
 }

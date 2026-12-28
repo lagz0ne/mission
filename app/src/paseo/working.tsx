@@ -14,7 +14,7 @@ export type Work = { agent: string; since: string | null };
 
 /**
  * One band over the composer for every chat. It uses the chat column's bottom padding so jobs
- * arriving or ending do not move a reader. An open answer follows the band in normal flow.
+ * arriving or ending do not move a reader. An open question takes the band into its sheet.
  * `start` comes first, before the turn's timer (a doer's way back to its lead).
  */
 export function Working({
