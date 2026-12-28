@@ -1,4 +1,5 @@
 {
+  "entries": ["cmds/mission.ts", "bin/mission.ts", "bin/mission-hook.ts", "bin/mission-setup.ts", "index.server.ts", "index.client.tsx"],
   "tests": "bun test test/tinker test/worktree.test.ts test/daemon.test.ts test/mcp.test.ts test/pins.test.ts",
   "plain": {
     "entries": {

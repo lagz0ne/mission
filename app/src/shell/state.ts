@@ -3,12 +3,6 @@ import { z } from "zod/mini";
 
 import { owners } from "./selected";
 
-// The tab's own state: which project the board shows, and the theme. No server: the theme and the last chat stay in
-// the tab's local storage; the rest starts over at a reload.
-
-/** The project the board shows; "all" for every project. */
-export const project = data({ label: "shell.project", initial: "all" });
-
 /** Dark is the default look: `cmds/index.html` starts with `class="dark"` on html, unless the tab kept light. */
 export const dark = data({ label: "shell.dark", initial: true });
 
@@ -20,17 +14,6 @@ export const barColor = { light: "#ffffff", dark: "#1a1a1a" } as const;
 
 /** The tab's local storage in the page; none in a test that does not give it. */
 export const store = tag<Pick<Storage, "getItem" | "setItem">>({ label: "shell.store" });
-
-/** Shows one project (its name) or every project ("all"). */
-export const pick = operation({
-  label: "shell.pick",
-  input: z.string().check(z.minLength(1)),
-  depends: { project: project.controller },
-  run: ({ project }, { input }) => {
-    project.set(input);
-    return input;
-  },
-});
 
 /** Light to dark and back: the cell, the class on html that the theme's `.dark` block reads, and the tab keeps it. */
 export const toggleTheme = operation({

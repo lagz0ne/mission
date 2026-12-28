@@ -4,21 +4,6 @@ import { expect, test } from "vite-plus/test";
 
 import { shell } from "@/shell";
 
-test("pick shows one project, then all again", async () => {
-  const frame = shell();
-  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), frame] })
-    .ready;
-  expect(live.resolve(frame.project).get()).toBe("all");
-
-  expect(await live.run(frame.pick, { input: "alpha" })).toBe("alpha");
-  expect(live.resolve(frame.project).get()).toBe("alpha");
-
-  expect(await live.run(frame.pick, { input: "all" })).toBe("all");
-  expect(live.resolve(frame.project).get()).toBe("all");
-
-  await live.close();
-});
-
 test("the theme starts dark and flips each time", async () => {
   const frame = shell();
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), frame] })
