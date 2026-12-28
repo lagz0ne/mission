@@ -175,7 +175,7 @@ read, sends nothing: the request waits as `host` (or `other_move`), and the next
 |---|---|---|
 | which login each account is | the app's list, 10 minutes | the app's list, 70 minutes (10 at the tap and the hour of a request): both must be the two that the person agreed to, else `login`. No list or an older one: `accounts` |
 | which login the new account is now | the same list | its own machine: Paseo's usage answer for an agent open on that account names the account; another one: `login` |
-| room on the new account | the same list, 10 minutes | the same usage answer, 10 minutes by the time it was observed (Paseo reads it again after 5; the time of a try that was put off does not count). Full: `room` |
+| room on the new account | the same list, 10 minutes | the same usage answer, 10 minutes by the time it was observed (Paseo reads it again after 5; the time of a try that was put off does not count). Full: `room`. Remembered full windows still count without rotation (95% threshold) |
 | a window that the controller itself read full | until its reset, or a newer reading | the same |
 | the controller's own login check | 10 minutes | 10 minutes |
 

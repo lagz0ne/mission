@@ -263,19 +263,19 @@ export const refusalOuts = operation({
 });
 
 /** The windows that the controller's memory holds full on one host (host as in modelOuts) and that usage, read now, says nothing
- *  newer of: with no agent open there an account reads nothing, which is not room. None without a rotation. */
+ *  newer of: with no agent open there an account reads nothing, which is not room. Personal moves use 95 without rotation. */
 export const fullOuts = operation({
   label: "account.fullOuts",
   depends: { cfg, host: host.required },
   run: (d, { input }: Operation.Ctx<{ host: string; now: number; usage: PortUsage[] | null }>): Limit[] => {
-    const rot = d.cfg.rotation;
-    if (input.host === "" || !rot) return [];
+    const switchAt = d.cfg.rotation?.switchAt ?? 95;
+    if (input.host === "") return [];
     let said: unknown = null;
     try { said = JSON.parse(d.host.get().read(`${d.cfg.ledgerDir}/${MEMORY_FILE}`) ?? "null"); } catch { return []; }
     const all: unknown = typeof said === "object" && said !== null ? Reflect.get(said, "full") : null;
     return (Array.isArray(all) ? all : []).flatMap((x: unknown) => {
       const r = keptRead(x, input.now);
-      return r && r.host === input.host ? fullLimits(r.id, afterLook(r.last, input.usage?.find((u) => u.id === r.id), rot.switchAt, input.now).holds, rot.switchAt) : [];
+      return r && r.host === input.host ? fullLimits(r.id, afterLook(r.last, input.usage?.find((u) => u.id === r.id), switchAt, input.now).holds, switchAt) : [];
     });
   },
 });

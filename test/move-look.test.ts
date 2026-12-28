@@ -39,7 +39,7 @@ function world() {
   /** the time goes on: the controller tries the login again and Paseo reads the usage again, but nobody opens the accounts page */
   const later = (min: number) => { day.now += min * 60_000; f.probe.at = day.now; put("ledger/.account-probes.json", { home: { shown: [f.probe] } }); usage.fetchedAt = new Date(day.now).toISOString(); };
   const memory = (more: object) => put("ledger/.account-memory.json", { ...f.memory, ...more });
-  return { dir, led, f, port, look, memory, record, queue, switched, timeline, day, usage, asks, later, book: () => put("book/account-book.json", f.book) };
+  return { dir, led, cfg, f, port, look, memory, record, queue, switched, timeline, day, usage, asks, later, book: () => put("book/account-book.json", f.book) };
 }
 /** The keeper on a saved request: one look, and what the request says then. */
 const keeper = (w: ReturnType<typeof world>, s: Saved) => {
@@ -159,6 +159,8 @@ test("a window that the controller read full a moment ago counts, although Paseo
   const w = world(), s = await saved(w), look = keeper(w, s), resetsAt = new Date(now + 86_400_000).toISOString(); w.later(11);
   w.usage.report = { status: "available", observedAt: new Date(w.day.now - 5 * 60_000).toISOString(), windows: [{ id: "weekly", usedPct: 40, resetsAt }] };
   w.memory({ full: [["home\nsky", { at: w.day.now, from: 95, windows: [{ id: "weekly", usedPct: 100, until: Date.parse(resetsAt) }] }]] });
+  expect((await w.look(s.requestId)).checks.at(-1)?.code).toBe("room");
+  delete w.cfg.rotation;
   expect(await look()).toBe("refused room"); expect(w.switched).toEqual([]);
 });
 
