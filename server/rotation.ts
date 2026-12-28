@@ -1,5 +1,5 @@
 import { bornDoer, bornHand } from "../shared/doer-slots.ts";
-import { named, observeRecovery, recover, releaseRecovery, resting, Stays, unsafe } from "./doer-heal.ts";
+import { named, observeRecovery, ofMission, recover, releaseRecovery, resting, Stays, unsafe } from "./doer-heal.ts";
 import { interrupter, type MoveStore } from "./interrupt.ts";
 import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
@@ -26,6 +26,7 @@ import { type AccountMemory, accountMemory, GO_ONS, type Good, ON_ITS_WAY, TOLD_
 import { probeWord } from "./heartbeat.ts";
 import { type Probe, probesOf } from "./probe.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
+import { type HostTerm, sharesCheckout } from "./same-tree.ts";
 import type { ToolsWatch } from "./tools-came.ts";
 
 const moves = operation({
@@ -96,6 +97,8 @@ export interface KeepAccounts {
   moves?: MoveStore;
   /** did an agent's tools come after its account changed (server/tools-came.ts) */
   tools?: Pick<ToolsWatch, "look">;
+  /** a terminal on a linked host, to compare the folders of doers there; none: a doer there beside another stays */
+  term?: HostTerm;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -133,6 +136,16 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // why a doer on an account that is out was not moved: each reason once, until it is on another account or its own has room
   // again. All of them, as two that take turns would each be new at every look; the last SAID_MOST, by the agent's host and id
   const told = new Map<string, { on: string; name: string; said: string[] }>();
+  // whether a doer shares its checkout with one of these, as last asked: a host is asked by a terminal, not at each look
+  const trees = new Map<string, { at: number; near: Promise<PortAgent | undefined> }>();
+  const sharesTree = (name: string, key: string, port: PaseoPort) => (x: PortAgent, others: readonly PortAgent[]): Promise<PortAgent | undefined> => {
+    for (const [k, t] of trees) if (now() - t.at >= TOLD_MS) trees.delete(k);
+    const mark = JSON.stringify([key, ...[x, ...others].map((a) => [a.id, a.cwd, a.workspaceId])]), had = trees.get(mark);
+    if (had) return had.near;
+    const near = sharesCheckout({ x, others, port, far: key === "home" ? null : { id: key, name } }, o.term);
+    trees.set(mark, { at: now(), near });
+    return near;
+  };
   // the accounts a turn found out, until their reset, as the memory keeps them
   const outOn = (name: string, key: string, found: Limit[], accounts: string[], good: Good[], agents: PortAgent[], reads: (id: string) => boolean): Limit[] =>
     memory.limits(key, found, accounts, (l) => o.say?.(l.model !== undefined ? `accounts: ${l.id} on ${name} hit its ${l.model} limit: out for agents on that model until ${new Date(l.until).toISOString()}` : l.refused === undefined ? `accounts: ${l.id} on ${name} hit its usage limit: out until ${new Date(l.until).toISOString()}`
@@ -209,7 +222,13 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       try { return ours(a); }
       catch { once(a, `accounts: ${a.labels.role} ${a.id.slice(0, 7)} on ${name} is not looked at: the ledger that its labels name does not read`); return false; }
     };
-    const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornHand(a.metadata?.mission) && mine(a));
+    // its labels first: what follows makes a path of them. One with none is no lead of a mission
+    const readable = (a: PortAgent): boolean => {
+      if (ofMission(a)) return true;
+      if (a.labels.project && a.labels.mission) once(a, `accounts: lead ${a.id.slice(0, 7)} on ${name} is not looked at: its labels do not name a mission`);
+      return false;
+    };
+    const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornHand(a.metadata?.mission) && readable(a) && mine(a));
     const c = here(now0, have);
     const ids = every(c);
     const profiles = o.probeFile && port.rotationProfiles
@@ -364,17 +383,20 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const check = await createScope({ capsules: [p] }).ready;
     try {
       // the doers whose account is out: of these every reason to stay is said. One that is closed has no work to move
-      const out = new Set<string>();
+      const out = new Set<string>(), room = new Set<string>();
       for (const a of hands) {
         try {
           // its labels first: what follows makes a path of them
           const its = !named(a) || mine(a);
-          if (its && a.status !== "closed" && a.provider && (await check.run(p.roomList, { input: { usage, now: now(), limits: known, ids: [a.provider], model: modelNow(a) } })).some((r) => r.out)) out.add(a.id);
+          const [on] = its && a.provider ? await check.run(p.roomList, { input: { usage, now: now(), limits: known, ids: [a.provider], model: modelNow(a) } }) : [];
+          if (on?.out && a.status !== "closed") out.add(a.id);
+          // no usage and no limit known is not known: what was said is kept
+          else if (on && !on.out && on.room !== null) room.add(a.id);
           if (bornDoer(a.metadata?.mission) && await observed(a)) continue;
           const why = resting(a) || (ids.includes(a.provider!) ? "" : a.provider + " is not an account of the rotation there");
           if (why === "" && its) doers.push(a);
           else if (out.has(a.id)) doerStays(a, why);
-          else if (its) told.delete(key + "\n" + a.id);
+          else if (room.has(a.id)) told.delete(key + "\n" + a.id);
         } catch (e) { doerFault(a, "could not be looked at", e); }
       }
       if (!routes.length || !have || !usage || profiles === null) {
@@ -388,7 +410,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       };
       const proposals = (await propose(doers, usage, known, bases, modes)).filter((x) => !unsure || !("to" in x));
       for (const a of doers) if (!proposals.some((x) => x.id === a.id)) {
-        if (!out.has(a.id)) told.delete(key + "\n" + a.id);
+        if (room.has(a.id)) told.delete(key + "\n" + a.id);
         if (!out.has(a.id) || stands(a)) continue;
         doerStays(a, unsure ? "which kind each account is does not read" : running(a) && known.some((l) => l.id === a.provider && l.refused !== undefined && l.refused + TOLD_MS > now())
           ? "its login was refused a moment ago, and a turn that runs shows first if that holds" : "no other account that it may go to has room");
@@ -421,7 +443,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             const why = fresh ? unsafe(a, fresh, c, auth.bases, listed, readings) : "the accounts changed while it was looked at";
             if (!fresh || why) throw new Stays(why);
             return fresh;
-          }, current, now, TOLD_MS, c.rotationStrategy?.running === "interrupt" && mover ? (row, plan, event) => mover.stop(port, key, row, plan, event) : undefined);
+          }, current, now, TOLD_MS, sharesTree(name, key, port), c.rotationStrategy?.running === "interrupt" && mover ? (row, plan, event) => mover.stop(port, key, row, plan, event) : undefined);
           if ("to" in result) done.push(result);
           o.say?.("accounts: recovered doer " + a.id.slice(0,7) + " on " + name);
         } catch (e) {
@@ -443,8 +465,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     if (unknown !== unread && unknown !== "") o.say?.(`accounts: rotationStrategy: ${unknown} not known here: what the rotation did before stays for it`);
     unread = unknown;
     const { ports, close, listed } = await o.ports();
-    // a host that is linked no more; one that only does not answer has its name here
-    if (listed !== false) for (const [mark, x] of told) if (!ports.some((r) => r.name === x.name || ("port" in r && mark.startsWith((r.id ?? r.name) + "\n")))) told.delete(mark);
+    // a host that is linked no more: one that reads is known by its id; one that only does not answer has its name here
+    if (listed !== false) for (const [mark, x] of told) if (!ports.some((r) => ("port" in r ? mark.startsWith((r.id ?? r.name) + "\n") : r.name === x.name))) told.delete(mark);
     try {
       const done: Move[] = [];
       const waits: Record<string, number | "unknown"> = {};

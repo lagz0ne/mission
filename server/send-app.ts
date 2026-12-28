@@ -24,7 +24,7 @@ function failing(p: PaseoPort): PaseoPort {
 
 /** The way to Paseo the app takes: a resource built with its config, as hostOf (src/mission/deps.ts). */
 const opener = tag<Resource.Handle<PaseoLink>>({ label: "plugin.paseoOpener" });
-const linkOf = resource({ label: "plugin.paseoLink", config: { o: opener.required }, depends: (c) => ({ o: c.o }), factory: ({ o }) => o });
+export const linkOf = resource({ label: "plugin.paseoLink", config: { o: opener.required }, depends: (c) => ({ o: c.o }), factory: ({ o }) => o });
 
 /** One command of the app (send), with the plugin's config, Paseo and caller; its output and code as runCli gives them. */
 /** tool: false for the command line (bin/run.ts), which runs it as the bin does: as its caller, at its terminal or not;

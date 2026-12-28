@@ -341,7 +341,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
-  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig, watchedAccounts }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, probeBook }, { keepFirstDoers }, { keepCrew }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts"), import("./crew-see.ts")]);
+  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig, watchedAccounts }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, probeBook }, { keepFirstDoers }, { keepCrew }, { termOpener }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts"), import("./crew-see.ts"), import("./host-start.ts")]);
   // the ports open anew at each look: one line for each daemon, said again when it changes or after an hour
   const unread = sayChanged((l) => say("lead-mcp: " + l + "\n"));
   const ports = async () => {
@@ -395,6 +395,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // kept in a file, so that a restart of the controller neither moves a lead again nor forgets an account that is out
   const memory = accountMemory(Date.now, memoryFile(resolve(ledgerDir, ".account-memory.json")), (l) => say("lead-mcp: " + l + "\n"));
   const accounts = keepAccounts({
+    // the same daemon as above, with its config as it is then
+    term: (...at) => termOpener({ ...loadConfig(process.env, configFile), cacheDir: "", ...(paseoHome ? { paseoHome } : {}) })(...at),
     also,
     tools,
     memory,

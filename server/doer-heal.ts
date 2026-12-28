@@ -9,7 +9,7 @@ import type { Config, Line, PaseoPort, PortAgent, PortUsage } from "mission-core
 import { LIMIT, MODEL_LIMIT, REFUSED, type Move, type Resume } from "mission-core/accounts.ts";
 import { assigned, doerSince, exactRoster, MAX_DOERS, ordered, slots as onPage } from "../shared/doer-slots.ts";
 import { dependencies, latest } from "../shared/review.ts";
-import { crewBook, PARENT, placeOf } from "../shared/crew.ts";
+import { crewBook, PARENT, placeOf, reviewersIn } from "../shared/crew.ts";
 import { spaceKey } from "../shared/far-lead.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
 import { DOER_MODES } from "./core/config.ts";
@@ -30,8 +30,9 @@ const blocked = (why: string): never => { throw new Stays(why); };
 const locked = () => blocked("its mission is being changed now");
 const short = (id: string) => id.slice(0, 7);
 
-/** Do its labels name a doer of a mission? Before anything makes a path of them. */
-export const named = (a: PortAgent) => a.labels.role === "doer" && !!a.labels.project && !!a.labels.mission && MISSION.test(keyOf(a));
+/** Do its labels name a mission? Before anything makes a path of them. */
+export const ofMission = (a: PortAgent) => !!a.labels.project && !!a.labels.mission && MISSION.test(keyOf(a));
+export const named = (a: PortAgent) => a.labels.role === "doer" && ofMission(a);
 /** Why this agent is no doer to plan now; "" when it is one: a doer by its labels and its birth tag, whose turn runs or stopped on its account. */
 export function resting(a: PortAgent): string {
   const tag = tagOf(a), why = a.lastError ?? "";
@@ -117,7 +118,8 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: s
   if (stopped) return no(stopped === a ? "the ledger says it was stopped" : "the ledger says doer " + short(stopped.id) + " was stopped, and it is still there");
   if (remote) {
     const m = /^host: (\S+) \((?:worktree|main folder) (.+) there; gen (\d+)\)$/.exec(host);
-    if (!m || m[1] !== (remote.name || remote.serverId.slice(0,8)) || (birth.gen && Number(m[3]) !== Number(birth.gen))
+    // a start writes the host as it was given: its name, or its id
+    if (!m || ![remote.name || remote.serverId.slice(0,8), remote.serverId].includes(m[1]!) || (birth.gen && Number(m[3]) !== Number(birth.gen))
       || (remote.checkout && remote.checkout.dir !== m[2])) return no("the ledger's last host line is not that of its lead there");
     tree = m[2]!;
   } else {
@@ -129,6 +131,8 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: s
   const places = crewBook(launchStore, c.ledgerDir, { p, s }, blocked).look();
   if (places === "bad") return no("the book of " + key + "'s doers does not read");
   const granted = (r: Seen) => grants.some(b => matches(r,b)), theirs = (r: Seen) => (r === a ? "it" : "doer " + short(r.id));
+  // its own writes need the page's word there (server/remote-doer.ts): one that the page left out is not to go on
+  if (!remote && a.host !== "home" && !(hd && exactRoster(slots, pageText({ hd, s })))) return no("its lead is at home, and the page's Doer line is not the list of its doers");
   if (places !== "gone") {
     for (const r of team) {
       const own = placeOf(places, r.id), its = r === a ? "its" : "doer " + short(r.id) + ": its";
@@ -159,15 +163,17 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: s
   if (a.host === lead.host && !fits) return no("its folder is not the one it was given");
   const by = "paseo-" + a.id.slice(0,7) + (a.host === "home" ? "" : "@" + (remote?.name || (remote ? a.host.slice(0,8) : a.host)));
   // A turn that runs is work, whatever the legs say: the switch waits for its end and takes the same agent on. One that
-  // stopped is started again by its move, so a leg given since it was last stopped must say that it still has work.
-  const current = place !== undefined || (said.get(a.id)?.at ?? -1) > retired || retired === -1;
-  const task = a.status === "running" && current ? [] : legs(lines.slice(Math.max(retired, ended) + 1), a.id, by);
-  if (typeof task === "string") return no(task);
+  // stopped is started again by its move, so a leg given since it was last stopped must say that it still has work. So must
+  // one of a doer from before the mission was parked: its place alone does not say when it came (shared/crew.ts mend)
+  const turns = a.status === "running", current = (said.get(a.id)?.at ?? -1) > retired || retired === -1;
+  const task = turns && current ? [] : legs(lines.slice(retired + 1), ended - retired, a.id, by);
+  if (typeof task === "string") return no(task || (turns ? "it is from before its mission was parked, and no start, adopt or leg since names it" : "its turn has ended, and no leg that is worked on now names it"));
   return { stamp: hash([slots, task, lead.id, host, a.cwd, a.workspaceId, remote?.at, grants, place]), space: !remote || a.host !== lead.host ? "" : !own ? "lead" : place ? "book" : "own" };
 }
 
-/** The legs that say this doer has work now, each with its line; a string: why none does. */
-function legs(work: Line[], id: string, by: string): [string, number][] | string {
+/** The legs that say this doer has work now, each with its line; a string: why none does, "" when none names it. from: only a
+ *  line after the doer's last stop gives it a leg; what a leg waits on, and whether that is done, is of the whole road. */
+function legs(work: Line[], from: number, id: string, by: string): [string, number][] | string {
   const pending = new Map<string, string[]>();
   for (const l of work) {
     if (l.kind !== "leg" || typeof l.leg !== "string") continue;
@@ -178,12 +184,12 @@ function legs(work: Line[], id: string, by: string): [string, number][] | string
   const tasks: [string, number][] = [];
   for (const [leg, waits] of pending) {
     const l = latest(work, leg);
-    if (l?.worker !== id || l.state !== "now" || !["building","shipping"].includes(String(l.review))) continue;
+    if (l?.worker !== id || work.lastIndexOf(l) < from || l.state !== "now" || !["building","shipping"].includes(String(l.review))) continue;
     if (l.owner !== by) return "its leg " + leg + " is owned by " + String(l.owner);
     if (waits.some(w => !["done","cut"].includes(String(latest(work,w)?.state)))) return "its leg " + leg + " waits on another";
     tasks.push([leg, work.lastIndexOf(l)]);
   }
-  return tasks.length ? tasks : "its turn has ended, and no leg that is worked on now names it";
+  return tasks.length ? tasks : "";
 }
 
 /** Why this plan is not safe for a doer; "" when it is. */
@@ -267,10 +273,11 @@ function born(a: PortAgent) {
     !!a.workspaceId && tag.workspace === a.workspaceId;
 }
 
-/** Moves the doer, or tells it to go on. It gives the plan that was sent; Stays when nothing was, with the reason. */
+/** Moves the doer, or tells it to go on. It gives the plan that was sent; Stays when nothing was, with the reason.
+ *  shares: the one of these that works in its checkout (server/same-tree.ts). */
 export async function recover(c: Config, routes: Route[], host: string, port: PaseoPort, original: PortAgent,
   proposal: Plan, refresh: (rows: Seen[]) => Promise<Plan>, current: () => boolean,
-  now: () => number, againMs: number, stop?: (a: PortAgent, plan: Move, event: string) => Promise<string>): Promise<Plan> {
+  now: () => number, againMs: number, shares: (a: PortAgent, others: readonly PortAgent[]) => Promise<PortAgent | undefined>, stop?: (a: PortAgent, plan: Move, event: string) => Promise<string>): Promise<Plan> {
   if (!candidate(original)) return blocked(resting(original));
   const dead = routes.find(r => !("port" in r));
   if (dead) return blocked("host " + dead.name + " does not answer, so nobody can say that no other agent has its place");
@@ -332,6 +339,12 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
   const other = [m?.project && m.slug ? m.project + "/" + m.slug : "", tree, there].find(k => k !== "" && k !== key);
   if (other) return blocked("its workspace is of " + (MISSION.test(other) ? other : "another mission"));
   if (task.space === "lead" ? there !== key || meta["mission.host"] !== host : task.space === "own" && tree !== key) return blocked("its workspace there is not marked as this mission's");
+  const besides = all.filter(r => r.host === host && r.id !== id), reviewers = reviewersIn(besides, key).filter(r => r.status !== "closed");
+  const beside = [...besides.filter(r => r.labels.role === "doer" && keyOf(r) === key && (host === "home" || r.status !== "closed")), ...reviewers];
+  let near: PortAgent | undefined;
+  try { near = beside.length ? await shares(a, beside) : undefined; }
+  catch (e) { throw Error("whether it shares its checkout with another does not read: " + (e instanceof Error ? e.message : String(e))); }
+  if (near) return blocked("it works in one checkout with " + (reviewers.some(r => r.id === near.id) ? "the reviewer " : "doer ") + short(near.id));
   const free = await flock(c.ledgerDir + "/" + a.labels.project + "/." + a.labels.mission + ".lock", 0, locked);
   try {
     const fresh = await snapshot(), me = find(fresh);
