@@ -521,6 +521,7 @@ paseo.archived.load stale writes{paseo.archived}
 paseo.attachment value writes{}
 paseo.attachment.picture value writes{}
 paseo.attachment.type value writes{}
+paseo.cardSends.check gone writes{}
 paseo.chat.agentCall done writes{}
 paseo.chat.agentCall failed writes{}
 paseo.chat.deliver failed writes{}
