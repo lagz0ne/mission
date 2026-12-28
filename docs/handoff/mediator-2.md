@@ -1,5 +1,21 @@
 # Mission: mediator-2
 
+### Staffing update, 2026-12-28 14:47 UTC
+
+The human set project Mission's manager and leads to Claude Opus 5.6,
+builders to DeepSeek V4.1 Flash through OpenCode Go, and reviewers to
+Codex Astra, all at high effort. This replaces the temporary Astra plan.
+Keep existing permissions and product acceptance evidence. Start builders
+through Mission on Pi. Switching an existing chat to Pi lacks its start record.
+The lead coordinates both teams and the manager. Check the live roster and
+the back-to-claude leg before acting. Q77 and Q78 remain separate.
+
+For each review, give the registered reviewer
+[the mediator brief](../../docs/research/mediator-2/reviewer.md) and append the
+leg, base and candidate SHAs, criteria, proof paths and previous findings.
+For move-account use the app contract and reconcile all 24 first-round
+findings, including the unresolved login proof when rotation is disabled.
+
 Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
 
 ### Resume on 2026-12-24
