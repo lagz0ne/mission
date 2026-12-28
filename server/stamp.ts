@@ -1,2 +1,2 @@
 // The mark of the core code. Written by scripts/stamp.ts; do not change it by hand.
-export const STAMP = "aa931bc3779b431f";
+export const STAMP = "6363fc65f8d35ea1";
