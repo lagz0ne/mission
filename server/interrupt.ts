@@ -10,6 +10,7 @@ import { isAbsolute, join } from "node:path";
 import type { Move } from "mission-core/accounts.ts";
 import type { PaseoPort, PortAgent } from "mission-core/types.ts";
 import { ASKED_MS, START_MS } from "./account-memory.ts";
+import { YOURS } from "./doer-heal.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 
 /** What Git says of an agent's checkout. changed: its changed paths, the first ones; count: how many. locked: a Git
@@ -102,7 +103,7 @@ export function moveText(x: MoveIntent): string {
   }
   said.push("The command that ran at the stop may have finished, in part or whole. Check what it did (files, commits, pushes, messages, services) before you run it again, and never repeat one that changes something on a guess: if you cannot tell, say so and leave it.");
   said.push(x.role === "doer"
-    ? `Then recheck your road, ledger, current instructions and worktree for ${x.key}. Continue only unfinished, unblocked work still assigned to your id. Stop if ownership changed. Report blockers and proof to your lead.`
+    ? `Then recheck your road, ledger, current instructions and worktree for ${x.key}. ${YOURS}`
     : "Then read your road and the ledger, and go on with your work.");
   return said.join(" ");
 }

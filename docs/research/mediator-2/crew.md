@@ -100,8 +100,9 @@ What this cannot see:
 - One that starts and ends between two looks.
 - An agent of a mission whose ledger is not on this machine: that is the work of the controller there.
 
-An adopted doer whose folder the ledger does not name as a doer's worktree is not moved to another account when its own is at its limit
-(server/doer-heal.ts knows the mission's folder and the worktrees Mission made): the lead does that.
+An adopted doer is moved to another account when its own is at its limit, as a started one is: its live place in the book is the proof, and
+the ledger needs no worktree line for its folder. It stays when it shares a checkout with another doer or the reviewer, compared as adopt
+does (server/same-tree.ts), and in a mission from before the book.
 
 ## The reviewer (crew-review)
 

@@ -148,6 +148,7 @@ the doer makes the mission meet its goal (builds, commits, ships). Text: docs/re
 The account keeper resumes a doer at most once in ten minutes, as it does a lead (`TOLD_MS`, `server/rotation.ts`). The time is in the doer's receipt beside its ledger, so a controller restart keeps it. A move to another account waits as long after another move of that doer (both accounts can fail at once), and the log says it once; it does not wait after a resume. Known limits, neither reachable on Paseo 0.22.4:
 
 - A doer record with no `lastUserMessageAt` is known by its error text alone, so a later stop with the same text is not resumed (`server/doer-heal.ts`).
+- Open: a doer that is left on the old host after its lead moved holds back the new doers of that mission: each stays, and the controller's log names the one that has no place. The way out: the lead stops it (`mission doer stop <key> --id <id>`).
 - A daemon clock more than an hour behind can end the search for a resume's message too early; the doer then stays held, and nothing is sent twice (`server/daemon-port.ts`).
 
 ## Five doers (12-24, the human)
@@ -571,7 +572,7 @@ Seen live on 12-27 at 13:26 UTC: Claude near `switchAt`, a fallback `codex` with
 | A look at a host with nothing to move | read the turns of a chat on an account of the other kind | reads none: only while a lead's own account is out or at `switchAt`, and never with `same-family-only` |
 | The check of an account with no usage read and no cheap model for its kind, in `.account-probes.json` | "no usage read: waits on a heartbeat" | "no usage read, and no cheap model for its kind: nothing checks it" |
 
-- A move inside one kind is as before: a long-term token gives no usage reading and still takes a lead. Doers are as before too: they want a usage reading for every move (server/doer-heal.ts safePlan).
+- A move inside one kind is as before: a long-term token gives no usage reading and still takes a lead. Doers are as before too: they want a usage reading for every move (server/doer-heal.ts unsafe).
 - The 24 h are this leg's own choice. An idle Codex chat of last week shows nothing of a sign-in that is gone today.
 - The Codex texts are from its source at 0.180.0 (test/fixtures/codex-login-words.txt has the files and lines). Nothing asks Codex by itself while `probe.cheap` has no `codex`: after a refusal and a new sign-in its usage reading ends the wait, or sooner one message to any chat on that account (README).
 - A hole that is left: Paseo 0.22.3 gives its Codex reading under the one id `codex`, and that reading can come from an OpenCode or a Pi login while Codex itself has none. A lead sent there for it is refused; that costs one try, and after it one a day.
