@@ -114,7 +114,7 @@ export interface AccountMemory {
    *  Another is not sent within GO_ON_MS of the last: held hears until when; nor after GO_ONS of them: null. */
   tell(by: Keeper, host: string, id: string, send: () => Promise<unknown>, once?: number, held?: (until: number | null) => void): Promise<boolean>;
   /** A person's move of an agent goes out: both keepers leave it there for ASKED_MS, as one that the other keeper moved. */
-  person(host: string, a: Pick<PortAgent, "id" | "updatedAt">, from: string, to: string): void;
+  person(host: string, a: Pick<PortAgent, "id" | "updatedAt">, from: string, to: string, request?: string): void;
   /** It did not go: the agent is where it was, and the keepers may move it. */
   personStays(host: string, id: string): void;
   /** The agents of a host whose switch a keeper asked for and nobody saw arrive, and since when. */
@@ -126,7 +126,7 @@ export interface AccountMemory {
 /** One move a keeper asked for. failed: its call failed, or never ended (the controller stopped in it), but the daemon may
  *  have it all the same. seen: the agent's own last change then, by its host's clock. refused: it left
  *  as its login was refused there. */
-interface Ask { by: By; from: string; to: string; at: number; failed: boolean; seen: string; refused?: true }
+interface Ask { request?: string; by: By; from: string; to: string; at: number; failed: boolean; seen: string; refused?: true }
 /** The last switch asked for an agent, by its message id, until the agent is on its account: a turn can run for longer than an
  *  Ask is kept, and the switch fails at its end. out: that it failed is counted. */
 interface Sent { event: string; from: string; to: string; at: number; out?: true }
@@ -182,9 +182,10 @@ const get = (o: unknown, k: string): unknown => (o !== null && typeof o === "obj
 const pairs = (v: unknown): [string, unknown][] => (Array.isArray(v) ? v.flatMap((p): [string, unknown][] => (Array.isArray(p) && typeof p[0] === "string" ? [[p[0], p[1]]] : [])) : []);
 const keeperOf = (v: unknown): Keeper | null => (v === "rotation" || v === "Codex watch" ? v : null);
 const askOf = (v: unknown): Ask[] => {
+  const request = get(v, "request");
   const by = get(v, "by") === "person" ? "person" as const : keeperOf(get(v, "by")), from = get(v, "from"), to = get(v, "to"), at = get(v, "at"), seen = get(v, "seen");
   return by && typeof from === "string" && typeof to === "string" && typeof at === "number"
-    ? [{ by, from, to, at, failed: get(v, "failed") !== false, seen: typeof seen === "string" ? seen : "", ...(get(v, "refused") === true ? { refused: true as const } : {}) }] : [];
+    ? [{ by, from, to, at, ...(typeof request === "string" ? { request } : {}), failed: get(v, "failed") !== false, seen: typeof seen === "string" ? seen : "", ...(get(v, "refused") === true ? { refused: true as const } : {}) }] : [];
 };
 
 /** The word on a login that was refused for REFUSED_MS: how it goes on, and which leads and doers stand and wait for it.
@@ -202,7 +203,7 @@ const minute = (at: number): string => new Date(at).toISOString().slice(0, 16) +
 
 /** store: where it is kept over a restart; none: only in this process. say: hears a store that does not write (the
  *  memory in this process goes on). persons: the moves that a person asked for; none: nobody can. */
-export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void, persons?: Pick<MoveHolds, "agent" | "moving">): AccountMemory {
+export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void, persons?: Pick<MoveHolds, "agent" | "moving" | "refused">): AccountMemory {
   const outs = new Map<string, Map<string, Out>>();
   // the outs an earlier controller found, as long as this one has not seen them itself
   const old = new Set<string>();
@@ -288,6 +289,16 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     if (live.length > 0) asks.set(key, live); else asks.delete(key);
     return live;
   };
+  // A refusal can reach disk even when the corresponding release did not.
+  // Only that request can cancel its own ask. Missing or unreadable evidence keeps the guard.
+  let repaired = false;
+  for (const [key, list] of asks) for (const ask of list) {
+    if (ask.by === "person" && !ask.failed && ask.request && persons?.refused?.(ask.request, key, ask.from, ask.to)) {
+      ask.failed = true;
+      repaired = true;
+    }
+  }
+  if (repaired) keep();
   const broke = (host: string, id: string): Broke[] => [...fails].flatMap(([key, f]) => (key.startsWith(keyOf(host, id) + "\n")
     ? [{ to: key.slice(keyOf(host, id).length + 1), n: f.n, until: f.at + (BROKE_MS[f.n - 1] ?? BROKE_MS[2]) }] : []));
   const didNotGo = (host: string, id: string, to: string): void => {
@@ -309,7 +320,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   };
   const held = (by: Keeper | "", host: string, a: Moved): { why: string; not: string[] } => {
     // with no keeper: a person's moves only
-    const key = keyOf(host, a.id), here = account(a.provider), all = asked(key).filter((x) => by !== "" || x.by === "person");
+    const key = keyOf(host, a.id), here = account(a.provider), all = asked(key).filter((x) => x.by === "person" ? !x.failed : by !== "");
     const refusedHere = REFUSED.test(a.lastError ?? "");
     // refused on one account after another: the refusal may be the agent's own, so it does not go round
     const not = all.filter((x) => x.from !== here && (x.by !== by || (refusedHere && x.refused))).map((x) => x.from);
@@ -537,9 +548,9 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       if (once !== undefined) { went.set(key, { of: once, at: now(), n: (last?.n ?? 0) + 1 }); keep(); }
       return true;
     },
-    person: (host, a, from, to) => {
+    person: (host, a, from, to, request) => {
       const key = keyOf(host, a.id);
-      asks.set(key, [...asked(key), { by: "person", from, to, at: now(), failed: false, seen: a.updatedAt ?? "" }]);
+      asks.set(key, [...asked(key), { by: "person", from, to, ...(request ? { request } : {}), at: now(), failed: false, seen: a.updatedAt ?? "" }]);
       keep();
     },
     personStays: (host, id) => {

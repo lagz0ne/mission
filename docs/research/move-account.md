@@ -118,7 +118,7 @@ cannot do it, it returns at once with no `rotation` in the config (rotation.ts:1
 
 After a restart of the controller: **pending** starts from the look again. **moving** was written before the call, so it never
 calls again: it looks for the agent on the new account, then for the message id in Paseo's queue and timeline, else
-unknown. **unknown** only looks. Final states: nothing.
+unknown. **unknown** only looks. On restart the accounts memory reconciles a failed release write only against a saved refusal of that exact request, agent, place and account pair. A final request never sends a switch.
 
 ## 3. Who holds back
 

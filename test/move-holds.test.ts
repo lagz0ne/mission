@@ -142,3 +142,19 @@ test("a personal move needs a strictly later failure to waive its six hours", ()
     expect(m.personHeld("home", a).why).toContain("6 h");
   }
 });
+
+test("restart releases exactly the refused ask after a memory write failure", async () => {
+  const dir = folder(), store = memoryFile(join(dir, "memory.json")), holds = moveHolds(dir, () => T0);
+  const s = save(dir, { state: "moving", code: "switch", sent: new Date(T0).toISOString() });
+  let fail = false;
+  const m = accountMemory(() => T0, { read: store.read, write: x => { if (fail) throw Error("disk"); store.write(x); } }, undefined, holds);
+  m.person("home", agent(), "ink", "sky", s.requestId);
+  fail = true;
+  m.personStays("home", "one");
+  save(dir, { state: "refused", code: "declined", sent: s.sent });
+  const port = { agents: async () => [agent()], switching: async () => false };
+  const restored = accountMemory(() => T0 + 12 * MIN, store, undefined, holds);
+  expect(await restored.move("rotation", "home", port, agent(), "sun", async () => {})).toBe("");
+  restored.person("home", agent(), "ink", "sky", "move-bbbbbbbbbbbbbbbb");
+  expect(await accountMemory(() => T0 + 13 * MIN, store, undefined, holds).move("rotation", "home", port, agent(), "sun", async () => {})).toBe("its move is asked already");
+});
