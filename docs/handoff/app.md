@@ -195,6 +195,9 @@ gone since 5743704d. Approvals are ask legs, shown on /asks; work between missio
 Switch, at an idle moment (Duke's rule B: no lead mid-turn; provider settings are carried over by start):
 - mission/plugin-paseo lands b-cut, then migrate in small parts (the human's yes, 12-23; no deploy), writes
   `docs/handoff/plugin-paseo.md` and frees its claims. Then its live legs come here.
+- New words for `mission move`, the human's yes, 2026-12-28 (Q59): "Q59 move an agent to another account: A, build the
+  new mission move words." It covers `--part`, `--to`, `--check-id`, `--status` and `--check` for a doer, as in
+  `docs/research/move-account.md`. It is for the build only: an install and a live move each need their own yes.
 - A yes the human gave for one step moves with that step only. The switch on real hosts (ask-switch, iso-switch) still
   needs its own yes.
 ```
