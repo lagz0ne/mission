@@ -25,7 +25,7 @@ export const MOST = { bytes: 256 * 1024 * 1024, objects: 200_000, wait: 60 };
 const MARK = "mission-layer", REAL = "/run/repo", EXPORT = "/run/real", ID = /^[0-9a-f]{16}$/, FORMAT = "--format=%(objectname) %(refname) %(symref)", PLAIN = { PATH: "/usr/bin:/bin" };
 /** seen: the branches and tags outside as the last command found them, a line of FORMAT each; own: those that are the doer's to rewrite, null before its
  *  first command; rest: the other files of the real git folder, as they were taken; importing: the layer is being made as outside, so what it has says
- *  nothing; wish: the branch that is about to be made outside, with its commit. It is the doer's only when it is there so. */
+ *  nothing; wish: the branch that is about to be made outside. After a cut nobody knows who made or deleted a branch meanwhile, so then the doer owns less. */
 interface State { seen: string; own: string[] | null; rest: string; importing?: true; wish?: string }
 export interface Place { top: string; own: string; common: string }
 /** hold: one command of this worktree at a time, whichever session asks. before: throws when the command must not run. Both say what the doer has to know. */
@@ -51,9 +51,9 @@ n=0; kept=; while read -r a b; do [ -n "$a" ] || continue
 rm -rf packed-refs.new; [ ! -d packed-refs ] || rm -rf packed-refs; printf '%s\n' "$out" "$ours" "$kept" | sed '/^$/d' > packed-refs.new && mv -f packed-refs.new packed-refs || exit 1
 find refs -mindepth 1 -delete; mkdir -p refs/heads refs/tags; find logs/refs -mindepth 1 ! -path logs/refs/stash -delete 2>/dev/null
 while read -r a b c; do [ -z "$c" ] || { mkdir -p "\${b%/*}"; echo "ref: $c" > "$b"; }; done <<<"$all"; true`;
-/** Out of it: the commit and the branch it is on, by one look; whether config, hooks and the like are other than outside; its branches and tags; an empty
+/** Out of it: the commit and the branch it is on (the commit counts when it is on none: a branch has its own in the list); whether config, hooks and the like are other than outside; its branches and tags; an empty
  *  line; then one pack of the objects that the real folder does not have. */
-const GIVE_OUT = `set -o pipefail; export GIT_NO_REPLACE_OBJECTS=1; h=$(git symbolic-ref -q HEAD); echo "$(git rev-parse -q --verify "\${h:-HEAD}") $h"
+const GIVE_OUT = `set -o pipefail; export GIT_NO_REPLACE_OBJECTS=1; echo "$(git rev-parse -q --verify HEAD) $(git symbolic-ref -q HEAD)"
 diff -rq --no-dereference ${[...SKIP, ...LARGE].map((x) => `-x '${x}'`).join(" ")} "$0" ${EXPORT} >/dev/null 2>&1 && echo same || echo other; git for-each-ref '${FORMAT}'; echo
 git cat-file --batch-all-objects --batch-check='%(objectname)' 2>/dev/null | GIT_OBJECT_DIRECTORY=${EXPORT}/objects git cat-file --batch-check='%(objectname)' | sed -n 's/ missing$//p' | git pack-objects -q --stdout`;
 const words = (f: string): string => { try { return readFileSync(f, "utf8").replace(/\n$/, ""); } catch { return ""; } };
@@ -84,7 +84,8 @@ export function layerOf(at: Place, root: string, box: (git: string[]) => string[
   const { ino, birthtimeMs } = statSync(at.common);
   put(join(dir, "of"), at.own); put(join(dir, "repository"), `${ino} ${birthtimeMs}`);
   const read = (): State | null => { try { return JSON.parse(words(file)); } catch { return null; } }, save = (s: State): void => put(file, JSON.stringify(s));
-  const restNow = (): string => readdirSync(at.common).filter((f) => ![...SKIP, ...LARGE].includes(f) && !f.endsWith(".lock")).sort().map((f) => { const s = statSync(join(at.common, f), { throwIfNoEntry: false }); return s ? `${f} ${s.mtimeMs} ${s.size}` : ""; }).join();
+  const inside = (d: string): string[] => { try { return readdirSync(join(at.common, d)); } catch { return []; } };
+  const restNow = (): string => [...inside("").filter((f) => ![...SKIP, ...LARGE].includes(f) && !f.endsWith(".lock")), ...inside("hooks").map((f) => "hooks/" + f)].sort().map((f) => { const s = statSync(join(at.common, f), { throwIfNoEntry: false }); return s ? `${f} ${s.ctimeMs} ${s.size}` : ""; }).join();
   // where the real one is not at its place, git sees the doer's own objects alone: so the step knows which they are
   const args = (exporting = false): string[] => ["--bind", join(dir, "git"), at.common, "--bind", join(dir, "objects"), join(at.common, "objects"), "--ro-bind", at.common, exporting ? EXPORT : REAL,
     // held: where the binds go may not be the doer's to move between two boxes. What it changes of other worktrees lives for one command
@@ -97,22 +98,24 @@ export function layerOf(at: Place, root: string, box: (git: string[]) => string[
     return both(raw(r.out));
   };
   const headNow = async (): Promise<string> => raw((await ranIn(PLAIN, ["git", "-C", at.top, "symbolic-ref", "-q", "HEAD"])).out);
-  // the layer's branches and tags become those outside; what it had else is kept. has: those it has now, null when nobody knows. again: the last command
-  // or import was cut, so the doer may not have heard what was kept. off: the doer's branch is gone; ran: a command of this session waits for its step
-  let off = false, ran = false;
+  // the layer's branches and tags become those outside; what it had else is kept. has: those it has now, null when nobody knows. again: name all that is
+  // kept, once for each session, as one that was cut may not have told it. off: the doer's branch is gone
+  let off = false, named = false;
   const takeIn = async (s: State, has: string | null, again: boolean): Promise<string> => {
     const now = await outside(), rest = restNow(), head = await headNow();
     off = false;
     let say = "";
     if (now !== has || rest !== s.rest || again) {
-      save({ ...s, importing: true });
+      save({ seen: s.seen, own: [], rest: s.rest, importing: true });
       const name = new Date().toISOString().replace(/[-:]|\.\d+/g, "") + "-" + randomBytes(3).toString("hex"), r = await inBox(TAKE_IN, [at.common, has === null || rest !== s.rest || again ? "rest" : "", name, of(s.seen, head) ?? "", again ? "again" : ""], now + "\n");
+      const all: string[] = [];
       if (r.code !== 0) throw new Error("git in the box cannot be made as it is outside: " + first(r.err));
       for (const [what, k = "", ref = ""] of raw(r.out).split("\n").map((l) => l.split(" "))) {
         if (what === "off") { off = true; say += `\nMission: there is no branch ${shown(head)} outside any more, and it stays so. You are on its last commit, ${k}, and on no branch: go on with git switch -c <new name>`; }
-        else if (what === "again") say += `\nMission: kept here from before: ${k}`;
+        else if (what === "again") all.push(k);
         else if (what === "kept") say += `\nMission: what you had on ${shown(ref)} is not outside. It is kept here as ${k}: go on from it with git switch -c <new name> ${k}`;
       }
+      if (all.length > 0) say += `\nMission: kept here from before: ${all.join(", ")}`;
     }
     // a branch that went away outside is nobody's: who makes it again may be another
     save({ seen: now, own: (s.own ?? []).filter((x) => of(now, x) !== undefined), rest });
@@ -123,21 +126,20 @@ export function layerOf(at: Place, root: string, box: (git: string[]) => string[
     // the last command was cut before its step, or the step could not do it: first that. When it still cannot, the layer stays as the doer has it
     off = false;
     const told = existsSync(cut) ? await after() : "", gone = off;
-    if (existsSync(cut)) return told;
-    const s = read(), say = [told, await takeIn({ seen: s?.seen ?? "", rest: s?.rest ?? "", own: s === null ? [] : s.own ?? [await headNow()] }, s?.own ? s.seen : null, s?.importing === true)].filter((x) => x !== "").join("\n");
+    if (existsSync(cut)) { if (read()?.importing) throw new Error(told + "\nThis command did not run."); return told; }
+    const s = read(), say = [told, await takeIn({ seen: s?.seen ?? "", rest: s?.rest ?? "", own: s === null ? [] : s.own ?? [await headNow()] }, s?.own && !s.importing ? s.seen : null, !named)].filter((x) => x !== "").join("\n");
+    named = true;
     if (gone || off) throw new Error(say + "\nThis command did not run.");
-    mkdirSync(cut, { recursive: true }); ran = true;
+    mkdirSync(cut, { recursive: true });
     return say;
   };
 
   /** What the doer did comes out: its objects, and the branch it is on. "" when there is nothing to say. */
   const not = (why: string): string => `Mission: what git did here is not outside yet: ${why}`;
   const step = async (s: State): Promise<string> => {
-    const again = !ran;
-    ran = false;
     // what the last command did was taken over before that import began
-    if (s.importing) { const say = await takeIn(s, null, true); rmSync(cut, { recursive: true, force: true }); return say; }
-    const r = await inBox(GIVE_OUT, [at.common], "", true), end = r.out.indexOf("\n\n"), pack = r.out.subarray(end + 2), [head = "", rest = "", ...list] = r.out.subarray(0, Math.max(end, 0)).toString("latin1").split("\n"), [sha = "", on = ""] = head.split(" ");
+    if (s.importing) { const say = await takeIn(s, null, false); rmSync(cut, { recursive: true, force: true }); return say; }
+    const r = await inBox(GIVE_OUT, [at.common], "", true), end = r.out.indexOf("\n\n"), pack = r.out.subarray(end + 2), [head = "", rest = "", ...list] = r.out.subarray(0, Math.max(end, 0)).toString("latin1").split("\n"), [detached = "", on = ""] = head.split(" "), sha = on === "" ? detached : of(list.join("\n"), on) ?? "";
     if (r.over === true) return not(`more than ${MOST.bytes / 1024 / 1024} MB of new objects`);
     if (r.code !== 0 || !/^([0-9a-f]{40,64})?$/.test(sha) || pack.subarray(0, 4).toString() !== "PACK") return not(first(r.err) || "its git does not answer");
     const count = pack.readUInt32BE(8);
@@ -146,24 +148,23 @@ export function layerOf(at: Place, root: string, box: (git: string[]) => string[
       const got = await git(count > 100 ? ["index-pack", "--stdin", "--strict"] : ["unpack-objects", "-q", "--strict"], pack);
       if (got.code !== 0) return not(first(got.err));
     }
-    const ref = await headNow(), out = await outside(), was = of(s.seen, ref), now = of(out, ref), name = shown(ref), [made = "", its = ""] = (s.wish ?? "").split(" ");
-    // a step that was cut made its branch outside, or it did not
-    const own = [...(s.own ?? []), ...(made !== "" && of(out, its) === made ? [its] : [])];
+    const ref = await headNow(), out = await outside(), was = of(s.seen, ref), now = of(out, ref), name = shown(ref), own = s.own ?? [];
     let say = "", next: State = { seen: s.seen, own, rest: rest === "same" ? s.rest : "" };
-    // somebody put the worktree on another branch since the box looked: its commits are not for that one
-    if (sha !== "" && ref === on && ref.startsWith("refs/heads/") && sha !== now && !(sha === was && now === undefined)) {
+    // somebody put the worktree on another branch since the box looked: its commits are not for that one. A step that was cut around the making of this branch: it
+    // was made and is gone again, or it was not; nothing makes it now
+    if (sha !== "" && ref === on && !(s.wish === ref && now === undefined) && ref.startsWith("refs/heads/") && sha !== now && !(sha === was && now === undefined)) {
       const elsewhere = raw((await git(["worktree", "list", "--porcelain"])).out).split("\n\n").some((t) => t.split("\n").includes("branch " + ref) && t.split("\n")[0] !== "worktree " + Buffer.from(at.top).toString("latin1"));
       if (now !== was) say = now === undefined ? "" : `Mission: somebody moved ${name} outside, to ${now}. It stays there`;
       else if (elsewhere) say = `Mission: another worktree is on ${name}, so it stays there as it is`;
-      else if (was !== undefined && !own.includes(ref) && (await git(["merge-base", "--is-ancestor", was, sha])).code !== 0) say = `Mission: you did not begin on ${name} nor make it, so it takes only commits that come after its last one`;
+      else if (was !== undefined && !own.includes(ref) && (await git(["merge-base", "--is-ancestor", was, sha])).code !== 0) say = `Mission does not know ${name} as yours alone, so it takes only commits that come after its last one`;
       else {
-        if (was === undefined) save({ ...s, own, wish: `${sha} ${ref}` });
+        if (was === undefined) save({ ...s, wish: ref });
         const did = await git(["update-ref", "-m", "from the doer's box", "--stdin"], Buffer.from(`update ${ref} ${sha} ${was ?? "0".repeat(sha.length)}\n`, "latin1"));
         if (did.code !== 0) say = `Mission: git outside did not take ${name}: ${first(did.err)}`;
         else if (was === undefined) next = { ...next, own: [...own, ref] };
       }
     }
-    const kept = await takeIn(next, both(list.join("\n")), again);
+    const kept = await takeIn(next, both(list.join("\n")), false);
     rmSync(cut, { recursive: true, force: true });
     return [say, kept].filter((x) => x !== "").join("\n");
   };
