@@ -44,6 +44,7 @@ const keptOf = (log: Log, busy = false, before: readonly Kept[] = [], part = fal
   return rules().after(before, rules().turns(rows), {
     agent: "a",
     server: "",
+    epoch: "e1",
     part,
     turn: "",
     over: !busy,
@@ -509,7 +510,24 @@ test("a rewind takes its questions, and opens the ones its replies answered", ()
   const all = keptOf(log);
 
   expect(seen(log, all)).toEqual({ 1: "unpinned Run it.", 2: "pinned" });
-  const after = rules().rewound(all, { agent: "a", server: "" }, back, 100);
+  const after = rules().rewound(all, { agent: "a", server: "", epoch: "e1" }, back, 100);
   expect(seen(log, after)).toEqual({ 1: "pinned" });
-  expect(rules().rewound(all, { agent: "b", server: "" }, back, 100)).toEqual(all);
+  expect(rules().rewound(all, { agent: "b", server: "", epoch: "e1" }, back, 100)).toEqual(all);
+  // the same numbers in another epoch are other lines
+  expect(rules().rewound(all, { agent: "a", server: "", epoch: "e2" }, back, 100)).toEqual(all);
+});
+
+test("lines numbered anew: a mark still finds the question asked before, and a question read again takes its new place", () => {
+  const log = chatLog();
+  log.ask("1", "How do I start the app?");
+  log.peer();
+  const before = keptOf(log).map((one) => ({ ...one, epoch: "e0", seq: 900 }));
+  const next = chatLog();
+  next.peer({ turn: "t2" });
+  next.say("<!-- answers: how do i start the app -->\nRun it.", { turn: "t2" });
+  next.ends("t2");
+  expect(seen(next, keptOf(next, false, before))).toEqual({ 1: "unpinned Run it." });
+
+  const [again] = keptOf(log, false, before);
+  expect([again?.epoch, again?.seq]).toEqual(["e1", 1]);
 });

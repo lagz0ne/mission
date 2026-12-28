@@ -329,7 +329,7 @@ export const questionReader = resource({
 
         const all = await store.change(one.chat, (state) => {
           const old = lines.gone.reduce(
-            (all, { from, to }) => rules.rewound(all, one, from, to),
+            (all, { from, to }) => rules.rewound(all, reach, from, to),
             state.questions,
           );
           const end = turns.at(over ? -1 : -2)?.at(-1);
@@ -338,8 +338,8 @@ export const questionReader = resource({
             ? { ...reach, seq: end.end, at: end.at, turn: end.turn, part: false, stamp }
             : { ...reach, stamp };
 
-          const { part, turn } = reach;
-          const questions = rules.after(old, turns, { agent, server, part, turn, over });
+          const { epoch, part, turn } = reach;
+          const questions = rules.after(old, turns, { agent, server, epoch, part, turn, over });
           const others = state.reads.filter(
             (read) => read.agent !== agent || read.server !== server,
           );
@@ -397,8 +397,15 @@ export const questionKeeper = resource({
       look: () => {
         if (closing.aborted) return;
 
-        for (const one of self.watched()) {
-          const key = `${one.server} ${one.agent}`;
+        const all = new Map(self.watched().map((one) => [`${one.server} ${one.agent}`, one]));
+        // one that is gone, or whose host is away, is not read again until it is back
+        for (const key of seen.keys()) {
+          if (all.has(key)) continue;
+          seen.delete(key);
+          moved.delete(key);
+        }
+
+        for (const [key, one] of all) {
           if (seen.get(key) === one.stamp) continue;
           seen.set(key, one.stamp);
           moved.set(key, one);
@@ -432,11 +439,15 @@ export const questionKeeper = resource({
         held.delete(key);
         if (closing.aborted) return;
 
-        // moved meanwhile: the next look has it; else once more after a failure, or for the end of its turn
-        const still = !moved.has(key);
-        if (still && !how) moved.set(key, one);
-        if (still && how?.settled === false) self.start(key, one, true);
+        // moved meanwhile: the next look has it
+        if (!moved.has(key) && seen.has(key)) self.again(key, one, how);
         self.next();
+      },
+
+      /** Once more, after a failure or for the end of a turn. */
+      again: (key: string, one: Watched, how?: { settled: boolean }) => {
+        if (!how) moved.set(key, one);
+        else if (!how.settled) self.start(key, one, true);
       },
     };
 
@@ -457,7 +468,10 @@ export const moveQuestions = operation({
   depends: { store: questionStore },
   run: async ({ store }, { input: { chat, ids, off } }) => {
     try {
-      const all = await store.change(chat, ({ questions, reads }) => {
+      const all = await store.change(chat, ({ questions, reads, lost }) => {
+        // a broken file has none to move, and stays broken for the next read to see
+        if (lost) return { out: questions };
+
         const next = questions.map((one) => (ids.includes(one.id) ? { ...one, off } : one));
         return { state: { questions: next, reads }, out: next };
       });
@@ -479,7 +493,9 @@ export const seeAnswer = operation({
   depends: { store: questionStore },
   run: async ({ store }, { input: { chat, id, agent, seq } }) => {
     try {
-      const all = await store.change(chat, ({ questions, reads }) => {
+      const all = await store.change(chat, ({ questions, reads, lost }) => {
+        if (lost) return { out: questions };
+
         const seen = `${agent} ${seq}`;
         const next = questions.map((one) => (one.id === id ? { ...one, seen } : one));
         return { state: { questions: next, reads }, out: next };

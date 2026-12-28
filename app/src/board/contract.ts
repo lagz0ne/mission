@@ -168,10 +168,14 @@ export const formerNames = data({
   key: (one: FormerName) => ({ project: one.project, slug: one.slug }),
 });
 
-/** A place in a chat: its agent, that agent's server ("" for this one), its number in the timeline, and when. */
+/**
+ * A place in a chat: its agent, that agent's server ("" for this one), its number in the timeline (which counts only in
+ * its epoch: Paseo can number a chat anew), and when.
+ */
 const chatPlace = z.object({
   agent: z.string(),
   server: z.string(),
+  epoch: z.string(),
   seq: z.number(),
   at: z.string(),
 });
@@ -194,7 +198,10 @@ export const question = z.extend(chatPlace, {
 
 export type Question = z.infer<typeof question>;
 
-const chatQuestions = z.object({ chat: z.string(), questions: z.array(question) });
+/** A chat's key, as the questions name it: "<project>/<slug>", or a doer's "<server> <id>". */
+export const chatKey = z.string().check(z.regex(/^[^/ ]*[/ ][^/ ]+$/));
+
+const chatQuestions = z.object({ chat: chatKey, questions: z.array(question) });
 
 export type ChatQuestions = z.infer<typeof chatQuestions>;
 
@@ -485,11 +492,11 @@ export const pinsApi = rpc({
     output: unpinned,
   },
   "question.move": {
-    input: z.object({ chat: z.string(), ids: z.array(z.string()), off: z.boolean() }),
+    input: z.object({ chat: chatKey, ids: z.array(z.string()), off: z.boolean() }),
     output: questionKept,
   },
   "question.seen": {
-    input: z.object({ chat: z.string(), id: z.string(), agent: z.string(), seq: z.number() }),
+    input: z.object({ chat: chatKey, id: z.string(), agent: z.string(), seq: z.number() }),
     output: questionKept,
   },
 });

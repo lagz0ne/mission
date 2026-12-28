@@ -15,7 +15,14 @@ import { peerCalls } from "@/paseo/peer";
 // decided once the turn is over, from Paseo's own record of the chat.
 
 /** A place in a chat; the words of a message stay in the chat, the state has only where they are. */
-const place = z.object({ agent: z.string(), server: z.string(), seq: z.number(), at: z.string() });
+const place = z.object({
+  agent: z.string(),
+  server: z.string(),
+  /** how the chat's lines were numbered then; a number means nothing in another epoch */
+  epoch: z.string(),
+  seq: z.number(),
+  at: z.string(),
+});
 
 type Place = z.infer<typeof place>;
 
@@ -74,7 +81,14 @@ export type Row = {
 };
 
 /** The agent whose chat is read, and whether its last turn is over. */
-type Read = { agent: string; server: string; part: boolean; turn: string; over: boolean };
+type Read = {
+  agent: string;
+  server: string;
+  epoch: string;
+  part: boolean;
+  turn: string;
+  over: boolean;
+};
 
 /** One turn as it is worked on: all the questions of the chat, the turn's lines, and what a line means for them. */
 type Work = {
@@ -265,12 +279,16 @@ export const questionRules = resource({
         const all = before.map((one) => ({ ...one }));
         const open = () =>
           new Set(all.filter((one) => one.answers.length === 0 && !one.off).map((one) => one.id));
+        const { agent, server, epoch } = read;
         const asked = (row: Row) =>
           all.filter(
-            (one) => one.agent !== read.agent || one.server !== read.server || one.seq < row.seq,
+            (one) =>
+              one.agent !== agent ||
+              one.server !== server ||
+              one.epoch !== epoch ||
+              one.seq < row.seq,
           );
-        const { agent, server } = read;
-        const place = ({ seq, at }: Row): Place => ({ agent, server, seq, at });
+        const place = ({ seq, at }: Row): Place => ({ agent, server, epoch, seq, at });
 
         for (const [at, turn] of turns.entries()) {
           /** The newest answer first; of two replies in one turn, the last. */
@@ -279,6 +297,7 @@ export const questionRules = resource({
               (old) =>
                 old.agent !== agent ||
                 old.server !== server ||
+                old.epoch !== epoch ||
                 !turn.some(({ seq }) => seq === old.seq),
             );
             one.answers = [place(row), ...older].slice(0, ANSWERS_MOST);
@@ -328,7 +347,10 @@ export const questionRules = resource({
 
       add: ({ all, place }: Work, row: Row, shown: boolean) => {
         const { id, text } = row;
-        if (all.some((one) => one.id === id) || !asks.run({ input: text })) return;
+        const known = all.find((one) => one.id === id);
+        // the same message, its lines numbered anew: its place is where it is now
+        if (known) return void Object.assign(known, place(row));
+        if (!asks.run({ input: text })) return;
 
         const { text: words, cut } = start.run({ input: text });
         all.push({
@@ -346,12 +368,16 @@ export const questionRules = resource({
       /** A rewind took these lines of an agent's chat: their questions go, and a question they answered is open again. */
       rewound: (
         all: readonly Kept[],
-        read: { agent: string; server: string },
+        read: { agent: string; server: string; epoch: string },
         from: number,
         to: number,
       ) => {
         const gone = (one: Place) =>
-          one.agent === read.agent && one.server === read.server && one.seq >= from && one.seq < to;
+          one.agent === read.agent &&
+          one.server === read.server &&
+          one.epoch === read.epoch &&
+          one.seq >= from &&
+          one.seq < to;
         return all
           .filter((one) => !gone(one))
           .map(({ missed, ...one }) => ({

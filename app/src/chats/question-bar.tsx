@@ -117,15 +117,15 @@ type Place = Question["answers"][number];
 
 /** A message at its place, read from the chat as it shows. `question`: the human's words, as they were typed. */
 function Message({ place, question = false }: { place: Place; question?: boolean }) {
-  const key = `${place.server} ${place.agent} ${place.seq}`;
-  const { agent, server, seq } = place;
+  const { agent, server, epoch, seq } = place;
+  const key = `${server} ${agent} ${epoch} ${seq}`;
   const read = useRun(readMessage);
   const message = useData(messages.of({ key }));
-  const again = () => read.run({ input: { key, agent, server, seq } });
+  const again = () => read.run({ input: { key, agent, server, epoch, seq } });
 
   const shown = useCallback(
     (node: HTMLElement | null) => {
-      if (node) read.run({ input: { key, agent, server, seq } });
+      if (node) read.run({ input: { key, agent, server, epoch, seq } });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each place
     [key],
@@ -183,16 +183,29 @@ function GoTo({
   const there = useController(landing);
   const show = useRun(showPanel);
   const navigate = useNavigate();
+  const { agent: its, server, epoch, seq } = place;
+  const key = `${server} ${its} ${epoch} ${seq}`;
+  const read = useRun(readMessage);
+  // a message that is gone has no place to go to
+  const gone = useData(messages.of({ key }))?.state === "gone";
+  const shown = useCallback(
+    (node: HTMLElement | null) => {
+      if (node) read.run({ input: { key, agent: its, server, epoch, seq } });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each place
+    [key],
+  );
+  if (gone) return null;
 
   return (
     <Button
       type="button"
       variant="plain"
       size="sm"
+      ref={shown}
       className="max-sm:h-9"
       onClick={() => {
         show.run({ input: { id: "", lead } });
-        const { agent: its, server, seq } = place;
         if (its === agent) return mark.go(chat, { kind: "found", seq }, "", agent);
 
         there.set({ agent: its, seq });

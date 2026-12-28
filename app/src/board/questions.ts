@@ -100,22 +100,23 @@ export const messages = data({
   key: (one: Message) => ({ key: one.key }),
 });
 
-const place = z.object({ agent: z.string(), server: z.string(), seq: z.number() });
+const place = z.object({
+  agent: z.string(),
+  server: z.string(),
+  epoch: z.string(),
+  seq: z.number(),
+});
 
 /** A message of the human or of the agent at its place in the chat, as it is now. */
 const messageAt = operation({
   label: "board.questions.at",
   input: place,
   depends: { timeline: bridge.api["agent.timeline"] },
-  run: async ({ timeline }, { input: { agent, server, seq } }) => {
+  run: async ({ timeline }, { input: { agent, server, epoch, seq } }) => {
     const where = { agent, ...(server ? { server } : {}), limit: 1 };
-    // the newest line says how the chat is numbered now
-    const { endCursor } = await timeline.run({ input: where });
-    if (!endCursor) return { state: "gone", text: "" } as const;
-
-    const after = { epoch: endCursor.epoch, seq: seq - 1 };
-    const page = await timeline.run({ input: { ...where, after } });
-    const item = page.entries.find((one) => one.seqStart === seq)?.item;
+    const page = await timeline.run({ input: { ...where, after: { epoch, seq: seq - 1 } } });
+    // numbered anew since: that number is another message now
+    const item = page.reset ? undefined : page.entries.find((one) => one.seqStart === seq)?.item;
     if (item?.type !== "user_message" && item?.type !== "assistant_message") {
       return { state: "gone", text: "" } as const;
     }

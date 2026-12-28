@@ -15,7 +15,7 @@ import { createScope } from "@tinkered/core";
 import { makeTestClock, preset } from "@tinkered/core/testing";
 import { expect, onTestFinished, test } from "vite-plus/test";
 
-import { questions } from "@/board/contract";
+import { chatKey, questions } from "@/board/contract";
 import { link, paseoServer, type Told } from "@/paseo/bridge.server";
 import { moveQuestions, questionServer, seeAnswer } from "@/questions/keeper.server";
 
@@ -513,4 +513,45 @@ test("a move the disk does not take is refused, with why, and moves nothing", as
   });
   expect(app.shows()).toEqual({ one: "unpinned lead:3 new", 2: "pinned" });
   expect(text).toContain("What else?");
+});
+
+test("a chat that can not be read is tried again, until its agent is gone", async () => {
+  const log = chatLog();
+  log.state.down = true;
+  const app = await server({ " lead": log }, folder());
+  await app.moves(agent("lead"));
+  const wait = async () => {
+    for (let at = 0; at < 4; at++) await app.rest();
+  };
+  const once = app.asked.length;
+  await wait();
+  expect(app.asked.length).toBeGreaterThan(once);
+
+  app.tell({ kind: "remove", id: "lead" });
+  await wait();
+  const then = app.asked.length;
+  await wait();
+  expect(app.asked).toHaveLength(then);
+});
+
+test("a move names a chat, never another file of the folder; on a broken file it moves nothing", async () => {
+  const dir = folder();
+  const app = await server({}, dir);
+  const takes = (chat: string) => chatKey.safeParse(chat).success;
+  // what a tab sends is checked before it runs
+  expect(["since", "", "x/y/z", "x/y", "x/reporter", " d1", "srv d1"].map(takes)).toEqual([
+    ...[false, false, false],
+    ...[true, true, true, true],
+  ]);
+
+  await app.rest();
+  mkdirSync(join(dir, "questions"), { recursive: true });
+  writeFileSync(join(dir, "questions", `${encodeURIComponent("x/y")}.json`), "{");
+  const move = { chat: "x/y", ids: ["one"], off: true };
+  expect(await app.scope.run(moveQuestions, { input: move })).toEqual({ kind: "kept" });
+  const seen = { chat: "x/y", id: "one", agent: "lead", seq: 3 };
+  expect(await app.scope.run(seeAnswer, { input: seen })).toEqual({ kind: "kept" });
+  expect(readFileSync(join(dir, "questions", `${encodeURIComponent("x/y")}.json`), "utf8")).toBe(
+    "{",
+  );
 });

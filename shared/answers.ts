@@ -63,8 +63,8 @@ export function topOf(whole: string, writing = false): Top {
       top.text = after;
       continue;
     }
-    // while it is written, a mark with no end yet is not broken
-    if (writing && end < 0 && !line.includes("-->") && left(line) === "") return { ...top, text: "" };
+    // while it is written, a mark with no end yet is not broken: its end may still come, however long it is
+    if (writing && end < 0 && !line.includes("-->")) return { ...top, text: "" };
     top.broken = true;
     const rest = left(line);
     if (rest.trim() !== "") return { ...top, text: rest.trimStart() + (end < 0 ? "" : `\n${after}`) };

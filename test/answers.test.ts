@@ -94,6 +94,11 @@ test("while the reply is written, no part of a mark shows, at any sign", () => {
     expect("Like this.".startsWith(shown), whole.slice(0, at)).toBe(true);
   }
   // what only looks like one shows as soon as it cannot be one
+  // more words than a mark may have: it can still end, so it waits too
+  const long = `<!-- answers: ${Array.from({ length: 25 }, (_, at) => `w${at}`).join(" ")}`;
+  expect(top(long, true).shown).toBe("");
+  expect(top(`${long} -->\nLike this.`).shown).toBe("Like this.");
+  expect(top(long).shown).toContain("w0 w1");
   expect(top("<!-- a", true).shown).toBe("");
   expect(top("<!-- a note", true).shown).toBe("<!-- a note");
   expect(top("<", true).shown).toBe("");
