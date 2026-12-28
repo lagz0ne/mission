@@ -62,13 +62,20 @@ export const moveWord = (s: Pick<Saved, "from" | "to">): string =>
 /** A call of a Mission tool that ended well: of the mission server, or of Paseo's own server where the plugin gives them (mission_road). */
 const missionCall = ({ tool: t }: PortTimelineItem): boolean => t?.status === "completed" && (t.server === "mission" || (t.server === "paseo" && t.tool.startsWith("mission_")));
 
+async function original(s: Saved, port: MovePort): Promise<PortAgent | undefined> {
+  if (await within(port.serverId?.()) !== s.server) throw new Error("different server");
+  const rows = (await within(port.agents("all"))).filter(x => x.id === s.agentId), a = rows[0];
+  if (rows.length > 1 || (a && (a.createdAt !== s.born || a.workspaceId !== s.workspace))) throw new Error("different agent");
+  return a;
+}
+
 /** Where the agent is after the switch went, and what is proven of it. It only reads. "failed": the switch did not open there, and stands first in the queue. */
 async function follow(s: Saved, port: MovePort | null, now: number, called: number, witnessed: Map<string, number>): Promise<Step | "failed"> {
   const late = age(s.sent ?? s.since, now) >= PROOF_MS;
   let a: PortAgent | undefined;
   try {
     if (!port) throw new Error("no port");
-    a = (await within(port.agents("all"))).find((x) => x.id === s.agentId);
+    a = await original(s, port);
   } catch { return late && s.state === "moving" ? { state: "unknown", code: s.there ? "no_reply" : "reply_lost" } : { state: s.state, code: s.code }; }
   if (!a || a.status === "closed" || a.status === "archived") return { state: "unknown", code: "gone", queued: false };
   const queued = await within(port.switching?.(a.id)).catch(() => undefined), here = account(a.provider), stands = () => within(port.messageStands?.(a.id, s.asked, s.seen)).catch(() => "unread" as const);
@@ -82,13 +89,17 @@ async function follow(s: Saved, port: MovePort | null, now: number, called: numb
     if (proved && s.part !== "lead" && !witnessed.has(s.requestId)) witnessed.set(s.requestId, performance.now());
     const answered = !a.lastError && after.some((i) => i.type === "assistant_message" && !i.error);
     const tools = after.some(missionCall) || called > (witnessed.get(s.requestId) ?? Infinity);
-    const same = a.createdAt === s.born && a.workspaceId === s.workspace && (a.model || null) === s.model && (a.mode || null) === s.mode && (a.thinking || null) === s.thinking;
+    const same = (a.model || null) === s.model && (a.mode || null) === s.mode && (a.thinking || null) === s.thinking;
     if (answered && tools && same) return { state: "moved", code: "done", there: true, queued };
     return { ...(!late ? { state: "moving", code: "tools" } : { state: "unknown", code: !answered ? "no_reply" : !tools ? "no_tools" : "settings" }), there: true, queued };
   }
   // seen on the new account before: somebody moved it on, or back
   if (here !== s.from || s.there) return { state: "unknown", code: "other_account", queued };
-  if ((await within(port.failedSwitch?.(a.id)).catch(() => null))?.id === s.asked) return "failed";
+  const failed = await within(port.failedSwitch?.(a.id)).catch(() => null);
+  if (failed?.id === s.asked) {
+    if (failed.to !== s.to) return { state: "unknown", code: "reply_lost", queued: true };
+    return "failed";
+  }
   if (!late) return { state: s.state, code: s.code, queued };
   // given back only on a proof: read whole, not there, and the agent rests
   return queued === false && a.status === "idle" && !a.busy && await stands() === "none" ? { state: "refused", code: "not_taken", queued } : { state: "unknown", code: "reply_lost", queued };
@@ -103,7 +114,7 @@ async function waitsFor(s: Saved, r: Review, port: MovePort): Promise<Step> {
   if (code === "changed") return { state: s.state, code: s.code };
   // what did not answer, and what has no words, is no refusal
   if (code !== "running" && code !== "busy") return hasWords("refused", code) ? { state: "refused", code } : AWAY;
-  const a = (await within(port.agents("all"))).find((x) => x.id === s.agentId);
+  const a = await original(s, port);
   return { state: "pending", code: a?.asks?.length ? "permission" : await within(port.moveQueueClear?.(s.agentId)) ? "turn" : "messages" };
 }
 /** Why the new account cannot take the agent as it is, by its code; "" when it can. */
@@ -264,6 +275,14 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
             let step = await follow(s, port, now(), o.called?.(place, s.agentId) ?? 0, witnessed);
             if (step === "failed") {
               // left in the queue, the next message would try it again first, however old it is
+              const current = port && await original(s, port);
+              const item = current && account(current.provider) === s.from && current.status !== "closed" && current.status !== "archived"
+                ? await within(port?.failedSwitch?.(s.agentId)) : null;
+              if (item?.id !== s.asked || item.to !== s.to) {
+                await settle(s, { state: "unknown", code: "reply_lost", queued: true }, port);
+                before = true;
+                continue;
+              }
               noted(s, () => o.takesOut?.(s));
               step = await within(port?.withdrawQueued?.(s.agentId, s.asked)).catch(() => false) ? { state: "refused", code: "declined", queued: false } : { state: "unknown", code: "reply_lost" };
             }

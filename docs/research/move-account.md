@@ -149,6 +149,9 @@ still refuses while a switch waits in Paseo's queue or the queue does not read, 
 request stays `unknown` with `stale` true, and nothing looks at it again. **Gap**: `messageSeen` (daemon-port.ts:400) says false for "not there"
 and for "one did not read". Way: a third answer. A page that is not whole proves nothing. Only a complete search to the start can establish absence. A reset, stale cursor, missing page or incomplete tail leaves a lost reply unknown, even across a clock change.
 
+After restart the keeper confirms the server, birth and workspace before using evidence. A mismatch cannot prove absence.
+It withdraws a failed item only after confirming the original account again and matching both message id and destination.
+
 **One move at a time for each Paseo**, in the order asked. A request waits (`other_move`) while another one, a stopped-turn move, a
 doer recovery or a keeper's queued switch is under way there; while one is moving, the keepers start none there, and so for as long as its switch
 may still stand in Paseo's queue, also when it is `unknown`. Each side notes its own switch first, and asks for the other's directly before that note with no wait

@@ -304,3 +304,17 @@ test("the competing search finishes before the final roster and queue", async ()
     expect(w.calls).toEqual([]);
   }
 });
+
+test("restart checks route, birth, workspace and failed destination before withdrawal", async () => {
+  for (const change of ["server", "birth", "workspace", "destination"]) {
+    const w = world(), s = w.save({ state: "moving", code: "switch", sent: w.iso(), queued: true });
+    w.now += 11 * MIN;
+    if (change === "server") w.server = "other";
+    if (change === "birth") w.agents[0]!.createdAt = w.iso();
+    if (change === "workspace") w.agents[0]!.workspaceId = "other";
+    if (change === "destination") w.queue.push({ id: s.asked, to: "sun", failed: true });
+    await w.keeper().look();
+    expect(w.says(s)).toBe("unknown reply_lost");
+    expect(w.calls).toEqual([]);
+  }
+});
