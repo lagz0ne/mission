@@ -112,11 +112,14 @@ export function retireCrew<A extends Listed & { labels: Record<string, string>; 
   for (const a of all) {
     const l = a.labels, parent = parentOf(a), place = placeOf(crew, a.id);
     const labelledHere = l.project === m.p && l.mission === m.s;
-    const reviewer = bornAs(a).key === key && bornAs(a).role === "reviewer";
+    const birth = bornAs(a), reviewer = birth.key === key && birth.role === "reviewer";
+    const bornHere = birth.key === key && birth.role === "doer";
+    const verified = bornHere && a.workspaceId && (birth.workspace === a.workspaceId ||
+      facts.spaces.some(w => w.id === a.workspaceId && (bornAs(w).key === key || w.metadata["mission.onHost"] === key)));
     const page = named === a && (labelledHere || (!l.project && !l.mission && child(parent)));
-    const candidate = place || page || reviewer || (labelledHere && l.role === "doer");
+    const candidate = place || page || reviewer || verified || (labelledHere && l.role === "doer");
     if (candidate && eligible(a, place)) archive.set(a.id, a);
-    else if (a.status === "running" && (candidate || child(parent)))
+    else if (a.status === "running" && (candidate || bornHere || child(parent)))
       running.push(`still running: agent ${a.id}` + (parent ? ` (parent ${parent})` : ""));
   }
   return { archive: [...archive.values()], running };

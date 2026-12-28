@@ -875,3 +875,27 @@ test("the saved server follows the actual launch workspace or the start refuses"
     }
   }
 });
+
+for (const core of ["app", "core"] as const) test(core + ": retire uses a verified doer birth and names unresolved births even without a parent", async () => {
+  for (const state of ["gone", "bad"]) {
+    const w = world();
+    well(await w.app(LEAD, ["doer", "start", KEY, "work"]));
+    const a = w.agents[1]!;
+    a.labels = {}; a.status = "running"; w.record(a);
+    const file = join(w.ledgers, "proj", ".one.crew");
+    if (state === "gone") rmSync(file);
+    else writeFileSync(file, "{");
+    const born = (id: string, workspace: string, actual: string) => {
+      const x = w.add(id, {}, { mission: { role: "doer", key: KEY, workspace } }, actual, w.wt);
+      x.status = "running"; w.record(x); return x;
+    };
+    const legacy = born("prior-doer", "ws-one", "ws-one");
+    const moved = born("moved-doer", "ws-one", "other"), unknown = born("unknown-doer", "", "other");
+    const r = await w[core]("", ["retire", KEY], { tty: true });
+    expect([r.code, a.status, legacy.status]).toEqual([0, "archived", "archived"]);
+    for (const x of [moved, unknown]) {
+      expect(x.status).toBe("running");
+      expect(r.out).toContain("still running: agent " + x.id + "\n");
+    }
+  }
+});
