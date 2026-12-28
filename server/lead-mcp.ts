@@ -513,7 +513,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
       } finally { await Promise.all(peers.map((p) => p.close().catch(() => {}))); await d.close(); }
     },
     other: (place, port) => othersMove({ cfg: moveCfg(), memory, moves }, place, port),
-    sent: (s) => memory.person(s.place, { id: s.agentId }, s.from, s.to),
+    sent: (s) => memory.person(s.place, { id: s.agentId, updatedAt: s.seen }, s.from, s.to),
     takesOut: (s) => memory.takesOut(s.place, s.agentId),
     back: async (s, port) => { memory.personStays(s.place, s.agentId); await memory.behind(s.place, s.agentId, port.letGo); },
     called: (place, id) => calls.get(place + "\n" + id) ?? 0,

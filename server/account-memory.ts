@@ -324,7 +324,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     // a turn that failed there since says the account does not carry it: it may go on to another. Both times are the
     // agent's own, by its host's clock: this controller's may be ahead of it or behind
     const at = Date.parse(a.updatedAt ?? "");
-    const failed = (a.status === "error" || [LIMIT, MODEL_LIMIT, REFUSED].some((re) => re.test(a.lastError ?? ""))) && Number.isFinite(at) && !(at <= Date.parse(put.seen));
+    const failed = (a.status === "error" || [LIMIT, MODEL_LIMIT, REFUSED].some((re) => re.test(a.lastError ?? ""))) && Number.isFinite(at) && (put.by === "person" ? at > Date.parse(put.seen) : !(at <= Date.parse(put.seen)));
     return { why: failed ? "" : `${who(put.by)} moved it to ${here} at ${minute(put.at)}: it stays there for ${ASKED_MS / 3_600_000} h`, not };
   };
   const ofHost = (map: Map<string, Told>, host: string): { id: string; at: number; reads?: true }[] => [...map].flatMap(([key, { at, reads }]) => (key.startsWith(host + "\n") ? [{ id: key.slice(host.length + 1), at, ...(reads ? { reads } : {}) }] : []));

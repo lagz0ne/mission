@@ -66,7 +66,7 @@ describe("both account keepers, by their one memory", () => {
     expect(await w.move(m, "rotation")).toBe(PERSON_MOVES); expect(w.sent).toEqual([]); expect(m.under("home")).toEqual([]);
   });
   test("a person's move is kept over a restart: neither moves it on or back for 6 hours, unless its turn failed there", async () => {
-    const w = world(); w.open().person("home", w.a, "ink", "sky"); w.a.provider = "sky";
+    const w = world(); w.a.updatedAt = new Date(T0).toISOString(); w.open().person("home", w.a, "ink", "sky"); w.a.provider = "sky";
     const m = w.open(), at = new Date(T0).toISOString().slice(0, 16) + "Z";
     for (const by of ["rotation", "Codex watch"] as const) expect(m.held(by, "home", w.a)).toEqual({ why: "a person moved it to sky at " + at + ": it stays there for 6 h", not: ["ink"] });
     Object.assign(w.a, { lastError: "You've hit your session limit", updatedAt: new Date(T0 + MIN).toISOString() });
@@ -131,4 +131,14 @@ test("rotation cannot consume a personal withdrawal while it is still queued", a
   await Promise.all([m.behind("home", "one", promote), m.behind("home", "one", promote)]);
   expect(calls).toBe(1);
   expect(await open().behind("home", "one", promote)).toBeNull();
+});
+
+test("a personal move needs a strictly later failure to waive its six hours", () => {
+  const at = new Date(T0).toISOString();
+  for (const updatedAt of ["", "bad", at]) {
+    const m = accountMemory(() => T0);
+    m.person("home", { id: "one", updatedAt }, "ink", "sky");
+    const a = agent({ provider: "sky", updatedAt: at, lastError: "You've hit your session limit" });
+    expect(m.personHeld("home", a).why).toContain("6 h");
+  }
 });

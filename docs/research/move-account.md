@@ -134,7 +134,7 @@ Open means pending, moving, or unknown with the agent not seen on the new accoun
 | retire | the same, but goes on when unknown (the archive drops a queued switch) | lead-cmds.ts:143 |
 
 A person's own message is never held: Paseo keeps the order. After the move today's rule holds: no keeper moves the agent
-for 6 hours unless the account fails, and doer recovery keeps to it too.
+for 6 hours unless the account fails with an agent update strictly later than its last pre-switch update (both timestamps must be valid), and doer recovery keeps to it too.
 
 **The 6 hours and a person.** The rule (account-memory.ts `held`) keeps the two keepers from sending an agent to and fro. It guards
 nothing else for a person's move: a switch still in the queue shows in the queue, a stopped-turn move in its own file, a proof that is
