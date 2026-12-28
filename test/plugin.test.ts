@@ -28,6 +28,15 @@ describe("the plugin", () => {
     stop = startPlugin({ addHook: ((name: string, fn: any) => { hooks[name] = fn; return () => { delete hooks[name]; }; }) as any, handle: ((c: { name: string }, f: any) => { handlers[c.name] = f; }) as any }, env);
     for (let i = 0; i < 100 && !existsSync(sock); i++) await new Promise((ok) => setTimeout(ok, 20));
   });
+  test("Claude native tools stay for adopted agents, skip saved servers on every open", async () => {
+    for (const reason of ["create", "resume"]) for (const role of ["lead", "doer", "reviewer"]) {
+      const request = { agentId: "x", workspaceId: null, provider: "claude", cwd: join(ROOT, "proj", "alpha"), reason,
+        purpose: "interactive", labels: { role }, metadata: {}, tools: [{ name: "other" }], env: {}, mcpServers: {} };
+      const open = async (labels: object) => (await hooks["agent.open.before"]({ request: { ...request, labels } }, {})).tools.map((t: any) => t.name);
+      expect(await open(request.labels)).toContain("mission_road");
+      expect(await open({ role, missionTools: "mcp" })).toEqual(["other"]);
+    }
+  });
   test("an agent in a folder of a project gets the tools; another agent, and an open for the history, pass unchanged", async () => {
     const request = { agentId: "x", workspaceId: null, provider: "claude", cwd: join(ROOT, "proj", "alpha"), reason: "create", purpose: "interactive", title: null, background: false, labels: {}, metadata: {}, tools: [], env: {}, mcpServers: {} };
     const got = await hooks["agent.open.before"]({ request }, {});

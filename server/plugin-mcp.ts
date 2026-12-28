@@ -1,3 +1,4 @@
+import { LINK_TOOLS } from "../shared/lead-tools.ts";
 import { randomUUID } from "node:crypto";
 import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
@@ -55,6 +56,24 @@ async function forwardHome(url: string, method: string, headers: IncomingMessage
   }
 }
 
+// A plugin-linked lead has no saved Mission server. When Paseo cannot
+// deliver plugin tools, use the same private listener as its other grants.
+// The link still binds the agent and validates every command at home.
+type Delivery = { call: ReturnType<typeof missionLink>["call"]; disabled: readonly string[] };
+async function missionRequest(agent: string, delivery: Delivery, body: string, res: ServerResponse) {
+  const m = JSON.parse(body);
+  if (m?.id === undefined) { res.writeHead(202).end(); return; }
+  const reply = (data: object) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...data }));
+  const tools = LINK_TOOLS.filter(t => !delivery.disabled.includes("mission_" + t.name));
+  if (m.method === "initialize") return reply({ result: { protocolVersion: m.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "mission", version: "1" } } });
+  if (m.method === "ping") return reply({ result: {} });
+  if (m.method === "tools/list") return reply({ result: { tools: tools.map(t => ({ name: t.name, description: t.description, inputSchema: { type: "object", properties: t.props, required: t.required } })) } });
+  const spec = tools.find(t => t.name === m.params?.name), input = m.params?.arguments ?? {};
+  if (m.method !== "tools/call" || !spec || typeof input !== "object" || Array.isArray(input)) return reply({ error: { code: -32602, message: "invalid linked Mission tool or arguments" } });
+  const { text, isError } = await delivery.call(agent, "mission_" + spec.name, input);
+  return reply({ result: { content: [{ type: "text", text }], isError } });
+}
+
 // Each session gets a private loopback endpoint. The host knows only granted names.
 export function pluginMcp(call: ReturnType<typeof missionLink>["call"], firstReplyMs = 125_000) {
   const sessions = new Map<string, ReturnType<typeof createServer>>();
@@ -92,7 +111,7 @@ export function pluginMcp(call: ReturnType<typeof missionLink>["call"], firstRep
     });
   }
   // record: the call log of a home-checkout lead, whose calls do not pass home's route (server/mcp-route.ts logs those)
-  async function open(agent: string, local?: ReturnType<typeof homeGrants>, record?: (server: string, tools: string[]) => void) {
+  async function open(agent: string, local?: ReturnType<typeof homeGrants>, record?: (server: string, tools: string[]) => void, delivery?: Delivery) {
     const urls = local?.();
     let names: unknown;
     if (urls) names = [...urls.keys()];
@@ -103,6 +122,7 @@ export function pluginMcp(call: ReturnType<typeof missionLink>["call"], firstRep
     }
     if (!Array.isArray(names) || !names.every(n => typeof n === "string" && MCP_NAME.test(n))) return {};
     archive(agent);
+    if (delivery && !local) names.push("mission");
     if (!names.length) return {};
     const auth = "Bearer " + randomUUID();
     const server = createServer(async (req, res) => {
@@ -122,6 +142,12 @@ export function pluginMcp(call: ReturnType<typeof missionLink>["call"], firstRep
           size += chunk.length;
           if (size > maxRequest) { res.writeHead(413).end(); return; }
           chunks.push(chunk);
+        }
+        if (delivery && !local && name === "mission") {
+          if (method !== "POST") { res.writeHead(405).end(); return; }
+          if (sessions.get(agent) !== server) { res.writeHead(403).end(); return; }
+          await missionRequest(agent, delivery, Buffer.concat(chunks).toString(), res);
+          return;
         }
         const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => requestHeaders.includes(k)));
         if (local && urls) {

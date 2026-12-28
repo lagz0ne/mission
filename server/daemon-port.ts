@@ -13,7 +13,7 @@ import { LEAD_POINTER } from "./both-port.ts";
 import { manyPort } from "./many-port.ts";
 import { terminalVisibility } from "./terminal-visibility.ts";
 import { type Config, configPath } from "./core/config.ts";
-import type { LeadSession, RunRequest as LeadRun } from "mission-core/types.ts";
+import type { RunRequest as LeadRun } from "mission-core/types.ts";
 import type { PaseoPort, PortAgent, PortPlan, PortSchedule, PortTerminal, PortWorkspace } from "./core/port.ts";
 
 const hours = (ms: number): string => {
@@ -231,7 +231,8 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       let dispatched = false;
       try {
         const i = r.provider.indexOf("/"), provider = i === -1 ? r.provider : r.provider.slice(0, i), model = i === -1 ? undefined : r.provider.slice(i + 1);
-        const s = (r as { session?: LeadSession }).session;
+        const s = r.session;
+        if (s && r.birth && s.agentId !== r.birth.agentId) throw new Error("Mission MCP agent differs from the birth id");
         const w = (await c.fetchWorkspaces({ filter: { query: r.workspace }, page: { limit: 200 } })).entries.find((e: any) => e.id === r.workspace);
         if (!w) throw new Error(`Workspace not found: ${r.workspace}`);
         // The id, the key and the tag must go with the create itself. The client drops or refuses them for a host without
@@ -243,10 +244,11 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
         const config = r.labels.role === "lead" && c.getDaemonConfig ? (await c.getDaemonConfig()).config : undefined;
         if (config?.providers?.[provider]?.enabled === false) throw new Error("Lead profile disabled. Choose an enabled account.");
         const defaults = config?.agentProfiles?.find((one: { provider: string; id: string }) => one.provider === provider && one.id === "mission-" + provider);
-        const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode || undefined, model: model ?? defaults?.model, thinkingOptionId: (!model || model === defaults?.model ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: r.prompt,
-          labels: Object.keys(r.labels).length > 0 ? r.labels : undefined,
-          // the session of a lead on Mission's daemon (src/mission/lead-cmds.ts leadSession); the core's RunRequest has none
-          ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}),
+        const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode || undefined, model: model ?? defaults?.model, thinkingOptionId: (!model || model === defaults?.model ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: s?.mcpServers.mission
+            ? r.prompt + "\nIf the mission MCP server is missing or fails to start, report the missing tools and any error before continuing." : r.prompt,
+          // The open hook sees no saved servers. Give it a durable marker in the same creation.
+          labels: s?.mcpServers.mission ? { ...r.labels, missionTools: "mcp" } : Object.keys(r.labels).length > 0 ? r.labels : undefined,
+          ...(s ? { agentId: s.agentId, ...(s.systemPrompt ? { systemPrompt: s.systemPrompt } : {}), mcpServers: s.mcpServers } : {}),
           // a lead's launch by its key, so that what became of it can be read; an older daemon starts it with none
           ...(r.once && can?.creationLifecycle === true ? { idempotencyKey: r.once } : {}),
           ...(r.birth ? { agentId: r.birth.agentId, idempotencyKey: r.birth.key, metadata: r.birth.metadata } : {}) };

@@ -1,10 +1,11 @@
 // The config file: every machine fact of the mission tools. Nothing of this is in the repo.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 import type { CodexWatchWord } from "mission-core/codex-watch.ts";
 import { DOER_MODES, type DoerOnly, doerOnlyFault, doerOnlyOf, reviewerOf, type ReviewerWord, startAccounts } from "../../shared/provider-mode.ts";
+import { installedCommand } from "../../shared/tool-session.ts";
 import { type RoleWords, roleWordsOf } from "../../shared/role-defaults.ts";
 import { type RotationStrategy, rotationStrategyOf } from "../../shared/rotation-strategy.ts";
 
@@ -13,6 +14,8 @@ export { DOER_MODES };
 
 /** With the words of a new project chat and a new doer (shared/role-defaults.ts). */
 export interface Config extends RoleWords {
+  self?: string[];
+  configFile?: string;
   /** project name -> its folder */
   projects: Record<string, string>;
   /** where the ledgers are */
@@ -253,7 +256,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (misplaced !== "") throw new Error(`config file ${file}: ${misplaced}`);
   if (raw.place !== undefined && raw.place !== "home") throw new Error(`config file ${file}: "place" is "home" or left out, not ${JSON.stringify(raw.place)}`);
   if (!(typeof mediatorWindow === "number" && Number.isFinite(mediatorWindow) && mediatorWindow > 0)) throw new Error(`config file ${file}: "mediatorWindow" is minutes, more than 0, not ${JSON.stringify(mediatorWindow)}`);
+  // The controller and plugin launch agents with the installed command on this host.
+  const self = installedCommand(home, env, str("self", ""));
   return {
+    ...(isAbsolute(self) && existsSync(self) && !env.PASEO_HOST ? { self: [self], configFile: file } : {}),
     projects,
     ledgerDir: tilde(env.MISSION_LEDGER_DIR || str("ledgerDir", "~/.local/share/mission"), home),
     lead: env.MISSION_LEAD || str("lead", "claude/claude-opus-5-6"),

@@ -1,3 +1,4 @@
+import { ownHome, toolSession } from "../../shared/tool-session.ts";
 import { BRANCH_SYNC, branchNow, type BranchNow, branchSays, notOurs, ONLY_THERE, onlyThere, ownerOf, unseen } from "../../shared/branch.ts";
 import { cameHome, farLines, farSpace, farTrees, HERE } from "../../shared/far-lead.ts";
 import { scheduleOf } from "../../shared/names.ts";
@@ -251,19 +252,14 @@ export const leadSession = operation({
   label: "lead.session",
   depends: { cfg, host: host.required, rules },
   run: (d, { input: m }: { input: Mission }): LeadSession | undefined => {
-    const c = d.cfg, [command, ...pre] = c.self ?? [];
-    const other = c.otherHome ?? "";
-    let ours = "";
-    for (const x of [c.paseoHome, other]) if (ours === "" && x !== "" && d.host.get().exists(`${x}/.mission-daemon`)) ours = x;
-    if (ours === "") return undefined;
-    if (!command) {
-      if (c.selfWhy !== "remote") d.host.get().err(`mission: this program cannot be named for the lead's MCP server (${c.selfWhy || "set the config word self"}): no session\n`);
-      return undefined;
+    const c = d.cfg, h = d.host.get(), ours = ownHome(c, x => h.exists(x));
+    if (!ours) return;
+    const session = toolSession(c, ours, crypto.randomUUID());
+    if (!session) {
+      if (c.selfWhy !== "remote") h.err(`mission: this program cannot be named for the lead's MCP server (${c.selfWhy || "set the config word self"}): no session\n`);
+      return;
     }
-    const agentId = crypto.randomUUID();
-    // the server reads the same daemon home and config as this command: a harness may pass it none of its own env
-    const env: Record<string, string> = { PASEO_AGENT_ID: agentId, PASEO_HOME: ours, ...(c.configFile ? { MISSION_CONFIG: c.configFile } : {}) };
-    return { agentId, systemPrompt: d.rules.run({ input: m }), mcpServers: { mission: { type: "stdio", command, args: [...pre, "mcp"], env } } };
+    return { ...session, systemPrompt: d.rules.run({ input: m }) };
   },
 });
 

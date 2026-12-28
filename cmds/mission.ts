@@ -28,6 +28,7 @@ import { doerOnlyFault, doerOnlyOf, reviewerOf } from "../shared/provider-mode.t
 import { roleWordsOf } from "../shared/role-defaults.ts";
 import { rotationStrategyOf } from "../shared/rotation-strategy.ts";
 import { hostOf } from "../src/mission/deps.ts";
+import { installedCommand } from "../shared/tool-session.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config, Host } from "../src/mission/types.ts";
 import { spoolOf, type TeleConfig, telemetry } from "../src/telemetry/index.ts";
@@ -67,9 +68,8 @@ else if (raw.worktrees !== null && typeof raw.worktrees === "object") for (const
   const s = x !== null && typeof x === "object" && "setup" in x ? x.setup : undefined;
   worktrees[p] = { setup: typeof s === "string" ? s : "" };
 }
-// This program, as the MCP server of a lead names it: MISSION_SELF or the config word self (the installed path, which
-// stays when dist/ is built again), else the compiled bin, else bun and the script. None with PASEO_HOST: that daemon is
-// not the one the config names, so no session goes to it.
+// The controller runs this command. The server saved with each chat uses the stable installed command.
+const installed = installedCommand(home, env, words.self);
 const named = env.MISSION_SELF || words.self, namedPath = named ? named.replace(tilde, home) : "", a1 = process.argv[1] ?? "";
 const [selfArgv, selfWhy]: [string[], string] =
   // another daemon than the config names: no MCP server of ours goes to it
@@ -123,8 +123,8 @@ const base: Config = {
   cacheDir: (env.MISSION_CACHE_DIR || (words.cacheDir ?? join(env.XDG_CACHE_HOME || join(home, ".cache"), "mission"))).replace(tilde, home),
   worktrees,
   mainOnly,
-  self: selfArgv,
-  selfWhy,
+  self: env.PASEO_HOST ? [] : isAbsolute(installed) && existsSync(installed) ? [installed] : !named && selfArgv.length === 2 ? selfArgv : [],
+  selfWhy: selfWhy || `installed command missing at ${installed}, set the config word self`,
   configFile: file,
   mediator: mediator === "shadow" || mediator === "on" ? mediator : "off",
   mediatorWindow: typeof mediatorWindow === "number" ? mediatorWindow : 10,
@@ -188,7 +188,7 @@ if (bad === "" && process.argv[2] === "daemon") {
   const ok = op === "start" || op === "status" ? dargv.length === 1 : op === "stop" && (dargv.length === 1 || (dargv.length === 2 && dargv[1] === "--force"));
   // none when PASEO_HOST names another daemon (this program names no self then), and none on a linked host
   const controller = ok && !linkedHost && cfg.selfWhy !== "remote" ? (await import("../server/controller.ts")).controller : null;
-  const at = { ledgerDir: cfg.ledgerDir, self: cfg.self ?? [], unit: w.unit, env }, force = dargv[1] === "--force";
+  const at = { ledgerDir: cfg.ledgerDir, self: selfArgv, unit: w.unit, env }, force = dargv[1] === "--force";
   const before = controller && op === "stop" ? await controller("stop", at, process.stdout.write.bind(process.stdout), process.stderr.write.bind(process.stderr), undefined, force) : 0;
   const live = await createScope({ capsules: [daemonTool] }).ready;
   const code = await live.run(daemonTool.cmd, { input: { argv: dargv, where: w, env } });

@@ -1,3 +1,4 @@
+import { hostChildSession, ownHome, toolSession } from "../../shared/tool-session.ts";
 import { pageText } from "./doer-cap.ts";
 import { ADOPT_USE, asked, bornAs, doerSince, modelSays, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, reviewerBranch, stopLine, siblingSlot, startRefusal, treeOf } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
@@ -17,7 +18,7 @@ import { BeforeCreate } from "../../shared/home-launch.ts";
 import { NO_MODE } from "../../shared/boxed-check.ts";
 import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { sameModel } from "../../shared/model-window.ts";
-import { DOER_MODES, doerMode, doerOnlyRefusal, guardSays, leadReviewsTool, providerFamily, REVIEWER_WORD, type DoerMode } from "../../shared/provider-mode.ts";
+import { DOER_MODES, doerMode, doerOnlyRefusal, guardSays, leadReviewsTool, providerFamily, rootOf, REVIEWER_WORD, type DoerMode } from "../../shared/provider-mode.ts";
 import { doerWords } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -713,6 +714,10 @@ export const doerStart = operation({
     const oncely = async (w: string): Promise<boolean> => far !== null || (await (await P.workspacePort?.(w) ?? P).startsOnce?.(w) ?? false);
     // the place, on disk before a thing is made for it
     const p: Place = open ?? { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "taken", serverId: at, workspaceId: "", dir: "", branch: reads ? reviewerBranch(mm.br ?? "") : slot > 1 ? `${mm.br ?? ""}-d${slot}` : "", reason: extra, how: "start", by: d.caller.agentId, at: d.text.iso(now), ...(runs ? { runs } : {}) };
+    const home = !far && !only && onHost === "home" ? ownHome(d.cfg, x => h.exists(x)) : "";
+    const baseProvider = home || far ? rootOf(provider, await P.providerBases?.().catch(() => undefined)) : "";
+    const session = baseProvider === "pi" || only ? undefined : far ? hostChildSession(p.agentId, hand) : toolSession(d.cfg, home, p.agentId, hand);
+    if (home && !session && baseProvider !== "pi" && d.cfg.selfWhy !== "remote") throw new Die(`cannot name the ${hand}'s Mission MCP server: set the config word self to the installed command`);
     if (!open) {
       const now = base(book.look(), at, theirs()), next = take(now, p, reads ? 1 : MAX_DOERS);
       if (next === now) throw new Die(`${key} has no free place for a ${hand}`);
@@ -732,6 +737,7 @@ export const doerStart = operation({
       // a daemon that makes an agent once for a key gets the id and the key. Under an id of its own the guard of a doer would not find it
       once = await oncely(w);
       mode = only ? "" : tree?.mode ?? await doerMode(P, w, request, (message) => { throw new Die(message); });
+      if (session && !once) throw new Die(`the ${hand} needs a daemon that accepts its agent id at start`);
       if (only) {
         const dir = tree?.dir ?? there?.dir ?? (await P.workspaces("all")).find((x) => x.id === w)?.dir ?? "", no = guardSays(provider, await P.providerModels?.(provider.split("/")[0] ?? "", dir).catch(() => undefined));
         if (no !== "") throw new Die(no);
@@ -752,7 +758,7 @@ export const doerStart = operation({
     // the ledger says for good that its checks run in a box: before there is a doer, so nothing that is cut can lose it
     if (runs !== undefined) note(p.agentId);
     let id = "";
-    try { id = await P.run({ workspace: w, provider, mode, thinking, title: `${reads ? "r" : "d"}: ${key}`, labels, prompt: (reads ? REVIEWER_ROLE : DOER_ROLE) + brief, ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) }); }
+    try { id = await P.run({ workspace: w, provider, mode, thinking, title: `${reads ? "r" : "d"}: ${key}`, labels, prompt: (reads ? REVIEWER_ROLE : DOER_ROLE) + brief, ...(session ? { session } : {}), ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) }); }
     catch (err) {
       h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
       // did it surely make none? What the daemon says of the key, and then its list

@@ -26,7 +26,7 @@ export const INSTRUCTIONS = "The mission tools: the road and ledger of a mission
   + "Use git rebase to surface conflicts before shipping from a worktree. Keep the ledger current: open a stream with a check, log its state, close it with the sha. "
   + "A fact you learn goes on its leg with note. Coordinate through the project manager with send. The lead rules of a mission: rules.";
 
-import { changes, HTTP_TOOLS, SHELL_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
+import { changes, childAllows, HTTP_TOOLS, SHELL_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
 
 /** The tools as tools/list gives them. A loop, not TOOLS.map: a function at the top of a cmds file is a plain function
  *  to tinker check. */
@@ -198,16 +198,17 @@ const handle = operation({
   depends: { words, argv, wrong, runner },
   run: async (d, { input }: Operation.Ctx<{ m: Msg; env: Record<string, string | undefined>; signal?: AbortSignal; run?: Run; transport?: keyof typeof tools }>): Promise<object> => {
     const { m, env, signal } = input, { str, reply, error, said, isRecord } = d.words;
+    const role = !input.transport || input.transport === "stdio" ? env.MISSION_TOOL_ROLE : undefined;
     switch (m.method) {
       case "initialize": {
         const asked = str(m.params?.protocolVersion);
         return reply(m.id, { protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "mission", version: pkg.version }, instructions: INSTRUCTIONS });
       }
       case "ping": return reply(m.id, {});
-      case "tools/list": return reply(m.id, { tools: input.transport === "http" ? httpList : toolList });
+      case "tools/list": return reply(m.id, { tools: input.transport === "http" ? httpList : toolList.filter(t => childAllows(role, t.name)) });
       case "tools/call": {
         const t = tools[input.transport ?? "stdio"].find((x) => x.name === m.params?.name);
-        if (!t) return error(m.id, -32602, `no tool ${String(m.params?.name)}`);
+        if (!t || !childAllows(role, t.name)) return error(m.id, -32602, `no tool ${String(m.params?.name)}`);
         const raw = m.params?.arguments ?? {};
         if (!isRecord(raw)) return error(m.id, -32602, "arguments must be an object");
         const a = raw, w = d.wrong.run({ input: { t, a } });

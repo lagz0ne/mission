@@ -229,3 +229,14 @@ test("the owned start request opens in a private home when the scratch plugin se
     expect(launch.stdout.toString()).not.toContain("PERSONAL=");
   } finally { stop(); }
 });
+
+test("the app's own release path is not the server path saved for its project chat", async () => {
+  const { installedCommand } = await import("../shared/tool-session.ts");
+  const app = "/home/demo/.local/share/mission-app/cli-12345678/dist/mission";
+  const stable = "/home/demo/.local/bin/mission";
+  expect(installedCommand("/home/demo", { APP_MISSION_BIN: app, MISSION_SELF: app })).toBe(stable);
+  expect(installedCommand("/home/demo", { MISSION_SELF: app })).toBe(stable);
+  expect(installedCommand("/home/demo", {}, app)).toBe(stable);
+  expect(installedCommand("/home/demo", { MISSION_SELF: "/opt/mission" })).toBe("/opt/mission");
+  expect(installedCommand("/home/demo", { APP_MISSION_BIN: app, MISSION_SELF: app }, "/opt/mission")).toBe("/opt/mission");
+});

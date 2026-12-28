@@ -29,6 +29,18 @@ const call = (name: string, args: object, id = 1) => ({ jsonrpc: "2.0", id, meth
 const AGENT = { PASEO_AGENT_ID: "a1" };
 
 describe("mission mcp: the messages", () => {
+  test("child server discovery and calls are limited to the saved role", async () => {
+    for (const role of ["reviewer", "doer"]) {
+      const f = fake(), env = { ...AGENT, MISSION_TOOL_ROLE: role };
+      const listed: any = await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, f.run, env);
+      expect(listed.result.tools.map((t: any) => t.name)).toEqual(role === "reviewer" ? ["road", "rules", "verdict"] : ["road", "leg", "open", "log", "close", "note", "rules"]);
+      for (const name of ["doer", "send", role === "doer" ? "verdict" : "leg"]) {
+        const denied: any = await handle(call(name, {}), f.run, env);
+        expect(denied.error.message).toBe("no tool " + name);
+      }
+      expect(f.calls).toEqual([]);
+    }
+  });
   test("each tool runs the command of its own name", async () => {
     const s = await scoped(fake().run);
     try { for (const t of TOOLS) expect((await s.run(mcpTool.argv, { input: { name: t.name, a: {} } }))[0]).toBe(t.name); } finally { await s.close(); }

@@ -1,3 +1,4 @@
+import { hostChildSession, ownHome, toolSession } from "../shared/tool-session.ts";
 // The controller starts the first doer the human asked for with its mission (shared/first-doer.ts), with no app and no
 // browser. It is the one owner of that launch. Under the mission lock it finds the mission's one lead, writes down the ids
 // it will use, sends one creation to the lead's daemon and confirms the doer from that daemon's own listing. Then it tells
@@ -260,16 +261,19 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         if ("wait" in go) return F.wait(go.wait, iso());
         chosen = go;
         for (const x of go.said) say(`${w.key}: ${x}`);
+        const home = go.runs || at.far ? "" : ownHome(c, existsSync);
+        if (home && !c.self?.length) return F.block({ code: "launch_refused", message: "cannot name the doer's Mission MCP server: set the config word self to the installed command" }, iso());
         const a = F.begin({ serverId: at.serverId, workspaceId: at.lead.workspaceId! }, iso());
         // that its checks run in a box is in the ledger before there is a doer: nothing that is cut can lose it
         if (go.runs) lineOf(c, w, a.agentId, "start", startSays(go));
         const labels = { project: w.p, mission: w.s, role: "doer", ...(at.far ? { "paseo.parent-agent-id": at.lead.id } : {}) };
         const birth = { agentId: a.agentId, key: a.id, metadata: { mission: { key: w.key, project: w.p, slug: w.s, role: "doer", by: at.lead.id, workspace: a.workspaceId, ...PLACED, ...(go.runs ? { runs: go.runs } : {}) } } };
+        const session = go.runs ? undefined : at.far ? hostChildSession(a.agentId, "doer") : toolSession(c, home, a.agentId, "doer");
         let late: ReturnType<typeof setTimeout> | undefined;
         try {
           // a client whose connection went may never answer: the lock is not held for it
           await Promise.race([
-            at.port.run({ workspace: a.workspaceId, provider: go.provider, mode: go.mode, thinking: go.thinking, title: `d: ${w.key}`, labels, prompt: DOER_ROLE + firstBrief(w, r.goal), birth }),
+            at.port.run({ workspace: a.workspaceId, provider: go.provider, mode: go.mode, thinking: go.thinking, title: `d: ${w.key}`, labels, prompt: DOER_ROLE + firstBrief(w, r.goal), birth, ...(session ? { session } : {}) }),
             new Promise((_, gone) => { late = setTimeout(() => gone(new Error("no answer in time")), o.launchMs ?? LAUNCH_MS); }),
           ]);
         } catch (e) {

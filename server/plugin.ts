@@ -141,7 +141,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
 
   const linked = registerLink(server);
   const mcp = pluginMcp(linked.call);
-  const grantsFor = (agent: string) => mcp.open(agent).catch(() => {
+  const grantsFor = (agent: string, delivery?: Parameters<typeof mcp.open>[3]) => mcp.open(agent, undefined, undefined, delivery).catch(() => {
     console.warn("mission: linked MCP discovery failed");
     return {};
   });
@@ -215,6 +215,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     if (closed && request.labels.role !== "doer") throw new Error(`mission: ${request.provider} is for doers only (config doerOnly)`);
     const born: unknown = closed ? request.metadata?.mission : null;
     if (closed && (born === null || typeof born !== "object" || Reflect.get(born, "runs") !== request.provider)) throw new Error(`mission: ${request.provider} takes only a doer that mission doer start put there (config doerOnly)`);
+    const saved = request.labels.missionTools === "mcp";
+    const delivery = !saved && request.capabilities?.tools === false && request.capabilities.mcpServers
+      ? { call, disabled: request.capabilities.disabledTools } : undefined;
     const root = env.MISSION_ISOLATED_ROOT;
     if (root && (request.labels.role !== "lead" || request.purpose !== "history")) mcp.archive(request.agentId);
     if (root && request.labels.role !== "lead") shim.archive(request.agentId);
@@ -230,9 +233,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
           const clean = await prepare(dir);
           // Use the same clean environment for the lead and its checks. Only home
           // supplies grants, and only Mission supplies the linked lead skill.
-          const mcpServers = await grantsFor(request.agentId);
+          const mcpServers = await grantsFor(request.agentId, delivery);
           local.bind(request.agentId, request.cwd, clean.env ?? {});
-          return { ...clean, tools: linkedTools, mcpServers, appendSystemPrompt: [linkedLeadSkill] };
+          return { ...clean, tools: saved || delivery ? [] : linkedTools, mcpServers, appendSystemPrompt: [linkedLeadSkill] };
         } catch (err) {
           local.archive(request.agentId);
           shim.archive(request.agentId);
@@ -288,7 +291,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
           try { callLog(cfg.ledgerDir)(tools.map((tool) => ({ at, mission, lead: request.agentId, host: "home", server, tool }))); }
           catch (e) { console.error(`mission: the MCP call log failed: ${e instanceof Error ? e.message : String(e)}`); }
         });
-        return { ...clean, tools: localTools(clean.env ?? {}), mcpServers, appendSystemPrompt: [leadPrompt(cfg, lead)] };
+        return { ...clean, tools: saved ? [] : localTools(clean.env ?? {}), mcpServers, appendSystemPrompt: [leadPrompt(cfg, lead)] };
       } catch (err) {
         shim.archive(request.agentId);
         mcp.archive(request.agentId);
@@ -297,11 +300,11 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     }
     try {
       if (request.purpose === "interactive" && request.labels.role === "lead" && request.labels.missionLink === "home") {
-        const tools = [...request.tools, ...linkedTools];
+        const tools = saved || delivery ? request.tools : [...request.tools, ...linkedTools];
         // hostStart already supplies the checkout-specific rules. Never read the host's local ledger here.
         const prior = request.appendSystemPrompt ?? [];
         const appendSystemPrompt = prior.includes(linkedLeadSkill) ? prior : [...prior, linkedLeadSkill];
-        const grants = await grantsFor(request.agentId);
+        const grants = await grantsFor(request.agentId, delivery);
         const mcpServers = { ...request.mcpServers, ...grants };
         try {
           const dir = await shim.open(request.agentId, request.workspaceId);
@@ -322,7 +325,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       let lead: Lead | null = null;
       try { lead = leadHere(cfg, request.labels, request.cwd); if (lead) rules = [leadPrompt(cfg, lead)]; }
       catch (err) { console.error(`mission: agent.open.before gave the lead no rules: ${(err as Error).message}`); }
-      return { ...request, tools: [...request.tools, ...tools], ...(rules.length > 0 ? { appendSystemPrompt: [...(request.appendSystemPrompt ?? []), ...rules] } : {}),
+      return { ...request, tools: saved || (closed && request.provider === "pi") ? request.tools : [...request.tools, ...tools], ...(rules.length > 0 ? { appendSystemPrompt: [...(request.appendSystemPrompt ?? []), ...rules] } : {}),
         ...(lead ? { env: withMission(request.env, lead) } : {}) };
     } catch (err) {
       console.error(`mission: agent.open.before left the agent unchanged: ${(err as Error).message}`);

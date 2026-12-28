@@ -737,3 +737,35 @@ for (const core of ["app", "core"] as const) test(core + ": the second doer can 
   writeFileSync(f, JSON.stringify(book));
   expect((await run(second.agentId, take)).err).toContain("needs a reason on the page");
 });
+
+test("an owned reviewer gets Mission MCP bound to its birth id across account and harness switches", async () => {
+  for (const provider of ["codex", "custom", "claude", "pi", "unowned"]) {
+    const w = world(), ph = join(w.dir, "ph"), file = join(w.dir, "config.json");
+    if (provider !== "unowned") writeFileSync(join(ph, ".mission-daemon"), "");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), self: process.execPath }));
+    w.port.providerBases = async () => ({ custom: "codex" });
+    well(await w.start("--model", (provider === "unowned" ? "codex" : provider) + "/review"));
+    const r = w.runs[0], id = w.reviewers()[0]!.id;
+    expect(r.prompt).toBe(REVIEWER_ROLE + "review leg build");
+    if (provider !== "pi" && provider !== "unowned") {
+      expect(r.session?.agentId).toBe(id);
+      expect(r.session?.mcpServers).toEqual({ mission: { type: "stdio", command: process.execPath, args: ["mcp"],
+        env: { PASEO_AGENT_ID: id, PASEO_HOME: ph, MISSION_CONFIG: file, MISSION_TOOL_ROLE: "reviewer" } } });
+      expect((await w.app(id, ["verdict", KEY, "build", "pass", git(w.wt, "rev-parse", "HEAD"), "looks good"])).err).toContain("an agent's shell cannot");
+      expect((await w.app(id, ["leg", KEY, "build", "now"], { tool: true })).err).toContain("writes only its verdict");
+    } else expect(r.session).toBeUndefined();
+  }
+});
+
+test("an owned doer gets its own server on Claude and Codex including profiles", async () => {
+  for (const provider of ["claude", "codex", "custom"]) {
+    const w = world(), ph = join(w.dir, "ph"), file = join(w.dir, "config.json");
+    writeFileSync(join(ph, ".mission-daemon"), "");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), self: process.execPath }));
+    w.port.providerBases = async () => ({ custom: "claude" });
+    well(await w.app(LEAD, ["doer", "start", KEY, "build it", "--model", provider + "/build"]));
+    const r = w.runs[0], id = w.places("crew")[0]!.agentId;
+    expect(r.session?.agentId).toBe(id);
+    expect(r.session?.mcpServers.mission.env).toEqual({ PASEO_AGENT_ID: id, MISSION_TOOL_ROLE: "doer", PASEO_HOME: ph, MISSION_CONFIG: file });
+  }
+});

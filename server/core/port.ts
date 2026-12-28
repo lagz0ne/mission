@@ -60,6 +60,7 @@ export interface PortPlan {
   ran?: number;
 }
 export interface RunRequest {
+  session?: import("mission-core/types.ts").LeadSession;
   workspace: string;
   /** <provider>/<model> */
   provider: string;

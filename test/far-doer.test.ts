@@ -253,3 +253,22 @@ test("local: the doer the page names writes its own mission; a doer of another m
   expect(no.status).not.toBe(0);
   expect(no.stderr).toContain("Your mission is proj/two");
 });
+
+test("a linked child's saved server uses the running child's role and id, never the lead's authority", async () => {
+  const ask = async (id: string, role: string, name: string) => {
+    const p = Bun.spawn([bin, "mcp"], { cwd: work, env: { HOME: dir, PATH: bunDir + ":/usr/bin:/bin", PASEO_HOME: ph, PASEO_AGENT_ID: id, MISSION_TOOL_ROLE: role },
+      stdin: Buffer.from([ { method: "tools/list", id: 1 }, { method: "tools/call", id: 2, params: { name, arguments: { mission: "proj/perf" } } } ].map(m => JSON.stringify(m)).join("\n") + "\n"), stdout: "pipe" });
+    return (await new Response(p.stdout).text()).trim().split("\n").map(line => JSON.parse(line));
+  };
+  for (const [id, role] of [["doer-perf", "doer"], ["revw-perf", "reviewer"]] as const) {
+    ran.length = 0;
+    const [list, road] = await ask(id, role, "road");
+    expect(list.result.tools.map((t: any) => t.name).includes("verdict")).toBe(role === "reviewer");
+    expect(road.result.content[0].text).toContain("ran road proj/perf");
+    expect(ran[0]?.env.MISSION_FAR_DOER).toBe(id);
+    expect((await ask(id, role, "doer"))[1].error.code).toBe(-32602);
+    expect((await ask("lead-perf", role, "road"))[1].result.isError).toBe(true);
+    expect((await ask("doer-arch", role, "road"))[1].result.isError).toBe(true);
+    expect(ran).toHaveLength(1);
+  }
+});

@@ -1,3 +1,4 @@
+import { CHILD_TOOLS, HTTP_TOOLS } from "../shared/lead-tools.ts";
 // The mission command on other hosts (docs/research/hosts-shim.md, the human's yes 12-15): a lead on another host runs
 // `mission` there, and its token is beside it. Both go to that host through a Paseo terminal there (server/term-run.ts)
 // when mission start --host makes the lead, the token on the terminal's stdin, never in a command line there or here
@@ -418,7 +419,7 @@ const READ_MS = Number(process.env.MISSION_SHIM_READ_MS) || 10000;
 ${SHIM_PARSE}/** This agent's record in this host's Paseo (agents/<folder>/<id>.json under PASEO_HOME, else ~/.paseo, as workerHere
  *  reads it); null for none, or for two (the record that counts is not known). */
 function recordOf(id) {
-  const root = join(process.env.PASEO_HOME || join(homedir(), ".paseo"), "agents");
+  const root = join(process.env.PASEO_HOME || (process.env.MISSION_TOOL_ROLE ? join(homedir(), ".local/share/mission-daemon/home") : join(homedir(), ".paseo")), "agents");
   let dirs = [];
   try { dirs = readdirSync(root); } catch { return null; }
   const found = [];
@@ -728,8 +729,38 @@ async function hookMain(argv) {
   if (out !== "") await new Promise((ok) => { process.stdout.write(out, () => ok()); });
 }
 
+// Child-only stdio. Discovery can precede the first running record. On every
+// call re-read that record and the parent binding, just like the shell.
+async function childMcp() {
+  const role = process.env.MISSION_TOOL_ROLE, id = process.env.PASEO_AGENT_ID;
+  if (!id || !/^[A-Za-z0-9-]{1,80}$/.test(id) || (role !== "reviewer" && role !== "doer")) stop("expected a Mission child id and role", 1);
+  const tools = ${JSON.stringify(HTTP_TOOLS.map(t => ({ name: t.name, description: t.description, inputSchema: { type: "object", properties: t.props, required: t.required } })))}
+    .filter(t => (${JSON.stringify(CHILD_TOOLS)})[role].includes(t.name) || t.name === "ledger");
+  const lines = require("node:readline").createInterface({ input: process.stdin });
+  for await (const line of lines) {
+    let m;
+    try { m = JSON.parse(line); } catch { continue; }
+    if (!m || m.id === undefined) continue;
+    const answer = data => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...data }) + "\n");
+    if (m.method === "initialize") { answer({ result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "mission", version: DOER_VERSION } } }); continue; }
+    if (m.method === "ping") { answer({ result: {} }); continue; }
+    if (m.method === "tools/list") { answer({ result: { tools } }); continue; }
+    if (m.method !== "tools/call" || !tools.some(t => t.name === m.params?.name)) { answer({ error: { code: -32602, message: "no such Mission tool for this role" } }); continue; }
+    try {
+      const child = leadOf(false);
+      if (!child || child.doer !== id || child.role !== role || process.env.MISSION_IN_CHECK === "1") stop("not a running " + role + " of this lead", 1);
+      const r = await post(child.lead.url, { "content-type": "application/json", accept: "application/json", authorization: "Bearer " + child.lead.token,
+        "mcp-protocol-version": "2025-06-18", "x-mission-shim": DOER_VERSION, "x-mission-doer": id, "x-mission-role": role },
+        JSON.stringify({ jsonrpc: "2.0", id: "child-" + id + "-" + process.pid + "-" + m.id, method: m.method, params: m.params }), 900000);
+      if (r.status !== 200) stop("home answered " + r.status, 1);
+      const response = JSON.parse(r.text);
+      answer(response.error ? { error: response.error } : { result: response.result });
+    } catch (e) { answer({ result: { isError: true, content: [{ type: "text", text: "mission: " + (e instanceof Stop ? e.message : "no answer from home, check the road before retrying") }] } }); }
+  }
+}
+
 if (process.env.MISSION_SHIM_AS === "hook") hookMain(process.argv.slice(2)).then(() => process.exit(0), () => process.exit(0));
-else main(process.argv.slice(2)).then(
+else (process.argv[2] === "mcp" ? childMcp() : main(process.argv.slice(2))).then(
   (code) => { process.exitCode = code; },
   (e) => { process.stderr.write("mission: " + (e instanceof Stop ? e.message : String(e)) + "\n"); process.exitCode = e instanceof Stop ? e.code : 1; },
 );

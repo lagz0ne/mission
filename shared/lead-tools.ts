@@ -6,6 +6,14 @@ export interface Tool { name: string; description: string; props: Record<string,
 /** Whether this call of a tool changes a mission: the list of the pins (pin with no name) is a read. */
 export const changes = (t: Pick<Tool, "name" | "writes">, a: unknown): boolean => t.writes && !(t.name === "pin" && a !== null && typeof a === "object" && (!("pin" in a) || a.pin === ""));
 
+// This only narrows discovery. Every command still goes through who.ts.
+export const CHILD_TOOLS = {
+  doer: ["road", "leg", "open", "log", "close", "note", "rules"],
+  reviewer: ["road", "rules", "verdict"],
+};
+export const childAllows = (role: string | undefined, name: string) =>
+  role !== "doer" && role !== "reviewer" || CHILD_TOOLS[role].includes(name);
+
 const mission: Prop = { type: "string", description: "the mission, <project>/<slug>" };
 
 export const TOOLS: Tool[] = [

@@ -861,6 +861,15 @@ test("the daemon port sends the doer's own id, key and tag, refuses an old host 
   const P = portOn(client), birth = { agentId: "a", key: "k", metadata: { mission: { key: KEY } } }, run = { workspace: "w", provider: "claude/opus", title: "t", labels: { role: "doer" }, prompt: "p", birth };
   expect(await P.run(run)).toBe("a");
   expect(asked.pop()).toMatchObject({ agentId: "a", idempotencyKey: "k", metadata: birth.metadata, workspaceId: "w" });
+  const session = { agentId: "a", systemPrompt: "", mcpServers: { mission: { type: "stdio" as const, command: "/bin/mission", args: ["mcp"], env: { PASEO_AGENT_ID: "a" } } } };
+  await P.run({ ...run, session });
+  const created = asked.pop();
+  expect(created.labels).toEqual({ role: "doer", missionTools: "mcp" });
+  expect(created.mcpServers).toEqual(session.mcpServers);
+  expect(created.initialPrompt).toContain("report the missing tools");
+  expect(created.systemPrompt).toBeUndefined();
+  await expect(P.run({ ...run, session: { ...session, agentId: "other" } })).rejects.toThrow("differs from the birth id");
+  expect(asked).toHaveLength(0);
   expect(await P.creation!("k")).toEqual({ phase: "accepted", agentId: "a", error: null, failedStage: null, outcomeUnknown: false });
   expect(asked.pop()).toMatchObject({ message: { type: "creation.subscribe.request", kind: "agent", idempotencyKey: "k" }, responseType: "creation.subscribe.response" });
   const gone = portOn({ ...client, sendCorrelatedSessionRequest: async () => ({ snapshot: null, error: "Previously created agent no longer exists" }) });
@@ -925,5 +934,21 @@ test("an account whose window was last read empty of room, with nothing newer, t
     await v.look();
     const s = await v.status();
     expect([s.state, s.reason?.message ?? null]).toEqual(says ? ["blocked", `the account claude has no room left (${says()})`] : ["confirmed", null]);
+  }
+});
+
+test("the controller gives its first doer one agent-bound server without a lead credential", async () => {
+  for (const place of BOTH) {
+    const w = await world(place);
+    writeFileSync(join(w.cfg.paseoHome, ".mission-daemon"), "");
+    w.cfg.self = ["/installed/mission"];
+    await w.look();
+    const r = w.runs()[0]!, id = r.birth.agentId;
+    expect(r.session?.agentId).toBe(id);
+    const m = r.session.mcpServers.mission;
+    expect(m.type).toBe("stdio");
+    expect(m.env).toEqual({ PASEO_AGENT_ID: id, MISSION_TOOL_ROLE: "doer", ...(place === "home" ? { PASEO_HOME: w.cfg.paseoHome } : {}) });
+    if (place === "home") expect(m.command).toBe("/installed/mission");
+    else expect(JSON.stringify(m)).not.toContain(w.dir);
   }
 });

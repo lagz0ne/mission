@@ -179,3 +179,27 @@ test("plugin MCP keeps sessions and SSE, rechecks grants, and closes on archive"
     rmSync(dir, { recursive: true });
   }
 });
+
+test("a linked lead without native delivery gets only the enabled tools of its own link", async () => {
+  const calls: unknown[] = [];
+  const plugin = pluginMcp(async () => ({ text: "[]", isError: false }));
+  try {
+    const servers = await plugin.open("my-lead", undefined, undefined, {
+      disabled: ["mission_send"], call: async (agent, name, input) => {
+        calls.push({ agent, name, input });
+        return { text: "road read", isError: false };
+      },
+    });
+    expect(Object.keys(servers)).toEqual(["mission"]);
+    const { url, headers } = servers.mission;
+    const ask = async (method: string, name?: string) => (await fetch(url, { method: "POST", headers,
+      body: JSON.stringify({ id: 1, method, params: { name, arguments: { mission: "proj/one" } } }) })).json() as Promise<any>;
+    expect((await fetch(url, { method: "POST" })).status).toBe(403);
+    const names = (await ask("tools/list")).result.tools.map((t: any) => t.name);
+    expect(names).toContain("road");
+    expect(names).not.toContain("send");
+    expect((await ask("tools/call", "send")).error.code).toBe(-32602);
+    expect((await ask("tools/call", "road")).result.content[0].text).toBe("road read");
+    expect(calls).toEqual([{ agent: "my-lead", name: "mission_road", input: { mission: "proj/one" } }]);
+  } finally { plugin.close(); }
+});

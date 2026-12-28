@@ -4,7 +4,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { startedOn } from "../shared/doer-on.ts";
-import { TOOLS } from "../shared/lead-tools.ts";
+import { CHILD_TOOLS, TOOLS } from "../shared/lead-tools.ts";
 import { launchStore } from "./core/launch-store.ts";
 
 /** Is this agent a doer that Mission started on this provider? works: it has its place, so it may ask its model, looked up again at each call; not
@@ -26,7 +26,7 @@ export function doerOf(dir: string, id: string, provider: string): { key: string
 }
 
 /** The tools of a doer: its road, its streams, its notes. The rest is the lead's or the reviewer's. */
-export const DOER_TOOLS: readonly string[] = ["road", "leg", "open", "log", "close", "note", "rules"];
+export const DOER_TOOLS: readonly string[] = CHILD_TOOLS.doer;
 /** What "mission mcp" gets of the guard's own environment: no key, and not where they lie. */
 const PASSED = ["HOME", "PATH", "USER", "LANG", "TZ", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "PASEO_HOME", "MISSION_CONFIG", "PASEO_AGENT_ID"];
 
