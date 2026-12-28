@@ -49,19 +49,38 @@ export function checkTree(store: LaunchStore, dir: string, m: CheckMission, id: 
   try {
     const places = crewBook(store, dir, m, line => { throw new Error(line); }).read();
     const place = places.find(p => p.agentId === id);
-    if (place) return place.serverId ? "" : place.dir || m.dir;
+    if (place?.serverId) return "";
+    if (place?.dir) return place.dir;
+    // Only a first start is known to use the mission workspace. An adoption
+    // records no directory even when the agent has its own worktree.
+    if (place?.how === "start" && !place.branch && !place.reason) return m.dir;
     return earlier(m, id, lines, record(), page());
   } catch { return ""; }
 }
 
 /** A stream, including a replacement check, keeps its opening folder. Before
  *  that field existed the command always ran in the mission directory. */
-export function checkAt(m: CheckMission, lines: readonly Line[], stream: string, opening: CheckFolder | undefined,
+export function checkAt(m: CheckMission, lines: readonly Line[], stream: string, opening: CheckFolder | null | undefined,
   closer: () => string, resolve: (id: string) => string) {
-  const saved = opening ?? lines.findLast(l => l.kind === "open" && l.stream === stream);
+  const saved = opening === undefined ? checkOpening(lines, stream) : opening;
   const stored = typeof saved?.checkDir === "string" ? saved.checkDir : undefined;
   const dir = stored || m.dir;
   const id = stored === undefined ? closer() : typeof saved?.checkDoer === "string" ? saved.checkDoer : "";
   const tree = () => m.wt && stored !== "" && resolve(id) === dir ? dir : "";
   return { dir, tree };
+}
+
+/** Pass even a legacy opening explicitly so verify never picks up a later one. */
+export function checkOpening(lines: readonly Line[], stream: string): CheckFolder | null {
+  const row = lines.findLast(l => l.kind === "open" && l.stream === stream);
+  if (typeof row?.checkDir !== "string") return null;
+  return { checkDir: row.checkDir, ...(typeof row.checkDoer === "string" ? { checkDoer: row.checkDoer } : {}) };
+}
+
+/** The ledger only appends. Two identical openings can have the same timestamp. */
+export function changedCheck(lines: readonly Line[], since: number, stream: string): string {
+  const added = lines.slice(since).filter(l => l.stream === stream);
+  if (added.some(l => l.kind === "open")) return stream + ": the stream was reopened. No result is written.";
+  if (added.some(l => l.check)) return stream + ": the check changed. No result is written.";
+  return "";
 }

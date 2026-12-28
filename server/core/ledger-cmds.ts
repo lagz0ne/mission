@@ -8,7 +8,7 @@ import { git, notLanded, notLandedLine } from "./landed.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
 import { boxedBy, noBox } from "../../shared/boxed-check.ts";
 import { crewSays } from "../../shared/crew-see.ts";
-import { checkAt, type CheckFolder, checkTree, startedOn } from "../../shared/doer-on.ts";
+import { changedCheck, checkAt, type CheckFolder, checkOpening, checkTree, startedOn } from "../../shared/doer-on.ts";
 import { pageText } from "./pair.ts";
 import { launchStore } from "./launch-store.ts";
 import { appendLines } from "./append.ts";
@@ -34,7 +34,7 @@ export function holdLedger(c: Ctx, m: Mission): Promise<() => Promise<void>> {
 }
 
 /** mine: the caller gives this check now, so the ledger does not have it yet. notRun: it belongs in the box of a doer, and no box can be made. */
-async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, mine = false, opening?: CheckFolder): Promise<{ rc: number; out: string; checkDir?: string; checkedSha?: string; notRun?: string }> {
+async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, mine = false, opening?: CheckFolder | null): Promise<{ rc: number; out: string; checkDir?: string; checkedSha?: string; notRun?: string }> {
   const secs = pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout, f = lfile(c, m), lines = hasData(f) ? readLedger(f) : [];
   const x = { stream, caller: c.agentId, mine }, only = Object.keys(c.cfg.doerOnly ?? {});
   let by = boxedBy(lines, x) || (c.boxed ?? "");
@@ -173,9 +173,19 @@ export async function cmdLedger(c: Ctx, a: string[]): Promise<void> {
     for (const x of lstate(snapshot).filter((x) => x.open && x.check !== "")) {
       const chk = viaTsv(x.check);
       if (chk.startsWith("tool:")) { c.w(`  ${x.stream}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
-      const pk = pkind(chk), r = await runCheck(c, m, x.stream, chk, pk);
+      const stale = changedCheck(readLedger(f), snapshot.length, x.stream);
+      if (stale) { c.w("  " + stale); continue; }
+      const pk = pkind(chk), r = await runCheck(c, m, x.stream, chk, pk, false, checkOpening(snapshot, x.stream));
       if (r.notRun !== undefined) { c.w(`  ${x.stream}: ${r.notRun} [${pk}]`); continue; }
-      const nl = mayWrite ? addResult(c, m, x.stream, chk, pk, "verify", at, r) : "";
+      let nl = "";
+      if (mayWrite) {
+        const free = await holdLedger(c, m);
+        try {
+          const changed = changedCheck(readLedger(f), snapshot.length, x.stream);
+          if (changed) { c.w("  " + changed); continue; }
+          nl = addResult(c, m, x.stream, chk, pk, "verify", at, r);
+        } finally { await free(); }
+      }
       c.w(`  ${x.stream}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${cutChars(lastLine(r.out), 160)}`);
       if (nl !== "") c.w(`    ${nl}`);
     }

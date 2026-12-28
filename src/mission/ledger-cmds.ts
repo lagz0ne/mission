@@ -6,7 +6,7 @@ import { type Operation, operation } from "@tinkered/core";
 import { accountWait } from "./account-wait.ts";
 import { MISSING_FILE, missingLines } from "../../shared/tools-missing.ts";
 import { boxedBy, noBox } from "../../shared/boxed-check.ts";
-import { checkAt, type CheckFolder, checkTree, startedOn } from "../../shared/doer-on.ts";
+import { changedCheck, checkAt, type CheckFolder, checkOpening, checkTree, startedOn } from "../../shared/doer-on.ts";
 import { pageText } from "./doer-cap.ts";
 import { crewOut } from "./crew-lines.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
@@ -85,7 +85,7 @@ export const checkRoute = operation({
 export const runCheck = operation({
   label: "ledger.runCheck",
   depends: { cfg, host: host.required, checkRoute, landed, caller, lfile, readLedger, whoCalls, recordOf, pageText },
-  run: async (d, { input }: { input: { m: Mission; stream: string; cmd: string; pk: Proof; mine?: boolean; opening?: CheckFolder } }): Promise<CheckRun> => {
+  run: async (d, { input }: { input: { m: Mission; stream: string; cmd: string; pk: Proof; mine?: boolean; opening?: CheckFolder | null } }): Promise<CheckRun> => {
     const h = d.host.get(), secs = input.pk === "behavior" ? d.cfg.checkTimeoutRun : d.cfg.checkTimeout;
     const r = d.checkRoute.run({ input: { m: input.m, stream: input.stream, cmd: input.cmd, mine: input.mine === true } });
     const m = input.m, lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
@@ -240,7 +240,7 @@ export const ladd = operation({
 /** ledger <project/slug> [--verify] [--all] */
 export const cmdLedger = operation({
   label: "cmd.ledger",
-  depends: { host: host.required, text, split, lfile, hasData, readLedger, lstate, ledgerShow, scope, gate, pkind, runCheck, addResult },
+  depends: { host: host.required, text, split, lfile, hasData, readLedger, lstate, ledgerShow, scope, gate, pkind, runCheck, addResult, holdLedger },
   run: async (d, { input: a }: { input: string[] }): Promise<void> => {
     const t = d.text, h = d.host.get(), m = d.split.run({ input: a[0] });
     let verify = false, all = false;
@@ -261,9 +261,20 @@ export const cmdLedger = operation({
         // and "read -r", which doubled a backslash, so a check that passed at close failed at verify)
         const dwx = DW.test(x.stream), chk = x.check;
         if (chk.startsWith("tool:")) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
-        const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, stream: x.stream, cmd: chk, pk } });
+        const stale = changedCheck(d.readLedger.run({ input: f }), snapshot.length, x.stream);
+        if (stale) { h.say("  " + stale); continue; }
+        const opening = checkOpening(snapshot, x.stream);
+        const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, stream: x.stream, cmd: chk, pk, opening } });
         if (r.notRun) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.notRun} [${pk}]`); continue; }
-        const nl = mayWrite ? await d.addResult.run({ input: { m, stream: x.stream, cmd: chk, pk, when: "verify", at, r } }) : "";
+        let nl = "";
+        if (mayWrite) {
+          const free = await d.holdLedger.run({ input: m });
+          try {
+            const changed = changedCheck(d.readLedger.run({ input: f }), snapshot.length, x.stream);
+            if (changed) { h.say("  " + changed); continue; }
+            nl = await d.addResult.run({ input: { m, stream: x.stream, cmd: chk, pk, when: "verify", at, r } });
+          } finally { await free(); }
+        }
         h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${t.cutChars(t.lastLine(r.out), 160)}`);
         if (nl !== "") h.say(`    ${nl}`);
         if (dwx && !mayWrite) h.say(`    not written: this ledger is not yours, so the review of ${m.p}/${m.s} keeps its last result`);

@@ -978,3 +978,51 @@ test("value", async () => expect(await Bun.file("code.ts").text()).toBe("pass"))
     expect(result.checkedSha).toBe(mode === "legacy" || mode === "unknown" ? undefined : git(dir, "rev-parse", "HEAD"));
   });
 }
+
+for (const core of ["app", "core"] as const) {
+  test(core + ": check ownership follows an adopted doer's folder or withholds proof", async () => {
+    const w = world(), run = w[core];
+    well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+    writeFileSync(join(w.wt, "own.test.ts"), 'import { test, expect } from "bun:test"; test("own", async () => expect((await Bun.file("code.ts").text()).trim()).toBe("one"));');
+    git(w.wt, "add", "own.test.ts");
+    git(w.wt, "commit", "-qm", "check");
+    const { dir, id: ws } = await w.port.createWorktree({ repo: w.proj, branch: "adopted", base: "one-br", fresh: true });
+    const id = "bead2000-0000-4000-8000-000000000000";
+    w.add(id, { project: "proj", mission: "one", role: "worker" }, {}, ws, dir);
+    well(await w.app(LEAD, ["doer", "adopt", KEY, "helper", "--id", id, "--second", "independent tests"]));
+    const rec = join(w.dir, "ph", "agents", "w", id + ".json");
+    const original = readFileSync(rec, "utf8");
+    writeFileSync(rec, JSON.stringify({ ...JSON.parse(original), cwd: dir, workspaceId: ws }));
+    writeFileSync(join(w.wt, "docs/handoff/one.md"), "Doer: " + w.places("crew")[0]!.agentId + "; second: " + id + " independent tests\n");
+    w.work("pass");
+    well(await run(id, ["leg", KEY, "build", "now"]));
+    for (const known of [true, false]) {
+      if (!known) writeFileSync(rec, original);
+      const stream = known ? "own" : "unknown";
+      well(await run(id, ["open", KEY, stream, "folder", "--leg", "build", "--check", "nice bun test ./own.test.ts", "--baseline-ok", "adopted branch starts green"]));
+      expect(w.lines().at(-1)?.checkDir).toBe(known ? dir : "");
+      well(await run(id, ["close", KEY, stream, "checked"]));
+      expect(w.lines().at(-1)?.checkedSha).toBe(known ? git(dir, "rev-parse", "HEAD") : undefined);
+    }
+  });
+
+  test(core + ": check ownership cannot move to a reopened stream while verify runs", async () => {
+    const w = world(), run = w[core], tty = { tty: true };
+    const waiting = join(w.dir, "waiting"), go = join(w.dir, "go");
+    const check = 'if mkdir "' + waiting + '" 2>/dev/null; then for i in {1..300}; do test -f "' + go + '" && exit 0; sleep 0.02; done; fi; false';
+    mkdirSync(waiting);
+    well(await run("", ["open", KEY, "same", "first", "--check", check], tty));
+    rmSync(waiting, { recursive: true });
+    const verifying = run("", ["ledger", KEY, "--verify"], tty);
+    for (let i = 0; i < 250 && !existsSync(waiting); i++) await Bun.sleep(10);
+    try {
+      expect(existsSync(waiting)).toBe(true);
+      well(await run("", ["close", KEY, "same", "first done"], tty));
+      well(await run("", ["open", KEY, "same", "second", "--check", "test -f missing"], tty));
+    } finally { writeFileSync(go, ""); }
+    const reply = await verifying;
+    well(reply);
+    expect(w.lines().some(l => l.stream === "same" && l.when === "verify")).toBe(false);
+    expect(reply.out).toContain("same: the stream was reopened. No result is written.");
+  });
+}
