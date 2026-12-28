@@ -1083,6 +1083,14 @@ run: try {
     const { managedHostLead } = await import("../server/host-start.ts");
     const configFile = join(base, "managed.json");
     writeFileSync(configFile, JSON.stringify({ hosts: { b: { projects: { ops: wsOf("b") } } } }));
+    // The controller publishes its own directory after hosts.add returns.
+    const { readLeadState } = await import("../server/lead-state.ts");
+    const listed = () => {
+      const peers = readLeadState(ledgers.home)?.paseo ?? [];
+      return [sid.b, sid.c].every(id => peers.some(peer => peer.serverId === id && peer.online));
+    };
+    for (let i = 0; i < 180 && !listed(); i++) await Bun.sleep(500);
+    if (!listed()) throw new Error("controller did not list both scratch hosts online");
     const plan = await managedHostLead({ ledgerDir: ledgers.home, configFile, mission: MISSION, project: "ops", host: "b", taken: [] },
       id => verifyPeers(H.c, id, routedClient, 10000));
     try {
