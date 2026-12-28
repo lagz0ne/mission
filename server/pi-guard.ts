@@ -59,7 +59,7 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
   const was = env.TMPDIR || tmpdir(), base = basename(was) === "tmp" && basename(dirname(was)).startsWith("mission-box-") ? dirname(dirname(was)) : was;
   const cwd = realpathSync(at), tmp = boxTmp(base), layers = layersIn({ ...env, HOME: home });
   const { box, layer } = (() => { try { const box = boxAt(cwd, words, tmp, [keysFile, layers], home), layer = layerOf(box.at, layers, box.args); sweep(layers); return { box, layer }; } catch (e) { endTmp(tmp); throw e; } })();
-  const top = box.at.top, mission = missionTools(program, env, "pi");
+  const top = box.at.top, mission = missionTools(program, env, "pi", cfg.ledgerDir);
   // Pi says this once for each session it ends, also when it goes on with another: that one loads this file anew. A tool that still runs has its folder until it ends
   let busy = 0, over = false;
   const end = (): void => { if (!over || busy > 0) return; endTmp(tmp); if (env.TMPDIR === tmp) env.TMPDIR = base; };

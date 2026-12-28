@@ -352,7 +352,8 @@ const serve = operation({
         while ((i = buf.indexOf("\n")) >= 0) { void d.line.run({ input: { line: buf.slice(0, i).replace(/\r$/, ""), env } }); buf = buf.slice(i + 1); }
       }
       void d.line.run({ input: { line: (buf + dec.end()).replace(/\r$/, ""), env } });
-      await d.calls.done();
+      // the guard of a doer in a box ended with its harness (server/pi-mission.ts): what it asked for has nobody left, and starts no more
+      await (env.MISSION_DOER_BOX ? d.calls.quit() : d.calls.done());
       // the answers that are not tool calls are out after a turn of the loop
       await new Promise((done) => setTimeout(done, 0));
       // the answers out before the process ends: the callback of the last write comes when it is out

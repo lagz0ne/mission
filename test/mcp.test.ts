@@ -241,6 +241,20 @@ describe("mission mcp: the framing", () => {
     expect(ids.slice(3)).toEqual([1, 2, 3]);
     expect(calls).toEqual(["term", "leg", "road", "term", "terms"]);
   });
+  test("its input ends: the calls so far are done; those of a doer in a box end with the harness that asked", async () => {
+    for (const [env, want] of [[AGENT, ["1 ran", "2 ran"]], [{ ...AGENT, MISSION_DOER_BOX: "pi" }, ["1 cancelled"]]] as const) {
+      const said: string[] = [];
+      let began = (): void => {};
+      const first = new Promise<void>((ok) => { began = ok; });
+      const run: Run = (argv, signal) => new Promise((done) => {
+        const n = argv[1]!.slice(-1), end = (how: string) => () => { said.push(n + " " + how); done({ code: 0, out: "", err: "" }); };
+        signal?.addEventListener("abort", end("cancelled"));
+        setTimeout(end("ran"), 30); began();
+      });
+      await serveMcp({ input: (async function* () { yield [1, 2].map((id) => JSON.stringify(call("rules", { mission: "p/" + id }, id)) + "\n").join(""); await first; })(), write: () => {}, run, env });
+      expect([env, said.slice(0, 2)]).toEqual([env, [...want]]);
+    }
+  });
   test("a cancel of a held term ends it alone: the other lane goes on", async () => {
     const calls: string[] = [];
     const run: Run = (argv, signal) => new Promise((done) => {

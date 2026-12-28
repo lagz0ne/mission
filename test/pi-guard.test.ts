@@ -2,9 +2,10 @@
 // the lead, and that no key comes into a text. The box itself has its own test (doer-box.test.ts).
 import { afterEach, expect, mock, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 const ran: string[] = [];
 let gate: (name: string) => unknown = () => {};
@@ -17,6 +18,7 @@ const tool = (name: string) => (_: string, o: any = {}) => ({ name, description:
 } });
 mock.module("@earendil-works/pi-coding-agent", () => ({ createReadTool: tool("read"), createEditTool: tool("edit"), createWriteTool: tool("write"), createBashTool: tool("bash") }));
 const { default: guard, clean } = await import("../server/pi-guard.ts");
+const { missionTools } = await import("../server/pi-mission.ts");
 const { GUARDED } = await import("../shared/provider-mode.ts");
 const { BWRAP_ENV } = await import("../server/doer-box.ts");
 const inBox = spawnSync("bwrap", ["--unshare-all", "--ro-bind", "/", "/", "true"], { env: BWRAP_ENV }).status === 0 ? test : test.skip;
@@ -111,8 +113,8 @@ test("the mission tools: the guard brings a doer's own when nobody else does; ou
   expect(mission).toEqual(["mission_road", "mission_leg", "mission_open", "mission_log", "mission_close", "mission_note", "mission_rules"]);
   const say = async (x: object) => (await w.tools.mission_leg.execute("1", x)).content[0].text, got = JSON.parse(await say({ mission: "p/x", leg: "a", state: "now" }));
   expect([got.argv, got.cwd, got.call]).toEqual([["mcp"], "/", { name: "leg", arguments: { mission: "p/x", leg: "a", state: "now" } }]);
-  expect(Object.keys(got.env).filter((k) => !["PWD", "SHLVL", "_", "LANG", "TZ", "USER"].includes(k) && !k.startsWith("XDG_")).sort()).toEqual(["HOME", "MISSION_CONFIG", "MISSION_DOER_BOX", "PASEO_AGENT_ID", "PATH"]);
-  expect([got.env.PASEO_AGENT_ID, got.env.MISSION_DOER_BOX, got.env.MISSION_CONFIG]).toEqual([ID, "pi", w.env().MISSION_CONFIG!]);
+  expect(Object.keys(got.env).filter((k) => !["PWD", "SHLVL", "_", "LANG", "TZ", "USER"].includes(k) && !k.startsWith("XDG_")).sort()).toEqual(["HOME", "MISSION_CONFIG", "MISSION_DOER_BOX", "MISSION_LEDGER_DIR", "PASEO_AGENT_ID", "PATH"]);
+  expect([got.env.PASEO_AGENT_ID, got.env.MISSION_DOER_BOX, got.env.MISSION_CONFIG, got.env.MISSION_LEDGER_DIR]).toEqual([ID, "pi", w.env().MISSION_CONFIG!, join(w.home, "led")]);
   await expect(say({ mission: "p/x", leg: "bad", state: "now" })).rejects.toThrow("argv");
   w.on.session_shutdown({ reason: "quit" });
   for (let i = 0; i < 40 && !existsSync(join(w.home, "ended")); i++) await Bun.sleep(50);
@@ -123,6 +125,32 @@ test("the mission tools: the guard brings a doer's own when nobody else does; ou
   v.open("--model", GO, "--thinking", "high"); v.on.session_start(); v.on.before_agent_start();
   expect([v.shown().filter((n) => n.startsWith("mission_")), Object.keys(v.tools).sort()]).toEqual([["mission_road"], ["bash", "edit", "read", "write"]]);
   v.on.session_shutdown({});
+});
+
+test("the mission tools write where the guard found its doer, also when a word of its own names that folder", async () => {
+  const w = world({ plugin: false }), other = join(w.home, "other");
+  renameSync(join(w.home, "led"), other);
+  // from the folder the guard is in: the tools are started in another
+  Object.assign(w.env(), { MISSION_LEDGER_DIR: relative(process.cwd(), other) });
+  w.open("--model", GO, "--thinking", "high"); w.on.session_start(); w.on.before_agent_start();
+  const got = JSON.parse((await w.tools.mission_rules.execute("1", {})).content[0].text);
+  expect(got.env.MISSION_LEDGER_DIR).toBe(other);
+  w.on.session_shutdown({});
+});
+
+test("the mission tools: the end of one that did not start takes no answer from the next; a call that is cancelled already is not made", async () => {
+  const kids: any[] = [], start = () => { const c: any = Object.assign(new EventEmitter(), { stdin: Object.assign(new EventEmitter(), { said: [] as any[], write: (s: string) => { c.stdin.said.push(JSON.parse(s)); } }), stdout: Object.assign(new EventEmitter(), { setEncoding: () => c.stdout }), kill: () => {} }); kids.push(c); return c; };
+  const m = missionTools("x", {}, "pi", "/led", start as never), rules = m.tools.find((t) => t.name === "mission_rules")!;
+  const first = rules.execute("1", {}).catch((e: Error) => e.message);
+  kids[0].emit("error", new Error("no such file"));
+  expect(await first).toBe("mission mcp does not start");
+  const second = rules.execute("2", {});
+  kids[0].emit("close");
+  kids[1].stdout.emit("data", JSON.stringify({ jsonrpc: "2.0", id: kids[1].stdin.said[0].id, result: { content: [{ type: "text", text: "yes" }] } }) + "\n");
+  expect((await second).content).toEqual([{ type: "text", text: "yes" }]);
+  await expect(rules.execute("3", {}, AbortSignal.abort())).rejects.toThrow("cancelled");
+  expect([kids.length, kids[1].stdin.said.length]).toEqual([2, 1]);
+  m.end();
 });
 
 test("a start: only a model of the config, at high; the keys go to their own route", () => {

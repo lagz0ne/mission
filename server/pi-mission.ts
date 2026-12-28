@@ -2,7 +2,7 @@
 // tools itself, by "mission mcp" of its own release, outside the box: so they are there also when the Paseo of the doer has no Mission plugin.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { startedOn } from "../shared/doer-on.ts";
 import { TOOLS } from "../shared/lead-tools.ts";
 import { launchStore } from "./core/launch-store.ts";
@@ -30,17 +30,17 @@ export const DOER_TOOLS: readonly string[] = ["road", "leg", "open", "log", "clo
 /** What "mission mcp" gets of the guard's own environment: no key, and not where they lie. */
 const PASSED = ["HOME", "PATH", "USER", "LANG", "TZ", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "PASEO_HOME", "MISSION_CONFIG", "PASEO_AGENT_ID"];
 
-/** The mission tools for Pi, each a call of one "mission mcp" that starts with the first and ends with the session. */
-export function missionTools(program: string, env: NodeJS.ProcessEnv, provider: string): { tools: { name: string; label: string; description: string; parameters: object; execute(id: string, input: unknown, signal?: AbortSignal): Promise<any> }[]; end: () => void } {
+/** The mission tools for Pi, each a call of one "mission mcp" that starts with the first and ends with the session. ledgerDir: where the guard found its doer. */
+export function missionTools(program: string, env: NodeJS.ProcessEnv, provider: string, ledgerDir: string, start: typeof spawn = spawn): { tools: { name: string; label: string; description: string; parameters: object; execute(id: string, input: unknown, signal?: AbortSignal): Promise<any> }[]; end: () => void } {
   let child: ChildProcess | null = null, last = 0, over = false;
   const waits = new Map<number, { ok: (v: any) => void; no: (e: Error) => void }>();
   const open = (): ChildProcess => {
     if (over) throw new Error("the session is over");
     if (child) return child;
     // "/": no file of the worktree is read by it, such as a .env
-    const c = spawn(program, ["mcp"], { cwd: "/", env: { ...Object.fromEntries(PASSED.flatMap((k) => (env[k] === undefined ? [] : [[k, env[k]]]))), PWD: "/", MISSION_DOER_BOX: provider }, stdio: ["pipe", "pipe", "ignore"] });
+    const c = start(program, ["mcp"], { cwd: "/", env: { ...Object.fromEntries(PASSED.flatMap((k) => (env[k] === undefined ? [] : [[k, env[k]]]))), PWD: "/", MISSION_DOER_BOX: provider, MISSION_LEDGER_DIR: resolve(ledgerDir) }, stdio: ["pipe", "pipe", "ignore"] });
     let had = "";
-    const gone = (why: string) => (): void => { if (child === c) child = null; for (const [id, w] of waits) { waits.delete(id); w.no(new Error(why)); } };
+    const gone = (why: string) => (): void => { if (child !== c) return; child = null; for (const [id, w] of waits) { waits.delete(id); w.no(new Error(why)); } };
     c.on("error", gone("mission mcp does not start")); c.on("close", gone("mission mcp ended")); c.stdin!.on("error", () => { /* close says it */ });
     c.stdout!.setEncoding("utf8").on("data", (d: string) => {
       const lines = (had + d).split("\n");
@@ -50,6 +50,7 @@ export function missionTools(program: string, env: NodeJS.ProcessEnv, provider: 
     return (child = c);
   };
   const call = (name: string, input: unknown, signal?: AbortSignal): Promise<any> => new Promise((ok, no) => {
+    if (signal?.aborted) return no(new Error("cancelled"));
     const id = ++last, c = open(), say = (m: object): void => { c.stdin!.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n"); };
     const stop = (): void => { say({ method: "notifications/cancelled", params: { requestId: id } }); waits.delete(id); no(new Error("cancelled")); };
     waits.set(id, { ok: (v) => { signal?.removeEventListener("abort", stop); ok(v); }, no });
