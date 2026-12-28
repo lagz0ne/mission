@@ -30,8 +30,12 @@ another phone, finds it so. A tap whose answer was lost is found the same way, a
 | pending: nothing was sent | no | `queued`, `turn`, `permission`, `messages`, `other_move`, `host`, `guard` (a keeper's rule) |
 | moving: the one switch may be out | no | `switch`, `tools` (on the new account, proof not complete) |
 | moved | yes | `done` |
-| refused: it is on its old account | yes | before a request is saved (`requestId` null, but for `other`): the codes of `--check`, `check` (not what was reviewed), `busy`, `other` (one is open). After: the codes of `--check`, `declined`, `not_taken`, `waited`, `ended` |
+| refused: it is on its old account | yes | before a request is saved (`requestId` null, but for `other`): the codes of `--check`, `check` (not what was reviewed), `busy`, `other` (one is open). After: the codes of `--check`, `check`, `model`, `declined`, `not_taken`, `waited`, `ended` |
 | unknown: being checked, never sent again | no | `reply_lost`, `no_reply`, `no_tools`, `other_account`, `gone`; `no_request` for an id with no file |
+
+`model` comes from the look just before the switch: the new account cannot take the chat as it is, and the message says which: "The models of
+the new account could not be read.", "The new account does not have this model.", "The new account does not have this effort for this
+model." or "The new account does not have this permission mode."
 
 Wrong words: exit 2 and a usage line of their own. An agent, a sender or a far caller: exit 2, "Only a person can move an
 account." (The app calls as a person today.) The agents' tools and a linked host's command do not get the word.

@@ -668,12 +668,37 @@ From the guard: `mission guard: no doer` · `mission guard: no doer: Paseo names
 - What the doer keeps (its stash, the kept refs) borrows objects from the repository. When the commit it was made on is in no branch outside any more and somebody runs `git gc --prune=now` there, it can be lost. Git's own clean-up waits two weeks.
 - Many branches that go away outside at once make the next command slow: 200 of 10,000 took 3.6 s (Astra, on made-up refs).
 - The box sets no limit on memory, processes or disk.
+- Many boxes that start at once wait for each other: the kernel has one lock for all mounts. With up to 7 at once no start took over 0.6 s, with 32 one took up to
+  3 s (one machine, rough). A check whose box does not start in 10 s is not run and says so; nothing goes outside by it. This is the likely cause of one red run of a box test on 12-28, not a proven one.
 - The box works only in the top folder of a worktree, and not in a repository that keeps its branches in a reftable. Pi that is killed leaves its folder mission-box-... in the temporary folder.
 - A linked host: refused for now, also when the lead's workspace is on another host.
 - The box works in a git worktree only, and not with `extensions.worktreeConfig`. The repo's git config can be read in it: a login in a remote's address would be seen.
 - A provider of another name that extends pi is not in the word, so it is not held back. Name it there too.
 - A process left in the background ends with its command.
 - The usage view shows nothing for it: Go has no reading that Mission asks for.
+
+## A person moves one agent to another account (12-28, leg move-account, branch move-account; not installed)
+
+The human's yes: 12-28 07:56 UTC. The contract is `docs/research/move-account.md`; here is only what a person or an agent sees that is new.
+`--check` keeps its words, codes and fields, and `canWait`, `requestId` and `until` are added.
+
+| Command | Before | Now |
+|---|---|---|
+| `mission move <key> --part lead\|doer\|doer-2..5 --to <account> --check-id <id> [--json]` | "Moving is not available yet, only the check.", exit 2 | Saves what the person agreed to and says how it stands. It sends nothing itself: the controller does |
+| `mission move <key> --status <request> [--json]` | The same | How a saved move stands. It only reads the file |
+| `mission move … --part doer --check` | Refused for each doer | Checks that doer, with the three rows of a lead |
+| Each of them from an agent, a sender or a far caller | The same line as for a person | "Only a person can move an account.", exit 2 |
+| `mission start`, `migrate`, `retire` with a move that did not start | – | The move is taken back, code `ended`; the command goes on |
+| The same three while the move may be on its way | – | "<key>: its <part> is on its way from account <from> to <to>. No <word> now; nothing was changed. How it stands: mission move <key> --status <id>". `retire` goes on when nobody knows where the chat is |
+
+- The controller looks every 10 s while a move is open (`server/move-keeper.ts`). The whole check runs again, then one switch goes out, with one message:
+  "A person moved this chat from account <from> to <to>. Your context is a handoff of your last turns. Call the Mission tool road, then say in one line what you go on with."
+  `moved` is said only on the four proofs of the contract. A lost answer is never sent again.
+- While a move is open, the keepers leave that agent (`server/move-holds.ts`): no rotation, no doer recovery, no compaction, and held notes wait. While one is on its
+  way, they start no switch on that Paseo.
+- Refused with the code `model`: the new account does not have the chat's model, effort or permission mode, or its models could not be read. `other_account` also when the chat is on the new account, but not with the model, effort and permission that it had.
+- The files are `.account-move-<id>.json` in the folder of the ledgers. They hold names of accounts and hashes of logins, and go 30 days after the end.
+- An older release does not know them: its rotation may move the agent again. End or wait for open moves before a way back.
 
 ## A wake of a lead says something new (12-28, order 84 B, branch wake-repeats; not installed)
 
