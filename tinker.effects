@@ -265,6 +265,7 @@ migrate.leadOnHost value writes{}
 mission.main value writes{mission.caller,mission.names}
 mission.main value writes{mission.caller}
 mission.main value writes{}
+move.decision value writes{}
 move.end value writes{}
 move.review value writes{}
 move.saved value writes{}
