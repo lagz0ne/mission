@@ -25,6 +25,8 @@ const NO = "The lead said no to this. Do not try it another way: go on without i
 export const clean = (text: string, keys: readonly string[]): string =>
   keys.reduce((s, k) => (k === "" ? s : s.replaceAll(k, "[key]")), text).replace(/\b(?:oc_sk_|vck_|sk-|sk_)[A-Za-z0-9_-]{6,}/g, "[key]");
 
+/** Why a command must go outside; "" for none. Seen in 4 of 32 runs: the model fills the word in with "none" or "null" when it means nothing. */
+const reason = (said: unknown): string => { const s = String(said ?? "").trim(); return /^(none|null|no|n\/a|false|-|undefined)$/i.test(s) ? "" : s; };
 const arg = (argv: readonly string[], n: string): string => { const i = argv.indexOf(n); return i < 0 ? "" : argv[i + 1] ?? ""; };
 /** "mission" of the release this file is in. */
 const PROGRAM = join(dirname(fileURLToPath(import.meta.url)), "../dist/mission");
@@ -107,11 +109,11 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
   } });
   const free = createBashTool(cwd), shut = createBashTool(cwd, { exposeSessionEnvironment: false, spawnHook: (c) => ({ command: boxLine(box.args(layer.args()), c.command, layer.lock), cwd: c.cwd, env: BWRAP_ENV }) });
   const parameters = structuredClone(free.parameters);
-  parameters.properties.outside = { type: "string", description: "Why this command must run outside the box. The lead is asked first." };
+  parameters.properties.outside = { type: "string", description: "Why this command must run outside the box. The lead is asked first. Leave it out when the box is enough." };
   pi.registerTool({ ...free, parameters, description: free.description + " Commands run in a box: the worktree can be written, there is no network and no login. Of what git changes there, only the commits on your branch go outside. At each command the other branches, the tags and the config are again as they are outside; your stash stays. For a push, an install or a write elsewhere give outside: <why>; your lead is asked.",
     execute: async (id: string, x: any, signal: any, up: any, ctx: any) => {
-      const { outside, ...rest } = x;
-      if (!outside && !/\bgit\b[^|;&\n]*\bpush\b/.test(String(x.command))) return inRow(async () => {
+      const { outside, ...rest } = x, why = reason(outside);
+      if (why === "" && !/\bgit\b[^|;&\n]*\bpush\b/.test(String(x.command))) return inRow(async () => {
         told = [told, await layer.before()].filter((s) => s !== "").join("\n");
         let out: any, failed: unknown;
         try { lives(); out = moved(await shut.execute(id, rest, signal, up, ctx)); } catch (e) { failed = e ?? new Error("it failed"); }
@@ -120,7 +122,7 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
         if (failed !== undefined) { if (say !== "" && failed instanceof Error) failed.message += "\n\n" + say; throw failed; }
         return say === "" ? out : { ...out, content: [...(out?.content ?? []), { type: "text", text: say }] };
       });
-      await ask(ctx, "Run this outside the box?" + (outside ? " Why: " + outside : ""), String(x.command));
+      await ask(ctx, "Run this outside the box?" + (why === "" ? "" : " Why: " + why), String(x.command));
       return inRow(async () => moved(await free.execute(id, rest, signal, up, ctx)));
     } });
   pi.on("tool_call", (event: any, ctx: any) => {

@@ -586,6 +586,7 @@ DeepSeek V4.1 Flash writes code as a doer, through Pi. It takes no other place: 
 - Hooks that lie in the worktree (`core.hooksPath`) can be read in the box, not written: one that the doer writes would run outside with the lead's next commit. A folder of that name that is not there yet is made, empty.
 - Pi keeps the whole of a long output in a file: the guard moves it into the box's /tmp and names it so. `TMPDIR` of Pi itself stays outside every box, as Pi's loader keeps the guard's compiled code there.
 - The box's /tmp goes at the end of the session, and when a tool still runs then, with that tool. A session that is opened again gets a new one.
+- `outside` of the bash tool filled in with a word for nothing (none, null, no, n/a, false, -, undefined, blanks; the whole word, any case) counts as left out: the command runs in the box and nobody is asked. A push still asks. DeepSeek did that in 4 of 32 paid runs, once for 28 commands (12-28).
 - A config that does not read holds back no other agent. What it says of doers counts all the same, with what was said before: Pi stays closed to everyone else. A config that is gone, or has a fault, forgets nothing; only one that is there and reads takes a provider off.
 
 **Who gets in, with or without Mission's plugin in that Paseo** (server/pi-mission.ts). The plugin is off in Mission's Paseo, so the guard asks by itself:

@@ -188,6 +188,22 @@ inBox("each tool runs in the box; a write outside, a push and a command that say
   expect(ran).toHaveLength(had);
 });
 
+inBox("a model that fills in outside with a word for nothing gets the box, and nobody is asked; a reason that only begins with one asks, and so does a push", async () => {
+  const w = world(), run = (x: object) => w.tools.bash.execute("1", x, undefined, undefined, w.ctx);
+  w.open("--model", GO, "--thinking", "high");
+  for (const outside of ["none", "null", "no", "n/a", "false", "-", "undefined", "", "  ", " None\n", "NULL", "N/A", null, false]) {
+    await run({ command: "ls", outside });
+    expect([outside, w.asked, ran.at(-1)?.slice(0, 9)]).toEqual([outside, [], "bash box "]);
+  }
+  for (const outside of ["no network in the box", "none of the packages is here", "null-check needs the network", "--"]) {
+    await run({ command: "ls", outside });
+    expect([w.asked.at(-1), ran.at(-1)]).toEqual([["Run this outside the box? Why: " + outside, "ls"], "bash free ls"]);
+  }
+  await run({ command: "git push", outside: "none" });
+  expect([w.asked.at(-1), ran.at(-1)]).toEqual([["Run this outside the box?", "git push"], "bash free git push"]);
+  expect(w.tools.bash.parameters.properties.outside.description).toContain("Leave it out when the box is enough");
+});
+
 inBox("a long output: Pi's file of it goes to the box's /tmp, and the model reads that name; a file in /tmp is the box's own", async () => {
   const w = world(), run = (t: string, x: object) => w.tools[t].execute("1", x, undefined, undefined, w.ctx), before = boxes(), tmp = () => newBox(before);
   w.open("--model", GO, "--thinking", "high");
