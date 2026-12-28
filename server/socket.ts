@@ -16,11 +16,11 @@ import type { PaseoPort } from "./core/port.ts";
 import { STAMP } from "./stamp.ts";
 
 /** Both ends say this first. Ends that differ do not talk: the bin then works alone. A new method is a new version: a
- *  plugin from before it answers "no such call". 7: creation. 8: silent. */
-export const VERSION = 8;
+ *  plugin from before it answers "no such call". 7: creation. 8: silent. 9: startsOnce. */
+export const VERSION = 9;
 /** So many whole commands run in the plugin at one time. One more is refused, and the bin runs it itself. */
 export const MAX_RUNS = 4;
-const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "localAgent", "agentProviderBases", "providerBases", "providerModels", "run", "creation", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
+const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "localAgent", "agentProviderBases", "providerBases", "providerModels", "run", "startsOnce", "creation", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
   "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule", "cancelAgent", "setAgent", "answerAgent", "silent"];
 
 /** A whole command for the plugin to run: its arguments, the config the bin read, and who asks. */
@@ -140,7 +140,7 @@ export function socketPort(path: string, waits: Waits | number = {}, stamp = STA
         // one with no word of the daemons that did not answer gives none, as well
         const may = (m: string) => (...a: unknown[]): Promise<any> => call(m)(...a).catch((e: unknown) => { if (words(e) === `no such call: ${m}`) return undefined; throw e; });
         done({
-          port: { ...Object.fromEntries(METHODS.map((m) => [m, call(m)])), creation: may("creation"), silent: may("silent") } as unknown as PaseoPort,
+          port: { ...Object.fromEntries(METHODS.map((m) => [m, call(m)])), startsOnce: may("startsOnce"), creation: may("creation"), silent: may("silent") } as unknown as PaseoPort,
           sameCode: r.core === stamp,
           run: (req, out, err) => new Promise((ok, no) => ask({ ok, no, out, err }, runMs, (id) => ({ id, run: req }))),
           close: async () => { sock.destroy(); },

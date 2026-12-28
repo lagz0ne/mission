@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
+import type { PaseoPort } from "../server/core/port.ts";
 import { homeLaunch, RELEASE_MS } from "../shared/home-launch.ts";
 import { MAX_RUNS, readsOnly, serveSocket, socketPort, VERSION } from "../server/socket.ts";
 import { STAMP } from "../server/stamp.ts";
@@ -217,6 +218,16 @@ describe("the socket", () => {
       expect(await client.port.localAgent?.("duplicate")).toBe(false);
       expect(await client.port.agentProviderBases?.("worker")).toEqual({ review: "codex" });
     } finally { await client.close(); stop(); }
+  });
+  test("whether the daemon starts an agent once comes over the socket: else a doer gets no birth tag, and one on Pi does not open", async () => {
+    const { startsOnce: _none, ...bare } = fakePort(STATE, NOW) as PaseoPort, said: unknown[] = [];
+    for (const [i, p] of [{ ...bare, startsOnce: async () => true }, { ...bare, startsOnce: async () => false }, bare].entries()) {
+      const path = join(dir, `once${i}.sock`), stop = await serveSocket(path, async () => p), s = await socketPort(path);
+      said.push(await s.port.startsOnce?.());
+      await s.close(); stop();
+    }
+    expect(said).toEqual([true, false, undefined]);
+    expect(VERSION).toBeGreaterThan(8);
   });
   test("a plugin from before the creation read: the client leaves it, so the bin asks the daemon itself", async () => {
     // it says 6, takes each call it knows, and answers any other with no such call
