@@ -31,7 +31,7 @@ const cardRequest = operation({
 });
 
 /** The server an agent is on now against where the reply was written: not sent if it moved. */
-const cardCheck = operation({
+export const cardCheck = operation({
   label: "paseo.cardSends.check",
   input: z.object({ agent: z.string(), id: z.string() }),
   depends: { outbox: outbox.controller, turnOf, place: chatPlace },
