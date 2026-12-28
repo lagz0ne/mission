@@ -28,7 +28,7 @@ import { ackOnly, mailBlock, mailOf, type Note, SEND_MAX } from "./mail.ts";
 import { type RuleMission, rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { pageText } from "./doer-cap.ts";
-import { idleSays, leadOnHost } from "./move-check.ts";
+import { endOpenMoves, idleSays, leadOnHost } from "./move-check.ts";
 import { canHost, placeHost, TAKES_SYSTEM } from "./place.ts";
 import { readyGate, readyRows } from "./ready.ts";
 import { notReady, readyLine } from "../../shared/ready.ts";
@@ -834,7 +834,7 @@ export const startFresh = operation({
  *  the one given (here: this machine again, and the note says so). */
 export const cmdStart = operation({
   label: "cmd.start",
-  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, readyGate, startFresh, first, gate },
+  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, readyGate, startFresh, first, gate, endOpenMoves },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const anyway = a.includes("--anyway"), rest = a.slice(1).filter((x) => x !== "--anyway"), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
@@ -855,12 +855,15 @@ export const cmdStart = operation({
         if (given === null && (await d.taken.run({ input: { m, me: "" } }))) return 1;
         if (!place.picked) await d.readyGate.run({ input: { m, name: onHost, anyway } });
         if (given !== null && (await d.taken.run({ input: { m, me: "" } }))) return 1;
+        // no lead holds the mission: a move of the one before that a person asked for is over
+        d.endOpenMoves.run({ input: { m, word: "start" } });
         const far = await d.placedLaunch.run({ input: { m, name: onHost, picked: place.picked } });
         if (far !== null) return far;
       }
       const no = await d.noHandoff.run({ input: m });
       if (no !== "") throw new Die(no);
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
+      d.endOpenMoves.run({ input: { m, word: "start" } });
       m = await d.worktree.run({ input: m });
       const { gen, prev } = await d.nextGen.run({ input: m });
       await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }), placed: (x) => {
@@ -894,7 +897,7 @@ const MCP_SECRET = /bearer|authorization|api[-_]?key|x-[a-z-]*token|[_-]token|to
  *  migrate <project/slug> --finish: step 4 again, when the command could not wait for that turn. */
 export const cmdMigrate = operation({
   label: "cmd.migrate",
-  depends: { canHost, readyRows, cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, farTree, hostNote, lfile, append, actor, lastLine, idleSays, leadOnHost },
+  depends: { canHost, readyRows, cfg, host: host.required, paseo: paseo.required, text, split, gate, lock, hostStart, farTree, hostNote, lfile, append, actor, lastLine, idleSays, leadOnHost, endOpenMoves },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     const m = d.split.run({ input: a[0] }), key = `${m.p}/${m.s}`, rest = a.slice(1), h = d.host.get(), c = d.cfg;
     // the human's word, as retire (src/mission/who.ts NEED)
@@ -1039,6 +1042,7 @@ export const cmdMigrate = operation({
       from = h.farLeadOf(key);
       if (!from) throw new Die(`the lead of ${key} is not on another host: migrate moves a lead from one host to another`);
       if (h.parkedOf(key).length > 0) throw new Die(`${key} has a parked lead: finish that first (mission migrate ${key} --finish, or mission retire ${key})`);
+      d.endOpenMoves.run({ input: { m, word: "migrate", look: true } });
       const old0 = from;
       // ---- 1. preflight: one row each; a failed row leaves the lead as it was ----
       const rows: string[] = [];
@@ -1112,6 +1116,7 @@ export const cmdMigrate = operation({
       }
       for (const r of rows) h.say(`preflight ${r}`);
       if (bad || !target) { h.err(`mission: the preflight failed; the lead on host ${from.name} is unchanged and goes on\n`); return 1; }
+      d.endOpenMoves.run({ input: { m, word: "migrate" } });
       // ---- the schedules of the old lead (target: its agent) and of the mission (named "m: <slug> ·", as retire pauses
       // them): paused now, so none starts a turn while the move runs; moved to the new lead after its start, else resumed ----
       TB = await P.host?.(old0.serverId).catch(() => undefined);
@@ -1597,7 +1602,7 @@ const endLedger = operation({
 /** retire <project/slug> [--accept-late-risk]: the mission is done or parked. The flag gives up a lead launch that stays unknown. Its claims end; its open streams stay open, marked parked, for its next lead. */
 export const cmdRetire = operation({
   label: "cmd.retire",
-  depends: { cfg, retireLock, releaseLaunch, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, endLedger, append, actor, spacesHere, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire, first },
+  depends: { cfg, retireLock, releaseLaunch, host: host.required, paseo: paseo.required, text, split, gate, leadsOf, dirtyOf, lfile, hasData, readLedger, endLedger, append, actor, spacesHere, wsFind, missionPage, agentIndex, unlanded, git: worktreeGit, endOwned, pageText, agentRecords, doersToRetire, first, endOpenMoves },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), k = a[0] ?? "", p0 = k.split("/")[0] ?? "";
     // a ledger with no checkout (all/reporter)
@@ -1635,6 +1640,7 @@ export const cmdRetire = operation({
     }
     const listed = await d.leadsOf.run({ input: m });
     for (const l of listed) if (l.status === "running") throw new Die(`lead ${l.id.slice(0, 7)} is running. Let it end its turn, or stop it: paseo stop ${l.id.slice(0, 7)}. Then retire.`);
+    d.endOpenMoves.run({ input: { m, word: "retire" } });
     const ids = listed.filter((l) => !missing.has(l.id)).map((l) => l.id);
     // a lead on another host is parked first, then its token goes, before anything that can fail. So a half retire leaves
     // no lead that counts as live here and holds its claims for good, and none that a start does not know: start refuses

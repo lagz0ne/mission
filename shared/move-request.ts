@@ -110,6 +110,20 @@ export const isOpen = (s: Pick<Saved, "state">): boolean => s.state === "pending
 export const isSpent = (s: Pick<Saved, "state" | "sent" | "since">, now: number): boolean => s.state === "unknown" && now - Date.parse(s.sent ?? s.since) >= HOLD_MS;
 /** Who holds back asks this: pending, moving, or unknown with the agent not seen on the new account, for HOLD_MS at most. After it a person may review and move the agent again. */
 export const holds = (s: Pick<Saved, "state" | "sent" | "since" | "there">, now: number): boolean => isOpen(s) && !(s.state === "unknown" && (s.there === true || isSpent(s, now)));
+/** The files of the saved requests, as a command reaches them: it holds the mission's lock, as the controller does when it writes one. */
+export interface MoveFiles { list(): string[]; read(name: string): string | null; replace(name: string, text: string): void }
+/** What a start, a migrate or a retire does with the open moves of its mission: one that did not start yet ends, and the command goes on.
+ *  Gives the line that refuses the command when one may be on its way, else "". A retire goes on when nobody knows where the agent is: the
+ *  archive drops a switch that waits. look: only the answer, nothing ends yet. A file that does not read is the controller's to say. */
+export function endMoves(f: MoveFiles, x: { mission: string; word: "start" | "migrate" | "retire"; now: number; look?: boolean }): string {
+  const mine = f.list().filter((n) => REQUEST_FILE.test(n)).flatMap((n) => { try { const s = readRequest(f.read(n)); return s && s.mission === x.mission && holds(s, x.now) ? [{ n, s }] : []; } catch { return []; } });
+  const way = mine.find(({ s }) => s.state === "moving" || (s.state === "unknown" && x.word !== "retire"))?.s;
+  if (way) return `${x.mission}: its ${way.part} is on its way from account ${way.from} to ${way.to}${way.state === "unknown" ? ", and it is not known yet where it is" : ""}. No ${x.word} now; nothing was changed. How it stands: mission move ${x.mission} --status ${way.requestId}`;
+  const at = new Date(x.now).toISOString();
+  if (!x.look) for (const { n, s } of mine) if (s.state === "pending") { const { message: _, ...rest } = s; f.replace(n, requestText({ ...rest, state: "refused", code: "ended", revision: s.revision + 1, since: at, looked: at })); }
+  return "";
+}
+
 /** The request that stands before another move of this agent, and the last one it had. */
 export const ofAgent = (all: readonly Saved[], place: string, agentId: string): Saved[] => all.filter((s) => s.place === place && s.agentId === agentId).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 

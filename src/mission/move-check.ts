@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { START_MS } from "../../server/account-memory.ts";
 import { bornHand, doerSince, ordered } from "../../shared/doer-slots.ts";
-import { type Answer, type Agreed, agreedText, answerOf, bare, holds, moveWords, ofAgent, ONLY_A_PERSON, type Part, profileId as profile, readRequest, REQUEST_FILE, requestFile, requestIdOf, requestText, type Saved } from "../../shared/move-request.ts";
+import { type Answer, type Agreed, agreedText, answerOf, bare, endMoves, holds, moveWords, ofAgent, ONLY_A_PERSON, type Part, profileId as profile, readRequest, REQUEST_FILE, requestFile, requestIdOf, requestText, type Saved } from "../../shared/move-request.ts";
 import { operation, type Operation } from "@tinkered/core";
 import { z } from "zod";
 import { modelNow } from "../../shared/model-window.ts";
@@ -12,6 +12,8 @@ import { PROBE_OUT_MS } from "../../shared/beat-pace.ts";
 import { REFUSED, roomsAt, turnLimits, MEMORY_FILE, PROBE_FILE } from "./accounts.ts";
 import { liveAgentFiles } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
+import type { Mission } from "./ctx.ts";
+import { Die } from "./fail.ts";
 import type { FarLeadInfo, PaseoPort, PortAgent } from "./types.ts";
 
 /** Read the lead on its own host. Keep the port for any further checks on that same connection. */
@@ -72,6 +74,17 @@ export const savedMoves = operation({
   run: (d): Saved[] => {
     const h = d.host.get(), dir = d.cfg.ledgerDir;
     return (h.list(dir) ?? []).filter(n => REQUEST_FILE.test(n)).flatMap(n => { const s = readRequest(h.read(dir + "/" + n, true)); return s ? [s] : []; });
+  },
+});
+
+/** A start, a migrate or a retire ends the moves of its mission that did not start yet, or is refused (shared/move-request.ts endMoves). Under the mission's lock. */
+export const endOpenMoves = operation({
+  label: "move.end",
+  depends: { cfg, host: host.required },
+  run: (d, { input: x, clock }: Operation.Ctx<{ m: Mission; word: "start" | "migrate" | "retire"; look?: boolean }>): void => {
+    const h = d.host.get(), dir = d.cfg.ledgerDir;
+    const no = endMoves({ list: () => h.list(dir) ?? [], read: (n) => h.read(dir + "/" + n), replace: (n, text) => { h.launchStore.replace(dir + "/" + n, text); } }, { mission: x.m.p + "/" + x.m.s, word: x.word, now: clock.currentTimeMillis(), ...(x.look ? { look: true } : {}) });
+    if (no !== "") throw new Die(no);
   },
 });
 

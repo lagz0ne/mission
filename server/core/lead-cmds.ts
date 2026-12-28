@@ -4,6 +4,7 @@ import { cameHome, farLines, farSpace, farTrees, HERE, notedHost } from "../../s
 import { scheduleOf } from "../../shared/names.ts";
 import { nodeLook } from "../names-file.ts";
 import { homeLaunch, releaseArgs, RISK } from "../../shared/home-launch.ts";
+import { endMoves } from "../../shared/move-request.ts";
 import { farLeads } from "../lead-tokens.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { launchStore } from "./launch-store.ts";
@@ -341,6 +342,13 @@ function retireWorktree(c: Ctx, m: Mission, keep: string, archived: boolean, bra
   return `worktree kept: ${wt} (${why}). Ship it, then retire again; or a new lead goes on there: mission start ${m.p}/${m.s}`;
 }
 
+/** Ends the moves of this mission that a person asked for and that did not start yet, or dies. Under the lock (as src/mission/move-check.ts). */
+function endOpenMoves(c: Ctx, m: Mission, word: "start" | "retire"): void {
+  const dir = c.cfg.ledgerDir;
+  const no = endMoves({ list: () => (existsSync(dir) ? readdirSync(dir) : []), read: (n) => launchStore.read(join(dir, n)), replace: (n, text) => launchStore.replace(join(dir, n), text) }, { mission: `${m.p}/${m.s}`, word, now: c.now() });
+  if (no !== "") die(no);
+}
+
 /** start <project/slug>: a new lead from the handoff file */
 export async function cmdStart(c: Ctx, a: string[]): Promise<number> {
   let m = split(c, a[0]);
@@ -350,6 +358,7 @@ export async function cmdStart(c: Ctx, a: string[]): Promise<number> {
   try {
     const P = await c.paseo();
     if (await taken(c, P, m)) return 1;
+    endOpenMoves(c, m, "start");
     m = await worktree(c, P, m);
     await spawn(c, P, m, "1", "", takeover(c, m), false, (x) => first(c, m).placed(x));
     return 0;
@@ -660,6 +669,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   if (at !== "free") { if (a.includes(RISK)) await release(c, P, m); else die(launch.refusal(at, true)); }
   const leads = await leadsOf(P, m), ids = leads.map((l) => l.id);
   for (const l of leads) if (l.status === "running") die(`lead ${short(l.id)} is running. Let it end its turn, or stop it: paseo stop ${short(l.id)}. Then retire.`);
+  endOpenMoves(c, m, "retire");
   // with the leads that a retire before this one archived and then stopped: Paseo lists them no more, their edits are this one's too
   const dirty = dirtyOf(c, m, [...ids, ...leadsGone(c, m, ids)]), f = lfile(c, m);
   const own = scheduleOf(nodeLook, c.cfg, m);
