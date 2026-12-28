@@ -12,6 +12,7 @@ import { loadConfig } from "../server/core/config.ts";
 import { mailLeadIn } from "../server/core/hooks.ts";
 import { append as coreAppend } from "../server/core/ledger-cmds.ts";
 import { mailForTurn, mailLock } from "../server/mediator.ts";
+import { requestFile, requestIdOf, requestText, type Saved } from "../shared/move-request.ts";
 
 const root = mkdtempSync(join(tmpdir(), "quiet-mail-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -55,6 +56,14 @@ test("quiet-mail: a turn that did not get the block (a closed pipe), or a mail l
   try { expect(await turn(x, 2)).toEqual({ n: 0, text: "", during: -1 }); } finally { await free(); }
   expect((await turn(x, 3)).n).toBe(1);
   expect(x.read().filter((l) => l.kind === "delivered").map((l) => l.id)).toEqual(["a"]);
+});
+
+test("quiet-mail: a turn of a lead that a person is moving gets none of its held notes; they come after the move", async () => {
+  const x = ledger([note("a", 0)]), requestId = requestIdOf("a".repeat(64)), time = new Date(T).toISOString();
+  const save = (more: Partial<Saved>) => writeFileSync(join(x.dir, requestFile(requestId)), requestText({ version: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "lead", from: "ink", to: "sky", place: "home", server: "s", agentId: "one", born: time, gen: "1", workspace: "w",
+    logins: ["1", "2"], model: null, mode: null, thinking: null, last: "", state: "pending", code: "turn", revision: 1, at: time, since: time, looked: time, asked: "account-" + requestId, ...more }));
+  save({}); expect(await turn(x, 1)).toEqual({ n: 0, text: "", during: -1 }); expect(x.read()).toHaveLength(1);
+  save({ state: "moved", code: "done" }); expect((await turn(x, 2)).n).toBe(1);
 });
 
 test("quiet-mail: a note in a delivery Paseo has not taken stays with it (it goes again as it was); no ledger, or a key that is no mission, gives nothing", async () => {

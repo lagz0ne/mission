@@ -28,9 +28,10 @@ import { ackOnly, mailBlock, mailOf, type Note, SEND_MAX } from "./mail.ts";
 import { type RuleMission, rules, takeover } from "./rules.ts";
 import { TABLES, text } from "./text.ts";
 import { pageText } from "./doer-cap.ts";
-import { endOpenMoves, idleSays, leadOnHost } from "./move-check.ts";
+import { endOpenMoves, idleSays, leadOnHost, savedMoves } from "./move-check.ts";
 import { canHost, placeHost, TAKES_SYSTEM } from "./place.ts";
 import { readyGate, readyRows } from "./ready.ts";
+import { holds } from "../../shared/move-request.ts";
 import { notReady, readyLine } from "../../shared/ready.ts";
 import { doersToRetire } from "./pair.ts";
 import { gate, whoCalls } from "./who.ts";
@@ -1379,7 +1380,7 @@ export const cmdNew = operation({
  *  next turn (quiet-mail, the human 12-23); off, every send goes at once. Text that is only an ack is refused. */
 export const cmdSend = operation({
   label: "cmd.send",
-  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, callerMission, whoCalls, append, actor, lfile, readLines, mailOf, mailBlock, ackOnly, mailWay, ids },
+  depends: { cfg, caller, host: host.required, paseo: paseo.required, text, split, leadOf, agentRecords, callerMission, whoCalls, append, actor, lfile, readLines, mailOf, mailBlock, ackOnly, mailWay, ids, savedMoves },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, h = d.host.get(), agentId = d.caller.agentId, target = d.split.run({ input: a[0] });
     let own = false, fyi = false, now = false; const rest: string[] = [];
@@ -1480,7 +1481,9 @@ export const cmdSend = operation({
       if (mode === "on" && !human) {
         try {
           const got = await h.flock(`${file}.mail.lock`, 5);
-          if (got !== "busy") { free = got; along = d.mailOf.run({ input: d.readLines.run({ input: file }) }).pending.filter((x) => x.cls === "fold" || x.cls === "fyi"); }
+          if (got !== "busy") free = got;
+          // nor while a person moves this lead (server/move-holds.ts): they wait until that is over
+          if (free && !d.savedMoves.run().some((s) => s.part === "lead" && s.mission === `${m.p}/${m.s}` && holds(s, at))) { along = d.mailOf.run({ input: d.readLines.run({ input: file }) }).pending.filter((x) => x.cls === "fold" || x.cls === "fyi"); }
         }
         catch (e) { h.err(`mission: on: the held notes of ${m.p}/${m.s} do not go with it (${e instanceof Error ? e.message : String(e)}); they wait\n`); }
       }

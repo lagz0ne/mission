@@ -16,6 +16,7 @@ import { mcpTool, type Run } from "../cmds/mcp.ts";
 import { portOn } from "../server/daemon-port.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { runOnApp } from "../server/send-app.ts";
+import { requestFile, requestIdOf, requestText, type Saved } from "../shared/move-request.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { mission } from "../src/mission/index.ts";
 import type { Config, Host, PaseoPort, PortAgent } from "../src/mission/types.ts";
@@ -45,13 +46,14 @@ let n = 0;
 type Call = { argv: string[]; agentId?: string; remote?: { mission: string; host: string; name: string }; sender?: string; tty?: boolean };
 /** each call through the real app scope, in a world of its own: the one lead of p/m, over portOn and a fake client.
  *  fail: the client throws on this text. */
-async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; mediatorWindow?: number; fail?: string; now?: number; noWrite?: (text: string) => boolean; seed?: Record<string, unknown>[]; raw?: string; lead?: string; bases?: () => Promise<Record<string, string>>; far?: boolean } = {}) {
+async function run(calls: Call[], o: { mediator?: "off" | "shadow" | "on"; mediatorWindow?: number; fail?: string; now?: number; noWrite?: (text: string) => boolean; seed?: Record<string, unknown>[]; raw?: string; lead?: string; bases?: () => Promise<Record<string, string>>; far?: boolean; /** files beside the ledgers */ beside?: Record<string, string> } = {}) {
   const d = join(root, String(n++)), proj = join(d, "proj"), ledgers = join(d, "ledgers"), ph = join(d, "ph");
   mkdirSync(join(proj, "docs", "handoff"), { recursive: true }); mkdirSync(join(ledgers, "p"), { recursive: true }); mkdirSync(join(ph, "agents", "d1"), { recursive: true });
   writeFileSync(join(proj, "docs", "handoff", "m.md"), "# m\n");
   writeFileSync(join(ledgers, "p", "m.jsonl"), (o.seed ?? []).map((l) => JSON.stringify(l) + "\n").join("") + (o.raw ?? ""));
   for (const [id, labels] of Object.entries(RECORDS)) writeFileSync(join(ph, "agents", "d1", `${id}.json`), JSON.stringify(id === reporter.id ? reporter : { id, labels }));
   if (o.lead) writeFileSync(join(ph, "agents", "d1", target.id + ".json"), JSON.stringify({ id: target.id, labels: target.labels, provider: o.lead, metadata: { mission: { key: "p/m" } } }));
+  for (const [name, text] of Object.entries(o.beside ?? {})) writeFileSync(join(ledgers, name), text);
   const sent: Sent[] = [];
   const client = { sendAgentMessage: async (id: string, text: string, opts: Record<string, unknown> = {}) => {
     if (o.fail !== undefined && text.includes(o.fail)) throw new Error("the daemon went away");
@@ -366,6 +368,16 @@ test("quiet-mail: the --now note's delivered line names what it carried, so a ca
   const ids = Object.fromEntries(r.lines.filter((l) => l.kind === "msg").map((l) => [String(l.text), l.id]));
   expect(r.lines.find((l) => l.kind === "delivered" && l.id === ids["stop the deploy"])).toMatchObject({ carried: [ids["a note"]] });
   expect(r.said.out).toContain("inbox p/m: nothing waits");
+});
+
+test("quiet-mail: a message that goes at once takes no held notes along while a person moves the lead", async () => {
+  const requestId = requestIdOf("a".repeat(64)), time = new Date(NOW).toISOString();
+  const file = (more: Partial<Saved>) => ({ [requestFile(requestId)]: requestText({ version: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "lead", from: "ink", to: "sky", place: "home", server: "s", agentId: "tttttttt-1", born: time, gen: "1", workspace: "w",
+    logins: ["1", "2"], model: null, mode: null, thinking: null, last: "", state: "pending", code: "turn", revision: 1, at: time, since: time, looked: time, asked: "account-" + requestId, ...more }) });
+  for (const [more, along] of [[{}, false], [{ mission: "p/x" }, true], [{ state: "moved", code: "done" }, true]] as const) {
+    const r = await run([send("a note", { agentId: "lead-q-1" }), send("stop the deploy", { agentId: "lead-q-1" }, ["--now"])], { mediator: "on", beside: file(more) });
+    expect(r.sent.map((s) => s.text.includes("Mailbox"))).toEqual([along]); expect(r.said.err).toBe("");
+  }
 });
 
 test("quiet-mail: a held note after a ledger line with no end gets a line of its own (codex round 3)", async () => {

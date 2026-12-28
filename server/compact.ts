@@ -141,10 +141,11 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
     for (const one of due) {
       const line = `agent ${one.id.slice(0, 7)} on ${name} (${one.family}, context ${Math.round(one.tokens / 1000)}k tokens, idle ${Math.round(one.idleMin)} min)`;
       try {
-        if (o.held?.(key, one.id)) continue;
         // a message waits in its queue, or the queue is held: not now (the next look asks again); a queue that cannot be
         // read sends nothing either (Codex runs "/compact" beside a turn: a queued message must not race it)
         if (await port.queued?.(one.id)) continue;
+        // a person may have asked to move it while its queue was read
+        if (o.held?.(key, one.id)) continue;
         // no sender: the raw "/compact", not a chat message; queue: after a turn that started meanwhile, never inside it
         await port.send(one.id, "/compact", { steer: false, from: "" });
         mine[one.id] = { stamp: one.stamp, sentAt: now(), low: one.tokens };

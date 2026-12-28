@@ -86,7 +86,8 @@ export async function mailForTurn(o: { ledgerDir: string; project: string; missi
     try { free = await flock(mailLock(file), 2, () => { throw new Error("busy"); }); } catch { return 0; }
     try {
       const members = await held(read()), now = (o.now ?? Date.now)();
-      if (members.length === 0) return 0;
+      // a person asked to move this lead: its notes wait until that is over, as the mediator's own deliveries do
+      if (members.length === 0 || moveHolds(o.ledgerDir, () => now).lead(`${o.project}/${o.mission}`)) return 0;
       const text = await live.run(mediator.block, { input: { members, now, to: `${o.project}/${o.mission}` } });
       if (!(await o.give(text))) return 0;
       // the first line names them all (carried), so a write that fails after it gives none of them again (codex round 2)
@@ -309,13 +310,13 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           const { resend, members } = await live.run(mediator.plan, { input: { state: st, mode } });
           const done = doneOf(lines);
           if (resend.length === 0 && members.length === 0) continue;
-          // after a person's move of this lead (docs/research/move-account.md), not before or within it
-          if (persons.lead(key)) { failed = `a person asked to move the lead of ${key} to another account: its delivery waits until that is over`; if (told.get(key) !== failed) { told.set(key, failed); o.say?.(`mail: ${failed}`); } continue; }
           // a start or a migrate of this receiver holds its mission lock: a delivery then could start a turn of a lead
           // that is moving. It waits for the next look (src/mission/lead-cmds.ts cmdSend waits the same way)
           const [lp = "", ls = ""] = key.split("/");
           try { unlock = await flock(join(o.ledgerDir, lp, `.${ls}.lock`), 0, () => { throw new Error("busy"); }, true); }
           catch { failed = `${key} is being started or moved now: its delivery waits for the next look`; if (told.get(key) !== failed) { told.set(key, failed); o.say?.(`mail: ${failed}`); } continue; }
+          // after a person's move of this lead (docs/research/move-account.md), not before or within it; under the lock that its request is saved under
+          if (persons.lead(key)) { failed = `a person asked to move the lead of ${key} to another account: its delivery waits until that is over`; if (told.get(key) !== failed) { told.set(key, failed); o.say?.(`mail: ${failed}`); } continue; }
           // first in, first out: a delivery that did not go holds the ones after it, and no new one is made
           let held = false;
           for (const b of resend) if (!(await deliver(file, key, b, done))) { held = true; break; }
