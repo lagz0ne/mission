@@ -19,7 +19,7 @@ const folder = () => { const d = mkdtempSync(join(tmpdir(), "move-holds-")); dir
 const save = (dir: string, more: Partial<Saved> = {}, digit = "a"): Saved => {
   const checkId = digit.repeat(64), id = requestIdOf(checkId), at = new Date(T0).toISOString();
   const s: Saved = { version: 1, requestId: id, checkId, mission: "journal/index", part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born: at, gen: "1", workspace: "work", logins: ["1", "2"],
-    model: null, mode: null, thinking: null, state: "pending", code: "turn", revision: 1, at, since: at, looked: at, asked: "account-" + id, ...more };
+    model: null, mode: null, thinking: null, last: "", state: "pending", code: "turn", revision: 1, at, since: at, looked: at, asked: "account-" + id, ...more };
   writeFileSync(join(dir, requestFile(id)), requestText(s));
   return s;
 };
@@ -32,7 +32,10 @@ test("what is held, and until when", () => {
   save(dir); expect(all()).toEqual([true, true, false]); expect([h.agent("srv", "one"), h.agent("home", "two"), h.lead("journal/other")]).toEqual([false, false, false]);
   save(dir, { state: "moving", code: "switch", sent }); expect(all()).toEqual([true, true, true]); expect(h.moving("srv")).toBe(false);
   save(dir, { state: "unknown", code: "reply_lost", sent }); expect(all()).toEqual([true, true, false]);
-  now += HOLD_MS; expect(all()).toEqual([false, false, false]); now = T0;
+  // its switch may still stand in Paseo's queue
+  save(dir, { state: "unknown", code: "reply_lost", sent, queued: true }); expect(all()).toEqual([true, true, true]);
+  // the 6 hours count both ways of the clock
+  for (const ms of [HOLD_MS, -HOLD_MS]) { now = T0 + ms; expect(all()).toEqual([false, false, false]); } now = T0;
   save(dir, { state: "unknown", code: "no_tools", sent, there: true }); expect(all()).toEqual([false, false, false]);
   save(dir, { state: "moved", code: "done", sent, there: true }); expect(all()).toEqual([false, false, false]);
   save(dir, { part: "doer", agentId: "two" }); expect([h.agent("home", "two"), h.lead("journal/index")]).toEqual([true, false]);
@@ -56,6 +59,11 @@ describe("both account keepers, by their one memory", () => {
     expect(await m.tell("rotation", "home", "two", async () => { w.sent.push("word"); })).toBe(true);
     save(w.dir, { state: "refused", code: "declined", sent: s.at }); w.now += 11 * MIN;
     expect(await w.move(m, "rotation")).toBe(""); expect(w.sent).toEqual(["word", "sun"]);
+  });
+  test("a person's move that begins while a keeper reads goes first", async () => {
+    const w = world(), m = w.open(); w.a = agent({ id: "two" });
+    const agents = w.port.agents; w.port.agents = async () => { const got = await agents(); save(w.dir, { state: "moving", code: "switch", sent: new Date(T0).toISOString(), queued: true }); return got; };
+    expect(await w.move(m, "rotation")).toBe(PERSON_MOVES); expect(w.sent).toEqual([]); expect(m.under("home")).toEqual([]);
   });
   test("a person's move is kept over a restart: neither moves it on or back for 6 hours, unless its turn failed there", async () => {
     const w = world(); w.open().person("home", w.a, "ink", "sky"); w.a.provider = "sky";
@@ -83,6 +91,9 @@ test("compaction sends nothing to it", async () => {
   save(dir);
   const k = keepCompacts({ cfg, ports: async () => ({ ports: [{ name: "home", id: "home", port }], close: async () => {} }), held: moveHolds(dir, () => T0).agent, now: () => T0, everyMs: 0 });
   await k.look(); expect(sent).toEqual(["two"]);
+  // asked for while its queue is read
+  const late = folder(), k2 = keepCompacts({ cfg, ports: async () => ({ ports: [{ name: "home", id: "home", port: { ...port, queued: async (id: string) => { if (id === "one") save(late); return false; } } as unknown as PaseoPort }], close: async () => {} }), held: moveHolds(late, () => T0).agent, now: () => T0, everyMs: 0 });
+  await k2.look(); expect(sent.splice(1)).toEqual(["two"]);
   save(dir, { state: "moved", code: "done" }); await k.look(); expect(sent).toEqual(["two", "one"]);
 });
 
@@ -90,10 +101,12 @@ test("what else is under way on a Paseo: a stopped turn, a doer recovery, a keep
   const dir = folder(), cfg = { ledgerDir: dir } as never, id = "11111111-1111-1111-1111-111111111111", doer = agent({ id, labels: { role: "doer", project: "journal", mission: "index" } });
   let rows = [agent(), doer], queue = false; mkdirSync(join(dir, "journal"));
   const port = { agents: async () => rows, switching: async () => queue }, moves: MoveIntent[] = [], under: { id: string; from: string; at: number }[] = [];
-  const is = (now = T0, place = "home") => othersMove({ cfg, memory: { under: (h) => (h === "home" ? under : []) }, moves: { list: () => moves } }, place, port, now);
+  const look = (now = T0, place = "home") => othersMove({ cfg, memory: { under: (h) => (h === "home" ? under : []) }, moves: { list: () => moves } }, place, port, () => now), is = async (now = T0, place = "home") => (await look(now, place))();
   expect(await is()).toBe(false);
   moves.push({ host: "home" } as MoveIntent); expect([await is(), await is(T0, "srv")]).toEqual([true, false]); moves.length = 0;
   under.push({ id: "one", from: "ink", at: T0 }); expect(await is()).toBe(true); expect(await is(T0 + START_MS)).toBe(false); queue = true; expect(await is(T0 + START_MS)).toBe(true);
+  // one that a keeper began after the queues were read
+  under.length = 0; queue = false; const then = await look(); expect(then()).toBe(false); under.push({ id: "one", from: "ink", at: T0 }); expect(then()).toBe(true); under.length = 0; moves.push({ host: "home" } as MoveIntent); expect(then()).toBe(true); moves.length = 0; under.push({ id: "one", from: "ink", at: T0 }); queue = true;
   rows = [agent({ provider: "sun" }), doer]; expect(await is()).toBe(false); under.length = 0; queue = false;
   const { createHash } = await import("node:crypto"), marker = join(dir, "journal", "index.heal-" + createHash("sha256").update(JSON.stringify(id)).digest("hex"));
   const receipt = { version: 1, event: "e", at: new Date(T0).toISOString(), from: "ink", target: "sun" };

@@ -8,7 +8,7 @@ import { PIN } from "../../cmds/daemon.ts";
 import { accountMemory, memoryFile } from "../../server/account-memory.ts";
 import { probeBook, probesOf } from "../../server/probe.ts";
 import { moveOwner } from "../../server/host-start.ts";
-import { argv, at, facts, type Facts, marker, now, run, stale } from "../fixtures/move-world.ts";
+import { argv, at, doers, facts, type Facts, marker, now, run, stale } from "../fixtures/move-world.ts";
 
 const recentModel = "This model ran on that account a short time ago.";
 const unseen = "No recent session shows this model on that account yet.";
@@ -95,6 +95,12 @@ for (const [name, change] of Object.entries(remoteBlocks)) test("move on a linke
   const r = await run(f);
   expect(r.reads).toContain("route");
   expect(JSON.parse(r.out).canMove).toBe(false);
+});
+
+test("a doer on a linked machine: the server that answers is the one that is named", async () => {
+  const args = argv.map(x => x === "lead" ? "doer" : x).concat("--json"), look = async (routed: string) => { const f = linked(); doers(f, 1); f.routed = routed; return JSON.parse((await run(f, args)).out); };
+  expect(await look("away")).toMatchObject({ canMove: true, agentId: "doer-a" });
+  expect(await look("different")).toMatchObject({ canMove: false, agentId: null, checks: [{ code: "read" }] });
 });
 
 test("move prints a plain reason for stale usage", async () => {
@@ -309,7 +315,8 @@ test("move at the CLI leaves the fake home unchanged even with telemetry configu
     const config = join(home, "settings");
     mkdirSync(join(home, "journal"));
     writeFileSync(config, JSON.stringify({ projects: { journal: join(home, "journal") }, telemetry: { logs: "invalid" } }));
-    const env = { HOME: home, MISSION_CONFIG: config, MISSION_LEDGER_DIR: home, PASEO_HOME: join(home, "absent"),
+    // as the app calls it
+    const env = { HOME: home, MISSION_CONFIG: config, MISSION_LEDGER_DIR: home, PASEO_HOME: join(home, "absent"), MISSION_HUMAN: "1",
       CLAUDE_CONFIG_DIR: join(home, "empty"), PATH: process.env.PATH, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
     for (const a of [argv.slice(0, -1), [...argv, "--json"]]) {
       const r = spawnSync(process.execPath, ["--no-install", "--no-env-file", "cmds/mission.ts", ...a], { encoding: "utf8", env });

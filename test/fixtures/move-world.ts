@@ -37,7 +37,7 @@ export function facts() {
     files: [] as string[], saves: {} as Record<string, string>, lock: "free" as "free" | "busy", late: 0, clock: now, doerNo: "", doerHosts: [] as string[], fail: "", left: false, other: "", mirror: false, archived: false, changed: false };
 }
 export type Facts = ReturnType<typeof facts>;
-export async function run(f: Facts, args = [...argv, "--json"], actual?: { page: unknown; dir: string }, agentId = "") {
+export async function run(f: Facts, args = [...argv, "--json"], actual?: { page: unknown; dir: string }, agentId = "", tty = true) {
   const writes: string[] = [], reads: string[] = [];
   let out = "", err = "";
   const read = (name: string) => {
@@ -87,7 +87,7 @@ export async function run(f: Facts, args = [...argv, "--json"], actual?: { page:
   const app = mission({ cfg, host: hostOf({ backend }), paseo: direct });
   const scope = await createScope({ clock: makeTestClock({ now: f.clock }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
   try {
-    const code = await scope.run(app.main, { input: { argv: args, cwd: ".", agentId, taskActor: "", namesFile: { text: null } } });
+    const code = await scope.run(app.main, { input: { argv: args, cwd: ".", agentId, tty, taskActor: "", namesFile: { text: null } } });
     if (/PRIVATE_MARKER|private\/place|sub:|@|SyntaxError/.test(out + err)) throw new Error("a private word came out: " + out + err);
     return { code, out, err, reads };
   } finally { await scope.close(); if (writes.length) throw new Error("no move command may do this: " + writes.join(" ")); }

@@ -1,12 +1,14 @@
 // The controller's side of a move that a person asked for (docs/research/move-account.md): the command saves the request, this keeper
 // carries it out. It looks every 10 s while one is open: it waits for rest, looks at everything once more, sends the one switch, and
-// proves from what Paseo shows where the agent is and that it works there. Each step is on disk before it is done, so a controller that
+// proves from what Paseo shows where the agent is and that it works there. The long look holds no lock; what can change since is asked
+// once more in one short step under the mission's lock (gate), directly before the switch. Each step is on disk before it is done, so a controller that
 // restarts goes on from the file and never sends a second switch. Needs no word in the config.
 import { closeSync, fsyncSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Review } from "mission-core/move-check.ts";
+import { isDeepStrictEqual } from "node:util";
+import type { MoveRead, Review } from "mission-core/move-check.ts";
 import type { PaseoPort, PortAgent, PortTimelineItem } from "mission-core/types.ts";
-import { holds, isOpen, isSpent, ofAgent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
+import { age, hasWords, holds, isFollowed, isOpen, isSpent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
 import { tryFlock } from "./core/lock.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 
@@ -14,35 +16,41 @@ export const LOOK_MS = 10_000;
 const MIN = 60_000;
 /** A request that could not start for so long is taken back; one that was sent and is not proven for so long is unknown. */
 export const WAIT_MS = 60 * MIN, PROOF_MS = 10 * MIN;
-/** How long a final file stays, how often an unchanged one says that it was looked at, how long one call may take. */
+/** How long a final file stays, how often an unchanged one says that it was looked at, how long one call may take, and all of the gate. */
 const KEEP_MS = 30 * 24 * 60 * MIN, LOOKED_MS = MIN, CALL_MS = MIN, TAIL = 200;
+export const GATE_MS = 4_000;
 
-export type MovePort = Pick<PaseoPort, "agents" | "switchProvider" | "switching" | "failedSwitch" | "withdrawQueued" | "messageStands" | "timeline" | "moveModels" | "providerModes"> & { moveQueueClear?(id: string): Promise<boolean> };
+export type MovePort = Pick<PaseoPort, "agents" | "switchProvider" | "switching" | "failedSwitch" | "withdrawQueued" | "letGo" | "messageStands" | "timeline" | "moveModels" | "providerModes" | "serverId"> & Pick<MoveRead, "moveAgents" | "moveQueueClear">;
 export interface KeepMoves {
   ledgerDir: string;
   /** the ports for one look, as the other keepers have them; asked for only while a request is open */
   ports: () => Promise<{ ports: ({ name: string; id?: string; port: MovePort } | { name: string; error: string })[]; close: () => Promise<void> }>;
   /** the whole check again (src/mission/move-check.ts moveReview), with the request's own file out of its way */
   review: (s: Saved) => Promise<Review>;
-  /** whether a keeper's switch, a stopped turn or a doer recovery is under way on this Paseo */
-  other?: (place: string, port: MovePort) => Promise<boolean>;
+  /** reads whether a keeper's switch, a stopped turn or a doer recovery is under way on this Paseo. What it gives says so for the
+   *  moment it is asked, with no wait in it: directly before the switch */
+  other?: (place: string, port: MovePort) => Promise<() => boolean>;
   /** hears of the one switch before it goes: the keepers leave the agent where a person put it */
   sent?: (s: Saved) => void;
-  /** and hears when it is proven that it did not go */
-  back?: (s: Saved) => void;
-  /** when the mission command of an agent with no tools last called home (a doer on its lead's token); 0: never */
+  /** its failed switch is about to be taken out of the queue: what waits behind it has to be let go */
+  takesOut?: (s: Saved) => void;
+  /** it is proven that the switch did not go, before the request says so: the keepers may move the agent, and what waited behind it goes on */
+  back?: (s: Saved, port: MovePort) => Promise<void>;
+  /** when the last mission command that went well began, of an agent with no tools (a doer on its lead's token); 0: never */
   called?: (place: string, agentId: string) => number;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
 }
 
-/** What a step says of a request; null: as it was. */
-type Step = { state: State; code: string; message?: string; there?: true } | null;
+/** What a step says of a request. queued: whether a switch stands in the agent's queue; none: it does not read. */
+type Step = { state: State; code: string; there?: true; queued?: boolean };
+type Agreement = NonNullable<Review["at"]>;
 
 const err = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const account = (provider: string | undefined): string => (provider ?? "").split("/")[0] ?? "";
-const within = async <T>(p: Promise<T>, ms = CALL_MS): Promise<T> => {
+const within = async <T>(p: Promise<T> | undefined, ms = CALL_MS): Promise<T> => {
+  if (!p) throw new Error("this daemon does not say");
   let ring: ReturnType<typeof setTimeout> | undefined;
   try { return await Promise.race([p, new Promise<never>((_, no) => { ring = setTimeout(() => no(new Error("no answer in " + ms / 1000 + " s")), ms); })]); } finally { clearTimeout(ring); }
 };
@@ -51,78 +59,75 @@ const within = async <T>(p: Promise<T>, ms = CALL_MS): Promise<T> => {
 export const moveWord = (s: Pick<Saved, "from" | "to">): string =>
   "A person moved this chat from account " + s.from + " to " + s.to + ". Your context is a handoff of your last turns. Call the Mission tool road, then say in one line what you go on with.";
 /** A call of a Mission tool that ended well: of the mission server, or of Paseo's own server where the plugin gives them (mission_road). */
-const missionCall = (i: PortTimelineItem): boolean => i.tool?.status === "completed" && /(^|[ _.])mission[ _.]/.test([i.tool.server, i.tool.tool, i.tool.name].join(" "));
-/** What came after the switch: after Paseo's own item of it, or all of a tail that starts later than the switch went. */
-export function afterSwitch(items: readonly PortTimelineItem[], s: Pick<Saved, "to" | "sent">): PortTimelineItem[] {
-  const n = items.findLastIndex((i) => i.type === "provider_switch");
-  if (n >= 0) return items[n]?.to === s.to ? items.slice(n + 1) : [];
-  return items[0] && s.sent && items[0].at > s.sent ? [...items] : [];
-}
+const missionCall = ({ tool: t }: PortTimelineItem): boolean => t?.status === "completed" && (t.server === "mission" || (t.server === "paseo" && t.tool.startsWith("mission_")));
 
-/** Where the agent is after the switch went, and what is proven of it. It only reads, but for a switch that failed inside Paseo: that one is taken out of the queue. */
-async function follow(s: Saved, port: MovePort | null, now: number, called: number): Promise<Step> {
-  const late = now - Date.parse(s.sent ?? s.since) >= PROOF_MS;
+/** Where the agent is after the switch went, and what is proven of it. It only reads. "failed": the switch did not open there, and stands first in the queue. */
+async function follow(s: Saved, port: MovePort | null, now: number, called: number): Promise<Step | "failed"> {
+  const late = age(s.sent ?? s.since, now) >= PROOF_MS;
   let a: PortAgent | undefined;
   try {
     if (!port) throw new Error("no port");
     a = (await within(port.agents("all"))).find((x) => x.id === s.agentId);
-  } catch { return late && s.state === "moving" ? { state: "unknown", code: s.there ? "no_reply" : "reply_lost" } : null; }
-  if (!a || a.status === "closed" || a.status === "archived") return { state: "unknown", code: "gone" };
-  const here = account(a.provider);
+  } catch { return late && s.state === "moving" ? { state: "unknown", code: s.there ? "no_reply" : "reply_lost" } : { state: s.state, code: s.code }; }
+  if (!a || a.status === "closed" || a.status === "archived") return { state: "unknown", code: "gone", queued: false };
+  const queued = await within(port.switching?.(a.id)).catch(() => undefined), here = account(a.provider), stands = () => within(port.messageStands?.(a.id, s.asked, s.seen)).catch(() => "unread" as const);
   if (here === s.to) {
-    const items = afterSwitch(await within(port.timeline?.(a.id, TAIL) ?? Promise.resolve([])).catch(() => []), s);
-    const answered = !a.lastError && items.some((i) => i.type === "assistant_message" && !i.error), tools = items.some(missionCall) || called > Date.parse(s.sent ?? s.since);
+    // this request's own message is out of the queue and in the timeline: its switch was made. The last switch there is this one, or a later one
+    const items = queued === false && await stands() === "seen" ? await within(port.timeline?.(a.id, TAIL)).catch(() => []) : [], n = items.findLastIndex((i) => i.type === "provider_switch"), turn = items[n];
+    const after = turn && turn.to !== s.to ? [] : items.slice(n + 1);
+    const answered = !a.lastError && after.some((i) => i.type === "assistant_message" && !i.error);
+    const tools = after.some(missionCall) || (after.length > 0 && called > Math.max(Date.parse(s.sent ?? s.since), Date.parse(turn?.at ?? "") || 0));
     const same = a.createdAt === s.born && a.workspaceId === s.workspace && (a.model || null) === s.model && (a.mode || null) === s.mode && (a.thinking || null) === s.thinking;
-    if (answered && tools && same) return { state: "moved", code: "done", there: true };
-    if (!late) return { state: "moving", code: "tools", there: true };
-    return !answered ? { state: "unknown", code: "no_reply", there: true } : !tools ? { state: "unknown", code: "no_tools", there: true }
-      : { state: "unknown", code: "other_account", message: "The chat is on " + s.to + ", but not with the model, effort and permission that it had.", there: true };
+    if (answered && tools && same) return { state: "moved", code: "done", there: true, queued };
+    return { ...(!late ? { state: "moving", code: "tools" } : { state: "unknown", code: !answered ? "no_reply" : !tools ? "no_tools" : "settings" }), there: true, queued };
   }
   // seen on the new account before: somebody moved it on, or back
-  if (here !== s.from || s.there) return { state: "unknown", code: "other_account" };
-  const failed = await within(port.failedSwitch?.(a.id) ?? Promise.resolve(null)).catch(() => null);
-  // it did not open there. Left in the queue, the next message would try it again first, however old it is
-  if (failed?.id === s.asked) return await within(port.withdrawQueued?.(a.id, s.asked) ?? Promise.resolve(false)).catch(() => false) ? { state: "refused", code: "declined" } : { state: "unknown", code: "reply_lost" };
-  if (!late) return null;
+  if (here !== s.from || s.there) return { state: "unknown", code: "other_account", queued };
+  if ((await within(port.failedSwitch?.(a.id)).catch(() => null))?.id === s.asked) return "failed";
+  if (!late) return { state: s.state, code: s.code, queued };
   // given back only on a proof: read whole, not there, and the agent rests
-  const stands = await within(port.messageStands?.(a.id, s.asked, s.sent) ?? Promise.resolve("unread" as const)).catch(() => "unread" as const);
-  const waits = await within(port.switching?.(a.id) ?? Promise.resolve(true)).catch(() => true);
-  return stands === "none" && !waits && a.status === "idle" && !a.busy ? { state: "refused", code: "not_taken" } : { state: "unknown", code: "reply_lost" };
+  return queued === false && a.status === "idle" && !a.busy && await stands() === "none" ? { state: "refused", code: "not_taken", queued } : { state: "unknown", code: "reply_lost", queued };
 }
 
-const HOST = ["host", "daemon", "read", "unreadable"];
-/** Why a request does not start now. */
+const AWAY: Step = { state: "pending", code: "host" };
+/** Why a request does not start now, by the check's last word. */
 async function waitsFor(s: Saved, r: Review, port: MovePort): Promise<Step> {
-  const why = r.checks.at(-1), code = why?.code ?? "read";
-  if (HOST.includes(code)) return { state: "pending", code: "host" };
+  const code = r.checks.at(-1)?.code ?? "read";
   if (code === "pending") return { state: "pending", code: "guard" };
   if (code === "other") return { state: "pending", code: "other_move" };
-  if (code === "changed") return null;
-  if (code !== "running" && code !== "busy") return { state: "refused", code, ...(why ? { message: why.message } : {}) };
+  if (code === "changed") return { state: s.state, code: s.code };
+  // what did not answer, and what has no words, is no refusal
+  if (code !== "running" && code !== "busy") return hasWords("refused", code) ? { state: "refused", code } : AWAY;
   const a = (await within(port.agents("all"))).find((x) => x.id === s.agentId);
-  if (a?.asks?.length) return { state: "pending", code: "permission" };
-  return { state: "pending", code: await within(port.moveQueueClear?.(s.agentId) ?? Promise.resolve(true)) ? "turn" : "messages" };
+  return { state: "pending", code: a?.asks?.length ? "permission" : await within(port.moveQueueClear?.(s.agentId)) ? "turn" : "messages" };
 }
-/** Why the new account cannot take the agent as it is; "" when it can. */
-async function misfit(s: Saved, port: MovePort): Promise<string> {
-  const a = (await within(port.agents("all"))).find((x) => x.id === s.agentId);
-  if (s.model !== null) {
-    const list = await within(port.moveModels?.(s.to, a?.cwd ?? "") ?? Promise.reject(new Error("no list"))).catch(() => null);
-    if (!list) return "The models of the new account could not be read.";
-    const m = list.find((x) => x.id === s.model || (s.model !== null && x.names.includes(s.model)));
-    if (!m) return "The new account does not have this model.";
-    if (s.thinking !== null && !m.efforts.includes(s.thinking)) return "The new account does not have this effort for this model.";
-  }
-  const modes = s.mode === null ? [] : (await within(port.providerModes?.([s.to]) ?? Promise.resolve<Record<string, string[]>>({})).catch(() => ({} as Record<string, string[]>)))[s.to] ?? [];
-  return s.mode === null || modes.includes(s.mode) ? "" : "The new account does not have this permission mode.";
+/** Why the new account cannot take the agent as it is, by its code; "" when it can. */
+async function misfit(at: Agreement, port: MovePort): Promise<string> {
+  const cwd = (await within(port.agents("all"))).find((x) => x.id === at.agentId)?.cwd ?? "", list = await within(port.moveModels?.(at.to, cwd)).catch(() => null);
+  if (!list) return "models";
+  const m = list.find((x) => x.id === at.model || x.names.some((n) => n === at.model));
+  if (!m) return "model";
+  if (at.thinking !== null && !m.efforts.includes(at.thinking)) return "effort";
+  return at.mode === null || (await within(port.providerModes?.([at.to])).catch(() => null))?.[at.to]?.includes(at.mode) ? "" : "mode";
+}
+/** Reads the one last time what can change after the look: it is this machine, the agent stands as agreed and rests, nothing waits in its
+ *  queue. Fails when one of these is not so, or does not read. Gives when the agent changed last, and whether another move is under way. */
+async function gate(at: Agreement, port: MovePort, other: KeepMoves["other"]): Promise<{ seen: string; others: () => boolean }> {
+  if (!port.serverId || !port.moveAgents || !port.moveQueueClear || !port.switchProvider) throw new Error("this daemon cannot say it");
+  const [server, rows, clear, others] = await Promise.all([port.serverId(), port.moveAgents(), port.moveQueueClear(at.agentId), other?.(at.place, port) ?? (() => false)]);
+  const a = rows.find((x) => x.id === at.agentId), is = a && [a.labels.project + "/" + a.labels.mission, a.labels.role, a.labels.gen ?? "", a.createdAt, a.workspaceId, a.provider, a.model ?? null, a.mode ?? null, a.thinking ?? null];
+  if (server !== at.server || !clear || a?.status !== "idle" || a.busy !== false || a.asks?.length
+    || !isDeepStrictEqual(is, [at.mission, at.part === "lead" ? "lead" : "doer", at.gen, at.born, at.workspace, at.from, at.model, at.mode, at.thinking])) throw new Error("it is not as it was looked at");
+  return { seen: new Date(a.updatedAt ?? "").toISOString(), others };
 }
 
 export interface MoveKeeper { look: () => Promise<void>; close: (waitMs?: number) => Promise<void> }
 export function keepMoves(o: KeepMoves): MoveKeeper {
   const now = o.now ?? Date.now, iso = (): string => new Date(now()).toISOString(), odd = new Set<string>();
   const path = (id: string): string => join(o.ledgerDir, requestFile(id));
-  const read = (id: string): Saved | null => { let text: string; try { text = readFileSync(path(id), "utf8"); } catch (e) { if (e instanceof Error && "code" in e && e.code === "ENOENT") return null; throw e; } return readRequest(text); };
+  const read = (id: string): Saved | null => { let text: string; try { text = readFileSync(path(id), "utf8"); } catch (e) { if (e instanceof Error && "code" in e && e.code === "ENOENT") return null; throw e; } return readRequest(text, requestFile(id)); };
   const flush = (): void => { const d = openSync(o.ledgerDir, "r"); try { fsyncSync(d); } finally { closeSync(d); } };
+  const noted = (s: Saved, f: () => unknown): void => { try { f(); } catch (e) { o.say?.("move: " + s.mission + ": the accounts' memory was not written: " + err(e)); } };
   const list = (): Saved[] => {
     let names: string[] = [];
     try { names = readdirSync(o.ledgerDir); } catch { return []; }
@@ -133,73 +138,101 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
       catch { if (!odd.has(n)) { odd.add(n); o.say?.("move: " + join(o.ledgerDir, n) + " does not read: that move is not carried out"); } return []; }
     });
   };
-  /** The request as this step leaves it, on disk before anything follows from it. */
-  const save = (s: Saved, x: Step, more: { sent?: string } = {}): Saved => {
-    const same = !x || (x.state === s.state && x.code === s.code && x.message === s.message), there = s.there ?? x?.there;
-    if (same && there === s.there && !more.sent && now() - Date.parse(s.looked) < LOOKED_MS) return s;
-    const { message: _, ...rest } = s, at = iso();
-    const next: Saved = same ? { ...s, looked: at, ...(there ? { there } : {}) } : { ...rest, state: x.state, code: x.code, ...(x.message ? { message: x.message } : {}), revision: s.revision + 1, since: at, looked: at, ...more, ...(there ? { there } : {}) };
+  /** The request as this step leaves it, on disk before anything follows from it. A command writes one that is pending too: that one is saved under the lock only. */
+  const save = (s: Saved, x: Step, more: { sent?: string; seen?: string } = {}): Saved => {
+    const same = x.state === s.state && x.code === s.code, there = s.there ?? x.there, queued = (x.queued ?? s.queued) || undefined;
+    if (same && there === s.there && queued === s.queued && age(s.looked, now()) < LOOKED_MS) return s;
+    const { queued: _, ...rest } = s, at = iso();
+    const next: Saved = { ...rest, ...more, looked: at, ...(same ? {} : { state: x.state, code: x.code, revision: s.revision + 1, since: at }), ...(there ? { there } : {}), ...(queued ? { queued } : {}) };
     const file = path(s.requestId), fd = openSync(file + ".tmp", "w", 0o600);
     try { writeFileSync(fd, requestText(next)); fsyncSync(fd); } finally { closeSync(fd); }
     renameSync(file + ".tmp", file);
     flush();
-    if (!same && next.state === "refused" && next.sent) { try { o.back?.(next); } catch (e) { o.say?.("move: " + s.mission + ": the accounts' memory was not written: " + err(e)); } }
     if (!same) o.say?.("move: " + s.mission + " " + s.part + " from " + s.from + " to " + s.to + ": " + next.state + ", " + next.code);
     return next;
   };
-  /** The one switch. Nothing here, and nothing after a restart, sends it again. */
-  const send = async (s0: Saved, port: MovePort): Promise<Saved> => {
-    const s = save(s0, { state: "moving", code: "switch" }, { sent: iso() });
-    try { o.sent?.(s); } catch (e) { o.say?.("move: " + s.mission + ": the accounts' memory was not written: " + err(e)); }
+  /** Under the mission's lock, and only while the request is still the very one that was looked at. A lock that is held: at the next look. */
+  const locked = async (s: Saved, act: () => Saved | Promise<Saved>): Promise<Saved> => {
+    const [project = "", slug = ""] = s.mission.split("/"), free = await tryFlock(join(o.ledgerDir, project, "." + slug + ".lock"), 0);
+    if (free === "busy") return s;
+    try { const is = read(s.requestId); return is && requestText(is) === requestText(s) ? await act() : is ?? s; } finally { await free(); }
+  };
+  /** What is known after the switch went. That it did not go is told first: a controller that stops between the two finds the same again. */
+  const settle = async (s: Saved, x: Step, port: MovePort | null): Promise<Saved> => {
+    if (x.state === "refused" && port) await within(o.back?.(s, port) ?? Promise.resolve()).catch((e: unknown) => { noted(s, () => { throw e; }); });
+    return save(s, x);
+  };
+  /** The one switch, of one that is on disk as moving. Nothing here, and nothing after a restart, sends it again. No lock is needed: only this keeper writes it now. */
+  const send = async (s: Saved, at: Agreement, port: MovePort): Promise<Saved> => {
+    noted(s, () => o.sent?.(s));
     try {
-      if (!port.switchProvider) return save(s, { state: "refused", code: "declined" });
-      await within(port.switchProvider(s.agentId, { provider: s.to, model: s.model, mode: s.mode, thinking: s.thinking }, moveWord(s), s.asked));
+      await within(port.switchProvider?.(at.agentId, { provider: at.to, model: at.model, mode: at.mode, thinking: at.thinking }, moveWord(at), s.asked));
       return s;
     } catch (e) {
       // Paseo said no. It says so too when this message is in its queue already
-      const stands = e instanceof RecoveryRefused ? await within(port.messageStands?.(s.agentId, s.asked, s.sent) ?? Promise.resolve("unread" as const)).catch(() => "unread" as const) : "unread";
-      return stands === "seen" ? s : save(s, stands === "none" ? { state: "refused", code: "declined" } : { state: "unknown", code: "reply_lost" });
+      const stands = e instanceof RecoveryRefused ? await within(port.messageStands?.(at.agentId, s.asked, s.seen)).catch(() => "unread" as const) : "unread";
+      return stands === "seen" ? s : settle(s, stands === "none" ? { state: "refused", code: "declined", queued: false } : { state: "unknown", code: "reply_lost" }, port);
     }
   };
   const start = async (s: Saved, port: MovePort | null, before: boolean): Promise<Saved> => {
-    if (now() - Date.parse(s.at) >= WAIT_MS) return save(s, { state: "refused", code: "waited" });
-    if (before) return save(s, { state: "pending", code: "other_move" });
-    if (!port) return save(s, { state: "pending", code: "host" });
-    let r: Review;
+    const over = (): boolean => age(s.at, now()) >= WAIT_MS, says = (x: Step): Promise<Saved> => locked(s, () => save(s, x));
+    if (over()) return says({ state: "refused", code: "waited" });
+    if (before) return says({ state: "pending", code: "other_move" });
+    if (!port) return says(AWAY);
+    let at: Review["at"];
     try {
-      r = await within(o.review(s));
-      if (!r.canMove && !r.canWait) return save(s, await waitsFor(s, r, port));
-      if (r.checkId !== s.checkId) return save(s, { state: "refused", code: "check" });
-      if (!r.canMove) return save(s, await waitsFor(s, r, port));
-      if (await o.other?.(s.place, port)) return save(s, { state: "pending", code: "other_move" });
-      const no = await misfit(s, port);
-      if (no !== "") return save(s, { state: "refused", code: "model", message: no });
-    } catch { return save(s, { state: "pending", code: "host" }); }
-    return send(s, port);
+      const r = await within(o.review(s));
+      if (!r.canMove && !r.canWait) return await says(await waitsFor(s, r, port));
+      at = r.at;
+      // the request itself, each field of it, is what the person agreed to
+      if (!at || r.checkId !== s.checkId || !isDeepStrictEqual({ ...s, ...at }, s)) return await says({ state: "refused", code: "check" });
+      if (!r.canMove) return await says(await waitsFor(s, r, port));
+      const no = await misfit(at, port);
+      if (no !== "") return await says({ state: "refused", code: no });
+    } catch { return says(AWAY); }
+    const agreed = at;
+    let mine = false;
+    const went = await locked(s, async () => {
+      const last = await within(gate(agreed, port, o.other), GATE_MS).catch(() => null);
+      // from here to the file no wait: what a keeper starts in this program is before it, or sees it
+      if (over()) return save(s, { state: "refused", code: "waited" });
+      if (!last) return save(s, AWAY);
+      if (last.others()) return save(s, { state: "pending", code: "other_move" });
+      const next = save(s, { state: "moving", code: "switch", queued: true }, { sent: iso(), seen: last.seen });
+      mine = true;
+      return next;
+    });
+    // one that another controller wrote so is that one's to send
+    return mine ? send(went, agreed, port) : went;
   };
   const lookOnce = async (): Promise<void> => {
     const all = list();
-    for (const s of all) if (!isOpen(s) && now() - Date.parse(s.since) >= KEEP_MS) rmSync(path(s.requestId), { force: true });
-    // one that a later request followed is not looked at again
-    const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && ofAgent(all, s.place, s.agentId).at(-1) === s).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.requestId < b.requestId ? -1 : 1));
+    // the last request of an agent stays: the next one's check id holds its id, so that an old confirmation is never good again
+    for (const s of all) if (!isOpen(s) && isFollowed(all, s) && age(s.since, now()) >= KEEP_MS) rmSync(path(s.requestId), { force: true });
+    // one that a later request followed is not looked at again. First those that went, then the others in the order asked
+    const turn = (s: Saved): string => (s.state === "pending" ? "1" : "0") + s.at + s.requestId;
+    const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && !isFollowed(all, s)).sort((a, b) => (turn(a) < turn(b) ? -1 : 1));
     if (!mine.length || closed) return;
     const got = await o.ports().catch((e: unknown) => { o.say?.("move: " + err(e)); return { ports: [], close: async () => {} }; });
     try {
-      const at = new Map(mine.map((s) => [s.requestId, s]));
-      // each Paseo on its own; on one of them in the order asked
+      // each Paseo on its own; on one of them one at a time
       await Promise.all([...new Set(mine.map((s) => s.place))].map(async (place) => {
-        const one = got.ports.find((x) => "port" in x && (x.id ?? x.name) === place), port = one && "port" in one ? one.port : null, here = mine.filter((s) => s.place === place);
-        for (const [n, x] of here.entries()) {
+        const one = got.ports.find((x) => "port" in x && (x.id ?? x.name) === place), port = one && "port" in one ? one.port : null;
+        let before = false;
+        for (const x of mine.filter((s) => s.place === place)) {
           if (closed) return;
-          const [project = "", slug = ""] = x.mission.split("/");
-          const free = await tryFlock(join(o.ledgerDir, project, "." + slug + ".lock"), 0);
-          if (free === "busy") continue;
           try {
             const s = read(x.requestId);
-            if (!s || !isOpen(s)) { at.delete(x.requestId); continue; }
-            const before = here.slice(0, n).some((y) => { const z = at.get(y.requestId); return z !== undefined && holds(z, now()); });
-            at.set(s.requestId, s.state === "pending" ? await start(s, port, before) : save(s, await follow(s, port, now(), o.called?.(s.place, s.agentId) ?? 0)));
-          } catch (e) { o.say?.("move: " + x.mission + ": " + err(e)); } finally { await free(); }
+            if (!s || !isOpen(s)) continue;
+            if (s.state === "pending") { before = holds(await start(s, port, before), now()) || before; continue; }
+            let step = await follow(s, port, now(), o.called?.(place, s.agentId) ?? 0);
+            if (step === "failed") {
+              // left in the queue, the next message would try it again first, however old it is
+              noted(s, () => o.takesOut?.(s));
+              step = await within(port?.withdrawQueued?.(s.agentId, s.asked)).catch(() => false) ? { state: "refused", code: "declined", queued: false } : { state: "unknown", code: "reply_lost" };
+            }
+            before = holds(await settle(s, step, port), now()) || before;
+          } catch (e) { before ||= x.state !== "pending"; o.say?.("move: " + x.mission + ": " + err(e)); }
         }
       }));
     } finally { await got.close().catch(() => {}); }

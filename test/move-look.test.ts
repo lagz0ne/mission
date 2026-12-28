@@ -23,7 +23,7 @@ function world() {
   const queue: { held: boolean; items: { id: string; providerSwitch: object; held: boolean; state: string }[] } = { held: false, items: [] }, switched: { id: string; to: Record<string, unknown> }[] = [];
   const timeline: object[] = [], day = { now };
   // what Paseo reads for an agent on sky: the login that this profile has at that moment, and its room
-  const usage = { id: "claude:account-2", sourceId: "claude", fetchedAt: new Date(now).toISOString() as string | undefined, successfulAt: undefined as string | undefined, report: { status: "available", windows: [{ id: "weekly", usedPct: 40 as number | null, resetsAt: null as string | null }] } as object };
+  const usage = { id: "claude:account-2", sourceId: "claude", fetchedAt: new Date(now).toISOString() as string | undefined, successfulAt: undefined as string | undefined, refreshDeferred: undefined as object | undefined, report: { status: "available", windows: [{ id: "weekly", usedPct: 40 as number | null, resetsAt: null as string | null }] } as object };
   const asks = { list: [] as unknown[], answer: async (): Promise<unknown> => ({ reports: [structuredClone(usage)] }) };
   f.sky.key = "sub:" + createHash("sha256").update(usage.id).digest("hex").slice(0, 12); put("book/account-book.json", f.book);
   const port = portOn({
@@ -31,14 +31,15 @@ function world() {
     getLastServerInfoMessage: () => ({ serverId: "local", features: { providerSwitching: true, agentMessageQueue: true } }),
     fetchAgents: async () => ({ entries: f.agents.map((a) => ({ agent: structuredClone(a) })), pageInfo: f.pageInfo }), listAgentQueue: async () => queue, getDaemonConfig: async () => ({ config: { providers: f.config } }),
     listProviderModels: async () => ({ models: [{ id: "sonnet", thinkingOptions: [{ id: "high" }] }] }), listProviderModes: async () => ({ modes: [{ id: "auto" }] }),
-    switchAgentProvider: async (id: string, to: Record<string, unknown>) => { switched.push({ id, to }); f.agent.provider = String(to.provider); timeline.push({ timestamp: new Date(now).toISOString(), item: { type: "provider_switch", toProvider: to.provider } }); record(); },
+    switchAgentProvider: async (id: string, to: Record<string, unknown>) => { switched.push({ id, to }); f.agent.provider = String(to.provider); timeline.push({ timestamp: new Date(now).toISOString(), item: { type: "provider_switch", toProvider: to.provider } }, { timestamp: new Date(now).toISOString(), item: { type: "user_message", text: to.text, messageId: "provider-1", clientMessageId: to.messageId } }); record(); },
     fetchAgentTimeline: async () => ({ epoch: 1, entries: timeline, hasOlder: false }),
   }, true);
-  const cfg = { ...loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "none") }), projects: { journal: dir }, ledgerDir: led, paseoHome: join(dir, "paseo"), cacheDir: join(dir, "cache"), configFile: join(dir, "none") } as Config;
+  const cfg = { ...loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "none") }), projects: { journal: dir }, ledgerDir: led, paseoHome: join(dir, "paseo"), cacheDir: join(dir, "cache"), configFile: join(dir, "none"), rotation: { accounts: ["ink", "sky"], switchAt: 95 } } as Config;
   const look = (requestId = "") => reviewAgain({ cfg, home: port, book: join(dir, "book/account-book.json"), at: day.now }, { mission: "journal/index", part: "lead", to: "sky", requestId });
   /** the time goes on: the controller tries the login again and Paseo reads the usage again, but nobody opens the accounts page */
   const later = (min: number) => { day.now += min * 60_000; f.probe.at = day.now; put("ledger/.account-probes.json", { home: { shown: [f.probe] } }); usage.fetchedAt = new Date(day.now).toISOString(); };
-  return { dir, led, f, port, look, record, queue, switched, timeline, day, usage, asks, later, book: () => put("book/account-book.json", f.book) };
+  const memory = (more: object) => put("ledger/.account-memory.json", { ...f.memory, ...more });
+  return { dir, led, f, port, look, memory, record, queue, switched, timeline, day, usage, asks, later, book: () => put("book/account-book.json", f.book) };
 }
 /** The keeper on a saved request: one look, and what the request says then. */
 const keeper = (w: ReturnType<typeof world>, s: Saved) => {
@@ -48,7 +49,7 @@ const keeper = (w: ReturnType<typeof world>, s: Saved) => {
 const saved = async (w: ReturnType<typeof world>): Promise<Saved> => {
   const r = await w.look();
   if (!r.at) throw new Error("the check said no: " + JSON.stringify(r.checks));
-  const { last: _, ...at } = r.at, id = requestIdOf(r.checkId), t = new Date(now).toISOString();
+  const at = r.at, id = requestIdOf(r.checkId), t = new Date(now).toISOString();
   const s: Saved = { version: 1, requestId: id, checkId: r.checkId, ...at, state: "pending", code: "queued", revision: 1, at: t, since: t, looked: t, asked: "account-" + id };
   writeFileSync(join(w.led, requestFile(id)), requestText(s));
   return s;
@@ -134,6 +135,8 @@ test("with no reading it never goes and is not refused: it looks again, until th
     "a week that does not say how full it is": (w) => { w.usage.report = { status: "available", windows: [{ ...window, id: "five_hour", usedPct: 3 }, { ...window, usedPct: null }] }; },
     "no time": (w) => { w.usage.fetchedAt = undefined; },
     "an old reading that Paseo still shows": (w) => { w.usage.successfulAt = new Date(now).toISOString(); },
+    "one that was observed an hour ago, and fetched now": (w) => { w.usage.report = { status: "available", observedAt: new Date(now - 49 * 60_000).toISOString(), windows: [window] }; },
+    "a refresh that was put off, with no time of the reading": (w) => { w.usage.refreshDeferred = { until: "" }; },
     "a window that began again since": (w) => { w.usage.report = { status: "available", windows: [{ ...window, resetsAt: new Date(now + 60_000).toISOString() }] }; },
     "a login that Paseo cannot name": (w) => { w.usage.id = "claude:" + "a".repeat(64); },
     "no agent on the new account": (w) => { w.f.agents.splice(1); },
@@ -147,7 +150,23 @@ test("with no reading it never goes and is not refused: it looks again, until th
   w.later(59); expect(await look()).toBe("pending host"); w.later(1); expect(await look()).toBe("refused waited"); expect(w.switched).toEqual([]);
 });
 
-test("a reading that never comes does not hold the mission's lock: 5 seconds, then it looks again", async () => {
+test("its own request that is not found is no reason to go by the app's list: nothing goes", async () => {
+  const w = world(), s = await saved(w); rmSync(join(w.led, requestFile(s.requestId)));
+  expect(await w.look(s.requestId)).toMatchObject({ canMove: false, canWait: false, checks: expect.arrayContaining([expect.objectContaining({ code: "read", ok: false })]) }); expect(w.asks.list).toEqual([]);
+});
+
+test("a window that the controller read full a moment ago counts, although Paseo still shows an older reading with room", async () => {
+  const w = world(), s = await saved(w), look = keeper(w, s), resetsAt = new Date(now + 86_400_000).toISOString(); w.later(11);
+  w.usage.report = { status: "available", observedAt: new Date(w.day.now - 5 * 60_000).toISOString(), windows: [{ id: "weekly", usedPct: 40, resetsAt }] };
+  w.memory({ full: [["home\nsky", { at: w.day.now, from: 95, windows: [{ id: "weekly", usedPct: 100, until: Date.parse(resetsAt) }] }]] });
+  expect(await look()).toBe("refused room"); expect(w.switched).toEqual([]);
+});
+
+test("a chat whose model is not known is not moved: the new account would take its own", async () => {
+  const w = world(); w.f.agent.model = null as never; w.record(); expect((await w.look()).checks.at(-1)).toEqual({ code: "no_model", ok: false, message: "The model of this chat is not known." });
+});
+
+test("a reading that never comes does not hold the look up: 5 seconds, then it looks again", async () => {
   const w = world(), s = await saved(w); w.asks.answer = () => new Promise(() => {}); w.later(11);
   const t = Date.now(); expect(await keeper(w, s)()).toBe("pending host"); expect(Date.now() - t).toBeLessThan(8_000); expect(w.switched).toEqual([]);
 }, 15_000);

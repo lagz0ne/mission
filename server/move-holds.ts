@@ -9,7 +9,7 @@ export function savedMoves(dir: string, bad?: (name: string) => void): Saved[] {
   let names: string[];
   try { names = readdirSync(dir); } catch { return []; }
   return names.filter((n) => REQUEST_FILE.test(n)).flatMap((n) => {
-    try { const s = readRequest(readFileSync(join(dir, n), "utf8")); return s ? [s] : []; }
+    try { const s = readRequest(readFileSync(join(dir, n), "utf8"), n); return s ? [s] : []; }
     // gone since the list was read, or not whole
     catch (e) { if (!(e instanceof Error && "code" in e && e.code === "ENOENT")) bad?.(n); return []; }
   });
@@ -19,7 +19,7 @@ export interface MoveHolds {
   agent(place: string, id: string): boolean;
   /** the lead of this mission: its held notes stay held */
   lead(mission: string): boolean;
-  /** a switch of a person is under way on this Paseo: no keeper starts one there */
+  /** a switch of a person is under way on this Paseo, or may still stand in its queue: no keeper starts one there */
   moving(place: string): boolean;
 }
 export function moveHolds(dir: string, now: () => number = Date.now): MoveHolds {
@@ -27,6 +27,6 @@ export function moveHolds(dir: string, now: () => number = Date.now): MoveHolds 
   return {
     agent: (place, id) => open().some((s) => s.place === place && s.agentId === id),
     lead: (mission) => open().some((s) => s.part === "lead" && s.mission === mission),
-    moving: (place) => open().some((s) => s.place === place && s.state === "moving"),
+    moving: (place) => open().some((s) => s.place === place && (s.state === "moving" || s.queued === true)),
   };
 }

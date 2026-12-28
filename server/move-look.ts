@@ -38,13 +38,14 @@ export async function reviewAgain(o: { cfg: Config; home: PaseoPort; book: strin
 }
 
 /** Whether a stopped turn, a doer recovery or a keeper's switch is under way on this Paseo. One that was asked for long ago, and is not in
- *  its agent's queue, is not on its way any more. */
-export async function othersMove(o: { cfg: Config; memory: Pick<AccountMemory, "under">; moves: Pick<MoveStore, "list"> }, place: string, port: Pick<PaseoPort, "agents" | "switching">, now: number = Date.now()): Promise<boolean> {
-  if (o.moves.list().some((x) => x.host === place)) return true;
-  const agents = await port.agents("all"), asked = new Map(o.memory.under(place).map((x) => [x.id, x]));
-  for (const a of agents) {
-    const x = asked.get(a.id), at = x && a.provider === x.from ? x.at : recovering(o.cfg, a)?.at;
-    if (at !== undefined && (now - at < START_MS || await port.switching?.(a.id))) return true;
-  }
-  return false;
+ *  its agent's queue, is not on its way any more. The queues are read now; what it gives reads the keepers' own notes when it is asked, with
+ *  no wait: a keeper writes one before its switch, in this same program, so none can begin unseen between that answer and what follows from it. */
+export async function othersMove(o: { cfg: Config; memory: Pick<AccountMemory, "under">; moves: Pick<MoveStore, "list"> }, place: string, port: Pick<PaseoPort, "agents" | "switching">, now: () => number = Date.now): Promise<() => boolean> {
+  const agents = await port.agents("all"), waits = new Set<string>();
+  const asked = (): { id: string; at: number }[] => {
+    const under = new Map(o.memory.under(place).map((x) => [x.id, x]));
+    return agents.flatMap((a) => { const x = under.get(a.id), at = x && a.provider === x.from ? x.at : recovering(o.cfg, a)?.at; return at === undefined ? [] : [{ id: a.id, at }]; });
+  };
+  for (const x of asked()) if (await port.switching?.(x.id)) waits.add(x.id);
+  return () => o.moves.list().some((x) => x.host === place) || asked().some((x) => now() - x.at < START_MS || waits.has(x.id));
 }

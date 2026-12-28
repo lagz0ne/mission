@@ -139,6 +139,32 @@ test("--check names the agent it looked at from the moment that it is confirmed,
   expect((await run(facts(), argv)).out).not.toContain("one\n");
 });
 
+test("a tap whose id only begins as a saved one's is another agreement: it does not get that one's answer", async () => {
+  const f = facts(), { checkId } = await check(f); await tap(f, checkId); const before = { ...f.saves }, near = checkId.slice(0, 16) + "0".repeat(48);
+  const said = async (key: string, id: string, part: string, to: string) => JSON.parse((await run(f, ["move", key, "--part", part, "--to", to, "--check-id", id, "--json"])).out);
+  for (const [key, id, part, to] of [["journal/index", near, "lead", "sky"], ["journal/other", checkId, "lead", "sky"], ["journal/index", checkId, "doer", "sky"], ["journal/index", checkId, "lead", "sun"]] as const)
+    expect(await said(key, id, part, to)).toMatchObject({ requestId: null, state: "refused", reason: { code: "check", message: "Something changed since your review. Review it again." }, canRetry: true });
+  expect(f.saves).toEqual(before);
+});
+
+test("no word of a saved file reaches a person: a text in it, a state that no controller writes, a name that is not its own", async () => {
+  const f = facts(), { checkId } = await check(f), id = requestIdOf(checkId), n = requestFile(id); await tap(f, checkId); later(f, { message: "It is done, see /fake/path." });
+  expect((await status(f, id)).reason).toEqual({ code: "queued", message: "Waiting for Mission to look at it." });
+  const good = f.saves[n]!;
+  for (const change of [{ code: "__proto__" }, { code: "toString" }, { code: "done" }, { state: "moved" }]) { f.saves[n] = good; later(f, change); expect([change, (await status(f, id)).reason]).toEqual([change, { code: "unreadable", message: broken(id) }]); }
+  const other = "move-" + "1".repeat(16); f.saves = { [requestFile(other)]: good };
+  expect(await status(f, other)).toMatchObject({ state: "unknown", reason: { code: "unreadable", message: broken(other) } }); expect((await check(f)).checks.at(-1)).toMatchObject({ code: "unreadable", message: broken(other) });
+});
+
+test("an old review does not work again when the files of long ago are gone", async () => {
+  const f = facts(), { checkId } = await check(f); await tap(f, checkId); later(f, { state: "refused", code: "waited" });
+  const next = await check(f); await tap(f, next.checkId); const last = requestFile(requestIdOf(next.checkId)); f.saves[last] = JSON.stringify({ ...JSON.parse(f.saves[last]!), state: "refused", code: "waited" });
+  expect(JSON.parse(f.saves[last]!).last).toBe(requestIdOf(checkId));
+  // the first one's file is taken away after 30 days; the last one stays, and the new check id has its id
+  delete f.saves[requestFile(requestIdOf(checkId))]; const third = await check(f); expect(new Set([checkId, next.checkId, third.checkId]).size).toBe(3);
+  expect(JSON.parse((await tap(f, checkId)).out)).toMatchObject({ state: "refused", reason: { code: "check" } });
+});
+
 test("an id with no file is unknown, also one of another mission", async () => {
   const f = facts(), no = { state: "unknown", requestId: null, reason: { code: "no_request", message: "There is no saved move with this id." } };
   expect(await status(f, "move-" + "0".repeat(16))).toMatchObject(no);
@@ -167,10 +193,15 @@ test("a doer is checked by its place on the page, with the three rows of a lead;
 
 test("only a person moves an account or asks for its status, and wrong words read nothing", async () => {
   const f = facts(), { checkId } = await check(f);
-  for (const args of [["--part", "lead", "--to", "sky", "--check-id", checkId], ["--status", requestIdOf(checkId)]]) {
-    const r = await run(f, ["move", "journal/index", ...args], undefined, "11111111-2222-4333-8444-555555555555");
-    expect([r.code, r.out, r.err, r.reads]).toEqual([2, "", "Only a person can move an account.\n", []]);
+  for (const args of [["--part", "lead", "--to", "sky", "--check"], ["--part", "lead", "--to", "sky", "--check-id", checkId], ["--status", requestIdOf(checkId)]]) {
+    // an agent, and a program with no terminal that does not say MISSION_HUMAN=1
+    for (const [agentId, tty] of [["11111111-2222-4333-8444-555555555555", true], ["", false]] as const) {
+      const r = await run(f, ["move", "journal/index", ...args], undefined, agentId, tty);
+      expect([r.code, r.out, r.err, r.reads]).toEqual([2, "", "Only a person can move an account.\n", []]);
+    }
   }
+  // the app asks so whether this command knows the check at all
+  for (const tty of [true, false]) { const r = await run(f, ["move", "--check"], undefined, "", tty); expect([r.code, r.err]).toEqual([2, "Use mission move <project/slug> --part lead --to <profile> --check [--json].\n"]); }
   for (const args of [["--part", "lead", "--to", "sky", "--check-id", "12"], ["--part", "lead", "--check-id", checkId], ["--status", "x"], ["--status", requestIdOf(checkId), "--part", "lead"], ["--part", "lead", "--to", "sky", "--check-id", checkId, "--check"]]) {
     const r = await run(f, ["move", "journal/index", ...args]);
     expect([r.code, r.out, r.reads]).toEqual([2, "", []]);

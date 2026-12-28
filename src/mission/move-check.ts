@@ -5,12 +5,12 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { START_MS } from "../../server/account-memory.ts";
 import { bornHand, doerSince, ordered } from "../../shared/doer-slots.ts";
-import { type Answer, type Agreed, agreedText, answerOf, bare, endMoves, holds, moveWords, ofAgent, ONLY_A_PERSON, type Part, profileId as profile, readRequest, REQUEST_FILE, requestFile, requestIdOf, requestText, type Saved, Unreadable, unreadable } from "../../shared/move-request.ts";
+import { type Answer, type Agreed, agreedText, answerOf, bare, endMoves, holds, isFollowed, moveWords, ONLY_A_PERSON, type Part, profileId as profile, readRequest, REQUEST_FILE, requestFile, requestIdOf, requestText, sayOf, type Saved, Unreadable, unreadable } from "../../shared/move-request.ts";
 import { operation, type Operation } from "@tinkered/core";
 import { z } from "zod";
 import { modelNow } from "../../shared/model-window.ts";
 import { PROBE_OUT_MS } from "../../shared/beat-pace.ts";
-import { REFUSED, roomsAt, turnLimits, MEMORY_FILE, PROBE_FILE } from "./accounts.ts";
+import { fullOuts, REFUSED, roomsAt, turnLimits, MEMORY_FILE, PROBE_FILE } from "./accounts.ts";
 import { liveAgentFiles } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
 import type { Mission } from "./ctx.ts";
@@ -75,9 +75,10 @@ export const savedMoves = operation({
   label: "move.saved",
   depends: { cfg, host: host.required },
   run: (d): Saved[] => {
-    const h = d.host.get(), dir = d.cfg.ledgerDir;
-    return (h.list(dir) ?? []).filter(n => REQUEST_FILE.test(n)).flatMap(n => {
-      try { const s = readRequest(h.read(dir + "/" + n, true)); return s ? [s] : []; }
+    const h = d.host.get(), dir = d.cfg.ledgerDir, names = h.list(dir);
+    if (!names) throw new Error("the saved moves do not read");
+    return names.filter(n => REQUEST_FILE.test(n)).flatMap(n => {
+      try { const s = readRequest(h.read(dir + "/" + n, true), n); return s ? [s] : []; }
       catch { throw new Unreadable(unreadable(REQUEST_FILE.exec(n)?.[1] ?? "")); }
     });
   },
@@ -112,13 +113,14 @@ const LIST_MS = PROBE_OUT_MS + 60 * 60_000;
  *  account is, as the page may be closed since the tap; who the new one is now, and its room, are read from its machine. */
 export const moveReview = operation({
   label: "move.review",
-  depends: { cfg, host: host.required, paseo: paseo.required, idleSays, leadOnHost, roomsAt, turnLimits, liveAgentFiles, savedMoves },
+  depends: { cfg, host: host.required, paseo: paseo.required, idleSays, leadOnHost, fullOuts, roomsAt, turnLimits, liveAgentFiles, savedMoves },
   run: async (d, { input: { mission, part, to: requested, bookFile, own }, clock }: Operation.Ctx<{ mission: string; part: Part; to: string; bookFile?: string; own?: string }>): Promise<Review> => {
     const h = d.host.get(), c = d.cfg, dir = c.ledgerDir, [project = "", slug = ""] = mission.split("/");
     const role = part === "lead" ? "lead" : "doer", the = "The " + role;
     const checks: Check[] = [];
     let from = "", to = "", machine = "This machine", turn = false, agentId: Review["agentId"] = null, at: Review["at"];
-    const finish = (code: string, message: string, more: { open?: string; until?: string; ok?: true } = {}): Review => {
+    // with no words of its own it has those of a saved refusal (shared/move-request.ts)
+    const finish = (code: string, message = sayOf("refused", code, from, requested, part), more: { open?: string; until?: string; ok?: true } = {}): Review => {
       const ok = more.ok === true;
       checks.push({ code, ok, message });
       // a turn is the only thing in the way, or it is not: that answer is the same, but for canWait
@@ -132,7 +134,7 @@ export const moveReview = operation({
     const read = (file: string): unknown => JSON.parse(h.read(file, true) ?? "null");
     try {
       if (!Object.hasOwn(c.projects, project) || !h.exists(dir + "/" + mission + ".jsonl"))
-        return finish("mission", "The mission could not be found.");
+        return finish("mission");
       if (c.otherHome) return finish("host", `Two Paseos run on this machine, so one ${role} can not be confirmed.`);
       if (!h.farLeadOf || !h.parkedOf || !h.heldOf ||
           h.parkedOf(mission).length || h.heldOf(mission).length)
@@ -148,7 +150,7 @@ export const moveReview = operation({
       // Give migrate’s lookup the same guarded roster as the rest of this review.
       const guarded = async (id: string) => {
         const peer: (PaseoPort & MoveRead) | undefined = await home.host?.(id);
-        if (!peer?.moveAgents) throw new Error("Incomplete roster");
+        if (!peer?.moveAgents || await peer.serverId?.() !== id) throw new Error("Incomplete roster");
         return { ...peer, agents: peer.moveAgents };
       };
       const matchesLead = (a: PortAgent) => a.labels.project === project && a.labels.mission === slug && a.labels.role === "lead" && !bornHand(a.metadata?.mission) && a.status !== "closed";
@@ -163,13 +165,13 @@ export const moveReview = operation({
         place = far?.serverId ?? "home";
         if (!p.moveProfiles || !p.moveAgents || !await p.movesOnce?.()) return finish("daemon", "This server cannot confirm a safe switch.");
         if (far && (await home.moveAgents()).some(a => matchesLead(a) && a.id !== far.agentId))
-          return finish("conflict", "Another lead is listed on this machine.");
+          return finish("conflict");
         const leads = (await p.moveAgents()).filter(matchesLead);
         agent = leads.length === 1 ? structuredClone(leads[0]) : undefined;
         first = owner?.agent;
         if (!agent?.id || !agent.workspaceId || !/^[1-9]\d*$/.test(agent.labels.gen ?? "") || h.leftBehind(dir, agent.id) ||
             (far ? agent.id !== far.agentId || agent.labels.gen !== first?.labels.gen : agent.labels.missionLink))
-          return finish("lead", "One active lead could not be confirmed.");
+          return finish("lead");
       } else {
         // Its places are in the order of the page's Doer line. Every machine that may have one of them must answer.
         if (!h.doerHosts || !h.doerStands) return finish("doer", "This command cannot confirm a doer.");
@@ -190,11 +192,14 @@ export const moveReview = operation({
       agentId = agent.id;
       // its birth time is one of the proofs after the move
       if (!agent.createdAt) return finish("read", NO_ANSWER);
+      // the switch names the model: with none the new account would take its own
+      if (!agent.model) return finish("no_model");
       const lead = agent, server = place === "home" ? here : place;
       const same = (a: PortAgent) => (role === "lead" ? matchesLead(a) : a.id === lead.id && matchesDoer(a));
       const slot = place + "\n" + lead.id;
       const moves = d.savedMoves.run(), agreed = moves.find(s => s.requestId === own);
-      const asked = ofAgent(moves, place, lead.id).filter(s => s.requestId !== own), open = asked.find(s => holds(s, clock.currentTimeMillis()));
+      if (own && !agreed) return finish("read", NO_ANSWER);
+      const asked = moves.filter(s => s.place === place && s.agentId === lead.id && s !== agreed), open = asked.find(s => holds(s, clock.currentTimeMillis()));
       if (open) return finish("other", "A move of this " + role + " is open already.", { open: open.requestId });
       // The interrupted move file is scoped to the daemon and the agent (server/interrupt.ts).
       if (intents.includes(".move-" + createHash("sha256").update(slot).digest("hex").slice(0, 32) + ".json"))
@@ -212,11 +217,11 @@ export const moveReview = operation({
         const record = file && JSON.parse(h.read(file, true) ?? "null");
         if (!record || record.id !== lead.id || record.workspaceId !== lead.workspaceId || record.archivedAt != null || !(record.lastStatus === "idle" || (turn && record.lastStatus === "running")) || record.provider !== lead.provider ||
             record.labels?.role !== role || record.labels.project !== project || record.labels.mission !== slug || record.labels.gen !== lead.labels.gen)
-          return finish("record", "The local record does not confirm this idle " + role + ".");
+          return finish("record");
       }
-      if (!lead.provider || !profile.safeParse(lead.provider).success) return finish("source", the + "’s current account is unknown.");
+      if (!lead.provider || !profile.safeParse(lead.provider).success) return finish("source");
       from = lead.provider;
-      if (from === requested) return finish("same", the + " is already on that account.");
+      if (from === requested) return finish("same");
       if (!turn && (d.idleSays.run({ input: lead }) || (first && d.idleSays.run({ input: first })) || lead.busy !== false) ||
           lead.asks?.length || await p.moveQueueClear?.(lead.id) !== true)
         return finish("busy", "Wait for the " + role + " to be idle with no permissions or messages waiting.");
@@ -227,10 +232,10 @@ export const moveReview = operation({
         return finish("changed", the + " changed during the check. Check again.");
       checks.push({ code: "agent", ok: true, message: place !== "home" ? the + " is idle on its linked machine." : the + " is idle on this machine." });
       const target = await p.moveProfiles(from, requested);
-      if (!target) return finish("profile", "The new profile is not on this machine.");
+      if (!target) return finish("profile");
       to = requested;
-      if (!target.family || !target.separate) return finish("tool", "Choose a separate login for the same tool.");
-      if (!target.enabled) return finish("disabled", "The new profile must be enabled.");
+      if (!target.family || !target.separate) return finish("tool");
+      if (!target.enabled) return finish("disabled");
       const now = clock.currentTimeMillis(), fresh = (at: number) => at <= now && now - at < PROBE_OUT_MS;
       const recent = (at: string) => fresh(Date.parse(at));
       // Rotation checks the model’s limits. It does not need a prior session on the new account.
@@ -243,7 +248,7 @@ export const moveReview = operation({
       const accounts = book.safeParse(read(bookFile ?? c.home + "/.local/share/mission/account-book.json")).data;
       const matches = accounts?.home === here ? accounts.servers.filter(row => row.server === server) : [];
       const local = matches.length === 1 ? matches[0] : undefined;
-      if (!local || !(recent(local.at) || (agreed && Date.parse(local.at) <= now && now - Date.parse(local.at) < LIST_MS))) return finish("accounts", "There is no recent account list for this machine.");
+      if (!local || !(recent(local.at) || (agreed && Date.parse(local.at) <= now && now - Date.parse(local.at) < LIST_MS))) return finish("accounts");
       const row = (id: string) => {
         const found = local.list.filter(entry => entry.place.provider === id);
         return found.length === 1 ? found[0] : undefined;
@@ -251,16 +256,16 @@ export const moveReview = operation({
       const old = login.safeParse(row(from)).data, next = login.safeParse(row(to)).data, listed = agreed ? undefined : signed.safeParse(row(to)).data;
       if (!old || !next || !(agreed ? agreed.logins[0] === old.key && agreed.logins[1] === next.key : listed) || old.key === next.key ||
           [old, next].some(x => x.place.server !== server || x.harness !== target.family))
-        return finish("login", "Two distinct logins and room on the new account could not be confirmed.");
+        return finish("login");
       if (listed && (!recent(listed.place.signedAt) || !recent(listed.room.at) || listed.room.windows.some(w => w.resetsAt && !(Date.parse(w.resetsAt) > now))))
-        return finish("room_old", "The last login or usage check is too old.");
+        return finish("room_old");
       const last = probes.safeParse(read(dir + "/" + PROBE_FILE)).data;
       // Rotation keys the book by server ID. The host on a probe is a display name.
       const proofs = last?.[place]?.shown.filter(x => x.id === to);
       const proof = proofs?.length === 1 ? proofs[0] : undefined;
-      if (!proof?.ok || !fresh(proof.at)) return finish("probe", "The controller has no recent successful login check.");
+      if (!proof?.ok || !fresh(proof.at)) return finish("probe");
       const kept = memory.safeParse(read(dir + "/" + MEMORY_FILE)).data;
-      if (!kept) return finish("controller", "The controller’s move and limit records could not be checked.");
+      if (!kept) return finish("controller");
       // The 6 hours of the keepers are not for a person. A switch that a keeper asked for a moment ago may not be in the queue yet.
       const lastAsk = kept.asks.find(([id]) => id === slot)?.[1].findLast(x => x.by !== "person" && now - x.at < START_MS);
       if (lastAsk) {
@@ -269,28 +274,31 @@ export const moveReview = operation({
       }
       if (kept.refused?.some(([id]) => id === place + "\n" + to) ||
           agents.some(a => a.provider === to && REFUSED.test(a.lastError ?? "") && Date.parse(a.updatedAt ?? "") > proof.at))
-        return finish("refused", "The new login was refused.");
+        return finish("refused");
       const limits = d.turnLimits.run({ input: { agents, now } });
       for (const [host, list] of kept.outs) if (host === place) for (const [id, x] of list) limits.push({ id, until: x.until });
       for (const x of kept.models ?? []) if (x.host === place) limits.push(x);
       // The saved window names are display labels. Count every one, including a model-specific window.
-      let windows = listed ? [{ left: listed.room.left, resetsAt: "" }, ...listed.room.windows].map(w => ({ id: "all", usedPct: 100 - w.left, resetsAt: w.resetsAt })) : [];
+      let reading: PortUsage[] | null = null, windows = listed ? [{ left: listed.room.left, resetsAt: "" }, ...listed.room.windows].map(w => ({ id: "all", usedPct: 100 - w.left, resetsAt: w.resetsAt })) : [];
       if (agreed) {
         const seen = await p.moveReading?.(to, target.family), when = clock.currentTimeMillis(), age = when - Date.parse(seen?.at ?? "");
         // somebody signed the profile into another login since the list was made
-        if (seen && seen.key !== agreed.logins[1]) return finish("login", "Two distinct logins and room on the new account could not be confirmed.");
+        if (seen && seen.key !== agreed.logins[1]) return finish("login");
         const shown = seen?.windows ?? [];
         windows = shown.map(w => ({ id: "all", usedPct: w.usedPct ?? 100, resetsAt: w.resetsAt }));
         // No answer about the room is no refusal of the account: the controller looks again. One window without a number counts as none
         // (seen live: the five hours read and the week did not, at 98 %).
         if (!shown.length || shown.some(w => w.usedPct === null) || !(age >= 0 && age < PROBE_OUT_MS) || windows.some(w => w.resetsAt && !(Date.parse(w.resetsAt) > when))) return finish("read", NO_ANSWER);
+        reading = [{ id: to, status: "available", error: "", at: when - age, windows: shown }];
       }
+      // a window that the controller read full holds until its reset, when this reading says nothing newer of it
+      limits.push(...d.fullOuts.run({ input: { host: place, now: clock.currentTimeMillis(), usage: reading } }));
       const switchAt = c.rotation?.switchAt ?? 95;
       const [result] = d.roomsAt.run({ input: { now, ids: [to], switchAt, limits, model,
         usage: [{ id: to, status: "available", error: "", windows }] } });
-      if (!result || result.out || result.room === null) return finish("room", "The new account has reached a usage limit.");
+      if (!result || result.out || result.room === null) return finish("room");
       at = { mission, part, from, to, logins: [old.key, next.key], server, place, agentId: lead.id, born: lead.createdAt, gen: lead.labels.gen ?? "", workspace: lead.workspaceId ?? "",
-        model: lead.model ?? null, mode: lead.mode ?? null, thinking: lead.thinking ?? null, last: asked.at(-1)?.requestId ?? "" };
+        model: lead.model ?? null, mode: lead.mode ?? null, thinking: lead.thinking ?? null, last: asked.findLast(s => !isFollowed(asked, s))?.requestId ?? "" };
       return finish("account", the + " can move to " + to + " now, with " + Math.floor(result.room) + "% left. This holds only for this moment: the move itself looks again.", { ok: true });
     } catch (e) { return e instanceof Unreadable ? finish("unreadable", e.message) : finish("read", NO_ANSWER); }
   },
@@ -307,6 +315,8 @@ export const cmdMove = operation({
     const refuse = (line: string) => { h.err(line + "\n"); return 2; };
     const w = moveWords(argv);
     if ("no" in w) return refuse(w.no);
+    // The app calls as a person (MISSION_HUMAN=1). A lead, a doer, a sender, a tool, a host's command and a script do not move an account.
+    if (who.tty === false || who.agentId || who.remote || who.sender || who.tool || who.farDoer) return refuse(ONLY_A_PERSON);
     if (w.kind === "check") {
       const since = new Date(clock.currentTimeMillis()).toISOString(), r = await d.moveReview.run({ input: { mission: w.mission, part: w.part, to: w.to, bookFile } });
       if (w.json) h.say(JSON.stringify({ version: 1, mission: w.mission, part: w.part, agentId: r.agentId, from: r.from, to: r.to, checks: r.checks, stays: r.stays, canMove: r.canMove, canWait: r.canWait, requestId: r.requestId, until: r.until, checkId: r.checkId, since }));
@@ -317,10 +327,8 @@ export const cmdMove = operation({
       }
       return 0;
     }
-    // The app calls as a person. A lead, a doer, a sender, a tool and a host's command do not move an account.
-    if (who.agentId || who.remote || who.sender || who.tool || who.farDoer) return refuse(ONLY_A_PERSON);
     const say = (a: Answer) => { h.say(w.json ? JSON.stringify(a) : a.reason.message); return 0; }, now = () => clock.currentTimeMillis();
-    const find = (id: string): Saved | "unreadable" | null => { try { return readRequest(h.exists(dir + "/" + requestFile(id)) ? h.read(dir + "/" + requestFile(id), true) : null); } catch { return "unreadable"; } };
+    const find = (id: string): Saved | "unreadable" | null => { const n = requestFile(id); try { return readRequest(h.exists(dir + "/" + n) ? h.read(dir + "/" + n, true) : null, n); } catch { return "unreadable"; } };
     // one that is there and does not read may be open: it is never taken for none, and never written over
     const told = (id: string, s: Saved | "unreadable") => say(s === "unreadable" ? bare({ mission: w.mission, state: "unknown", code: s, message: unreadable(id), open: id }, now()) : answerOf(s, now()));
     if (w.kind === "status") {
@@ -329,8 +337,10 @@ export const cmdMove = operation({
     }
     const id = requestIdOf(w.checkId), began = now(), late = () => now() - began >= ANSWER_MS;
     const no = (code: string, more: { from?: string; message?: string; open?: string } = {}) => say(bare({ mission: w.mission, part: w.part, to: w.to, state: "refused", code, ...more }, now()));
+    // a second tap has the first one's answer; an id that only begins the same is another agreement
+    const again = (s: Saved | "unreadable") => (s === "unreadable" || (s.checkId === w.checkId && s.mission === w.mission && s.part === w.part && s.to === w.to) ? told(id, s) : no("check"));
     const had = find(id);
-    if (had) return told(id, had);
+    if (had) return again(had);
     const [project = "", slug = ""] = w.mission.split("/");
     if (!h.isDir(dir + "/" + project)) return no("mission", { message: "The mission could not be found." });
     const free = await h.flock(`${dir}/${project}/.${slug}.lock`, LOCK_S);
@@ -338,7 +348,7 @@ export const cmdMove = operation({
     try {
       // the first of two taps may have saved it while this one waited
       const theirs = find(id);
-      if (theirs) return told(id, theirs);
+      if (theirs) return again(theirs);
       let ring: ReturnType<typeof setTimeout> | undefined;
       const r = await Promise.race([d.moveReview.run({ input: { mission: w.mission, part: w.part, to: w.to, bookFile } }), new Promise<null>(done => { ring = setTimeout(done, ANSWER_MS - (now() - began), null); })]);
       clearTimeout(ring);
@@ -347,10 +357,10 @@ export const cmdMove = operation({
       if (r.requestId) return no("other", { from: r.from, open: r.requestId });
       if (!r.at || !(r.canMove || r.canWait)) return no(why?.code ?? "read", { from: r.from, message: why?.message });
       if (r.checkId !== w.checkId) return no("check", { from: r.from });
-      const { last: _, ...facts } = r.at, stamp = new Date(now()).toISOString();
-      const s: Saved = { version: 1, requestId: id, checkId: w.checkId, ...facts, state: "pending", code: r.canWait ? "turn" : "queued", revision: 1, at: stamp, since: stamp, looked: stamp, asked: "account-" + id };
+      const stamp = new Date(now()).toISOString();
+      const s: Saved = { version: 1, requestId: id, checkId: w.checkId, ...r.at, state: "pending", code: r.canWait ? "turn" : "queued", revision: 1, at: stamp, since: stamp, looked: stamp, asked: "account-" + id };
       const mine = h.once?.(dir + "/" + requestFile(id), requestText(s)) ?? false, kept = mine ? s : find(id);
-      return kept ? told(id, kept) : no("busy");
+      return kept ? again(kept) : no("busy");
     } finally { await free(); }
   },
 });
