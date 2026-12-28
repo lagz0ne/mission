@@ -250,6 +250,17 @@ test("a doer's own recovery receipt must read and its switch must have settled",
   await look(); expect(w.switched).toHaveLength(1);
 });
 
+for (const [field, value] of [["event", {}], ["event", " "], ["taken", "no"], ["taken", null], ["taken", 1]] as const)
+  test("a doer waits on an unreadable recovery receipt " + field + " " + JSON.stringify(value), async () => {
+    const { w, s } = await doerWorld();
+    const marker = join(w.led, "journal/index.heal-" + createHash("sha256").update(JSON.stringify(s.agentId)).digest("hex"));
+    const receipt = { version: 1, event: "event", from: "ink", target: "sky", at: new Date(now - 180_000).toISOString(), [field]: value };
+    writeFileSync(marker, JSON.stringify(receipt));
+    expect([await keeper(w, s)(), w.switched.length]).toEqual(["pending host", 0]);
+    writeFileSync(marker, JSON.stringify({ ...receipt, event: "event", at: new Date(now).toISOString(), taken: new Date(now).toISOString() }));
+    expect(await keeper(w, s)()).toBe("moving switch");
+  });
+
 test("doer-2 loses its live lead during model discovery", async () => {
   const { w, agent, s, models } = await doerWorld();
   w.port.moveModels = async (...args) => { w.f.agents.splice(w.f.agents.indexOf(agent), 1); return models(...args); };

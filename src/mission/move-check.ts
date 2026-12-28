@@ -237,7 +237,8 @@ export const moveDecision = operation({
           const text = read(dir + "/" + project + "/" + name);
           if (!/^[0-9a-f]{64}$/.test(text)) {
             const prior = JSON.parse(text);
-            if (prior.version !== 1 || !prior.event || !Number.isFinite(Date.parse(prior.at)) ||
+            if (prior.version !== 1 || typeof prior.event !== "string" || !prior.event.trim() ||
+                !Number.isFinite(Date.parse(prior.at)) || (prior.taken !== undefined && !z.iso.datetime().safeParse(prior.taken).success) ||
                 !(prior.target === null || typeof prior.target === "string" && prior.target)) return finish("read", NO_ANSWER);
             if (prior.target && !prior.taken && clock.currentTimeMillis() - Date.parse(prior.at) < START_MS) return finish("pending", "Another account switch may still be in progress.");
           }
