@@ -9,6 +9,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 
 import { type Opener, paseoLink } from "../cmds/link.ts";
+import { accountMemory } from "../server/account-memory.ts";
 import { runCli } from "../server/core/cli.ts";
 import { loadConfig } from "../server/core/config.ts";
 import { launchStore } from "../server/core/launch-store.ts";
@@ -53,7 +54,7 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
     }),
     ports: async () => { w.opened++; return { listed: w.listed, close: async () => {}, ports: [
       { name: "home", id: "home", port: w.port("home") }, w.down ? { name: "srv", error: w.down } : { name: "srv", id: "srv", port: w.port("srv") }] }; },
-    keeper: (more: { everyMs?: number; launchMs?: number } = {}) => keepFirstDoers({ cfg: () => cfg, ports: w.ports, models: (host) => (host === "home" ? w.models : []), full: (host) => (host === "home" ? w.kept : []), say: (l) => said.push(l), now: () => w.now, everyMs: 0, ...more }),
+    keeper: (more: { everyMs?: number; launchMs?: number; full?: Parameters<typeof keepFirstDoers>[0]["full"] } = {}) => keepFirstDoers({ cfg: () => cfg, ports: w.ports, models: (host) => (host === "home" ? w.models : []), full: (host) => (host === "home" ? w.kept : []), say: (l) => said.push(l), now: () => w.now, everyMs: 0, ...more }),
     /** a look of a controller that has just started */
     look: () => w.keeper().look(),
     file: join(ledgers, "proj", ".one.first-doer"),
@@ -887,6 +888,16 @@ test("a limit of another model, or on another account or host, does not hold the
     w.models = [{ ...model, until: w.now + 3_600_000 }];
     await w.look();
     expect([scoped, (await w.status()).state, w.runs().length]).toEqual([scoped, "confirmed", 1]);
+  }
+});
+
+test("a first doer does not start on an account that another keeper read full after its own reading was asked for", async () => {
+  for (const between of [false, true]) {
+    const w = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] }), memory = accountMemory(() => w.now);
+    const says = (usedPct: number) => [{ id: "claude", status: "available", error: "", windows: [{ id: "weekly", usedPct, resetsAt: new Date(w.now + 82 * 3_600_000 - w.now % 60_000).toISOString() }] }];
+    w.over.home.usage = async () => { const mine = says(10); w.now += 1000; if (between) memory.full("home", says(100), 100); w.now += 1000; return mine; };
+    await w.keeper({ full: (host, usage, asked) => memory.full(host, usage, 100, false, asked) }).look();
+    expect([between, (await w.status()).state]).toEqual([between, between ? "blocked" : "confirmed"]);
   }
 });
 

@@ -352,8 +352,10 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         const key = keyOf(host, id), was = reads.get(key), { last, holds } = afterLook(was, usage?.find((u) => u.id === id), switchAt, now(), read);
         // read again and the same: the file is not written for each look. Who reads it takes the last reading as up to FILE_MS newer
         const filed = readsFiled.get(key), same = filed && last && last.at - filed.at < FILE_MS && JSON.stringify([filed.from, filed.windows]) === JSON.stringify([last.from, last.windows]);
-        if (looks) { if (last) reads.set(key, last); else reads.delete(key); }
-        if (looks && !same) { if (last) readsFiled.set(key, last); else readsFiled.delete(key); }
+        // its time is kept in memory also with nothing full: an older reading that comes later says nothing
+        if (looks && last) reads.set(key, last);
+        if (looks && !last?.windows.length) readsFiled.delete(key);
+        else if (looks && last && !same) readsFiled.set(key, last);
         return fullLimits(id, holds, switchAt);
       });
       if (looks) keep();

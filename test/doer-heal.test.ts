@@ -73,6 +73,22 @@ for (const host of ["home","srv"]) test("assigned doer moves only on its owner a
   expect(events[0].text).toContain("p/m");
 });
 
+test("a doer does not go to an account that the other keeper read full after the second reading was asked for, and that stays known", async () => {
+  const w = world(), clock = w.clock, memory = accountMemory(() => clock.now), reset = new Date(now + 82 * 3_600_000).toISOString(), first = w.local.usage!, modes = w.local.providerModes!;
+  const week = (usedPct: number) => [{ id: "weekly", usedPct, resetsAt: reset }];
+  let reads = 0;
+  w.local.usage = async () => { reads++; return (await first()).map((u) => (u.id === "other" ? { ...u, windows: week(10) } : u)); };
+  // it answers after the second reading, and the watch has read the account in between
+  w.local.providerModes = async (ids) => {
+    if (reads === 2) { clock.now += 1000; memory.full("home", [{ id: "other", status: "available", error: "", windows: week(98) }], 95); clock.now += 1000; }
+    return modes(ids);
+  };
+  await w.keeper(memory).look();
+  expect(reads).toBe(2);
+  expect(memory.full("home", null, 95).map((l) => [l.id, l.why])).toEqual([["other", "weekly was at 98 % when it was last read"]]);
+  expect(w.events).toEqual([]);
+});
+
 test("limit reset queues one doer resume only after reset and retries a rejected send", async () => {
   const { a, events, f, keeper } = world();
   Object.assign(a, { status: "error", busy: false, lastError: "usage limit reached|" + (now / 1000 + 30) });

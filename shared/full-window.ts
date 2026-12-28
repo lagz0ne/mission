@@ -1,13 +1,13 @@
 // A usage window that was read full stays full until its own reset, as long as no newer reading of its account comes: with no
 // agent open on it Paseo reads nothing of an account, and "nothing read" is not room. Kept beside the limits in the
 // controller's memory (server/account-memory.ts); used there and by the commands that start a lead (src/mission/accounts.ts).
-import { AHEAD_MS, familyOf, accountWindow, LONGEST_MS, readsUsed, windowCounts, windowName } from "./model-window.ts";
+import { AHEAD_MS, familyOf, accountWindow, FIVE_HOURS_MS, LONGEST_MS, readsUsed, windowCounts, windowName } from "./model-window.ts";
 
 /** at: when it was read, when that is known to be before now (a reading of the app's). */
 interface Read { id: string; status: string; at?: number; windows: readonly { id: string; usedPct: number | null; resetsAt: string }[] }
 /** since: when a reading first gave it another reset time, or did not list it: it is in doubt from then. */
 interface Full { id: string; usedPct: number; until: number; since?: number }
-/** The windows that the last reading of an account showed at from % or more, and when it was read. One in doubt stands before the one that
+/** The windows that the last reading of an account showed at from % or more (none: it had room), and when it was read. One in doubt stands before the one that
  *  was read full in its place. filed: at is the file's, which can be FILE_MS too early. */
 export interface LastRead { at: number; from: number; windows: Full[]; filed?: true }
 
@@ -21,26 +21,41 @@ export const SAME_MS = 2 * 60_000;
  *  after both, and some minutes for the looks between, is right. */
 export const MIXED_MS = 50 * 60_000;
 
+/** Whether the window id that ends at until is w, by its name and its own reset time. */
+const same = (id: string, until: number, w: Full): boolean => windowName(id) === windowName(w.id) && Math.abs(until - w.until) <= SAME_MS;
+
 /** What is kept of an account after a look that read u of it (nothing: undefined), and the windows that hold although this look
  *  does not show them. A reading counts when it says how much is used, also of one window only, and is not older than the kept one, or may be: what it
  *  shows is what holds then, room too. A window that it lists with no percentage is not read: that one stays as it was, and with its own
  *  reset time it is in doubt no more. read: when u was read, when it has no time of its own.
  *  One that it gives another reset time, or does not list (Paseo's reading; the app's lists only what its probe was told), is in doubt: it stays until readings have said so for MIXED_MS with none between that
- *  has the old time. What such a reading shows full is kept beside it, and is not its own when the old time comes back. */
+ *  has the old time. What such a reading shows full is kept beside it, and is not its own when the old time comes back.
+ *  An older reading says nothing. One that may be older, as the file's time can be too early, ends nothing and puts nothing in doubt; what it shows full is kept too. */
 export const afterLook = (was: LastRead | undefined, u: Read | undefined, from: number, now: number, read = now): { last?: LastRead; holds: Full[] } => {
   const old = (was?.windows ?? []).filter((w) => w.until > now), at = u?.at ?? read;
-  // read by this look: newer than what the file has, whatever its time is
-  const late = at < (was?.at ?? 0) || (was?.filed === true && u?.at !== undefined && at <= was.at + FILE_MS);
-  const stays = (windows: Full[], x: Omit<LastRead, "windows">): LastRead | undefined => (windows.length > 0 ? { ...x, windows } : undefined);
-  if (!u || !readsUsed([u], u.id, now) || late) return { last: was && stays(old, { at: was.at, from: was.from, ...(was.filed ? { filed: true as const } : {}) }), holds: old };
+  // a time ahead of now was taken before the clock was set back
+  const older = was !== undefined && was.at <= now + AHEAD_MS && at < was.at;
+  if (!u || older) return { last: was && { ...was, windows: old }, holds: old };
+  // the old window's own time is back, though nothing is said of its use, nor of any other
+  if (!readsUsed([u], u.id, now)) return { last: was && { ...was, windows: old.map((w) => (u.windows.some((x) => same(x.id, Date.parse(x.resetsAt), w)) ? { id: w.id, usedPct: w.usedPct, until: w.until } : w)) }, holds: old };
   // two keepers with a point of their own each read the same account: the lower one says what is kept
   const least = Math.min(from, was?.from ?? from);
+  const full = u.windows.flatMap((w): Full[] => {
+    const until = Date.parse(w.resetsAt);
+    // with no reset time nobody knows how long it holds. A surface's window counts for no agent
+    return w.usedPct !== null && w.usedPct >= least && until > now && windowCounts(w.id, "") ? [{ id: w.id, usedPct: w.usedPct, until }] : [];
+  });
+  // what a look reads itself is newer than what the file has, whatever its time is
+  if (was?.filed && u.at !== undefined && at <= was.at + FILE_MS) {
+    const kept = old.filter((o) => !full.some((f) => same(f.id, f.until, o) && f.usedPct > o.usedPct));
+    return { last: { ...was, from: least, windows: [...kept, ...full.filter((f) => !kept.some((o) => same(f.id, f.until, o)))] }, holds: old };
+  }
   const holds = old.flatMap((w, i): Full[] => {
-    const same = (x: { id: string }): boolean => windowName(x.id) === windowName(w.id), shown = u.windows.filter(same), x = shown.find((y) => y.usedPct !== null) ?? shown[0];
+    const shown = u.windows.filter((y) => windowName(y.id) === windowName(w.id)), x = shown.find((y) => y.usedPct !== null) ?? shown[0];
     // with no reset time it is not the same one either
     // the app's reading (it has a time) says nothing of what it does not list: its probe asks for two windows only, and can go half
     if (x === undefined && u.at !== undefined) return [w];
-    const own = (o: Full): boolean => x !== undefined && same(o) && Math.abs(Date.parse(x.resetsAt) - o.until) <= SAME_MS;
+    const own = (o: Full): boolean => x !== undefined && same(x.id, Date.parse(x.resetsAt), o);
     // read after one whose own time is back
     if (old.slice(0, i).some(own)) return [];
     if (x?.usedPct === null) return [own(w) ? { id: w.id, usedPct: w.usedPct, until: w.until } : w];
@@ -48,12 +63,7 @@ export const afterLook = (was: LastRead | undefined, u: Read | undefined, from: 
     const since = w.since ?? at;
     return at - since >= MIXED_MS ? [] : [{ ...w, since }];
   });
-  const full = u.windows.flatMap((w): Full[] => {
-    const until = Date.parse(w.resetsAt);
-    // with no reset time nobody knows how long it holds. A surface's window counts for no agent
-    return w.usedPct !== null && w.usedPct >= least && until > now && windowCounts(w.id, "") ? [{ id: w.id, usedPct: w.usedPct, until }] : [];
-  });
-  return { last: stays([...holds, ...full], { at, from: least }), holds };
+  return { last: { at, from: least, windows: [...holds, ...full] }, holds };
 };
 
 /** The windows of account id that hold at switchAt % or more, as limits: a model's own for agents on that model only. */
@@ -73,6 +83,6 @@ export const keptRead = (o: unknown, now: number): { host: string; id: string; l
   return { host, id, last: { at, from, filed: true, windows: windows.flatMap((w: unknown): Full[] => {
     const x: Record<string, unknown> = typeof w === "object" && w !== null ? { ...w } : {};
     return typeof x.id === "string" && typeof x.usedPct === "number" && isTime(x.until)
-      ? [{ id: x.id, usedPct: x.usedPct, until: x.until, ...(isTime(x.since) && x.since <= at && x.since >= x.until - LONGEST_MS - SAME_MS ? { since: x.since } : {}) }] : [];
+      ? [{ id: x.id, usedPct: x.usedPct, until: x.until, ...(isTime(x.since) && x.since <= at && x.since >= x.until - (windowName(x.id) === "five_hour" ? FIVE_HOURS_MS : LONGEST_MS) - SAME_MS ? { since: x.since } : {}) }] : [];
   }) } };
 };

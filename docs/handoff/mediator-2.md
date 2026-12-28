@@ -581,12 +581,12 @@ Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no read
 - The app's probes say "7d" and "5h" where Paseo says "weekly" and "five_hour": one window each (`windowName` in `shared/model-window.ts`). The app never lists a model's own week, and its
   probe can go half: the five hours with a number, the week with none (seen live 12-28 at 04:38 UTC, and a lead was moved to an account at 98 % of its week). So a reading of the app says nothing of a window
   that it gives no number for or does not list: a kept full one stays, and does not age, until its own reset or a reading that has a number for it.
-- With no kept window: an account whose probe does not say how full its week is has no known room. It comes after every account that is known to have room, for a move and for a new lead, and is still taken when there is no
-  other. Left open: while Paseo's usage does not read at all, and for a doer, such an account still counts as read by its five hours; to refuse it there would keep everyone off an account whose probe always goes half.
-- The time of the last reading goes on in memory at each look, so a late older reading frees nothing. The file has it up to 10 minutes older while nothing else changes, so who reads the
-  file (a command, a controller that starts) takes a reading of the app as newer only when it is more than 10 minutes later. What a look reads itself is always newer. Its time is when it was asked for, not when the look comes to it:
-  of two keepers that read seconds apart the later reading stands, whichever writes last.
-- A window that is listed with no percent but with its own old reset time is in doubt no more; its percent stays.
+- With no kept window: an account whose probe does not say how full its week is has no known room. It comes after every rolling account that is known to have room, for a move and for a new lead, and is still taken when there is no
+  other. That holds among the rolling accounts only: a fallback is looked at when every rolling one is out, in the config's order, whatever is known of its room. Such a probe does not end a limit that a turn's error told either. Left open: while Paseo's usage does not read at all, and for a doer, such an account still counts as read by its five hours; to refuse it there would keep everyone off an account whose probe always goes half.
+- The time of the last reading goes on in memory at each look, also when it showed room, so a late older reading neither frees an account nor puts it out. The file has it up to 10 minutes older while nothing else changes, so who reads the
+  file (a command, a controller that starts) takes a reading of the app as newer only when it is more than 10 minutes later. Until then it ends nothing, and what it shows full is kept beside the rest. What a look reads itself is always newer. Its time is when
+  it was asked for, not when the look comes to it (a doer's second reading and the first doer's too): of two keepers that read seconds apart the later reading stands, whichever writes last.
+- A window that is listed with no percent but with its own old reset time is in doubt no more, also when the reading gives no other window; its percent stays.
 - Open there: two changes of account within 50 minutes, with not one right reading between them, free the account 50 minutes after the first. Paseo reads Claude anew each 15 minutes, so that needs its usage page to refuse
   all that time, or no agent on the account to read it by. Left as it is for that reason.
 - Open there: an account with no kept full window (never read full, or by an older controller) is not guarded. An event that names no reset time would give the wrong use with the right time. The other way round, an account with room that

@@ -290,7 +290,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     // the leads that stay for this look, as no safe mode or no kind is known for their move
     const held = new Map<string, string>();
     // full when it was last read, with nothing newer: out until its reset. Profiles that do not read leave open whose reading it is
-    const readFull = (u: PortUsage[] | null, at?: number): Limit[] => memory.full(key, profiles === null ? null : u, c.rotation?.switchAt ?? 100, true, at), full = readFull(usage, asked);
+    const readFull = (u: PortUsage[] | null, at: number): Limit[] => memory.full(key, profiles === null ? null : u, c.rotation?.switchAt ?? 100, true, at), full = readFull(usage, asked);
     let planned: Move[], goOn: Resume[], known: Limit[], seen: Limit[];
     try {
       // a heartbeat that failed puts its account out too, for a while from that beat (its next beats, or a turn that worked, may say otherwise)
@@ -496,6 +496,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         };
         try {
           const result = await recover(c, routes, key, port, a, proposal, async rows => {
+            // the other keeper may read an account while this one waits for its answers
+            const again = now();
             const [available, reports, auth, listed] = await Promise.all([
               port.providers!(), port.usage!(),
               profiles && port.rotationProfiles ? within(port.rotationProfiles(ids), PROFILES_MS)
@@ -512,7 +514,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
               .filter((l) => l.refused === undefined || !seen.some((s) => s.id === l.id && s.refused !== undefined && s.refused >= l.refused!))
               .map(async (l) => l.refused === undefined ? await memory.news(key, port, [l], (said) => check.run(p.reset, { input: said })) : [l]));
             const beats = (o.outs?.(key) ?? []).map(f => ({ id: f.id, until: f.at + beatOutMs(REFUSED.test(f.why)) }));
-            const [fresh] = await propose([a], readings, [...known.filter((l) => !full.includes(l)), ...readFull(readings), ...latest.flat(), ...beats], auth.bases, listed);
+            const [fresh] = await propose([a], readings, [...known.filter((l) => !full.includes(l)), ...readFull(readings, again), ...latest.flat(), ...beats], auth.bases, listed);
             const why = fresh ? unsafe(a, fresh, c, auth.bases, listed, readings) : "the accounts changed while it was looked at";
             if (!fresh || why) throw new Stays(why);
             return fresh;

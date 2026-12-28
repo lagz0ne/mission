@@ -450,7 +450,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   });
   // the first doer of a new mission (server/first-doer.ts): started once and its lead told once, on the same daemons;
   // nothing while no request is open
-  const firstDoers = keepFirstDoers({ cfg: () => ({ ...loadConfig(process.env, configFile), ledgerDir, cacheDir: "" }), ports, models: memory.models, full: (host, usage) => memory.full(host, usage, 100, false), say: (l) => say("lead-mcp: " + l + "\n") });
+  const firstDoers = keepFirstDoers({ cfg: () => ({ ...loadConfig(process.env, configFile), ledgerDir, cacheDir: "" }), ports, models: memory.models, full: (host, usage, asked) => memory.full(host, usage, 100, false, asked), say: (l) => say("lead-mcp: " + l + "\n") });
   // the agents of each mission that hold no place (server/crew-see.ts): a file for status and road, and one word to the lead
   const crew = keepCrew({ cfg: () => ({ ...loadConfig(process.env, configFile), ledgerDir, cacheDir: "" }), ports, say: (l) => say("lead-mcp: " + l + "\n") });
   // the mediator (server/mediator.ts): held notes go as one block per receiver a window; the config is read each look,

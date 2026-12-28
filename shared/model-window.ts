@@ -39,6 +39,8 @@ export const limitCounts = (limited: string, model: string | null | undefined): 
 
 /** The longest usage window there is: a limit read from the memory's file holds no longer than this after it was found. */
 export const LONGEST_MS = 7 * 24 * 3_600_000;
+/** How long a window of five hours ("five_hour", "5h") lasts. */
+export const FIVE_HOURS_MS = 5 * 3_600_000;
 /** A time in that file may be this far ahead of now; one further was written before the clock was set back. */
 export const AHEAD_MS = 2 * 60_000;
 /** One limit of a model as that file holds it (its "models"), for the controller and for the commands. null: a damaged one,

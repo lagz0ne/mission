@@ -344,7 +344,8 @@ export const accountRooms = operation({
 
 /**
  * The provider a new lead runs on: `lead` with its provider swapped for the account with the most room (its model
- * stays). model: the lead's model, when `lead` is a provider only. bases: what each profile is built on, for a strategy that asks for the same harness. Accounts the daemon says nothing of come after those with room; out ones last, the first back first. No
+ * stays). model: the lead's model, when `lead` is a provider only. bases: what each profile is built on, for a strategy that asks for the same harness. Of the rolling accounts, those the daemon says nothing of, or not how full their week is, come after those with room; out ones last, the first back first. The
+ * fallbacks are looked at only when every rolling one is out, in the config's order, whatever is known of their room. No
  * rotation: `lead` as it is. why: what the human should know ("" when nothing).
  * A fallback of another kind is taken only when it is known to work (unproven). answered: the accounts where a heartbeat or a
  * turn was answered in the last day, when the caller knows it; any: the caller asks that itself.

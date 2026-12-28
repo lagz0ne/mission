@@ -186,15 +186,16 @@ test("a model that hit its limit on an account: a new lead on that model starts 
 });
 
 test("a new lead does not start on an account that was last read full and is read no more; after its reset, by a newer reading, or on another machine's word it does", async () => {
-  const kept = (until: number, host = "home", more = {}) => ({ version: 1, full: [[host + "\nclaude", { at: NOW - 3_600_000, from: 95, windows: [{ id: "five_hour", usedPct: 98, until, ...more }] }]] });
+  const kept = (until: number, host = "home", more = {}) => ({ version: 1, full: [[host + "\nclaude", { at: NOW - 3_600_000, from: 95, windows: [{ id: "weekly", usedPct: 98, until, ...more }] }]] });
+  const week = (id: string, usedPct: number, resetsAt: string): PortUsage => ({ ...used(id, usedPct, resetsAt), windows: [{ id: "weekly", usedPct, resetsAt }] });
   const later = NOW + 82 * 3_600_000, go = async (slug: string, usage: PortUsage[], memory: object) => { const r = await start(rotation, usage, slug, undefined, undefined, memory); return [slug, r.code, r.provider.split("/")[0]]; };
   // nothing reads: claude is the first of the rotation
   expect(await go("sfa", [], kept(later))).toEqual(["sfa", 0, "claude-b"]);
   expect(await go("sfb", [], kept(NOW - 1))).toEqual(["sfb", 0, "claude"]);
-  expect(await go("sfc", [used("claude", 10, at(82)), used("claude-b", 40, at(1))], kept(later))).toEqual(["sfc", 0, "claude"]);
+  expect(await go("sfc", [week("claude", 10, at(82)), used("claude-b", 40, at(1))], kept(later))).toEqual(["sfc", 0, "claude"]);
   // with another reset time it may be another account's: not at once, but when the controller has read it for long enough
-  expect(await go("sff", [used("claude", 10, at(1)), used("claude-b", 40, at(1))], kept(later))).toEqual(["sff", 0, "claude-b"]);
-  expect(await go("sfg", [used("claude", 10, at(1)), used("claude-b", 40, at(1))], kept(later, "home", { since: NOW - 2 * 3_600_000 }))).toEqual(["sfg", 0, "claude"]);
+  expect(await go("sff", [week("claude", 10, at(1)), used("claude-b", 40, at(1))], kept(later))).toEqual(["sff", 0, "claude-b"]);
+  expect(await go("sfg", [week("claude", 10, at(1)), used("claude-b", 40, at(1))], kept(later, "home", { since: NOW - 2 * 3_600_000 }))).toEqual(["sfg", 0, "claude"]);
   expect(await go("sfd", [], kept(later, "srv"))).toEqual(["sfd", 0, "claude"]);
   const all = await start(rotation, [used("claude-b", 99, at(3))], "sfe", undefined, undefined, kept(NOW + 2 * 3_600_000));
   expect(all.err).toContain("every account is out; claude is back first, at " + at(2) + ": the lead waits until then");
