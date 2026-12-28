@@ -139,6 +139,18 @@ const loaded = operation({
   },
 });
 
+/** A card's call arguments: its own options, the chosen steer and its own id. */
+const cardArgsAt = operation({
+  label: "paseo.chat.cardArgs",
+  input: z.object({ id: z.string(), steer: z.boolean(), args: z.array(z.unknown()) }),
+  run: (_, { input }) => {
+    const [raw, ...rest] = input.args;
+    const options = typeof raw === "object" && raw !== null ? raw : {};
+    const policy = input.steer ? { activeTurnBehavior: "steer" } : {};
+    return [{ ...policy, ...options, messageId: input.id }, ...rest];
+  },
+});
+
 /**
  * Sends one message once its turn comes and its files are up (loaded): steer or not, as fixed at its first try, so a retry asks the daemon
  * the same and the daemon takes it once (its receipt of the id). A throw is a failure: one that never left the tab
@@ -156,8 +168,9 @@ export const carry = operation({
     say,
     answered,
     failure,
+    cardArgsAt,
   },
-  run: async ({ outbox, loaded, turnOf, place, call, say, answered, failure }, { input }) => {
+  run: async ({ outbox, loaded, turnOf, place, call, say, answered, failure, cardArgsAt }, { input }) => {
     const { me, files, ended } = await loaded.run({ input });
     if (!me) return ended;
 
@@ -178,7 +191,11 @@ export const carry = operation({
     outbox.set({ ...me, stand: "sending", error: "", steer });
     const { text, images, cardArgs } = me.body();
     if (cardArgs) {
-      const args = [me.agent, text, ...cardArgs];
+      const args = [
+        me.agent,
+        text,
+        ...cardArgsAt.run({ input: { id: me.id, steer, args: cardArgs } }),
+      ];
       const result = await call
         .run({ input: { method: "sendAgentMessage", args, server: turn.server } })
         .catch((failed: unknown) => failure.run({ input: failed }));

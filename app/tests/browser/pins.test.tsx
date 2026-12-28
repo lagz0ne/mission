@@ -1,5 +1,6 @@
 import { preset } from "@tinkered/core/testing";
 import { act } from "react";
+import { z } from "zod/mini";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import type {} from "vite-plus/test/browser-playwright";
 import { cdp, page as browser, userEvent } from "vite-plus/test/browser/context";
@@ -7,9 +8,11 @@ import { cdp, page as browser, userEvent } from "vite-plus/test/browser/context"
 import type { ChatPins, Mission } from "@/board/contract";
 import { tapWaits } from "@/components/tap";
 import { filePanel } from "@/paseo/files";
+import { homes } from "@/paseo/homes";
+import { outbox } from "@/paseo/outbox";
 
 import { fence, offered } from "./genui-mount";
-import { genuis } from "./genui/bundles";
+import { genuis, type Genui } from "./genui/bundles";
 import { click, leg, memoryStore, mission, openMission } from "./mission-screen";
 
 // The pins of a chat (the human, 12-25: "I'd like it to be pinned"): one chip over the message box with the newest pin's
@@ -970,8 +973,7 @@ test("the ledger wins after refusal and a fresh question never takes the previou
 });
 
 async function heldCard(label: string) {
-  const genui = genuis.at(-1);
-  if (!genui) throw Error("Missing plugin");
+  const genui = lastGenui();
   const held = Promise.withResolvers<void>();
 
   const sent: unknown[][] = [];
@@ -1896,8 +1898,7 @@ test.each(["now", "next"] as const)(
 );
 
 async function lostReceipt(far: boolean, running: boolean) {
-  const genui = genuis.at(-1);
-  if (!genui) throw Error("Missing plugin");
+  const genui = lastGenui();
   const sent: { args: readonly unknown[]; server?: string }[] = [];
   const status = running ? "running" : "idle";
   const where: Partial<Given> = far
@@ -1974,4 +1975,236 @@ test("pin delivery on an idle home lead stays plain when retried during a turn",
   await click(find("[data-again]"));
   await expect.poll(() => sent.length + sends.length).toBe(2);
   expect(sent[1]).toEqual(sent[0]);
+});
+
+const lastGenui = (): Genui => {
+  const genui = genuis.at(-1);
+  if (!genui) throw Error("Missing plugin");
+  return genui;
+};
+
+const need = <T extends Element>(node: T | null, what: string) => {
+  if (!node) throw Error("Missing " + what);
+  return node;
+};
+
+const outgoingRow = (host: HTMLElement, words: string) =>
+  [...host.querySelectorAll<HTMLElement>("[data-outgoing]")].find((one) =>
+    String(one.textContent).includes(words),
+  ) ?? null;
+
+const keptRows = () => {
+  const Kept = z.object({
+    id: z.string(),
+    text: z.string(),
+    pin: z.optional(z.string()),
+    cardArgs: z.optional(z.array(z.unknown())),
+  });
+  return z
+    .array(z.unknown())
+    .parse(JSON.parse(sessionStorage.getItem("mission.pending-sends") ?? "[]"))
+    .flatMap((one) => {
+      const read = Kept.safeParse(one);
+      return read.success ? [read.data] : [];
+    });
+};
+
+function emptyOutbox(chat: Awaited<ReturnType<typeof open>>) {
+  const rows = chat.tab.controller(outbox);
+  for (const one of rows.get()) rows.delete({ agent: one.agent, id: one.id });
+}
+
+test("two open asks with the same words have separate card deliveries while the first receipt is late", async () => {
+  const gate = Promise.withResolvers<void>();
+  onTestFinished(() => gate.resolve());
+  const genui = lastGenui();
+  const sent: unknown[][] = [];
+
+  const chat = await open({
+    daemon: null,
+    missions: [mission("app", [leg("one", "ask", "First?"), leg("two", "ask", "Second?")])],
+    leads: { app: "idle" },
+    pins: [
+      pinned(
+        pin("a", "First?", 1, { card: question, leg: "one" }),
+        pin("b", "Second?", 2, { card: question, leg: "two" }),
+      ),
+    ],
+    calls: {
+      getPluginCatalog: () => offered(genui).catalog(),
+      listPlugins: () => offered(genui).plugins(),
+      sendAgentMessage: async (args) => {
+        sent.push([...args]);
+        if (sent.length === 1) await gate.promise;
+      },
+    },
+  });
+  try {
+    const panel = (name: string) => chat.find(`[data-ask-panel='${name}']:not([hidden])`);
+    const sendCard = async (name: string) => {
+      await click(chat.find(`[data-ask='${name}'] button`));
+      await expect.poll(() => pressable(panel(name), "Take left"), { timeout: 15_000 }).toBeTruthy();
+      await click(pressable(panel(name), "Take left"));
+    };
+
+    await sendCard("one");
+    await expect.poll(() => sent.length).toBe(1);
+
+    await sendCard("two");
+    expect(sent).toHaveLength(1);
+    gate.resolve();
+
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent.map((row) => row.slice(0, 2))).toEqual([
+      ["lead-app", "Menu: left"],
+      ["lead-app", "Menu: left"],
+    ]);
+    expect(sent[0]?.[2]).not.toEqual(sent[1]?.[2]);
+  } finally {
+    gate.resolve();
+    emptyOutbox(chat);
+    await chat.close();
+  }
+});
+
+test("a card reply waiting behind a message is not sent when the lead changes server", async () => {
+  const gate = Promise.withResolvers<void>();
+  onTestFinished(() => gate.resolve());
+  const genui = lastGenui();
+  const sent: unknown[][] = [];
+
+  const chat = await open({
+    leads: { app: "running" },
+    farLeads: {},
+    daemon: null,
+    pins: [pinned(pin("menu", "Which side?", 1, { card: question }))],
+    calls: {
+      getPluginCatalog: () => offered(genui).catalog(),
+      listPlugins: () => offered(genui).plugins(),
+      sendAgentMessage: async (args) => {
+        sent.push([...args]);
+        if (sent.length === 1) await gate.promise;
+      },
+    },
+  });
+  try {
+    const normal = chat.element.querySelector<HTMLTextAreaElement>("[data-composer] textarea");
+    const composerSend = chat.element.querySelector<HTMLButtonElement>(
+      '[data-composer] button[aria-label="Send"]',
+    );
+    if (!normal || !composerSend) throw Error("Missing composer");
+
+    await userEvent.fill(normal, "Earlier");
+    await click(composerSend);
+    await expect.poll(() => sent.length).toBe(1);
+
+    await click(chat.chip());
+    await expect.poll(() => pressable(chat.panel(), "Take left"), { timeout: 15_000 }).toBeTruthy();
+    await click(pressable(chat.panel(), "Take left"));
+    await expect.poll(() => chat.tab.controller(outbox).get().length).toBe(2);
+
+    chat.leadsNow({});
+    chat.farAssignedNow([
+      { slug: "app", id: "lead-app", status: "running", created: "2026-12-11T11:00:00Z" },
+    ]);
+    await expect.poll(() => chat.tab.controller(homes).get()["lead-app"]).toBe("srv-far");
+    gate.resolve();
+    const cardRow = () =>
+      chat.tab.controller(outbox).get().find((one) => one.body().text === "Menu: left");
+    await expect
+      .poll(() => ({ stand: cardRow()?.stand, sends: sent.length }))
+      .toEqual({ stand: "unsent", sends: 1 });
+    expect(cardRow()?.error).toBe("Its server is not the one it was written for.");
+  } finally {
+    gate.resolve();
+    emptyOutbox(chat);
+    await chat.close();
+  }
+});
+
+test("a reload while a card waits behind another message keeps its pin and card options", async () => {
+  sessionStorage.removeItem("mission.pending-sends");
+  onTestFinished(() => sessionStorage.removeItem("mission.pending-sends"));
+  const gate = Promise.withResolvers<void>();
+  onTestFinished(() => gate.resolve());
+  const genui = lastGenui();
+  const first: unknown[][] = [];
+
+  const chat = await open({
+    leads: { app: "running" },
+    daemon: null,
+    pins: [pinned(pin("menu", "Which side?", 1, { card: question }))],
+    calls: {
+      getPluginCatalog: () => offered(genui).catalog(),
+      listPlugins: () => offered(genui).plugins(),
+      sendAgentMessage: async (args) => {
+        first.push([...args]);
+        if (first.length === 1) await gate.promise;
+      },
+    },
+  });
+  let closed = false;
+  const shut = async () => {
+    if (closed) return;
+    closed = true;
+    gate.resolve();
+    emptyOutbox(chat);
+    await chat.close();
+  };
+  try {
+    const normal = need(
+      chat.element.querySelector<HTMLTextAreaElement>("[data-composer] textarea"),
+      "composer",
+    );
+    const composerSend = need(
+      chat.element.querySelector<HTMLButtonElement>('[data-composer] button[aria-label="Send"]'),
+      "composer Send",
+    );
+
+    await userEvent.fill(normal, "Earlier");
+    await click(composerSend);
+    await expect.poll(() => first.length).toBe(1);
+
+    await click(chat.chip());
+    await expect.poll(() => pressable(chat.panel(), "Take left"), { timeout: 15_000 }).toBeTruthy();
+    await click(pressable(chat.panel(), "Take left"));
+    await expect.poll(() => chat.tab.controller(outbox).get().length).toBe(2);
+
+    window.dispatchEvent(new PageTransitionEvent("pagehide"));
+    const card = keptRows().find((one) => one.text === "Menu: left");
+    if (!card) throw Error("Missing kept card row");
+    expect(card.pin).toEqual(expect.any(String));
+    expect(card.cardArgs).toEqual(expect.any(Array));
+    expect(card.cardArgs?.[0]).toMatchObject({ messageId: card.id });
+    await shut();
+
+    const second: unknown[][] = [];
+    const fresh = await open({
+      leads: { app: "running" },
+      daemon: null,
+      pins: [pinned(pin("menu", "Which side?", 1, { card: question }))],
+      calls: {
+        getPluginCatalog: () => offered(genui).catalog(),
+        listPlugins: () => offered(genui).plugins(),
+        sendAgentMessage: (args) => void second.push([...args]),
+      },
+    });
+    try {
+      const earlier = outgoingRow(fresh.element, "Earlier");
+      if (!earlier) throw Error("Missing restored Earlier row");
+      await act(async () => earlier.querySelector<HTMLButtonElement>("[data-remove]")?.click());
+      await expect.poll(() => outgoingRow(fresh.element, "Earlier")).toBeNull();
+      const row = need(outgoingRow(fresh.element, "Menu: left"), "restored card row");
+      await click(row.querySelector<HTMLButtonElement>("[data-again]"));
+
+      await expect.poll(() => second.length).toBe(1);
+      expect(second[0]?.slice(0, 2)).toEqual(["lead-app", "Menu: left"]);
+      expect(second[0]?.[2]).toMatchObject({ messageId: card.id });
+    } finally {
+      emptyOutbox(fresh);
+      await fresh.close();
+    }
+  } finally {
+    await shut();
+  }
 });

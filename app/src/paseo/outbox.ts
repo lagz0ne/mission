@@ -24,6 +24,10 @@ export type Stand = "waiting" | "sending" | "sent" | "queued" | "unsent" | "uncl
 export type Outgoing = {
   /** A ledger answer has its own recovery. Never restore it as a bare chat message. */
   answer?: boolean;
+  /** The ask this reply answers, as its panel key. */
+  ask?: string;
+  /** The pin this reply answers, as its panel key. */
+  pin?: string;
   agent: string;
   /** the id the daemon gets for it (humanMessageId): its line comes back with it */
   id: string;
@@ -82,6 +86,8 @@ export const justSent = data<Readonly<Record<string, string>>>({
 const saved = z.object({
   id: humanMessageId,
   agent: z.string(),
+  ask: z.optional(z.string()),
+  pin: z.optional(z.string()),
   server: z.optional(z.string()),
   at: z.number(),
   queue: z.boolean(),
@@ -164,6 +170,8 @@ export const protectSends = resource({
           return {
             id: one.id,
             agent: one.agent,
+            ask: one.ask,
+            pin: one.pin,
             server: one.server,
             at: one.at,
             queue: one.queue,
