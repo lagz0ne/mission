@@ -43,10 +43,10 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
   const seen = new Set<string>(), creations: Record<string, any> = {}, said: string[] = [];
   const w = {
     dir, proj, ledgers, cfg, files, said, seen, creations, now: Date.parse("2026-12-24T09:00:00Z"), listed: true, down: "", opened: 0, version: 1 as number | undefined,
-    providers: ["claude", "codex"], full: "", scoped: "", models: [] as Limit[], kept: [] as Limit[], over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
+    providers: ["claude", "codex"], full: "", scoped: "", live: null as null | { id: string; usedPct: number; resetsAt: string }[], models: [] as Limit[], kept: [] as Limit[], over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
     port: (at: Place): PaseoPort => ({
       ...fakePort(files[at], w.now), serverId: async () => (at === "home" ? "srv-home" : "srv"), providers: async () => w.providers, providerBases: async () => ({}),
-      usage: async () => w.providers.map((id) => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct: id === w.full ? 100 : 10, resetsAt: "" }, ...(w.scoped ? [{ id: w.scoped, usedPct: 100, resetsAt: "" }] : [])] })),
+      usage: async () => w.providers.map((id) => ({ id, status: "available", error: "", windows: w.live ?? [{ id: "5h", usedPct: id === w.full ? 100 : 10, resetsAt: "" }, ...(w.scoped ? [{ id: w.scoped, usedPct: 100, resetsAt: "" }] : [])] })),
       creation: async (key) => creations[key] ?? null,
       messageSeen: async (_, id) => seen.has(id),
       ...w.over[at],
@@ -904,4 +904,15 @@ test("an account whose window was last read empty of room, with nothing newer, t
   w.kept = [1, 3, 2].map((h) => ({ id: "claude", until: w.now + h * 3_600_000, why: h + " h" }));
   await w.look();
   expect((await w.status()).reason.message).toBe("the account claude has no room left (3 h, back at " + new Date(w.now + 3 * 3_600_000).toISOString() + ")");
+  // the same with those that are full in the reading of now; one whose reset has passed is over
+  const at = (h: number): string => new Date(v.now + h * 3_600_000).toISOString(), row = (id: string, h: number) => ({ id, usedPct: 100, resetsAt: at(h) });
+  let v = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] });
+  for (const [live, kept, says] of [[[row("5h", 1)], 3, () => "kept, back at " + at(3)], [[row("5h", 1), row("weekly", 5)], 3, () => "weekly, back at " + at(5)], [[row("5h", -1)], 0, null]] as const) {
+    v = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] });
+    v.live = [...live];
+    v.kept = kept ? [{ id: "claude", until: v.now + kept * 3_600_000, why: "kept" }] : [];
+    await v.look();
+    const s = await v.status();
+    expect([s.state, s.reason?.message ?? null]).toEqual(says ? ["blocked", `the account claude has no room left (${says()})`] : ["confirmed", null]);
+  }
 });

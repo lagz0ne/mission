@@ -7,7 +7,7 @@ import { LIMIT, type Limit, MODEL_LIMIT, REFUSED, REFUSED_MS, REFUSED_NEW_MS } f
 import type { PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
 import { BEAT_DAY_MS } from "../shared/beat-pace.ts";
-import { afterLook, fullLimits, keptRead, type LastRead } from "../shared/full-window.ts";
+import { afterLook, FILE_MS, fullLimits, keptRead, type LastRead } from "../shared/full-window.ts";
 import { AHEAD_MS, keptLimit, LONGEST_MS } from "../shared/model-window.ts";
 
 /** A move asked for is not asked again while the agent is still on the account it was asked to leave (the switch waits for
@@ -58,8 +58,9 @@ export interface AccountMemory {
   models(host: string): Limit[];
   /** The windows of a host's accounts that their last reading showed at switchAt % or more, and that usage says nothing newer of:
    *  each is full until its own reset. usage: this look's reading, whose own full windows are kept for the next looks; null: it
-   *  did not read. looks: false when it is not sure whose reading it is: nothing is kept of it. */
-  full(host: string, usage: PortUsage[] | null, switchAt: number, looks?: boolean): Limit[];
+   *  did not read. looks: false when it is not sure whose reading it is: nothing is kept of it. read: when usage was asked
+   *  for: another keeper may have read it since. */
+  full(host: string, usage: PortUsage[] | null, switchAt: number, looks?: boolean, read?: number): Limit[];
   /** What the agents' errors say that the memory does not know yet: a refusal that is known, or over, is left out (its
    *  agent stands with the error all the same). One that is new gets the time of the error in its agent's timeline: the
    *  agent's last change may be a later one (a title, a label). One that does not read keeps the last change, and is left
@@ -257,7 +258,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     const models = [...outs].flatMap(([host, m]) => [...m].flatMap(([slot, x]) => { const { id, model } = partsOf(slot); return model === undefined ? [] : [{ host, id, model, ...x }]; }));
     const all: Kept = { version: 1, outs: [...outs].map(([h, m]): [string, [string, Out][]] => [h, [...m].filter(([slot]) => !slot.includes(ONE))]).filter(([, m]) => m.length > 0), known: [...known], asks: [...asks], told: [...told],
       ...(models.length > 0 ? { models } : {}), ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}),
-      ...(sent.size > 0 ? { sent: [...sent] } : {}), ...(fails.size > 0 ? { broke: [...fails] } : {}), ...(waits.size > 0 ? { behind: [...waits] } : {}), ...(readsFiled.size > 0 ? { full: [...readsFiled] } : {}) };
+      ...(sent.size > 0 ? { sent: [...sent] } : {}), ...(fails.size > 0 ? { broke: [...fails] } : {}), ...(waits.size > 0 ? { behind: [...waits] } : {}), ...(readsFiled.size > 0 ? { full: [...readsFiled].map(([key, { at, from, windows }]) => [key, { at, from, windows }]) } : {}) };
     const text = JSON.stringify(all);
     if (text === wrote) return;
     try { store.write(all); wrote = text; unsaid = true; }
@@ -345,12 +346,12 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     }))).flat(),
     refused,
     models: (host) => [...outs.get(host) ?? []].map(([slot, x]) => ({ ...partsOf(slot), until: x.until })).filter((l) => l.model !== undefined && l.until > now()),
-    full: (host, usage, switchAt, looks = true) => {
+    full: (host, usage, switchAt, looks = true, read = now()) => {
       const ids = new Set([...[...reads.keys()].filter((k) => k.startsWith(host + "\n")).map((k) => k.slice(host.length + 1)), ...(usage ?? []).map((u) => u.id)]);
       const hold = [...ids].flatMap((id) => {
-        const key = keyOf(host, id), was = reads.get(key), { last, holds } = afterLook(was, usage?.find((u) => u.id === id), switchAt, now());
-        // read again and the same: the file is not written for each look. A restart so knows the last reading as up to TOLD_MS older than it was
-        const filed = readsFiled.get(key), same = filed && last && last.at - filed.at < TOLD_MS && JSON.stringify([filed.from, filed.windows]) === JSON.stringify([last.from, last.windows]);
+        const key = keyOf(host, id), was = reads.get(key), { last, holds } = afterLook(was, usage?.find((u) => u.id === id), switchAt, now(), read);
+        // read again and the same: the file is not written for each look. Who reads it takes the last reading as up to FILE_MS newer
+        const filed = readsFiled.get(key), same = filed && last && last.at - filed.at < FILE_MS && JSON.stringify([filed.from, filed.windows]) === JSON.stringify([last.from, last.windows]);
         if (looks) { if (last) reads.set(key, last); else reads.delete(key); }
         if (looks && !same) { if (last) readsFiled.set(key, last); else readsFiled.delete(key); }
         return fullLimits(id, holds, switchAt);

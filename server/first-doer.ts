@@ -162,10 +162,13 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     if (have && !have.includes(account)) return no("account_out", `the account ${account} is not on this host, or is turned off there`);
     const model = provider.split("/").slice(1).join("/"), hit = o.models?.(lead.host).find((l) => l.id === account && sameModel(l.model ?? "", model));
     if (hit) return no("account_out", `the account ${account} is at its ${hit.model} limit until ${new Date(hit.until).toISOString()}`);
-    const usage = await port.usage?.().catch(() => []) ?? [], full = usage.find((u) => u.id === account)?.windows.find((x) => (x.usedPct ?? 0) >= 100 && windowCounts(x.id, model));
-    if (full) return no("account_out", `the account ${account} has no room left (${full.id}${full.resetsAt ? ", back at " + full.resetsAt : ""})`);
-    const kept = o.full?.(lead.host, usage).filter((l) => l.id === account && (l.model === undefined || limitCounts(l.model, model))).toSorted((a, b) => b.until - a.until)[0];
-    if (kept) return no("account_out", `the account ${account} has no room left (${kept.why}, back at ${new Date(kept.until).toISOString()})`);
+    const usage = await port.usage?.().catch(() => []) ?? [];
+    // full now, or kept as full: the last that ends says until when. One with no reset time runs, one whose reset has passed is over
+    const full = [...(usage.find((u) => u.id === account)?.windows ?? []).filter((x) => (x.usedPct ?? 0) >= 100 && windowCounts(x.id, model) && !(Date.parse(x.resetsAt) <= now()))
+      .map((x) => ({ until: Date.parse(x.resetsAt) || 0, says: x.id + (x.resetsAt ? ", back at " + x.resetsAt : "") })),
+    ...(o.full?.(lead.host, usage) ?? []).filter((l) => l.id === account && (l.model === undefined || limitCounts(l.model, model)))
+      .map((l) => ({ until: l.until, says: `${l.why}, back at ${new Date(l.until).toISOString()}` }))].toSorted((a, b) => b.until - a.until)[0];
+    if (full) return no("account_out", `the account ${account} has no room left (${full.says})`);
     const { thinking, firstMode, said } = await doerWords(c, provider, r, port, at.far ? at.open.find((x) => x.id === "home")!.port : undefined);
     try {
       const mode = await doerMode(port, "", { provider, firstMode, explicit: r.mode ?? undefined, cap, key: w.key }, (line) => { throw new Error(line); });

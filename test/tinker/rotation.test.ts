@@ -898,6 +898,7 @@ test("a full window does not go by a reading with another reset time or without 
     ["a real early reset, with no reset time until it is used", [[0, right], [10, none], [60, reset]], true],
     ["a lower use before the same reset", [[0, right], [10, week("claude", 10, 82 + MIN)]], true],
     ["mixed, and its own reset is before the 50 minutes", [[0, week("claude", 98, 20 * MIN)], [10, mixed], [19, mixed], [21, mixed]], true],
+    ["its own time is back, with no percentage", [[0, right], [10, five], [40, { ...five, windows: [...week("claude", null, 82).windows, ...five.windows] }], [61, mixed]], false],
     ["the week is not listed, once", [[0, right], [10, five], [11, null]], false],
     ["the week is not listed, for 50 minutes", [[0, right], [10, five], [59, five], [60, five]], true],
     ["full until another time", [[0, week("claude", 98, 20)], [10, week("claude", 99, 82)], [11, null], [12, null]], false],
@@ -946,7 +947,8 @@ test("a doubtful reading by itself: each host has its own, a window full until a
       clock = NOW + min * MIN;
       expect([min, full("home", usage && [usage])]).toEqual([min, holds as never]);
     }
-    for (const since of ["x", clock + 60 * MIN, null, -1, -1e300, clock - 8 * 24 * 60 * MIN]) {
+    // the week that ends then began 7 days before
+    for (const since of ["x", clock + 60 * MIN, null, -1, -1e300, until - 7 * 24 * 60 * MIN - 3 * MIN]) {
       writeFileSync(path, JSON.stringify({ version: 1, full: [["home\nclaude", { at: clock, from: 95, windows: [{ id: "weekly", usedPct: 98, until, since }] }]] }));
       m = open();
       expect([since, full("home", null), full("home", [week("claude", 2, 160)])]).toEqual([since, [["claude", until, false]], [["claude", until, true]]]);
@@ -994,16 +996,30 @@ test("a late reading that is older than the last one frees nothing, also when th
     clock = NOW + 9 * MIN;
     expect(m.full("home", [late], 95)).toHaveLength(1);
     expect(m.full("home", null, 95)).toHaveLength(1);
-    // a restart knows the time of the last reading from the file, 10 minutes too early at most
-    m = open();
-    expect(m.full("home", [late], 95)).toHaveLength(0);
-    m = accountMemory(() => clock, memoryFile(join(dir, "second.json")));
-    m.full("home", [right], 95);
-    clock = NOW + 19 * MIN;
-    m.full("home", [right], 95);
-    m = accountMemory(() => clock, memoryFile(join(dir, "second.json")));
-    expect(m.full("home", [{ ...late, at: NOW + 18 * MIN }], 95)).toHaveLength(1);
+    // who reads the file knows that its time can be 10 minutes too early, also after a look that read nothing; one that is later than that counts
+    clock = NOW + 11 * MIN;
+    for (const [at, n] of [[4, 1], [10, 1], [10.1, 0]] as const) {
+      m = open();
+      expect([at, m.full("home", null, 95).length, m.full("home", [{ ...late, at: NOW + at * MIN }], 95).length]).toEqual([at, 1, n]);
+      if (n === 1) expect(readFileSync(path, "utf8")).toBe(text);
+    }
+    // what a look reads itself is newer than all of the file
+    writeFileSync(path, text);
+    clock = NOW + MIN;
+    expect(open().full("home", [week("claude", 5, 82)], 95)).toHaveLength(0);
   } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("a keeper that read an account before the other did, and comes to it after, does not end what the other read", async () => {
+  const t = lookers(["claude", "claude-b"]);
+  try {
+    let clock = NOW;
+    const memory = accountMemory(() => clock), low = week("claude", 10, 82), port = { agents: async () => [structuredClone(t.one)], usage: async () => [low, week("claude-b", 40, 90)],
+      // asked after the usage: the other keeper reads 98 % meanwhile
+      rotationProfiles: async () => { clock += 1000; memory.full("srv", [week("claude", 98, 82)], 95); clock += 1000; return { bases: KINDS, keys: new Map() }; }, switchProvider: async () => {} } as unknown as PaseoPort;
+    await keepAccounts({ cfg: { ...base, rotation: { accounts: ["claude", "claude-b"], switchAt: 95 } }, probeFile: join(t.file, "..", "account-probes.json"), ports: async () => ({ ports: [{ name: "box", id: "srv", port }], close: async () => {} }), now: () => clock, everyMs: 0, memory }).look();
+    expect(memory.full("srv", null, 95).map((l) => l.why)).toEqual(["weekly was at 98 % when it was last read"]);
+  } finally { t.end(); }
 });
 
 test("the kept windows by themselves: two keepers with a point of their own, an older reading, a window listed without a percentage, and the file's faults", () => {
@@ -1020,7 +1036,8 @@ test("the kept windows by themselves: two keepers with a point of their own, an 
     expect(m.full("other", null, 90)).toEqual([]);
     // the app's reading of half an hour ago says less than the kept one
     clock += 60_000;
-    expect(full([{ ...week("claude", 5, 82), at: NOW - 1_800_000 }], 95)).toHaveLength(1);
+    // and does not put in doubt what it does not list
+    expect(m.full("home", [{ ...week("claude", 5, 82), at: NOW - 1_800_000 }], 95).map((l) => [l.why, l.doubt ?? false])).toEqual([["five_hour was at 97 % when it was last read", false]]);
     // one window read again, the other listed with nothing said
     expect(full([{ ...both, windows: [{ id: "weekly", usedPct: null, resetsAt: at(82) }, { id: "five_hour", usedPct: 3, resetsAt: at(2) }] }], 90)).toEqual([["claude", until, ""]]);
     m = open();

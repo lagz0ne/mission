@@ -580,8 +580,10 @@ Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no read
 - What a reading shows full while the old window is in doubt is kept beside it, each with its own percent and end; the one that ends later is named. When the old time comes back only the old one stays.
 - The app's probes say "7d" and "5h" where Paseo says "weekly" and "five_hour": one window each (`windowName` in `shared/model-window.ts`). The app never lists a model's own week. An account that Paseo read with such a week
   full, and that only the app reads from then on, has that week free after 50 minutes of the app's readings (it probes each 30 minutes, so after about an hour), or at its own reset.
-- The time of the last reading goes on in memory at each look, so a late older reading frees nothing. The file has it up to 10 minutes older while nothing else changes. Right after a restart a reading of the app from those 10
-  minutes can count although a newer one was seen.
+- The time of the last reading goes on in memory at each look, so a late older reading frees nothing. The file has it up to 10 minutes older while nothing else changes, so who reads the
+  file (a command, a controller that starts) takes a reading of the app as newer only when it is more than 10 minutes later. What a look reads itself is always newer. Its time is when it was asked for, not when the look comes to it:
+  of two keepers that read seconds apart the later reading stands, whichever writes last.
+- A window that is listed with no percent but with its own old reset time is in doubt no more; its percent stays.
 - Open there: two changes of account within 50 minutes, with not one right reading between them, free the account 50 minutes after the first. Paseo reads Claude anew each 15 minutes, so that needs its usage page to refuse
   all that time, or no agent on the account to read it by. Left as it is for that reason.
 - Open there: an account with no kept full window (never read full, or by an older controller) is not guarded. An event that names no reset time would give the wrong use with the right time. The other way round, an account with room that

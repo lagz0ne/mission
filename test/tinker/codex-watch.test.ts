@@ -1227,7 +1227,7 @@ test("a reading with room and another reset time frees no account for the watch 
   await t.rotation("idle");
   usage[0] = other();
   // the rotation reads it first, then a new controller
-  clock.now += 60_000;
+  t.clock.now = clock.now += 60_000;
   await t.rotation("idle");
   kept.restart();
   const second = twoAccounts(usage, { config: CLAUDE_LEAD, memory: kept.memory, probes: [beat("claude", true)], word: { to: { home: ["claude"] } } });

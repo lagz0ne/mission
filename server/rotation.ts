@@ -290,7 +290,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     // the leads that stay for this look, as no safe mode or no kind is known for their move
     const held = new Map<string, string>();
     // full when it was last read, with nothing newer: out until its reset. Profiles that do not read leave open whose reading it is
-    const readFull = (u: PortUsage[] | null): Limit[] => memory.full(key, profiles === null ? null : u, c.rotation?.switchAt ?? 100), full = readFull(usage);
+    const readFull = (u: PortUsage[] | null, at?: number): Limit[] => memory.full(key, profiles === null ? null : u, c.rotation?.switchAt ?? 100, true, at), full = readFull(usage, asked);
     let planned: Move[], goOn: Resume[], known: Limit[], seen: Limit[];
     try {
       // a heartbeat that failed puts its account out too, for a while from that beat (its next beats, or a turn that worked, may say otherwise)
