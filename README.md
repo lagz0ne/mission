@@ -27,7 +27,7 @@ or later and npm.
 
 1. **Build the command line and add the lead hooks**, from a checkout of this repo that stays where it is.
    ```sh
-   bun install
+   bun install --frozen-lockfile
    bun run build                          # dist/mission, one file (--bytecode: the older kind of build)
    bun bin/mission-setup.ts               # --dry-run only says what it would do
    cp dist/mission ~/.local/bin/mission   # the compiled command line in place of the launcher
@@ -242,14 +242,21 @@ road 36 ms to 33 ms.
 ## Work on it
 
 ```sh
-bun install
+bun install --frozen-lockfile
 (cd app && bun install)   # typecheck reads the app's packages too
 bun test             # golden tests against recorded output of the bash tools, on a made-up world
 bun run typecheck
+bun run tinker graph --write   # refresh tinker.graph
+bun run tinker check --no-tests
 bun run tla          # model checks the shipped code (tla/); docs/tla.md says what they check and what they leave out
-bun run check        # all three
+bun run check        # typecheck, tests and TLA
 bun run build        # dist/mission
 ```
+
+Use `bun run tinker` for the repository's graph and checks. The package script, stamp, typecheck, tests and build check
+the Bun release in `package.json` and direct dependency versions in `bun.lock`. Calling the Tinker binary directly skips
+that check. Commit or stash changes, including untracked files, before building from a checkout. For a source archive
+without Git metadata, set `MISSION_BUILD_SHA` to the full commit id and run `bun scripts/build.ts --out <file>`.
 
 A model in `tla/` imports the shipped code, moves it through every order of steps inside its bounds, and holds it to its
 rules. Each rule has a bug in `tla/breaks.ts` that it must catch. `bun run tla --witness` prints a call for each exit of the
