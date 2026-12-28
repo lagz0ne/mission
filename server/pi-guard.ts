@@ -64,8 +64,8 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
   const during = async <T>(f: () => Promise<T>): Promise<T> => { busy++; try { return await f(); } finally { busy--; end(); } };
   pi.on("session_shutdown", () => { over = true; mission.end(); end(); });
   // The commands go one after the other, as only one box at a time may have the layer of git. A session that was cut left a step to do
-  let told = "", last: Promise<unknown> = layer.open() ? during(async () => { told = await layer.after(); }).catch(() => { /* the next command does it */ }) : Promise.resolve();
-  const inRow = <T>(f: () => Promise<T>): Promise<T> => { const r = during(() => last.then(f)); last = r.catch(() => { /* it said so itself */ }); return r; };
+  let told = "", last: Promise<unknown> = layer.open() ? during(() => layer.hold(async () => { if (layer.open()) told = await layer.after(); })).catch(() => { /* the next command does it */ }) : Promise.resolve();
+  const inRow = <T>(f: () => Promise<T>): Promise<T> => { const r = during(() => last.then(() => layer.hold(f))); last = r.catch(() => { /* it said so itself */ }); return r; };
   // Pi keeps the whole of a long output in a file and names it to the model: it is moved to where the box has its /tmp, and named as the box sees it.
   // TMPDIR stays as it was: Pi's loader keeps the code of this file, compiled, in that folder, and takes it from there again
   const moved = (out: any): any => {
@@ -107,11 +107,11 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
   const free = createBashTool(cwd), shut = createBashTool(cwd, { exposeSessionEnvironment: false, spawnHook: (c) => ({ command: boxLine(box.args(layer.args()), c.command, layer.lock), cwd: c.cwd, env: BWRAP_ENV }) });
   const parameters = structuredClone(free.parameters);
   parameters.properties.outside = { type: "string", description: "Why this command must run outside the box. The lead is asked first." };
-  pi.registerTool({ ...free, parameters, description: free.description + " Commands run in a box: the worktree can be written, there is no network and no login. Git's changes there are yours alone; outside, only the branch you are on moves. For a push, an install or a write elsewhere give outside: <why>; your lead is asked.",
+  pi.registerTool({ ...free, parameters, description: free.description + " Commands run in a box: the worktree can be written, there is no network and no login. Of what git changes there, only the commits on your branch go outside. At each command the other branches, the tags and the config are again as they are outside; your stash stays. For a push, an install or a write elsewhere give outside: <why>; your lead is asked.",
     execute: async (id: string, x: any, signal: any, up: any, ctx: any) => {
       const { outside, ...rest } = x;
       if (!outside && !/\bgit\b[^|;&\n]*\bpush\b/.test(String(x.command))) return inRow(async () => {
-        await layer.before();
+        told = [told, await layer.before()].filter((s) => s !== "").join("\n");
         let out: any, failed: unknown;
         try { out = moved(await shut.execute(id, rest, signal, up, ctx)); } catch (e) { failed = e ?? new Error("it failed"); }
         const say = [told, await layer.after()].filter((s) => s !== "").join("\n");

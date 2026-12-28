@@ -23,6 +23,7 @@ const { default: guard, clean } = await import("../server/pi-guard.ts");
 const { missionTools } = await import("../server/pi-mission.ts");
 const { GUARDED } = await import("../shared/provider-mode.ts");
 const { BWRAP_ENV } = await import("../server/doer-box.ts");
+const { MOST } = await import("../server/doer-git.ts");
 const inBox = spawnSync("bwrap", ["--unshare-all", "--ro-bind", "/", "/", "true"], { env: BWRAP_ENV }).status === 0 ? test : test.skip;
 
 const roots: string[] = [];
@@ -221,6 +222,26 @@ inBox("commands run one after the other; what the step after one has to say stan
   gate = () => { writeFileSync(join(w.home, "repo", ".git", "worktrees", "x", "HEAD"), "no head"); };
   await expect(run("fail")).rejects.toThrow(/^it ended with 1\n\nMission: what git did here is not outside yet: /);
   w.on.session_shutdown({});
+});
+
+inBox("a second session of the same worktree waits for a command of the first; one that waited too long did not run, and what the layer has to say stands under the next", async () => {
+  const w = world(), wait = MOST.wait, run = (t: any, command: string) => t.execute("1", { command }, undefined, undefined, w.ctx);
+  w.open("--model", GO, "--thinking", "high"); const first = w.tools.bash, end = w.on.session_shutdown;
+  w.open("--model", GO, "--thinking", "high"); const second = w.tools.bash;
+  try {
+    MOST.wait = 0.3;
+    let go = (): void => {}; const there = new Promise<void>((ok) => { gate = () => { ok(); return new Promise<void>((done) => { go = done; }); }; });
+    const one = run(first, "one"); await there; gate = () => {};
+    await expect(run(second, "two")).rejects.toThrow("Mission: another session works in this worktree, and its command has not ended for 0.3 seconds. This command did not run");
+    expect(ran).toEqual([]);
+    go(); await one; MOST.wait = 20;
+    // its branch goes away outside: the command does not run, the one after it does
+    w.g(w.tree, "checkout", "-q", "--detach"); w.g(w.repo, "branch", "-D", "x"); w.g(w.tree, "symbolic-ref", "HEAD", "refs/heads/x");
+    await expect(run(second, "two")).rejects.toThrow(/^Mission: there is no branch x outside any more[^]*\nThis command did not run\.$/);
+    expect(ran).toHaveLength(1);
+    expect((await run(first, "three")).content).toEqual([]);
+    expect(ran).toHaveLength(2);
+  } finally { MOST.wait = wait; end({}); w.on.session_shutdown({}); }
 });
 
 test("a tool that runs when the session ends keeps its folder until it is done", async () => {

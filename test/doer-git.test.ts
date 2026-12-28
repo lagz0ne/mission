@@ -2,7 +2,7 @@
 // its own branch, whole, whatever anybody commits meanwhile. A machine that makes no box skips these: there no such doer runs.
 import { afterEach, expect, test } from "bun:test";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boxAt, boxedCheck, boxTmp, BWRAP_ENV, endTmp } from "../server/doer-box.ts";
@@ -36,7 +36,7 @@ function world(packed = true) {
     tmps.push(tmp);
     const start = (cmd: string) => { const p = spawn("flock", ["-F", layer.lock, "bwrap", ...box.args(layer.args()), "--", "bash", "-c", cmd], { env: BWRAP_ENV }); let out = ""; for (const s of [p.stdout, p.stderr]) s.on("data", (d) => { out += d; }); return { p, end: new Promise<{ status: number | null; out: string }>((ok) => p.on("close", (status) => ok({ status, out: out.trim() }))) }; };
     /** one command as the guard runs it; meanwhile: what happens outside while it runs */
-    const run = async (cmd: string, meanwhile?: () => void) => { await layer.before(); const x = start(cmd); if (meanwhile) { await Bun.sleep(400); meanwhile(); } const r = await x.end; return { ...r, say: await layer.after() }; };
+    const run = async (cmd: string, meanwhile?: () => void) => { const told = await layer.before(), x = start(cmd); if (meanwhile) { await Bun.sleep(400); meanwhile(); } const r = await x.end; return { ...r, say: [told, await layer.after()].filter((s) => s !== "").join("\n") }; };
     return { layer, box, start, run };
   };
   /** all that is not the doer's; own: with its branch as well */
@@ -56,11 +56,14 @@ const CMDS: Record<string, string> = {
   "refs migrate": "git refs migrate --ref-format=reftable", tags: "git tag t2; git tag -d v1", "update-ref stdin": "printf 'create refs/heads/q1 HEAD\\ndelete refs/heads/packed\\n' | git update-ref --stdin", bisect: "git bisect start -q HEAD v1~2; git bisect reset -q", replace: "git replace --graft HEAD", sparse: "git sparse-checkout set x; git sparse-checkout disable",
   config: "git config core.hooksPath x; git config user.name other", hooks: "d=$(git rev-parse --git-common-dir); printf '#!/bin/sh\\ntouch /tmp/ran\\n' > $d/hooks/post-commit; chmod +x $d/hooks/post-commit", "filter others": "FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --msg-filter 'cat; echo more' -- main theirs", "write anywhere": "d=$(git rev-parse --git-common-dir); echo x > $d/x; rm -rf $d/refs $d/logs; echo x > $d/packed-refs" };
 
+const KEPT = /refs\/mission\/kept\/\d{8}T\d{6}Z-\d+/g, had = (name: string, k = "K"): string => `Mission: what you had on ${name} is not outside. It is kept here as ${k}: go on from it with git switch -c <new name> ${k}`;
+const SAYS: Record<string, unknown> = { "worktree add": had("fresh"), notes: had("refs/notes/commits"), replace: expect.stringContaining("Mission: what you had on refs/replace/"), "filter others": expect.stringContaining(had("theirs")), "a worktree that fails": "", "write anywhere": expect.stringContaining("not outside yet") };
+
 for (const packed of [true, false]) inBox(`nothing that git changes in the box changes a thing outside, nor half of it (${packed ? "with" : "without"} packed-refs)`, async () => {
   const w = world(packed), before = w.seen(true);
   for (const [name, cmd] of Object.entries(CMDS)) {
     const d = w.open(), r = await d.run("UP=" + w.up + "; " + cmd);
-    expect([name, r.say, w.seen(true)]).toEqual([name, name === "write anywhere" ? expect.stringContaining("not outside yet") : "", before]);
+    expect<unknown>([name, r.say.replace(KEPT, "K"), w.seen(true)]).toEqual([name, SAYS[name] ?? "", before]);
     // each from a fresh layer
     rmSync(join(w.repo, ".git", "worktrees", "mine", "mission-layer")); sweep(w.layers);
   }
@@ -94,7 +97,7 @@ inBox("the doer's branch comes out after each command, with what it is made of: 
   expect(w.seen()).toEqual(before);
   commit(w.repo, "main went on");
   await go("git rebase -q main"); expect(g(w.repo, "log", "-3", "--format=%s", "mine").split("\n")).toEqual(["two", "one", "main went on"]);
-  await go("git commit -q --amend -m three"); expect(w.tip()).toBe("three");
+  await go("git commit -q --amend --allow-empty -m three"); expect(w.tip()).toBe("three");
   await go("git reset -q --hard HEAD~1"); expect(w.tip()).toBe("one");
   await go("for i in $(seq 150); do echo $i > f$i; done; git add -A; git commit -qm many"); expect(w.tip()).toBe("many");
 });
@@ -107,32 +110,108 @@ inBox("somebody commits on the doer's own branch: the next command has it; when 
   expect(g(w.repo, "log", "-3", "--format=%s", "mine").split("\n")).toEqual(["two", "the lead's", "one"]);
   // it may take the lead's commit back: it saw it
   expect((await d.run("git reset -q --hard HEAD~2")).say).toBe(""); expect(w.tip()).toBe("one");
-  const beside = g(w.repo, "commit-tree", "-p", "mine", "-m", "beside", "mine^{tree}"), said = `Mission: somebody moved your branch mine outside too, to ${beside}. It stays there, without your last commits, until yours come after it: git rebase ${beside}`;
-  const both = await d.run("sleep 1; echo k > k; git add k; git commit -qm k", () => { g(w.repo, "update-ref", "refs/heads/mine", beside); });
-  expect([both.say, g(w.repo, "rev-parse", "mine")]).toEqual([said, beside]);
-  expect([(await d.run("git commit -q --allow-empty -m more")).say, g(w.repo, "rev-parse", "mine")]).toEqual([said, beside]);
-  expect((await d.run("git rebase -q " + beside)).say).toBe("");
-  expect([g(w.repo, "log", "-3", "--format=%s", "mine").split("\n"), lead === ""]).toEqual([["more", "k", "beside"], false]);
+  const beside = g(w.repo, "commit-tree", "-p", "mine", "-m", "beside", "mine^{tree}");
+  const both = await d.run("sleep 1; echo k > k; git add k; git commit -qm k", () => { g(w.repo, "update-ref", "refs/heads/mine", beside); }), kept = both.say.match(KEPT)![0];
+  expect([both.say, g(w.repo, "rev-parse", "mine")]).toEqual([`Mission: somebody moved mine outside, to ${beside}. It stays there\n${had("mine", kept)}`, beside]);
+  // what the line says works as it stands, and then the two come together
+  expect((await d.run(`git switch -q -c on ${kept}; git commit -q --allow-empty -m more; git rebase -q mine`)).say).toBe("");
+  expect([g(w.repo, "log", "-3", "--format=%s", "on").split("\n"), g(w.repo, "rev-parse", "mine"), lead === ""]).toEqual([["more", "k", "beside"], beside, false]);
 });
 
-inBox("which branch comes out: the one it is on. A new one is made; one that is not the doer's stays, and it is told; none for a detached HEAD", async () => {
-  const w = world(), d = w.open(), loose = g(w.repo, "rev-parse", "loose");
-  await d.run("git branch only-here; git switch -q -c new; git commit -q --allow-empty -m n");
-  expect([w.tip("new"), w.tip(), said(w.repo, "rev-parse", "--verify", "-q", "only-here")]).toEqual(["n", "3", ""]);
-  const no = "Mission: there is a branch loose outside that is not yours, so it stays as it is, and your commits on it are in this box alone. Make one of your own for them: git switch -c <name>";
-  for (const cmd of ["git switch -q loose; git commit -q --allow-empty -m l", "git commit -q --allow-empty -m l2"]) expect([(await d.run(cmd)).say, g(w.repo, "rev-parse", "loose")]).toEqual([no, loose]);
-  expect([(await d.run("git switch -q -c new2")).say, w.tip("new2")]).toEqual(["", "l2"]);
-  // a name that somebody took meanwhile
-  g(w.repo, "branch", "taken", "v1");
-  expect((await d.run("git switch -q -c taken 2>/dev/null || git switch -q -C taken; git commit -q --allow-empty -m t")).say).toContain("there is a branch taken outside that is not yours");
-  expect(w.tip("taken")).toBe("3");
+inBox("which branch comes out: the one it is on, alone. One that it did not begin on or make takes only what comes on top; none for a detached HEAD", async () => {
+  const w = world(), d = w.open();
+  expect((await d.run("git branch only-here; git switch -q -c new; git commit -q --allow-empty -m n")).say).toBe("");
+  expect([w.tip("new"), w.tip(), said(w.repo, "rev-parse", "--verify", "-q", "only-here"), (await d.run("git branch --list only-here")).out]).toEqual(["n", "3", "", ""]);
+  expect([(await d.run("git switch -q loose; git commit -q --allow-empty -m l")).say, w.tip("loose")]).toEqual(["", "l"]);
+  const no = await d.run("git commit -q --amend --allow-empty -m other"), kept = no.say.match(KEPT)![0];
+  expect([no.say, w.tip("loose")]).toEqual(["Mission: you did not begin on loose nor make it, so it takes only commits that come after its last one\n" + had("loose", kept), "l"]);
+  expect((await d.run(`git log -1 --format=%s; git log -1 --format=%s ${kept}`)).out).toBe("l\nother");
+  // one that somebody works on in another worktree stays, also for what comes on top
+  expect([(await d.run("git switch -q --ignore-other-worktrees theirs; git commit -q --allow-empty -m x")).say.split("\n")[0], w.tip("theirs")]).toEqual(["Mission: another worktree is on theirs, so it stays there as it is", "t1"]);
+  // two branches in one command: the one it is on comes out, and nothing of the other is lost
+  const two = await d.run("git switch -q -c one new; git commit -q --allow-empty -m one; git switch -q -c two new; git commit -q --allow-empty -m two");
+  expect([two.say.replace(KEPT, "K"), w.tip("two"), said(w.repo, "rev-parse", "--verify", "-q", "one")]).toEqual([had("one"), "two", ""]);
   await d.run("git checkout -q --detach; git commit -q --allow-empty -m d");
   expect([g(w.tree, "log", "-1", "--format=%s"), said(w.repo, "fsck", "--full", "--no-dangling")]).toEqual(["d", ""]);
-  // the lead puts the worktree on another branch: that one is the doer's now
-  g(w.tree, "switch", "-q", "loose");
-  expect([(await d.run("git commit -q --allow-empty -m mine-now")).say, w.tip("loose")]).toEqual(["", "mine-now"]);
-  await d.run("git branch -m loose tight; git commit -q --allow-empty -m r");
-  expect([w.tip("tight"), w.tip("loose")]).toEqual(["r", "mine-now"]);
+  await d.run("git switch -q new; git branch -m new tight; git commit -q --allow-empty -m r");
+  expect([w.tip("tight"), w.tip("new")]).toEqual(["r", "n"]);
+});
+
+inBox("somebody moves a branch outside that the doer moved in its box, and puts the worktree on it: it is as outside, and the doer's is kept", async () => {
+  const w = world(), d = w.open();
+  g(w.repo, "branch", "other");
+  expect((await d.run("git branch -f other mine~1; git tag -f v1 $(git commit-tree -m t mine^{tree})")).say.replace(KEPT, "K")).toBe(had("refs/tags/v1"));
+  g(w.tree, "switch", "-q", "other");
+  const lead = commit(w.tree, "the lead's");
+  expect([await d.run("git status --short; git log -1 --format=%s"), g(w.repo, "rev-parse", "other")]).toEqual([{ status: 0, out: "the lead's", say: "" }, lead]);
+  // a switch inside to one that goes on outside
+  await d.run("git switch -q loose");
+  g(w.repo, "update-ref", "refs/heads/loose", lead); g(w.tree, "reset", "-q", "--hard");
+  expect(await d.run("git log -1 --format=%s")).toEqual({ status: 0, out: "the lead's", say: "" });
+});
+
+inBox("a branch is gone outside and one below its name is there: the worktree goes on from it", async () => {
+  const w = world(), d = w.open();
+  await d.run("git switch -q -c d; git commit -q --allow-empty -m mine"); await d.run("git switch -q mine");
+  g(w.repo, "branch", "-D", "d"); g(w.tree, "switch", "-q", "-c", "d/child"); commit(w.tree, "the lead's");
+  expect([(await d.run("git commit -q --allow-empty -m on-it")).say.replace(KEPT, "K"), g(w.repo, "log", "-3", "--format=%s", "d/child").split("\n")]).toEqual([had("d"), ["on-it", "the lead's", "3"]]);
+  // and the other way: a name that cannot be made outside
+  g(w.repo, "branch", "e");
+  const r = await d.run("git update-ref -d refs/heads/e; git switch -q -c e/below; git commit -q --allow-empty -m below");
+  expect([r.say.split("\n")[0], r.say, said(w.repo, "rev-parse", "--verify", "-q", "e/below")]).toEqual([expect.stringContaining("Mission: git outside did not take e/below: "), expect.stringContaining("Mission: there is no branch e/below outside any more, and it stays so. You are on its last commit"), ""]);
+  expect([(await d.run("git switch -q -c f; git log -2 --format=%s")).out, w.tip("f")]).toEqual(["below\non-it", "below"]);
+});
+
+inBox("the doer's branch is deleted outside: it does not come back, the next command does not run, and the doer goes on from its last commit", async () => {
+  const w = world(), d = w.open();
+  await d.run("git commit -q --allow-empty -m one");
+  const one = g(w.repo, "rev-parse", "mine");
+  g(w.repo, "update-ref", "-d", "refs/heads/mine");
+  const gone = (sha: string) => `Mission: there is no branch mine outside any more, and it stays so. You are on its last commit, ${sha}, and on no branch: go on with git switch -c <new name>`;
+  await expect(d.run("git commit -q --allow-empty -m two")).rejects.toThrow(gone(one) + "\nThis command did not run.");
+  expect([said(w.repo, "rev-parse", "--verify", "-q", "mine"), g(w.tree, "rev-parse", "HEAD"), d.layer.open()]).toEqual(["", one, false]);
+  expect([(await d.run("git switch -q -c again; git commit -q --allow-empty -m two")).say, g(w.repo, "log", "-2", "--format=%s", "again")]).toEqual(["", "two\none"]);
+  // while a command of the doer runs
+  const r = await d.run("sleep 1; git commit -q --allow-empty -m three", () => { g(w.repo, "update-ref", "-d", "refs/heads/again"); });
+  expect([r.say, w.tip("HEAD") === "", said(w.repo, "rev-parse", "--verify", "-q", "again")]).toEqual([gone(g(w.tree, "rev-parse", "HEAD")).replace("mine", "again"), false, ""]);
+  expect((await d.run("git log -1 --format=%s")).out).toBe("three");
+});
+
+inBox("the stash is the doer's alone, with its log, whatever happens to the one outside", async () => {
+  const w = world(), d = w.open(), list = async () => (await d.run("git stash list --format=%s")).out;
+  expect(await list()).toBe("");
+  await d.run("echo 1 > a; git stash push -q -m one; echo 2 > a; git stash push -q -m two");
+  g(w.repo, "stash", "drop", "-q"); commit(w.repo, "main goes on");
+  expect(await list()).toBe("On mine: two\nOn mine: one");
+  writeFileSync(join(w.repo, "a"), "outside"); g(w.repo, "stash", "push", "-q", "-m", "outside");
+  await d.run("git pack-refs --all; git stash drop -q");
+  expect([await list(), g(w.repo, "stash", "list", "--format=%s"), (await d.run("git stash pop -q; cat a")).out]).toEqual(["On mine: one", "On main: outside", "1"]);
+});
+
+inBox("a branch that both make: the one outside stays, the doer's is kept, also after it went to another", async () => {
+  const w = world(), d = w.open();
+  const r = await d.run("sleep 1; git switch -q -c side; git commit -q --allow-empty -m his", () => { g(w.repo, "branch", "side", "v1"); g(w.repo, "branch", "-f", "side", commit(w.theirs)); });
+  expect(r.say).toMatch(/^Mission: somebody moved side outside, to [0-9a-f]{40}\. It stays there\n/);
+  const kept = r.say.match(KEPT)![0];
+  commit(w.theirs);
+  await d.run("git switch -q -f mine; git gc -q --prune=now");
+  expect([(await d.run(`git log -1 --format=%s side; git log -1 --format=%s ${kept}`)).out, w.tip("side")]).toEqual(["outside\nhis", "outside"]);
+  expect([(await d.run(`git switch -q -c side2 ${kept}`)).say, w.tip("side2")]).toEqual(["", "his"]);
+});
+
+inBox("a remote's HEAD is where it is outside; a name of any bytes comes out as it is", async () => {
+  const w = world(), d = w.open(), at = async () => (await d.run("git symbolic-ref -q refs/remotes/origin/HEAD; true")).out;
+  expect(await at()).toBe("");
+  for (const to of ["main", "packed"]) { g(w.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/" + to); expect(await at()).toBe("refs/remotes/origin/" + to); }
+  g(w.repo, "symbolic-ref", "-d", "refs/remotes/origin/HEAD"); expect(await at()).toBe("");
+  for (const name of ["a" + String.fromCharCode(0xa0) + "b", "a" + String.fromCharCode(0xa0), "gr" + String.fromCharCode(0xfc) + "n"]) {
+    expect([name, (await d.run(`git switch -q -c '${name}'; git commit -q --allow-empty -m n`)).say, w.tip(name)]).toEqual([name, "", "n"]);
+    expect((await d.run("git commit -q --amend --allow-empty -m again")).say).toBe(""); expect(w.tip(name)).toBe("again");
+  }
+  // no UTF-8 at all
+  expect((await d.run("git switch -q -c \"$(printf 'x\\351')\"; git commit -q --allow-empty -m n; git commit -q --amend --allow-empty -m bytes")).say).toBe("");
+  expect((await d.run("git commit -q --amend --allow-empty -m bytes2")).say).toBe("");
+  expect(execFileSync("git", ["-C", w.repo, "for-each-ref", "--format=%(refname) %(subject)", "refs/heads/x*"]).toString("latin1")).toBe("refs/heads/x" + String.fromCharCode(0xe9) + " bytes2\n");
 });
 
 inBox("what is not committed is whole outside too; a session that was cut between the command and the step does it at its next start", async () => {
@@ -146,6 +225,30 @@ inBox("what is not committed is whole outside too; a session that was cut betwee
   expect(w.tip()).toBe("x");
   const again = w.open();
   expect([again.layer.open(), await again.layer.after(), w.tip(), again.layer.open(), said(w.repo, "fsck", "--full", "--no-dangling")]).toEqual([true, "", "cut", false, ""]);
+  // cut, and somebody went on outside: that one stays, and it is told at the next command
+  await again.layer.before(); await again.start("git commit -q --allow-empty -m cut2").end;
+  g(w.repo, "update-ref", "refs/heads/mine", g(w.repo, "commit-tree", "-p", "mine", "-m", "the lead's", "mine^{tree}"));
+  const r = await w.open().run("git log -1 --format=%s");
+  expect([r.out, r.say.replace(KEPT, "K"), w.tip()]).toEqual(["the lead's", expect.stringContaining("Mission: somebody moved mine outside, to "), "the lead's"]);
+  expect(r.say.replace(KEPT, "K")).toContain(had("mine"));
+});
+
+inBox("a step that is cut around the change of a branch outside is done at the next start, and a branch that the doer made stays its own", async () => {
+  for (const came of [true, false]) {
+    const w = world(), d = w.open(), state = join(w.layers, readdirSync(w.layers)[0]!, "state.json");
+    await d.layer.before();
+    const had = JSON.parse(readFileSync(state, "utf8"));
+    await d.start("git switch -q -c made; git commit -q --allow-empty -m m").end;
+    if (came) await d.layer.after();
+    // what is on disk at that moment: the list has the branch already
+    writeFileSync(state, JSON.stringify({ ...had, own: [...had.own, "refs/heads/made"] })); mkdirSync(join(w.layers, readdirSync(w.layers)[0]!, "open"), { recursive: true });
+    const again = w.open();
+    expect([came, (await again.run("git commit -q --amend --allow-empty -m again")).say, w.tip("made")]).toEqual([came, "", "again"]);
+    // the list is lost: only what comes on top
+    writeFileSync(state, "{");
+    expect([(await again.run("git commit -q --allow-empty -m top")).say, w.tip("made")]).toEqual(["", "top"]);
+    expect([(await again.run("git commit -q --amend --allow-empty -m no")).say.split("\n")[0], w.tip("made")]).toEqual(["Mission: you did not begin on made nor make it, so it takes only commits that come after its last one", "top"]);
+  }
 });
 
 inBox("one box at a time has the layer; a stash is there when the session opens again; the layer cannot be reached from inside, and goes with its worktree", async () => {
@@ -169,6 +272,37 @@ inBox("one box at a time has the layer; a stash is there when the session opens 
   const fresh = w.open();
   sweep(w.layers);
   expect([readdirSync(w.layers).length, readdirSync(w.layers).includes(id), (await fresh.run("git stash list | grep -c mine; true")).out]).toEqual([2, false, "0"]);
+});
+
+inBox("two sessions of one worktree: the second waits for the whole of the first's command, its step too, and says so when it takes too long", async () => {
+  const w = world(), a = w.open(), b = w.open(), order: string[] = [], wait = MOST.wait;
+  const one = (d: ReturnType<typeof w.open>, name: string, ms = 0) => d.layer.hold(async () => { order.push(name); const r = await d.run(`git commit -q --allow-empty -m ${name}`); await Bun.sleep(ms); order.push(name + " done"); return r.say; });
+  const first = one(a, "a", 1200);
+  await Bun.sleep(300);
+  try {
+    MOST.wait = 0.3;
+    await expect(one(b, "no")).rejects.toThrow("Mission: another session works in this worktree, and its command has not ended for 0.3 seconds. This command did not run: run it again when that one is done");
+    MOST.wait = 20;
+    expect([await one(b, "b"), await first, order, g(w.repo, "log", "-2", "--format=%s", "mine")]).toEqual(["", "", ["a", "a done", "b", "b done"], "b\na"]);
+    // one that dies lets go
+    const held = spawn(process.execPath, ["-e", `const { layerOf } = await import(${JSON.stringify(join(import.meta.dir, "../server/doer-git.ts"))}); await layerOf(${JSON.stringify(b.box.at)}, ${JSON.stringify(w.layers)}, () => []).hold(async () => { console.log("has it"); await Bun.sleep(60000); });`], { stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise((ok) => held.stdout.once("data", ok)); held.kill("SIGKILL");
+    expect(await one(b, "c")).toBe("");
+  } finally { MOST.wait = wait; }
+});
+
+inBox("the repository is moved: its layers stay and open there again. One goes only when its repository says that it has no such worktree", async () => {
+  const w = world(), d = w.open(), at = (p: string) => p.replace(w.repo, join(w.home, "moved"));
+  await d.run("echo stashed > a; git stash -q"); await w.open(w.theirs).run("true");
+  renameSync(w.repo, at(w.repo)); g(at(w.repo), "worktree", "repair", w.tree, w.theirs, w.lone);
+  sweep(w.layers);
+  expect(readdirSync(w.layers).length).toBe(2);
+  expect((await w.open().run("git stash list --format=%s; git commit -q --allow-empty -m moved")).out).toStartWith("WIP on mine");
+  expect(g(at(w.repo), "log", "-1", "--format=%s", "mine")).toBe("moved");
+  // the one that was not opened there since is not known to be gone; the other is once its worktree is
+  g(at(w.repo), "worktree", "remove", "--force", w.tree); g(at(w.repo), "worktree", "remove", "--force", w.theirs);
+  sweep(w.layers);
+  expect(readdirSync(w.layers).map((id) => readFileSync(join(w.layers, id, "of"), "utf8"))).toEqual([join(w.repo, ".git", "worktrees", "theirs") + "\n"]);
 });
 
 inBox("what the doer leaves in its layer moves none of the binds of the next box, and makes nothing outside", async () => {
@@ -201,11 +335,11 @@ inBox("more than a step takes: nothing of it comes out, it says so, and a later 
   try {
     MOST.objects = 3;
     expect([(await d.run("for i in 1 2 3 4 5; do echo n$i > n$i; done; git add -A; git commit -qm five")).say, w.tip()]).toEqual(["Mission: what git did here is not outside yet: 7 new objects, more than 3", "3"]);
-    // on a branch that is not its own it does not become its own by that
-    expect((await d.run("git switch -q loose; git commit -q --allow-empty -m l")).say).toContain("not outside yet");
+    // the layer stays as the doer has it until then
+    commit(w.repo, "main goes on");
+    expect(await d.run("git log -1 --format=%s; git log -1 --format=%s main")).toEqual({ status: 0, out: "five\n3", say: expect.stringContaining("not outside yet") });
     MOST.objects = most;
-    expect((await d.run("git commit -q --allow-empty -m l2")).say).toContain("a branch loose outside that is not yours");
-    expect([(await d.run("git switch -q mine")).say, w.tip(), said(w.repo, "fsck", "--full", "--no-dangling")]).toEqual(["", "five", ""]);
+    expect([(await d.run("git commit -q --allow-empty -m six")).say, g(w.repo, "log", "-2", "--format=%s", "mine"), (await d.run("git log -1 --format=%s main")).out, said(w.repo, "fsck", "--full", "--no-dangling")]).toEqual(["", "six\nfive", "main goes on", ""]);
   } finally { MOST.objects = most; }
 });
 
