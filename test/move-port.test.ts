@@ -42,7 +42,8 @@ test("the timeline names a switch by the account it went to, and a call of an MC
   const entries = [row(0, user("m")), row(1, { type: "provider_switch", fromProvider: "ink", toProvider: "sky", context: {} }), row(2, call("mcp__mission__road", "completed", { mcp: { server: "mission", tool: "road" } })),
     row(3, call("mcp__mission__note", "failed", { mcp: { server: "mission", tool: "note" } })), row(4, call("Bash", "running")), row(5, { type: "assistant_message", text: "[System Error] no login" }), row(6, { type: "assistant_message", text: "I go on" })];
   const got = await portOn({ fetchAgentTimeline: async () => page(entries) }).timeline!("a", 50);
-  expect(got).toEqual([{ type: "user_message", at: t(0), messageId: "m" }, { type: "provider_switch", at: t(1), to: "sky" }, { type: "tool_call", at: t(2), tool: { name: "mcp__mission__road", server: "mission", tool: "road", status: "completed" } },
+  expect(got.whole).toBe(true);
+  expect(got.entries).toEqual([{ type: "user_message", at: t(0), messageId: "m" }, { type: "provider_switch", at: t(1), to: "sky" }, { type: "tool_call", at: t(2), tool: { name: "mcp__mission__road", server: "mission", tool: "road", status: "completed" } },
     { type: "tool_call", at: t(3), tool: { name: "mcp__mission__note", server: "mission", tool: "note", status: "failed" } }, { type: "tool_call", at: t(4), tool: { name: "Bash", server: "", tool: "", status: "running" } },
     { type: "assistant_message", at: t(5), error: true }, { type: "assistant_message", at: t(6) }]);
   expect(JSON.stringify(got)).not.toContain("PRIVATE");
@@ -61,6 +62,6 @@ test("a partial page can show our message, never absence or a last switch", asyn
     ...["gap", "reset", "staleCursor", "hasNewer", "hasOlder", "epoch"].map(key => ({ [key]: undefined }))]) {
     const p = portOn({ listAgentQueue: async () => ({ items: [] }), fetchAgentTimeline: async () => page(entries, more) });
     expect([more, await p.messageStands!("a", "m"), await p.messageStands!("a", "x")]).toEqual([more, "seen", "unread"]);
-    await expect(p.timeline!("a", 200)).rejects.toThrow("incomplete timeline");
+    expect(await p.timeline!("a", 200)).toEqual({ whole: false, entries: [{ type: "user_message", at: t(0), messageId: "m" }] });
   }
 });

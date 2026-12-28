@@ -1054,7 +1054,7 @@ test("the watch reads a reset from the time of the error: a title set after it t
   const text = "You've hit your weekly limit · resets 8am (UTC)", asked = at(-91 * 60_000), failed = at(-90 * 60_000);
   for (const [error, to] of [[failed, "claude-longterm"], [at(-10 * 60_000), "claude"]] as const) {
     const t = twoAccounts([used("claude-longterm", 0), used("claude", 50)], { config: CLAUDE_LEAD });
-    t.h.port.timeline = async (id) => (id === "other" ? [{ type: "user_message", at: asked }, { type: "assistant_message", at: error, error: true }] : []);
+    t.h.port.timeline = async (id) => ({ whole: true, entries: id === "other" ? [{ type: "user_message", at: asked }, { type: "assistant_message", at: error, error: true }] : [] });
     t.h.agents.splice(0, t.h.agents.length, agent("other", { provider: "claude-longterm", status: "error", lastError: text, lastUserMessageAt: asked, updatedAt: at(-5 * 60_000) }), agent("lead", CODEX_LEAD));
     await t.w.look();
     expect([error, t.moves().map((m) => m.to.provider)]).toEqual([error, [to]]);

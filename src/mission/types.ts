@@ -397,8 +397,8 @@ export interface PaseoPort {
   /** what the daemon says of the agent creation with this key; null: it knows none (yet), or surely keeps none (an
    *  older Paseo). It throws when it cannot be read. workspace: where it was sent: a port of several daemons asks the one that holds it */
   creation?(key: string, workspace?: string): Promise<Creation | null>;
-  /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
-  timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
+  /** The visible tail, oldest first. Only a whole page can prove the last switch. */
+  timeline?(agentId: string, limit: number): Promise<{ entries: PortTimelineItem[]; whole: boolean }>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */
   providerModes?(providers: string[]): Promise<Record<string, string[]>>;
   /** the models a provider can start in a folder, or why it cannot say */

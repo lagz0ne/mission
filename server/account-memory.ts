@@ -363,7 +363,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const errorAt = async (key: string, port: Pick<PaseoPort, "timeline">, agent: string, asked: number): Promise<number | null> => {
     const known = dates.get(key);
     if (known?.asked === asked) return known.at;
-    const items = await port.timeline?.(agent, 8).catch(() => null);
+    const items = (await port.timeline?.(agent, 8).catch(() => null))?.entries;
     if (!items) return null;
     const at = Math.max(0, ...items.filter((i) => i.error).map((i) => Date.parse(i.at)).filter((t) => t >= asked));
     if (at > 0) dates.set(key, { asked, at });

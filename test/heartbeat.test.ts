@@ -1,3 +1,4 @@
+import { portOn } from "../server/daemon-port.ts";
 // The heartbeat (server/heartbeat.ts): a rotation account with no usage read gets one background chat on its cheapest
 // model; each beat reads its last turn (ok, not ok with its error, or no news while it runs) and sends one short prompt
 // into the same chat; a day-old chat makes way for a new one.
@@ -26,7 +27,7 @@ function world(chats: PortAgent[], usage: PortUsage[] = [{ id: "claude", status:
     providers: async () => ["claude", "claude-t", "codex-t", "odd"],
     providerBases: async () => ({ "claude-t": "claude", "codex-t": "codex", odd: "gemini" }),
     agents: async () => chats,
-    timeline: async (id: string) => (id.includes("cancel") ? [{ type: "user_message", at: "2026-12-21T06:00:00Z" }] : [{ type: "assistant_message", at: "2026-12-21T06:00:01Z" }]),
+    timeline: async (id: string) => ({ whole: true, entries: id.includes("cancel") ? [{ type: "user_message", at: "2026-12-21T06:00:00Z" }] : [{ type: "assistant_message", at: "2026-12-21T06:00:01Z" }] }),
     heartbeat: async (h: { account: string; model: string; thinking: string; dir: string; prompt: string }) => { did.push(`start ${h.account} ${h.model} ${h.thinking || "-"} ${h.dir} ${h.prompt === BEAT_PROMPT}`); return "new"; },
     send: async (id: string, text: string) => { did.push(`send ${id} ${text === BEAT_PROMPT}`); return {}; },
     queued: async (id: string) => id.includes("held"),
@@ -309,7 +310,7 @@ test("an account whose beat stalls holds no other: the next beat passes it over 
   const got: string[] = [];
   const said: string[] = [];
   const port = { usage: async () => [], providers: async () => null, providerBases: async () => ({ "claude-t": "claude", "claude-u": "claude" }), agents: async () => chats, queued: async () => false,
-    timeline: async () => [{ type: "assistant_message", at: "2026-12-21T05:00:01Z" }], heartbeat: async () => "x",
+    timeline: async () => ({ whole: true, entries: [{ type: "assistant_message", at: "2026-12-21T05:00:01Z" }] }), heartbeat: async () => "x",
     send: async (id: string) => { sent.push(id); if (id === "hb-claude-t") await gate; return {}; } } as unknown as PaseoPort;
   const k = keepHeartbeats({ cfg: { ...base, rotation: { accounts: ["claude-t", "claude-u"], switchAt: 95 } }, owner: "me", now: () => AT, everyMs: 0,
     say: (l) => said.push(l), probes: (_h, l) => got.push(...l.map((p) => p.id)),
@@ -322,4 +323,13 @@ test("an account whose beat stalls holds no other: the next beat passes it over 
   await first;
   k.close();
   expect(sent.sort()).toEqual(["hb-claude-t", "hb-claude-u"]);
+});
+
+test("a visible heartbeat answer counts on a gapped page", async () => {
+  const { port } = world([chat("claude-t", "idle", "", undefined, { cwd: "/srv/beat" })]);
+  port.timeline = portOn({ fetchAgentTimeline: async () => ({
+    epoch: "e", gap: true, reset: false, staleCursor: false, hasOlder: false, hasNewer: false,
+    entries: [{ timestamp: new Date(AT + 1).toISOString(), item: { type: "assistant_message", text: "ok" } }],
+  }) }).timeline;
+  expect((await beat(withCodex, port)).got[0]?.[1][0]?.ok).toBe(true);
 });

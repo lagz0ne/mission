@@ -49,7 +49,7 @@ function box(b = 10, file?: string) {
   const port = {
     agents: async () => structuredClone(w.agents), usage: async () => [read("claude", 5), read("claude-b", b)].filter((u) => w.usage.includes(u.id)),
     providers: async () => ["claude", "claude-b"], providerBases: async () => ({ "claude-b": "claude" }), queued: async () => false,
-    timeline: async (id: string, limit: number) => (w.items[id] ?? []).slice(-limit),
+    timeline: async (id: string, limit: number) => ({ whole: true, entries: (w.items[id] ?? []).slice(-limit) }),
     heartbeat: async (h: { account: string }) => { w.beats++; turn(add("hb-" + h.account + "-" + w.beats, h.account, "idle", { cwd: "/tmp", model: "claude-haiku-5-5", mode: null, thinking: null, labels: { role: "heartbeat", account: h.account, owner: "me" } })); return "new"; },
     send: async (id: string) => {
       const a = w.agents.find((x) => x.id === id)!;
@@ -112,7 +112,7 @@ test("what is no answer after the refusal shows nothing: the prompt, the daemon'
 test("the daemon's word on a failed turn, which it keeps as a message of the model, is marked in the timeline", async () => {
   const entries = [{ type: "user_message", text: "go" }, { type: "assistant_message", text: "[System Error] " + NO_LOGIN }, { type: "assistant_message", text: "It said [System Error] before" }].map((item) => ({ item, timestamp: iso(NOW) }));
   const port = portOn({ fetchAgentTimeline: async () => ({ epoch: "e", gap: false, reset: false, staleCursor: false, hasNewer: false, hasOlder: false, entries }) });
-  expect(await port.timeline?.("a", 8)).toEqual([{ type: "user_message", at: iso(NOW) }, { type: "assistant_message", at: iso(NOW), error: true }, { type: "assistant_message", at: iso(NOW) }]);
+  expect((await port.timeline?.("a", 8))?.entries).toEqual([{ type: "user_message", at: iso(NOW) }, { type: "assistant_message", at: iso(NOW), error: true }, { type: "assistant_message", at: iso(NOW) }]);
 });
 
 test("an error whose prompt is older than a day starts no refusal, with nothing else known of the account", async () => {
@@ -536,4 +536,31 @@ test("a refusal on a host whose clock is ahead lives through a restart; the word
     expect(hear(open(), [])).toBe(1);
     expect(heard).toEqual(["out claude", "back claude", "out claude"]);
   } finally { rmSync(dir, { recursive: true }); }
+});
+
+function partial(t: ReturnType<typeof box>) {
+  t.port.timeline = portOn({ fetchAgentTimeline: async (id: string) => ({
+    epoch: "e", gap: true, reset: false, staleCursor: false, hasOlder: false, hasNewer: false,
+    entries: (t.w.items[id] ?? []).map(i => ({ timestamp: i.at, item: { type: i.type, text: i.error ? "[System Error] failed" : "yes" } })),
+  }) }).timeline!;
+}
+
+test("rotation counts a visible running answer on a gapped page", async () => {
+  const t = box(), old = t.add("old", "claude", "error", { labels: { role: "reporter" } });
+  const run = t.add("runs", "claude", "running", { lastUserMessageAt: iso(NOW - 8 * HOUR), updatedAt: iso(NOW - 5000), activeTurnId: "t1" });
+  t.fail(old, NOW - 5 * HOUR);
+  t.item(run, { type: "assistant_message", at: iso(NOW - 10000) });
+  partial(t);
+  await t.look();
+  expect(t.w.did).toEqual([]);
+});
+
+test("account memory counts a visible recent refusal on a gapped page", async () => {
+  const t = box(), own = t.add("own", "claude", "error");
+  t.fail(own, NOW - 25 * HOUR);
+  t.w.items.own![1]!.at = own.updatedAt = iso(NOW - 5000);
+  t.port.on = t.answer;
+  partial(t);
+  await t.look();
+  expect(t.memory.refused("home")).toHaveLength(1);
 });

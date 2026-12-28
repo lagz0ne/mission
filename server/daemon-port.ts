@@ -470,13 +470,12 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     // the tail of an agent's timeline, each item's kind and time (idle compaction: when the model last answered)
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () => {
       const { entries, whole } = await timelinePage(id, limit);
-      if (!whole) throw new Error("incomplete timeline");
-      return entries.map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? ""),
+      return { whole, entries: entries.map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? ""),
           ...(e.item?.type === "assistant_message" && /^\s*\[System Error\]/.test(String(e.item.text ?? "")) ? { error: true as const } : {}),
           ...(e.item?.type === "user_message" ? { messageId: e.item.clientMessageId ?? e.item.messageId } : {}),
           ...(e.item?.type === "provider_switch" ? { to: String(e.item.toProvider ?? "") } : {}),
           // no input and no output of a call leaves this place
-          ...(e.item?.type === "tool_call" ? { tool: { name: String(e.item.name ?? ""), server: String(e.item.mcp?.server ?? ""), tool: String(e.item.mcp?.tool ?? ""), status: String(e.item.status ?? "") } } : {}) }));
+          ...(e.item?.type === "tool_call" ? { tool: { name: String(e.item.name ?? ""), server: String(e.item.mcp?.server ?? ""), tool: String(e.item.mcp?.tool ?? ""), status: String(e.item.status ?? "") } } : {}) })) };
     }),
     moveModels: (provider, cwd) => as("Failed to list provider models", async () => {
       const r: any = await c.listProviderModels(provider, { cwd });

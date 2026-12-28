@@ -82,7 +82,8 @@ async function follow(s: Saved, port: MovePort | null, now: number, called: numb
   if (!a || a.status === "closed" || a.status === "archived") return { state: "unknown", code: "gone" };
   const queued = await within(port.switching?.(a.id)).catch(() => undefined), here = account(a.provider), stands = () => within(port.messageStands?.(a.id, s.asked, s.seen)).catch(() => "unread" as const);
   if (here === s.to) {
-    const items = queued === false ? await within(port.timeline?.(a.id, TAIL)).catch(() => []) : [];
+    const page = queued === false ? await within(port.timeline?.(a.id, TAIL)).catch(() => null) : null;
+    const items = page?.whole ? page.entries : [];
     const message = items.findLastIndex((i) => i.type === "user_message" && i.messageId === s.asked);
     const n = items.findLastIndex((i) => i.type === "provider_switch");
     const proved = message >= 0 && n > message && items[n]?.to === s.to && items.findIndex((i, j) => j > message && i.type === "provider_switch") === n;

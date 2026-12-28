@@ -1074,7 +1074,7 @@ test("a doer's move goes by the time of the error, not by a title set after it: 
   home.push({ ...a, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", provider: "other", status: "error", busy: false, labels: { role: "reporter" }, metadata: {},
     lastError: "You've hit your weekly limit · resets 7am (UTC)", lastUserMessageAt: iso(-95), updatedAt: iso(-1) });
   let reads = 0;
-  local.timeline = async (who) => { reads++; return who[0] === "c" ? [{ type: "user_message", at: iso(-95) }, { type: "assistant_message", at: iso(-90), error: true }] : []; };
+  local.timeline = async (who) => { reads++; return { whole: true, entries: who[0] === "c" ? [{ type: "user_message", at: iso(-95) }, { type: "assistant_message", at: iso(-90), error: true }] : [] }; };
   await keeper().look();
   expect(events.map((e) => e.opts.provider)).toEqual(["other"]);
   expect(reads).toBe(1);
@@ -1491,7 +1491,7 @@ test("a doer that waits on a refused login is said once, and told to go on once 
   // the lead, on the same account, is answered after it
   const later = (s: number) => new Date(Date.parse(at) + s * 1000).toISOString();
   Object.assign(w.lead, { lastUserMessageAt: later(60), updatedAt: later(90) });
-  w.local.timeline = async (who) => (who === boss ? [{ type: "assistant_message", at: later(80) }] : []) as never;
+  w.local.timeline = async (who) => ({ whole: true, entries: who === boss ? [{ type: "assistant_message", at: later(80) }] : [] });
   await looks(5);
   expect(w.events).toHaveLength(1);
   expect(w.events[0]).toMatchObject({ to: id, opts: { steer: false } });

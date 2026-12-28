@@ -118,7 +118,7 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
         // the last call is never after updatedAt: one toMin ago or more is not due, and needs no read
         if (!port.timeline || now() - Date.parse(stamp) >= toMs) continue;
         try {
-          const call = live.run(p.lastCall, { input: { items: await port.timeline(a.id, TAIL) } });
+          const call = live.run(p.lastCall, { input: { items: (await port.timeline(a.id, TAIL)).entries } });
           known.set(a.id, { updatedAt: stamp, call });
           calls[a.id] = call;
         } catch (e) {

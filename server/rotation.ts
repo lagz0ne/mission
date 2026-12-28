@@ -166,7 +166,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     for (const t of turns) {
       const since = was.get(t.id) ?? Infinity;
       if (!(t.last > since) || found.some((g) => g.id === t.id)) continue;
-      const items = await port.timeline?.(t.agent, 8).catch(() => null);
+      const items = (await port.timeline?.(t.agent, 8).catch(() => null))?.entries;
       const at = Math.max(0, ...(items ?? []).filter((i) => !i.error && (i.type === "assistant_message" || (t.runs && (i.type === "tool_call" || i.type === "reasoning"))))
         .map((i) => Date.parse(i.at)).filter((x) => x >= t.at));
       if (at > since) found.push({ id: t.id, at, turn: true });

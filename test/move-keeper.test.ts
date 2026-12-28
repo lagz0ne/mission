@@ -44,7 +44,7 @@ function world() {
     switching: async () => w.queue.length > 0, failedSwitch: async () => { const q = w.queue[0]; return q?.failed ? { id: q.id, to: q.to } : null; },
     withdrawQueued: async (_: string, id: string) => { w.calls.push("withdraw " + id); if (w.withdraws) w.queue = w.queue.filter((q) => q.id !== id); return w.withdraws; },
     messageStands: async (_: string, id: string) => w.stands || (w.seen.has(id) ? "seen" : "none"),
-    timeline: async () => { await w.slow(); return structuredClone(w.items); }, moveModels: async () => { await w.slow(); if (!w.models) throw new Error("no"); return w.models; }, providerModes: async () => ({ sky: w.modes }), moveQueueClear: async () => w.clear,
+    timeline: async () => { await w.slow(); return { entries: structuredClone(w.items), whole: true }; }, moveModels: async () => { await w.slow(); if (!w.models) throw new Error("no"); return w.models; }, providerModes: async () => ({ sky: w.modes }), moveQueueClear: async () => w.clear,
   } as unknown as MovePort;
   const keeper = (more: Partial<KeepMoves> = {}) => keepMoves({ ledgerDir: dir, everyMs: 0, now: () => w.now, say: (l) => { w.said.push(l); },
     ports: async () => ({ ports: w.up ? [{ name: "home", id: "home", port }] : [{ name: "home", error: "away" }], close: async () => {} }),

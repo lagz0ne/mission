@@ -400,7 +400,7 @@ test("a refused login: the lead moves with that word and no time; with no other 
 test("a refused login ends when a turn that came later was answered there, not when one was stopped; the agent that stands with the old error does not start it again", async () => {
   let clock = NOW;
   const said: string[] = [], old = refusedAt("aaaaaaa-1", "claude"), agents: PortAgent[] = [old], items: Record<string, { type: string; at: string }[]> = {};
-  const port = { agents: async () => structuredClone(agents), usage: async () => [used("claude", [5, ""]), used("claude-b", [99, ""])], timeline: async (id: string) => items[id] ?? [], send: async () => ({}), switchProvider: async () => {} } as unknown as PaseoPort;
+  const port = { agents: async () => structuredClone(agents), usage: async () => [used("claude", [5, ""]), used("claude-b", [99, ""])], timeline: async (id: string) => ({ whole: true, entries: items[id] ?? [] }), send: async () => ({}), switchProvider: async () => {} } as unknown as PaseoPort;
   const k = keepAccounts({ cfg: { ...base, rotation: { accounts: ["claude", "claude-b"], switchAt: 95 } }, ports: async () => ({ ports: [{ name: "box", port }], close: async () => {} }), say: (l) => said.push(l), now: () => clock, everyMs: 0 });
   const word = () => said.filter((l) => l.includes("claude on box")).map((l) => (l.includes("works again") ? "works" : l.includes("refused") ? "refused" : l));
   await k.look();
@@ -429,7 +429,7 @@ test("a lead that waits on a refused login is said once by each controller, and 
     let clock = NOW, fails = 1;
     const said: string[] = [], told: { id: string; text: string; messageId?: string }[] = [], one = refusedAt("aaaaaaa-1", "claude"), other: PortAgent = { ...lead("bbbbbbb-1", "claude", "idle"), lastUserMessageAt: at(-1), updatedAt: at(-0.9) };
     const items: { type: string; at: string }[] = [];
-    const port = { agents: async () => structuredClone([one, other]), usage: async () => [used("claude", [5, ""]), used("claude-b", [99, ""])], timeline: async (id: string) => (id === other.id ? items : []), switchProvider: async () => { throw new Error("not to be moved"); },
+    const port = { agents: async () => structuredClone([one, other]), usage: async () => [used("claude", [5, ""]), used("claude-b", [99, ""])], timeline: async (id: string) => ({ whole: true, entries: id === other.id ? items : [] }), switchProvider: async () => { throw new Error("not to be moved"); },
       send: async (id: string, text: string, o: { messageId?: string }) => { told.push({ id, text, messageId: o.messageId }); if (fails-- > 0) throw new Error("no answer"); return {}; } } as unknown as PaseoPort;
     // each look by a controller that has only the file
     const look = async (h: number) => { clock = NOW + h * 3_600_000; const k = keepAccounts({ cfg: { ...base, rotation: { accounts: ["claude", "claude-b"], switchAt: 95 } }, ports: async () => ({ ports: [{ name: "box", port }], close: async () => {} }), say: (l) => said.push(l), now: () => clock, everyMs: 0, memory: accountMemory(() => clock, memoryFile(file)) }); await k.look(); const again = k.look; return { again, close: k.close }; };

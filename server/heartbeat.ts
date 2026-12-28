@@ -99,7 +99,7 @@ export function keepHeartbeats(o: KeepBeats): { beat: () => Promise<void>; close
   // ok needs the model's answer after the prompt (a turn cancelled, or a runtime closed before it answered, is no
   // proof); a timeline that does not read proves nothing either
   const answered = async (port: PaseoPort, chat: string, at: number): Promise<boolean> => {
-    const items = await port.timeline?.(chat, 8).catch(() => null);
+    const items = (await port.timeline?.(chat, 8).catch(() => null))?.entries;
     return (items ?? []).some((i) => i.type === "assistant_message" && !i.error && Date.parse(i.at) >= at);
   };
 

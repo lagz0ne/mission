@@ -165,7 +165,7 @@ export interface PaseoPort extends MoveRead {
   /** whether this daemon makes an agent only once for a key, under an id the caller chose (RunRequest birth) */
   startsOnce?(workspace?: string): Promise<boolean>;
   /** the last items of an agent's timeline, the oldest first (Paseo's fetchAgentTimeline, tail) */
-  timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
+  timeline?(agentId: string, limit: number): Promise<{ entries: PortTimelineItem[]; whole: boolean }>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */
   providerModes?(providers: string[]): Promise<Record<string, string[]>>;
   /** the models a provider can start in a folder, or why it cannot say */
