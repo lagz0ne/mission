@@ -47,6 +47,9 @@ export const cmdRules = operation({
         { role: "doer", given: "first-message", text: DOER_ROLE },
         { role: "reviewer", given: "first-message", text: REVIEWER_ROLE },
       ];
+      // Abbreviate personal paths only in the export. Starts and plain rules keep the original text.
+      const home = d.cfg.home.replace(/\/+$/, "");
+      if (home) for (const role of roles) role.text = role.text.replaceAll(home, "~");
       d.host.get().say(JSON.stringify({ version: 1, command, roles }));
       return;
     }

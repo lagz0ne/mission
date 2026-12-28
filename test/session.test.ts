@@ -2,7 +2,8 @@
 // MCP server told its id, its daemon home and its config; on any other daemon the run is as the bash CLI's (the golden
 // tests hold that too).
 import { describe, expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createScope } from "@tinkered/core";
@@ -251,4 +252,35 @@ test("the app's own release path is not the server path saved for its project ch
   expect(installedCommand("/home/demo", {}, app)).toBe(stable);
   expect(installedCommand("/home/demo", { MISSION_SELF: "/opt/mission" })).toBe("/opt/mission");
   expect(installedCommand("/home/demo", { APP_MISSION_BIN: app, MISSION_SELF: app }, "/opt/mission")).toBe("/opt/mission");
+});
+
+/** The source command uses an isolated home. Never start a telemetry sender in the fixture. */
+async function roleRead(keys: string[]) {
+  const home = mkdtempSync(join(tmpdir(), "role-home-")), config = join(home, "config.json"), spool = join(home, "events");
+  try {
+    mkdirSync(join(home, "proj"));
+    mkdirSync(spool);
+    writeFileSync(join(spool, ".shipped"), "");
+    writeFileSync(config, JSON.stringify({ projects: { proj: "~/proj" }, telemetry: { logs: "invalid", spool } }));
+    const p = Bun.spawn([process.execPath, "--no-install", "--no-env-file", join(import.meta.dir, "../cmds/mission.ts"), "rules", ...keys, "--roles", "--json"], {
+      env: { HOME: home, PATH: process.env.PATH, MISSION_CONFIG: config, MISSION_HUMAN: "1", PASEO_HOME: join(home, "ph"), BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
+      stdout: "pipe", stderr: "pipe",
+    });
+    const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    expect({ code, err }).toEqual({ code: 0, err: "" });
+    return { home, out, events: existsSync(join(spool, "events.jsonl")) };
+  } finally { rmSync(home, { recursive: true, force: true }); }
+}
+
+test("role JSON abbreviates the home directory with and without a key", async () => {
+  for (const keys of [["proj/solo"], []]) {
+    const { home, out } = await roleRead(keys);
+    const { roles } = JSON.parse(out);
+    expect(roles).toHaveLength(4);
+    expect(out.includes(home)).toBe(false);
+    if (keys.length) {
+      expect(roles[0].text).toContain("~/.local/share/mission/_reporter/proj/");
+      expect(roles[1].text).toContain("~/proj");
+    }
+  }
 });
