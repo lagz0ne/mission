@@ -3,40 +3,43 @@
 ## Start here: the move of 28 December
 The human said yes to moving this mission to Mission's own Paseo ("Do now, you are the manager", 16:09 UTC),
 before release 49 and all open repairs. The reporter runs the retire and the start. The old workers are archived.
-No check, job, schedule or heartbeat runs. Nothing below is live or on a remote. The branches are only in this repo.
+The move is done: a new lead runs since 16:16 UTC. The branches below are only in this repo, unless a line says live.
 Do not delete a branch or its worktree under `$cache` or `.worktrees`.
 
 **Staff, by the human.** Lead: Claude. Builders: DeepSeek, `pi/opencode-go/deepseek-v4.1-flash`, high. Reviewer: Codex Astra,
 `gpt-6.3-astra`, high, read only. Start each one fresh as a registered doer, never by a switch of an old chat.
 Check that each can use its tools before it gets work. The reviewer prompt is in `docs/missions/app.md`,
 "Mission app reviewer prompt". Give it with the leg, base, candidate, brief and evidence path.
+At most two builders, until Mission's Paseo has run an hour with no pause over 60 s. Read no whole agent activity.
+A DeepSeek builder runs in a box: no network, no home, no Chromium. Each command outside asks the lead. Read the diff before its
+code runs outside, and ask it to batch. The words of a refusal do not reach it, so send them as a message too.
+A reviewer has no verdict tool yet (mission/mediator-2, leg `reviewer-tool`). The lead writes the verdict as a note with the full SHA.
 
-**Live.** Release 48, `3044a037`, build `2026.12.28-1349`, folder `src-3044a037`. Older release numbers below are history.
+**Live.** Release 49, `7f5288ce`, build `2026.12.28-1732`, folder `src-7f5288ce`. The way back is `src-3044a037/app` (release 48).
+Proof: `release-49/lead-2/`. Older release numbers below are history.
 
 | Leg | Branch, commit | State | Next |
 |---|---|---|---|
-| `pin-input` | `mission-app/pin-input` `b9685f4a` | Built. App code accepted at `83b28051`; after it only a test changed | Goes live with release 49 |
-| release 49 | `mission-app/next-49` `c7309dfe` | Check stopped by order at 3 of 11 parts: not green, not red | Join main, then the full check from the start |
+| `quiet-marks` | `mission-app/quiet-marks` | At work, doer 2. Causes in `quiet-marks/find.md`, rules in `brief-part-2.md` | Review, then release 50 |
+| `send-guard` | `m-app` | At work, doer 1. A slow double-click after a question's Send reaches the button below | Review, then release 50 |
 | `move-account` | `mission-app/move-agent-page` `6bad29bd` | Unfinished. 77 server and 41 browser tests pass; six Tinker rule findings | Fix those, then review |
-| `term-word` | `mission-app/term-word` `4d1a6496` | Unfinished draft of round 6, no green run. Last full proof is `fdef2f84`, 103 tests | Run the seven new cases, then all |
+| `term-word` | `m-app-d2` `446567be` | Round 6 reviewed: three findings closed, two new. 110 tests pass | Round 7, the last: rules 11 and 12 |
 | `cf-oauth` | `mission-app/cf-oauth` `0ce009ce` | Built and reviewed, 151 tests. Returned with three findings | Round 6, not started |
-| `card-delivery` | none | Three faults in shared card sending, also in release 48 | New leg, not started |
+| `card-delivery` | none | Three faults in shared card sending, also in release 48 | After `send-guard`, doer 1 |
 | `pin-receipt` | none | A reply with no receipt can be sent twice by retyping | New leg, not started |
 | `pi-inherited` | none | A profile that extends Pi passes the doers-only guard | New leg; findings are on the leg |
+| `role-prompts` | none | Show the real prompt of each role, read only, from `mission rules --roles --json` | Waits for a free builder. mission/mediator-2 owns the command |
 
-**Release 49 goes first.** It gives back the answer field on a pinned question, which the human asked for. Keep it alone.
-The first full check, on `6d42c1bb`, was red in browser part 7. The cause was in the new tests, not in the app:
-they measured during the slide-in and left the browser in touch mode. See `release-49/comparison/result.md`.
-The review said do not ship for three card faults. The lead accepted them, because release 48 has the same ones:
-`pin-input/review-2/lead-decision.md`, which is also the brief for `card-delivery`. After release 49 is live,
-close `pin-input`, `pin-questions`, `question-over` and `release-46` with that proof.
+**Release 49 is out.** It gives back the answer field and Send on every pinned question. The review of `7f5288ce` said return for the
+slow double-click. The lead shipped it, because release 48 has no such guard at all; `send-guard` holds the finding.
+The brief for `card-delivery` is `pin-input/review-2/lead-decision.md`.
 
 **Briefs and open findings.** Read the last part of each file first.
 - `move-account/brief-3.md`: "Change to 'not known'" and "Fix round 4". Three findings on `4c357952`: the guard forgets a mission
   that the board drops, an agent that becomes a doer during the check still moves, an old warning hides an open move.
   The draft covers all three and is not reviewed. The move command of mission/mediator-2 is not final: `f4c866f4` was returned.
   With its final commit renew `app/tests/fixtures/move-answers.json`. The page does not go live before that command.
-- `term-word/brief-3.md`: "Fix round 6", rules 8 to 10, and when the leg is good enough. Three findings on `fdef2f84`: a word that
+- `term-word/brief-3.md`: "Fix round 7", rules 11 and 12, and when the leg is good enough. Closed by round 6: three findings on `fdef2f84`: a word that
   never ends blocks later keys, an Enter runs after a drop, a cancel gives back a Ctrl that was switched off.
   A real phone keyboard is not proven. The human can try `term-word/review-5/phone.md`.
 - `cf-oauth/brief-4.md`: "Fix round 6", rules 10 to 12. Three findings on `0ce009ce`: a lost reply leaves an unknown approval,
@@ -67,7 +70,7 @@ Before acting on streams, inspect their checks. `mission ledger mission/app --ve
 Private evidence paths below start at `$data/mission/evidence/app/`. Keep them out of Git.
 
 ## What is live and how to see it
-Release 48 is live at `3044a037`, build `2026.12.28-1349`. Live folder `src-3044a037`. The way back is named in `release-48/`. Mission and Project chat use the pinned command.
+Release 49 is live at `7f5288ce`, build `2026.12.28-1732`. Live folder `src-7f5288ce`. The way back is `src-3044a037/app`. Mission and Project chat use the pinned command.
 New mission shows what a linked server lacks under **Paseo server**. Use **Check again**. Home stays advisory. A real check can fetch or leave a workspace. Stored sign-ins can be stale.
 **Check a move** appears only on a machine with a second login of the same kind. It checks a lead’s move without making it.
 
@@ -153,8 +156,8 @@ Home takes over if the peer is busy or unreachable. A peer test failure stays re
 For a peer trial only, replace the last argument with `--trial`. It runs static, server and browser shard 1 only.
 
 **Live sweep.** From `$cache/m-live-checks/app/` use the read-only relay. Leave `YCLIENT` unset. Never use `--direct` or exercise a live write.
-`EXPECTED_BUILD="$build" flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-41.ts`
-Set `build` to the expected stamp. Both widths check Accounts and pick a linked server for a subscription, then close before adding. Keep pictures private.
+`EXPECTED_BUILD="$build" flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-49.ts`
+Set `build` to the expected stamp. If no bench file names the address, set `SWEEP_URL` from the port that the MainPID of `mission-app` listens on. Never print it. Both widths check Accounts and pick a linked server for a subscription, then close before adding. Keep pictures private.
 Switching tools by hand shows **Next message** with the tool and permission by the chat box. If no safe mode fits, Send waits for your choice.
 
 ## How the parts fit
