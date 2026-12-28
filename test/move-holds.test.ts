@@ -11,7 +11,7 @@ import type { MoveIntent } from "../server/interrupt.ts";
 import { moveHolds } from "../server/move-holds.ts";
 import { othersMove } from "../server/move-look.ts";
 import { HOLD_MS, requestFile, requestIdOf, requestText, type Saved } from "../shared/move-request.ts";
-import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
+import type { Config, PaseoPort, PortAgent } from "../src/mission/types.ts";
 
 const T0 = Date.UTC(2026, 2, 1, 12), MIN = 60_000, dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -169,4 +169,22 @@ test("without letGo only a personal withdrawal waits, and a failed read always w
   m.personStays("home", "one");
   expect(await m.behind("home", "one", undefined)).toEqual({ n: -1, went: false });
   expect(await m.behind("home", "one", async () => ({ n: 1, went: true }))).toEqual({ n: 1, went: true });
+});
+
+test("an omitted automatic switch still guards its Paseo until the queue clears or six hours pass", async () => {
+  const dir = folder(), cfg = { ledgerDir: dir } as Config, a = agent({ id: "two" });
+  let at = T0, queued = true, sent = 0;
+  const memory = accountMemory(() => at);
+  await memory.move("rotation", "home", { agents: async () => [a], switching: async () => false }, a, "sky", async () => { sent++; });
+  expect(sent).toBe(1);
+  const port = { agents: async () => [agent()], switching: async (id: string) => id === a.id && queued };
+  const check = async () => (await othersMove({ cfg, memory, moves: { list: () => [] } }, "home", port, () => at))();
+  expect(await check()).toBe(true);
+  at += START_MS;
+  expect(await check()).toBe(true);
+  queued = false;
+  expect(await check()).toBe(false);
+  queued = true;
+  at = T0 + ASKED_MS;
+  expect(await check()).toBe(false);
 });

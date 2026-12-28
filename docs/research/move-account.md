@@ -159,8 +159,9 @@ It withdraws a failed item only after confirming the original account again and 
 **One move at a time for each Paseo**, in the order asked. A request waits (`other_move`) while another one, a stopped-turn move, a
 doer recovery or a keeper's queued switch is under way there; while one is moving, the keepers start none there, and so for as long as its switch
 may still stand in Paseo's queue, also when it is `unknown`. Each side notes its own switch first, and asks for the other's directly before that note with no wait
-between the two: they run in one program, so one of them always sees the other. **Gap**:
-today's guard is for one agent (account-memory.ts:160). Moves of the keepers among themselves stay as they are.
+between the two: they run in one program, so one of them always sees the other.
+The personal keeper checks automatic switches from memory even if the roster omits the agent. An omitted agent blocks a personal switch for
+the first two minutes, then until its queue reads clear or six hours pass. Moves of the keepers among themselves stay as they are.
 
 ## 4. The look before, the proof after
 

@@ -9,7 +9,7 @@ import { cfg, host, hostOf } from "mission-core/deps.ts";
 import { moveDecision, type LastReading, type Review } from "mission-core/move-check.ts";
 import type { Config, Host, PaseoPort } from "mission-core/types.ts";
 import type { Saved } from "../shared/move-request.ts";
-import { type AccountMemory, START_MS } from "./account-memory.ts";
+import { type AccountMemory, ASKED_MS, START_MS } from "./account-memory.ts";
 import { disk } from "./disk.ts";
 import { recovering } from "./doer-heal.ts";
 import { hostLeads, moveOwner } from "./host-start.ts";
@@ -39,11 +39,18 @@ export async function reviewAgain(o: { cfg: Config; home: PaseoPort; book: strin
  *  its agent's queue, is not on its way any more. The queues are read now; what it gives reads the keepers' own notes when it is asked, with
  *  no wait: a keeper writes one before its switch, in this same program, so none can begin unseen between that answer and what follows from it. */
 export async function othersMove(o: { cfg: Config; memory: Pick<AccountMemory, "under">; moves: Pick<MoveStore, "list"> }, place: string, port: Pick<PaseoPort, "agents" | "switching">, now: () => number = Date.now): Promise<() => boolean> {
-  const agents = await port.agents("all"), waits = new Set<string>();
+  const agents = await port.agents("all"), clear = new Map<string, number>();
   const asked = (): { id: string; at: number }[] => {
-    const under = new Map(o.memory.under(place).map((x) => [x.id, x]));
-    return agents.flatMap((a) => { const x = under.get(a.id), at = x && a.provider === x.from ? x.at : recovering(o.cfg, a)?.at; return at === undefined ? [] : [{ id: a.id, at }]; });
+    // A short roster cannot release a switch. An observed change of provider can.
+    const active = o.memory.under(place).filter(x => {
+      const provider = agents.find(a => a.id === x.id)?.provider;
+      return provider ? provider === x.from : now() - x.at < ASKED_MS;
+    });
+    return [...active, ...agents.flatMap(a => {
+      const at = recovering(o.cfg, a)?.at;
+      return at === undefined || active.some(x => x.id === a.id) ? [] : [{ id: a.id, at }];
+    })];
   };
-  for (const x of asked()) if (await port.switching?.(x.id)) waits.add(x.id);
-  return () => o.moves.list().some((x) => x.host === place) || asked().some((x) => now() - x.at < START_MS || waits.has(x.id));
+  for (const x of asked()) if (await port.switching?.(x.id) === false) clear.set(x.id, x.at);
+  return () => o.moves.list().some(x => x.host === place) || asked().some(x => now() - x.at < START_MS || clear.get(x.id) !== x.at);
 }
