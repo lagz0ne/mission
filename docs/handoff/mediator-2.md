@@ -692,23 +692,26 @@ lead names it in that question.
 | `mission move <key> --status <request> [--json]` | The same | How a saved move stands. It only reads the file |
 | `--status`, `--check` and a tap, when a saved move on the machine does not read (`--status`: the one that is asked for) | – | "A saved move could not be read: .account-move-<id>.json. Nobody can move a chat on this machine until that file is right.", code `unreadable`, exit 0. The rotation, `start`, `migrate` and `retire` pass over such a file: they go on, also with that chat |
 | `mission move … --part doer --check` | Refused for each doer | Checks that doer, with the three rows of a lead |
-| Each of them from an agent, a sender or a far caller | The same line as for a person | "Only a person can move an account.", exit 2 |
+| Each of the three, `--check` too, from an agent, a sender, a far caller, a tool, or a script with no terminal that does not say MISSION_HUMAN=1 | `--check` answered them; the rest had the same line as a person | "Only a person can move an account.", exit 2. Wrong words have their usage line first, as before, for anybody |
 | `mission start`, `migrate`, `retire` with a move that did not start | – | The move is taken back, code `ended`; the command goes on |
 | The same three while the move may be on its way | – | "<key>: its <part> is on its way from account <from> to <to>. No <word> now; nothing was changed. How it stands: mission move <key> --status <id>". `retire` goes on when nobody knows where the chat is |
 
-- The controller looks every 10 s while a move is open (`server/move-keeper.ts`). The whole check runs again, then one switch goes out, with one message:
+- The controller looks every 10 s while a move is open (`server/move-keeper.ts`). The whole check runs again, with no lock held; then all that can change since is asked once more in one step of
+  4 seconds at most, under the mission's lock, and one switch goes out, with one message:
   "A person moved this chat from account <from> to <to>. Your context is a handoff of your last turns. Call the Mission tool road, then say in one line what you go on with."
   `moved` is said only on the four proofs of the contract. A lost answer is never sent again.
 - While a move is open, the keepers leave that agent (`server/move-holds.ts`): no rotation, no doer recovery, no compaction, and held notes wait. While one is on its
-  way, they start no switch on that Paseo.
-- Refused with the code `model`: the new account does not have the chat's model, effort or permission mode, or its models could not be read. `other_account` also when the chat is on the new account, but not with the model, effort and permission that it had.
+  way, or its switch may still stand in Paseo's queue, they start no switch on that Paseo.
+- Doer recovery keeps to the 6 hours now as the rotation of leads does: a doer that a person moved stays where it was put, unless a turn fails there.
+- Refused with `model`, `effort`, `mode` or `models`: the new account does not have the chat's model, effort or permission mode, or its models could not be read; with `no_model`, also by `--check`: the chat's own model is not known. `settings`: the chat is on the new account, but not with the model, effort and permission that it had.
 - That look takes from the app's list only which login each account is (up to 70 minutes old, as the page may be closed), and refuses when it is not the two that the person
   agreed to. The room it asks the machine of the chat for, by an agent open on the new account: the same answer names the login there now, so a profile that somebody signed into
   another login since is refused too (one signed in within the last minute may be missed: Paseo keeps the name for so long). With no such answer the move waits, "Waiting for the
   machine of this chat to answer.", and is taken back after the hour. So an account on which no agent is open any more gets no move.
 - Not tried with real logins: the keeper ran against a real Paseo 0.22.3 with made-up accounts, and two things were stand-ins there. The check before the move with its reading of the
   room (it needs two real logins with room), and the sight of the Mission tool call in the timeline (Paseo gives no tool name for a made-up agent). Both have unit tests only: the first real move has to show them.
-- The files are `.account-move-<id>.json` in the folder of the ledgers. They hold names of accounts and hashes of logins, and go 30 days after the end.
+- The files are `.account-move-<id>.json` in the folder of the ledgers. They hold names of accounts and hashes of logins, and go 30 days after the end, but for the last one of each agent. No text of such a file is ever shown: each is made from its state and code.
+- Open: a controller with neither rotation nor a Codex watch in its config never tries a login, so on such a machine `--check` always says "The controller has no recent successful login check." (`probe`) and no chat can be moved there. Smith's controller has the rotation.
 - An older release does not know them: its rotation may move the agent again. End or wait for open moves before a way back.
 
 ## A wake of a lead says something new (12-28, order 84 B, branch wake-repeats; not installed)

@@ -30,8 +30,12 @@ another phone, finds it so. A tap whose answer was lost is found the same way, a
 | pending: nothing was sent | no | `queued`, `turn`, `permission`, `messages`, `other_move`, `host`, `guard` (a keeper's rule) |
 | moving: the one switch may be out | no | `switch`, `tools` (on the new account, proof not complete) |
 | moved | yes | `done` |
-| refused: it is on its old account | yes | before a request is saved (`requestId` null, but for `other`): the codes of `--check`, `check` (not what was reviewed), `busy`, `other` (one is open). After: the codes of `--check`, `check`, `model`, `declined`, `not_taken`, `waited`, `ended` |
-| unknown: being checked, never sent again | no | `reply_lost`, `no_reply`, `no_tools`, `other_account`, `gone`; `no_request` for an id with no file; `unreadable` for a file that does not read |
+| refused: it is on its old account | yes | before a request is saved (`requestId` null, but for `other`): the codes of `--check`, `check` (not what was reviewed), `busy`, `other` (one is open). After: the codes of `--check`, `check`, `models`, `model`, `effort`, `mode`, `declined`, `not_taken`, `waited`, `ended` |
+| unknown: being checked, never sent again | no | `reply_lost`, `no_reply`, `no_tools`, `settings`, `other_account`, `gone`; `no_request` for an id with no file; `unreadable` for a file that does not read |
+
+Each text of a saved request is made from its state and code. No text is kept in the file, and none is read from it: a file with a code that
+its state does not have, or under another request's name, does not read. A tap is a second one of the same request only when its whole check id, mission, part and
+account are those of the saved one; one that is not is `refused`, `check`.
 
 `unreadable` is the answer of `--status` and of a tap whose own file does not read; nothing is written then. `part`, `from` and `to` are empty,
 as nothing of the file is believed. A file that reads and is of another mission stays `no_request`. It is a code of `--check` too, below.
@@ -53,12 +57,14 @@ all three places and names the file. It does not say whom to hold, so the rotati
  "canMove":false,"canWait":false,"requestId":null,"until":null,"checkId":"<64 hex>","since":"2026-12-27T22:00:00.000Z"}
 ```
 
-`model` comes from the look just before the switch: the new account cannot take the chat as it is, and the message says which: "The models of
-the new account could not be read.", "The new account does not have this model.", "The new account does not have this effort for this
-model." or "The new account does not have this permission mode."
+From the look just before the switch, when the new account cannot take the chat as it is: `models` "The models of the new account could not be
+read.", `model` "The new account does not have this model.", `effort` "The new account does not have this effort for this model.", `mode` "The new
+account does not have this permission mode." `no_model`, already of `--check`: "The model of this chat is not known." The new account would take its own model then.
+`settings`, after the switch: "The chat is on <new account>, but not with the model, effort and permission that it had."
 
-Wrong words: exit 2 and a usage line of their own. An agent, a sender or a far caller: exit 2, "Only a person can move an
-account." (The app calls as a person today.) The agents' tools and a linked host's command do not get the word.
+Wrong words: exit 2 and a usage line of their own, before anything else is asked. For all three words, `--check` too: an agent, a sender, a far caller, a tool, or a
+program with no terminal that does not say MISSION_HUMAN=1: exit 2, "Only a person can move an account." (The app says it in each call.) The agents' tools
+and a linked host's command do not get the word.
 
 At `waited` the person reads: "The move did not start within an hour, so it was taken back. The chat is still on <old account>. Review it
 again to move it." The old check id does not work again.
@@ -98,8 +104,10 @@ doer is confirmed, and stays in each answer after that: refused, in a turn, `oth
 `<ledger folder>/.account-move-<16 hex>.json`, mode 0600: ids, the facts agreed to, state, reason, times, the switch's message id.
 No secret, no mail address, no chat text. The ledger does not change. The command makes the file once
 under the mission's lock: a temporary file, fsync, then a link to the final name, which fails when that name is there. So nobody reads a
-half file. After that only the controller writes it, under the same lock; a retire, migrate or start may
-end a *pending* one. Final files go after 30 days.
+half file. After that only the controller writes it, a *pending* one under the same lock, as a retire, migrate or start may
+end that one. Each file names the agent's request before it, and so says which of two came later; their times only date them, and a clock that is set back
+strands none: an hour is an hour either way. A final file goes after 30 days, but never the last one of an agent: the next check id holds its id, so an
+old confirmation is never good again.
 
 A keeper of its own in the controller (made beside lead-mcp.ts:437) looks every 10 s while one is open. **Gap**: the rotation's look
 cannot do it, it returns at once with no `rotation` in the config (rotation.ts:184, 407).
@@ -116,13 +124,13 @@ Open means pending, moving, or unknown with the agent not seen on the new accoun
 |---|---|---|
 | rotation and its go-on words, Codex watch | leave the agent | account-memory.ts:336, 370; rotation.ts:185 |
 | doer recovery | leaves the doer | doer-heal.ts `recover` (it does not use the account memory) |
-| compaction | sends nothing | compact.ts:144 |
-| held notes | stay held, go after it | mediator.ts:314 |
+| compaction | sends nothing, asked directly before its send | compact.ts:144 |
+| held notes | stay held, go after it: the mediator's deliveries, the lead's next turn, a message that goes at once | mediator.ts:314, `mailForTurn`; lead-cmds.ts `cmdSend` |
 | migrate, start | end a pending one and go on; else refuse with one line | after the lock, lead-cmds.ts:129, core/lead-cmds.ts:90 |
 | retire | the same, but goes on when unknown (the archive drops a queued switch) | lead-cmds.ts:143 |
 
 A person's own message is never held: Paseo keeps the order. After the move today's rule holds: no keeper moves the agent
-for 6 hours unless the account fails.
+for 6 hours unless the account fails, and doer recovery keeps to it too.
 
 **The 6 hours and a person.** The rule (account-memory.ts `held`) keeps the two keepers from sending an agent to and fro. It guards
 nothing else for a person's move: a switch still in the queue shows in the queue, a stopped-turn move in its own file, a proof that is
@@ -139,23 +147,32 @@ read to the end, the message id is in neither, and the agent rests on its old ac
 holds go after 6 hours, as today for a keeper's move. `other` ends with them: a person may review and move that agent again. The new look
 still refuses while a switch waits in Paseo's queue or the queue does not read, so the old one cannot come after the new one. The old
 request stays `unknown` with `stale` true, and nothing looks at it again. **Gap**: `messageSeen` (daemon-port.ts:400) says false for "not there"
-and for "one did not read". Way: a third answer.
+and for "one did not read". Way: a third answer. A page that is not whole proves nothing. The timeline is read back to a change of the agent from before the switch,
+by its own machine's clock, or to its start.
 
 **One move at a time for each Paseo**, in the order asked. A request waits (`other_move`) while another one, a stopped-turn move, a
-doer recovery or a keeper's queued switch is under way there; while one is moving, the keepers start none there. **Gap**:
+doer recovery or a keeper's queued switch is under way there; while one is moving, the keepers start none there, and so for as long as its switch
+may still stand in Paseo's queue, also when it is `unknown`. Each side notes its own switch first, and asks for the other's directly before that note with no wait
+between the two: they run in one program, so one of them always sees the other. **Gap**:
 today's guard is for one agent (account-memory.ts:160). Moves of the keepers among themselves stay as they are.
 
 ## 4. The look before, the proof after
 
-**Before**, under the lock: the whole check again, the facts in the file still true, no turn, no permission
-asked, an empty queue. **Who reads the room, and how old each fact may be:**
+**Before**, in two steps. The long look holds no lock, so the mission's commands go on beside it: the whole check again, each field of the request held against it
+(another one: `check`), then the models, efforts and permissions of the new account. Then the last look, in a few calls with 4 seconds for all of them, under the mission's lock: the
+file is still the very one that was looked at, the hour is not over, the server's own id is the agreed one, the agent stands as agreed (mission, role, generation, birth
+time, workspace, account, model, effort, permission), rests, has no question and an empty queue, and no other move is under way there. What is not so, or does not
+read, sends nothing: the request waits as `host` (or `other_move`), and the next look says why. The words of the switch are taken from what was agreed. **Who reads the room, and how old each fact may be:**
 
 | fact | the tap and `--check` | the controller's look before the switch |
 |---|---|---|
 | which login each account is | the app's list, 10 minutes | the app's list, 70 minutes (10 at the tap and the hour of a request): both must be the two that the person agreed to, else `login`. No list or an older one: `accounts` |
 | which login the new account is now | the same list | its own machine: Paseo's usage answer for an agent open on that account names the account; another one: `login` |
-| room on the new account | the same list, 10 minutes | the same usage answer, 10 minutes (Paseo reads it again after 5). Full: `room` |
+| room on the new account | the same list, 10 minutes | the same usage answer, 10 minutes by the time it was observed (Paseo reads it again after 5; the time of a try that was put off does not count). Full: `room` |
+| a window that the controller itself read full | until its reset, or a newer reading | the same |
 | the controller's own login check | 10 minutes | 10 minutes |
+
+The controller tries the logins for its rotation (or the Codex watch). On a machine with neither, nobody tries them: the check says `probe` there, and no chat can be moved.
 
 The app writes its list only while its accounts page is open, so the controller cannot wait for a newer one. It asks its question at each look, at
 most 5 s long, and never makes Paseo fetch out of turn. A missed reading is no refusal: with no agent open on the new account, no answer in time,
@@ -171,14 +188,17 @@ rest itself, so nothing comes between look and switch but a turn that starts jus
 - **Gap**: a switch that fails inside Paseo stays in the held queue. Seen: the next message tries it again first, however old it is and
   also after a restart of the daemon, and is not delivered while the new account does not open. Way:
   `withdrawAgentQueueItem` for this one item, only while the agent is on its old account, then `declined`; if that
-  fails, unknown.
+  fails, unknown. What waited behind it is let go, as after a keeper's failed switch.
 
 **Moved** needs all four, else moving, and unknown after 10 minutes:
 
 1. the same agent id, birth time and workspace, on the new account;
 2. model, effort and permission as in the file;
-3. after Paseo's `provider_switch` item in the timeline: an answer of the model that is no `[System Error]`, and no error on the agent;
-4. after that item too: a Mission tool call that ended well.
+3. this request's own switch: its message, by its id, is out of the queue and in the timeline. After Paseo's last `provider_switch` item there, which is to the new account: an
+   answer of the model that is no `[System Error]`, and no error on the agent;
+4. after that item too: a call that ended well of a tool of the server `mission`, or of a `mission_` tool of the server `paseo`.
+
+A chat that came there in another way (by hand, while the switch was lost) is not moved: it stays `unknown`, `no_reply`.
 
 The switch's one message asks for this: call the Mission tool `road`, then say in one line what you go on with.
 
@@ -186,7 +206,7 @@ The switch's one message asks for this: call the Mission tool `road`, then say i
 runs only in the rotation's look. It does not see an agent at home, a lead with the plugin, or a doer on its lead's token. Way,
 the same for home and host: `timeline` (daemon-port.ts:426) also gives a tool call's name, MCP server and status, and the target
 of a `provider_switch`. A doer on its lead's token has the `mission` command and no tools: its call comes home with its id
-(lead-mcp.ts:714), noted there. `no_tools` names the cure, a reload by a person; the controller reloads nobody.
+(lead-mcp.ts:714), and is noted there once it went well, by when it came. `no_tools` names the cure, a reload by a person; the controller reloads nobody.
 
 ## 5. Not covered, and the tests
 
