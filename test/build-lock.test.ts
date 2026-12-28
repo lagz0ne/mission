@@ -1,7 +1,7 @@
 // Exercise the real entry points in a small tree with its own manifests and installed versions.
 import { expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json";
@@ -22,7 +22,7 @@ function tree(bun = Bun.version) {
   put("example.test.ts", 'import { test } from "bun:test"; test("example", () => {});');
   const run = (args: string[]) => spawnSync(process.execPath, args, { cwd, encoding: "utf8", env: { ...process.env, MISSION_BUILD_SHA: "a".repeat(40) } });
   const git = (...args: string[]) => execFileSync("git", args, { cwd });
-  return { run, install, put, git };
+  return { cwd, run, install, put, git };
 }
 
 test("build names the pinned Bun release", () => {
@@ -54,10 +54,64 @@ test("an archive SHA cannot excuse untracked, staged or unstaged changes in a ch
   const commit = () => w.git("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture");
   commit();
   w.put("source.ts", "1");
+  expect(w.run(["test", "example.test.ts"]).status).toBe(0);
   expect(w.run(build).stderr).toContain("commit or stash");
   w.git("add", "source.ts");
   expect(w.run(build).stderr).toContain("commit or stash");
   commit();
   w.put("source.ts", "2");
   expect(w.run(build).stderr).toContain("commit or stash");
+});
+
+for (const linked of [true, false]) test("build resolution checks the real workspace, linked=" + linked, () => {
+  const w = tree();
+  const ws = { name: "mission-core", version: "0.0.0" };
+  w.put("package.json", JSON.stringify({ packageManager: pkg.packageManager, dependencies: { "mission-core": ws.version } }));
+  w.put("bun.lock", JSON.stringify({ workspaces: { "src/mission": ws }, packages: { "mission-core": ["mission-core@workspace:src/mission"] } }));
+  mkdirSync(join(w.cwd, "src/mission"), { recursive: true });
+  w.put("src/mission/package.json", JSON.stringify(ws));
+  if (linked) symlinkSync("../src/mission", join(w.cwd, "node_modules/mission-core"));
+  else {
+    mkdirSync(join(w.cwd, "node_modules/mission-core"));
+    w.install(ws.name, ws.version);
+  }
+  const r = w.run(["scripts/build-lock.ts"]);
+  expect(r.status).toBe(linked ? 0 : 1);
+  if (!linked) {
+    expect(r.stderr).toContain("node_modules/mission-core");
+    expect(r.stderr).toContain("src/mission");
+    expect(r.stderr).toContain("bun install --frozen-lockfile");
+  }
+});
+
+for (const dir of ["cmds", "server/core", "src/mission"]) for (const version of ["0.60.2", "0.58.1"])
+  test("build resolution refuses a nearer install in " + dir + " at " + version, () => {
+    const w = tree(), local = dir + "/node_modules/@tinkered/core";
+    mkdirSync(join(w.cwd, local), { recursive: true });
+    w.put(local + "/package.json", JSON.stringify({ name: "@tinkered/core", version }));
+    const r = w.run(["scripts/build-lock.ts"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(local);
+    expect(r.stderr).toContain("bun install --frozen-lockfile");
+  });
+
+test("build resolution catches a nearer entry even when its manifest resolves at the root", () => {
+  const w = tree(), dir = "cmds/node_modules/@tinkered/core";
+  w.put("node_modules/@tinkered/core/index.js", "export default 1");
+  mkdirSync(join(w.cwd, dir), { recursive: true });
+  w.put(dir + "/index.js", "export default 2");
+  const r = w.run(["scripts/build-lock.ts"]);
+  expect(r.status).toBe(1);
+  expect(r.stderr).toContain(dir);
+});
+
+test("build resolution rejects a nearer subpath without a package entry or manifest", () => {
+  const w = tree(), dir = "cmds/node_modules/@tinkered/core";
+  w.put("node_modules/@tinkered/core/testing.js", "export default 1");
+  mkdirSync(join(w.cwd, dir), { recursive: true });
+  w.put(dir + "/testing.js", "export default 2");
+  expect(Bun.resolveSync("@tinkered/core/testing.js", join(w.cwd, "cmds"))).toBe(join(w.cwd, dir, "testing.js"));
+  const r = w.run(["scripts/build-lock.ts"]);
+  expect(r.status).toBe(1);
+  expect(r.stderr).toContain(dir);
 });

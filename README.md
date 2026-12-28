@@ -254,8 +254,9 @@ bun run build        # dist/mission
 ```
 
 Use `bun run tinker` for the repository's graph and checks. The package script, stamp, typecheck, tests and build check
-the Bun release in `package.json` and direct dependency versions in `bun.lock`. Calling the Tinker binary directly skips
-that check. Commit or stash changes, including untracked files, before building from a checkout. For a source archive
+the Bun release in `package.json` and direct dependency versions in `bun.lock`. The build and check folders must resolve
+those packages to the root install and `mission-core` to this checkout's `src/mission`. Calling the Tinker binary directly
+skips that check. Commit or stash changes, including untracked files, before building from a checkout. For a source archive
 without Git metadata, set `MISSION_BUILD_SHA` to the full commit id and run `bun scripts/build.ts --out <file>`.
 
 A model in `tla/` imports the shipped code, moves it through every order of steps inside its bounds, and holds it to its
