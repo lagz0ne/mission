@@ -221,7 +221,7 @@ test("the daemon port gives the context tokens, busy, the providers' bases and t
     getDaemonConfig: async () => ({ config: { providers: { "claude-longterm": { extends: "claude" }, codex: { enabled: true }, x: null } } }),
     fetchAgentTimeline: async (id: string, opts: unknown) => {
       asked.push([id, opts]);
-      return { entries: [{ item: { type: "assistant_message", text: "hi" }, timestamp: "t1", seqStart: 1 }, { item: { type: "compaction" }, timestamp: "t2", seqStart: 2 }] };
+      return { epoch: "e", gap: false, reset: false, staleCursor: false, hasNewer: false, hasOlder: false, entries: [{ item: { type: "assistant_message", text: "hi" }, timestamp: "t1", seqStart: 1 }, { item: { type: "compaction" }, timestamp: "t2", seqStart: 2 }] };
     },
   };
   let queue = { held: false, items: [] as unknown[] };

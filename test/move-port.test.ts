@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { portOn } from "../server/daemon-port.ts";
 
 const now = Date.UTC(2026, 2, 1, 12), t = (min: number) => new Date(now + min * 60_000).toISOString(), row = (min: number, item: object) => ({ timestamp: t(min), item });
-const user = (id: string) => ({ type: "user_message", messageId: id }), page = (entries: object[], more: object = {}) => ({ epoch: "e", entries, hasOlder: false, startCursor: null, ...more });
+const user = (id: string) => ({ type: "user_message", messageId: id }), page = (entries: object[], more: object = {}) => ({ epoch: "e", gap: false, reset: false, staleCursor: false, hasNewer: false, entries, hasOlder: false, startCursor: null, ...more });
 
 test("a message is seen in the queue or the timeline; it is not there only when both were read to the end", async () => {
   let queue: any = { held: false, items: [] }, pages: any[] = [page([row(0, user("m1"))])];
@@ -23,13 +23,13 @@ test("a message is seen in the queue or the timeline; it is not there only when 
   for (const bad of [page([], { reset: true }), page([], { staleCursor: true }), page([], { hasNewer: true }), {}, { entries: null, hasOlder: false }, { epoch: "e", entries: [] }]) { pages = [bad]; expect(await stands("m1")).toBe("unread"); }
   pages = [{ epoch: "e", entries: [row(0, user("m1"))] }]; expect(await stands("m1")).toBe("seen");
   // over pages, to the start or to before the move was asked for
-  queue = { held: false, items: [] }; pages = [page([row(-1, user("x"))], { hasOlder: true, startCursor: { seq: 9 } }), page([row(-2, user("m1"))])];
+  queue = { held: false, items: [] }; pages = [page([row(-1, user("x"))], { hasOlder: true, startCursor: { epoch: "e", seq: 9 } }), page([row(-2, user("m1"))])];
   expect([await stands("m1"), await stands("m2")]).toEqual(["seen", "none"]);
-  pages = [page([row(-90, user("x"))], { hasOlder: true, startCursor: { seq: 9 } }), new Error("not asked for")];
+  pages = [page([row(-90, user("x"))], { hasOlder: true, startCursor: { epoch: "e", seq: 9 } }), new Error("not asked for")];
   expect([await stands("m2", t(0)), await stands("m2", t(-60))]).toEqual(["unread", "unread"]);
   // a history that was reset meanwhile, or a cursor that does not go back
-  for (const next of [{ epoch: "f" }, { staleCursor: true }, { reset: true }, { hasOlder: true, startCursor: { seq: 9 } }]) {
-    pages = [page([row(-1, user("x"))], { hasOlder: true, startCursor: { seq: 9 } }), page([row(-2, user("y"))], next)];
+  for (const next of [{ epoch: "f" }, { staleCursor: true }, { reset: true }, { hasOlder: true, startCursor: { epoch: "e", seq: 9 } }]) {
+    pages = [page([row(-1, user("x"))], { hasOlder: true, startCursor: { epoch: "e", seq: 9 } }), page([row(-2, user("y"))], next)];
     expect([next, await stands("m2")]).toEqual([next, "unread"]);
   }
   // more is said to be there and no way to it
@@ -53,4 +53,14 @@ test("the models of a profile come with their efforts and other names; one that 
   const p = portOn({ listProviderModels: async (id: string, o: any) => { expect([id, o]).toEqual(["sky", { cwd: "/w" }]); return r; } });
   expect(await p.moveModels!("sky", "/w")).toEqual([{ id: "opus", names: ["claude-opus-5-6"], efforts: ["low", "high"] }]);
   for (const bad of [{ models: [], error: "no login" }, {}, { models: null }]) { r = bad; await expect(p.moveModels!("sky", "/w")).rejects.toThrow("Failed to list provider models"); }
+});
+
+test("a partial page can show our message, never absence or a last switch", async () => {
+  const entries = [row(0, user("m"))];
+  for (const more of [{ gap: true }, { reset: true }, { staleCursor: true }, { hasNewer: true }, { error: "cut" },
+    ...["gap", "reset", "staleCursor", "hasNewer", "hasOlder", "epoch"].map(key => ({ [key]: undefined }))]) {
+    const p = portOn({ listAgentQueue: async () => ({ items: [] }), fetchAgentTimeline: async () => page(entries, more) });
+    expect([more, await p.messageStands!("a", "m"), await p.messageStands!("a", "x")]).toEqual([more, "seen", "unread"]);
+    await expect(p.timeline!("a", 200)).rejects.toThrow("incomplete timeline");
+  }
 });

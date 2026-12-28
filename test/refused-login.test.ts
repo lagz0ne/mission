@@ -111,7 +111,7 @@ test("what is no answer after the refusal shows nothing: the prompt, the daemon'
 
 test("the daemon's word on a failed turn, which it keeps as a message of the model, is marked in the timeline", async () => {
   const entries = [{ type: "user_message", text: "go" }, { type: "assistant_message", text: "[System Error] " + NO_LOGIN }, { type: "assistant_message", text: "It said [System Error] before" }].map((item) => ({ item, timestamp: iso(NOW) }));
-  const port = portOn({ fetchAgentTimeline: async () => ({ entries }) });
+  const port = portOn({ fetchAgentTimeline: async () => ({ epoch: "e", gap: false, reset: false, staleCursor: false, hasNewer: false, hasOlder: false, entries }) });
   expect(await port.timeline?.("a", 8)).toEqual([{ type: "user_message", at: iso(NOW) }, { type: "assistant_message", at: iso(NOW), error: true }, { type: "assistant_message", at: iso(NOW) }]);
 });
 

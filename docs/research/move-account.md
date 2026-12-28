@@ -151,7 +151,7 @@ read to the end, the message id is in neither, and the agent rests on its old ac
 holds go after 6 hours, as today for a keeper's move. `other` ends with them: a person may review and move that agent again. The new look
 still refuses while a switch waits in Paseo's queue or the queue does not read, so the old one cannot come after the new one. The old
 request stays `unknown` with `stale` true, and nothing looks at it again. **Gap**: `messageSeen` (daemon-port.ts:400) says false for "not there"
-and for "one did not read". Way: a third answer. A page that is not whole proves nothing. Only a complete search to the start can establish absence. A reset, stale cursor, missing page or incomplete tail leaves a lost reply unknown, even across a clock change.
+and for "one did not read". Way: a third answer. A page that is not whole proves nothing. Only a complete search to the start can establish absence. A gap, reset, stale cursor, changed epoch, missing entries or flags, or a tail with newer items leaves a lost reply unknown, even across a clock change. A partial page may still show our message. An unread tail on the new account gives `unknown/no_reply`, even if the visible entries appear to prove success.
 
 After restart the keeper confirms the server, birth and workspace before using evidence. A mismatch cannot prove absence.
 It withdraws a failed item only after confirming the original account again and matching both message id and destination.

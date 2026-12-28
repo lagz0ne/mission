@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tryFlock } from "../server/core/lock.ts";
+import { portOn } from "../server/daemon-port.ts";
 import { moveHolds } from "../server/move-holds.ts";
 import { GATE_MS, keepMoves, type KeepMoves, type MovePort, moveWord } from "../server/move-keeper.ts";
 import { RecoveryRefused } from "../server/recovery-receipt.ts";
@@ -368,4 +369,30 @@ test("a backward clock cannot reorder two taps or prove absence early", async ()
   const x = world(), lost = x.save({ state: "unknown", code: "reply_lost", sent: x.iso(), queued: true });
   x.now -= 11 * MIN;
   await x.keeper().look(); expect(x.says(lost)).toBe("unknown reply_lost");
+});
+
+const intact = { epoch: "e", reset: false, gap: false, staleCursor: false, hasNewer: false, hasOlder: false };
+test("a gap on the first or an older page cannot prove not_taken or declined", async () => {
+  for (const older of [false, true]) for (const declined of [false, true]) {
+    const w = world(), s = w.save(declined ? {} : { state: "moving", code: "switch", sent: w.iso(), queued: true });
+    w.now += 11 * MIN;
+    w.does = "refused";
+    w.port.messageStands = portOn({ listAgentQueue: async () => ({ items: [] }), fetchAgentTimeline: async (_: string, o: { direction: string }) => ({
+      ...intact, entries: [{ timestamp: w.iso(), item: { type: "assistant_message", text: "ok" } }],
+      ...(older && o.direction === "tail" ? { hasOlder: true, startCursor: { epoch: "e", seq: 5 } } : { gap: true }),
+    }) }).messageStands;
+    await w.keeper().look();
+    expect([older, declined, w.says(s)]).toEqual([older, declined, "unknown reply_lost"]);
+  }
+});
+test("a broken tail cannot prove done even with the switch, answer and successful tool call", async () => {
+  for (const flag of ["gap", "reset", "staleCursor", "hasNewer"]) {
+    const w = world(), s = w.save({ state: "moving", code: "switch", sent: w.iso(), queued: true });
+    w.agents[0]!.provider = s.to;
+    const entries = [{ type: "user_message", clientMessageId: s.asked }, { type: "provider_switch", toProvider: s.to },
+      { type: "assistant_message", text: "yes" }, { type: "tool_call", status: "completed", mcp: { server: "mission", tool: "road" } }].map(item => ({ timestamp: w.iso(), item }));
+    w.port.timeline = portOn({ fetchAgentTimeline: async () => ({ ...intact, entries, [flag]: true }) }).timeline;
+    await w.keeper().look();
+    expect([flag, w.says(s)]).toEqual([flag, "unknown no_reply"]);
+  }
 });

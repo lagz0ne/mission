@@ -182,6 +182,19 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       return reply;
     });
   };
+  // Partial pages can witness a message, but never its absence or the last switch.
+  type Cursor = { epoch: string; seq: number };
+  const timelinePage = async (id: string, limit: number, cursor?: Cursor) => {
+    const p = await c.fetchAgentTimeline(id, { ...(cursor ? { direction: "before", cursor } : { direction: "tail" }), limit, projection: "projected" });
+    const entries: any[] = Array.isArray(p.entries) ? p.entries : [], start: Cursor | null = p.startCursor;
+    const valid = typeof p.epoch === "string" && p.epoch !== "" && (!cursor || (p.epoch === cursor.epoch && entries.length > 0))
+      && (start == null || (start.epoch === p.epoch && Number.isSafeInteger(start.seq) && start.seq >= 0 && (!cursor || start.seq < cursor.seq)));
+    const next = valid && p.hasOlder === true && entries.length ? start : null;
+    const whole = valid && p.error == null && p.gap === false && p.reset === false && p.staleCursor === false
+      && (p.hasOlder === false || next != null) && typeof p.hasNewer === "boolean" && (cursor !== undefined || !p.hasNewer)
+      && Array.isArray(p.entries) && entries.every(e => typeof e?.item?.type === "string");
+    return { entries, whole, next };
+  };
   /** A message by its id, in the queue and then in the timeline, which is the way that it goes. none: both were read whole, and it is in neither.
    *  since: a time by this daemon's own clock that the message came after; with none the timeline is read to its start. fault: neither read at all. */
   const lookFor = async (id: string, messageId: string, since?: string): Promise<{ stands: "seen" | "none" | "unread"; fault?: unknown }> => {
@@ -191,22 +204,16 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     };
     const inTimeline = async (): Promise<"seen" | "none" | "unread"> => {
       const floor = since ? Date.parse(since) - 3600e3 : NaN;
-      let page = await c.fetchAgentTimeline(id, { direction: "tail", limit: 200, projection: "projected" });
-      for (const epoch = page.epoch, tail = page; ;) {
-        const entries: any[] = page.entries ?? [];
-        if (entries.some(e => e.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId)
+      let cursor: Cursor | undefined, complete = true;
+      for (;;) {
+        const { entries, whole, next } = await timelinePage(id, 200, cursor);
+        if (entries.some(e => e?.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId)
           // with a sender it is shown as a call of its own (Paseo's agent-messages/envelope.js projectAgentMessage)
-          || e.item?.type === "tool_call" && e.item.callId === "paseo-agent-message:" + messageId)) return "seen";
-        // a page that is not whole says nothing of what it does not show
-        if (page.reset || page.staleCursor || (page.hasNewer && page === tail) || !Array.isArray(page.entries) || typeof page.hasOlder !== "boolean") return "unread";
+          || e?.item?.type === "tool_call" && e.item.callId === "paseo-agent-message:" + messageId)) return "seen";
+        complete &&= whole;
         const oldest = Date.parse(entries[0]?.timestamp ?? "");
-        if (!page.hasOlder || (Number.isFinite(floor) && Number.isFinite(oldest) && oldest < floor)) return "none";
-        if (!entries.length || epoch == null || !Number.isSafeInteger(page.startCursor?.seq)) return "unread";
-        const cursor = page.startCursor;
-        page = await c.fetchAgentTimeline(id, { direction: "before", cursor, limit: 200, projection: "projected" });
-        // A reset history cannot show what was before it; stop rather than loop.
-        if (page.epoch !== epoch || !page.entries?.length ||
-          (page.startCursor && page.startCursor.seq >= cursor.seq)) return "unread";
+        if (!next || (Number.isFinite(floor) && Number.isFinite(oldest) && oldest < floor)) return complete ? "none" : "unread";
+        cursor = next;
       }
     };
     const [[q], [t]] = [await Promise.allSettled([inQueue()]), await Promise.allSettled([inTimeline()])], said = [q, t].map((r) => (r.status === "fulfilled" ? r.value : "unread"));
@@ -459,14 +466,16 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     }),
     messageStands: async (id, messageId) => (await lookFor(id, messageId)).stands,
     // the tail of an agent's timeline, each item's kind and time (idle compaction: when the model last answered)
-    timeline: (id, limit) => as("Failed to fetch the agent timeline", async () =>
-      ((await c.fetchAgentTimeline(id, { direction: "tail", limit, projection: "projected" })).entries ?? [])
-        .map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? ""),
+    timeline: (id, limit) => as("Failed to fetch the agent timeline", async () => {
+      const { entries, whole } = await timelinePage(id, limit);
+      if (!whole) throw new Error("incomplete timeline");
+      return entries.map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? ""),
           ...(e.item?.type === "assistant_message" && /^\s*\[System Error\]/.test(String(e.item.text ?? "")) ? { error: true as const } : {}),
           ...(e.item?.type === "user_message" ? { messageId: e.item.clientMessageId ?? e.item.messageId } : {}),
           ...(e.item?.type === "provider_switch" ? { to: String(e.item.toProvider ?? "") } : {}),
           // no input and no output of a call leaves this place
-          ...(e.item?.type === "tool_call" ? { tool: { name: String(e.item.name ?? ""), server: String(e.item.mcp?.server ?? ""), tool: String(e.item.mcp?.tool ?? ""), status: String(e.item.status ?? "") } } : {}) }))),
+          ...(e.item?.type === "tool_call" ? { tool: { name: String(e.item.name ?? ""), server: String(e.item.mcp?.server ?? ""), tool: String(e.item.mcp?.tool ?? ""), status: String(e.item.status ?? "") } } : {}) }));
+    }),
     moveModels: (provider, cwd) => as("Failed to list provider models", async () => {
       const r: any = await c.listProviderModels(provider, { cwd });
       if (r?.error || !Array.isArray(r?.models)) throw new Error(String(r?.error ?? "no list"));
