@@ -54,6 +54,7 @@ describe("measure-context", () => {
     const u = { input_tokens: 1000, cache_read_input_tokens: 100000, cache_creation_input_tokens: 3000,
       cache_creation: { ephemeral_5m_input_tokens: 1000, ephemeral_1h_input_tokens: 2000 }, output_tokens: 10 };
     expect(usdOf("claude-opus-5-5", u, 500)).toBeCloseTo((1000 * 4 + 500 * 20 + 100000 * 0.2 + 1000 * 5 + 2000 * 8) / 1e6, 9);
+    expect(usdOf("claude-opus-5-6", u, 500)).toBeCloseTo((1000 * 4 + 500 * 20 + 100000 * 0.2 + 1000 * 5 + 2000 * 8) / 1e6, 9);
     expect(usdOf("claude-opus-5-5", { input_tokens: 0, cache_creation_input_tokens: 1000 }, 0)).toBeCloseTo(0.005, 9); // no split: 5 minutes
     expect(usdOf("no-such-model", u, 1)).toBeNull();
     expect(usdOf("claude-haiku-5-5", u, 1)).toBeNull(); // over 100k: Haiku's second tier, not priced

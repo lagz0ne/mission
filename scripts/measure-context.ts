@@ -21,10 +21,10 @@ const kinds = (): Kinds => ({ toolIn: 0, toolOut: 0, thinking: 0, text: 0, human
 const add = (a: Record<string, number>, b: Record<string, number>) => { for (const k in b) a[k] = (a[k] ?? 0) + b[k]; };
 /** An image costs about (width x height) / 750 tokens, at most about 1600; its base64 text is not what the model reads. */
 const IMAGE = 1600;
-/** $ a million tokens: input, output, cache read (list prices of 2026-11). A cache write costs 1.25x input (5 minutes) or 2x (1 hour).
+/** $ a million tokens: input, output, cache read (list prices of 2026-12). A cache write costs 1.25x input (5 minutes) or 2x (1 hour).
  *  Checked against the cost-state lines of a transcript (Opus 5.5 and Fable 5.2 within 0.1%). */
 const PRICE: Record<string, [number, number, number]> = {
-  "claude-opus-5-5": [4, 20, 0.2], "claude-fable-5-2": [8, 40, 0.2], "claude-sonnet-5-5": [2, 10, 0.1], "claude-haiku-5-5": [0.1, 0.5, 0.01] };
+  "claude-opus-5-5": [4, 20, 0.2], "claude-opus-5-6": [4, 20, 0.2], "claude-fable-5-2": [8, 40, 0.2], "claude-sonnet-5-5": [2, 10, 0.1], "claude-haiku-5-5": [0.1, 0.5, 0.01] };
 /** $ of one call from its usage and its output tokens; null for a model with no price, or Haiku above 100k (its second tier).
  *  Fast mode (usage.speed "fast") costs twice the list price on Opus 5.5. */
 export function usdOf(model: string | undefined, u: J, out: number): number | null {
