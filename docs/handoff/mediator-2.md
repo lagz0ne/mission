@@ -560,6 +560,20 @@ Without them every lead, doer and reviewer starts as before; one start of a proj
 
 A rotation of Claude accounts with no strategy never starts a Codex project chat: it goes by the lead's words. The app shows no shared choice there.
 
+## A wake of a lead says something new (12-28, order 84 B, branch wake-repeats; not installed)
+
+Seen live on 12-28: "Mission recovery: read your road" woke a lead at rest three times in 8 minutes with nothing to recover: for its own leg line, again as the send got no answer though it had arrived, and once more after a restart of the controller.
+
+- A line that the lead of the mission wrote itself wakes it no more, nor does the end of a leg by it that another one waited for, a doer it stopped, or a correction of the human that it wrote down. Known by the writer in the ledger ("by").
+- On a leg whose last line is the lead's: its doer that works on after that line and then rests, or goes, wakes the lead once. A doer at rest there is looked at every 10 minutes. That it worked is seen at a look, or by the time of the last message to it; its
+  last change alone does not say so (a new title or a human who opens its chat makes one too).
+- All else is as it was: returned work ("ready for check"), a doer that rests or goes on its own line, a line of the human, a cut leg (its doer hears it).
+- A send with no answer: the chat (and the queue) is asked for its message id. There: sent. Not there: again after 30 minutes, under a new id; the word to a doer to stop, after 5. An error of the send counts as no answer, whatever it says.
+- What was sent is in `.review-wakes.json` beside the ledgers: for each leg a mark of its line, no words. It is written before the send. A controller that finds none (the first start of this version, a damaged file) takes each line from before its start as told; the
+  doer of such a leg that works on and rests, or goes, still wakes the lead. An older controller does not read the file and wakes as it did.
+- Why the same message id did not stop the second one: the id was made of all legs of that wake, so one more leg made another id. That is the likely cause, read in the code; the log does not show the ids.
+- The first new line of a lead that takes over a parked mission: the lines of the lead before it count as another writer's.
+
 ## The default model is Opus 5.6 (12-28; the human's word of 12-24: all on Opus 5.5 to Opus 5.6)
 
 - With no "lead" in the config a lead, a project chat and a doer start on `claude/claude-opus-5-6` (was 5-5), in `mission new`, `start`, `reporter` and `doer start`. A config that names a model keeps it; effort and mode stay as they were.

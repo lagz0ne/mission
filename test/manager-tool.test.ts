@@ -82,7 +82,7 @@ test("controller recovers a lost report, retries failures, ignores an impostor a
     port:async()=>({ port, owner:()=>"home", at:()=>port, tokened:()=>false, close:async()=>{} }) });
   let offset = 0;
   async function tick() {
-    for (const l of r.lines.slice(offset)) appendFileSync(file, JSON.stringify(l)+"\n");
+    for (const l of r.lines.slice(offset)) appendFileSync(file, JSON.stringify({ ...l, t: new Date(clock + 1000).toISOString() })+"\n");
     offset = r.lines.length;
     clock += 61000; await k.look();
   }
@@ -90,7 +90,9 @@ test("controller recovers a lost report, retries failures, ignores an impostor a
     await tick(); mode = "on"; worker.status = "running"; await tick();
     worker.status = "idle"; lead.metadata = {}; await tick(); lead.metadata = agent("manager","lead").metadata;
     await tick(); expect(calls).toEqual([]);
-    fail = false; await tick(); await tick();
+    // whether it arrived is not known: it goes again half an hour later
+    fail = false; await tick(); expect(calls).toEqual([]);
+    clock += 30 * 60000; await tick(); await tick();
     expect(calls).toEqual(["manager false"]);
     worker.status = "running"; r.lead("a","cut"); await tick(); await tick();
     expect(calls).toEqual(["manager false", "worker true"]);

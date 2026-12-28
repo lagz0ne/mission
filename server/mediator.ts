@@ -1,4 +1,4 @@
-import { reviewWatch, track, type WatchRoad } from "./review-watch.ts";
+import { CORRECTION, reviewWatch, track, type WatchRoad } from "./review-watch.ts";
 // The mediator (docs/missions/mission-mediator.md, Design 2-9), beside the rotation keeper in the lead MCP of the home
 // daemon. Each look it reads what was added to each ledger since the last look (the whole ledger at its start, so held
 // notes and unfinished deliveries come back after a restart) and, per receiver:
@@ -113,7 +113,7 @@ export interface KeepMail {
 /** Starts the mediator. look: one look now (the tests call it); it gives the number of sends Paseo took. */
 export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () => void } {
   const now = o.now ?? Date.now;
-  const watch = reviewWatch(now, o.say);
+  const watch = reviewWatch(o.ledgerDir, now, o.say);
   const updates = managerUpdates(o.ledgerDir, now, o.say);
   // per ledger: how far it was read, the piece of a line not yet ended, and its mail lines
   const read = new Map<string, { off: number; rest: string; lines: Line[]; changes: Changes; road: WatchRoad; ino: number }>();
@@ -132,7 +132,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         r.rest = parts.pop() ?? "";
         for (const l of parts) {
           const mail = MAIL.test(l);
-          if (!mail && !CHANGE.test(l)) continue;
+          if (!mail && !CHANGE.test(l) && !CORRECTION.test(l)) continue;
           try {
             const v: unknown = JSON.parse(l);
             if (!v || typeof v !== "object" || Array.isArray(v)) continue;
