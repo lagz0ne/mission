@@ -156,6 +156,23 @@ for (const core of ["command", "old"]) test(`${core}: retire at home keeps anoth
   expect(now.schedules.filter(s => s.status === "active").map(s => s.id)).toEqual(["night1", "night2", "other", "prefix"]);
 }));
 
+for (const core of ["command", "old"]) test(`${core}: retire leaves out a completed schedule and pauses the active one`, inWorld(async w => {
+  const run = core === "command" ? w.run : w.old;
+  expect((await run("start", KEY)).code).toBe(0);
+  const lead = loadState(w.homeState).agents.find(a => a.labels.project === "gamma")!;
+  const row = (id: string, status: string) => ({ id, name: "m: far · nightly", status,
+    cadence: { type: "every", everyMs: 60_000 }, target: { type: "self", agentId: lead.id }, nextRunAt: status === "active" ? NOW + 60_000 : null });
+  const schedules = await portOn({ scheduleList: async () => ({ schedules: [row("done1", "completed"), row("act1", "active")], error: null }) }).schedules();
+  w.edit(w.homeState, st => {
+    st.schedules = schedules;
+    for (const a of st.agents) if (a.labels.project === "gamma") a.status = "idle";
+  });
+  expect((await run("retire", KEY)).code).toBe(0);
+  const now = loadState(w.homeState);
+  expect(now.agents.find(a => a.id === lead.id)!.archivedAt).not.toBeNull();
+  expect(now.schedules.map(s => [s.id, s.status])).toEqual([["done1", "completed"], ["act1", "paused"]]);
+}));
+
 // the lock: a start on a host makes the token before its lead runs, so a retire beside it took the token of a lead that
 // was being made, and called it gone
 test("retire beside a start on a host: it waits, says so, changes nothing, and the lead keeps its token", inWorld(async (w) => {

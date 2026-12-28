@@ -1656,6 +1656,7 @@ export const cmdRetire = operation({
     const dirty = d.dirtyOf.run({ input: { m, ids: [...ids.filter((i) => !aways.some((x) => x.agentId === i)), ...new Set(gone)] } });
     const own = scheduleOf(h, d.cfg, m);
     for (const s of await P.schedules()) {
+      if (s.status === "completed") continue;
       const dir = s.serverId ? listed.find(l => aways.some(x => x.serverId === s.serverId && x.agentId === l.id))?.cwd : m.dir;
       if (s.agentId ? ids.includes(s.agentId) : own(s.name, s.cwd, dir ?? "")) h.say(t.table(TABLES.SCHEDULE, { ...await P.pauseSchedule(s.id, s.agentId) }));
     }

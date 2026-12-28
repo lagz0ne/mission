@@ -78,7 +78,7 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
       out = { id, dir };
       break;
     }
-    case "pause": { const s = st.schedules.find((x) => x.id === call.id); if (!s) throw new Error(`Schedule not found: ${call.id}`); s.status = "paused"; s.nextRunAt = null; out = s; break; }
+    case "pause": { const s = st.schedules.find((x) => x.id === call.id); if (!s) throw new Error(`Schedule not found: ${call.id}`); if (s.status === "completed") throw new Error(`Schedule ${call.id} is already completed`); s.status = "paused"; s.nextRunAt = null; out = s; break; }
     case "plan-set": { const s = (st.plans ?? []).find((x) => x.id === call.id); if (!s) throw new Error(`Schedule not found: ${call.id}`); s.status = call.to === "pause" ? "paused" : "active"; break; }
     case "plan-make": { out = `sch_${String(++st.seq).padStart(6, "0")}`; (st.plans ??= []).push({ ...call.plan, id: out, status: "active" }); break; }
     default: throw new Error(`fake paseo: no such change: ${call.op}`);

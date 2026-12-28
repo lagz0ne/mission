@@ -663,7 +663,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   // with the leads that a retire before this one archived and then stopped: Paseo lists them no more, their edits are this one's too
   const dirty = dirtyOf(c, m, [...ids, ...leadsGone(c, m, ids)]), f = lfile(c, m);
   const own = scheduleOf(nodeLook, c.cfg, m);
-  for (const s of await P.schedules()) if (s.agentId ? ids.includes(s.agentId) : own(s.name, s.cwd, s.serverId ? "" : m.dir)) c.w(table(SCHEDULE, await P.pauseSchedule(s.id, s.agentId)));
+  for (const s of await P.schedules()) if (s.status !== "completed" && (s.agentId ? ids.includes(s.agentId) : own(s.name, s.cwd, s.serverId ? "" : m.dir))) c.w(table(SCHEDULE, await P.pauseSchedule(s.id, s.agentId)));
   for (const id of ids) {
     let at = "";
     try { at = await P.archiveAgent(id); } catch (err) { c.e(`Error: ${(err as Error).message}`); die(`could not archive lead ${short(id)}`); }
