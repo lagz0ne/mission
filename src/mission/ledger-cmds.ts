@@ -6,6 +6,7 @@ import { type Operation, operation } from "@tinkered/core";
 import { accountWait } from "./account-wait.ts";
 import { MISSING_FILE, missingLines } from "../../shared/tools-missing.ts";
 import { boxedBy, noBox } from "../../shared/boxed-check.ts";
+import { startedOn } from "../../shared/doer-on.ts";
 import { crewOut } from "./crew-lines.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, names } from "./deps.ts";
@@ -50,7 +51,7 @@ export const holdLedger = operation({
 export type CheckRoute = { kind: "local" } | { kind: "box"; provider: string; open: boolean } | { kind: "remote"; far: FarLeadInfo } | { kind: "notRun"; why: string };
 export const checkRoute = operation({
   label: "ledger.checkRoute",
-  depends: { host: host.required, caller, lfile, hasData, readLedger, lstate },
+  depends: { cfg, host: host.required, caller, lfile, hasData, readLedger, lstate },
   run: (d, { input }: { input: { m: Mission; stream: string; cmd: string; mine?: boolean } }): CheckRoute => {
     const { m, stream, cmd } = input, key = `${m.p}/${m.s}`;
     const far = d.host.get().farLeadOf?.(key) ?? null;
@@ -68,7 +69,13 @@ export const checkRoute = operation({
     // a lead on another host writes as paseo-<id7>@<host name>: any @ is one
     const wrote = by.includes("@") ? by.slice(by.lastIndexOf("@") + 1) || "?" : "";
     if (wrote !== "") return { kind: "notRun", why: `a lead on host ${wrote} wrote this check: it runs only there, not here, not run` };
-    const provider = boxedBy(lines, { stream, caller: d.caller.agentId, mine: input.mine === true });
+    const x = { stream, caller: d.caller.agentId, mine: input.mine === true }, only = Object.keys(d.cfg.doerOnly ?? {});
+    // the word of the guard and that of the start can only add the box
+    let provider = boxedBy(lines, x) || (d.caller.boxed ?? "");
+    if (provider === "" && only.length > 0) {
+      try { provider = boxedBy(lines, { ...x, started: startedOn(d.host.get().launchStore, d.cfg.ledgerDir, m).filter((s) => only.includes(s.on)) }); }
+      catch (e) { if (x.caller !== "") return { kind: "notRun", why: `${e instanceof Error ? e.message : String(e)}: so nobody knows whether this check belongs in a box, not run` }; }
+    }
     return provider !== "" ? { kind: "box", provider, open: d.lstate.run({ input: lines }).some((x) => x.stream === stream && x.open) } : { kind: "local" };
   },
 });

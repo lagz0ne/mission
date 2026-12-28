@@ -280,7 +280,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         append(file, { t: iso(), by: "mission", stream: "-", kind: "step", text: `${line} model ${model}, effort ${chosen?.thinking ?? doer.thinking ?? "?"}, mode ${(chosen?.mode ?? doer.mode ?? (c.doerOnly?.[doer.provider ?? ""] ? NO_MODE : "?")) || NO_MODE}: asked by the human with the mission${(chosen?.said ?? []).map((x) => "; " + x).join("")}` });
       // a file that does not read is written anew by the next start (shared/crew.ts mend)
       const book = places(c, w), look = book.look(), all = look === "gone" ? [] : look;
-      if (all !== "bad" && !holds(all, doer.id)) book.save([...all, { ...old(doer, at.far ? at.serverId ?? "" : ""), how: "start" }]);
+      if (all !== "bad" && !holds(all, doer.id)) book.save([...all, { ...old(doer, at.far ? at.serverId ?? "" : ""), how: "start", ...((x) => (c.doerOnly?.[x] ? { runs: x } : {}))(model.split("/")[0]!) }]);
       F.confirm(attempt.id, iso());
       say(`${w.key} has its doer ${doer.id.slice(0, 7)}`);
       await tell(c, w, at);

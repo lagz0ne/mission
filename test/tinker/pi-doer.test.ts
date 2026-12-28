@@ -54,6 +54,7 @@ function world(o: { config?: Record<string, unknown>; plain?: boolean } = {}) {
   };
   return w;
 }
+const places = (w: ReturnType<typeof world>, s = "x"): any[] => JSON.parse(readFileSync(join(w.dir, "led", "p", `.${s}.crew`), "utf8")).places;
 const started = (id: string, model: string, mode: string) => ({ stream: "-", kind: "step", text: `decided: doer ${id} start: model ${model}, effort high, mode ${mode}: the brief` });
 const CORES = ["app", "plugin"];
 
@@ -92,6 +93,7 @@ test("doer start by its name: no mode is sent, its birth says where it runs, and
     expect([r.code, r.out]).toEqual([0, expect.stringContaining(`model pi/${model}, effort high, mode none`)]);
     expect(w.runs()).toEqual([expect.objectContaining({ provider: "pi/" + model, mode: "", thinking: "high", birth: expect.objectContaining({ metadata: { mission: expect.objectContaining({ role: "doer", runs: "pi" }) } }) })]);
     expect(w.ledger().at(-1).text).toContain(`start: model pi/${model}, effort high, mode none`);
+    expect(places(w)).toEqual([expect.objectContaining({ agentId: w.agents().at(-1)!.id, state: "live", runs: "pi" })]);
     const id = w.agents().at(-1)!.id;
     w.put((s) => { s.agents.at(-1)!.provider = "pi"; });
     const set = await w.run("app", ["doer", "set", KEY, "--effort", "low"]);
@@ -101,7 +103,7 @@ test("doer start by its name: no mode is sent, its birth says where it runs, and
   const w = world();
   expect((await w.run("app", ["doer", "start", KEY, "the brief"])).code).toBe(0);
   expect(w.runs()[0]).toMatchObject({ provider: "claude/opus", mode: "auto", birth: { metadata: { mission: { role: "doer" } } } });
-  expect(w.runs()[0]!.birth.metadata.mission).not.toHaveProperty("runs");
+  expect([w.runs()[0]!.birth.metadata.mission, places(w)[0]]).toEqual([expect.not.objectContaining({ runs: expect.anything() }), expect.not.objectContaining({ runs: expect.anything() })]);
 });
 
 test("doer answer: a yes to the guard's question names its option; another question of it is not one a yes answers", async () => {
@@ -195,7 +197,7 @@ test("the first doer of a new mission: the same rule", async () => {
     const s = JSON.parse((await runCli(["doer", "status", key, "--json"], deps)).stdout), doers = w.runs().filter((r) => r.labels.role === "doer");
     if (no === "") {
       expect(doers).toEqual([expect.objectContaining({ provider: "pi/" + GO, mode: "", thinking: "high" })]);
-      expect(doers[0]!.birth.metadata.mission.runs).toBe("pi");
+      expect([doers[0]!.birth.metadata.mission.runs, places(w, "first").map((p) => p.runs)]).toEqual(["pi", ["pi"]]);
       expect(readFileSync(join(w.dir, "led", "p", "first.jsonl"), "utf8")).toContain(`model pi/${GO}, effort high, mode none: asked by the human with the mission`);
     } else expect([s.state, s.reason.message, doers]).toEqual(["blocked", no === "unguarded" ? `pi/${GO} does not start here: its guard or its key is missing (Paseo lists no model). No doer was started` : no, []]);
   }
@@ -225,6 +227,31 @@ inBox("a check that such a doer brings itself runs in its box before its start i
   w.lines({ stream: "t", kind: "open", text: "t", check, leg: "a" });
   await w.run("plugin", ["close", KEY, "t", "done"]);
   expect(existsSync(mark)).toBe(true);
+});
+
+inBox("before the ledger has the line of its start, a doer's check is boxed by its place or by the word of its guard; nothing takes the box away; a list that does not read runs nothing of an agent", async () => {
+  const at = { request: "r", agentId: PI, state: "starting", serverId: "", workspaceId: "ws", dir: "", branch: "", reason: "", how: "start", by: "", at: "" };
+  for (const core of CORES) {
+    const w = world(), mark = join(w.dir, "mark"), inside = join(w.tree, "inside"), file = join(w.dir, "led", "p", ".x.crew"), check = `echo x > ${inside}; echo x > ${mark}`;
+    const ledger = async (more: object = {}) => { for (const f of [mark, inside]) rmSync(f, { force: true }); const r = await w.run(core, ["ledger", KEY, "--verify"], more); return [existsSync(inside), existsSync(mark), r.out.includes("s: ok")]; };
+    const put = (...p: object[]) => writeFileSync(file, JSON.stringify({ version: 1, mission: KEY, places: p }));
+    w.lines({ by: "paseo-bbbbbbb", stream: "s", kind: "open", text: "s", check, leg: "a" });
+    put({ ...at, runs: "pi" });
+    expect([core, await ledger(), await ledger({ id: PI })]).toEqual([core, [true, false, true], [true, false, true]]);
+    put(at);
+    expect([core, await ledger(), await ledger({ id: PI, boxed: "pi" })]).toEqual([core, [true, true, true], [true, false, true]]);
+    writeFileSync(file, "{");
+    const [ran, out, ok] = await ledger({ id: CLAUDE });
+    expect([core, ran, out, ok]).toEqual([core, false, false, false]);
+    // with no word for doers in the config all is as it was
+    writeFileSync(w.file, readFileSync(w.file, "utf8").replace("doerOnly", "gone")); put({ ...at, runs: "pi" });
+    expect([core, await ledger()]).toEqual([core, [true, true, true]]);
+  }
+  // the command itself takes the guard's word from its environment
+  const w = world(), mark = join(w.dir, "mark");
+  w.lines({ by: "paseo-bbbbbbb", stream: "s", kind: "open", text: "s", check: `echo x > ${mark}`, leg: "a" });
+  const bin = (env: object) => { rmSync(mark, { force: true }); const r = spawnSync("bun", [join(import.meta.dir, "../../cmds/mission.ts"), "ledger", KEY, "--verify"], { env: { PATH: process.env.PATH, ...w.env, PASEO_HOME: join(w.dir, "ph"), MISSION_SOCKET: "off", ...env }, encoding: "utf8" }); return [r.stdout.includes("s: ok"), existsSync(mark)]; };
+  expect([bin({ MISSION_DOER_BOX: "pi" }), bin({})]).toEqual([[false, false], [true, true]]);
 });
 
 test("no box can be made: the check does not run and nothing is taken as its result; the line says what the lead can do, and then it runs as the lead's", async () => {

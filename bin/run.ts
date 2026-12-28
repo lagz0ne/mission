@@ -52,7 +52,7 @@ export async function runCommand(argv: string[], env: Env, out: (text: string) =
     }
     const [{ runCli }, { runCheckProcess }, { farLeadIdOf }, { controllerVersion }] = await Promise.all([import("../server/core/cli.ts"), import("../server/core/check.ts"), import("../server/lead-tokens.ts"), import("../server/lead-state.ts")]);
     const r = await runCli(argv, {
-      cfg, ...who, tty, now: fixed ? () => fixed : undefined, check: runCheckProcess,
+      cfg, ...who, tty, now: fixed ? () => fixed : undefined, check: runCheckProcess, ...(env.MISSION_DOER_BOX ? { boxed: env.MISSION_DOER_BOX } : {}),
       controllerVersion: () => controllerVersion(cfg.ledgerDir),
       // a mission whose lead is on another host (its token here), as the plugin tells it: the doctor and mission doer read it
       farLeadOf: farLeadIdOf(cfg.ledgerDir),

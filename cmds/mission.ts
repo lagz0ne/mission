@@ -338,6 +338,8 @@ else {
   try {
     code = await live.run(app.main, { input: { argv, namesFile,
       ...(checkingMove ? { bookFile: join(env.APP_STATE_DIR || words.appStateDir?.replace(tilde, home) || join(env.XDG_DATA_HOME || join(home, ".local/share"), "mission"), "account-book.json") } : {}), ...(keysOnly ? { keysOnly: true } : {}), agentId: (farDoer ? env.MISSION_FAR_DOER : env.PASEO_AGENT_ID) ?? "", taskActor: env.TASK_ACTOR ?? "", cwd: env.PWD ?? process.cwd(), ...(remote ? { remote } : {}), ...(farDoer ? { farDoer: true } : {}), ...(farDoer && env.MISSION_FAR_ROLE === "reviewer" ? { farReviewer: true } : {}), ...(viaTool ? { tool: true } : {}),
+      // the guard of a doer on a provider for doers only names it here (server/pi-mission.ts): its checks run in the box. It takes no box away
+      ...(env.MISSION_DOER_BOX ? { boxed: env.MISSION_DOER_BOX } : {}),
       // a sender's send (server/lead-mcp.ts asSender) has no agent id, yet it is not the human: it queues
       ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}),
       // only a real terminal is the human when no agent id is set (roles.md); a script, a pipe or a hook is not, unless

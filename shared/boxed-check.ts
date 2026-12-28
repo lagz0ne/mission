@@ -6,16 +6,18 @@ export const NO_MODE = "none";
 interface Line { stream?: unknown; by?: unknown; check?: unknown; text?: unknown; kind?: unknown }
 const START = /^decided: doer (\S+) start: model ([^/\s]+)\/\S+, effort \S+, mode none\b/;
 
-/** The provider whose box this check runs in; "" for none. caller: the agent that asks ("" for a person); mine: it gives the check now. */
-export function boxedBy(lines: readonly Line[], x: { stream: string; caller: string; mine: boolean }): string {
+/** The provider whose box this check runs in; "" for none. caller: the agent that asks ("" for a person); mine: it gives the check now.
+ *  started: who was started where, for the moment before the ledger has the line of its start (shared/doer-on.ts), with the providers for doers only alone. */
+export function boxedBy(lines: readonly Line[], x: { stream: string; caller: string; mine: boolean; started?: readonly { id: string; on: string }[] }): string {
   // by is paseo-<the first seven of the id>. A far lead's has a host behind it: its checks never come here
   const wrote = x.mine ? undefined : lines.findLast((l) => l.stream === x.stream && typeof l.check === "string")?.by;
   const writer = typeof wrote === "string" ? /^paseo-([^@\s]+)$/.exec(wrote)?.[1] ?? "" : "";
+  const its = (id: string): boolean => id === x.caller || (writer !== "" && id.startsWith(writer));
   for (const l of lines) {
     const m = l.stream === "-" && typeof l.text === "string" ? START.exec(l.text) : null, id = m?.[1] ?? "";
-    if (m && (id === x.caller || (writer !== "" && id.startsWith(writer)))) return m[2] ?? "";
+    if (m && its(id)) return m[2] ?? "";
   }
-  return "";
+  return x.started?.find((d) => its(d.id))?.on ?? "";
 }
 
 /** The box cannot be made: the check does not run, and what the lead can do. open: the stream is open now; a closed one, and one that did not open, take no log. */

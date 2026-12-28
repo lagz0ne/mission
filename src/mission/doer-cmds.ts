@@ -685,7 +685,7 @@ export const doerStart = operation({
     // asked before a thing is made or written: one at home that cannot starts it as before
     if (far !== null && !(await (await P.workspacePort?.(there?.id ?? "") ?? P).startsOnce?.(there?.id) ?? true)) throw new Die(`the Paseo of host ${far.name} cannot promise to start a ${hand} only once: update it`);
     // the place, on disk before a thing is made for it
-    const p: Place = open ?? { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "taken", serverId: at, workspaceId: "", dir: "", branch: reads ? reviewerBranch(mm.br ?? "") : slot > 1 ? `${mm.br ?? ""}-d${slot}` : "", reason: extra, how: "start", by: d.caller.agentId, at: d.text.iso(now) };
+    const p: Place = open ?? { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "taken", serverId: at, workspaceId: "", dir: "", branch: reads ? reviewerBranch(mm.br ?? "") : slot > 1 ? `${mm.br ?? ""}-d${slot}` : "", reason: extra, how: "start", by: d.caller.agentId, at: d.text.iso(now), ...(only ? { runs: provider.split("/")[0] ?? "" } : {}) };
     if (!open) {
       const now = base(book.look(), at, theirs()), next = take(now, p, reads ? 1 : MAX_DOERS);
       if (next === now) throw new Die(`${key} has no free place for a ${hand}`);
@@ -718,7 +718,7 @@ export const doerStart = operation({
     const metadata = { mission: { key, project: m.p, slug: m.s, role: hand, by: d.caller.agentId, workspace: w, ...PLACED, ...(only ? { runs: provider.split("/")[0] ?? "" } : {}) } };
     // a daemon that makes an agent once for a key gets the id and the key
     const once = far !== null || (await (await P.workspacePort?.(w) ?? P).startsOnce?.(w) ?? false);
-    book.change(p.request, { state: "starting", workspaceId: w });
+    book.change(p.request, { state: "starting", workspaceId: w, ...(only ? { runs: provider.split("/")[0] ?? "" } : open?.state === "starting" ? {} : { runs: undefined }) });
     let id = "";
     try { id = await P.run({ workspace: w, provider, mode, thinking, title: `${reads ? "r" : "d"}: ${key}`, labels, prompt: (reads ? REVIEWER_ROLE : DOER_ROLE) + brief, ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) }); }
     catch (err) {

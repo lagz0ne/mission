@@ -10,8 +10,9 @@ import { noneMade } from "./home-launch.ts";
  *  there. live: its agent is there, also at rest. */
 export type PlaceState = "taken" | "making" | "placed" | "starting" | "live";
 /** request: the key of its creation. agentId: the id it will have, then the one it has. serverId: its host, "" for this
- *  machine. branch, dir, workspaceId: its own worktree, "" for the mission's. how: "old" was there before the file; "adopt" worked without a place until then. */
-export interface Place { request: string; agentId: string; state: PlaceState; serverId: string; workspaceId: string; dir: string; branch: string; reason: string; how: "start" | "old" | "adopt"; by: string; at: string }
+ *  machine. branch, dir, workspaceId: its own worktree, "" for the mission's. how: "old" was there before the file; "adopt" worked without a place until then.
+ *  runs: the provider for doers only (config doerOnly) that it was started on; no other place has it. */
+export interface Place { request: string; agentId: string; state: PlaceState; serverId: string; workspaceId: string; dir: string; branch: string; reason: string; how: "start" | "old" | "adopt"; by: string; at: string; runs?: string }
 export type Places = readonly Place[];
 /** Whose places a file holds. The reviewer has a file of its own, .<slug>.reviewer, in the same form with one place at most: it
  *  counts as no doer, and an unfinished start of one never stands in the way of the other. */
