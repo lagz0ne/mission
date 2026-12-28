@@ -293,3 +293,7 @@ test("plugin refuses the role export and names the mission command", async () =>
   }
   expect((await core(["rules", "gamma/solo"])).stdout).toBe((await run(["rules", "gamma/solo"])).stdout);
 });
+
+test("role exports never write a telemetry event", async () => {
+  for (const keys of [["proj/solo"], []]) expect((await roleRead(keys)).events).toBe(false);
+});

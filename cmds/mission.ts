@@ -149,7 +149,8 @@ const tr: Record<string, unknown> = {};
 if (raw.telemetry !== null && typeof raw.telemetry === "object") for (const [k, v] of Object.entries(raw.telemetry)) tr[k] = v;
 const argv = process.argv.slice(2);
 const checkingMove = argv[0] === "move";
-const tele: TeleConfig | null = checkingMove || env.MISSION_TELEMETRY === "off" || !(tr.logs || tr.metrics || tr.traces) ? null : {
+const readingRoles = argv[0] === "rules" && argv.includes("--roles");
+const tele: TeleConfig | null = checkingMove || readingRoles || env.MISSION_TELEMETRY === "off" || !(tr.logs || tr.metrics || tr.traces) ? null : {
   spool: (typeof tr.spool === "string" && tr.spool !== "" ? tr.spool : join(env.XDG_STATE_HOME || join(home, ".local", "state"), "mission", "telemetry")).replace(tilde, home),
   logs: typeof tr.logs === "string" ? tr.logs : "", metrics: typeof tr.metrics === "string" ? tr.metrics : "", traces: typeof tr.traces === "string" ? tr.traces : "",
   service: typeof tr.service === "string" && /^[\w.-]+$/.test(tr.service) ? tr.service : "mission", keepDays: typeof tr.keepDays === "number" ? tr.keepDays : 7,
@@ -160,7 +161,7 @@ const tele: TeleConfig | null = checkingMove || env.MISSION_TELEMETRY === "off" 
 // link), and the shell's Claude login does not reach the daemon
 if (bad === "" && raw.linkedHost !== undefined && typeof raw.linkedHost !== "boolean") bad = `config file ${file}: "linkedHost" is true, false or left out, not ${JSON.stringify(raw.linkedHost)}`;
 const linkedHost = raw.linkedHost === true;
-if (argv[0] === "rules" && argv.includes("--roles")) {
+if (readingRoles) {
   cfg.linkedHost = linkedHost || Boolean(env.PASEO_HOST || env.MISSION_FAR_SENDER);
   cfg.commandSha = (await import("./revision.ts")).commandSha;
 }
@@ -276,7 +277,7 @@ if (bad === "" && argv[0] === "doctor") {
   for (const line of accountRows({ paseoHomes: [cfg.paseoHome, liveHome, daemonHome], claudeHome: resolve(cfg.claudeHome), home, ledgerDir: cfg.ledgerDir })) process.stdout.write(line + "\n");
   if (missing.length > 0) { process.stdout.write(`${depLines(missing).join("\n")}\n`); await quit(2); }
 }
-if (bad !== "") process.stderr.write(argv[0] === "rules" && argv.includes("--roles") ? "mission: could not read the settings for role prompts\n" : checkingMove ? "The mission settings could not be read.\n" : `mission: ${bad}\n`);
+if (bad !== "") process.stderr.write(readingRoles ? "mission: could not read the settings for role prompts\n" : checkingMove ? "The mission settings could not be read.\n" : `mission: ${bad}\n`);
 else {
   // a lead on another host, as the lead MCP names it from its token (server/lead-mcp.ts): taken only when the tokens
   // file has that lead, so two words in the environment name no mission by themselves
