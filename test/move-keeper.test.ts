@@ -8,6 +8,7 @@ import { tryFlock } from "../server/core/lock.ts";
 import { portOn } from "../server/daemon-port.ts";
 import { moveHolds } from "../server/move-holds.ts";
 import { GATE_MS, keepMoves, type KeepMoves, type MovePort, moveWord } from "../server/move-keeper.ts";
+import { QUESTION_MS } from "../server/profile-usage.ts";
 import { RecoveryRefused } from "../server/recovery-receipt.ts";
 import { answerOf, HOLD_MS, holds, requestFile, requestIdOf, requestText, type Saved } from "../shared/move-request.ts";
 import type { Review } from "../src/mission/move-check.ts";
@@ -295,6 +296,37 @@ describe("the files", () => {
     expect(w.said.filter((l) => l.includes("does not read")).length).toBe(1); expect(readFileSync(bad, "utf8")).toBe("{"); expect(w.says(s)).toBe("pending host");
   });
 });
+
+test("two slow usage reads leave one waiting state, then a quick read sends once", async () => {
+  const w = world(), s = w.save(), k = w.keeper(), free: boolean[] = [];
+  let reads = 0;
+  w.port.moveReading = async () => {
+    const lock = await tryFlock(join(w.dir, "journal", ".index.lock"), 0);
+    free.push(lock !== "busy");
+    if (lock !== "busy") await lock();
+    if (++reads <= 2) await Bun.sleep(QUESTION_MS + 100);
+    return { at: w.iso(), key: "sub:2", windows: [] };
+  };
+  for (let i = 0; i < 2; i++) {
+    await k.look();
+    expect(w.says(s)).toBe("pending host");
+    expect(w.got(s).revision).toBe(2);
+    expect(w.calls).toHaveLength(0);
+  }
+  await k.look();
+  expect(w.says(s)).toBe("moving switch");
+  await Bun.sleep(200);
+  expect(w.calls).toHaveLength(1);
+  expect(free).toEqual([true, true, true]);
+}, 2 * QUESTION_MS + 5_000);
+
+test("usage has its own five seconds even when it takes longer than the gate", async () => {
+  const w = world(), s = w.save(), read = w.port.moveReading!;
+  w.port.moveReading = async (...args) => { await Bun.sleep(GATE_MS + 100); return read(...args); };
+  await w.keeper().look();
+  expect(w.says(s)).toBe("moving switch");
+  expect(w.calls).toHaveLength(1);
+}, QUESTION_MS + 3_000);
 
 test("the competing search finishes before the final roster and queue", async () => {
   for (const change of ["mode", "queue"]) {

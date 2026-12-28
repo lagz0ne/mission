@@ -166,7 +166,7 @@ the first two minutes, then until its queue reads clear or six hours pass. Moves
 ## 4. The look before, the proof after
 
 **Before**, in two steps. The long look holds no lock, so the mission's commands go on beside it: the whole check again, each field of the request held against it
-(another one: `check`), then the models, efforts and permissions of the new account. Then the last look, in a few calls with 4 seconds for all of them, under the mission's lock: the
+(another one: `check`), then the models, efforts and permissions of the new account and a fresh usage check with its own 5 seconds. Then the last look, in a few calls with 4 seconds for all of them, under the mission's lock: the
 file is still the very one that was looked at, the hour is not over, the server's own id is the agreed one, the agent stands as agreed (mission, role, generation, birth
 time, workspace, account, model, effort, permission), rests, has no question and an empty queue, and no other move is under way there. What is not so, or does not
 read, sends nothing: the request waits as `host` (or `other_move`), and the next look says why. The words of the switch are taken from what was agreed. **Who reads the room, and how old each fact may be:**
@@ -185,7 +185,7 @@ The app writes its list only while its accounts page is open, so the controller 
 most 5 s long, and never makes Paseo fetch out of turn. A missed reading is no refusal: with no agent open on the new account, no answer in time,
 a failed reading, no windows, one that does not say how full it is, or no time, the request stays `pending`, `host`, and is looked at again until the hour is over (`waited`).
 Paseo keeps who a login is for up to a minute: a sign-in in that last minute is not seen. For the account that is left only the list is compared. Then the file says moving, and one `switchProvider` goes with the message id. The controller waits for
-rest itself. After model discovery the gate checks competing moves, then reads the profiles and usage again on the sending connection.
+rest itself. After model discovery the keeper reads usage again on the sending connection before taking the lock. Under the lock the gate checks competing moves, reads the profiles again and checks the login and age of that usage answer.
 It repeats the review of ownership, doer standing, account limits, the roster and queue. It checks the local record, book, probes, memory and
 saved requests again without waiting before the write. Changed evidence, expired readings and unreadable requests wait as `pending/host`.
 Paseo has no conditional switch. A change after any final read can still race dispatch, including a new turn, permission change or queued message.

@@ -6,6 +6,7 @@
 import { closeSync, fsyncSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { QUESTION_MS } from "./profile-usage.ts";
 import type { LastReading, MoveRead, Review } from "mission-core/move-check.ts";
 import type { PaseoPort, PortAgent, PortTimelineItem } from "mission-core/types.ts";
 import { age, guardsQueue, hasWords, holds, isFollowed, latestRequest, isOpen, isSpent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
@@ -126,15 +127,13 @@ async function misfit(at: Agreement, port: MovePort): Promise<string> {
   if (at.thinking !== null && !m.efforts.includes(at.thinking)) return "effort";
   return at.mode === null || (await within(port.providerModes?.([at.to])).catch(() => null))?.[at.to]?.includes(at.mode) ? "" : "mode";
 }
-/** Read usage before the final roster. Use the very connections that will send the switch. */
-async function gate(s: Saved, port: MovePort, o: KeepMoves, proof: NonNullable<Review["proof"]>, ports: Map<string, MovePort>) {
+/** The usage answer came from this port just before the lock. Check its age and login in the same decision. */
+async function gate(s: Saved, port: MovePort, o: KeepMoves, proof: NonNullable<Review["proof"]>, seen: LastReading["seen"], ports: Map<string, MovePort>) {
   const home = ports.get("home");
-  if (!home || !port.switchProvider || !port.moveReading || await port.serverId?.() !== s.server) throw new Error("no route");
+  if (!home || !port.switchProvider || await port.serverId?.() !== s.server) throw new Error("no route");
   const others = await o.other?.(s.place, port) ?? (() => false);
   const target = await port.moveProfiles?.(s.from, s.to);
   if (!target?.family || target.family !== proof.family) throw new Error("profile changed");
-  const seen = await port.moveReading(s.to, target.family);
-  if (!seen) throw new Error("no reading");
   const last = await o.review(s, { home: { ...home, host: async id => {
     const peer = ports.get(id);
     if (!peer) throw new Error("missing peer");
@@ -214,12 +213,16 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
       if (!r.canMove) return await says(await waitsFor(s, r, port));
       const no = await misfit(at, port);
       if (no !== "") return await says({ state: "refused", code: no });
+      if (await within(port.serverId?.()) !== s.server) return await says(AWAY);
     } catch { return says(AWAY); }
     if (!proof) return says(AWAY);
+    // The daemon may have to fetch usage. Give it the whole question timeout without holding the mission lock.
+    const seen = await within(port.moveReading?.(s.to, proof.family), QUESTION_MS).catch(() => null);
+    if (!seen) return says(over() ? { state: "refused", code: "waited" } : AWAY);
     const agreed = at;
     let mine = false;
     const went = await locked(s, async () => {
-      const last = await within(gate(s, port, o, proof, ports), GATE_MS).catch(() => null);
+      const last = await within(gate(s, port, o, proof, seen, ports), GATE_MS).catch(() => null);
       // from here to the file no wait: what a keeper starts in this program is before it, or sees it
       if (over()) return save(s, { state: "refused", code: "waited" });
       if (!last || ![proof, last.fresh].every(x => now() >= x.since && now() < x.until)) return save(s, AWAY);
