@@ -899,4 +899,9 @@ test("an account whose window was last read empty of room, with nothing newer, t
     expect([kept, s.state, s.reason?.code ?? null]).toEqual([kept, state, state === "blocked" ? "account_out" : null]);
     if (state === "blocked") expect(s.reason.message).toBe("the account claude has no room left (weekly was at 100 % when it was last read, back at " + new Date(w.now + 3_600_000).toISOString() + ")");
   }
+  // of two, the one that ends later says until when
+  const w = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] });
+  w.kept = [1, 3, 2].map((h) => ({ id: "claude", until: w.now + h * 3_600_000, why: h + " h" }));
+  await w.look();
+  expect((await w.status()).reason.message).toBe("the account claude has no room left (3 h, back at " + new Date(w.now + 3 * 3_600_000).toISOString() + ")");
 });

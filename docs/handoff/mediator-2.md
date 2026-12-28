@@ -569,14 +569,23 @@ Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no read
 - A reading with an error, or one that gives no used percent, is no reading. While the profiles of a host do not read, it is open whose login a reading is of: it ends nothing and starts nothing.
 - The log, once by each controller: "accounts: claude on <host> takes no lead until <time>: weekly was at 98 % when it was last read, and nothing newer reads. So <id> (<project>/<mission>) stays on claude-b".
 - Open: the same login under another name or on another host. The app writes that to `account-logins.json`; the controller does not read it. Each name and host keeps its own last reading. (Two names with one long-term token do share the app's reading of it.)
-- Open: a profile that is signed in with another login keeps the old one's full window until its next reading, and 35 minutes longer when that one has another reset time (below).
+- Open: a profile that is signed in with another login keeps the old one's full window until its next reading, and 50 minutes longer when that one has another reset time (below).
 - A reading of the wrong account (12-28, order 66). Seen live at 02:32 UTC: a lead had just left claude, and claude read the week and the five hours of the account that the lead went to, beside its own week of Fable.
   Cause, shown on Paseo's own registry of 0.21.1 and 0.22.3 (`plugins/usage-sources`, `observedReports`): what an agent reads as it works is written over the reading of the account that it was last listed on, with no
-  look whether it still runs there. The next list of the host puts the agent right, the next fetch the reading: 5 minutes at most, and up to 30 more while the usage page answers 429.
-- So a kept full window that a reading gives another reset time (more than 2 minutes off, or none) holds on, until readings have said so for 35 minutes with none between that has the old time ("since" in the file). A lower
-  use before the same reset counts at once. A real early reset frees its account 35 minutes late. The log: "... weekly was at 98 %, and a reading with another reset time counts from <time> on. So <id> ...".
+  look whether it still runs there. The next list of the host puts the agent right, the next fetch the reading. For Claude that comes 15 minutes after the last one, and the wrong reading stays 30 more while
+  the usage page answers 429: measured, still wrong after 44 minutes. The same mix came on a whole daemon of 0.22.3 with a made-up Claude Code, by the switch that the rotation sends.
+- So a kept full window that a reading gives another reset time (more than 2 minutes off, or none), or does not list, is in doubt: it holds on until readings have said so for 50 minutes with none between that has the old
+  time ("since" in the file), or until its own reset. A lower use before the same reset counts at once. A real early reset frees its account 50 minutes late. The log, with the earlier of the two times: "... weekly was at
+  98 %, and a reading that says otherwise counts from <time> on. So <id> ...".
+- What a reading shows full while the old window is in doubt is kept beside it, each with its own percent and end; the one that ends later is named. When the old time comes back only the old one stays.
+- The app's probes say "7d" and "5h" where Paseo says "weekly" and "five_hour": one window each (`windowName` in `shared/model-window.ts`). The app never lists a model's own week. An account that Paseo read with such a week
+  full, and that only the app reads from then on, has that week free after 50 minutes of the app's readings (it probes each 30 minutes, so after about an hour), or at its own reset.
+- The time of the last reading goes on in memory at each look, so a late older reading frees nothing. The file has it up to 10 minutes older while nothing else changes. Right after a restart a reading of the app from those 10
+  minutes can count although a newer one was seen.
+- Open there: two changes of account within 50 minutes, with not one right reading between them, free the account 50 minutes after the first. Paseo reads Claude anew each 15 minutes, so that needs its usage page to refuse
+  all that time, or no agent on the account to read it by. Left as it is for that reason.
 - Open there: an account with no kept full window (never read full, or by an older controller) is not guarded. An event that names no reset time would give the wrong use with the right time. The other way round, an account with room that
-  reads full by such a mix stays out up to 35 minutes longer.
+  reads full by such a mix stays out up to 50 minutes longer.
 - Open: the app's Engines view (`app/src/paseo/engines.server.ts`) and `mission move --check` do not look at the kept windows. For the view, `fullOuts` beside `modelOuts` is enough.
 
 ## A lead goes only to a Codex that is known to work (12-27, leg lead-known-room; live on smith since 12-27 22:01 UTC)

@@ -1221,7 +1221,7 @@ test("an account that was read full, and is read no more, takes no agent of the 
   }
 });
 
-test("a reading with room and another reset time frees no account for the watch either, before readings have said so for 35 minutes", async () => {
+test("a reading with room and another reset time frees no account for the watch either, before readings have said so for 50 minutes", async () => {
   const clock = { now: NOW }, kept = keptMemory(() => clock.now), other = (): PortUsage => ({ id: "claude", status: "available", error: "", windows: [{ id: "weekly", usedPct: 2, resetsAt: at(3 * DAY) }] });
   const usage = [used("claude", 98), used("codex-b", 10)], t = keepers({ lead: { provider: "codex-b" }, memory: kept.memory, usage, to: ["claude"], rotationAt: 95, word: { from: ["codex-b"] } });
   await t.rotation("idle");
@@ -1231,7 +1231,7 @@ test("a reading with room and another reset time frees no account for the watch 
   await t.rotation("idle");
   kept.restart();
   const second = twoAccounts(usage, { config: CLAUDE_LEAD, memory: kept.memory, probes: [beat("claude", true)], word: { to: { home: ["claude"] } } });
-  for (const [min, goes] of [[2, false], [35, false], [36, true]] as const) {
+  for (const [min, goes] of [[2, false], [50, false], [51, true]] as const) {
     second.box.now = clock.now = NOW + min * 60_000;
     await second.w.look();
     expect([min, second.moves().length > 0]).toEqual([min, goes]);

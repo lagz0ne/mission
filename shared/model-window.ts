@@ -61,6 +61,9 @@ export const readsUsed = (usage: readonly Read[] | null | undefined, id: string,
  *  no reading: a heartbeat asks that account. */
 export const tells = (u: Read, now: number): boolean => u.status !== "available" || usedNow(u, now);
 
+/** One name for a window of an account: the app's probes say "7d" and "5h" where Paseo says "weekly" and "five_hour". */
+export const windowName = (id: string): string => (id === "7d" ? "weekly" : id === "5h" ? "five_hour" : id);
+
 const SCOPED = /^weekly_(?:model|surface)_/;
 /** Whether the window is the account's own, not one model's or one surface's. */
 export const accountWindow = (id: string): boolean => !SCOPED.test(id);

@@ -164,7 +164,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     if (hit) return no("account_out", `the account ${account} is at its ${hit.model} limit until ${new Date(hit.until).toISOString()}`);
     const usage = await port.usage?.().catch(() => []) ?? [], full = usage.find((u) => u.id === account)?.windows.find((x) => (x.usedPct ?? 0) >= 100 && windowCounts(x.id, model));
     if (full) return no("account_out", `the account ${account} has no room left (${full.id}${full.resetsAt ? ", back at " + full.resetsAt : ""})`);
-    const kept = o.full?.(lead.host, usage).find((l) => l.id === account && (l.model === undefined || limitCounts(l.model, model)));
+    const kept = o.full?.(lead.host, usage).filter((l) => l.id === account && (l.model === undefined || limitCounts(l.model, model))).toSorted((a, b) => b.until - a.until)[0];
     if (kept) return no("account_out", `the account ${account} has no room left (${kept.why}, back at ${new Date(kept.until).toISOString()})`);
     const { thinking, firstMode, said } = await doerWords(c, provider, r, port, at.far ? at.open.find((x) => x.id === "home")!.port : undefined);
     try {

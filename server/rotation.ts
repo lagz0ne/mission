@@ -346,7 +346,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       if (full.length > 0 && !unsure) for (const a of leads.filter((l) => !planned.some((m) => m.id === l.id))) {
         const rest = out.filter((l) => !full.includes(l) || l.id === a.provider);
         for (const s of sides([a], rest, not)) for (const m of await live.run(p.moves, { input: { usage, now: now(), bases, modes, answered, ...s } })) {
-          for (const l of full.filter((x) => x.id === m.to && (x.model === undefined || limitCounts(x.model, modelNow(a))))) {
+          // of more than one, the last that ends
+          for (const l of full.filter((x) => x.id === m.to && (x.model === undefined || limitCounts(x.model, modelNow(a)))).toSorted((x, y) => y.until - x.until).slice(0, 1)) {
             const mark = [key, l.id, l.why, l.until].join("\n");
             if (stale.has(mark)) continue;
             stale.add(mark);

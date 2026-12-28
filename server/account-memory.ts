@@ -196,7 +196,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const told = new Map<string, { by: Keeper; at: number }>();
   const moving = new Set<string>();
   const refusals = new Map<string, Told>(), worked = new Map<string, Told>(), went = new Map<string, Went>();
-  const sent = new Map<string, Sent>(), fails = new Map<string, Fail>(), reads = new Map<string, LastRead>(), waits = new Map<string, number>();
+  const sent = new Map<string, Sent>(), fails = new Map<string, Fail>(), reads = new Map<string, LastRead>(), readsFiled = new Map<string, LastRead>(), waits = new Map<string, number>();
   const keyOf = (host: string, id: string): string => host + "\n" + id;
   const kept = store?.read();
   if (get(kept, "version") === 1) {
@@ -230,7 +230,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     const full = get(kept, "full");
     for (const o of Array.isArray(full) ? full : []) {
       const r = keptRead(o, now());
-      if (r) reads.set(keyOf(r.host, r.id), r.last);
+      if (r) for (const map of [reads, readsFiled]) map.set(keyOf(r.host, r.id), r.last);
     }
     const models = get(kept, "models");
     for (const o of Array.isArray(models) ? models : []) {
@@ -257,7 +257,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     const models = [...outs].flatMap(([host, m]) => [...m].flatMap(([slot, x]) => { const { id, model } = partsOf(slot); return model === undefined ? [] : [{ host, id, model, ...x }]; }));
     const all: Kept = { version: 1, outs: [...outs].map(([h, m]): [string, [string, Out][]] => [h, [...m].filter(([slot]) => !slot.includes(ONE))]).filter(([, m]) => m.length > 0), known: [...known], asks: [...asks], told: [...told],
       ...(models.length > 0 ? { models } : {}), ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}),
-      ...(sent.size > 0 ? { sent: [...sent] } : {}), ...(fails.size > 0 ? { broke: [...fails] } : {}), ...(waits.size > 0 ? { behind: [...waits] } : {}), ...(reads.size > 0 ? { full: [...reads] } : {}) };
+      ...(sent.size > 0 ? { sent: [...sent] } : {}), ...(fails.size > 0 ? { broke: [...fails] } : {}), ...(waits.size > 0 ? { behind: [...waits] } : {}), ...(readsFiled.size > 0 ? { full: [...readsFiled] } : {}) };
     const text = JSON.stringify(all);
     if (text === wrote) return;
     try { store.write(all); wrote = text; unsaid = true; }
@@ -349,9 +349,10 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       const ids = new Set([...[...reads.keys()].filter((k) => k.startsWith(host + "\n")).map((k) => k.slice(host.length + 1)), ...(usage ?? []).map((u) => u.id)]);
       const hold = [...ids].flatMap((id) => {
         const key = keyOf(host, id), was = reads.get(key), { last, holds } = afterLook(was, usage?.find((u) => u.id === id), switchAt, now());
-        // read again and the same: the file is not written for each look
-        const same = was && last && last.at - was.at < TOLD_MS && JSON.stringify([was.from, was.windows]) === JSON.stringify([last.from, last.windows]);
-        if (looks && !same) { if (last) reads.set(key, last); else reads.delete(key); }
+        // read again and the same: the file is not written for each look. A restart so knows the last reading as up to TOLD_MS older than it was
+        const filed = readsFiled.get(key), same = filed && last && last.at - filed.at < TOLD_MS && JSON.stringify([filed.from, filed.windows]) === JSON.stringify([last.from, last.windows]);
+        if (looks) { if (last) reads.set(key, last); else reads.delete(key); }
+        if (looks && !same) { if (last) readsFiled.set(key, last); else readsFiled.delete(key); }
         return fullLimits(id, holds, switchAt);
       });
       if (looks) keep();
