@@ -97,7 +97,8 @@ export function doerCapSays({ key, doers, me, page, startReasons }: { key: strin
   const all = ordered(doers), i = all.findIndex(a => a.id === me);
   if (i <= 0) return "";
   if (i >= MAX_DOERS) return `${key} has ${MAX_DOERS} doers: at most ${MAX_DOERS}. One more (${me.slice(0, 7)}) writes nothing here. Ask the lead to close one first.`;
-  if (assigned(page, all, i) || (startReasons && covered(page, all, i, startReasons))) return "";
+  if (assigned(page, all, i)) return "";
+  if (startReasons && covered(page, all, i, startReasons)) return "";
   const ids = all.slice(0, i + 1).map(a => (i === 1 ? a.id.slice(0, 8) : a.id));
   const has = i === 1 ? `a doer (${ids[0]!.slice(0, 7)})` : `${i} other doers`;
   return `${key} has ${has}. A ${ORDINALS[i - 1]} (${me.slice(0, 7)}) needs a reason on the page's Doer line: ${lineFor(ids)}. Ask the lead to write it.`;

@@ -101,7 +101,8 @@ for (const core of [true, false]) {
       expect(prompt).not.toContain("report to the human has 5 parts");
       expect(prompt).toContain("Do not ask again what a lead has pinned (mission pin p/<slug>): name the mission. What the human took off stays off.");
       // 2600 before the words on a decision (shared/decisions.ts, the human's order of 12-28)
-      expect(prompt.length).toBeLessThan(3900);
+      // 3900 before the two hidden lines (shared/hidden-lines.ts, the human's word of 12-28)
+      expect(prompt.length).toBeLessThan(4400);
       if (resumed) {
         expect(prompt).toContain("Resume");
         expect(prompt.indexOf("mission board p")).toBeLessThan(prompt.indexOf(page));
