@@ -18,7 +18,7 @@ const tool = (name: string) => (_: string, o: any = {}) => ({ name, description:
   ran.push(`${name} ${how} ${x.path ?? (o.spawnHook ? o.spawnHook({ command: x.command, cwd: "/", env: { SECRET: "1" } }).command.slice(0, 40) : x.command)}`);
   return { content: [] };
 } });
-mock.module("@earendil-works/pi-coding-agent", () => ({ createReadTool: tool("read"), createEditTool: tool("edit"), createWriteTool: tool("write"), createBashTool: tool("bash") }));
+await mock.module("@earendil-works/pi-coding-agent", () => ({ createReadTool: tool("read"), createEditTool: tool("edit"), createWriteTool: tool("write"), createBashTool: tool("bash") }));
 const { default: guard, clean } = await import("../server/pi-guard.ts");
 const { missionTools } = await import("../server/pi-mission.ts");
 const { GUARDED } = await import("../shared/provider-mode.ts");
