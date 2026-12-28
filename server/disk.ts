@@ -1,6 +1,6 @@
 import { startRoom } from "./token-room.ts";
 import { leftBehind } from "./lead-tokens.ts";
-import { launchStore } from "./core/launch-store.ts";
+import { launchStore, writeOnce } from "./core/launch-store.ts";
 // The host of the mission tools on this machine: the disk, processes and the terminal. The bin gives it to the app
 // (cmds/mission.ts), and so does the plugin for the commands it runs on the app (server/send-app.ts).
 import { spawn, spawnSync } from "node:child_process";
@@ -39,6 +39,7 @@ export const disk = resource({
         return { text: buf.toString("utf8", 0, end), bytes: s.isFile() ? Math.max(s.size, end) : end, more: n > max };
       } catch { return null; } finally { if (fd !== -1) closeSync(fd); }
     },
+    once: (p, text) => writeOnce(p, text),
     unlink: (p) => { try { unlinkSync(p); } catch { /* none there */ } },
     size: (p) => { try { return statSync(p).size; } catch { return -1; } },
     mtime: (p) => { try { return statSync(p).mtimeMs; } catch { return null; } },

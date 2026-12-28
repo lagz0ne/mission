@@ -1,4 +1,4 @@
-import { closeSync, fsyncSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { LaunchStore } from "../../shared/home-launch.ts";
 
@@ -40,3 +40,12 @@ export const launchStore: LaunchStore = {
     }
   },
 };
+
+/** A whole file, once: no reader sees half of it, and of two writers one gets the name. false: the name is there. */
+export function writeOnce(path: string, text: string): boolean {
+  const by = `${path}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.tmp`;
+  flushed(by, text, "wx");
+  try { linkSync(by, path); flushDir(path); return true; }
+  catch (e) { if (e instanceof Error && "code" in e && e.code === "EEXIST") return false; throw e; }
+  finally { unlinkSync(by); }
+}
