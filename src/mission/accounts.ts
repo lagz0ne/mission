@@ -8,7 +8,7 @@
 // progressively switch and reset agents", like work token guard on vibea): an account is out too while a turn on it
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
 import { BEAT_DAY_MS, beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
-import { accountWindow, AHEAD_MS, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
+import { accountWindow, AHEAD_MS, halfRead, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
 import { afterLook, fullLimits, keptRead } from "../../shared/full-window.ts";
 import { providerFamily, unproven, unprovenSays } from "../../shared/provider-mode.ts";
 import { chatElsewhere, leadStart } from "../../shared/role-defaults.ts";
@@ -20,8 +20,9 @@ import type { PortAgent, PortUsage } from "./types.ts";
 /** An account a turn found out: it stopped on the usage limit, which resets at until (ms). why: another reason (a failed
  *  heartbeat). stated: the error said that time; else it is a guess. refused: not a limit, its login was refused, then
  *  (ms): it is out until a later turn on it works, and until is only how long that is believed. asked: when the prompt of
- *  that turn came. agent: whose turn it was; beat: a heartbeat's. model: it holds for agents on that model only. */
-export interface Limit { id: string; until: number; model?: string; why?: string; stated?: true; refused?: number; asked?: number; agent?: string; beat?: true; said?: string }
+ *  that turn came. agent: whose turn it was; beat: a heartbeat's. model: it holds for agents on that model only.
+ *  doubt: a newer reading says otherwise, but may be another account's (shared/full-window.ts). */
+export interface Limit { id: string; until: number; model?: string; why?: string; stated?: true; refused?: number; asked?: number; agent?: string; beat?: true; said?: string; doubt?: true }
 
 /** The limit of one model, as the text of a turn's error starts: Claude's ("You've reached your Fable limit for this week",
  *  "Opus weekly limit reached") and Codex's ("You've hit your usage limit for <its name>. Switch to another model now"). The
@@ -302,7 +303,7 @@ export const roomsAt = operation({
       const known = windows.flatMap((w) => (!live.includes(w) ? [0] : w.usedPct === null ? [] : [w.usedPct]));
       const full = live.filter((w) => (w.usedPct ?? 0) >= input.switchAt);
       const back = full.map((w) => w.resetsAt).filter((t) => Number.isFinite(Date.parse(t))).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? "";
-      return { id, out: full.length > 0, room: known.length === 0 ? null : 100 - Math.max(...known), back, why: full.length > 0 ? `${full.map((w) => w.id).join(", ")} full` : "" };
+      return { id, out: full.length > 0, room: known.length === 0 || halfRead(said) ? null : 100 - Math.max(...known), back, why: full.length > 0 ? `${full.map((w) => w.id).join(", ")} full` : "" };
     };
     // a turn that stopped on the usage limit: out until its reset, also when the daemon says nothing of the account
     // have: the accounts the daemon has (a host has only some of them); none said: all
@@ -343,7 +344,8 @@ export const accountRooms = operation({
 
 /**
  * The provider a new lead runs on: `lead` with its provider swapped for the account with the most room (its model
- * stays). model: the lead's model, when `lead` is a provider only. bases: what each profile is built on, for a strategy that asks for the same harness. Accounts the daemon says nothing of come after those with room; out ones last, the first back first. No
+ * stays). model: the lead's model, when `lead` is a provider only. bases: what each profile is built on, for a strategy that asks for the same harness. Of the rolling accounts, those the daemon says nothing of, or not how full their week is, come after those with room; out ones last, the first back first. The
+ * fallbacks are looked at only when every rolling one is out, in the config's order, whatever is known of their room. No
  * rotation: `lead` as it is. why: what the human should know ("" when nothing).
  * A fallback of another kind is taken only when it is known to work (unproven). answered: the accounts where a heartbeat or a
  * turn was answered in the last day, when the caller knows it; any: the caller asks that itself.

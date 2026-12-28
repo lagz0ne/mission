@@ -138,7 +138,7 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
     const found = memory.limits(key, await memory.news(key, port, live.run(p.limits, { input: { agents, now: at } }), (said) => live.run(p.reset, { input: said })), ids, undefined, [...roomy, ...beats.filter((b) => b.ok === true).map((b) => ({ ...b, turn: true }))],
       (id, refused) => o.say?.(`codex watch: ${id} on ${key} ${refused ? "works again after its login was refused" : "has room: the limit kept from before this controller started is dropped"}`),
       (id) => o.say?.(`codex watch: ${weekLine(id, key, agents, at)}`));
-    const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed, ...memory.full(key, usage, switchAt)], ids, switchAt, model } });
+    const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed, ...memory.full(key, usage, switchAt, true, at)], ids, switchAt, model } });
     const busy: Record<string, number> = {};
     for (const a of agents) {
       const id = (a.provider ?? "").split("/")[0] ?? "";

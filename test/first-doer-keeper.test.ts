@@ -9,6 +9,7 @@ import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 
 import { type Opener, paseoLink } from "../cmds/link.ts";
+import { accountMemory } from "../server/account-memory.ts";
 import { runCli } from "../server/core/cli.ts";
 import { loadConfig } from "../server/core/config.ts";
 import { launchStore } from "../server/core/launch-store.ts";
@@ -43,17 +44,17 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
   const seen = new Set<string>(), creations: Record<string, any> = {}, said: string[] = [];
   const w = {
     dir, proj, ledgers, cfg, files, said, seen, creations, now: Date.parse("2026-12-24T09:00:00Z"), listed: true, down: "", opened: 0, version: 1 as number | undefined,
-    providers: ["claude", "codex"], full: "", scoped: "", models: [] as Limit[], kept: [] as Limit[], over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
+    providers: ["claude", "codex"], full: "", scoped: "", live: null as null | { id: string; usedPct: number; resetsAt: string }[], models: [] as Limit[], kept: [] as Limit[], over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
     port: (at: Place): PaseoPort => ({
       ...fakePort(files[at], w.now), serverId: async () => (at === "home" ? "srv-home" : "srv"), providers: async () => w.providers, providerBases: async () => ({}),
-      usage: async () => w.providers.map((id) => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct: id === w.full ? 100 : 10, resetsAt: "" }, ...(w.scoped ? [{ id: w.scoped, usedPct: 100, resetsAt: "" }] : [])] })),
+      usage: async () => w.providers.map((id) => ({ id, status: "available", error: "", windows: w.live ?? [{ id: "5h", usedPct: id === w.full ? 100 : 10, resetsAt: "" }, ...(w.scoped ? [{ id: w.scoped, usedPct: 100, resetsAt: "" }] : [])] })),
       creation: async (key) => creations[key] ?? null,
       messageSeen: async (_, id) => seen.has(id),
       ...w.over[at],
     }),
     ports: async () => { w.opened++; return { listed: w.listed, close: async () => {}, ports: [
       { name: "home", id: "home", port: w.port("home") }, w.down ? { name: "srv", error: w.down } : { name: "srv", id: "srv", port: w.port("srv") }] }; },
-    keeper: (more: { everyMs?: number; launchMs?: number } = {}) => keepFirstDoers({ cfg: () => cfg, ports: w.ports, models: (host) => (host === "home" ? w.models : []), full: (host) => (host === "home" ? w.kept : []), say: (l) => said.push(l), now: () => w.now, everyMs: 0, ...more }),
+    keeper: (more: { everyMs?: number; launchMs?: number; full?: Parameters<typeof keepFirstDoers>[0]["full"] } = {}) => keepFirstDoers({ cfg: () => cfg, ports: w.ports, models: (host) => (host === "home" ? w.models : []), full: (host) => (host === "home" ? w.kept : []), say: (l) => said.push(l), now: () => w.now, everyMs: 0, ...more }),
     /** a look of a controller that has just started */
     look: () => w.keeper().look(),
     file: join(ledgers, "proj", ".one.first-doer"),
@@ -890,6 +891,16 @@ test("a limit of another model, or on another account or host, does not hold the
   }
 });
 
+test("a first doer does not start on an account that another keeper read full after its own reading was asked for", async () => {
+  for (const between of [false, true]) {
+    const w = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] }), memory = accountMemory(() => w.now);
+    const says = (usedPct: number) => [{ id: "claude", status: "available", error: "", windows: [{ id: "weekly", usedPct, resetsAt: new Date(w.now + 82 * 3_600_000 - w.now % 60_000).toISOString() }] }];
+    w.over.home.usage = async () => { const mine = says(10); w.now += 1000; if (between) memory.full("home", says(100), 100); w.now += 1000; return mine; };
+    await w.keeper({ full: (host, usage, asked) => memory.full(host, usage, 100, false, asked) }).look();
+    expect([between, (await w.status()).state]).toEqual([between, between ? "blocked" : "confirmed"]);
+  }
+});
+
 test("an account whose window was last read empty of room, with nothing newer, takes no first doer; one of another model or account holds nothing back", async () => {
   for (const [kept, state] of [[{ id: "claude" }, "blocked"], [{ id: "claude", model: "opus" }, "blocked"], [{ id: "claude", model: "fable" }, "confirmed"], [{ id: "codex" }, "confirmed"]] as const) {
     const w = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] });
@@ -898,5 +909,21 @@ test("an account whose window was last read empty of room, with nothing newer, t
     const s = await w.status();
     expect([kept, s.state, s.reason?.code ?? null]).toEqual([kept, state, state === "blocked" ? "account_out" : null]);
     if (state === "blocked") expect(s.reason.message).toBe("the account claude has no room left (weekly was at 100 % when it was last read, back at " + new Date(w.now + 3_600_000).toISOString() + ")");
+  }
+  // of two, the one that ends later says until when
+  const w = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] });
+  w.kept = [1, 3, 2].map((h) => ({ id: "claude", until: w.now + h * 3_600_000, why: h + " h" }));
+  await w.look();
+  expect((await w.status()).reason.message).toBe("the account claude has no room left (3 h, back at " + new Date(w.now + 3 * 3_600_000).toISOString() + ")");
+  // the same with those that are full in the reading of now; one whose reset has passed is over
+  const at = (h: number): string => new Date(v.now + h * 3_600_000).toISOString(), row = (id: string, h: number) => ({ id, usedPct: 100, resetsAt: at(h) });
+  let v = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] });
+  for (const [live, kept, says] of [[[row("5h", 1)], 3, () => "kept, back at " + at(3)], [[row("5h", 1), row("weekly", 5)], 3, () => "weekly, back at " + at(5)], [[row("5h", -1)], 0, null]] as const) {
+    v = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] });
+    v.live = [...live];
+    v.kept = kept ? [{ id: "claude", until: v.now + kept * 3_600_000, why: "kept" }] : [];
+    await v.look();
+    const s = await v.status();
+    expect([s.state, s.reason?.message ?? null]).toEqual(says ? ["blocked", `the account claude has no room left (${says()})`] : ["confirmed", null]);
   }
 });

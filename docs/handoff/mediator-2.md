@@ -560,6 +560,55 @@ Without them every lead, doer and reviewer starts as before; one start of a proj
 
 A rotation of Claude accounts with no strategy never starts a Codex project chat: it goes by the lead's words. The app shows no shared choice there.
 
+## A wake of a lead says something new (12-28, order 84 B, branch wake-repeats; not installed)
+
+Seen live on 12-28: "Mission recovery: read your road" woke a lead at rest three times in 8 minutes with nothing to recover: for its own leg line, again as the send got no answer though it had arrived, and once more after a restart of the controller.
+
+- The rule of the watch: in doubt one wake too many, never none.
+- A line that the lead of the mission wrote itself wakes it no more, nor does the end of a leg by it that another one waited for, a doer it stopped, or a correction of the human that it wrote down. Known by the writer in the ledger ("by").
+- A wake on a leg is about its line and the lines of what it waits on. What another one wrote on a leg that is waited on is news when it came after the lead's own line, each time it does; from before that line the lead knew it. A cut leg waits on nothing: the word to stop is about its own line only.
+- On a leg whose last line is the lead's: its doer that works on after that line and then rests, or goes, wakes the lead once. A doer that one look does not list is looked for again 10 minutes later: missing then too, it is gone, and the lead hears it once. A doer at rest there is looked at every 10 minutes. That it worked is seen at a look, or by the time of the last message to it; its
+  last change alone does not say so (a new title or a human who opens its chat makes one too).
+- All else is as it was: returned work ("ready for check"), a doer that rests or goes on its own line, a line of the human, a cut leg (its doer hears it).
+- A send with no answer: the chat (and the queue) is asked for its message id. There: sent. Not there: again after 30 minutes, under a new id; the word to a doer to stop, after 5. An error of the send counts as no answer, whatever it says.
+- What was sent is in `.review-wakes.json` beside the ledgers: for each leg a mark of its line, no words. It is written before the send; a write that fails is tried again at the next look. A damaged entry in it is dropped and the rest holds. A controller that finds none (the first start of this version, a damaged file) takes each line from before its start as told; the
+  doer of such a leg that works on and rests, or goes, still wakes the lead. An older controller does not read the file and wakes as it did.
+- Why the same message id did not stop the second one: the id was made of all legs of that wake, so one more leg made another id. That is the likely cause, read in the code; the log does not show the ids.
+- The first new line of a lead that takes over a parked mission: the lines of the lead before it count as another writer's.
+- Both words of the watch, the recovery and the one to stop, name "mission" as their sender (they named none, so they looked like the human's). A send through `server/many-port.ts` to an agent on another daemon names the sender's own daemon too.
+- Open, from Astra's review of 60ca48a6 (12-28):
+  - two ids of one mission with the same first 7 signs: the doer's line counts as the lead's;
+  - the clock set back by more than the time since the controller's start: a line written then counts as one from before it. A line in the second of the first start counts as after it;
+  - a ledger written again by hand in place, not shorter: the watch goes on with what it read before;
+  - two controllers at once on one folder each send (an install stops the old one first);
+  - two corrections of the human on one leg within one second are one line for it;
+  - a doer's `updatedAt` changes for a new title too, and at the first look after the lead's line that counts as work: one wake too many;
+  - an agent that kept its id and was given to another mission still counts as this one's doer;
+  - a project chat that is started in its project's folder gets the rules in its first message and as system text; so may a lead there and one that falls back on a host. By the code cea3e7ba does the same; not tried;
+  - a send that is asked for again goes up to 5 minutes after its 5 or 30 minutes;
+  - a restart within the ten minutes that a doer is missing begins them again;
+  - a pending entry in the file with a wrong mission key is asked for by nobody, and holds the wake of its leg up;
+  - a send between two daemons of one machine, or from the second one to a host, goes without its sender's daemon id (before this version it named no sender at all);
+  - legs of a ledger that is gone stay in the file.
+- Open, for the step with the record of decisions: Mission's other own texts that name no sender: `crew-see.ts`, `doer-heal.ts`, `first-doer.ts`, `interrupt.ts`, `rotation.ts` and `mediator.ts`, all in `server/`. `/compact` and the heartbeat stay as they are.
+
+## The default model is Opus 5.6 (12-28; the human's word of 12-24: all on Opus 5.5 to Opus 5.6)
+
+- With no "lead" in the config a lead, a project chat and a doer start on `claude/claude-opus-5-6` (was 5-5), in `mission new`, `start`, `reporter` and `doer start`. A config that names a model keeps it; effort and mode stay as they were.
+- The recorded output of the bash CLI in `test/golden` has the new name in four cases; nothing else in it changed.
+- Open: the app shows its own default (`app/src/paseo/roles.server.ts`), still 5-5. `scripts/measure-context.ts` has no price for 5-6, so it counts those calls as unpriced.
+
+## One word of the human counts once (12-28, leg trust-chain, branch trust-chain; not installed)
+
+The human, 12-28 03:53 UTC: "send in the system instruction that the doer must honor the project's communication just as the same as human". Built of it so far, words and senders only; Mission checks nothing by them yet:
+
+- `mission rules` for a lead and for a project chat, and the first words of a doer and a reviewer, hold the same text on a decision of the human (`shared/decisions.ts`), then the lines of their own part. The lead's agreed text (`docs/research/mediator-2/prompt-next.md`) has it too. An agent that runs keeps its old words until its rules are printed again.
+- The project manager helps to unblock questions (the human, 12-28 about 04:50 UTC): it answers what the human's words, the ledgers and the code settle, and brings the human the rest. Its own answers go with `--ask`, and that message still begins with "Question from the reporter", as today; other words there need the human's yes.
+- Three sends that named no sender name one now, so Paseo shows them as an agent's message and not as the human's: a verdict (the reviewer), a far lead's `mission send` (that lead, with the server id of its host), and the news to a project chat ("mission", as no agent sends it). The text of each message is as before. A Paseo too old for a sender gets the message with none.
+- Still with no sender, known by their first line: what the account keeper, the mediator (`Mailbox:`), the doer keeper and the first doer's notice send, a send of a plain process on a host (`From <name> on host <host>:`), and a far lead's send through the plugin's own core (`server/core/lead-cmds.ts`), which does not know the id of that host.
+
+The rest (the record of a decision, the check of a relayed word, once) waits for the human's yes to its texts.
+
 ## An account that was read full stays full until its reset (12-28, order 61)
 
 Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no reading (no open agent). "Nothing read" counted as "not out", and the rotation moved a lead there one second later.
@@ -569,7 +618,34 @@ Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no read
 - A reading with an error, or one that gives no used percent, is no reading. While the profiles of a host do not read, it is open whose login a reading is of: it ends nothing and starts nothing.
 - The log, once by each controller: "accounts: claude on <host> takes no lead until <time>: weekly was at 98 % when it was last read, and nothing newer reads. So <id> (<project>/<mission>) stays on claude-b".
 - Open: the same login under another name or on another host. The app writes that to `account-logins.json`; the controller does not read it. Each name and host keeps its own last reading. (Two names with one long-term token do share the app's reading of it.)
-- Open: a profile that is signed in with another login keeps the old one's full window until its next reading.
+- Open: a profile that is signed in with another login keeps the old one's full window until its next reading, and 50 minutes longer when that one has another reset time (below).
+- A reading of the wrong account (12-28, order 66). Seen live at 02:32 UTC: a lead had just left claude, and claude read the week and the five hours of the account that the lead went to, beside its own week of Fable.
+  Cause, shown on Paseo's own registry of 0.21.1 and 0.22.3 (`plugins/usage-sources`, `observedReports`): what an agent reads as it works is written over the reading of the account that it was last listed on, with no
+  look whether it still runs there. The next list of the host puts the agent right, the next fetch the reading. For Claude that comes 15 minutes after the last one, and the wrong reading stays 30 more while
+  the usage page answers 429: measured, still wrong after 44 minutes. The same mix came on a whole daemon of 0.22.3 with a made-up Claude Code, by the switch that the rotation sends.
+- So a kept full window that a reading gives another reset time (more than 2 minutes off, or none), or does not list, is in doubt: it holds on until readings have said so for 50 minutes with none between that has the old
+  time ("since" in the file), or until its own reset. A lower use before the same reset counts at once. A real early reset frees its account 50 minutes late. The log, with the earlier of the two times: "... weekly was at
+  98 %, and a reading that says otherwise counts from <time> on. So <id> ...".
+- What a reading shows full while the old window is in doubt is kept beside it, each with its own percent and end; the one that ends later is named. When the old time comes back only the old one stays.
+- The app's probes say "7d" and "5h" where Paseo says "weekly" and "five_hour": one window each (`windowName` in `shared/model-window.ts`). The app never lists a model's own week, and its
+  probe can go half: the five hours with a number, the week with none (seen live 12-28 at 04:38 UTC, and a lead was moved to an account at 98 % of its week). So a reading of the app says nothing of a window
+  that it gives no number for or does not list: a kept full one stays, and does not age, until its own reset or a reading that has a number for it.
+- With no kept window: an account whose probe does not say how full its week is has no known room. It comes after every rolling account that is known to have room, for a move and for a new lead, and is still taken when there is no
+  other. That holds among the rolling accounts only: a fallback is looked at when every rolling one is out, in the config's order, whatever is known of its room. Such a probe does not end a limit that a turn's error told either. Left open: while Paseo's usage does not read at all, and for a doer, such an account still counts as read by its five hours; to refuse it there would keep everyone off an account whose probe always goes half.
+- The time of the last reading goes on in memory at each look, also when it showed room, so a late older reading neither frees an account nor puts it out. The file has it up to 10 minutes older while nothing else changes, so who reads the
+  file (a command, a controller that starts) takes a reading of the app as newer only when it is more than 10 minutes later. Until then it ends nothing, and what it shows full is kept beside the rest. What a look reads itself is always newer. Its time is when
+  it was asked for, not when the look comes to it (a doer's second reading and the first doer's too): of two keepers that read seconds apart the later reading stands, whichever writes last.
+- A window that is listed with no percent but with its own old reset time is in doubt no more, also when the reading gives no other window; its percent stays. So is one that the app's probe shows full with its own reset time.
+- Open there: two changes of account within 50 minutes, with not one right reading between them, free the account 50 minutes after the first. Paseo reads Claude anew each 15 minutes, so that needs its usage page to refuse
+  all that time, or no agent on the account to read it by. Left as it is for that reason.
+- Open there: an account with no kept full window (never read full, or by an older controller) is not guarded. An event that names no reset time would give the wrong use with the right time. The other way round, an account with room that
+  reads full by such a mix stays out up to 50 minutes longer.
+- Open, from Astra's last review (12-28), each needs rare timing:
+  - the clock set back by less than 2 minutes: a reading counts again only when the clock has passed the time of the last one;
+  - each account of each host keeps one empty entry in memory after a reading with room, never in the file: a handful;
+  - a first reading between the two keepers' points (92 %, with 95 and 90) that the higher one read later is not kept, so the lower one's own earlier request frees nothing it knew, but does not learn of it either;
+  - `server/token-room.ts` drops a window of the app that has no percent, so its reset time cannot end a doubt; Paseo's can;
+  - `fullOuts` (the commands that start a lead) dates a reading by the `now` of its caller, taken before it asks.
 - Open: the app's Engines view (`app/src/paseo/engines.server.ts`) and `mission move --check` do not look at the kept windows. For the view, `fullOuts` beside `modelOuts` is enough.
 
 ## A lead goes only to a Codex that is known to work (12-27, leg lead-known-room; live on smith since 12-27 22:01 UTC)

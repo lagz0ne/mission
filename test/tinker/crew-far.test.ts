@@ -60,7 +60,7 @@ function world(o: { ownTree?: boolean } = {}) {
     places: (): Place[] => (existsSync(book) ? JSON.parse(readFileSync(book, "utf8")).places : []),
     book, ledger, reader: (): Place[] => (existsSync(book.replace(/crew$/, "reviewer")) ? JSON.parse(readFileSync(book.replace(/crew$/, "reviewer"), "utf8")).places : []),
     /** home lists the agents of its linked hosts too, as the controller does; what went to an agent */
-    merged: false, atHome: [] as PortAgent[], sent: [] as { to: string; text: string }[],
+    merged: false, atHome: [] as PortAgent[], sent: [] as { to: string; text: string }[], senders: [] as [string, string | undefined][],
     lines: (): string[] => readFileSync(ledger, "utf8").trim().split("\n").map((l) => String(JSON.parse(l).text)),
   };
   const lost = (what: string): never => { throw new Error("the connection to the daemon went away before its answer (" + what + ")"); };
@@ -90,7 +90,7 @@ function world(o: { ownTree?: boolean } = {}) {
       if (w.cut.run !== undefined) return lost("create");
       return id;
     },
-    send: async (to, text) => { w.sent.push({ to, text }); return {}; }, updateAgent: async (id, ch) => { const a = agents.find((x) => x.id === id); if (a) Object.assign(a.labels, ch.labels); },
+    send: async (to, text, how) => { w.sent.push({ to, text }); w.senders.push([how.from, how.fromHost]); return {}; }, updateAgent: async (id, ch) => { const a = agents.find((x) => x.id === id); if (a) Object.assign(a.labels, ch.labels); },
     setAgentMetadata: async (id, md) => { const a = agents.find((x) => x.id === id); if (a) a.metadata = md; }, cancelAgent: async () => {},
     archiveAgent: async (id) => { const a = agents.find((x) => x.id === id); if (a) a.status = "archived"; return "2026-12-23T01:00:00Z"; },
     createWorkspace: async () => { throw new Error("not asked for"); },
@@ -634,6 +634,7 @@ test("a reviewer on a linked host: its worktree is made there, it writes only it
   writeFileSync(join(tree, "scratch.test.ts"), "x\n");
   expect(well(await verdict()).out).toBe("verdict " + KEY + ": road pass " + sha.slice(0, 12) + "\nthe lead knows: end your turn with the full report\n");
   expect([w.lines().slice(n), w.sent.map((x) => x.to)]).toEqual([["verdict: pass " + sha.slice(0, 12) + ": the tests hold"], [LEAD]]);
+  expect(w.senders).toEqual([[r.id, "far"]]);
   // its place does not read: it gives no verdict, no doer gets the reviewer's word, and none loses its own
   const file = join(w.dir, "ledgers", "proj", ".one.reviewer"), kept = readFileSync(file, "utf8"), late = w.lines().length;
   for (const text of ["torn", kept.replace('"version":1', '"version":2')]) {

@@ -197,11 +197,11 @@ test("a mode above the doer cap is the human's; the plugin's core starts no far 
 test("start: a doer tagged by birth, in the mission's workspace, inside the cap; a second only with its reason; a third with its own reason", async () => {
   const day = new Date().toISOString().slice(0, 10);
   const one = await both("one-lead", ["doer", "start", "proj/one", "build the app, from the page"]);
-  expect(one.out).toBe(`doer one-1doer-aaaa of proj/one: model claude/claude-opus-5-5, effort high, mode auto\nPut on the page: Doer: one-1doer-aaaa (${day})\nHear each turn end: subscribe with Paseo's subscribe_agent (agentId one-1doer-aaaa).\n`);
+  expect(one.out).toBe(`doer one-1doer-aaaa of proj/one: model claude/claude-opus-5-6, effort high, mode auto\nPut on the page: Doer: one-1doer-aaaa (${day})\nHear each turn end: subscribe with Paseo's subscribe_agent (agentId one-1doer-aaaa).\n`);
   expect(one.calls[0]).toContain("ready for check <sha>");
   expect(one.calls[0]).toContain("Never mark a leg done or use mission send");
   expect(one.calls).toEqual([
-    'run ws-one claude/claude-opus-5-5 auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} ' + DOER_ROLE + 'build the app, from the page',
+    'run ws-one claude/claude-opus-5-6 auto high d: proj/one {"project":"proj","mission":"one","role":"doer"} ' + DOER_ROLE + 'build the app, from the page',
     'tag one-1doer-aaaa {"mission":{"key":"proj/one","project":"proj","slug":"one","role":"doer","by":"one-lead","workspace":"ws-one","place":true}}',
   ]);
   for (const bad of ["  ", "<why>", "x", "123"]) await said("one-lead", ["doer", "start", "proj/one", "more", "--second", bad], "give the reason of the second: mission doer start proj/one \"<brief>\" --second \"<why>\"");
@@ -239,7 +239,7 @@ test("start: a doer tagged by birth, in the mission's workspace, inside the cap;
     expect(bad.calls).toEqual([]);
   }
   expect(decided("one")).toEqual([
-    "decided: doer one-1doer-aaaa start: model claude/claude-opus-5-5, effort high, mode auto: by the lead",
+    "decided: doer one-1doer-aaaa start: model claude/claude-opus-5-6, effort high, mode auto: by the lead",
     "decided: doer one-2doer-aaaa start: model review/gpt-5, effort medium, mode auto-review; second: the phone app is its own leg: two legs at once",
   ]);
 });

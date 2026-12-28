@@ -28,6 +28,18 @@ function three() {
   return { dir, f, H, B, C, calls: (x: string) => loadState(x).calls, done: () => rmSync(dir, { recursive: true }) };
 }
 
+test("a sender on another daemon than the receiver is named with its own daemon; the human, Mission itself and one on the same daemon as they are", async () => {
+  const t = three();
+  try {
+    const { port } = manyPort({ ...t.H, serverId: async () => "srv_h" }, [{ name: "host b", port: t.B, strict: false, serverId: "srv_b" }, { name: "host c", port: t.C, strict: false, serverId: "srv_c" }]);
+    await port.agents("all");
+    for (const [to, from] of [["b-1", "h-1"], ["b-1", "c-1"], ["h-1", "b-1"], ["b-1", ""], ["b-1", "mission"], ["b-1", "b-1"], ["b-1", "nobody"]] as const) await port.send(to, "x", { steer: false, from });
+    await port.send("b-1", "x", { steer: false, from: "h-1", fromHost: "srv_x" });
+    const got = (x: string) => t.calls(x).map((c) => [c.from, c.fromHost]);
+    expect([got(t.f.h), got(t.f.b)]).toEqual([[["b-1", "srv_b"]], [["h-1", "srv_h"], ["c-1", "srv_c"], ["", undefined], ["mission", undefined], ["b-1", undefined], ["nobody", undefined], ["h-1", "srv_x"]]]);
+  } finally { t.done(); }
+});
+
 describe("reads over N", () => {
   test("all daemons, the home first; ls is the newest first across all", async () => {
     const t = three();

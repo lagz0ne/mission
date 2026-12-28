@@ -10,10 +10,11 @@ import { expect, jest, test } from "bun:test";
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, operation } from "@tinkered/core";
 
-import { type Limit, pickAccount, planMoves, planResumes, turnLimits } from "../../src/mission/accounts.ts";
+import { type Limit, pickAccount, planMoves, planResumes, roomsAt, turnLimits } from "../../src/mission/accounts.ts";
 import { cfg } from "../../src/mission/deps.ts";
 import { rotationOf } from "../../server/core/config.ts";
 import { accountMemory, memoryFile } from "../../server/account-memory.ts";
+import { withTokenRoom } from "../../server/token-room.ts";
 import { KINDS, keepKnown as keepAccounts } from "../known-kinds.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/types.ts";
 
@@ -37,7 +38,8 @@ const pickHave = operation({
   depends: { pickAccount },
   run: ({ pickAccount }, { input }: { input: { lead: string; usage: PortUsage[] | null; now: number; have: string[] } }) => pickAccount.run({ input }),
 });
-const probe = capsule({ label: "probe", config: { cfg }, exports: { pick, moves, goOn, pickHave } });
+const roomOf = operation({ label: "test.rooms", depends: { roomsAt }, run: ({ roomsAt }, { input }: { input: { usage: PortUsage[] | null; now: number; ids: string[]; switchAt: number } }) => roomsAt.run({ input }) });
+const probe = capsule({ label: "probe", config: { cfg }, exports: { pick, moves, goOn, pickHave, roomOf } });
 
 const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
   checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {} };
@@ -780,13 +782,15 @@ test("partial reads cannot bounce a lead between two full accounts; a slow profi
  *  again: one lead on claude-b. */
 function lookers(accounts: string[], model = "claude-opus-5-5") {
   const dir = mkdtempSync(join(tmpdir(), "stays-full-")), said: string[] = [], sent: string[] = [], one: PortAgent = { ...lead("aaaaaaa-1", "claude-b", "running"), model };
-  const box = { hour: 0, usage: [] as PortUsage[] | null, profiles: true };
+  const box = { hour: 0, usage: [] as PortUsage[] | null, profiles: true, keys: new Map<string, string>() };
   const port = { agents: async () => [structuredClone(one)], usage: async () => { if (!box.usage) throw new Error("usage down"); return box.usage; },
-    rotationProfiles: async () => { if (!box.profiles) throw new Error("config down"); return { bases: KINDS, keys: new Map() }; },
+    rotationProfiles: async () => { if (!box.profiles) throw new Error("config down"); return { bases: KINDS, keys: box.keys }; },
     switchProvider: async (_id: string, to: { provider: string }) => { sent.push(to.provider); } } as unknown as PaseoPort;
+  /** what the app's probe of claude says now, in place of Paseo's reading */
+  const probe = (windows: object[]): void => { box.keys = new Map([["claude", "k"]]); writeFileSync(join(dir, "account-probes.json"), JSON.stringify({ probes: [{ key: "k", at: at(box.hour - 1 / 60), windows }] })); };
   const start = () => keepAccounts({ cfg: { ...base, rotation: { accounts, switchAt: 95 } }, probeFile: join(dir, "account-probes.json"), ports: async () => ({ ports: [{ name: "box", id: "srv", port }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW + box.hour * 3_600_000, everyMs: 0,
     memory: accountMemory(() => NOW + box.hour * 3_600_000, memoryFile(join(dir, "memory.json"))) });
-  return { box, said, sent, one, start, file: join(dir, "memory.json"), end: () => { rmSync(dir, { recursive: true }); } };
+  return { box, said, sent, one, start, probe, file: join(dir, "memory.json"), end: () => { rmSync(dir, { recursive: true }); } };
 }
 const week = (id: string, usedPct: number | null, h: number | null, window = "weekly"): PortUsage => ({ id, status: "available", error: "", windows: [{ id: window, usedPct, resetsAt: h === null ? "" : at(h) }] });
 const KEPT_WORD = "takes no lead until";
@@ -883,6 +887,345 @@ test("a look that cannot tell whose login a reading is neither ends nor makes a 
   }
 });
 
+test("a full window does not go by a reading with another reset time or without it, as Paseo gives when an agent has just left the account; it goes when readings say so for 50 minutes, over a restart too", async () => {
+  const MIN = 1 / 60, free = [week("claude-b", 97, 90)];
+  // as seen on 12-28: the week and the five hours are the new account's, the model's week is the old one's own
+  const mixed = { ...week("claude", 2, 160), windows: [...week("claude", 2, 160).windows, { id: "five_hour", usedPct: 5, resetsAt: at(4) }, { id: "weekly_model_fable", usedPct: 68, resetsAt: at(82) }] };
+  const right = week("claude", 98, 82), reset = week("claude", 1, 168), none = week("claude", 0, null), five = week("claude", 5, 4, "five_hour");
+  // what claude reads and when, in minutes, and whether the lead goes there at the last of them
+  const cases: [string, [number, PortUsage | null][], boolean][] = [
+    ["mixed", [[0, right], [10, mixed], [11, mixed], [12, null], [13, mixed]], false],
+    ["mixed for as long as Paseo can keep it", [[0, right], [10, mixed], [40, mixed], [59, mixed]], false],
+    ["mixed, then right", [[0, right], [10, mixed], [12, right], [65, null]], false],
+    ["mixed twice, right between", [[0, right], [10, mixed], [12, right], [61, mixed]], false],
+    ["a real early reset", [[0, right], [10, reset], [30, null], [60, reset]], true],
+    ["a real early reset, with no reset time until it is used", [[0, right], [10, none], [60, reset]], true],
+    ["a lower use before the same reset", [[0, right], [10, week("claude", 10, 82 + MIN)]], true],
+    ["mixed, and its own reset is before the 50 minutes", [[0, week("claude", 98, 20 * MIN)], [10, mixed], [19, mixed], [21, mixed]], true],
+    ["its own time is back, with no percentage", [[0, right], [10, five], [40, { ...five, windows: [...week("claude", null, 82).windows, ...five.windows] }], [61, mixed]], false],
+    ["its own time is back, with no percentage and no other window", [[0, right], [10, mixed], [40, week("claude", null, 82)], [61, mixed]], false],
+    ["the week is not listed, once", [[0, right], [10, five], [11, null]], false],
+    ["the week is not listed, for 50 minutes", [[0, right], [10, five], [59, five], [60, five]], true],
+    ["full until another time", [[0, week("claude", 98, 20)], [10, week("claude", 99, 82)], [11, null], [12, null]], false],
+    ["the app's names, a lower use before the same reset", [[0, right], [10, week("claude", 10, 82, "7d")]], true],
+    ["the app's names, another reset", [[0, week("claude", 98, 82, "7d")], [10, week("claude", 1, 168)]], false]];
+  for (const restart of [false, true]) for (const [what, looks, goes] of cases) {
+    const t = lookers(["claude", "claude-b"]);
+    try {
+      let k = t.start(), sent: string[] = [];
+      for (const [min, claude] of looks) {
+        expect([restart, what, min, sent]).toEqual([restart, what, min, []]);
+        Object.assign(t.box, { hour: min * MIN, usage: [...(claude ? [claude] : []), ...free] });
+        if (restart) k = t.start();
+        await k.look();
+        sent = t.sent;
+      }
+      expect([restart, what, sent]).toEqual([restart, what, goes ? ["claude"] : []]);
+      const words = t.said.filter((l) => l.includes(KEPT_WORD)), line = (until: number, from: number) => `accounts: claude on box takes no lead until ${at(until)}: weekly was at 98 %, and a reading that says otherwise counts from ${at(from)} on. So aaaaaaa (p/m) stays on claude-b`;
+      // over all of its looks once by each controller; its own reset when that is the earlier one
+      if (what === "mixed") expect(words).toEqual(Array(restart ? 4 : 1).fill(line(82, 1)));
+      if (what === "full until another time") expect(new Set(words)).toEqual(new Set([`accounts: claude on box takes no lead until ${at(82)}: weekly was at 99 % when it was last read, and nothing newer reads. So aaaaaaa (p/m) stays on claude-b`]));
+      if (what.startsWith("mixed, and its own reset")) expect(new Set(words)).toEqual(new Set([line(20 * MIN, 20 * MIN)]));
+    } finally { t.end(); }
+  }
+});
+
+test("a probe of the app that does not say how much of a window is used neither ends nor ages it, however long that lasts, over a restart too", async () => {
+  const other = [week("claude-b", 97, 90)], RESET = 5, h5 = (usedPct: number | null, h = RESET + 1) => ({ id: "5h", usedPct, resetsAt: at(h) }), d7 = (usedPct: number | null, h = 82) => ({ id: "7d", usedPct, resetsAt: at(h) });
+  // what is kept as full, what the probes say after it, and whether they are room at once
+  const cases: [string, PortUsage, object[], boolean][] = [
+    ["week with null", week("claude", 98, RESET), [h5(10), d7(null, RESET)], false],
+    ["week with null and no reset time", week("claude", 98, RESET), [h5(10), { ...d7(null), resetsAt: "" }], false],
+    ["week not listed", week("claude", 98, RESET), [h5(10)], false],
+    ["the app's name, with null", week("claude", 98, RESET, "7d"), [h5(10), d7(null, RESET)], false],
+    ["the app's name, not listed", week("claude", 98, RESET, "7d"), [h5(10)], false],
+    ["five hours with null", week("claude", 98, RESET, "five_hour"), [h5(null), d7(10)], false],
+    ["five hours not listed", week("claude", 98, RESET, "5h"), [d7(10)], false],
+    ["nothing said of either", week("claude", 98, RESET), [h5(null), d7(null)], false],
+    ["a model's own week, which no probe lists", week("claude", 100, RESET, "weekly_model_opus"), [h5(10), d7(10)], false],
+    ["the same week, with room", week("claude", 98, RESET), [h5(10), d7(20, RESET)], true]];
+  for (const restart of [false, true]) for (const [what, full, says, room] of cases) {
+    const t = lookers(["claude", "claude-b"]);
+    try {
+      let k = t.start();
+      t.box.usage = [full, week("claude-b", 40, 90)];
+      await k.look();
+      t.box.usage = other;
+      // after a restart a probe counts when it is more than 10 minutes later than the file says
+      for (const min of room ? [restart ? 12 : 1] : [1, 11, 30, 49, 51, 56, 62, 90, 110, 200, RESET * 60 - 1]) {
+        t.box.hour = min / 60;
+        t.probe(says);
+        if (restart) k = t.start();
+        await k.look();
+        expect([restart, what, min, t.sent]).toEqual([restart, what, min, room ? ["claude"] : []]);
+      }
+      if (room) continue;
+      t.box.hour = RESET + 1 / 60;
+      t.probe(says);
+      await k.look();
+      expect([restart, what, t.sent]).toEqual([restart, what, ["claude"]]);
+    } finally { t.end(); }
+  }
+});
+
+test("an account whose probe does not say how full its week is, comes after one that is known to have room, and is still taken when there is no other", async () => {
+  for (const [others, to] of [[[week("claude-c", 60, 90)], "claude-c"], [[week("claude-c", 97, 90)], "claude"]] as const) {
+    const t = lookers(["claude", "claude-c", "claude-b"]);
+    try {
+      t.box.usage = [week("claude-b", 97, 90), ...others];
+      t.probe([{ id: "5h", usedPct: 10, resetsAt: at(4) }, { id: "7d", usedPct: null, resetsAt: at(82) }]);
+      // it reads, and says nothing of its room
+      const usage = await withTokenRoom(join(t.file, "..", "account-probes.json"), t.box.keys, [], NOW), p = probe({ cfg: base }), live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+      expect(usage?.map((u) => u.windows.map((w) => [w.id, w.usedPct]))).toEqual([[["5h", 10]]]);
+      expect(await live.run(p.roomOf, { input: { usage, now: NOW, ids: ["claude"], switchAt: 95 } })).toEqual([{ id: "claude", out: false, room: null, back: "", why: "" }]);
+      await live.close();
+      await t.start().look();
+      expect(t.sent).toEqual([to]);
+    } finally { t.end(); }
+  }
+});
+
+test("a doubtful reading by itself: each host has its own, a window full until another time is one too, and a time that the file cannot have starts anew", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mixed-windows-")), path = join(dir, "memory.json"), MIN = 60_000, until = NOW + 82 * 3_600_000;
+  let clock = NOW;
+  const open = () => accountMemory(() => clock, memoryFile(path));
+  try {
+    let m = open();
+    const full = (host: string, usage: PortUsage[] | null) => m.full(host, usage, 95).map((l) => [l.id, l.until, l.doubt ?? false]);
+    for (const host of ["home", "srv"]) expect(full(host, [week("claude", 98, 82)])).toEqual([]);
+    clock = NOW + 10 * MIN;
+    // home reads another account's numbers, srv a lower use of the same week
+    expect([full("home", [week("claude", 2, 160)]), full("srv", [week("claude", 50, 82)])]).toEqual([[["claude", until, true]], []]);
+    m = open();
+    expect([full("home", null), full("srv", null)]).toEqual([[["claude", until, true]], []]);
+    clock = NOW + 60 * MIN;
+    // asked without a look, then by one
+    expect(m.full("home", [week("claude", 2, 160)], 95, false)).toEqual([]);
+    expect([full("home", null), full("home", [week("claude", 2, 160)]), full("home", null)]).toEqual([[["claude", until, true]], [], []]);
+    // full until another time: the first one holds beside it until that is believed
+    for (const [min, usage, holds] of [[65, week("claude", 98, 82), []], [66, week("claude", 99, 20), [["claude", until, true]]], [116, week("claude", 99, 20), []], [117, null, [["claude", NOW + 20 * 3_600_000, false]]]] as const) {
+      clock = NOW + min * MIN;
+      expect([min, full("home", usage && [usage])]).toEqual([min, holds as never]);
+    }
+    // the week that ends then began 7 days before
+    for (const since of ["x", clock + 60 * MIN, null, -1, -1e300, until - 7 * 24 * 60 * MIN - 3 * MIN]) {
+      writeFileSync(path, JSON.stringify({ version: 1, full: [["home\nclaude", { at: clock, from: 95, windows: [{ id: "weekly", usedPct: 98, until, since }] }]] }));
+      m = open();
+      expect([since, full("home", null), full("home", [week("claude", 2, 160)])]).toEqual([since, [["claude", until, false]], [["claude", until, true]]]);
+    }
+    // a window of five hours began five hours before its end, by Paseo's name and by the app's
+    for (const id of ["five_hour", "5h"]) for (const [h, frees] of [[6, false], [4.9, true]] as const) {
+      const ends = clock + 60 * MIN;
+      writeFileSync(path, JSON.stringify({ version: 1, full: [["home\nclaude", { at: clock, from: 95, windows: [{ id, usedPct: 98, until: ends, since: ends - h * 60 * MIN }] }]] }));
+      m = open();
+      expect([id, h, m.full("home", [week("claude", 2, 160, id)], 95).length]).toEqual([id, h, frees ? 0 : 1]);
+    }
+    // nor a reset that is no time: the log would throw on it
+    writeFileSync(path, JSON.stringify({ version: 1, full: [["home\nclaude", { at: clock, from: 95, windows: [{ id: "weekly", usedPct: 98, until: 1e300 }] }]] }));
+    m = open();
+    expect(full("home", null)).toEqual([]);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("a window read full while another holds in doubt is kept beside it, each with its own use and end", () => {
+  const MIN = 60_000, old = [92, 82] as const, later = NOW + 20 * 3_600_000;
+  // the rotation keeps from 90 % on, the watch from 95: what each holds of claude when nothing reads of it any more
+  const after = (steps: [number, number, number, number][], end: number) => {
+    let clock = NOW;
+    const m = accountMemory(() => clock);
+    for (const [min, pct, h, from] of steps) { clock = NOW + min * MIN; m.full("home", [week("claude", pct, h)], from); }
+    clock = NOW + end * MIN;
+    return [90, 95].map((from) => m.full("home", null, from).map((l) => [l.until, l.why?.split(" %")[0], l.doubt ?? false]));
+  };
+  const first = NOW + 82 * 3_600_000, doubted = [first, "weekly was at 92", true], fresh = [later, "weekly was at 100", false];
+  // not read right after the second one
+  expect(after([[0, ...old, 90], [1, 100, 20, 95]], 2)).toEqual([[doubted, fresh], [fresh]]);
+  // the first one ends first
+  expect(after([[0, 92, 10 / 60, 90], [1, 100, 20, 95]], 11)).toEqual([[fresh], [fresh]]);
+  // the second one is right
+  expect(after([[0, ...old, 90], [1, 100, 20, 95], [51, 100, 20, 95]], 52)).toEqual([[fresh], [fresh]]);
+  // the first one's time is back, full or with room
+  expect(after([[0, ...old, 90], [1, 100, 20, 95], [3, 93, 82, 90]], 4)).toEqual([[[first, "weekly was at 93", false]], []]);
+  expect(after([[0, ...old, 90], [1, 100, 20, 95], [3, 10, 82, 90]], 4)).toEqual([[], []]);
+});
+
+test("a late reading that is older than the last one frees nothing, also when the last ones were all the same; the file keeps its pace", () => {
+  const dir = mkdtempSync(join(tmpdir(), "late-reading-")), path = join(dir, "memory.json"), MIN = 60_000, right = week("claude", 98, 82);
+  let clock = NOW;
+  const open = () => accountMemory(() => clock, memoryFile(path)), late = { ...week("claude", 5, 82), at: NOW + 4 * MIN };
+  try {
+    let m = open();
+    m.full("home", [right], 95);
+    const text = readFileSync(path, "utf8");
+    clock = NOW + 8 * MIN;
+    m.full("home", [right], 95);
+    expect(readFileSync(path, "utf8")).toBe(text);
+    clock = NOW + 9 * MIN;
+    expect(m.full("home", [late], 95)).toHaveLength(1);
+    expect(m.full("home", null, 95)).toHaveLength(1);
+    // who reads the file knows that its time can be 10 minutes too early, also after a look that read nothing; one that is later than that counts
+    clock = NOW + 11 * MIN;
+    for (const [at, n] of [[4, 1], [10, 1], [10.1, 0]] as const) {
+      m = open();
+      expect([at, m.full("home", null, 95).length, m.full("home", [{ ...late, at: NOW + at * MIN }], 95).length]).toEqual([at, 1, n]);
+      if (n === 1) expect(readFileSync(path, "utf8")).toBe(text);
+    }
+    // what a look reads itself is newer than all of the file
+    writeFileSync(path, text);
+    clock = NOW + MIN;
+    expect(open().full("home", [week("claude", 5, 82)], 95)).toHaveLength(0);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("after a restart a reading of the app that may be late frees nothing, and a window that it shows full is kept too, until its own reset", () => {
+  const dir = mkdtempSync(join(tmpdir(), "late-full-")), path = join(dir, "memory.json"), MIN = 60_000, h5 = NOW + 5 * 3_600_000, d7 = NOW + 82 * 3_600_000;
+  let clock = NOW;
+  const open = () => accountMemory(() => clock, memoryFile(path)), app = (min: number, windows: [string, number, number][]): PortUsage => ({ id: "claude", status: "available", error: "", at: NOW + min * MIN, windows: windows.map(([id, usedPct, h]) => ({ id, usedPct, resetsAt: at(h) })) });
+  const held = (m: ReturnType<typeof open>) => m.full("home", null, 95).map((l) => [l.until, l.why?.split(" when")[0]]);
+  // what the probe of the third minute says beside a week of 98 %, and what holds after it
+  const cases: [string, PortUsage, unknown[]][] = [
+    ["the week too", app(3, [["5h", 99, 5], ["7d", 98, 82]]), [[h5, "five_hour was at 99 %"], [d7, "7d was at 98 %"]]],
+    ["room in the five hours", app(3, [["5h", 10, 5], ["7d", 98, 82]]), [[h5, "five_hour was at 97 %"], [d7, "7d was at 98 %"]]],
+    ["the five hours with another reset", app(3, [["5h", 10, 4], ["7d", 98, 82]]), [[h5, "five_hour was at 97 %"], [d7, "7d was at 98 %"]]],
+    ["a week that is over", app(3, [["5h", 10, 5], ["7d", 98, 1 / 60]]), [[h5, "five_hour was at 97 %"]]],
+    ["read before what the file has", app(-1, [["5h", 10, 5], ["7d", 98, 82]]), [[h5, "five_hour was at 97 %"]]]];
+  try {
+    for (const [what, says, holds] of cases) for (const again of [false, true]) {
+      rmSync(path, { force: true });
+      clock = NOW;
+      open().full("home", [week("claude", 97, 5, "five_hour")], 95);
+      clock = NOW + MIN;
+      let m = open();
+      clock = NOW + 3 * MIN;
+      m.full("home", [says], 95);
+      if (again) m = open();
+      expect([what, again, held(m)]).toEqual([what, again, holds as never]);
+      // the probe is gone, and the five hours are over
+      clock = h5 + 1;
+      expect([what, again, held(m)]).toEqual([what, again, holds.slice(1) as never]);
+    }
+    // what may be late is still so after it: a probe with room of the ninth minute frees neither, one of the eleventh frees both
+    rmSync(path, { force: true });
+    clock = NOW;
+    open().full("home", [week("claude", 97, 5, "five_hour")], 95);
+    clock = NOW + 12 * MIN;
+    const m = open();
+    for (const [min, n] of [[3, 1], [9, 2], [11, 0]] as const) {
+      m.full("home", [min === 3 ? cases[0]![1] : app(min, [["5h", 5, 5], ["7d", 5, 82]])], 95);
+      expect([min, held(m).length]).toEqual([min, min === 3 ? 2 : n]);
+    }
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("a late probe raises a kept window in its place, so the one that came after it does not free it; a request from before that probe ends nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "late-order-")), path = join(dir, "memory.json"), MIN = 60_000, first = NOW + 82 * 3_600_000;
+  let clock = NOW;
+  const open = () => accountMemory(() => clock, memoryFile(path)), held = (m: ReturnType<typeof open>) => m.full("home", null, 95).map((l) => [l.until, l.why?.split(" %")[0]]);
+  try {
+    let m = open();
+    m.full("home", [week("claude", 98, 82)], 95);
+    clock = NOW + MIN;
+    m.full("home", [week("claude", 96, 160)], 95);
+    m = open();
+    clock = NOW + 3 * MIN;
+    m.full("home", [{ ...week("claude", 99, 82, "7d"), at: clock }], 95);
+    clock = NOW + 4 * MIN;
+    m.full("home", [week("claude", 10, 160)], 95);
+    expect(held(m)).toEqual([[first, "weekly was at 99"]]);
+    rmSync(path);
+    clock = NOW;
+    open().full("home", [week("claude", 97, 5, "five_hour")], 95);
+    m = open();
+    clock = NOW + 3 * MIN;
+    m.full("home", [{ ...week("claude", 98, 82, "7d"), at: clock }], 95);
+    clock = NOW + 4 * MIN;
+    m.full("home", [week("claude", 10, 82)], 95, true, NOW + 2 * MIN);
+    expect(held(m)).toEqual([[NOW + 5 * 3_600_000, "five_hour was at 97"], [first, "7d was at 98"]]);
+    // one that was asked for after it counts
+    m.full("home", [week("claude", 10, 82)], 95);
+    expect(held(m)).toEqual([[NOW + 5 * 3_600_000, "five_hour was at 97"]]);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("a late probe that shows a kept window full with its own reset time ends its doubt; a clock set back before that probe does not hold up a new reading", () => {
+  const dir = mkdtempSync(join(tmpdir(), "late-doubt-")), path = join(dir, "memory.json"), MIN = 60_000, first = NOW + 82 * 3_600_000;
+  let clock = NOW;
+  const open = () => accountMemory(() => clock, memoryFile(path)), held = (m: ReturnType<typeof open>) => m.full("home", null, 95).map((l) => [l.until, l.why?.split(" %")[0]]);
+  try {
+    let m = open();
+    m.full("home", [week("claude", 97, 82)], 95);
+    clock = NOW + MIN;
+    m.full("home", [week("claude", 5, 160)], 95);
+    m = open();
+    clock = NOW + 8 * MIN;
+    m.full("home", [{ ...week("claude", 99, 82, "7d"), at: clock }], 95);
+    clock = NOW + 51 * MIN;
+    m.full("home", [week("claude", 10, 160)], 95);
+    expect(held(m)).toEqual([[first, "weekly was at 99"]]);
+    rmSync(path);
+    clock = NOW;
+    open().full("home", [week("claude", 97, 82)], 95);
+    m = open();
+    clock = NOW + 8 * MIN;
+    m.full("home", [{ ...week("claude", 98, 82, "7d"), at: clock }], 95);
+    clock = NOW + 3 * MIN;
+    // asked for before the clock was set back, and before that probe: it is the older one
+    m.full("home", [week("claude", 10, 82)], 95, true, NOW + 8 * MIN - 1000);
+    expect(held(m)).toEqual([[first, "weekly was at 98"]]);
+    m.full("home", [week("claude", 10, 82)], 95);
+    expect(held(m)).toEqual([]);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("the last reading has its time also when it showed room: an older one that comes after it puts nothing out; a clock set back does not hold up a new one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "room-reading-")), path = join(dir, "memory.json"), MIN = 60_000;
+  let clock = NOW;
+  const m = accountMemory(() => clock, memoryFile(path)), full = (usage: PortUsage[] | null, read?: number) => m.full("home", usage, 95, true, read).length;
+  try {
+    clock = NOW + 10 * MIN;
+    full([week("claude", 98, 82)], NOW + MIN);
+    full([week("claude", 10, 82)], NOW + 9 * MIN);
+    for (const old of [week("claude", 98, 82), week("claude", 98, 20)]) { full([old], NOW + 5 * MIN); expect(full(null)).toBe(0); }
+    full([{ ...week("claude", 98, 82), at: NOW + 8 * MIN }]);
+    expect([full(null), readFileSync(path, "utf8").includes("claude")]).toEqual([0, false]);
+    clock = NOW - 60 * MIN;
+    full([week("claude", 98, 82)]);
+    expect(full(null)).toBe(1);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("a probe of the app that went half does not end a limit that a turn's error told; a whole one with room does", async () => {
+  for (const [says, goes] of [[[{ id: "5h", usedPct: 10, resetsAt: at(4) }, { id: "7d", usedPct: null, resetsAt: at(82) }], false], [[{ id: "5h", usedPct: 10, resetsAt: at(4) }], false],
+    [[{ id: "5h", usedPct: 10, resetsAt: at(4) }, { id: "7d", usedPct: 20, resetsAt: at(82) }], true]] as const) {
+    const t = lookers(["claude", "claude-b"]);
+    try {
+      // the error names no time: a guess, which a reading may end sooner after a restart
+      Object.assign(t.one, { provider: "claude", status: "idle", lastError: "You've hit your session limit", updatedAt: at(0) });
+      t.box.usage = [week("claude-b", 40, 90)];
+      await t.start().look();
+      expect(t.sent).toEqual(["claude-b"]);
+      delete t.one.lastError;
+      Object.assign(t.one, { id: "bbbbbbb-1", provider: "claude-b", status: "running" });
+      Object.assign(t.box, { hour: 1, usage: [week("claude-b", 97, 90)] });
+      t.probe([...says]);
+      await t.start().look();
+      expect([says.length, says.at(-1)?.usedPct, t.sent]).toEqual([says.length, says.at(-1)?.usedPct, goes ? ["claude-b", "claude"] : ["claude-b"]]);
+    } finally { t.end(); }
+  }
+});
+
+test("a keeper that read an account before the other did, and comes to it after, does not end what the other read", async () => {
+  const t = lookers(["claude", "claude-b"]);
+  try {
+    let clock = NOW;
+    const memory = accountMemory(() => clock), low = week("claude", 10, 82), port = { agents: async () => [structuredClone(t.one)], usage: async () => [low, week("claude-b", 40, 90)],
+      // asked after the usage: the other keeper reads 98 % meanwhile
+      rotationProfiles: async () => { clock += 1000; memory.full("srv", [week("claude", 98, 82)], 95); clock += 1000; return { bases: KINDS, keys: new Map() }; }, switchProvider: async () => {} } as unknown as PaseoPort;
+    await keepAccounts({ cfg: { ...base, rotation: { accounts: ["claude", "claude-b"], switchAt: 95 } }, probeFile: join(t.file, "..", "account-probes.json"), ports: async () => ({ ports: [{ name: "box", id: "srv", port }], close: async () => {} }), now: () => clock, everyMs: 0, memory }).look();
+    expect(memory.full("srv", null, 95).map((l) => l.why)).toEqual(["weekly was at 98 % when it was last read"]);
+  } finally { t.end(); }
+});
+
 test("the kept windows by themselves: two keepers with a point of their own, an older reading, a window listed without a percentage, and the file's faults", () => {
   const dir = mkdtempSync(join(tmpdir(), "kept-windows-")), path = join(dir, "memory.json");
   let clock = NOW;
@@ -897,7 +1240,8 @@ test("the kept windows by themselves: two keepers with a point of their own, an 
     expect(m.full("other", null, 90)).toEqual([]);
     // the app's reading of half an hour ago says less than the kept one
     clock += 60_000;
-    expect(full([{ ...week("claude", 5, 82), at: NOW - 1_800_000 }], 95)).toHaveLength(1);
+    // and does not put in doubt what it does not list
+    expect(m.full("home", [{ ...week("claude", 5, 82), at: NOW - 1_800_000 }], 95).map((l) => [l.why, l.doubt ?? false])).toEqual([["five_hour was at 97 % when it was last read", false]]);
     // one window read again, the other listed with nothing said
     expect(full([{ ...both, windows: [{ id: "weekly", usedPct: null, resetsAt: at(82) }, { id: "five_hour", usedPct: 3, resetsAt: at(2) }] }], 90)).toEqual([["claude", until, ""]]);
     m = open();

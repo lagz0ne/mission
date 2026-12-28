@@ -39,6 +39,8 @@ export const limitCounts = (limited: string, model: string | null | undefined): 
 
 /** The longest usage window there is: a limit read from the memory's file holds no longer than this after it was found. */
 export const LONGEST_MS = 7 * 24 * 3_600_000;
+/** How long a window of five hours ("five_hour", "5h") lasts. */
+export const FIVE_HOURS_MS = 5 * 3_600_000;
 /** A time in that file may be this far ahead of now; one further was written before the clock was set back. */
 export const AHEAD_MS = 2 * 60_000;
 /** One limit of a model as that file holds it (its "models"), for the controller and for the commands. null: a damaged one,
@@ -60,6 +62,14 @@ export const readsUsed = (usage: readonly Read[] | null | undefined, id: string,
 /** Whether a reading says a thing of its account: how much is used now, or why it is out. "available" with nothing used said is as
  *  no reading: a heartbeat asks that account. */
 export const tells = (u: Read, now: number): boolean => u.status !== "available" || usedNow(u, now);
+
+/** One name for a window of an account: the app's probes say "7d" and "5h" where Paseo says "weekly" and "five_hour". */
+export const windowName = (id: string): string => (id === "7d" ? "weekly" : id === "5h" ? "five_hour" : id);
+
+/** Whether a reading of the app's (it has a time) does not say how much of the account's week is used: its probe went half. How much
+ *  room the account has is not known then, whatever its five hours say. */
+export const halfRead = (u: { at?: number; windows: readonly { id: string; usedPct: number | null }[] }): boolean =>
+  u.at !== undefined && !u.windows.some((w) => windowName(w.id) === "weekly" && w.usedPct !== null);
 
 const SCOPED = /^weekly_(?:model|surface)_/;
 /** Whether the window is the account's own, not one model's or one surface's. */

@@ -60,7 +60,7 @@ or later and npm.
      },
      "ledgerDir": "~/.local/share/mission",
      "paseoHome": "~/.paseo",
-     "lead": "claude/claude-opus-5-5",
+     "lead": "claude/claude-opus-5-6",
      "mode": "auto",
      "thinking": "high",
      "reporterThinking": "high",

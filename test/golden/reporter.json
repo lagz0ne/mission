@@ -106,7 +106,7 @@
   {
    "op": "run",
    "workspace": "wks_a000000000000001",
-   "provider": "claude/claude-opus-5-5",
+   "provider": "claude/claude-opus-5-6",
    "mode": "auto",
    "thinking": "high",
    "title": "m: beta/reporter",
@@ -163,7 +163,7 @@
   {
    "op": "run",
    "workspace": "wks_a000000000000003",
-   "provider": "claude/claude-opus-5-5",
+   "provider": "claude/claude-opus-5-6",
    "mode": "auto",
    "thinking": "high",
    "title": "m: alpha/reporter",
@@ -205,7 +205,7 @@
   {
    "op": "run",
    "workspace": "wks_a000000000000005",
-   "provider": "claude/claude-opus-5-5",
+   "provider": "claude/claude-opus-5-6",
    "mode": "auto",
    "thinking": "medium",
    "title": "m: gamma/reporter",

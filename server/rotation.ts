@@ -290,7 +290,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     // the leads that stay for this look, as no safe mode or no kind is known for their move
     const held = new Map<string, string>();
     // full when it was last read, with nothing newer: out until its reset. Profiles that do not read leave open whose reading it is
-    const readFull = (u: PortUsage[] | null): Limit[] => memory.full(key, profiles === null ? null : u, c.rotation?.switchAt ?? 100), full = readFull(usage);
+    const readFull = (u: PortUsage[] | null, at: number): Limit[] => memory.full(key, profiles === null ? null : u, c.rotation?.switchAt ?? 100, true, at), full = readFull(usage, asked);
     let planned: Move[], goOn: Resume[], known: Limit[], seen: Limit[];
     try {
       // a heartbeat that failed puts its account out too, for a while from that beat (its next beats, or a turn that worked, may say otherwise)
@@ -346,11 +346,12 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       if (full.length > 0 && !unsure) for (const a of leads.filter((l) => !planned.some((m) => m.id === l.id))) {
         const rest = out.filter((l) => !full.includes(l) || l.id === a.provider);
         for (const s of sides([a], rest, not)) for (const m of await live.run(p.moves, { input: { usage, now: now(), bases, modes, answered, ...s } })) {
-          for (const l of full.filter((x) => x.id === m.to && (x.model === undefined || limitCounts(x.model, modelNow(a))))) {
+          // of more than one, the last that ends
+          for (const l of full.filter((x) => x.id === m.to && (x.model === undefined || limitCounts(x.model, modelNow(a)))).toSorted((x, y) => y.until - x.until).slice(0, 1)) {
             const mark = [key, l.id, l.why, l.until].join("\n");
             if (stale.has(mark)) continue;
             stale.add(mark);
-            o.say?.(`accounts: ${l.id} on ${name} takes no lead until ${new Date(l.until).toISOString()}: ${l.why}, and nothing newer reads. So ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) stays on ${a.provider}`);
+            o.say?.(`accounts: ${l.id} on ${name} takes no lead until ${new Date(l.until).toISOString()}: ${l.why}${l.doubt ? "" : ", and nothing newer reads"}. So ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) stays on ${a.provider}`);
           }
         }
       }
@@ -495,6 +496,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         };
         try {
           const result = await recover(c, routes, key, port, a, proposal, async rows => {
+            // the other keeper may read an account while this one waits for its answers
+            const again = now();
             const [available, reports, auth, listed] = await Promise.all([
               port.providers!(), port.usage!(),
               profiles && port.rotationProfiles ? within(port.rotationProfiles(ids), PROFILES_MS)
@@ -511,7 +514,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
               .filter((l) => l.refused === undefined || !seen.some((s) => s.id === l.id && s.refused !== undefined && s.refused >= l.refused!))
               .map(async (l) => l.refused === undefined ? await memory.news(key, port, [l], (said) => check.run(p.reset, { input: said })) : [l]));
             const beats = (o.outs?.(key) ?? []).map(f => ({ id: f.id, until: f.at + beatOutMs(REFUSED.test(f.why)) }));
-            const [fresh] = await propose([a], readings, [...known.filter((l) => !full.includes(l)), ...readFull(readings), ...latest.flat(), ...beats], auth.bases, listed);
+            const [fresh] = await propose([a], readings, [...known.filter((l) => !full.includes(l)), ...readFull(readings, again), ...latest.flat(), ...beats], auth.bases, listed);
             const why = fresh ? unsafe(a, fresh, c, auth.bases, listed, readings) : "the accounts changed while it was looked at";
             if (!fresh || why) throw new Stays(why);
             return fresh;

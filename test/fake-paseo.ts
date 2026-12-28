@@ -102,7 +102,7 @@ export function fakePort(file: string, nowMs: number): PaseoPort {
     agents: async (view) => (view === "ls" ? lsAgents(file) : live(readState(file).agents)),
     workspaces: async (view) => (view === "ls" ? lsWorkspaces(file) : live(readState(file).workspaces)),
     run: async (r) => ch({ op: "run", ...r, asHuman: true }),
-    send: async (to, text, how) => ch({ op: "send", to, text, steer: how.steer, from: how.from, ...(how.messageId ? { messageId: how.messageId } : {}) }),
+    send: async (to, text, how) => ch({ op: "send", to, text, steer: how.steer, from: how.from, ...(how.fromHost ? { fromHost: how.fromHost } : {}), ...(how.messageId ? { messageId: how.messageId } : {}) }),
     updateAgent: async (id, c) => { ch({ op: "update", id, ...c }); },
     setAgentMetadata: async (id, metadata) => { ch({ op: "agent-meta", id, metadata }); },
     archiveAgent: async (id) => ch({ op: "archive", id }),

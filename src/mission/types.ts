@@ -306,7 +306,9 @@ export interface PaseoPort {
   agents(view: View): Promise<PortAgent[]>;
   workspaces(view: View): Promise<PortWorkspace[]>;
   run(req: RunRequest): Promise<string>;
-  send(agentId: string, text: string, how: { steer: boolean; from: string; messageId?: string; interrupt?: boolean }): Promise<{ deliveryStatus?: string; guidance?: string; messageId?: string }>;
+  /** from: the agent that sends it, "mission" for the controller itself, "" for the human (Paseo then shows it as the human's own). fromHost:
+   *  the server id of that agent's daemon when it is another one */
+  send(agentId: string, text: string, how: { steer: boolean; from: string; fromHost?: string; messageId?: string; interrupt?: boolean }): Promise<{ deliveryStatus?: string; guidance?: string; messageId?: string }>;
   updateAgent(agentId: string, change: { name?: string; labels?: Record<string, string> }): Promise<void>;
   setAgentMetadata(agentId: string, metadata: Record<string, unknown>): Promise<void>;
   archiveAgent(agentId: string): Promise<string>;
