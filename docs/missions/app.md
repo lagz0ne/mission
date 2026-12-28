@@ -9,7 +9,7 @@ input it takes has a place in Mission.
 Duke has not yet agreed to this page.
 
 Mode: mediator (2026-12-22), the human's word through mediator-2 (12-21): a lead and its doers.
-Doer: none yet. The lead that starts after the move of 2026-12-28 registers its own; the five before it are at rest or archived.
+Doer: d0b632c8-4db8-43fe-8d1f-d69613fb847d (2026-12-28)
 On 2026-12-23 Duke asked the lead to keep feeding his requests through Mission to the doer.
 Record each request on the road as it arrives. Keep the current request and the next one clear for the doer.
 The doer owns implementation and tests. The lead coordinates, reviews the evidence and reports back to Duke.
