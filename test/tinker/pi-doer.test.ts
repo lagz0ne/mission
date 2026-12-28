@@ -69,3 +69,50 @@ test("a config that puts another role on it, or a doer without its name, is refu
   expect(w.cfg().doerOnly).toEqual(ONLY);
 });
 
+inBox("a check that such a doer wrote runs in its box, whoever asks; one of the lead, or of another doer, runs as before", async () => {
+  for (const core of CORES) for (const [by, id, model, mode, outside] of [["paseo-bbbbbbb", PI, "pi/" + GO, "none", false], ["paseo-ccccccc", CLAUDE, "claude/opus", "auto", true], ["paseo-aaaaaaa", PI, "pi/" + GO, "none", true]] as const) {
+    const w = world(), mark = join(w.dir, "mark"), inside = join(w.tree, "inside");
+    w.lines(started(id, model, mode), { by, stream: "s", kind: "open", text: "s", check: `echo x > ${inside}; echo x > ${mark}`, leg: "a" });
+    const r = await w.run(core, ["ledger", KEY, "--verify"]);
+    expect([core, by, existsSync(inside), existsSync(mark), r.out.includes("s: ok")]).toEqual([core, by, true, outside, true]);
+    // a word of the config is not what says it: the ledger does
+    writeFileSync(w.file, readFileSync(w.file, "utf8").replace("doerOnly", "gone"));
+    rmSync(mark, { force: true });
+    await w.run(core, ["ledger", KEY, "--verify"]);
+    expect([core, by, existsSync(mark)]).toEqual([core, by, outside]);
+  }
+});
+
+inBox("a check that such a doer brings itself runs in its box before its start is in the ledger, and closes there; the lead's own stays outside when the lead closes", async () => {
+  const w = world(), mark = join(w.dir, "mark"), check = `echo x > ${mark}; test -e done`;
+  const open = await w.run("plugin", ["open", KEY, "s", "s", "--check", check], { boxed: "pi" });
+  expect([open.code, open.out, existsSync(mark)]).toEqual([0, expect.stringContaining("fails first: yes"), false]);
+  writeFileSync(join(w.tree, "done"), "");
+  const close = await w.run("plugin", ["close", KEY, "s", "done"], { boxed: "pi" });
+  expect([close.code, close.out, existsSync(mark)]).toEqual([0, expect.stringContaining(": ok"), false]);
+  w.lines({ stream: "t", kind: "open", text: "t", check, leg: "a" });
+  await w.run("plugin", ["close", KEY, "t", "done"]);
+  expect(existsSync(mark)).toBe(true);
+});
+
+test("no box can be made: the check does not run and nothing is taken as its result; the line says what the lead can do, and then it runs as the lead's", async () => {
+  for (const core of CORES) {
+    const w = world({ plain: true }), mark = join(w.dir, "mark"), check = `echo x > ${mark}`;
+    const says = (s: string) => `the box for this check cannot be made here (it works in a git worktree only): not run, and it does not run outside by itself. The lead may read it and take it as its own: mission log p/x ${s} "<text>" --check "<command>"`;
+    w.lines(started(PI, "pi/" + GO, "none"), { by: "paseo-bbbbbbb", stream: "s", kind: "open", text: "s", check, leg: "a" });
+    const verify = await w.run(core, ["ledger", KEY, "--verify"]);
+    expect([core, verify.out.includes(`  s: ${says("s")} [`)]).toEqual([core, true]);
+    if (core === "plugin") {
+      const had = w.ledger().length, open = await w.run(core, ["open", KEY, "u", "u", "--check", check], { boxed: "pi" });
+      expect([open.code, open.out, w.ledger().length]).toEqual([1, `mission: ${says("u")}\n`, had]);
+    }
+    await w.run(core, ["log", KEY, "s", "the lead read it", "--check", check]);
+    expect([core, existsSync(mark), w.ledger().some((l) => l.kind === "result")]).toEqual([core, false, false]);
+    expect((await w.run(core, ["ledger", KEY, "--verify"])).out).toContain("  s: ok [");
+    expect(existsSync(mark)).toBe(true);
+    // written by it again, and closed: closed with no result
+    w.lines({ by: "paseo-bbbbbbb", stream: "s", kind: "step", text: "mine", check: check + "; true" });
+    const results = w.ledger().filter((l) => l.kind === "result").length, close = await w.run(core, ["close", KEY, "s", "done"]);
+    expect([core, close.out.includes(`${says("s")}. No result is written.\n`), w.ledger().filter((l) => l.kind === "result").length]).toEqual([core, true, results]);
+  }
+});

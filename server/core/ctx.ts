@@ -53,6 +53,8 @@ export interface Ctx {
   e(text: string): void;
   /** runs a check in a folder, as: cd <dir> && timeout <seconds> bash -c <cmd>, with stdin closed. rc 124 = timeout */
   check(dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
+  /** the provider of the calling agent as its daemon says it, when it is one for doers only (config doerOnly): its checks run in the box */
+  boxed?: string;
   paseo(): Promise<PaseoPort>;
   /** a command that the app runs (src/mission), with this caller and its output here; gives its exit code (server/send-app.ts) */
   app?(argv: string[]): Promise<number>;

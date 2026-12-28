@@ -5,6 +5,7 @@ import { type Operation, operation } from "@tinkered/core";
 
 import { accountWait } from "./account-wait.ts";
 import { MISSING_FILE, missingLines } from "../../shared/tools-missing.ts";
+import { boxedBy, noBox } from "../../shared/boxed-check.ts";
 import { crewOut } from "./crew-lines.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, names } from "./deps.ts";
@@ -44,12 +45,13 @@ export const holdLedger = operation({
 /** Where a check of a stream runs (mission/hosts; docs/research/hosts.md, Trust: a lead on another host runs nothing on
  *  this machine). remote: its mission has a lead on another host now (a token), there, whoever asks. notRun: no lead
  *  there now, but the mission works on another host (its last host note), or a lead on another host wrote this check
- *  (its line is by paseo-<id7>@<host>): it does not run here, and no result is written. local: in the mission folder. */
-export type CheckRoute = { kind: "local" } | { kind: "remote"; far: FarLeadInfo } | { kind: "notRun"; why: string };
+ *  (its line is by paseo-<id7>@<host>): it does not run here, and no result is written. box: a doer on a provider
+ *  for doers only wrote it, or asks: in that doer's box, there. local: in the mission folder. */
+export type CheckRoute = { kind: "local" } | { kind: "box"; provider: string } | { kind: "remote"; far: FarLeadInfo } | { kind: "notRun"; why: string };
 export const checkRoute = operation({
   label: "ledger.checkRoute",
-  depends: { host: host.required, lfile, hasData, readLedger },
-  run: (d, { input }: { input: { m: Mission; stream: string; cmd: string } }): CheckRoute => {
+  depends: { host: host.required, caller, lfile, hasData, readLedger },
+  run: (d, { input }: { input: { m: Mission; stream: string; cmd: string; mine?: boolean } }): CheckRoute => {
     const { m, stream, cmd } = input, key = `${m.p}/${m.s}`;
     const far = d.host.get().farLeadOf?.(key) ?? null;
     if (far !== null) return { kind: "remote", far };
@@ -66,7 +68,8 @@ export const checkRoute = operation({
     // a lead on another host writes as paseo-<id7>@<host name>: any @ is one
     const wrote = by.includes("@") ? by.slice(by.lastIndexOf("@") + 1) || "?" : "";
     if (wrote !== "") return { kind: "notRun", why: `a lead on host ${wrote} wrote this check: it runs only there, not here, not run` };
-    return { kind: "local" };
+    const provider = boxedBy(lines, { stream, caller: d.caller.agentId, mine: input.mine === true });
+    return provider !== "" ? { kind: "box", provider } : { kind: "local" };
   },
 });
 
@@ -74,13 +77,18 @@ export const checkRoute = operation({
 export const runCheck = operation({
   label: "ledger.runCheck",
   depends: { cfg, host: host.required, checkRoute },
-  run: (d, { input }: { input: { m: Mission; stream: string; cmd: string; pk: Proof } }): Promise<CheckRun> => {
+  run: async (d, { input }: { input: { m: Mission; stream: string; cmd: string; pk: Proof; mine?: boolean } }): Promise<CheckRun> => {
     const h = d.host.get(), secs = input.pk === "behavior" ? d.cfg.checkTimeoutRun : d.cfg.checkTimeout;
-    const r = d.checkRoute.run({ input: { m: input.m, stream: input.stream, cmd: input.cmd } });
+    const r = d.checkRoute.run({ input: { m: input.m, stream: input.stream, cmd: input.cmd, mine: input.mine === true } });
     switch (r.kind) {
       case "local": return h.check(input.m.dir, input.cmd, secs);
-      case "remote": return h.checkOn ? h.checkOn(r.far, input.cmd, secs) : Promise.resolve({ rc: 127, out: "", notRun: `this command line reaches no other host (the lead is on host ${r.far.name}), not run` });
-      case "notRun": return Promise.resolve({ rc: 127, out: "", notRun: r.why });
+      case "box": {
+        const box = await h.boxed?.(input.m.dir, input.cmd, d.cfg.doerOnly?.[r.provider] ?? {}) ?? { why: "this command line makes none" };
+        if ("why" in box) return { rc: 127, out: "", notRun: noBox(`${input.m.p}/${input.m.s}`, input.stream, box.why), refused: true };
+        try { return await h.check(input.m.dir, box.cmd, secs); } finally { box.end(); }
+      }
+      case "remote": return h.checkOn ? h.checkOn(r.far, input.cmd, secs) : { rc: 127, out: "", notRun: `this command line reaches no other host (the lead is on host ${r.far.name}), not run` };
+      case "notRun": return { rc: 127, out: "", notRun: r.why };
     }
   },
 });
@@ -177,7 +185,8 @@ export const ladd = operation({
       pk = d.pkind.run({ input: chk });
       if (pk === "todo") base = "todo";
       else {
-        const r = await d.runCheck.run({ input: { m, stream, cmd: chk, pk } }), rc = r.rc;
+        const r = await d.runCheck.run({ input: { m, stream, cmd: chk, pk, mine: true } }), rc = r.rc;
+        if (r.refused) throw new Die(r.notRun ?? "");
         // not run (its host is offline): no baseline; the line says so
         if (r.notRun) { offline = r.notRun; } else base = rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail";
         if (base === "ok" && bok === "") throw new Die(`the check passes now, before the work, so it proves nothing about ${stream}. Give a check that fails now and passes when the work is done (best: one that runs the tests or the app). The state is true already and you only track it: add --baseline-ok "<why>".`);
@@ -201,7 +210,7 @@ export const ladd = operation({
       if (run !== "" && !run.startsWith("tool:")) {
         const at = shippingCount(d.readLedger.run({ input: f }));
         const k = d.pkind.run({ input: run }), r = await d.runCheck.run({ input: { m, stream, cmd: run, pk: k } });
-        if (r.notRun) { d.host.get().out(`check at close [${k}]: ${r.notRun}. No result is written: run it when the host is back (mission ledger ${m.p}/${m.s} --verify).\n`); return; }
+        if (r.notRun) { d.host.get().out(`check at close [${k}]: ${r.notRun}. No result is written${r.refused ? "" : `: run it when the host is back (mission ledger ${m.p}/${m.s} --verify)`}.\n`); return; }
         const nl = await d.addResult.run({ input: { m, stream, cmd: run, pk: k, when: "close", at, r } });
         d.host.get().out(`check at close [${k}]: ${r.rc === 0 ? "ok" : r.rc === 124 ? "timeout" : "fail"}${r.rc === 0 ? "" : ". The work is not proven done. Not expected: open the stream again."}\n`);
         if (nl !== "") d.host.get().out(nl + "\n");

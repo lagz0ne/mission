@@ -34,6 +34,8 @@ export interface Deps {
   cwd?: string;
   now?: () => number;
   check: Ctx["check"];
+  /** Ctx.boxed */
+  boxed?: string;
   paseo: () => Promise<PaseoPort>;
   /** gets each piece of output as it comes; without it the output is only in the result */
   onOut?: (text: string) => void;
@@ -55,7 +57,7 @@ export async function runCli(argv: string[], deps: Deps): Promise<Result> {
     cfg: deps.cfg, linkedMission: deps.linkedMission, ...(deps.farLeadOf !== undefined ? { farLeadOf: deps.farLeadOf } : {}), ...(deps.controllerVersion !== undefined ? { controllerVersion: deps.controllerVersion } : {}), ...(deps.tty !== undefined ? { tty: deps.tty } : {}), cwd: deps.cwd ?? process.env.PWD ?? process.cwd(), agentId: deps.agentId ?? "", taskActor: deps.taskActor ?? "", now: deps.now ?? (() => Date.now()),
     w: (text) => { stdout += text + "\n"; deps.onOut?.(text + "\n"); },
     e: (text) => { stderr += text + "\n"; deps.onErr?.(text + "\n"); },
-    check: deps.check, paseo: async () => (port ??= remember(activeRoster(c.cfg.ledgerDir, await connect(deps.paseo)))),
+    check: deps.check, ...(deps.boxed !== undefined ? { boxed: deps.boxed } : {}), paseo: async () => (port ??= remember(activeRoster(c.cfg.ledgerDir, await connect(deps.paseo)))),
     app: async (argv) => {
       const { runOnApp } = await import("../send-app.ts"), r = await runOnApp(argv, { ...deps, cfg: c.cfg }, { tool: c.agentId !== "" });
       stdout += r.stdout; stderr += r.stderr;

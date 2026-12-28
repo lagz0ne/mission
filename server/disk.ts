@@ -14,6 +14,7 @@ import type { Host } from "mission-core/types.ts";
 
 import { tryFlock } from "./core/lock.ts";
 import { appendLines } from "./core/append.ts";
+import { boxedCheck } from "./doer-box.ts";
 
 export const disk = resource({
   label: "host.disk",
@@ -98,6 +99,7 @@ export const disk = resource({
       p.on("error", () => done({ rc: 127, out: "" }));
       p.on("close", (code) => done({ rc: code ?? 1, out: Buffer.concat(chunks).toString("utf8").replace(/\n+$/, "") }));
     }),
+    boxed: boxedCheck,
     flock: tryFlock,
     out: (text) => { process.stdout.write(text); },
     say: (line) => { process.stdout.write(line + "\n"); },

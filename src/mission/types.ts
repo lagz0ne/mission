@@ -108,7 +108,8 @@ export interface HostLeadPlan {
   branch?: (cwd: string, workspaceId: string, branch: string, how: "made" | "there") => Promise<BranchNow>;
 }
 
-export interface CheckRun { rc: number; out: string; notRun?: string; evidence?: { path: string; sha256: string | null } }
+/** refused: the box it belongs in cannot be made, so a line that would take it as a baseline is not written */
+export interface CheckRun { rc: number; out: string; notRun?: string; refused?: true; evidence?: { path: string; sha256: string | null } }
 
 export interface Host {
   cloudflare?: { hint(project: string): string; run(project: string, args: string[]): number };
@@ -159,6 +160,8 @@ export interface Host {
   gitRun(dir: string, args: string[]): Promise<{ code: number | null; out: string }>;
   /** runs a check as the bash CLI does: cd dir && timeout seconds bash -c cmd 2>&1 </dev/null; rc 124 = timeout */
   check(dir: string, cmd: string, seconds: string): Promise<{ rc: number; out: string }>;
+  /** a check as the line that runs it in the box of a doer on a provider for doers only (server/doer-box.ts), for check(); or why no box can be made */
+  boxed?(dir: string, cmd: string, words: { read?: readonly string[]; path?: string }): Promise<{ cmd: string; end: () => void } | { why: string }>;
   /** runs a check on the host of a lead there, in its cwd (server/remote-check.ts); where a check runs is the operation
    *  ledger.checkRoute's to say. None: this command line reaches no other host. */
   checkOn?(far: FarLeadInfo, cmd: string, seconds: string): Promise<CheckRun>;

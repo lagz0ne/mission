@@ -6,9 +6,11 @@ import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.t
 import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, S, sl, sortBy } from "./jq.ts";
 import { notLanded, notLandedLine } from "./landed.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
+import { boxedBy, noBox } from "../../shared/boxed-check.ts";
 import { crewSays } from "../../shared/crew-see.ts";
 import { launchStore } from "./launch-store.ts";
 import { appendLines } from "./append.ts";
+import { boxedCheck } from "../doer-box.ts";
 import { flock } from "./lock.ts";
 import { memoryText } from "./memory.ts";
 import { shownOf } from "../../shared/names.ts";
@@ -29,8 +31,14 @@ export function holdLedger(c: Ctx, m: Mission): Promise<() => Promise<void>> {
   return flock(`${lfile(c, m)}.road.lock`, 20, () => die(`another command writes in the ledger of ${m.p}/${m.s} now. Try again.`));
 }
 
-async function runCheck(c: Ctx, m: Mission, cmd: string, pk: Proof): Promise<{ rc: number; out: string }> {
-  return c.check(m.dir, cmd, pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout);
+/** mine: the caller gives this check now, so the ledger does not have it yet. notRun: it belongs in the box of a doer, and no box can be made. */
+async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, mine = false): Promise<{ rc: number; out: string; notRun?: string }> {
+  const secs = pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout, f = lfile(c, m);
+  const by = boxedBy(hasData(f) ? readLedger(f) : [], { stream, caller: c.agentId, mine }) || (c.boxed ?? "");
+  if (by === "") return c.check(m.dir, cmd, secs);
+  const box = await boxedCheck(m.dir, cmd, c.cfg.doerOnly?.[by] ?? {});
+  if ("why" in box) return { rc: 127, out: "", notRun: noBox(`${m.p}/${m.s}`, stream, box.why) };
+  try { return await c.check(m.dir, box.cmd, secs); } finally { box.end(); }
 }
 /** The tool writes the result of a check itself (by "mission", not by the agent). A pass in a worktree whose work is not
  *  on origin/main is marked landed: false (MT2); the line for the lead then comes back, else "". */
@@ -96,7 +104,9 @@ async function ladd(c: Ctx, m: Mission, kind: Kind, st: string | undefined, text
     pk = pkind(chk);
     if (pk === "todo") base = "todo";
     else {
-      base = resOf((await runCheck(c, m, chk, pk)).rc);
+      const r = await runCheck(c, m, stream, chk, pk, true);
+      if (r.notRun !== undefined) die(r.notRun);
+      base = resOf(r.rc);
       if (base === "ok" && bok === "") die(`the check passes now, before the work, so it proves nothing about ${stream}. Give a check that fails now and passes when the work is done (best: one that runs the tests or the app). The state is true already and you only track it: add --baseline-ok "<why>".`);
     }
   }
@@ -115,7 +125,8 @@ async function ladd(c: Ctx, m: Mission, kind: Kind, st: string | undefined, text
   if (kind === "close" && stream !== "-") {
     const run = chk !== "" ? chk : cur;
     if (run !== "" && !run.startsWith("tool:")) {
-      const at = shippingCount(readLedger(f)), k = pkind(run), r = await runCheck(c, m, run, k);
+      const at = shippingCount(readLedger(f)), k = pkind(run), r = await runCheck(c, m, stream, run, k);
+      if (r.notRun !== undefined) { c.w(`check at close [${k}]: ${r.notRun}. No result is written.`); return; }
       const nl = addResult(c, m, stream, run, k, "close", at, r);
       c.w(`check at close [${k}]: ${resOf(r.rc)}${r.rc === 0 ? "" : ". The work is not proven done. Not expected: open the stream again."}`);
       if (nl !== "") c.w(nl);
@@ -147,7 +158,8 @@ export async function cmdLedger(c: Ctx, a: string[]): Promise<void> {
     for (const x of lstate(snapshot).filter((x) => x.open && x.check !== "")) {
       const chk = viaTsv(x.check);
       if (chk.startsWith("tool:")) { c.w(`  ${x.stream}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
-      const pk = pkind(chk), r = await runCheck(c, m, chk, pk);
+      const pk = pkind(chk), r = await runCheck(c, m, x.stream, chk, pk);
+      if (r.notRun !== undefined) { c.w(`  ${x.stream}: ${r.notRun} [${pk}]`); continue; }
       const nl = mayWrite ? addResult(c, m, x.stream, chk, pk, "verify", at, r) : "";
       c.w(`  ${x.stream}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${cutChars(lastLine(r.out), 160)}`);
       if (nl !== "") c.w(`    ${nl}`);
