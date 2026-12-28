@@ -106,6 +106,60 @@ test("doer start by its name: no mode is sent, its birth says where it runs, and
   expect([w.runs()[0]!.birth.metadata.mission, places(w)[0]]).toEqual([expect.not.objectContaining({ runs: expect.anything() }), expect.not.objectContaining({ runs: expect.anything() })]);
 });
 
+/** A start that was cut: its place stays at "starting", and the ledger has no line of it. came: Paseo made the agent all the same. */
+async function cut(w: ReturnType<typeof world>, came: boolean, ...more: string[]): Promise<string> {
+  expect((await w.run("app", ["doer", "start", KEY, "the brief", ...more])).code).toBe(0);
+  const f = join(w.dir, "led", "p", ".x.crew"), id = w.agents().at(-1)!.id, led = join(w.dir, "led", "p", "x.jsonl");
+  writeFileSync(f, readFileSync(f, "utf8").replace('"state":"live"', '"state":"starting"'));
+  writeFileSync(led, readFileSync(led, "utf8").split("\n").filter((l) => !l.includes(" start: model ")).join("\n"));
+  w.put((s) => { if (came) Object.assign(s.agents.at(-1)!, more.length ? { provider: "pi", model: GO, mode: null, thinking: "high" } : {}); else s.agents.pop(); s.calls = []; });
+  return id;
+}
+const lineOf = (w: ReturnType<typeof world>): string => w.ledger().map((l) => String(l.text)).find((t) => t.includes(" start: model ")) ?? "";
+
+test("a start that was cut and whose doer came: the ledger gets the same line as of one that was not", async () => {
+  const whole = world(), w = world(), ask = ["--model", "pi/" + GO];
+  await whole.run("app", ["doer", "start", KEY, "the brief", ...ask]);
+  const id = await cut(w, true, ...ask), r = await w.run("app", ["doer", "start", KEY, "the brief", ...ask]);
+  expect([r.code, r.out]).toEqual([0, expect.stringContaining(`doer ${id} of p/x: model pi/${GO}, effort high, mode none (an earlier start made it)`)]);
+  const model = (x: typeof w): string => / start: (model [^:]+)/.exec(lineOf(x))![1]!;
+  expect([model(w), w.runs()]).toEqual([model(whole), []]);
+  expect(model(w)).toBe(`model pi/${GO}, effort high, mode none`);
+});
+
+test("the places written anew after their file was lost say again who runs there", async () => {
+  for (const [ask, runs] of [[["--model", "pi/" + GO], "pi"], [[], undefined]] as const) {
+    const w = world();
+    await w.run("app", ["doer", "start", KEY, "the brief", ...ask]);
+    rmSync(join(w.dir, "led", "p", ".x.crew"));
+    expect((await w.run("app", ["doer", "start", KEY, "the brief", ...ask])).out).toContain("written anew from its live doer");
+    expect(places(w)).toEqual([expect.objectContaining({ agentId: w.agents().at(-1)!.id, how: "old" })]);
+    expect(places(w)[0].runs).toBe(runs);
+  }
+});
+
+test("a Paseo that gives an agent an id of its own starts none there: its guard would not know it", async () => {
+  const w = world();
+  w.over = { startsOnce: async () => false };
+  const r = await w.run("app", ["doer", "start", KEY, "the brief", "--model", "pi/" + GO]);
+  expect([r.code, r.out, w.runs(), places(w)]).toEqual([1, "mission: the Paseo of this machine cannot promise to start a doer only once: update it\n", [], []]);
+  expect((await w.run("app", ["doer", "start", KEY, "the brief"])).code).toBe(0);
+});
+
+test("a start that was cut and is not cleared goes on with the provider it had, and with no other", async () => {
+  for (const [first, other, runs] of [[["--model", "pi/" + GO], [], "pi"], [[], ["--model", "pi/" + GO], undefined]] as const) {
+    const w = world(), id = (await cut(w, false, ...first)).slice(0, 7), again = await w.run("app", ["doer", "start", KEY, "the brief", ...other]);
+    expect([again.out, w.runs()]).toEqual([`mission: an earlier start of a doer of p/x is not finished (${id}, on ${runs ?? "another provider"}): run that start again, or give its place back: mission doer stop p/x --id ${id}\n`, []]);
+    expect((await w.run("app", ["doer", "start", KEY, "the brief", ...first])).code).toBe(0);
+    expect([places(w).length, places(w)[0].runs]).toEqual([1, runs]);
+    const v = world();
+    await cut(v, false, ...first);
+    await v.run("app", ["doer", "stop", KEY, "--id", places(v)[0].agentId]);
+    expect((await v.run("app", ["doer", "start", KEY, "the brief", ...other])).code).toBe(0);
+    expect(places(v).map((p) => p.runs)).toEqual([runs === undefined ? "pi" : undefined]);
+  }
+});
+
 test("doer answer: a yes to the guard's question names its option; another question of it is not one a yes answers", async () => {
   const guard = { id: "q1", provider: "pi", name: "Pi confirm", kind: "question", title: "Run this outside the box? Why: a push", options: ["Yes", "No"] };
   for (const [ask, provider, verdict, want] of [[guard, "pi", "allow", { allow: true, why: "it may", option: "Yes" }], [guard, "pi", "deny", { allow: false, why: "it may" }],

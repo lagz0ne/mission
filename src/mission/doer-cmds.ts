@@ -441,7 +441,7 @@ export const placesNow = operation({
     for (const p of left.came) {
       const x = all.find((a) => a.id === p.agentId), i = all.findIndex((a) => a.id === p.agentId);
       if (x === undefined) continue;
-      const said = modelSays(x), label = i > 0 ? ORDINALS[i - 1] ?? "" : "";
+      const said = modelSays(p.runs ? { ...x, provider: p.runs, mode: NO_MODE } : x), label = i > 0 ? ORDINALS[i - 1] ?? "" : "";
       d.doerCame.run({ input: { m, hand, again: true, id: x.id, dir: p.dir, br: p.branch, extra: p.reason, label, what: said, why } });
       came.push({ x, p, i, label, said });
     }
@@ -681,11 +681,15 @@ export const doerStart = operation({
     on = there && far ? d.siteOn.run({ input: { P, serverId: far.serverId, name: far.name, cwd: there.dir, workspaceId: there.id } }) : await d.siteHere.run({ input: { P } });
     const mm = there && (extra || reads) ? await d.farMission.run({ input: { on, m, dir: there.dir } }) : m;
     if (open && !reads && (open.branch === "") !== (extra === "")) throw new Die(`an earlier start of a doer of ${key} is not finished (${open.agentId.slice(0, 7)}${open.branch ? `, on ${open.branch}` : ""}): run that start again, or give its place back: mission doer stop ${key} --id ${open.agentId.slice(0, 7)}`);
+    // the daemon may still make what was asked first: its place, and the box of its checks, stay with that provider
+    const runs = only ? provider.split("/")[0] ?? "" : undefined;
+    if (open?.state === "starting" && open.runs !== runs) throw new Die(`an earlier start of a ${hand} of ${key} is not finished (${open.agentId.slice(0, 7)}, on ${open.runs ?? "another provider"}): run that start again, or give its place back: mission doer stop ${key} --id ${open.agentId.slice(0, 7)}`);
     const slot = reads ? 0 : open?.branch ? Number(/-d(\d)$/.exec(open.branch)?.[1] ?? 0) : extra ? siblingSlot(live, d.doerTrees.run({ input: lines }), mm.br ?? "") : 1;
     // asked before a thing is made or written: one at home that cannot starts it as before
     if (far !== null && !(await (await P.workspacePort?.(there?.id ?? "") ?? P).startsOnce?.(there?.id) ?? true)) throw new Die(`the Paseo of host ${far.name} cannot promise to start a ${hand} only once: update it`);
+    const oncely = async (w: string): Promise<boolean> => far !== null || (await (await P.workspacePort?.(w) ?? P).startsOnce?.(w) ?? false);
     // the place, on disk before a thing is made for it
-    const p: Place = open ?? { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "taken", serverId: at, workspaceId: "", dir: "", branch: reads ? reviewerBranch(mm.br ?? "") : slot > 1 ? `${mm.br ?? ""}-d${slot}` : "", reason: extra, how: "start", by: d.caller.agentId, at: d.text.iso(now), ...(only ? { runs: provider.split("/")[0] ?? "" } : {}) };
+    const p: Place = open ?? { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "taken", serverId: at, workspaceId: "", dir: "", branch: reads ? reviewerBranch(mm.br ?? "") : slot > 1 ? `${mm.br ?? ""}-d${slot}` : "", reason: extra, how: "start", by: d.caller.agentId, at: d.text.iso(now), ...(runs ? { runs } : {}) };
     if (!open) {
       const now = base(book.look(), at, theirs()), next = take(now, p, reads ? 1 : MAX_DOERS);
       if (next === now) throw new Die(`${key} has no free place for a ${hand}`);
@@ -706,6 +710,8 @@ export const doerStart = operation({
       if (only) {
         const dir = tree?.dir ?? there?.dir ?? (await P.workspaces("all")).find((x) => x.id === w)?.dir ?? "", no = guardSays(provider, await P.providerModels?.(provider.split("/")[0] ?? "", dir).catch(() => undefined));
         if (no !== "") throw new Die(no);
+        // under an id of its own its guard would not find it
+        if (!await oncely(w)) throw new Die(`the Paseo of this machine cannot promise to start a ${hand} only once: update it`);
       }
       checkRegistration();
     } catch (e) {
@@ -715,10 +721,10 @@ export const doerStart = operation({
     }
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: hand, ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
     // the tag it has from birth: who.ts knows it by this (roles.md)
-    const metadata = { mission: { key, project: m.p, slug: m.s, role: hand, by: d.caller.agentId, workspace: w, ...PLACED, ...(only ? { runs: provider.split("/")[0] ?? "" } : {}) } };
+    const metadata = { mission: { key, project: m.p, slug: m.s, role: hand, by: d.caller.agentId, workspace: w, ...PLACED, ...(runs ? { runs } : {}) } };
     // a daemon that makes an agent once for a key gets the id and the key
-    const once = far !== null || (await (await P.workspacePort?.(w) ?? P).startsOnce?.(w) ?? false);
-    book.change(p.request, { state: "starting", workspaceId: w, ...(only ? { runs: provider.split("/")[0] ?? "" } : open?.state === "starting" ? {} : { runs: undefined }) });
+    const once = await oncely(w);
+    book.change(p.request, { state: "starting", workspaceId: w, runs });
     let id = "";
     try { id = await P.run({ workspace: w, provider, mode, thinking, title: `${reads ? "r" : "d"}: ${key}`, labels, prompt: (reads ? REVIEWER_ROLE : DOER_ROLE) + brief, ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) }); }
     catch (err) {

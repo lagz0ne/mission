@@ -239,6 +239,8 @@ export const base = (now: Places | "gone" | "bad", at: string, has: readonly Lis
 /** The place of the reviewer: its file's word, else the reviewers a daemon lists. */
 export const reviewerPlace = (now: Places | "gone" | "bad", all: readonly Listed[], key: string): Places =>
   (typeof now === "string" ? reviewersIn(all, key).map((a) => old(a, "host" in a && typeof a.host === "string" ? a.host : "")) : now);
-/** The place of a doer that was there before the file. */
-export const old = (a: { id: string; workspaceId: string | null; createdAt: string }, at: string): Place =>
-  ({ request: a.id, agentId: a.id, state: "live", serverId: at, workspaceId: a.workspaceId ?? "", dir: "", branch: "", reason: "", how: "old", by: "", at: a.createdAt });
+/** The place of a doer that was there before the file, or whose file was lost. Its birth tag still says that it runs on a provider for doers only. */
+export const old = (a: Omit<Listed, "labels">, at: string): Place => {
+  const runs = bornAs(a).runs;
+  return { request: a.id, agentId: a.id, state: "live", serverId: at, workspaceId: a.workspaceId ?? "", dir: "", branch: "", reason: "", how: "old", by: "", at: a.createdAt, ...(text(runs) && runs !== "" ? { runs } : {}) };
+};
