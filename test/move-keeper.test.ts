@@ -41,7 +41,7 @@ function world() {
       if (w.does === "lost") throw new Error("cut");
       expect(text).toBe(moveWord({ from: "ink", to: "sky" }));
     },
-    switching: async () => w.queue.length > 0, failedSwitch: async () => { const q = w.queue[0]; return q?.failed ? { id: q.id, to: q.to } : null; },
+    switching: async () => w.queue.length > 0, failedSwitch: async () => { const q = w.queue[0]; return q?.failed ? { id: q.id, to: q.to, mail: ["mail"] } : null; },
     withdrawQueued: async (_: string, id: string) => { w.calls.push("withdraw " + id); if (w.withdraws) w.queue = w.queue.filter((q) => q.id !== id); return w.withdraws; },
     messageStands: async (_: string, id: string) => w.stands || (w.seen.has(id) ? "seen" : "none"),
     timeline: async () => { await w.slow(); return { entries: structuredClone(w.items), whole: true }; }, moveModels: async () => { await w.slow(); if (!w.models) throw new Error("no"); return w.models; }, providerModes: async () => ({ sky: w.modes }), moveQueueClear: async () => w.clear,
@@ -228,7 +228,7 @@ describe("after the switch", () => {
   });
   test("that it did not go is told before the request says so, and what waited behind it is let go", async () => {
     const { w, s, k } = await out(); w.queue[0]!.failed = true; const said: string[] = [];
-    const j = w.keeper({ takesOut: () => { said.push("takes out " + w.queue.length); }, back: async () => { said.push("back " + w.queue.length + " " + w.says(s)); } }); void k;
+    const j = w.keeper({ mail: { ...accountMemory(), takesOut: () => { said.push("takes out " + w.queue.length); } }, back: async () => { said.push("back " + w.queue.length + " " + w.says(s)); } }); void k;
     await j.look(); expect(said).toEqual(["takes out 1", "back 0 moving switch"]); expect(w.says(s)).toBe("refused declined");
     // stopped after it was told: the next look finds the same again
     const x = await out(); x.w.queue = []; x.w.seen.clear(); x.w.now += 10 * MIN; await x.w.keeper({ back: async () => { throw new Error("stopped"); } }).look(); expect(x.w.says(x.s)).toBe("refused not_taken");
@@ -464,7 +464,7 @@ for (const failure of ["refused", "offline", "unread"]) test("personal mail retr
   const w = world(), s = w.save({ state: "moving", code: "switch", sent: w.iso(), queued: true });
   const file = memoryFile(join(w.dir, "memory.json")), open = () => accountMemory(() => w.now, file, undefined, moveHolds(w.dir, () => w.now));
   const keeper = (m: ReturnType<typeof open>) => w.keeper({
-    mail: m, takesOut: x => m.takesOut(x.place, x.agentId, x.requestId),
+    mail: m,
     back: async (x, p) => { m.personStays(x.place, x.agentId); await m.behind(x.place, x.agentId, p.letGo, x.requestId); },
   });
   const m = open();
@@ -497,7 +497,7 @@ for (const delay of [0, HOLD_MS + MIN]) test("mail outlives a lost withdrawal re
   m.person(s.place, a, s.from, s.to, s.requestId);
   w.queue.push({ id: s.asked, to: s.to, failed: true });
   w.port.withdrawQueued = async () => { w.queue = []; throw new Error("reply lost"); };
-  await w.keeper({ mail: m, takesOut: x => m.takesOut(x.place, x.agentId, x.requestId) }).look();
+  await w.keeper({ mail: m }).look();
   expect(w.says(s)).toBe("unknown reply_lost");
   w.now += delay;
   let queued = true, attempts = 0;
@@ -519,4 +519,32 @@ for (const delay of [0, HOLD_MS + MIN]) test("mail outlives a lost withdrawal re
   expect([attempts, open().awaiting(s.place, a.id, s.requestId)]).toEqual([2, false]);
   expect(w.says(s)).toBe(before);
   expect(w.calls).toEqual([]);
+});
+
+for (const lost of ["withdraw", "promote"]) for (const left of ["gone", "one", "both", "unread ids"]) test("a personal reminder respects a later Stop, lost " + lost + ", originals " + left, async () => {
+  const w = world(), s = w.save({ state: "moving", code: "switch", sent: w.iso(), queued: true });
+  const file = memoryFile(join(w.dir, "memory.json")), open = () => accountMemory(() => w.now, file, undefined, moveHolds(w.dir, () => w.now));
+  const m = open(), promoted: string[] = [];
+  m.person(s.place, w.agents[0]!, s.from, s.to, s.requestId);
+  const mail = (id: string) => ({ id, held: true, state: "queued" });
+  let items: ReturnType<typeof mail>[] = [mail("first"), mail(left === "unread ids" ? "" : "second")];
+  let queued = true;
+  const port = portOn({
+    listAgentQueue: async () => ({ held: true, items: queued ? [{ ...mail(s.asked), providerSwitch: { provider: s.to } }, ...items] : items }),
+    withdrawAgentQueueItem: async () => { queued = false; if (lost === "withdraw") throw new Error("lost reply"); return { withdrawn: true }; },
+    promoteAgentQueueItem: async (_: string, key: string) => { promoted.push(key); if (promoted.length === 1 && lost === "promote") throw new Error("lost reply"); return { promoted: true }; },
+  });
+  Object.assign(w.port, { failedSwitch: port.failedSwitch, switching: port.switching, withdrawQueued: port.withdrawQueued, letGo: port.letGo });
+  await w.keeper({ mail: m,
+    back: async (x, p) => { m.personStays(x.place, x.agentId); await m.behind(x.place, x.agentId, p.letGo, x.requestId); } }).look();
+  expect(w.says(s)).toBe(lost === "withdraw" ? "unknown reply_lost" : "refused declined");
+  const initial = lost === "promote" && left !== "unread ids" ? ["second"] : [];
+  expect(promoted).toEqual(initial);
+  expect(open().awaiting(s.place, s.agentId, s.requestId)).toBe(left !== "unread ids");
+  w.now += HOLD_MS + MIN;
+  const remain = left === "one" ? ["first"] : left === "both" ? ["first", "second"] : [];
+  items = [...remain, "later-stop"].map(mail);
+  await w.keeper({ mail: open() }).look();
+  expect(promoted).toEqual([...initial, ...remain.slice(-1)]);
+  expect(open().awaiting(s.place, s.agentId, s.requestId)).toBe(false);
 });

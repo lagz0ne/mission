@@ -99,7 +99,7 @@ export interface AccountMemory {
   failed(host: string, port: Pick<PaseoPort, "agents" | "failedSwitch" | "withdrawQueued">, a: Moved): Promise<string>;
   /** The agent's failed switch is about to be taken out of its queue: what waits behind it has to be let go then. Kept, so that a
    *  controller that stops between the two lets it go at a later look. */
-  takesOut(host: string, id: string, request?: string): void;
+  takesOut(host: string, id: string, mail?: Mail): void;
   /** A personal withdrawal still has mail to check, even with rotation off. */
   awaiting(host: string, id: string, request: string): boolean;
   /** Lets go what waited behind a failed switch that is out, by letGo (server/daemon-port.ts); it is asked at each call until it says
@@ -152,6 +152,8 @@ interface Told { at: number; asked: number; here: number; week?: true; reads?: t
  *  often with no turn of its own that ended well since. */
 interface Went { of: number; at: number; n: number }
 
+interface Mail { request: string; ids: string[] }
+
 /** What the memory keeps over a restart of the controller: no text of an agent, no secret. */
 interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[]; asks: [string, Ask[]][]; told: [string, { by: Keeper; at: number }][];
   /** the limits of one model, apart from outs: a command that does not know them passes over them, and drops them when it writes */
@@ -164,8 +166,8 @@ interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[];
   full?: [string, LastRead][];
   /** the last switch of each agent, and the moves that failed inside the daemon, by host, agent and account */
   sent?: [string, Sent][]; broke?: [string, Fail][];
-  /** the agents whose failed switch was taken out, with mail still to check, by host and agent. A personal move keeps its request id in place of the time */
-  behind?: [string, number | string][] }
+  /** the agents whose failed switch was taken out, with mail still to check, by host and agent. A personal move names the request and held messages */
+  behind?: [string, number | Mail][] }
 export interface MemoryStore { read(): unknown; write(kept: Kept): void }
 
 /** The memory's file, written whole each time. One that is not there or does not read is an empty memory. */
@@ -216,7 +218,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const told = new Map<string, { by: Keeper; at: number }>();
   const moving = new Set<string>();
   const refusals = new Map<string, Told>(), worked = new Map<string, Told>(), went = new Map<string, Went>();
-  const sent = new Map<string, Sent>(), fails = new Map<string, Fail>(), reads = new Map<string, LastRead>(), readsFiled = new Map<string, LastRead>(), waits = new Map<string, number | string>();
+  const sent = new Map<string, Sent>(), fails = new Map<string, Fail>(), reads = new Map<string, LastRead>(), readsFiled = new Map<string, LastRead>(), waits = new Map<string, number | Mail>();
   const withdrawn = new Set<string>(), promoting = new Set<string>();
   const keyOf = (host: string, id: string): string => host + "\n" + id;
   const kept = store?.read();
@@ -249,7 +251,12 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       if (typeof n === "number" && past(at)) fails.set(key, { n, at });
     }
     for (const [key, value] of pairs(get(kept, "behind"))) {
-      if (typeof value === "string" || past(value)) waits.set(key, value);
+      if (past(value)) waits.set(key, value);
+      else {
+        const request = get(value, "request"), ids = get(value, "ids");
+        if (typeof request === "string" && request && Array.isArray(ids) && ids.length && ids.every(id => typeof id === "string" && id))
+          waits.set(key, { request, ids });
+      }
     }
     const full = get(kept, "full");
     for (const o of Array.isArray(full) ? full : []) {
@@ -302,7 +309,8 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     const key = keyOf(s.place, s.agentId), list = asked(key), at = Math.min(now(), Date.parse(s.sent));
     const ask = list.find(x => x.by === "person" && x.request === s.requestId && x.from === s.from && x.to === s.to);
     if (s.state === "refused") {
-      if (waits.get(key) === s.requestId) withdrawn.add(key);
+      const mail = waits.get(key);
+      if (typeof mail === "object" && mail.request === s.requestId) withdrawn.add(key);
       if (ask && !ask.failed) { ask.failed = true; repaired = true; }
     } else if (now() - at < ASKED_MS && (!ask || ask.failed)) {
       const restored: Ask = { by: "person", request: s.requestId, from: s.from, to: s.to, seen: s.seen ?? "", at, failed: false };
@@ -323,10 +331,11 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   };
   // The personal keeper confirms withdrawal in personStays. Before then rotation
   // would see zero releasable messages and lose the durable reminder.
-  const takesOut = (host: string, id: string, request?: string): void => {
+  const takesOut = (host: string, id: string, mail?: Mail): void => {
     const key = keyOf(host, id);
     withdrawn.delete(key);
-    waits.set(key, request ?? now());
+    if (mail && !mail.ids.length) waits.delete(key);
+    else waits.set(key, mail ?? now());
     keep();
   };
   const held = (by: Keeper | "", host: string, a: Moved): { why: string; not: string[] } => {
@@ -504,16 +513,19 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       } finally { moving.delete(key); }
     },
     didNotGo, broke, takesOut,
-    awaiting: (host, id, request) => waits.get(keyOf(host, id)) === request,
+    awaiting: (host, id, request) => {
+      const mail = waits.get(keyOf(host, id));
+      return typeof mail === "object" && mail.request === request;
+    },
     behind: async (host, id, letGo, request) => {
       const key = keyOf(host, id), reminder = waits.get(key);
       if (reminder === undefined || promoting.has(key)) return null;
       // A personal reminder belongs to its own request even after the six-hour hold.
-      if (typeof reminder === "string" ? request !== reminder : request || (persons?.agent(host, id) && !withdrawn.has(key))) return null;
+      if (typeof reminder === "object" ? request !== reminder.request : request || (persons?.agent(host, id) && !withdrawn.has(key))) return null;
       promoting.add(key);
       try {
         const personal = request !== undefined || withdrawn.has(key);
-        const r = letGo ? await letGo(id, request && "account-" + request).catch(() => null) : personal ? null : { n: 0, went: false };
+        const r = letGo ? await letGo(id, typeof reminder === "object" ? reminder : undefined).catch(() => null) : personal ? null : { n: 0, went: false };
         if (!r || waits.get(key) !== reminder || (personal && r.n !== 0 && !r.went)) return { n: -1, went: false };
         waits.delete(key);
         withdrawn.delete(key);

@@ -35,8 +35,7 @@ export interface KeepMoves {
   /** hears of the one switch before it goes: the keepers leave the agent where a person put it */
   sent?: (s: Saved) => void;
   /** its failed switch is about to be taken out of the queue: what waits behind it has to be let go */
-  takesOut?: (s: Saved) => void;
-  mail?: Pick<AccountMemory, "awaiting" | "behind">;
+  mail?: Pick<AccountMemory, "takesOut" | "awaiting" | "behind">;
   /** it is proven that the switch did not go, before the request says so: the keepers may move the agent, and what waited behind it goes on */
   back?: (s: Saved, port: MovePort) => Promise<void>;
   /** when the last mission command that went well began, of an agent with no tools (a doer on its lead's token); 0: never */
@@ -286,12 +285,12 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
               // left in the queue, the next message would try it again first, however old it is
               const current = port && await original(s, port);
               const item = current && account(current.provider) === s.from && current.status !== "closed" && current.status !== "archived"
-                ? await within(port?.failedSwitch?.(s.agentId)) : null;
+                ? await within(port?.failedSwitch?.(s.agentId, true)) : null;
               if (item?.id !== s.asked || item.to !== s.to) {
                 await settle(s, { state: "unknown", code: "reply_lost", queued: true }, port);
                 continue;
               }
-              noted(s, () => o.takesOut?.(s));
+              noted(s, () => o.mail?.takesOut(s.place, s.agentId, { request: s.requestId, ids: item.mail ?? [] }));
               step = await within(port?.withdrawQueued?.(s.agentId, s.asked)).catch(() => false) ? { state: "refused", code: "declined", queued: false } : { state: "unknown", code: "reply_lost" };
             }
             await settle(s, step, port);
