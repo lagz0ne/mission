@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { accountMemory, memoryFile } from "../server/account-memory.ts";
+import { accountMemory, memoryFile, PERSON_MOVES } from "../server/account-memory.ts";
 import { portOn } from "../server/daemon-port.ts";
 import { interrupter, LOOKS, moveFiles, type MoveStore } from "../server/interrupt.ts";
 import { RecoveryRefused } from "../server/recovery-receipt.ts";
@@ -286,6 +286,13 @@ test("the count of failed stops is of looks in a row in one turn: a look that di
   expect(await stop(LOOKS)).toEqual([...row, `its stop failed at ${LOOKS} looks: no answer`]);
   w.a.activeTurnId = "t9";
   expect(await stop(LOOKS - 1)).toEqual(row);
+});
+
+test("a person's move on the same Paseo that began while the agent was read goes first: no turn is stopped, and no move is noted", async () => {
+  const w = world(), store = moveFiles(w.dir); let person = false;
+  const port = { ...w.daemon, queued: async () => { person = true; return false; } } as unknown as PaseoPort, k = interrupter(store, () => w.clock.now, async () => {}, (host) => person && host === "home");
+  await expect(k.stop(port, "home", structuredClone(w.a), { from: "claude", to: "work", model: null, mode: null, thinking: null })).rejects.toThrow(PERSON_MOVES);
+  expect([w.calls, w.told, store.list()]).toEqual([[], [], []]);
 });
 
 test("a turn that goes on after it was asked to stop is asked at LOOKS looks at most; the move then waits for its end, is said, and the agent hears that", async () => {

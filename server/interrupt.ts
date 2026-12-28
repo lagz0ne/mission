@@ -9,7 +9,7 @@ import { closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, 
 import { isAbsolute, join } from "node:path";
 import type { Move } from "mission-core/accounts.ts";
 import type { PaseoPort, PortAgent } from "mission-core/types.ts";
-import { ASKED_MS, START_MS } from "./account-memory.ts";
+import { ASKED_MS, PERSON_MOVES, START_MS } from "./account-memory.ts";
 import { YOURS } from "./doer-heal.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 
@@ -124,7 +124,8 @@ export interface Interrupter {
   any(): boolean;
 }
 
-export function interrupter(store: MoveStore, now: () => number = Date.now, wait: (ms: number) => Promise<void> = pause): Interrupter {
+/** persons: whether a switch that a person asked for is under way on a Paseo (server/move-holds.ts). */
+export function interrupter(store: MoveStore, now: () => number = Date.now, wait: (ms: number) => Promise<void> = pause, persons?: (host: string) => boolean): Interrupter {
   // the agents whose stop came to nothing, and when: their next move waits for the turn's end, or each look would stop them
   const stayed = new Map<string, number>();
   // at how many looks in a row a stop, or a step of a move under way, came to nothing: by agent, or by the move's event
@@ -213,6 +214,8 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
         event: event ?? createHash("sha256").update(JSON.stringify([host, a.id, a.activeTurnId, move.from, move.to, at])).digest("hex"),
         turn: a.activeTurnId, from: account(move.from), to: account(move.to), model: move.model, mode: move.mode, thinking: move.thinking, step: "stop", tries: 0, before, after: null };
       let asked = false, s: Stand;
+      // directly before the note that a person's move looks for: from here on that one waits
+      if (persons?.(host)) throw new RecoveryRefused(PERSON_MOVES);
       try {
         store.put(x);
         s = await advance(port, x, true, () => { asked = true; fails.delete(mark); });

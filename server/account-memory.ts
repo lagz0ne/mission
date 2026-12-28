@@ -83,6 +83,10 @@ export interface AccountMemory {
    *  accounts the other took it off, where it does not go back; and for one whose login is refused where it is, those it
    *  was refused on before. */
   held(by: Keeper, host: string, a: Moved): { why: string; not: string[] };
+  /** The same of a person's own moves only: doer recovery keeps no note of its moves here. */
+  personHeld(host: string, a: Moved): { why: string; not: string[] };
+  /** Whether a switch that a person asked for is under way on this Paseo. */
+  personMoves(host: string): boolean;
   /** Sends a move to an account, once: right before it the agent is read again. Gives "" when it was sent, or why it was
    *  not: the agent is gone, is on another provider than planned, a move of it is under way, queued or asked before, or
    *  the other keeper holds it. An agent or a queue that does not read fails, and nothing is sent; a daemon with no
@@ -295,14 +299,15 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     keep();
   };
   const takesOut = (host: string, id: string): void => { waits.set(keyOf(host, id), now()); keep(); };
-  const held = (by: Keeper, host: string, a: Moved): { why: string; not: string[] } => {
-    const key = keyOf(host, a.id), here = account(a.provider), all = asked(key);
+  const held = (by: Keeper | "", host: string, a: Moved): { why: string; not: string[] } => {
+    // with no keeper: a person's moves only
+    const key = keyOf(host, a.id), here = account(a.provider), all = asked(key).filter((x) => by !== "" || x.by === "person");
     const refusedHere = REFUSED.test(a.lastError ?? "");
     // refused on one account after another: the refusal may be the agent's own, so it does not go round
     const not = all.filter((x) => x.from !== here && (x.by !== by || (refusedHere && x.refused))).map((x) => x.from);
-    not.push(...broke(host, a.id).filter((x) => now() < x.until && x.to !== here).map((x) => x.to));
+    if (by !== "") not.push(...broke(host, a.id).filter((x) => now() < x.until && x.to !== here).map((x) => x.to));
     if (persons?.agent(host, a.id)) return { why: PERSONS, not };
-    const word = told.get(key);
+    const word = by === "" ? undefined : told.get(key);
     if (word && word.by !== by && now() - word.at < TOLD_MS) return { why: `the ${word.by} told it to go on at ${minute(word.at)}`, not };
     const put = all.findLast((x) => x.to === here);
     // as a doer (server/doer-heal.ts): two accounts that refuse at once do not send it on at each look
@@ -428,7 +433,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       keep();
       return live;
     },
-    held,
+    held, personHeld: (host, a) => held("", host, a), personMoves: (host) => persons?.moving(host) === true,
     move: async (by, host, port, planned, to, send, idle = false) => {
       const key = keyOf(host, planned.id), from = account(planned.provider), goal = account(to);
       if (persons?.moving(host)) return PERSON_MOVES;
@@ -457,6 +462,8 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         const was = broke(host, a.id).find((x) => x.to === goal && now() < x.until);
         if (was) return `its move to ${goal} did not go: no second move there before ${minute(was.until)}`;
         if (not.includes(goal)) return asked(key).some((x) => x.by === by && x.refused && x.from === goal) ? `its login was refused on ${goal} less than ${ASKED_MS / 3_600_000} h ago` : `${asked(key).findLast((x) => x.from === goal)?.by === "person" ? "a person" : "the other keeper"} took it off ${goal} less than ${ASKED_MS / 3_600_000} h ago`;
+        // asked again after the last wait, directly before its note is written: a person's move that began since then goes first
+        if (persons?.moving(host)) return PERSON_MOVES;
         const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: a.updatedAt ?? "", ...(REFUSED.test(a.lastError ?? "") ? { refused: true as const } : {}) }, event = crypto.randomUUID();
         asks.set(key, [...asked(key), ask]);
         sent.set(key, { event, from, to: goal, at: now() });

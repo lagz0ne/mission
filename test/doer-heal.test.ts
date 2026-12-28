@@ -93,11 +93,22 @@ test("a doer does not go to an account that the other keeper read full after the
 test("a doer that a person moves is left alone, and none is moved on a Paseo while a person's switch goes there", async () => {
   const w = world(), requestId = requestIdOf("a".repeat(64)), time = new Date(now).toISOString();
   const save = (more: Partial<Saved>) => writeFileSync(join(w.dir, requestFile(requestId)), requestText({ version: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "doer", from: "claude", to: "claude-b", place: "home", server: "s", agentId: id, born: at, gen: "", workspace: "w",
-    logins: ["1", "2"], model: null, mode: null, thinking: null, state: "pending", code: "turn", revision: 1, at: time, since: time, looked: time, asked: "account-" + requestId, ...more }));
+    logins: ["1", "2"], model: null, mode: null, thinking: null, last: "", state: "pending", code: "turn", revision: 1, at: time, since: time, looked: time, asked: "account-" + requestId, ...more }));
   save({}); await w.keeper().look(); expect(w.events).toHaveLength(0);
   expect(w.logs.filter((l) => l.includes("a person asked to move it"))).toHaveLength(1);
   save({ agentId: "another", state: "moving", code: "switch", sent: time }); await w.keeper().look(); expect(w.events).toHaveLength(0);
   save({ agentId: "another", state: "moving", code: "switch", sent: time, place: "srv" }); await w.keeper().look(); expect(w.events).toHaveLength(1);
+});
+
+test("a doer that a person moved stays there for 6 hours, unless a turn failed there since; it does not go back either", async () => {
+  const w = world(), memory = accountMemory(() => w.clock.now); memory.person("home", w.a, "ink", "claude");
+  // full, with no failed turn
+  await w.keeper(memory).look(); expect(w.events).toEqual([]); expect(w.logs.filter((l) => l.includes("a person moved it to claude"))).toHaveLength(1);
+  Object.assign(w.a, { status: "error", busy: false, lastError: "usage limit reached", updatedAt: new Date(now + 1000).toISOString() }); w.clock.now += 5000;
+  await w.keeper(memory).look(); expect(w.events).toHaveLength(1);
+  const back = world(), m = accountMemory(() => back.clock.now); m.person("home", back.a, "other", "claude"); Object.assign(back.a, { status: "error", busy: false, lastError: "usage limit reached", updatedAt: new Date(now + 1000).toISOString() }); back.clock.now += 5000;
+  await back.keeper(m).look(); expect(back.events).toEqual([]);
+  const later = world(), l = accountMemory(() => later.clock.now); l.person("home", later.a, "ink", "claude"); later.clock.now += 6 * 3_600_000; await later.keeper(l).look(); expect(later.events).toHaveLength(1);
 });
 
 test("limit reset queues one doer resume only after reset and retries a rejected send", async () => {

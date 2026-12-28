@@ -136,7 +136,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // the accounts a lead can be on: the rotation's and its fallback's
   const every = (c: Config): string[] => [...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])];
   const memory = o.memory ?? accountMemory(now);
-  const mover = o.moves ? interrupter(o.moves, now) : null;
+  const mover = o.moves ? interrupter(o.moves, now, undefined, memory.personMoves) : null;
   // why a planned move was not sent, as last said: said once, until it changes or the lead has no move planned
   const left = new Map<string, string>();
   // why a doer on an account that is out was not moved: each reason once, until it is on another account or its own has room
@@ -447,7 +447,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const check = await createScope({ capsules: [p] }).ready;
     try {
       // the doers whose account is out: of these every reason to stay is said. One that is closed has no work to move
-      const out = new Set<string>(), room = new Set<string>();
+      const out = new Set<string>(), room = new Set<string>(), persons = new Map<string, string[]>();
       for (const a of hands) {
         try {
           // its labels first: what follows makes a path of them
@@ -461,7 +461,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             // the Codex watch moves no doer. One that it moved while it had no role, and that was adopted since, is known by the memory's own id
             return await takeBack(c, key, port, a, now(), (to, first) => { if (first) memory.didNotGo(key, a.id, to); memory.takesOut(key, a.id); }) || memory.failed(key, port, a);
           })) continue;
-          const why = resting(a) || (ids.includes(a.provider!) ? "" : a.provider + " is not an account of the rotation there");
+          const kept = memory.personHeld(key, a), why = resting(a) || (ids.includes(a.provider!) ? kept.why : a.provider + " is not an account of the rotation there");
+          persons.set(a.id, kept.not);
           if (why === "" && its) doers.push(a);
           else if (out.has(a.id)) doerStays(a, why);
           else if (room.has(a.id)) told.delete(key + "\n" + a.id);
@@ -473,7 +474,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       }
       // not where its last move failed, for a while: another account may have room
       const failed = new Map(doers.map((a) => [a.id, memory.broke(key, a.id).filter((x) => now() < x.until)]));
-      const not = Object.fromEntries([...failed].map(([id, list]) => [id, list.map((x) => x.to)]));
+      // nor back to where a person took it from
+      const not = Object.fromEntries([...failed].map(([id, list]) => [id, [...list.map((x) => x.to), ...persons.get(id) ?? []]]));
       const propose = async (rows: PortAgent[], reports: PortUsage[], limits: Limit[], families: Record<string,string>, listed: Record<string,string[]> | null) => {
         const input = { leads: rows, usage: reports, now: now(), limits, bases: families, modes: listed, worked: memory.worked(key) };
         const moves = await Promise.all(sides(rows, limits, not).map((s) => check.run(p.moves, { input: { ...input, ...s } })));
