@@ -238,6 +238,7 @@ engines.judged value writes{}
 engines.lead value writes{}
 engines.models value writes{}
 engines.next value writes{}
+engines.next.doerOnly value writes{}
 engines.next.facts value writes{}
 engines.next.rotation value writes{}
 engines.offered value writes{}
@@ -384,7 +385,9 @@ page.addProject failed writes{}
 page.config value writes{}
 page.config.change refused writes{}
 page.config.change written writes{}
+page.config.doerOnly value writes{}
 page.config.end value writes{}
+page.config.put refused writes{}
 page.config.put value writes{}
 page.projects value writes{}
 page.read value writes{}
