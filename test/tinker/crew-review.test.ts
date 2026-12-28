@@ -769,3 +769,27 @@ test("an owned doer gets its own server on Claude and Codex including profiles",
     expect(r.session?.mcpServers.mission.env).toEqual({ PASEO_AGENT_ID: id, MISSION_TOOL_ROLE: "doer", PASEO_HOME: ph, MISSION_CONFIG: file });
   }
 });
+
+for (const core of ["app", "core"] as const) test(core + ": places three to five can take a leg by their start reasons", async () => {
+  const w = world(), run = w[core];
+  well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+  for (const slot of ["second", "third", "fourth", "fifth"]) {
+    well(await w.app(LEAD, ["doer", "start", KEY, "work on " + slot, "--" + slot, "independent " + slot]));
+    if (slot === "second") continue;
+    const id = w.places("crew").at(-1)!.agentId;
+    well(await w.app(LEAD, ["leg", KEY, slot, "next", "the " + slot]));
+    well(await run(id, ["leg", KEY, slot, "now"]));
+    expect(w.lines().at(-1)?.worker).toBe(id);
+  }
+  const f = join(w.ledgers, "proj", ".one.crew"), book = JSON.parse(readFileSync(f, "utf8"));
+  const [first, second, third, , fifth] = book.places;
+  const take = () => run(fifth.agentId, ["leg", KEY, "build", "now"]);
+  third.reason = "";
+  writeFileSync(f, JSON.stringify(book));
+  expect((await take()).err).toContain("needs a reason on the page");
+  writeFileSync(join(w.wt, "docs", "handoff", "one.md"), `Doer: ${first.agentId}; second: ${second.agentId}; third: ${third.agentId} docs\n`);
+  well(await take());
+  fifth.reason = "";
+  writeFileSync(f, JSON.stringify(book));
+  expect((await take()).err).toContain("needs a reason on the page");
+});

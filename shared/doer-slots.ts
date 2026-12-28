@@ -80,11 +80,24 @@ export function lineFor(ids: readonly string[]): string {
   return ids.map((id, i) => (i === 0 ? `Doer: ${id} (<date>)` : `${ORDINALS[i - 1]}: ${id} (<date>) <why>`)).join("; ");
 }
 
-export function doerCapSays({ key, doers, me, page, startReason }: { key: string; doers: readonly Entry[]; me: string; page: string; startReason?: string }): string {
+/** While the lead fills in the page, each extra doer through this one needs its own reason. */
+function covered(page: string, all: readonly Entry[], i: number, starts: Record<string, string>): boolean {
+  const line = slots(page), used = new Set<string>();
+  return all.slice(1, i + 1).every(({ id }, index) => {
+    const slot = line[index + 1];
+    const written = slot?.id && id.startsWith(slot.id) && all.filter(a => a.id.startsWith(slot.id)).length === 1 ? slot.reason : "";
+    const why = reason(written) ? written : starts[id] ?? "";
+    if (!reason(why) || used.has(normalized(why))) return false;
+    used.add(normalized(why));
+    return true;
+  });
+}
+
+export function doerCapSays({ key, doers, me, page, startReasons }: { key: string; doers: readonly Entry[]; me: string; page: string; startReasons?: Record<string, string> }): string {
   const all = ordered(doers), i = all.findIndex(a => a.id === me);
   if (i <= 0) return "";
   if (i >= MAX_DOERS) return `${key} has ${MAX_DOERS} doers: at most ${MAX_DOERS}. One more (${me.slice(0, 7)}) writes nothing here. Ask the lead to close one first.`;
-  if (assigned(page, all, i) || (i === 1 && reason(startReason ?? ""))) return "";
+  if (assigned(page, all, i) || (startReasons && covered(page, all, i, startReasons))) return "";
   const ids = all.slice(0, i + 1).map(a => (i === 1 ? a.id.slice(0, 8) : a.id));
   const has = i === 1 ? `a doer (${ids[0]!.slice(0, 7)})` : `${i} other doers`;
   return `${key} has ${has}. A ${ORDINALS[i - 1]} (${me.slice(0, 7)}) needs a reason on the page's Doer line: ${lineFor(ids)}. Ask the lead to write it.`;

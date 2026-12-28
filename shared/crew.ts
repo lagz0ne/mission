@@ -179,11 +179,11 @@ const isPlace = (x: Place | null): boolean => x !== null && typeof x === "object
 
 /** A doer may start its first turn before the lead learns its id. Only a start in
  *  this mission on this host can supply the missing reason on the page. */
-export function startReason(store: LaunchStore, dir: string, m: { p: string; s: string }, id: string): string {
+export function startReasons(store: LaunchStore, dir: string, m: { p: string; s: string }): Record<string, string> {
   const places = crewBook(store, dir, m, line => { throw new Error(line); }).look();
-  if (typeof places === "string") return "";
-  return places.find(p => p.agentId === id && !p.serverId && p.how === "start" &&
-    (p.state === "starting" || p.state === "live"))?.reason ?? "";
+  if (typeof places === "string") return {};
+  return Object.fromEntries(places.filter(p => !p.serverId && p.how === "start" &&
+    (p.state === "starting" || p.state === "live")).map(p => [p.agentId, p.reason]));
 }
 
 /** The file of one mission. refuse: how a file that does not read ends the command. */

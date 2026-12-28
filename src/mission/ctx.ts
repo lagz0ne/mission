@@ -1,4 +1,4 @@
-import { placedDoer, placeSays, startReason } from "../../shared/crew.ts";
+import { placedDoer, placeSays, startReasons } from "../../shared/crew.ts";
 import { doerSince, pageIds, pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
 // What each command needs to know: which mission a key names, who calls, which agent records Paseo keeps.
 import { type Operation, operation } from "@tinkered/core";
@@ -320,7 +320,7 @@ export const doerGate = operation({
     // a doer by its labels alone has no place, so none of the cap's either: who.ts refuses it. News and card ask nobody else
     if (!doers.some(a => a.id === input.me) && !named.some(id => id !== "" && input.me.startsWith(id))) return m.s === "reporter" ? placeSays([], input.me, input.key) : "";
     if (!remote.length && !doers.some(a => a.id === input.me)) return pageOnlyCap(doers, page, input.me);
-    return mixedCap(doers, remote, page, input.me) ?? d.doerCap.run({ input: { key: input.key, doers, me: input.me, page, startReason: startReason(d.host.get().launchStore, d.cfg.ledgerDir, m, input.me) } });
+    return mixedCap(doers, remote, page, input.me) ?? d.doerCap.run({ input: { key: input.key, doers, me: input.me, page, startReasons: startReasons(d.host.get().launchStore, d.cfg.ledgerDir, m) } });
   },
 });
 

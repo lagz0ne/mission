@@ -1,5 +1,5 @@
 import { launchStore } from "./launch-store.ts";
-import { placedDoer, placeSays, startReason } from "../../shared/crew.ts";
+import { placedDoer, placeSays, startReasons } from "../../shared/crew.ts";
 import { doerSince, pageIds, pageOnlyCap, mixedCap, remoteSlots } from "../../shared/doer-slots.ts";
 // What a command needs from the outside: the config, the clock, who calls, how to run a check, how to reach Paseo.
 import { farTrees } from "../../shared/far-lead.ts";
@@ -249,6 +249,6 @@ export function localCap(c: Ctx, m: {p:string; s:string; hd?:string}, mine: stri
     if (refusal) die(refusal);
     return;
   }
-  const says = mixedCap(doers, remote, page, c.agentId) ?? doerCapSays({ key: mine, doers, me: c.agentId, page, startReason: startReason(launchStore, c.cfg.ledgerDir, m, c.agentId) });
+  const says = mixedCap(doers, remote, page, c.agentId) ?? doerCapSays({ key: mine, doers, me: c.agentId, page, startReasons: startReasons(launchStore, c.cfg.ledgerDir, m) });
   if (says !== "") die(says);
 }
