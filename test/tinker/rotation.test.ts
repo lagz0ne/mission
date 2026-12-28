@@ -883,6 +883,68 @@ test("a look that cannot tell whose login a reading is neither ends nor makes a 
   }
 });
 
+test("a full window does not go by a reading with another reset time, as Paseo gives when an agent has just left the account; it goes when readings say so for 35 minutes, over a restart too", async () => {
+  const MIN = 1 / 60, free = [week("claude-b", 97, 90)];
+  // as seen on 12-28: the week and the five hours are the new account's, the model's week is the old one's own
+  const mixed = { ...week("claude", 2, 160), windows: [...week("claude", 2, 160).windows, { id: "five_hour", usedPct: 5, resetsAt: at(4) }, { id: "weekly_model_fable", usedPct: 68, resetsAt: at(82) }] };
+  const right = week("claude", 98, 82), reset = week("claude", 1, 168), none = { ...week("claude", 0, null) };
+  // what claude reads and when, in minutes, and whether the lead goes there at the last of them
+  const cases: [string, [number, PortUsage | null][], boolean][] = [
+    ["mixed", [[0, right], [10, mixed]], false],
+    ["mixed for as long as Paseo can keep it", [[0, right], [10, mixed], [40, mixed], [44, mixed]], false],
+    ["mixed, then right", [[0, right], [10, mixed], [12, right], [50, null]], false],
+    ["mixed twice, right between", [[0, right], [10, mixed], [12, right], [46, mixed]], false],
+    ["a real early reset", [[0, right], [10, reset], [30, null], [45, reset]], true],
+    ["a real early reset, with no reset time until it is used", [[0, right], [10, none], [45, reset]], true],
+    ["a lower use before the same reset", [[0, right], [10, week("claude", 10, 82 + MIN)]], true],
+    ["mixed, then nothing until its own reset", [[0, week("claude", 98, 1)], [10, mixed], [61, null]], true]];
+  for (const restart of [false, true]) for (const [what, looks, goes] of cases) {
+    const t = lookers(["claude", "claude-b"]);
+    try {
+      let k = t.start(), sent: string[] = [];
+      for (const [min, claude] of looks) {
+        expect([restart, what, min, sent]).toEqual([restart, what, min, []]);
+        Object.assign(t.box, { hour: min * MIN, usage: [...(claude ? [claude] : []), ...free] });
+        if (restart) k = t.start();
+        await k.look();
+        sent = t.sent;
+      }
+      expect([restart, what, sent]).toEqual([restart, what, goes ? ["claude"] : []]);
+      if (what === "mixed") expect(t.said.filter((l) => l.includes(KEPT_WORD))).toEqual([`accounts: claude on box takes no lead until ${at(82)}: weekly was at 98 %, and a reading with another reset time counts from ${at(45 * MIN)} on. So aaaaaaa (p/m) stays on claude-b`]);
+    } finally { t.end(); }
+  }
+});
+
+test("a doubtful reading by itself: each host has its own, a window full until another time is one too, and a time that the file cannot have starts anew", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mixed-windows-")), path = join(dir, "memory.json"), MIN = 60_000, until = NOW + 82 * 3_600_000;
+  let clock = NOW;
+  const open = () => accountMemory(() => clock, memoryFile(path));
+  try {
+    let m = open();
+    const full = (host: string, usage: PortUsage[] | null) => m.full(host, usage, 95).map((l) => [l.id, l.until, l.doubt ?? false]);
+    for (const host of ["home", "srv"]) expect(full(host, [week("claude", 98, 82)])).toEqual([]);
+    clock = NOW + 10 * MIN;
+    // home reads another account's numbers, srv a lower use of the same week
+    expect([full("home", [week("claude", 2, 160)]), full("srv", [week("claude", 50, 82)])]).toEqual([[["claude", until, true]], []]);
+    m = open();
+    expect([full("home", null), full("srv", null)]).toEqual([[["claude", until, true]], []]);
+    clock = NOW + 45 * MIN;
+    // asked without a look, then by one
+    expect(m.full("home", [week("claude", 2, 160)], 95, false)).toEqual([]);
+    expect([full("home", null), full("home", [week("claude", 2, 160)]), full("home", null)]).toEqual([[["claude", until, true]], [], []]);
+    // full until another time: the first one holds beside it until that is believed
+    for (const [min, usage, holds] of [[50, week("claude", 98, 82), []], [51, week("claude", 99, 20), [["claude", until, true]]], [86, week("claude", 99, 20), []], [87, null, [["claude", NOW + 20 * 3_600_000, false]]]] as const) {
+      clock = NOW + min * MIN;
+      expect([min, full("home", usage && [usage])]).toEqual([min, holds as never]);
+    }
+    for (const since of ["x", clock + 60 * MIN, null]) {
+      writeFileSync(path, JSON.stringify({ version: 1, full: [["home\nclaude", { at: clock, from: 95, windows: [{ id: "weekly", usedPct: 98, until, since }] }]] }));
+      m = open();
+      expect([since, full("home", null), full("home", [week("claude", 2, 160)])]).toEqual([since, [["claude", until, false]], [["claude", until, true]]]);
+    }
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
 test("the kept windows by themselves: two keepers with a point of their own, an older reading, a window listed without a percentage, and the file's faults", () => {
   const dir = mkdtempSync(join(tmpdir(), "kept-windows-")), path = join(dir, "memory.json");
   let clock = NOW;

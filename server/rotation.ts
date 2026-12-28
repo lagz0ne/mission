@@ -350,7 +350,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             const mark = [key, l.id, l.why, l.until].join("\n");
             if (stale.has(mark)) continue;
             stale.add(mark);
-            o.say?.(`accounts: ${l.id} on ${name} takes no lead until ${new Date(l.until).toISOString()}: ${l.why}, and nothing newer reads. So ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) stays on ${a.provider}`);
+            o.say?.(`accounts: ${l.id} on ${name} takes no lead until ${new Date(l.until).toISOString()}: ${l.why}${l.doubt ? "" : ", and nothing newer reads"}. So ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) stays on ${a.provider}`);
           }
         }
       }

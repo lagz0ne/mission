@@ -569,7 +569,14 @@ Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no read
 - A reading with an error, or one that gives no used percent, is no reading. While the profiles of a host do not read, it is open whose login a reading is of: it ends nothing and starts nothing.
 - The log, once by each controller: "accounts: claude on <host> takes no lead until <time>: weekly was at 98 % when it was last read, and nothing newer reads. So <id> (<project>/<mission>) stays on claude-b".
 - Open: the same login under another name or on another host. The app writes that to `account-logins.json`; the controller does not read it. Each name and host keeps its own last reading. (Two names with one long-term token do share the app's reading of it.)
-- Open: a profile that is signed in with another login keeps the old one's full window until its next reading.
+- Open: a profile that is signed in with another login keeps the old one's full window until its next reading, and 35 minutes longer when that one has another reset time (below).
+- A reading of the wrong account (12-28, order 66). Seen live at 02:32 UTC: a lead had just left claude, and claude read the week and the five hours of the account that the lead went to, beside its own week of Fable.
+  Cause, shown on Paseo's own registry of 0.21.1 and 0.22.3 (`plugins/usage-sources`, `observedReports`): what an agent reads as it works is written over the reading of the account that it was last listed on, with no
+  look whether it still runs there. The next list of the host puts the agent right, the next fetch the reading: 5 minutes at most, and up to 30 more while the usage page answers 429.
+- So a kept full window that a reading gives another reset time (more than 2 minutes off, or none) holds on, until readings have said so for 35 minutes with none between that has the old time ("since" in the file). A lower
+  use before the same reset counts at once. A real early reset frees its account 35 minutes late. The log: "... weekly was at 98 %, and a reading with another reset time counts from <time> on. So <id> ...".
+- Open there: an account with no kept full window (never read full, or by an older controller) is not guarded. An event that names no reset time would give the wrong use with the right time. The other way round, an account with room that
+  reads full by such a mix stays out up to 35 minutes longer.
 - Open: the app's Engines view (`app/src/paseo/engines.server.ts`) and `mission move --check` do not look at the kept windows. For the view, `fullOuts` beside `modelOuts` is enough.
 
 ## A lead goes only to a Codex that is known to work (12-27, leg lead-known-room; live on smith since 12-27 22:01 UTC)

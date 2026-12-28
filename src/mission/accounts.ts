@@ -20,8 +20,9 @@ import type { PortAgent, PortUsage } from "./types.ts";
 /** An account a turn found out: it stopped on the usage limit, which resets at until (ms). why: another reason (a failed
  *  heartbeat). stated: the error said that time; else it is a guess. refused: not a limit, its login was refused, then
  *  (ms): it is out until a later turn on it works, and until is only how long that is believed. asked: when the prompt of
- *  that turn came. agent: whose turn it was; beat: a heartbeat's. model: it holds for agents on that model only. */
-export interface Limit { id: string; until: number; model?: string; why?: string; stated?: true; refused?: number; asked?: number; agent?: string; beat?: true; said?: string }
+ *  that turn came. agent: whose turn it was; beat: a heartbeat's. model: it holds for agents on that model only.
+ *  doubt: a newer reading says otherwise, but may be another account's (shared/full-window.ts). */
+export interface Limit { id: string; until: number; model?: string; why?: string; stated?: true; refused?: number; asked?: number; agent?: string; beat?: true; said?: string; doubt?: true }
 
 /** The limit of one model, as the text of a turn's error starts: Claude's ("You've reached your Fable limit for this week",
  *  "Opus weekly limit reached") and Codex's ("You've hit your usage limit for <its name>. Switch to another model now"). The
