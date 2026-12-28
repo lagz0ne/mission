@@ -22,6 +22,7 @@ import { expect, test } from "vite-plus/test";
 import { board } from "@/board";
 import { boardApi } from "@/board/contract";
 import { ledgers } from "@/board/ledgers.server";
+import { moveQuestions, seeAnswer } from "@/questions/keeper.server";
 
 import { noFirst } from "./browser/first-doer";
 
@@ -659,7 +660,13 @@ async function following(dir: string) {
       exits({ file: process.env.TINKER_EXITS }),
       store,
       board.live({ serve: true }),
-      board.pins({ implement: { "pin.off": store.unpin } }),
+      board.pins({
+        implement: {
+          "pin.off": store.unpin,
+          "question.move": moveQuestions,
+          "question.seen": seeAnswer,
+        },
+      }),
       memory.server({ services: [board.live, board.pins] }),
     ],
   }).ready;

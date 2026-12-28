@@ -10,7 +10,7 @@ import { ChatActions, ChatBody } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
 import { TopBar } from "@/shell/top-bar";
 
-import { PinDock } from "./pin-bar";
+import { PinDock } from "./question-bar";
 
 type Picked = Agent | "pending" | "missing" | "ambiguous" | "unverified" | "offline";
 

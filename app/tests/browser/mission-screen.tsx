@@ -38,6 +38,7 @@ import { hostEntries } from "@/paseo/far-names.server";
 import { MovePanel } from "@/paseo/move-panel";
 import { PluginToasts } from "@/paseo/slots";
 import { TerminalScreen } from "@/paseo/terminal-screen";
+import { questionDisk, questionServer } from "@/questions/keeper.server";
 import { missionChat, routeTree } from "@/routes";
 import { shell } from "@/shell";
 import { builds } from "@/shell/build";
@@ -48,6 +49,7 @@ import { terms } from "@/terms/contract";
 
 import "@/style.css";
 
+import type { chatLog } from "./chat-log";
 import { firstOr, type firstSide } from "./first-doer";
 import { fakeLink, serverSide, tabSide } from "./paseo-side";
 
@@ -307,6 +309,13 @@ export async function openMission(
     pins?: ChatPins[];
     /** Taking a pin off is refused with these words (pin.off); none: it goes. */
     unpinRefuses?: string;
+    /**
+     * The server keeps the human's questions, as the app's does, in these files (by name): the same files again are the
+     * same server after a restart. None given: no keeper, and a move is taken as asked. `down`: a write fails.
+     */
+    questions?: QuestionFiles;
+    /** Chats as Paseo keeps them, in pages, by "<server> <agent>" (no server: ""), in place of `timelines`. */
+    logs?: Record<string, ReturnType<typeof chatLog>>;
     leadMode?: string;
     /** The modes the leads' provider takes, as the daemon lists them (availableModes); none given: not said. */
     leadModes?: { id: string; label: string }[];
@@ -638,9 +647,10 @@ export async function openMission(
       api,
       pinning.capsule,
       ...paseoSide.capsules,
+      ...pinning.keeps,
       memory.server({ services: [board.live, board.api, board.pins, ...paseoSide.services] }),
     ],
-    presets: [...paseoSide.presets, ...offOf(given.farOff)],
+    presets: [...paseoSide.presets, ...pinning.disk, ...offOf(given.farOff)],
   }).ready;
   const write = server.controller(missions);
   for (const one of given.missions) write.set(one);
@@ -826,9 +836,33 @@ export async function openMission(
   };
 }
 
+export type QuestionFiles = { files: Map<string, string>; down?: boolean };
+
+const diskOf = (kept: QuestionFiles) => ({
+  read: async (name: string) => kept.files.get(name) ?? "",
+  write: async (name: string, text: string) => {
+    if (kept.down) throw new Error("No space left on the disk");
+    kept.files.set(name, text);
+  },
+});
+
 /** The chats' pins on the stand-in server, and those the human took off, each as "<project>/<slug> <pin>" (unpins). */
-function pinSide(given: { pins?: ChatPins[]; unpinRefuses?: string }) {
+function pinSide(given: { pins?: ChatPins[]; unpinRefuses?: string; questions?: QuestionFiles }) {
   const unpins: string[] = [];
+  const files = given.questions;
+  const keeper = questionServer({ env: {} });
+  const taken = {
+    move: operation({
+      label: "test.screen.moveQuestion",
+      input: pinsApi["question.move"].input,
+      run: () => ({ kind: "kept" }) as const,
+    }),
+    seen: operation({
+      label: "test.screen.seeQuestion",
+      input: pinsApi["question.seen"].input,
+      run: () => ({ kind: "kept" }) as const,
+    }),
+  };
   const held: { write?: { get(): readonly ChatPins[]; set(one: ChatPins): void } } = {};
   const capsule = board.pins({
     implement: {
@@ -851,10 +885,15 @@ function pinSide(given: { pins?: ChatPins[]; unpinRefuses?: string }) {
           return { kind: "off" } as const;
         },
       }),
+      "question.move": files ? keeper.move : taken.move,
+      "question.seen": files ? keeper.seen : taken.seen,
     },
   });
+
   return {
     capsule,
+    keeps: files ? [keeper] : [],
+    disk: files ? [preset(questionDisk, async () => diskOf(files))] : [],
     unpins,
     /** The server's pins from here on: the given ones, and what the test writes. */
     start: <Write extends { get(): readonly ChatPins[]; set(one: ChatPins): void }>(
@@ -917,11 +956,23 @@ const timelinesOf = (
     timelines?: Record<string, readonly object[]>;
     farTimelines?: Record<string, readonly object[]>;
     timelineLate?: number | Promise<void>;
+    logs?: Record<string, ReturnType<typeof chatLog>>;
   },
   reads: string[],
   fails: Set<string>,
-) =>
-  given.timelines
+): Partial<Pick<Link, "timeline">> => {
+  const { logs } = given;
+  if (logs) {
+    return {
+      timeline: async (agent, limit, after, before, server = "") => {
+        reads.push(`${agent} ${limit}`);
+        const log = logs[`${server} ${agent}`];
+        if (!log || fails.has(agent)) throw new Error("Paseo is down");
+        return log.page(limit, after, before);
+      },
+    };
+  }
+  return given.timelines
     ? {
         timeline: timelineOf(
           given.timelines,
@@ -932,6 +983,7 @@ const timelinesOf = (
         ),
       }
     : {};
+};
 
 /** A link pointed at preloads its route, as the app's router does (cmds/browser.tsx); off: no preload. */
 const intentOf = (on: boolean) => (on ? { defaultPreload: "intent" as const } : {});

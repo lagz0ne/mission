@@ -1,11 +1,9 @@
 import { continuesTimelineTurn, isTimelineTurnTrigger } from "@getpaseo/protocol/timeline-turn";
+import { topOf } from "@repo/shared/answers.ts";
 import { data, operation, resource } from "@tinkered/core";
 
 import type { Line } from "./feed";
 import { peerCalls, peerOf } from "./peer";
-
-/** Only a whole first line of the agent's reply is a mark. Keep it in the feed for classification. */
-export const quietMark = /^<!-- quiet -->[ \t]*(?:\r?\n|$)/;
 
 // Match waitsOn in server/core/hooks.ts. Keep the full line for the consecutive-wait comparison.
 const waiting = /^\W*WAITING:\s*(human|jobs|workers)/i;
@@ -51,8 +49,9 @@ export const quietRules = resource({
     const self = {
       read: (item: Line["item"]): Fact => {
         if (item.type !== "assistant_message") return self.other(item);
-        const text = item.text;
-        const body = text.replace(quietMark, "").trimEnd();
+        // Only a whole first line of the reply is the quiet mark. The feed keeps it for this read.
+        const top = topOf(item.text);
+        const body = top.text.trimEnd();
         const last = body.slice(body.lastIndexOf("\n") + 1);
         const kind = waiting.exec(last.replace(/[*_]/g, ""))?.[1]?.toLowerCase();
         const waits = body
@@ -64,14 +63,17 @@ export const quietRules = resource({
         // Keep fences for the card check, but expose instructions hidden by Markdown decoration.
         const plain = body.replace(/[*_]/g, "").replace(/^(?:[ \t>]|[-+] |\d+[.)] )+/gm, "");
         const routine = () => {
-          if (quietMark.test(text)) return true;
+          if (top.quiet) return true;
           const words = kind ? body.slice(0, -last.length).trimEnd() : body;
           if (!words) return kind === "jobs";
           if (words.length > 120 || markup.test(words) || /\n\s*\n/.test(words)) return false;
           return notice.test(plain) && !action.test(plain.replace(notice, ""));
         };
 
-        const safe = routine() && ![question, ask, refusal, card].some((rule) => rule.test(plain));
+        // a reply that says which question of the human it answers is for the human
+        const answers = top.marks.length > 0 || top.broken;
+        const safe =
+          routine() && !answers && ![question, ask, refusal, card].some((rule) => rule.test(plain));
         return { automatic: false, waits, safe };
       },
       peer: (item: Line["item"]): Fact => {
@@ -157,7 +159,13 @@ export const quietRules = resource({
           const fact: Fact = self.fact(line);
           if (!turn || starts(line)) {
             finish();
-            turn = { first: line.at, last: line.at, safe: fact.automatic, waits: [], replied: false };
+            turn = {
+              first: line.at,
+              last: line.at,
+              safe: fact.automatic,
+              waits: [],
+              replied: false,
+            };
           }
 
           include(turn, line, fact);

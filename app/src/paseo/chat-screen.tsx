@@ -1,6 +1,7 @@
+import { topOf } from "@repo/shared/answers.ts";
 import { lazyRouteComponent, Link } from "@tanstack/react-router";
 import { resource, tag } from "@tinkered/core";
-import { useData, useResource, useRun } from "@tinkered/react";
+import { useController, useData, useResource, useRun } from "@tinkered/react";
 import {
   Archive,
   ArrowDown,
@@ -49,7 +50,7 @@ import {
   type Line,
 } from "./feed";
 import { filePanel, fileHold } from "./files";
-import { find, finds, marks, step, toggleFind } from "./find";
+import { find, finds, landing, marks, step, toggleFind } from "./find";
 import { homes } from "./homes";
 import { hostViews } from "./hosts";
 import { FilePanelHere, LinkFrom, ReportTime } from "./links";
@@ -59,7 +60,7 @@ import { Mine, OutgoingRows } from "./outgoing";
 import { peerCalls, peerNames, peerOf } from "./peer";
 import { Permits } from "./permits";
 import { approve, startingPlugins } from "./plugins";
-import { foldQuiet, openedQuiet, quietMark } from "./quiet";
+import { foldQuiet, openedQuiet } from "./quiet";
 import { chatRuns, type ChatRun, type QuietRun } from "./quiet-rows";
 import { ImportSession } from "./resume-screen";
 import { Heading } from "./screens";
@@ -636,6 +637,26 @@ export function ChatBody({ server, ...body }: Body & { server?: string }) {
   );
 }
 
+/** A link to a place in this chat brought the human here: its first lines are in, so it goes there, once. */
+function Landing({ agent }: { agent: string }) {
+  const chat = useData(follow({ agent }));
+  const mark = useResource(marks);
+  const place = useController(landing);
+  const to = useData(landing, (one) => (one?.agent === agent ? one : undefined));
+  if (!to) return null;
+
+  return (
+    <span
+      hidden
+      ref={(node) => {
+        if (!node) return;
+        mark.go(chat, { kind: "found", seq: to.seq, epoch: to.epoch }, "", agent);
+        place.set(null);
+      }}
+    />
+  );
+}
+
 /** A chat, on the server its id goes to (ChatBody). */
 function ChatLines({ agent, byId, dock, phoneAction, to, focus }: Body) {
   // Reading the feed holds it: it follows the agent while this chat shows, and stops when it goes.
@@ -673,6 +694,7 @@ function ChatLines({ agent, byId, dock, phoneAction, to, focus }: Body) {
               <>
                 {feed ? <FeedError feed={feed} /> : null}
                 <ChatRows key={agent} agent={agent} away={away} />
+                <Landing agent={agent} />
               </>
             ) : (
               <ChatStart agent={agent} feed={feed} />
@@ -1092,7 +1114,7 @@ function Peer({ line }: { line: Line }) {
         </span>
         <span className="shrink-0 text-xs text-muted-foreground">{peer.kind}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground group-open/peer:hidden">
-          {first ? first.text.replace(quietMark, "").trim().split("\n")[0] : ""}
+          {first ? topOf(first.text).text.trim().split("\n")[0] : ""}
         </span>
         <ChatTime time={line.time} />
       </summary>
@@ -1107,7 +1129,7 @@ function Peer({ line }: { line: Line }) {
                 {note.meta ? " · " + note.meta : ""}
               </p>
             ) : null}
-            <Markdown>{note.text.replace(quietMark, "")}</Markdown>
+            <Markdown>{topOf(note.text).text}</Markdown>
           </section>
         ))}
       </div>

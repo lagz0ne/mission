@@ -28,6 +28,7 @@ import { Age, Marks, MissionRow } from "@/board/mission-row";
 import { making } from "@/board/new-draft";
 import { type Group, groupsOf, groupWaits, permissionWaits } from "@/board/order";
 import { pinsShown, type PinShown } from "@/board/pins";
+import { questionsShown } from "@/board/questions";
 import { LegIcon } from "@/board/road";
 import { chatChip } from "@/components/chat-chip";
 import { numberBox } from "@/components/number-box";
@@ -81,6 +82,13 @@ import {
 } from "./pin-bar";
 import { PlaceFrame, PlaceMenu } from "./place-panes";
 import { openReporter, ProjectChat } from "./project-chat";
+import {
+  type Asked,
+  QuestionChip,
+  QuestionDock,
+  QuestionPanel,
+  QuestionUndo,
+} from "./question-bar";
 import { Splitter } from "./splitter";
 import { swipe } from "./swipe";
 import { WaitCount } from "./wait-count";
@@ -414,10 +422,17 @@ function AskBar({
   project,
   slug,
   lead,
+  asked,
   work,
   start,
   children,
-}: Key & { lead: string; work: Work; start?: ReactNode; children?: ReactNode }) {
+}: Key & {
+  lead: string;
+  asked: Asked;
+  work: Work;
+  start?: ReactNode;
+  children?: ReactNode;
+}) {
   const mission = useData(board.live.missions.of({ project, slug }));
   const asksIn = useResource(asksOf);
   const open = useData(unsent);
@@ -433,8 +448,12 @@ function AskBar({
     pins: pins.filter((one) => one.leg === leg),
   }));
   const loose = pins.filter((one) => !asks.some(({ leg }) => leg === one.leg));
+  const { pinned, unpinned } = useData(questionsShown({ chat: asked.chat }));
+  const mine = { ...asked, lead, panel: `${prefix}questions` };
   const shown =
-    panels.some(({ id }) => id === active) || (loose.length && active === `${prefix}pins`);
+    panels.some(({ id }) => id === active) ||
+    (loose.length && active === `${prefix}pins`) ||
+    (pinned.length + unpinned.length && active === mine.panel);
 
   return (
     <div
@@ -455,6 +474,8 @@ function AskBar({
               lead={lead}
             />
             <PinUndo project={project} slug={slug} />
+            <QuestionChip {...mine} />
+            <QuestionUndo chat={mine.chat} />
             {panels.length ? (
               <ol data-ask-bar aria-label="Asks" className="flex shrink-0 gap-1">
                 {panels.map(({ ask, id }) => (
@@ -474,6 +495,7 @@ function AskBar({
         }
       >
         <PinPanel project={project} slug={slug} pins={loose} panel={`${prefix}pins`} lead={lead} />
+        <QuestionPanel {...mine} />
         {panels.map(({ ask, id, text, pins }) => (
           <div
             key={id}
@@ -764,7 +786,13 @@ function Chats({
             agent={lead}
             phoneAction={openBrief}
             dock={(work) => (
-              <AskBar work={work} project={project} slug={slug} lead={lead}>
+              <AskBar
+                work={work}
+                project={project}
+                slug={slug}
+                lead={lead}
+                asked={{ chat: key, agent: lead }}
+              >
                 <AtWork cards={cards} project={project} slug={slug} onDoer={openDoer} />
                 <OwnedTerms project={project} slug={slug} />
               </AskBar>
@@ -878,6 +906,9 @@ function DoerScreen({
   const show = useRun(showDoer);
   const swiper = useResource(swipe);
   const key = `${project}/${slug}`;
+  // the questions typed to this doer; the lead's stay over the lead's box
+  const server = cards.find((one) => one.agent.id === doer.id)?.server ?? "";
+  const asked = { chat: `${server} ${doer.id}`, agent: doer.id };
   // back from the main place: the keys go to the lead's box once it is no longer covered (inert)
   const back = (from: Element) => {
     const covered = from.closest("[data-chat-pane]")?.querySelector("[data-lead-chat]");
@@ -980,6 +1011,7 @@ function DoerScreen({
                   project={project}
                   slug={slug}
                   lead={lead}
+                  asked={asked}
                   start={
                     // first on the strip, and in sight at its left edge as it scrolls sideways to the shown doer's card
                     <div className="sticky -left-3 z-10 -mr-1 -ml-3 shrink-0 bg-background pr-1 pl-3 sm:-left-6 sm:-ml-6 sm:pl-6">
@@ -1005,7 +1037,7 @@ function DoerScreen({
                   <OwnedTerms project={project} slug={slug} />
                 </AskBar>
               )
-            : undefined
+            : (work) => <QuestionDock work={work} {...asked} />
         }
       />
     </section>

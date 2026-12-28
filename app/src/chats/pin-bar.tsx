@@ -3,7 +3,7 @@ import { data, operation, resource, tag } from "@tinkered/core";
 import { useController, useData, useResource, useRun } from "@tinkered/react";
 import { cn } from "cn";
 import { ChevronDown, ChevronRight, Pin, PinOff } from "lucide-react";
-import { useCallback, useId, type ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { z } from "zod/mini";
 
 import { Age } from "@/board/mission-row";
@@ -14,7 +14,6 @@ import { sheetSurface } from "@/components/ui/sheet";
 import { openPanel } from "@/paseo/card-sends";
 import { agents } from "@/paseo/chat";
 import { CardText } from "@/paseo/chat-screen";
-import { Working, type Work } from "@/paseo/working";
 
 import { swipe } from "./swipe";
 
@@ -361,7 +360,8 @@ function ShutPanel({ lead }: { lead: string }) {
           event.stopPropagation();
           shut();
         };
-        if (strip.querySelector("[data-pin]")) document.addEventListener("click", press, how);
+        if (strip.querySelector("[data-pin], [data-question-open]"))
+          {document.addEventListener("click", press, how);}
         window.addEventListener("keydown", key, how);
         const screen = node.closest<HTMLElement>("[data-swipe]");
         const still = screen ? swiper.away(screen, shut) : undefined;
@@ -371,28 +371,5 @@ function ShutPanel({ lead }: { lead: string }) {
         };
       }}
     />
-  );
-}
-
-/** The strip over the box of a chat with pins and no asks: a project's chat. */
-export function PinDock({ project, slug, lead, work }: Key & { lead: string; work: Work }) {
-  const { pins } = useData(pinsShown({ project, slug }));
-  const panel = useId();
-  const active = useData(panelShown({ lead }));
-  return (
-    <div data-over-box className="min-w-0 shrink-0">
-      <QuestionSheet
-        active={active === panel && pins.length ? panel : ""}
-        lead={lead}
-        rail={
-          <Working {...work}>
-            <PinChip project={project} slug={slug} pins={pins} panel={panel} lead={lead} />
-            <PinUndo project={project} slug={slug} />
-          </Working>
-        }
-      >
-        <PinPanel project={project} slug={slug} pins={pins} panel={panel} lead={lead} />
-      </QuestionSheet>
-    </div>
   );
 }
