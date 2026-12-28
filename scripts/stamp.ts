@@ -3,6 +3,7 @@
 // bin passes a command to the plugin only when both run the same core. A test fails when the mark is old.
 //   bun scripts/stamp.ts          writes the mark
 //   bun scripts/stamp.ts --check  exit 1 when the mark is old
+import "./build-lock.ts";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";

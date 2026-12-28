@@ -9,31 +9,26 @@
 // is (MISSION_*) or which way the network goes. A check that needs its project's .env reads it itself. The AOT one never reads
 // bunfig.toml there: a "preload" of a project would stop the command.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { commandSha } from "../cmds/revision.ts";
-import pkg from "../package.json";
+import { refuse } from "./build-lock.ts";
 
 const args = process.argv.slice(2), root = join(import.meta.dir, ".."), at = args.indexOf("--out");
-const want = pkg.packageManager.replace(/^bun@/, "");
-if (Bun.version !== want) {
-  console.error(`build: this is Bun ${Bun.version}; package.json pins ${want}. Run it with that one: <bun ${want}> scripts/build.ts`);
-  process.exit(1);
-}
-// the commit of the tag bun-v1.5.0: a canary can say 1.5.0 too. Change it with "packageManager"
-const RELEASED = "9749a871ac9f4fec0bc51eea60116890314e5e37";
-if (Bun.revision !== RELEASED) {
-  console.error(`build: this Bun ${Bun.version} is build ${Bun.revision.slice(0, 9)}, not the released ${want} (${RELEASED.slice(0, 9)}): a canary? Install the release`);
-  process.exit(1);
-}
 const out = resolve(at === -1 ? join(root, "dist", "mission") : args[at + 1] ?? "");
 const known = ["--bytecode", ...(at === -1 ? [] : ["--out", args[at + 1] ?? ""])], odd = args.filter((a) => !known.includes(a));
 if (odd.length > 0 || (at !== -1 && !args[at + 1])) { console.error("build: bun scripts/build.ts [--bytecode] [--out <file>]"); process.exit(1); }
+const checkout = existsSync(join(root, ".git"));
+if (checkout) {
+  const status = spawnSync("git", ["-C", root, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"], { encoding: "utf8" });
+  if (status.status !== 0) refuse("build: cannot check the tree. Repair git status before building.");
+  if (status.stdout) refuse("build: dirty tree. Please commit or stash changes, including untracked files.");
+}
+const sha = checkout ? commandSha : process.env.MISSION_BUILD_SHA ?? "";
+if (!/^[0-9a-f]{40}$/.test(sha)) refuse(checkout ? "build: restore a valid Git HEAD." : "build: set MISSION_BUILD_SHA to the full commit of this archive.");
 mkdirSync(dirname(out), { recursive: true });
 const kind = args.includes("--bytecode") ? "--bytecode" : "--aot", more = ["--no-compile-autoload-dotenv", ...(kind === "--aot" ? ["--no-compile-autoload-bunfig"] : [])];
-const revision = commandSha || process.env.MISSION_BUILD_SHA || "";
-const sha = /^[0-9a-f]{40}$/.test(revision) ? revision : "";
 const r = spawnSync(process.execPath, ["build", "--compile", kind, ...more, "--define", `MISSION_BUILD_SHA=${JSON.stringify(sha)}`, "--format", "esm", "--minify", join(root, "cmds", "mission.ts"), "--outfile", out], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 if (r.status !== 0) { console.error(r.stdout + r.stderr); process.exit(r.status || 1); }
 console.log(`${out}: ${kind.slice(2)}, Bun ${Bun.version}, ${Math.round(statSync(out).size / 1e6)} MB`);

@@ -25,7 +25,8 @@
   ],
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit && tsc -p tla/app",
+    "tinker": "bun scripts/build-lock.ts && ./node_modules/.bin/tinker",
+    "typecheck": "bun scripts/build-lock.ts && tsc --noEmit && tsc -p tla/app",
     "bench": "bun scripts/bench.ts",
     "smoke:ops": "bun scripts/ops-matrix.ts",
     "build": "bun scripts/build.ts",

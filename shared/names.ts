@@ -64,9 +64,9 @@ export function nameStep(argv: readonly string[], names: Names, hasLedger: (key:
   const clash = Object.entries(names).find(([n, x]) => x.show === true && (o.isMission ?? hasLedger)(n));
   if (clash) return { argv: [...argv], refuse: `names.json: ${clash[0]} is a mission already, so it cannot be a shown name of ${clash[1].key}. Mend names.json.` };
   const cmd = argv[0] ?? "", i = missionAt(argv), name = i === -1 ? "" : argv[i] ?? "", e = names[name];
-  // with names in use, a mission written another way (create/./gym, create//gym) could reach a ledger round them
+  // A mission key names exactly one ledger inside its project, even without names.json.
   const parts = name.split("/");
-  if (Object.keys(names).length > 0 && name.includes("/") && (parts.length !== 2 || parts.some((x) => x === "" || x === "." || x === ".."))) return { argv: [...argv], refuse: `${name}: give <project>/<slug>, such as create/film-to-markets` };
+  if (name.includes("/") && (parts.length !== 2 || parts.some((x) => x === "" || x === "." || x === ".." || x.includes("\\")))) return { argv: [...argv], refuse: `${name}: give <project>/<slug>, such as create/film-to-markets` };
   // Check the actual destination, including a link from a shown or followed key to an old ledger.
   const follows = e && !o.agent && (e.show || FOLLOW.includes(cmd) || (OLD.includes(cmd) && !hasLedger(name)));
   const destination = follows ? e.key : name;

@@ -11,6 +11,7 @@
 // The golden world of this run (test/world.ts, golden-tmp) is a second dir, /tmp/mgolden-XXXXXX: it must have as many
 // signs as the golden files' /tmp/mission-golden, whatever TMPDIR is. It goes with the run dir, and its lock with it.
 // Its owner file (<world>.owner) says it is ours: the sweep removes a world only through one, and the owner file last.
+import "./build-lock.ts";
 import { afterAll } from "bun:test";
 import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";

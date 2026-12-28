@@ -127,6 +127,12 @@ describe("names.json, read", () => {
 });
 
 for (const [core, cmd] of CORES) {
+  test(core + " refuses open outside the project even without names.json", () => {
+    const w = world(null);
+    const r = runAs(cmd, w, { MISSION_HUMAN: "1" }, "open", "create/../x", "s", "work");
+    expect([r.code, existsSync(join(w.led, "x.jsonl"))]).toEqual([1, false]);
+    expect(r.err).toContain("give <project>/<slug>");
+  });
   describe(`names.json through ${core}`, () => {
     test("a missing directory before .. cannot redirect ledger access", () => {
       const w = world();
