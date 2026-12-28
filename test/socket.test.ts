@@ -233,6 +233,10 @@ describe("the socket", () => {
     const path = join(dir, "two.sock"), stop = await serveSocket(path, async () => both as PaseoPort), s = await socketPort(path);
     try { expect([await s.port.startsOnce?.("w"), await s.port.startsOnce?.("h"), await s.port.startsOnce?.()]).toEqual([false, true, true]); } finally { await s.close(); stop(); }
     expect(VERSION).toBeGreaterThan(8);
+    // one of them is two itself, such as this machine's beside a host: it is told the workspace too
+    const inner = manyPort({ ...space("h"), startsOnce: async () => false } as PaseoPort, [{ serverId: "srv", name: "beside", port: { ...space("w"), startsOnce: async () => true } as PaseoPort }] as never).port;
+    const outer = manyPort(inner, [{ serverId: "far", name: "far", port: { ...space("f"), startsOnce: async () => false } as PaseoPort }] as never).port;
+    expect([await outer.startsOnce?.("w"), await outer.startsOnce?.("h"), await outer.startsOnce?.("f")]).toEqual([true, false, false]);
   });
   test("a plugin from before the creation read: the client leaves it, so the bin asks the daemon itself", async () => {
     // it says 6, takes each call it knows, and answers any other with no such call
