@@ -323,7 +323,7 @@ copy for(ledger.append ctx.actor) cmd.send doer.stop
 copy if(ledger.append ctx.actor) cmd.new cmd.new cmd.new doer.came
 copy if(ledger.append ctx.lfile ctx.actor) cmd.start cmd.worktree lead.hostStart lead.releaseLaunch
 outside . files{3} lines{24}
-outside app files{775} lines{180563}
+outside app files{775} lines{180777}
 outside bin files{5} lines{517}
 outside client files{3} lines{160}
 outside scripts files{58} lines{6963}

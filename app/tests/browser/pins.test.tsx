@@ -1,9 +1,11 @@
+import { preset } from "@tinkered/core/testing";
 import { act } from "react";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import type {} from "vite-plus/test/browser-playwright";
 import { cdp, page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import type { ChatPins, Mission } from "@/board/contract";
+import { tapWaits } from "@/components/tap";
 import { filePanel } from "@/paseo/files";
 
 import { fence, offered } from "./genui-mount";
@@ -520,9 +522,16 @@ test.each(genuis)(
   },
 );
 
-async function projectPins(rows: OnePin[], width = 390) {
-  await browser.viewport(width, 844);
+async function projectPins(
+  rows: OnePin[],
+  width = 390,
+  status = "idle",
+  height = 844,
+  guard?: number,
+) {
+  await browser.viewport(width, height);
   const sent: unknown[][] = [];
+  const presets = guard === undefined ? [] : [preset(tapWaits, () => ({ guard }))];
   const screen = await openMission("/m/mission/app#missions", {
     missions: plain,
     leads: { app: "idle" },
@@ -530,13 +539,14 @@ async function projectPins(rows: OnePin[], width = 390) {
     fill: true,
     timelines: { "full-id": said },
     daemon: null,
+    presets,
     calls: { sendAgentMessage: (args) => void sent.push([...args]) },
     reporters: [
       {
         agent: {
           id: "full-id",
           title: "Project chat",
-          status: "idle",
+          status,
           provider: "claude",
           workspaceId: "w1",
           cwd: "/repo",
@@ -1497,6 +1507,228 @@ test("late failure then removal leaves the standing pin writable", async () => {
 
   await click(chip());
   expect(panel()?.querySelector("textarea")?.checkVisibility()).toBe(true);
+});
+
+async function sendButtonAt(panel: HTMLElement) {
+  const send = panel.querySelector<HTMLButtonElement>("button[aria-label=Send]");
+  if (!send) throw Error("Missing Send");
+  await Promise.all(
+    (send.closest("[data-question-sheet]")?.getAnimations() ?? []).map((a) =>
+      a.finished.catch(() => undefined),
+    ),
+  );
+  const { x, y, width, height } = send.getBoundingClientRect();
+  return { send, x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+}
+
+async function touchAt(x: number, y: number) {
+  const touchPoints = [{ x, y, id: 0 }];
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+async function mouseClickAt(x: number, y: number, clickCount: number) {
+  await cdp().send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  await cdp().send("Input.dispatchMouseEvent", {
+    type: "mousePressed",
+    x,
+    y,
+    button: "left",
+    buttons: 1,
+    clickCount,
+  });
+  await cdp().send("Input.dispatchMouseEvent", {
+    type: "mouseReleased",
+    x,
+    y,
+    button: "left",
+    buttons: 0,
+    clickCount,
+  });
+}
+
+/** The message-box button that comes out at a fixed place; else what is really there, with the place. */
+async function boxButtonAt(x: number, y: number, why: string) {
+  const start = performance.now();
+  for (;;) {
+    const node = document.elementFromPoint(x, y);
+    const button =
+      node instanceof Element ? node.closest<HTMLButtonElement>("[data-composer] button") : null;
+    if (button) return button;
+    if (performance.now() - start > 1000) {
+      const here = node instanceof Element ? node.outerHTML.slice(0, 140) : String(node);
+      throw new Error(`${why}: no message-box button at ${x},${y}; elementFromPoint gave ${here}`);
+    }
+    await new Promise((done) => setTimeout(done, 4));
+  }
+}
+
+async function pinSheetAt(
+  width: number,
+  height: number,
+  status: string,
+  draft: string,
+  guard = 3_000,
+) {
+  const chat = await projectPins(
+    [pin("journal", "Q78 · Journal layout", 2, { card: choice })],
+    width,
+    status,
+    height,
+    guard,
+  );
+
+  const normal = chat.element.querySelector<HTMLTextAreaElement>("[data-composer] textarea");
+  if (!normal) throw Error("Missing composer");
+  if (draft) await userEvent.fill(normal, draft);
+
+  await click(chat.chip());
+  const panel = chat.element.querySelector<HTMLElement>("[data-pin-panel]:not([hidden])");
+  if (!panel) throw Error("Missing pin panel");
+
+  const field = panel.querySelector<HTMLTextAreaElement>("textarea");
+  if (!field) throw Error("Missing pin answer");
+  await userEvent.fill(field, "A, with the date");
+
+  return { ...chat, normal, panel, field };
+}
+
+async function askSheetAt(
+  width: number,
+  height: number,
+  status: string,
+  draft: string,
+  guard = 3_000,
+) {
+  const chat = await open(
+    {
+      leads: { app: status },
+      missions: [mission("app", [leg("menu", "ask", choice)])],
+      daemon: null,
+      presets: [preset(tapWaits, () => ({ guard }))],
+    },
+    [width, height],
+  );
+
+  const normal = chat.element.querySelector<HTMLTextAreaElement>("[data-composer] textarea");
+  if (!normal) throw Error("Missing composer");
+  if (draft) await userEvent.fill(normal, draft);
+
+  await expect.poll(() => chat.find("[data-ask='menu'] button")).toBeTruthy();
+  await click(chat.find("[data-ask='menu'] button"));
+  const panel = chat.element.querySelector<HTMLElement>("[data-ask-panel='menu']:not([hidden])");
+  if (!panel) throw Error("Missing ask panel");
+
+  const field = panel.querySelector<HTMLTextAreaElement>("textarea");
+  if (!field) throw Error("Missing ask answer");
+  await userEvent.fill(field, "Left");
+
+  return { ...chat, normal, panel, field };
+}
+
+for (const width of [320, 390]) {
+  test(`a second finger tap at ${width} after a pin Send does not stop the running lead`, async () => {
+    const height = width === 320 ? 360 : 420;
+    const chat = await pinSheetAt(width, height, "running", "");
+    expect(chat.normal.value).toBe("");
+    await aboveKeyboard(chat.element, chat.panel, `r49-pin-${width}`, width);
+
+    const { x, y } = await sendButtonAt(chat.panel);
+    await touchAt(x, y);
+
+    const stop = await boxButtonAt(x, y, `pin ${width} finger`);
+    expect(stop.getAttribute("aria-label"), `elementFromPoint at ${x},${y}`).toBe("Stop");
+    await touchAt(x, y);
+
+    await expect.poll(() => chat.sent.length).toBe(1);
+    expect(chat.sent[0]?.slice(0, 2)).toEqual(["full-id", "Q78 (journal): A, with the date"]);
+    expect(chat.sent[0]?.[2]).toMatchObject({ activeTurnBehavior: "steer" });
+
+    await new Promise((done) => setTimeout(done, 150));
+    expect(chat.stopped).toEqual([]);
+    expect(chat.sent).toHaveLength(1);
+  });
+}
+
+test("a mouse double-click after a pin Send keeps the chat draft", async () => {
+  const chat = await pinSheetAt(1400, 900, "running", "Chat draft");
+
+  const { x, y } = await sendButtonAt(chat.panel);
+  await mouseClickAt(x, y, 1);
+
+  const box = await boxButtonAt(x, y, "pin wide mouse");
+  expect(box.closest("[data-composer]")).toBeTruthy();
+  await mouseClickAt(x, y, 2);
+
+  await expect.poll(() => chat.sent.length).toBe(1);
+  expect(chat.sent[0]?.slice(0, 2)).toEqual(["full-id", "Q78 (journal): A, with the date"]);
+  expect(chat.normal.value).toBe("Chat draft");
+
+  await new Promise((done) => setTimeout(done, 150));
+  expect(chat.sent).toHaveLength(1);
+  expect(chat.normal.value).toBe("Chat draft");
+});
+
+for (const width of [320, 390]) {
+  test(`a second finger tap at ${width} after an ask Send does not stop the running lead`, async () => {
+    const height = width === 320 ? 360 : 420;
+    const chat = await askSheetAt(width, height, "running", "");
+    expect(chat.normal.value).toBe("");
+    await aboveKeyboard(chat.element, chat.panel, `r49-ask-${width}`, width);
+
+    const { x, y } = await sendButtonAt(chat.panel);
+    await touchAt(x, y);
+
+    const stop = await boxButtonAt(x, y, `ask ${width} finger`);
+    expect(stop.getAttribute("aria-label"), `elementFromPoint at ${x},${y}`).toBe("Stop");
+    await touchAt(x, y);
+
+    await expect.poll(() => chat.answers).toEqual(["menu: Left"]);
+    await new Promise((done) => setTimeout(done, 150));
+    expect(chat.stopped).toEqual([]);
+    expect(chat.answers).toHaveLength(1);
+  });
+}
+
+test("a mouse double-click after an ask Send keeps the chat draft", async () => {
+  const chat = await askSheetAt(1400, 900, "running", "Chat draft");
+
+  const { x, y } = await sendButtonAt(chat.panel);
+  await mouseClickAt(x, y, 1);
+
+  const box = await boxButtonAt(x, y, "ask wide mouse");
+  expect(box.closest("[data-composer]")).toBeTruthy();
+  await mouseClickAt(x, y, 2);
+
+  await expect.poll(() => chat.answers).toEqual(["menu: Left"]);
+  expect(chat.normal.value).toBe("Chat draft");
+
+  await new Promise((done) => setTimeout(done, 150));
+  expect(chat.normal.value).toBe("Chat draft");
+  expect(chat.sends.filter((one) => one.endsWith(": Chat draft"))).toEqual([]);
+});
+
+test("after a short guard the message box takes Stop and Send again", async () => {
+  const chat = await pinSheetAt(1400, 900, "running", "", 120);
+
+  const { x, y } = await sendButtonAt(chat.panel);
+  await mouseClickAt(x, y, 1);
+  await expect.poll(() => chat.sent.length).toBe(1);
+
+  await new Promise((done) => setTimeout(done, 300));
+  const stop = chat.element.querySelector<HTMLButtonElement>('[data-composer] [aria-label="Stop"]');
+  if (!stop) throw Error("Missing Stop after the guard");
+  await click(stop);
+  await expect.poll(() => chat.stopped).toEqual(["full-id"]);
+
+  await userEvent.fill(chat.normal, "After the guard");
+  const send = chat.element.querySelector<HTMLButtonElement>('[data-composer] [aria-label="Send"]');
+  if (!send) throw Error("Missing Send after the guard");
+  await click(send);
+
+  await expect.poll(() => chat.sent.length).toBe(2);
+  expect(chat.sent[1]?.slice(0, 2)).toEqual(["full-id", "After the guard"]);
+  await expect.poll(() => chat.normal.value).toBe("");
 });
 
 test.each(["now", "next"] as const)(

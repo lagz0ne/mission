@@ -264,6 +264,8 @@ export async function openMission(
   given: {
     appRoutes?: boolean;
     clock?: Clock.Handle;
+    /** Extra presets for the tab's scope, after its own. */
+    presets?: Scope.Preset[];
     term?: Link["term"];
     /** Takes a file for a message, as the daemon does. None: an upload fails. */
     upload?: Link["upload"];
@@ -678,7 +680,10 @@ export async function openMission(
       backend,
       ...frameOf(given.frame),
     ],
-    presets: daemonOf(given.daemon).map((one) => preset(backend.daemon, async () => one)),
+    presets: [
+      ...(given.presets ?? []),
+      ...daemonOf(given.daemon).map((one) => preset(backend.daemon, async () => one)),
+    ],
   });
   const tab = await starting.ready;
 

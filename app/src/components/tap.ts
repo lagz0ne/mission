@@ -6,6 +6,12 @@ const still = 10;
 /** How long a finger can stay down and still tap, in ms. A longer press is a hold: the browser's. */
 const held = 700;
 
+/** How long, in ms, a question sheet's message box ignores its buttons after Send. */
+export const tapWaits = resource({
+  label: "app.tapWaits",
+  factory: () => ({ guard: 350 }),
+});
+
 /**
  * A button beside a text box that a finger presses for sure (the human, 12-28: "touching in the send button, the loose
  * focus win over the click"). A browser gives a tap its click only after the lift, at the finger's place: by then the
@@ -18,8 +24,40 @@ const held = 700;
  */
 export const tap = resource({
   label: "app.tap",
-  factory: () => (button: HTMLButtonElement | null) => {
+  depends: { tapWaits },
+  factory: ({ tapWaits }) => (button: HTMLButtonElement | null) => {
     if (!button) return;
+
+    // After a Send in a question sheet the sheet folds and the message box's buttons come out under
+    // the finger or the pointer. For tapWaits.guard ms no button of the message box takes a press.
+    // One place for finger and mouse: the click on Send is dispatched at the button before React
+    // folds the sheet (the finger's press() makes a click too). Keyboard and screen reader clicks
+    // have detail 0 and keep working.
+    const arm = () => {
+      if (!button.closest("[data-question-sheet]")) return;
+      const composer = button.closest("[data-over-box]")?.nextElementSibling;
+      if (!composer?.matches("[data-composer]")) return;
+
+      const stop = (event: Event) => {
+        if (event instanceof MouseEvent && event.detail === 0) return;
+        const target = event.target;
+        if (!(target instanceof Element && target.closest("button"))) return;
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      const guard = {
+        capture: true,
+        passive: false,
+        signal: AbortSignal.timeout(tapWaits.guard),
+      };
+      composer.addEventListener("touchstart", stop, guard);
+      composer.addEventListener("click", stop, guard);
+    };
+    const clicked = (event: MouseEvent) => {
+      if (event.isTrusted && event.detail === 0) return;
+      arm();
+    };
+    button.addEventListener("click", clicked);
 
     const start = (event: TouchEvent) => {
       const [finger] = event.touches;
@@ -40,24 +78,6 @@ export const tap = resource({
       const away = (now: Touch) =>
         Math.hypot(now.screenX - finger.screenX, now.screenY - finger.screenY) > still;
 
-      // When the sheet closes, its Send gives way to the chat's Send. A second finger press
-      // anywhere on that button during the transition must leave the chat draft alone.
-      const protectDraft = () => {
-        if (!button.closest("[data-question-sheet]")) return;
-        const composer = button.closest("[data-over-box]")?.nextElementSibling;
-        if (!composer?.matches("[data-composer]")) return;
-
-        const stop = (event: Event) => {
-          const target = event.target;
-          if (!(target instanceof Element && target.closest("button[type=submit]"))) return;
-          event.preventDefault();
-          event.stopPropagation();
-        };
-        const guard = { capture: true, passive: false, signal: AbortSignal.timeout(350) };
-        composer.addEventListener("touchstart", stop, guard);
-        composer.addEventListener("click", stop, guard);
-      };
-
       // These end with this touch, not with the button.
       const over = new AbortController();
       const { signal } = over;
@@ -69,7 +89,6 @@ export const tap = resource({
         if (away(last) || took < 0 || took > held) return;
 
         up.preventDefault();
-        protectDraft();
         press();
       };
       const move = ({ changedTouches: [now] }: TouchEvent) => {
@@ -82,6 +101,9 @@ export const tap = resource({
       window.addEventListener("touchstart", () => over.abort(), { capture: true, signal });
     };
     button.addEventListener("touchstart", start, { passive: true });
-    return () => button.removeEventListener("touchstart", start);
+    return () => {
+      button.removeEventListener("click", clicked);
+      button.removeEventListener("touchstart", start);
+    };
   },
 });
