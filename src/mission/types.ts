@@ -111,7 +111,7 @@ export interface HostLeadPlan {
 }
 
 /** refused: the box it belongs in cannot be made, so a line that would take it as a baseline is not written */
-export interface CheckRun { checkedSha?: string; rc: number; out: string; notRun?: string; refused?: true; evidence?: { path: string; sha256: string | null } }
+export interface CheckRun { checkDir?: string; checkedSha?: string; rc: number; out: string; notRun?: string; refused?: true; evidence?: { path: string; sha256: string | null } }
 
 export interface Host {
   cloudflare?: { hint(project: string): string; run(project: string, args: string[]): number };

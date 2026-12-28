@@ -934,3 +934,47 @@ test("second tree", () => expect(process.cwd()).toBe(${JSON.stringify(dir)}));`)
     else well(await ready(own));
   }
 });
+
+for (const core of ["app", "core"] as const) for (const mode of ["relative", "gone", "page", "unknown", "legacy"]) {
+  test(core + ": check folder follows the stream " + mode, async () => {
+    const w = world(), run = w[core];
+    git(w.wt, "update-ref", "refs/remotes/origin/main", "HEAD");
+    writeFileSync(join(w.wt, "branch.test.ts"), `import { expect, test } from "bun:test";
+test("value", async () => expect(await Bun.file("code.ts").text()).toBe("pass"));`);
+    git(w.wt, "add", "branch.test.ts");
+    w.work("fail");
+    well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+    well(await w.app(LEAD, ["doer", "start", KEY, "write tests", "--second", "independent tests"]));
+    const [one, two] = w.places("crew"), { agentId: id, dir } = two!;
+    const page = join(w.wt, "docs/handoff/one.md");
+    writeFileSync(page, "Doer: " + one!.agentId + "; second: " + id + " independent tests\n");
+    w.work("pass");
+    const crew = join(w.ledgers, "proj", ".one.crew");
+    const rewrite = (rows: object[]) => writeFileSync(w.ledger, rows.map(l => JSON.stringify(l) + "\n").join(""));
+    well(await run(id, ["leg", KEY, "build", "now"]));
+    if (mode === "page" || mode === "unknown") {
+      rmSync(crew);
+      if (mode === "page") {
+        const a = w.agents.find(a => a.id === id)!;
+        a.metadata = {}; w.record(a);
+      } else rewrite(w.lines().filter(l => !String(l.text).startsWith("doer worktree:")));
+    }
+    const check = "nice bun test ./branch.test.ts";
+    well(await run(id, ["open", KEY, "build.second", "my branch", "--leg", "build", "--check", check, "--baseline-ok", "old stream control"]));
+    if (mode === "gone") rmSync(crew);
+    if (mode === "legacy") rewrite(w.lines().map(l => l.kind === "open" ? { ...l, checkDir: undefined, checkDoer: undefined } : l));
+    if (mode !== "legacy" && mode !== "unknown") {
+      expect(w.lines().at(-1)).toMatchObject({ checkDir: dir, baseline: "fail" });
+      well(await run("", ["ledger", KEY, "--verify"], { tty: true }));
+      expect(w.lines().at(-1)).toMatchObject({ kind: "result", res: "fail" });
+      writeFileSync(join(dir, "code.ts"), "pass");
+      git(dir, "commit", "-qam", "second");
+      well(await run("", ["ledger", KEY, "--verify"], { tty: true }));
+      expect(w.lines().at(-1)).toMatchObject({ res: "ok", checkedSha: git(dir, "rev-parse", "HEAD") });
+    }
+    well(await run(id, ["close", KEY, "build.second", "checked"]));
+    const result = w.lines().at(-1)!;
+    expect(result.res).toBe("ok");
+    expect(result.checkedSha).toBe(mode === "legacy" || mode === "unknown" ? undefined : git(dir, "rev-parse", "HEAD"));
+  });
+}

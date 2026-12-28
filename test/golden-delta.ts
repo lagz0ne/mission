@@ -48,10 +48,21 @@ export const visual = (s: string): string => s.replaceAll(BASH_CARD, "");
 const fenced = (s: string): string => s
   .replace(/(  1 Board      the output of mission board \S+), in a code block\.\n/g, (_, head: string) => head + ", in a code block" + FENCE + ".\n");
 
+/** The golden missions all use the project checkout. New streams remember that
+ *  exact folder so a close and a verify have the same starting directory. */
+export function withCheckFolders(gold: Gold): Gold {
+  return { ...gold, wrote: Object.fromEntries(Object.entries(gold.wrote).map(([file, body]) => {
+    if (!file.endsWith(".jsonl")) return [file, body];
+    const dir = join(ROOT, "proj", file.split("/")[0] ?? "");
+    return [file, body.replace(/^(\+?)(\{.*"kind":"open".*\})$/gm, (_, prefix, row) =>
+      prefix + JSON.stringify({ ...JSON.parse(row), checkDir: dir }))];
+  })) };
+}
+
 /** A retire writes the ledger only after its leads are archived (the human's yes 12-08, road-loop lifecycle; in the plugin's core too since
  *  the "retired" line wakes the project's chat, 12-27): where the bash CLI's pause or archive failed, it had already written its retired
  *  line. In both cores. */
-export const unwritten = (name: string, gold: Gold): Gold => ({ ...gold, wrote: Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f))) });
+export const unwritten = (name: string, gold: Gold): Gold => withCheckFolders({ ...gold, wrote: Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f))) });
 const UNWRITTEN: Record<string, string[]> = { "Paseo fails an archive": ["alpha/muke-zamur.jsonl", "beta/juted.jsonl"], "Paseo fails metadata, a workspace and a schedule": ["alpha/muke-zamur.jsonl"] };
 /** The lifecycle fixes (the human's yes 12-08, road-loop lifecycle), applied to a whole golden case:
  *  - a new lead takes the gen after the highest any lead of its mission had (the bash CLI wrote 1): after a closed lead

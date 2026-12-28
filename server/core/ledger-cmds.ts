@@ -8,7 +8,8 @@ import { git, notLanded, notLandedLine } from "./landed.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
 import { boxedBy, noBox } from "../../shared/boxed-check.ts";
 import { crewSays } from "../../shared/crew-see.ts";
-import { checkTree, startedOn } from "../../shared/doer-on.ts";
+import { checkAt, type CheckFolder, checkTree, startedOn } from "../../shared/doer-on.ts";
+import { pageText } from "./pair.ts";
 import { launchStore } from "./launch-store.ts";
 import { appendLines } from "./append.ts";
 import { boxedCheck } from "../doer-box.ts";
@@ -17,7 +18,7 @@ import { memoryText } from "./memory.ts";
 import { shownOf } from "../../shared/names.ts";
 import { countLine, shortRoad } from "../../shared/road-short.ts";
 import { keepPrint } from "./road-print.ts";
-import { gate } from "./who.ts";
+import { gate, recordOf, whoCalls } from "./who.ts";
 
 const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as \u007f). */
@@ -33,7 +34,7 @@ export function holdLedger(c: Ctx, m: Mission): Promise<() => Promise<void>> {
 }
 
 /** mine: the caller gives this check now, so the ledger does not have it yet. notRun: it belongs in the box of a doer, and no box can be made. */
-async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, mine = false): Promise<{ rc: number; out: string; checkedSha?: string; notRun?: string }> {
+async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, mine = false, opening?: CheckFolder): Promise<{ rc: number; out: string; checkDir?: string; checkedSha?: string; notRun?: string }> {
   const secs = pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout, f = lfile(c, m), lines = hasData(f) ? readLedger(f) : [];
   const x = { stream, caller: c.agentId, mine }, only = Object.keys(c.cfg.doerOnly ?? {});
   let by = boxedBy(lines, x) || (c.boxed ?? "");
@@ -41,27 +42,28 @@ async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Pro
     try { by = boxedBy(lines, { ...x, started: startedOn(launchStore, c.cfg.ledgerDir, m).filter((s) => only.includes(s.on)) }); }
     catch (e) { if (x.caller !== "") return { rc: 127, out: "", notRun: `${e instanceof Error ? e.message : String(e)}: so nobody knows whether this check belongs in a box, not run` }; }
   }
-  const tree = () => pk === "behavior" && !mine ? checkTree(launchStore, c.cfg.ledgerDir, m, c.agentId) : "";
-  const local = (command: string) => checkedRun(git, tree, () => c.check(m.dir, command, secs));
+  const at = checkAt(m, lines, stream, opening, () => whoCalls(c, m).role === "doer" ? c.agentId : "",
+    id => checkTree(launchStore, c.cfg.ledgerDir, m, id, lines, () => recordOf(c, id), () => pageText(m)));
+  const local = async (command: string) => ({ checkDir: at.dir, ...await checkedRun(git, () => pk === "behavior" && !mine ? at.tree() : "", () => c.check(at.dir, command, secs)) });
   if (by === "") return local(cmd);
-  const box = await boxedCheck(m.dir, cmd, c.cfg.doerOnly?.[by] ?? {});
+  const box = await boxedCheck(at.dir, cmd, c.cfg.doerOnly?.[by] ?? {});
   if ("why" in box) return { rc: 127, out: "", notRun: noBox(`${m.p}/${m.s}`, stream, box.why, lstate(lines).some((x) => x.stream === stream && x.open)) };
   try { return await local(box.cmd); } finally { box.end(); }
 }
 /** The tool writes the result of a check itself (by "mission", not by the agent). A pass in a worktree whose work is not
  *  on origin/main is marked landed: false (MT2); the line for the lead then comes back, else "". */
-function addResult(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, when: string, at: number, r: { rc: number; out: string; checkedSha?: string }): string {
+function addResult(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, when: string, at: number, r: { rc: number; out: string; checkDir?: string; checkedSha?: string }): string {
   let ev = last(r.out.split("\n").filter((l) => /^evidence: ./.test(l)))?.slice(10) ?? "";
   if (ev.startsWith("~")) ev = c.cfg.home + ev.slice(1);
-  if (ev !== "" && !ev.startsWith("/")) ev = `${m.dir}/${ev}`;
+  if (ev !== "" && !ev.startsWith("/")) ev = `${r.checkDir || m.dir}/${ev}`;
   let sha = "";
   try { if (ev !== "" && statSync(ev).isFile()) sha = createHash("sha256").update(readFileSync(ev)).digest("hex").slice(0, 16); } catch { /* no file: "missing" */ }
-  const why = r.rc === 0 && m.wt ? notLanded(m.wt, cmd, ev) : "";
+  const why = r.rc === 0 && m.wt ? notLanded(r.checkDir || m.wt, cmd, ev) : "";
   append(lfile(c, m), {
     t: iso(c.now()), by: "mission", ran_by: actor(c), stream, kind: "result", res: resOf(r.rc), rc: r.rc, proof: pk, ran: cmd, when, ...(at ? { shippingCount: at } : {}),
     out: cutChars(lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}), ...(r.checkedSha ? { checkedSha: r.checkedSha } : {}), ...(why !== "" ? { landed: false } : {}),
   });
-  return why !== "" ? notLandedLine(m.wt ?? "", why) : "";
+  return why !== "" ? notLandedLine(r.checkDir || m.wt || "", why) : "";
 }
 
 /** The note of the mission and its open streams, the newest first. null: no ledger. */
@@ -98,21 +100,26 @@ async function ladd(c: Ctx, m: Mission, kind: Kind, st: string | undefined, text
   if (leg !== "" && !legs(readLedger(f)).some((l) => l.leg === leg)) die(`no leg ${leg} on the road. Add it: mission leg ${m.p}/${m.s} ${leg} next "<what>"`);
   scope(c, m);
   /** May the ledger as it is now take this line? Gives the check the stream has. */
+  let checkDoer = "";
   const look = (): string => {
     const row = lstate(readLedger(f)).find((x) => x.stream === stream), on = row?.leg ?? "";
     // the level gate (roles-build.2): a note goes on any leg; open and close, for a doer, only on a leg it took
-    gate(c, m, { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] });
+    checkDoer = gate(c, m, { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] }).role === "doer" ? c.agentId : "";
     if (stream === "-") return kind === "step" ? "" : die(`stream - is the mission note. Use: mission log ${m.p}/${m.s} - "<text>"`);
     if (kind === "open" && row?.open) die(`${stream} is open already. Use: mission log ${m.p}/${m.s} ${stream} "..."`);
     if (kind !== "open" && !row?.open) die(`${stream} is not open. Use: mission open ${m.p}/${m.s} ${stream} "..." --check "..."`);
     return (row?.check ?? "").replace(/\n+$/, "");  // bash reads it with $(...), which drops the newlines at the end
   };
   let cur = look(), pk: Proof | "" = "", base = "";
+  const opening = kind === "open" ? {
+    checkDir: checkTree(launchStore, c.cfg.ledgerDir, m, checkDoer, readLedger(f), () => recordOf(c, checkDoer), () => pageText(m)),
+    ...(checkDoer ? { checkDoer } : {}),
+  } : undefined;
   if (stream !== "-" && chk !== "" && kind !== "close" && (kind === "open" || chk !== cur)) {
     pk = pkind(chk);
     if (pk === "todo") base = "todo";
     else {
-      const r = await runCheck(c, m, stream, chk, pk, true);
+      const r = await runCheck(c, m, stream, chk, pk, true, opening);
       if (r.notRun !== undefined) die(r.notRun);
       base = resOf(r.rc);
       if (base === "ok" && bok === "") die(`the check passes now, before the work, so it proves nothing about ${stream}. Give a check that fails now and passes when the work is done (best: one that runs the tests or the app). The state is true already and you only track it: add --baseline-ok "<why>".`);
@@ -124,7 +131,7 @@ async function ladd(c: Ctx, m: Mission, kind: Kind, st: string | undefined, text
     cur = look();
     append(f, {
       t: iso(c.now()), by: actor(c), stream, kind, text, ...(chk !== "" ? { check: chk } : {}), ...(leg !== "" ? { leg } : {}),
-      ...(base !== "" ? { proof: pk, baseline: base } : {}), ...(bok !== "" ? { baseline_why: bok } : {}),
+      ...(base !== "" ? { proof: pk, baseline: base } : {}), ...(bok !== "" ? { baseline_why: bok } : {}), ...opening,
     });
   } finally { await free(); }
   const tail = base === "" ? "" : base === "todo" ? " (check: todo, a step you do)" : base === "ok" ? ` (check: ${pk}, passes now, baseline ok: ${bok})`

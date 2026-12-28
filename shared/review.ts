@@ -41,6 +41,7 @@ const full = (s: string) => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(s);
 /** Only a local behavior check that starts and ends on the same clean commit
  *  can attest to that revision. A failed Git read cannot bless the result. */
 export async function checkedRun<T extends { rc: number }>(git: Git, tree: () => string, run: () => Promise<T>): Promise<T & { checkedSha?: string }> {
+  // The check owns any cd inside its command. Mission can attest only to its starting directory.
   const dir = tree();
   const clean = async () => {
     if (!dir || await git(dir, ["status", "--porcelain", "-z", "--untracked-files=all"]) !== "") return "";

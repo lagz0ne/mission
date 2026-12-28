@@ -1,6 +1,7 @@
 // Which provider for doers only (config "doerOnly", such as Pi) Mission started a doer on, by what it wrote before it asked Paseo for the agent:
 // the place of the doer (shared/crew.ts), or the request of a first doer (shared/first-doer.ts). So it holds from the agent's first
 // breath, before the ledger has the line of its start. The guard of such a provider opens for nobody else (server/pi-guard.ts).
+import { pageIds } from "./doer-slots.ts";
 import { crewBook } from "./crew.ts";
 import { firstDoer } from "./first-doer.ts";
 import type { LaunchStore } from "./home-launch.ts";
@@ -14,12 +15,53 @@ export function startedOn(store: LaunchStore, dir: string, m: { p: string; s: st
     ...(r === null || on === "" ? [] : r.attempts.filter((a) => a.requestId === r.requestId && (a.end === null || a.end === "confirmed")).map((a) => ({ id: a.agentId, on })))];
 }
 
-/** Only the revision probe follows the caller's place. The check itself still
- *  starts in the mission folder, so existing commands with cd keep working. */
-export function checkTree(store: LaunchStore, dir: string, m: { p: string; s: string; wt?: string }, caller: string): string {
+type Line = Record<string, unknown>;
+type CheckMission = { p: string; s: string; dir: string; wt?: string };
+export type CheckFolder = { checkDir: string; checkDoer?: string };
+
+/** Before crew files the page named the first doer, and the ledger named the
+ *  holders of sibling trees. A birth alone says nothing about slot order. */
+function earlier(m: CheckMission, id: string, lines: readonly Line[], record: unknown, page: string): string {
+  const ids = pageIds(page), slot = ids.findIndex(n => n && id.startsWith(n));
+  const obj = (v: unknown): v is Line => !!v && typeof v === "object";
+  const tag = obj(record) && obj(record.metadata) ? record.metadata.mission : null;
+  const born = obj(tag) && tag.key === m.p + "/" + m.s && tag.role === "doer";
+  if (!born && slot < 0) return "";
+  const trees = new Map<string, string>();
+  for (const l of lines) {
+    if (l.kind !== "step" || l.stream !== "-" || typeof l.text !== "string") continue;
+    const hit = /^doer worktree: (.+) on \S+ for (\S+)$/.exec(l.text), gone = /^doer worktree gone: (.+)$/.exec(l.text);
+    if (hit) trees.set(hit[1] ?? "", hit[2] ?? "");
+    if (gone) trees.delete(gone[1] ?? "");
+  }
+  const own = [...trees].filter(([, holder]) => holder === id);
+  if (own.length) return own.length === 1 ? own[0]?.[0] ?? "" : "";
+  const cwd = obj(record) && typeof record.cwd === "string" ? record.cwd : "";
+  if (cwd && cwd !== m.dir) return cwd.startsWith("/") && !trees.has(cwd) ? cwd : "";
+  return slot === 0 || (born && cwd === m.dir && slot < 0) ? m.dir : "";
+}
+
+/** Resolve a local doer's tree only from its own placement. An empty result
+ *  allows a check in the mission folder but cannot attest to a revision. */
+export function checkTree(store: LaunchStore, dir: string, m: CheckMission, id: string, lines: readonly Line[],
+  record: () => unknown, page: () => string): string {
+  if (!id) return m.dir;
   try {
     const places = crewBook(store, dir, m, line => { throw new Error(line); }).read();
-    const place = places.find(p => p.agentId === caller);
-    return place?.serverId ? "" : place?.dir || m.wt || "";
-  } catch { return ""; } // An unreadable place cannot attest to the mission's worktree.
+    const place = places.find(p => p.agentId === id);
+    if (place) return place.serverId ? "" : place.dir || m.dir;
+    return earlier(m, id, lines, record(), page());
+  } catch { return ""; }
+}
+
+/** A stream, including a replacement check, keeps its opening folder. Before
+ *  that field existed the command always ran in the mission directory. */
+export function checkAt(m: CheckMission, lines: readonly Line[], stream: string, opening: CheckFolder | undefined,
+  closer: () => string, resolve: (id: string) => string) {
+  const saved = opening ?? lines.findLast(l => l.kind === "open" && l.stream === stream);
+  const stored = typeof saved?.checkDir === "string" ? saved.checkDir : undefined;
+  const dir = stored || m.dir;
+  const id = stored === undefined ? closer() : typeof saved?.checkDoer === "string" ? saved.checkDoer : "";
+  const tree = () => m.wt && stored !== "" && resolve(id) === dir ? dir : "";
+  return { dir, tree };
 }

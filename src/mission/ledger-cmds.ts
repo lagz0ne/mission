@@ -6,7 +6,8 @@ import { type Operation, operation } from "@tinkered/core";
 import { accountWait } from "./account-wait.ts";
 import { MISSING_FILE, missingLines } from "../../shared/tools-missing.ts";
 import { boxedBy, noBox } from "../../shared/boxed-check.ts";
-import { checkTree, startedOn } from "../../shared/doer-on.ts";
+import { checkAt, type CheckFolder, checkTree, startedOn } from "../../shared/doer-on.ts";
+import { pageText } from "./doer-cap.ts";
 import { crewOut } from "./crew-lines.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, names } from "./deps.ts";
@@ -18,7 +19,7 @@ import type { CheckRun, FarLeadInfo, Line } from "./types.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
 import { shownOf } from "../../shared/names.ts";
 import { countLine, shortRoad } from "../../shared/road-short.ts";
-import { gate } from "./who.ts";
+import { gate, recordOf, whoCalls } from "./who.ts";
 
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as a six-sign escape), added to the file. */
 export const append = operation({
@@ -83,16 +84,18 @@ export const checkRoute = operation({
 /** Runs a check of a stream where checkRoute says, with the time a check of its proof kind may take. */
 export const runCheck = operation({
   label: "ledger.runCheck",
-  depends: { cfg, host: host.required, checkRoute, landed, caller },
-  run: async (d, { input }: { input: { m: Mission; stream: string; cmd: string; pk: Proof; mine?: boolean } }): Promise<CheckRun> => {
+  depends: { cfg, host: host.required, checkRoute, landed, caller, lfile, readLedger, whoCalls, recordOf, pageText },
+  run: async (d, { input }: { input: { m: Mission; stream: string; cmd: string; pk: Proof; mine?: boolean; opening?: CheckFolder } }): Promise<CheckRun> => {
     const h = d.host.get(), secs = input.pk === "behavior" ? d.cfg.checkTimeoutRun : d.cfg.checkTimeout;
     const r = d.checkRoute.run({ input: { m: input.m, stream: input.stream, cmd: input.cmd, mine: input.mine === true } });
-    const tree = () => input.pk === "behavior" && !input.mine ? checkTree(h.launchStore, d.cfg.ledgerDir, input.m, d.caller.agentId) : "";
-    const local = (cmd: string) => checkedRun(d.landed.git, tree, () => h.check(input.m.dir, cmd, secs));
+    const m = input.m, lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
+    const at = checkAt(m, lines, input.stream, input.opening, () => d.whoCalls.run({ input: m }).role === "doer" ? d.caller.agentId : "",
+      id => checkTree(h.launchStore, d.cfg.ledgerDir, m, id, lines, () => d.recordOf.run({ input: id }), () => d.pageText.run({ input: m })));
+    const local = async (cmd: string) => ({ checkDir: at.dir, ...await checkedRun(d.landed.git, () => input.pk === "behavior" && !input.mine ? at.tree() : "", () => h.check(at.dir, cmd, secs)) });
     switch (r.kind) {
       case "local": return local(input.cmd);
       case "box": {
-        const box = await h.boxed?.(input.m.dir, input.cmd, d.cfg.doerOnly?.[r.provider] ?? {}) ?? { why: "this command line makes none" };
+        const box = await h.boxed?.(at.dir, input.cmd, d.cfg.doerOnly?.[r.provider] ?? {}) ?? { why: "this command line makes none" };
         if ("why" in box) return { rc: 127, out: "", notRun: noBox(`${input.m.p}/${input.m.s}`, input.stream, box.why, r.open), refused: true };
         try { return await local(box.cmd); } finally { box.end(); }
       }
@@ -111,18 +114,18 @@ export const addResult = operation({
     const { m, r } = input;
     let ev = t.last(r.out.split("\n").filter((l) => /^evidence: ./.test(l)))?.slice(10) ?? "";
     if (ev.startsWith("~")) ev = cfg.home + ev.slice(1);
-    if (ev !== "" && !ev.startsWith("/")) ev = `${m.dir}/${ev}`;
+    if (ev !== "" && !ev.startsWith("/")) ev = `${r.checkDir || m.dir}/${ev}`;
     // the hash of the bytes of the file (a screenshot is no text), as sha256sum gives it; a check that ran on another host
     // names a file there: where, and the hash taken there
     let sha = ev !== "" ? host.get().sha256(ev)?.slice(0, 16) ?? "" : "";
     if (r.evidence) { ev = r.evidence.path; sha = r.evidence.sha256?.slice(0, 16) ?? ""; }
-    const why = r.rc === 0 && m.wt ? await landed.notLanded(m.wt, input.cmd, ev) : "";
+    const why = r.rc === 0 && m.wt ? await landed.notLanded(r.checkDir || m.wt, input.cmd, ev) : "";
     append.run({ input: { file: lfile.run({ input: m }), line: {
       t: t.iso(clock.currentTimeMillis()), by: "mission", ran_by: actor.run(), stream: input.stream, kind: "result", res: r.rc === 0 ? "ok" : r.rc === 124 ? "timeout" : "fail", rc: r.rc,
       proof: input.pk, ran: input.cmd, when: input.when, ...(input.at ? { shippingCount: input.at } : {}), out: t.cutChars(t.lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}),
       ...(r.checkedSha ? { checkedSha: r.checkedSha } : {}), ...(why !== "" ? { landed: false } : {}),
     } } });
-    return why !== "" ? landed.notLandedLine(m.wt ?? "", why) : "";
+    return why !== "" ? landed.notLandedLine(r.checkDir || m.wt || "", why) : "";
   },
 });
 
@@ -150,7 +153,7 @@ type Kind = "open" | "step" | "close";
 /** open, log and close: one line in the ledger of a stream, and the check of the stream run where it must. */
 export const ladd = operation({
   label: "ledger.add",
-  depends: { host: host.required, text, split, lfile, readLedger, legs, lstate, scope, gate, pkind, runCheck, addResult, append, actor, holdLedger },
+  depends: { host: host.required, text, split, lfile, readLedger, legs, lstate, scope, gate, pkind, runCheck, addResult, append, actor, holdLedger, cfg, caller, recordOf, pageText },
   run: async (d, { input, clock }: Operation.Ctx<{ kind: Kind; argv: string[] }>): Promise<void> => {
     const t = d.text, a = input.argv, kind = input.kind, m = d.split.run({ input: a[0] });
     const stream = a[1], txt = a[2] ?? "", rest = a.slice(3);
@@ -175,10 +178,11 @@ export const ladd = operation({
       await refresh();
     }
     /** May the ledger as it is now take this line? Gives the check the stream has. */
+    let checkDoer = "";
     const look = (): string => {
       const row = d.lstate.run({ input: d.readLedger.run({ input: f }) }).find((x) => x.stream === stream), on = row?.leg ?? "";
       // the level gate (roles-build.2): a log goes on any stream; open and close, for a doer, only on a leg it took
-      d.gate.run({ input: { m, a: { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(refresh ? ["--leg"] : []), ...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] } } });
+      checkDoer = d.gate.run({ input: { m, a: { cmd: kind === "step" ? "log" : kind, leg: leg || on, streamLeg: on, flags: kind === "step" ? [...(refresh ? ["--leg"] : []), ...(chk !== "" ? ["--check"] : []), ...(leg !== "" ? ["--leg"] : [])] : [] } } }).role === "doer" ? d.caller.agentId : "";
       if (stream === "-") {
         if (kind !== "step") throw new Die(`stream - is the mission note. Use: mission log ${m.p}/${m.s} - "<text>"`);
         return "";
@@ -190,11 +194,16 @@ export const ladd = operation({
       return has;
     };
     let cur = look(), pk: Proof | "" = "", base = "", offline = "";
+    const opening = kind === "open" && !refresh ? {
+      checkDir: checkTree(d.host.get().launchStore, d.cfg.ledgerDir, m, checkDoer, d.readLedger.run({ input: f }),
+        () => d.recordOf.run({ input: checkDoer }), () => d.pageText.run({ input: m })),
+      ...(checkDoer ? { checkDoer } : {}),
+    } : undefined;
     if (stream !== "-" && chk !== "" && kind !== "close" && (kind === "open" || chk !== cur)) {
       pk = d.pkind.run({ input: chk });
       if (pk === "todo") base = "todo";
       else {
-        const r = await d.runCheck.run({ input: { m, stream, cmd: chk, pk, mine: true } }), rc = r.rc;
+        const r = await d.runCheck.run({ input: { m, stream, cmd: chk, pk, mine: true, opening } }), rc = r.rc;
         if (r.refused) throw new Die(r.notRun ?? "");
         // not run (its host is offline): no baseline; the line says so
         if (r.notRun) { offline = r.notRun; } else base = rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail";
@@ -208,7 +217,7 @@ export const ladd = operation({
       cur = look();
       d.append.run({ input: { file: f, line: {
         t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), stream, kind, text: txt, ...(chk !== "" ? { check: chk } : {}), ...(leg !== "" ? { leg } : {}),
-        ...(base !== "" ? { proof: pk, baseline: base } : offline !== "" ? { proof: pk } : {}), ...(bok !== "" ? { baseline_why: bok } : {}),
+        ...(base !== "" ? { proof: pk, baseline: base } : offline !== "" ? { proof: pk } : {}), ...(bok !== "" ? { baseline_why: bok } : {}), ...opening,
       } } });
     } finally { await free(); }
     const tail = offline !== "" ? ` (check: ${pk}, ${offline})` : base === "" ? "" : base === "todo" ? " (check: todo, a step you do)" : base === "ok" ? ` (check: ${pk}, passes now, baseline ok: ${bok})`
