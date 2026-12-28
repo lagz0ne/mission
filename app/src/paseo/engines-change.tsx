@@ -22,7 +22,9 @@ const field = "h-8 min-w-0 rounded-md border bg-transparent px-2 text-sm";
 export function ChangeEngines({ got }: { got: Read }) {
   const { book } = useData(profileList);
   const save = useRun(saveEngines);
-  const entries = (book?.entries ?? []).filter((one) => one.enabled);
+  const entries = (book?.entries ?? []).filter(
+    (one) => one.enabled && !got.doerOnly?.includes(one.id),
+  );
   if (!entries.length) return null;
 
   const levels = [

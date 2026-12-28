@@ -1,7 +1,7 @@
 import { useData, useResource, useRun } from "@tinkered/react";
 
 import { accountsKit, openRolling } from "./account-book";
-import type { Login } from "./account-contract";
+import type { EnginesRead, Login } from "./account-contract";
 import { loginBook, overviewBook, readLogins } from "./account-logins";
 import { RollingSheet } from "./accounts-tab";
 import { enginesDefaults } from "./engines";
@@ -127,6 +127,12 @@ function Harnesses() {
   );
 }
 
+/** Why nobody knows where new leads go: the file's own fault in words, when that is it. */
+function NotRead({ got }: { got: Extract<EnginesRead, { kind: "failed" }> }) {
+  const why = got.wrong ? got.error : "Couldn’t read where they go.";
+  return <RowText name="New leads" detail={why} />;
+}
+
 /** Where new leads go, as one row: a tap opens the rolling and the new-lead defaults. */
 function NewLeads({ logins }: { logins: readonly Login[] }) {
   const got = useData(enginesDefaults);
@@ -144,7 +150,7 @@ function NewLeads({ logins }: { logins: readonly Login[] }) {
   return (
     <RowButton onClick={() => sheet.run({ input: { open: true } })}>
       {got.kind === "failed" ? (
-        <RowText name="New leads" detail="Couldn’t read where they go." />
+        <NotRead got={got} />
       ) : got.rotation?.next.account === null ? (
         <RowText name="New leads" detail={got.rotation.next.why} />
       ) : (

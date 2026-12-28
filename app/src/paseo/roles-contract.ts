@@ -45,4 +45,6 @@ export type RoleBook = {
   rolling: string[];
   strategy?: RotationStrategy;
   fallback?: string[];
+  /** The file names a provider that is for doers only for other work: which, in words. */
+  wrong?: string;
 };

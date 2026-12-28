@@ -290,6 +290,71 @@ test("a lead model or rolling account the server does not offer now stays in the
   }
 });
 
+test("a provider for doers only is in no list of the form", async () => {
+  const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
+  const run = async () => ({ code: 0, out: '{"loggedIn":true}' });
+
+  const live = await joined(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [],
+    server: [
+      preset(cli, async () => ({ run, exec: run, feed: run, where: async (name: string) => name })),
+    ],
+  });
+  const host = document.createElement("div");
+
+  document.body.append(host);
+  const root = createRoot(host);
+  const got = {
+    kind: "read",
+    lead: { provider: "gone", model: "opus" },
+    doerOnly: ["pi"],
+    mode: "auto",
+    thinking: "high",
+    ctxMax: 400_000,
+    doerModes: ["auto"],
+    rotation: {
+      switchAt: 95,
+      fallback: [],
+      rooms: [{ id: "gone", out: false, room: null, back: "", why: "" }],
+      next: { account: "gone", why: "" },
+    },
+  } as const;
+
+  try {
+    await act(async () =>
+      root.render(
+        <ScopeProvider scope={live}>
+          <ChangeEngines
+            got={{
+              ...got,
+              rotation: { ...got.rotation, fallback: [], rooms: [...got.rotation.rooms] },
+            }}
+          />
+        </ScopeProvider>,
+      ),
+    );
+    await live.run(readProfiles, { input: {} });
+    await expect.poll(() => host.querySelector("select[name=lead]")).not.toBeNull();
+
+    const lead = host.querySelector("select[name=lead]");
+    if (!(lead instanceof HTMLSelectElement)) throw new Error("Missing the lead field");
+
+    expect([...lead.options].map((one) => one.value.split("/")[0])).toEqual(
+      expect.arrayContaining(["gone", "claude", "work", "codex"]),
+    );
+    expect([...lead.options].some((one) => one.value.startsWith("pi/"))).toBe(false);
+    const names = [...host.querySelectorAll("input")].map((one) => one.name);
+    expect(names.filter((one) => /^(roll|fall):/.test(one))).toEqual([
+      ...["roll:claude", "roll:work", "roll:codex", "roll:gone"],
+      ...["fall:claude", "fall:work", "fall:codex"],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 test("a config file that does not read says why; a change the server refuses says why and is not kept", async () => {
   const fake = fakeLink([], false, { call: async (method) => answers[method] ?? null });
   const run = async () => ({ code: 0, out: '{"loggedIn":true}' });

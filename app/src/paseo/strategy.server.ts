@@ -78,6 +78,7 @@ export const strategySet = operation({
         return { next: { ...raw, rotationStrategy: { ...now.saved, [key]: value } } };
       },
     });
-    return said.kind === "refused" ? said : { kind: "saved" };
+    if (said.kind !== "refused") return { kind: "saved" };
+    return { kind: "refused", why: said.why, ...("changed" in said ? { changed: true } : {}) };
   },
 });

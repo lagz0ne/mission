@@ -26,6 +26,7 @@ import {
 import {
   type AccountBook,
   type AccountEntry,
+  type EnginesRead,
   type Login,
   type LoginBook,
   type LoginPlace,
@@ -1333,6 +1334,11 @@ export function Settings({ login }: { login: Login }) {
   );
 }
 
+/** The defaults did not read: the file's own fault in words, when that is it. */
+function NotRead({ got }: { got: Extract<EnginesRead, { kind: "failed" }> }) {
+  return <p className={why}>{got.wrong ? got.error : "The defaults are not read."}</p>;
+}
+
 /** In the rolling or not, by its profiles on this server (more than one: each is named). */
 export function UseFor({ login }: { login: Login }) {
   const words = useResource(rollingWords);
@@ -1342,12 +1348,19 @@ export function UseFor({ login }: { login: Login }) {
   if (!local.length) {
     return <p className={why}>The rolling uses this server's accounts; this one is not on it.</p>;
   }
+  if (got.kind === "failed") return <NotRead got={got} />;
   if (got.kind !== "read") return <p className={why}>The defaults are not read.</p>;
+
+  const only = got.doerOnly ?? [];
+  if (local.every((one) => only.includes(one))) {
+    return <p className={why}>This account is for doers only.</p>;
+  }
 
   const ids = got.rotation?.rooms.map((one) => one.id) ?? [];
   const rolling = local.filter((one) => ids.includes(one));
   const place = words(got.rotation, local).replace(/^Place/, "In rolling, place");
-  return <RollingSwitch local={local} rolling={rolling} place={place} />;
+  const free = local.filter((one) => !only.includes(one));
+  return <RollingSwitch local={free} rolling={rolling} place={place} />;
 }
 
 /** Its place in the rolling, in words; a button takes it out, or puts one of its profiles in (last). */
