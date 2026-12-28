@@ -305,6 +305,10 @@ test("a pending image read blocks both immediate send and editing an unconfirmed
   ) {
     held.push(this);
   });
+  // The browser's own time to refuse a broken file is not what this test checks.
+  const bitmap = vi
+    .spyOn(window, "createImageBitmap")
+    .mockRejectedValue(new Error("The file is not an image"));
   const paste = () => {
     const files = new DataTransfer();
     files.items.add(new File(["image"], "pic.png", { type: "image/png" }));
@@ -356,6 +360,7 @@ test("a pending image read blocks both immediate send and editing an unconfirmed
   } finally {
     for (const one of held) one.dispatchEvent(new Event("error"));
     reader.mockRestore();
+    bitmap.mockRestore();
     await ui.close();
   }
 });
