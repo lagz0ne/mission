@@ -1,7 +1,7 @@
 // A usage window that was read full stays full until its own reset, as long as no newer reading of its account comes: with no
 // agent open on it Paseo reads nothing of an account, and "nothing read" is not room. Kept beside the limits in the
 // controller's memory (server/account-memory.ts); used there and by the commands that start a lead (src/mission/accounts.ts).
-import { AHEAD_MS, familyOf, accountWindow, FIVE_HOURS_MS, LONGEST_MS, readsUsed, windowCounts, windowName } from "./model-window.ts";
+import { familyOf, accountWindow, FIVE_HOURS_MS, LONGEST_MS, readsUsed, windowCounts, windowName } from "./model-window.ts";
 
 /** at: when it was read, when that is known to be before now (a reading of the app's). */
 interface Read { id: string; status: string; at?: number; windows: readonly { id: string; usedPct: number | null; resetsAt: string }[] }
@@ -34,8 +34,7 @@ const same = (id: string, until: number, w: Full): boolean => windowName(id) ===
  *  and one shown full with its own reset time is in doubt no more. */
 export const afterLook = (was: LastRead | undefined, u: Read | undefined, from: number, now: number, read = now): { last?: LastRead; holds: Full[] } => {
   const old = (was?.windows ?? []).filter((w) => w.until > now), at = u?.at ?? read;
-  // a time ahead of now was taken before the clock was set back: it does not make a reading of now an older one
-  const last = was?.seen ?? was?.at ?? 0, older = was !== undefined && at < last && (last <= now + AHEAD_MS || at > now + AHEAD_MS);
+  const older = was !== undefined && at < Math.min(now, was.seen ?? was.at);
   if (!u || older) return { last: was && { ...was, windows: old }, holds: old };
   // the old window's own time is back, though nothing is said of its use, nor of any other
   if (!readsUsed([u], u.id, now)) return { last: was && { ...was, windows: old.map((w) => (u.windows.some((x) => same(x.id, Date.parse(x.resetsAt), w)) ? { id: w.id, usedPct: w.usedPct, until: w.until } : w)) }, holds: old };
@@ -47,10 +46,13 @@ export const afterLook = (was: LastRead | undefined, u: Read | undefined, from: 
     return w.usedPct !== null && w.usedPct >= least && until > now && windowCounts(w.id, "") ? [{ id: w.id, usedPct: w.usedPct, until }] : [];
   });
   // what a look reads itself is newer than what the file has, whatever its time is
-  if (was?.filed && u.at !== undefined && at <= was.at + FILE_MS) {
+  if (at > now || (was?.filed && u.at !== undefined && at <= was.at + FILE_MS)) {
     // raised in its place: which one came after which says whose window goes when the old time is back. Shown full with its own time it is in doubt no more
     const kept = old.map((o) => { const f = full.filter((x) => same(x.id, x.until, o)); return f.length === 0 ? o : { id: o.id, usedPct: Math.max(o.usedPct, ...f.map((x) => x.usedPct)), until: o.until }; });
-    return { last: { ...was, seen: at, from: least, windows: [...kept, ...full.filter((f) => !old.some((o) => same(f.id, f.until, o)))] }, holds: old };
+    const windows = [...kept, ...full.filter((f) => !old.some((o) => same(f.id, f.until, o)))];
+    // A reading from before a rollback may add a full window, never clear one.
+    if (at > now) return { last: { at: now, filed: true, from: least, windows }, holds: windows };
+    return { last: { at, ...was, seen: at, from: least, windows }, holds: old };
   }
   const holds = old.flatMap((w, i): Full[] => {
     const shown = u.windows.filter((y) => windowName(y.id) === windowName(w.id)), x = shown.find((y) => y.usedPct !== null) ?? shown[0];
@@ -76,15 +78,15 @@ export const fullLimits = (id: string, holds: readonly Full[], switchAt: number)
 
 /** A number that is a time: any other makes toISOString throw. */
 const isTime = (x: unknown): x is number => typeof x === "number" && Math.abs(x) <= 8.64e15;
-/** One entry of the memory's file (its "full"), by host and account; null: a damaged one, or one read ahead of now. A window with a since
+/** One entry of the memory's file (its "full"), by host and account; null: a damaged one. A window with a since
  *  that cannot be (after the last reading, or before the window began) is not in doubt: the next reading that says otherwise starts it. */
 export const keptRead = (o: unknown, now: number): { host: string; id: string; last: LastRead } | null => {
   if (!Array.isArray(o) || typeof o[0] !== "string" || typeof o[1] !== "object" || o[1] === null) return null;
   const [host = "", id = ""] = o[0].split("\n"), { at, from, windows }: Record<string, unknown> = { ...o[1] };
-  if (id === "" || !isTime(at) || at > now + AHEAD_MS || typeof from !== "number" || !Array.isArray(windows)) return null;
-  return { host, id, last: { at, from, filed: true, windows: windows.flatMap((w: unknown): Full[] => {
+  if (id === "" || !isTime(at) || typeof from !== "number" || !Array.isArray(windows)) return null;
+  return { host, id, last: { at: Math.min(at, now), from, filed: true, windows: windows.flatMap((w: unknown): Full[] => {
     const x: Record<string, unknown> = typeof w === "object" && w !== null ? { ...w } : {};
     return typeof x.id === "string" && typeof x.usedPct === "number" && isTime(x.until)
-      ? [{ id: x.id, usedPct: x.usedPct, until: x.until, ...(isTime(x.since) && x.since <= at && x.since >= x.until - (windowName(x.id) === "five_hour" ? FIVE_HOURS_MS : LONGEST_MS) - SAME_MS ? { since: x.since } : {}) }] : [];
+      ? [{ id: x.id, usedPct: x.usedPct, until: x.until, ...(isTime(x.since) && x.since <= at && x.since >= x.until - (windowName(x.id) === "five_hour" ? FIVE_HOURS_MS : LONGEST_MS) - SAME_MS ? { since: Math.min(x.since, now) } : {}) }] : [];
   }) } };
 };

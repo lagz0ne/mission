@@ -247,3 +247,13 @@ test("a changed memory or saved request after the last remote read stops the wri
     expect([await look(), w.switched.length]).toEqual([change === "memory" ? "pending host" : "refused ended", 0]);
   }
 });
+
+test("rollback preserves a full window against older room with rotation off", async () => {
+  const w = world(), s = await saved(w), resetsAt = new Date(now + 86_400_000).toISOString();
+  w.usage.report = { status: "available", observedAt: new Date(now - 5 * 60_000).toISOString(), windows: [{ id: "weekly", usedPct: 40, resetsAt }] };
+  w.memory({ full: [["home\nsky", { at: now + 180_000, from: 95, windows: [{ id: "weekly", usedPct: 100, until: Date.parse(resetsAt) }] }]] });
+  delete w.cfg.rotation;
+  expect((await w.look(s.requestId)).checks.at(-1)?.code).toBe("room");
+  expect(await keeper(w, s)()).toBe("refused room");
+  expect(w.switched).toEqual([]);
+});

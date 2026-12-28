@@ -1253,7 +1253,7 @@ test("the kept windows by themselves: two keepers with a point of their own, an 
     expect(full(null, 90)).toEqual([]);
     clock = NOW;
     const entry = { at: NOW, from: 95, windows: [{ id: "weekly", usedPct: 98, until }] };
-    for (const [list, n] of [[[["home\nclaude", entry]], 1], [[["home\nclaude", { ...entry, at: NOW + 3_600_000 }]], 0], [[["home", entry]], 0], [[["home\nclaude", { ...entry, windows: [null, { id: "weekly" }] }]], 0], ["x", 0], [[null, 3, ["home\nclaude"]], 0]] as const) {
+    for (const [list, n] of [[[["home\nclaude", entry]], 1], [[["home\nclaude", { ...entry, at: NOW + 3_600_000 }]], 1], [[["home", entry]], 0], [[["home\nclaude", { ...entry, windows: [null, { id: "weekly" }] }]], 0], ["x", 0], [[null, 3, ["home\nclaude"]], 0]] as const) {
       writeFileSync(path, JSON.stringify({ version: 1, full: list }));
       m = open();
       expect([JSON.stringify(list), full(null).length]).toEqual([JSON.stringify(list), n]);

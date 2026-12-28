@@ -140,8 +140,8 @@ for 6 hours unless the account fails with an agent update strictly later than it
 nothing else for a person's move: a switch still in the queue shows in the queue, a stopped-turn move in its own file, a proof that is
 not there yet in the open request. One thing it does cover: a keeper's switch that was sent a moment ago and is not in the queue yet.
 So a person may move again at once when the last request is final and nothing is under way. Only within 2 minutes of a keeper's
-ask (`START_MS`) the answer is no, code `pending`, with `until`: the time from which it can move. For the keepers the 6 hours stay,
-and a person's move is written in the memory as theirs, so that both keepers leave it. Seen on the test daemon (12-28): until the
+ask (`START_MS`) the answer is no, code `pending`, with `until` giving the next time to check. If the ask is ahead of the clock, check again two minutes from now. For the keepers the 6 hours stay,
+and a person's move is written in the memory as theirs, so that both keepers leave it. On restart, saved dispatches restore missing asks even if the memory write failed. Only a matching refusal releases an ask. After a clock rollback a future controller time counts as now for an ask, full window, refusal or limit. It cannot prove room or a fresh list or probe. Seen on the test daemon (12-28): until the
 new account has opened, the agent stands as idle on its old account, and only the item in its queue ("dispatching") tells of the switch. Then it is on the new
 one as "initializing" with no permission mode, for some 20 ms, and the queue is empty shortly after. So the queue is what the
 look before asks, and a missing mode counts only after the 10 minutes of section 4.
@@ -198,7 +198,9 @@ Paseo has no conditional switch. A change after any final read can still race di
 - **Gap**: a switch that fails inside Paseo stays in the held queue. Seen: the next message tries it again first, however old it is and
   also after a restart of the daemon, and is not delivered while the new account does not open. Way:
   `withdrawAgentQueueItem` for this one item, only while the agent is on its old account, then `declined`; if that
-  fails, unknown. What waited behind it is let go, as after a keeper's failed switch.
+  fails, unknown. The personal keeper checks what waited behind it even with rotation off. It keeps the request id with the reminder across restarts and retries an unread queue or failed promotion until the queue shows no held mail before the next switch or Paseo confirms release.
+
+**Known limit.** If the disk accepts no write of the mail reminder and the controller crashes after withdrawing the failed switch but before releasing the mail, the next controller has no reminder to retry. The chat stays on the old account. A saved refusal shows `refused/declined`. If the crash also prevented that save, the move may still show `moving` or `unknown`. Messages can remain held in the chat's queue with no separate warning in the move status. After confirming the failed switch is out of the queue, send an ordinary message to that same chat. The next message lets the held mail go on the old account.
 
 **Moved** needs all four, else moving, and unknown after 10 minutes:
 

@@ -515,7 +515,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     },
     other: (place, port) => othersMove({ cfg: moveCfg(), memory, moves }, place, port),
     sent: (s) => memory.person(s.place, { id: s.agentId, updatedAt: s.seen }, s.from, s.to, s.requestId),
-    takesOut: (s) => memory.takesOut(s.place, s.agentId),
+    mail: memory, takesOut: (s) => memory.takesOut(s.place, s.agentId, s.requestId),
     back: async (s, port) => { memory.personStays(s.place, s.agentId); await memory.behind(s.place, s.agentId, port.letGo); },
     called: (place, id) => calls.get(place + "\n" + id) ?? 0,
     say: (l) => say("lead-mcp: " + l + "\n"),

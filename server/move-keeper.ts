@@ -10,6 +10,7 @@ import { QUESTION_MS } from "./profile-usage.ts";
 import type { LastReading, MoveRead, Review } from "mission-core/move-check.ts";
 import type { PaseoPort, PortAgent, PortTimelineItem } from "mission-core/types.ts";
 import { age, guardsQueue, hasWords, holds, isFollowed, latestRequest, isOpen, isSpent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
+import type { AccountMemory } from "./account-memory.ts";
 import { tryFlock } from "./core/lock.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 
@@ -25,7 +26,7 @@ export type MovePort = PaseoPort & MoveRead;
 export type Gate = { home: PaseoPort; lastReading: LastReading };
 export interface KeepMoves {
   ledgerDir: string;
-  /** the ports for one look, as the other keepers have them; asked for only while a request is open */
+  /** the ports for one look, as the other keepers have them; asked for only for an open request or held mail */
   ports: () => Promise<{ ports: ({ name: string; id?: string; port: MovePort } | { name: string; error: string })[]; close: () => Promise<void> }>;
   /** the whole check again (src/mission/move-check.ts moveReview), with the request's own file out of its way */
   review: (s: Saved, gate?: Gate) => Promise<Review>;
@@ -36,6 +37,7 @@ export interface KeepMoves {
   sent?: (s: Saved) => void;
   /** its failed switch is about to be taken out of the queue: what waits behind it has to be let go */
   takesOut?: (s: Saved) => void;
+  mail?: Pick<AccountMemory, "awaiting" | "behind">;
   /** it is proven that the switch did not go, before the request says so: the keepers may move the agent, and what waited behind it goes on */
   back?: (s: Saved, port: MovePort) => Promise<void>;
   /** when the last mission command that went well began, of an agent with no tools (a doer on its lead's token); 0: never */
@@ -248,12 +250,13 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
   const witnessed = new Map<string, number>();
   const lookOnce = async (): Promise<void> => {
     const all = list();
+    const retry = all.filter(s => s.state === "refused" && s.sent && o.mail?.awaiting(s.place, s.agentId, s.requestId));
     // the last request of an agent stays: the next one's check id holds its id, so that an old confirmation is never good again
     const ids = new Set(all.map(s => s.requestId));
     const latest = (s: Saved) => latestRequest(all.filter(x => s.place === x.place && s.agentId === x.agentId));
     for (const s of all) {
       // Remove only a prefix. A crash after any deletion still leaves exactly the same end.
-      if (!odd.size && !isOpen(s) && latest(s) !== null && !ids.has(s.last) && isFollowed(all, s) && !all.some(x => x.last === s.requestId && x.state === "pending") && age(s.since, now()) >= KEEP_MS)
+      if (!odd.size && !retry.includes(s) && !isOpen(s) && latest(s) !== null && !ids.has(s.last) && isFollowed(all, s) && !all.some(x => x.last === s.requestId && x.state === "pending") && age(s.since, now()) >= KEEP_MS)
         rmSync(path(s.requestId), { force: true });
       if (s.state === "moving" && latest(s) !== s.requestId && age(s.sent ?? s.since, now()) >= PROOF_MS)
         await locked(s, () => save(s, { state: "unknown", code: "reply_lost" }));
@@ -264,14 +267,20 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
     const turn = (s: Saved): number => s.state === "pending" ? s.sequence : -1;
     const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && latest(s) === s.requestId).sort((a, b) => turn(a) - turn(b));
     for (const id of witnessed.keys()) if (!mine.some((s) => s.requestId === id)) witnessed.delete(id);
-    if (!mine.length || closed) return;
+    if ((!mine.length && !retry.length) || closed) return;
     const got = await o.ports().catch((e: unknown) => { o.say?.("move: " + err(e)); return { ports: [], close: async () => {} }; });
     try {
       const ports = new Map<string, MovePort>();
       for (const x of got.ports) if ("port" in x) ports.set(x.id ?? x.name, x.port);
       // each Paseo on its own; on one of them one at a time
-      await Promise.all([...new Set(mine.map((s) => s.place))].map(async (place) => {
+      await Promise.all([...new Set([...retry, ...mine].map((s) => s.place))].map(async (place) => {
         const one = got.ports.find((x) => "port" in x && (x.id ?? x.name) === place), port = one && "port" in one ? one.port : null;
+        for (const s of retry.filter(x => x.place === place)) {
+          if (!port || closed || mine.some(x => x.place === place && x.agentId === s.agentId)) continue;
+          try {
+            if (await original(s, port)) await within(o.mail?.behind(place, s.agentId, port.letGo));
+          } catch (e) { o.say?.("move: " + s.mission + ": " + err(e)); }
+        }
         let before = false;
         for (const x of mine.filter((s) => s.place === place)) {
           if (closed) return;

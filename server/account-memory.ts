@@ -99,9 +99,11 @@ export interface AccountMemory {
   failed(host: string, port: Pick<PaseoPort, "agents" | "failedSwitch" | "withdrawQueued">, a: Moved): Promise<string>;
   /** The agent's failed switch is about to be taken out of its queue: what waits behind it has to be let go then. Kept, so that a
    *  controller that stops between the two lets it go at a later look. */
-  takesOut(host: string, id: string): void;
+  takesOut(host: string, id: string, request?: string): void;
+  /** A personal withdrawal still has mail to check, even with rotation off. */
+  awaiting(host: string, id: string, request: string): boolean;
   /** Lets go what waited behind a failed switch that is out, by letGo (server/daemon-port.ts); it is asked at each call until it says
-   *  how many there are. null: nothing is left to let go; n -1: it did not say. */
+   *  there are none or that it released them. null: nothing is left to let go; n -1: it did not say. */
   behind(host: string, id: string, letGo: PaseoPort["letGo"]): Promise<{ n: number; went: boolean } | null>;
   /** A move that failed inside the daemon and was taken out of the queue by another part (server/doer-heal.ts, server/interrupt.ts). */
   didNotGo(host: string, id: string, to: string): void;
@@ -162,8 +164,8 @@ interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[];
   full?: [string, LastRead][];
   /** the last switch of each agent, and the moves that failed inside the daemon, by host, agent and account */
   sent?: [string, Sent][]; broke?: [string, Fail][];
-  /** the agents whose failed switch was taken out, when, and what waited behind it is not let go yet, by host and agent */
-  behind?: [string, number][] }
+  /** the agents whose failed switch was taken out, with mail still to check, by host and agent. A personal move keeps its request id in place of the time */
+  behind?: [string, number | string][] }
 export interface MemoryStore { read(): unknown; write(kept: Kept): void }
 
 /** The memory's file, written whole each time. One that is not there or does not read is an empty memory. */
@@ -203,7 +205,7 @@ const minute = (at: number): string => new Date(at).toISOString().slice(0, 16) +
 
 /** store: where it is kept over a restart; none: only in this process. say: hears a store that does not write (the
  *  memory in this process goes on). persons: the moves that a person asked for; none: nobody can. */
-export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void, persons?: Pick<MoveHolds, "agent" | "moving" | "refused">): AccountMemory {
+export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void, persons?: Pick<MoveHolds, "agent" | "moving" | "requests">): AccountMemory {
   const outs = new Map<string, Map<string, Out>>();
   // the outs an earlier controller found, as long as this one has not seen them itself
   const old = new Set<string>();
@@ -214,37 +216,41 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const told = new Map<string, { by: Keeper; at: number }>();
   const moving = new Set<string>();
   const refusals = new Map<string, Told>(), worked = new Map<string, Told>(), went = new Map<string, Went>();
-  const sent = new Map<string, Sent>(), fails = new Map<string, Fail>(), reads = new Map<string, LastRead>(), readsFiled = new Map<string, LastRead>(), waits = new Map<string, number>();
+  const sent = new Map<string, Sent>(), fails = new Map<string, Fail>(), reads = new Map<string, LastRead>(), readsFiled = new Map<string, LastRead>(), waits = new Map<string, number | string>();
+  const withdrawn = new Set<string>(), promoting = new Set<string>();
   const keyOf = (host: string, id: string): string => host + "\n" + id;
   const kept = store?.read();
   if (get(kept, "version") === 1) {
-    // a time ahead of now was written before the clock was set back: it would hold for longer than it says
+    // A rollback starts a protection at now. It cannot prove a login works.
+    const protectedAt = (at: unknown) => typeof at === "number" ? Math.min(now(), at) : undefined;
     const past = (at: unknown): at is number => typeof at === "number" && at <= now() + AHEAD_MS;
     for (const [host, list] of pairs(get(kept, "outs"))) outs.set(host, new Map(pairs(list).flatMap(([id, o]): [string, Out][] => {
-      const until = get(o, "until"), at = get(o, "at");
-      if (typeof until !== "number" || !past(at)) return [];
+      const until = get(o, "until"), at = protectedAt(get(o, "at"));
+      if (typeof until !== "number" || at === undefined) return [];
       old.add(keyOf(host, id));
       const stated = get(o, "stated"), most = at + LONGEST_MS;
       return [[id, { until: Math.min(until, most), at, ...(typeof stated === "number" ? { stated: Math.min(stated, most) } : {}) }]];
     })));
     for (const [name, map] of [["refused", refusals], ["worked", worked]] as const) for (const [key, r] of pairs(get(kept, name))) {
-      const at = get(r, "at"), asked = get(r, "asked"), here = get(r, "here");
+      const at = get(r, "at"), asked = get(r, "asked"), here = name === "refused" ? protectedAt(get(r, "here")) : get(r, "here");
       // the host's clock may be ahead of this one: only this controller's own time says that the file is of now
-      if (typeof at === "number" && past(here)) map.set(key, { at, asked: typeof asked === "number" ? asked : 0, here, ...(get(r, "week") === true ? { week: true as const } : {}), ...(get(r, "reads") === true ? { reads: true as const } : {}) });
+      if (typeof at === "number" && typeof here === "number" && here <= now()) map.set(key, { at, asked: typeof asked === "number" ? asked : 0, here, ...(get(r, "week") === true ? { week: true as const } : {}), ...(get(r, "reads") === true ? { reads: true as const } : {}) });
     }
     for (const [key, w] of pairs(get(kept, "went"))) {
       const of = get(w, "of"), at = get(w, "at"), n = get(w, "n");
       if (typeof of === "number" && past(at)) went.set(key, { of, at, n: typeof n === "number" ? n : 1 });
     }
     for (const [key, s] of pairs(get(kept, "sent"))) {
-      const event = get(s, "event"), from = get(s, "from"), to = get(s, "to"), at = get(s, "at");
-      if (typeof event === "string" && typeof from === "string" && typeof to === "string" && past(at)) sent.set(key, { event, from, to, at, ...(get(s, "out") === true ? { out: true as const } : {}) });
+      const event = get(s, "event"), from = get(s, "from"), to = get(s, "to"), at = protectedAt(get(s, "at"));
+      if (typeof event === "string" && typeof from === "string" && typeof to === "string" && at !== undefined) sent.set(key, { event, from, to, at, ...(get(s, "out") === true ? { out: true as const } : {}) });
     }
     for (const [key, f] of pairs(get(kept, "broke"))) {
       const n = get(f, "n"), at = get(f, "at");
       if (typeof n === "number" && past(at)) fails.set(key, { n, at });
     }
-    for (const [key, at] of pairs(get(kept, "behind"))) if (past(at)) waits.set(key, at);
+    for (const [key, value] of pairs(get(kept, "behind"))) {
+      if (typeof value === "string" || past(value)) waits.set(key, value);
+    }
     const full = get(kept, "full");
     for (const o of Array.isArray(full) ? full : []) {
       const r = keptRead(o, now());
@@ -252,13 +258,13 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     }
     const models = get(kept, "models");
     for (const o of Array.isArray(models) ? models : []) {
-      const l = keptLimit(o, now());
+      const l = keptLimit({ ...o, at: protectedAt(get(o, "at")) }, now());
       if (l) outs.set(l.host, (outs.get(l.host) ?? new Map<string, Out>()).set(slotOf(l), { until: l.until, at: l.at, ...(l.stated === undefined ? {} : { stated: l.stated }) }));
     }
     const names = get(kept, "known");
     // the word on a model's limit goes with it: an older command keeps the word and drops the limit
     for (const k of Array.isArray(names) ? names : []) if (typeof k === "string" && (!k.includes(ONE) || [...outs].some(([h, m]) => [...m.keys()].some((slot) => keyOf(h, slot) === k)))) known.add(k);
-    for (const [key, list] of pairs(get(kept, "asks"))) asks.set(key, (Array.isArray(list) ? list : []).flatMap(askOf).filter((x) => past(x.at)));
+    for (const [key, list] of pairs(get(kept, "asks"))) asks.set(key, (Array.isArray(list) ? list : []).flatMap(askOf).map(x => ({ ...x, at: Math.min(now(), x.at) })));
     for (const [key, word] of pairs(get(kept, "told"))) {
       const by = keeperOf(get(word, "by")), at = get(word, "at");
       if (by && past(at)) told.set(key, { by, at });
@@ -271,7 +277,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     for (const [key, word] of told) if (now() - word.at >= TOLD_MS) told.delete(key);
     for (const [key, w] of went) if (w.n < GO_ONS && w.at + REFUSED_MS <= now()) went.delete(key);
     for (const map of [sent, fails]) for (const [key, x] of map) if (now() - x.at >= SENT_MS) map.delete(key);
-    for (const [key, at] of waits) if (now() - at >= SENT_MS) waits.delete(key);
+    for (const [key, at] of waits) if (typeof at === "number" && now() - at >= SENT_MS) waits.delete(key);
     const models = [...outs].flatMap(([host, m]) => [...m].flatMap(([slot, x]) => { const { id, model } = partsOf(slot); return model === undefined ? [] : [{ host, id, model, ...x }]; }));
     const all: Kept = { version: 1, outs: [...outs].map(([h, m]): [string, [string, Out][]] => [h, [...m].filter(([slot]) => !slot.includes(ONE))]).filter(([, m]) => m.length > 0), known: [...known], asks: [...asks], told: [...told],
       ...(models.length > 0 ? { models } : {}), ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}),
@@ -289,12 +295,18 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     if (live.length > 0) asks.set(key, live); else asks.delete(key);
     return live;
   };
-  // A refusal can reach disk even when the corresponding release did not.
-  // Only that request can cancel its own ask. Missing or unreadable evidence keeps the guard.
+  // The saved dispatch survives a lost memory write. Only its own refusal can release it.
   let repaired = false;
-  for (const [key, list] of asks) for (const ask of list) {
-    if (ask.by === "person" && !ask.failed && ask.request && persons?.refused?.(ask.request, key, ask.from, ask.to)) {
-      ask.failed = true;
+  for (const s of persons?.requests?.() ?? []) {
+    if (!s.sent) continue;
+    const key = keyOf(s.place, s.agentId), list = asked(key), at = Math.min(now(), Date.parse(s.sent));
+    const ask = list.find(x => x.by === "person" && x.request === s.requestId && x.from === s.from && x.to === s.to);
+    if (s.state === "refused") {
+      if (waits.get(key) === s.requestId) withdrawn.add(key);
+      if (ask && !ask.failed) { ask.failed = true; repaired = true; }
+    } else if (now() - at < ASKED_MS && (!ask || ask.failed)) {
+      const restored: Ask = { by: "person", request: s.requestId, from: s.from, to: s.to, seen: s.seen ?? "", at, failed: false };
+      asks.set(key, [...list.filter(x => x !== ask), restored].sort((a, b) => a.at - b.at));
       repaired = true;
     }
   }
@@ -311,11 +323,10 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   };
   // The personal keeper confirms withdrawal in personStays. Before then rotation
   // would see zero releasable messages and lose the durable reminder.
-  const withdrawn = new Set<string>(), promoting = new Set<string>();
-  const takesOut = (host: string, id: string): void => {
+  const takesOut = (host: string, id: string, request?: string): void => {
     const key = keyOf(host, id);
     withdrawn.delete(key);
-    waits.set(key, now());
+    waits.set(key, request ?? now());
     keep();
   };
   const held = (by: Keeper | "", host: string, a: Moved): { why: string; not: string[] } => {
@@ -400,6 +411,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     },
     worked: (host) => ofHost(worked, host).filter((w) => !refusals.has(keyOf(host, w.id))),
     limits: (host, found, ids, fresh, good, back, week) => {
+      good = good?.filter(g => g.turn || g.at <= now());
       const have = outs.get(host) ?? new Map<string, Out>();
       outs.set(host, have);
       for (const l of found) {
@@ -495,13 +507,14 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       } finally { moving.delete(key); }
     },
     didNotGo, broke, takesOut,
+    awaiting: (host, id, request) => waits.get(keyOf(host, id)) === request,
     behind: async (host, id, letGo) => {
       const key = keyOf(host, id);
       if (!waits.has(key) || promoting.has(key) || (persons?.agent(host, id) && !withdrawn.has(key))) return null;
       promoting.add(key);
       try {
         const r = letGo ? await letGo(id).catch(() => null) : withdrawn.has(key) ? null : { n: 0, went: false };
-        if (!r) return { n: -1, went: false };
+        if (!r || (withdrawn.has(key) && r.n !== 0 && !r.went)) return { n: -1, went: false };
         waits.delete(key);
         withdrawn.delete(key);
         keep();
@@ -550,6 +563,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     },
     person: (host, a, from, to, request) => {
       const key = keyOf(host, a.id);
+      if (request && asked(key).some(x => x.request === request && x.by === "person" && x.from === from && x.to === to)) return;
       asks.set(key, [...asked(key), { by: "person", from, to, ...(request ? { request } : {}), at: now(), failed: false, seen: a.updatedAt ?? "" }]);
       keep();
     },

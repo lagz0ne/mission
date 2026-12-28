@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { accountMemory, memoryFile } from "../server/account-memory.ts";
 import { tryFlock } from "../server/core/lock.ts";
 import { portOn } from "../server/daemon-port.ts";
 import { moveHolds } from "../server/move-holds.ts";
@@ -472,4 +473,51 @@ test("one unread tail before the deadline waits for a whole one without going un
   await k.look();
   expect(w.says(s)).toBe("moved done");
   expect(w.calls).toHaveLength(1);
+});
+
+
+test("a lost initial memory write cannot lose six hours after a completed move", async () => {
+  const w = world(), s = w.save(), file = memoryFile(join(w.dir, "memory.json")), holds = moveHolds(w.dir, () => w.now);
+  const m = accountMemory(() => w.now, { read: file.read, write: () => { throw new Error("full"); } }, undefined, holds);
+  const k = w.keeper({ sent: x => m.person(x.place, { id: x.agentId, updatedAt: x.seen }, x.from, x.to, x.requestId) });
+  await k.look(); w.carry(); w.road(); w.word(); await k.look();
+  expect(w.says(s)).toBe("moved done");
+  const restart = () => accountMemory(() => w.now, file, undefined, holds), a = w.agents[0]!;
+  let sent = 0;
+  expect(await restart().move("rotation", "home", w.port, a, "sun", async () => { sent++; })).toContain("6 h");
+  expect(sent).toBe(0);
+  w.now += HOLD_MS - 1;
+  expect(restart().personHeld("home", a).why).toContain("6 h");
+  w.now++;
+  expect(restart().personHeld("home", a).why).toBe("");
+});
+
+for (const failure of ["refused", "offline", "unread"]) test("personal mail retry without rotation after restart, " + failure, async () => {
+  const w = world(), s = w.save({ state: "moving", code: "switch", sent: w.iso(), queued: true });
+  const file = memoryFile(join(w.dir, "memory.json")), open = () => accountMemory(() => w.now, file, undefined, moveHolds(w.dir, () => w.now));
+  const keeper = (m: ReturnType<typeof open>) => w.keeper({
+    mail: m, takesOut: x => m.takesOut(x.place, x.agentId, x.requestId),
+    back: async (x, p) => { m.personStays(x.place, x.agentId); await m.behind(x.place, x.agentId, p.letGo); },
+  });
+  const m = open();
+  m.person(s.place, w.agents[0]!, s.from, s.to, s.requestId);
+  w.queue.push({ id: s.asked, to: s.to, failed: true });
+  let reads = 0, promoted = 0;
+  w.port.letGo = portOn({
+    listAgentQueue: async () => {
+      reads++;
+      if (reads === 1 && failure === "offline") throw new Error("offline");
+      if (reads === 1 && failure === "unread") return {};
+      return { items: [{ id: "mail", held: true }] };
+    },
+    promoteAgentQueueItem: async () => { if (reads === 1) return { promoted: false }; promoted++; return { promoted: true }; },
+  }).letGo;
+  await keeper(m).look();
+  expect(w.says(s)).toBe("refused declined");
+  expect([reads, promoted]).toEqual([1, 0]);
+  const k = keeper(open());
+  w.server = "another"; await k.look(); expect(reads).toBe(1);
+  w.server = s.server; await k.look(); await k.look(); await keeper(open()).look();
+  expect([reads, promoted]).toEqual([2, 1]);
+  expect(w.calls).toEqual(["withdraw " + s.asked]);
 });

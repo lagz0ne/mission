@@ -286,7 +286,7 @@ export const moveDecision = operation({
       // The 6 hours of the keepers are not for a person. A switch that a keeper asked for a moment ago may not be in the queue yet.
       const lastAsk = kept.asks.find(([id]) => id === slot)?.[1].findLast(x => x.by !== "person" && now - x.at < START_MS);
       if (lastAsk) {
-        const until = new Date(lastAsk.at + START_MS).toISOString();
+        const until = new Date(Math.min(now, lastAsk.at) + START_MS).toISOString();
         return finish("pending", "Mission asked to move this " + role + " a moment ago. Check again at " + until.slice(11, 16) + " UTC.", { until });
       }
       if (kept.refused?.some(([id]) => id === place + "\n" + to) ||

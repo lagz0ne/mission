@@ -188,3 +188,40 @@ test("an omitted automatic switch still guards its Paseo until the queue clears 
   at = T0 + ASKED_MS;
   expect(await check()).toBe(false);
 });
+
+test("rollback keeps six hours even when only the memory remains", () => {
+  const file = memoryFile(join(folder(), "memory.json"));
+  let now = T0;
+  const open = () => accountMemory(() => now, file);
+  open().person("home", agent(), "ink", "sky");
+  now -= 3 * MIN;
+  const m = open(), a = agent({ provider: "sky" });
+  expect(m.personHeld("home", a).why).toContain("6 h");
+  now += ASKED_MS;
+  expect(m.personHeld("home", a).why).toBe("");
+});
+
+test("rollback keeps account and model limits, refusals and an outstanding switch", () => {
+  const at = T0 + 3 * MIN, until = T0 + 60 * MIN;
+  const m = accountMemory(() => T0, { write: () => {}, read: () => ({
+    version: 1, outs: [["home", [["sky", { at, until }]]]], models: [{ host: "home", id: "ink", model: "sonnet", at, until }],
+    refused: [["home\nsun", { here: at, at }]], sent: [["home\none", { event: "x", from: "ink", to: "sky", at }]],
+  }) });
+  expect(m.limits("home", [], ["sky", "sun"]).map(x => x.id).sort()).toEqual(["sky", "sun"]);
+  expect(m.models("home")).toEqual([{ id: "ink", model: "sonnet", until }]);
+  expect(m.under("home")).toEqual([{ id: "one", from: "ink", at: T0 }]);
+});
+
+test("rollback cannot make a future reading of room clear a full window", () => {
+  const m = accountMemory(() => T0);
+  const read = (at: number, usedPct: number) => m.full("home", [{ id: "sky", status: "available", error: "", at,
+    windows: [{ id: "weekly", usedPct, resetsAt: new Date(T0 + 60 * MIN).toISOString() }] }], 95);
+  read(T0, 100); read(T0 + MIN, 30);
+  expect(m.full("home", null, 95)).toHaveLength(1);
+});
+
+test("rollback prevents a future usage check from clearing a saved out", () => {
+  const file = memoryFile(join(folder(), "memory.json")), open = () => accountMemory(() => T0, file);
+  open().limits("home", [{ id: "sky", until: T0 + 60 * MIN }], ["sky"]);
+  expect(open().limits("home", [], ["sky"], undefined, [{ id: "sky", at: T0 + 15 * MIN, reads: true }])).toHaveLength(1);
+});

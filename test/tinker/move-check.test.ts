@@ -354,3 +354,11 @@ test("a second active lead record prevents choosing a route", () => {
     expect(() => moveOwner(dir).farLeadOf!(mission)).toThrow("More than one lead");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("rollback dates the two-minute guard from now for a future keeper ask", async () => {
+  const f = facts();
+  f.memory.asks.push(["home\none", [{ by: "rotation", at: now + 3 * 60_000 }]]);
+  expect(JSON.parse((await run(f)).out)).toMatchObject({
+    canMove: false, until: new Date(now + 2 * 60_000).toISOString(), checks: [{}, {}, { code: "pending" }],
+  });
+});
