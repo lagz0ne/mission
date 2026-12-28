@@ -173,7 +173,8 @@ const gitEnv = { PATH: env.PATH ?? "", HOME: fakeHome, GIT_CONFIG_NOSYSTEM: "1",
 const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...a], { cwd, encoding: "utf8", env: gitEnv });
 /** the mission command as home runs it: home's config, nothing of this machine. The scratch is the human's own script
  *  (MISSION_HUMAN=1, no agent id: cmds/mission.ts), so it may seed the scratch ledger's road. */
-const missionAt = (...a: string[]) => spawnSync(BIN, a, { cwd: wsOf("home"), encoding: "utf8", timeout: 60_000, env: { PATH: hostPath, HOME: fakeHome, MISSION_CONFIG: cfgOf("home"), MISSION_HUMAN: "1" } });
+const missionWith = (ledgerDir: string, ...a: string[]) => spawnSync(BIN, a, { cwd: wsOf("home"), encoding: "utf8", timeout: 60_000, env: { PATH: hostPath, HOME: fakeHome, MISSION_CONFIG: cfgOf("home"), MISSION_LEDGER_DIR: ledgerDir, MISSION_HUMAN: "1" } });
+const missionAt = (...a: string[]) => missionWith(ledgers.home, ...a);
 
 // ---- the scratch world, made anew each run ----
 for (const n of names) { daemon(n, "stop"); rmSync(join(homes[n], "hosts.json"), { force: true }); }
@@ -504,7 +505,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     else for (const r of [1, 2, 3, 4, 5, 6, 9]) mark(r, H, "FAIL", why);
     return;
   }
-  if (isolationOnly) scratchLeads.add(agent.id);
+  if (isolationOnly || withViews) scratchLeads.add(agent.id);
   let archived = false;
   cleanup.unshift([`archive the agent on ${H}`, async () => { if (!archived) await agent.archive(); }]);
   if (route && !linkedHost) {
@@ -723,7 +724,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       const reply = await turn("views", {});
       if (!reply || reply.error) throw new Error(reply?.error || "probe did not finish the views turn");
       const output = env.OPS_VIEWS_OUT || join(evidenceDir, "views");
-      await checkViews({ env: { ...childEnv("home"), APP_LEDGER_DIR: ledgers.home, PASEO_HOME: homes.home },
+      await checkViews({ env: { ...childEnv("home"), XDG_DATA_HOME: join(base, "app-data"), APP_LEDGER_DIR: ledgers.home, PASEO_HOME: homes.home },
         output, side, marker, image, server: linkedHost ?? "", log: keep });
       mark(8, H, "pass", `chat, road, file, snippet, image and diff: ${output}/${side}.png`);
     } catch (error) {
@@ -735,11 +736,16 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     }
     return;
   }
+  // A label alone is read-only. Use the same birth record as mission start
+  // for the local probe. The linked probe is registered at home above.
+  if (host === "home") await client.setAgentMetadata(agent.id, {
+    mission: { key: MISSION, project: "ops", slug: "probe", gen: 1, prev: "", workspace: workspaceId },
+  });
   const checkFile = join(out, `check-${nonce}.txt`);
-  const check = linkedHost
+  const check = linkedHost && toolsOnly
     ? `if [ -f '${checkFile}' ]; then echo 'evidence: ${checkFile}'; mission road ${MISSION} >/dev/null; else printf '%s\\n' "$PASEO_HOME" "$PWD" "$MISSION_IN_CHECK" > '${checkFile}'; exit 1; fi`
     : `printf '%s\\n' "$PASEO_HOME" "$PWD" > '${checkFile}'; exit 1`;
-  const tools = await turn("tools", { mission: MISSION, nonce, check, linked: !!linkedHost });
+  const tools = await turn("tools", { mission: MISSION, nonce, check, linked: !!linkedHost && toolsOnly });
   note(`tools on ${H}`, tools ?? "none");
   if (research) {
     const ping = tools?.servers?.find((s: any) => s.name === GRANTED)?.tools?.includes(PING);
@@ -747,7 +753,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     if (!session?.probePath || !ping) throw new Error("probe launch failed");
     return;
   }
-  if (linkedHost) {
+  if (linkedHost && toolsOnly) {
     const granted = tools?.servers?.find((s: any) => s.name === GRANTED);
     if (granted?.calls?.[PING]?.text !== "pong") throw new Error("linked MCP ping failed: " + short(JSON.stringify(granted ?? "missing")));
     print("linked MCP: listed the granted tool and got pong from home");
@@ -859,7 +865,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     print("home kept " + kept.length + " of B's linked calls by id, each with its result");
     return;
   }
-  if (route) {
+  if (route && !linkedHost) {
     const calls = tools?.servers?.find((s: any) => s.tools?.includes("mission_log"))?.calls;
     const central = ledgerText(ledgers.home), local = ledgerText(ledgers.b);
     const ran = existsSync(checkFile) ? readFileSync(checkFile, "utf8").split("\n") : [];
@@ -889,16 +895,25 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
   const servers: any[] = tools?.servers ?? [];
   const withTools = servers.find((s) => (s.tools ?? []).includes("mission_log"));
   const homeLed = ledgerText(ledgers.home), bLed = ledgerText(ledgers.b);
+  // Replay the same CLI inputs in an independent ledger. Give the check its
+  // own file so that the reference cannot supply the probe's evidence.
+  const reference = join(base, "reference", host);
+  const logged = missionWith(reference, "log", MISSION, "-", "probe note " + nonce);
+  const opened = missionWith(reference, "open", MISSION, "s-" + nonce, "probe check " + nonce, "--check",
+    check.replace(checkFile, checkFile + ".control"));
+  const matches = (call: any, ref: typeof logged) => call?.isError === false &&
+    ref.status === 0 && call.text === ref.stdout + ref.stderr;
   if (tools === null) mark(2, H, "FAIL", "the tools turn wrote nothing");
   else if (!withTools) mark(2, H, "FAIL", `no mission_* tool on the probe's MCP servers [${servers.map((s) => `${s.name}: ${s.error ? short(s.error, 80) : (s.tools ?? []).length + " tools"}`).join(", ") || "none"}]${pluginWhy(H)}`);
-  else if (homeLed.includes(`probe note ${nonce}`)) mark(2, H, "pass");
+  else if (!matches(withTools.calls.mission_log, logged)) mark(2, H, "FAIL", "log reply differs from the home command");
+  else if (homeLed.includes(`probe note ${nonce}`) && !bLed.includes(nonce)) mark(2, H, "pass", "log bytes match home");
   else if (bLed.includes(`probe note ${nonce}`)) mark(2, H, "FAIL", `the tool exists (server "${withTools.name}"), but its write landed in B's own ledger, not home's`);
   else mark(2, H, "FAIL", `the tool exists, its write is in no ledger: ${short(JSON.stringify(withTools.calls?.mission_log ?? {}))}`);
 
   // row 3
   if (shim === null) mark(3, H, "FAIL", "the shim turn wrote nothing");
   else if (!shim.which) mark(3, H, "FAIL", `mission is not on the probe's PATH (exit ${shim.code})${plugin[H] === "running" ? "; the plugin sets no PATH" : pluginWhy(H)}`);
-  else if (shim.stdout === ref.stdout && shim.code === ref.status) mark(3, H, "pass");
+  else if (shim.stdout === ref.stdout && shim.stderr === ref.stderr && shim.code === 0 && ref.status === 0) mark(3, H, "pass", "road bytes match home");
   else mark(3, H, "FAIL", `output differs from home's: ${short(shim.stdout + shim.stderr, 100)}`);
 
   // row 4: where the check ran, and whose ledger holds its result
@@ -909,7 +924,8 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
   else {
     const where = ran[0] === homes[host] ? `PASEO_HOME of ${H}` : ran[0] === "" ? "no PASEO_HOME" : `PASEO_HOME ${ran[0]}`;
     const inWs = ran[1] === ws || ran[1] === realpathSync(ws);
-    if (ran[0] === homes[host] && inWs && opened4(homeLed)) mark(4, H, "pass");
+    if (!matches(withTools.calls.mission_open, opened)) mark(4, H, "FAIL", "open reply differs from the home command");
+    else if (ran[0] === homes[host] && inWs && opened4(homeLed) && !opened4(bLed)) mark(4, H, "pass", "open bytes match home");
     else mark(4, H, "FAIL", `the check ran with ${where}${inWs ? " in the lead's folder" : ` in ${ran[1]}`}; its result is ${opened4(homeLed) ? "in home's ledger" : opened4(bLed) ? "in B's own ledger, not home's" : "in no ledger"}`);
   }
 
@@ -1083,6 +1099,14 @@ run: try {
     const { managedHostLead } = await import("../server/host-start.ts");
     const configFile = join(base, "managed.json");
     writeFileSync(configFile, JSON.stringify({ hosts: { b: { projects: { ops: wsOf("b") } } } }));
+    // The controller publishes its own directory after hosts.add returns.
+    const { readLeadState } = await import("../server/lead-state.ts");
+    const listed = () => {
+      const peers = readLeadState(ledgers.home)?.paseo ?? [];
+      return [sid.b, sid.c].every(id => peers.some(peer => peer.serverId === id && peer.online));
+    };
+    for (let i = 0; i < 180 && !listed(); i++) await Bun.sleep(500);
+    if (!listed()) throw new Error("controller did not list both scratch hosts online");
     const plan = await managedHostLead({ ledgerDir: ledgers.home, configFile, mission: MISSION, project: "ops", host: "b", taken: [] },
       id => verifyPeers(H.c, id, routedClient, 10000));
     try {
@@ -1096,9 +1120,16 @@ run: try {
     print("managed pair accepted, standalone refused");
     // No clone is configured for C. Even a regressed preflight cannot create
     // a workspace or start a provider. The rejection must precede clone lookup.
-    const cli = spawnSync(BIN, ["new", "ops/refused", "scratch", "--host", "c"], {
-      cwd: wsOf("home"), encoding: "utf8", timeout: 30000, env: { ...childEnv("home"), MISSION_MANAGED_PEERS: "1" },
+    // The readiness gate now runs first. Prove that its human override
+    // still cannot launch on a standalone daemon, even in this empty project.
+    const start = (...flags: string[]) => spawnSync(BIN, ["new", "ops/refused", "scratch", "--host", "c", ...flags], {
+      cwd: wsOf("home"), encoding: "utf8", timeout: 30000, env: { ...childEnv("home"), MISSION_MANAGED_PEERS: "1", MISSION_HUMAN: "1" },
     });
+    const missing = start();
+    if (!missing.status || !(missing.stdout + missing.stderr).includes("The config names no clone of ops on host c")) {
+      throw new Error("standalone fixture did not stop at the missing clone");
+    }
+    const cli = start("--anyway");
     note("managed new", cli.stdout + cli.stderr);
     if (!cli.status || !(cli.stdout + cli.stderr).includes(rejection)) throw new Error("managed new did not reject standalone C");
     print("compiled mission new refused C before clone lookup");
@@ -1173,10 +1204,12 @@ run: try {
   }
 
   // home's own lead, then B's lead through home's route
-  await lead("home", H.api);
+  await lead("home", H.api, H.c);
   const remote = await H.api.hosts.client(sid.b);
   cleanup.unshift(["close the route to B", () => remote.dispose()]);
-  await lead("b", remote);
+  const route = await routedClient(H.c, sid.b);
+  cleanup.unshift(["close the lead route", route.close]);
+  await lead("b", remote, route.c, sid.b);
 
   mark(7, "all", "skip", "needs two provider accounts and a usage limit; the probe has no account");
   await views();
@@ -1219,7 +1252,7 @@ run: try {
 // Inspect the scratch home before discarding it. The full matrix reports
 // unexpected files even though only the evidence directory survives.
 const left = existsSync(fakeHome) ? readdirSync(fakeHome) : ["(missing home)"];
-const cleanHome = left.length === 0 || (isolationOnly && cleanScratchHome(fakeHome, scratchLeads, MISSION));
+const cleanHome = left.length === 0 || ((isolationOnly || withViews) && cleanScratchHome(fakeHome, scratchLeads, MISSION));
 if (withViews) print("Codex discovery state present on: " + (names.filter(n => readdirSync(codexHome(n)).length).join(", ") || "none"));
 if (scratch && !leftRunning.length) rmSync(scratch, { recursive: true, force: true });
 if (viewsOnly || isolationOnly) print(cleanHome ? "scratch HOME clean" : "FAIL scratch HOME entries: " + left.join(", "));
