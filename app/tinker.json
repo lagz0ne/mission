@@ -1,5 +1,10 @@
 {
-  "entries": ["cmds/browser.tsx", "cmds/host.ts", "cmds/telemetry-worker.ts", "preview/preview.tsx"],
+  "entries": [
+    "cmds/browser.tsx",
+    "cmds/host.ts",
+    "cmds/telemetry-worker.ts",
+    "preview/preview.tsx"
+  ],
   "plain": {
     "entries": {
       "src/old-browsers.ts": {
