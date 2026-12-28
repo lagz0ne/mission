@@ -1096,9 +1096,16 @@ run: try {
     print("managed pair accepted, standalone refused");
     // No clone is configured for C. Even a regressed preflight cannot create
     // a workspace or start a provider. The rejection must precede clone lookup.
-    const cli = spawnSync(BIN, ["new", "ops/refused", "scratch", "--host", "c"], {
-      cwd: wsOf("home"), encoding: "utf8", timeout: 30000, env: { ...childEnv("home"), MISSION_MANAGED_PEERS: "1" },
+    // The readiness gate now runs first. Prove that its human override
+    // still cannot launch on a standalone daemon, even in this empty project.
+    const start = (...flags: string[]) => spawnSync(BIN, ["new", "ops/refused", "scratch", "--host", "c", ...flags], {
+      cwd: wsOf("home"), encoding: "utf8", timeout: 30000, env: { ...childEnv("home"), MISSION_MANAGED_PEERS: "1", MISSION_HUMAN: "1" },
     });
+    const missing = start();
+    if (!missing.status || !(missing.stdout + missing.stderr).includes("The config names no clone of ops on host c")) {
+      throw new Error("standalone fixture did not stop at the missing clone");
+    }
+    const cli = start("--anyway");
     note("managed new", cli.stdout + cli.stderr);
     if (!cli.status || !(cli.stdout + cli.stderr).includes(rejection)) throw new Error("managed new did not reject standalone C");
     print("compiled mission new refused C before clone lookup");
