@@ -206,7 +206,8 @@ test("the plugin opens it for a doer that Mission started there, and for nobody 
 
 test("a config that does not read holds back no other agent; what was for doers only stays so", async () => {
   const w = world(), hooks: Record<string, (p: any, c: any) => Promise<any>> = {}, good = readFileSync(w.file, "utf8");
-  const plugin = () => startPlugin({ addHook: ((n: string, f: any) => { hooks[n] = f; return () => {}; }) as any, handle: (() => {}) as any }, { ...w.env, PASEO_HOME: join(w.dir, "ph"), MISSION_SOCKET: join(w.dir, "s") });
+  const plugin = () => startPlugin({ addHook: ((n: string, f: any) => { hooks[n] = f; return () => {}; }) as any, handle: (() => {}) as any }, Object.defineProperty({ ...w.env, PASEO_HOME: join(w.dir, "ph"), MISSION_SOCKET: join(w.dir, "s") }, "MISSION_CONFIG", { enumerable: true, get: () => { if (goes > 0 && ++goes === 3) rmSync(w.file, { force: true }); return w.file; } }));
+  let goes = 0;
   const open = (provider: string, labels: Record<string, string> = {}, metadata: unknown = {}) => hooks["agent.open.before"]!({ request: { agentId: PI, workspaceId: "ws", provider, cwd: w.tree, reason: "create", purpose: "interactive", title: null, background: false, labels, metadata, tools: [], env: {}, mcpServers: {} } }, {}).then(() => "", (e: Error) => e.message);
   const no = "mission: pi is for doers only (config doerOnly)", typo = JSON.stringify({ projects: {}, mediator: "typo" }), both = JSON.stringify({ projects: {}, mediator: "typo", doerOnly: ONLY });
   let stop = plugin();
@@ -228,6 +229,11 @@ test("a config that does not read holds back no other agent; what was for doers 
     // started on a config that does not read: its word for doers is read all the same
     writeFileSync(w.file, both); stop = plugin();
     expect([await open("claude"), await open("pi")]).toEqual(["", no]);
+    // the file goes while it is read: what it said is what counts, once
+    writeFileSync(w.file, good); expect(await open("pi")).toBe(no);
+    goes = 1; expect(await open("pi")).toBe(no); goes = 0;
+    expect(await open("pi")).toBe(no);
+    writeFileSync(w.file, both);
     // and is kept when the next read has not even that
     for (const next of ["{", ""]) { writeFileSync(w.file, next); expect(await open("pi")).toBe(no); }
     rmSync(w.file);

@@ -54,7 +54,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   // Who is for doers only. Only a config that is there and reads may take a provider off this list: one that is gone, or has a fault, adds what it says and forgets nothing
   let onlyDoers: Record<string, DoerOnly> = {};
   const forDoers = (): Record<string, DoerOnly> => {
-    try { const raw = readFileSync(configPath(env), "utf8"); onlyDoers = { ...onlyDoers, ...doerOnlyOf(JSON.parse(raw).doerOnly).doerOnly }; onlyDoers = loadConfig(env).doerOnly ?? {}; } catch { /* as it was */ }
+    try { const file = configPath(env), text = readFileSync(file, "utf8"); onlyDoers = { ...onlyDoers, ...doerOnlyOf(JSON.parse(text).doerOnly).doerOnly }; onlyDoers = loadConfig(env, file, text).doerOnly ?? {}; } catch { /* as it was */ }
     return onlyDoers;
   };
   forDoers();

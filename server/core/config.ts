@@ -235,12 +235,12 @@ export function mainOnlyOf(v: unknown): string[] {
   return v !== null && typeof v === "object" && !Array.isArray(v) ? Object.entries(v).filter(([, x]) => x === false).map(([p]) => p) : [];
 }
 
-/** Reads the config file. The MISSION_* variables of the bash CLI still win, so old habits and tests keep working. */
-export function loadConfig(env: Record<string, string | undefined> = process.env, file = configPath(env)): Config {
+/** Reads the config file. The MISSION_* variables of the bash CLI still win, so old habits and tests keep working. text: what the file said, for one that read it already. */
+export function loadConfig(env: Record<string, string | undefined> = process.env, file = configPath(env), text?: string): Config {
   const home = env.HOME || homedir();
   let raw: Record<string, unknown> = {};
-  if (existsSync(file)) {
-    try { raw = JSON.parse(readFileSync(file, "utf8")); } catch (e) { throw new Error(`config file ${file} is not JSON: ${(e as Error).message}`); }
+  if (text !== undefined || existsSync(file)) {
+    try { raw = JSON.parse(text ?? readFileSync(file, "utf8")); } catch (e) { throw new Error(`config file ${file} is not JSON: ${(e as Error).message}`); }
   }
   const str = (k: string, d: string): string => (typeof raw[k] === "string" && raw[k] !== "" ? (raw[k] as string) : d);
   const num = (v: string | undefined, k: string, d: number): number => { const n = Number(v ?? raw[k] ?? d); return Number.isFinite(n) ? n : d; };
