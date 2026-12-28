@@ -421,15 +421,21 @@ ${SHIM_PARSE}function paseoHomes() {
 }
 /** A saved child server need not inherit PASEO_HOME. Only a unique record can name its lead. */
 function recordOf(id) {
-  const found = [];
+  const found = [], seen = new Set();
   for (const home of paseoHomes()) {
-    const root = join(home, "agents");
-    let dirs = [];
-    try { dirs = readdirSync(root); } catch { continue; }
+    let root, dirs;
+    try {
+      root = realpathSync(join(home, "agents"));
+      if (seen.has(root)) continue;
+      seen.add(root);
+      dirs = readdirSync(root);
+    } catch { continue; }
     for (const d of dirs) {
       if (d.startsWith(".")) continue;
       try { const r = JSON.parse(readFileSync(join(root, d, id + ".json"), "utf8")); if (r && typeof r === "object") found.push(r); } catch { /* none here */ }
     }
+    // The configured home is first. A copy in another home cannot override its answer.
+    if (home === process.env.PASEO_HOME && found.length) break;
   }
   return found.length === 1 ? found[0] : null;
 }

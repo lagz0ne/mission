@@ -4,7 +4,7 @@
 // send, term or terms. At home (smith) a doer writes by its own labels, the same.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -278,9 +278,21 @@ test("a linked child's saved server uses the running child's role and id, never 
   writeFileSync(join(ordinary, "revw-perf.json"), record);
   const road = async () => (await ask("revw-perf", "reviewer", "road", ""))[1].result;
   expect((await road()).content[0].text).toContain("ran road proj/perf");
+  const normal = join(dir, ".paseo"), alias = join(dir, "alias"), daemon = join(dir, ".local/share/mission-daemon/home");
+  symlinkSync(normal, alias);
+  const shell = (home: string) => shim(["road", "proj/perf"], { PASEO_HOME: home, PASEO_AGENT_ID: "revw-perf" });
+  for (const home of [alias, normal + "/", join(dir, "empty")]) expect((await shell(home)).code).toBe(0);
+  mkdirSync(dirname(daemon), { recursive: true });
+  symlinkSync(normal, daemon);
+  expect((await road()).content[0].text).toContain("ran road proj/perf");
+  renameSync(daemon, daemon + "-alias");
   mkdirSync(owned, { recursive: true });
   expect((await road()).content[0].text).toContain("ran road proj/perf");
   writeFileSync(join(owned, "revw-perf.json"), record);
   expect((await road()).isError).toBe(true);
-  expect((await ask("revw-perf", "reviewer", "road"))[1].result.isError).toBe(true);
+  expect((await shell(ph)).code).toBe(0);
+  expect((await ask("revw-perf", "reviewer", "road"))[1].result.content[0].text).toContain("ran road proj/perf");
+  mkdirSync(join(ph, "agents", "second"));
+  writeFileSync(join(ph, "agents", "second", "revw-perf.json"), record);
+  expect((await shell(ph)).code).not.toBe(0);
 });
