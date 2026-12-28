@@ -111,7 +111,7 @@ No secret, no mail address, no chat text. The ledger does not change. The comman
 under the mission's lock: a temporary file, fsync, then a link to the final name, which fails when that name is there. So nobody reads a
 half file. After that only the controller writes it, a *pending* one under the same lock, as a retire, migrate or start may
 end that one. Each file names the agent's request before it, and so says which of two came later; their times only date them, and a clock that is set back
-strands none: an hour is an hour either way. Cleanup removes only a final file at the start of an unbroken chain after 30 days. It keeps the last one of an agent and any links needed by retained history. Cycles or ambiguous histories block review. A superseded pending request still expires after an hour. This keeps confirmations single use: the next check id holds its id, so an
+strands none: an hour is an hour either way. Cleanup removes only a final file at the start of an unbroken chain after 30 days. It keeps the last one of an agent and any links needed by retained history. Cycles or ambiguous histories block review. Even in a broken chain a pending request expires after an hour and a moving one becomes unknown after ten minutes, keeping its queue guard until expiry. This keeps confirmations single use: the next check id holds its id, so an
 old confirmation is never good again.
 
 A keeper of its own in the controller (made beside lead-mcp.ts:437) looks every 10 s while one is open. **Gap**: the rotation's look

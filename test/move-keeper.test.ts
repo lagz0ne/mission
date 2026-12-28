@@ -342,3 +342,18 @@ test("an omitted agent and an arrival with the switch queued keep the Paseo guar
   await k.look(); expect(h.agent("home", a.id)).toBe(false); expect(h.moving("home")).toBe(true);
   w.queue = []; await k.look(); expect(h.moving("home")).toBe(false);
 });
+
+test("a broken middle cannot strand the latest moving or pending request", async () => {
+  for (const state of ["moving", "pending"] as const) {
+    const w = world(), a = w.save({ state: "refused", code: "waited" });
+    const b = w.save({ last: a.requestId, state: "refused", code: "waited" }, "b");
+    const c = w.save({ last: b.requestId, ...(state === "moving" ? { state, code: "switch", sent: w.iso(), queued: true } : {}) }, "c");
+    writeFileSync(join(w.dir, requestFile(b.requestId)), "{");
+    w.now += 61 * MIN;
+    await w.keeper().look();
+    expect(w.says(c)).toBe(state === "moving" ? "unknown reply_lost" : "refused waited");
+    expect(w.calls).toEqual([]);
+    w.now += HOLD_MS;
+    expect(moveHolds(w.dir, () => w.now).moving("home")).toBe(false);
+  }
+});

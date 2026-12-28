@@ -256,16 +256,19 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
     const all = list();
     // the last request of an agent stays: the next one's check id holds its id, so that an old confirmation is never good again
     const ids = new Set(all.map(s => s.requestId));
+    const latest = (s: Saved) => latestRequest(all.filter(x => s.place === x.place && s.agentId === x.agentId));
     for (const s of all) {
       // Remove only a prefix. A crash after any deletion still leaves exactly the same end.
-      if (!isOpen(s) && !ids.has(s.last) && isFollowed(all, s) && !all.some(x => x.last === s.requestId && x.state === "pending") && age(s.since, now()) >= KEEP_MS)
+      if (!odd.size && !isOpen(s) && latest(s) !== null && !ids.has(s.last) && isFollowed(all, s) && !all.some(x => x.last === s.requestId && x.state === "pending") && age(s.since, now()) >= KEEP_MS)
         rmSync(path(s.requestId), { force: true });
-      if (s.state === "pending" && isFollowed(all, s) && age(s.at, now()) >= WAIT_MS)
+      if (s.state === "moving" && latest(s) !== s.requestId && age(s.sent ?? s.since, now()) >= PROOF_MS)
+        await locked(s, () => save(s, { state: "unknown", code: "reply_lost" }));
+      if (s.state === "pending" && latest(s) !== s.requestId && age(s.at, now()) >= WAIT_MS)
         await locked(s, () => save(s, { state: "refused", code: "waited" }));
     }
     // one that a later request followed is not looked at again. First those that went, then the others in the order asked
     const turn = (s: Saved): string => (s.state === "pending" ? "1" : "0") + s.at + s.requestId;
-    const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && latestRequest(all.filter(x => s.place === x.place && s.agentId === x.agentId)) === s.requestId).sort((a, b) => (turn(a) < turn(b) ? -1 : 1));
+    const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && latest(s) === s.requestId).sort((a, b) => (turn(a) < turn(b) ? -1 : 1));
     for (const id of witnessed.keys()) if (!mine.some((s) => s.requestId === id)) witnessed.delete(id);
     if (!mine.length || closed) return;
     const got = await o.ports().catch((e: unknown) => { o.say?.("move: " + err(e)); return { ports: [], close: async () => {} }; });
