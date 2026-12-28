@@ -1,14 +1,17 @@
 // Mission's guard of a Pi doer: the one extension its Pi loads (docs/handoff/mediator-2.md has the entry for Paseo's config). Pi has no
 // limits of its own: here bash, read, edit and write run in a box (server/doer-box.ts), what must go outside asks the lead, only the
-// models of the config start, at the one level, and only this file has the keys. Without it Pi has no key and no model to ask.
-import { spawn } from "node:child_process";
+// models of the config start, at the one level, only for a doer that Mission started, and only this file has the keys. Without it Pi has no key
+// and no model to ask.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createBashTool, createEditTool, createReadTool, createWriteTool, type Tool } from "@earendil-works/pi-coding-agent";
-import { doerOnlyOf, GUARDED } from "../shared/provider-mode.ts";
-import { configPath } from "./core/config.ts";
+import { GUARDED } from "../shared/provider-mode.ts";
+import { loadConfig } from "./core/config.ts";
 import { boxAt, boxLine, boxTmp, BWRAP_ENV, endTmp } from "./doer-box.ts";
+import { layerOf, layersIn, type Ran, ranIn, sweep } from "./doer-git.ts";
+import { doerOf, missionTools } from "./pi-mission.ts";
 
 const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, only = { off: null, minimal: null, low: null, medium: null, high: "high", xhigh: null, max: null };
 /** The routes, each with its one model. Pi offers no other: Paseo picks a cheap model of any provider for its titles, and would spend these keys on it. */
@@ -23,36 +26,48 @@ export const clean = (text: string, keys: readonly string[]): string =>
   keys.reduce((s, k) => (k === "" ? s : s.replaceAll(k, "[key]")), text).replace(/\b(?:oc_sk_|vck_|sk-|sk_)[A-Za-z0-9_-]{6,}/g, "[key]");
 
 const arg = (argv: readonly string[], n: string): string => { const i = argv.indexOf(n); return i < 0 ? "" : argv[i + 1] ?? ""; };
-const run = (args: readonly string[], cmd: readonly string[], input?: string): Promise<{ code: number | null; out: Buffer; err: string }> => new Promise((ok, no) => {
-  const c = spawn("bwrap", [...args, "--", ...cmd], { stdio: ["pipe", "pipe", "pipe"], env: BWRAP_ENV }), out: Buffer[] = [], err: Buffer[] = [];
-  c.on("error", no); c.stdout.on("data", (d: Buffer) => out.push(d)); c.stderr.on("data", (d: Buffer) => err.push(d)); c.stdin.on("error", () => { /* it ended before it read all */ }); c.stdin.end(input);
-  c.on("close", (code) => ok({ code, out: Buffer.concat(out), err: Buffer.concat(err).toString() }));
-});
+/** "mission" of the release this file is in. */
+const PROGRAM = join(dirname(fileURLToPath(import.meta.url)), "../dist/mission");
 
-export default function guard(pi: any, argv: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env, at = process.cwd()): void {
+export default function guard(pi: any, argv: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env, at = process.cwd(), program = PROGRAM): void {
   const stop = (why: string): never => { throw new Error("mission guard: " + why); };
   const home = env.HOME || homedir(), keysFile = env.MISSION_PI_KEYS || stop("MISSION_PI_KEYS does not name the file of the keys");
   const key = (p: string): string => { const k: unknown = keys[p]?.key; return typeof k === "string" ? k : ""; };
   let keys: Record<string, { key?: unknown } | undefined> = {};
   if (existsSync(keysFile)) try { keys = JSON.parse(readFileSync(keysFile, "utf8")) ?? {}; } catch { stop("the file of the keys does not read"); }
   // the models and the box are the config's word, so Mission and this guard go by the same one
-  const words = doerOnlyOf(JSON.parse(readFileSync(configPath(env), "utf8")).doerOnly).doerOnly?.pi ?? stop('the config has no "doerOnly" for pi');
+  const cfg = loadConfig(env), words = cfg.doerOnly?.pi ?? stop('the config has no "doerOnly" for pi');
   const models = words.models.filter((m) => ROUTES[m.slice(0, m.indexOf("/"))]?.models.some((x: { id: string }) => x.id === m.slice(m.indexOf("/") + 1)));
   const routes = Object.keys(ROUTES).filter((p) => key(p) !== "" && models.some((m) => m.startsWith(p + "/")));
 
+  // an agent of Paseo's own, such as for a title or the name of a branch: it asks no model here, and Paseo goes on to its next provider
+  if (argv.includes("--no-session")) stop("no doer");
   // Paseo names the model and the level on the command line: another one does not start. With no model it only asks for the list
   const model = arg(argv, "--model"), level = arg(argv, "--thinking"), list = model === "" && !argv.includes("--session");
-  if (list) {
+  const quiet = (): void => {
     for (const p of routes) pi.registerProvider(p, { ...ROUTES[p], apiKey: "none" });
     pi.on("tool_call", () => ({ block: true, reason: "mission guard: no doer" }));
     pi.on("input", () => ({ action: "handled" }));
-    return;
-  }
+  };
+  if (list) return quiet();
   if ((model !== "" && !models.includes(model)) || (level !== "" && level !== LEVEL)) stop(`only ${models.join(" or ") || "a model the config names"} at ${LEVEL}, not ${model} at ${level}`);
-  const cwd = realpathSync(at), tmp = boxTmp();
-  const { args, top } = (() => { try { const box = boxAt(cwd, words, tmp, [keysFile], home); box.args(); return box; } catch (e) { endTmp(tmp); throw e; } })();
-  // Pi says this once for each session it ends, also when it goes on with another: that one loads this file anew and gets a folder of its own
-  pi.on("session_shutdown", () => { endTmp(tmp); });
+  const doer = (() => { try { return doerOf(cfg.ledgerDir, env.PASEO_AGENT_ID ?? "", "pi"); } catch (e) { return stop(e instanceof Error ? e.message : String(e)); } })();
+  // its place is given back: its chat can be read, and it does no more
+  if (!doer.works()) return quiet();
+  pi.on("input", () => (doer.works() ? undefined : { action: "handled" }));
+  // a session that Pi had open before in this process left its folder here: the next one lies beside it, not in it
+  const was = env.TMPDIR || tmpdir(), base = basename(was) === "tmp" && basename(dirname(was)).startsWith("mission-box-") ? dirname(dirname(was)) : was;
+  const cwd = realpathSync(at), tmp = boxTmp(base), layers = layersIn({ ...env, HOME: home });
+  const { box, layer } = (() => { try { const box = boxAt(cwd, words, tmp, [keysFile, layers], home), layer = layerOf(box.at, layers, box.args); sweep(layers); return { box, layer }; } catch (e) { endTmp(tmp); throw e; } })();
+  const top = box.at.top, mission = missionTools(program, env, "pi");
+  // Pi says this once for each session it ends, also when it goes on with another: that one loads this file anew. A tool that still runs has its folder until it ends
+  let busy = 0, over = false;
+  const end = (): void => { if (!over || busy > 0) return; endTmp(tmp); if (env.TMPDIR === tmp) env.TMPDIR = base; };
+  const during = async <T>(f: () => Promise<T>): Promise<T> => { busy++; try { return await f(); } finally { busy--; end(); } };
+  pi.on("session_shutdown", () => { over = true; mission.end(); end(); });
+  // The commands go one after the other, as only one box at a time may have the layer of git. A session that was cut left a step to do
+  let told = "", last: Promise<unknown> = layer.open() ? during(async () => { told = await layer.after(); }).catch(() => { /* the next command does it */ }) : Promise.resolve();
+  const inRow = <T>(f: () => Promise<T>): Promise<T> => { const r = during(() => last.then(f)); last = r.catch(() => { /* it said so itself */ }); return r; };
   // Pi keeps the whole of a long output in a file and names it to the model: it lies where the box has its /tmp, and is named as the box sees it
   env.TMPDIR = tmp;
   pi.on("tool_result", (event: any) => {
@@ -69,32 +84,43 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
     if (!ctx?.hasUI) stop("no one to ask");
     if (!await ctx.ui.confirm(what, text)) throw new Error(NO);
   };
+  // the file tools see the repository's git folder as it is, and wait for no command
+  const run = (cmd: readonly string[], input?: string): Promise<Ran> => ranIn(BWRAP_ENV, ["bwrap", ...box.args("read"), "--", ...cmd], input);
   const need = (r: { code: number | null; err: string }, p: string): void => {
     if (r.code === 0) return;
     throw Object.assign(new Error((r.code === 44 ? "ENOENT: no such file in the box: " : "the box does not allow it: ") + p + (r.err ? " (" + r.err.trim().slice(0, 200) + ")" : "")), r.code === 44 ? { code: "ENOENT" } : {});
   };
   const operations = {
-    readFile: async (p: string) => { const r = await run(args(), ["cat", "--", p]); need(r, p); return r.out; },
-    access: async (p: string) => { need(await run(args(), ["sh", "-c", 'test -e "$1" || exit 44; test -r "$1"', "sh", p]), p); },
-    writeFile: async (p: string, s: string) => { need(await run(args(), ["sh", "-c", 'cat > "$1"', "sh", p], s), p); },
-    mkdir: async (p: string) => { need(await run(args(), ["mkdir", "-p", "--", p]), p); },
+    readFile: async (p: string) => { const r = await run(["cat", "--", p]); need(r, p); return r.out; },
+    access: async (p: string) => { need(await run(["sh", "-c", 'test -e "$1" || exit 44; test -r "$1"', "sh", p]), p); },
+    writeFile: async (p: string, s: string) => { need(await run(["sh", "-c", 'cat > "$1"', "sh", p], s), p); },
+    mkdir: async (p: string) => { need(await run(["mkdir", "-p", "--", p]), p); },
   };
-  pi.registerTool(createReadTool(cwd, { operations }));
+  const reads = createReadTool(cwd, { operations });
+  pi.registerTool({ ...reads, execute: (id: string, x: any, signal: any, up: any, ctx: any) => during(() => reads.execute(id, x, signal, up, ctx)) });
   const files: [Tool, Tool][] = [[createEditTool(cwd, { operations }), createEditTool(cwd)], [createWriteTool(cwd, { operations }), createWriteTool(cwd)]];
   for (const [boxed, free] of files) pi.registerTool({ ...boxed, execute: async (id: string, x: any, signal: any, up: any, ctx: any) => {
-    if (inside(String(x.path))) return boxed.execute(id, x, signal, up, ctx);
+    if (inside(String(x.path))) return during(() => boxed.execute(id, x, signal, up, ctx));
     await ask(ctx, "A write outside the worktree", String(x.path));
     return free.execute(id, x, signal, up, ctx);
   } });
-  const free = createBashTool(cwd), shut = createBashTool(cwd, { exposeSessionEnvironment: false, spawnHook: (c) => ({ command: boxLine(args(), c.command), cwd: c.cwd, env: BWRAP_ENV }) });
+  const free = createBashTool(cwd), shut = createBashTool(cwd, { exposeSessionEnvironment: false, spawnHook: (c) => ({ command: boxLine(box.args(layer.args()), c.command, layer.lock), cwd: c.cwd, env: BWRAP_ENV }) });
   const parameters = structuredClone(free.parameters);
   parameters.properties.outside = { type: "string", description: "Why this command must run outside the box. The lead is asked first." };
-  pi.registerTool({ ...free, parameters, description: free.description + " Commands run in a box: the worktree can be written, there is no network and no login. For a push, an install or a write elsewhere give outside: <why>; your lead is asked.",
+  pi.registerTool({ ...free, parameters, description: free.description + " Commands run in a box: the worktree can be written, there is no network and no login. Git's changes there are yours alone; outside, only the branch you are on moves. For a push, an install or a write elsewhere give outside: <why>; your lead is asked.",
     execute: async (id: string, x: any, signal: any, up: any, ctx: any) => {
       const { outside, ...rest } = x;
-      if (!outside && !/\bgit\b[^|;&\n]*\bpush\b/.test(String(x.command))) return shut.execute(id, rest, signal, up, ctx);
+      if (!outside && !/\bgit\b[^|;&\n]*\bpush\b/.test(String(x.command))) return inRow(async () => {
+        await layer.before();
+        let out: any, failed: unknown;
+        try { out = await shut.execute(id, rest, signal, up, ctx); } catch (e) { failed = e ?? new Error("it failed"); }
+        const say = [told, await layer.after()].filter((s) => s !== "").join("\n");
+        told = "";
+        if (failed !== undefined) { if (say !== "" && failed instanceof Error) failed.message += "\n\n" + say; throw failed; }
+        return say === "" ? out : { ...out, content: [...(out?.content ?? []), { type: "text", text: say }] };
+      });
       await ask(ctx, "Run this outside the box?" + (outside ? " Why: " + outside : ""), String(x.command));
-      return free.execute(id, rest, signal, up, ctx);
+      return inRow(() => free.execute(id, rest, signal, up, ctx));
     } });
   pi.on("tool_call", (event: any, ctx: any) => {
     // a check that a mission tool brings runs in Mission's own box (shared/boxed-check.ts)
@@ -108,7 +134,12 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
     return now === said ? undefined : { message: { ...m, errorMessage: now } };
   });
   // Paseo's own tools could start agents and terminals outside the box: they are not even shown
-  const mine = (): void => { pi.setActiveTools(pi.getAllTools().map((t: { name: string }) => t.name).filter((n: string) => TOOLS.has(n) || n.startsWith("mission_"))); };
+  let brought = false;
+  const mine = (): void => {
+    // the plugin of Mission brings its own when the doer's Paseo has it on
+    if (!brought && !pi.getAllTools().some((t: { name: string }) => t.name.startsWith("mission_"))) { brought = true; for (const t of mission.tools) pi.registerTool({ ...t, execute: (id: string, x: unknown, signal?: AbortSignal) => during(() => t.execute(id, x, signal)) }); }
+    pi.setActiveTools(pi.getAllTools().map((t: { name: string }) => t.name).filter((n: string) => TOOLS.has(n) || n.startsWith("mission_")));
+  };
   pi.on("session_start", mine);
   pi.on("before_agent_start", mine);
   pi.on("user_bash", () => stop("no command outside the tools"));

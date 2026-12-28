@@ -27,8 +27,9 @@ function world() {
 
 inBox("in the box: the worktree and a commit; no login, no other folder, no network, and git's config and hooks stay as they are", async () => {
   const w = world(), at = (cmd: string) => w.run(cmd).status === 0;
-  expect(at("echo x > new.txt && git add -A && git commit -qm x")).toBe(true);
-  expect([readFileSync(join(w.tree, "new.txt"), "utf8"), w.g(w.tree, "log", "-1", "--format=%s %an").trim()]).toEqual(["x\n", "x t"]);
+  // what becomes of the commit is the layer's (doer-git.test.ts)
+  expect(w.run("echo x > new.txt && git add -A && git commit -qm x && git log -1 --format='%s %an'").stdout).toBe("x t\n");
+  expect(readFileSync(join(w.tree, "new.txt"), "utf8")).toBe("x\n");
   symlinkSync(join(w.home, "other"), join(w.tree, "link"));
   for (const cmd of ["cat ../../login", `cat ${w.home}/login`, `cat ${w.home}/tool/t`, `echo x > ${w.home}/other/f`, "echo x > link/f", "echo gitdir: /x > .git", "rm .git"]) expect([cmd, at(cmd)]).toEqual([cmd, false]);
   expect(w.run(`cat ${w.home}/tool/t`, ["~/tool"]).stdout).toBe("a tool");
@@ -66,50 +67,6 @@ test("no box: a folder that is no worktree of its own, a config that opens the h
   expect(await why(join(w.tree, "sub"))).toBe("it works in the top folder of a worktree only");
   w.g(w.repo, "config", "extensions.worktreeConfig", "true");
   expect(await why(w.tree)).toBe("extensions.worktreeConfig is on in this repository");
-});
-
-/** A repository with more in it: a branch that another worktree is on, one of its own commit only, a detached worktree and a staged file that nothing else holds. */
-function busy(packed: boolean) {
-  const w = world(), at = (d: string, f: string) => { writeFileSync(join(d, f), f); w.g(d, "add", "."); w.g(d, "commit", "-qm", f); };
-  const other = join(w.home, "trees", "other"), lone = join(w.home, "trees", "lone");
-  w.g(w.repo, "branch", "free"); w.g(w.repo, "tag", "v1");
-  if (packed) w.g(w.repo, "pack-refs", "--all"); else if (existsSync(join(w.repo, ".git", "packed-refs"))) throw new Error("it is packed");
-  w.g(w.repo, "worktree", "add", "-q", "-b", "other", other); at(other, "o");
-  w.g(w.repo, "worktree", "add", "-q", "--detach", lone); at(lone, "l"); writeFileSync(join(lone, "staged"), "only here"); w.g(lone, "add", ".");
-  const seen = (): Record<string, string> => ({ refs: w.g(w.repo, "for-each-ref"), trees: w.g(w.repo, "worktree", "list", "--porcelain"), fsck: w.g(w.repo, "fsck", "--full", "--no-dangling"), staged: w.g(lone, "show", ":staged"), config: w.g(w.repo, "config", "--list", "--local"),
-    status: [w.repo, other, lone].map((d) => w.g(d, "status", "--short", "--branch")).join() });
-  return { ...w, other, lone, seen };
-}
-
-for (const packed of [true, false]) inBox(`what git does half in the box does not happen at all: every branch, worktree and object outside stays (${packed ? "with" : "without"} packed-refs)`, () => {
-  const w = busy(packed), before = w.seen();
-  for (const cmd of ["git pack-refs --all", "git gc", "git gc --prune=now", "git maintenance run", "git branch -m other away", "git branch -m main away", "git worktree prune; git branch -D other", "git worktree prune; git reflog expire --expire=now --all; git prune --expire=now",
-    "git worktree remove --force ../other", "git worktree prune; git repack -ad", "git config core.hooksPath x", "git fetch --depth 1 file://$PWD main"]) { w.run(cmd); expect([cmd, w.seen()]).toEqual([cmd, before]); }
-  // and the daily work goes on
-  const did = w.run("git branch new && git branch gone && git branch -D gone && echo y > y && git add y && git commit -qm y");
-  expect([did.status, w.g(w.repo, "log", "-1", "--format=%s", "x").trim(), w.g(w.repo, "branch", "--format=%(refname:short)", "--list", "new", "gone").trim()]).toEqual([0, "y", "new"]);
-});
-
-inBox("a commit in a repository with so many loose objects that git would pack them by itself: no word of it, and every branch stays", () => {
-  const w = busy(false), refs = () => w.g(w.repo, "for-each-ref", "--exclude=refs/heads/x");
-  // it packs the branches only when many of them are files
-  for (let i = 0; i < 40; i++) w.g(w.repo, "branch", "b" + i);
-  const before = refs();
-  const blobs = Array.from({ length: 9000 }, (_, i) => { const s = "made up " + i; return `blob\ndata ${s.length}\n${s}\n`; }).join("");
-  execFileSync("git", ["-C", w.repo, "-c", "fastimport.unpackLimit=100000", "fast-import", "--quiet"], { input: blobs });
-  // git guesses the number from this one folder: more than 27 there is more than 6700 in all
-  expect(readdirSync(join(w.repo, ".git", "objects", "17")).length).toBeGreaterThan(27);
-  const did = w.run("echo y > y && git add y && git commit -qm y; sleep 3");
-  expect([did.stdout, did.stderr, refs(), w.g(w.repo, "log", "-1", "--format=%s", "x").trim(), readdirSync(join(w.repo, ".git", "objects", "17")).length > 27]).toEqual(["", "", before, "y", true]);
-});
-
-inBox("no file outside comes in by a link that the doer leaves for the next command", () => {
-  const w = busy(true), secret = join(w.home, "login"), ref = join(w.repo, ".git", "refs", "heads", "other"), tmp = boxTmp();
-  tmps.push(tmp);
-  w.g(w.repo, "pack-refs", "--all");
-  const box = boxAt(w.tree, {}, tmp, [], w.home), run = (cmd: string) => spawnSync("bwrap", [...box.args(), "--", "bash", "-c", cmd], { env: BWRAP_ENV, encoding: "utf8" });
-  run(`ln -s ${secret} ${ref}; for f in /tmp/* /tmp/.[!.]*; do ln -sf ${secret} $f; done`);
-  expect(run(`cat ${ref} ${w.repo}/.git/packed-refs /tmp/* /tmp/.[!.]* .git; true`).stdout).not.toContain("made up");
 });
 
 inBox("hooks that lie in the worktree (core.hooksPath) cannot be written, moved away or made: nothing of the doer runs with the lead's next commit", () => {
