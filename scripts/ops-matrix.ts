@@ -45,7 +45,7 @@ import { routedClient } from "../server/tunnel-client.ts";
 import { codexFixture } from "./ops-codex.ts";
 import { localCodex, requireLoopback } from "./ops-codex-turn.ts";
 import { claudeParent, localClaude } from "./ops-claude.ts";
-import { nativeSwitchGuard } from "./ops-native-switch.ts";
+import { cleanScratchHome, nativeSwitchGuard } from "./ops-native-switch.ts";
 
 const args = process.argv.slice(2);
 const toolsOnly = args.includes("tools");
@@ -140,6 +140,7 @@ const ledgers = { home: join(base, "ledgers"), b: join(base, "ledgers-b"), c: jo
 const PLUGIN = join(base, "plugin");
 const origin = join(base, "origin.git");
 const wsOf = (n: "home" | "b") => claudeMode ? join(base, "ws", "[team] " + n, "group", "checkout") : join(base, "ws", n);
+const scratchLeads = new Set<string>();
 const MISSION = "ops/probe", BRANCH = "m-probe", GRANTED = "probe-mcp";
 // a host has only Paseo and the Mission plugin: no folder that holds a mission command of this machine is on its PATH
 const hostPath = (env.PATH ?? "").split(delimiter).filter((d) => d !== "" && !existsSync(join(d, "mission"))).join(delimiter);
@@ -400,19 +401,27 @@ async function withGrantWithdrawal<T>(check: (withdraw: () => void) => Promise<T
 
 /** One lead on one host: create, three turns (tools, shim, commit), archive; rows 1-6 and 9 for that host. */
 // Move a lead from its Claude account to the Codex fallback with Mission's own rotation: that account is out, Codex
-// has room. The move must keep Mission's mode auto, so Codex runs workspace-write.
+// has room. The scratch must actually exercise the switch to prove the return trip.
 async function rotateToCodex(client: any, id: string, from: string, H: string, text: string): Promise<void> {
   const { keepAccounts } = await import("../server/rotation.ts");
   const { portOn } = await import("../server/daemon-port.ts");
   const { loadConfig } = await import("../server/core/config.ts");
   const real = portOn(client), later = new Date(Date.now() + 3_600_000).toISOString();
   const window = (usedPct: number) => [{ id: "w", usedPct, resetsAt: later }];
+  if (!guard) throw new Error("Missing native switch guard");
+  const check = guard;
+  let listed = false;
   const port = { ...real,
+    providerModes: async (ids: string[]) => {
+      const modes = await real.providerModes!(ids);
+      if (ids.includes("codex")) listed = modes.codex?.includes("auto-review") ?? false;
+      return modes;
+    },
     usage: async () => [{ id: from, status: "available", error: "", windows: window(99) }, { id: "codex", status: "available", error: "", windows: window(10) }],
     providers: async () => [from, "codex"],
     agents: async (view: "ls" | "all") => (await real.agents(view)).filter((a) => a.id === id).map((a) => ({ ...a, status: "running" })),
     switchProvider: (agentId: string, to: { provider: string; model: string | null; mode: string | null; thinking: string | null }) => {
-      if (to.provider !== "codex" || to.mode !== "auto") throw new Error(H + " rotation moved the lead to " + to.provider + " in mode " + to.mode + ", not codex in auto");
+      check.rotation([{ to: to.provider, mode: to.mode }], listed);
       return real.switchProvider!(agentId, to, text);
     },
   };
@@ -421,7 +430,8 @@ async function rotateToCodex(client: any, id: string, from: string, H: string, t
     ports: async () => ({ ports: [{ name: H, port }], close: async () => {} }), say: (l) => said.push(l), everyMs: 0 });
   try {
     const moves = await keeper.look();
-    if (moves.length !== 1 || moves[0].mode !== "auto") throw new Error(H + " rotation did not move the lead in mode auto: " + said.join("; ") + "; modes " + JSON.stringify(await real.providerModes?.([from, "codex"]).catch((e) => String(e))));
+    guard.rotation(moves, listed);
+    if (!moves.length) throw new Error(H + " lead stayed because Auto review was not listed. Switch untested. " + said.join("; "));
     print(H + " rotation moved the lead from " + from + " to the Codex fallback in mode " + moves[0].mode);
   } finally { keeper.close(); }
 }
@@ -494,6 +504,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     else for (const r of [1, 2, 3, 4, 5, 6, 9]) mark(r, H, "FAIL", why);
     return;
   }
+  if (isolationOnly) scratchLeads.add(agent.id);
   let archived = false;
   cleanup.unshift([`archive the agent on ${H}`, async () => { if (!archived) await agent.archive(); }]);
   if (route && !linkedHost) {
@@ -520,7 +531,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       // port's switch), as a lead whose account is out moves to a Codex fallback. Only the usage and the lead's
       // running state are the scratch's; the mode is the one Paseo holds for the lead. Keep the turn's own prompt.
       const switched = await turns.check(agent, host, {
-        history, writable: true,
+        history,
         switchToCodex: text => rotateToCodex(client, agent.id, claude.name(host), H, text),
       });
       await expectExit(resumed.pid, H + " Claude to Codex");
@@ -531,7 +542,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       history.push(reloaded.prompt, reloaded.answer);
       const returned = await claude.check(agent, host, {
         history, count: 8, freshRule: claude.freshRule(ws),
-        switchToClaude: text => client.switchAgentProvider(agent.id, { provider: claude.name(host), model: "sonnet", text, activeTurnBehavior: "queue" }),
+        switchToClaude: text => client.switchAgentProvider(agent.id, { provider: claude.name(host), model: "sonnet", modeId: "auto", text, activeTurnBehavior: "queue" }),
       });
       await expectExit(reloaded.pid, H + " Codex to Claude");
       history.push(returned.prompt, returned.answer);
@@ -1208,7 +1219,7 @@ run: try {
 // Inspect the scratch home before discarding it. The full matrix reports
 // unexpected files even though only the evidence directory survives.
 const left = existsSync(fakeHome) ? readdirSync(fakeHome) : ["(missing home)"];
-const cleanHome = left.length === 0;
+const cleanHome = left.length === 0 || (isolationOnly && cleanScratchHome(fakeHome, scratchLeads, MISSION));
 if (withViews) print("Codex discovery state present on: " + (names.filter(n => readdirSync(codexHome(n)).length).join(", ") || "none"));
 if (scratch && !leftRunning.length) rmSync(scratch, { recursive: true, force: true });
 if (viewsOnly || isolationOnly) print(cleanHome ? "scratch HOME clean" : "FAIL scratch HOME entries: " + left.join(", "));

@@ -171,3 +171,29 @@ describe("a lead's session on Mission's daemon", () => {
     expect(r.stderr).toContain(`the daemon gave the lead id ${id}, not ${lastRun()?.session?.agentId}`);
   });
 });
+
+test("the owned start request opens in a private home when the scratch plugin selects isolation", async () => {
+  owned();
+  expect((await run(["start", "gamma/solo"])).code).toBe(0);
+  const call = lastRun()!;
+  const agent = loadState(STATE).agents.find(a => a.id === call.session.agentId)!;
+  const { startPlugin } = await import("../server/plugin.ts");
+  const hooks: Record<string, Function> = {};
+  const root = join(ROOT, "lead-homes");
+  const stop = startPlugin({
+    addHook(name, fn) { hooks[name] = fn; return () => {}; },
+    handle: () => {},
+  }, { HOME: join(ROOT, "home"), MISSION_CONFIG: join(ROOT, "config.json"),
+    MISSION_SOCKET: join(ROOT, "sock"), MISSION_ISOLATED_ROOT: root });
+  try {
+    const request = { agentId: agent.id, labels: call.labels, cwd: agent.cwd, provider: call.provider.split("/")[0],
+      reason: "create", purpose: "interactive", env: { HOME: ROOT, PERSONAL: "personal" }, tools: [], mcpServers: {} };
+    const clean = await hooks["agent.open.before"]({ request }, { paseo: { config: { get: async () => ({ config: { providers: {} } }) } } });
+    expect(clean.env.HOME).toStartWith(root + "/");
+    expect(clean.env.MISSION_KEY).toBe("gamma/solo");
+    const launch = Bun.spawnSync([...clean.wrap, "/usr/bin/env"], { env: { ...request.env, ...clean.env } });
+    expect(launch.exitCode).toBe(0);
+    expect(launch.stdout.toString()).toContain("HOME=" + clean.env.HOME + "\n");
+    expect(launch.stdout.toString()).not.toContain("PERSONAL=");
+  } finally { stop(); }
+});

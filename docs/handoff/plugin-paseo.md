@@ -609,18 +609,13 @@ The older terminal path still handles checks outside a linked call, including ma
    (codex-app-server-agent.js: hasWorkflowModeOverride); with neither it still reports mode auto, and Codex picks the sandbox itself: workspace-write in a trusted
    project, read-only elsewhere. The control: the scratch trusted `ws/<host>`, but the Claude layout's
    checkout is `ws/[team] <host>/group/checkout`; fixed, the control now gets workspace-write and the run
-   asserts it. The moved lead: a provider switch carries a modeId only when the request names one, and the
-   scratch switch names none, as rotation does for a move to or from a fallback (src/mission/accounts.ts,
-   mode null before rotation-mode; a move between accounts keeps the lead's mode). Its private home trusts no project, so read-only. With modeId auto in the switch it got
-   workspace-write (one run, not kept).
+   asserts it.
    rotation-mode (12-21, the lead's yes; no live lead on account-auto-rotation, accounts.ts free): a move to
-   or from a fallback now keeps the lead's mode when the target lists it (a new port read, providerModes:
-   Paseo's listProviderModes for each account of the rotation; its snapshot can be empty before a fetch); else null, as before: Codex refuses a Claude mode, and OpenCode would take
-   "auto" as an agent name. Modes are read only when the rotation has a fallback, for 5 s at most; no list
-   keeps null. Linked hosts read them too (hostPort is portOn). Model and thinking still drop. `--native-switch` now moves the Claude lead with Mission's rotation (keepAccounts, planMoves, the
-   daemon port's switch and mode list). The scratch supplies the usage, the provider list, the rotation
-   config, the lead alone and running, and the turn's prompt as the handoff text. It asserts the moved Codex
-   lead runs workspace-write on home and B; with mode null it fails.
+   a fallback now requires a compatible mode. The native switch probe uses Mission's rotation. Claude Auto goes to Codex
+   Auto review only when Paseo lists it. Otherwise the lead stays and the probe reports the missing
+   switch. Check workspace-write and Auto review again on reload. Return to Claude with Auto.
+   The owned start test in test/session.test.ts passes Mission's start request to the scratch plugin
+   with a private root. The ordinary daemon still filters the caller's isolation setting.
    Guard gap, live until main is installed: `paseo --host h run ... role=lead` passes there. 4bc9101 closes it
    in the repo; only a backslash line break between paseo and run still passes (the human's A, 12-21).
    Pi is not installed here: Pi is untested.
@@ -699,7 +694,8 @@ to publish code authorizes a change to live daemons.
   Use a separate invocation for views.
   A trace of the browser run showed Codex app-server creating `.codex` under
   the shared scratch HOME. Browser runs now set a separate CODEX_HOME per host
-  for discovery. Both probes fail if any entry remains in the shared HOME.
+  for discovery. Views requires an empty shared HOME. Isolation permits only
+  Mission's turn times and road prints for that run's leads. Any other entry fails.
   In a fresh scratch home a late install reply is accepted only after confirming
   the plugin is enabled and running. The install-only test still requires a reply.
   These checks use no account credentials and prove no real account behavior.
