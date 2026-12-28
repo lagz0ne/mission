@@ -4,7 +4,7 @@
 // The same as server/core/pair.ts doerOf.
 import { type Operation, operation } from "@tinkered/core";
 
-import { placedDoer, reviewersIn } from "../../shared/crew.ts";
+import { placedDoer, type Places, retireCrew } from "../../shared/crew.ts";
 import { pageIds } from "../../shared/doer-slots.ts";
 import { contextTokens } from "./agents.ts";
 import { agentRecords } from "./ctx.ts";
@@ -49,21 +49,14 @@ export const only = operation({
   },
 });
 
-/** The doers a retire archives, and the reviewer: each agent labelled role=doer of the mission, and the one the page names when Paseo here
- *  has it and it is of this mission: its labels name it, or it names no mission and its parent is one of the mission's
- *  leads (ours: a lead now, or a record of this mission, so a retire run again after a half one still finds it). */
+/** Archive exact doer places and keep the page fallback for older missions. */
 export const doersToRetire = operation({
   label: "pair.doersToRetire",
   depends: { pageDoer, only },
-  run: (d, { input }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string }; page: string; leads: readonly string[]; ours?: (parent: string) => boolean }>): PortAgent[] => {
-    const { A, m, page, leads, ours } = input;
-    const out = [...A.filter((x) => x.labels.role === "doer" && x.labels.project === m.p && x.labels.mission === m.s), ...reviewersIn(A, `${m.p}/${m.s}`)];
+  run: (d, { input }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string }; page: string; leads: readonly string[]; ours: (parent: string) => boolean; places: Places | "gone" | "bad" }>) => {
+    const { A, m, page, leads, ours, places } = input;
     const id = d.pageDoer.run({ input: page }), named = id === "" ? undefined : d.only.run({ input: { A, id } });
-    const l = named?.labels ?? {}, parent = l["paseo.parent-agent-id"] ?? "";
-    const labelled = l.project === m.p && l.mission === m.s, unlabelled = !l.project && !l.mission;
-    const mine = labelled || (unlabelled && parent !== "" && (leads.includes(parent) || ours?.(parent) === true));
-    if (named && mine && !leads.includes(named.id) && !out.some((x) => x.id === named.id)) out.push(named);
-    return out;
+    return retireCrew(A, m, named, places, leads, ours);
   },
 });
 

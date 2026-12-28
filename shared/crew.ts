@@ -54,6 +54,38 @@ export const doersIn = <A extends Listed>(all: readonly A[], key: string): A[] =
 /** The reviewers of a mission, the oldest first: by the birth tag, which only Mission gives. A label alone makes none. */
 export const reviewersIn = <A extends Listed>(all: readonly A[], key: string): A[] =>
   uniqueDoers(all.filter((a) => bornAs(a).key === key && bornAs(a).role === "reviewer" && a.labels?.role !== "retired")).sort(byAge);
+/** A place names an exact agent. A conflicting mission on either the birth record or the labels
+ *  rules it out, even when a stale place or the handoff page still names it. */
+export function retireCrew<A extends Listed & { labels: Record<string, string>; status: string }>(
+  all: readonly A[], m: { p: string; s: string }, named: A | undefined, places: Places | "gone" | "bad",
+  leads: readonly string[], ours: (parent: string) => boolean,
+) {
+  const key = m.p + "/" + m.s, ids = new Set(typeof places === "string" ? [] : places.map(p => p.agentId));
+  const archive = new Map<string, A>(), running: string[] = [];
+  const child = (parent: string) => !!parent && (leads.includes(parent) || ours(parent));
+  const eligible = (a: A) => {
+    const l = a.labels, t = bornAs(a);
+    return !leads.includes(a.id) && l.role !== "lead" && l.role !== "retired" && t.role !== "lead" &&
+      (!l.project || l.project === m.p) && (!l.mission || l.mission === m.s) &&
+      (!t.key || t.key === key) && (!t.project || t.project === m.p) && (!t.slug || t.slug === m.s);
+  };
+  for (const a of all) {
+    const l = a.labels;
+    if (eligible(a) && (ids.has(a.id) || (l.role === "doer" && l.project === m.p && l.mission === m.s))) archive.set(a.id, a);
+  }
+  for (const a of reviewersIn(all, key)) if (eligible(a)) archive.set(a.id, a);
+  if (named && eligible(named)) {
+    const l = named.labels;
+    if ((l.project === m.p && l.mission === m.s) || (!l.project && !l.mission && child(parentOf(named)))) archive.set(named.id, named);
+  }
+  for (const a of all) {
+    if (a.status !== "running" || archive.has(a.id)) continue;
+    const parent = parentOf(a);
+    if (child(parent)) running.push(`still running: agent ${a.id} (parent ${parent})`);
+  }
+  return { archive: [...archive.values()], running };
+}
+
 /** The agents that hold a doer's place of the mission, as who.ts lets them write, whatever their labels say now. The oldest first. */
 export const holders = <A extends Listed>(all: readonly A[], key: string, named: readonly string[]): A[] =>
   all.filter((a) => {

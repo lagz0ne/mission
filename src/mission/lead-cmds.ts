@@ -1699,7 +1699,9 @@ export const cmdRetire = operation({
     const A = joined.filter((x) => !missing.has(x.id) && !missing.has(x.labels["paseo.parent-agent-id"] ?? "")), on = new Map<string, PaseoPort>(joined.map((x) => [x.id, P]));
     for (const { B, list } of looks.values()) for (const x of list) if (!on.has(x.id)) { A.push(x); on.set(x.id, B); }
     const went: string[] = [];
-    for (const x of d.doersToRetire.run({ input: { A, m, page: d.pageText.run({ input: m }), leads: [...new Set([...ids, ...aways.map((y) => y.agentId)])], ours: ofMission } })) {
+    const retiring = d.doersToRetire.run({ input: { A, m, places: crews[0]!.look(), page: d.pageText.run({ input: m }), leads: [...new Set([...ids, ...aways.map((y) => y.agentId)])], ours: ofMission } });
+    for (const line of retiring.running) h.say(line);
+    for (const x of retiring.archive) {
       let at = "";
       try { at = await (on.get(x.id) ?? P).archiveAgent(x.id); } catch (err) {
         h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);

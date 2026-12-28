@@ -684,7 +684,9 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   // background doers too (view all), and the one the page names (pair.ts doersToRetire)
   const ofMission = (pid: string): boolean => { const r = agentRecord(c.cfg, pid); return r?.labels?.project === m.p && r?.labels?.mission === m.s; };
   const went: string[] = [];
-  for (const d of doersToRetire(await P.agents("all"), m, pageText(m), ids, ofMission)) {
+  const retiring = doersToRetire(await P.agents("all"), m, pageText(m), ids, ofMission, crews[0]!.look());
+  for (const line of retiring.running) c.w(line);
+  for (const d of retiring.archive) {
     let at = "";
     try { at = await P.archiveAgent(d.id); } catch (err) { c.e(`Error: ${(err as Error).message}`); die(`could not archive doer ${short(d.id)}`); }
     c.w(table(ARCHIVE, { agentId: d.id, status: "archived", archivedAt: at }));

@@ -640,6 +640,33 @@ test("a stop whose archive fails leaves it as it was, and the same stop again en
   expect(w.places().map((p) => p.agentId)).toEqual([w.reviewers()[0]!.id]);
 });
 
+for (const core of ["app", "core"] as const) test(core + ": retire takes an unlabelled doer by place and names running children left behind", async () => {
+  const w = world();
+  well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+  well(await w.app(LEAD, ["doer", "start", KEY, "docs", "--second", "docs too"]));
+  const [, mine, moved] = w.agents;
+  const parent = { "paseo.parent-agent-id": LEAD };
+  Object.assign(mine!, { labels: {}, metadata: {}, status: "running" });
+  Object.assign(moved!, { labels: { ...parent, project: "proj", mission: "two" }, status: "running" });
+  const stray = w.add("stray-full-id", parent, {}, "ws-one", w.wt);
+  const other = w.add("foreign-birth-id", { ...parent, project: "proj", mission: "one", role: "doer" },
+    { mission: { key: "proj/two", role: "doer" } }, "ws-one", w.wt);
+  stray.status = other.status = "running";
+  w.add("idle-id", parent, {}, "ws-one", w.wt);
+  w.add("unrelated-id", {}, {}, "ws-one", w.wt).status = "running";
+  const r = core === "app" ? await w.app("", ["retire", KEY], { tty: true }) :
+    await runCli(["retire", KEY], { cfg: loadConfig({ HOME: w.dir, MISSION_CONFIG: join(w.dir, "config.json") }), agentId: "", tty: true, cwd: w.wt, now: () => Date.now(), paseo: async () => w.port, check: async () => ({ rc: 0, out: "" }) });
+  expect(r.code).toBe(0);
+  const out = "out" in r ? r.out : r.stdout;
+  expect(mine!.status).toBe("archived");
+  for (const a of [moved!, stray, other]) {
+    expect(a.status).toBe("running");
+    expect(out).toContain(`still running: agent ${a.id} (parent ${LEAD})`);
+  }
+  expect(out).not.toContain("idle-id");
+  expect(out).not.toContain("unrelated-id");
+});
+
 test("a retire takes the reviewer with the lead", async () => {
   for (const of of ["app", "core"] as const) {
     const { w, r } = await reviewed(), lines = w.lines().length;
