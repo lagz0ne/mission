@@ -1,4 +1,5 @@
 import { decisionFrame, QUESTION_RULES } from "../../shared/questions.ts";
+import { DECISION_LEAD, DECISION_RULES } from "../../shared/decisions.ts";
 import { projectChatRules } from "../../shared/project-chat.ts";
 // The fixed texts of the mission tools: the rules a lead gets, the card frame, the usage line.
 // They are the same, byte for byte, as the texts of the bash CLI. A change needs the human's yes (see CLAUDE.md).
@@ -107,6 +108,7 @@ export function rulesLead(v: TextVars): string {
     "Answer \"Question from the reporter\" with mission send " + v.p + "/reporter" + " \"<answer>\".\n" +
     "\n" +
     "Human decisions\n" +
+    DECISION_RULES + "\n" + DECISION_LEAD + "\n" +
     "Use ask only while waiting on the human. Queue future questions as next.\n" +
     "An ask blocks only the legs that wait on it. Go on with the rest.\n" +
     "Put the question, your pick, one reason, and the cost and affected legs of each option on the ask leg. Say when you need the answer and what you can do meanwhile.\n" +
