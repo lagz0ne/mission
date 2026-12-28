@@ -62,8 +62,12 @@ export async function checkViews({ env, side, marker, output, image, server, log
       const line = 'export const origin = "' + marker + '";';
       try {
         await page.goto(url + "/m/ops/probe", { waitUntil: "domcontentloaded" });
-        await page.locator('[aria-label="Road"]').getByText("measure what fails", { exact: false }).first().waitFor();
         await chat.getByText("Checkout review").first().waitFor();
+        // With a lead the brief can start folded. Wait for the chat first so a
+        // brief shown before the lead arrives cannot satisfy the check.
+        const brief = page.getByRole("button", { name: "Open the brief" });
+        if (await brief.isVisible()) await brief.click();
+        await page.locator('[aria-label="Road"]').getByText("measure what fails", { exact: false }).first().waitFor();
         await chat.getByText(marker, { exact: false }).first().waitFor();
         const expected = "data:image/png;base64," + readFileSync(image).toString("base64");
         const badge = chat.locator('img[src^="data:image/png;"]').first();
