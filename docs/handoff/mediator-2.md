@@ -1,5 +1,14 @@
 # Mission: mediator-2
 
+### Staffing, 2026-12-28 16:26 UTC
+
+The human: "For the mission doer that work on others, must use astra as doer.
+Only the app when work on feature and detailed work to use ds". So this mission's
+builders are Codex Astra high; DeepSeek builds only for mission/app. The lead is
+Opus 5.6 high, the reviewer Astra high in another chat than the builder. This
+replaces the builders named below. mission/app moved to Mission's own Paseo at
+16:26 UTC (lead 7446f76f).
+
 ### Staffing update, 2026-12-28 14:47 UTC
 
 The human set project Mission's manager and leads to Claude Opus 5.6,
@@ -159,7 +168,7 @@ Accepted manager review in `0159182b` with the retry fix in `1f00ab3b`. After a 
 
 ### Earlier decisions
 Pilot (12-23): A requested doer is a Mission doer. Verify role, mission and live id. On failed dispatch leave new implementation unassigned and report the error. Preserve existing work. The approved noninteractive launcher fix is live. Only tool-max was reloaded and verified. Older providers still need a fresh launch at a safe checkpoint. Check with bun scripts/tool-path-probe.ts --need <lead-id> after a fresh provider launch.
-Doer: 58aa4a50 (2026-12-28); second: e4418a01 (2026-12-28) order 132, the repairs of move-account, is independent of leg pi-first and needs a worktree of its own. Both DeepSeek on Pi. Before them: 1a0340b5, archived at the retire of 12-28 16:05. The human, 12-21 13:01: one main doer for focus work; the lead talks and takes every interruption.
+Doer: 346dfe6d (2026-12-28); second: 33f00740 (2026-12-28) order 132, the repairs of move-account, is independent of the first doer's small legs and needs a worktree of its own. Both Codex Astra high. Before them the DeepSeek doers 58aa4a50 and e4418a01, stopped 12-28 16:29, and 1a0340b5. The human, 12-21 13:01: one main doer for focus work; the lead talks and takes every interruption.
 Roles (the human, 12-22 04:2x): "approved. do that now" — the final design docs/research/mediator-2/roles.md, with the new command mission doer start|stop|set.
 CLI output changed by roles-build.2 under that yes: a write below the caller's level is refused with one line and its next step ("a doer cannot cut a leg of <key>. Put it in your report to the lead."); a doer's now, done, open, close, claim and free follow roles.md; a lead that mission start did not tag, and a caller with no agent id and no terminal, read only (MISSION_HUMAN=1 says a script with no id is the human's). Golden "board of a day": its untagged lead's line is the human's now.
 CLI output changed by roles-build.3 under that yes: an agent's shell refuses steer and gate ("an agent's shell cannot cut a leg of <key>: use the mission tool mission_leg."); retire is the human's ("only the human may retire <key>. Ask the human."); new tool mission_inbox, and mission_leg takes under.
