@@ -182,7 +182,8 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       return reply;
     });
   };
-  /** A message by its id, in the queue and the timeline. none: both were read whole, and it is in neither. fault: neither read at all. */
+  /** A message by its id, in the queue and then in the timeline, which is the way that it goes. none: both were read whole, and it is in neither.
+   *  since: a time by this daemon's own clock that the message came after; with none the timeline is read to its start. fault: neither read at all. */
   const lookFor = async (id: string, messageId: string, since?: string): Promise<{ stands: "seen" | "none" | "unread"; fault?: unknown }> => {
     const inQueue = async (): Promise<"seen" | "none" | "unread"> => {
       const q = await c.listAgentQueue(id);
@@ -196,6 +197,8 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
         if (entries.some(e => e.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId)
           // with a sender it is shown as a call of its own (Paseo's agent-messages/envelope.js projectAgentMessage)
           || e.item?.type === "tool_call" && e.item.callId === "paseo-agent-message:" + messageId)) return "seen";
+        // a page that is not whole says nothing of what it does not show
+        if (!Array.isArray(page.entries) || typeof page.hasOlder !== "boolean") return "unread";
         const oldest = Date.parse(entries[0]?.timestamp ?? "");
         if (!page.hasOlder || (Number.isFinite(floor) && Number.isFinite(oldest) && oldest < floor)) return "none";
         if (!page.startCursor) return "unread";
@@ -206,7 +209,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
           (page.startCursor && page.startCursor.seq >= cursor.seq)) return "unread";
       }
     };
-    const [q, t] = await Promise.allSettled([inQueue(), inTimeline()]), said = [q, t].map((r) => (r.status === "fulfilled" ? r.value : "unread"));
+    const [[q], [t]] = [await Promise.allSettled([inQueue()]), await Promise.allSettled([inTimeline()])], said = [q, t].map((r) => (r.status === "fulfilled" ? r.value : "unread"));
     if (said.includes("seen")) return { stands: "seen" };
     return { stands: said.every((r) => r === "none") ? "none" : "unread", ...(q.status === "rejected" && t.status === "rejected" ? { fault: t.reason } : {}) };
   };
