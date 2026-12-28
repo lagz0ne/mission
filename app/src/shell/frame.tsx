@@ -24,6 +24,10 @@ const Palette = lazy(() => import("./palette").then((m) => ({ default: m.Palette
 export const topStrip =
   "h-[env(safe-area-inset-top)] shrink-0 bg-card [@media(display-mode:standalone)]:border-b";
 
+/** The fields the dock goes for: a chat's box, a terminal (xterm's own hidden field) and its paste box. */
+const typing =
+  "[data-composer] textarea, [data-terminal-screen] textarea, [data-terminal-paste] textarea";
+
 /** Capture the height before a soft keyboard starts to rise. The dock gives up exactly
  *  the space the keyboard takes, so the composer stays put until the keyboard reaches it.
  *  A hardware keyboard does not change the viewport, so it keeps the dock. */
@@ -34,12 +38,7 @@ const dock = resource({
     let width = 0;
 
     const focus = (event: FocusEvent) => {
-      if (
-        !(event.target instanceof HTMLTextAreaElement) ||
-        !event.target.closest("[data-composer]")
-      ) {
-        return;
-      }
+      if (!(event.target instanceof Element) || !event.target.matches(typing)) return;
       if (!matchMedia("(width < 40rem)").matches || width) return;
       width = frame.clientWidth;
       frame.style.setProperty("--dock-rest", frame.getBoundingClientRect().height + "px");
@@ -59,7 +58,7 @@ const dock = resource({
       if (!width) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        if (!frame.querySelector("[data-composer] textarea:focus")) clear();
+        if (!document.activeElement?.matches(typing)) clear();
       }, 350);
     };
 
