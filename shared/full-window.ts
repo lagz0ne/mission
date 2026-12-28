@@ -34,8 +34,8 @@ const same = (id: string, until: number, w: Full): boolean => windowName(id) ===
  *  and one shown full with its own reset time is in doubt no more. */
 export const afterLook = (was: LastRead | undefined, u: Read | undefined, from: number, now: number, read = now): { last?: LastRead; holds: Full[] } => {
   const old = (was?.windows ?? []).filter((w) => w.until > now), at = u?.at ?? read;
-  // a time ahead of now was taken before the clock was set back
-  const last = was?.seen ?? was?.at ?? 0, older = was !== undefined && last <= now + AHEAD_MS && at < last;
+  // a time ahead of now was taken before the clock was set back: it does not make a reading of now an older one
+  const last = was?.seen ?? was?.at ?? 0, older = was !== undefined && at < last && (last <= now + AHEAD_MS || at > now + AHEAD_MS);
   if (!u || older) return { last: was && { ...was, windows: old }, holds: old };
   // the old window's own time is back, though nothing is said of its use, nor of any other
   if (!readsUsed([u], u.id, now)) return { last: was && { ...was, windows: old.map((w) => (u.windows.some((x) => same(x.id, Date.parse(x.resetsAt), w)) ? { id: w.id, usedPct: w.usedPct, until: w.until } : w)) }, holds: old };

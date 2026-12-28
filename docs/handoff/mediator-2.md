@@ -566,7 +566,7 @@ Seen live on 12-28: "Mission recovery: read your road" woke a lead at rest three
 
 - The rule of the watch: in doubt one wake too many, never none.
 - A line that the lead of the mission wrote itself wakes it no more, nor does the end of a leg by it that another one waited for, a doer it stopped, or a correction of the human that it wrote down. Known by the writer in the ledger ("by").
-- A wake on a leg is about its line and the lines of what it waits on. What another one wrote on a leg that is waited on is news when it came after the lead's own line, each time it does; from before that line the lead knew it.
+- A wake on a leg is about its line and the lines of what it waits on. What another one wrote on a leg that is waited on is news when it came after the lead's own line, each time it does; from before that line the lead knew it. A cut leg waits on nothing: the word to stop is about its own line only.
 - On a leg whose last line is the lead's: its doer that works on after that line and then rests, or goes, wakes the lead once. A doer that one look does not list is looked for again 10 minutes later: missing then too, it is gone, and the lead hears it once. A doer at rest there is looked at every 10 minutes. That it worked is seen at a look, or by the time of the last message to it; its
   last change alone does not say so (a new title or a human who opens its chat makes one too).
 - All else is as it was: returned work ("ready for check"), a doer that rests or goes on its own line, a line of the human, a cut leg (its doer hears it).
@@ -586,6 +586,9 @@ Seen live on 12-28: "Mission recovery: read your road" woke a lead at rest three
   - an agent that kept its id and was given to another mission still counts as this one's doer;
   - a project chat that is started in its project's folder gets the rules in its first message and as system text; so may a lead there and one that falls back on a host. By the code cea3e7ba does the same; not tried;
   - a send that is asked for again goes up to 5 minutes after its 5 or 30 minutes;
+  - a restart within the ten minutes that a doer is missing begins them again;
+  - a pending entry in the file with a wrong mission key is asked for by nobody, and holds the wake of its leg up;
+  - a send between two daemons of one machine, or from the second one to a host, goes without its sender's daemon id (before this version it named no sender at all);
   - legs of a ledger that is gone stay in the file.
 - Open, for the step with the record of decisions: Mission's other own texts that name no sender: `crew-see.ts`, `doer-heal.ts`, `first-doer.ts`, `interrupt.ts`, `rotation.ts` and `mediator.ts`, all in `server/`. `/compact` and the heartbeat stay as they are.
 

@@ -21,9 +21,10 @@ export function track(road: WatchRoad, line: Line) {
   const old = road.get(line.leg);
   if (line.kind === "note" && old && /^human:\s*\S/i.test(text)) old.corrected = { t, by };
   if (line.kind !== "leg" || typeof line.state !== "string") return;
-  const waits = typeof line.waits === "string" ? dependencies(line.waits) : old?.state === "cut" ? [] : old?.waits ?? [];
+  // a cut leg waits on nothing: its mark is its own line only
+  const waits = line.state === "cut" ? [] : typeof line.waits === "string" ? dependencies(line.waits) : old?.state === "cut" ? [] : old?.waits ?? [];
   const worker = typeof line.worker === "string" ? line.worker : "", review = typeof line.review === "string" ? line.review : "";
-  road.set(line.leg, { state: line.state, waits, worker, review, id: hash([t, by, line.state, review, worker, waits, text]).slice(0, 16),
+  road.set(line.leg, { state: line.state, waits, worker, review, id: hash([t, by, line.leg, line.state, review, worker, waits, text]).slice(0, 16),
     by: old?.corrected?.t === t ? old.corrected.by : by, at: Date.parse(t), n: 1 + Math.max(0, ...[...road.values()].map((l) => l.n)), ...(worker !== "" && worker === old?.worker && old.stopped !== undefined ? { stopped: old.stopped } : {}) });
 }
 /** What a wake on a leg is about: its line, and the lines of what it waits on. */
@@ -104,7 +105,7 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
       } catch (e) { wait(e); }
       if (!seen && now() - o.at < (o.cut ? CUT_AGAIN_MS : AGAIN_MS)) continue;
       // it says nothing of a line that came after it
-      if (seen) for (const [slot, line] of o.legs) if (line.split(":")[0] === road.get(slot.slice(key.length + 1))?.id) known(slot).told = line;
+      if (seen) for (const [slot, line] of o.legs) { const l = road.get(slot.slice(key.length + 1)); if (l && line === about(road, l)) known(slot).told = line; }
       state.out = state.out.filter(x => x !== o);
       due.delete(o.id);
       try { save(state); } catch (e) { wait(e); }

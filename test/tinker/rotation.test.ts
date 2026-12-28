@@ -1169,6 +1169,9 @@ test("a late probe that shows a kept window full with its own reset time ends it
     clock = NOW + 8 * MIN;
     m.full("home", [{ ...week("claude", 98, 82, "7d"), at: clock }], 95);
     clock = NOW + 3 * MIN;
+    // asked for before the clock was set back, and before that probe: it is the older one
+    m.full("home", [week("claude", 10, 82)], 95, true, NOW + 8 * MIN - 1000);
+    expect(held(m)).toEqual([[first, "weekly was at 98"]]);
     m.full("home", [week("claude", 10, 82)], 95);
     expect(held(m)).toEqual([]);
   } finally { rmSync(dir, { recursive: true }); }

@@ -137,6 +137,35 @@ test("a cut leg tells its doer to stop, whoever cut it, once", async () => {
   expect([w.sent, [...w.from]]).toEqual([["doer", "lead"], ["mission"]]);
 });
 
+test("a cut leg says stop for its own line only: not for what comes on a leg it once waited on, and again when it is cut anew", async () => {
+  const cutOne = ({ lead, doer }: { lead: Edit; doer: Edit }): void => { lead(leg("a", "done")); lead(leg("b", "next", "b", { waits: "a" })); doer(leg("b", "now", "build")); lead(leg("b", "cut")); };
+  const w = world(), before = world(cutOne);
+  await w.look();
+  cutOne(w);
+  await w.look();
+  expect(w.sent).toEqual(["doer"]);
+  await before.look();
+  for (const x of [w, before]) for (const state of ["now", "done"]) { x.lead(leg("a", state)); for (const _ of [1, 2, 3]) await x.look(); }
+  // cut before the first start of this version: nothing is said of it at all
+  expect([w.sent, before.sent]).toEqual([["doer"], []]);
+  w.lead(leg("b", "next", "again")); w.doer(leg("b", "now", "build")); w.lead(leg("b", "cut"));
+  for (const _ of [1, 2, 3]) await w.look();
+  expect(w.sent).toEqual(["doer", "doer"]);
+});
+
+test("the same words on two legs that are waited on, in one second, are two lines", async () => {
+  const w = world();
+  await w.look();
+  w.lead(leg("a", "next")); w.lead(leg("b", "done")); w.lead(leg("c", "next", "c", { waits: "a,b" }));
+  await w.look();
+  w.lead(leg("a", "done", "approved"), "human");
+  await w.look(0);
+  expect(w.sent).toEqual(["lead"]);
+  w.lead(leg("b", "done", "approved"), "human");
+  for (const _ of [1, 2, 3]) await w.look();
+  expect(w.sent).toEqual(["lead", "lead"]);
+});
+
 test("the lead wrote on its doer's leg last: a doer that then works and rests, or goes, wakes it; one that was at rest or gone already, or that it stopped itself, does not", async () => {
   const cases: [string, (w: ReturnType<typeof world>) => Promise<void> | void, number][] = [
     ["at rest since before", () => {}, 0],
@@ -267,6 +296,23 @@ test("a late word that a send arrived says nothing of a line that came after it"
   await w.look();
   w.f.send = "ok";
   w.lead(leg("a", "next", "two"), "human");
+  await w.look();
+  expect(w.sent).toEqual(["lead", "lead"]);
+  w.f.chat = true;
+  for (const _ of Array(10)) await w.look();
+  expect(w.sent).toEqual(["lead", "lead"]);
+});
+
+test("a late word that a send arrived says nothing of what came after it on a leg that is waited on", async () => {
+  const w = world();
+  await w.look();
+  w.lead(leg("a", "next")); w.lead(leg("b", "next", "b", { waits: "a" }));
+  await w.look();
+  w.lead(leg("a", "done"), "human");
+  w.f.send = "late"; w.f.chat = false;
+  await w.look();
+  w.f.send = "ok";
+  w.lead(leg("a", "next", "not yet"), "human"); w.lead(leg("a", "done", "now it is"), "human");
   await w.look();
   expect(w.sent).toEqual(["lead", "lead"]);
   w.f.chat = true;
