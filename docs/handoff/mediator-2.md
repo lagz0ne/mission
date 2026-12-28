@@ -596,7 +596,7 @@ DeepSeek V4.1 Flash writes code as a doer, through Pi. It takes no other place: 
 - It tells Mission `MISSION_DOER_BOX=pi`: the checks of that call run in the box. The word only adds the box. With no word and before the line of the start is in the ledger, the place says it.
 - The guard cuts keys out of what a provider says of a failed call: the keys themselves, and words of the form oc_sk_, vck_, sk-, sk_.
 
-**The line of its start** (`decided: doer <id> start: model pi/..., mode none`) is in the ledger before Paseo is asked for the doer, for the human's first doer too: it says for good that its checks run in a box. When no doer came: `decided: doer <id> stop: its start made no doer`. When it is there after all, the line of its start comes once more, as it was.
+**The line of its start** (`decided: doer <id> start: model pi/..., mode none`) is in the ledger before Paseo is asked for the doer, for the human's first doer too: it says for good that its checks run in a box. When no doer came: `decided: doer <id> stop: its start made no doer`. When it is there after all, the line of its start comes once more, as it was, once Paseo lists it. For one that Paseo made and that is gone since, neither.
 
 **The checks of its streams** run in the same kind of box, whoever asks for them later (shared/boxed-check.ts goes by the ledger: the line of its start says `mode none`). When no box can be made the check does not run, no result is written, and the line says what the lead can do. It never runs outside by itself.
 

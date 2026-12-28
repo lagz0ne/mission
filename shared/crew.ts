@@ -233,15 +233,16 @@ export function cameAfterAll(lines: readonly { text?: unknown }[], hand: Hand, i
   return last === word("stop") + NONE_CAME(hand) ? its.find((t) => t.startsWith(word("start"))) ?? "" : "";
 }
 
-/** What a start finds: the unfinished place, those that came, and those that came free. ended: hears each place whose agent has none now. Throws when the daemon does not say what became of a creation. */
-export async function settle(book: CrewBook, at: string, has: readonly Listed[], ask: (p: Place) => Promise<Creation | null | undefined>, relist: () => Promise<readonly Listed[]>, leads: readonly string[] = [], ended: (p: Place) => void = () => {}): Promise<{ open: Place | undefined; came: Place[]; gone: Place[]; busy: boolean }> {
+/** What a start finds: the unfinished place, those that came, and those that came free. hear: each place whose doer came, and each that has another agent or none now, but for one that the daemon made. Throws when the daemon does not say what became of a creation. */
+export async function settle(book: CrewBook, at: string, has: readonly Listed[], ask: (p: Place) => Promise<Creation | null | undefined>, relist: () => Promise<readonly Listed[]>, leads: readonly string[] = [], hear: (p: Place, came: boolean) => void = () => {}): Promise<{ open: Place | undefined; came: Place[]; gone: Place[]; busy: boolean }> {
   const before = book.read(), words = new Map<string, Word>();
   for (const p of before) if (p.state === "starting" && p.serverId === at && !has.some((a) => a.id === p.agentId)) words.set(p.request, wordOf(await ask(p)));
   const list = words.size > 0 ? await relist() : has, { all: left, came, gone, busy } = looked(before, at, list, (p) => words.get(p.request) ?? "unknown", () => crypto.randomUUID());
   // no file: a mission from before it. Its first start takes in all its doers (base), also those that only the page names
   const all = book.there() && book.hand !== "reviewer" ? older(left, at, list, book.key, leads) : left;
-  // said before the place gets another id: nothing names the old one after that
-  for (const p of before) if (!all.some((x) => x.agentId === p.agentId)) ended(p);
+  // said before the places are written: nothing names the old id after that, and no start looks again at one that is live
+  for (const p of came) hear(p, true);
+  for (const p of before) if (words.get(p.request) !== "over" && !all.some((x) => x.agentId === p.agentId)) hear(p, false);
   if (JSON.stringify(all) !== JSON.stringify(before)) book.save(all);
   return { open: openPlace(all), came, gone, busy };
 }

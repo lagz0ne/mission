@@ -153,13 +153,32 @@ test("the ledger has the line of a start on it before Paseo is asked, so a cut o
   // that is said before its place gets another id: a cut there finds it still named
   const order: string[] = [], one = { request: "r", agentId: gone, state: "starting", serverId: "srv", workspaceId: "ws", at: "2026-12-28T06:00:00Z", how: "start", runs: "pi" } as unknown as Place;
   const book = { key: KEY, hand: "doer", there: () => true, look: () => [one], read: () => [one], save: () => { order.push("saved"); } } as unknown as CrewBook;
-  await settle(book, "srv", [], async () => ({ phase: "failed", agentId: null, error: "no", failedStage: "agent", outcomeUnknown: false }) as never, async () => [], [], (p) => { order.push("ended " + p.agentId); });
-  expect(order).toEqual(["ended " + gone, "saved"]);
+  const none = { phase: "failed", agentId: null, error: "no", failedStage: "agent", outcomeUnknown: false }, over = { phase: "completed", agentId: gone };
+  const heard = async (says: unknown, has: { id: string }[]) => { order.length = 0; await settle(book, "srv", has as never, async () => says as never, async () => has as never, [], (p, came) => { order.push((came ? "came " : "none ") + p.agentId); }); return [...order]; };
+  expect(await heard(none, [])).toEqual(["none " + gone, "saved"]);
+  // so is one that came: a cut there leaves its place unfinished, and the next start says it. One that Paseo made and that is gone since is neither
+  expect([await heard(none, [{ id: gone }]), await heard(over, [])]).toEqual([["came " + gone, "saved"], ["saved"]]);
   // cut there, and it is there after all: its start once more, as it was, so the last word on it is true
   const back = world(), it = await cut(back, true, ...ask);
   back.lines({ stream: "-", kind: "step", text: `decided: doer ${it} start: ${START}` }, { stream: "-", kind: "step", text: `decided: doer ${it} stop: its start made no doer` });
   expect((await back.run("app", ["doer", "start", KEY, "the brief", ...ask])).out).toContain("(an earlier start made it)");
   expect(of(back, it)).toEqual(["start: " + START, "stop: its start made no doer", "start: " + START]);
+  // cut there, and Paseo knows nothing of it: the same start is sent again. Its line comes once more when its doer is there, not before
+  for (const made of [true, false]) {
+    const y = world(), same = await cut(y, false, ...ask), stop = "stop: its start made no doer"; let at: string[] = [];
+    y.lines(...["start: " + START, stop].map((t) => ({ stream: "-", kind: "step", text: `decided: doer ${same} ${t}` })));
+    const run = y.port().run; y.over = { run: async (x) => { at = of(y, same); if (!made) throw new BeforeCreate("no"); return run(x); } };
+    expect((await y.run("app", ["doer", "start", KEY, "the brief", ...ask])).code).toBe(made ? 0 : 1);
+    expect([at, of(y, same)]).toEqual([["start: " + START, stop], ["start: " + START, stop, ...(made ? ["start: " + START] : [])]]);
+  }
+  // Paseo made it and it is gone since, before its place said so: found by the next start, by the start itself, or by a stop
+  for (const how of ["start", "itself", "stop"]) {
+    const z = world(); let its = "";
+    if (how !== "itself") { its = await cut(z, false, ...ask); z.lines({ stream: "-", kind: "step", text: `decided: doer ${its} start: ${START}` }); }
+    z.over = { creation: async () => over as never, ...(how === "itself" ? { run: async (x) => { its = x.birth!.agentId; throw new Error("the connection went"); } } : {}) };
+    await z.run("app", how === "stop" ? ["doer", "stop", KEY, "--id", its] : ["doer", "start", KEY, "the brief", ...(how === "start" ? [] : ask)]);
+    expect([how, of(z, its), places(z).some((p) => p.agentId === its)]).toEqual([how, ["start: " + START], false]);
+  }
   // one that was there and is gone, as a person ended it: its start did make a doer
   const x = world(); await x.run("app", ["doer", "start", KEY, "the brief", ...ask]);
   const was = x.agents().at(-1)!.id; x.put((s) => { s.agents.pop(); });
