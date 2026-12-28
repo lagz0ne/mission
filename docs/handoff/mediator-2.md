@@ -12,9 +12,8 @@ the back-to-claude leg before acting. Q77 and Q78 remain separate.
 
 ### For a new lead, 2026-12-28 15:40 UTC
 
-- Why there is a new lead: the chat of 64d5b05 kept the Mission server of its
-  start (6994c6b), with no doer and no verdict word. First check that your chat
-  has the Mission doer tool, and that you run on Opus 5.6 high.
+- The new lead is 070be60, Opus 5.6 high, with the Mission doer and verdict
+  tools (seen 16:07 UTC). It started the first DeepSeek doer at 16:07 UTC.
 - Yes of the human, 15:32 UTC: Q77, the first DeepSeek doer; Q78, the five
   Create agents stay on Astra until their Claude accounts work again.
 - First work, leg pi-first: start the DeepSeek doer with your doer tool, brief
@@ -39,7 +38,7 @@ leg, base and candidate SHAs, criteria, proof paths and previous findings.
 For move-account use the app contract and reconcile all 24 first-round
 findings, including the unresolved login proof when rotation is disabled.
 
-Lead: paseo-64d5b05. Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
+Lead: paseo-070be60 (since 12-28 16:05 UTC; before it 64d5b05). Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
 
 ### Resume on 2026-12-24
 
@@ -160,7 +159,7 @@ Accepted manager review in `0159182b` with the retry fix in `1f00ab3b`. After a 
 
 ### Earlier decisions
 Pilot (12-23): A requested doer is a Mission doer. Verify role, mission and live id. On failed dispatch leave new implementation unassigned and report the error. Preserve existing work. The approved noninteractive launcher fix is live. Only tool-max was reloaded and verified. Older providers still need a fresh launch at a safe checkpoint. Check with bun scripts/tool-path-probe.ts --need <lead-id> after a fresh provider launch.
-Doer: 1a0340b5 (2026-12-21). The human, 13:01: one main doer for focus work; the lead talks and takes every interruption.
+Doer: 58aa4a50 (2026-12-28), DeepSeek on Pi, leg pi-first. Before it: 1a0340b5, archived at the retire of 12-28 16:05. The human, 12-21 13:01: one main doer for focus work; the lead talks and takes every interruption.
 Roles (the human, 12-22 04:2x): "approved. do that now" — the final design docs/research/mediator-2/roles.md, with the new command mission doer start|stop|set.
 CLI output changed by roles-build.2 under that yes: a write below the caller's level is refused with one line and its next step ("a doer cannot cut a leg of <key>. Put it in your report to the lead."); a doer's now, done, open, close, claim and free follow roles.md; a lead that mission start did not tag, and a caller with no agent id and no terminal, read only (MISSION_HUMAN=1 says a script with no id is the human's). Golden "board of a day": its untagged lead's line is the human's now.
 CLI output changed by roles-build.3 under that yes: an agent's shell refuses steer and gate ("an agent's shell cannot cut a leg of <key>: use the mission tool mission_leg."); retire is the human's ("only the human may retire <key>. Ask the human."); new tool mission_inbox, and mission_leg takes under.
