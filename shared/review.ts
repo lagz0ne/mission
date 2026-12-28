@@ -36,7 +36,7 @@ export const shippingCount = (lines: readonly Line[]) =>
   lines.reduce((n, l) => n + Number(l.kind === "leg" && l.review === "shipping"), 0);
 
 // Check the result in append order. Ledger times have second precision, and two takes can be in the same second.
-export function evidence(lines: readonly Line[], id: string) {
+export function evidence(lines: readonly Line[], id: string, forReview = false) {
   let start = 0;
   for (let i = lines.length - 1; i >= 0; --i) {
     const l = lines[i]!;
@@ -55,7 +55,10 @@ export function evidence(lines: readonly Line[], id: string) {
     if (revision && revision !== sha) reset = i + 1;
     revision = sha;
   }
-  const work = lines.slice(start);
+  // A doer's handover asks for review before landing. Only this view may use a
+  // behavior pass on the branch. The ledger, road and lead's done check keep landed.
+  const work = lines.slice(start).map(l => forReview && l.kind === "result" && l.landed === false &&
+    l.proof === "behavior" && l.res === "ok" ? { ...l, landed: undefined } : l);
   if (reset === start) return work;
   const minimum = shippingCount(lines.slice(0, reset));
   const closed = new Set<unknown>();

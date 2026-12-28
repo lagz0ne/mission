@@ -376,7 +376,7 @@ export const cmdLeg = operation({
       const current = d.readLedger.run({ input: f });
       if (current.length !== lines.length) throw new Die("the leg changed while waiting. Read the road and try again.");
       const changes = transition(current, all, line, role, d.caller.agentId, () =>
-        d.proven.run({ input: { st: d.lstate.run({ input: evidence(current, id) }).filter(x => !x.open), leg: id } }), why => { throw new Die(why); }, d.cfg.mediator === "on");
+        d.proven.run({ input: { st: d.lstate.run({ input: evidence(current, id, role === "doer") }).filter(x => !x.open), leg: id } }), why => { throw new Die(why); }, d.cfg.mediator === "on");
       d.append.run({ input: { file: f, line, changes } });
     } finally { await free(); }
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}${under ? `, under ${under}` : ""}\n`);

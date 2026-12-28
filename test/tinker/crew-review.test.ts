@@ -695,3 +695,30 @@ test("the plugin's tools do the same for the lead and the reviewer", async () =>
   expect(ok(await w.tool(LEAD, "doer", { action: "adopt", why: "it reviews already", id: "bbbb000", reviewer: true }))).toContain(`reviewer ${x.id} of proj/one`);
   expect(w.places()).toMatchObject([{ agentId: x.id, how: "adopt" }]);
 });
+
+for (const core of ["app", "core"] as const) test(core + ": an unlanded behavior check proves a handover only", async () => {
+  const w = world();
+  git(w.wt, "update-ref", "refs/remotes/origin/main", "HEAD");
+  well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+  const id = w.places("crew")[0]!.agentId;
+  const run = w[core];
+  well(await run(id, ["leg", KEY, "build", "now"]));
+  writeFileSync(join(w.wt, "change.test.ts"), `import { expect, test } from "bun:test";
+test("the change", async () => expect((await Bun.file("code.ts").text()).trim()).toBe("two"));`);
+  git(w.wt, "add", "change.test.ts");
+  const check = "nice bun test ./change.test.ts";
+  well(await w.app(id, ["open", KEY, "build.test", "change", "--leg", "build", "--check", check]));
+  const sha = w.work("two");
+  const ready = ["leg", KEY, "build", "now", "ready for check " + sha];
+  no(await run(id, ready), "build has no passing check since work began. Close a checked stream first.");
+  well(await w.app(id, ["close", KEY, "build.test", sha]));
+  expect(w.lines().at(-1)).toMatchObject({ kind: "result", proof: "behavior", res: "ok", landed: false });
+  well(await run(id, ready));
+  const done = ["leg", KEY, "build", "done", "checked " + sha];
+  no(await run(LEAD, done), "build needs a checked ready for check <sha> from its doer before review.");
+  expect(well(await run(LEAD, ["road", KEY])).out).toContain("0 proven by a run");
+  git(w.wt, "update-ref", "refs/remotes/origin/main", "HEAD");
+  well(await w.app(id, ["open", KEY, "build.test", "recheck on main", "--leg", "build"]));
+  well(await w.app(id, ["close", KEY, "build.test", sha]));
+  well(await run(LEAD, done));
+});

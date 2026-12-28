@@ -210,7 +210,7 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
   try {
     const role = gate(c, m, act).role, current = readLedger(f);
     if (current.length !== lines.length) die("the leg changed while waiting. Read the road and try again.");
-    const changes = transition(current, all, line, role, c.agentId, () => proven(lstate(evidence(current, id)).filter(x => !x.open), id), die, c.cfg.mediator === "on");
+    const changes = transition(current, all, line, role, c.agentId, () => proven(lstate(evidence(current, id, role === "doer")).filter(x => !x.open), id), die, c.cfg.mediator === "on");
     appendLines(f, changes.map(jline).join(""));
   } finally { await free(); }
   c.w(`road ${m.p}/${m.s}: ${id} ${state}`);
