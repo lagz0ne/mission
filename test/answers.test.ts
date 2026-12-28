@@ -105,3 +105,66 @@ test("while the reply is written, no part of a mark shows, at any sign", () => {
   // the reply ended there: a sign alone is what the agent wrote
   expect(top("<").shown).toBe("<");
 });
+
+test("a quiet mark alone on the last line counts and comes off, and a middle one never shows", () => {
+  expect(top("Working.\n\n<!-- quiet -->")).toEqual({
+    shown: "Working.", marks: [], broken: false, quiet: true,
+  });
+  expect(top("Working.\n<!-- quiet -->\n")).toEqual({
+    shown: "Working.", marks: [], broken: false, quiet: true,
+  });
+  expect(top("One.\n<!-- quiet -->\nTwo.")).toEqual({
+    shown: "One.\nTwo.", marks: [], broken: false, quiet: false,
+  });
+  expect(top("<!-- quiet -->\nBody\n<!-- quiet -->")).toEqual({
+    shown: "Body", marks: [], broken: false, quiet: true,
+  });
+});
+
+test("a quiet mark in a code fence stays text and does not make the reply quiet", () => {
+  expect(top("```\n<!-- quiet -->\n```")).toEqual({
+    shown: "```\n<!-- quiet -->\n```", marks: [], broken: false, quiet: false,
+  });
+  expect(top("Text.\n~~~\n<!-- quiet -->\n~~~")).toEqual({
+    shown: "Text.\n~~~\n<!-- quiet -->\n~~~", marks: [], broken: false, quiet: false,
+  });
+  expect(top("<!-- quiet -->\n```\n<!-- quiet -->\n```")).toEqual({
+    shown: "```\n<!-- quiet -->\n```", marks: [], broken: false, quiet: true,
+  });
+});
+
+test("while the reply is written, a half or full last-line mark never shows", () => {
+  for (const text of [
+    "Working.\n<!-- qui",
+    "Working.\n<!-- quiet -->",
+    "Working.\n<",
+    "Working.\n<!-- a",
+  ]) {
+    const { shown } = top(text, true);
+    expect(shown.includes("<!--"), text).toBe(false);
+    expect(shown.startsWith("Working."), text).toBe(true);
+  }
+  expect(top("Working.\n<!-- qui", true).shown).toBe("Working.");
+  expect(top("Working.\n<!-- quiet -->", true).shown).toBe("Working.");
+  expect(top("Working.\n<!-- quiet -->").quiet).toBe(true);
+  // In a fence it is still text while written.
+  expect(top("```\n<!-- qui", true).shown).toBe("```\n<!-- qui");
+});
+
+test("return 1: a closing fence needs at most three spaces, and CRLF last mark leaves no carriage return", () => {
+  const four = "```\n<!-- quiet -->\n    ```\n<!-- quiet -->";
+  expect(top(four)).toEqual({
+    shown: four, marks: [], broken: false, quiet: false,
+  });
+  expect(top("```\n<!-- quiet -->")).toEqual({
+    shown: "```\n<!-- quiet -->", marks: [], broken: false, quiet: false,
+  });
+  expect(top("```\nline\n```\n<!-- qui", true).shown).toBe("```\nline\n```");
+  expect(top("```\nline\n    ```\n<!-- qui", true).shown).toBe("```\nline\n    ```\n<!-- qui");
+  expect(top("Working.\r\n<!-- quiet -->")).toEqual({
+    shown: "Working.", marks: [], broken: false, quiet: true,
+  });
+  expect(top("Working.\r\n<!-- quiet -->\r\n")).toEqual({
+    shown: "Working.", marks: [], broken: false, quiet: true,
+  });
+});

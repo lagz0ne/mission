@@ -562,3 +562,46 @@ test.each(["heartbeat", "task_notification"])(
     }
   },
 );
+
+test("a lead chat folds a marked reply after a permission prompt", async () => {
+  const { element, close } = await open([
+    [tool("agent_needs_permission"), reply("<!-- quiet -->\nNothing new for you.")],
+    [peer(), tool("mcp__paseo__list_pending_permissions"), reply("<!-- quiet -->\nStill nothing new.")],
+    [human("Next")],
+  ]);
+  try {
+    await expect
+      .poll(() => element.querySelector("[data-quiet]")?.textContent)
+      .toContain("2 quiet updates");
+    expect(element.textContent).not.toContain("Nothing new for you.");
+    expect(element.textContent).not.toContain("Still nothing new.");
+  } finally {
+    await close();
+  }
+});
+
+test("a last-line quiet mark never shows while it streams and after", async () => {
+  const { element, send, done, close } = await streaming([[peer()]]);
+  const fold = () => element.querySelector<HTMLDetailsElement>("[data-quiet]");
+  try {
+    await expect.poll(() => element.textContent).toContain("Checked the preview");
+    send("timeline", reply("Working on it.\n<!-- qui"));
+    await done();
+    expect(element.textContent).not.toContain("<!--");
+    expect(element.textContent).toContain("Working on it.");
+
+    send("timeline", reply("et -->"));
+    await done();
+    expect(element.textContent).not.toContain("<!--");
+    expect(element.textContent).toContain("Working on it.");
+
+    send("turn_completed");
+    await expect.poll(() => fold()?.textContent).toContain("1 quiet update");
+    expect(element.textContent).not.toContain("<!--");
+    fold()?.querySelector("summary")?.click();
+    await expect.poll(() => element.textContent).toContain("Working on it.");
+    expect(element.textContent).not.toContain("<!--");
+  } finally {
+    await close();
+  }
+});

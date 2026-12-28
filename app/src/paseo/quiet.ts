@@ -10,12 +10,15 @@ const waiting = /^\W*WAITING:\s*(human|jobs|workers)/i;
 
 // Err on the side of showing requests, including those written as instructions without a question mark.
 const question =
-  /[?？؟]|\b(?:please|you must|can you|could you|will you|would you|needs? (?:your|human)|waiting for you|waiting for your|(?:what|who|where|why|when|how|which) .{0,100}(?:should|can|would))\b/i;
+  /[?？؟]|\b(?:please|you must|can you|could you|will you|would you|needs? (?:your|human)|waiting for you|waiting for your|(?:what|who|where|why|when|how|which) .{0,100}(?:should|can|would)|(?:should|shall|may|can|do) (?:i|we))\b/i;
 
 const notice =
   /^(?:nothing new|no changes?|nothing to do|no response requested|no reply needed|noted)\b/i;
 
 const refusal = /\b(?:permission|access)\s+(?:(?:was|is|has been)\s+)?(?:denied|refused)\b/i;
+
+const refusalAny =
+  /(?=[\s\S]*\b(?:permission|access|request)\b)(?=[\s\S]*\b(?:denied|refused|rejected)\b)/i;
 
 const action =
   /\b(?:(?:permission|approval|action|input|decision|confirmation) (?:needed|required)|confirm|choose|select|decide|approve|reply|answer|blocked|failed|failure|error)\b/i;
@@ -37,8 +40,33 @@ const markup =
 // Paseo projects a schedule fire as heartbeat and a completed background job as task_notification.
 const automaticCalls = new Set(["heartbeat", "task_notification"]);
 
-type Fact = { automatic: boolean; safe: boolean; failed?: boolean; waits?: string[] };
-type Turn = { first: number; last: number; waits: string[]; safe: boolean; replied: boolean };
+// Routine permission tools: exact names, also under an mcp__<server>__ prefix.
+const routineTools = new Set([
+  "mcp__mission__doer",
+  "list_pending_permissions",
+  "respond_to_permission",
+]);
+
+type Fact = {
+  automatic: boolean;
+  safe: boolean;
+  failed?: boolean;
+  waits?: string[];
+  quiet?: boolean;
+  soft?: boolean;
+  permission?: boolean;
+};
+
+type Turn = {
+  first: number;
+  last: number;
+  waits: string[];
+  safe: boolean;
+  replied: boolean;
+  permission: boolean;
+  soft: boolean;
+  endsQuiet: boolean;
+};
 
 /** A decision on a completed line is reusable across later chunks and history pages. */
 export const quietRules = resource({
@@ -49,7 +77,7 @@ export const quietRules = resource({
     const self = {
       read: (item: Line["item"]): Fact => {
         if (item.type !== "assistant_message") return self.other(item);
-        // Only a whole first line of the reply is the quiet mark. The feed keeps it for this read.
+        // The feed keeps the first or last line's quiet mark from this read.
         const top = topOf(item.text);
         const body = top.text.trimEnd();
         const last = body.slice(body.lastIndexOf("\n") + 1);
@@ -74,7 +102,15 @@ export const quietRules = resource({
         const answers = top.marks.length > 0 || top.broken;
         const safe =
           routine() && !answers && ![question, ask, refusal, card].some((rule) => rule.test(plain));
-        return { automatic: false, waits, safe };
+        const short = () =>
+          !top.quiet &&
+          !answers &&
+          body.length <= 240 &&
+          !/\n\s*\n/.test(body) &&
+          !markup.test(body) &&
+          ![question, ask, refusalAny, card, action].some((rule) => rule.test(plain));
+        const soft = !safe && short();
+        return { automatic: false, waits, safe, quiet: top.quiet, soft };
       },
       peer: (item: Line["item"]): Fact => {
         const from = peers.of(item);
@@ -84,10 +120,16 @@ export const quietRules = resource({
           return { automatic: false, safe: false };
         }
 
-        const routine = /^(?:message|finished|closed|coordination|\d+ notes?)$/.test(from.kind);
+        const routine = /^(?:message|finished|closed|coordination|needs permission|\d+ notes?)$/.test(
+          from.kind,
+        );
         const reporter = from.kind === "question" && from.from.startsWith("reporter of ");
         const human = from.notes.some((n) => n.meta.endsWith(", human") || forwarded.test(n.text));
-        return { automatic: true, safe: (routine || reporter) && !human };
+        return {
+          automatic: true,
+          safe: (routine || reporter) && !human,
+          permission: from.kind === "needs permission",
+        };
       },
       tool: (item: Extract<Line["item"], { type: "tool_call" }>): Fact => {
         const no = { automatic: false, safe: false };
@@ -102,9 +144,25 @@ export const quietRules = resource({
         if (automaticCalls.has(item.name)) {
           return { automatic: true, safe: !failed() && item.detail.type === "plain_text" };
         }
-        if (/ask|permission|request.user.input|send.message.to.user|approval/i.test(item.name)) {
-          return no;
-        }
+        const blocked = () => {
+          const bare = item.name.replace(/^mcp__.*__/, "");
+          if (routineTools.has(item.name) || routineTools.has(bare)) return false;
+
+          const split = item.name
+            .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+            .toLowerCase()
+            .split(/[^a-z0-9]+/);
+          const words = split.filter((one) => one !== "");
+          const flat = words.join("");
+          return (
+            flat.includes("permission") ||
+            flat.includes("approval") ||
+            flat.includes("requestuserinput") ||
+            flat.includes("sendmessagetouser") ||
+            words.includes("ask")
+          );
+        };
+        if (blocked()) return no;
 
         return {
           automatic: false,
@@ -134,7 +192,10 @@ export const quietRules = resource({
           before.ended ||
           !continuesTimelineTurn(before.turn, line.turn, isTimelineTurnTrigger(line.item));
         const accept = (line: Line, fact: Fact) => {
-          if (!fact.safe || (line.item.type === "tool_call" && cards?.has(line.item.callId))) {
+          if (
+            (!fact.safe && !fact.soft) ||
+            (line.item.type === "tool_call" && cards?.has(line.item.callId))
+          ) {
             return false;
           }
           return !fact.waits || fact.waits.every((wait) => prior.includes(wait));
@@ -142,6 +203,15 @@ export const quietRules = resource({
         const include = (turn: Turn, line: Line, fact: Fact) => {
           turn.last = line.at;
           turn.safe &&= accept(line, fact);
+
+          if (fact.permission) {
+            turn.permission = true;
+            turn.replied = false;
+            turn.endsQuiet = false;
+          }
+          if (fact.soft) turn.soft = true;
+          if (line.item.type === "assistant_message") turn.endsQuiet = fact.quiet === true;
+
           // A failed step needs a later quiet answer. An earlier reply cannot hide a final error.
           if (fact.failed) turn.replied = false;
           if (fact.waits) {
@@ -151,7 +221,10 @@ export const quietRules = resource({
         };
         const finish = () => {
           if (!turn) return;
-          if (turn.safe && turn.replied) folded.push([turn.first, turn.last]);
+          const marked = !turn.permission || turn.endsQuiet;
+          if (turn.safe && turn.replied && marked && (!turn.soft || turn.endsQuiet)) {
+            folded.push([turn.first, turn.last]);
+          }
           prior = turn.waits;
         };
 
@@ -165,6 +238,9 @@ export const quietRules = resource({
               safe: fact.automatic,
               waits: [],
               replied: false,
+              permission: false,
+              soft: false,
+              endsQuiet: false,
             };
           }
 

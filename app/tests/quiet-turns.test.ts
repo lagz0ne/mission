@@ -415,3 +415,208 @@ test("a quiet mark cannot hide a formatted ask, card or refusal", async () => {
     await scope.close();
   }
 });
+
+test("a doer permission prompt may fold only when the ending reply has the quiet mark", async () => {
+  const { scope, folds } = await setup();
+  const marked = answer("<!-- quiet -->\nNothing new.");
+
+  try {
+    expect(folds(tool("agent_needs_permission"), marked)).toBe(true);
+    expect(folds(peer, tool("agent_needs_permission"), marked)).toBe(true);
+
+    expect(folds(tool("agent_needs_permission"), answer("Noted."))).toBe(false);
+    expect(folds(peer, tool("agent_needs_permission"), answer("Noted."))).toBe(false);
+    expect(folds(tool("agent_needs_permission"), marked, answer("Noted."))).toBe(false);
+
+    expect(folds(tool("agent_errored"), marked)).toBe(false);
+    expect(
+      folds(peer, tool("agent_needs_permission"), answer("<!-- quiet -->\nPermission denied.")),
+    ).toBe(false);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("routine permission tools fold, and only a whole ask word or the listed tools keep a turn open", async () => {
+  const { scope, folds } = await setup();
+  const marked = answer("<!-- quiet -->\nNothing new.");
+  try {
+    for (const name of [
+      "list_pending_permissions",
+      "mcp__paseo__list_pending_permissions",
+      "respond_to_permission",
+      "mcp__paseo__respond_to_permission",
+      "mcp__mission__doer",
+      "TaskOutput",
+      "TaskStop",
+      "mcp__paseo__TaskOutput",
+    ]) {
+      expect(folds(peer, tool(name), marked), name).toBe(true);
+    }
+    for (const name of [
+      "permission",
+      "mcp__paseo__permission_request",
+      "approval_prompt",
+      "request_user_input",
+      "mcp__paseo__request_user_input",
+      "send_message_to_user",
+      "mcp__paseo__send_message_to_user",
+      "AskUserQuestion",
+      "ask_user",
+      "mcp__paseo__ask_user",
+    ]) {
+      expect(folds(peer, tool(name), marked), name).toBe(false);
+    }
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a short earlier text without a mark passes when the reply that ends the turn has the mark", async () => {
+  const { scope, folds } = await setup();
+  const marked = answer("<!-- quiet -->\nNothing new.");
+  try {
+    expect(
+      folds(peer, answer("This writes a new read-only script and doesn't run it yet."), tool("Read"), marked),
+    ).toBe(true);
+    expect(folds(peer, answer("Short update."), marked)).toBe(true);
+    for (const earlier of [
+      "A".repeat(241),
+      "One paragraph.\n\nSecond paragraph.",
+      "- list",
+      "`code`",
+      "[link](x)",
+      "```ui\nCard(1)\n```",
+      "Can you confirm?",
+      "Please choose.",
+      "Permission denied.",
+      "<!-- answers: how do i -->\nShort.",
+    ]) {
+      expect(folds(peer, answer(earlier), marked), earlier).toBe(false);
+    }
+    // No quiet mark at the end: the short earlier text still waits for a notice.
+    expect(folds(peer, answer("This writes a new read-only script."))).toBe(false);
+    // A failed step is cleared by a later quiet reply.
+    expect(folds(peer, tool("Read", "failed"), marked)).toBe(true);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a question, wait, card, answers mark, refused permission, human word, human start or human mid-message never folds", async () => {
+  const { scope, folds } = await setup();
+  const marked = (text: string) => answer("<!-- quiet -->\n" + text);
+  const plain = (text: string) => answer(text);
+
+  try {
+    for (const say of [marked, plain]) {
+      expect(folds(peer, say("Can you help?")), "question").toBe(false);
+      expect(folds(peer, say("Nothing new.\nWAITING: human")), "wait").toBe(false);
+      expect(folds(peer, say("Nothing new.\nWAITING: human for review")), "changed wait").toBe(false);
+      expect(folds(peer, say("```ui\nCard(1)\n```")), "card").toBe(false);
+      expect(folds(peer, say("Permission denied.")), "refused permission").toBe(false);
+    }
+
+    expect(folds(peer, answer("<!-- quiet -->\n<!-- answers: how do i -->\nNothing new."))).toBe(false);
+    const word = {
+      type: "user_message",
+      text: "From the reporter of design (the human's word): Go ahead.",
+    };
+    for (const say of [marked("Nothing new."), plain("Noted.")]) {
+      expect(folds(word, say), "human word").toBe(false);
+    }
+
+    expect(folds({ type: "user_message", text: "Hi" }, marked("Nothing new."))).toBe(false);
+    expect(folds(peer, { type: "user_message", text: "Stop." }, marked("Nothing new."))).toBe(false);
+    expect(folds(tool("agent_needs_permission"), marked("Nothing new.\nWAITING: human"))).toBe(false);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("return 1: tool names split at camel case; uppercase and camel input, send and ask names stay visible", async () => {
+  const { scope, folds } = await setup();
+  const marked = answer("<!-- quiet -->\nNothing new.");
+
+  try {
+    for (const name of [
+      "REQUEST_USER_INPUT",
+      "agentAskUserQuestion",
+      "requestUserInput",
+      "sendMessageToUser",
+      "mcp__paseo__RequestUserInput",
+      "mcp__x__sendMessageToUser",
+    ]) {
+      expect(folds(peer, tool(name), marked), name).toBe(false);
+    }
+
+    for (const name of [
+      "TaskOutput",
+      "TaskStop",
+      "mcp__paseo__list_pending_permissions",
+      "mcp__paseo__respond_to_permission",
+      "mcp__mission__doer",
+    ]) {
+      expect(folds(peer, tool(name), marked), name).toBe(true);
+    }
+  } finally {
+    await scope.close();
+  }
+});
+
+test("return 1: a short earlier text that asks, refuses or reports an action keeps the turn open", async () => {
+  const { scope, folds } = await setup();
+  const marked = answer("<!-- quiet -->\nNothing new.");
+
+  try {
+    for (const earlier of [
+      "Permission request denied.",
+      "Access request was refused.",
+      "Denied: permission request.",
+      "Should I deploy now",
+      "Shall we continue",
+      "May I proceed",
+      "Can I stop",
+      "Do we move",
+      "Deployment failed. Production is offline.",
+      "Error: build failed.",
+      "The step was blocked.",
+      "Confirmation needed.",
+    ]) {
+      expect(folds(peer, answer(earlier), marked), earlier).toBe(false);
+    }
+
+    expect(
+      folds(peer, answer("This writes a read-only script and does not run it yet."), marked),
+    ).toBe(true);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("return 1: a permission prompt resets the turn's reply and quiet end", async () => {
+  const { scope, folds } = await setup();
+  const marked = answer("<!-- quiet -->\nNothing new.");
+
+  try {
+    expect(folds(peer, marked, tool("agent_needs_permission"))).toBe(false);
+    expect(folds(peer, marked, tool("agent_needs_permission"), marked)).toBe(true);
+    expect(folds(peer, marked, tool("agent_needs_permission"), answer("Noted."))).toBe(false);
+  } finally {
+    await scope.close();
+  }
+});
+
+test("return 1: a marked routine refusal folds; marked denial and signless question stay visible", async () => {
+  const { scope, folds } = await setup();
+
+  try {
+    expect(
+      folds(peer, answer("<!-- quiet -->\nI refused one request of doer 2 and allowed the next.")),
+    ).toBe(true);
+    expect(folds(peer, answer("<!-- quiet -->\nPermission was denied."))).toBe(false);
+    expect(folds(peer, answer("<!-- quiet -->\nShould I deploy now"))).toBe(false);
+  } finally {
+    await scope.close();
+  }
+});
