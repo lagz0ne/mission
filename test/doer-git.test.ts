@@ -2,7 +2,7 @@
 // its own branch, whole, whatever anybody commits meanwhile. A machine that makes no box skips these: there no such doer runs.
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { boxAt, boxedCheck, boxTmp, BWRAP_ENV, endTmp } from "../server/doer-box.ts";
@@ -432,6 +432,9 @@ inBox("the repository's config and hooks as they are outside now; what the doer 
   const hook = join(git, "hooks", "pre-commit"), { atime, mtime } = statSync(hook);
   writeFileSync(hook, readFileSync(hook, "utf8").replace("the hook", "new hook")); utimesSync(hook, atime, mtime);
   expect((await d.run("git commit -q --allow-empty -m h")).out).toBe("new hook");
+  // a link to itself, that no git reads
+  symlinkSync("loop", join(git, "hooks", "loop"));
+  expect((await d.run("git -c core.hooksPath=/dev/null log -1 --format=%s")).out).toBe("h");
   chmodSync(hook, 0o644);
   expect((await d.run("git -c advice.ignoredHook=false commit -q --allow-empty -m h")).out).toBe("");
 });

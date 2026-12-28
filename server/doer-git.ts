@@ -6,7 +6,7 @@
 // (A plain folder, no overlayfs: the end of a box with one that can be written waits until the whole disk is written, seconds on a busy machine.)
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -85,7 +85,7 @@ export function layerOf(at: Place, root: string, box: (git: string[]) => string[
   put(join(dir, "of"), at.own); put(join(dir, "repository"), `${ino} ${birthtimeMs}`);
   const read = (): State | null => { try { return JSON.parse(words(file)); } catch { return null; } }, save = (s: State): void => put(file, JSON.stringify(s));
   const inside = (d: string): string[] => { try { return readdirSync(join(at.common, d)); } catch { return []; } };
-  const restNow = (): string => [...inside("").filter((f) => ![...SKIP, ...LARGE].includes(f) && !f.endsWith(".lock")), ...inside("hooks").map((f) => "hooks/" + f)].sort().map((f) => { const s = statSync(join(at.common, f), { throwIfNoEntry: false }); return s ? `${f} ${s.ctimeMs} ${s.size}` : ""; }).join();
+  const restNow = (): string => [...inside("").filter((f) => ![...SKIP, ...LARGE].includes(f) && !f.endsWith(".lock")), ...inside("hooks").map((f) => "hooks/" + f)].sort().map((f) => { const s = (f.startsWith("hooks/") ? lstatSync : statSync)(join(at.common, f), { throwIfNoEntry: false }); return s ? `${f} ${s.ctimeMs} ${s.size}` : ""; }).join();
   // where the real one is not at its place, git sees the doer's own objects alone: so the step knows which they are
   const args = (exporting = false): string[] => ["--bind", join(dir, "git"), at.common, "--bind", join(dir, "objects"), join(at.common, "objects"), "--ro-bind", at.common, exporting ? EXPORT : REAL,
     // held: where the binds go may not be the doer's to move between two boxes. What it changes of other worktrees lives for one command
