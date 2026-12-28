@@ -106,6 +106,8 @@ export function retireCrew<A extends Listed & { labels: Record<string, string>; 
     if ((place?.workspaceId && place.workspaceId !== a.workspaceId) || (t.workspace && t.workspace !== a.workspaceId)) return false;
     return facts.spaces.filter(w => w.id === a.workspaceId).every(w => {
       const host = w.metadata["mission.host"], owner = w.metadata["mission.onHost"];
+      const tree = w.metadata.doerTree;
+      if (tree && typeof tree === "object" && "key" in tree && tree.key && tree.key !== key) return false;
       return agrees(bornAs(w)) && (!owner || owner === key) && (!place || !host || host === place.serverId);
     });
   };

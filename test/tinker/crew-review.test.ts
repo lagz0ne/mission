@@ -796,7 +796,7 @@ for (const core of ["app", "core"] as const) test(core + ": places three to five
 });
 
 for (const core of ["app", "core"] as const) test(core + ": retire leaves stale places alone and names each conflict", async () => {
-  for (const conflict of ["parent", "workspace", "adoption", "daemon", "route", "place"]) {
+  for (const conflict of ["parent", "workspace", "doerTree", "adoption", "daemon", "route", "place"]) {
     const w = world();
     well(await w.app(LEAD, ["doer", "start", KEY, "work"]));
     const a = w.agents[1]!, p = w.places("crew")[0]!;
@@ -806,6 +806,7 @@ for (const core of ["app", "core"] as const) test(core + ": retire leaves stale 
       a.labels["paseo.parent-agent-id"] = other.id;
     }
     if (conflict === "workspace") w.spaces[0].metadata = { mission: { key: "proj/two" } };
+    if (conflict === "doerTree") w.spaces[0].metadata = { doerTree: { key: "proj/two" } };
     if (conflict === "adoption") writeFileSync(join(w.ledgers, "proj", ".two.crew"),
       JSON.stringify({ version: 1, mission: "proj/two", places: [{ ...p, how: "adopt" }] }));
     if (conflict === "daemon") w.spaces[0].metadata["mission.host"] = "away";
