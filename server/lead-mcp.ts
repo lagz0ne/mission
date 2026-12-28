@@ -3,6 +3,7 @@ import { ROLE_DEFAULTS } from "../shared/role-defaults.ts";
 import { STRATEGY } from "../shared/rotation-strategy.ts";
 import { accountMemory, memoryFile } from "./account-memory.ts";
 import { moveFiles } from "./interrupt.ts";
+import { moveHolds } from "./move-holds.ts";
 import { roomFile } from "./token-room.ts";
 import { farAgents, toolsWatch } from "./tools-came.ts";
 import { MISSING_FILE } from "../shared/tools-missing.ts";
@@ -63,6 +64,8 @@ export interface LeadMcpOptions {
   hold?: (lead: Lead, facts: TurnFacts) => Promise<string | null>;
   /** a session of this lead, or of a doer with its own credential, asked for its tools, as each does at its start (server/tools-came.ts) */
   listed?: (agentId: string, serverId: string) => void;
+  /** the mission command of a doer on its lead's token called home: it has no session with home that would show it */
+  called?: (agentId: string, serverId: string) => void;
 }
 export interface LeadMcp {
   port: number;
@@ -90,7 +93,7 @@ export type BridgeAt = { serverId: string; cwd: string } | null;
 /** How often the controller asks Paseo for its hosts again (a host linked or dropped, a config change). */
 const HOSTS_MS = 60_000;
 
-export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerDir: string; configFile: string; port?: number; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart; hold?: LeadMcpOptions["hold"]; listed?: LeadMcpOptions["listed"]; /** the first doer requests this controller starts (server/first-doer.ts), for its state file */ firstDoer?: number }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
+export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerDir: string; configFile: string; port?: number; scope?: Scope; daemon?: () => Promise<{ c: any; close: () => Promise<void> }>; say?: (line: string) => void; keep?: typeof keepHost; hostsMs?: number; lookMs?: number; bridge?: (server: McpServer, at: BridgeAt) => BridgeStart; hold?: LeadMcpOptions["hold"]; listed?: LeadMcpOptions["listed"]; called?: LeadMcpOptions["called"]; /** the first doer requests this controller starts (server/first-doer.ts), for its state file */ firstDoer?: number }): Promise<{ port: number; state: () => LeadState; close: () => Promise<void>; look: () => Promise<void>; bridges: () => Promise<void> }> {
   const file = leadStateFile(o.ledgerDir);
   // one at a time across processes: two starts at once would both find no other (a folder is the lock, as the tokens),
   // held until the state file is written; one older than a minute was left by a start that died (Fable 12-15)
@@ -140,7 +143,7 @@ export async function startLeadMcp(o: { doers?: LeadMcpOptions["doers"]; ledgerD
   try {
     const other = readLeadState(o.ledgerDir);
     if (other && other.pid !== process.pid) throw new Error(`a lead MCP already runs for this ledger dir (pid ${other.pid})`);
-    s = await serveLeadMcp({ doers: o.doers, tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, bridge: bridgeOf, record: callLog(o.ledgerDir), ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}), ...(o.hold ? { hold: o.hold } : {}), ...(o.listed ? { listed: o.listed } : {}) });
+    s = await serveLeadMcp({ doers: o.doers, tokens: tokenStore(leadTokensFile(o.ledgerDir)), port: o.port ?? 0, mcp, route: mcpRoute({ dial: routes.dial, bridge: bridgeOf, record: callLog(o.ledgerDir), ...(o.say ? { say: o.say } : {}) }), ...(o.scope ? { scope: o.scope } : {}), ...(o.hold ? { hold: o.hold } : {}), ...(o.listed ? { listed: o.listed } : {}), ...(o.called ? { called: o.called } : {}) });
   } catch (e) { free(); throw e; }
   let hosts: TunnelState = {};
   let linked: string[] = [];
@@ -331,8 +334,10 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   const tools = toolsWatch({
     file: resolve(ledgerDir, MISSING_FILE), far: () => farAgents(ledgerDir), say: (l) => say("lead-mcp: " + l + "\n"),
   });
+  // when a doer on its lead's token last called home, for the proof of its move (server/move-keeper.ts)
+  const calls = new Map<string, number>();
   let s: Awaited<ReturnType<typeof startLeadMcp>>;
-  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, listed: tools.came, doers: mail ? homeDoers(mail,ledgerDir,configFile) : undefined, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile), firstDoer: COMMAND_VERSION }); }
+  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, listed: tools.came, called: (agent, host) => { calls.set(host + "\n" + agent, Date.now()); }, doers: mail ? homeDoers(mail,ledgerDir,configFile) : undefined, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile), firstDoer: COMMAND_VERSION }); }
   catch (e) {
     // another one runs: its own code (3), so systemd does not start this one again and again (server/controller.ts)
     if (e instanceof Error && /already runs/.test(e.message)) { say(`lead-mcp: ${e.message}\n`); return 3; }
@@ -341,7 +346,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   say(`lead-mcp: listening on 127.0.0.1:${s.port}\n`);
   // the rotation keeper (server/rotation.ts): moves a lead whose account is out; nothing without "rotation" in the config
   // Mission's daemon and each online host linked to it: the leads run on the hosts, with the hosts' own accounts
-  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig, watchedAccounts }, { portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, probeBook }, { keepFirstDoers }, { keepCrew }, { termOpener }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts"), import("./crew-see.ts"), import("./host-start.ts")]);
+  const [{ keepAccounts }, { keepCompacts }, { keepMail }, { loadConfig, watchedAccounts }, { besideHomes, portOn, hostPort }, { keepHeartbeats, controllerId }, { hostRead, probeBook }, { keepFirstDoers }, { keepCrew }, { termOpener }, { keepMoves }, { bookFile, othersMove, reviewAgain }] = await Promise.all([import("./rotation.ts"), import("./compact.ts"), import("./mediator.ts"), import("./core/config.ts"), import("./daemon-port.ts"), import("./heartbeat.ts"), import("./probe.ts"), import("./first-doer.ts"), import("./crew-see.ts"), import("./host-start.ts"), import("./move-keeper.ts"), import("./move-look.ts")]);
   // the ports open anew at each look: one line for each daemon, said again when it changes or after an hour
   const unread = sayChanged((l) => say("lead-mcp: " + l + "\n"));
   const ports = async () => {
@@ -393,14 +398,17 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   const also = (): Record<string, string[]> => { try { return watchedAccounts(loadConfig(process.env, configFile).codexWatch); } catch { return {}; } };
   // the rotation and the Codex watch move the same leads: one memory, so that a lead is switched once
   // kept in a file, so that a restart of the controller neither moves a lead again nor forgets an account that is out
-  const memory = accountMemory(Date.now, memoryFile(resolve(ledgerDir, ".account-memory.json")), (l) => say("lead-mcp: " + l + "\n"));
+  // a person's own moves hold both back (docs/research/move-account.md)
+  const holds = moveHolds(ledgerDir);
+  const memory = accountMemory(Date.now, memoryFile(resolve(ledgerDir, ".account-memory.json")), (l) => say("lead-mcp: " + l + "\n"), holds);
+  const moves = moveFiles(ledgerDir, (f) => say(`lead-mcp: accounts: ${f} does not read: the agent of that move may be stopped\n`));
   const accounts = keepAccounts({
     // the same daemon as above, with its config as it is then
     term: (...at) => termOpener({ ...loadConfig(process.env, configFile), cacheDir: "", ...(paseoHome ? { paseoHome } : {}) })(...at),
     also,
     tools,
     memory,
-    moves: moveFiles(ledgerDir, (f) => say(`lead-mcp: accounts: ${f} does not read: the agent of that move may be stopped\n`)),
+    moves,
     probeFile: roomFile(process.env),
     waits(snapshot) {
       const data = JSON.stringify(snapshot);
@@ -437,6 +445,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   // that is due only)
   const ledgerOf = (a: { labels: Record<string, string> }): string => `${ledgerDir}/${a.labels.project ?? ""}/${a.labels.mission ?? ""}.jsonl`;
   const compacts = keepCompacts({
+    held: holds.agent,
     cfg: () => ({ ...loadConfig(process.env, configFile), cacheDir: "" }),
     ports,
     // a label that is no path (a NUL in it) throws: that lead is not ours, the others go on
@@ -492,6 +501,23 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     say: (l) => say("lead-mcp: " + l + "\n"),
   });
   const mailer = mail ? keepMail({ ledgerDir, cfg: () => loadConfig(process.env, configFile), port: (also) => mailPort(mail, ledgerDir, configFile, also), say: (l) => say("lead-mcp: " + l + "\n") }) : null;
+  // the moves that a person asked for (server/move-keeper.ts); with no such request it only looks for files. It needs no word in the config
+  const moveCfg = () => { const c = loadConfig(process.env, configFile), home = paseoHome ?? c.paseoHome; return { ...c, configFile, ledgerDir, cacheDir: "", paseoHome: home, ...besideHomes(process.env, home) }; };
+  const people = keepMoves({
+    ledgerDir, ports,
+    review: async (s) => {
+      const d = await daemon(), peers: { close: () => Promise<void> }[] = [];
+      try {
+        const home = { ...portOn(d.c), host: async (id: string) => { const peer = await hostPort(d.c, id); peers.push(peer); return peer.port; } };
+        return await reviewAgain({ cfg: moveCfg(), home, book: bookFile(process.env, configFile) }, s);
+      } finally { await Promise.all(peers.map((p) => p.close().catch(() => {}))); await d.close(); }
+    },
+    other: (place, port) => othersMove({ cfg: moveCfg(), memory, moves }, place, port),
+    sent: (s) => memory.person(s.place, { id: s.agentId }, s.from, s.to),
+    back: (s) => memory.personStays(s.place, s.agentId),
+    called: (place, id) => calls.get(place + "\n" + id) ?? 0,
+    say: (l) => say("lead-mcp: " + l + "\n"),
+  });
   const sigs = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
   await new Promise<void>((done) => { for (const sig of sigs) process.once(sig, () => done()); });
   // a second signal while closing: exit now
@@ -502,6 +528,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   await firstDoers.close();
   await crew.close();
   await codexWatch.close();
+  await people.close();
   mailer?.close();
   await s.close();
   return 0;
@@ -718,6 +745,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       // version 2 is the doer's: with no doer word it would run as the lead
       if (d === undefined && shim === DOER_SHIM_VERSION) { send(res, 400, { error: `x-mission-shim ${DOER_SHIM_VERSION} is a doer's call: it needs x-mission-doer` }); return; }
       const doer = d ?? "";
+      if (doer !== "") o.called?.(doer, lead.serverId);
       // the reviewer's label, as that host has it: another word, or none (a command from before it), says nothing
       const role = doer !== "" && req.headers["x-mission-role"] === "reviewer" ? "reviewer" : "";
       const text = await body(req);

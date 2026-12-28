@@ -13,6 +13,7 @@ import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
 import { missionPort } from "../server/mission-port.ts";
 import { keepMail, mailLock } from "../server/mediator.ts";
 import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
+import { requestFile, requestIdOf, requestText, type Saved } from "../shared/move-request.ts";
 
 const root = mkdtempSync(join(tmpdir(), "mediator-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -633,4 +634,14 @@ test("a start or a migrate of the receiver holds its mission lock: its delivery 
     x.w.min = 17; expect(await k.look()).toBe(1);
     expect(x.sent).toHaveLength(1);
   } finally { holder.kill(); }
+});
+
+test("held notes stay held while a person moves the lead to another account, and go after it; another lead's go on", async () => {
+  const x = world({ leads: [lead("lead-m", "p", "m"), lead("lead-x", "p", "x")] }), k = x.keeper(), requestId = requestIdOf("a".repeat(64)), time = new Date(at(0)).toISOString();
+  const save = (more: Partial<Saved>) => writeFileSync(join(x.dir, requestFile(requestId)), requestText({ version: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "lead", from: "ink", to: "sky", place: "home", server: "s", agentId: "lead-m", born: time, gen: "1", workspace: "w",
+    logins: ["1", "2"], model: null, mode: null, thinking: null, state: "pending", code: "turn", revision: 1, at: time, since: time, looked: time, asked: "account-" + requestId, ...more }));
+  save({}); x.note("n1", 0); appendFileSync(join(x.dir, "p", "x.jsonl"), JSON.stringify({ t: iso(0), by: "paseo-lead-q-", kind: "msg", id: "n2", from: "q/other", cls: "fold", text: "note n2" }) + "\n");
+  x.w.min = 1; await k.look(); x.w.min = 2; await k.look();
+  expect(x.sent.map((s) => s.to)).toEqual(["lead-x"]); expect(x.said.filter((l) => l.includes("a person asked to move the lead of p/m"))).toHaveLength(1);
+  save({ state: "moved", code: "done" }); x.w.min = 3; await k.look(); expect(x.sent.map((s) => s.to)).toEqual(["lead-x", "lead-m"]);
 });

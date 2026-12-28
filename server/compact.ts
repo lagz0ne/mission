@@ -55,6 +55,8 @@ export interface KeepCompacts {
   ours?: (lead: PortAgent) => boolean;
   /** the ledger lines of a lead's mission, read only for a lead that is due; null: none here (it is not skipped) */
   ledger?: (lead: PortAgent) => Line[] | null;
+  /** an agent that a person is moving to another account (server/move-holds.ts): nothing is sent to it */
+  held?: (host: string, id: string) => boolean;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -139,6 +141,7 @@ export function keepCompacts(o: KeepCompacts): { look: () => Promise<Sent[]>; cl
     for (const one of due) {
       const line = `agent ${one.id.slice(0, 7)} on ${name} (${one.family}, context ${Math.round(one.tokens / 1000)}k tokens, idle ${Math.round(one.idleMin)} min)`;
       try {
+        if (o.held?.(key, one.id)) continue;
         // a message waits in its queue, or the queue is held: not now (the next look asks again); a queue that cannot be
         // read sends nothing either (Codex runs "/compact" beside a turn: a queued message must not race it)
         if (await port.queued?.(one.id)) continue;

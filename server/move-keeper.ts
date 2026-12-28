@@ -28,6 +28,8 @@ export interface KeepMoves {
   other?: (place: string, port: MovePort) => Promise<boolean>;
   /** hears of the one switch before it goes: the keepers leave the agent where a person put it */
   sent?: (s: Saved) => void;
+  /** and hears when it is proven that it did not go */
+  back?: (s: Saved) => void;
   /** when the mission command of an agent with no tools last called home (a doer on its lead's token); 0: never */
   called?: (place: string, agentId: string) => number;
   say?: (line: string) => void;
@@ -141,6 +143,7 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
     try { writeFileSync(fd, requestText(next)); fsyncSync(fd); } finally { closeSync(fd); }
     renameSync(file + ".tmp", file);
     flush();
+    if (!same && next.state === "refused" && next.sent) { try { o.back?.(next); } catch (e) { o.say?.("move: " + s.mission + ": the accounts' memory was not written: " + err(e)); } }
     if (!same) o.say?.("move: " + s.mission + " " + s.part + " from " + s.from + " to " + s.to + ": " + next.state + ", " + next.code);
     return next;
   };

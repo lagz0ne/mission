@@ -24,6 +24,7 @@ import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 import { CHANGE, managerUpdates, noChanges, observe, type Changes } from "./manager-updates.ts";
 import { appendLines } from "./core/append.ts";
 import { flock } from "./core/lock.ts";
+import { moveHolds } from "./move-holds.ts";
 
 const state = operation({ label: "mediator.state", depends: { mailOf }, run: ({ mailOf }, { input }: { input: readonly Line[] }) => mailOf.run({ input }) });
 const plan = operation({ label: "mediator.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; mode: string } }) => planMail.run({ input }) });
@@ -113,6 +114,7 @@ export interface KeepMail {
 /** Starts the mediator. look: one look now (the tests call it); it gives the number of sends Paseo took. */
 export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () => void } {
   const now = o.now ?? Date.now;
+  const persons = moveHolds(o.ledgerDir, now);
   const watch = reviewWatch(o.ledgerDir, now, o.say);
   const updates = managerUpdates(o.ledgerDir, now, o.say);
   // per ledger: how far it was read, the piece of a line not yet ended, and its mail lines
@@ -307,6 +309,8 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
           const { resend, members } = await live.run(mediator.plan, { input: { state: st, mode } });
           const done = doneOf(lines);
           if (resend.length === 0 && members.length === 0) continue;
+          // after a person's move of this lead (docs/research/move-account.md), not before or within it
+          if (persons.lead(key)) { failed = `a person asked to move the lead of ${key} to another account: its delivery waits until that is over`; if (told.get(key) !== failed) { told.set(key, failed); o.say?.(`mail: ${failed}`); } continue; }
           // a start or a migrate of this receiver holds its mission lock: a delivery then could start a turn of a lead
           // that is moving. It waits for the next look (src/mission/lead-cmds.ts cmdSend waits the same way)
           const [lp = "", ls = ""] = key.split("/");

@@ -9,6 +9,7 @@ import type { PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 import { BEAT_DAY_MS } from "../shared/beat-pace.ts";
 import { afterLook, FILE_MS, fullLimits, keptRead, type LastRead } from "../shared/full-window.ts";
 import { AHEAD_MS, keptLimit, LONGEST_MS } from "../shared/model-window.ts";
+import type { MoveHolds } from "./move-holds.ts";
 
 /** A move asked for is not asked again while the agent is still on the account it was asked to leave (the switch waits for
  *  the turn's end; a second ask sends its prompt twice), for this long at most: Paseo may have dropped it. As long, an
@@ -32,8 +33,13 @@ const slotOf = (l: Pick<Limit, "id" | "model">): string => (l.model === undefine
 const partsOf = (slot: string): { id: string; model?: string } => { const [id = "", model] = slot.split(ONE); return { id, ...(model === undefined ? {} : { model }) }; };
 
 export type Keeper = "rotation" | "Codex watch";
-/** Why a move is not sent that needs no word: it is on its way. */
-export const ON_ITS_WAY: readonly string[] = ["its move is asked already", "its move is under way", "a switch waits in its queue"];
+/** Who asked for a move: a keeper, or a person (server/move-keeper.ts). */
+type By = Keeper | "person";
+const who = (by: By): string => (by === "person" ? "a person" : "the " + by);
+/** Why a keeper leaves an agent, or a whole Paseo, that a person moves (server/move-holds.ts). */
+export const PERSONS = "a person asked to move it", PERSON_MOVES = "a move that a person asked for is under way there";
+/** Why a move is not sent that needs no word: it is on its way, or only waits a little. */
+export const ON_ITS_WAY: readonly string[] = ["its move is asked already", "its move is under way", "a switch waits in its queue", PERSON_MOVES];
 
 /** What a keeper reads of an agent to move it. */
 type Moved = Pick<PortAgent, "id" | "provider" | "mode" | "status" | "lastError" | "updatedAt">;
@@ -103,6 +109,12 @@ export interface AccountMemory {
   /** once: what the word is of (a time): the same is not sent again, over a restart neither; one that fails is sent again.
    *  Another is not sent within GO_ON_MS of the last: held hears until when; nor after GO_ONS of them: null. */
   tell(by: Keeper, host: string, id: string, send: () => Promise<unknown>, once?: number, held?: (until: number | null) => void): Promise<boolean>;
+  /** A person's move of an agent goes out: both keepers leave it there for ASKED_MS, as one that the other keeper moved. */
+  person(host: string, a: Pick<PortAgent, "id" | "updatedAt">, from: string, to: string): void;
+  /** It did not go: the agent is where it was, and the keepers may move it. */
+  personStays(host: string, id: string): void;
+  /** The agents of a host whose switch a keeper asked for and nobody saw arrive, and since when. */
+  under(host: string): { id: string; from: string; at: number }[];
   /** The agents whose last turn ended well, and when its prompt came: after a word to go on, its words count from none. */
   fine(host: string, turns: { agent: string; at: number }[]): void;
 }
@@ -110,7 +122,7 @@ export interface AccountMemory {
 /** One move a keeper asked for. failed: its call failed, or never ended (the controller stopped in it), but the daemon may
  *  have it all the same. seen: the agent's own last change then, by its host's clock. refused: it left
  *  as its login was refused there. */
-interface Ask { by: Keeper; from: string; to: string; at: number; failed: boolean; seen: string; refused?: true }
+interface Ask { by: By; from: string; to: string; at: number; failed: boolean; seen: string; refused?: true }
 /** The last switch asked for an agent, by its message id, until the agent is on its account: a turn can run for longer than an
  *  Ask is kept, and the switch fails at its end. out: that it failed is counted. */
 interface Sent { event: string; from: string; to: string; at: number; out?: true }
@@ -166,7 +178,7 @@ const get = (o: unknown, k: string): unknown => (o !== null && typeof o === "obj
 const pairs = (v: unknown): [string, unknown][] => (Array.isArray(v) ? v.flatMap((p): [string, unknown][] => (Array.isArray(p) && typeof p[0] === "string" ? [[p[0], p[1]]] : [])) : []);
 const keeperOf = (v: unknown): Keeper | null => (v === "rotation" || v === "Codex watch" ? v : null);
 const askOf = (v: unknown): Ask[] => {
-  const by = keeperOf(get(v, "by")), from = get(v, "from"), to = get(v, "to"), at = get(v, "at"), seen = get(v, "seen");
+  const by = get(v, "by") === "person" ? "person" as const : keeperOf(get(v, "by")), from = get(v, "from"), to = get(v, "to"), at = get(v, "at"), seen = get(v, "seen");
   return by && typeof from === "string" && typeof to === "string" && typeof at === "number"
     ? [{ by, from, to, at, failed: get(v, "failed") !== false, seen: typeof seen === "string" ? seen : "", ...(get(v, "refused") === true ? { refused: true as const } : {}) }] : [];
 };
@@ -186,7 +198,8 @@ const minute = (at: number): string => new Date(at).toISOString().slice(0, 16) +
 
 /** store: where it is kept over a restart; none: only in this process. say: hears a store that does not write (the
  *  memory in this process goes on). */
-export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void): AccountMemory {
+/** persons: the moves that a person asked for; none: nobody can. */
+export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void, persons?: Pick<MoveHolds, "agent" | "moving">): AccountMemory {
   const outs = new Map<string, Map<string, Out>>();
   // the outs an earlier controller found, as long as this one has not seen them itself
   const old = new Set<string>();
@@ -289,6 +302,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     // refused on one account after another: the refusal may be the agent's own, so it does not go round
     const not = all.filter((x) => x.from !== here && (x.by !== by || (refusedHere && x.refused))).map((x) => x.from);
     not.push(...broke(host, a.id).filter((x) => now() < x.until && x.to !== here).map((x) => x.to));
+    if (persons?.agent(host, a.id)) return { why: PERSONS, not };
     const word = told.get(key);
     if (word && word.by !== by && now() - word.at < TOLD_MS) return { why: `the ${word.by} told it to go on at ${minute(word.at)}`, not };
     const put = all.findLast((x) => x.to === here);
@@ -299,7 +313,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     // agent's own, by its host's clock: this controller's may be ahead of it or behind
     const at = Date.parse(a.updatedAt ?? "");
     const failed = (a.status === "error" || [LIMIT, MODEL_LIMIT, REFUSED].some((re) => re.test(a.lastError ?? ""))) && Number.isFinite(at) && !(at <= Date.parse(put.seen));
-    return { why: failed ? "" : `the ${put.by} moved it to ${here} at ${minute(put.at)}: it stays there for ${ASKED_MS / 3_600_000} h`, not };
+    return { why: failed ? "" : `${who(put.by)} moved it to ${here} at ${minute(put.at)}: it stays there for ${ASKED_MS / 3_600_000} h`, not };
   };
   const ofHost = (map: Map<string, Told>, host: string): { id: string; at: number; reads?: true }[] => [...map].flatMap(([key, { at, reads }]) => (key.startsWith(host + "\n") ? [{ id: key.slice(host.length + 1), at, ...(reads ? { reads } : {}) }] : []));
   // whether a refusal is known, or over: its agent keeps the error, and its last change moves on
@@ -418,13 +432,14 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     held,
     move: async (by, host, port, planned, to, send, idle = false) => {
       const key = keyOf(host, planned.id), from = account(planned.provider), goal = account(to);
+      if (persons?.moving(host)) return PERSON_MOVES;
       const last = asked(key).findLast((x) => !x.failed);
       if (last?.from === from) {
         if (running(planned) || now() - last.at <= START_MS) return "its move is asked already";
         // asked, with no turn it could wait for. In the queue still: it did not start. Not there: Paseo dropped it, or
         // the agent moved and somebody moved it back since
         return await port.switching?.(planned.id).catch(() => false) ? "a switch waits in its queue and no turn runs"
-          : `the ${last.by} asked its move to ${last.to} at ${minute(last.at)} and it is on ${from}: no second move before ${minute(last.at + ASKED_MS)}`;
+          : `${who(last.by)} asked its move to ${last.to} at ${minute(last.at)} and it is on ${from}: no second move before ${minute(last.at + ASKED_MS)}`;
       }
       // held until the call itself ends, also when the caller stopped waiting for it
       if (moving.has(key)) return "its move is under way";
@@ -442,7 +457,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         if (why !== "") return why;
         const was = broke(host, a.id).find((x) => x.to === goal && now() < x.until);
         if (was) return `its move to ${goal} did not go: no second move there before ${minute(was.until)}`;
-        if (not.includes(goal)) return asked(key).some((x) => x.by === by && x.refused && x.from === goal) ? `its login was refused on ${goal} less than ${ASKED_MS / 3_600_000} h ago` : `the other keeper took it off ${goal} less than ${ASKED_MS / 3_600_000} h ago`;
+        if (not.includes(goal)) return asked(key).some((x) => x.by === by && x.refused && x.from === goal) ? `its login was refused on ${goal} less than ${ASKED_MS / 3_600_000} h ago` : `${asked(key).findLast((x) => x.from === goal)?.by === "person" ? "a person" : "the other keeper"} took it off ${goal} less than ${ASKED_MS / 3_600_000} h ago`;
         const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: a.updatedAt ?? "", ...(REFUSED.test(a.lastError ?? "") ? { refused: true as const } : {}) }, event = crypto.randomUUID();
         asks.set(key, [...asked(key), ask]);
         sent.set(key, { event, from, to: goal, at: now() });
@@ -472,6 +487,8 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     },
     failed: async (host, port, planned) => {
       const key = keyOf(host, planned.id), here = account(planned.provider), last = asked(key).at(-1), s = sent.get(key);
+      // a person's switch that failed is taken out by its own keeper
+      if (persons?.agent(host, planned.id)) return "";
       const { failedSwitch, withdrawQueued } = port;
       // nothing asked from here: its queue is not read for it
       if ((s ?? last)?.from !== here || running(planned) || moving.has(key) || !failedSwitch || !withdrawQueued) return "";
@@ -491,7 +508,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     },
     tell: async (by, host, id, send, once, held) => {
       const key = keyOf(host, id), at = Math.max(asked(key).at(-1)?.at ?? 0, told.get(key)?.at ?? 0);
-      if (moving.has(key) || now() - at < TOLD_MS || (once !== undefined && went.get(key)?.of === once)) return false;
+      if (persons?.agent(host, id) || moving.has(key) || now() - at < TOLD_MS || (once !== undefined && went.get(key)?.of === once)) return false;
       const last = went.get(key), until = (last?.at ?? -Infinity) + GO_ON_MS;
       if (once !== undefined && last && last.n >= GO_ONS) { held?.(null); return false; }
       if (once !== undefined && now() < until) { held?.(until); return false; }
@@ -502,6 +519,18 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       if (once !== undefined) { went.set(key, { of: once, at: now(), n: (last?.n ?? 0) + 1 }); keep(); }
       return true;
     },
+    person: (host, a, from, to) => {
+      const key = keyOf(host, a.id);
+      asks.set(key, [...asked(key), { by: "person", from, to, at: now(), failed: false, seen: a.updatedAt ?? "" }]);
+      keep();
+    },
+    personStays: (host, id) => {
+      const last = asked(keyOf(host, id)).at(-1);
+      if (last?.by !== "person") return;
+      last.failed = true;
+      keep();
+    },
+    under: (host) => [...sent].flatMap(([key, s]) => (key.startsWith(host + "\n") && !s.out ? [{ id: key.slice(host.length + 1), from: s.from, at: s.at }] : [])),
     fine: (host, turns) => {
       for (const t of turns) {
         const key = keyOf(host, t.agent), w = went.get(key);

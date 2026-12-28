@@ -1,0 +1,103 @@
+// Who holds back while a person's move of an agent is open (docs/research/move-account.md, section 3): the memory that both account keepers
+// share, compaction, and what else is under way on a Paseo. Doer recovery and held notes are in their own files' tests.
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { accountMemory, ASKED_MS, memoryFile, PERSON_MOVES, PERSONS, START_MS } from "../server/account-memory.ts";
+import { keepCompacts } from "../server/compact.ts";
+import { loadConfig } from "../server/core/config.ts";
+import type { MoveIntent } from "../server/interrupt.ts";
+import { moveHolds } from "../server/move-holds.ts";
+import { othersMove } from "../server/move-look.ts";
+import { HOLD_MS, requestFile, requestIdOf, requestText, type Saved } from "../shared/move-request.ts";
+import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
+
+const T0 = Date.UTC(2026, 2, 1, 12), MIN = 60_000, dirs: string[] = [];
+afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+const folder = () => { const d = mkdtempSync(join(tmpdir(), "move-holds-")); dirs.push(d); return d; };
+const save = (dir: string, more: Partial<Saved> = {}, digit = "a"): Saved => {
+  const checkId = digit.repeat(64), id = requestIdOf(checkId), at = new Date(T0).toISOString();
+  const s: Saved = { version: 1, requestId: id, checkId, mission: "journal/index", part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born: at, gen: "1", workspace: "work", logins: ["1", "2"],
+    model: null, mode: null, thinking: null, state: "pending", code: "turn", revision: 1, at, since: at, looked: at, asked: "account-" + id, ...more };
+  writeFileSync(join(dir, requestFile(id)), requestText(s));
+  return s;
+};
+const agent = (more: Partial<PortAgent> = {}): PortAgent => ({ id: "one", provider: "ink", status: "idle", labels: { role: "lead", project: "journal", mission: "index" }, metadata: {}, ...more } as PortAgent);
+
+test("what is held, and until when", () => {
+  const dir = folder(), sent = new Date(T0).toISOString(); let now = T0;
+  const h = moveHolds(dir, () => now), all = () => [h.agent("home", "one"), h.lead("journal/index"), h.moving("home")];
+  expect(all()).toEqual([false, false, false]);
+  save(dir); expect(all()).toEqual([true, true, false]); expect([h.agent("srv", "one"), h.agent("home", "two"), h.lead("journal/other")]).toEqual([false, false, false]);
+  save(dir, { state: "moving", code: "switch", sent }); expect(all()).toEqual([true, true, true]); expect(h.moving("srv")).toBe(false);
+  save(dir, { state: "unknown", code: "reply_lost", sent }); expect(all()).toEqual([true, true, false]);
+  now += HOLD_MS; expect(all()).toEqual([false, false, false]); now = T0;
+  save(dir, { state: "unknown", code: "no_tools", sent, there: true }); expect(all()).toEqual([false, false, false]);
+  save(dir, { state: "moved", code: "done", sent, there: true }); expect(all()).toEqual([false, false, false]);
+  save(dir, { part: "doer", agentId: "two" }); expect([h.agent("home", "two"), h.lead("journal/index")]).toEqual([true, false]);
+  writeFileSync(join(dir, ".account-move-" + "b".repeat(16) + ".json"), "{"); expect(h.agent("home", "two")).toBe(true);
+});
+
+describe("both account keepers, by their one memory", () => {
+  const world = () => {
+    const dir = folder(), w = { now: T0, a: agent(), sent: [] as string[] }, file = memoryFile(join(dir, "memory.json"));
+    const open = () => accountMemory(() => w.now, file, undefined, moveHolds(dir, () => w.now));
+    const port = { agents: async () => [structuredClone(w.a)], switching: async () => false };
+    return Object.assign(w, { dir, open, port, move: (m: ReturnType<typeof open>, by: "rotation" | "Codex watch", to = "sun") => m.move(by, "home", port, w.a, to, async () => { w.sent.push(to); }) });
+  };
+  test("leave the agent, start none on a Paseo where one is moving, and go on after it", async () => {
+    const w = world(), m = w.open();
+    const s = save(w.dir);
+    for (const by of ["rotation", "Codex watch"] as const) { expect(m.held(by, "home", w.a).why).toBe(PERSONS); expect(await w.move(m, by)).toBe(PERSONS); expect(await m.tell(by, "home", "one", async () => { w.sent.push("word"); })).toBe(false); }
+    w.a = agent({ id: "two" }); save(w.dir, { state: "moving", code: "switch", sent: s.at });
+    expect(await w.move(m, "rotation")).toBe(PERSON_MOVES); expect(m.held("rotation", "home", w.a).why).toBe("");
+    // a word to go on is no move
+    expect(await m.tell("rotation", "home", "two", async () => { w.sent.push("word"); })).toBe(true);
+    save(w.dir, { state: "refused", code: "declined", sent: s.at }); w.now += 11 * MIN;
+    expect(await w.move(m, "rotation")).toBe(""); expect(w.sent).toEqual(["word", "sun"]);
+  });
+  test("a person's move is kept over a restart: neither moves it on or back for 6 hours, unless its turn failed there", async () => {
+    const w = world(); w.open().person("home", w.a, "ink", "sky"); w.a.provider = "sky";
+    const m = w.open(), at = new Date(T0).toISOString().slice(0, 16) + "Z";
+    for (const by of ["rotation", "Codex watch"] as const) expect(m.held(by, "home", w.a)).toEqual({ why: "a person moved it to sky at " + at + ": it stays there for 6 h", not: ["ink"] });
+    Object.assign(w.a, { lastError: "You've hit your session limit", updatedAt: new Date(T0 + MIN).toISOString() });
+    expect(m.held("rotation", "home", w.a)).toEqual({ why: "", not: ["ink"] }); expect(await w.move(m, "rotation", "ink")).toContain("a person took it off ink");
+    w.now += ASKED_MS; w.a.lastError = ""; expect(w.open().held("rotation", "home", w.a)).toEqual({ why: "", not: [] });
+  });
+  test("one that did not go leaves no trace", async () => {
+    const w = world(), m = w.open(); m.person("home", w.a, "ink", "sky"); expect(await w.move(m, "rotation")).toBe("its move is asked already");
+    m.personStays("home", "one"); expect(await w.move(w.open(), "rotation")).toBe("");
+  });
+  test("its failed switch is left to the keeper of the persons' moves", async () => {
+    const w = world(), m = w.open(), out: string[] = []; m.person("home", w.a, "ink", "sky");
+    const port = { ...w.port, failedSwitch: async () => ({ id: "account-x", to: "sky" }), withdrawQueued: async (_: string, id: string) => { out.push(id); return true; } };
+    save(w.dir, { state: "moving", code: "switch", sent: new Date(T0).toISOString() }); expect(await m.failed("home", port, w.a)).toBe(""); expect(out).toEqual([]);
+  });
+});
+
+test("compaction sends nothing to it", async () => {
+  const dir = folder(), sent: string[] = [], at = new Date(T0 - 50 * MIN).toISOString(), row = (id: string) => agent({ id, provider: "claude", updatedAt: at, contextTokens: 200_000 });
+  const cfg = { ...loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "none") }), cacheDir: "", compact: { claude: { fromMin: 45, toMin: 58, minTokens: 100_000 }, skipLabels: [] } } as never;
+  const port = { agents: async () => [row("one"), row("two")], send: async (id: string) => { sent.push(id); return {}; } } as unknown as PaseoPort;
+  save(dir);
+  const k = keepCompacts({ cfg, ports: async () => ({ ports: [{ name: "home", id: "home", port }], close: async () => {} }), held: moveHolds(dir, () => T0).agent, now: () => T0, everyMs: 0 });
+  await k.look(); expect(sent).toEqual(["two"]);
+  save(dir, { state: "moved", code: "done" }); await k.look(); expect(sent).toEqual(["two", "one"]);
+});
+
+test("what else is under way on a Paseo: a stopped turn, a doer recovery, a keeper's switch", async () => {
+  const dir = folder(), cfg = { ledgerDir: dir } as never, id = "11111111-1111-1111-1111-111111111111", doer = agent({ id, labels: { role: "doer", project: "journal", mission: "index" } });
+  let rows = [agent(), doer], queue = false; mkdirSync(join(dir, "journal"));
+  const port = { agents: async () => rows, switching: async () => queue }, moves: MoveIntent[] = [], under: { id: string; from: string; at: number }[] = [];
+  const is = (now = T0, place = "home") => othersMove({ cfg, memory: { under: (h) => (h === "home" ? under : []) }, moves: { list: () => moves } }, place, port, now);
+  expect(await is()).toBe(false);
+  moves.push({ host: "home" } as MoveIntent); expect([await is(), await is(T0, "srv")]).toEqual([true, false]); moves.length = 0;
+  under.push({ id: "one", from: "ink", at: T0 }); expect(await is()).toBe(true); expect(await is(T0 + START_MS)).toBe(false); queue = true; expect(await is(T0 + START_MS)).toBe(true);
+  rows = [agent({ provider: "sun" }), doer]; expect(await is()).toBe(false); under.length = 0; queue = false;
+  const { createHash } = await import("node:crypto"), marker = join(dir, "journal", "index.heal-" + createHash("sha256").update(JSON.stringify(id)).digest("hex"));
+  const receipt = { version: 1, event: "e", at: new Date(T0).toISOString(), from: "ink", target: "sun" };
+  for (const end of [".tmp", ""]) { writeFileSync(marker + end, JSON.stringify(receipt)); expect([end, await is(), await is(T0 + START_MS)]).toEqual([end, true, false]); if (end) rmSync(marker + end); }
+  writeFileSync(marker, JSON.stringify({ ...receipt, taken: "now" })); expect(await is()).toBe(false);
+  writeFileSync(marker, JSON.stringify(receipt)); rows = [{ ...doer, provider: "sun" }]; expect(await is()).toBe(false);
+});
