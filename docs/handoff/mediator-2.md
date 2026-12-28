@@ -697,8 +697,12 @@ The human's yes: 12-28 07:56 UTC. The contract is `docs/research/move-account.md
 - While a move is open, the keepers leave that agent (`server/move-holds.ts`): no rotation, no doer recovery, no compaction, and held notes wait. While one is on its
   way, they start no switch on that Paseo.
 - Refused with the code `model`: the new account does not have the chat's model, effort or permission mode, or its models could not be read. `other_account` also when the chat is on the new account, but not with the model, effort and permission that it had.
-- Not tried with real logins: the keeper ran against a real Paseo 0.22.3 with made-up accounts, and two things were stand-ins there. The check before the move (it needs two real
-  logins with room), and the sight of the Mission tool call in the timeline (Paseo gives no tool name for a made-up agent). Both have unit tests only: the first real move has to show them.
+- That look takes from the app's list only which login each account is (up to 70 minutes old, as the page may be closed), and refuses when it is not the two that the person
+  agreed to. The room it asks the machine of the chat for, by an agent open on the new account: the same answer names the login there now, so a profile that somebody signed into
+  another login since is refused too (one signed in within the last minute may be missed: Paseo keeps the name for so long). With no such answer the move waits, "Waiting for the
+  machine of this chat to answer.", and is taken back after the hour. So an account on which no agent is open any more gets no move.
+- Not tried with real logins: the keeper ran against a real Paseo 0.22.3 with made-up accounts, and two things were stand-ins there. The check before the move with its reading of the
+  room (it needs two real logins with room), and the sight of the Mission tool call in the timeline (Paseo gives no tool name for a made-up agent). Both have unit tests only: the first real move has to show them.
 - The files are `.account-move-<id>.json` in the folder of the ledgers. They hold names of accounts and hashes of logins, and go 30 days after the end.
 - An older release does not know them: its rotation may move the agent again. End or wait for open moves before a way back.
 

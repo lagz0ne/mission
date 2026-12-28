@@ -2,6 +2,7 @@
 // by each profile's folder (CLAUDE_CONFIG_DIR, CODEX_HOME), then joins them by account. So two profiles of Claude give two reports with the
 // same id, in an order that changes when one is signed out. But asked for one agent (listUsageReports with agentId), Paseo goes by that
 // agent's own environment: its answer is the reading of the profile that the agent runs on. The account's name in it is not looked at.
+import { createHash } from "node:crypto";
 import type { PortUsage } from "mission-core/types.ts";
 import { rootOf } from "../shared/provider-mode.ts";
 
@@ -10,6 +11,8 @@ export const QUESTION_MS = 5_000;
 
 type Row = { id: string; provider: string; status: string; updatedAt?: string; archivedAt?: string | null; usageScopeKey?: string };
 type Answer = PortUsage | string;
+/** One report of Paseo's, as it comes: id is "<harness>:<account>", or a hash of the place where the login is kept when Paseo cannot name the account. */
+interface Report { id?: unknown; fetchedAt?: unknown; successfulAt?: unknown; report: any }
 
 /** The words of the old list for a login that does not work (Paseo's legacyProblem). */
 const problemSays = (p: any): string => {
@@ -18,8 +21,8 @@ const problemSays = (p: any): string => {
 };
 export const windowsOf = (list: any): PortUsage["windows"] => (list ?? []).map((w: any) => ({ id: w.id, usedPct: typeof w.usedPct === "number" ? w.usedPct : null, resetsAt: w.resetsAt ?? "" }));
 
-/** The reading of profile id by one agent that runs on it now, with no move to another profile in its queue; or why there is none. */
-async function ask(c: any, id: string, harness: string, agents: readonly Row[], over: () => boolean): Promise<Answer> {
+/** What Paseo reads for profile id, by one agent that runs on it now with no move to another profile in its queue; or why there is none. */
+async function ask(c: any, id: string, harness: string, agents: readonly Row[], over: () => boolean): Promise<Report | string> {
   const rank = ["running", "idle", "error"], mine = agents.filter((a) => a.provider === id && !a.archivedAt && rank.includes(a.status))
     .toSorted((a, b) => rank.indexOf(a.status) - rank.indexOf(b.status) || String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));
   if (mine.length === 0) return "no open agent";
@@ -31,10 +34,31 @@ async function ask(c: any, id: string, harness: string, agents: readonly Row[], 
     const said = (await c.listUsageReports({ agentId: a.id }))?.reports, now: Row | undefined = (await c.fetchAgent(a.id))?.agent;
     if (now?.provider !== id || now.usageScopeKey !== a.usageScopeKey) return "its agent moved";
     const own = Array.isArray(said) ? said.filter((r: any) => r?.sourceId === harness) : [], r = own[0]?.report;
-    if (own.length !== 1 || !r || r.status === "not_fetched") return "no single report";
-    return { id, status: String(r.status), error: r.status === "error" ? String(r.error ?? "") : r.status === "unavailable" ? problemSays(r.problem) : "", windows: r.status === "available" ? windowsOf(r.windows) : [] };
+    return own.length !== 1 || !r || r.status === "not_fetched" ? "no single report" : own[0];
   }
   return "no agent that stays on it";
+}
+const usageOf = (id: string, { report: r }: Report): PortUsage =>
+  ({ id, status: String(r.status), error: r.status === "error" ? String(r.error ?? "") : r.status === "unavailable" ? problemSays(r.problem) : "", windows: r.status === "available" ? windowsOf(r.windows) : [] });
+/** One question about a profile, or why it has no answer: one that does not come in ms is given up. */
+async function timed(ms: number, question: (over: () => boolean) => Promise<Report | string>): Promise<Report | string> {
+  let timer: ReturnType<typeof setTimeout> | undefined, late = false;
+  return Promise.race([
+    question(() => late).catch(() => "Paseo does not say"),
+    new Promise<string>((done) => { timer = setTimeout(() => { late = true; done("no answer in time"); }, ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** Which login profile id signs in with now, and its room. key: the name that the app's list has for it (account-book.server.ts printOf), so the
+ *  two can be compared and nobody opens a login file. windows: none when the reading failed. at: when it was read, "" when Paseo does not say. */
+export interface LoginReading { key: string; at: string; windows: PortUsage["windows"] }
+/** null: no agent is open on it, Paseo does not answer in time, or cannot name the account. Paseo keeps a reading for 5 minutes, and who the login is for one. */
+export async function loginReading(c: any, id: string, harness: string, agents: () => Promise<Row[]>, ms: number = QUESTION_MS): Promise<LoginReading | null> {
+  const said = await timed(ms, async (over) => ask(c, id, harness, await agents(), over));
+  if (typeof said === "string" || typeof said.id !== "string" || !said.id.startsWith(harness + ":") || /^[0-9a-f]{64}$/.test(said.id.slice(harness.length + 1))) return null;
+  // after a failed reading Paseo shows the last good one for a while: successfulAt is that one's time
+  const at = said.successfulAt ?? said.fetchedAt;
+  return { key: "sub:" + createHash("sha256").update(said.id).digest("hex").slice(0, 12), at: typeof at === "string" ? at : "", windows: usageOf(id, said).windows };
 }
 
 /** The usage list, each reading under the name of its profile. As Paseo gives it for a harness that has the one profile of its own name and
@@ -50,12 +74,8 @@ export async function profileUsage(c: any, list: PortUsage[], o: { agents: () =>
 
   const agents = o.agents().catch(() => null);
   const asked = await Promise.all(mixed.flatMap((h) => profiles(h).map(async (id): Promise<{ id: string; said: Answer }> => {
-    let timer: ReturnType<typeof setTimeout> | undefined, late = false;
-    const said = await Promise.race([
-      agents.then((all) => (all ? ask(c, id, h, all, () => late) : "its agents do not read")).catch(() => "Paseo does not say"),
-      new Promise<string>((done) => { timer = setTimeout(() => { late = true; done("no answer in time"); }, o.ms ?? QUESTION_MS); }),
-    ]).finally(() => clearTimeout(timer));
-    return { id, said };
+    const said = await timed(o.ms ?? QUESTION_MS, async (over) => { const all = await agents; return all ? ask(c, id, h, all, over) : "its agents do not read"; });
+    return { id, said: typeof said === "string" ? said : usageOf(id, said) };
   })));
   const none = asked.flatMap(({ id, said }) => (typeof said === "string" ? [id + " (" + said + ")"] : []));
   if (none.length > 0) o.unread?.("no usage reading for " + none.join(", "));

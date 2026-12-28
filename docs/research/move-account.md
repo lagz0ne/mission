@@ -117,8 +117,20 @@ today's guard is for one agent (account-memory.ts:160). Moves of the keepers amo
 
 ## 4. The look before, the proof after
 
-**Before**, under the lock: the whole check again with fresh room, the facts in the file still true, no turn, no permission
-asked, an empty queue. Then the file says moving, and one `switchProvider` goes with the message id. The controller waits for
+**Before**, under the lock: the whole check again, the facts in the file still true, no turn, no permission
+asked, an empty queue. **Who reads the room, and how old each fact may be:**
+
+| fact | the tap and `--check` | the controller's look before the switch |
+|---|---|---|
+| which login each account is | the app's list, 10 minutes | the app's list, 70 minutes (10 at the tap and the hour of a request): both must be the two that the person agreed to, else `login`. No list or an older one: `accounts` |
+| which login the new account is now | the same list | its own machine: Paseo's usage answer for an agent open on that account names the account; another one: `login` |
+| room on the new account | the same list, 10 minutes | the same usage answer, 10 minutes (Paseo reads it again after 5). Full: `room` |
+| the controller's own login check | 10 minutes | 10 minutes |
+
+The app writes its list only while its accounts page is open, so the controller cannot wait for a newer one. It asks its question at each look, at
+most 5 s long, and never makes Paseo fetch out of turn. A missed reading is no refusal: with no agent open on the new account, no answer in time,
+a failed reading, no windows, one that does not say how full it is, or no time, the request stays `pending`, `host`, and is looked at again until the hour is over (`waited`).
+Paseo keeps who a login is for up to a minute: a sign-in in that last minute is not seen. For the account that is left only the list is compared. Then the file says moving, and one `switchProvider` goes with the message id. The controller waits for
 rest itself, so nothing comes between look and switch but a turn that starts just then; Paseo ends that one first.
 
 - **Gap**: the port tells a profile's permissions (daemon-port.ts:431), not its models and efforts. Way: `listProviderModels`
@@ -160,7 +172,8 @@ Made-up daemons, each test red first, no real account:
   switch; no `rotation` in the config.
 - **3**: each row of the table held, then let go; two requests and a rotation on one Paseo, one at a time, another Paseo goes
   on; each hold ends.
-- **4**: a turn, permission or message between review and switch; target full, refused, or without the model or mode; replaced lead,
+- **4**: the list older than 10 and than 70 minutes, a changed login in the list and on the machine alone, a full account that the list shows with room, each missed reading;
+  a turn, permission or message between review and switch; target full, refused, or without the model or mode; replaced lead,
   changed slot; a lost reply that came, did not come, cannot be read; "accepted: false" but queued; a failed switch taken
   out; answer without tools and tools without answer; home, host, plugin, doer on its lead's token.
 

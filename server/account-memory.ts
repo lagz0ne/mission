@@ -197,8 +197,7 @@ const running = (a: Pick<PortAgent, "status">): boolean => a.status === "running
 const minute = (at: number): string => new Date(at).toISOString().slice(0, 16) + "Z";
 
 /** store: where it is kept over a restart; none: only in this process. say: hears a store that does not write (the
- *  memory in this process goes on). */
-/** persons: the moves that a person asked for; none: nobody can. */
+ *  memory in this process goes on). persons: the moves that a person asked for; none: nobody can. */
 export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void, persons?: Pick<MoveHolds, "agent" | "moving">): AccountMemory {
   const outs = new Map<string, Map<string, Out>>();
   // the outs an earlier controller found, as long as this one has not seen them itself

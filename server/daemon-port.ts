@@ -1,6 +1,6 @@
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
-import { profileUsage, windowsOf } from "./profile-usage.ts";
+import { loginReading, profileUsage, windowsOf } from "./profile-usage.ts";
 import { tokenKeys } from "./token-room.ts";
 import { BeforeCreate, OldHost } from "../shared/home-launch.ts";
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
@@ -400,6 +400,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
           !info?.model || info.model !== row.model) return row;
       return { ...row, usedModel: info.model };
     }),
+    moveReading: (to, family) => loginReading(c, to, family, async () => (await moveRoster()).map(e => e.agent)),
     moveQueueClear: async id => {
       const q = await c.listAgentQueue(id);
       return q.held === false && Array.isArray(q.items) && q.items.length === 0;

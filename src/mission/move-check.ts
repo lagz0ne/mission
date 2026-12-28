@@ -1,5 +1,6 @@
 // A review, never a reservation. Read the home roster and only the lead’s own host.
-// listProviderUsage and listUsageReports can fetch new data. Use the last Accounts reading instead.
+// listProviderUsage and listUsageReports can fetch new data. The person's tap uses the last Accounts reading instead; only the controller's
+// look before the switch asks for one account, when that page may be closed.
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { START_MS } from "../../server/account-memory.ts";
@@ -14,7 +15,7 @@ import { liveAgentFiles } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
 import type { Mission } from "./ctx.ts";
 import { Die } from "./fail.ts";
-import type { FarLeadInfo, PaseoPort, PortAgent } from "./types.ts";
+import type { FarLeadInfo, PaseoPort, PortAgent, PortUsage } from "./types.ts";
 
 /** Read the lead on its own host. Keep the port for any further checks on that same connection. */
 export const leadOnHost = operation({
@@ -41,6 +42,8 @@ export interface MoveRead {
   moveProfiles?(from: string, to: string): Promise<{
     family: string | null; separate: boolean; enabled: boolean;
   } | null>;
+  /** which login an account is now and its room, as its machine reads them (server/profile-usage.ts); null: no answer to go by */
+  moveReading?(to: string, family: string): Promise<{ key: string; at: string; windows: PortUsage["windows"] } | null>;
 }
 type Check = { code: string; ok: boolean; message: string };
 const pct = z.number().min(0).max(100);
@@ -95,8 +98,13 @@ export interface Review {
 }
 const WHY = "Files, services and container data stay on the same machine.";
 
+const NO_ANSWER = "A required check did not answer. Check again.";
+/** How old the app's list may be when the controller looks again: it was at most 10 minutes old at the tap, and a request waits for an hour. */
+const LIST_MS = PROBE_OUT_MS + 60 * 60_000;
+
 /** The whole look before a move of one agent. It reads only: the move itself looks again with it, under the mission's lock. own: the
- *  request that is looked at again, which does not stand in its own way. */
+ *  request that is looked at again, which does not stand in its own way. For it the list of the accounts page says only which login each
+ *  account is, as the page may be closed since the tap; who the new one is now, and its room, are read from its machine. */
 export const moveReview = operation({
   label: "move.review",
   depends: { cfg, host: host.required, paseo: paseo.required, idleSays, leadOnHost, roomsAt, turnLimits, liveAgentFiles, savedMoves },
@@ -175,11 +183,12 @@ export const moveReview = operation({
         if (no !== "" || !agent.workspaceId) return finish("doer", "This doer could not be confirmed" + (no === "" ? "." : ": " + no + "."));
       }
       // its birth time is one of the proofs after the move
-      if (!agent.createdAt) return finish("read", "A required check did not answer. Check again.");
+      if (!agent.createdAt) return finish("read", NO_ANSWER);
       const lead = agent, server = place === "home" ? here : place;
       const same = (a: PortAgent) => (role === "lead" ? matchesLead(a) : a.id === lead.id && matchesDoer(a));
       const slot = place + "\n" + lead.id;
-      const asked = ofAgent(d.savedMoves.run(), place, lead.id).filter(s => s.requestId !== own), open = asked.find(s => holds(s, clock.currentTimeMillis()));
+      const moves = d.savedMoves.run(), agreed = moves.find(s => s.requestId === own);
+      const asked = ofAgent(moves, place, lead.id).filter(s => s.requestId !== own), open = asked.find(s => holds(s, clock.currentTimeMillis()));
       if (open) return finish("other", "A move of this " + role + " is open already.", { open: open.requestId });
       // The interrupted move file is scoped to the daemon and the agent (server/interrupt.ts).
       if (intents.includes(".move-" + createHash("sha256").update(slot).digest("hex").slice(0, 32) + ".json"))
@@ -228,16 +237,16 @@ export const moveReview = operation({
       const accounts = book.safeParse(read(bookFile ?? c.home + "/.local/share/mission/account-book.json")).data;
       const matches = accounts?.home === here ? accounts.servers.filter(row => row.server === server) : [];
       const local = matches.length === 1 ? matches[0] : undefined;
-      if (!local || !recent(local.at)) return finish("accounts", "There is no recent account list for this machine.");
+      if (!local || !(recent(local.at) || (agreed && Date.parse(local.at) <= now && now - Date.parse(local.at) < LIST_MS))) return finish("accounts", "There is no recent account list for this machine.");
       const row = (id: string) => {
         const found = local.list.filter(entry => entry.place.provider === id);
         return found.length === 1 ? found[0] : undefined;
       };
-      const old = login.safeParse(row(from)).data, next = signed.safeParse(row(to)).data;
-      if (!old || !next || old.key === next.key || [old, next].some(x => x.place.server !== server || x.harness !== target.family))
+      const old = login.safeParse(row(from)).data, next = login.safeParse(row(to)).data, listed = agreed ? undefined : signed.safeParse(row(to)).data;
+      if (!old || !next || !(agreed ? agreed.logins[0] === old.key && agreed.logins[1] === next.key : listed) || old.key === next.key ||
+          [old, next].some(x => x.place.server !== server || x.harness !== target.family))
         return finish("login", "Two distinct logins and room on the new account could not be confirmed.");
-      const { room } = next;
-      if (!recent(next.place.signedAt) || !recent(room.at) || room.windows.some(w => w.resetsAt && !(Date.parse(w.resetsAt) > now)))
+      if (listed && (!recent(listed.place.signedAt) || !recent(listed.room.at) || listed.room.windows.some(w => w.resetsAt && !(Date.parse(w.resetsAt) > now))))
         return finish("room_old", "The last login or usage check is too old.");
       const last = probes.safeParse(read(dir + "/" + PROBE_FILE)).data;
       // Rotation keys the book by server ID. The host on a probe is a display name.
@@ -259,7 +268,17 @@ export const moveReview = operation({
       for (const [host, list] of kept.outs) if (host === place) for (const [id, x] of list) limits.push({ id, until: x.until });
       for (const x of kept.models ?? []) if (x.host === place) limits.push(x);
       // The saved window names are display labels. Count every one, including a model-specific window.
-      const windows = [{ left: room.left, resetsAt: "" }, ...room.windows].map(w => ({ id: "all", usedPct: 100 - w.left, resetsAt: w.resetsAt }));
+      let windows = listed ? [{ left: listed.room.left, resetsAt: "" }, ...listed.room.windows].map(w => ({ id: "all", usedPct: 100 - w.left, resetsAt: w.resetsAt })) : [];
+      if (agreed) {
+        const seen = await p.moveReading?.(to, target.family), when = clock.currentTimeMillis(), age = when - Date.parse(seen?.at ?? "");
+        // somebody signed the profile into another login since the list was made
+        if (seen && seen.key !== agreed.logins[1]) return finish("login", "Two distinct logins and room on the new account could not be confirmed.");
+        const shown = seen?.windows ?? [];
+        windows = shown.map(w => ({ id: "all", usedPct: w.usedPct ?? 100, resetsAt: w.resetsAt }));
+        // No answer about the room is no refusal of the account: the controller looks again. One window without a number counts as none
+        // (seen live: the five hours read and the week did not, at 98 %).
+        if (!shown.length || shown.some(w => w.usedPct === null) || !(age >= 0 && age < PROBE_OUT_MS) || windows.some(w => w.resetsAt && !(Date.parse(w.resetsAt) > when))) return finish("read", NO_ANSWER);
+      }
       const switchAt = c.rotation?.switchAt ?? 95;
       const [result] = d.roomsAt.run({ input: { now, ids: [to], switchAt, limits, model,
         usage: [{ id: to, status: "available", error: "", windows }] } });

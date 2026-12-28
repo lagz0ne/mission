@@ -1,6 +1,7 @@
 // The whole check of a move from inside the controller (server/move-look.ts), with the disk and the tokens file as they are in a home: made-up
 // files in a folder of its own, and a made-up daemon. And the keeper on it, from the saved request to the proof.
 import { afterEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,8 +21,13 @@ function world() {
   put("ledger/journal/index.jsonl", "{}\n"); put("book/account-book.json", f.book); put("ledger/.account-probes.json", { home: { shown: [f.probe] } }); put("ledger/.account-memory.json", f.memory);
   const record = () => put("paseo/agents/day/one.json", { id: f.agent.id, workspaceId: "work", labels: f.agent.labels, lastStatus: f.agent.status, archivedAt: null, provider: f.agent.provider }); record();
   const queue: { held: boolean; items: { id: string; providerSwitch: object; held: boolean; state: string }[] } = { held: false, items: [] }, switched: { id: string; to: Record<string, unknown> }[] = [];
-  const timeline: object[] = [];
+  const timeline: object[] = [], day = { now };
+  // what Paseo reads for an agent on sky: the login that this profile has at that moment, and its room
+  const usage = { id: "claude:account-2", sourceId: "claude", fetchedAt: new Date(now).toISOString() as string | undefined, successfulAt: undefined as string | undefined, report: { status: "available", windows: [{ id: "weekly", usedPct: 40 as number | null, resetsAt: null as string | null }] } as object };
+  const asks = { list: [] as unknown[], answer: async (): Promise<unknown> => ({ reports: [structuredClone(usage)] }) };
+  f.sky.key = "sub:" + createHash("sha256").update(usage.id).digest("hex").slice(0, 12); put("book/account-book.json", f.book);
   const port = portOn({
+    listUsageReports: async (q: unknown) => { asks.list.push(q); return asks.answer(); }, fetchAgent: async (id: string) => ({ agent: structuredClone(f.agents.find((a) => a.id === id)) }),
     getLastServerInfoMessage: () => ({ serverId: "local", features: { providerSwitching: true, agentMessageQueue: true } }),
     fetchAgents: async () => ({ entries: f.agents.map((a) => ({ agent: structuredClone(a) })), pageInfo: f.pageInfo }), listAgentQueue: async () => queue, getDaemonConfig: async () => ({ config: { providers: f.config } }),
     listProviderModels: async () => ({ models: [{ id: "sonnet", thinkingOptions: [{ id: "high" }] }] }), listProviderModes: async () => ({ modes: [{ id: "auto" }] }),
@@ -29,9 +35,16 @@ function world() {
     fetchAgentTimeline: async () => ({ epoch: 1, entries: timeline, hasOlder: false }),
   }, true);
   const cfg = { ...loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "none") }), projects: { journal: dir }, ledgerDir: led, paseoHome: join(dir, "paseo"), cacheDir: join(dir, "cache"), configFile: join(dir, "none") } as Config;
-  const look = (requestId = "") => reviewAgain({ cfg, home: port, book: join(dir, "book/account-book.json"), at: now }, { mission: "journal/index", part: "lead", to: "sky", requestId });
-  return { dir, led, f, port, look, record, queue, switched, timeline };
+  const look = (requestId = "") => reviewAgain({ cfg, home: port, book: join(dir, "book/account-book.json"), at: day.now }, { mission: "journal/index", part: "lead", to: "sky", requestId });
+  /** the time goes on: the controller tries the login again and Paseo reads the usage again, but nobody opens the accounts page */
+  const later = (min: number) => { day.now += min * 60_000; f.probe.at = day.now; put("ledger/.account-probes.json", { home: { shown: [f.probe] } }); usage.fetchedAt = new Date(day.now).toISOString(); };
+  return { dir, led, f, port, look, record, queue, switched, timeline, day, usage, asks, later, book: () => put("book/account-book.json", f.book) };
 }
+/** The keeper on a saved request: one look, and what the request says then. */
+const keeper = (w: ReturnType<typeof world>, s: Saved) => {
+  const k = keepMoves({ ledgerDir: w.led, everyMs: 0, now: () => w.day.now, ports: async () => ({ ports: [{ name: "home", id: "home", port: w.port }], close: async () => {} }), review: (x) => w.look(x.requestId) });
+  return async (): Promise<string> => { await k.look(); const g = JSON.parse(readFileSync(join(w.led, requestFile(s.requestId)), "utf8")); return g.state + " " + g.code; };
+};
 const saved = async (w: ReturnType<typeof world>): Promise<Saved> => {
   const r = await w.look();
   if (!r.at) throw new Error("the check said no: " + JSON.stringify(r.checks));
@@ -67,3 +80,74 @@ test("the app's list of accounts is read where the mission command reads it", ()
   expect(bookFile({ HOME: "/h" }, file)).toBe("/h/.local/share/mission/account-book.json"); expect(bookFile({ HOME: "/h", XDG_DATA_HOME: "/d" }, file)).toBe("/d/mission/account-book.json");
   writeFileSync(file, JSON.stringify({ appStateDir: "~/state" })); expect(bookFile({ HOME: "/h", XDG_DATA_HOME: "/d" }, file)).toBe("/h/state/account-book.json"); expect(bookFile({ HOME: "/h", APP_STATE_DIR: "/a" }, file)).toBe("/a/account-book.json");
 });
+
+// The accounts page writes its list only while it is open, and an open request waits an hour. So the controller reads the room itself; the list says
+// only which login each account is, and that is held against the two that the person agreed to.
+test("after a long turn, with nobody on the accounts page, the move still goes: the controller reads the room itself", async () => {
+  const w = world(), s = await saved(w), look = keeper(w, s);
+  w.f.agent.status = "running"; w.record(); w.later(11); expect(await look()).toBe("pending turn");
+  // the tap and --check stay on the list's own room, not older than 10 minutes
+  expect((await w.look()).checks.at(-1)?.code).toBe("other"); rmSync(join(w.led, requestFile(s.requestId))); w.f.agent.status = "idle"; w.record(); w.asks.list.length = 0;
+  expect((await w.look()).checks.at(-1)?.code).toBe("accounts"); expect(w.asks.list).toEqual([]);
+  writeFileSync(join(w.led, requestFile(s.requestId)), requestText(s));
+  expect(await look()).toBe("moving switch"); expect(w.asks.list).toEqual([{ agentId: "two" }]); expect(w.switched.length).toBe(1);
+});
+
+test("a list older than 70 minutes, or none, does not say who an account is", async () => {
+  // it was 9 minutes old at the tap
+  for (const [min, says] of [[60, "moving switch"], [62, "refused accounts"]] as const) {
+    const w = world(); w.f.book.servers[0]!.at = new Date(now - 9 * 60_000).toISOString(); w.book();
+    const s = await saved(w), late = { ...s, at: new Date(now + 5 * 60_000).toISOString() }; writeFileSync(join(w.led, requestFile(s.requestId)), requestText(late));
+    w.later(min); expect([min, await keeper(w, s)()]).toEqual([min, says]); expect(w.switched.length).toBe(says === "moving switch" ? 1 : 0);
+  }
+  const w = world(), s = await saved(w); w.f.book.servers = []; w.book(); w.later(11); expect(await keeper(w, s)()).toBe("refused accounts"); expect(w.switched).toEqual([]);
+});
+
+test("another login than the person agreed to is refused: by the list, on either side, and by what Paseo reads now", async () => {
+  for (const change of [
+    (w: ReturnType<typeof world>) => { w.f.sky.key = "sub:" + "3".repeat(12); w.book(); },
+    (w: ReturnType<typeof world>) => { w.f.book.servers[0]!.list[0]!.key = "sub:" + "3".repeat(12); w.book(); },
+    // the list still shows the old one
+    (w: ReturnType<typeof world>) => { w.usage.id = "claude:account-3"; },
+    (w: ReturnType<typeof world>) => { w.usage.id = "claude:account-3"; w.usage.report = { status: "error", error: "no" }; },
+  ]) {
+    const w = world(), s = await saved(w); w.later(11); change(w);
+    expect(await keeper(w, s)()).toBe("refused login"); expect(w.switched).toEqual([]);
+  }
+});
+
+test("an account that is full when the turn ends is refused, although the list shows room", async () => {
+  const w = world(), s = await saved(w), look = keeper(w, s);
+  w.f.agent.status = "running"; w.record(); w.later(11); expect(await look()).toBe("pending turn");
+  w.usage.report = { status: "available", windows: [{ id: "five_hour", usedPct: 3, resetsAt: null }, { id: "weekly", usedPct: 100, resetsAt: null }] };
+  w.f.agent.status = "idle"; w.record(); expect(await look()).toBe("refused room"); expect(w.switched).toEqual([]);
+});
+
+test("with no reading it never goes and is not refused: it looks again, until the hour is over", async () => {
+  const window = { id: "weekly", usedPct: 40, resetsAt: null };
+  for (const [name, change] of Object.entries<(w: ReturnType<typeof world>) => void>({
+    "Paseo says no": (w) => { w.asks.answer = async () => { throw new Error("no"); }; },
+    "no report": (w) => { w.asks.answer = async () => ({ reports: [] }); },
+    "the reading failed": (w) => { w.usage.report = { status: "error", error: "no" }; },
+    "the login does not work": (w) => { w.usage.report = { status: "unavailable", problem: { kind: "expired" } }; },
+    "no windows": (w) => { w.usage.report = { status: "available", windows: [] }; },
+    "a week that does not say how full it is": (w) => { w.usage.report = { status: "available", windows: [{ ...window, id: "five_hour", usedPct: 3 }, { ...window, usedPct: null }] }; },
+    "no time": (w) => { w.usage.fetchedAt = undefined; },
+    "an old reading that Paseo still shows": (w) => { w.usage.successfulAt = new Date(now).toISOString(); },
+    "a window that began again since": (w) => { w.usage.report = { status: "available", windows: [{ ...window, resetsAt: new Date(now + 60_000).toISOString() }] }; },
+    "a login that Paseo cannot name": (w) => { w.usage.id = "claude:" + "a".repeat(64); },
+    "no agent on the new account": (w) => { w.f.agents.splice(1); },
+  })) {
+    const w = world(), s = await saved(w), look = keeper(w, s), was = structuredClone(w.usage), ask = w.asks.answer, all = [...w.f.agents];
+    w.later(11); change(w); expect([name, await look()]).toEqual([name, "pending host"]);
+    // it answers again: the move goes
+    Object.assign(w.usage, was); w.asks.answer = ask; w.f.agents.splice(0, 9, ...all); w.later(1); expect([name, await look()]).toEqual([name, "moving switch"]);
+  }
+  const w = world(), s = await saved(w), look = keeper(w, s); w.asks.answer = async () => { throw new Error("no"); };
+  w.later(59); expect(await look()).toBe("pending host"); w.later(1); expect(await look()).toBe("refused waited"); expect(w.switched).toEqual([]);
+});
+
+test("a reading that never comes does not hold the mission's lock: 5 seconds, then it looks again", async () => {
+  const w = world(), s = await saved(w); w.asks.answer = () => new Promise(() => {}); w.later(11);
+  const t = Date.now(); expect(await keeper(w, s)()).toBe("pending host"); expect(Date.now() - t).toBeLessThan(8_000); expect(w.switched).toEqual([]);
+}, 15_000);
