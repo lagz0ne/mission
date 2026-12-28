@@ -297,3 +297,22 @@ test("this agent's keeper switch blocks dispatch through withdrawal failure, arr
   expect((await w.look(s.requestId)).canMove).toBe(false);
   await look(); expect(w.switched).toEqual([]);
 });
+for (const change of ["closed lead", "gone lead", "new first doer"] as const) {
+  test("the gate uses the final roster after the queue read: " + change, async () => {
+    const { w, s, agent } = await doerWorld();
+    let reads = 0;
+    const clear = w.port.moveQueueClear!;
+    w.port.moveQueueClear = async id => {
+      if (++reads === 2) {
+        if (change === "closed lead") agent.status = "closed";
+        if (change === "gone lead") w.f.agents.splice(w.f.agents.indexOf(agent), 1);
+        if (change === "new first doer") {
+          const hand = w.f.agents.find(a => a.id === s.agentId)!;
+          w.f.agents.push({ ...hand, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", createdAt: new Date(now - 3000).toISOString() });
+        }
+      }
+      return clear(id);
+    };
+    expect([await keeper(w, s)(), reads, w.switched.length]).toEqual(["pending host", 2, 0]);
+  });
+}

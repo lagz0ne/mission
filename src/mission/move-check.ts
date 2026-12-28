@@ -168,6 +168,21 @@ export const moveDecision = operation({
       const matchesLead = (a: PortAgent) => a.labels.project === project && a.labels.mission === slug && a.labels.role === "lead" && !bornHand(a.metadata?.mission) && a.status !== "closed";
       const matchesDoer = (a: PortAgent) => a.labels.project === project && a.labels.mission === slug && a.labels.role === "doer";
       let p: PaseoPort & MoveRead = home, place = "home", agent: PortAgent | undefined, first: PortAgent | undefined;
+      type Route = { id: string; port: PaseoPort & MoveRead };
+      const ports: Route[] = [];
+      // Each host supplies one roster per pass for the slot, the lead and the assignment.
+      const position = async (last?: PortAgent[]) => {
+        const routes = await Promise.all(ports.map(async ({ id, port }) => {
+          const rows = last && id === place ? last : await port.agents("all");
+          return { id, rows, port: { ...port, agents: async () => rows } };
+        }));
+        const team: (PortAgent & { at: string })[] = [];
+        for (const x of routes) for (const a of x.rows) if (matchesDoer(a) && (x.id === "home" || a.status !== "closed")) team.push({ ...a, at: x.id });
+        const n = part === "doer" ? 0 : Number(part.slice(5)) - 1, id = ordered(team.map(a => ({ id: a.id, created: doerSince(a) })))[n]?.id;
+        const its = team.find(a => a.id === id);
+        const no = its && (h.leftBehind(dir, its.id) ? "it was left behind by a retire" : await h.doerStands?.(routes, its.at, its.id));
+        return { its, no };
+      };
       if (role === "lead") {
         if (far) machine = "Linked machine";
         const owner = far ? await d.leadOnHost.run({ input: { port: { ...home, host: guarded }, far } }) : null;
@@ -187,19 +202,15 @@ export const moveDecision = operation({
       } else {
         // Its places are in the order of the page's Doer line. Every machine that may have one of them must answer.
         if (!h.doerHosts || !h.doerStands) return finish("doer", "This command cannot confirm a doer.");
-        const ports: { id: string; port: PaseoPort & MoveRead }[] = [{ id: "home", port: { ...home, agents: home.moveAgents } }];
+        ports.push({ id: "home", port: { ...home, agents: home.moveAgents } });
         for (const id of new Set([...(far ? [far.serverId] : []), ...h.doerHosts(mission)])) ports.push({ id, port: await guarded(id) });
-        const team: (PortAgent & { at: string })[] = [];
-        for (const x of ports) for (const a of (await x.port.moveAgents?.()) ?? []) if (matchesDoer(a) && (x.id === "home" || a.status !== "closed")) team.push({ ...a, at: x.id });
-        const n = part === "doer" ? 0 : Number(part.slice(5)) - 1, id = ordered(team.map(a => ({ id: a.id, created: doerSince(a) })))[n]?.id;
-        const its = team.find(a => a.id === id);
-        if (!its) return finish("doer", n === 0 ? "The mission has no doer." : `The mission has no ${part}.`);
+        const { its, no } = await position();
+        if (!its) return finish("doer", part === "doer" ? "The mission has no doer." : `The mission has no ${part}.`);
         const { at: on, ...row } = its;
         agent = structuredClone(row); place = on; p = ports.find(x => x.id === on)?.port ?? home;
         if (place !== "home") machine = "Linked machine";
         if (!p.moveProfiles || !p.moveAgents || !await p.movesOnce?.()) return finish("daemon", "This server cannot confirm a safe switch.");
-        const no = h.leftBehind(dir, agent.id) ? "it was left behind by a retire" : await h.doerStands(ports, place, agent.id);
-        if (no !== "" || !agent.workspaceId) return finish("doer", "This doer could not be confirmed" + (no === "" ? "." : ": " + no + "."));
+        if (no !== "" || !agent.workspaceId) return finish("doer", "This doer could not be confirmed" + (!no ? "." : ": " + no + "."));
       }
       agentId = agent.id;
       // its birth time is one of the proofs after the move
@@ -258,6 +269,10 @@ export const moveDecision = operation({
       const [was, is] = (turn && then ? [lead, then] : []).map(a => [a.id, a.workspaceId, a.provider, a.model, a.mode, a.thinking, a.labels, a.createdAt, a.asks?.length ?? 0]);
       if (after.length !== 1 || !then || !(turn ? isDeepStrictEqual(was, is) : isDeepStrictEqual(lead, then)))
         return finish("changed", the + " changed during the check. Check again.");
+      if (role === "doer") {
+        const { its, no } = await position(agents);
+        if (its?.id !== lead.id || its.at !== place || no !== "") return finish("changed", the + " changed during the check. Check again.");
+      }
       checks.push({ code: "agent", ok: true, message: place !== "home" ? the + " is idle on its linked machine." : the + " is idle on this machine." });
       const target = lastReading?.target ?? await p.moveProfiles(from, requested);
       if (!target) return finish("profile");

@@ -183,9 +183,10 @@ The app writes its list only while its accounts page is open, so the controller 
 most 5 s long, and never makes Paseo fetch out of turn. A missed reading is no refusal: with no agent open on the new account, no answer in time,
 a failed reading, no windows, one that does not say how full it is, or no time, the request stays `pending`, `host`, and is looked at again until the hour is over (`waited`).
 Paseo keeps who a login is for up to a minute: a sign-in in that last minute is not seen. For the account that is left only the list is compared. Then the file says moving, and one `switchProvider` goes with the message id. The controller waits for
-rest itself. After model discovery the keeper reads usage again on the sending connection before taking the lock. Under the lock the gate checks competing moves, reads the profiles again and checks the login and age of that usage answer.
-It repeats the review of ownership, doer standing, account limits, the roster and queue. It checks the local record, book, probes, memory and
-saved requests again without waiting before the write. Changed evidence, expired readings and unreadable requests wait as `pending/host`.
+rest itself. After model discovery the keeper reads usage again on the sending connection before taking the lock. Under the lock the gate checks for a switch of this agent, reads the profiles again and checks the login and age of that usage answer.
+The last roster for each host supplies the doer order, live lead and assignment together. A change in the selected slot prevents dispatch.
+The gate repeats the review of ownership, doer standing, account limits, the roster and queue. It compares the local record, book, probes, memory and
+the selected request again without waiting before the write. Changed evidence, expired readings and unreadable requests wait as `pending/host`.
 Paseo has no conditional switch. A change after any final read can still race dispatch, including a new turn, permission change or queued message.
 
 - **Gap**: the port tells a profile's permissions (daemon-port.ts:431), not its models and efforts. Way: `listProviderModels`
