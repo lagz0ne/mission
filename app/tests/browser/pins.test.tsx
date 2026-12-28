@@ -1,6 +1,7 @@
 import { act } from "react";
 import { expect, onTestFinished, test } from "vite-plus/test";
-import { page as browser, userEvent } from "vite-plus/test/browser";
+import type {} from "vite-plus/test/browser-playwright";
+import { cdp, page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import type { ChatPins, Mission } from "@/board/contract";
 import { filePanel } from "@/paseo/files";
@@ -301,7 +302,7 @@ test("one the server cannot take off shows again, with the reason", async () => 
 });
 
 test("a pin about a leg that asks shows once, in its question: the card in place of the words, with the answer box", async () => {
-  const { chip, find, panel, answers, button } = await open({
+  const { chip, find, panel, answers, sends, button } = await open({
     missions: [mission("app", [leg("menu", "ask", "Which menu? Left is my pick.")])],
     pins: [
       pinned(
@@ -311,13 +312,18 @@ test("a pin about a leg that asks shows once, in its question: the card in place
     ],
   });
   await expect.poll(() => find("[data-ask='menu'] button")).toBeTruthy();
+  const normal = find("[data-composer] textarea");
+  if (!(normal instanceof HTMLTextAreaElement)) throw Error("Missing composer");
+  await userEvent.fill(normal, "Keep this draft");
+
   // the pin of the leg that asks is not in the row; one of a leg that does not ask is
   expect(chip()?.textContent).toBe("Not asked yet");
 
   await click(find("[data-ask='menu'] button"));
   const ask = () => find("[data-ask-panel='menu']:not([hidden])");
-  expect(ask()?.querySelector("[data-pin-card] strong")?.textContent).toBe("Left");
-  expect(ask()?.querySelector("[data-ask-text]")).toBeNull();
+  const inside = (selector: string) => ask()?.querySelector(selector);
+  expect(inside("[data-pin-card] strong")?.textContent).toBe("Left");
+  expect(inside("[data-ask-text]")).toBeNull();
   // one panel at a time
   await click(chip());
   expect(ask()).toBeNull();
@@ -327,12 +333,15 @@ test("a pin about a leg that asks shows once, in its question: the card in place
 
   const box = ask()?.querySelector("textarea");
   if (!box) throw new Error("no answer box");
-  box.value = "Left";
-  await act(async () => box.form?.requestSubmit());
+  await userEvent.fill(box, "Left");
+  await pressSend(ask(), true);
   await expect.poll(() => answers).toEqual(["menu: Left"]);
+  await expect.poll(() => sends).toEqual([expect.stringMatching(/^lead-app home: .*Left/)]);
 
+  expect(normal.value).toBe("Keep this draft");
   await expect.poll(ask).toBeNull();
   await click(find("[data-ask='menu'] button"));
+  expect(inside("textarea")).toBeNull();
   // unpinned, the question is back in its own words
   await click(button("Unpin", "[data-ask-panel]"));
   await expect
@@ -401,6 +410,7 @@ for (const width of [390, 1280]) {
       // it opens again after a send
       await click(chip());
       expect(panel()).not.toBeNull();
+      expect(panel()?.querySelector("textarea")?.placeholder).toBe("Reply");
     },
   );
 }
@@ -510,14 +520,17 @@ test.each(genuis)(
   },
 );
 
-test("the Project chat has its pins too, and takes them off", async () => {
-  await browser.viewport(390, 844);
+async function projectPins(rows: OnePin[], width = 390) {
+  await browser.viewport(width, 844);
+  const sent: unknown[][] = [];
   const screen = await openMission("/m/mission/app#missions", {
     missions: plain,
     leads: { app: "idle" },
     store: memoryStore(),
     fill: true,
     timelines: { "full-id": said },
+    daemon: null,
+    calls: { sendAgentMessage: (args) => void sent.push([...args]) },
     reporters: [
       {
         agent: {
@@ -536,20 +549,24 @@ test("the Project chat has its pins too, and takes them off", async () => {
         project: { projectName: "mission" },
       },
     ],
-    pins: [
-      { project: "mission", slug: "reporter", pins: [pin("plan", "Pick the next mission", 1)] },
-    ],
+    pins: [{ project: "mission", slug: "reporter", pins: rows }],
   });
   onTestFinished(screen.close);
 
-  const { element, unpins } = screen;
+  const { element } = screen;
   await expect.poll(() => element.querySelector('a[data-project-chat="mission"]')).toBeTruthy();
   // not in the mission's own chat
   expect(element.querySelector("[data-pin-chip]")).toBeNull();
 
   await click(element.querySelector<HTMLElement>('a[data-project-chat="mission"]'));
   const chip = () => element.querySelector<HTMLElement>("[data-pin-chip] button");
-  await expect.poll(() => chip()?.textContent, { timeout: 10_000 }).toBe("Pick the next mission");
+  await expect.poll(chip, { timeout: 10_000 }).toBeTruthy();
+  return { ...screen, chip, sent };
+}
+
+test("the Project chat has its pins too, and takes them off", async () => {
+  const { element, chip, unpins } = await projectPins([pin("plan", "Pick the next mission", 1)]);
+  expect(chip()?.textContent).toBe("Pick the next mission");
 
   await click(chip());
   const off = [...element.querySelectorAll<HTMLElement>("[data-pin-panel] button")].find(
@@ -733,6 +750,7 @@ test("a pinned form in the sheet keeps its words on fold and has room for its bu
   const field = notes();
   if (!field) throw Error("Missing notes");
 
+  expect(panel()?.querySelector("form > textarea[name=text]")?.checkVisibility()).toBe(false);
   await userEvent.fill(field, "Keep the first line");
   await pair(element, "pin-keyboard");
   await userEvent.keyboard("{Escape}");
@@ -983,7 +1001,7 @@ test.each(["Take left", "Send answers"])(
     const { held, sent, find, opener, inside, asAsk } = await heldCard(label);
     await click(opener());
     await expect.poll(() => pressable(inside(), label), { timeout: 15000 }).toBeTruthy();
-    const notes = inside()?.querySelector("textarea");
+    const notes = inside()?.querySelector<HTMLTextAreaElement>("[data-genui] textarea");
     if (notes) await userEvent.fill(notes, "Use the left side");
 
     const control = pressable(inside(), label);
@@ -1141,4 +1159,444 @@ test("retry delivers a saved answer when the lead asked without a doer", async (
   expect.soft(b.answers).toHaveLength(1);
   expect(b.sends).toHaveLength(1);
   expect(b.sendIds).toEqual([first]);
+});
+
+async function pressSend(panel: HTMLElement | null, twice: boolean, shift = 0) {
+  const send = panel?.querySelector<HTMLButtonElement>("button[aria-label=Send]");
+  if (!send) throw Error("Missing Send");
+  await Promise.all(
+    (send.closest("[data-question-sheet]")?.getAnimations() ?? []).map((a) =>
+      a.finished.catch(() => undefined),
+    ),
+  );
+
+  const { x, y, width, height } = send.getBoundingClientRect();
+
+  const before = matchMedia("(hover: hover)").matches;
+
+  for (let i = 0; i < (twice ? 2 : 1); i++) {
+    const touchPoints = [{ x: x + width / 2 + i * shift, y: y + height / 2, id: 0 }];
+    await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+    await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  expect(matchMedia("(hover: hover)").matches).toBe(before);
+}
+
+async function projectDecision(many: boolean, width: number) {
+  const decision = pin("journal", "Q78 · Journal layout", 2, { card: choice });
+  const rows = many
+    ? [pin("news", "FYI: The journal is ready", 3), decision, pin("date", "Show the date?", 1)]
+    : [decision];
+  const { element, chip, sent, answers } = await projectPins(rows, width);
+
+  const normal = element.querySelector<HTMLTextAreaElement>("[data-composer] textarea");
+  if (!normal) throw Error("Missing composer");
+  await userEvent.fill(normal, "Chat draft");
+  await click(chip());
+
+  const panel = element.querySelector<HTMLElement>("[data-pin-panel]:not([hidden])");
+  if (!panel) throw Error("Missing pin panel");
+  return { element, chip, sent, answers, normal, panel };
+}
+
+async function aboveKeyboard(
+  element: HTMLElement,
+  panel: HTMLElement,
+  name: string,
+  width: number,
+) {
+  const field = () => panel.querySelector("textarea");
+  const height = width === 320 ? 360 : 420;
+  await browser.viewport(width, height);
+  field()?.focus();
+  await pair(element, name + "-keyboard");
+
+  const send = panel.querySelector<HTMLButtonElement>("button[aria-label=Send]");
+  if (!send) throw Error("Missing Send");
+  const scroll = panel.querySelector<HTMLElement>("[data-question-scroll]");
+  if (!scroll) throw Error("Missing scroll");
+  expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+  expect(scroll.clientHeight).toBeGreaterThan(0);
+
+  const sheet = send.closest("[data-question-sheet]");
+  if (!sheet) throw Error("Missing sheet");
+  await Promise.all(sheet.getAnimations().map((animation) => animation.finished));
+  const before = field()?.getBoundingClientRect().top;
+  scroll.scrollTop = scroll.scrollHeight;
+  expect(field()?.getBoundingClientRect().top).toBe(before);
+  expect(send.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
+  expect(send.getBoundingClientRect().right).toBeLessThanOrEqual(width);
+}
+
+async function fillDecision(panel: HTMLElement, many: boolean) {
+  const field = () => panel.querySelector("textarea");
+  const row = (id: string) => panel.querySelector<HTMLElement>(`[data-pin-row="${id}"] > button`);
+  const box = field();
+  if (!box) throw Error("Missing answer for the open decision");
+  await userEvent.fill(box, "A, with the date");
+
+  if (many) {
+    await click(row("date"));
+    const other = field();
+    if (!other) throw Error("Missing second answer");
+    expect(other.value).toBe("");
+
+    await userEvent.fill(other, "Other draft");
+    await click(row("journal"));
+  }
+
+  expect(field()?.value).toBe("A, with the date");
+}
+
+for (const width of [320, 390]) {
+  test.each([false, true])(
+    "Project pin at " + width + ", multiple %s, sends only the selected decision",
+    async (many) => {
+      const { element, chip, sent, answers, normal, panel } = await projectDecision(many, width);
+      const row = (id: string) =>
+        panel.querySelector<HTMLElement>(`[data-pin-row="${id}"] > button`);
+      const field = () => panel.querySelector("textarea");
+      if (many) {
+        expect(field()).toHaveProperty("placeholder", "Reply");
+        await click(row("journal"));
+      }
+
+      const name = "project-" + width + (many ? "-many" : "-one");
+      await pair(element, name);
+      await fillDecision(panel, many);
+      await aboveKeyboard(element, panel, name, width);
+      await pressSend(panel, many);
+
+      await expect.poll(() => sent.length).toBe(1);
+      expect(sent[0]?.slice(0, 2)).toEqual(["full-id", "Q78 (journal): A, with the date"]);
+      expect(sent[0]?.[2]).toMatchObject({ messageId: expect.any(String) });
+      expect(answers).toEqual([]);
+      expect(normal.value).toBe("Chat draft");
+
+      await click(chip());
+      expect(field()?.value).toBe("");
+      if (many) {
+        await click(row("date"));
+        expect(panel.querySelector("textarea")?.value).toBe("Other draft");
+      }
+      expect(sent).toHaveLength(1);
+    },
+  );
+}
+
+test("a loose decision follows its chat host, with a fresh draft for a replacement and no input on a gone pin", async () => {
+  const sent: unknown[][] = [];
+  const { chip, panel, pins, routed, answers } = await open({
+    leads: {},
+    farLeads: { app: "idle" },
+    timelines: { "far-app": said },
+    daemon: null,
+    calls: { sendAgentMessage: (args) => void sent.push([...args]) },
+    pins: [pinned(pin("plan", "Decision: next screen", 1))],
+  });
+  await click(chip());
+  const field = () => panel()?.querySelector("textarea");
+  const first = field();
+  if (!first) throw Error("Missing decision");
+  await userEvent.fill(first, "First draft");
+  await pins(pin("plan", "Choose the next page", 2));
+  const next = field();
+  if (!next) throw Error("Missing new decision");
+  expect(next.value).toBe("");
+  await userEvent.fill(next, "Journal");
+  await click(panel()?.querySelector("button[aria-label=Send]"));
+  await expect
+    .poll(() => sent.map((row) => row.slice(0, 2)))
+    .toEqual([["far-app", "plan: Journal"]]);
+  expect(routed).toContain("sendAgentMessage srv-far");
+  expect(answers).toEqual([]);
+
+  await click(chip());
+  await pins(pin("plan", "Q78", 3, { gone: true }));
+  expect(panel()).toBeTruthy();
+  expect(field()).toBeNull();
+});
+
+const standing = [
+  {
+    id: "door-time",
+    title: "Sign-in check · Say Go with Mission open for four minutes, or name a new time in UTC.",
+    prefix: "door-time",
+  },
+  {
+    id: "chats",
+    title: "Q90 · Show closed chats in the list, or hide them?",
+    prefix: "Q90 (chats)",
+  },
+  { id: "screen", title: "Chọn A hoặc B cho màn hình mới", prefix: "screen" },
+];
+
+for (const many of [false, true]) {
+  test.each(standing)(
+    "standing Project pin $id, multiple " + many,
+    async ({ id, title, prefix }) => {
+      const selected = pin(id, title, 1);
+      const rows = many ? [pin("news", "FYI: The journal is ready", 2), selected] : [selected];
+      const { element, chip, sent } = await projectPins(rows, many ? 320 : 390);
+      await click(chip());
+      const panel = element.querySelector<HTMLElement>("[data-pin-panel]:not([hidden])");
+      if (!panel) throw Error("Missing panel");
+      if (many) await click(panel.querySelector(`[data-pin-row="${id}"] > button`));
+
+      await pair(element, "review-" + id + (many ? "-many" : "-one"));
+      const field = panel.querySelector("textarea");
+      if (!field) throw Error("No free-text field for " + id);
+      await userEvent.fill(field, "More detail");
+      await pressSend(panel, many);
+      await expect
+        .poll(() => sent.map((args) => args.slice(0, 2)))
+        .toEqual([["full-id", prefix + ": More detail"]]);
+    },
+  );
+}
+
+test("a choice-only Form keeps a separate free-text reply", async () => {
+  const genui = genuis.at(-1);
+  if (!genui) throw Error("No plugin");
+  const card = [
+    fence + "ui",
+    '$side = "Left"',
+    'Card("Menu", [Form([Choice($side, ["Left", "Right"])], submit: "Choose side")])',
+    fence,
+  ].join("\n");
+  const { chip, panel, element } = await open({
+    daemon: offered(genui),
+    pins: [pinned(pin("menu", "Which side?", 1, { card }))],
+  });
+
+  await click(chip());
+  await expect.poll(() => pressable(panel(), "Choose side")).toBeTruthy();
+  await pair(element, "review-choices");
+  expect(panel()?.querySelector("textarea")?.checkVisibility()).toBe(true);
+});
+
+test.each([true, false])("can write again after delivery (failed: %s)", async (failure) => {
+  const sent: unknown[][] = [];
+  const { chip, panel, find } = await open({
+    daemon: null,
+    calls: {
+      sendAgentMessage: (args) => {
+        sent.push([...args]);
+        if (failure) throw Error("Offline");
+      },
+    },
+    pins: [pinned(pin("menu", "Q12 · Which menu?", 1))],
+  });
+  await click(chip());
+  const field = panel()?.querySelector("textarea");
+  if (!field) throw Error("Missing first field");
+  await userEvent.fill(field, "First");
+  await pressSend(panel(), true);
+  await expect.poll(() => sent.length).toBe(1);
+
+  await expect.poll(() => find("[data-sending]")).toBeNull();
+  await click(chip());
+  const next = panel()?.querySelector("textarea");
+  if (!next) throw Error("Missing field after send");
+  await userEvent.fill(next, "Another word");
+  expect(next.value).toBe("Another word");
+  if (!failure) {
+    await pressSend(panel(), false);
+    await expect
+      .poll(() => sent.map((args) => args.slice(0, 2)))
+      .toEqual([
+        ["lead-app", "Q12 (menu): First"],
+        ["lead-app", "Q12 (menu): Another word"],
+      ]);
+  }
+});
+
+test.each([320, 390])(
+  "a shifted second tap protects the chat draft at %i until the sheet is gone",
+  async (width) => {
+    const { element, panel, normal, sent } = await projectDecision(false, width);
+    await fillDecision(panel, false);
+    await browser.viewport(width, width === 320 ? 360 : 420);
+    await pressSend(panel, true, 11);
+    await expect.poll(() => sent.length).toBe(1);
+    expect(normal.value).toBe("Chat draft");
+
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    await pressSend(element.querySelector("[data-composer]"), false);
+    await expect.poll(() => normal.value).toBe("");
+  },
+);
+
+async function answerSelected(panel: HTMLElement | null) {
+  const field = panel?.querySelector("textarea");
+  if (!field) throw Error("No text field");
+  await userEvent.fill(field, "Left");
+  await pressSend(panel, true);
+}
+
+test.each(["second pin", "new version"])(
+  "same heading and reply while delivery is pending: %s",
+  async (kind) => {
+    const held = Promise.withResolvers<void>();
+    onTestFinished(() => held.resolve());
+    const sent: unknown[][] = [];
+    const title = "Q90 · Which side?";
+    const { chip, panel, find, pins } = await open({
+      daemon: null,
+      calls: {
+        sendAgentMessage: async (args) => {
+          sent.push([...args]);
+          await held.promise;
+        },
+      },
+      pins: [pinned(pin("first", title, 2), pin("second", title, 1))],
+    });
+
+    await click(chip());
+    await answerSelected(panel());
+    await expect.poll(() => sent.length).toBe(1);
+
+    if (kind === "new version") await pins(pin("first", title, 3));
+    await click(chip());
+    if (kind === "second pin") await click(find('[data-pin-row="second"] > button'));
+
+    await answerSelected(panel());
+    expect.soft(panel()).toBeNull();
+    held.resolve();
+    await expect
+      .poll(() => sent.map((row) => row.slice(0, 2)))
+      .toEqual([
+        ["lead-app", "Q90 (first): Left"],
+        ["lead-app", kind === "second pin" ? "Q90 (second): Left" : "Q90 (first): Left"],
+      ]);
+    expect(sent[0]?.[2]).not.toEqual(sent[1]?.[2]);
+  },
+);
+
+test("late failure then removal leaves the standing pin writable", async () => {
+  const held = Promise.withResolvers<void>();
+  onTestFinished(() => held.resolve());
+  const { chip, panel, find } = await open({
+    daemon: null,
+    calls: {
+      sendAgentMessage: async () => {
+        await held.promise;
+        throw Error("No reply");
+      },
+    },
+    pins: [pinned(pin("menu", "Q90 · Which side?", 1))],
+  });
+  await click(chip());
+  await answerSelected(panel());
+  await expect.poll(() => find("[data-sending]")).toBeTruthy();
+
+  held.resolve();
+  await expect.poll(() => find("[data-trouble] [data-remove]")).toBeTruthy();
+  await click(find("[data-trouble] [data-remove]"));
+  await expect.poll(() => find("[data-outgoing]")).toBeNull();
+
+  await click(chip());
+  expect(panel()?.querySelector("textarea")?.checkVisibility()).toBe(true);
+});
+
+test.each(["now", "next"] as const)(
+  "a standing leg pin in %s replies in chat without answering an ask",
+  async (state) => {
+    const sent: unknown[][] = [];
+    const { chip, panel, answers, find } = await open({
+      missions: [mission("app", [leg("menu", state)])],
+      pins: [pinned(pin("next-menu", "Menu update", 1, { leg: "menu" }))],
+      daemon: null,
+      calls: { sendAgentMessage: (args) => void sent.push([...args]) },
+    });
+
+    await click(chip());
+    expect(find("[data-ask-panel=menu]")).toBeNull();
+    await answerSelected(panel());
+    await expect
+      .poll(() => sent.map((row) => row.slice(0, 2)))
+      .toEqual([["lead-app", "next-menu: Left"]]);
+    expect(answers).toEqual([]);
+  },
+);
+
+async function lostReceipt(far: boolean, running: boolean) {
+  const genui = genuis.at(-1);
+  if (!genui) throw Error("Missing plugin");
+  const sent: { args: readonly unknown[]; server?: string }[] = [];
+  const status = running ? "running" : "idle";
+  const where: Partial<Given> = far
+    ? { leads: {}, farLeads: { app: status }, timelines: { "far-app": said } }
+    : { leads: { app: status } };
+
+  const chat = await open({
+    ...where,
+    daemon: null,
+    calls: {
+      getPluginCatalog: () => offered(genui).catalog(),
+      listPlugins: () => offered(genui).plugins(),
+      sendAgentMessage: (args, server) => {
+        sent.push({ args, server });
+        if (sent.length === 1) throw Error("Receipt lost");
+      },
+    },
+    pins: [pinned(pin("menu", "Which side?", 1, { card: question }))],
+  });
+
+  await click(chat.chip());
+  await expect.poll(() => pressable(chat.panel(), "Take left")).toBeTruthy();
+  return { ...chat, sent };
+}
+
+async function sendPinText(panel: HTMLElement | null) {
+  const field = panel?.querySelector("textarea");
+  if (!field) throw Error("No text field");
+  await userEvent.fill(field, "Left");
+  await click(panel?.querySelector("button[aria-label=Send]"));
+}
+
+for (const far of [false, true]) {
+  test.each(["free text", "card"])(
+    "pin delivery on " +
+      (far ? "linked" : "home") +
+      " running lead via %s steers on first try and after a lost receipt",
+    async (how) => {
+      const { sent, panel, find, pairNow, farNow, sends } = await lostReceipt(far, true);
+      if (how === "card") await click(pressable(panel(), "Take left"));
+      else await sendPinText(panel());
+
+      await expect.poll(() => find("[data-again]")).toBeTruthy();
+      const agent = far ? "far-app" : "lead-app";
+      const text = how === "card" ? "Menu: left" : "menu: Left";
+      expect
+        .soft(sent[0]?.args)
+        .toMatchObject([
+          agent,
+          text,
+          { activeTurnBehavior: "steer", messageId: expect.stringMatching(/^mission-human-/) },
+        ]);
+      expect(sent[0]?.server).toBe(far ? "srv-far" : undefined);
+
+      await act(async () => {
+        if (far) farNow({ app: "idle" });
+        else pairNow({ app: "idle" }, {});
+      });
+      await click(find("[data-again]"));
+      await expect.poll(() => sent.length + sends.length).toBe(2);
+      expect(sends).toEqual([]);
+      expect(sent[1]).toEqual(sent[0]);
+    },
+  );
+}
+
+test("pin delivery on an idle home lead stays plain when retried during a turn", async () => {
+  const { sent, panel, find, pairNow, sends } = await lostReceipt(false, false);
+  await sendPinText(panel());
+  await expect.poll(() => find("[data-again]")).toBeTruthy();
+  expect(sent[0]?.args[2]).not.toHaveProperty("activeTurnBehavior");
+
+  await act(async () => pairNow({ app: "running" }, {}));
+  await click(find("[data-again]"));
+  await expect.poll(() => sent.length + sends.length).toBe(2);
+  expect(sent[1]).toEqual(sent[0]);
 });

@@ -504,7 +504,7 @@ function AskBar({
             hidden={id !== active}
             className="flex min-h-0 flex-col"
           >
-            <Answer ask={ask} agent={lead} onSent={() => show.run({ input: { id: "", lead } })}>
+            <Answer pinned={pins.length > 0} ask={ask} agent={lead} onSent={() => show.run({ input: { id: "", lead } })}>
               <AskPins
                 open={id === active}
                 pins={pins}

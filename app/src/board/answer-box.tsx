@@ -107,9 +107,15 @@ const answerFromDraft = operation({
 /**
  * The answer, then the box: Enter sends, Shift+Enter breaks the line. The answer goes on the leg, then to the lead
  * (`agent`) when one runs; with none, the next lead finds it there. Once on the leg it stays in sight, labelled, under
- * the question. Answered (answerSays) says it waits on the lead; the box stays, so the human can answer again.
+ * the question. Answered (answerSays) says it waits on the lead; a linked pin becomes read-only. Ordinary asks keep their box.
  */
-type AnswerProps = { ask: AskOf; agent: string; children?: ReactNode; onSent?: () => void };
+type AnswerProps = {
+  pinned?: boolean;
+  ask: AskOf;
+  agent: string;
+  children?: ReactNode;
+  onSent?: () => void;
+};
 
 export function Answer(props: AnswerProps) {
   const { project, slug, leg, since } = props.ask;
@@ -119,7 +125,7 @@ export function Answer(props: AnswerProps) {
 }
 
 /** Answer's body, for one ask: the run it sends, what it kept, and the box. */
-function AnswerTo({ ask, agent, children, onSent }: AnswerProps) {
+function AnswerTo({ pinned, ask, agent, children, onSent }: AnswerProps) {
   const says = useResource(answerSays);
   const open = useData(unsent);
   const done = says.shown(ask, open);
@@ -155,6 +161,7 @@ function AnswerTo({ ask, agent, children, onSent }: AnswerProps) {
   // the last text the leg kept for this ask: a refused resend leaves it, a newer kept one takes its place
   const kept = useData(keptAnswers.of(to))?.text ?? "";
 
+  const readOnly = () => pinned && done && !retry;
   const placeholder = () =>
     done ? "Answer again" : agent ? "Answer" : "Answer, for its next lead";
   const history = (
@@ -180,22 +187,24 @@ function AnswerTo({ ask, agent, children, onSent }: AnswerProps) {
       ) : (
         history
       )}
-      <AnswerBox
-        leg={ask.leg}
-        draft={draft}
-        onType={(text) => type.run({ input: { key, text } })}
-        placeholder={placeholder()}
-        pending={sending || send.status === "pending"}
-        done={result}
-        retry={retry}
-        onSend={submit}
-      />
+      {readOnly() ? null : (
+        <AnswerBox
+          leg={ask.leg}
+          draft={draft}
+          onType={(text) => type.run({ input: { key, text } })}
+          placeholder={placeholder()}
+          pending={sending || send.status === "pending"}
+          done={result}
+          retry={retry}
+          onSend={submit}
+        />
+      )}
     </>
   );
 }
 
 /** The box to answer in, its send button and what came of the last answer. */
-function AnswerBox(props: {
+export function AnswerBox(props: {
   leg: string;
   /** what is typed, kept by ask (answerDrafts) */
   draft: string;

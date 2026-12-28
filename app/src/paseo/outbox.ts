@@ -55,7 +55,7 @@ export type Outgoing = {
   /** when the daemon took it, by the tab's clock; 0: not yet */
   took: number;
   /** the words and pictures, behind a reader, so an inspection of the cell does not print them */
-  body: () => { text: string; images: readonly Picture[] };
+  body: () => { text: string; images: readonly Picture[]; cardArgs?: unknown[] };
 };
 
 /** The words in a chat's box, and how many pictures are still being read for it. */
@@ -87,6 +87,7 @@ const saved = z.object({
   queue: z.boolean(),
   command: z.boolean(),
   steer: z.optional(z.boolean()),
+  cardArgs: z.optional(z.array(z.unknown())),
   profile: z.optional(selection),
   text: z.string(),
   images: z.array(picture),
@@ -159,7 +160,7 @@ export const protectSends = resource({
       const items = kept()
         .filter((one) => !one.answer)
         .map((one) => {
-          const { text, images } = one.body();
+          const { text, images, cardArgs } = one.body();
           return {
             id: one.id,
             agent: one.agent,
@@ -168,6 +169,7 @@ export const protectSends = resource({
             queue: one.queue,
             command: one.command,
             steer: one.steer,
+            cardArgs,
             profile: one.profile,
             text,
             images: withPictures ? images : [],
@@ -197,7 +199,15 @@ export const protectSends = resource({
         const read = saved.safeParse(one);
         if (!read.success) continue;
 
-        const { text, images, uncertain, dropped, files: carried = [], ...item } = read.data;
+        const {
+          text,
+          images,
+          cardArgs,
+          uncertain,
+          dropped,
+          files: carried = [],
+          ...item
+        } = read.data;
         carried.forEach((file, at) => {
           const why = file.file ? "" : "It was not up before the reload. Add it again.";
           files.set({
@@ -222,7 +232,7 @@ export const protectSends = resource({
           took: 0,
           error: said,
           reason: "",
-          body: () => ({ text, images }),
+          body: () => ({ text, images, cardArgs }),
         });
       }
       sessionStorage.removeItem(key);

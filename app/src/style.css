@@ -794,16 +794,20 @@ body:has([data-moved]) [data-under] {
 [data-over-box]:has([data-question-sheet]) + [data-composer] {
   visibility: hidden;
 }
-[data-ask-panel] > form {
+/* Defer to a card's rendered text field. Choice-only forms and cards still loading keep Reply. */
+[data-pin-panel]:has([data-genui] :is(textarea, input[type="text"], input:not([type])):read-write) > form {
+  display: none;
+}
+:is([data-ask-panel], [data-pin-panel]) > form {
   flex: none;
   flex-wrap: wrap;
   padding: 0.5rem 0.75rem 0.75rem;
   border-top: 1px solid var(--border);
 }
-[data-ask-panel] > form textarea {
+:is([data-ask-panel], [data-pin-panel]) > form textarea {
   min-width: 0;
   max-height: min(10rem, calc(var(--app-h, 100dvh) * 0.25));
 }
-[data-ask-panel] > form > span {
+:is([data-ask-panel], [data-pin-panel]) > form > span {
   flex-basis: 100%;
 }

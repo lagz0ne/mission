@@ -12,7 +12,7 @@ import { type Agent, firstItems, humanMessageId } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { picture, sentFile } from "./file-contract";
 import { finds } from "./find";
-import { agentCall, chatHost, homes } from "./homes";
+import { agentCall, chatHost, homes, turnOf } from "./homes";
 import { hostViews } from "./hosts";
 import { leadOf as leadPick } from "./lead-of";
 import { outbox } from "./outbox";
@@ -1517,22 +1517,6 @@ export const unattach = operation({
   run: ({ pictures }, { input: { agent, at } }) => {
     const all = pictures.get();
     pictures.set({ ...all, [agent]: (all[agent] ?? []).filter((_, other) => other !== at) });
-  },
-});
-
-/**
- * Where an agent lives (`server`, none: here) and whether a message to it steers. Here: when this daemon lists it as
- * running. On another host: always, as no row read here is sure to be live, and a plain send to a working agent
- * interrupts its turn (mission/bugee S1). Paseo 0.21 starts a turn when it steers an idle agent.
- */
-export const turnOf = operation({
-  label: "paseo.chat.turnOf",
-  input: z.object({ agent: z.string() }),
-  depends: { agents, homes },
-  run: ({ agents, homes }, { input: { agent } }) => {
-    const server = Object.hasOwn(homes, agent) ? homes[agent] : undefined;
-    if (server !== undefined) return { server, steer: true };
-    return { server, steer: agents.some((one) => one.id === agent && one.status === "running") };
   },
 });
 

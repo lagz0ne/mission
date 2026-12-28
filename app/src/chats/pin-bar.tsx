@@ -15,6 +15,7 @@ import { openPanel } from "@/paseo/card-sends";
 import { agents } from "@/paseo/chat";
 import { CardText } from "@/paseo/chat-screen";
 
+import { PinAnswer } from "./pin-answer";
 import { swipe } from "./swipe";
 
 // The pins of a chat (the human, 12-25), over its message box: one chip in the strip where the asks are, with the newest
@@ -186,11 +187,8 @@ export function PinOpen(props: Key & { pin: PinShown; lead: string; line?: boole
 }
 
 /** Several pins: a list, the newest first, one open at a time. */
-function PinList({ project, slug, pins, panel, lead }: PinsHere) {
-  const chosen = useData(openPin, (all) => all[panel]);
+function PinList({ project, slug, pins, panel, lead, at }: PinsHere & { at?: string }) {
   const choose = useController(openPin);
-  const known = chosen === "" || pins.some((one) => one.pin === chosen);
-  const at = known ? chosen : pins[0]?.pin;
   return (
     <ol aria-label="Pins" className="divide-y">
       {pins.map((pin) => (
@@ -227,25 +225,53 @@ function PinList({ project, slug, pins, panel, lead }: PinsHere) {
 export function PinPanel(props: PinsHere) {
   const { project, slug, pins, panel, lead } = props;
   const open = useData(panelShown({ lead }));
-  const [only, ...more] = pins;
-  const shown = open === panel && only !== undefined;
+  const shown = open === panel && pins.length > 0;
   return (
-    <div
-      id={panel}
-      data-pin-panel
-      hidden={!shown}
-      className="min-h-0 overflow-y-auto overscroll-contain px-6 py-3 max-sm:px-3"
-    >
+    <div id={panel} data-pin-panel hidden={!shown} className="flex min-h-0 flex-col">
       {shown ? (
-        <>
-          {more.length > 0 ? (
-            <PinList {...props} />
-          ) : (
-            <PinOpen project={project} slug={slug} pin={only} lead={lead} />
-          )}
-        </>
+        <OpenPins project={project} slug={slug} pins={pins} panel={panel} lead={lead} />
       ) : null}
     </div>
+  );
+}
+
+function OpenPins(props: PinsHere) {
+  const { project, slug, pins, panel, lead } = props;
+  const [only, ...more] = pins;
+  const chosen = useData(openPin, (all) => all[panel]);
+  const selected = () => {
+    if (!more.length) return only;
+    if (chosen === "") return undefined;
+    return pins.find((one) => one.pin === chosen) ?? only;
+  };
+
+  const active = selected();
+  const current = useController(openPanel);
+  const key = active ? JSON.stringify([project, slug, lead, active.pin, active.at]) : "";
+  // A card button and free text share the selected pin, including when the list changes while open.
+  const select = useCallback(
+    (node: HTMLDivElement | null) => {
+      const now = current.get();
+      if (node && now.id === panel && now.pin !== key) current.set({ ...now, pin: key });
+    },
+    [current, panel, key],
+  );
+  if (!only) return null;
+  return (
+    <>
+      <div
+        ref={select}
+        data-question-scroll
+        className="min-h-0 overflow-y-auto overscroll-contain px-6 py-3 max-sm:px-3"
+      >
+        {more.length > 0 ? (
+          <PinList {...props} at={active?.pin} />
+        ) : (
+          <PinOpen project={project} slug={slug} pin={only} lead={lead} />
+        )}
+      </div>
+      {active ? <PinAnswer id={key} panel={panel} lead={lead} pin={active} /> : null}
+    </>
   );
 }
 
@@ -360,8 +386,9 @@ function ShutPanel({ lead }: { lead: string }) {
           event.stopPropagation();
           shut();
         };
-        if (strip.querySelector("[data-pin], [data-question-open]"))
-          {document.addEventListener("click", press, how);}
+        if (strip.querySelector("[data-pin], [data-question-open]")) {
+          document.addEventListener("click", press, how);
+        }
         window.addEventListener("keydown", key, how);
         const screen = node.closest<HTMLElement>("[data-swipe]");
         const still = screen ? swiper.away(screen, shut) : undefined;

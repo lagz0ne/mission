@@ -4,9 +4,9 @@ import { z } from "zod/mini";
 import { bridge } from "./bridge";
 import { chatPlace } from "./chat-place";
 import { humanMessagePrefix } from "./contract";
-import { isCommand, pictures, say, turnOf, type Picture } from "./feed";
+import { isCommand, pictures, say, type Picture } from "./feed";
 import { picture } from "./file-contract";
-import { homes } from "./homes";
+import { homes, turnOf } from "./homes";
 import { drafts, justSent, outbox, type Outgoing } from "./outbox";
 import { screen } from "./screen";
 import { filesUp, messageFiles, moveFiles, sweepFiles } from "./send-files";
@@ -147,8 +147,17 @@ const loaded = operation({
 export const carry = operation({
   label: "paseo.chat.carry",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller, loaded, turnOf, place: chatPlace, say, answered, failure },
-  run: async ({ outbox, loaded, turnOf, place, say, answered, failure }, { input }) => {
+  depends: {
+    outbox: outbox.controller,
+    loaded,
+    turnOf,
+    place: chatPlace,
+    call: bridge.api["daemon.call"],
+    say,
+    answered,
+    failure,
+  },
+  run: async ({ outbox, loaded, turnOf, place, call, say, answered, failure }, { input }) => {
     const { me, files, ended } = await loaded.run({ input });
     if (!me) return ended;
 
@@ -156,9 +165,10 @@ export const carry = operation({
     // the daemon beside home, by its link before and by home now: the same agent
     const server = turn.server ?? "";
     if (server !== place(me)) {
+      const mismatch = () => `server ${me.server ?? "home"}, now ${turn.server ?? "home"}`;
       const answer = {
         kind: "failed",
-        error: `server ${me.server ?? "home"}, now ${turn.server ?? "home"}`,
+        error: mismatch(),
         unsent: true,
         plain: "Its server is not the one it was written for.",
       } as const;
@@ -166,7 +176,16 @@ export const carry = operation({
     }
     const steer = me.steer ?? turn.steer;
     outbox.set({ ...me, stand: "sending", error: "", steer });
-    const { text, images } = me.body();
+    const { text, images, cardArgs } = me.body();
+    if (cardArgs) {
+      const args = [me.agent, text, ...cardArgs];
+      const result = await call
+        .run({ input: { method: "sendAgentMessage", args, server: turn.server } })
+        .catch((failed: unknown) => failure.run({ input: failed }));
+      const answer: Answer = result.kind === "done" ? { kind: "sent" } : result;
+      return answered.run({ input: { ...input, answer } });
+    }
+
     const answer: Answer = await say
       .run({
         input: {

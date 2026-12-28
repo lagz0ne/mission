@@ -40,6 +40,24 @@ export const tap = resource({
       const away = (now: Touch) =>
         Math.hypot(now.screenX - finger.screenX, now.screenY - finger.screenY) > still;
 
+      // When the sheet closes, its Send gives way to the chat's Send. A second finger press
+      // anywhere on that button during the transition must leave the chat draft alone.
+      const protectDraft = () => {
+        if (!button.closest("[data-question-sheet]")) return;
+        const composer = button.closest("[data-over-box]")?.nextElementSibling;
+        if (!composer?.matches("[data-composer]")) return;
+
+        const stop = (event: Event) => {
+          const target = event.target;
+          if (!(target instanceof Element && target.closest("button[type=submit]"))) return;
+          event.preventDefault();
+          event.stopPropagation();
+        };
+        const guard = { capture: true, passive: false, signal: AbortSignal.timeout(350) };
+        composer.addEventListener("touchstart", stop, guard);
+        composer.addEventListener("click", stop, guard);
+      };
+
       // These end with this touch, not with the button.
       const over = new AbortController();
       const { signal } = over;
@@ -51,6 +69,7 @@ export const tap = resource({
         if (away(last) || took < 0 || took > held) return;
 
         up.preventDefault();
+        protectDraft();
         press();
       };
       const move = ({ changedTouches: [now] }: TouchEvent) => {

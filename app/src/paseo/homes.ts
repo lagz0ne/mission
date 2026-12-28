@@ -2,6 +2,7 @@ import { data, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { bridge } from "./bridge";
+import { agents } from "./chat";
 
 /**
  * The agents that live on another host, by id: the server id of their host. A chat with one reads, follows and sends
@@ -11,6 +12,22 @@ import { bridge } from "./bridge";
 export const homes = data<Readonly<Record<string, string>>>({
   label: "paseo.chat.homes",
   initial: {},
+});
+
+/**
+ * Where an agent lives (`server`, none: here) and whether a message to it steers. Here: when this daemon lists it as
+ * running. On another host: always, as no row read here is sure to be live, and a plain send to a working agent
+ * interrupts its turn (mission/bugee S1). Paseo 0.21 starts a turn when it steers an idle agent.
+ */
+export const turnOf = operation({
+  label: "paseo.chat.turnOf",
+  input: z.object({ agent: z.string() }),
+  depends: { agents, homes },
+  run: ({ agents, homes }, { input: { agent } }) => {
+    const server = Object.hasOwn(homes, agent) ? homes[agent] : undefined;
+    if (server !== undefined) return { server, steer: true };
+    return { server, steer: agents.some((one) => one.id === agent && one.status === "running") };
+  },
 });
 
 /**
