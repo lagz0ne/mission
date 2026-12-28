@@ -112,13 +112,24 @@ export const sayOf = (state: State, code: string, from: string, to: string, part
  *  controller looked at it last. asked: the message id of the one switch; sent: when it went; seen: the agent's last change before it, by its
  *  own machine's clock. queued: the switch may still stand in Paseo's queue. there: the agent was seen on the new account. */
 const saved = z.object({
-  sequence: z.number().int().positive().optional(),
+  sequence: z.number().int().positive(),
   version: z.literal(1), requestId: z.string().regex(REQUEST), checkId: z.string().regex(CHECK_ID), mission: z.string().regex(MISSION), part: z.enum(PARTS), from: profileId, to: profileId,
   place: z.string().min(1), server: z.string().min(1), agentId: z.string().min(1), born: z.string(), gen: z.string(), workspace: z.string().min(1), logins: z.tuple([z.string(), z.string()]),
   model: z.string().nullable(), mode: z.string().nullable(), thinking: z.string().nullable(), last: z.union([z.literal(""), z.string().regex(REQUEST)]),
   state: z.enum(["pending", "moving", "moved", "refused", "unknown"]), code: z.string().min(1), revision: z.number().int().positive(),
   at: z.iso.datetime(), since: z.iso.datetime(), looked: z.iso.datetime(), asked: z.string().min(1), sent: z.iso.datetime().optional(), seen: z.iso.datetime().optional(), queued: z.literal(true).optional(), there: z.literal(true).optional(),
-}).refine((s) => hasWords(s.state, s.code));
+}).refine(s => {
+  if (!hasWords(s.state, s.code)) return false;
+  // Only these two refusals follow dispatch. All other refusals ended a pending request.
+  const dispatched = s.state === "refused" ? s.code === "declined" || s.code === "not_taken" : s.state !== "pending";
+  if (!dispatched) return !s.sent && !s.seen && !s.queued && !s.there;
+  if (!s.sent) return false;
+  if (s.state === "refused") return !s.queued && !s.there;
+  if (s.state === "moved") return s.there === true && !s.queued;
+  if (s.state === "moving") return (s.code === "tools") === Boolean(s.there);
+  if (s.code === "no_request") return false;
+  return !["no_reply", "no_tools", "settings"].includes(s.code) || s.there === true;
+});
 export type Saved = z.infer<typeof saved>;
 /** What a person reads of a saved move that does not read. It may be an open one of any chat, so nobody moves one while it is there. */
 export const unreadable = (requestId: string): string => `A saved move could not be read: ${requestFile(requestId)}. Nobody can move a chat on this machine until that file is right.`;

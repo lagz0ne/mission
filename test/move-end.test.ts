@@ -14,7 +14,7 @@ import { NOW, STATE, worldConfig } from "./world.ts";
 const key = "gamma/bgm", sent = new Date(NOW - 60_000).toISOString();
 const request = (more: Partial<Saved> = {}, digit = "a"): Saved => {
   const checkId = digit.repeat(64), id = requestIdOf(checkId);
-  return { version: 1, requestId: id, checkId, mission: key, part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born: sent, gen: "1", workspace: "work", logins: ["1", "2"],
+  return { version: 1, sequence: 1, requestId: id, checkId, mission: key, part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born: sent, gen: "1", workspace: "work", logins: ["1", "2"],
     model: null, mode: null, thinking: null, last: "", state: "pending", code: "turn", revision: 3, at: sent, since: sent, looked: sent, asked: "account-" + id, ...more };
 };
 let root: string, cwd: string, env: Record<string, string>;
@@ -56,7 +56,7 @@ test("the one function of them: a migrate that only looks, more than one, a fina
   const files: Record<string, string> = {}, f = { list: () => Object.keys(files), read: (n: string) => files[n] ?? null, replace: (n: string, t: string) => { files[n] = t; } };
   const put = (s: Saved) => { files[requestFile(s.requestId)] = requestText(s); }, codes = () => Object.values(files).map((t) => { try { return JSON.parse(t).code; } catch { return "bad"; } });
   const end = (word: "start" | "migrate" | "retire", look = false, now = NOW) => endMoves(f, { mission: key, word, now, look });
-  put(request()); put(request({ part: "doer-2", code: "other_move" }, "b")); put(request({ state: "moved", code: "done", sent }, "c")); files[".account-move-" + "d".repeat(16) + ".json"] = "{"; files["x.jsonl"] = "no";
+  put(request()); put(request({ part: "doer-2", code: "other_move" }, "b")); put(request({ state: "moved", code: "done", sent, there: true }, "c")); files[".account-move-" + "d".repeat(16) + ".json"] = "{"; files["x.jsonl"] = "no";
   expect(end("migrate", true)).toBe(""); expect(codes()).toEqual(["turn", "other_move", "done", "bad", "bad"]);
   put(request({ part: "doer-2", state: "moving", code: "tools", sent, there: true }, "b")); expect(end("migrate")).toContain("its doer-2 is on its way"); expect(codes()[0]).toBe("turn");
   put(request({ part: "doer-2", state: "unknown", code: "gone", sent }, "b")); expect(end("migrate")).toContain("not known yet"); expect(end("retire")).toBe(""); expect(codes()).toEqual(["ended", "gone", "done", "bad", "bad"]);

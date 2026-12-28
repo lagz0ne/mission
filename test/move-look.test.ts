@@ -51,7 +51,7 @@ const saved = async (w: ReturnType<typeof world>): Promise<Saved> => {
   const r = await w.look();
   if (!r.at) throw new Error("the check said no: " + JSON.stringify(r.checks));
   const at = r.at, id = requestIdOf(r.checkId), t = new Date(now).toISOString();
-  const s: Saved = { version: 1, requestId: id, checkId: r.checkId, ...at, state: "pending", code: "queued", revision: 1, at: t, since: t, looked: t, asked: "account-" + id };
+  const s: Saved = { version: 1, sequence: 1, requestId: id, checkId: r.checkId, ...at, state: "pending", code: "queued", revision: 1, at: t, since: t, looked: t, asked: "account-" + id };
   writeFileSync(join(w.led, requestFile(id)), requestText(s));
   return s;
 };

@@ -55,7 +55,7 @@ function world() {
     other: async () => { const was = w.other; return () => was || w.other; }, sent: (s) => { w.sent.push(s.requestId); }, called: () => w.called, ...more });
   const save = (more: Partial<Saved> = {}, digit = "a"): Saved => {
     const checkId = digit.repeat(64), id = requestIdOf(checkId), at = w.iso();
-    const s: Saved = { version: 1, requestId: id, checkId, mission: "journal/index", part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born, gen: "1", workspace: "work", logins: ["sub:1", "sub:2"],
+    const s: Saved = { version: 1, sequence: 1, requestId: id, checkId, mission: "journal/index", part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born, gen: "1", workspace: "work", logins: ["sub:1", "sub:2"],
       model: "sonnet", mode: "auto", thinking: "high", last: "", state: "pending", code: "queued", revision: 1, at, since: at, looked: at, asked: "account-" + id, ...more };
     writeFileSync(join(dir, requestFile(id)), requestText(s), { mode: 0o600 });
     return s;
@@ -282,7 +282,7 @@ describe("after the switch", () => {
 
 describe("the files", () => {
   test("with none open no port is asked for; a final one goes after 30 days, but never the last one of an agent", async () => {
-    const w = world(), s = w.save({ state: "moved", code: "done" }), next = w.save({ state: "refused", code: "waited", last: s.requestId }, "b"), there = (x: Saved) => existsSync(join(w.dir, requestFile(x.requestId)));
+    const w = world(), s = w.save({ state: "moved", code: "done", sent: w.iso(), there: true }), next = w.save({ state: "refused", code: "waited", last: s.requestId }, "b"), there = (x: Saved) => existsSync(join(w.dir, requestFile(x.requestId)));
     let asked = 0; const k = w.keeper({ ports: async () => { asked++; return { ports: [], close: async () => {} }; } });
     w.now += 30 * 24 * 60 * MIN - 1; await k.look(); expect([there(s), there(next)]).toEqual([true, true]); w.now++; await k.look(); expect([there(s), there(next)]).toEqual([false, true]); expect(asked).toBe(0);
   });
@@ -397,6 +397,47 @@ test("a broken tail cannot prove done even with the switch, answer and successfu
       { type: "assistant_message", text: "yes" }, { type: "tool_call", status: "completed", mcp: { server: "mission", tool: "road" } }].map(item => ({ timestamp: w.iso(), item }));
     w.port.timeline = portOn({ fetchAgentTimeline: async () => ({ ...intact, entries, [flag]: true }) }).timeline;
     await w.keeper().look();
+    expect([flag, w.says(s)]).toEqual([flag, "moving tools"]);
+    w.now += 11 * MIN;
+    await w.keeper().look();
     expect([flag, w.says(s)]).toEqual([flag, "unknown no_reply"]);
   }
+});
+
+test("a damaged pending request with dispatch evidence cannot send a second switch", async () => {
+  const w = world(), s = w.save({ sequence: 1 });
+  w.does = "lost";
+  await w.keeper().look();
+  expect(w.says(s)).toBe("unknown reply_lost");
+  const file = join(w.dir, requestFile(s.requestId));
+  writeFileSync(file, JSON.stringify({ ...w.got(s), state: "pending", code: "queued" }));
+  w.queue = [];
+  await w.keeper().look();
+  expect(w.calls).toHaveLength(1);
+  expect(w.said.some(l => l.includes("does not read"))).toBe(true);
+});
+
+test("a later unnumbered request cannot jump ahead of a numbered request", async () => {
+  const w = world();
+  w.agents.push(agent("two", "doer"));
+  w.save({ sequence: 1 });
+  w.now++;
+  const s = w.save({ part: "doer", agentId: "two", sequence: 2 }, "b");
+  writeFileSync(join(w.dir, requestFile(s.requestId)), JSON.stringify({ ...s, sequence: undefined }));
+  await w.keeper().look();
+  expect(w.calls).toEqual([]);
+  expect(w.said.some(l => l.includes("does not read"))).toBe(true);
+});
+
+test("one unread tail before the deadline waits for a whole one without going unknown", async () => {
+  const w = world(), s = w.save({ sequence: 1 }), k = w.keeper();
+  await k.look(); w.carry(); w.road(); w.word();
+  w.slow = async () => { throw new Error("timeline unavailable"); };
+  await k.look();
+  expect(w.says(s)).toBe("moving tools");
+  expect(w.got(s).there).toBe(true);
+  w.slow = async () => {};
+  await k.look();
+  expect(w.says(s)).toBe("moved done");
+  expect(w.calls).toHaveLength(1);
 });

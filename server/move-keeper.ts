@@ -80,8 +80,7 @@ async function follow(s: Saved, port: MovePort | null, now: number, called: numb
   if (!a || a.status === "closed" || a.status === "archived") return { state: "unknown", code: "gone" };
   const queued = await within(port.switching?.(a.id)).catch(() => undefined), here = account(a.provider), stands = () => within(port.messageStands?.(a.id, s.asked, s.seen)).catch(() => "unread" as const);
   if (here === s.to) {
-    const items = queued === false ? await within(port.timeline?.(a.id, TAIL)).catch(() => null) : [];
-    if (!items) return { state: "unknown", code: "no_reply", there: true, queued };
+    const items = queued === false ? await within(port.timeline?.(a.id, TAIL)).catch(() => []) : [];
     const message = items.findLastIndex((i) => i.type === "user_message" && i.messageId === s.asked);
     const n = items.findLastIndex((i) => i.type === "provider_switch");
     const proved = message >= 0 && n > message && items[n]?.to === s.to && items.findIndex((i, j) => j > message && i.type === "provider_switch") === n;
@@ -259,7 +258,7 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
         await locked(s, () => save(s, { state: "refused", code: "waited" }));
     }
     // one that a later request followed is not looked at again. First those that went, then the others in the order asked
-    const turn = (s: Saved): number => s.state === "pending" ? s.sequence ?? 0 : -1;
+    const turn = (s: Saved): number => s.state === "pending" ? s.sequence : -1;
     const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && latest(s) === s.requestId).sort((a, b) => turn(a) - turn(b));
     for (const id of witnessed.keys()) if (!mine.some((s) => s.requestId === id)) witnessed.delete(id);
     if (!mine.length || closed) return;

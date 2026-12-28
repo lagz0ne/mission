@@ -241,3 +241,20 @@ test("the tap assigns a durable sequence under the save lock", async () => {
   const second = JSON.parse((await tap(f, (await check(f)).checkId)).out);
   expect([first, second].map(x => JSON.parse(f.saves[requestFile(x.requestId)]!).sequence)).toEqual([1, 2]);
 });
+
+test("saved move states reject missing or contradictory dispatch fields", async () => {
+  const f = facts(), { checkId } = await check(f), id = requestIdOf(checkId), n = requestFile(id);
+  await tap(f, checkId);
+  const initial = f.saves[n]!;
+  for (const change of [
+    { sequence: undefined }, { sequence: 0 }, { sent: at }, { seen: at }, { queued: true }, { there: true },
+    { state: "moving", code: "switch" }, { state: "moving", code: "tools", sent: at },
+    { state: "moved", code: "done", there: true }, { state: "moved", code: "done", sent: at, there: true, queued: true },
+    { state: "unknown", code: "reply_lost" }, { state: "unknown", code: "no_request", sent: at },
+    { state: "refused", code: "not_taken" }, { state: "refused", code: "declined", sent: at, queued: true },
+    { state: "refused", code: "waited", sent: at },
+  ]) {
+    f.saves[n] = initial; later(f, change);
+    expect([change, (await status(f, id)).reason.code]).toEqual([change, "unreadable"]);
+  }
+});

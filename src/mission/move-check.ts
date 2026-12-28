@@ -391,7 +391,7 @@ export const cmdMove = operation({
       try {
         let all: Saved[];
         try { all = d.savedMoves.run(); } catch { return no("busy"); }
-        const sequence = all.reduce((n, x) => Math.max(n, x.sequence ?? 0), 0) + 1;
+        const sequence = all.reduce((n, x) => Math.max(n, x.sequence), 0) + 1;
         if (late() || !Number.isSafeInteger(sequence)) return no("busy");
         const stamp = new Date(now()).toISOString();
         const s: Saved = { version: 1, sequence, requestId: id, checkId: w.checkId, ...r.at, state: "pending", code: r.canWait ? "turn" : "queued", revision: 1, at: stamp, since: stamp, looked: stamp, asked: "account-" + id };

@@ -18,7 +18,7 @@ afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, f
 const folder = () => { const d = mkdtempSync(join(tmpdir(), "move-holds-")); dirs.push(d); return d; };
 const save = (dir: string, more: Partial<Saved> = {}, digit = "a"): Saved => {
   const checkId = digit.repeat(64), id = requestIdOf(checkId), at = new Date(T0).toISOString();
-  const s: Saved = { version: 1, requestId: id, checkId, mission: "journal/index", part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born: at, gen: "1", workspace: "work", logins: ["1", "2"],
+  const s: Saved = { version: 1, sequence: 1, requestId: id, checkId, mission: "journal/index", part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born: at, gen: "1", workspace: "work", logins: ["1", "2"],
     model: null, mode: null, thinking: null, last: "", state: "pending", code: "turn", revision: 1, at, since: at, looked: at, asked: "account-" + id, ...more };
   writeFileSync(join(dir, requestFile(id)), requestText(s));
   return s;
@@ -94,7 +94,7 @@ test("compaction sends nothing to it", async () => {
   // asked for while its queue is read
   const late = folder(), k2 = keepCompacts({ cfg, ports: async () => ({ ports: [{ name: "home", id: "home", port: { ...port, queued: async (id: string) => { if (id === "one") save(late); return false; } } as unknown as PaseoPort }], close: async () => {} }), held: moveHolds(late, () => T0).agent, now: () => T0, everyMs: 0 });
   await k2.look(); expect(sent.splice(1)).toEqual(["two"]);
-  save(dir, { state: "moved", code: "done" }); await k.look(); expect(sent).toEqual(["two", "one"]);
+  save(dir, { state: "moved", code: "done", sent: new Date(T0).toISOString(), there: true }); await k.look(); expect(sent).toEqual(["two", "one"]);
 });
 
 test("what else is under way on a Paseo: a stopped turn, a doer recovery, a keeper's switch", async () => {

@@ -92,7 +92,7 @@ test("a doer does not go to an account that the other keeper read full after the
 
 test("a doer that a person moves is left alone, and none is moved on a Paseo while a person's switch goes there", async () => {
   const w = world(), requestId = requestIdOf("a".repeat(64)), time = new Date(now).toISOString();
-  const save = (more: Partial<Saved>) => writeFileSync(join(w.dir, requestFile(requestId)), requestText({ version: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "doer", from: "claude", to: "claude-b", place: "home", server: "s", agentId: id, born: at, gen: "", workspace: "w",
+  const save = (more: Partial<Saved>) => writeFileSync(join(w.dir, requestFile(requestId)), requestText({ version: 1, sequence: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "doer", from: "claude", to: "claude-b", place: "home", server: "s", agentId: id, born: at, gen: "", workspace: "w",
     logins: ["1", "2"], model: null, mode: null, thinking: null, last: "", state: "pending", code: "turn", revision: 1, at: time, since: time, looked: time, asked: "account-" + requestId, ...more }));
   save({}); await w.keeper().look(); expect(w.events).toHaveLength(0);
   expect(w.logs.filter((l) => l.includes("a person asked to move it"))).toHaveLength(1);
