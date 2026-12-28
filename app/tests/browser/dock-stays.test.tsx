@@ -1,9 +1,10 @@
 import { expect, onTestFinished, test } from "vite-plus/test";
 import type {} from "vite-plus/test/browser-playwright";
-import { cdp, page } from "vite-plus/test/browser/context";
+import { cdp, page, userEvent } from "vite-plus/test/browser/context";
 
 import "@/style.css";
 import type { LoginBook } from "@/paseo/account-contract";
+import type { Link } from "@/paseo/bridge.server";
 
 // On a phone the dock stays at the foot of the screen on every page (the human, 12-28: "the account page the dock
 // insnt docked, it will move as we scroll"). The app's own frame, in the page's own flow: a stand-in frame that is
@@ -27,7 +28,7 @@ const params: Record<string, string> = {
 };
 
 /** The app on a phone, every page of it: the missions, a chat, accounts of each kind, a linked server. */
-async function open(path: string, width: number) {
+async function open(path: string, width: number, more: object = {}) {
   await page.viewport(width, 844);
   await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   document.documentElement.dataset.onePlace = "1";
@@ -53,6 +54,7 @@ async function open(path: string, width: number) {
     missions: [mission("app", []), ...names.map((name) => mission(name, []))],
     leads: { app: "idle" },
     farLeads: { far: "idle" },
+    ...more,
   });
   onTestFinished(async () => {
     await screen.close();
@@ -88,6 +90,7 @@ const pageGoes = () => {
   window.scrollTo(0, 0);
   return { taller: root.scrollHeight - root.clientHeight, went };
 };
+
 const still = { taller: 0, went: 0 };
 
 const boxes = (element: HTMLElement) =>
@@ -97,6 +100,45 @@ const boxes = (element: HTMLElement) =>
       /auto|scroll/.test(getComputedStyle(one).overflowY) &&
       one.clientHeight > 150,
   );
+
+/** A list made longer, with a label for screen readers at its end. */
+const lengthen = (box: HTMLElement) => {
+  const more = document.createElement("div");
+  more.style.minHeight = "2400px";
+  const gap = document.createElement("div");
+  gap.style.height = "2300px";
+
+  const label = document.createElement("span");
+  label.className = "sr-only";
+  label.textContent = "Label";
+  more.append(gap, label);
+  box.append(more);
+};
+
+/** What moves on a page once each box of it that scrolls holds a longer list: the page, the dock, or a pull of it. */
+const moves = (element: HTMLElement, start: ReturnType<typeof dockAt>) => {
+  const wrong: string[] = [];
+  const says = (what: string, seen: object, want: object) => {
+    if (JSON.stringify(seen) !== JSON.stringify(want)) {
+      wrong.push(what + ": " + JSON.stringify(seen));
+    }
+  };
+
+  const found = boxes(element);
+  found.forEach(lengthen);
+  says("the page", pageGoes(), still);
+  for (const box of found) {
+    for (const part of [0, 0.5, 1]) {
+      box.scrollTop = (box.scrollHeight - box.clientHeight) * part;
+      says("the dock", dockAt(element), start);
+    }
+  }
+
+  if (getComputedStyle(document.documentElement).overscrollBehaviorY !== "none") {
+    wrong.push("can be pulled");
+  }
+  return wrong;
+};
 
 test.each([390, 320])(
   "%i px wide: no page of the app moves the dock, however long",
@@ -113,13 +155,8 @@ test.each([390, 320])(
           return value;
         }),
       );
-    for (const more of [
-      "/accounts/claude-old",
-      "/accounts/codex-ann",
-      "/accounts/@orchard",
-      "/accounts/cloudflare:one",
-    ])
-      paths.push(more);
+    paths.push("/accounts/claude-old", "/accounts/codex-ann");
+    paths.push("/accounts/@orchard", "/accounts/cloudflare:one");
     expect(paths).toContain("/settings");
 
     // no harness file is read here: the list as a server with none answers
@@ -132,37 +169,14 @@ test.each([390, 320])(
     for (const path of new Set(paths)) {
       await router.navigate({ href: path });
       await expect.poll(() => router.state.isLoading).toBe(false);
-      if (path.startsWith("/harnesses"))
+      if (path.startsWith("/harnesses")) {
         harnesses.set({ kind: "read", harnesses: [], offline: [] });
-      if (!short.has(path))
+      }
+      if (!short.has(path)) {
         await expect.poll(() => boxes(element).length, { message: path }).toBeGreaterThan(0);
+      }
 
-      // each box of the page that scrolls gets a longer list, with a label for screen readers at its end
-      const found = boxes(element);
-      for (const box of found) {
-        const more = document.createElement("div");
-        more.style.minHeight = "2400px";
-        const label = document.createElement("span");
-        label.className = "sr-only";
-        label.textContent = "Label";
-        const gap = document.createElement("div");
-        gap.style.height = "2300px";
-        more.append(gap, label);
-        box.append(more);
-      }
-      const says = (what: string, seen: object, want: object) => {
-        if (JSON.stringify(seen) !== JSON.stringify(want))
-          wrong.push(path + " " + what + ": " + JSON.stringify(seen));
-      };
-      says("the page", pageGoes(), still);
-      for (const box of found) {
-        for (const part of [0, 0.5, 1]) {
-          box.scrollTop = (box.scrollHeight - box.clientHeight) * part;
-          says("the dock", dockAt(element), start);
-        }
-      }
-      if (getComputedStyle(document.documentElement).overscrollBehaviorY !== "none")
-        wrong.push(path + " can be pulled");
+      wrong.push(...moves(element, start).map((what) => path + " " + what));
     }
     expect(wrong).toEqual([]);
   },
@@ -179,6 +193,7 @@ const swipe = async (from: number, to: number, seen: () => void) => {
     await finger("touchMove", [{ x, y: Math.round(from + ((to - from) * step) / 8) }]);
     seen();
   }
+
   await finger("touchEnd", []);
   await new Promise((done) => setTimeout(done, 60));
   seen();
@@ -257,4 +272,105 @@ test("the dock goes with the keyboard of a chat's box and comes back to the same
     .poll(() => the(element, "[data-frame]").style.getPropertyValue("--dock-rest"))
     .toBe("");
   expect(dockAt(element)).toEqual(start);
+});
+
+const middle = (one: Element) => {
+  const { x, y, width, height } = one.getBoundingClientRect();
+  return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+};
+
+/** All of it stands on the screen over the keyboard (460 px), and a finger in its middle hits it. */
+const reached = (one?: Element | null) => {
+  if (!one) return "not there";
+
+  const { left, top, right, bottom } = one.getBoundingClientRect();
+  const { x, y } = middle(one);
+  const hit = document.elementFromPoint(x, y);
+  const inside = [top >= 0, left >= 0, right <= 390, bottom <= 460].every(Boolean);
+  return inside && one.contains(hit) ? "reached" : JSON.stringify({ top, bottom, x, y });
+};
+
+const press = async (one?: Element | null) => {
+  if (!one) throw new Error("nothing to press");
+
+  await finger("touchStart", [middle(one)]);
+  await finger("touchEnd", []);
+};
+
+/** Takes a file as the daemon does. */
+const upload: Link["upload"] = async (_agent, { fileName, mimeType, bytes }) => ({
+  requestId: "r1",
+  file: {
+    type: "uploaded_file",
+    id: fileName,
+    fileName,
+    mimeType,
+    size: bytes.length,
+    path: "/uploads/" + fileName,
+  },
+  error: null,
+});
+
+/** A chat on a phone, its box with ten files and these words, and the keyboard up. */
+async function withFiles(words: string) {
+  const sent: { text: unknown; files: unknown }[] = [];
+  const sendAgentMessage = ([, text, how]: readonly unknown[]) => {
+    const files: unknown = Reflect.get(Object(how), "attachments");
+    sent.push({ text, files: Array.isArray(files) ? files.length : 0 });
+    return true;
+  };
+  const { element } = await open("/m/mission/app", 390, { upload, calls: { sendAgentMessage } });
+  await expect
+    .poll(() => element.querySelector("[data-composer] textarea"), { timeout: 10_000 })
+    .not.toBeNull();
+
+  const root = document.documentElement;
+  onTestFinished(() => void root.style.removeProperty("--app-h"));
+  root.style.setProperty("--app-h", "844px");
+
+  const composer = the(element, "[data-composer]");
+  const field = the(composer, "textarea");
+  const picker = composer.querySelector<HTMLInputElement>("input[type=file]");
+  if (!picker) throw new Error("no way to add a file");
+
+  const carried = new DataTransfer();
+  for (const at of Array.from({ length: 10 }, (_, one) => one + 1)) {
+    const type = "application/pdf";
+    carried.items.add(new File(["x"], "a-long-plan-name-" + at + ".pdf", { type }));
+  }
+  picker.files = carried.files;
+  picker.dispatchEvent(new Event("change", { bubbles: true }));
+  const files = () => composer.querySelectorAll("[data-box-file=ready]").length;
+  await expect.poll(files).toBe(10);
+
+  await userEvent.fill(field, words);
+  root.style.setProperty("--app-h", "460px");
+  return { composer, field, files, sent, send: the(composer, "[aria-label='Send']") };
+}
+
+test("ten files and a long text over the keyboard: the words, Send and each file's way off can be reached", async () => {
+  const words = Array.from({ length: 14 }, (_, at) => "Line " + (at + 1)).join("\n");
+  const { composer, field, files, sent, send } = await withFiles(words);
+  await expect.poll(() => reached(send)).toBe("reached");
+  expect(reached(field)).toBe("reached");
+  expect(pageGoes()).toEqual(still);
+
+  // the first file's way off, then the last one's, after a finger scrolled the files
+  const offs = () => [...composer.querySelectorAll("[data-box-file] [aria-label$=' off']")];
+  expect(reached(offs().at(0))).toBe("reached");
+  await press(offs().at(0));
+  await expect.poll(files).toBe(9);
+
+  const list = the(composer, "[data-box-carries]").getBoundingClientRect();
+  for (let at = 0; at < 20 && reached(offs().at(-1)) !== "reached"; at++) {
+    await swipe(Math.round(list.bottom - 8), Math.round(list.top + 8), () => undefined);
+  }
+  expect(reached(offs().at(-1))).toBe("reached");
+  await press(offs().at(-1));
+  await expect.poll(files).toBe(8);
+  expect(reached(send)).toBe("reached");
+  expect(reached(field)).toBe("reached");
+
+  await press(send);
+  await expect.poll(() => sent).toEqual([{ text: words, files: 8 }]);
 });

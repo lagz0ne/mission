@@ -239,6 +239,16 @@ const probes = capsule({
   exports: { ask: operation({ label: "test.screen.probe.ask", run: async () => "ok" as const }) },
 });
 
+/** What the app's own frame reads, when it is drawn. */
+const frameOf = (drawn = false) =>
+  drawn ? [builds.live({ serve: true }), connection({ probe: probes.ask }), probes()] : [];
+
+/** The daemon's calls that a test gives whole; one not given stays the fake's own. */
+const wholeCalls = ({ term, upload }: Partial<Pick<Link, "term" | "upload">>) => ({
+  ...(term ? { term } : {}),
+  ...(upload ? { upload } : {}),
+});
+
 const needsAppTree = (path: string, full?: boolean) => full || path.startsWith("/accounts");
 
 /**
@@ -253,6 +263,8 @@ export async function openMission(
     appRoutes?: boolean;
     clock?: Clock.Handle;
     term?: Link["term"];
+    /** Takes a file for a message, as the daemon does. None: an upload fails. */
+    upload?: Link["upload"];
     farDoer?: boolean;
     missions: Mission[];
     leads?: Record<string, string>;
@@ -481,7 +493,7 @@ export async function openMission(
         if (!there) throw new Error(`no host ${server} in this test`);
         return JSON.parse(JSON.stringify(there));
       },
-      ...(given.term ? { term: given.term } : {}),
+      ...wholeCalls(given),
       ...timelinesOf(given, timelineReads, timelineFails),
     },
     given.spaces,
@@ -654,9 +666,7 @@ export async function openMission(
       ...paseoTab,
       shell({ store }),
       backend,
-      ...(given.frame
-        ? [builds.live({ serve: true }), connection({ probe: probes.ask }), probes()]
-        : []),
+      ...frameOf(given.frame),
     ],
     presets: daemonOf(given.daemon).map((one) => preset(backend.daemon, async () => one)),
   });

@@ -325,8 +325,14 @@ function MessageBox({ agent, byId, since, row, server, phoneAction, to, focus }:
             Attachments were lost on reload. Add them again.
           </p>
         )}
-        <Pictures agent={agent} />
-        <BoxFiles agent={agent} />
+        {/* many files scroll in a box of their own: the words and Send keep their place over a phone's keyboard */}
+        <div
+          data-box-carries
+          className="grid max-h-[calc(var(--app-h,100dvh)*0.25)] shrink-0 grid-cols-1 gap-1.5 overflow-y-auto overscroll-y-contain pt-1.5 empty:hidden"
+        >
+          <Pictures agent={agent} />
+          <BoxFiles agent={agent} />
+        </div>
         <div
           className="group/box relative rounded-3xl border bg-card px-4 pt-3 pb-1.5 focus-within:border-ring/50 max-sm:px-3 max-sm:pt-2.5"
           onKeyDownCapture={(event) => {
@@ -465,7 +471,7 @@ function Field({
       rows={1}
       aria-label="Message"
       placeholder={to ? `Message ${to}, @files, /commands` : "Message, @files, /commands"}
-      className="field-sizing-content block max-h-48 min-h-6 w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground max-sm:text-base"
+      className="field-sizing-content block max-h-[min(12rem,calc(var(--app-h,100dvh)*0.35))] min-h-6 w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground max-sm:text-base"
       onInput={(event) => {
         const field = event.currentTarget;
         edit(field.value);
