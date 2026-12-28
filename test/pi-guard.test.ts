@@ -2,9 +2,9 @@
 // the lead, and that no key comes into a text. The box itself has its own test (doer-box.test.ts).
 import { afterEach, expect, mock, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const ran: string[] = [];
 const tool = (name: string) => (_: string, o: any = {}) => ({ name, description: name + ".", parameters: { type: "object", properties: {} }, execute: async (_id: string, x: any) => {
@@ -78,13 +78,28 @@ test("a long output: Pi's file of it lies in the box's /tmp, and the model reads
   const w = world();
   w.open("--model", GO, "--thinking", "high");
   const tmp = w.env().TMPDIR!;
-  roots.push(tmp);
   expect(existsSync(join(tmp, "home"))).toBe(true);
   const image = { type: "image", data: "x" }, of = (text: string) => w.on.tool_result({ toolName: "bash", content: [{ type: "text", text }, image] });
   expect(of(`...\n[Showing the last lines. Full output: ${tmp}/pi-bash-01.log]`)).toEqual({ content: [{ type: "text", text: "...\n[Showing the last lines. Full output: /tmp/pi-bash-01.log]" }, image] });
   expect([of("no such name"), w.on.tool_result({ toolName: "bash" })]).toEqual([undefined, undefined]);
   await w.tools.write.execute("1", { path: "/tmp/notes.txt" }, undefined, undefined, w.ctx);
   expect([w.asked, ran.at(-1)]).toEqual([[], "write box /tmp/notes.txt"]);
+  w.on.session_shutdown({ reason: "quit" });
+});
+
+test("the box's /tmp goes with the session, and at once when no box can be made; a session that is opened again gets a new one", () => {
+  const boxes = () => readdirSync(tmpdir()).filter((n) => n.startsWith("mission-box-")).sort(), before = boxes(), w = world();
+  const open = () => { w.open("--model", GO, "--thinking", "high"); return w.env().TMPDIR!; }, first = open(), end = w.on.session_shutdown;
+  writeFileSync(join(first, "long.log"), "x");
+  const second = open();
+  expect(second).not.toBe(first);
+  end({ reason: "resume" }); end({ reason: "quit" });
+  expect([existsSync(dirname(first)), existsSync(join(second, "home"))]).toEqual([false, true]);
+  w.on.session_shutdown({ reason: "quit" });
+  expect(boxes()).toEqual(before);
+  execFileSync("git", ["-C", w.tree, "config", "extensions.worktreeConfig", "true"]);
+  expect(open).toThrow("extensions.worktreeConfig is on");
+  expect(boxes()).toEqual(before);
 });
 
 test("no other tool, model or level; Paseo's own tools are not shown", () => {

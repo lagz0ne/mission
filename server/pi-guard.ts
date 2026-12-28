@@ -8,7 +8,7 @@ import { isAbsolute, join, resolve, sep } from "node:path";
 import { createBashTool, createEditTool, createReadTool, createWriteTool, type Tool } from "@earendil-works/pi-coding-agent";
 import { doerOnlyOf, GUARDED } from "../shared/provider-mode.ts";
 import { configPath } from "./core/config.ts";
-import { boxArgs, boxLine, boxTmp, BWRAP_ENV } from "./doer-box.ts";
+import { boxAt, boxLine, boxTmp, BWRAP_ENV, endTmp } from "./doer-box.ts";
 
 const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, only = { off: null, minimal: null, low: null, medium: null, high: "high", xhigh: null, max: null };
 /** The routes, each with its one model. Pi offers no other: Paseo picks a cheap model of any provider for its titles, and would spend these keys on it. */
@@ -49,7 +49,10 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
     return;
   }
   if ((model !== "" && !models.includes(model)) || (level !== "" && level !== LEVEL)) stop(`only ${models.join(" or ") || "a model the config names"} at ${LEVEL}, not ${model} at ${level}`);
-  const cwd = realpathSync(at), tmp = boxTmp(), { args, top } = boxArgs(cwd, words, tmp, [keysFile], home);
+  const cwd = realpathSync(at), tmp = boxTmp();
+  const { args, top } = (() => { try { const box = boxAt(cwd, words, tmp, [keysFile], home); box.args(); return box; } catch (e) { endTmp(tmp); throw e; } })();
+  // Pi says this once for each session it ends, also when it goes on with another: that one loads this file anew and gets a folder of its own
+  pi.on("session_shutdown", () => { endTmp(tmp); });
   // Pi keeps the whole of a long output in a file and names it to the model: it lies where the box has its /tmp, and is named as the box sees it
   env.TMPDIR = tmp;
   pi.on("tool_result", (event: any) => {
@@ -71,10 +74,10 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
     throw Object.assign(new Error((r.code === 44 ? "ENOENT: no such file in the box: " : "the box does not allow it: ") + p + (r.err ? " (" + r.err.trim().slice(0, 200) + ")" : "")), r.code === 44 ? { code: "ENOENT" } : {});
   };
   const operations = {
-    readFile: async (p: string) => { const r = await run(args, ["cat", "--", p]); need(r, p); return r.out; },
-    access: async (p: string) => { need(await run(args, ["sh", "-c", 'test -e "$1" || exit 44; test -r "$1"', "sh", p]), p); },
-    writeFile: async (p: string, s: string) => { need(await run(args, ["sh", "-c", 'cat > "$1"', "sh", p], s), p); },
-    mkdir: async (p: string) => { need(await run(args, ["mkdir", "-p", "--", p]), p); },
+    readFile: async (p: string) => { const r = await run(args(), ["cat", "--", p]); need(r, p); return r.out; },
+    access: async (p: string) => { need(await run(args(), ["sh", "-c", 'test -e "$1" || exit 44; test -r "$1"', "sh", p]), p); },
+    writeFile: async (p: string, s: string) => { need(await run(args(), ["sh", "-c", 'cat > "$1"', "sh", p], s), p); },
+    mkdir: async (p: string) => { need(await run(args(), ["mkdir", "-p", "--", p]), p); },
   };
   pi.registerTool(createReadTool(cwd, { operations }));
   const files: [Tool, Tool][] = [[createEditTool(cwd, { operations }), createEditTool(cwd)], [createWriteTool(cwd, { operations }), createWriteTool(cwd)]];
@@ -83,7 +86,7 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
     await ask(ctx, "A write outside the worktree", String(x.path));
     return free.execute(id, x, signal, up, ctx);
   } });
-  const free = createBashTool(cwd), shut = createBashTool(cwd, { exposeSessionEnvironment: false, spawnHook: (c) => ({ command: boxLine(args, c.command), cwd: c.cwd, env: BWRAP_ENV }) });
+  const free = createBashTool(cwd), shut = createBashTool(cwd, { exposeSessionEnvironment: false, spawnHook: (c) => ({ command: boxLine(args(), c.command), cwd: c.cwd, env: BWRAP_ENV }) });
   const parameters = structuredClone(free.parameters);
   parameters.properties.outside = { type: "string", description: "Why this command must run outside the box. The lead is asked first." };
   pi.registerTool({ ...free, parameters, description: free.description + " Commands run in a box: the worktree can be written, there is no network and no login. For a push, an install or a write elsewhere give outside: <why>; your lead is asked.",
