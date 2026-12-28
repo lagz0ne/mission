@@ -47,7 +47,8 @@ export const tap = resource({
         const [last] = up.changedTouches;
         over.abort();
         if (!last || !up.cancelable || button.disabled) return;
-        if (away(last) || up.timeStamp - event.timeStamp > held) return;
+        const took = up.timeStamp - event.timeStamp;
+        if (away(last) || took < 0 || took > held) return;
 
         up.preventDefault();
         press();

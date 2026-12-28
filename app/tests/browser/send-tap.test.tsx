@@ -229,7 +229,7 @@ describe.each(places)("$name", (place) => {
     expect(field.value).toBe("Ship it");
   });
 
-  test("a finger that slides away and comes back, or that stays down long, sends nothing", async () => {
+  test("a finger that slides away and comes back sends nothing", async () => {
     const { field, button, presses, sent } = await open(place);
     const at = middle(button);
 
@@ -238,14 +238,46 @@ describe.each(places)("$name", (place) => {
     await finger("touchEnd");
     await until(400);
     expect(presses).toEqual([]);
+    expect(sent()).toEqual([]);
+    expect(field.value).toBe("Ship it");
+  });
 
+  test("a slide that comes back, a long press or one whose times make no sense is left to the browser", async () => {
+    const { button, presses } = await open(place);
+    const at = middle(button);
+    const taken: boolean[] = [];
+    // last to hear it: whether the button took the lift from the browser
+    const hear = (event: TouchEvent) => void taken.push(event.defaultPrevented);
+    window.addEventListener("touchend", hear);
+    onTestFinished(() => window.removeEventListener("touchend", hear));
+
+    // made-up events: a real slide that comes back sends nothing in Chromium, whatever the button does
+    const say = (type: string, time: number, up = 0) => {
+      const spot = { screenX: at.x, screenY: at.y - up, clientX: 0, clientY: 0 };
+      const touch = new Touch({ identifier: 1, target: button, ...spot });
+
+      const touches = type === "touchend" ? [] : [touch];
+      const init = { bubbles: true, cancelable: true, touches, changedTouches: [touch] };
+      const event = new TouchEvent(type, init);
+      button.dispatchEvent(Object.defineProperty(event, "timeStamp", { value: time }));
+    };
+    say("touchstart", 5000);
+    for (const up of [20, 59, 30, 0]) say("touchmove", 5100, up);
+    say("touchend", 5200);
+    expect(taken).toEqual([false]);
+
+    say("touchstart", 5000);
+    say("touchend", 4000);
+    expect(taken).toEqual([false, false]);
+    expect(presses).toEqual([]);
+
+    // a hold: Chromium makes a click of it, another browser can open a menu
     await finger("touchStart", [at]);
     await until(1000);
     await finger("touchEnd");
+    await expect.poll(() => taken).toEqual([false, false, false]);
     await until(400);
-    expect(presses).toEqual([]);
-    expect(sent()).toEqual([]);
-    expect(field.value).toBe("Ship it");
+    expect(presses.length).toBeLessThanOrEqual(1);
   });
 
   test("a button that is off sends nothing", async () => {
