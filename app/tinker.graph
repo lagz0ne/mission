@@ -295,6 +295,11 @@ board.pickDoerStartModel exits{value} faults{} reads{} writes{board.doerStartMod
 board.project.make exits{failed,made,refused} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.newDraft.get,board.projects.get} writes{board.projects.set} calls{board.api/project.add,board.editDraft,board.project.place} uses{} needs{await} tables{} tree{board.project.place if board.api/project.add if .filter if(board.editDraft)} own{3} depth{3} reach{6} weight{37}
 board.project.place exits{failed,placed} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/daemon.call} uses{} needs{await} tables{} tree{paseo.bridge.api/daemon.call if if if} own{3} depth{1} reach{1} weight{3}
 board.projects.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.projects.get} writes{board.projects.set} calls{board.api/projects.read} uses{} needs{await} tables{} tree{board.api/projects.read .map catch(?:)} own{3} depth{2} reach{1} weight{3}
+board.questions.at exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/agent.timeline} uses{} needs{@getpaseo/protocol,await} tables{} tree{?: paseo.bridge.api/agent.timeline if paseo.bridge.api/agent.timeline .find && if} own{4} depth{1} reach{1} weight{4}
+board.questions.move exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.pins/question.move} uses{} needs{await} tables{} tree{board.pins/question.move .catch(?:) ?:} own{3} depth{2} reach{1} weight{3}
+board.questions.read exits{value} faults{} reads{board.questions.messages.of} writes{board.questions.messages.set} calls{board.questions.at} uses{} needs{await} tables{} tree{|| if board.questions.at .catch} own{2} depth{1} reach{2} weight{6}
+board.questions.undo exits{value} faults{} reads{board.questions.moved.of} writes{board.questions.moved.delete,board.questions.moved.set} calls{board.questions.move} uses{} needs{await} tables{} tree{if board.questions.move if else ?:} own{4} depth{2} reach{2} weight{7}
+board.questions.unpin exits{value} faults{} reads{board.questions.moved.of} writes{board.questions.moved.delete,board.questions.moved.set} calls{board.questions.move} uses{} needs{await,clock} tables{} tree{board.questions.move ?: if} own{2} depth{2} reach{2} weight{5}
 board.readFirstDoer exits{none,read,unread,value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{board.firstViews.update} calls{board.api/first.read} uses{board.firstTurns} needs{await,clock,given} tables{} tree{board.api/first.read .catch && if(.update)} own{2} depth{2} reach{1} weight{2}
 board.ready exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.ready.wait.get} writes{board.ready.wait.set} calls{paseo.bridge.api/ready.read} uses{board.ready.recent} needs{await,clock,page,signal} tables{} tree{for(if) && ?:(paseo.bridge.api/ready.read .catch) fn(if) if(.then .then)} own{8} depth{2} reach{1} weight{9}
 board.resumeDoer exits{value} faults{} reads{board.making.get} writes{board.making.set} calls{board.checkLead,board.waitReady} uses{} needs{await} tables{} tree{|| if if(board.checkLead) board.waitReady} own{3} depth{6} reach{18} weight{347}
@@ -921,6 +926,10 @@ push.scan.leads exits{told} faults{} reads{paseo.live.agents.get,paseo.live.farL
 push.subscribe exits{kept,off} faults{} reads{} writes{} calls{} uses{push.devices} needs{await,bun,node,state} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
 push.test exits{off,sent} faults{} reads{} writes{} calls{push.notify} uses{} needs{} tables{} tree{push.notify} own{0} depth{2} reach{1} weight{3}
 push.unsubscribe exits{dropped,off} faults{} reads{} writes{} calls{} uses{push.devices} needs{await,bun,node,state} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
+questions.asks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{|| if || &&} own{4} depth{1} reach{0} weight{4}
+questions.move exits{kept,refused} faults{} reads{} writes{} calls{} uses{questions.store} needs{await,given,page,state} tables{} tree{.change(.map(?:)) catch(?:)} own{6} depth{3} reach{0} weight{6}
+questions.see exits{kept,refused} faults{} reads{} writes{} calls{} uses{questions.store} needs{await,given,page,state} tables{} tree{.change(.map(?:)) catch(?:)} own{6} depth{3} reach{0} weight{6}
+questions.start exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if ||} own{2} depth{1} reach{0} weight{2}
 ready.read exits{value} faults{} reads{} writes{} calls{page.where} uses{paseo.server.link,ready.sentence} needs{await,bun,given,node} tables{} tree{|| fn(||(page.where) if if || if .some(&&)) fn(fn(?? ?? ||) if Promise(execFile(if || if || if)) if .map .some(||) if .filter .filter ?:(?:) ?:) if catch} own{41} depth{4} reach{2} weight{59}
 report.board exits{value} faults{} reads{} writes{} calls{report.board.parts,report.board.row,report.parts} uses{} needs{} tables{} tree{report.parts || if .findIndex ?: .map(report.board.row) .flatMap(?:) .flatMap(?:) report.board.parts ?:} own{8} depth{3} reach{3} weight{24}
 report.board.parts exits{value} faults{} reads{} writes{} calls{report.parts} uses{} needs{} tables{} tree{.filter for(|| if(.some) report.parts && if else)} own{8} depth{3} reach{1} weight{11}
@@ -1098,7 +1107,6 @@ view src/chats/mission-chat.tsx#Waits reads{board.missions.of,board.unsent.get,p
 view src/chats/new-scratch.tsx#NewScratch reads{paseo.new.providers.get,paseo.new.scratchForm.get,paseo.new.unprovided.get} runs{harness.rows.read,paseo.new.default,paseo.new.pick,paseo.new.providers.load}
 view src/chats/pin-bar.tsx#By reads{paseo.agents.get} runs{}
 view src/chats/pin-bar.tsx#PinChip reads{?} runs{board.unpin,chat.showPanel}
-view src/chats/pin-bar.tsx#PinDock reads{?} runs{}
 view src/chats/pin-bar.tsx#PinFoot reads{} runs{board.unpin}
 view src/chats/pin-bar.tsx#PinList reads{chat.openPin.get} runs{}
 view src/chats/pin-bar.tsx#PinPanel reads{?} runs{}
@@ -1109,6 +1117,17 @@ view src/chats/place-panes.tsx#PlaceFrame reads{shell.panes.get} runs{}
 view src/chats/place-panes.tsx#PlaceMenu reads{shell.menu.get} runs{shell.setMenu}
 view src/chats/project-chat.tsx#ProjectChat reads{?,chats.projectLaunches.get} runs{chats.openReporter}
 view src/chats/purposes.tsx#Purposes reads{paseo.agents.get} runs{}
+view src/chats/question-bar.tsx#GoTo reads{?} runs{chat.showPanel}
+view src/chats/question-bar.tsx#Lists reads{chat.openQuestion.get} runs{}
+view src/chats/question-bar.tsx#Message reads{board.questions.messages.of} runs{board.questions.read}
+view src/chats/question-bar.tsx#Older reads{chat.olderAnswer.get} runs{}
+view src/chats/question-bar.tsx#Open reads{} runs{board.pins/question.seen,board.questions.unpin}
+view src/chats/question-bar.tsx#PinDock reads{?} runs{}
+view src/chats/question-bar.tsx#QuestionChip reads{?} runs{chat.showPanel}
+view src/chats/question-bar.tsx#QuestionDock reads{?} runs{}
+view src/chats/question-bar.tsx#QuestionPanel reads{?} runs{}
+view src/chats/question-bar.tsx#QuestionUndo reads{board.questions.moved.of} runs{board.questions.undo}
+view src/chats/question-bar.tsx#Standing reads{} runs{board.questions.unpin}
 view src/chats/splitter.tsx#Splitter reads{shell.panes.get} runs{shell.setPane}
 view src/chats/start.tsx#Start reads{?} runs{}
 view src/components/chat-image.tsx#ChatImage reads{paseo.chat.homes.get,paseo.plugins.approved.get} runs{}
@@ -1206,6 +1225,7 @@ view src/paseo/chat-screen.tsx#FindBar reads{?,paseo.chat.finds.of} runs{paseo.c
 view src/paseo/chat-screen.tsx#FindButton reads{} runs{paseo.chat.find.toggle}
 view src/paseo/chat-screen.tsx#From reads{paseo.agents.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
 view src/paseo/chat-screen.tsx#GenuiOff reads{paseo.plugins.failures.get,paseo.plugins.installed.get,paseo.plugins.running.get,paseo.plugins.starting.get} runs{paseo.plugins.approve}
+view src/paseo/chat-screen.tsx#Landing reads{?,paseo.chat.landing.get} runs{}
 view src/paseo/chat-screen.tsx#Newest reads{?} runs{}
 view src/paseo/chat-screen.tsx#Older reads{?,paseo.chat.feeds.of} runs{}
 view src/paseo/chat-screen.tsx#PluginBlock reads{paseo.plugins.running.get} runs{}
@@ -1446,10 +1466,10 @@ view src/terms/terms-screen.tsx#TermList reads{terms.list.get,terms.owners.where
 view src/terms/terms-screen.tsx#TermRow reads{paseo.agents.get,paseo.hosts.get,paseo.live.farDoers.where,paseo.live.farLeads.where} runs{}
 capsule board exports{api=board.api,live=board.live,pins=board.pins} governs{} config{} hooks{}
 capsule board.api exports{answer=rpc.answer,ask.answer=board.api/ask.answer,board.read=board.api/board.read,doer.run=board.api/doer.run,first.move=board.api/first.move,first.read=board.api/first.read,mission.page=board.api/mission.page,mission.read=board.api/mission.read,mission.run=board.api/mission.run,plainRuns=rpc.plainRuns,project.add=board.api/project.add,projects.read=board.api/projects.read,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
-capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,firstStarts=board.firstStarts,formerNames=board.formerNames,invalidate=remoteData.invalidate,missions=board.missions,pins=board.pins,states=remoteData.states} governs{firstStarts,formerNames,missions,pins} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
-capsule board.live.wire exports{answer=remoteData.answer,firstStarts.ask=board.live.wire/firstStarts.ask,firstStarts=board.live.wire/firstStarts,formerNames.ask=board.live.wire/formerNames.ask,formerNames=board.live.wire/formerNames,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,pins.ask=board.live.wire/pins.ask,pins=board.live.wire/pins,plainRuns=remoteData.plainRuns,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule board.live exports{drop=remoteData.drop,faults=remoteData.faults,firstStarts=board.firstStarts,formerNames=board.formerNames,invalidate=remoteData.invalidate,missions=board.missions,pins=board.pins,questions=board.questions,states=remoteData.states} governs{firstStarts,formerNames,missions,pins,questions} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
+capsule board.live.wire exports{answer=remoteData.answer,firstStarts.ask=board.live.wire/firstStarts.ask,firstStarts=board.live.wire/firstStarts,formerNames.ask=board.live.wire/formerNames.ask,formerNames=board.live.wire/formerNames,missions.ask=board.live.wire/missions.ask,missions=board.live.wire/missions,pins.ask=board.live.wire/pins.ask,pins=board.live.wire/pins,plainRuns=remoteData.plainRuns,questions.ask=board.live.wire/questions.ask,questions=board.live.wire/questions,stream=remoteData.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule board.order.server exports{follow=board.order.follow,kept=board.order.kept,set=board.order.set} governs{} config{env} hooks{start}
-capsule board.pins exports{answer=rpc.answer,pin.off=board.pins/pin.off,plainRuns=rpc.plainRuns,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
+capsule board.pins exports{answer=rpc.answer,pin.off=board.pins/pin.off,plainRuns=rpc.plainRuns,question.move=board.pins/question.move,question.seen=board.pins/question.seen,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule browser.offlineSocket exports{} governs{call,watch} config{link} hooks{run,start}
 capsule build exports{live=build.live} governs{} config{} hooks{}
 capsule build.live exports{build=shell.build,drop=remoteData.drop,faults=remoteData.faults,invalidate=remoteData.invalidate,states=remoteData.states} governs{build} config{initial,load,read,refetchInterval,serve} hooks{session,start,write}
@@ -1489,6 +1509,7 @@ capsule proxy.pages exports{} governs{} config{assets} hooks{start}
 capsule push exports{api=push.api} governs{} config{} hooks{}
 capsule push.api exports{answer=rpc.answer,plainRuns=rpc.plainRuns,push.key=push.api/push.key,push.subscribe=push.api/push.subscribe,push.test=push.api/push.test,push.unsubscribe=push.api/push.unsubscribe,stream=rpc.stream} governs{} config{implement,onError,onFinish,onStart,onSuccess,remote,retry} hooks{run,start}
 capsule push.server exports{alerts=push.alerts,key=push.key,notify=push.notify,scanAsks=push.scan.asks,scanLeads=push.scan.leads,subscribe=push.subscribe,test=push.test,unsubscribe=push.unsubscribe} governs{} config{env} hooks{start}
+capsule questions.server exports{keeper=questions.keeper,move=questions.move,seen=questions.see} governs{} config{env} hooks{start}
 capsule serverHealth exports{check=serverHealth.check} governs{} config{} hooks{}
 capsule shell exports{activeDays=shell.activeDays,briefOpen=shell.briefOpen,chat=shell.chat,codeFace=shell.codeFace,dark=shell.dark,flipPalette=shell.flipPalette,foldGroup=shell.foldGroup,folded=shell.folded,keepChat=shell.keepChat,keepRecent=shell.keepRecent,keptActiveDays=shell.keptActiveDays,keptBrief=shell.keptBrief,keptFaces=shell.keptFaces,keptFolded=shell.keptFolded,keptMenu=shell.keptMenu,keptPanes=shell.keptPanes,keptRecents=shell.keptRecents,keptTheme=shell.keptTheme,keySheet=shell.keySheet,menu=shell.menu,older=shell.older,palette=shell.palette,panes=shell.panes,recents=shell.recents,setActiveDays=shell.setActiveDays,setBrief=shell.setBrief,setChat=shell.setChat,setCodeFace=shell.setCodeFace,setKeySheet=shell.setKeySheet,setMenu=shell.setMenu,setOlder=shell.setOlder,setPalette=shell.setPalette,setPane=shell.setPane,setTextFace=shell.setTextFace,setTip=shell.setTip,showMission=shell.showMission,switchTypes=shell.switchTypes,textFace=shell.textFace,tip=shell.tip,toggleTheme=shell.toggleTheme} governs{} config{store} hooks{start}
 capsule stale exports{check=shell.stale.check,refresh=shell.stale.refresh,reloading=shell.stale.reloading} governs{} config{online,store,tab,workers} hooks{}
@@ -1514,6 +1535,7 @@ hook paseo#start reads{?} writes{?} runs{paseo.plugins.sync} wraps{} uses{paseo.
 hook paseo.accounts.probes#start reads{} writes{} runs{} wraps{} uses{paseo.accounts.probe.schedule}
 hook paseo.server#start reads{} writes{} runs{} wraps{} uses{paseo.server.far,paseo.server.mirror,paseo.server.spaces}
 hook push.server#start reads{} writes{} runs{} wraps{} uses{push.alerts}
+hook questions.server#start reads{} writes{} runs{} wraps{} uses{questions.keeper}
 hook shell#start reads{} writes{} runs{shell.keptActiveDays,shell.keptBrief,shell.keptFaces,shell.keptFolded,shell.keptMenu,shell.keptPanes,shell.keptRecents,shell.keptTheme} wraps{} uses{}
 hook terms.server#start reads{} writes{} runs{} wraps{} uses{terms.follow}
 hook updates.worker#start reads{} writes{} runs{} wraps{} uses{updates.schedule}
@@ -1577,6 +1599,8 @@ serve cmds/server.ts#push.key runs{push.key} onStart{gate.guard} onSuccess{} onE
 serve cmds/server.ts#push.subscribe runs{push.subscribe} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#push.test runs{push.test} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#push.unsubscribe runs{push.unsubscribe} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/server.ts#question.move runs{questions.move} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
+serve cmds/server.ts#question.seen runs{questions.see} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#ready.read runs{ready.read} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#roles.read runs{roles.read} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
 serve cmds/server.ts#roles.set runs{roles.set} onStart{gate.guard} onSuccess{} onError{} onFinish{} retry{}
@@ -1596,4 +1620,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{333} lines{91850}
+outside tests files{339} lines{93447}

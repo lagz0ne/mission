@@ -1,3 +1,4 @@
+import { topOf } from "@repo/shared/answers.ts";
 import { batch, data, operation, resource, tag, type Data } from "@tinkered/core";
 import { z } from "zod/mini";
 
@@ -16,7 +17,7 @@ import { hostViews } from "./hosts";
 import { leadOf as leadPick } from "./lead-of";
 import { outbox } from "./outbox";
 import { peerCalls } from "./peer";
-import { openedQuiet, quietMark } from "./quiet";
+import { openedQuiet } from "./quiet";
 import { screen } from "./screen";
 import { slashes, unslashed } from "./slash";
 import { running, seed, type Running } from "./state";
@@ -1331,8 +1332,8 @@ export const shown = resource({
     const item = one.item;
     if (item.type !== "assistant_message") return drawn.of(one, running);
 
-    const partial = one.phase === "streaming" && "<!-- quiet -->".startsWith(item.text);
-    const text = partial ? "" : item.text.replace(quietMark, "");
+    // the marks at its top (quiet, answers) are for the app: no line, and no half of one while it is written
+    const { text } = topOf(item.text, one.phase === "streaming");
     return drawn.of(text === item.text ? one : { ...one, item: { ...item, text } }, running);
   },
 });

@@ -54,6 +54,7 @@ import { strategyRead, strategySet } from "@/paseo/strategy.server";
 import { checkUpdates, updateWorker } from "@/paseo/updates.server";
 import { push } from "@/push";
 import { pushServer } from "@/push/push.server";
+import { questionServer } from "@/questions/keeper.server";
 import { buildServer, builds } from "@/shell/build";
 import { link, pong } from "@/shell/wake";
 import { terms } from "@/terms/contract";
@@ -226,6 +227,8 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
   const probes = accountProbes();
 
   const pushed = pushServer({ env });
+  // The human's questions in the chats, with where their answers are (APP_STATE_DIR, else the user's data folder).
+  const asked = questionServer({ env });
   // The missions menu's order: the same on every device, kept in a file of the user's config (APP_STATE_DIR).
   const ordered = orderServer({ env });
   const inspected = inspectServer({ env, files, picture: attachmentPicture });
@@ -269,8 +272,16 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         },
         onStart,
       }),
-      // The human takes a pin off: a line in the ledger of its chat.
-      board.pins({ implement: { "pin.off": store.unpin }, onStart }),
+      // The human takes a pin off: a line in the ledger of its chat. Their own questions are kept beside the ledgers.
+      asked,
+      board.pins({
+        implement: {
+          "pin.off": store.unpin,
+          "question.move": asked.move,
+          "question.seen": asked.seen,
+        },
+        onStart,
+      }),
       // The live board: the missions and the pins, written as the ledgers change, read by each tab.
       board.live({ serve: true, onStart }),
       // The menu's order: live in each tab, set by a move in any of them.

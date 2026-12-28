@@ -26,6 +26,12 @@ export const finds = data({
   key: (found: Found) => ({ agent: found.agent }),
 });
 
+/** A place in another chat that the human goes to: that chat takes it once its lines are in (chat-screen.tsx, Landing). */
+export const landing = data<{ agent: string; seq: number } | null>({
+  label: "paseo.chat.landing",
+  initial: null,
+});
+
 /** What the daemon says of a search: where the matches are (a page of them), and the cursor of the next page. */
 const searched = z.custom<{ locations: readonly { seq: number }[]; nextCursor: number | null }>();
 

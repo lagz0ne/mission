@@ -1,3 +1,4 @@
+import { topOf } from "@repo/shared/answers.ts";
 import { data, operation, resource } from "@tinkered/core";
 import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
@@ -82,15 +83,17 @@ export const plainLine = resource({
       return lines.map((one) => one.replace(/\s+/g, " ").trim()).find(Boolean);
     };
 
-    return (text: string, markdown: boolean) => {
+    return (said: string, markdown: boolean) => {
       if (!markdown) {
-        return text
+        return said
           .replace(/^(?:[ \t]*\r?\n)+/, "")
           .split(/\r?\n/, 1)
           .join("")
           .trim();
       }
 
+      // the marks at a reply's top are for the app (shared/answers.ts); one with no end would hide the rest as HTML
+      const { text } = topOf(said);
       const fenced = (node: Nodes) =>
         node.type === "code" && fence.test(text.slice(node.position?.start.offset ?? 0));
       const blocks = fromMarkdown(text, parse).children.filter(

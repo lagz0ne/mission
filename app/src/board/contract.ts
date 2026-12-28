@@ -168,7 +168,48 @@ export const formerNames = data({
   key: (one: FormerName) => ({ project: one.project, slug: one.slug }),
 });
 
-export const boardLive = remoteData({ missions, firstStarts, pins, formerNames });
+/** A place in a chat: its agent, that agent's server ("" for this one), its number in the timeline, and when. */
+const chatPlace = z.object({
+  agent: z.string(),
+  server: z.string(),
+  seq: z.number(),
+  at: z.string(),
+});
+
+/**
+ * A question of the human in a chat that another message came after. `text`: its start, for its row (`cut`: there is
+ * more; the whole one is at its place). `pinned`: it stands over the message box, so it has no answer and the human did
+ * not unpin it. `answers`: the places of its answers, the newest first. `missed`: a reply that may be its answer, but
+ * nothing says so. `fresh`: its newest answer was not opened yet.
+ */
+export const question = z.extend(chatPlace, {
+  id: z.string(),
+  text: z.string(),
+  cut: z.boolean(),
+  pinned: z.boolean(),
+  answers: z.array(chatPlace),
+  missed: z.optional(chatPlace),
+  fresh: z.boolean(),
+});
+
+export type Question = z.infer<typeof question>;
+
+const chatQuestions = z.object({ chat: z.string(), questions: z.array(question) });
+
+export type ChatQuestions = z.infer<typeof chatQuestions>;
+
+/**
+ * The human's questions, a member for each chat that has one, the newest question first: a mission's chat
+ * ("<project>/<slug>", a new lead has the same one), Project chat ("<project>/reporter"), and a doer's ("<server> <id>").
+ */
+export const questions = data({
+  label: "board.questions",
+  mode: "keyed",
+  parse: chatQuestions,
+  key: (one: ChatQuestions) => ({ chat: one.chat }),
+});
+
+export const boardLive = remoteData({ missions, firstStarts, pins, formerNames, questions });
 
 /** A note on a leg: when, and what. */
 export const note = z.object({ at: z.string(), text: z.string() });
@@ -428,11 +469,28 @@ export const unpinned = z.union([
   z.object({ kind: z.literal("refused"), why: z.string() }),
 ]);
 
-/** The human takes a pin off, as they saw it: `at` is when it was written. One written since stays. */
+/** What a change to the human's questions comes to: kept on the server, or not, and why. */
+const questionKept = z.union([
+  z.object({ kind: z.literal("kept") }),
+  z.object({ kind: z.literal("refused"), why: z.string() }),
+]);
+
+/**
+ * The human takes a pin off, as they saw it: `at` is when it was written. One written since stays. And the human's own
+ * questions: `question.move` moves some to Unpinned by hand, or back (Undo); `question.seen`: the answer at `seq` was opened.
+ */
 export const pinsApi = rpc({
   "pin.off": {
     input: z.object({ project: word, slug: word, pin: word, at: z.string() }),
     output: unpinned,
+  },
+  "question.move": {
+    input: z.object({ chat: z.string(), ids: z.array(z.string()), off: z.boolean() }),
+    output: questionKept,
+  },
+  "question.seen": {
+    input: z.object({ chat: z.string(), id: z.string(), agent: z.string(), seq: z.number() }),
+    output: questionKept,
   },
 });
 
