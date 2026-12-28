@@ -9,7 +9,7 @@ import { createScope, resource } from "@tinkered/core";
 import { preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
-import { missionPage } from "@/board/page.server";
+import { addProjectOf, missionPage } from "@/board/page.server";
 import type { EnginesChange } from "@/paseo/account-contract";
 import { link, paseoServer } from "@/paseo/bridge.server";
 import { enginesRead, enginesSet } from "@/paseo/engines.server";
@@ -453,6 +453,90 @@ test("a configured doer permission only applies when the controller supports it"
     mkdirSync(folder, { recursive: true });
     writeFileSync(folder + "/.lead-mcp.json", JSON.stringify({ roleDefaults: ["doerMode"] }));
     expect(await engines()).toMatchObject({ doerProvider: "codex", doerMode: "read-only" });
+  } finally {
+    await close();
+  }
+});
+
+const only = { codex: { models: ["gpt"], effort: "high" } };
+
+test("a provider for doers only is no lead, rolling or fallback account: refused in plain words, nothing written", async () => {
+  const before = JSON.stringify({ lead: "work/opus", doerOnly: only });
+  const { scope, file, close } = await server(before);
+  const set = (input: EnginesChange) => scope.run(enginesSet, { input });
+  const refused = { kind: "refused", why: "Codex is for doers only" };
+  try {
+    expect(await set({ ...change, lead: { provider: "codex", model: "gpt" } })).toEqual(refused);
+    const roll = (accounts: string[], fallback: string[]) =>
+      set({ ...change, rotation: { accounts, switchAt: 80, fallback } });
+    expect(await roll(["work", "codex"], [])).toEqual(refused);
+    expect(await roll(["work"], ["codex"])).toEqual(refused);
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    // the page knows it, so it does not offer it
+    expect(await scope.run(enginesRead, { input: {} })).toMatchObject({
+      kind: "read",
+      doerOnly: ["codex"],
+    });
+    // a normal save still works, and keeps the word
+    expect(await set(change)).toEqual({ kind: "saved" });
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({
+      lead: "work/opus",
+      doerOnly: only,
+    });
+  } finally {
+    await close();
+  }
+});
+
+test("no doerOnly in the file: the same provider is taken as before", async () => {
+  const { scope, file, close } = await server("{}");
+  try {
+    const rotation = { accounts: ["work"], switchAt: 80, fallback: ["codex"] };
+    expect(await scope.run(enginesSet, { input: { ...change, rotation } })).toEqual({
+      kind: "saved",
+    });
+    expect(JSON.parse(readFileSync(file, "utf8")).rotation.fallback).toEqual(["codex"]);
+    expect(await scope.run(enginesRead, { input: {} })).not.toHaveProperty("doerOnly");
+  } finally {
+    await close();
+  }
+});
+
+test("a file that already gives it other work: the read says which, and no save of the strategy or a project writes", async () => {
+  const says = (work: string) => ({
+    kind: "failed",
+    error: `The settings file names Codex as ${work}. Codex is for doers only. Change it there.`,
+    wrong: true,
+  });
+  for (const [words, work] of [
+    [{ lead: "codex/gpt" }, "lead"],
+    [{ doer: "codex/gpt" }, "default doer"],
+    [{ reporter: "codex/gpt" }, "project manager"],
+    [{ reviewer: { model: "codex/gpt" } }, "reviewer"],
+    [{ rotation: { accounts: ["work"], fallback: ["codex"] } }, "a rolling or fallback account"],
+  ] as const) {
+    expect(await read(JSON.stringify({ ...words, doerOnly: only }))).toEqual(says(work));
+  }
+
+  const { scope, file, close } = await server(null);
+  controller(file);
+  const wrong = JSON.stringify({ lead: "codex", doerOnly: only });
+  writeFileSync(file, wrong);
+  try {
+    const book = await scope.run(strategyRead, { input: {} });
+    const value = book?.offered.fallback.at(-1) ?? "";
+
+    expect(await scope.run(strategySet, { input: { key: "fallback", was: null, value } })).toEqual({
+      kind: "refused",
+      why: "Codex is for doers only",
+    });
+    const dir = file.slice(0, file.lastIndexOf("/"));
+    expect(await scope.run(addProjectOf, { input: { name: "one", dir } })).toEqual({
+      kind: "failed",
+      why: "Codex is for doers only",
+    });
+    expect(readFileSync(file, "utf8")).toBe(wrong);
   } finally {
     await close();
   }

@@ -456,3 +456,26 @@ test("the command reads the role edit and unrelated file values survive exactly"
   expect(w.text()).toContain(large);
   expect(w.text()).toContain(unknown);
 });
+
+test("a provider for doers only is offered for no role; a file that names it says so and takes no save", async () => {
+  const w = await world();
+  const doerOnly = { codex: { models: ["gpt"], effort: "high" } };
+  expect((await w.read())?.profiles.map((one) => one.id)).toEqual(["mia", "codex"]);
+  writeFileSync(w.file, JSON.stringify({ lead: "mia/opus", doerOnly }));
+  const book = await w.read();
+  expect(book?.profiles.map((one) => one.id)).toEqual(["mia"]);
+  expect(book).not.toHaveProperty("wrong");
+  expect((await w.save(await w.row("lead"), { effort: "medium" })).kind).toBe("saved");
+
+  const wrong = JSON.stringify({ lead: "mia/opus", reporter: "codex/gpt", doerOnly });
+  writeFileSync(w.file, wrong);
+  expect(await w.read()).toMatchObject({
+    wrong:
+      "The settings file names Codex as project manager. Codex is for doers only. Change it there.",
+  });
+  expect(await w.save(await w.row("lead"), { effort: "medium" })).toEqual({
+    kind: "refused",
+    why: "Codex is for doers only",
+  });
+  expect(w.text()).toBe(wrong);
+});

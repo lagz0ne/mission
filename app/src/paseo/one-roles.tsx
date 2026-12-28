@@ -115,6 +115,11 @@ export function RoleDefaults() {
         <Loading />
       ) : (
         <div className={group + " min-h-[calc(10.5rem+4px)]"}>
+          {book?.wrong ? (
+            <p role="alert" className="border-b p-4 text-sm">
+              {book.wrong}
+            </p>
+          ) : null}
           {book?.rows.map((row) => (
             <RoleLine
               key={row.role}

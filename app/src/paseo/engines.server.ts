@@ -14,7 +14,7 @@ import type { PortAgent } from "@repo/src/mission/types.ts";
 import { capsule, createScope, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { configChange, configOf, env } from "@/board/page.server";
+import { configChange, configOf, doerOnlyWrong, env } from "@/board/page.server";
 
 import type { EnginesChange, EnginesRead, EnginesSaved, EnginesWords } from "./account-contract";
 import { probesFile } from "./account-probes.server";
@@ -298,15 +298,18 @@ const judged = operation({
 export const enginesRead = operation({
   label: "engines.read",
   input: paseoApi["engines.read"].input,
-  depends: { configOf, env, leadParts, turnAgents, judged, roleSupport },
+  depends: { configOf, env, leadParts, turnAgents, judged, roleSupport, doerOnlyWrong },
   run: async (
-    { configOf, env, leadParts, turnAgents, judged, roleSupport },
+    { configOf, env, leadParts, turnAgents, judged, roleSupport, doerOnlyWrong },
     { clock },
   ): Promise<EnginesRead> => {
     const { file, home, raw } = configOf.run();
     // not the parser's own word: it can hold a piece of the file, and a tab gets no key of it that is not shown here
     const unread = { kind: "failed", error: "Couldn’t read the settings file." } as const;
     if (!raw) return unread;
+
+    const named = doerOnlyWrong.run({ input: raw });
+    if (named) return { kind: "failed", error: named.wrong, wrong: true };
 
     let config;
     try {
@@ -330,6 +333,7 @@ export const enginesRead = operation({
       // the config's doer cap; the loader fills the command line's default when the file names none
       ...(config.doer ? { doerProvider: leadParts.run({ input: config.doer }).provider } : {}),
       ...doerDefault(config),
+      ...(config.doerOnly ? { doerOnly: Object.keys(config.doerOnly) } : {}),
       doerModes: [config.doerModes].flat().filter((one) => typeof one === "string"),
     } as const;
     if (!config.rotation) return { ...base, rotation: null };
@@ -524,6 +528,17 @@ const nextConfig = operation({
   },
 });
 
+/** Why a change gives a provider that is for doers only other work ("" when it does not). */
+const doersWhy = operation({
+  label: "engines.next.doerOnly",
+  depends: { configOf, nextConfig, doerOnlyWrong },
+  run: ({ configOf, nextConfig, doerOnlyWrong }, { input: change }: { input: EnginesChange }) => {
+    const { raw } = configOf.run();
+    if (!raw) return "";
+    return doerOnlyWrong.run({ input: nextConfig.run({ input: { raw, change } }) })?.why ?? "";
+  },
+});
+
 /** Whether the file still says what the page read before the change; a change that does not name that is taken as it is. */
 const stillSaid = operation({
   label: "engines.still",
@@ -549,9 +564,9 @@ const stillSaid = operation({
 export const enginesSet = operation({
   label: "engines.set",
   input: paseoApi["engines.set"].input,
-  depends: { configChange, offered, nextConfig, stillSaid },
+  depends: { configChange, offered, doersWhy, nextConfig, stillSaid },
   run: async (
-    { configChange, offered, nextConfig, stillSaid },
+    { configChange, offered, doersWhy, nextConfig, stillSaid },
     { input },
   ): Promise<EnginesSaved> => {
     const changed = {
@@ -561,7 +576,7 @@ export const enginesSet = operation({
     } as const;
     if (!stillSaid.run({ input: input.was })) return changed;
 
-    const why = await offered.run({ input });
+    const why = doersWhy.run({ input }) || (await offered.run({ input }));
     if (why) return { kind: "refused", why };
 
     const said = await configChange.run({
@@ -571,8 +586,11 @@ export const enginesSet = operation({
           : changed,
     });
     if (said.kind !== "refused") return { kind: "saved" };
-    return "changed" in said
-      ? changed
-      : { kind: "refused", why: "Couldn’t save the settings file." };
+    if ("changed" in said) return changed;
+    // the file can take a new "doerOnly" between the check and the write
+    return {
+      kind: "refused",
+      why: "plain" in said ? said.why : "Couldn’t save the settings file.",
+    };
   },
 });

@@ -135,6 +135,7 @@ export const useInRolling = operation({
     const { lead, ...change } = input;
     const put = async (): Promise<EnginesSaved> => {
       const got = await knownEngines.run();
+      if (got.kind === "failed" && "wrong" in got) return { kind: "refused", why: got.error };
       if (got.kind !== "read") {
         return { kind: "refused", why: "The defaults are not read yet. Refresh to try again." };
       }

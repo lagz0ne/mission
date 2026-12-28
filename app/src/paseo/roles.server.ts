@@ -1,12 +1,12 @@
 import { loadConfig, rotationOf } from "@repo/server/core/config.ts";
 import { leadStateFile } from "@repo/server/lead-state.ts";
-import { DOER_MODES, providerFamily } from "@repo/shared/provider-mode.ts";
+import { DOER_MODES, doerOnlyOf, providerFamily } from "@repo/shared/provider-mode.ts";
 import { rotationStrategyOf } from "@repo/shared/rotation-strategy.ts";
 import { host } from "@repo/src/mission/deps.ts";
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { configOf, configPut, env } from "@/board/page.server";
+import { configOf, configPut, doerOnlyWrong, env } from "@/board/page.server";
 
 import type { EnginesSaved } from "./account-contract";
 import { accountRows } from "./accounts.server";
@@ -185,11 +185,19 @@ const settings = resource({
 
 const roleBook = operation({
   label: "roles.book",
-  depends: { settings, roleSupport },
+  depends: { settings, roleSupport, doerOnlyWrong },
   run: (
-    { settings, roleSupport },
+    { settings, roleSupport, doerOnlyWrong },
     { input: { raw, profiles } }: { input: { raw: Raw; profiles: Profile[] } },
-  ) => settings(raw, profiles, roleSupport.run({ input: raw })),
+  ): RoleBook => {
+    // one for doers only takes no role here: a doer runs on it when its start names it
+    const only = doerOnlyOf(raw.doerOnly).doerOnly ?? {};
+    const those = profiles.filter((one) => !Object.hasOwn(only, one.id));
+    const book = settings(raw, those, roleSupport.run({ input: raw }));
+
+    const wrong = doerOnlyWrong.run({ input: raw })?.wrong;
+    return { ...book, ...(wrong ? { wrong } : {}) };
+  },
 });
 
 export const rolesRead = operation({

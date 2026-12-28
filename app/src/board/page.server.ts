@@ -1,3 +1,4 @@
+import { doerOnlyFault, doerOnlyOf } from "@repo/shared/provider-mode.ts";
 import { host } from "@repo/src/mission/deps.ts";
 import { capsule, operation, type Operation, tag } from "@tinkered/core";
 import { z } from "zod/mini";
@@ -80,15 +81,49 @@ const linkEnd = operation({
   },
 });
 
+/** The words of the config file that name a provider for work, as a person says them. */
+const workWords = {
+  lead: "lead",
+  doer: "default doer",
+  reporter: "project manager",
+  reviewer: "reviewer",
+  rotation: "a rolling or fallback account",
+} as const;
+
+/**
+ * A provider that the config keeps for doers only (its "doerOnly") and still names for other work: `mission` reads no
+ * such file, so one save could stop it. `why` says it of a save, `wrong` of the file as it is; null: none.
+ */
+export const doerOnlyWrong = operation({
+  label: "page.config.doerOnly",
+  run: (_, { input }: { input: unknown }) => {
+    const got = object.safeParse(input);
+    if (!got.success || !doerOnlyFault(got.data)) return null;
+
+    const ids = Object.keys(doerOnlyOf(got.data.doerOnly).doerOnly ?? {});
+    for (const [key, work] of Object.entries(workWords)) {
+      const named = got.data[key];
+      const id = ids.find((one) => doerOnlyFault({ doerOnly: { [one]: {} }, [key]: named }));
+      if (id === undefined) continue;
+
+      const name = id.charAt(0).toUpperCase() + id.slice(1);
+      const why = `${name} is for doers only`;
+      return { why, wrong: `The settings file names ${name} as ${work}. ${why}. Change it there.` };
+    }
+    return null;
+  },
+});
+
 /**
  * Puts a new text in the config file's place, in one step: it keeps its mode (0600 for a new one), and a link still
  * names it. "moved": the file is no longer what the change was made from (another program wrote it), so nothing is put.
+ * Refused, with why: `mission` could not read the new text, as it names a provider for doers only (doerOnlyWrong).
  */
 export const configPut = operation({
   label: "page.config.put",
-  depends: { host: host.required, fs: fsSyncModule, linkEnd },
+  depends: { host: host.required, fs: fsSyncModule, linkEnd, doerOnlyWrong },
   run: async (
-    { host, fs, linkEnd },
+    { host, fs, linkEnd, doerOnlyWrong },
     {
       input: { file, was, text },
       random,
@@ -97,6 +132,9 @@ export const configPut = operation({
     const disk = host.get();
     const real = await linkEnd.run({ input: file });
     if (!real) return "failed";
+
+    const wrong = doerOnlyWrong.run({ input: JSON.parse(text) });
+    if (wrong) return { kind: "refused", why: wrong.why } as const;
 
     const temp = `${real}.${random.uuid()}.tmp`;
     try {
@@ -148,6 +186,8 @@ export const configChange = operation({
       const text = `${JSON.stringify(made.next, null, 2)}\n`;
       const put = await configPut.run({ input: { file, was: now.text, text } });
       if (put === "put") return { kind: "written" } as const;
+      // its words are for the person, with no path in them
+      if (typeof put === "object") return { ...put, plain: true } as const;
       if (put === "failed") break;
     }
     return { kind: "refused", why: `Could not write ${file}` } as const;

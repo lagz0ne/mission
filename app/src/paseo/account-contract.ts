@@ -38,6 +38,8 @@ export type EnginesRead =
       doerProvider?: string;
       doerMode?: string;
       doerModes: readonly string[];
+      /** the providers the config keeps for doers only (its doerOnly): no lead, rolling or fallback account */
+      doerOnly?: readonly string[];
       /** rolling, as the mission tools judge it (src/mission/accounts.ts): each account in the config's order with its
        *  room (100 - its most used live window; null: not known), out and why; the used % at which one is out; and the
        *  account a new lead starts on now. null: no rolling. */
@@ -49,7 +51,8 @@ export type EnginesRead =
         next: { account: string | null; why: string };
       } | null;
     }
-  | { kind: "failed"; error: string };
+  /** `wrong`: the file reads, but names a provider for work it may not do; the error says which */
+  | { kind: "failed"; error: string; wrong?: true };
 
 const account = z.string().check(z.regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/));
 
