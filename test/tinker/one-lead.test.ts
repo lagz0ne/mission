@@ -1068,3 +1068,25 @@ test("adopt: a chat here does not become the lead while the lead is on B", inWor
     expect(ledger()).toContain('"text":"host: here"');
   }));
 }
+
+for (const core of ["run", "old", "linked"] as const) test(core + ": a retired mission keeps notes without moving legs until start", inWorld(async w => {
+  const file = join(w.led, "gamma/far.jsonl"), meta = { t: "2026-12-14T10:00:00Z", by: "human" };
+  const before = [
+    { ...meta, kind: "leg", leg: "a", state: "now", text: "work" },
+    { ...meta, kind: "leg", leg: "ask-b", state: "ask", text: "Pick?" },
+    { ...meta, by: "paseo-d", kind: "leg", leg: "c", state: "now", text: "build c", worker: "d1", owner: "paseo-d", task: "build c", review: "building" },
+    { ...meta, kind: "leg", leg: "c", state: "done", text: "done", worker: "d1", owner: "human", task: "build c", review: "accepted" },
+    { ...meta, kind: "step", stream: "-", text: "retired: 0 open streams parked; claims freed: none" },
+  ];
+  writeFileSync(file, before.map(x => JSON.stringify(x) + "\n").join(""));
+  const lines = () => readFileSync(file, "utf8").trim().split("\n").map(l => JSON.parse(l));
+  const note = async (text: string) => expect((await w.run("note", KEY, "c", text)).code).toBe(0);
+  for (const text of ["human: yes A", "decided: mission changed", "found: a fact"]) await note(text);
+  expect(lines().slice(before.length).map(l => [l.kind, l.text])).toEqual([
+    ["note", "human: yes A"], ["note", "decided: mission changed"], ["note", "found: a fact"],
+  ]);
+  if (core === "linked") await w.startB();
+  else expect((await w[core]("start", KEY)).code).toBe(0);
+  await note("human: try B");
+  expect(lines().at(-1)).toMatchObject({ kind: "leg", leg: "c", state: "now", review: "building", worker: "d1" });
+}));

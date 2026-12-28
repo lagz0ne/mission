@@ -11,7 +11,7 @@ import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer
 import { launchStore } from "./launch-store.ts";
 import { crewBook, retireFacts } from "../../shared/crew.ts";
 import { controllerOf, first } from "./first-doer.ts";
-import { noMail } from "../../shared/review.ts";
+import { isParked, noMail, RESTARTED } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
 // The commands that talk to Paseo about leads: start, new, send, status, list, retire, adopt, reporter.
@@ -262,7 +262,7 @@ function notFar(c: Ctx, m: Mission, known: { dir: string; branch: string }, ever
  *  ledger does not (a start that stopped half way) is taken as it is, with the workspace there. Its workspace gets the
  *  mission's tag, the ledger names it, the setup of the config readies it. A mission that has one keeps it. given: the
  *  setup mission new picked; else as the ledger and the config say (worktreeSetup). */
-async function worktree(c: Ctx, P: PaseoPort, m: Mission, given?: { setup: string }): Promise<Mission> {
+async function worktree(c: Ctx, P: PaseoPort, m: Mission, given?: { setup: string }, restarting = false): Promise<Mission> {
   const w = given ?? worktreeSetup(c, m), key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
   // one from before is on the name that Paseo gave it then, m-<slug>-<n>
   const sync = async (dir: string, on: string): Promise<boolean> => onBranch(c, { branch: on.startsWith(`${branch0}-`) && /^\d+$/.test(on.slice(branch0.length + 1)) ? on : branch0, dir, repo: c.cfg.projects[m.p] ?? m.dir, key, made: false });
@@ -305,7 +305,7 @@ async function worktree(c: Ctx, P: PaseoPort, m: Mission, given?: { setup: strin
   // with the mission's tag on it, and not before: to where origin's branch is
   if (known) await sync(known.dir, known.branch);
   const branch = (gitOut(r.dir, ["rev-parse", "--abbrev-ref", "HEAD"]) ?? "").trim() || branch0;
-  append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `worktree: ${r.dir} on ${branch}` });
+  append(lfile(c, m), { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: `worktree: ${r.dir} on ${branch}`, ...(restarting ? { pending: true } : {}) });
   c.e(`Made worktree ${r.dir} on ${branch}${how}`);
   if (w.setup !== "") {
     const s = await c.check(r.dir, w.setup, c.cfg.checkTimeoutRun);
@@ -362,8 +362,12 @@ export async function cmdStart(c: Ctx, a: string[]): Promise<number> {
     const P = await c.paseo();
     if (await taken(c, P, m)) return 1;
     endOpenMoves(c, m, "start");
-    m = await worktree(c, P, m);
-    await spawn(c, P, m, "1", "", takeover(c, m), false, (x) => first(c, m).placed(x));
+    const file = lfile(c, m), restarting = isParked(readLedger(file));
+    m = await worktree(c, P, m, undefined, restarting);
+    await spawn(c, P, m, "1", "", takeover(c, m), false, (x) => {
+      if (restarting) append(file, { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: RESTARTED });
+      first(c, m).placed(x);
+    });
     return 0;
   } finally { await free(); }
 }

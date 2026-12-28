@@ -3,6 +3,22 @@ type Line = Record<string, unknown>;
 type Role = "human" | "lead" | "doer" | "reviewer" | "other";
 type Road = readonly { leg: string; state: string; text: unknown; waits: string[] | string | null }[];
 
+/** A local start in the main checkout can otherwise leave no ledger line. */
+export const RESTARTED = "restarted: mission start";
+/** Ledger order decides, even within one second. A linked start records its host
+ *  once the lead exists. Older local starts only recorded the checkout they took.
+ *  A checkout marked pending is preparation and still needs a successful start. */
+export function isParked(lines: readonly Line[]): boolean {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i];
+    if (l.kind !== "step" || (l.stream !== "-" && l.stream != null) || typeof l.text !== "string") continue;
+    if (l.text.startsWith("retired:")) return true;
+    if (l.text === RESTARTED || l.text === "host: here" || /^host: \S+ \((?:worktree|main folder) .+ there; gen \d+\)$/.test(l.text)) return false;
+    if (!l.pending && /^worktree: .+ on \S+$/.test(l.text)) return false;
+  }
+  return false;
+}
+
 export const noMail = "a doer sends no mail to another mission. Put it in your report to the lead.";
 export const noReviewerMail = "a reviewer sends no mail: its verdict goes to the lead. Put a question in your last message.";
 export const noDone = (key: string, id: string) =>
@@ -106,6 +122,7 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
   const next = (leg: string, text: unknown, state: string, review: string) =>
     ({ t: change.t, by: change.by, kind: "leg", leg, text, state, review });
   if (change.kind === "note") {
+    if (isParked(lines)) return result;
     const message = String(change.text);
     if (lead && /^decided: mission changed\b/i.test(message)) {
       for (const l of road) {

@@ -12,6 +12,7 @@
 // the idle check is the guard, for both: status idle, no turn running or queued, no permission open, not waiting on
 // other agents, no background work (busy), and no message in its queue nor a held queue (the keeper asks before it sends).
 // "compact.skipLabels" leaves agents out by a label, the hub's queue workers by default (short jobs).
+import { isParked } from "../../shared/review.ts";
 import { providerFamily } from "../../shared/provider-mode.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -132,18 +133,12 @@ export const planCompacts = operation({
   },
 });
 
-/**
- * Whether a lead's mission is over, from its ledger: done (it has legs, and none is now, next or ask) or parked (its
- * last "retired:" step has no later line but those of the same retire: the worktree and branch steps it writes at the
- * same time; a start again writes later lines). why: what to say ("" when not over).
- */
+/** Skip a retired mission until start, and a road with no open legs. */
 export const missionOver = operation({
   label: "compact.mission-over",
   depends: { legs },
   run: (d, { input }: Operation.Ctx<{ lines: Line[] }>): { over: boolean; why: string } => {
-    const r = input.lines.findLastIndex((l) => l.kind === "step" && typeof l.text === "string" && l.text.startsWith("retired:"));
-    const at = input.lines[r]?.t;
-    if (r !== -1 && input.lines.slice(r + 1).every((l) => l.t === at)) return { over: true, why: "its mission is parked" };
+    if (isParked(input.lines)) return { over: true, why: "its mission is parked" };
     const road = d.legs.run({ input: input.lines });
     if (road.length > 0 && road.every((l) => l.state !== "now" && l.state !== "next" && l.state !== "ask")) return { over: true, why: "its mission is done" };
     return { over: false, why: "" };

@@ -5,7 +5,7 @@ import { scheduleOf } from "../../shared/names.ts";
 import { homeLaunch, RELEASE_MS, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { crewBook, retireFacts } from "../../shared/crew.ts";
-import { noMail } from "../../shared/review.ts";
+import { isParked, noMail, RESTARTED } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
 // The commands that start, talk to and end leads: start, new, send, retire, adopt, reporter.
@@ -508,8 +508,8 @@ const makeTree = operation({
 export const worktree = operation({
   label: "lead.worktree",
   depends: { cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, meta, spacesHere, wsFind, keyOf, worktreeMade, worktreeSetup, farOwner, onBranch, makeTree, git: worktreeGit },
-  run: async (d, { input, clock }: Operation.Ctx<Mission & { given?: { setup: string } }>): Promise<Mission> => {
-    const { given, ...m } = input, w = given ?? d.worktreeSetup.run({ input: m }), h = d.host.get(), t = d.text;
+  run: async (d, { input, clock }: Operation.Ctx<Mission & { given?: { setup: string }; restarting?: boolean }>): Promise<Mission> => {
+    const { given, restarting, ...m } = input, w = given ?? d.worktreeSetup.run({ input: m }), h = d.host.get(), t = d.text;
     const key = `${m.p}/${m.s}`, branch0 = `m-${m.s}`;
     // one from before is on the name that Paseo gave it then, m-<slug>-<n>
     const there = async (dir: string, on: string): Promise<void> => {
@@ -560,7 +560,7 @@ export const worktree = operation({
     // with the mission's tag on it, and not before: to where origin's branch is
     if (known) await there(known.dir, known.branch);
     const branch = ((await d.git.run(r.dir, ["rev-parse", "--abbrev-ref", "HEAD"])) ?? "").trim() || branch0;
-    d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `worktree: ${r.dir} on ${branch}` } } });
+    d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: `worktree: ${r.dir} on ${branch}`, ...(restarting ? { pending: true } : {}) } } });
     h.err(`Made worktree ${r.dir} on ${branch}${how}\n`);
     if (w.setup !== "") {
       const s = await h.check(r.dir, w.setup, d.cfg.checkTimeoutRun);
@@ -831,7 +831,7 @@ export const startFresh = operation({
  *  the one given (here: this machine again, and the note says so). */
 export const cmdStart = operation({
   label: "cmd.start",
-  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, append, actor, placeHost, readyGate, startFresh, first, gate, endOpenMoves },
+  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, readLedger, append, actor, placeHost, readyGate, startFresh, first, gate, endOpenMoves },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const anyway = a.includes("--anyway"), rest = a.slice(1).filter((x) => x !== "--anyway"), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
@@ -861,11 +861,13 @@ export const cmdStart = operation({
       if (no !== "") throw new Die(no);
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
       d.endOpenMoves.run({ input: { m, word: "start" } });
-      m = await d.worktree.run({ input: m });
+      const file = d.lfile.run({ input: m }), restarting = isParked(d.readLedger.run({ input: file }));
+      m = await d.worktree.run({ input: { ...m, restarting } });
       const { gen, prev } = await d.nextGen.run({ input: m });
       await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }), placed: (x) => {
-        // asked for here, or home as the least loaded: the note keeps the next start here too. Only once the lead is there, and before its doer
-        if (given === "here" || place.picked) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: HERE } } });
+        // A host choice already records the start. Otherwise a parked mission needs its own restart step.
+        const step = given === "here" || place.picked ? HERE : restarting ? RESTARTED : "";
+        if (step) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: step } } });
         d.first.run({ input: m }).placed(x);
       } } });
       return 0;

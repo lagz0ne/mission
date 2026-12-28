@@ -153,7 +153,7 @@ test("skipLabels leaves agents out: key=value, or key for any value", async () =
   expect(await planned(narrow, agents.slice(0, 2))).toEqual(["lead"]);
 });
 
-test("a mission is over: done (legs, none now, next or ask) or parked (its last retire step, and only that retire's lines after it)", async () => {
+test("a mission is over when done, and a retired mission stays parked until start", async () => {
   const run = (lines: Line[]) => inScope(on, (live, p) => live.run(p.ended, { input: { lines } }));
   const leg = (id: string, state: string): Line => ({ t: "2026-12-21T08:00:00Z", by: "x", kind: "leg", leg: id, state, text: id });
   expect(await run([leg("a", "done"), leg("b", "cut")])).toEqual({ over: true, why: "its mission is done" });
@@ -164,7 +164,13 @@ test("a mission is over: done (legs, none now, next or ask) or parked (its last 
   const retired: Line = { t: "2026-12-21T08:30:00Z", by: "x", stream: "-", kind: "step", text: "retired: 0 open streams parked; claims freed: none" };
   const gone: Line = { t: "2026-12-21T08:30:00Z", by: "x", stream: "-", kind: "step", text: "worktree gone: /w" };
   expect(await run([leg("a", "now"), retired, gone])).toEqual({ over: true, why: "its mission is parked" });
-  // started again: a later line
+  const later = { ...retired, t: "2026-12-21T09:00:00Z" };
+  const notes = [retired, gone, { ...later, kind: "note", leg: "a", text: "human: yes A" }, leg("a", "now"),
+    { ...later, text: "worktree made: /w on m; the next lead starts there" }];
+  expect(await run(notes)).toEqual({ over: true, why: "its mission is parked" });
+  expect(await run([...notes, { ...later, text: "worktree: /w on m", pending: true }])).toEqual({ over: true, why: "its mission is parked" });
+  expect(await run([...notes, { ...later, text: "restarted: mission start" }])).toEqual({ over: false, why: "" });
+  // Before explicit restart steps a worktree taken by start was its word.
   expect(await run([leg("a", "now"), retired, gone, { t: "2026-12-21T09:00:00Z", by: "y", stream: "-", kind: "step", text: "worktree: /w on m" }])).toEqual({ over: false, why: "" });
 });
 
