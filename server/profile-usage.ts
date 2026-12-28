@@ -12,7 +12,7 @@ export const QUESTION_MS = 5_000;
 type Row = { id: string; provider: string; status: string; updatedAt?: string; archivedAt?: string | null; usageScopeKey?: string };
 type Answer = PortUsage | string;
 /** One report of Paseo's, as it comes: id is "<harness>:<account>", or a hash of the place where the login is kept when Paseo cannot name the account. */
-interface Report { id?: unknown; fetchedAt?: unknown; successfulAt?: unknown; report: any }
+interface Report { id?: unknown; fetchedAt?: unknown; successfulAt?: unknown; refreshDeferred?: unknown; report: any }
 
 /** The words of the old list for a login that does not work (Paseo's legacyProblem). */
 const problemSays = (p: any): string => {
@@ -31,8 +31,8 @@ async function ask(c: any, id: string, harness: string, agents: readonly Row[], 
     if (over()) return "";
     if (!Array.isArray(queue?.items) || queue.items.some((m: any) => m?.providerSwitch)) continue;
     // one question for a profile: what comes back counts, or nothing does
-    const said = (await c.listUsageReports({ agentId: a.id }))?.reports, now: Row | undefined = (await c.fetchAgent(a.id))?.agent;
-    if (now?.provider !== id || now.usageScopeKey !== a.usageScopeKey) return "its agent moved";
+    const said = (await c.listUsageReports({ agentId: a.id }))?.reports, now: Row | undefined = (await c.fetchAgent(a.id))?.agent, then = await c.listAgentQueue(a.id).catch(() => null);
+    if (now?.id !== a.id || now.provider !== id || now.usageScopeKey !== a.usageScopeKey || now.archivedAt || !rank.includes(now.status) || !Array.isArray(then?.items) || then.items.some((m: any) => m?.providerSwitch)) return "its agent moved";
     const own = Array.isArray(said) ? said.filter((r: any) => r?.sourceId === harness) : [], r = own[0]?.report;
     return own.length !== 1 || !r || r.status === "not_fetched" ? "no single report" : own[0];
   }
@@ -56,8 +56,9 @@ export interface LoginReading { key: string; at: string; windows: PortUsage["win
 export async function loginReading(c: any, id: string, harness: string, agents: () => Promise<Row[]>, ms: number = QUESTION_MS): Promise<LoginReading | null> {
   const said = await timed(ms, async (over) => ask(c, id, harness, await agents(), over));
   if (typeof said === "string" || typeof said.id !== "string" || !said.id.startsWith(harness + ":") || /^[0-9a-f]{64}$/.test(said.id.slice(harness.length + 1))) return null;
-  // after a failed reading Paseo shows the last good one for a while: successfulAt is that one's time
-  const at = said.successfulAt ?? said.fetchedAt;
+  // as the app dates it (app/src/paseo/profile-usage.server.ts usageTime): fetchedAt is the time of a try, and after one that was put off
+  // Paseo shows an earlier reading
+  const at = said.report?.observedAt ?? said.successfulAt ?? (said.refreshDeferred ? undefined : said.fetchedAt);
   return { key: "sub:" + createHash("sha256").update(said.id).digest("hex").slice(0, 12), at: typeof at === "string" ? at : "", windows: usageOf(id, said).windows };
 }
 

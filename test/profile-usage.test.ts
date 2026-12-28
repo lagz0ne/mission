@@ -69,7 +69,13 @@ test("the agent that is asked stays on its profile: one with a move in its queue
   }
   // a queue with plain messages is no move
   expect(await daemon({ agents: [A, B], queues: { b: [{ id: "t", state: "queued" }] }, says }).read()).toEqual({ claude: 4, "claude-b": 1 });
-  for (const after of [{ provider: "claude" }, { usageScopeKey: "other" }]) { const d = daemon({ agents: [A, { ...B, usageScopeKey: "one" }], after: { b: after }, says }); expect([await d.read(), d.lines]).toEqual([{ claude: 4 }, ["no usage reading for claude-b (its agent moved)"]]); }
+  for (const after of [{ provider: "claude" }, { usageScopeKey: "other" }, { status: "closed" }, { archivedAt: "2026-12-27" }, { id: "else" }]) { const d = daemon({ agents: [A, { ...B, usageScopeKey: "one" }], after: { b: after }, says }); expect([await d.read(), d.lines]).toEqual([{ claude: 4 }, ["no usage reading for claude-b (its agent moved)"]]); }
+});
+
+test("an agent whose move came into its queue while it was asked does not count", async () => {
+  const queues: Record<string, object[] | null> = {}; for (const then of [[{ id: "m", state: "queued", providerSwitch: { provider: "claude" } }], null]) {
+    delete queues.b; const d = daemon({ agents: [A, B], queues, says: { ...both, b: () => { queues.b = then; return [full("claude", 1)]; } } }); expect([await d.read(), d.lines]).toEqual([{ claude: 4 }, ["no usage reading for claude-b (its agent moved)"]]);
+  }
 });
 
 test("all are asked at once, and one that does not answer takes away its own reading only", async () => {
