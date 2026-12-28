@@ -177,6 +177,15 @@ const STATES: readonly string[] = ["taken", "making", "placed", "starting", "liv
 const isPlace = (x: Place | null): boolean => x !== null && typeof x === "object" && [x.request, x.agentId].every((v) => text(v) && v !== "")
   && STATES.includes(x.state) && [x.serverId, x.workspaceId, x.dir, x.branch, x.reason, x.how, x.by, x.at].every(text);
 
+/** A doer may start its first turn before the lead learns its id. Only a start in
+ *  this mission on this host can supply the missing reason on the page. */
+export function startReason(store: LaunchStore, dir: string, m: { p: string; s: string }, id: string): string {
+  const places = crewBook(store, dir, m, line => { throw new Error(line); }).look();
+  if (typeof places === "string") return "";
+  return places.find(p => p.agentId === id && !p.serverId && p.how === "start" &&
+    (p.state === "starting" || p.state === "live"))?.reason ?? "";
+}
+
 /** The file of one mission. refuse: how a file that does not read ends the command. */
 export function crewBook(store: Pick<LaunchStore, "read" | "replace" | "remove">, dir: string, m: { p: string; s: string }, refuse: (line: string) => never, hand: Hand = "doer") {
   const key = `${m.p}/${m.s}`, file = `${dir}/${m.p}/.${m.s}.${hand === "doer" ? "crew" : hand}`;

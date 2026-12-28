@@ -1,6 +1,6 @@
 import { crewBook, farReviewer, noVerdict, onlyVerdict, placedDoer, placeSays } from "../../shared/crew.ts";
 import { seenBook } from "../../shared/crew-see.ts";
-import { mark, noDone } from "../../shared/review.ts";
+import { latest, mark, noDone } from "../../shared/review.ts";
 import { bornHand, pageIds, remoteSlots } from "../../shared/doer-slots.ts";
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md): the caller's role in a mission, by
 // birth, not by a label it can set on itself. mission start tags its lead (Paseo metadata mission.key, lead-cmds.ts
@@ -236,6 +236,7 @@ export const doerTakes = operation({
   run: (d, { input: { key, a, lines } }: Operation.Ctx<{ key: string; a: Act; lines: readonly Line[] }>): string => {
     const id = a.leg ?? "", L = d.legs.run({ input: lines }), g = L.find((l) => l.leg === id);
     if (!g) return `${id} is not on the road of ${key}: a doer takes only a leg that is there. Put it in your report to the lead.`;
+    if (g.state === "now" && !latest(lines, id)?.worker) return `${id} is now. Ask the lead to set it to next with mission leg ${key} ${id} next. Then take it with mission leg ${key} ${id} now.`;
     if (g.state !== "next") return `${id} is ${g.state}: a doer takes only a next leg. See the next legs: mission road ${key} --all`;
     const w = L.find((l) => g.waits.includes(l.leg) && l.state !== "done" && l.state !== "cut");
     if (w) return `${id} waits on ${w.leg} (${w.state}): not ready. Take another next leg, or tell the lead.`;

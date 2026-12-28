@@ -80,11 +80,11 @@ export function lineFor(ids: readonly string[]): string {
   return ids.map((id, i) => (i === 0 ? `Doer: ${id} (<date>)` : `${ORDINALS[i - 1]}: ${id} (<date>) <why>`)).join("; ");
 }
 
-export function doerCapSays({ key, doers, me, page }: { key: string; doers: readonly Entry[]; me: string; page: string }): string {
+export function doerCapSays({ key, doers, me, page, startReason }: { key: string; doers: readonly Entry[]; me: string; page: string; startReason?: string }): string {
   const all = ordered(doers), i = all.findIndex(a => a.id === me);
   if (i <= 0) return "";
   if (i >= MAX_DOERS) return `${key} has ${MAX_DOERS} doers: at most ${MAX_DOERS}. One more (${me.slice(0, 7)}) writes nothing here. Ask the lead to close one first.`;
-  if (assigned(page, all, i)) return "";
+  if (assigned(page, all, i) || (i === 1 && reason(startReason ?? ""))) return "";
   const ids = all.slice(0, i + 1).map(a => (i === 1 ? a.id.slice(0, 8) : a.id));
   const has = i === 1 ? `a doer (${ids[0]!.slice(0, 7)})` : `${i} other doers`;
   return `${key} has ${has}. A ${ORDINALS[i - 1]} (${me.slice(0, 7)}) needs a reason on the page's Doer line: ${lineFor(ids)}. Ask the lead to write it.`;

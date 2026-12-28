@@ -1,4 +1,4 @@
-import { mark, noDone } from "../../shared/review.ts";
+import { latest, mark, noDone } from "../../shared/review.ts";
 import { crewBook, farReviewer, onlyVerdict, placedDoer } from "../../shared/crew.ts";
 import { bornHand, pageIds } from "../../shared/doer-slots.ts";
 // Who calls (mission/mediator-2 roles-build.1; docs/research/mediator-2/roles.md): the caller's role in a mission, by
@@ -151,6 +151,7 @@ export function doerSays(key: string, a: Act, lines: readonly Line[], me: string
   if (a.cmd === "leg" && a.state === "now") {
     if (mark(a.text)) return "";
     if (!g) return `${id} is not on the road of ${key}: a doer takes only a leg that is there. Put it in your report to the lead.`;
+    if (g.state === "now" && !latest(lines, id)?.worker) return `${id} is now. Ask the lead to set it to next with mission leg ${key} ${id} next. Then take it with mission leg ${key} ${id} now.`;
     if (g.state !== "next") return `${id} is ${g.state}: a doer takes only a next leg. See the next legs: mission road ${key} --all`;
     // waits: one leg, or legs with commas (as src/mission writes them)
     const ws = (g.waits ?? "").split(",").map((x) => x.trim()).filter((x) => x !== ""), w = L.find((l) => ws.includes(l.leg) && l.state !== "done" && l.state !== "cut");

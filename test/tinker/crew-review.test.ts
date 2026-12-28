@@ -722,3 +722,18 @@ test("the change", async () => expect((await Bun.file("code.ts").text()).trim())
   well(await w.app(id, ["close", KEY, "build.test", sha]));
   well(await run(LEAD, done));
 });
+
+for (const core of ["app", "core"] as const) test(core + ": the second doer can take a leg before the page catches up", async () => {
+  const w = world();
+  well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+  well(await w.app(LEAD, ["doer", "start", KEY, "write tests", "--second", "independent tests"]));
+  const second = w.places("crew")[1]!;
+  expect(second.reason).toBe("independent tests");
+  const run = w[core], take = ["leg", KEY, "build", "now"];
+  well(await run(second.agentId, take));
+  expect(w.lines().at(-1)?.worker).toBe(second.agentId);
+  const f = join(w.ledgers, "proj", ".one.crew"), book = JSON.parse(readFileSync(f, "utf8"));
+  book.places[1].reason = "";
+  writeFileSync(f, JSON.stringify(book));
+  expect((await run(second.agentId, take)).err).toContain("needs a reason on the page");
+});
