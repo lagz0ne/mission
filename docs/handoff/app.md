@@ -1,4 +1,60 @@
-# Mission app handoff · 27 December 2026 UTC
+# Mission app handoff · 28 December 2026 UTC
+
+## Start here: the move of 28 December
+The human said yes to moving this mission to Mission's own Paseo ("Do now, you are the manager", 16:09 UTC),
+before release 49 and all open repairs. The reporter runs the retire and the start. The old workers are archived.
+No check, job, schedule or heartbeat runs. Nothing below is live or on a remote. The branches are only in this repo.
+Do not delete a branch or its worktree under `$cache` or `.worktrees`.
+
+**Staff, by the human.** Lead: Claude. Builders: DeepSeek, `pi/opencode-go/deepseek-v4.1-flash`, high. Reviewer: Codex Astra,
+`gpt-6.3-astra`, high, read only. Start each one fresh as a registered doer, never by a switch of an old chat.
+Check that each can use its tools before it gets work. The reviewer prompt is in `docs/missions/app.md`,
+"Mission app reviewer prompt". Give it with the leg, base, candidate, brief and evidence path.
+
+**Live.** Release 48, `3044a037`, build `2026.12.28-1349`, folder `src-3044a037`. Older release numbers below are history.
+
+| Leg | Branch, commit | State | Next |
+|---|---|---|---|
+| `pin-input` | `mission-app/pin-input` `b9685f4a` | Built. App code accepted at `83b28051`; after it only a test changed | Goes live with release 49 |
+| release 49 | `mission-app/next-49` `c7309dfe` | Check stopped by order at 3 of 11 parts: not green, not red | Join main, then the full check from the start |
+| `move-account` | `mission-app/move-agent-page` `6bad29bd` | Unfinished. 77 server and 41 browser tests pass; six Tinker rule findings | Fix those, then review |
+| `term-word` | `mission-app/term-word` `4d1a6496` | Unfinished draft of round 6, no green run. Last full proof is `fdef2f84`, 103 tests | Run the seven new cases, then all |
+| `cf-oauth` | `mission-app/cf-oauth` `0ce009ce` | Built and reviewed, 151 tests. Returned with three findings | Round 6, not started |
+| `card-delivery` | none | Three faults in shared card sending, also in release 48 | New leg, not started |
+| `pin-receipt` | none | A reply with no receipt can be sent twice by retyping | New leg, not started |
+| `pi-inherited` | none | A profile that extends Pi passes the doers-only guard | New leg; findings are on the leg |
+
+**Release 49 goes first.** It gives back the answer field on a pinned question, which the human asked for. Keep it alone.
+The first full check, on `6d42c1bb`, was red in browser part 7. The cause was in the new tests, not in the app:
+they measured during the slide-in and left the browser in touch mode. See `release-49/comparison/result.md`.
+The review said do not ship for three card faults. The lead accepted them, because release 48 has the same ones:
+`pin-input/review-2/lead-decision.md`, which is also the brief for `card-delivery`. After release 49 is live,
+close `pin-input`, `pin-questions`, `question-over` and `release-46` with that proof.
+
+**Briefs and open findings.** Read the last part of each file first.
+- `move-account/brief-3.md`: "Change to 'not known'" and "Fix round 4". Three findings on `4c357952`: the guard forgets a mission
+  that the board drops, an agent that becomes a doer during the check still moves, an old warning hides an open move.
+  The draft covers all three and is not reviewed. The move command of mission/mediator-2 is not final: `f4c866f4` was returned.
+  With its final commit renew `app/tests/fixtures/move-answers.json`. The page does not go live before that command.
+- `term-word/brief-3.md`: "Fix round 6", rules 8 to 10, and when the leg is good enough. Three findings on `fdef2f84`: a word that
+  never ends blocks later keys, an Enter runs after a drop, a cancel gives back a Ctrl that was switched off.
+  A real phone keyboard is not proven. The human can try `term-word/review-5/phone.md`.
+- `cf-oauth/brief-4.md`: "Fix round 6", rules 10 to 12. Three findings on `0ce009ce`: a lost reply leaves an unknown approval,
+  an old "I checked it" clears a newer warning, the page says Works after a cut-off renewal. Q62 = A: website rights only.
+  Fakes only. It changes door files, so mission/mediator-2 must look at it again before it is joined.
+- Notes of the old workers: `handover-058c084/result.md` and `handover-4d9bbb9/doer-5/README.md`.
+
+**With the human: Q63** (leg `ask-door-again`, pin `q63-door-go`). Turn the sign-in switch on again? It needs four free minutes.
+A: go now, the lead's pick. B: later. Read the notes of `proxy-door` first. Check the four script marks right before the run.
+Do it before `cf-oauth` is joined. This is the human's step; do not run it without their answer.
+
+**The tally of old legs.** On 28 December a note reopened 401 done legs by mistake. A leg goes back to done only when its commit is in
+the live build **and** an old proof is named: a test run, a live check or the human's words. No proof: it stays open.
+About 100 are still open. Work them in small groups, never all at once. Lists and scripts: `recheck-144919/`.
+Never start a note with "decided: mission changed" for a change of staff. That is what reopened them.
+
+**Known traps.** The old lead had no doer tools, so the stop hook said "No doer runs" while they ran. Check that the new lead has
+`mission_doer` before it plans work. After two returns of one leg, mend the brief before the next round.
 
 ## What the app is
 Mission is the app people open. Paseo runs the agents, workspaces and terminals behind it.
@@ -11,7 +67,7 @@ Before acting on streams, inspect their checks. `mission ledger mission/app --ve
 Private evidence paths below start at `$data/mission/evidence/app/`. Keep them out of Git.
 
 ## What is live and how to see it
-Release 41 is live at `2f0f3bb9`, build `2026.12.27-1515`, since 27 December 15:16 UTC. Live folder `src-2f0f3bb9`, way back `src-5bc849bd`. Mission and Project chat use `cli-80a0f59a`.
+Release 48 is live at `3044a037`, build `2026.12.28-1349`. Live folder `src-3044a037`. The way back is named in `release-48/`. Mission and Project chat use the pinned command.
 New mission shows what a linked server lacks under **Paseo server**. Use **Check again**. Home stays advisory. A real check can fetch or leave a workspace. Stored sign-ins can be stale.
 **Check a move** appears only on a machine with a second login of the same kind. It checks a lead’s move without making it.
 
@@ -129,8 +185,8 @@ Switching tools by hand shows **Next message** with the tool and permission by t
 - Two daemons can share a label or machine. Check for a mismatch between metadata and labels before retrying refused doer controls.
 
 ## Open work by leg
-- Q55. The door switch still needs the human’s yes.
-- `migrate` waits for mission/mediator-2 to set a new time for the move to Mission's Paseo. Keep that window free of full checks.
+- Q63. The door switch needs a new yes from the human. See "Start here".
+- `migrate`: the move of this mission has the human's yes since 28 December, 16:09 UTC. Keep full checks out of a move.
   Recheck `move/steps-1-4.md` against branches, worktrees, schedules and shared workspaces. See `move/legs.md` for owners.
   Protect unrelated chats. Scan and back up outstanding branches with authorization. Keep doer worktrees.
   The old lead must end unregistered doers and checkers by hand. Retire misses them.
@@ -162,8 +218,7 @@ Switching tools by hand shows **Next message** with the tool and permission by t
 - Q54 = B. Mission picks the eligible account with the most room. The role settings have no account picker.
 - Ship each checked app revision. Keep the phone quiet, fast and stable. Load ahead, pause hidden tabs,
   show device times and put detail one tap away. Q40 (`client-live`) was unpinned. Leave `APP_LEAD_PICTURES` off and do not re-ask.
-- Q51 until 31 Dec — Codex doers and reviews (`gpt-6.3-astra` high, auto-review). Claude may be out until 19:00 UTC that day.
-  Report a checker failure to the reporter. Switching back to Fable needs the human.
+- Staff since 28 December: see "Start here". It replaces Q51. Report a checker failure to the reporter.
   The lead plans, reviews, records READY and reports. `quality` requests at most three blockers. See `one-team-doer`.
 - Q50 uses real Mission settings. Never print them or use them in tests. Q38 chose same kind first, move at once,
   stay. Defaults are most room in the list, finish this turn, stay. Pick GitHub and Cloudflare by project.
