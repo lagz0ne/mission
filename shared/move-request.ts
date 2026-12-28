@@ -126,7 +126,7 @@ export class Unreadable extends Error {}
 export function readRequest(text: string | null, name: string): Saved | null {
   if (text === null) return null;
   const v = saved.parse(JSON.parse(text));
-  if (v.asked !== "account-" + v.requestId || v.requestId !== requestIdOf(v.checkId) || name !== requestFile(v.requestId)) throw new Error("the saved move is not its own");
+  if (v.last === v.requestId || v.asked !== "account-" + v.requestId || v.requestId !== requestIdOf(v.checkId) || name !== requestFile(v.requestId)) throw new Error("the saved move is not its own");
   return v;
 }
 /** What does not read back is never written: it would hold the agent back for good. */
@@ -160,6 +160,18 @@ export function endMoves(f: MoveFiles, x: { mission: string; word: "start" | "mi
 
 /** Whether a later request of the same agent names this one as the last before it. */
 export const isFollowed = (all: readonly Saved[], s: Pick<Saved, "requestId" | "place" | "agentId">): boolean => all.some((x) => x.last === s.requestId && x.place === s.place && x.agentId === s.agentId);
+
+/** One agent's history must be a single chain. A missing prefix is normal after cleanup. */
+export function latestRequest(history: Saved[]): string | null {
+  const byId = new Map(history.map(s => [s.requestId, s]));
+  const previous = new Set(history.map(s => s.last));
+  const ends = history.filter(s => !previous.has(s.requestId));
+  if (!history.length) return "";
+  if (ends.length !== 1) return null;
+  const id = ends[0]!.requestId;
+  for (let s = byId.get(id); s; s = byId.get(s.last)) byId.delete(s.requestId);
+  return byId.size ? null : id;
+}
 
 export interface Answer {
   version: 1; requestId: string | null; revision: number; mission: string; part: string; from: string; to: string; state: State; reason: { code: string; message: string };

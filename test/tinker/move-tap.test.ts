@@ -218,3 +218,11 @@ test("the tap binds birth and the request binds its message", async () => {
   later(f, { asked: "other" });
   expect(await status(f, saved.requestId)).toMatchObject({ state: "unknown", reason: { code: "unreadable" } });
 });
+
+test("a cycle cannot authorize another tap", async () => {
+  const f = facts(), first = JSON.parse((await tap(f, (await check(f)).checkId)).out);
+  const second = "b".repeat(64), id = requestIdOf(second);
+  later(f, { state: "refused", code: "waited", last: id });
+  f.saves[requestFile(id)] = JSON.stringify({ ...JSON.parse(f.saves[requestFile(first.requestId)]!), checkId: second, requestId: id, asked: "account-" + id, last: first.requestId });
+  expect((await check(f)).canMove).toBe(false);
+});

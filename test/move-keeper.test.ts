@@ -318,3 +318,15 @@ test("restart checks route, birth, workspace and failed destination before withd
     expect(w.calls).toEqual([]);
   }
 });
+
+test("cleanup never cuts the middle, and a followed pending request still expires", async () => {
+  const w = world(), a = w.save({ state: "unknown", code: "reply_lost", sent: w.iso() });
+  const b = w.save({ last: a.requestId, state: "refused", code: "waited" }, "b");
+  const c = w.save({ last: b.requestId }, "c");
+  w.save({ last: c.requestId, state: "refused", code: "waited" }, "d");
+  w.now += 31 * 24 * 60 * MIN;
+  await w.keeper().look();
+  expect(existsSync(join(w.dir, requestFile(b.requestId)))).toBe(true);
+  expect(w.says(c)).toBe("refused waited");
+  expect(() => w.save({ last: a.requestId })).toThrow();
+});

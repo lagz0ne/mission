@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { MoveRead, Review } from "mission-core/move-check.ts";
 import type { PaseoPort, PortAgent, PortTimelineItem } from "mission-core/types.ts";
-import { age, hasWords, holds, isFollowed, isOpen, isSpent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
+import { age, hasWords, holds, isFollowed, latestRequest, isOpen, isSpent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
 import { bornHand, doerSince, ordered } from "../shared/doer-slots.ts";
 import { tryFlock } from "./core/lock.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
@@ -252,10 +252,17 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
   const lookOnce = async (): Promise<void> => {
     const all = list();
     // the last request of an agent stays: the next one's check id holds its id, so that an old confirmation is never good again
-    for (const s of all) if (!isOpen(s) && isFollowed(all, s) && age(s.since, now()) >= KEEP_MS) rmSync(path(s.requestId), { force: true });
+    const ids = new Set(all.map(s => s.requestId));
+    for (const s of all) {
+      // Remove only a prefix. A crash after any deletion still leaves exactly the same end.
+      if (!isOpen(s) && !ids.has(s.last) && isFollowed(all, s) && !all.some(x => x.last === s.requestId && x.state === "pending") && age(s.since, now()) >= KEEP_MS)
+        rmSync(path(s.requestId), { force: true });
+      if (s.state === "pending" && isFollowed(all, s) && age(s.at, now()) >= WAIT_MS)
+        await locked(s, () => save(s, { state: "refused", code: "waited" }));
+    }
     // one that a later request followed is not looked at again. First those that went, then the others in the order asked
     const turn = (s: Saved): string => (s.state === "pending" ? "1" : "0") + s.at + s.requestId;
-    const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && !isFollowed(all, s)).sort((a, b) => (turn(a) < turn(b) ? -1 : 1));
+    const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && latestRequest(all.filter(x => s.place === x.place && s.agentId === x.agentId)) === s.requestId).sort((a, b) => (turn(a) < turn(b) ? -1 : 1));
     for (const id of witnessed.keys()) if (!mine.some((s) => s.requestId === id)) witnessed.delete(id);
     if (!mine.length || closed) return;
     const got = await o.ports().catch((e: unknown) => { o.say?.("move: " + err(e)); return { ports: [], close: async () => {} }; });
