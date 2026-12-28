@@ -207,8 +207,8 @@ export const moveReview = operation({
         return finish("busy", "Wait for the " + role + " to be idle with no permissions or messages waiting.");
       const agents = await p.moveAgents(), after = agents.filter(same), then = after[0];
       // in a turn its times and its use change at each look
-      const facts = (a: PortAgent) => [a.id, a.workspaceId, a.provider, a.model, a.mode, a.thinking, a.labels, a.createdAt, a.asks?.length ?? 0];
-      if (after.length !== 1 || !then || !(turn ? isDeepStrictEqual(facts(lead), facts(then)) : isDeepStrictEqual(lead, then)))
+      const [was, is] = (turn && then ? [lead, then] : []).map(a => [a.id, a.workspaceId, a.provider, a.model, a.mode, a.thinking, a.labels, a.createdAt, a.asks?.length ?? 0]);
+      if (after.length !== 1 || !then || !(turn ? isDeepStrictEqual(was, is) : isDeepStrictEqual(lead, then)))
         return finish("changed", the + " changed during the check. Check again.");
       checks.push({ code: "agent", ok: true, message: place !== "home" ? the + " is idle on its linked machine." : the + " is idle on this machine." });
       const target = await p.moveProfiles(from, requested);

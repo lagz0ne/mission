@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { capsule, createScope, resource } from "@tinkered/core";
+import { capsule, createScope, operation, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
 import { cfg, host, hostOf, paseo } from "mission-core/deps.ts";
 import { moveReview, type Review } from "mission-core/move-check.ts";
@@ -17,7 +17,9 @@ import type { MoveStore } from "./interrupt.ts";
 import { moveDoer } from "./move-doer.ts";
 import { linkOf } from "./send-app.ts";
 
-const moveLook = capsule({ label: "move-look", config: { cfg, host, paseo }, exports: { review: moveReview } });
+// an operation of its own around the shared one: a capsule owns what it exports, and the mission command in the same process could not run it then
+const again = operation({ label: "moveLook.again", depends: { moveReview }, run: (d, { input }: { input: Pick<Saved, "mission" | "part" | "to"> & { bookFile: string; own: string } }): Promise<Review> => d.moveReview.run({ input }) });
+const moveLook = capsule({ label: "move-look", config: { cfg, host, paseo }, exports: { review: again } });
 
 /** The app's list of accounts, where the mission command reads it (cmds/mission.ts). */
 export function bookFile(env: Record<string, string | undefined>, configFile: string): string {
