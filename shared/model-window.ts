@@ -64,6 +64,11 @@ export const tells = (u: Read, now: number): boolean => u.status !== "available"
 /** One name for a window of an account: the app's probes say "7d" and "5h" where Paseo says "weekly" and "five_hour". */
 export const windowName = (id: string): string => (id === "7d" ? "weekly" : id === "5h" ? "five_hour" : id);
 
+/** Whether a reading of the app's (it has a time) does not say how much of the account's week is used: its probe went half. How much
+ *  room the account has is not known then, whatever its five hours say. */
+export const halfRead = (u: { at?: number; windows: readonly { id: string; usedPct: number | null }[] }): boolean =>
+  u.at !== undefined && !u.windows.some((w) => windowName(w.id) === "weekly" && w.usedPct !== null);
+
 const SCOPED = /^weekly_(?:model|surface)_/;
 /** Whether the window is the account's own, not one model's or one surface's. */
 export const accountWindow = (id: string): boolean => !SCOPED.test(id);

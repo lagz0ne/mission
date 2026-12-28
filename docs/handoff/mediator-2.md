@@ -578,8 +578,11 @@ Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no read
   time ("since" in the file), or until its own reset. A lower use before the same reset counts at once. A real early reset frees its account 50 minutes late. The log, with the earlier of the two times: "... weekly was at
   98 %, and a reading that says otherwise counts from <time> on. So <id> ...".
 - What a reading shows full while the old window is in doubt is kept beside it, each with its own percent and end; the one that ends later is named. When the old time comes back only the old one stays.
-- The app's probes say "7d" and "5h" where Paseo says "weekly" and "five_hour": one window each (`windowName` in `shared/model-window.ts`). The app never lists a model's own week. An account that Paseo read with such a week
-  full, and that only the app reads from then on, has that week free after 50 minutes of the app's readings (it probes each 30 minutes, so after about an hour), or at its own reset.
+- The app's probes say "7d" and "5h" where Paseo says "weekly" and "five_hour": one window each (`windowName` in `shared/model-window.ts`). The app never lists a model's own week, and its
+  probe can go half: the five hours with a number, the week with none (seen live 12-28 at 04:38 UTC, and a lead was moved to an account at 98 % of its week). So a reading of the app says nothing of a window
+  that it gives no number for or does not list: a kept full one stays, and does not age, until its own reset or a reading that has a number for it.
+- With no kept window: an account whose probe does not say how full its week is has no known room. It comes after every account that is known to have room, for a move and for a new lead, and is still taken when there is no
+  other. Left open: while Paseo's usage does not read at all, and for a doer, such an account still counts as read by its five hours; to refuse it there would keep everyone off an account whose probe always goes half.
 - The time of the last reading goes on in memory at each look, so a late older reading frees nothing. The file has it up to 10 minutes older while nothing else changes, so who reads the
   file (a command, a controller that starts) takes a reading of the app as newer only when it is more than 10 minutes later. What a look reads itself is always newer. Its time is when it was asked for, not when the look comes to it:
   of two keepers that read seconds apart the later reading stands, whichever writes last.

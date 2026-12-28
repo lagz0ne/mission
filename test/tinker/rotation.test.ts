@@ -780,13 +780,15 @@ test("partial reads cannot bounce a lead between two full accounts; a slow profi
  *  again: one lead on claude-b. */
 function lookers(accounts: string[], model = "claude-opus-5-5") {
   const dir = mkdtempSync(join(tmpdir(), "stays-full-")), said: string[] = [], sent: string[] = [], one: PortAgent = { ...lead("aaaaaaa-1", "claude-b", "running"), model };
-  const box = { hour: 0, usage: [] as PortUsage[] | null, profiles: true };
+  const box = { hour: 0, usage: [] as PortUsage[] | null, profiles: true, keys: new Map<string, string>() };
   const port = { agents: async () => [structuredClone(one)], usage: async () => { if (!box.usage) throw new Error("usage down"); return box.usage; },
-    rotationProfiles: async () => { if (!box.profiles) throw new Error("config down"); return { bases: KINDS, keys: new Map() }; },
+    rotationProfiles: async () => { if (!box.profiles) throw new Error("config down"); return { bases: KINDS, keys: box.keys }; },
     switchProvider: async (_id: string, to: { provider: string }) => { sent.push(to.provider); } } as unknown as PaseoPort;
+  /** what the app's probe of claude says now, in place of Paseo's reading */
+  const probe = (windows: object[]): void => { box.keys = new Map([["claude", "k"]]); writeFileSync(join(dir, "account-probes.json"), JSON.stringify({ probes: [{ key: "k", at: at(box.hour - 1 / 60), windows }] })); };
   const start = () => keepAccounts({ cfg: { ...base, rotation: { accounts, switchAt: 95 } }, probeFile: join(dir, "account-probes.json"), ports: async () => ({ ports: [{ name: "box", id: "srv", port }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW + box.hour * 3_600_000, everyMs: 0,
     memory: accountMemory(() => NOW + box.hour * 3_600_000, memoryFile(join(dir, "memory.json"))) });
-  return { box, said, sent, one, start, file: join(dir, "memory.json"), end: () => { rmSync(dir, { recursive: true }); } };
+  return { box, said, sent, one, start, probe, file: join(dir, "memory.json"), end: () => { rmSync(dir, { recursive: true }); } };
 }
 const week = (id: string, usedPct: number | null, h: number | null, window = "weekly"): PortUsage => ({ id, status: "available", error: "", windows: [{ id: window, usedPct, resetsAt: h === null ? "" : at(h) }] });
 const KEPT_WORD = "takes no lead until";
@@ -921,6 +923,56 @@ test("a full window does not go by a reading with another reset time or without 
       if (what === "mixed") expect(words).toEqual(Array(restart ? 4 : 1).fill(line(82, 1)));
       if (what === "full until another time") expect(new Set(words)).toEqual(new Set([`accounts: claude on box takes no lead until ${at(82)}: weekly was at 99 % when it was last read, and nothing newer reads. So aaaaaaa (p/m) stays on claude-b`]));
       if (what.startsWith("mixed, and its own reset")) expect(new Set(words)).toEqual(new Set([line(20 * MIN, 20 * MIN)]));
+    } finally { t.end(); }
+  }
+});
+
+test("a probe of the app that does not say how much of a window is used neither ends nor ages it, however long that lasts, over a restart too", async () => {
+  const other = [week("claude-b", 97, 90)], RESET = 5, h5 = (usedPct: number | null, h = RESET + 1) => ({ id: "5h", usedPct, resetsAt: at(h) }), d7 = (usedPct: number | null, h = 82) => ({ id: "7d", usedPct, resetsAt: at(h) });
+  // what is kept as full, what the probes say after it, and whether they are room at once
+  const cases: [string, PortUsage, object[], boolean][] = [
+    ["week with null", week("claude", 98, RESET), [h5(10), d7(null, RESET)], false],
+    ["week with null and no reset time", week("claude", 98, RESET), [h5(10), { ...d7(null), resetsAt: "" }], false],
+    ["week not listed", week("claude", 98, RESET), [h5(10)], false],
+    ["the app's name, with null", week("claude", 98, RESET, "7d"), [h5(10), d7(null, RESET)], false],
+    ["the app's name, not listed", week("claude", 98, RESET, "7d"), [h5(10)], false],
+    ["five hours with null", week("claude", 98, RESET, "five_hour"), [h5(null), d7(10)], false],
+    ["five hours not listed", week("claude", 98, RESET, "5h"), [d7(10)], false],
+    ["nothing said of either", week("claude", 98, RESET), [h5(null), d7(null)], false],
+    ["a model's own week, which no probe lists", week("claude", 100, RESET, "weekly_model_opus"), [h5(10), d7(10)], false],
+    ["the same week, with room", week("claude", 98, RESET), [h5(10), d7(20, RESET)], true]];
+  for (const restart of [false, true]) for (const [what, full, says, room] of cases) {
+    const t = lookers(["claude", "claude-b"]);
+    try {
+      let k = t.start();
+      t.box.usage = [full, week("claude-b", 40, 90)];
+      await k.look();
+      t.box.usage = other;
+      // after a restart a probe counts when it is more than 10 minutes later than the file says
+      for (const min of room ? [restart ? 12 : 1] : [1, 11, 30, 49, 51, 56, 62, 90, 110, 200, RESET * 60 - 1]) {
+        t.box.hour = min / 60;
+        t.probe(says);
+        if (restart) k = t.start();
+        await k.look();
+        expect([restart, what, min, t.sent]).toEqual([restart, what, min, room ? ["claude"] : []]);
+      }
+      if (room) continue;
+      t.box.hour = RESET + 1 / 60;
+      t.probe(says);
+      await k.look();
+      expect([restart, what, t.sent]).toEqual([restart, what, ["claude"]]);
+    } finally { t.end(); }
+  }
+});
+
+test("an account whose probe does not say how full its week is, comes after one that is known to have room, and is still taken when there is no other", async () => {
+  for (const [others, to] of [[[week("claude-c", 60, 90)], "claude-c"], [[week("claude-c", 97, 90)], "claude"]] as const) {
+    const t = lookers(["claude", "claude-c", "claude-b"]);
+    try {
+      t.box.usage = [week("claude-b", 97, 90), ...others];
+      t.probe([{ id: "5h", usedPct: 10, resetsAt: at(4) }, { id: "7d", usedPct: null, resetsAt: at(82) }]);
+      await t.start().look();
+      expect(t.sent).toEqual([to]);
     } finally { t.end(); }
   }
 });

@@ -25,7 +25,7 @@ export const MIXED_MS = 50 * 60_000;
  *  does not show them. A reading counts when it says how much is used, also of one window only, and is not older than the kept one, or may be: what it
  *  shows is what holds then, room too. A window that it lists with no percentage is not read: that one stays as it was, and with its own
  *  reset time it is in doubt no more. read: when u was read, when it has no time of its own.
- *  One that it gives another reset time, or does not list, is in doubt: it stays until readings have said so for MIXED_MS with none between that
+ *  One that it gives another reset time, or does not list (Paseo's reading; the app's lists only what its probe was told), is in doubt: it stays until readings have said so for MIXED_MS with none between that
  *  has the old time. What such a reading shows full is kept beside it, and is not its own when the old time comes back. */
 export const afterLook = (was: LastRead | undefined, u: Read | undefined, from: number, now: number, read = now): { last?: LastRead; holds: Full[] } => {
   const old = (was?.windows ?? []).filter((w) => w.until > now), at = u?.at ?? read;
@@ -38,6 +38,8 @@ export const afterLook = (was: LastRead | undefined, u: Read | undefined, from: 
   const holds = old.flatMap((w, i): Full[] => {
     const same = (x: { id: string }): boolean => windowName(x.id) === windowName(w.id), shown = u.windows.filter(same), x = shown.find((y) => y.usedPct !== null) ?? shown[0];
     // with no reset time it is not the same one either
+    // the app's reading (it has a time) says nothing of what it does not list: its probe asks for two windows only, and can go half
+    if (x === undefined && u.at !== undefined) return [w];
     const own = (o: Full): boolean => x !== undefined && same(o) && Math.abs(Date.parse(x.resetsAt) - o.until) <= SAME_MS;
     // read after one whose own time is back
     if (old.slice(0, i).some(own)) return [];
