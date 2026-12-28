@@ -134,7 +134,7 @@ describe("mission-hook stop on the far host", () => {
   test("the shim reads a text as home does: the same facts", async () => {
     asked.length = 0; answer = null;
     const key = "proj/remote", end = "WAITING: human - the pin q", whole = roadOf(key), cut = whole.replace(/ {2}◎.*\n/, "");
-    for (const text of [end, "**" + end + "**\n\n", "news\n" + end, whole + end, whole + "news", cut + end, cut + roadOf("proj/other") + end, roadOf("proj/other") + whole + end, roadOf("> shown name (proj/remote)") + end,
+    for (const text of ["<!-- quiet -->\n" + end, "<!-- answers: what is ready -->\n" + end, end, "**" + end + "**\n\n", "news\n" + end, whole + end, whole + "news", cut + end, cut + roadOf("proj/other") + end, roadOf("proj/other") + whole + end, roadOf("> shown name (proj/remote)") + end,
       roadOf("proj/remote2") + end, "the · road · of proj/remote\n" + end, "see " + whole.slice(13) + end, whole.replace("09:00", "9") + end, whole + roadOf(key, "12-21 09:04") + end, "· board ·\n" + end, "x", ""]) {
       await hook("stop", stopEvent(text));
       expect({ text, facts: asked.at(-1)?.facts }).toEqual({ text, facts: { ...turnFacts(text, key), worker: false } });

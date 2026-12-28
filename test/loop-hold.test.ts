@@ -263,6 +263,14 @@ describe("a WAITING turn with no road passes only when no leg changed since the 
     // another lead of the mission showed nothing in its chat
     expect(why(stop(agent({ project: "alpha", mission: "quiet", role: "lead" }), QUIET, S1))).toStartWith(noRoad("quiet"));
   });
+  test("hidden lines above the end line alone do not trigger a Stop nudge", () => {
+    const lead = asks("marks");
+    expect(stop(lead, ROAD + QUIET, S1)).toBe("");
+    for (const marks of ["<!-- quiet -->", "<!-- answers: what is ready -->", "<!-- answers: what is ready -->\n<!-- answers: who checked it -->"]) {
+      expect(stop(lead, marks + "\n" + QUIET, S1)).toBe("");
+      expect(why(stop(lead, marks + "\nNews.\n" + QUIET, S1))).toStartWith(noRoad("marks"));
+    }
+  });
   test("a leg changed: its state, its text, a new leg, a new ask, an ask answered: the road is asked for, and once shown it is quiet again", () => {
     const lead = asks("moves");
     expect(stop(lead, ROAD + QUIET, S1)).toBe("");

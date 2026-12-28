@@ -127,6 +127,7 @@ Ensure verified work ships. On retirement stop each live doer, then log each ope
 Leave mission retire <p>/<s> to the human.
 
 Report
+<hidden lines>
 Start with mission road <p>/<s> output. Open and close the block with three backticks.
 Report only when a leg ships, a thing is blocked or the human must decide. Outside the block say only what is new since the last report: what shipped, what broke, what changed. Nothing new: only the end line.
 Pin a standing fact the human must know, such as a server that is down. Unpin it when it is over: mission unpin <p>/<s> <pin>. What the human took off stays off: do not say it in words instead.

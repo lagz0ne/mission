@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { HIDDEN_LINES } from "../shared/hidden-lines.ts";
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
 import { ACTIVITY_REASON, ACTIVITY_TOOL, activityAsked, DOOR_REASON, DOOR_TOOL, doorAsked, guardHook, KEYS_REASON, KEYS_TOOL, keysAsked, makesLead, sendsKeys, startsAgent } from "../server/core/guard.ts";
@@ -58,6 +59,7 @@ describe("the lead hooks say what the bash hooks said", () => {
       if (c.hook === "guard") stdout = guardHook(c.stdin);
       else if (c.hook === "stop") stdout = stopHook(cfg, id, c.stdin, () => NOW);
       else stdout = await sessionStartHook(cfg, id, async (argv) => runCli(argv, { cfg, agentId: id, now: () => NOW, check: runCheckProcess, paseo: async () => fakePort(STATE, NOW) }));
+      if (c.name === "session-start: a reporter") expect(stdout).toContain(HIDDEN_LINES);
       if (c.name in HELD) {
         // the hold speaks first, and the road nudge wrote no line; then the road nudge alone, as the bash hook was
         expect({ name: c.name, stdout }).toEqual({ name: c.name, stdout: block(HELD[c.name]) });

@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { HIDDEN_PREFIX } from "../../shared/hidden-lines.ts";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import { markOf, minuteOf, newRoad, printsAt, printsFile, type Road, takeLine } from "../../shared/road-mark.ts";
 import type { Config } from "./config.ts";
@@ -46,7 +47,7 @@ const ROAD_HEAD = /^(.*) · road · (\d\d-\d\d \d\d:\d\d) UTC\W*$/;
  *  is shown whole when its last leg line (◎) comes before another header. A reporter has no road: for it any road counts.
  *  The shim on another host reads a text the same way (server/lead-shim.ts factsIn). */
 export function turnFacts(lastMessage: string, key: string): TurnFacts {
-  const msg = String(lastMessage || ""), lines = msg.split("\n"), end = waitsOn(msg);
+  const msg = String(lastMessage || "").replace(HIDDEN_PREFIX, ""), lines = msg.split("\n"), end = waitsOn(msg);
   let road = key.endsWith("/reporter") && msg.includes("· road ·"), shown = "", open = "";
   for (const line of lines) {
     const head = ROAD_HEAD.exec(line), name = (head?.[1] ?? "").replace(/^[^\p{L}\p{N}]+/u, "");

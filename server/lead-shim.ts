@@ -5,6 +5,7 @@ import { CHILD_TOOLS, HTTP_TOOLS, listedTool } from "../shared/lead-tools.ts";
 // (other users see those). The command sends the lead commands to the mission tools at home (server/lead-mcp.ts)
 // through the broker there (server/broker.ts). Retire takes the token back first, then removes the file, best effort
 // (a file left behind gets home's 401, and the command removes it).
+import { HIDDEN_PREFIX } from "../shared/hidden-lines.ts";
 import { guardText } from "./core/guard.ts";
 import { hookFiles } from "./hook-files.ts";
 import type { TermRun } from "./term-run.ts";
@@ -651,6 +652,7 @@ function workerHere(mission) {
 /** What home needs of the text of a turn, as home reads it of a lead there (server/core/hooks.ts turnFacts): no word of it
  *  goes out but the time in the header of a road of this mission that is there whole. */
 function factsIn(msg, key) {
+  msg = msg.replace(${HIDDEN_PREFIX}, "");
   const lines = msg.split("\n"), full = lines.filter((x) => x.trim() !== "");
   const w = /^\W*WAITING:\s*(human|jobs|workers)/i.exec((full[full.length - 1] || "").trim());
   const facts = { end: w ? w[1] : null, road: key.endsWith("/reporter") && msg.includes("· road ·"), board: msg.includes("· board ·"), worker: false };

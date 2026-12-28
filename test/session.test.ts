@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { createScope } from "@tinkered/core";
 import { readFileSync } from "node:fs";
 
+import { HIDDEN_LINES } from "../shared/hidden-lines.ts";
+import { topOf } from "../shared/answers.ts";
 import { runCheckProcess } from "../server/core/check.ts";
 import { runCli } from "../server/core/cli.ts";
 import { rulesLead } from "../server/core/texts.ts";
@@ -38,12 +40,20 @@ const agreed = (key: string, wt: string, br: string, mail?: number): string => {
   const doc = readFileSync(join(import.meta.dir, "..", "docs", "research", "mediator-2", "prompt-next.md"), "utf8");
   const block = /## Lead rules\n[\s\S]*?~~~text\n([\s\S]*?)\n~~~/.exec(doc)?.[1] ?? "";
   const [p = "", s = ""] = key.split("/");
-  const lines = block.replaceAll("<p>/<s>", key).replaceAll("<p>/reporter", `${p}/reporter`).replace("{project: <p>, mission: <s>,", `{project: ${p}, mission: ${s},`).replace("<worktree>", wt).replace("<branch>", br)
+  const lines = block.replace("<hidden lines>", HIDDEN_LINES).replaceAll("<p>/<s>", key).replaceAll("<p>/reporter", `${p}/reporter`).replace("{project: <p>, mission: <s>,", `{project: ${p}, mission: ${s},`).replace("<worktree>", wt).replace("<branch>", br)
     .replace("<minutes>", String(mail ?? "")).split("\n");
   const from = lines.findIndex((l) => l.startsWith("Mail ")), to = lines.findIndex((l) => l.startsWith("Text is shown as markdown"));
   return (mail ? lines : [...lines.slice(0, from), ...lines.slice(to + 1)]).join("\n");
 };
 const FIRST = (slug: string, goal: string, long: boolean) => `${slug}: ${goal}.\n${long ? "Long run. Repeat until stopped.\n" : ""}Write the mission page at the top of docs/handoff/${slug}.md. Use docs/handoff/README.md for the rest.\nGet the human's yes before anyone builds.\n`;
+
+test("the app reads both hidden lines from the instructions", () => {
+  const marks = HIDDEN_LINES.split("\n").filter(line => line.startsWith("<!--"));
+  expect(marks).toHaveLength(2);
+  const [quiet, answer] = marks.map(line => topOf(line + "\nReport"));
+  expect(quiet).toEqual({ quiet: true, text: "Report", marks: [], broken: false });
+  expect(answer).toEqual({ quiet: false, text: "Report", marks: ["first words"], broken: false });
+});
 
 describe("a lead's session on Mission's daemon", () => {
   test("rules --roles --json returns both system prompts exactly as started and keeps plain rules intact", async () => {
@@ -63,6 +73,8 @@ describe("a lead's session on Mission's daemon", () => {
       { role: "reviewer", given: "first-message", text: expect.any(String) },
     ] });
     expect((await run(["rules", "gamma/solo"])).stdout).toBe(lead + "\n");
+    for (const { role, text } of data.roles) expect(text.split(HIDDEN_LINES)).toHaveLength(role === "reviewer" ? 1 : 2);
+    expect((await run(["rules", "gamma/reporter"])).stdout).toBe(manager + "\n");
     const reporter = JSON.parse((await run(["rules", "gamma/reporter", ...flags])).stdout);
     expect(reporter.roles[1].text).toContain("Plan the work.");
     const generic = JSON.parse((await run(["rules", ...flags])).stdout);

@@ -1,3 +1,4 @@
+import { HIDDEN_LINES } from "./hidden-lines.ts";
 import { DECISION_DOER, DECISION_REVIEWER, DECISION_RULES } from "./decisions.ts";
 
 // Both launchers attach the role even when the lead supplies only a short task.
@@ -8,7 +9,7 @@ export const DOER_ROLE =
   "After rebase and tests, immediately before pushing run mission leg <key> <leg> now \"shipping <sha>\". Stop if refused. If Git rejects the push, reread the road, rebase and retest, then repeat the shipping check even for the same SHA. A changed SHA needs a fresh passing close. After shipping close the checked stream and run mission leg <key> <leg> now \"ready for check <sha>\". " +
   "Log proof in your stream. Leave the leg now with ready for check <sha>. Report evidence, risks and blockers to your lead. " +
   "Never mark a leg done or use mission send. Route questions through your lead. Continue only with independent assigned work.\n" +
-  DECISION_RULES + " " + DECISION_DOER + "\n\n";
+  DECISION_RULES + " " + DECISION_DOER + "\n" + HIDDEN_LINES + "\n\n";
 /** How its lead hears of it, for the one that started it: Paseo's client makes no subscription for an agent it starts. */
 export const hearSays = (hand: "doer" | "reviewer", id: string): string =>
   (hand === "doer" ? "Hear each turn end: subscribe" : "Mission tells you its verdict, once. To hear a turn that ends with none too: subscribe") + ` with Paseo's subscribe_agent (agentId ${id}).`;

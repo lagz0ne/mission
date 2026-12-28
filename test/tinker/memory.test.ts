@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { runCheckProcess } from "../../server/core/check.ts";
 import { runCli } from "../../server/core/cli.ts";
+import { HIDDEN_LINES } from "../../shared/hidden-lines.ts";
 import { sessionStartHook } from "../../server/core/hooks.ts";
 import { fakePort } from "../fake-paseo.ts";
 import { runApp } from "./run-app.ts";
@@ -122,6 +123,7 @@ describe("the SessionStart hook recalls the memory", () => {
   test("a lead: the Memory block after its road, before its open streams", async () => {
     fixture(); record(LEAD, "lead");
     const out = await sessionStartHook(worldConfig(), LEAD, run(LEAD));
+    expect(out).toContain(HIDDEN_LINES);
     const road = out.indexOf("· road ·"), mem = out.indexOf(`Memory of ${K}:`), rules = out.indexOf("Your mission rules");
     expect(road).toBeGreaterThan(-1);
     expect(mem).toBeGreaterThan(road);
@@ -138,6 +140,7 @@ describe("the SessionStart hook recalls the memory", () => {
       { t: iso(0.1 * H), by: `paseo-${DOER.slice(0, 7)}`, stream: "cur.1", kind: "open", text: "cache slice", leg: "cur" },
       { t: iso(0.1 * H), by: "paseo-zzzzzzz", stream: "side2.1", kind: "open", text: "not mine", leg: "side2" });
     const out = await sessionStartHook(worldConfig(), DOER, run(DOER));
+    expect(out).toContain(HIDDEN_LINES);
     expect(out).toContain("Never mark a leg done or use mission send");
     expect(out).toContain("Your leg: cur (now): build the cache\nIts card: mission leg show gamma/solo cur\n");
     expect(out).toContain(`Memory of ${K}:`);

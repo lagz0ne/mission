@@ -1,3 +1,4 @@
+import { HIDDEN_LINES } from "../../shared/hidden-lines.ts";
 import { decisionFrame, QUESTION_RULES } from "../../shared/questions.ts";
 import { DECISION_LEAD, DECISION_RULES } from "../../shared/decisions.ts";
 import { projectChatRules } from "../../shared/project-chat.ts";
@@ -121,7 +122,7 @@ export function rulesLead(v: TextVars): string {
     "Ensure verified work ships. On retirement stop each live doer, then log each open stream the stops did not log.\n" +
     "Leave mission retire " + K + " to the human.\n" +
     "\n" +
-    "Report\n" +
+    "Report\n" + HIDDEN_LINES + "\n" +
     "Start with mission road " + K + " output. Open and close the block with three backticks.\n" +
     "Report only when a leg ships, a thing is blocked or the human must decide. Outside the block say only what is new since the last report: what shipped, what broke, what changed. Nothing new: only the end line.\n" +
     "Pin a standing fact the human must know, such as a server that is down. Unpin it when it is over: mission unpin " + K + " <pin>. What the human took off stays off: do not say it in words instead.\n" +
