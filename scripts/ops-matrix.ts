@@ -504,7 +504,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     else for (const r of [1, 2, 3, 4, 5, 6, 9]) mark(r, H, "FAIL", why);
     return;
   }
-  if (isolationOnly) scratchLeads.add(agent.id);
+  if (isolationOnly || withViews) scratchLeads.add(agent.id);
   let archived = false;
   cleanup.unshift([`archive the agent on ${H}`, async () => { if (!archived) await agent.archive(); }]);
   if (route && !linkedHost) {
@@ -723,7 +723,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
       const reply = await turn("views", {});
       if (!reply || reply.error) throw new Error(reply?.error || "probe did not finish the views turn");
       const output = env.OPS_VIEWS_OUT || join(evidenceDir, "views");
-      await checkViews({ env: { ...childEnv("home"), APP_LEDGER_DIR: ledgers.home, PASEO_HOME: homes.home },
+      await checkViews({ env: { ...childEnv("home"), XDG_DATA_HOME: join(base, "app-data"), APP_LEDGER_DIR: ledgers.home, PASEO_HOME: homes.home },
         output, side, marker, image, server: linkedHost ?? "", log: keep });
       mark(8, H, "pass", `chat, road, file, snippet, image and diff: ${output}/${side}.png`);
     } catch (error) {
@@ -1219,7 +1219,7 @@ run: try {
 // Inspect the scratch home before discarding it. The full matrix reports
 // unexpected files even though only the evidence directory survives.
 const left = existsSync(fakeHome) ? readdirSync(fakeHome) : ["(missing home)"];
-const cleanHome = left.length === 0 || (isolationOnly && cleanScratchHome(fakeHome, scratchLeads, MISSION));
+const cleanHome = left.length === 0 || ((isolationOnly || withViews) && cleanScratchHome(fakeHome, scratchLeads, MISSION));
 if (withViews) print("Codex discovery state present on: " + (names.filter(n => readdirSync(codexHome(n)).length).join(", ") || "none"));
 if (scratch && !leftRunning.length) rmSync(scratch, { recursive: true, force: true });
 if (viewsOnly || isolationOnly) print(cleanHome ? "scratch HOME clean" : "FAIL scratch HOME entries: " + left.join(", "));
