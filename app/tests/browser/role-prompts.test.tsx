@@ -18,18 +18,22 @@ import "@/style.css";
 
 import { fakeLink, joined, rolePromptsNow } from "./paseo-side";
 
-async function open() {
+async function makeLive() {
   const fake = fakeLink([], false, {
     call: async (method) =>
       method === "listHosts"
         ? { self: { serverId: "self", label: "Local" }, hosts: [] }
         : { entries: [], providers: [] },
   });
-  const live = await joined(fake.link, {
+  return joined(fake.link, {
     first: () => exits({ store: localStorage }),
     capsules: [shell({ store: localStorage })],
   });
+}
 
+type Live = Awaited<ReturnType<typeof makeLive>>;
+
+async function mount(live: Live) {
   const router = createRouter({
     routeTree: createRootRoute({ component: RolePromptsScreen }),
     history: createMemoryHistory({ initialEntries: ["/settings/role-prompts"] }),
@@ -46,11 +50,26 @@ async function open() {
       </ScopeProvider>,
     ),
   );
+
+  let closed = false;
   return {
     host,
     close: async () => {
+      if (closed) return;
+      closed = true;
       await act(async () => view.unmount());
       host.remove();
+    },
+  };
+}
+
+async function open() {
+  const live = await makeLive();
+  const page = await mount(live);
+  return {
+    host: page.host,
+    close: async () => {
+      await page.close();
       await live.close();
     },
   };
@@ -202,5 +221,100 @@ test("a plain failure shows Try again and the second read shows the roles", asyn
     expect(rolePromptsNow.calls).toBe(2);
   } finally {
     await close();
+  }
+});
+
+test("two mounts share the read on its way and the late answer lands on the second", async () => {
+  await browser.viewport(390, 844);
+
+  let release: () => void = () => undefined;
+  let call = 0;
+  rolePromptsNow.wait = undefined;
+  rolePromptsNow.answer = { kind: "failed" };
+  rolePromptsNow.calls = 0;
+  rolePromptsNow.next = async () => {
+    call += 1;
+    if (call === 1) {
+      await new Promise<void>((done) => {
+        release = done;
+      });
+
+      return { kind: "read", command, roles };
+    }
+
+    return { kind: "failed" };
+  };
+
+  const live = await makeLive();
+  const first = await mount(live);
+
+  try {
+    await expect.poll(() => rolePromptsNow.calls).toBe(1);
+    expect(first.host.querySelector("[data-loading]")).not.toBeNull();
+    await first.close();
+
+    const second = await mount(live);
+    try {
+      await expect.poll(() => rolePromptsNow.calls).toBe(1);
+      expect(second.host.querySelector("[data-loading]")).not.toBeNull();
+      release();
+
+      await expect.poll(() => second.host.querySelectorAll("[data-role-prompt]").length).toBe(4);
+      expect(rolePromptsNow.calls).toBe(1);
+    } finally {
+      await second.close();
+    }
+  } finally {
+    release();
+    rolePromptsNow.next = undefined;
+    await first.close();
+    await live.close();
+  }
+});
+
+test("Try again starts a new read only when none runs", async () => {
+  await browser.viewport(390, 844);
+
+  let release: () => void = () => undefined;
+  let call = 0;
+  rolePromptsNow.wait = undefined;
+  rolePromptsNow.answer = { kind: "failed" };
+  rolePromptsNow.calls = 0;
+  rolePromptsNow.next = async () => {
+    call += 1;
+    if (call === 1) return { kind: "failed" };
+    if (call === 2) {
+      await new Promise<void>((done) => {
+        release = done;
+      });
+
+      return { kind: "read", command, roles };
+    }
+
+    return { kind: "failed" };
+  };
+
+  const { host, close } = await open();
+
+  try {
+    await expect.poll(() => host.querySelector("[data-role-failed]")).not.toBeNull();
+    const retry = [...host.querySelectorAll("button")].find(
+      (one) => one.textContent === "Try again",
+    );
+    if (!retry) throw new Error("Missing Try again");
+    await act(async () => {
+      retry.click();
+      retry.click();
+    });
+
+    await expect.poll(() => rolePromptsNow.calls).toBe(2);
+    expect(host.querySelector("[data-loading]")).not.toBeNull();
+    release();
+
+    await expect.poll(() => host.querySelectorAll("[data-role-prompt]").length).toBe(4);
+    expect(rolePromptsNow.calls).toBe(2);
+  } finally {
+    await close();
+    rolePromptsNow.next = undefined;
   }
 });

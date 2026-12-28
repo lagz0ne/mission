@@ -10,9 +10,15 @@ const given = z.enum(["system", "first-message"]);
 
 export const rolePromptAnswer = z.object({
   version: z.literal(1),
-  command: z.string().check(z.minLength(1)),
+  command: z.string().check(z.regex(/^[0-9a-f]{7,40}$/)),
   roles: z
-    .array(z.object({ role: z.enum(rolePromptRoles), given, text: z.string() }))
+    .array(
+      z.object({
+        role: z.enum(rolePromptRoles),
+        given,
+        text: z.string().check(z.minLength(1)),
+      }),
+    )
     .check(z.minLength(4))
     .check(z.maxLength(4)),
 });

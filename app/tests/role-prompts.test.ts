@@ -27,7 +27,7 @@ async function open(mode: string, more: Partial<Cli> = {}) {
   const scope = await createScope({
     capsules: [exits({ file: process.env.TINKER_EXITS }), life],
   }).ready;
-  return { scope, read: () => scope.run(life.prompts, { input: {} }) };
+  return { scope, life, read: () => scope.run(life.prompts, { input: {} }) };
 }
 
 test("a good role-prompts answer is read whole with every role in its shape", async () => {
@@ -67,6 +67,74 @@ test("another exit 1 from a command that knows the flag is a plain failure", asy
     await scope.close();
   }
 });
+
+const unit = "Việt Nam — dòng thử: 0123456789.\n";
+
+const realRoles = [
+  { role: "manager", given: "system", text: unit.repeat(110) },
+  { role: "lead", given: "system", text: unit.repeat(400) + "Đ".repeat(100) + "\n" },
+  { role: "doer", given: "first-message", text: unit.repeat(70) },
+  { role: "reviewer", given: "first-message", text: unit.repeat(45) + "\n" },
+];
+
+test("a real-size role-prompts answer comes back exact", async () => {
+  const { scope, read } = await open("real-size");
+  try {
+    const got = await read();
+    expect(got).toEqual({
+      kind: "read",
+      command: "a5b6b6e765c230fcc669c3169ee58387e2dc4c4f",
+      roles: realRoles,
+    });
+    if (got.kind === "read") {
+      const total = got.roles.reduce((sum, one) => sum + one.text.length, 0);
+      expect(total).toBeGreaterThan(20_000);
+      expect(got.roles[1]?.text.length ?? 0).toBeGreaterThan(12_000);
+      expect(got.roles[1]?.text.endsWith("\n")).toBe(true);
+    }
+  } finally {
+    await scope.close();
+  }
+});
+
+test("an answer over the prompts limit is failed, never a cut text", async () => {
+  const { scope, read } = await open("too-big");
+  try {
+    expect(await read()).toEqual({ kind: "failed" });
+  } finally {
+    await scope.close();
+  }
+});
+
+test("a normal command still keeps its last 4,000 signs", async () => {
+  const { scope, life } = await open("long-output");
+  try {
+    const got = await scope.run(life.run, {
+      input: { project: "mission", slug: "app", command: "start", goal: "" },
+    });
+    expect(got.kind).toBe("ran");
+    if (got.kind === "ran") {
+      expect(got.out.length).toBe(4000);
+      expect(got.out).toBe("x".repeat(4000));
+    }
+  } finally {
+    await scope.close();
+  }
+});
+
+for (const mode of ["command-path", "empty-text"]) {
+  test("a bad command or empty role text is failed without the bad value (" + mode + ")", async () => {
+    const { scope, read } = await open(mode);
+    try {
+      const got = await read();
+      expect(got).toEqual({ kind: "failed" });
+      expect(JSON.stringify(got)).not.toContain("/tmp");
+      expect(JSON.stringify(got)).not.toContain("mission/rules");
+    } finally {
+      await scope.close();
+    }
+  });
+}
 
 for (const mode of ["wrong-version", "wrong-shape", "not-json"]) {
   test("another version or shape is a plain failure (" + mode + ")", async () => {

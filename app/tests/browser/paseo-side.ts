@@ -231,7 +231,12 @@ const rolesSaid = operation({
   },
 });
 
-export const rolePromptsNow: { wait?: Promise<void>; answer: RolePromptsRead; calls: number } = {
+export const rolePromptsNow: {
+  wait?: Promise<void>;
+  answer: RolePromptsRead;
+  calls: number;
+  next?: () => Promise<RolePromptsRead>;
+} = {
   answer: { kind: "failed" },
   calls: 0,
 };
@@ -241,6 +246,7 @@ const rolePromptsSaid = operation({
   input: paseoApi["rolePrompts.read"].input,
   run: async () => {
     rolePromptsNow.calls += 1;
+    if (rolePromptsNow.next) return rolePromptsNow.next();
     await rolePromptsNow.wait;
     return rolePromptsNow.answer;
   },

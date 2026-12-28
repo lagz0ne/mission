@@ -1,4 +1,4 @@
-import { data, operation } from "@tinkered/core";
+import { data, operation, resource } from "@tinkered/core";
 import { useData, useRun } from "@tinkered/react";
 import { z } from "zod/mini";
 import { ChevronRight } from "lucide-react";
@@ -25,19 +25,35 @@ export const rolePromptsBook = data<RolePromptsRead | { kind: "loading" }>({
   initial: { kind: "loading" },
 });
 
+/** One prompts read on its way is shared by every mount and Try again; a new read starts only when none runs. */
+const promptsReader = resource({
+  label: "paseo.rolePrompts.reader",
+  depends: { read: bridge.api["rolePrompts.read"], book: rolePromptsBook.controller },
+  factory: ({ read, book }) => {
+    let pending: Promise<RolePromptsRead> | undefined;
+    const start = (): Promise<RolePromptsRead> => {
+      if (pending) return pending;
+      book.set({ kind: "loading" });
+      pending = read
+        .run({ input: {} })
+        .catch(() => ({ kind: "failed" }) as const)
+        .then((answer) => {
+          pending = undefined;
+          book.set(answer);
+          return answer;
+        });
+      return pending;
+    };
+    return { start };
+  },
+});
+
 /** Reads the prompts from the server, with loading shown while the command runs. */
 export const readRolePrompts = operation({
   label: "paseo.rolePrompts.read",
   input: z.object({}),
-  depends: { read: bridge.api["rolePrompts.read"], book: rolePromptsBook.controller },
-  run: async ({ read, book }) => {
-    book.set({ kind: "loading" });
-    const answer = await read
-      .run({ input: {} })
-      .catch(() => ({ kind: "failed" }) as const);
-    book.set(answer);
-    return answer;
-  },
+  depends: { reader: promptsReader },
+  run: ({ reader }) => reader.start(),
 });
 
 /** Which role prompts are open, by role. Closed at first. */

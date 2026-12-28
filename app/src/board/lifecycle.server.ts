@@ -153,8 +153,8 @@ export const watchRun = operation({
   },
 });
 
-/** A command line to run as the human, and its name as its words say it (`mission <command> ...`). */
-type Argv = { argv: readonly string[]; command: string };
+/** A command line to run as the human, its name as its words say it (`mission <command> ...`), and an optional stdout limit. */
+type Argv = { argv: readonly string[]; command: string; limit?: number };
 
 /**
  * Runs a mission command as the human (runMission, runDoer): it reads what the command says as it says it, watches it
@@ -163,7 +163,7 @@ type Argv = { argv: readonly string[]; command: string };
 export const runArgv = operation({
   label: "lifecycle.argv",
   depends: { cli, watchRun },
-  run: async ({ cli, watchRun }, { input: { argv, command }, clock }: Operation.Ctx<Argv>) => {
+  run: async ({ cli, watchRun }, { input: { argv, command, limit }, clock }: Operation.Ctx<Argv>) => {
     // the command once it runs, so a throw on the way stops it; ended when it ended, or the run let go of it
     const held: { kill: (signal?: "SIGKILL") => void }[] = [];
     const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
@@ -187,6 +187,8 @@ export const runArgv = operation({
 
       const begun = clock.currentTimeMillis();
       const heard = { out: "", err: "", last: "", at: begun, stopped: "" };
+      const limits = { out: limit ?? kept, err: kept };
+      const excess = { out: 0, err: 0 };
       readers.push(run.stdout.getReader(), run.stderr.getReader());
       // A readyGate refusal must match from the first line through the last.
       // Keep the usual tail for the watchdog and all other commands.
@@ -194,13 +196,18 @@ export const runArgv = operation({
       const gateText: string[] = [];
       const reading = Promise.all(
         readers.map(async (reader, at) => {
-          const side = at === 0 ? "out" : "err";
+          const side: "out" | "err" = at === 0 ? "out" : "err";
+          const keep = limits[side];
           const text = new TextDecoder();
           try {
             for (let next = await reader.read(); !next.done; next = await reader.read()) {
               const chunk = text.decode(next.value, { stream: true });
               if (checkGate && side === "err") gateText.push(chunk);
-              heard[side] = (heard[side] + chunk).slice(-kept);
+
+              const grew = heard[side] + chunk;
+              excess[side] = Math.max(excess[side], grew.length - keep);
+              heard[side] = grew.slice(-keep);
+
               heard.last = heard[side].trimEnd().split("\n").pop()?.trim() || heard.last;
               heard.at = clock.currentTimeMillis();
             }
@@ -227,8 +234,13 @@ export const runArgv = operation({
       // stopped while it ran, however it ended then (a command that traps the stop ends with a code)
       if (heard.stopped !== "") return { kind: "failed", why: heard.stopped } as const;
 
-      const err = checkGate ? gateText.join("") : heard.err;
-      return { kind: "ran", code, out: heard.out, err } as const;
+      const finish = () => {
+        const err = checkGate ? gateText.join("") : heard.err;
+        const cut = limit !== undefined && excess.out > 0 ? { cut: true } : {};
+        return { kind: "ran" as const, code, out: heard.out, err, ...cut };
+      };
+
+      return finish();
     } catch (error) {
       // a throw once it runs: stopped, killed hard after the grace, its pipes let go
       held.forEach((one) => one.kill());
@@ -357,8 +369,10 @@ export const readPrompts = operation({
   depends: { programOf, runArgv, jsonOf },
   run: async ({ programOf, runArgv, jsonOf }): Promise<RolePromptsRead> => {
     const argv = [...programOf.run(), "rules", "--roles", "--json"];
-    const told = await runArgv.run({ input: { argv, command: "rules --roles" } });
-    if (told.kind === "failed") return { kind: "failed" };
+    const told = await runArgv.run({
+      input: { argv, command: "rules --roles", limit: 1_000_000 },
+    });
+    if (told.kind === "failed" || told.cut) return { kind: "failed" };
     if (told.code !== 0) {
       // only an old command's usage or unknown option is "old"; another failure keeps Try again
       const oldSay =
