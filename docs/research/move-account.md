@@ -184,8 +184,9 @@ The app writes its list only while its accounts page is open, so the controller 
 most 5 s long, and never makes Paseo fetch out of turn. A missed reading is no refusal: with no agent open on the new account, no answer in time,
 a failed reading, no windows, one that does not say how full it is, or no time, the request stays `pending`, `host`, and is looked at again until the hour is over (`waited`).
 Paseo keeps who a login is for up to a minute: a sign-in in that last minute is not seen. For the account that is left only the list is compared. Then the file says moving, and one `switchProvider` goes with the message id. The controller waits for
-rest itself. The gate finishes competing-move discovery first, confirms separate enabled profiles and placement across the reviewed machines,
-then reads server, roster and queue. Expired readings, changed birth tags and unreadable requests wait as `host`.
+rest itself. After model discovery the gate checks competing moves, then reads the profiles and usage again on the sending connection.
+It repeats the review of ownership, doer standing, account limits, the roster and queue. It checks the local record, book, probes, memory and
+saved requests again without waiting before the write. Changed evidence, expired readings and unreadable requests wait as `pending/host`.
 Paseo has no conditional switch. A change after any final read can still race dispatch, including a new turn, permission change or queued message.
 
 - **Gap**: the port tells a profile's permissions (daemon-port.ts:431), not its models and efforts. Way: `listProviderModels`

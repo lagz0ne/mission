@@ -505,7 +505,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   const moveCfg = () => { const c = loadConfig(process.env, configFile), home = paseoHome ?? c.paseoHome; return { ...c, configFile, ledgerDir, cacheDir: "", paseoHome: home, ...besideHomes(process.env, home) }; };
   const people = keepMoves({
     ledgerDir, ports,
-    review: async (s) => {
+    review: async (s, gate) => {
+      if (gate) return reviewAgain({ cfg: moveCfg(), book: bookFile(process.env, configFile), ...gate }, s);
       const d = await daemon(), peers: { close: () => Promise<void> }[] = [];
       try {
         const home = { ...portOn(d.c), host: async (id: string) => { const peer = await hostPort(d.c, id); peers.push(peer); return peer.port; } };

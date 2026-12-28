@@ -28,6 +28,7 @@ function world() {
     iso: (ms = 0) => new Date(w.now + ms).toISOString(),
   };
   const port = {
+    moveReading: async () => ({ at: w.iso(), key: "sub:2", windows: [] }),
     moveProfiles: async () => ({ family: "claude", separate: true, enabled: true }), serverId: async () => w.server, moveAgents: async () => { await w.gate(); return structuredClone(w.agents); }, letGo: async () => { w.calls.push("let go"); return { n: 1, went: true }; },
     agents: async () => structuredClone(w.agents),
     switchProvider: async (id: string, to: { provider: string }, text: string, message: string) => {
@@ -45,8 +46,12 @@ function world() {
   } as unknown as MovePort;
   const keeper = (more: Partial<KeepMoves> = {}) => keepMoves({ ledgerDir: dir, everyMs: 0, now: () => w.now, say: (l) => { w.said.push(l); },
     ports: async () => ({ ports: w.up ? [{ name: "home", id: "home", port }] : [{ name: "home", error: "away" }], close: async () => {} }),
-    review: async (s) => { w.reviewed++; await w.slow(); const { mission, part, from, to, logins, server, place, agentId, born, gen, workspace, model, mode, thinking, last } = { ...s, ...w.agreed };
-      return { ...(w.proof ? { proof: { places: [place], home: server, family: "claude", since: w.now, until: w.now + 10 * MIN, birth: undefined } } : {}), agentId, from, to, checks: [w.look], stays: [], canMove: w.canMove, canWait: w.canWait, requestId: null, until: null, checkId: w.checkId || s.checkId, ...(w.canMove || w.canWait ? { at: { mission, part, from, to, logins, server, place, agentId, born, gen, workspace, model, mode, thinking, last } } : {}) } satisfies Review; },
+    review: async (s, gate) => {
+      if (!gate) { w.reviewed++; await w.slow(); }
+      const rows = gate ? await port.moveAgents!() : await port.agents("all");
+      const current = rows.find(a => a.id === s.agentId);
+      const { mission, part, from, to, logins, server, place, agentId, born, gen, workspace, model, mode, thinking, last } = { ...s, ...w.agreed };
+      return { ...(w.proof && current ? { proof: { files: new Map<string, string>(), agent: current, home: w.server, family: "claude", since: w.now, until: w.now + 10 * MIN } } : {}), agentId, from, to, checks: [w.look], stays: [], canMove: w.canMove && (!gate || w.clear), canWait: w.canWait, requestId: null, until: null, checkId: w.checkId || s.checkId, ...(w.canMove || w.canWait ? { at: { mission, part, from, to, logins, server, place, agentId, born, gen, workspace, model, mode, thinking, last } } : {}) } satisfies Review; },
     other: async () => { const was = w.other; return () => was || w.other; }, sent: (s) => { w.sent.push(s.requestId); }, called: () => w.called, ...more });
   const save = (more: Partial<Saved> = {}, digit = "a"): Saved => {
     const checkId = digit.repeat(64), id = requestIdOf(checkId), at = w.iso();
@@ -292,12 +297,11 @@ describe("the files", () => {
 });
 
 test("the competing search finishes before the final roster and queue", async () => {
-  for (const change of ["mode", "second lead", "queue"]) {
+  for (const change of ["mode", "queue"]) {
     const w = world(), s = w.save();
     await w.keeper({ other: async () => {
       await Bun.sleep(10);
       if (change === "mode") w.agents[0]!.mode = "plan";
-      if (change === "second lead") w.agents.push(agent("other"));
       if (change === "queue") w.clear = false;
       return () => false;
     } }).look();

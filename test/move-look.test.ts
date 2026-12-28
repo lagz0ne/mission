@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../server/core/config.ts";
 import { portOn } from "../server/daemon-port.ts";
-import { keepMoves } from "../server/move-keeper.ts";
+import { type Gate, keepMoves } from "../server/move-keeper.ts";
 import { bookFile, reviewAgain } from "../server/move-look.ts";
 import { requestFile, requestIdOf, requestText, type Saved } from "../shared/move-request.ts";
 import type { Config } from "../src/mission/types.ts";
@@ -35,15 +35,16 @@ function world() {
     fetchAgentTimeline: async () => ({ epoch: "e", gap: false, reset: false, staleCursor: false, hasNewer: false, entries: timeline, hasOlder: false }),
   }, true);
   const cfg = { ...loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "none") }), projects: { journal: dir }, ledgerDir: led, paseoHome: join(dir, "paseo"), cacheDir: join(dir, "cache"), configFile: join(dir, "none"), rotation: { accounts: ["ink", "sky"], switchAt: 95 } } as Config;
-  const look = (requestId = "") => reviewAgain({ cfg, home: port, book: join(dir, "book/account-book.json"), at: day.now }, { mission: "journal/index", part: "lead", to: "sky", requestId });
+  const look = (requestId = "", gate?: Gate) => reviewAgain({ cfg, home: port, ...gate, book: join(dir, "book/account-book.json"), at: day.now }, { mission: "journal/index", part: "lead", to: "sky", requestId });
   /** the time goes on: the controller tries the login again and Paseo reads the usage again, but nobody opens the accounts page */
   const later = (min: number) => { day.now += min * 60_000; f.probe.at = day.now; put("ledger/.account-probes.json", { home: { shown: [f.probe] } }); usage.fetchedAt = new Date(day.now).toISOString(); };
   const memory = (more: object) => put("ledger/.account-memory.json", { ...f.memory, ...more });
   return { dir, led, cfg, f, port, look, memory, record, queue, switched, timeline, day, usage, asks, later, book: () => put("book/account-book.json", f.book) };
 }
 /** The keeper on a saved request: one look, and what the request says then. */
-const keeper = (w: ReturnType<typeof world>, s: Saved) => {
-  const k = keepMoves({ ledgerDir: w.led, everyMs: 0, now: () => w.day.now, ports: async () => ({ ports: [{ name: "home", id: "home", port: w.port }], close: async () => {} }), review: (x) => w.look(x.requestId) });
+const keeper = (w: ReturnType<typeof world>, s: Saved, after = () => {}) => {
+  const k = keepMoves({ ledgerDir: w.led, everyMs: 0, now: () => w.day.now, ports: async () => ({ ports: [{ name: "home", id: "home", port: w.port }], close: async () => {} }),
+    review: async (x, gate) => { const r = await w.look(x.requestId, gate); if (gate) after(); return r; } });
   return async (): Promise<string> => { await k.look(); const g = JSON.parse(readFileSync(join(w.led, requestFile(s.requestId)), "utf8")); return g.state + " " + g.code; };
 };
 const saved = async (w: ReturnType<typeof world>): Promise<Saved> => {
@@ -67,7 +68,7 @@ test("the request does not stand in its own way, and its check id is the same; f
 
 test("from the saved request to the proof, one switch with the message id of the request", async () => {
   const w = world(), s = await saved(w), says = () => { const g = JSON.parse(readFileSync(join(w.led, requestFile(s.requestId)), "utf8")); return g.state + " " + g.code; };
-  const k = keepMoves({ ledgerDir: w.led, everyMs: 0, now: () => now, ports: async () => ({ ports: [{ name: "home", id: "home", port: w.port }], close: async () => {} }), review: (x) => w.look(x.requestId) });
+  const k = keepMoves({ ledgerDir: w.led, everyMs: 0, now: () => now, ports: async () => ({ ports: [{ name: "home", id: "home", port: w.port }], close: async () => {} }), review: (x, gate) => w.look(x.requestId, gate) });
   w.f.agent.status = "running"; w.record(); await k.look(); expect(says()).toBe("pending turn"); expect(w.switched).toEqual([]);
   w.f.agent.status = "idle"; w.record(); await k.look(); expect(says()).toBe("moving switch");
   expect(w.switched).toEqual([{ id: "one", to: expect.objectContaining({ provider: "sky", model: "sonnet", modeId: "auto", thinkingOptionId: "high", activeTurnBehavior: "queue", messageId: s.asked }) }]);
@@ -91,7 +92,7 @@ test("after a long turn, with nobody on the accounts page, the move still goes: 
   expect((await w.look()).checks.at(-1)?.code).toBe("other"); rmSync(join(w.led, requestFile(s.requestId))); w.f.agent.status = "idle"; w.record(); w.asks.list.length = 0;
   expect((await w.look()).checks.at(-1)?.code).toBe("accounts"); expect(w.asks.list).toEqual([]);
   writeFileSync(join(w.led, requestFile(s.requestId)), requestText(s));
-  expect(await look()).toBe("moving switch"); expect(w.asks.list).toEqual([{ agentId: "two" }]); expect(w.switched.length).toBe(1);
+  expect(await look()).toBe("moving switch"); expect(w.asks.list).toEqual([{ agentId: "two" }, { agentId: "two" }]); expect(w.switched.length).toBe(1);
 });
 
 test("a list older than 70 minutes, or none, does not say who an account is", async () => {
@@ -192,5 +193,57 @@ test("the final gate waits on changed profiles, birth roles, unreadable moves an
     };
     expect([change, await keeper(w, s)()]).toEqual([change, "pending host"]);
     expect(w.switched).toEqual([]);
+  }
+});
+
+test("ownership and room are read again after model discovery", async () => {
+  type W = ReturnType<typeof world>;
+  const changes: Record<string, (w: W) => void> = {
+    "second lead": w => { w.f.agents.push({ ...w.f.agent, id: "other" }); },
+    "home lead now linked": w => { Object.assign(w.f.agent.labels, { missionLink: "home" }); w.record(); },
+    "no live record": w => rmSync(join(w.dir, "paseo/agents/day/one.json")),
+    "launch in progress": w => writeFileSync(join(w.led, "journal/.index.home-launch"), "{}"),
+    "full": w => w.memory({ full: [["home\nsky", { at: now, from: 95, windows: [{ id: "weekly", usedPct: 100, until: now + 86_400_000 }] }]] }),
+    "out": w => w.memory({ outs: [["home", [["sky", { at: now, until: now + 60_000 }]]]] }),
+    "model out": w => w.memory({ models: [{ host: "home", id: "sky", model: "sonnet", at: now, until: now + 60_000 }] }),
+    "refused": w => w.memory({ refused: [["home\nsky", { at: now }]] }),
+    "another automatic ask": w => w.memory({ asks: [["home\none", [{ by: "rotation", at: now }]]] }),
+    "probe gone": w => rmSync(join(w.led, ".account-probes.json")),
+    "login changed": w => { w.f.sky.key = "sub:aaaaaaaaaaaa"; w.book(); },
+    "latest reading full": w => { w.usage.report = { status: "available", windows: [{ id: "weekly", usedPct: 100, resetsAt: null }] }; },
+  };
+  for (const [why, change] of Object.entries(changes)) {
+    const w = world(), s = await saved(w), models = w.port.moveModels!;
+    w.usage.report = { status: "available", observedAt: new Date(now - 5 * 60_000).toISOString(), windows: [{ id: "weekly", usedPct: 40, resetsAt: new Date(now + 86_400_000).toISOString() }] };
+    w.port.moveModels = async (...args) => { change(w); return models(...args); };
+    expect([why, await keeper(w, s)(), w.switched.length]).toEqual([why, "pending host", 0]);
+  }
+});
+
+test("doer-2 loses its live lead during model discovery", async () => {
+  const w = world(), { agent } = w.f;
+  Object.assign(agent, { metadata: { mission: { key: "journal/index", role: "lead", workspace: "work" } }, cwd: w.dir });
+  const hand = (id: string, workspace: string, cwd: string, age: number) => ({ ...structuredClone(agent), id, createdAt: new Date(now - age).toISOString(),
+    labels: { ...agent.labels, role: "doer" }, metadata: { mission: { key: "journal/index", role: "doer", workspace, by: agent.id } }, workspaceId: workspace, cwd });
+  const first = hand("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "other", w.dir + "/sub", 2000), second = hand("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "work", w.dir, 1000);
+  w.f.agents.push(first, second);
+  writeFileSync(join(w.dir, "paseo/agents/day", second.id + ".json"), JSON.stringify({ ...second, lastStatus: "idle" }));
+  writeFileSync(join(w.led, "journal/index.jsonl"), [first, second].map(a => JSON.stringify({ kind: "step", stream: "-", text: "decided: doer " + a.id + " start: test" })).join("\n") + "\n");
+  w.look = (requestId = "", gate?: Gate) => reviewAgain({ cfg: w.cfg, home: w.port, ...gate, book: join(w.dir, "book/account-book.json"), at: w.day.now }, { mission: "journal/index", part: "doer-2", to: "sky", requestId });
+  const s = await saved(w), models = w.port.moveModels!;
+  expect(s.agentId).toBe(second.id);
+  w.port.moveModels = async (...args) => { w.f.agents.splice(w.f.agents.indexOf(agent), 1); return models(...args); };
+  expect([await keeper(w, s)(), w.switched.length]).toEqual(["pending host", 0]);
+});
+
+
+test("a changed memory or saved request after the last remote read stops the write", async () => {
+  for (const change of ["memory", "request"]) {
+    const w = world(), s = await saved(w);
+    const look = keeper(w, s, () => {
+      if (change === "memory") w.memory({ refused: [["home\nsky", { at: now }]] });
+      else writeFileSync(join(w.led, requestFile(s.requestId)), requestText({ ...s, state: "refused", code: "ended" }));
+    });
+    expect([await look(), w.switched.length]).toEqual([change === "memory" ? "pending host" : "refused ended", 0]);
   }
 });

@@ -6,10 +6,9 @@
 import { closeSync, fsyncSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { MoveRead, Review } from "mission-core/move-check.ts";
+import type { LastReading, MoveRead, Review } from "mission-core/move-check.ts";
 import type { PaseoPort, PortAgent, PortTimelineItem } from "mission-core/types.ts";
 import { age, guardsQueue, hasWords, holds, isFollowed, latestRequest, isOpen, isSpent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
-import { bornHand, doerSince, ordered } from "../shared/doer-slots.ts";
 import { tryFlock } from "./core/lock.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 
@@ -21,13 +20,14 @@ export const WAIT_MS = 60 * MIN, PROOF_MS = 10 * MIN;
 const KEEP_MS = 30 * 24 * 60 * MIN, LOOKED_MS = MIN, CALL_MS = MIN, TAIL = 200;
 export const GATE_MS = 4_000;
 
-export type MovePort = Pick<PaseoPort, "agents" | "switchProvider" | "switching" | "failedSwitch" | "withdrawQueued" | "letGo" | "messageStands" | "timeline" | "moveModels" | "providerModes" | "serverId"> & Pick<MoveRead, "moveAgents" | "moveQueueClear" | "moveProfiles">;
+export type MovePort = PaseoPort & MoveRead;
+export type Gate = { home: PaseoPort; lastReading: LastReading };
 export interface KeepMoves {
   ledgerDir: string;
   /** the ports for one look, as the other keepers have them; asked for only while a request is open */
   ports: () => Promise<{ ports: ({ name: string; id?: string; port: MovePort } | { name: string; error: string })[]; close: () => Promise<void> }>;
   /** the whole check again (src/mission/move-check.ts moveReview), with the request's own file out of its way */
-  review: (s: Saved) => Promise<Review>;
+  review: (s: Saved, gate?: Gate) => Promise<Review>;
   /** reads whether a keeper's switch, a stopped turn or a doer recovery is under way on this Paseo. What it gives says so for the
    *  moment it is asked, with no wait in it: directly before the switch */
   other?: (place: string, port: MovePort) => Promise<() => boolean>;
@@ -127,35 +127,24 @@ async function misfit(at: Agreement, port: MovePort): Promise<string> {
   if (at.thinking !== null && !m.efforts.includes(at.thinking)) return "effort";
   return at.mode === null || (await within(port.providerModes?.([at.to])).catch(() => null))?.[at.to]?.includes(at.mode) ? "" : "mode";
 }
-/** Reads the one last time what can change after the look: it is this machine, the agent stands as agreed and rests, nothing waits in its
- *  queue. Fails when one of these is not so, or does not read. Gives when the agent changed last, and whether another move is under way. */
-async function gate(at: Agreement, port: MovePort, other: KeepMoves["other"], proof: NonNullable<Review["proof"]>, ports: Map<string, MovePort>): Promise<{ seen: string; others: () => boolean }> {
-  if (!port.serverId || !port.moveAgents || !port.moveQueueClear || !port.switchProvider) throw new Error("this daemon cannot say it");
-  const others = await other?.(at.place, port) ?? (() => false);
-  const team: PortAgent[] = [];
-  const add = (place: string, rows: PortAgent[]) => {
-    for (const a of rows) if (a.labels.project + "/" + a.labels.mission === at.mission &&
-      (a.status !== "closed" || (place === "home" && a.labels.role === "doer"))) team.push(a);
-  };
-  const target = await port.moveProfiles?.(at.from, at.to);
-  if (!target?.enabled || !target.separate || target.family !== proof.family) throw new Error("profile changed");
-  for (const place of proof.places) if (place !== at.place) {
-    const peer = ports.get(place);
-    if (!peer?.moveAgents || await peer.serverId?.() !== (place === "home" ? proof.home : place)) throw new Error("missing peer");
-    add(place, await peer.moveAgents());
-  }
-  const [server, rows, clear] = await Promise.all([port.serverId(), port.moveAgents(), port.moveQueueClear(at.agentId)]);
-  add(at.place, rows);
-  const leads = team.filter(x => x.labels.role === "lead" && !bornHand(x.metadata?.mission));
-  const hands = team.filter(x => x.labels.role === "doer");
-  const slot = at.part === "doer" ? 0 : Number(at.part.slice(5)) - 1;
-  if (at.part === "lead" ? leads.length !== 1 || leads[0]?.id !== at.agentId :
-    ordered(hands.map(x => ({ id: x.id, created: doerSince(x) })))[slot]?.id !== at.agentId)
-    throw new Error("assignment changed");
-  const a = rows.find((x) => x.id === at.agentId), is = a && [a.labels.project + "/" + a.labels.mission, a.labels.role, a.labels.gen ?? "", a.createdAt, a.workspaceId, a.provider, a.model ?? null, a.mode ?? null, a.thinking ?? null];
-  if (!isDeepStrictEqual(proof.birth, a?.metadata?.mission) || server !== at.server || !clear || a?.status !== "idle" || a.busy !== false || a.asks?.length
-    || !isDeepStrictEqual(is, [at.mission, at.part === "lead" ? "lead" : "doer", at.gen, at.born, at.workspace, at.from, at.model, at.mode, at.thinking])) throw new Error("it is not as it was looked at");
-  return { seen: new Date(a.updatedAt ?? "").toISOString(), others };
+/** Read usage before the final roster. Use the very connections that will send the switch. */
+async function gate(s: Saved, port: MovePort, o: KeepMoves, proof: NonNullable<Review["proof"]>, ports: Map<string, MovePort>) {
+  const home = ports.get("home");
+  if (!home || !port.switchProvider || !port.moveReading || await port.serverId?.() !== s.server) throw new Error("no route");
+  const others = await o.other?.(s.place, port) ?? (() => false);
+  const target = await port.moveProfiles?.(s.from, s.to);
+  if (!target?.family || target.family !== proof.family) throw new Error("profile changed");
+  const seen = await port.moveReading(s.to, target.family);
+  if (!seen) throw new Error("no reading");
+  const last = await o.review(s, { home: { ...home, host: async id => {
+    const peer = ports.get(id);
+    if (!peer) throw new Error("missing peer");
+    return peer;
+  } }, lastReading: { target, seen } });
+  const fresh = last.proof;
+  if (!last.canMove || !fresh || !isDeepStrictEqual(fresh.agent, proof.agent)
+    || fresh.home !== proof.home || last.checkId !== s.checkId || !last.at || !isDeepStrictEqual({ ...s, ...last.at }, s)) throw new Error("agreement changed");
+  return { seen: new Date(fresh.agent.updatedAt ?? "").toISOString(), others, fresh };
 }
 
 export interface MoveKeeper { look: () => Promise<void>; close: (waitMs?: number) => Promise<void> }
@@ -231,11 +220,13 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
     const agreed = at;
     let mine = false;
     const went = await locked(s, async () => {
-      const last = await within(gate(agreed, port, o.other, proof, ports), GATE_MS).catch(() => null);
+      const last = await within(gate(s, port, o, proof, ports), GATE_MS).catch(() => null);
       // from here to the file no wait: what a keeper starts in this program is before it, or sees it
       if (over()) return save(s, { state: "refused", code: "waited" });
-      if (!last || !(now() >= proof.since && now() < proof.until)) return save(s, AWAY);
+      if (!last || ![proof, last.fresh].every(x => now() >= x.since && now() < x.until)) return save(s, AWAY);
+      if (!isDeepStrictEqual(read(s.requestId), s)) return s;
       try {
+        for (const [file, text] of last.fresh.files) if (readFileSync(file, "utf8") !== text) return save(s, AWAY);
         for (const name of readdirSync(o.ledgerDir)) {
           const id = REQUEST_FILE.exec(name)?.[1];
           if (!id) continue;

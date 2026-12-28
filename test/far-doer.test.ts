@@ -176,7 +176,7 @@ test("home: a doer's call is heard once it went well, and by when it came: not o
     const call = (name: string, id: number) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: { mission: "proj/perf", text: "x" } } });
     await post("{"); await post(call("send", 1)); await post(call("no-such-tool", 2)); await post({ jsonrpc: "2.0", id: 3, method: "tools/list" }); await post({ jsonrpc: "2.0", id: 4, method: "mission/hold", params: { end: null, road: false, board: false } });
     expect(heard).toEqual([]);
-    const from = Date.now(); expect(await post({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "road", arguments: { mission: "proj/perf" } } })).toBe(200); expect(heard).toEqual([["doer-perf", "srv_b", expect.any(Number)]]); expect(heard[0]![2]).toBeWithin(from, Date.now() + 1);
+    const from = performance.now(); expect(await post({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "road", arguments: { mission: "proj/perf" } } })).toBe(200); expect(heard).toEqual([["doer-perf", "srv_b", expect.any(Number)]]); expect(heard[0]![2]).toBeWithin(from, performance.now() + 1);
   } finally { await s.close(); }
 });
 

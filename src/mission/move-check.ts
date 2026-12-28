@@ -36,14 +36,15 @@ export const idleSays = operation({
       : x.status !== "idle" ? `its status is ${x.status}: migrate when it is idle` : "",
 });
 
+type Profile = { family: string | null; separate: boolean; enabled: boolean };
+type Reading = { key: string; at: string; windows: PortUsage["windows"] };
+export type LastReading = { target: Profile; seen: Reading };
 export interface MoveRead {
   moveAgents?(): Promise<(PortAgent & { usedModel?: string })[]>;
   moveQueueClear?(id: string): Promise<boolean>;
-  moveProfiles?(from: string, to: string): Promise<{
-    family: string | null; separate: boolean; enabled: boolean;
-  } | null>;
+  moveProfiles?(from: string, to: string): Promise<Profile | null>;
   /** which login an account is now and its room, as its machine reads them (server/profile-usage.ts); null: no answer to go by */
-  moveReading?(to: string, family: string): Promise<{ key: string; at: string; windows: PortUsage["windows"] } | null>;
+  moveReading?(to: string, family: string): Promise<Reading | null>;
 }
 type Check = { code: string; ok: boolean; message: string };
 const pct = z.number().min(0).max(100);
@@ -97,8 +98,8 @@ export const endOpenMoves = operation({
 
 /** What the review found. at: what the person agrees to, when it may go: now, or after this turn (canWait). */
 export interface Review {
-  /** Controller only. Which rosters to confirm again, and the lifetime of the readings. */
-  proof?: { places: string[]; home: string; family: string; since: number; until: number; birth: unknown };
+  /** Controller only. Keep the local evidence until the synchronous check at the write. */
+  proof?: { agent: PortAgent; home: string; family: string; since: number; until: number; files: Map<string, string> };
   /** the agent that was looked at; null until it is confirmed that it is the one */
   agentId: string | null;
   from: string; to: string; checks: Check[]; stays: { kind: "workspace"; name: string; why: string }[]; canMove: boolean; canWait: boolean;
@@ -113,14 +114,17 @@ const LIST_MS = PROBE_OUT_MS + 60 * 60_000;
 /** The whole look before a move of one agent. It reads only: the move itself looks again with it, under the mission's lock. own: the
  *  request that is looked at again, which does not stand in its own way. For it the list of the accounts page says only which login each
  *  account is, as the page may be closed since the tap; who the new one is now, and its room, are read from its machine. */
-export const moveReview = operation({
-  label: "move.review",
-  depends: { cfg, host: host.required, paseo: paseo.required, idleSays, leadOnHost, fullOuts, roomsAt, turnLimits, liveAgentFiles, savedMoves },
-  run: async (d, { input: { mission, part, to: requested, bookFile, own }, clock }: Operation.Ctx<{ mission: string; part: Part; to: string; bookFile?: string; own?: string }>): Promise<Review> => {
+type Question = { mission: string; part: Part; to: string; bookFile?: string; own?: string };
+
+/** Both the command and the keeper decide here. At the gate the usage read precedes ownership and roster checks. */
+export const moveDecision = operation({
+  label: "move.decision",
+  depends: { cfg, host: host.required, idleSays, leadOnHost, fullOuts, roomsAt, turnLimits, liveAgentFiles, savedMoves },
+  run: async (d, { input: { mission, part, to: requested, bookFile, own, open: connect, lastReading }, clock }: Operation.Ctx<Question & { open: () => Promise<PaseoPort>; lastReading?: LastReading }>): Promise<Review> => {
     const h = d.host.get(), c = d.cfg, dir = c.ledgerDir, [project = "", slug = ""] = mission.split("/");
     const role = part === "lead" ? "lead" : "doer", the = "The " + role;
     const checks: Check[] = [];
-    const places = ["home"];
+    const files = new Map<string, string>();
     let proof: Review["proof"];
     let from = "", to = "", machine = "This machine", turn = false, agentId: Review["agentId"] = null, at: Review["at"];
     // with no words of its own it has those of a saved refusal (shared/move-request.ts)
@@ -135,7 +139,11 @@ export const moveReview = operation({
       const checkId = createHash("sha256").update(ok && at ? agreedText(at) : JSON.stringify([1, mission, part, from, to, rows])).digest("hex");
       return { agentId, from, to, checks: rows, stays: [{ kind: "workspace", name: machine, why: WHY }], canMove, canWait, requestId: more.open ?? null, until: more.until ?? null, checkId, ...(ok && at ? { at } : {}), ...(proof ? { proof } : {}) };
     };
-    const read = (file: string): unknown => JSON.parse(h.read(file, true) ?? "null");
+    const read = (file: string): string => {
+      const text = h.read(file, true) ?? "null";
+      files.set(file, text);
+      return text;
+    };
     try {
       if (!Object.hasOwn(c.projects, project) || !h.exists(dir + "/" + mission + ".jsonl"))
         return finish("mission");
@@ -147,7 +155,7 @@ export const moveReview = operation({
       if (!launches || !intents || launches.includes("." + slug + ".home-launch"))
         return finish("pending", "A start or another move may still be in progress.");
       const far = h.farLeadOf(mission);
-      const home: PaseoPort & MoveRead = await d.paseo.get().open();
+      const home: PaseoPort & MoveRead = await connect();
       const here = await home.serverId?.();
       if (!here || !home.moveAgents || (far && (!far.serverId || far.serverId === here || !far.agentId)))
         return finish("host", "The lead’s machine could not be identified.");
@@ -161,7 +169,7 @@ export const moveReview = operation({
       const matchesDoer = (a: PortAgent) => a.labels.project === project && a.labels.mission === slug && a.labels.role === "doer";
       let p: PaseoPort & MoveRead = home, place = "home", agent: PortAgent | undefined, first: PortAgent | undefined;
       if (role === "lead") {
-        if (far) { machine = "Linked machine"; places.push(far.serverId); }
+        if (far) machine = "Linked machine";
         const owner = far ? await d.leadOnHost.run({ input: { port: { ...home, host: guarded }, far } }) : null;
         if (far && (!owner?.agent || await owner.port.serverId?.() !== far.serverId))
           return finish("host", "The linked machine did not confirm this lead.");
@@ -181,7 +189,6 @@ export const moveReview = operation({
         if (!h.doerHosts || !h.doerStands) return finish("doer", "This command cannot confirm a doer.");
         const ports: { id: string; port: PaseoPort & MoveRead }[] = [{ id: "home", port: { ...home, agents: home.moveAgents } }];
         for (const id of new Set([...(far ? [far.serverId] : []), ...h.doerHosts(mission)])) ports.push({ id, port: await guarded(id) });
-        places.push(...ports.slice(1).map(x => x.id));
         const team: (PortAgent & { at: string })[] = [];
         for (const x of ports) for (const a of (await x.port.moveAgents?.()) ?? []) if (matchesDoer(a) && (x.id === "home" || a.status !== "closed")) team.push({ ...a, at: x.id });
         const n = part === "doer" ? 0 : Number(part.slice(5)) - 1, id = ordered(team.map(a => ({ id: a.id, created: doerSince(a) })))[n]?.id;
@@ -224,7 +231,7 @@ export const moveReview = operation({
         const name = lead.id + ".json";
         const files = d.liveAgentFiles.run({ input: { start: name, end: ".json" } }).filter(f => f.endsWith("/" + name));
         const file = files.length === 1 ? files[0] : undefined;
-        const record = file && JSON.parse(h.read(file, true) ?? "null");
+        const record = file && JSON.parse(read(file));
         if (!record || record.id !== lead.id || record.workspaceId !== lead.workspaceId || record.archivedAt != null || !(record.lastStatus === "idle" || (turn && record.lastStatus === "running")) || record.provider !== lead.provider ||
             record.labels?.role !== role || record.labels.project !== project || record.labels.mission !== slug || record.labels.gen !== lead.labels.gen)
           return finish("record");
@@ -241,7 +248,7 @@ export const moveReview = operation({
       if (after.length !== 1 || !then || !(turn ? isDeepStrictEqual(was, is) : isDeepStrictEqual(lead, then)))
         return finish("changed", the + " changed during the check. Check again.");
       checks.push({ code: "agent", ok: true, message: place !== "home" ? the + " is idle on its linked machine." : the + " is idle on this machine." });
-      const target = await p.moveProfiles(from, requested);
+      const target = lastReading?.target ?? await p.moveProfiles(from, requested);
       if (!target) return finish("profile");
       to = requested;
       if (!target.family || !target.separate) return finish("tool");
@@ -255,7 +262,7 @@ export const moveReview = operation({
       checks.push({ code: "model", ok: true, message: usage ? "This model ran on that account a short time ago."
         : "No recent session shows this model on that account yet." });
 
-      const accounts = book.safeParse(read(bookFile ?? c.home + "/.local/share/mission/account-book.json")).data;
+      const accounts = book.safeParse(JSON.parse(read(bookFile ?? c.home + "/.local/share/mission/account-book.json"))).data;
       const matches = accounts?.home === here ? accounts.servers.filter(row => row.server === server) : [];
       const local = matches.length === 1 ? matches[0] : undefined;
       if (!local || !(recent(local.at) || (agreed && Date.parse(local.at) <= now && now - Date.parse(local.at) < LIST_MS))) return finish("accounts");
@@ -269,12 +276,12 @@ export const moveReview = operation({
         return finish("login");
       if (listed && (!recent(listed.place.signedAt) || !recent(listed.room.at) || listed.room.windows.some(w => w.resetsAt && !(Date.parse(w.resetsAt) > now))))
         return finish("room_old");
-      const last = probes.safeParse(read(dir + "/" + PROBE_FILE)).data;
+      const last = probes.safeParse(JSON.parse(read(dir + "/" + PROBE_FILE))).data;
       // Rotation keys the book by server ID. The host on a probe is a display name.
       const proofs = last?.[place]?.shown.filter(x => x.id === to);
       const probe = proofs?.length === 1 ? proofs[0] : undefined;
       if (!probe?.ok || !fresh(probe.at)) return finish("probe");
-      const kept = memory.safeParse(read(dir + "/" + MEMORY_FILE)).data;
+      const kept = memory.safeParse(JSON.parse(read(dir + "/" + MEMORY_FILE))).data;
       if (!kept) return finish("controller");
       // The 6 hours of the keepers are not for a person. A switch that a keeper asked for a moment ago may not be in the queue yet.
       const lastAsk = kept.asks.find(([id]) => id === slot)?.[1].findLast(x => x.by !== "person" && now - x.at < START_MS);
@@ -291,7 +298,7 @@ export const moveReview = operation({
       // The saved window names are display labels. Count every one, including a model-specific window.
       let reading: PortUsage[] | null = null, windows = listed ? [{ left: listed.room.left, resetsAt: "" }, ...listed.room.windows].map(w => ({ id: "all", usedPct: 100 - w.left, resetsAt: w.resetsAt })) : [];
       if (agreed) {
-        const seen = await p.moveReading?.(to, target.family), when = clock.currentTimeMillis(), age = when - Date.parse(seen?.at ?? "");
+        const seen = lastReading ? lastReading.seen : await p.moveReading?.(to, target.family), when = clock.currentTimeMillis(), age = when - Date.parse(seen?.at ?? "");
         // somebody signed the profile into another login since the list was made
         if (seen && seen.key !== agreed.logins[1]) return finish("login");
         const shown = seen?.windows ?? [];
@@ -300,7 +307,7 @@ export const moveReview = operation({
         // (seen live: the five hours read and the week did not, at 98 %).
         if (!shown.length || shown.some(w => w.usedPct === null) || !(age >= 0 && age < PROBE_OUT_MS) || windows.some(w => w.resetsAt && !(Date.parse(w.resetsAt) > when))) return finish("read", NO_ANSWER);
         const stamp = when - age;
-        proof = { places, home: here, family: target.family, birth: lead.metadata?.mission,
+        proof = { files, home: here, family: target.family, agent: lead,
           since: Math.max(stamp, probe.at, Date.parse(local.at)),
           until: Math.min(stamp + PROBE_OUT_MS, probe.at + PROBE_OUT_MS, Date.parse(local.at) + LIST_MS,
             ...windows.filter(w => w.resetsAt).map(w => Date.parse(w.resetsAt))) };
@@ -317,6 +324,12 @@ export const moveReview = operation({
       return finish("account", the + " can move to " + to + " now, with " + Math.floor(result.room) + "% left. This holds only for this moment: the move itself looks again.", { ok: true });
     } catch (e) { return e instanceof Unreadable ? finish("unreadable", e.message) : finish("read", NO_ANSWER); }
   },
+});
+
+export const moveReview = operation({
+  label: "move.review",
+  depends: { moveDecision, paseo: paseo.required },
+  run: (d, { input }: Operation.Ctx<Question>): Promise<Review> => d.moveDecision.run({ input: { ...input, open: () => d.paseo.get().open() } }),
 });
 
 /** A tap waits so long for the mission's lock, and has its answer after so long: the app ends the command after 12 s. */
