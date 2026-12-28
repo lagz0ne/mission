@@ -240,7 +240,7 @@ test("the no-mark rule needs a whole turn the question began, that ended well wi
   expect(seen(log, keptOf(log, true, [], true))).toEqual({ 1: "pinned ? So." });
 });
 
-test("a question unpinned by hand blocks no later one, and takes no answer: it says where the reply is", () => {
+test("a question unpinned by hand blocks no later one, and a mark that names only it still brings its answer", () => {
   const log = chatLog();
   log.ask("1", "How do I start it?");
   log.peer();
@@ -258,9 +258,26 @@ test("a question unpinned by hand blocks no later one, and takes no answer: it s
   next.say("<!-- answers: how do i start it -->\nRun it.", { turn: "t3" });
   next.ends("t3");
   expect(seen(next, keptOf(next, false, off))).toEqual({
-    1: "unpinned ? Run it.",
+    1: "unpinned Run it.",
     2: "unpinned There.",
   });
+  expect(
+    rules()
+      .view(keptOf(next, false, off))
+      .map((one) => [one.pinned, one.fresh]),
+  ).toEqual([
+    [false, true],
+    [false, true],
+  ]);
+
+  // with no mark it gets none
+  const plain = chatLog();
+  plain.ask("3", "Where is it?");
+  const unpinned = keptOf(plain, true).map((one) => ({ ...one, off: true }));
+  plain.say("Here.");
+  plain.ends();
+  plain.peer({ turn: "t2" });
+  expect(seen(plain, keptOf(plain, false, unpinned))).toEqual({ 3: "unpinned ? Here." });
 });
 
 /** Two questions, the first unpinned with no answer; then a reply with this mark. */

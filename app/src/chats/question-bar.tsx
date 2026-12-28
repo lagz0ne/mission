@@ -231,7 +231,7 @@ function Answer({ question, agent, lead }: { question: Question; agent: string; 
       </div>
     );
   }
-  // one that was unpinned takes no answer any more
+  // one in Unpinned waits for nothing: only a mark that names it alone still brings its answer
   if (!missed) {
     return (
       <p className="text-sm text-muted-foreground">

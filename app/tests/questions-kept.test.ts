@@ -442,7 +442,7 @@ test("9. moved by hand, back, and opened: kept over a restart; the file is priva
   expect(next.shows()).toEqual({ one: "unpinned lead:3", 2: "unpinned ? lead:6" });
 });
 
-test("a question moved by hand while its turn runs stays moved, takes no answer, and says where the reply is", async () => {
+test("a question moved by hand while its turn runs stays moved, and gets its answer there", async () => {
   const log = chatLog();
   const app = await server({ " lead": log }, folder());
   await app.moves(agent("lead"));
@@ -459,7 +459,7 @@ test("a question moved by hand while its turn runs stays moved, takes no answer,
   log.say(`${markOf("how do i start the app")}Run it.`);
   log.ends();
   await app.moves(agent("lead"));
-  expect(app.shows()).toEqual({ 1: "unpinned ? lead:4" });
+  expect(app.shows()).toEqual({ 1: "unpinned lead:4 new" });
 });
 
 test("a plain question pairs after it was read while its turn ran", async () => {

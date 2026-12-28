@@ -205,10 +205,8 @@ export const turnAnswers = resource({
 
         const found = row.marks.map(named);
         for (const { sure, one } of found) {
-          if (!sure || !one) continue;
-          // the human took it off: it stays as it is, and says where the reply is
-          if (one.off) one.missed = place(row);
-          else pair(one, row);
+          // one that the human unpinned gets its answer too, and stays in Unpinned
+          if (sure && one) pair(one, row);
         }
         return !row.broken && found.every(({ sure }) => sure);
       };
