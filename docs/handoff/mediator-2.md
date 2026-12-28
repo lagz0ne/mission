@@ -560,6 +560,34 @@ Without them every lead, doer and reviewer starts as before; one start of a proj
 
 A rotation of Claude accounts with no strategy never starts a Codex project chat: it goes by the lead's words. The app shows no shared choice there.
 
+## A doer on Pi, in a box (12-28, leg pi-doer, branch pi-doer; not installed)
+
+DeepSeek V4.1 Flash writes code as a doer, through Pi. It takes no other place: leads, project chats and reviewers stay on Opus or Astra (the human, 12-28).
+
+**The config word.** `"doerOnly": { "pi": { "models": ["opencode-go/deepseek-v4.1-flash", "vercel-ai-gateway/deepseek/deepseek-v4.1-flash"], "effort": "high", "read": ["<folder of node and bun>"], "path": "<PATH in the box>" } }`
+- A provider in it starts a doer only, and only with `--model pi/<model>`, at that one effort, with no mode. `read` and `path` are for its box and can be left out.
+- A config that names it as lead, doer, reporter, reviewer or in the rotation does not read: `"<word>" names pi, and pi is for doers only, named at each start (doerOnly)`.
+- With no such word all is as before, and Pi is a provider like any other.
+
+**The entry in Paseo's own config** (Mission's Paseo only; a config reload is enough), under `agents.providers.pi`: `enabled`; `command`: node, Pi's `cli.js`, `--no-extensions --extension <this repo>/server/pi-guard.ts --no-skills --no-prompt-templates --no-approve`; `env`: `PI_CODING_AGENT_DIR` (a folder with no key in it), `PI_OFFLINE=1` and `MISSION_PI_KEYS` (the file that key.py writes). Pi 1.12.0 was tried, in Paseo 0.22.3.
+
+**The box** (server/doer-box.ts, bubblewrap). Pi has no limits of its own, so the guard (server/pi-guard.ts), the one extension it loads, runs bash, read, edit and write in one. Only the worktree and what git needs can be written; the rest of the home is not there; there is no network, and /tmp is its own. A push, a command with `outside: <why>` and a write elsewhere ask the lead, who answers with `mission doer answer`: allow is Yes to the guard's own yes/no question and to nothing else.
+- Without the guard Pi has no key and no model. The guard puts "in Mission's box" in the name of each model, and Mission asks Paseo for that name before a start: a Pi without its guard starts no doer.
+- The guard cuts keys out of what a provider says of a failed call: the keys themselves, and words of the form oc_sk_, vck_, sk-, sk_.
+
+**The checks of its streams** run in the same kind of box, whoever asks for them later (shared/boxed-check.ts goes by the ledger: the line of its start says `mode none`). When no box can be made the check does not run, no result is written, and the line says what the lead can do. It never runs outside by itself.
+
+**What goes wrong at the route.** At Go's limit (429) and for a workspace with no OpenCode Go (403) there is one request, and the doer goes to "error" with the provider's words. Mission does not change the route: the lead starts another doer and names the other model.
+
+**New lines.** `pi is for doers only (config doerOnly): no <role> runs there` · `pi is for doers only, and only when it is named: give --model pi/<model>` · `pi runs only <models>, not <model>` · `a doer on pi runs at effort high only, not <level>` · `pi has no modes: leave --mode out` · `<model> does not start here: its guard or its key is missing (Paseo lists ...). No doer was started` · `doer <id> runs on pi, which has one effort and no modes: nothing of it can be set. Stop it and start another` · `pi starts only on this machine for now: ...` · `the box for this check cannot be made here (<why>): not run, and it does not run outside by itself. ...` · `mode none` in the line of a start.
+
+**Open.**
+- A linked host: refused for now, also when the lead's workspace is on another host.
+- The box works in a git worktree only, and not with `extensions.worktreeConfig`. The repo's git config can be read in it: a login in a remote's address would be seen.
+- A provider of another name that extends pi is not in the word, so it is not held back. Name it there too.
+- A process left in the background ends with its command.
+- The usage view shows nothing for it: Go has no reading that Mission asks for.
+
 ## A wake of a lead says something new (12-28, order 84 B, branch wake-repeats; not installed)
 
 Seen live on 12-28: "Mission recovery: read your road" woke a lead at rest three times in 8 minutes with nothing to recover: for its own leg line, again as the send got no answer though it had arrived, and once more after a restart of the controller.
