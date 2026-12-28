@@ -267,8 +267,8 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
         await locked(s, () => save(s, { state: "refused", code: "waited" }));
     }
     // one that a later request followed is not looked at again. First those that went, then the others in the order asked
-    const turn = (s: Saved): string => (s.state === "pending" ? "1" : "0") + s.at + s.requestId;
-    const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && latest(s) === s.requestId).sort((a, b) => (turn(a) < turn(b) ? -1 : 1));
+    const turn = (s: Saved): number => s.state === "pending" ? s.sequence ?? 0 : -1;
+    const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && latest(s) === s.requestId).sort((a, b) => turn(a) - turn(b));
     for (const id of witnessed.keys()) if (!mine.some((s) => s.requestId === id)) witnessed.delete(id);
     if (!mine.length || closed) return;
     const got = await o.ports().catch((e: unknown) => { o.say?.("move: " + err(e)); return { ports: [], close: async () => {} }; });
@@ -284,7 +284,12 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
           try {
             const s = read(x.requestId);
             if (!s || !isOpen(s)) continue;
-            if (s.state === "pending") { before = holds(await start(s, port, before, ports), now()) || before; continue; }
+            if (s.state === "pending") {
+              const tie = mine.some(y => y !== x && y.place === place && turn(y) === turn(x));
+              const next = await start(s, port, before || tie, ports);
+              before ||= holds(next, now()) || guardsQueue(next, now());
+              continue;
+            }
             let step = await follow(s, port, now(), o.called?.(place, s.agentId) ?? 0, witnessed);
             if (step === "failed") {
               // left in the queue, the next message would try it again first, however old it is
@@ -300,7 +305,7 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
               step = await within(port?.withdrawQueued?.(s.agentId, s.asked)).catch(() => false) ? { state: "refused", code: "declined", queued: false } : { state: "unknown", code: "reply_lost" };
             }
             before = guardsQueue(await settle(s, step, port), now()) || before;
-          } catch (e) { before ||= x.state !== "pending"; o.say?.("move: " + x.mission + ": " + err(e)); }
+          } catch (e) { before = true; o.say?.("move: " + x.mission + ": " + err(e)); }
         }
       }));
     } finally { await got.close().catch(() => {}); }

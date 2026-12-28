@@ -233,3 +233,11 @@ test("a possible queued switch has its own check code even after arrival", async
   expect((await status(f, id)).canRetry).toBe(true);
   expect((await check(f)).checks.at(-1).code).toBe("switch_pending");
 });
+
+test("the tap assigns a durable sequence under the save lock", async () => {
+  const f = facts();
+  const first = JSON.parse((await tap(f, (await check(f)).checkId)).out);
+  later(f, { state: "refused", code: "waited" });
+  const second = JSON.parse((await tap(f, (await check(f)).checkId)).out);
+  expect([first, second].map(x => JSON.parse(f.saves[requestFile(x.requestId)]!).sequence)).toEqual([1, 2]);
+});

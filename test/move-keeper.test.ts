@@ -158,9 +158,9 @@ describe("before the switch", () => {
       const w = world(), s = w.save(); w.agents.push(agent("three")); w.agreed = other; await w.keeper().look(); expect([other, w.says(s)]).toEqual([other, "refused check"]); expect(w.calls).toEqual([]);
     }
   });
-  test("the clock set back: a new request is taken up, does not wait for ever, and one that went stands before it", async () => {
+  test("the clock set back: a new request is taken up, does not expire early, and one that went stands before it", async () => {
     const w = world(), old = w.save({ state: "refused", code: "waited" }); w.now -= 5 * MIN; const s = w.save({ last: old.requestId }, "b"), k = w.keeper(); w.no("host"); await k.look(); expect(w.says(s)).toBe("pending host");
-    w.now -= 61 * MIN; await k.look(); expect(w.says(s)).toBe("refused waited");
+    w.now -= 61 * MIN; await k.look(); expect(w.says(s)).toBe("pending host");
     const b = world(); b.agents.push(agent("two", "doer")); const went = b.save({ state: "moving", code: "switch", sent: b.iso(), queued: true }); b.queue.push({ id: went.asked, to: "sky" }); b.now -= MIN;
     const next = b.save({ agentId: "two", part: "doer" }, "b"); await b.keeper().look(); expect(b.says(next)).toBe("pending other_move"); expect(b.calls).toEqual([]);
   });
@@ -175,7 +175,7 @@ describe("before the switch", () => {
   });
   test("one at a time on a Paseo, in the order asked", async () => {
     const w = world(); w.agents.push(agent("two", "doer"));
-    const first = w.save(); w.now += 1000; const second = w.save({ agentId: "two", part: "doer" }, "b"), k = w.keeper();
+    const first = w.save({ sequence: 1 }); w.now += 1000; const second = w.save({ agentId: "two", part: "doer", sequence: 2 }, "b"), k = w.keeper();
     await k.look(); expect([w.says(first), w.says(second)]).toEqual(["moving switch", "pending other_move"]); expect(w.calls.length).toBe(1);
     w.carry(); w.road(); w.word(); await k.look(); expect(w.says(first)).toBe("moved done"); expect(w.says(second)).toBe("moving switch"); expect(w.calls.length).toBe(2);
   });
@@ -356,4 +356,16 @@ test("a broken middle cannot strand the latest moving or pending request", async
     w.now += HOLD_MS;
     expect(moveHolds(w.dir, () => w.now).moving("home")).toBe(false);
   }
+});
+
+test("a backward clock cannot reorder two taps or prove absence early", async () => {
+  const w = world(); w.agents.push(agent("two", "doer"));
+  const first = w.save({ sequence: 1 }, "b");
+  w.now -= MIN;
+  const second = w.save({ agentId: "two", part: "doer", sequence: 2 });
+  await w.keeper().look();
+  expect([w.says(first), w.says(second)]).toEqual(["moving switch", "pending other_move"]);
+  const x = world(), lost = x.save({ state: "unknown", code: "reply_lost", sent: x.iso(), queued: true });
+  x.now -= 11 * MIN;
+  await x.keeper().look(); expect(x.says(lost)).toBe("unknown reply_lost");
 });

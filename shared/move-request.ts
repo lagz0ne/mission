@@ -112,6 +112,7 @@ export const sayOf = (state: State, code: string, from: string, to: string, part
  *  controller looked at it last. asked: the message id of the one switch; sent: when it went; seen: the agent's last change before it, by its
  *  own machine's clock. queued: the switch may still stand in Paseo's queue. there: the agent was seen on the new account. */
 const saved = z.object({
+  sequence: z.number().int().positive().optional(),
   version: z.literal(1), requestId: z.string().regex(REQUEST), checkId: z.string().regex(CHECK_ID), mission: z.string().regex(MISSION), part: z.enum(PARTS), from: profileId, to: profileId,
   place: z.string().min(1), server: z.string().min(1), agentId: z.string().min(1), born: z.string(), gen: z.string(), workspace: z.string().min(1), logins: z.tuple([z.string(), z.string()]),
   model: z.string().nullable(), mode: z.string().nullable(), thinking: z.string().nullable(), last: z.union([z.literal(""), z.string().regex(REQUEST)]),
@@ -139,8 +140,8 @@ export const STALE_MS = 3 * MIN;
 /** So long an unknown one holds the keepers back and stands before another move of the agent. */
 export const HOLD_MS = 6 * 60 * MIN;
 export const isOpen = (s: Pick<Saved, "state">): boolean => s.state === "pending" || s.state === "moving" || s.state === "unknown";
-/** How long ago, or ahead: after the clock was set back a time ahead of now is as old as it is far, so nothing waits for the clock to come there again. */
-export const age = (at: string, now: number): number => Math.abs(now - Date.parse(at));
+/** A clock rollback cannot establish elapsed time. */
+export const age = (at: string, now: number): number => Math.max(0, now - Date.parse(at));
 /** An unknown one that nobody looks at any more. */
 export const isSpent = (s: Pick<Saved, "state" | "sent" | "since">, now: number): boolean => s.state === "unknown" && age(s.sent ?? s.since, now) >= HOLD_MS;
 /** Who holds back asks this: pending, moving, or unknown with the agent not seen on the new account, for HOLD_MS at most. After it a person may review and move the agent again. */

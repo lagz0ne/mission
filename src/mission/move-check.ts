@@ -324,7 +324,7 @@ const LOCK_S = 3, ANSWER_MS = 9_000;
 
 export const cmdMove = operation({
   label: "cmd.move",
-  depends: { cfg, host: host.required, caller: caller.controller, moveReview },
+  depends: { cfg, host: host.required, caller: caller.controller, moveReview, savedMoves },
   run: async (d, { input: { argv, bookFile }, clock }: Operation.Ctx<{ argv: string[]; bookFile?: string }>): Promise<number> => {
     const h = d.host.get(), dir = d.cfg.ledgerDir, who = d.caller.get();
     const refuse = (line: string) => { h.err(line + "\n"); return 2; };
@@ -372,10 +372,19 @@ export const cmdMove = operation({
       if (r.requestId) return no("other", { from: r.from, open: r.requestId });
       if (!r.at || !(r.canMove || r.canWait)) return no(why?.code ?? "read", { from: r.from, message: why?.message });
       if (r.checkId !== w.checkId) return no("check", { from: r.from });
-      const stamp = new Date(now()).toISOString();
-      const s: Saved = { version: 1, requestId: id, checkId: w.checkId, ...r.at, state: "pending", code: r.canWait ? "turn" : "queued", revision: 1, at: stamp, since: stamp, looked: stamp, asked: "account-" + id };
-      const mine = h.once?.(dir + "/" + requestFile(id), requestText(s)) ?? false, kept = mine ? s : find(id);
-      return kept ? again(kept) : no("busy");
+      // Different missions share a Paseo. Serialize just the number and the create-once write.
+      const release = await h.flock(dir + "/.account-move.lock", 0);
+      if (release === "busy") return no("busy");
+      try {
+        let all: Saved[];
+        try { all = d.savedMoves.run(); } catch { return no("busy"); }
+        const sequence = all.reduce((n, x) => Math.max(n, x.sequence ?? 0), 0) + 1;
+        if (late() || !Number.isSafeInteger(sequence)) return no("busy");
+        const stamp = new Date(now()).toISOString();
+        const s: Saved = { version: 1, sequence, requestId: id, checkId: w.checkId, ...r.at, state: "pending", code: r.canWait ? "turn" : "queued", revision: 1, at: stamp, since: stamp, looked: stamp, asked: "account-" + id };
+        const mine = h.once?.(dir + "/" + requestFile(id), requestText(s)) ?? false, kept = mine ? s : find(id);
+        return kept ? again(kept) : no("busy");
+      } finally { await release(); }
     } finally { await free(); }
   },
 });

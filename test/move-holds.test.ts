@@ -34,8 +34,8 @@ test("what is held, and until when", () => {
   save(dir, { state: "unknown", code: "reply_lost", sent }); expect(all()).toEqual([true, true, false]);
   // its switch may still stand in Paseo's queue
   save(dir, { state: "unknown", code: "reply_lost", sent, queued: true }); expect(all()).toEqual([true, true, true]);
-  // the 6 hours count both ways of the clock
-  for (const ms of [HOLD_MS, -HOLD_MS]) { now = T0 + ms; expect(all()).toEqual([false, false, false]); } now = T0;
+  now = T0 - HOLD_MS; expect(all()).toEqual([true, true, true]);
+  now = T0 + HOLD_MS; expect(all()).toEqual([false, false, false]); now = T0;
   save(dir, { state: "unknown", code: "no_tools", sent, there: true }); expect(all()).toEqual([false, false, false]);
   save(dir, { state: "moved", code: "done", sent, there: true }); expect(all()).toEqual([false, false, false]);
   save(dir, { part: "doer", agentId: "two" }); expect([h.agent("home", "two"), h.lead("journal/index")]).toEqual([true, false]);
