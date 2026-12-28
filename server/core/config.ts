@@ -252,7 +252,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   return {
     projects,
     ledgerDir: tilde(env.MISSION_LEDGER_DIR || str("ledgerDir", "~/.local/share/mission"), home),
-    lead: env.MISSION_LEAD || str("lead", "claude/claude-opus-5-5"),
+    lead: env.MISSION_LEAD || str("lead", "claude/claude-opus-5-6"),
     ...(typeof raw.doer === "string" && raw.doer !== "" ? { doer: raw.doer } : {}),
     doerModes: Array.isArray(raw.doerModes) && raw.doerModes.length > 0 && raw.doerModes.every((x: unknown) => typeof x === "string" && x !== "") ? raw.doerModes.map(String) : [...DOER_MODES],
     ...reviewerOf(raw.reviewer),

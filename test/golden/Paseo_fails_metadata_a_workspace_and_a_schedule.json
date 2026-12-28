@@ -81,7 +81,7 @@
   {
    "op": "run",
    "workspace": "wks_8888888888888888",
-   "provider": "claude/claude-opus-5-5",
+   "provider": "claude/claude-opus-5-6",
    "mode": "auto",
    "thinking": "high",
    "title": "m: alpha/gone",

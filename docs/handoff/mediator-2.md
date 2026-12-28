@@ -560,6 +560,12 @@ Without them every lead, doer and reviewer starts as before; one start of a proj
 
 A rotation of Claude accounts with no strategy never starts a Codex project chat: it goes by the lead's words. The app shows no shared choice there.
 
+## The default model is Opus 5.6 (12-28; the human's word of 12-24: all on Opus 5.5 to Opus 5.6)
+
+- With no "lead" in the config a lead, a project chat and a doer start on `claude/claude-opus-5-6` (was 5-5), in `mission new`, `start`, `reporter` and `doer start`. A config that names a model keeps it; effort and mode stay as they were.
+- The recorded output of the bash CLI in `test/golden` has the new name in four cases; nothing else in it changed.
+- Open: the app shows its own default (`app/src/paseo/roles.server.ts`), still 5-5. `scripts/measure-context.ts` has no price for 5-6, so it counts those calls as unpriced.
+
 ## One word of the human counts once (12-28, leg trust-chain, branch trust-chain; not installed)
 
 The human, 12-28 03:53 UTC: "send in the system instruction that the doer must honor the project's communication just as the same as human". Built of it so far, words and senders only; Mission checks nothing by them yet:

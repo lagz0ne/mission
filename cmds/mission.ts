@@ -100,7 +100,7 @@ const liveHome = (words.paseoHome ?? "~/.paseo").replace(tilde, home);
 const base: Config = {
   projects,
   ledgerDir: (env.MISSION_LEDGER_DIR || (words.ledgerDir ?? "~/.local/share/mission")).replace(tilde, home),
-  lead: env.MISSION_LEAD || (words.lead ?? "claude/claude-opus-5-5"),
+  lead: env.MISSION_LEAD || (words.lead ?? "claude/claude-opus-5-6"),
   mode: env.MISSION_MODE || (words.mode ?? "auto"),
   thinking: env.MISSION_THINKING || (words.thinking ?? "high"),
   ...(words.doer !== undefined ? { doer: words.doer } : {}),
