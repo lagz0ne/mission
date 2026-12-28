@@ -404,10 +404,23 @@ test.each([
     await expect.poll(files).toBe(9);
 
     // a finger that starts on the files, and goes on over what stands above them
-    const foot = () => the(composer, "[data-box-carries]").getBoundingClientRect().bottom;
+    const carries = the(composer, "[data-box-carries]");
+    const foot = () => carries.getBoundingClientRect().bottom;
     for (let at = 0; at < 30 && reached(offs().at(-1)) !== "reached"; at++) {
       await swipe(Math.round(foot() - 6), 10, () => undefined);
     }
+    // The swipe's glide can still move the list; wait for it to rest over five frames
+    // while the last file's way off stays reached, so the browser does not use the tap
+    // to stop the glide and drop the click.
+    let last = carries.scrollTop;
+    let same = 1;
+    for (let frame = 0; frame < 120 && same < 5; frame++) {
+      await new Promise<void>((done) => requestAnimationFrame(() => done()));
+      const top = carries.scrollTop;
+      same = Math.abs(top - last) < 0.5 ? same + 1 : 1;
+      last = top;
+    }
+    if (same < 5) throw new Error("the files list did not come to rest");
     expect(reached(offs().at(-1))).toBe("reached");
     await press(offs().at(-1));
     await expect.poll(files).toBe(8);
