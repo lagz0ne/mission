@@ -195,11 +195,28 @@ test("a linked lead without native delivery gets only the enabled tools of its o
     const ask = async (method: string, name?: string) => (await fetch(url, { method: "POST", headers,
       body: JSON.stringify({ id: 1, method, params: { name, arguments: { mission: "proj/one" } } }) })).json() as Promise<any>;
     expect((await fetch(url, { method: "POST" })).status).toBe(403);
-    const names = (await ask("tools/list")).result.tools.map((t: any) => t.name);
+    const list = (await ask("tools/list")).result.tools;
+    expect(list.filter((t: any) => t.annotations?.readOnlyHint).map((t: any) => t.name)).toEqual(["road", "rules", "ledger", "leg_show"]);
+    const names = list.map((t: any) => t.name);
     expect(names).toContain("road");
     expect(names).not.toContain("send");
     expect((await ask("tools/call", "send")).error.code).toBe(-32602);
     expect((await ask("tools/call", "road")).result.content[0].text).toBe("road read");
     expect(calls).toEqual([{ agent: "my-lead", name: "mission_road", input: { mission: "proj/one" } }]);
   } finally { plugin.close(); }
+});
+
+test("a linked lead keeps Mission when the other grants cannot be read", async () => {
+  for (const text of ["offline", "no reply", "not json", "{}", '["valid","bad name"]']) {
+    const plugin = pluginMcp(async () => {
+      if (text === "offline") throw new Error(text);
+      return { text, isError: text === "no reply" };
+    });
+    try {
+      const servers = await plugin.open("my-lead", undefined, undefined, {
+        disabled: [], call: async () => ({ text: "road read", isError: false }),
+      });
+      expect(Object.keys(servers)).toEqual(["mission"]);
+    } finally { plugin.close(); }
+  }
 });

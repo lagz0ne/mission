@@ -1,4 +1,4 @@
-import { LINK_TOOLS } from "../shared/lead-tools.ts";
+import { LINK_TOOLS, listedTool } from "../shared/lead-tools.ts";
 import { randomUUID } from "node:crypto";
 import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
@@ -67,7 +67,7 @@ async function missionRequest(agent: string, delivery: Delivery, body: string, r
   const tools = LINK_TOOLS.filter(t => !delivery.disabled.includes("mission_" + t.name));
   if (m.method === "initialize") return reply({ result: { protocolVersion: m.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "mission", version: "1" } } });
   if (m.method === "ping") return reply({ result: {} });
-  if (m.method === "tools/list") return reply({ result: { tools: tools.map(t => ({ name: t.name, description: t.description, inputSchema: { type: "object", properties: t.props, required: t.required } })) } });
+  if (m.method === "tools/list") return reply({ result: { tools: tools.map(listedTool) } });
   const spec = tools.find(t => t.name === m.params?.name), input = m.params?.arguments ?? {};
   if (m.method !== "tools/call" || !spec || typeof input !== "object" || Array.isArray(input)) return reply({ error: { code: -32602, message: "invalid linked Mission tool or arguments" } });
   const { text, isError } = await delivery.call(agent, "mission_" + spec.name, input);
@@ -113,16 +113,20 @@ export function pluginMcp(call: ReturnType<typeof missionLink>["call"], firstRep
   // record: the call log of a home-checkout lead, whose calls do not pass home's route (server/mcp-route.ts logs those)
   async function open(agent: string, local?: ReturnType<typeof homeGrants>, record?: (server: string, tools: string[]) => void, delivery?: Delivery) {
     const urls = local?.();
-    let names: unknown;
-    if (urls) names = [...urls.keys()];
+    // Mission has its own delivery. Losing the other grants must not remove it at open.
+    let granted: unknown = [];
+    if (urls) granted = [...urls.keys()];
     else {
-      const list = await call(agent, "mcp.list", {});
-      if (list.isError) return {};
-      names = JSON.parse(list.text);
+      try {
+        const list = await call(agent, "mcp.list", {});
+        if (!list.isError) granted = JSON.parse(list.text);
+      } catch (e) {
+        if (!delivery || local) throw e;
+      }
     }
-    if (!Array.isArray(names) || !names.every(n => typeof n === "string" && MCP_NAME.test(n))) return {};
+    const names: string[] = Array.isArray(granted) && granted.every(n => typeof n === "string" && MCP_NAME.test(n)) ? granted : [];
     archive(agent);
-    if (delivery && !local) names.push("mission");
+    if (delivery && !local && !names.includes("mission")) names.push("mission");
     if (!names.length) return {};
     const auth = "Bearer " + randomUUID();
     const server = createServer(async (req, res) => {

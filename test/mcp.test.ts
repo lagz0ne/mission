@@ -64,6 +64,7 @@ describe("mission mcp: the messages", () => {
   test("tools/list: the agent tools, each with a schema", async () => {
     const r: any = await handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, fake().run, AGENT);
     expect(r.result.tools.map((t: any) => t.name)).toEqual(["road", "leg", "open", "log", "close", "note", "pin", "rules", "send", "doer", "verdict", "term", "terms"]);
+    expect(r.result.tools.filter((t: any) => t.annotations?.readOnlyHint).map((t: any) => t.name)).toEqual(["road", "rules"]);
     for (const t of r.result.tools) { expect(t.inputSchema.type).toBe("object"); for (const k of t.inputSchema.required) expect(Object.keys(t.inputSchema.properties)).toContain(k); }
   });
   test("each tool is the words of its command", async () => {

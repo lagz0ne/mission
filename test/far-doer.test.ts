@@ -255,14 +255,15 @@ test("local: the doer the page names writes its own mission; a doer of another m
 });
 
 test("a linked child's saved server uses the running child's role and id, never the lead's authority", async () => {
-  const ask = async (id: string, role: string, name: string) => {
-    const p = Bun.spawn([bin, "mcp"], { cwd: work, env: { HOME: dir, PATH: bunDir + ":/usr/bin:/bin", PASEO_HOME: ph, PASEO_AGENT_ID: id, MISSION_TOOL_ROLE: role },
+  const ask = async (id: string, role: string, name: string, home = ph) => {
+    const p = Bun.spawn([bin, "mcp"], { cwd: work, env: { HOME: dir, PATH: bunDir + ":/usr/bin:/bin", PASEO_HOME: home || undefined, PASEO_AGENT_ID: id, MISSION_TOOL_ROLE: role },
       stdin: Buffer.from([ { method: "tools/list", id: 1 }, { method: "tools/call", id: 2, params: { name, arguments: { mission: "proj/perf" } } } ].map(m => JSON.stringify(m)).join("\n") + "\n"), stdout: "pipe" });
     return (await new Response(p.stdout).text()).trim().split("\n").map(line => JSON.parse(line));
   };
   for (const [id, role] of [["doer-perf", "doer"], ["revw-perf", "reviewer"]] as const) {
     ran.length = 0;
     const [list, road] = await ask(id, role, "road");
+    expect(list.result.tools.filter((t: any) => t.annotations?.readOnlyHint).map((t: any) => t.name)).toEqual(["road", "rules", "ledger"]);
     expect(list.result.tools.map((t: any) => t.name).includes("verdict")).toBe(role === "reviewer");
     expect(road.result.content[0].text).toContain("ran road proj/perf");
     expect(ran[0]?.env.MISSION_FAR_DOER).toBe(id);
@@ -271,4 +272,15 @@ test("a linked child's saved server uses the running child's role and id, never 
     expect((await ask("doer-arch", role, "road"))[1].result.isError).toBe(true);
     expect(ran).toHaveLength(1);
   }
+  const ordinary = join(dir, ".paseo", "agents", "w"), owned = join(dir, ".local/share/mission-daemon/home/agents/w");
+  const record = readFileSync(join(ph, "agents", "w", "revw-perf.json"));
+  mkdirSync(ordinary, { recursive: true });
+  writeFileSync(join(ordinary, "revw-perf.json"), record);
+  const road = async () => (await ask("revw-perf", "reviewer", "road", ""))[1].result;
+  expect((await road()).content[0].text).toContain("ran road proj/perf");
+  mkdirSync(owned, { recursive: true });
+  expect((await road()).content[0].text).toContain("ran road proj/perf");
+  writeFileSync(join(owned, "revw-perf.json"), record);
+  expect((await road()).isError).toBe(true);
+  expect((await ask("revw-perf", "reviewer", "road"))[1].result.isError).toBe(true);
 });

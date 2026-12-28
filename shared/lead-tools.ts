@@ -3,6 +3,11 @@ type Prop = { type: "string" | "boolean" | "array"; description: string; enum?: 
 /** A tool: its name, what it does and its arguments, as MCP lists them; writes: it changes a mission. Its words for the
  *  command line are in mcp.argv, its own checks in mcp.wrong. */
 export interface Tool { name: string; description: string; props: Record<string, Prop>; required: string[]; writes: boolean }
+/** A tool that can write, including pin, never advertises a read-only call. */
+export const listedTool = (t: Tool) => ({
+  name: t.name, description: t.description, inputSchema: { type: "object" as const, properties: t.props, required: t.required },
+  ...(t.writes ? {} : { annotations: { readOnlyHint: true } }),
+});
 /** Whether this call of a tool changes a mission: the list of the pins (pin with no name) is a read. */
 export const changes = (t: Pick<Tool, "name" | "writes">, a: unknown): boolean => t.writes && !(t.name === "pin" && a !== null && typeof a === "object" && (!("pin" in a) || a.pin === ""));
 

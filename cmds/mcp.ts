@@ -26,14 +26,14 @@ export const INSTRUCTIONS = "The mission tools: the road and ledger of a mission
   + "Use git rebase to surface conflicts before shipping from a worktree. Keep the ledger current: open a stream with a check, log its state, close it with the sha. "
   + "A fact you learn goes on its leg with note. Coordinate through the project manager with send. The lead rules of a mission: rules.";
 
-import { changes, childAllows, HTTP_TOOLS, SHELL_TOOLS, TOOLS, type Tool } from "../shared/lead-tools.ts";
+import { changes, childAllows, HTTP_TOOLS, SHELL_TOOLS, TOOLS, type Tool, listedTool } from "../shared/lead-tools.ts";
 
 /** The tools as tools/list gives them. A loop, not TOOLS.map: a function at the top of a cmds file is a plain function
  *  to tinker check. */
-const listed: { name: string; description: string; inputSchema: { type: "object"; properties: Tool["props"]; required: string[] } }[] = [];
+const listed: ReturnType<typeof listedTool>[] = [];
 const httpList: typeof listed = [];
 for (const t of HTTP_TOOLS) {
-  const entry = { name: t.name, description: t.description, inputSchema: { type: "object" as const, properties: t.props, required: t.required } };
+  const entry = listedTool(t);
   httpList.push(entry);
   if (TOOLS.includes(t)) listed.push(entry);
 }

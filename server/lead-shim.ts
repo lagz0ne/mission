@@ -1,4 +1,4 @@
-import { CHILD_TOOLS, HTTP_TOOLS } from "../shared/lead-tools.ts";
+import { CHILD_TOOLS, HTTP_TOOLS, listedTool } from "../shared/lead-tools.ts";
 // The mission command on other hosts (docs/research/hosts-shim.md, the human's yes 12-15): a lead on another host runs
 // `mission` there, and its token is beside it. Both go to that host through a Paseo terminal there (server/term-run.ts)
 // when mission start --host makes the lead, the token on the terminal's stdin, never in a command line there or here
@@ -416,16 +416,20 @@ const VERSION = "1";
 const DOER_VERSION = "2";
 /** How long a read waits for home, each of its two tries: well inside a check's time, so a home that hangs is "not run". */
 const READ_MS = Number(process.env.MISSION_SHIM_READ_MS) || 10000;
-${SHIM_PARSE}/** This agent's record in this host's Paseo (agents/<folder>/<id>.json under PASEO_HOME, else ~/.paseo, as workerHere
- *  reads it); null for none, or for two (the record that counts is not known). */
+${SHIM_PARSE}function paseoHomes() {
+  return new Set([process.env.PASEO_HOME, join(homedir(), ".paseo"), join(homedir(), ".local", "share", "mission-daemon", "home")].filter(Boolean));
+}
+/** A saved child server need not inherit PASEO_HOME. Only a unique record can name its lead. */
 function recordOf(id) {
-  const root = join(process.env.PASEO_HOME || (process.env.MISSION_TOOL_ROLE ? join(homedir(), ".local/share/mission-daemon/home") : join(homedir(), ".paseo")), "agents");
-  let dirs = [];
-  try { dirs = readdirSync(root); } catch { return null; }
   const found = [];
-  for (const d of dirs) {
-    if (d.startsWith(".")) continue;
-    try { const r = JSON.parse(readFileSync(join(root, d, id + ".json"), "utf8")); if (r && typeof r === "object") found.push(r); } catch { /* none here */ }
+  for (const home of paseoHomes()) {
+    const root = join(home, "agents");
+    let dirs = [];
+    try { dirs = readdirSync(root); } catch { continue; }
+    for (const d of dirs) {
+      if (d.startsWith(".")) continue;
+      try { const r = JSON.parse(readFileSync(join(root, d, id + ".json"), "utf8")); if (r && typeof r === "object") found.push(r); } catch { /* none here */ }
+    }
   }
   return found.length === 1 ? found[0] : null;
 }
@@ -700,9 +704,9 @@ async function hookStart() {
 function crewHere() {
   const id = process.env.PASEO_AGENT_ID || "";
   if (!/^[A-Za-z0-9-]{1,80}$/.test(id)) return false;
-  for (const home of new Set([process.env.PASEO_HOME || "", join(homedir(), ".paseo"), join(homedir(), ".local", "share", "mission-daemon", "home")])) {
+  for (const home of paseoHomes()) {
     let dirs = [];
-    try { dirs = home === "" ? [] : readdirSync(join(home, "agents")); } catch { continue; }
+    try { dirs = readdirSync(join(home, "agents")); } catch { continue; }
     for (const d of dirs) {
       try {
         const r = JSON.parse(readFileSync(join(home, "agents", d, id + ".json"), "utf8")), tag = r.metadata && r.metadata.mission, l = r.labels || {}, born = tag && typeof tag.key === "string";
@@ -734,7 +738,7 @@ async function hookMain(argv) {
 async function childMcp() {
   const role = process.env.MISSION_TOOL_ROLE, id = process.env.PASEO_AGENT_ID;
   if (!id || !/^[A-Za-z0-9-]{1,80}$/.test(id) || (role !== "reviewer" && role !== "doer")) stop("expected a Mission child id and role", 1);
-  const tools = ${JSON.stringify(HTTP_TOOLS.map(t => ({ name: t.name, description: t.description, inputSchema: { type: "object", properties: t.props, required: t.required } })))}
+  const tools = ${JSON.stringify(HTTP_TOOLS.map(listedTool))}
     .filter(t => (${JSON.stringify(CHILD_TOOLS)})[role].includes(t.name) || t.name === "ledger");
   const lines = require("node:readline").createInterface({ input: process.stdin });
   for await (const line of lines) {
