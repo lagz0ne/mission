@@ -13,3 +13,13 @@ export function startedOn(store: LaunchStore, dir: string, m: { p: string; s: st
   return [...crewBook(store, dir, m, no).read().flatMap((p) => (p.runs ? [{ id: p.agentId, on: p.runs }] : [])),
     ...(r === null || on === "" ? [] : r.attempts.filter((a) => a.requestId === r.requestId && (a.end === null || a.end === "confirmed")).map((a) => ({ id: a.agentId, on })))];
 }
+
+/** Only the revision probe follows the caller's place. The check itself still
+ *  starts in the mission folder, so existing commands with cd keep working. */
+export function checkTree(store: LaunchStore, dir: string, m: { p: string; s: string; wt?: string }, caller: string): string {
+  try {
+    const places = crewBook(store, dir, m, line => { throw new Error(line); }).read();
+    const place = places.find(p => p.agentId === caller);
+    return place?.serverId ? "" : place?.dir || m.wt || "";
+  } catch { return ""; } // An unreadable place cannot attest to the mission's worktree.
+}

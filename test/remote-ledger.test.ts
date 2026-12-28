@@ -73,6 +73,14 @@ test("a remote mission's checks run on its host: ok, fail, offline is not run; a
     const ok = results("far").pop();
     expect(ok).toMatchObject({ res: "ok", rc: 0, evidence: `hostb:${realpathSync(b)}/shot.txt`, sha256: createHash("sha256").update("shot").digest("hex").slice(0, 16) });
 
+    // A behavior pass on the linked host never attests to a commit here.
+    expect(await run("open", "gamma/far", "branch", "test", "--check", "nice bun test ./far.test.ts")).toContain("behavior, fails first: yes");
+    writeFileSync(join(b, "far.test.ts"), 'import { expect, test } from "bun:test"; test("there", async () => expect(await Bun.file("done.txt").exists()).toBe(true));');
+    expect(await run("close", "gamma/far", "branch", "checked")).toContain("check at close [behavior]: ok");
+    const branch = results("far").pop();
+    expect(branch).toMatchObject({ res: "ok", proof: "behavior" });
+    expect(branch).not.toHaveProperty("checkedSha");
+
     // offline: not run, no result, neither ok nor fail
     offline = true;
     const n = results("far").length;

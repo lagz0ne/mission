@@ -899,3 +899,37 @@ for (const core of ["app", "core"] as const) test(core + ": retire uses a verifi
     }
   }
 });
+
+for (const core of ["app", "core"] as const) test(core + ": a second doer proves only its own clean worktree", async () => {
+  for (const first of ["clean", "dirty", "bad crew"]) {
+    const w = world(), run = w[core];
+    git(w.wt, "update-ref", "refs/remotes/origin/main", "HEAD");
+    w.work("first");
+    well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+    well(await w.app(LEAD, ["doer", "start", KEY, "write tests", "--second", "independent tests"]));
+    const [one, two] = w.places("crew"), { agentId: id, dir } = two!;
+    expect(dir).not.toBe(w.wt);
+    expect(dir).not.toBe("");
+    writeFileSync(join(w.wt, "docs/handoff/one.md"), "Doer: " + one!.agentId + "; second: " + id + " independent tests\n");
+    git(w.wt, "commit", "-qam", "name both doers");
+    const firstSha = git(w.wt, "rev-parse", "HEAD");
+    well(await run(id, ["leg", KEY, "build", "now"]));
+    const check = "cd '" + dir + "' && nice bun test ./branch.test.ts";
+    well(await run(id, ["open", KEY, "build.second", "my branch", "--leg", "build", "--check", check]));
+    writeFileSync(join(dir, "branch.test.ts"), `import { expect, test } from "bun:test";
+test("second tree", () => expect(process.cwd()).toBe(${JSON.stringify(dir)}));`);
+    git(dir, "add", "branch.test.ts");
+    git(dir, "commit", "-qm", "second");
+    const own = git(dir, "rev-parse", "HEAD");
+    if (first === "dirty") writeFileSync(join(w.wt, "code.ts"), "unfinished");
+    if (first === "bad crew") writeFileSync(join(w.ledgers, "proj", ".one.crew"), "{");
+    well(await run(id, ["close", KEY, "build.second", own]));
+    const result = w.lines().at(-1)!;
+    expect(result).toMatchObject({ kind: "result", res: "ok", proof: "behavior", ran: check });
+    const ready = (sha: string) => run(id, ["leg", KEY, "build", "now", "ready for check " + sha]);
+    no(await ready(firstSha), "build needs a passing check on this clean commit. Run the check again on " + firstSha + ".");
+    expect(result.checkedSha).toBe(first === "bad crew" ? undefined : own);
+    if (first === "bad crew") expect((await ready(own)).code).toBe(1);
+    else well(await ready(own));
+  }
+});

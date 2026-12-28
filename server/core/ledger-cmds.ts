@@ -8,7 +8,7 @@ import { git, notLanded, notLandedLine } from "./landed.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
 import { boxedBy, noBox } from "../../shared/boxed-check.ts";
 import { crewSays } from "../../shared/crew-see.ts";
-import { startedOn } from "../../shared/doer-on.ts";
+import { checkTree, startedOn } from "../../shared/doer-on.ts";
 import { launchStore } from "./launch-store.ts";
 import { appendLines } from "./append.ts";
 import { boxedCheck } from "../doer-box.ts";
@@ -41,7 +41,8 @@ async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Pro
     try { by = boxedBy(lines, { ...x, started: startedOn(launchStore, c.cfg.ledgerDir, m).filter((s) => only.includes(s.on)) }); }
     catch (e) { if (x.caller !== "") return { rc: 127, out: "", notRun: `${e instanceof Error ? e.message : String(e)}: so nobody knows whether this check belongs in a box, not run` }; }
   }
-  const local = (command: string) => checkedRun(git, pk === "behavior" && m.wt && !mine ? m.dir : "", () => c.check(m.dir, command, secs));
+  const tree = () => pk === "behavior" && !mine ? checkTree(launchStore, c.cfg.ledgerDir, m, c.agentId) : "";
+  const local = (command: string) => checkedRun(git, tree, () => c.check(m.dir, command, secs));
   if (by === "") return local(cmd);
   const box = await boxedCheck(m.dir, cmd, c.cfg.doerOnly?.[by] ?? {});
   if ("why" in box) return { rc: 127, out: "", notRun: noBox(`${m.p}/${m.s}`, stream, box.why, lstate(lines).some((x) => x.stream === stream && x.open)) };

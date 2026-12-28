@@ -6,7 +6,7 @@ import { type Operation, operation } from "@tinkered/core";
 import { accountWait } from "./account-wait.ts";
 import { MISSING_FILE, missingLines } from "../../shared/tools-missing.ts";
 import { boxedBy, noBox } from "../../shared/boxed-check.ts";
-import { startedOn } from "../../shared/doer-on.ts";
+import { checkTree, startedOn } from "../../shared/doer-on.ts";
 import { crewOut } from "./crew-lines.ts";
 import { actor, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, names } from "./deps.ts";
@@ -83,12 +83,12 @@ export const checkRoute = operation({
 /** Runs a check of a stream where checkRoute says, with the time a check of its proof kind may take. */
 export const runCheck = operation({
   label: "ledger.runCheck",
-  depends: { cfg, host: host.required, checkRoute, landed },
+  depends: { cfg, host: host.required, checkRoute, landed, caller },
   run: async (d, { input }: { input: { m: Mission; stream: string; cmd: string; pk: Proof; mine?: boolean } }): Promise<CheckRun> => {
     const h = d.host.get(), secs = input.pk === "behavior" ? d.cfg.checkTimeoutRun : d.cfg.checkTimeout;
     const r = d.checkRoute.run({ input: { m: input.m, stream: input.stream, cmd: input.cmd, mine: input.mine === true } });
-    const local = (cmd: string) => checkedRun(d.landed.git, input.pk === "behavior" && input.m.wt && !input.mine ? input.m.dir : "",
-      () => h.check(input.m.dir, cmd, secs));
+    const tree = () => input.pk === "behavior" && !input.mine ? checkTree(h.launchStore, d.cfg.ledgerDir, input.m, d.caller.agentId) : "";
+    const local = (cmd: string) => checkedRun(d.landed.git, tree, () => h.check(input.m.dir, cmd, secs));
     switch (r.kind) {
       case "local": return local(input.cmd);
       case "box": {

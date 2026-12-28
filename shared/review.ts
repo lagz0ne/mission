@@ -40,13 +40,14 @@ const full = (s: string) => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(s);
 
 /** Only a local behavior check that starts and ends on the same clean commit
  *  can attest to that revision. A failed Git read cannot bless the result. */
-export async function checkedRun<T extends { rc: number }>(git: Git, dir: string, run: () => Promise<T>): Promise<T & { checkedSha?: string }> {
+export async function checkedRun<T extends { rc: number }>(git: Git, tree: () => string, run: () => Promise<T>): Promise<T & { checkedSha?: string }> {
+  const dir = tree();
   const clean = async () => {
     if (!dir || await git(dir, ["status", "--porcelain", "-z", "--untracked-files=all"]) !== "") return "";
     return (await git(dir, ["rev-parse", "--verify", "HEAD^{commit}"]))?.trim() ?? "";
   };
   const sha = await clean(), result = await run();
-  return full(sha) && sha === await clean() ? { ...result, checkedSha: sha } : result;
+  return full(sha) && dir === tree() && sha === await clean() ? { ...result, checkedSha: sha } : result;
 }
 
 /** A ready request for a worktree commit outside main needs a checked SHA.
