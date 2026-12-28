@@ -7,13 +7,13 @@
 // another. Everything it needs is on disk, so a restart goes on from there.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Limit } from "mission-core/accounts.ts";
-import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
+import type { Line, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 import { crewBook, old, PLACED, placedDoer, placeOf as holds, standing } from "../shared/crew.ts";
 import { DOER_ROLE } from "../shared/doer-brief.ts";
 import { MAX_DOERS, pageIds, remoteSlots } from "../shared/doer-slots.ts";
 import { type Attempt, type FirstDoer, firstBrief, firstDoer, firstNotice, isDue, isPast, madeNone, type Reason } from "../shared/first-doer.ts";
 import { BeforeCreate, homeLaunch, OldHost } from "../shared/home-launch.ts";
-import { sameModel, windowCounts } from "../shared/model-window.ts";
+import { limitCounts, sameModel, windowCounts } from "../shared/model-window.ts";
 import { doerMode } from "../shared/provider-mode.ts";
 import { doerWords } from "../shared/role-defaults.ts";
 import { type Config, DOER_MODES } from "./core/config.ts";
@@ -32,6 +32,8 @@ export interface KeepFirstDoers {
   ports: () => Promise<{ listed?: boolean; ports: Route[]; close: () => Promise<void> }>;
   /** the limits of one model that hold on a host, by its id (server/account-memory.ts); none: not known */
   models?: (host: string) => Limit[];
+  /** the accounts' windows that hold full on a host although usage, read now, does not say so (the same); none: not known */
+  full?: (host: string, usage: PortUsage[]) => Limit[];
   say?: (line: string) => void;
   now?: () => number;
   /** 0: no clock of its own (the tests) */
@@ -160,8 +162,10 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     if (have && !have.includes(account)) return no("account_out", `the account ${account} is not on this host, or is turned off there`);
     const model = provider.split("/").slice(1).join("/"), hit = o.models?.(lead.host).find((l) => l.id === account && sameModel(l.model ?? "", model));
     if (hit) return no("account_out", `the account ${account} is at its ${hit.model} limit until ${new Date(hit.until).toISOString()}`);
-    const full = (await port.usage?.().catch(() => []) ?? []).find((u) => u.id === account)?.windows.find((x) => (x.usedPct ?? 0) >= 100 && windowCounts(x.id, model));
+    const usage = await port.usage?.().catch(() => []) ?? [], full = usage.find((u) => u.id === account)?.windows.find((x) => (x.usedPct ?? 0) >= 100 && windowCounts(x.id, model));
     if (full) return no("account_out", `the account ${account} has no room left (${full.id}${full.resetsAt ? ", back at " + full.resetsAt : ""})`);
+    const kept = o.full?.(lead.host, usage).find((l) => l.id === account && (l.model === undefined || limitCounts(l.model, model)));
+    if (kept) return no("account_out", `the account ${account} has no room left (${kept.why}, back at ${new Date(kept.until).toISOString()})`);
     const { thinking, firstMode, said } = await doerWords(c, provider, r, port, at.far ? at.open.find((x) => x.id === "home")!.port : undefined);
     try {
       const mode = await doerMode(port, "", { provider, firstMode, explicit: r.mode ?? undefined, cap, key: w.key }, (line) => { throw new Error(line); });

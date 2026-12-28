@@ -189,7 +189,7 @@ export interface PaseoPort extends MoveRead {
 export interface PortTimelineItem { type: string; at: string;
   /** the daemon's own word on a turn that failed ("[System Error] …"), which it keeps as a message of the model */
   error?: true }
-export interface PortUsage { id: string; status: string; error: string; windows: { id: string; usedPct: number | null; resetsAt: string }[] }
+export interface PortUsage { id: string; status: string; error: string; /** when it was read; none: now */ at?: number; windows: { id: string; usedPct: number | null; resetsAt: string }[] }
 
 /** A call to Paseo that failed. The message is what the paseo CLI prints after "Error: ". */
 export class PaseoFail extends Error {}

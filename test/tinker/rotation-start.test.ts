@@ -184,3 +184,15 @@ test("a model that hit its limit on an account: a new lead on that model starts 
   // a lead that names an account only: which model it will be is not known
   expect((await start(rotation, usage, "mnone", undefined, "claude", memory)).provider).toBe("claude-b");
 });
+
+test("a new lead does not start on an account that was last read full and is read no more; after its reset, by a newer reading, or on another machine's word it does", async () => {
+  const kept = (until: number, host = "home") => ({ version: 1, full: [[host + "\nclaude", { at: NOW - 3_600_000, from: 95, windows: [{ id: "weekly", usedPct: 98, until }] }]] });
+  const later = NOW + 82 * 3_600_000, go = async (slug: string, usage: PortUsage[], memory: object) => { const r = await start(rotation, usage, slug, undefined, undefined, memory); return [slug, r.code, r.provider.split("/")[0]]; };
+  // nothing reads: claude is the first of the rotation
+  expect(await go("sfa", [], kept(later))).toEqual(["sfa", 0, "claude-b"]);
+  expect(await go("sfb", [], kept(NOW - 1))).toEqual(["sfb", 0, "claude"]);
+  expect(await go("sfc", [used("claude", 10, at(1)), used("claude-b", 40, at(1))], kept(later))).toEqual(["sfc", 0, "claude"]);
+  expect(await go("sfd", [], kept(later, "srv"))).toEqual(["sfd", 0, "claude"]);
+  const all = await start(rotation, [used("claude-b", 99, at(3))], "sfe", undefined, undefined, kept(NOW + 2 * 3_600_000));
+  expect(all.err).toContain("every account is out; claude is back first, at " + at(2) + ": the lead waits until then");
+});

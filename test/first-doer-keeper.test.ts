@@ -43,7 +43,7 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
   const seen = new Set<string>(), creations: Record<string, any> = {}, said: string[] = [];
   const w = {
     dir, proj, ledgers, cfg, files, said, seen, creations, now: Date.parse("2026-12-24T09:00:00Z"), listed: true, down: "", opened: 0, version: 1 as number | undefined,
-    providers: ["claude", "codex"], full: "", scoped: "", models: [] as Limit[], over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
+    providers: ["claude", "codex"], full: "", scoped: "", models: [] as Limit[], kept: [] as Limit[], over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
     port: (at: Place): PaseoPort => ({
       ...fakePort(files[at], w.now), serverId: async () => (at === "home" ? "srv-home" : "srv"), providers: async () => w.providers, providerBases: async () => ({}),
       usage: async () => w.providers.map((id) => ({ id, status: "available", error: "", windows: [{ id: "5h", usedPct: id === w.full ? 100 : 10, resetsAt: "" }, ...(w.scoped ? [{ id: w.scoped, usedPct: 100, resetsAt: "" }] : [])] })),
@@ -53,7 +53,7 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
     }),
     ports: async () => { w.opened++; return { listed: w.listed, close: async () => {}, ports: [
       { name: "home", id: "home", port: w.port("home") }, w.down ? { name: "srv", error: w.down } : { name: "srv", id: "srv", port: w.port("srv") }] }; },
-    keeper: (more: { everyMs?: number; launchMs?: number } = {}) => keepFirstDoers({ cfg: () => cfg, ports: w.ports, models: (host) => (host === "home" ? w.models : []), say: (l) => said.push(l), now: () => w.now, everyMs: 0, ...more }),
+    keeper: (more: { everyMs?: number; launchMs?: number } = {}) => keepFirstDoers({ cfg: () => cfg, ports: w.ports, models: (host) => (host === "home" ? w.models : []), full: (host) => (host === "home" ? w.kept : []), say: (l) => said.push(l), now: () => w.now, everyMs: 0, ...more }),
     /** a look of a controller that has just started */
     look: () => w.keeper().look(),
     file: join(ledgers, "proj", ".one.first-doer"),
@@ -887,5 +887,16 @@ test("a limit of another model, or on another account or host, does not hold the
     w.models = [{ ...model, until: w.now + 3_600_000 }];
     await w.look();
     expect([scoped, (await w.status()).state, w.runs().length]).toEqual([scoped, "confirmed", 1]);
+  }
+});
+
+test("an account whose window was last read empty of room, with nothing newer, takes no first doer; one of another model or account holds nothing back", async () => {
+  for (const [kept, state] of [[{ id: "claude" }, "blocked"], [{ id: "claude", model: "opus" }, "blocked"], [{ id: "claude", model: "fable" }, "confirmed"], [{ id: "codex" }, "confirmed"]] as const) {
+    const w = await world("home", { ask: ["--doer-model", "claude/claude-opus-5-6"] });
+    w.kept = [{ ...kept, until: w.now + 3_600_000, why: "weekly was at 100 % when it was last read" }];
+    await w.look();
+    const s = await w.status();
+    expect([kept, s.state, s.reason?.code ?? null]).toEqual([kept, state, state === "blocked" ? "account_out" : null]);
+    if (state === "blocked") expect(s.reason.message).toBe("the account claude has no room left (weekly was at 100 % when it was last read, back at " + new Date(w.now + 3_600_000).toISOString() + ")");
   }
 });

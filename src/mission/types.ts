@@ -301,7 +301,7 @@ export interface PortTimelineItem { type: string; at: string;
 export interface Rotation { accounts: string[]; switchAt: number; fallback?: string[] }
 /** One account's usage as the daemon reports it: "available", or why not (error: its words); each window with how full
  *  it is (null: not said) and when it resets ("" : not said). */
-export interface PortUsage { id: string; status: string; error: string; windows: { id: string; usedPct: number | null; resetsAt: string }[] }
+export interface PortUsage { id: string; status: string; error: string; /** when it was read; none: now */ at?: number; windows: { id: string; usedPct: number | null; resetsAt: string }[] }
 export interface PaseoPort {
   agents(view: View): Promise<PortAgent[]>;
   workspaces(view: View): Promise<PortWorkspace[]>;

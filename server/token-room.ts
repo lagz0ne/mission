@@ -59,7 +59,7 @@ export async function withTokenRoom(file: string, keys: Map<string, string>, usa
         if (typeof w.resetsAt !== "string" || (w.resetsAt && !(Date.parse(w.resetsAt) > now))) continue;
         windows.push({ id: w.id, usedPct, resetsAt: w.resetsAt });
       }
-      if (windows.length) extra.push({ id, status: "available", error: "", windows });
+      if (windows.length) extra.push({ id, status: "available", error: "", at: now - age, windows });
     }
     return extra.length ? [...(usage ?? []), ...extra] : usage;
   } catch { return usage; }

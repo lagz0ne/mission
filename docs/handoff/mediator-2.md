@@ -556,6 +556,18 @@ Without them every lead, doer and reviewer starts as before; one start of a proj
 
 A rotation of Claude accounts with no strategy never starts a Codex project chat: it goes by the lead's words. The app shows no shared choice there.
 
+## An account that was read full stays full until its reset (12-28, order 61)
+
+Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no reading (no open agent). "Nothing read" counted as "not out", and the rotation moved a lead there one second later.
+
+- Kept: the windows of an account's last reading at `switchAt` or more, with their own reset times, by host and account, in `.account-memory.json` ("full"; an older controller ignores and drops it). The rules are in `shared/full-window.ts`.
+- They count only where this look read nothing newer: for leads, doers, new leads (`mission new`, `start`), the first doer of a mission and the Codex watch. A model's own window counts for that model only. An app reading that is older than the kept one does not count.
+- A reading with an error, or one that gives no used percent, is no reading. While the profiles of a host do not read, it is open whose login a reading is of: it ends nothing and starts nothing.
+- The log, once by each controller: "accounts: claude on <host> takes no lead until <time>: weekly was at 98 % when it was last read, and nothing newer reads. So <id> (<project>/<mission>) stays on claude-b".
+- Open: the same login under another name or on another host. The app writes that to `account-logins.json`; the controller does not read it. Each name and host keeps its own last reading. (Two names with one long-term token do share the app's reading of it.)
+- Open: a profile that is signed in with another login keeps the old one's full window until its next reading.
+- Open: the app's Engines view (`app/src/paseo/engines.server.ts`) and `mission move --check` do not look at the kept windows. For the view, `fullOuts` beside `modelOuts` is enough.
+
 ## A lead goes only to a Codex that is known to work (12-27, leg lead-known-room; live on smith since 12-27 22:01 UTC)
 
 Seen live on 12-27 at 13:26 UTC: Claude near `switchAt`, a fallback `codex` with no sign-in and so no usage reading. The rotation took "nothing known" for room, sent leads there and, with `running: "interrupt"`, stopped their turns. The changes are in the controller and in a new lead's start; one sentence of a start is new, all other words of the CLI are as before.

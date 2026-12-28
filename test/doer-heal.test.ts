@@ -1429,3 +1429,21 @@ test("a stopped Codex doer is moved once, by its recovery: the Codex watch leave
     expect(w.events.find(e => e.to === id)!.text).toContain("Mission doer");
   }
 });
+
+test("a doer's account that was read full and is read no more is out for it still: it moves; a newer reading with room lets it stay", async () => {
+  for (const [second, goes] of [[null, true], [10, false]] as const) {
+    const { a, local, events, keeper } = world(), reset = new Date(now + 3_600_000).toISOString();
+    let claude: number | null = 97;
+    local.usage = async () => [...(claude === null ? [] : [{ id: "claude", status: "available", error: "", windows: [{ id: "weekly", usedPct: claude, resetsAt: reset }] }]),
+      { id: "other", status: "available", error: "", windows: [{ id: "5h", usedPct: 10, resetsAt: "" }] }];
+    const k = keeper();
+    // at rest it is not moved
+    Object.assign(a, { status: "idle", busy: false });
+    await k.look();
+    expect(events).toHaveLength(0);
+    claude = second;
+    Object.assign(a, { status: "running", busy: true });
+    await k.look();
+    expect([second, events.map((e) => e.opts.provider)]).toEqual([second, goes ? ["other"] : []]);
+  }
+});

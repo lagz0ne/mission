@@ -13,7 +13,7 @@ import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts"
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most. One whose login was refused
 // is told once, when a turn or a heartbeat was answered there.
 import { beatOutMs, PROBE_OUT_MS } from "../shared/beat-pace.ts";
-import { modelNow, readsUsed } from "../shared/model-window.ts";
+import { limitCounts, modelNow, readsUsed } from "../shared/model-window.ts";
 import { providerFamily, unproven } from "../shared/provider-mode.ts";
 import { createHash } from "node:crypto";
 import { capsule, createScope, operation } from "@tinkered/core";
@@ -187,6 +187,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   };
   // the hosts whose accounts' bases did not read at the last look, while the strategy needs them
   const blind = new Set<string>();
+  // the kept readings whose word was said, as the reason that a lead stays
+  const stale = new Set<string>();
   // the fields of the strategy that do not read, as last said
   let unread = "";
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
@@ -282,6 +284,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const live = await createScope({ capsules: [p] }).ready;
     // the leads that stay for this look, as no safe mode or no kind is known for their move
     const held = new Map<string, string>();
+    // full when it was last read, with nothing newer: out until its reset. Profiles that do not read leave open whose reading it is
+    const readFull = (u: PortUsage[] | null): Limit[] => memory.full(key, profiles === null ? null : u, c.rotation?.switchAt ?? 100), full = readFull(usage);
     let planned: Move[], goOn: Resume[], known: Limit[], seen: Limit[];
     try {
       // a heartbeat that failed puts its account out too, for a while from that beat (its next beats, or a turn that worked, may say otherwise)
@@ -296,7 +300,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       const out = [...outOn(name, key, news, every(c),
         [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? []).map((b) => ({ ...b, turn: true })), ...await answers(port, clean, refusals(key, news)),
           // nothing asks a Codex account by itself (no cheap model for it), so its usage tells of a new sign-in; a Claude one's does not
-          ...ids.filter((id) => codex(id) && readsUsed(reported, id, now())).map((id) => ({ id, at: now(), reads: true as const }))], agents, codex), ...failed()];
+          ...ids.filter((id) => codex(id) && readsUsed(reported, id, now())).map((id) => ({ id, at: now(), reads: true as const }))], agents, codex), ...failed(), ...full];
       known = out;
       // where a heartbeat or a turn was answered in the last day: an account of another kind with no usage reading takes a lead
       // only then (planMoves; a refusal after it puts the account out). Turns are read only for one that nothing else shows,
@@ -333,6 +337,18 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       const not = Object.fromEntries(leads.map((a) => [a.id, memory.held("rotation", key, a).not]));
       planned = unsure ? [] : (await Promise.all(sides(leads, out, not).map((s) => live.run(p.moves, { input: { usage, now: now(), bases, modes, answered, held: (id: string, why: string) => { held.set(id, why); }, ...s } })))).flat();
       goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out, worked: memory.worked(key) } });
+      // a lead that would go to an account, had this look taken "nothing read" for room: said once for each such reading
+      if (full.length > 0 && !unsure) for (const a of leads.filter((l) => !planned.some((m) => m.id === l.id))) {
+        const rest = out.filter((l) => !full.includes(l) || l.id === a.provider);
+        for (const s of sides([a], rest, not)) for (const m of await live.run(p.moves, { input: { usage, now: now(), bases, modes, answered, ...s } })) {
+          for (const l of full.filter((x) => x.id === m.to && (x.model === undefined || limitCounts(x.model, modelNow(a))))) {
+            const mark = [key, l.id, l.why, l.until].join("\n");
+            if (stale.has(mark)) continue;
+            stale.add(mark);
+            o.say?.(`accounts: ${l.id} on ${name} takes no lead until ${new Date(l.until).toISOString()}: ${l.why}, and nothing newer reads. So ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) stays on ${a.provider}`);
+          }
+        }
+      }
     } finally { await live.close(); }
     const done: Move[] = [];
     // one at rest whose login was refused, with no account to go to: it stands until that login works, said once
@@ -484,7 +500,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
               .filter((l) => l.refused === undefined || !seen.some((s) => s.id === l.id && s.refused !== undefined && s.refused >= l.refused!))
               .map(async (l) => l.refused === undefined ? await memory.news(key, port, [l], (said) => check.run(p.reset, { input: said })) : [l]));
             const beats = (o.outs?.(key) ?? []).map(f => ({ id: f.id, until: f.at + beatOutMs(REFUSED.test(f.why)) }));
-            const [fresh] = await propose([a], readings, [...known, ...latest.flat(), ...beats], auth.bases, listed);
+            const [fresh] = await propose([a], readings, [...known.filter((l) => !full.includes(l)), ...readFull(readings), ...latest.flat(), ...beats], auth.bases, listed);
             const why = fresh ? unsafe(a, fresh, c, auth.bases, listed, readings) : "the accounts changed while it was looked at";
             if (!fresh || why) throw new Stays(why);
             return fresh;
