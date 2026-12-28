@@ -699,6 +699,9 @@ test("a chat that closed reads and writes nothing: Show older and a find's match
   await expect.poll(() => chat.order()).toBe("20");
   const feed = await live.resolve(follow({ agent: "a1" })).get();
   const row = live.resolve(feeds.of({ agent: "a1" }));
+  // a place says in which numbering its number counts
+  expect(await feed.jump(20)).toBe(true);
+  expect(await feed.jump(20, "another epoch")).toBe(false);
 
   // the chat closes: its feed asks the daemon nothing more, and leaves the agent's row as it was
   chat.release();

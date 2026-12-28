@@ -148,8 +148,14 @@ type Watched = {
   closed: boolean;
 };
 
-/** One that is read now. `live`: its agent is still there and not closed, so the next page can be asked for. */
-type Reading = Watched & { live: () => boolean };
+/**
+ * One that is read now. `live`: its agent is still there and not closed, so the next page can be asked for. `whole`: the
+ * other agents of its chat were read too since the server's start, so all the questions of the chat are known.
+ */
+type Reading = Watched & { live: () => boolean; whole: () => boolean };
+
+/** How a read went. `settled`: false asks for one more look. `waits`: it matched nothing yet, as the chat is not whole. */
+type How = { settled: boolean; waits: boolean };
 
 type Cursor = { epoch: string; seq: number };
 
@@ -161,7 +167,9 @@ type Found = { reach: Reach; turns: Row[][]; ended: boolean; over: boolean; stam
 
 /**
  * The place for the next read. It stays before a last turn that shows no end: Paseo can say later how that one ended, so
- * it is looked at again when the agent moves. LOOKS_MOST times, as a stopped turn never says it.
+ * it is looked at again when the agent moves. LOOKS_MOST times, as a stopped turn never says it. When a next turn has
+ * begun it is looked at only that once more: an end that comes later still is not seen, and its question stays pinned,
+ * which is safe.
  */
 const nextPlace = operation({
   label: "questions.place",
@@ -301,7 +309,7 @@ export const questionReader = resource({
         const over = some && (!one.busy || self.turns(some).length > 1);
         const lines = over && before ? await all() : some;
 
-        if (lines) held.set(key, { seq: reach.seq, lines });
+        if (lines && one.live()) held.set(key, { seq: reach.seq, lines });
         else held.delete(key);
         return lines;
       },
@@ -325,15 +333,18 @@ export const questionReader = resource({
       still: async (one: Watched, known: Reach | undefined) =>
         one.closed || (!known && one.moved < (await self.since())),
 
-      /** One read of a chat, kept. `settled`: false asks for one more look, as the turn's end may still be on its way. */
-      read: async (one: Reading, sure: boolean): Promise<{ settled: boolean }> => {
+      /** The lines of a chat whose agent closed or left: it can have others when it is back. */
+      drop: (key: string) => held.delete(key),
+
+      /** One read of a chat, kept. Not settled: the turn's end may still be on its way. */
+      read: async (one: Reading, sure: boolean): Promise<How> => {
         const before = await store.load(one.chat);
         const known = before.reads.find(
           ({ agent, server }) => agent === one.agent && server === one.server,
         );
         if (known?.stamp === one.stamp || (await self.still(one, known))) {
           await store.change(one.chat, () => undefined);
-          return { settled: true };
+          return { settled: true, waits: false };
         }
 
         const kept = await self.place(one, before);
@@ -346,7 +357,7 @@ export const questionReader = resource({
       },
 
       /** What the lines say, kept with the place for the next read. */
-      keep: async (one: Watched, reach: Reach, lines: Lines, sure: boolean) => {
+      keep: async (one: Reading, reach: Reach, lines: Lines, sure: boolean) => {
         const { agent, server } = one;
         const { epoch, part, turn } = reach;
         const turns = self.turns(lines);
@@ -354,21 +365,28 @@ export const questionReader = resource({
         const ended = !last || last.some((row) => row.ended);
         // no end, but the agent is at rest and this is the second look: the turn is over for now
         const over = ended || (sure && !one.busy);
+        // a reply is matched once each question it may mean is known: until then the questions come in, and the place stays
+        const hold = !one.whole();
 
         await store.change(one.chat, (state) => {
           const old = lines.gone.reduce(
             (all, { from, to }) => rules.rewound(all, reach, from, to),
             state.questions,
           );
-          const questions = rules.after(old, turns, { agent, server, epoch, part, turn, over });
+          const now = clock.currentTimeMillis();
+          const read = { agent, server, epoch, part, turn, over, hold, now };
+          const questions = rules.after(old, turns, read);
           const others = state.reads.filter(
             (read) => read.agent !== agent || read.server !== server,
           );
-          const next = nextPlace.run({ input: { reach, turns, ended, over, stamp: one.stamp } });
+          const next = hold
+            ? { ...reach, stamp: "" }
+            : nextPlace.run({ input: { reach, turns, ended, over, stamp: one.stamp } });
+
           return { questions, reads: [...others.slice(-9), next] };
         });
-        if (over) held.delete(`${server} ${agent}`);
-        return { settled: over || one.busy };
+        if (over) self.drop(`${server} ${agent}`);
+        return { settled: hold || over || one.busy, waits: hold };
       },
     };
     return self;
@@ -389,6 +407,9 @@ export const questionKeeper = resource({
     const seen = new Map<string, Watched>();
     const moved = new Map<string, Watched>();
     const held = new Set<string>();
+    // the agents that were read since the server's start (or since they woke), and the ones that wait for another's read
+    const once = new Set<string>();
+    const waits = new Set<string>();
     const count = { reads: 0 };
     const self = {
       /** The leads and doers here and on the linked hosts; one of a host that is this server's own counts once. */
@@ -423,14 +444,41 @@ export const questionKeeper = resource({
           if (all.has(key)) continue;
           seen.delete(key);
           moved.delete(key);
+          self.gone(key);
         }
 
         for (const [key, one] of all) {
           if (seen.get(key)?.stamp === one.stamp) continue;
           seen.set(key, one);
           moved.set(key, one);
+          if (one.closed) self.gone(key);
         }
+        self.free();
         self.next();
+      },
+
+      /** It closed or left: what it says when it is back is new. */
+      gone: (key: string) => {
+        once.delete(key);
+        waits.delete(key);
+        reader.drop(key);
+      },
+
+      /** Is each agent of this chat read, but the closed ones? What those asked is kept, or not known for now. */
+      whole: (chat: string, but: string) =>
+        [...seen].every(
+          ([key, one]) => key === but || one.chat !== chat || one.closed || once.has(key),
+        ),
+
+      /** The ones that waited for another agent of their chat are read again, once it was read or is gone. */
+      free: () => {
+        for (const key of waits) {
+          const one = seen.get(key);
+          if (!one || !self.whole(one.chat, key)) continue;
+
+          waits.delete(key);
+          moved.set(key, one);
+        }
       },
 
       next: () => {
@@ -453,8 +501,14 @@ export const questionKeeper = resource({
       read: async (key: string, one: Watched, sure: boolean) => {
         // the agent can close or leave between two pages
         const live = () => seen.get(key)?.closed === false && !closing.aborted;
-        const how = await reader.read({ ...one, live }, sure).catch(() => undefined);
+        const whole = () => self.whole(one.chat, key);
+        const how = await reader.read({ ...one, live, whole }, sure).catch(() => undefined);
         count.reads--;
+        if (how && live()) {
+          once.add(key);
+          if (how.waits) waits.add(key);
+        }
+        self.free();
         self.next();
 
         await clock.sleep(how ? restFor : retryAfter, closing).catch(() => undefined);
@@ -468,7 +522,7 @@ export const questionKeeper = resource({
       },
 
       /** Once more, after a failure or for the end of a turn. */
-      again: (key: string, one: Watched, how?: { settled: boolean }) => {
+      again: (key: string, one: Watched, how?: How) => {
         if (!how) moved.set(key, one);
         else if (!how.settled) self.start(key, one, true);
       },

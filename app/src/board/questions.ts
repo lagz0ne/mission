@@ -91,6 +91,28 @@ export const questionsShown = resource({
   },
 });
 
+const placeAgent = tag<string>({ label: "board.placeAgent" });
+const placeServer = tag<string>({ label: "board.placeServer" });
+
+/**
+ * Can a message of this agent be read with no tap of the human? Paseo can start a closed agent for a read, which costs.
+ * So only of one that the app follows now and that is not closed (an archived one is).
+ */
+export const placeAwake = resource({
+  label: "board.questions.awake",
+  config: { agent: placeAgent.required, server: placeServer.required },
+  depends: (c) => ({
+    home: bridge.live.agents.of({ id: c.agent }),
+    lead: bridge.live.farLeads.of({ id: c.agent }),
+    doer: bridge.live.farDoers.of({ id: c.agent }),
+  }),
+  factory: ({ home, lead, doer }, { config: { server } }) => {
+    const far = [lead.get(), doer.get()].find((one) => one?.server === server && !one.stale);
+    const agent = server === "" ? home.get() : far?.agent;
+    return agent !== undefined && agent.status !== "closed";
+  },
+});
+
 /** A message at its place, as it was read; `gone`: the chat has it no more; `failed`: the chat was not read. */
 type Message = { key: string; state: "reading" | "read" | "gone" | "failed"; text: string };
 
@@ -137,17 +159,21 @@ export const readMessage = operation({
     const before = messages.of({ key }).get()?.state;
     if (before === "reading" || before === "read") return before;
 
-    messages.set({ key, state: "reading", text: "" });
-    const over = messages.get().length - MESSAGES_MOST;
-    const oldest = over > 0 ? messages.get().slice(0, over) : [];
-    for (const old of oldest) {
-      messages.delete({ key: old.key });
-    }
+    // also after the read: one that comes back late is there again
+    const put = (one: Message) => {
+      messages.set(one);
+      const over = messages.get().length - MESSAGES_MOST;
+      const oldest = over > 0 ? messages.get().slice(0, over) : [];
+      for (const old of oldest) {
+        messages.delete({ key: old.key });
+      }
+    };
 
+    put({ key, state: "reading", text: "" });
     const now = await at
       .run({ input: place })
       .catch(() => ({ state: "failed", text: "" }) as const);
-    messages.set({ key, ...now });
+    put({ key, ...now });
     return now.state;
   },
 });

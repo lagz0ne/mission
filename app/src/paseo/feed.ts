@@ -898,8 +898,9 @@ const following = resource({
 
       // A find's match: a line the chat has shows; else the chat reads the items from the match on, as Paseo's find does,
       // and is away from the newest until it opens again. Reading back to an old match could be thousands of items.
-      jump: async (seq: number) => {
-        if (closed) return false;
+      jump: async (seq: number, its = epoch) => {
+        // a number of another epoch is another message here
+        if (closed || its !== epoch) return false;
         if (feed.has(seq)) return true;
         return epoch ? feed.window(seq, opened) : false;
       },

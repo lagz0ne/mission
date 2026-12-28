@@ -26,8 +26,11 @@ export const finds = data({
   key: (found: Found) => ({ agent: found.agent }),
 });
 
-/** A place in another chat that the human goes to: that chat takes it once its lines are in (chat-screen.tsx, Landing). */
-export const landing = data<{ agent: string; seq: number } | null>({
+/**
+ * A place in another chat that the human goes to: that chat takes it once its lines are in (chat-screen.tsx, Landing).
+ * Its number counts only in its `epoch`: Paseo can number a chat anew.
+ */
+export const landing = data<{ agent: string; seq: number; epoch: string } | null>({
   label: "paseo.chat.landing",
   initial: null,
 });
@@ -107,7 +110,7 @@ export const step = operation({
 });
 
 /** A chat's feed, as far as find needs it: it goes to a match. */
-type Jumps = Promise<{ jump: (seq: number) => Promise<boolean> }>;
+type Jumps = Promise<{ jump: (seq: number, epoch?: string) => Promise<boolean> }>;
 
 /**
  * Find's marks in the page: the match's line scrolls to the middle and its words light up, through the CSS highlight
@@ -195,16 +198,25 @@ export const marks = resource({
       },
 
       // A find's answer: its match's items in the chat, then, once they have drawn, the mark; no match clears it.
-      go: (chat: Jumps, answer: { kind: string; seq?: number }, query: string, agent: string) => {
+      // With an epoch, a chat that has other numbers now goes nowhere: that number is another message there.
+      go: (
+        chat: Jumps,
+        answer: { kind: string; seq?: number; epoch?: string },
+        query: string,
+        agent: string,
+      ) => {
         if (answer.kind === "stale") return;
 
         drop(agent);
-        const seq = answer.seq;
+        const { seq, epoch } = answer;
         if (answer.kind !== "found" || seq === undefined) return;
 
         void chat
-          .then((feed) => feed.jump(seq))
-          .then(() => screen.frame(() => screen.frame(() => self.show(seq, query, agent))));
+          .then((feed) => feed.jump(seq, epoch))
+          .then((there) => {
+            if (epoch !== undefined && !there) return;
+            screen.frame(() => screen.frame(() => self.show(seq, query, agent)));
+          });
       },
     };
     return self;

@@ -41,7 +41,13 @@ const rules = () => {
 type Log = ReturnType<typeof chatLog>;
 
 /** The questions of a chat read in one go: `busy`: its last turn still runs. */
-const keptOf = (log: Log, busy = false, before: readonly Kept[] = [], part = false) => {
+const keptOf = (
+  log: Log,
+  busy = false,
+  before: readonly Kept[] = [],
+  part = false,
+  { hold = false, now = 1 } = {},
+) => {
   const rows = log.page(10_000).entries.map(rules().row);
   return rules().after(before, rules().turns(rows), {
     agent: "a",
@@ -50,6 +56,8 @@ const keptOf = (log: Log, busy = false, before: readonly Kept[] = [], part = fal
     part,
     turn: "",
     over: !busy,
+    hold,
+    now,
   });
 };
 
@@ -488,6 +496,23 @@ test("another agent's reply answers only a question asked before it, on one serv
   expect(got(from(-60, "srv"))).toEqual({ 1: "pinned ? Here." });
 });
 
+test("an open question of another server with the same words makes a mark unclear: no pair", () => {
+  const old = chatLog();
+  old.ask("far", "Where is the log for the app?");
+  old.peer();
+  const far = keptOf(old, true).map((one) => ({ ...one, agent: "old", server: "srv" }));
+  const log = chatLog(Date.parse("2026-12-28T11:00:00Z"));
+  log.ask("1", "Where is the log for the server?");
+  log.peer();
+  log.say("<!-- answers: where is the log -->\nHere.");
+  log.ends();
+
+  expect(seen(log, keptOf(log, false, far))).toEqual({
+    1: "pinned ? Here.",
+    far: "pinned ? Here.",
+  });
+});
+
 test("lines of an old log that all have the time they were read: no pair by time", () => {
   const old = chatLog();
   old.ask("1", "Where is the log?");
@@ -613,38 +638,58 @@ test("what is a question", () => {
   }
 });
 
-test("a chat keeps its newest pairs, and each open question", () => {
+/** This many questions, the oldest first, each in a turn of its own and answered if `paired`. */
+const many = (count: number, paired: boolean) => {
   const log = chatLog();
-  log.ask("open", "Where is the oldest open one?", { turn: "t0" });
-  log.peer({ turn: "t0" });
-  for (let at = 1; at <= PAIRS_MOST + 5; at++) {
+  for (let at = 1; at <= count; at++) {
     const turn = `t${at}`;
-    log.ask(turn, `What is number ${at}?`, { turn });
-    log.say(`<!-- answers: what is number ${at} -->\n${at}`, { turn });
-    log.ends(turn);
+    log.ask(`${at}`, `What is number ${at}?`, { turn });
+    if (paired) log.say(`<!-- answers: what is number ${at} -->\n${at}`, { turn });
+    if (paired) log.ends(turn);
   }
-  const all = keptOf(log);
+  return log;
+};
 
-  expect(all).toHaveLength(PAIRS_MOST + 1);
-  expect(all[0]?.id).toBe("mission-human-open");
-  expect(all[1]?.id).toBe("mission-human-t6");
+const ids = (all: readonly Kept[]) => all.map((one) => one.id.replace("mission-human-", ""));
+
+test("a chat keeps its newest pairs, by when each got its answer; an open question that gets one stays to read", () => {
+  // all of one step stay; the next step drops the oldest
+  const pairs = keptOf(many(PAIRS_MOST + 1, true));
+  expect(pairs).toHaveLength(PAIRS_MOST + 1);
+  const quiet = chatLog();
+  expect(ids(keptOf(quiet, false, pairs, false, { now: 2 }))[0]).toBe("2");
+
+  // the oldest question of all gets its answer last: the first pair goes, not this one
+  const log = chatLog();
+  log.ask("open", "Where is the oldest open one?");
+  log.peer();
+  const open = keptOf(log, true);
+  log.say("<!-- answers: where is the oldest open one -->\nHere.");
+  log.ends();
+  const before = pairs.slice(1).map((one) => ({ ...one, agent: "other" }));
+  const all = keptOf(log, false, [...open, ...before], false, { now: 2 });
+  expect(all).toHaveLength(PAIRS_MOST);
+  expect(all.find((one) => one.id === "mission-human-open")?.answer).toBeTruthy();
 });
 
 test("of more than 100 open questions the oldest go to Unpinned, and stay there to read", () => {
-  const log = chatLog();
-  for (let at = 1; at <= OPEN_MOST + 3; at++) log.ask(`${at}`, `What is number ${at}?`);
+  const log = many(OPEN_MOST + 3, false);
   const all = keptOf(log, true);
-
   expect(all).toHaveLength(OPEN_MOST + 3);
-  expect(all.filter((one) => one.off).map((one) => one.id)).toEqual(
-    ["1", "2", "3"].map((id) => `mission-human-${id}`),
-  );
+  expect(ids(all.filter((one) => one.off))).toEqual(["1", "2", "3"]);
   expect(seen(log, all)[3]).toBe("unpinned");
   expect(seen(log, all)[4]).toBe("pinned");
 
-  // the unpinned with no answer have their own bound; the pairs keep theirs
-  for (let at = 1; at <= UNPINNED_MOST; at++) log.ask(`m${at}`, `And number ${at}?`);
-  expect(keptOf(log, true)).toHaveLength(OPEN_MOST + UNPINNED_MOST);
+  // Unpinned is full, all moved there before: the one that comes now stays, though its question is the oldest
+  const old = all.slice(3);
+  const off = old.map((one) => ({ ...one, id: `off-${one.id}`, off: true, left: 1 }));
+  expect(off).toHaveLength(UNPINNED_MOST);
+  const more = chatLog(Date.parse("2026-12-28T12:00:00Z"));
+  more.ask("new", "And one more?", { turn: "t200" });
+  const next = keptOf(more, true, [...old, ...off], false, { now: 2 });
+  expect(next.find((one) => one.id === "mission-human-4")).toMatchObject({ off: true, left: 2 });
+  expect(next.filter((one) => one.off)).toHaveLength(UNPINNED_MOST);
+  expect(next.some((one) => one.id === "off-mission-human-4")).toBe(false);
 });
 
 test("a long question keeps its start in whole words, enough for the longest mark", () => {

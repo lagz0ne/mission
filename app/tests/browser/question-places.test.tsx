@@ -3,6 +3,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { messages, readMessage, undoQuestions } from "@/board/questions";
+import { marks } from "@/paseo/find";
 
 import { chatLog } from "./chat-log";
 import { answeredAt, click, leg, mission } from "./mission-screen";
@@ -131,13 +132,17 @@ test("a new lead on the mission: the old lead's question is there, and its place
     logs: { " lead-app": old, "srv-far far-app": now },
   });
   await expect.poll(screen.says, wait).toEqual(["pinned", "Your questions1New answer"]);
+  const reads = old.state.reads;
   await click(screen.chip());
   const row = screen.panel()?.querySelector<HTMLElement>('ol[aria-label="Unpinned"] button');
   await click(row);
+  // the old lead is gone: a read could start it, so its words are read only when the human goes there
   await expect
-    .poll(() => screen.panel()?.querySelector("[data-question-answer]")?.textContent, wait)
-    .toContain("It keeps the keys.");
-  await click(screen.button("Answer in chat"));
+    .poll(() => screen.row(cache)?.textContent, wait)
+    .toContain("It has an answer. That agent is closed.");
+  expect(screen.row(cache)?.querySelectorAll("[data-question-open] button")).toHaveLength(1);
+  expect(old.state.reads).toBe(reads);
+  await click(screen.button("Read it in the chat"));
   await expect.poll(() => screen.router.state.location.pathname, wait).toBe("/agents/lead-app");
   const seq = old.entries.at(-1)?.seqStart;
   await expect
@@ -305,4 +310,51 @@ test("a later reply changes no pair; a tab keeps the 50 messages it read last, e
   };
   for (let at = 1; at <= 60; at++) expect(await read(at)).toBe("read");
   expect(keys()).toEqual(Array.from({ length: 50 }, (_, at) => `${at + 11}`));
+  // also when many are read at once, and come back late
+  await Promise.all(Array.from({ length: 70 }, (_, at) => read(100 + at)));
+  expect(keys()).toHaveLength(50);
+});
+
+test("a lead that is closed: opening its question reads nothing of its chat, here and on a linked host", async () => {
+  for (const [agent, given] of [
+    ["lead-app", (status: string) => ({ leads: { app: status } })],
+    ["far-app", (status: string) => ({ leads: {}, farLeads: { app: status } })],
+  ] as const) {
+    const log = paired();
+    const questions = kept();
+    const logs = { " lead-app": log, "srv-far far-app": log };
+    const first = await openChat(log, { ...given("idle"), questions, logs });
+    await expect.poll(first.says, wait).toEqual(["unpinned", "Unpinned1New answer"]);
+    await first.close();
+
+    const screen = await openChat(log, { ...given("closed"), questions, logs });
+    await expect.poll(screen.says, wait).toEqual(["unpinned", "Unpinned1New answer"]);
+    const read = vi.fn();
+    const { page } = log;
+    log.page = (limit, after, before) => {
+      if (limit === 1) read(agent);
+      return page(limit, after, before);
+    };
+    await click(screen.chip());
+    await expect.poll(() => screen.row(cache)?.textContent, wait).toContain("Read it in the chat");
+    expect(read).not.toHaveBeenCalled();
+    await screen.close();
+  }
+});
+
+test("a jump to a place of another epoch goes nowhere; find, which has none, still goes to the nearest line", async () => {
+  const screen = await openChat(paired());
+  await expect.poll(screen.says, wait).toEqual(["unpinned", "Unpinned1New answer"]);
+  const moved = vi.spyOn(Element.prototype, "scrollIntoView");
+  onTestFinished(() => moved.mockRestore());
+  const mark = await screen.tab.resolve(marks);
+  const nowhere = Promise.resolve({ jump: async () => false });
+  const frames = () => new Promise((done) => setTimeout(done, 100));
+
+  mark.go(nowhere, { kind: "found", seq: 3, epoch: "e9" }, "", "lead-app");
+  await frames();
+  expect(moved).not.toHaveBeenCalled();
+  mark.go(nowhere, { kind: "found", seq: 3 }, "", "lead-app");
+  await frames();
+  expect(moved).toHaveBeenCalled();
 });

@@ -297,7 +297,7 @@ board.project.place exits{failed,placed} faults{decode,encode,failed,invalid,lin
 board.projects.read exits{failed,read} faults{decode,encode,failed,invalid,link,missing,refused} reads{board.projects.get} writes{board.projects.set} calls{board.api/projects.read} uses{} needs{await} tables{} tree{board.api/projects.read .map catch(?:)} own{3} depth{2} reach{1} weight{3}
 board.questions.at exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/agent.timeline} uses{} needs{@getpaseo/protocol,await} tables{} tree{?: paseo.bridge.api/agent.timeline ?:(.find) && if} own{4} depth{2} reach{1} weight{4}
 board.questions.move exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{board.pins/question.move} uses{} needs{await} tables{} tree{board.pins/question.move .catch(?:) ?:} own{3} depth{2} reach{1} weight{3}
-board.questions.read exits{value} faults{} reads{board.questions.messages.get,board.questions.messages.of} writes{board.questions.messages.delete,board.questions.messages.set} calls{board.questions.at} uses{} needs{await} tables{} tree{|| if ?: for board.questions.at .catch} own{4} depth{2} reach{2} weight{8}
+board.questions.read exits{value} faults{} reads{board.questions.messages.get,board.questions.messages.of} writes{board.questions.messages.delete,board.questions.messages.set} calls{board.questions.at} uses{} needs{await} tables{} tree{|| if fn(?: for) board.questions.at .catch} own{6} depth{2} reach{2} weight{10}
 board.questions.undo exits{value} faults{} reads{board.questions.moved.of} writes{board.questions.moved.delete,board.questions.moved.set} calls{board.questions.move} uses{} needs{await} tables{} tree{if board.questions.move if else ?:} own{4} depth{2} reach{2} weight{7}
 board.questions.unpin exits{value} faults{} reads{board.questions.moved.of} writes{board.questions.moved.delete,board.questions.moved.set} calls{board.questions.move} uses{} needs{await,clock} tables{} tree{board.questions.move ?: if} own{2} depth{2} reach{2} weight{5}
 board.readFirstDoer exits{none,read,unread,value} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{board.firstViews.update} calls{board.api/first.read} uses{board.firstTurns} needs{await,clock,given} tables{} tree{board.api/first.read .catch && if(.update)} own{2} depth{2} reach{1} weight{2}
@@ -927,7 +927,7 @@ push.subscribe exits{kept,off} faults{} reads{} writes{} calls{} uses{push.devic
 push.test exits{off,sent} faults{} reads{} writes{} calls{push.notify} uses{} needs{} tables{} tree{push.notify} own{0} depth{2} reach{1} weight{3}
 push.unsubscribe exits{dropped,off} faults{} reads{} writes{} calls{} uses{push.devices} needs{await,bun,node,state} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
 questions.asks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{|| if || &&} own{4} depth{1} reach{0} weight{4}
-questions.bound exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter(&&) .map .map(?:) .filter .filter(&&) .filter} own{4} depth{2} reach{0} weight{4}
+questions.bound exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter(&&) .map .map(?:) fn(.sort .filter) .filter .filter(&&) .filter} own{4} depth{2} reach{0} weight{4}
 questions.move exits{kept,refused} faults{} reads{} writes{} calls{} uses{questions.store} needs{await,given,page,state} tables{} tree{.change(if .map(?:)) catch(?:)} own{8} depth{3} reach{0} weight{8}
 questions.place exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{fn(&&) ?: ?: || ?: ?: ?:} own{7} depth{1} reach{0} weight{7}
 questions.see exits{kept,refused} faults{} reads{} writes{} calls{} uses{questions.store} needs{await,given,page,state} tables{} tree{.change(if .map(?:)) catch(?:)} own{8} depth{3} reach{0} weight{8}
@@ -1122,13 +1122,15 @@ view src/chats/purposes.tsx#Purposes reads{paseo.agents.get} runs{}
 view src/chats/question-bar.tsx#GoTo reads{?,board.questions.messages.of} runs{board.questions.read,chat.showPanel}
 view src/chats/question-bar.tsx#Lists reads{chat.openQuestion.get} runs{}
 view src/chats/question-bar.tsx#Message reads{board.questions.messages.of} runs{board.questions.read}
-view src/chats/question-bar.tsx#Open reads{} runs{board.pins/question.seen,board.questions.unpin}
+view src/chats/question-bar.tsx#Open reads{?} runs{board.pins/question.seen}
 view src/chats/question-bar.tsx#PinDock reads{?} runs{}
 view src/chats/question-bar.tsx#QuestionChip reads{?} runs{chat.showPanel}
 view src/chats/question-bar.tsx#QuestionDock reads{?} runs{}
 view src/chats/question-bar.tsx#QuestionPanel reads{?} runs{}
 view src/chats/question-bar.tsx#QuestionUndo reads{board.questions.moved.of} runs{board.questions.undo}
 view src/chats/question-bar.tsx#Standing reads{} runs{board.questions.unpin}
+view src/chats/question-bar.tsx#Told reads{?} runs{}
+view src/chats/question-bar.tsx#Unpin reads{} runs{board.questions.unpin}
 view src/chats/splitter.tsx#Splitter reads{shell.panes.get} runs{shell.setPane}
 view src/chats/start.tsx#Start reads{?} runs{}
 view src/components/chat-image.tsx#ChatImage reads{paseo.chat.homes.get,paseo.plugins.approved.get} runs{}
@@ -1621,4 +1623,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{339} lines{93740}
+outside tests files{339} lines{93876}

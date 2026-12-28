@@ -35,6 +35,8 @@ const kept = z.extend(place, {
   off: z.boolean(),
   answer: z.optional(place),
   missed: z.optional(place),
+  /** When it went to Unpinned, or got its answer (ms); 0 while it is open. What a chat drops goes by this. */
+  left: z.number(),
   /** The answer the human opened, as "<agent> <seq>"; "" for none. */
   seen: z.string(),
 });
@@ -84,7 +86,7 @@ export type Row = {
   bare: boolean;
 };
 
-/** The agent whose chat is read, and whether its last turn is over. */
+/** The agent whose chat is read, whether its last turn is over, and the time now (ms). */
 type Read = {
   agent: string;
   server: string;
@@ -92,6 +94,9 @@ type Read = {
   part: boolean;
   turn: string;
   over: boolean;
+  /** another agent of this chat was not read yet: its questions are not known, so no reply is matched now */
+  hold: boolean;
+  now: number;
 };
 
 /** One turn as it is worked on: all the questions of the chat, the turn's lines, and what a line means for them. */
@@ -100,8 +105,10 @@ type Work = {
   turn: readonly Row[];
   /** the questions asked before a line, as their times say */
   before: (row: Row) => Kept[];
-  /** the ones that surely were: only these can have it as their answer */
-  asked: (row: Row) => Kept[];
+  /** that surely was before a line: only such a one can have it as its answer */
+  sure: (one: Kept, row: Row) => boolean;
+  /** the ones that surely came after a line: no mark of it can mean them */
+  later: (one: Kept, row: Row) => boolean;
   place: (row: Row) => Place;
   pair: (one: Kept, row: Row) => void;
 };
@@ -154,19 +161,28 @@ export const questionStart = operation({
   },
 });
 
-/** What a chat keeps. An open question over the number is not dropped: it goes to Unpinned, the oldest first. */
+/**
+ * What a chat keeps. An open question over the number is not dropped: it goes to Unpinned, the oldest first. There the
+ * ones that came first go first, and never one that comes in this step: the human can see each there.
+ */
 export const boundQuestions = operation({
   label: "questions.bound",
-  run: (_, { input: all }: { input: readonly Kept[] }) => {
+  run: (_, { input: { all, now } }: { input: { all: readonly Kept[]; now: number } }) => {
     const open = all.filter((one) => !one.answer && !one.off);
     const over = new Set(open.slice(0, -OPEN_MOST).map((one) => one.id));
-    const now = all.map((one) => (over.has(one.id) ? { ...one, off: true, shown: true } : one));
+    const next = all.map((one) =>
+      over.has(one.id) ? { ...one, off: true, shown: true, left: now } : one,
+    );
 
-    const out = new Set([
-      ...now.filter((one) => one.answer).slice(0, -PAIRS_MOST),
-      ...now.filter((one) => !one.answer && one.off).slice(0, -UNPINNED_MOST),
-    ]);
-    return now.filter((one) => !out.has(one));
+    const oldest = (some: readonly Kept[], most: number) =>
+      [...some]
+        .sort((a, b) => a.left - b.left)
+        .slice(0, Math.max(0, some.length - most))
+        .filter((one) => one.left !== now);
+    const pairs = next.filter((one) => one.answer);
+    const unpinned = next.filter((one) => !one.answer && one.off);
+    const out = new Set([...oldest(pairs, PAIRS_MOST), ...oldest(unpinned, UNPINNED_MOST)]);
+    return next.filter((one) => !out.has(one));
   },
 });
 
@@ -175,7 +191,7 @@ export const turnAnswers = resource({
   label: "questions.answers",
   factory: () => ({
     /** What a turn that is over answers. `unsure`: an older question is open, or the turn was not read whole. */
-    answers: ({ all, turn, before, asked, place, pair }: Work, unsure: boolean) => {
+    answers: ({ all, turn, before, sure, later, place, pair }: Work, unsure: boolean) => {
       const last = turn.findLast((row) => row.kind === "reply" && !row.bare);
       if (!last) return;
 
@@ -187,7 +203,7 @@ export const turnAnswers = resource({
       const right = (row: Row) => {
         if (!well || row.bare) return false;
 
-        const could = asked(row);
+        const could = all.filter((one) => !later(one, row));
         const named = (mark: string) => {
           const all = could.filter((one) => names(mark, wordsOf(one.text)));
           const some = all.filter((one) => waits.has(one.id));
@@ -200,15 +216,18 @@ export const turnAnswers = resource({
             );
           const those = some.filter((one) => !again(one));
           // one that has its answer takes no other, and the reply is still for no one else
-          return { sure: some.length === 0 ? all.length > 0 : those.length === 1, one: those[0] };
+          if (some.length === 0) return { right: all.length > 0 };
+
+          const [one] = those;
+          // two, or one that may have come after it: not known which
+          if (!one || those.length > 1 || !sure(one, row)) return { right: false };
+          return { right: true, one };
         };
 
         const found = row.marks.map(named);
-        for (const { sure, one } of found) {
-          // one that the human unpinned gets its answer too, and stays in Unpinned
-          if (sure && one) pair(one, row);
-        }
-        return !row.broken && found.every(({ sure }) => sure);
+        // one that the human unpinned gets its answer too, and stays in Unpinned
+        for (const { one } of found) if (one) pair(one, row);
+        return !row.broken && found.every((one) => one.right);
       };
       /** No reply says so: a question says where its answer may be. One with a wrong mark may be for any of them. */
       const missed = (reply: Row, any: boolean) => {
@@ -331,25 +350,29 @@ export const questionRules = resource({
         for (const [at, turn] of turns.entries()) {
           // Paseo gives the lines of an old log that has no times the time it was read: that time says nothing
           const timed = (row: Row) => turn.some((other) => other.at !== row.at);
-          const sure = (one: Kept, row: Row) =>
+          const known = (one: Kept, row: Row) =>
             numbered(one) || (one.server === server && timed(row));
+          const sure = (one: Kept, row: Row) => known(one, row) && since(one, row) > 0;
+          const later = (one: Kept, row: Row) => known(one, row) && since(one, row) <= 0;
           const before = (row: Row) => all.filter((one) => since(one, row) > 0);
-          const asked = (row: Row) => before(row).filter((one) => sure(one, row));
           const pair = (one: Kept, row: Row) => {
             one.answer = place(row);
+            one.left = read.now;
             delete one.missed;
           };
-          const work: Work = { all, turn, before, asked, place, pair };
+          const work: Work = { all, turn, before, sure, later, place, pair };
 
           /** Does an older question stand, or one that may be older? */
           const waited = () => {
             const [first] = turn;
             if (!first) return false;
 
-            const later = (one: Kept) => sure(one, first) && since(one, first) < 0;
             return all.some(
               (one) =>
-                !one.answer && !one.off && !later(one) && !turn.some((row) => row.id === one.id),
+                !one.answer &&
+                !one.off &&
+                !later(one, first) &&
+                !turn.some((row) => row.id === one.id),
             );
           };
           // the turn began before these lines: more of it was read before, or never
@@ -359,11 +382,11 @@ export const questionRules = resource({
           };
 
           self.messages(work);
-          if (at === turns.length - 1 && !read.over) continue;
+          if (read.hold || (at === turns.length - 1 && !read.over)) continue;
           turnAnswers.answers(work, waited() || more());
         }
 
-        return bound.run({ input: all });
+        return bound.run({ input: { all, now: read.now } });
       },
 
       /**
@@ -401,6 +424,7 @@ export const questionRules = resource({
           cut,
           shown,
           off: false,
+          left: 0,
           seen: "",
         });
       },
@@ -423,6 +447,7 @@ export const questionRules = resource({
           .map(({ missed, answer, ...one }) => ({
             ...one,
             ...(answer && !gone(answer) ? { answer } : {}),
+            ...(answer && gone(answer) && !one.off ? { left: 0 } : {}),
             ...(missed && !gone(missed) ? { missed } : {}),
           }));
       },
@@ -431,7 +456,7 @@ export const questionRules = resource({
       view: (all: readonly Kept[]): Question[] =>
         all
           .filter((one) => one.shown)
-          .map(({ shown: _shown, off, seen, ...one }) => ({
+          .map(({ shown: _shown, left: _left, off, seen, ...one }) => ({
             ...one,
             pinned: !one.answer && !off,
             fresh: one.answer !== undefined && `${one.answer.agent} ${one.answer.seq}` !== seen,

@@ -13,6 +13,7 @@ import { pinsShown } from "@/board/pins";
 import {
   messages,
   movedQuestions,
+  placeAwake,
   questionsShown,
   readMessage,
   undoQuestions,
@@ -115,7 +116,10 @@ export function QuestionUndo({ chat }: { chat: string }) {
 
 type Place = NonNullable<Question["answer"]>;
 
-/** A message at its place, read from the chat as it shows. `question`: the human's words, as they were typed. */
+/**
+ * A message at its place, read from the chat as it shows, so only of an agent that is awake (placeAwake). `question`: the
+ * human's words, as they were typed.
+ */
 function Message({ place, question = false }: { place: Place; question?: boolean }) {
   const { agent, server, epoch, seq } = place;
   const key = `${server} ${agent} ${epoch} ${seq}`;
@@ -166,16 +170,21 @@ function Unread({ state, again }: { state?: string; again: () => void }) {
   );
 }
 
-/** Goes to a message in the chat: here, or in the chat of the agent that had it (a lead before this one). */
+/**
+ * Goes to a message in the chat: here, or in the chat of the agent that had it (a lead before this one). It can be tapped
+ * once the message was found there; one of an agent that sleeps is not looked for, so only the chat's epoch is checked.
+ */
 function GoTo({
   place,
   agent,
   lead,
+  onGo,
   children,
 }: {
   place: Place;
   agent: string;
   lead: string;
+  onGo?: () => void;
   children: ReactNode;
 }) {
   const chat = useData(follow({ agent }));
@@ -186,16 +195,18 @@ function GoTo({
   const { agent: its, server, epoch, seq } = place;
   const key = `${server} ${its} ${epoch} ${seq}`;
   const read = useRun(readMessage);
-  // a message that is gone has no place to go to
-  const gone = useData(messages.of({ key }))?.state === "gone";
+  const look = () => read.run({ input: { key, agent: its, server, epoch, seq } });
+  const awake = useData(placeAwake({ agent: its, server }));
+  const state = useData(messages.of({ key }))?.state;
   const shown = useCallback(
     (node: HTMLElement | null) => {
-      if (node) read.run({ input: { key, agent: its, server, epoch, seq } });
+      if (node && awake) look();
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each place
-    [key],
+    [key, awake],
   );
-  if (gone) return null;
+  // a message that is gone has no place to go to
+  if (state === "gone") return null;
 
   return (
     <Button
@@ -204,11 +215,16 @@ function GoTo({
       size="sm"
       ref={shown}
       className="max-sm:h-9"
+      disabled={awake && state !== "read" && state !== "failed"}
       onClick={() => {
-        show.run({ input: { id: "", lead } });
-        if (its === agent) return mark.go(chat, { kind: "found", seq }, "", agent);
+        // it could not be read: once more, and then it can be gone to
+        if (awake && state === "failed") return look();
 
-        there.set({ agent: its, seq });
+        onGo?.();
+        show.run({ input: { id: "", lead } });
+        if (its === agent) return mark.go(chat, { kind: "found", seq, epoch }, "", agent);
+
+        there.set({ agent: its, seq, epoch });
         if (server) {
           void navigate({ to: "/hosts/$server/a/$agent", params: { server, agent: its } });
         } else {
@@ -249,30 +265,56 @@ function Answer({ question, agent, lead }: { question: Question; agent: string; 
   );
 }
 
-/** A question open: all its words, its answer, and what to do with it. An answer that shows is not new any more. */
+/** A question open: all its words, its answer, and what to do with it. */
 function Open({ question, chat, agent, lead }: Asked & { question: Question; lead: string }) {
-  const off = useRun(unpinQuestions);
   const see = useRun(board.pins["question.seen"]);
-  const { answer } = question;
-  const seen = question.fresh && answer ? `${answer.agent} ${answer.seq}` : "";
+  const { answer, missed, fresh, id } = question;
+  const { agent: its, server } = answer ?? missed ?? question;
+  const awake = useData(placeAwake({ agent: its, server }));
+  // its answer is not new any more
+  const onSeen = () => {
+    if (fresh && answer) see.run({ input: { chat, id, agent: answer.agent, seq: answer.seq } });
+  };
+  const Shows = awake ? Told : Asleep;
+
+  return (
+    <div data-question-open className="flex flex-col gap-2.5 pt-1 pb-3">
+      <Shows question={question} agent={agent} lead={lead} onSeen={onSeen}>
+        {question.pinned ? <Unpin chat={chat} id={id} /> : null}
+      </Shows>
+    </div>
+  );
+}
+
+type Opened = {
+  question: Question;
+  agent: string;
+  lead: string;
+  onSeen: () => void;
+  children: ReactNode;
+};
+
+/** The words of a question and its answer, from the chat. An answer that shows is not new any more. */
+function Told({ question, agent, lead, onSeen, children }: Opened) {
+  const { answer, fresh, id } = question;
+  const own = useData(placeAwake({ agent: question.agent, server: question.server }));
   const shown = useCallback(
     (node: HTMLElement | null) => {
-      if (!node || !seen || !answer) return;
-      see.run({ input: { chat, id: question.id, agent: answer.agent, seq: answer.seq } });
+      if (node) onSeen();
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each new answer
-    [question.id, seen],
+    [id, fresh, answer?.agent, answer?.seq],
   );
 
   return (
-    <div data-question-open ref={shown} className="flex flex-col gap-2.5 pt-1 pb-3">
-      {question.cut ? (
+    <>
+      {question.cut && own ? (
         <div data-question-text className="text-sm">
           <Message place={question} question />
         </div>
       ) : null}
       <Answer question={question} agent={agent} lead={lead} />
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+      <div ref={shown} className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <GoTo place={question} agent={agent} lead={lead}>
           Question in chat
         </GoTo>
@@ -281,20 +323,44 @@ function Open({ question, chat, agent, lead }: Asked & { question: Question; lea
             Answer in chat
           </GoTo>
         ) : null}
-        {question.pinned ? (
-          <Button
-            type="button"
-            variant="plain"
-            size="sm"
-            className="ml-auto max-sm:h-9"
-            onClick={() => off.run({ input: { chat, ids: [question.id] } })}
-          >
-            <PinOff />
-            Unpin
-          </Button>
-        ) : null}
+        {children}
       </div>
-    </div>
+    </>
+  );
+}
+
+/** The same when the agent sleeps: its row has the words that are kept, and nothing is read until the human goes there. */
+function Asleep({ question, agent, lead, onSeen, children }: Opened) {
+  const { answer, missed, pinned } = question;
+  const none = missed || !pinned ? "No matched answer" : "No answer yet";
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">
+        {answer ? "It has an answer. That agent is closed." : `${none}. That agent is closed.`}
+      </p>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <GoTo place={answer ?? missed ?? question} agent={agent} lead={lead} onGo={onSeen}>
+          Read it in the chat
+        </GoTo>
+        {children}
+      </div>
+    </>
+  );
+}
+
+function Unpin({ chat, id }: { chat: string; id: string }) {
+  const off = useRun(unpinQuestions);
+  return (
+    <Button
+      type="button"
+      variant="plain"
+      size="sm"
+      className="ml-auto max-sm:h-9"
+      onClick={() => off.run({ input: { chat, ids: [id] } })}
+    >
+      <PinOff />
+      Unpin
+    </Button>
   );
 }
 

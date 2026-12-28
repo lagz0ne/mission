@@ -249,6 +249,61 @@ test("a read of many pages stops when its agent closes or leaves, and is not tri
   }
 });
 
+test("two leads of one chat: no reply is matched until both were read once; a closed one holds nothing", async () => {
+  for (const closes of [false, true]) {
+    const [old, now] = [chatLog(), chatLog(began + 60_000)];
+    old.ask("old", "Where is the log for the app?");
+    old.peer();
+    now.ask("now", "Where is the log for the server?");
+    now.peer();
+    now.say(`${markOf("where is the log for the")}Here.`);
+    now.ends();
+
+    // the old lead's chat can not be read yet
+    old.state.down = true;
+    const app = await server({ " old": old, " now": now }, folder());
+    await app.moves(agent("old"));
+    await app.moves(agent("now"));
+    expect(app.shows()).toEqual({ now: "pinned" });
+
+    old.state.down = false;
+    if (closes) {
+      await app.moves(agent("old", "closed"));
+      expect(app.shows()).toEqual({ now: "unpinned now:3 new" });
+    } else {
+      app.clock.advance(30_000);
+      await app.rest();
+      await app.rest();
+      expect(app.shows()).toEqual({ now: "pinned ? now:3", old: "pinned ? now:3" });
+    }
+  }
+});
+
+test("an agent that left and is back is read from the kept place: no lines of before are kept in memory", async () => {
+  const log = chatLog();
+  const app = await server({ " lead": log }, folder());
+  log.ask("1", "How do I start the app?");
+  log.peer();
+  log.call("Bash");
+  await app.moves(agent("lead", "running"));
+  const from: (number | undefined)[] = [];
+  const { page } = log;
+  log.page = (limit, after, before) => {
+    from.push(after?.seq);
+    return page(limit, after, before);
+  };
+
+  await app.moves(agent("lead", "running"));
+  expect(from.splice(0)).toEqual([2]);
+  app.tell({ kind: "remove", id: "lead" });
+  await app.rest();
+  await app.moves(agent("lead", "running"));
+  expect(from.splice(0)).toEqual([0]);
+  await app.moves(agent("lead", "closed"));
+  await app.moves(agent("lead", "running"));
+  expect(from).toEqual([0]);
+});
+
 test("the end of a turn that comes after the second look still counts, at the agent's next move, also after a restart", async () => {
   for (const again of [false, true]) {
     const log = chatLog();

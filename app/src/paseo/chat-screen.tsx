@@ -642,15 +642,15 @@ function Landing({ agent }: { agent: string }) {
   const chat = useData(follow({ agent }));
   const mark = useResource(marks);
   const place = useController(landing);
-  const seq = useData(landing, (one) => (one?.agent === agent ? one.seq : undefined));
-  if (seq === undefined) return null;
+  const to = useData(landing, (one) => (one?.agent === agent ? one : undefined));
+  if (!to) return null;
 
   return (
     <span
       hidden
       ref={(node) => {
         if (!node) return;
-        mark.go(chat, { kind: "found", seq }, "", agent);
+        mark.go(chat, { kind: "found", seq: to.seq, epoch: to.epoch }, "", agent);
         place.set(null);
       }}
     />
