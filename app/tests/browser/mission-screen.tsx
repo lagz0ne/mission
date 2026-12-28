@@ -8,7 +8,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
-import { type Clock, createScope, operation, type Scope } from "@tinkered/core";
+import { capsule, type Clock, createScope, operation, type Scope } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
@@ -40,6 +40,8 @@ import { PluginToasts } from "@/paseo/slots";
 import { TerminalScreen } from "@/paseo/terminal-screen";
 import { missionChat, routeTree } from "@/routes";
 import { shell } from "@/shell";
+import { builds } from "@/shell/build";
+import { connection } from "@/shell/connection";
 import { PhonePlaces, Rail } from "@/shell/rail";
 import { briefKey } from "@/shell/state";
 import { terms } from "@/terms/contract";
@@ -231,6 +233,22 @@ const daemon: Daemon = {
 /** The daemon put in place of the tab's own: the one given, one with no plugins, or none (null: the tab's own stays). */
 const daemonOf = (given: Daemon | null = daemon) => (given ? [given] : []);
 
+/** The app's frame asks whether Mission answers: here it always does. */
+const probes = capsule({
+  label: "test.screen.probe",
+  exports: { ask: operation({ label: "test.screen.probe.ask", run: async () => "ok" as const }) },
+});
+
+/** What the app's own frame reads, when it is drawn. */
+const frameOf = (drawn = false) =>
+  drawn ? [builds.live({ serve: true }), connection({ probe: probes.ask }), probes()] : [];
+
+/** The daemon's calls that a test gives whole; one not given stays the fake's own. */
+const wholeCalls = ({ term, upload }: Partial<Pick<Link, "term" | "upload">>) => ({
+  ...(term ? { term } : {}),
+  ...(upload ? { upload } : {}),
+});
+
 const needsAppTree = (path: string, full?: boolean) => full || path.startsWith("/accounts");
 
 /**
@@ -245,6 +263,8 @@ export async function openMission(
     appRoutes?: boolean;
     clock?: Clock.Handle;
     term?: Link["term"];
+    /** Takes a file for a message, as the daemon does. None: an upload fails. */
+    upload?: Link["upload"];
     farDoer?: boolean;
     missions: Mission[];
     leads?: Record<string, string>;
@@ -323,6 +343,8 @@ export async function openMission(
     fill?: boolean;
     /** Draws the frame's places around the screen: the rail, and the phone's dock. */
     places?: boolean;
+    /** The app's own frame around its own pages (appRoutes), in the page's flow as in cmds/browser.tsx. */
+    frame?: boolean;
     /**
      * The tab starts from the page's first data, as the app's (cmds/browser.tsx, src/first.server.ts): the missions,
      * the agents and the workspaces the server has, each part ready at its first reader before the socket answers.
@@ -471,7 +493,7 @@ export async function openMission(
         if (!there) throw new Error(`no host ${server} in this test`);
         return JSON.parse(JSON.stringify(there));
       },
-      ...(given.term ? { term: given.term } : {}),
+      ...wholeCalls(given),
       ...timelinesOf(given, timelineReads, timelineFails),
     },
     given.spaces,
@@ -644,6 +666,7 @@ export async function openMission(
       ...paseoTab,
       shell({ store }),
       backend,
+      ...frameOf(given.frame),
     ],
     presets: daemonOf(given.daemon).map((one) => preset(backend.daemon, async () => one)),
   });

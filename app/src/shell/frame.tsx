@@ -135,7 +135,9 @@ export function Frame({ children }: { children: ReactNode }) {
       <div
         ref={watchDock}
         data-frame
-        className="group/frame flex h-[var(--app-h,100dvh)] flex-col bg-background text-foreground"
+        // It holds and cuts what it draws: a label for screen readers (sr-only) in a long list is absolute, so without
+        // this it stood far under the screen, and the page scrolled with the dock on it (the human, 12-28).
+        className="group/frame relative flex h-[var(--app-h,100dvh)] flex-col overflow-clip bg-background text-foreground"
       >
         <div aria-hidden data-top-strip className={topStrip} />
         {/* the update line, docked on top of the whole app: over the Rail and the screen, under the phone's strip */}

@@ -300,7 +300,8 @@ function MessageBox({ agent, byId, since, row, server, phoneAction, to, focus }:
     <form
       data-composer
       ref={dropped}
-      className="group/drop shrink-0 px-6 pt-1 pb-3 max-sm:px-2 max-sm:pb-2"
+      // it gives way when the chat has no more room to give: the files and the words shrink and scroll, never the rest
+      className="group/drop flex min-h-0 flex-col px-6 pt-1 pb-3 max-sm:px-2 max-sm:pb-2"
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -318,7 +319,7 @@ function MessageBox({ agent, byId, since, row, server, phoneAction, to, focus }:
     >
       <div
         data-composer-column
-        className="mx-auto flex max-w-[30rem] flex-col gap-1.5 md:max-w-3xl"
+        className="mx-auto flex min-h-0 w-full max-w-[30rem] flex-col gap-1.5 *:shrink-0 md:max-w-3xl"
       >
         <NextPermission next={next} reason={reason} />
         {lost && (
@@ -326,10 +327,17 @@ function MessageBox({ agent, byId, since, row, server, phoneAction, to, focus }:
             Attachments were lost on reload. Add them again.
           </p>
         )}
-        <Pictures agent={agent} />
-        <BoxFiles agent={agent} />
+        {/* many files scroll in a box of their own, and give way before the words do, down to one row */}
         <div
-          className="group/box relative rounded-3xl border bg-card px-4 pt-3 pb-1.5 focus-within:border-ring/50 max-sm:px-3 max-sm:pt-2.5"
+          data-box-carries
+          className="grid max-h-40 min-h-12.5 shrink-2! grid-cols-1 gap-1.5 overflow-y-auto overscroll-y-contain pt-1.5 empty:hidden"
+        >
+          <Pictures agent={agent} />
+          <BoxFiles agent={agent} />
+        </div>
+        <div
+          // never under one line of words and the buttons
+          className="group/box relative flex min-h-20 shrink! flex-col rounded-3xl border bg-card px-4 max-sm:min-h-19.5 pt-3 pb-1.5 focus-within:border-ring/50 max-sm:px-3 max-sm:pt-2.5"
           onKeyDownCapture={(event) => {
             // the list over the box takes the keys that move in it and choose from it
             const chosen = event.currentTarget.querySelector("[data-hint][aria-selected=true]");
@@ -372,7 +380,7 @@ function MessageBox({ agent, byId, since, row, server, phoneAction, to, focus }:
             edit={edit}
             given={given}
           />
-          <div className="flex items-center gap-1 pt-1">
+          <div data-box-acts className="flex shrink-0 items-center gap-1 pt-1">
             <AddFile prepare={prepare} />
             {row ? <ChatSettings key={agent} current={row} server={server} /> : null}
             {pills ? (
