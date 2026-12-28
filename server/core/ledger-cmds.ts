@@ -1,10 +1,10 @@
-import { evidence, shippingCount, transition } from "../../shared/review.ts";
+import { checkedRun, evidence, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.ts";
 import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, S, sl, sortBy } from "./jq.ts";
-import { notLanded, notLandedLine } from "./landed.ts";
+import { git, notLanded, notLandedLine } from "./landed.ts";
 import { hasData, legs, type Leg, lstate, namedFor, pkind, proven, type Proof, readLedger, type StreamState, wordFor } from "./ledger.ts";
 import { boxedBy, noBox } from "../../shared/boxed-check.ts";
 import { crewSays } from "../../shared/crew-see.ts";
@@ -33,7 +33,7 @@ export function holdLedger(c: Ctx, m: Mission): Promise<() => Promise<void>> {
 }
 
 /** mine: the caller gives this check now, so the ledger does not have it yet. notRun: it belongs in the box of a doer, and no box can be made. */
-async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, mine = false): Promise<{ rc: number; out: string; notRun?: string }> {
+async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, mine = false): Promise<{ rc: number; out: string; checkedSha?: string; notRun?: string }> {
   const secs = pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout, f = lfile(c, m), lines = hasData(f) ? readLedger(f) : [];
   const x = { stream, caller: c.agentId, mine }, only = Object.keys(c.cfg.doerOnly ?? {});
   let by = boxedBy(lines, x) || (c.boxed ?? "");
@@ -41,14 +41,15 @@ async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Pro
     try { by = boxedBy(lines, { ...x, started: startedOn(launchStore, c.cfg.ledgerDir, m).filter((s) => only.includes(s.on)) }); }
     catch (e) { if (x.caller !== "") return { rc: 127, out: "", notRun: `${e instanceof Error ? e.message : String(e)}: so nobody knows whether this check belongs in a box, not run` }; }
   }
-  if (by === "") return c.check(m.dir, cmd, secs);
+  const local = (command: string) => checkedRun(git, pk === "behavior" && m.wt && !mine ? m.dir : "", () => c.check(m.dir, command, secs));
+  if (by === "") return local(cmd);
   const box = await boxedCheck(m.dir, cmd, c.cfg.doerOnly?.[by] ?? {});
   if ("why" in box) return { rc: 127, out: "", notRun: noBox(`${m.p}/${m.s}`, stream, box.why, lstate(lines).some((x) => x.stream === stream && x.open)) };
-  try { return await c.check(m.dir, box.cmd, secs); } finally { box.end(); }
+  try { return await local(box.cmd); } finally { box.end(); }
 }
 /** The tool writes the result of a check itself (by "mission", not by the agent). A pass in a worktree whose work is not
  *  on origin/main is marked landed: false (MT2); the line for the lead then comes back, else "". */
-function addResult(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, when: string, at: number, r: { rc: number; out: string }): string {
+function addResult(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, when: string, at: number, r: { rc: number; out: string; checkedSha?: string }): string {
   let ev = last(r.out.split("\n").filter((l) => /^evidence: ./.test(l)))?.slice(10) ?? "";
   if (ev.startsWith("~")) ev = c.cfg.home + ev.slice(1);
   if (ev !== "" && !ev.startsWith("/")) ev = `${m.dir}/${ev}`;
@@ -57,7 +58,7 @@ function addResult(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, w
   const why = r.rc === 0 && m.wt ? notLanded(m.wt, cmd, ev) : "";
   append(lfile(c, m), {
     t: iso(c.now()), by: "mission", ran_by: actor(c), stream, kind: "result", res: resOf(r.rc), rc: r.rc, proof: pk, ran: cmd, when, ...(at ? { shippingCount: at } : {}),
-    out: cutChars(lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}), ...(why !== "" ? { landed: false } : {}),
+    out: cutChars(lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}), ...(r.checkedSha ? { checkedSha: r.checkedSha } : {}), ...(why !== "" ? { landed: false } : {}),
   });
   return why !== "" ? notLandedLine(m.wt ?? "", why) : "";
 }
@@ -210,7 +211,8 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
   try {
     const role = gate(c, m, act).role, current = readLedger(f);
     if (current.length !== lines.length) die("the leg changed while waiting. Read the road and try again.");
-    const changes = transition(current, all, line, role, c.agentId, () => proven(lstate(evidence(current, id, role === "doer")).filter(x => !x.open), id), die, c.cfg.mediator === "on");
+    const target = await reviewTarget(git, m.wt, role, text);
+    const changes = transition(current, all, line, role, c.agentId, () => proven(lstate(evidence(current, id, target)).filter(x => !x.open), id), die, c.cfg.mediator === "on", target);
     appendLines(f, changes.map(jline).join(""));
   } finally { await free(); }
   c.w(`road ${m.p}/${m.s}: ${id} ${state}`);

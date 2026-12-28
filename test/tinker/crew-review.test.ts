@@ -11,6 +11,7 @@ import { createScope, resource } from "@tinkered/core";
 
 import { commandSha } from "../../cmds/revision.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
+import { runCheckProcess } from "../../server/core/check.ts";
 import { runCli } from "../../server/core/cli.ts";
 import { loadConfig } from "../../server/core/config.ts";
 import type { PaseoPort, PortAgent } from "../../server/core/port.ts";
@@ -105,7 +106,7 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
     try { const code = await live.run(a.main, { input: { argv, agentId: id, taskActor: "", cwd: wt, tty: more.tty ?? false, tool: more.tool ?? id === LEAD } }); return { code: code === 0 ? 0 : 1, ...said }; } finally { await live.close(); }
   };
   /** The same words in the plugin's core. */
-  const deps = () => ({ cfg: cfg(), tty: false, cwd: wt, now: () => Date.now(), paseo: async () => port, check: async () => ({ rc: 0, out: "" }) });
+  const deps = () => ({ cfg: cfg(), tty: false, cwd: wt, now: () => Date.now(), paseo: async () => port, check: runCheckProcess });
   const core = async (id: string, argv: string[], more: { tty?: boolean } = {}): Promise<Said> => {
     const r = await runCli(argv, { ...deps(), ...more, agentId: id });
     return { code: r.code === 0 ? 0 : 1, out: r.stdout, err: r.stderr };
@@ -815,5 +816,35 @@ for (const core of ["app", "core"] as const) test(core + ": retire leaves stale 
     const r = await w[core]("", ["retire", KEY], { tty: true });
     expect(r.code).toBe(0);
     expect([conflict, a.status, r.out.includes("still running: agent " + a.id)]).toEqual([conflict, "running", true]);
+  }
+});
+
+for (const core of ["app", "core"] as const) test(core + ": an unlanded handover needs the clean commit actually checked", async () => {
+  for (const mode of ["different", "dirty", "unknown", "legacy", "landed", "short"]) {
+    const w = world(), run = w[core];
+    git(w.wt, "update-ref", "refs/remotes/origin/main", "HEAD");
+    well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+    const id = w.places("crew")[0]!.agentId;
+    well(await run(id, ["leg", KEY, "build", "now"]));
+    writeFileSync(join(w.wt, "change.test.ts"), `import { expect, test } from "bun:test";
+test("the change", async () => expect((await Bun.file("code.ts").text()).trim()).toBe("two"));`);
+    git(w.wt, "add", "change.test.ts");
+    well(await run(id, ["open", KEY, "build.test", "change", "--leg", "build", "--check", "nice bun test ./change.test.ts"]));
+    const sha = w.work(mode === "dirty" ? "three" : "two");
+    if (mode === "dirty") writeFileSync(join(w.wt, "code.ts"), "two");
+    if (mode === "landed") git(w.wt, "update-ref", "refs/remotes/origin/main", sha);
+    well(await run(id, ["close", KEY, "build.test", sha]));
+    const lines = w.lines(), result = lines.at(-1)!;
+    expect(result).toMatchObject({ kind: "result", res: "ok", proof: "behavior" });
+    if (mode === "dirty") git(w.wt, "restore", "code.ts");
+    if (mode === "legacy" || mode === "landed") {
+      delete result.checkedSha;
+      writeFileSync(w.ledger, lines.map(l => JSON.stringify(l) + "\n").join(""));
+    }
+    const target = mode === "different" ? w.work("three") : mode === "unknown" ? "f".repeat(40) : mode === "short" ? sha.slice(0, 8) : sha;
+    const r = await run(id, ["leg", KEY, "build", "now", "ready for check " + target]);
+    if (mode === "short" || mode === "landed") well(r);
+    else no(r, "build needs a passing check on this clean commit. Run the check again on " + target + ".");
+    if (mode !== "legacy" && mode !== "landed") expect(result.checkedSha).toBe(mode === "dirty" ? undefined : sha);
   }
 });

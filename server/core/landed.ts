@@ -6,7 +6,7 @@
 // origin/main is the copy of the last fetch.
 import { spawnSync } from "node:child_process";
 
-const git = (dir: string, args: string[]): string | null => {
+export const git = (dir: string, args: string[]): string | null => {
   const g = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout: 10_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   return g.status === 0 ? g.stdout : null;
 };

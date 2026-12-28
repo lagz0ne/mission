@@ -35,8 +35,33 @@ export const latest = (lines: readonly Line[], id: string) =>
 export const shippingCount = (lines: readonly Line[]) =>
   lines.reduce((n, l) => n + Number(l.kind === "leg" && l.review === "shipping"), 0);
 
+type Git = (dir: string, args: string[]) => string | null | Promise<string | null>;
+const full = (s: string) => /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(s);
+
+/** Only a local behavior check that starts and ends on the same clean commit
+ *  can attest to that revision. A failed Git read cannot bless the result. */
+export async function checkedRun<T extends { rc: number }>(git: Git, dir: string, run: () => Promise<T>): Promise<T & { checkedSha?: string }> {
+  const clean = async () => {
+    if (!dir || await git(dir, ["status", "--porcelain", "-z", "--untracked-files=all"]) !== "") return "";
+    return (await git(dir, ["rev-parse", "--verify", "HEAD^{commit}"]))?.trim() ?? "";
+  };
+  const sha = await clean(), result = await run();
+  return full(sha) && sha === await clean() ? { ...result, checkedSha: sha } : result;
+}
+
+/** A ready request for a worktree commit outside main needs a checked SHA.
+ *  Resolve short ids in the worktree, never by prefix comparison alone. */
+export async function reviewTarget(git: Git, wt: string | undefined, role: Role, text: string) {
+  const request = mark(text);
+  if (!wt || role !== "doer" || request?.[1]?.toLowerCase() !== "ready for check") return "";
+  const id = String(request[2]).toLowerCase();
+  const sha = (await git(wt, ["rev-parse", "--verify", id + "^{commit}"]))?.trim() ?? "";
+  if (!full(sha) || !sha.startsWith(id)) return "unknown";
+  return await git(wt, ["merge-base", "--is-ancestor", sha, "origin/main"]) === null ? sha : "";
+}
+
 // Check the result in append order. Ledger times have second precision, and two takes can be in the same second.
-export function evidence(lines: readonly Line[], id: string, forReview = false) {
+export function evidence(lines: readonly Line[], id: string, target = "") {
   let start = 0;
   for (let i = lines.length - 1; i >= 0; --i) {
     const l = lines[i]!;
@@ -55,10 +80,10 @@ export function evidence(lines: readonly Line[], id: string, forReview = false) 
     if (revision && revision !== sha) reset = i + 1;
     revision = sha;
   }
-  // A doer's handover asks for review before landing. Only this view may use a
-  // behavior pass on the branch. The ledger, road and lead's done check keep landed.
-  const work = lines.slice(start).map(l => forReview && l.kind === "result" && l.landed === false &&
-    l.proof === "behavior" && l.res === "ok" ? { ...l, landed: undefined } : l);
+  // A branch handover may use only its own check, even if a previous
+  // revision landed. The ordinary ledger, road and done checks stay strict.
+  const work = lines.slice(start).map(l => target && l.kind === "result" && l.proof === "behavior" && l.res === "ok"
+    ? { ...l, landed: !full(target) || l.checkedSha !== target ? false : undefined } : l);
   if (reset === start) return work;
   const minimum = shippingCount(lines.slice(0, reset));
   const closed = new Set<unknown>();
@@ -71,7 +96,7 @@ export function evidence(lines: readonly Line[], id: string, forReview = false) 
 }
 
 export function transition(lines: readonly Line[], road: Road, change: Line, role: Role, worker: string,
-  passed: () => boolean, fail: (why: string) => never, watch = false): Line[] {
+  passed: () => boolean, fail: (why: string) => never, watch = false, target = ""): Line[] {
   const id = String(change.leg), prior = latest(lines, id), old = road.find(l => l.leg === id);
   const lead = role === "lead" || role === "human";
   const result: Line[] = [change];
@@ -106,7 +131,11 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
           (shipping || mark(prior.text)?.[2]?.toLowerCase() === request[2]?.toLowerCase());
         if (!canShip(old?.state ?? "", prior?.worker === worker && (prior.review === "building" || matching), !!blocked))
           return fail(`${id} is no longer yours to ship. Read the road and corrections.`);
-        if (!shipping && !passed()) return fail(`${id} has no passing check since work began. Close a checked stream first.`);
+        if (!shipping && !passed()) {
+          if (target && evidence(lines, id).some(l => l.kind === "result" && l.proof === "behavior" && l.res === "ok"))
+            return fail(`${id} needs a passing check on this clean commit. Run the check again on ${request[2]}.`);
+          return fail(`${id} has no passing check since work began. Close a checked stream first.`);
+        }
       } else if (!canTake(old?.state ?? "", !!blocked)) return fail(`${id} is not ready to take. Read the road.`);
       Object.assign(change, { worker, owner: change.by, task: prior?.task ?? old?.text,
         review: request ? request[1]!.toLowerCase() === "shipping" ? "shipping" : "ready" : "building" });

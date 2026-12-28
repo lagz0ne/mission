@@ -1,4 +1,4 @@
-import { evidence, shippingCount, transition } from "../../shared/review.ts";
+import { checkedRun, evidence, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
@@ -83,16 +83,18 @@ export const checkRoute = operation({
 /** Runs a check of a stream where checkRoute says, with the time a check of its proof kind may take. */
 export const runCheck = operation({
   label: "ledger.runCheck",
-  depends: { cfg, host: host.required, checkRoute },
+  depends: { cfg, host: host.required, checkRoute, landed },
   run: async (d, { input }: { input: { m: Mission; stream: string; cmd: string; pk: Proof; mine?: boolean } }): Promise<CheckRun> => {
     const h = d.host.get(), secs = input.pk === "behavior" ? d.cfg.checkTimeoutRun : d.cfg.checkTimeout;
     const r = d.checkRoute.run({ input: { m: input.m, stream: input.stream, cmd: input.cmd, mine: input.mine === true } });
+    const local = (cmd: string) => checkedRun(d.landed.git, input.pk === "behavior" && input.m.wt && !input.mine ? input.m.dir : "",
+      () => h.check(input.m.dir, cmd, secs));
     switch (r.kind) {
-      case "local": return h.check(input.m.dir, input.cmd, secs);
+      case "local": return local(input.cmd);
       case "box": {
         const box = await h.boxed?.(input.m.dir, input.cmd, d.cfg.doerOnly?.[r.provider] ?? {}) ?? { why: "this command line makes none" };
         if ("why" in box) return { rc: 127, out: "", notRun: noBox(`${input.m.p}/${input.m.s}`, input.stream, box.why, r.open), refused: true };
-        try { return await h.check(input.m.dir, box.cmd, secs); } finally { box.end(); }
+        try { return await local(box.cmd); } finally { box.end(); }
       }
       case "remote": return h.checkOn ? h.checkOn(r.far, input.cmd, secs) : { rc: 127, out: "", notRun: `this command line reaches no other host (the lead is on host ${r.far.name}), not run` };
       case "notRun": return { rc: 127, out: "", notRun: r.why };
@@ -118,7 +120,7 @@ export const addResult = operation({
     append.run({ input: { file: lfile.run({ input: m }), line: {
       t: t.iso(clock.currentTimeMillis()), by: "mission", ran_by: actor.run(), stream: input.stream, kind: "result", res: r.rc === 0 ? "ok" : r.rc === 124 ? "timeout" : "fail", rc: r.rc,
       proof: input.pk, ran: input.cmd, when: input.when, ...(input.at ? { shippingCount: input.at } : {}), out: t.cutChars(t.lastLine(r.out), 160), ...(ev !== "" ? { evidence: ev, sha256: sha !== "" ? sha : "missing" } : {}),
-      ...(why !== "" ? { landed: false } : {}),
+      ...(r.checkedSha ? { checkedSha: r.checkedSha } : {}), ...(why !== "" ? { landed: false } : {}),
     } } });
     return why !== "" ? landed.notLandedLine(m.wt ?? "", why) : "";
   },
@@ -298,7 +300,7 @@ export const missionPage = operation({
 /** leg <project/slug> <leg> done|now|next|ask|cut "<what>" [--after <leg>] [--waits <leg>[,<leg>]] [--under <leg>] */
 export const cmdLeg = operation({
   label: "cmd.leg",
-  depends: { host: host.required, text, split, lfile, readLedger, legs, legSpan, lstate, proven, scope, gate, append, actor, caller, cfg, missionPage },
+  depends: { host: host.required, text, split, lfile, readLedger, legs, legSpan, lstate, proven, scope, gate, append, actor, caller, cfg, missionPage, landed },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
     const t = d.text, m = d.split.run({ input: a[0] });
     const id = a[1], state = a[2];
@@ -375,8 +377,9 @@ export const cmdLeg = operation({
       const role = d.gate.run({ input: { m, a: act } }).role;
       const current = d.readLedger.run({ input: f });
       if (current.length !== lines.length) throw new Die("the leg changed while waiting. Read the road and try again.");
+      const target = await reviewTarget(d.landed.git, m.wt, role, txt);
       const changes = transition(current, all, line, role, d.caller.agentId, () =>
-        d.proven.run({ input: { st: d.lstate.run({ input: evidence(current, id, role === "doer") }).filter(x => !x.open), leg: id } }), why => { throw new Die(why); }, d.cfg.mediator === "on");
+        d.proven.run({ input: { st: d.lstate.run({ input: evidence(current, id, target) }).filter(x => !x.open), leg: id } }), why => { throw new Die(why); }, d.cfg.mediator === "on", target);
       d.append.run({ input: { file: f, line, changes } });
     } finally { await free(); }
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}${under ? `, under ${under}` : ""}\n`);
