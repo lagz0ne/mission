@@ -41,12 +41,12 @@ follows from either approval. The human retires this mission after app accepts i
   may still push. Fetch before pushing and never force. Only pushed work follows.
   Review the exact start and retire output with the human before shipping.
 - **isolation / clean-home / iso-compact**. Meet all five checks in
-  docs/missions/isolated.md. Compare origin/isolation-wip at ad233eb2 with
-  main before replaying anything. Some changes already landed independently.
+  docs/missions/isolated.md. The isolation-wip comparison is complete.
+  Keep the private root explicit in scratch only.
   server/isolated.ts and test/isolation-inputs.test.ts cover private settings
   and linked inputs. The Claude guard and compact hook (be7d0b43) passed
-  scratch turns including an alias and a negative control. Reporter board
-  context remains absent. Recheck Pi parent instructions, project MCP,
+  scratch turns including an alias and a negative control. Both private shells let a reporter read its own project board
+  at open and after compaction. Recheck Pi parent instructions, project MCP,
   managed settings and Codex hook trust with the actual harnesses. Missing
   harnesses remain untested. Get approval for the remaining isolation changes
   before shipping. Keep the separate live switch off.
@@ -596,8 +596,9 @@ The older terminal path still handles checks outside a linked call, including ma
    the same text as an ordinary lead. These two hooks are the only hooks the private settings may hold; the
    guard alone (the last version) still opens and gets the second hook. `--claude-turn` runs `/compact` on
    home and B and checks that the next turn has the road, ledger and rules; with the hook off, it fails.
-   Open (codex review): a reporter gets an empty board there, since the lead's mission shell has no board.
-   Left as a gap on purpose (the lead, 12-21): reporters are not isolated leads yet.
+   For reporters, the hook also reads `mission board <project>` through the private shell.
+   Only the bound project is allowed, with no flags. Home checks the linked reporter again.
+   test/lead-guard.test.ts checks a board row through both shells and the installed compact script.
    The script finds mission on PATH, and the lead can change its own settings, script or shell after the
    open check (same user), so it can feed itself other text: the open-time limit noted above. The text says
    `mission ledger <key> --verify`, which that shell refuses; it stays byte-equal to the ordinary hook.

@@ -1,3 +1,12 @@
+import { createScope } from "@tinkered/core";
+import { preset } from "@tinkered/core/testing";
+import { mcpTool, type Run } from "../cmds/mcp.ts";
+import { serveLeadMcp, tokenStore } from "../server/lead-mcp.ts";
+import { startPlugin } from "../server/plugin.ts";
+import type { Call } from "../server/mission-link.ts";
+import { runApp } from "./tinker/run-app.ts";
+import { agents, buildWorld, fixtures, NOW, ROOT, STATE } from "./world.ts";
+import { fakePort } from "./fake-paseo.ts";
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -150,11 +159,11 @@ test("a Codex lead gets no Claude guard", () => {
   } finally { f.cleanup(); }
 });
 
-// A fake "mission" on the PATH: each command prints its name and argument, ledger fails for the mission "broken".
+// Only the ordinary lead reads are stubbed here. Reporter coverage runs the installed shell below.
 function fakeMission(dir: string) {
   const bin = join(dir, "bin");
   mkdirSync(bin);
-  writeFileSync(join(bin, "mission"), '#!/bin/sh\ncase "$2" in */broken) [ "$1" = ledger ] && exit 3;; esac\nprintf "%s of %s\\n\\n\\n" "$1" "$2"\n[ "$1" = road ] && [ "$2" = p/noroad ] && exit 1\nexit 0\n', { mode: 0o755 });
+  writeFileSync(join(bin, "mission"), '#!/bin/sh\ncase "$1" in ledger|road|pin|rules) ;; *) exit 2;; esac\ncase "$2" in */broken) [ "$1" = ledger ] && exit 3;; esac\nprintf "%s of %s\\n\\n\\n" "$1" "$2"\n[ "$1" = road ] && [ "$2" = p/noroad ] && exit 1\nexit 0\n', { mode: 0o755 });
   return bin;
 }
 const fakeRun = (argv: string[]) => {
@@ -169,7 +178,7 @@ test("the compaction script runs alone and tells a lead in a private home what a
     writeFileSync(script, compactScript());
     const run = (key?: string) => spawnSync(process.execPath, [script], { input: "{}", encoding: "utf8",
       env: { PATH: bin + ":/usr/bin:/bin", ...(key === undefined ? {} : { MISSION_KEY: key }) } });
-    for (const key of ["p/s", "p/noroad", "p/reporter"]) {
+    for (const key of ["p/s", "p/noroad"]) {
       const [p, s] = key.split("/"), out = run(key);
       expect(out.status).toBe(0);
       expect(out.stdout).toBe(await compactText(p, s, fakeRun));
@@ -258,3 +267,65 @@ test("a Claude lead is refused while a .mcp.json is above its checkout; a Codex 
     expect(codex.wrap).not.toContain("mission-mcp-guard");
   } finally { f.cleanup(); }
 });
+
+for (const linked of [false, true]) {
+  test(`the private ${linked ? "linked" : "local"} shell reads only its reporter's board at open and after compact`, async () => {
+    buildWorld();
+    const { rep, l0 } = agents(fixtures());
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "private-"));
+    const paseo = async () => fakePort(STATE, NOW);
+    const hooks: Record<string, Function> = {}, handlers: Record<string, Function> = {};
+    const stop = startPlugin({
+      addHook(name, fn) { hooks[name] = fn; return () => {}; },
+      handle: ((spec: { name: string }, fn: Function) => { handlers[spec.name] = fn; }) as any,
+    }, { HOME: join(ROOT, "home"), MISSION_CONFIG: join(ROOT, "config.json"),
+      MISSION_SOCKET: join(root, "sock"), MISSION_ISOLATED_ROOT: root },
+    async () => ({ port: await paseo(), double: false, alive: () => true, close: async () => {} }));
+    const run: Run = async (args, _, env) => {
+      const r = await runApp({ argv: args, agent: env!.PASEO_AGENT_ID }, NOW, { far: { mission: env!.MISSION_FAR_MISSION! } });
+      return { code: r.code, out: r.stdout, err: r.stderr };
+    };
+    const scope = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => run)] }).ready;
+    const tokens = tokenStore(join(root, "test.json"));
+    const home = await serveLeadMcp({ tokens, scope });
+    const abort = new AbortController();
+    try {
+      for (const lead of [l0, rep]) {
+        const agent = lead.id, binding = { agentId: agent, mission: "alpha/" + lead.labels.mission, plugin: "mission", serverId: "b" };
+        if (linked) {
+          tokens.mint(binding);
+          await handlers["mission.link"]({ agent }, { signal: abort.signal, push: async (call: Call) => {
+            const result = await home.linked(binding, call);
+            await handlers["mission.reply"]({ agent, id: call.id, result });
+          } });
+          for (const input of [{ project: "beta" }, { project: "alpha", mark: true }, {}, ...(lead === l0 ? [{ project: "alpha" }] : [])]) {
+            expect((await home.linked(binding, { id: crypto.randomUUID(), tool: "mission_board", input })).isError).toBe(true);
+          }
+        }
+        const request = { agentId: agent, provider: "claude", cwd: lead.cwd, workspaceId: lead.workspaceId,
+          labels: { ...lead.labels, ...(linked ? { missionLink: "home" } : {}) }, purpose: "interactive", reason: "create" };
+        const clean = await hooks["agent.open.before"]({ request }, { paseo: {} });
+        const shell = async (...argv: string[]) => {
+          const p = Bun.spawn([...clean.wrap, ...argv], { cwd: lead.cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+          const [code, out, err] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+          return { code, out, err };
+        };
+        const board = await shell("mission", "board", "alpha");
+        if (lead === l0) { expect(board.code).toBe(1); expect(board.err).toContain("board runs at home only"); continue; }
+        for (const args of [[], ["beta"], ["alpha", "--mark"], ["--all"]]) {
+          expect((await shell("mission", "board", ...args)).code).not.toBe(0);
+        }
+        expect((await shell("mission", "news", "alpha", "--mark")).code).not.toBe(0);
+        const compact = await shell(process.execPath, "--no-env-file", join(clean.env.CLAUDE_CONFIG_DIR, "mission-compact.cjs"));
+        for (const r of [board, compact]) {
+          expect(r.code).toBe(0);
+          expect(r.out).toContain("alpha · board ·");
+          expect(r.out).toContain("alpha/" + l0.labels.mission);
+          expect(r.out).not.toContain("beta/");
+        }
+      }
+    } finally {
+      abort.abort(); stop(); await home.close(); await scope.close(); rmSync(root, { recursive: true, force: true });
+    }
+  });
+}

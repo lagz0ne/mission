@@ -5,16 +5,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LAUNCHER, SHIM_PARSE } from "./lead-shim.ts";
 import type { missionLink } from "./mission-link.ts";
-import { changes, LINK_TOOLS } from "../shared/lead-tools.ts";
+import { changes, SHELL_TOOLS } from "../shared/lead-tools.ts";
 
-const CLIENT = String.raw`"use strict";
+const client = (reporter: boolean) => String.raw`"use strict";
 const { connect } = require("node:net");
 const { closeSync, constants, fstatSync, openSync, readFileSync, readSync, writeFileSync } = require("node:fs");
 ${SHIM_PARSE}
 function main(words) {
   let [cmd, ...args] = words;
   let input;
-  if (cmd === "ledger" || (cmd === "leg" && args[0] === "show")) {
+  if (${reporter} && cmd === "board") {
+    if (args.length !== 1 || args[0].startsWith("-")) stop("usage: mission board <project>", 2);
+    input = { project: args[0] };
+  } else if (cmd === "ledger" || (cmd === "leg" && args[0] === "show")) {
     if (cmd === "leg") { cmd = "leg_show"; args.shift(); }
     const all = args.at(-1) === "--all";
     if (all) args.pop();
@@ -56,13 +59,13 @@ catch (e) { process.stderr.write("mission: " + e.message + "\n"); process.exitCo
 `;
 
 type Link = ReturnType<typeof missionLink>;
-type Entry = { workspace: string | null; localKey?: string; dir: string; ready: Promise<string>; close(): void };
+type Entry = { workspace: string | null; localKey?: string; board?: string; dir: string; ready: Promise<string>; close(): void };
 
 export function pluginShim(call: Link["call"], connected: Link["connected"], isolated = false) {
   const entries = new Map<string, Entry>();
-  async function open(agent: string, workspace: string | null, local?: { key: string; call: Link["call"] }) {
+  async function open(agent: string, workspace: string | null, local?: { key: string; call: Link["call"] }, board?: string) {
     const old = entries.get(agent);
-    if (old && old.localKey === local?.key) { old.workspace = workspace; return old.ready; }
+    if (old && old.localKey === local?.key && old.board === board) { old.workspace = workspace; return old.ready; }
     old?.close();
     const dir = mkdtempSync(join(isolated ? realpathSync(tmpdir()) : tmpdir(), "mission-"));
     const sockets = new Set<Socket>();
@@ -81,8 +84,12 @@ export function pluginShim(call: Link["call"], connected: Link["connected"], iso
         sent = true;
         let q;
         try { q = JSON.parse(line); } catch { return socket.destroy(); }
-        const spec = LINK_TOOLS.find(t => t.name === q?.cmd);
+        const spec = SHELL_TOOLS.find(t => t.name === q?.cmd);
         if (!spec || !q.input || typeof q.input !== "object" || Array.isArray(q.input)) return socket.destroy();
+        if (spec.name === "board" && (!isolated || !board || q.input.project !== board || Object.keys(q.input).length !== 1)) {
+          socket.end(JSON.stringify({ exit: 1, out: "", err: "mission: board outside this isolated shell\n" }));
+          return;
+        }
         if (changes(spec, q.input) && (q.check || !agent || q.agent !== agent)) {
           socket.end(JSON.stringify({ exit: 1, out: "", err: "mission: only the lead can write, outside a check\n" }));
           return;
@@ -111,14 +118,14 @@ d=$(dirname "$0")
 exec "$d/.runtime" ${process.versions.bun ? "--no-env-file " : ""}"$d/mission.cjs" "$@"
 ` : LAUNCHER;
       writeFileSync(join(dir, "mission"), launcher, { mode: 0o700 });
-      writeFileSync(join(dir, "mission.cjs"), CLIENT, { mode: 0o600 });
+      writeFileSync(join(dir, "mission.cjs"), client(isolated && !!board), { mode: 0o600 });
       const path = join(dir, "socket");
       server.once("error", reject);
       server.listen(path, () => {
         try { chmodSync(path, 0o600); resolve(dir); } catch (e) { reject(e); }
       });
     }).catch(e => { close(); throw e; });
-    entries.set(agent, { workspace, localKey: local?.key, dir, ready, close });
+    entries.set(agent, { workspace, localKey: local?.key, board, dir, ready, close });
     return ready;
   }
   function workspace(id: string) {

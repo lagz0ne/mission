@@ -26,7 +26,7 @@ import { watchLinkedLeads } from "./linked-leads.ts";
 import { callStore } from "./link-calls.ts";
 import { linkedMcp, type Deliver } from "./linked-mcp.ts";
 import type { Call } from "./mission-link.ts";
-import { changes, LINK_TOOLS, TOOLS } from "../shared/lead-tools.ts";
+import { changes, ownBoard, SHELL_TOOLS, TOOLS } from "../shared/lead-tools.ts";
 import { COMMAND_VERSION } from "../shared/first-doer.ts";
 import { keepHost } from "./host-broker.ts";
 
@@ -759,8 +759,9 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
         const servers = o.mcp ? grantedTo(o.mcp(), lead.mission) : [];
         return { text: JSON.stringify(servers.map(server => server.name)), isError: false };
       }
-      const spec = LINK_TOOLS.find(t => "mission_" + t.name === call.tool);
-      if (!spec || (spec.name !== "send" && "mission" in call.input && call.input.mission !== lead.mission)) {
+      const spec = SHELL_TOOLS.find(t => "mission_" + t.name === call.tool);
+      if (!spec || (spec.name === "board" && !ownBoard(lead.mission, call.input)) ||
+          (spec.name !== "send" && "mission" in call.input && call.input.mission !== lead.mission)) {
         return reject("mission: tool or mission outside this link");
       }
       const req = { id: call.id, method: "tools/call", params: { name: spec.name, arguments: call.input } };

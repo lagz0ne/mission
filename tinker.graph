@@ -232,7 +232,7 @@ mail.of exits{value} faults{} reads{} writes{} calls{} uses{mission.text} needs{
 mail.plan exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:(.filter(||))} own{2} depth{2} reach{0} weight{2}
 mail.way exits{value} faults{} reads{?} writes{} calls{ctx.agentIndex,ctx.agentRecords} uses{?,mission.text} needs{given} tables{} tree{if ??(ctx.agentIndex .filter(&&) .toSorted) if ctx.agentRecords .find(&&) ?? ?? ?:(|| ?:)} own{8} depth{4} reach{3} weight{55}
 mcp.answer exits{value} faults{} reads{} writes{} calls{mcp.handle} uses{mcp.calls,mcp.words} needs{await,given,state} tables{} tree{if if(|| ?:(?:)) if(if(?: if)) || if ?: if(mcp.handle) if || ?: .queue(mcp.handle)} own{24} depth{7} reach{3} weight{236}
-mcp.argv exits{value} faults{} reads{} writes{} calls{} uses{mcp.words} needs{given} tables{} tree{switch(case(?:) case(?:) case(?: ?:) case case case case case case(?:(?:)) case case(if || if(?:(.flatMap) ?:) ?: .flatMap ?:) case case(?: ?: ?:) case(||) case(?:(?:(?:))) case)} own{45} depth{4} reach{0} weight{45}
+mcp.argv exits{value} faults{} reads{} writes{} calls{} uses{mcp.words} needs{given} tables{} tree{switch(case case(?:) case(?:) case(?: ?:) case case case case case case(?:(?:)) case case(if || if(?:(.flatMap) ?:) ?: .flatMap ?:) case case(?: ?: ?:) case(||) case(?:(?:(?:))) case)} own{45} depth{4} reach{0} weight{45}
 mcp.handle exits{value} faults{} reads{} writes{} calls{mcp.argv,mcp.wrong} uses{mcp.runner,mcp.words} needs{await,given,state} tables{} tree{switch(case(?:) case case(?:) case(?? .find if ?? if mcp.wrong if &&(&&) if ?? mcp.argv .filter || ?: ?:) case case)} own{20} depth{6} reach{2} weight{162}
 mcp.line exits{value} faults{} reads{} writes{} calls{mcp.answer} uses{mcp.wire,mcp.words} needs{await,given,node,state} tables{} tree{if catch if(mcp.answer if) if .map(mcp.answer) .filter if} own{7} depth{8} reach{4} weight{307}
 mcp.refusal exits{badMission,notOwn,notSender,ok,toolLine} faults{} reads{} writes{} calls{} uses{mcp.words} needs{} tables{} tree{?: if(?? if(|| ?:) if ||(??) if(??)) if .find if && || if || && if && if(??) && if} own{25} depth{3} reach{0} weight{25}
@@ -324,7 +324,7 @@ outside app files{759} lines{174486}
 outside bin files{5} lines{517}
 outside client files{3} lines{160}
 outside scripts files{57} lines{6782}
-outside server files{100} lines{13862}
-outside shared files{31} lines{2167}
-outside test files{209} lines{38141}
+outside server files{100} lines{13873}
+outside shared files{31} lines{2175}
+outside test files{209} lines{38211}
 outside tla files{12} lines{467}
