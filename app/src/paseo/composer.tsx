@@ -22,6 +22,7 @@ import {
 import { lazy, Suspense, useCallback, type ReactNode } from "react";
 
 import { ShutDetails } from "@/components/shut-outside";
+import { tap } from "@/components/tap";
 import { Tip } from "@/components/tip";
 
 import { BoxFiles } from "./box-files";
@@ -569,6 +570,7 @@ function Act({ agent, busy, stuck }: { agent: string; busy: boolean; stuck: bool
   const recent = useData(justSent, (all) => Object.hasOwn(all, agent));
   const held = locked || recent;
   const halt = useRun(stop);
+  const press = useResource(tap);
   return (
     <>
       {halt.data?.kind === "failed" ? (
@@ -578,6 +580,7 @@ function Act({ agent, busy, stuck }: { agent: string; busy: boolean; stuck: bool
         <>
           <Tip label="Send after this turn" side="top">
             <button
+              ref={press}
               type="submit"
               name="queue"
               disabled={off}
@@ -605,6 +608,7 @@ function Act({ agent, busy, stuck }: { agent: string; busy: boolean; stuck: bool
       ) : null}
       <Tip label="Send" side="top">
         <button
+          ref={press}
           type="submit"
           aria-label="Send"
           disabled={off}

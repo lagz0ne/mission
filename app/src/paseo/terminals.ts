@@ -8,6 +8,7 @@ import { bridge } from "./bridge";
 import type { TermInput, TermSeen } from "./contract";
 import { encodeKey, heldData, holdTerminal, type KeyRoute, routeKey } from "./term-keys";
 import { termLinks } from "./term-links";
+import { askPaste, noteTerminal, pastedText, termSend } from "./term-send";
 
 // Paseo's terminals, as Paseo's app has them (the human, 12-14: "Just be terminal like paseo provided, sudo is just a
 // case"): each workspace's terminals, a new one, one open whole on the screen, live, with the keys a phone lacks. The
@@ -318,7 +319,7 @@ export const killTerminal = operation({
   },
 });
 
-/** Keys or a new size to a terminal, on the daemon that has it (`server`, else `termHost`); a failure says why. */
+/** A new size to a terminal, on the daemon that has it (`server`, else `termHost`); what is typed goes by term-send.ts. */
 export const typeTerminal = operation({
   label: "paseo.terminals.type",
   input: z.object({
@@ -393,10 +394,15 @@ export const terminalKit = resource({
     heldData,
     holdTerminal,
     encodeKey,
+    termSend,
+    askPaste,
+    noteTerminal,
+    pastedText,
   },
   factory: async (deps) => {
     const { follow, typeTerminal, markTerminal, termHost, listKit, xterm, fit } = deps;
-    const { routeKey, heldData, holdTerminal, encodeKey } = deps;
+    const { routeKey, heldData, holdTerminal, encodeKey, termSend, askPaste, noteTerminal } = deps;
+    const { pastedText } = deps;
 
     // a Mac's keys, and an iPad's or iPhone's (an iPad says it is a Mac, with a touch screen)
     const agent = `${navigator.platform} ${navigator.userAgent}`;
@@ -436,25 +442,58 @@ export const terminalKit = resource({
         const input = { ...key, ctrl: held.ctrl || !!key.ctrl, alt: held.alt, appCursor };
         return encodeKey.run({ input }) ?? "";
       },
+      /** A key of the key bar, in its turn. */
+      press: (terminal: string, key: { key: string; ctrl?: boolean }) => {
+        const data = self.bytes(terminal, key);
+        if (data) termSend.type(terminal, hosts.get(terminal), { data });
+      },
       /**
-       * The clipboard's text, pasted as the screen pastes (bracketed when the shell asks). A browser that will not
-       * read it (no permission, no https) asks for it in a box the human can paste into.
+       * The clipboard's text, pasted (`given`). With no text in it (a picture), or in a browser that will not read it
+       * (no permission, no https, its own Paste button not pressed), a box opens that says so and takes a paste.
        */
       paste: async (terminal: string) => {
         const screen = screens.get(terminal);
         if (!screen) return;
 
-        // what is held is for a key: a pasted "c" is no ^C
-        void holdTerminal.run({ input: { terminal, change: "clear" } });
-        let text: string | undefined;
+        let text = "";
+        let why = "The clipboard has no text.";
         try {
           text = await navigator.clipboard.readText();
         } catch {
-          text = undefined;
+          why = "The browser did not give the clipboard.";
+        }
+        if (screens.get(terminal) !== screen) return;
+        if (!text) return void askPaste.run({ input: { terminal, why } });
+
+        self.given(terminal, text);
+      },
+      /** A pasted text, from wherever it came: to the terminal once, and the page says how long it was, never what. */
+      given: (terminal: string, text: string) => {
+        const screen = screens.get(terminal);
+        if (!screen) return;
+
+        // what is held is for a key: a pasted "c" is no ^C
+        void holdTerminal.run({ input: { terminal, change: "clear" } });
+        const brackets = screen.modes.bracketedPasteMode;
+        const pasted = pastedText.run({ input: { text, brackets } });
+        if (pasted.kind === "none") {
+          const note = { kind: "said", text: "Nothing to paste: no text but a line end." } as const;
+          void noteTerminal.run({ input: { terminal, note } }).catch(() => undefined);
+          return;
         }
 
-        const given = text ?? window.prompt("Paste here") ?? "";
-        if (given && screens.get(terminal) === screen) screen.paste(given);
+        screen.scrollToBottom();
+        termSend.type(terminal, hosts.get(terminal), pasted);
+      },
+      /** The cursor stands in the lower half of the screen: what lies over the upper half hides no prompt. */
+      low: (terminal: string) => {
+        const screen = screens.get(terminal);
+        return !!screen && screen.buffer.active.cursorY >= screen.rows / 2;
+      },
+      /** The paste box shuts, and the terminal takes the keys again. */
+      shutPaste: (terminal: string) => {
+        void askPaste.run({ input: { terminal } });
+        screens.get(terminal)?.focus();
       },
       /** The ref of a workspace's list: it reads the terminals when it shows. */
       list: (workspace: string, dir: string) => listKit.list(workspace, dir),
@@ -478,12 +517,7 @@ export const terminalKit = resource({
         screen.loadAddon(fitter);
 
         screens.set(terminal, screen);
-        // an empty paste (the clipboard has no text) sends nothing
-        const send = (data: string) =>
-          void (
-            data &&
-            typeTerminal.run({ input: { terminal, server, message: { type: "input", data } } })
-          );
+        const send = (data: string) => void (data && termSend.type(terminal, server, { data }));
         const held = () => holdTerminal.run({ input: { terminal, change: "read" } });
         // the selection to the clipboard; with no Clipboard API, the browser's copy, which xterm fills
         const copy = async () => {
@@ -525,6 +559,28 @@ export const terminalKit = resource({
           act(route);
           return false;
         });
+        // The browser's own paste (⌘V, Ctrl+V, a phone's menu), before xterm takes it: one way for each paste.
+        const pasted = (event: ClipboardEvent) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const text = event.clipboardData?.getData("text/plain") ?? "";
+          if (text) return self.given(terminal, text);
+
+          const note = { kind: "said", text: "The clipboard has no text." } as const;
+          void noteTerminal.run({ input: { terminal, note } }).catch(() => undefined);
+        };
+        box.addEventListener("paste", pasted, { capture: true, signal: quit.signal });
+        // A soft keyboard's Enter can come with no key's name, and then as a line break of xterm's hidden field: xterm
+        // sent it as a line feed. An Enter xterm knew never gets here. After the word that was composed: xterm sends
+        // that on its next turn.
+        const broken = (event: InputEvent) => {
+          if (!event.cancelable) return;
+          if (!["insertLineBreak", "insertParagraph"].includes(event.inputType)) return;
+
+          event.preventDefault();
+          setTimeout(() => screen.input("\r"), 0);
+        };
+        box.addEventListener("beforeinput", broken, { capture: true, signal: quit.signal });
         // what the soft keyboard types goes with the bar's Ctrl or Alt, if it holds one
         screen.onData((data) => {
           const now = held();
@@ -720,6 +776,7 @@ export const terminalKit = resource({
           quit.abort();
           if (screens.get(terminal) === screen) screens.delete(terminal);
           void holdTerminal.run({ input: { terminal, change: "clear" } });
+          void askPaste.run({ input: { terminal } });
 
           clearTimeout(pending);
           sized.disconnect();

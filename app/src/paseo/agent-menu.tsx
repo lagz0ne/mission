@@ -5,6 +5,7 @@ import { Purposes } from "@/chats/purposes";
 import { moveToMission, moveToProject } from "@/chats/scratch-move";
 import { chatsView } from "@/chats/threads";
 import { ShutDetails } from "@/components/shut-outside";
+import { tap } from "@/components/tap";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -68,6 +69,7 @@ export function Rewind({ agent, message }: { agent: string; message: string }) {
 /** Fork the chat after the agent's reply: a new agent gets the chat up to here, then what to do. */
 export function Fork({ agent, message }: { agent: string; message: string }) {
   const forked = useRun(fork);
+  const press = useResource(tap);
   return (
     <ShutDetails className="relative">
       <summary
@@ -93,7 +95,13 @@ export function Fork({ agent, message }: { agent: string; message: string }) {
           required
           className="resize-none rounded-sm border bg-transparent px-2 py-1 text-sm"
         />
-        <Button type="submit" size="sm" variant="primary" disabled={forked.status === "pending"}>
+        <Button
+          ref={press}
+          type="submit"
+          size="sm"
+          variant="primary"
+          disabled={forked.status === "pending"}
+        >
           Fork
         </Button>
         <Failed answer={forked.data} />
@@ -157,7 +165,9 @@ function MoveScratch({ agent }: { agent: string }) {
     list.some((one) => one.id === agent && view.isChat(one) && view.purposeOf(one) === "scratch"),
   );
   const folders = useData(agents, (list) =>
-    [...new Set(list.filter((one) => view.purposeOf(one) !== "scratch").map((one) => one.cwd))].sort().join("\n"),
+    [...new Set(list.filter((one) => view.purposeOf(one) !== "scratch").map((one) => one.cwd))]
+      .sort()
+      .join("\n"),
   );
   const moved = useRun(moveToProject);
   const toMission = useRun(moveToMission);
@@ -195,7 +205,12 @@ function MoveScratch({ agent }: { agent: string }) {
         </Button>
       </form>
       <Failed answer={moved.data} />
-      <Button type="button" size="sm" variant="plain" onClick={() => toMission.run({ input: { agent } })}>
+      <Button
+        type="button"
+        size="sm"
+        variant="plain"
+        onClick={() => toMission.run({ input: { agent } })}
+      >
         Move to a mission
       </Button>
     </div>

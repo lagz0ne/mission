@@ -1,0 +1,460 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { exits } from "@tinkered/cli/test";
+import { capsule, operation } from "@tinkered/core";
+import { memory, preset } from "@tinkered/core/testing";
+import { ScopeProvider } from "@tinkered/react";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, onTestFinished, test } from "vite-plus/test";
+import type {} from "vite-plus/test/browser-playwright";
+import { cdp, page, userEvent } from "vite-plus/test/browser/context";
+
+import { board } from "@/board";
+import { paseo } from "@/paseo";
+import type { TermInput, TermSeen } from "@/paseo/contract";
+import type { Daemon } from "@/paseo/daemon";
+import { TerminalScreen } from "@/paseo/terminal-screen";
+import { shell } from "@/shell";
+import { builds } from "@/shell/build";
+import { connection } from "@/shell/connection";
+import { Frame } from "@/shell/frame";
+
+import { fakeLink, joining } from "./paseo-side";
+
+import "@/style.css";
+
+// A terminal on a phone, in the app's own frame (the human, 12-28: "I pressed paste already, doesnt seem to work. Also,
+// enter doesnt seem to pick up. Also, when focus on the terminal, the dock should transition to hidden as other chat").
+// A real finger, by the browser's own protocol; the keyboard is a stand-in: the frame takes --app-h, as cmds/browser.tsx
+// sets it from the visual viewport. The text is a dummy. Safari cannot run here.
+
+const full = 844;
+const withKeyboard = 460;
+const dummy = "dummy-text-0123456789";
+
+const probes = capsule({
+  label: "test.termTouch",
+  exports: { ask: operation({ label: "test.termTouch.ask", run: async () => "ok" as const }) },
+});
+
+const daemon: Daemon = {
+  catalog: async () => [],
+  plugins: async () => [],
+  invoke: async () => undefined,
+  subscribe: () => () => {
+    throw new Error("no subscriptions in this test");
+  },
+  api: () =>
+    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
+};
+
+type Point = { x: number; y: number };
+
+const finger = (type: "touchStart" | "touchMove" | "touchEnd", at: Point[] = []) =>
+  cdp().send("Input.dispatchTouchEvent", {
+    type,
+    touchPoints: at.map((one, id) => ({ ...one, id })),
+  });
+
+const middle = (button: Element): Point => {
+  const { x, y, width, height } = button.getBoundingClientRect();
+  return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+};
+
+const until = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** The clipboard, as the browser gives it: its text, or a refusal. */
+const clipboard = (read: () => Promise<string>) => {
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { readText: read },
+  });
+  onTestFinished(() => void Reflect.deleteProperty(navigator, "clipboard"));
+};
+
+/**
+ * A terminal of a linked host, whose every send is answered: `answer` says how ("later" waits for `told`). `typed`
+ * keeps what reached the host, in order.
+ */
+async function open(answer: () => string | null | "later" = () => null) {
+  const typed: string[] = [];
+  const waiting: ((error: string | null) => void)[] = [];
+  const screens: ((seen: TermSeen) => void)[] = [];
+  const fake = fakeLink([], false, {
+    call: async () => ({ terminals: [], requestId: "r" }),
+    term: (_terminal, listener) => {
+      screens.push(listener);
+      listener({ kind: "begin", rows: 24, cols: 40 });
+      listener({ kind: "data", data: btoa("dummy secret: ") });
+      listener({ kind: "ready" });
+      return () => undefined;
+    },
+    input: (
+      _terminal: string,
+      message: TermInput,
+      _server?: string,
+      told?: (e: string | null) => void,
+    ) => {
+      if (message.type !== "input") return told?.(null);
+      typed.push(message.data);
+      const now = answer();
+      if (now === "later") waiting.push((error) => told?.(error));
+      else told?.(now);
+    },
+  });
+  const backend = paseo({ store: localStorage, go: () => undefined });
+  const { live } = await joining(fake.link, {
+    first: () => exits({ store: localStorage }),
+    capsules: [
+      board.live({ serve: true }),
+      board.api({ remote: memory.client }),
+      builds.live({ serve: true }),
+      shell({ store: localStorage }),
+      backend,
+      probes(),
+      connection({ probe: probes.ask }),
+    ],
+    presets: [preset(backend.daemon, async () => daemon)],
+  });
+
+  const root = createRootRoute({
+    component: () => (
+      <Frame>
+        <Outlet />
+      </Frame>
+    ),
+  });
+  const terminal = createRoute({
+    getParentRoute: () => root,
+    path: "/terminals/$terminal",
+    component: () => <TerminalScreen {...terminal.useParams()} space="" host="far" />,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([terminal]),
+    history: createMemoryHistory({ initialEntries: ["/terminals/t1"] }),
+  });
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;inset:0 0 auto;height:var(--app-h)";
+  document.body.append(host);
+  const view = createRoot(host);
+  await act(async () =>
+    view.render(
+      <ScopeProvider scope={live}>
+        <RouterProvider router={router} />
+      </ScopeProvider>,
+    ),
+  );
+  onTestFinished(async () => {
+    await act(async () => view.unmount());
+    host.remove();
+    await live.close();
+  });
+
+  await expect
+    .poll(() => host.querySelector("[data-terminal-state]")?.textContent, { timeout: 15_000 })
+    .toBe("live");
+  const field = host.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea");
+  const dock = host.querySelector<HTMLElement>("footer[aria-label='Places']");
+  if (!field || !dock) throw new Error("no terminal, or no dock");
+
+  const key = (name: string) => {
+    const found = host.querySelector<HTMLButtonElement>(`[role=toolbar] [aria-label='${name}']`);
+    if (!found) throw new Error("no key " + name);
+    found.scrollIntoView({ inline: "center", block: "nearest" });
+    return found;
+  };
+  return {
+    host,
+    field,
+    dock,
+    typed,
+    waiting,
+    key,
+    show: (data: string) => screens.at(-1)?.({ kind: "data", data: btoa(data) }),
+    /** A finger on a key, still; `during` happens while it is down. */
+    tap: async (name: string, during = () => undefined as void) => {
+      const at = middle(key(name));
+      await finger("touchStart", [at]);
+      during();
+      await until(60);
+
+      await finger("touchEnd");
+      await until(60);
+    },
+    /** What the page says about the keys. */
+    says: () => host.querySelector("[data-terminal-note]")?.textContent ?? "",
+    box: () => host.querySelector<HTMLTextAreaElement>("[data-terminal-paste] textarea"),
+  };
+}
+
+const keyboard = (up: boolean) =>
+  document.documentElement.style.setProperty("--app-h", (up ? withKeyboard : full) + "px");
+
+beforeEach(async () => {
+  await page.viewport(390, full);
+  await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  keyboard(false);
+});
+
+afterEach(async () => {
+  await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  document.documentElement.style.removeProperty("--app-h");
+  await page.viewport(1024, 768);
+});
+
+test("the dock goes with the keyboard of a terminal and comes back with it, as in a chat", async () => {
+  const { field, dock, key } = await open();
+  field.blur();
+  await until(400);
+  const rest = dock.clientHeight;
+  expect(rest).toBeGreaterThanOrEqual(44);
+
+  field.focus();
+  expect(dock.clientHeight).toBe(rest);
+  keyboard(true);
+  await expect.poll(() => dock.clientHeight).toBe(0);
+  const bar = key("Enter").closest("[role=toolbar]");
+  expect(bar?.getBoundingClientRect().bottom).toBe(withKeyboard);
+
+  // the keyboard goes: the focus can leave first
+  field.blur();
+  keyboard(false);
+  await expect.poll(() => dock.clientHeight).toBe(rest);
+  await until(400);
+  expect(dock.getBoundingClientRect().bottom).toBe(full);
+
+  // a keyboard of its own takes no room: the dock stays
+  field.focus();
+  await until(400);
+  expect(dock.clientHeight).toBe(rest);
+});
+
+for (const up of [true, false]) {
+  const with_ = up ? "with the keyboard up" : "with the keyboard down";
+
+  test(
+    "one tap on Paste, then one on Enter: the text once, one Enter, in that order, " + with_,
+    async () => {
+      clipboard(async () => dummy);
+      const { field, typed, tap, says } = await open();
+      if (up) field.focus();
+      else field.blur();
+      keyboard(up);
+      await until(400);
+
+      await tap("Paste");
+      await expect.poll(() => typed).toEqual([dummy]);
+      await expect.poll(says).toBe("Pasted 21 characters.");
+      await tap("Enter");
+      await until(400);
+      expect(typed).toEqual([dummy, "\r"]);
+      // never the text itself
+      expect(document.documentElement.outerHTML).not.toContain(dummy);
+    },
+  );
+}
+
+for (const name of ["Enter", "Paste"]) {
+  test(`${name} takes one tap also when the terminal loses the focus and the bar moves in the middle of it`, async () => {
+    clipboard(async () => dummy);
+    const { field, typed, tap } = await open();
+    field.focus();
+    keyboard(true);
+    await until(400);
+
+    await tap(name, () => {
+      field.blur();
+      keyboard(false);
+    });
+    await until(500);
+    expect(typed).toEqual([name === "Enter" ? "\r" : dummy]);
+  });
+}
+
+test("a slide over the keys scrolls them and presses none", async () => {
+  const { typed, key } = await open();
+  const at = middle(key("Enter"));
+
+  await finger("touchStart", [at]);
+  for (const by of [15, 40, 80]) await finger("touchMove", [{ x: at.x - by, y: at.y }]);
+  await finger("touchEnd");
+  await until(400);
+  expect(typed).toEqual([]);
+});
+
+test("a clipboard with no text says so and opens a box; what is pasted there goes to the terminal, once", async () => {
+  clipboard(async () => "");
+  const { field, typed, tap, says, box, host } = await open();
+  field.focus();
+  await tap("Paste");
+  await expect
+    .poll(() => host.querySelector("[data-terminal-paste]")?.textContent)
+    .toContain("The clipboard has no text");
+  expect(typed).toEqual([]);
+  await expect.poll(() => document.activeElement === box()).toBe(true);
+
+  const given = new DataTransfer();
+  given.setData("text/plain", dummy);
+  box()?.dispatchEvent(
+    new ClipboardEvent("paste", { clipboardData: given, bubbles: true, cancelable: true }),
+  );
+  await expect.poll(() => typed).toEqual([dummy]);
+  await expect.poll(box).toBeNull();
+  await expect.poll(says).toBe("Pasted 21 characters.");
+  await expect.poll(() => document.activeElement === field).toBe(true);
+});
+
+test("a clipboard the browser will not read says so and opens a box; text typed there goes with its button", async () => {
+  clipboard(() => Promise.reject(new DOMException("no", "NotAllowedError")));
+  const asked: unknown[] = [];
+  const { prompt } = window;
+  window.prompt = (words) => (asked.push(words), null);
+  onTestFinished(() => void (window.prompt = prompt));
+  const { typed, tap, box, host } = await open();
+
+  await tap("Paste");
+  await expect
+    .poll(() => host.querySelector("[data-terminal-paste]")?.textContent)
+    .toContain("did not give the clipboard");
+  expect(asked).toEqual([]);
+  await userEvent.fill(box() ?? host, dummy);
+  const button = host.querySelector("[data-terminal-paste] button[type=submit]");
+  await finger("touchStart", [middle(button ?? host)]);
+  await finger("touchEnd");
+  await expect.poll(() => typed).toEqual([dummy]);
+  await expect.poll(box).toBeNull();
+
+  // Cancel sends nothing
+  await tap("Paste");
+  await expect.poll(box).not.toBeNull();
+  await userEvent.click([...host.querySelectorAll("[data-terminal-paste] button")].at(-1) ?? host);
+  await expect.poll(box).toBeNull();
+  expect(typed).toEqual([dummy]);
+});
+
+test("a line end at the end of a paste does not press Enter by itself; the page says so", async () => {
+  clipboard(async () => dummy + "\r\n");
+  const { typed, tap, says, host } = await open();
+  await tap("Paste");
+  await expect.poll(() => typed).toEqual([dummy]);
+  await expect.poll(says).toBe("Pasted 21 characters. The line end was left out: press Enter.");
+  // the prompt stands on the first line: the words lie under it
+  const note = host.querySelector("[data-terminal-note]")?.getBoundingClientRect();
+  expect(note?.top).toBeGreaterThan(full / 2);
+
+  await tap("Enter");
+  await expect.poll(() => typed).toEqual([dummy, "\r"]);
+});
+
+test("a paste of many lines says what its line ends did; a shell that takes a paste whole gets it whole", async () => {
+  clipboard(async () => "one\ntwo\n");
+  const { typed, tap, says, show } = await open();
+  await tap("Paste");
+  await expect.poll(() => typed).toEqual(["one\rtwo"]);
+  await expect.poll(says).toContain("Each line end inside was an Enter.");
+
+  // zsh asks for brackets at its own prompt, and takes them back before a program runs
+  show("\x1b[?2004h");
+  await until(100);
+  await tap("Paste");
+  await expect.poll(() => typed.at(-1)).toBe("\x1b[200~one\rtwo\r\x1b[201~");
+  show("\x1b[?2004l");
+  await until(100);
+  await tap("Paste");
+  await expect.poll(() => typed.at(-1)).toBe("one\rtwo");
+});
+
+test("the browser's own paste goes the same way", async () => {
+  const { field, typed, says } = await open();
+  const given = new DataTransfer();
+  given.setData("text/plain", dummy + "\n");
+  const paste = { clipboardData: given, bubbles: true, cancelable: true };
+
+  field.dispatchEvent(new ClipboardEvent("paste", paste));
+  await expect.poll(() => typed).toEqual([dummy]);
+  await expect.poll(says).toContain("Pasted 21 characters.");
+});
+
+test("Enter waits for the paste before it, and does not go when that paste failed: the page says both", async () => {
+  clipboard(async () => dummy);
+  let how: null | "later" = "later";
+  const { typed, waiting, tap, says } = await open(() => how);
+  await tap("Paste");
+  await tap("Enter");
+  await until(300);
+  expect(typed).toEqual([dummy]);
+
+  how = null;
+  waiting.shift()?.(null);
+  await expect.poll(() => typed).toEqual([dummy, "\r"]);
+
+  how = "later";
+  await tap("Paste");
+  await tap("Enter");
+  waiting.shift()?.("the host is out of reach");
+  await expect.poll(says).toContain("Not sent: the host is out of reach");
+  expect(says()).toContain("after it");
+  await until(300);
+  expect(typed).toEqual([dummy, "\r", dummy]);
+  expect(document.documentElement.outerHTML).not.toContain(dummy);
+
+  // nothing goes again by itself, and the next key goes
+  how = null;
+  await tap("Enter");
+  await expect.poll(() => typed).toEqual([dummy, "\r", dummy, "\r"]);
+});
+
+test("a send with no answer yet says that it waits; letters typed meanwhile go together, in order", async () => {
+  let how: null | "later" = "later";
+  const { field, typed, waiting, says } = await open(() => how);
+  field.focus();
+  await userEvent.keyboard("abc{Enter}d");
+  await expect.poll(says, { timeout: 5_000 }).toContain("not answered yet");
+  expect(typed).toEqual(["a"]);
+
+  how = null;
+  waiting.shift()?.(null);
+  await expect.poll(() => typed).toEqual(["a", "bc", "\r", "d"]);
+  await expect.poll(says).toBe("");
+});
+
+test("the soft keyboard's Enter is one Enter: as a key, with no name, and after a word it still composes", async () => {
+  const { field, typed, tap } = await open();
+  field.focus();
+  const nameless = async () => {
+    const named = { key: "Unidentified", windowsVirtualKeyCode: 229 };
+    // Android's keyboard: a key with no name, and the field's own line break
+    await cdp().send("Input.dispatchKeyEvent", {
+      type: "rawKeyDown",
+      ...named,
+      commands: ["insertNewline"],
+    });
+    await cdp().send("Input.dispatchKeyEvent", { type: "keyUp", ...named });
+    await until(100);
+  };
+
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => typed).toEqual(["\r"]);
+
+  await nameless();
+  await expect.poll(() => typed).toEqual(["\r", "\r"]);
+
+  // a word still composed goes first, once
+  await cdp().send("Input.imeSetComposition", { text: "ls", selectionStart: 2, selectionEnd: 2 });
+  await cdp().send("Input.insertText", { text: "ls" });
+  await nameless();
+  await expect.poll(() => typed.slice(2).join("")).toBe("ls\r");
+
+  // with Alt held on the bar it is Alt+Enter, once
+  await tap("Alt");
+  await nameless();
+  await until(200);
+  expect(typed.slice(2).join("")).toBe("ls\r\x1b\r");
+});

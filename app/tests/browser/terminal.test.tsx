@@ -454,23 +454,24 @@ test("terminal shortcuts: Ctrl+V is no ^V; the bar's Ctrl and Alt go with the ne
   await expect.poll(inputs).toEqual(["\x03", "\x04", "\x1bb", "\x1b[A", "\x1b[5~", "\r"]);
   expect(button("Alt").getAttribute("aria-pressed")).toBe("false");
 
-  // Paste reads the clipboard; a browser that will not read it asks for the text
-  const prompt = window.prompt;
+  // Paste reads the clipboard; a browser that will not read it gets a box for the text (term-touch.test.tsx)
   let read: () => Promise<string> = async () => "echo hi";
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { readText: () => read() },
   });
-  window.prompt = () => "pwd";
   try {
     await userEvent.click(button("Paste"));
     await expect.poll(() => inputs().at(-1)).toBe("echo hi");
+
     read = async () => Promise.reject(new Error("NotAllowedError"));
     await userEvent.click(button("Paste"));
+    await expect.poll(() => host.querySelector("[data-terminal-paste] textarea")).not.toBeNull();
+    await userEvent.fill(host.querySelector("[data-terminal-paste] textarea") ?? host, "pwd");
+    await userEvent.click(host.querySelector("[data-terminal-paste] [type=submit]") ?? host);
     await expect.poll(() => inputs().at(-1)).toBe("pwd");
   } finally {
     delete (navigator as { clipboard?: unknown }).clipboard;
-    window.prompt = prompt;
   }
 
   await close();
@@ -954,17 +955,24 @@ test("an exit during replay shows the bytes already received and stays exited", 
 });
 
 test("the workspace list shows ID pieces for twins but its terminal page keeps just the words", async () => {
-  const { host, close } = await setUp("/workspaces/w1/terminals", [], [], [
-    { id: "t723", name: "Terminal 1" },
-    { id: "t820", name: "Terminal 2" },
-  ]);
+  const { host, close } = await setUp(
+    "/workspaces/w1/terminals",
+    [],
+    [],
+    [
+      { id: "t723", name: "Terminal 1" },
+      { id: "t820", name: "Terminal 2" },
+    ],
+  );
   try {
     await expect.poll(() => host.querySelectorAll("[data-term-piece]").length).toBe(2);
     expect(host.querySelector("[data-terminal=t723] [data-term-piece]")?.textContent).toBe("723");
     await userEvent.click(host.querySelector("[data-terminal=t723] a") ?? host);
 
     const head = () => host.querySelector("[data-terminal-head]");
-    await expect.poll(() => head()?.querySelector("[data-term-name]")?.textContent).toBe("vivid-cobra");
+    await expect
+      .poll(() => head()?.querySelector("[data-term-name]")?.textContent)
+      .toBe("vivid-cobra");
     expect(head()?.querySelector("[data-term-piece]")).toBeNull();
   } finally {
     await close();
@@ -1053,21 +1061,24 @@ async function linkView(width: number) {
 }
 
 for (const dy of [7, -55, 55]) {
-  test("terminal link touch movement of " + dy + " px neither selects nor opens at 390", async () => {
-    const one = await linkView(390);
-    try {
-      await one.draw("\r\n".repeat(6) + osc(linkText));
-      await one.move(dy);
-      await new Promise(requestAnimationFrame);
-      expect(one.screen.querySelector(".xterm-selection > div")).toBeNull();
-      expect(one.open).not.toHaveBeenCalled();
+  test(
+    "terminal link touch movement of " + dy + " px neither selects nor opens at 390",
+    async () => {
+      const one = await linkView(390);
+      try {
+        await one.draw("\r\n".repeat(6) + osc(linkText));
+        await one.move(dy);
+        await new Promise(requestAnimationFrame);
+        expect(one.screen.querySelector(".xterm-selection > div")).toBeNull();
+        expect(one.open).not.toHaveBeenCalled();
 
-      await one.tap(4, 6);
-      expect(one.open).toHaveBeenCalledTimes(1);
-    } finally {
-      await one.close();
-    }
-  });
+        await one.tap(4, 6);
+        expect(one.open).toHaveBeenCalledTimes(1);
+      } finally {
+        await one.close();
+      }
+    },
+  );
 }
 
 for (const width of [390, 1400]) {
@@ -1196,18 +1207,21 @@ for (const width of [390, 1400]) {
     }
   });
 
-  test("terminal link mouse drag or touch hold selects instead of opening at " + width, async () => {
-    const one = await linkView(width);
-    const selection = () => one.screen.querySelectorAll(".xterm-selection > div").length;
-    try {
-      await one.draw(osc(linkText));
-      await one.select();
-      await expect.poll(selection).toBeGreaterThan(width === 390 ? 1 : 0);
+  test(
+    "terminal link mouse drag or touch hold selects instead of opening at " + width,
+    async () => {
+      const one = await linkView(width);
+      const selection = () => one.screen.querySelectorAll(".xterm-selection > div").length;
+      try {
+        await one.draw(osc(linkText));
+        await one.select();
+        await expect.poll(selection).toBeGreaterThan(width === 390 ? 1 : 0);
 
-      expect(one.ask).not.toHaveBeenCalled();
-      expect(one.open).not.toHaveBeenCalled();
-    } finally {
-      await one.close();
-    }
-  });
+        expect(one.ask).not.toHaveBeenCalled();
+        expect(one.open).not.toHaveBeenCalled();
+      } finally {
+        await one.close();
+      }
+    },
+  );
 }

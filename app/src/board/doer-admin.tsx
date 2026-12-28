@@ -5,6 +5,7 @@ import { type FormEvent, type ReactNode, useCallback } from "react";
 import { z } from "zod/mini";
 
 import { showDoer } from "@/chats/pair";
+import { tap } from "@/components/tap";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -703,6 +704,7 @@ function StartForm(props: {
   // the brief as typed before the form folded or shut: read once as it opens (the field keeps it from then on)
   const kept = useData(startBrief, (all) => all[props.mission] ?? "");
   const keep = useRun(keepBrief);
+  const press = useResource(tap);
   // as it opens, the brief is checked as if typed: a kept brief is checked before a Start with no edit
   const checkKept = useCallback((field: HTMLTextAreaElement | null) => {
     field?.dispatchEvent(new Event("input", { bubbles: true }));
@@ -786,7 +788,7 @@ function StartForm(props: {
         />
       </form>
       <DialogFooter>
-        <Button type="submit" form="doer-start">
+        <Button ref={press} type="submit" form="doer-start">
           Start
         </Button>
       </DialogFooter>

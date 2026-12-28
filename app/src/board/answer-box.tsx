@@ -5,6 +5,7 @@ import { Check, SendHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 import { z } from "zod/mini";
 
+import { tap } from "@/components/tap";
 import { Button } from "@/components/ui/button";
 
 import { answerAndKeep, keptAnswers } from "./answer-kept";
@@ -206,6 +207,7 @@ function AnswerBox(props: {
   retry?: string;
   onSend: (typed: string) => void;
 }) {
+  const press = useResource(tap);
   return (
     <form
       className="flex min-w-0 flex-wrap items-end gap-2"
@@ -237,7 +239,15 @@ function AnswerBox(props: {
           event.currentTarget.form?.requestSubmit();
         }}
       />
-      <Button type="submit" size="icon" aria-label="Send" disabled={props.pending}>
+      <Button
+        ref={press}
+        type="submit"
+        size="icon"
+        aria-label="Send"
+        disabled={props.pending}
+        // the box keeps the focus until the answer goes, so a phone's keyboard does not move the button
+        onMouseDown={(event) => event.preventDefault()}
+      >
         <SendHorizontal />
       </Button>
       {props.retry && props.done ? (
@@ -249,10 +259,12 @@ function AnswerBox(props: {
           <div className="flex w-full items-center justify-between gap-2">
             <Outcome done={props.done} />
             <Button
+              ref={press}
               type="button"
               size="sm"
               variant="plain"
               disabled={props.pending}
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => props.retry && props.onSend(props.retry)}
             >
               Try again

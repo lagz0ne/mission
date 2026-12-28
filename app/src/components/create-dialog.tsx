@@ -1,5 +1,7 @@
+import { useResource } from "@tinkered/react";
 import type { ReactNode } from "react";
 
+import { tap } from "@/components/tap";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
@@ -23,6 +25,7 @@ export function CreateDialog({
   disabled?: boolean;
   children: ReactNode;
 }) {
+  const press = useResource(tap);
   return (
     <DialogContent
       initialFocus={false}
@@ -43,6 +46,7 @@ export function CreateDialog({
       <footer className="flex shrink-0 items-center justify-end gap-2 border-t bg-muted/30 px-4 py-2.5 max-sm:pb-[max(.625rem,env(safe-area-inset-bottom))] sm:px-5">
         <DialogClose render={<Button variant="ghost" />}>Close</DialogClose>
         <Button
+          ref={press}
           type="submit"
           form={form}
           variant="primary"
