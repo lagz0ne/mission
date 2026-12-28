@@ -182,6 +182,34 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       return reply;
     });
   };
+  /** A message by its id, in the queue and the timeline. none: both were read whole, and it is in neither. fault: neither read at all. */
+  const lookFor = async (id: string, messageId: string, since?: string): Promise<{ stands: "seen" | "none" | "unread"; fault?: unknown }> => {
+    const inQueue = async (): Promise<"seen" | "none" | "unread"> => {
+      const q = await c.listAgentQueue(id);
+      return !Array.isArray(q.items) ? "unread" : q.items.some((i: any) => i?.id === messageId) ? "seen" : "none";
+    };
+    const inTimeline = async (): Promise<"seen" | "none" | "unread"> => {
+      const floor = since ? Date.parse(since) - 3600e3 : NaN;
+      let page = await c.fetchAgentTimeline(id, { direction: "tail", limit: 200, projection: "projected" });
+      for (const epoch = page.epoch; ;) {
+        const entries: any[] = page.entries ?? [];
+        if (entries.some(e => e.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId)
+          // with a sender it is shown as a call of its own (Paseo's agent-messages/envelope.js projectAgentMessage)
+          || e.item?.type === "tool_call" && e.item.callId === "paseo-agent-message:" + messageId)) return "seen";
+        const oldest = Date.parse(entries[0]?.timestamp ?? "");
+        if (!page.hasOlder || (Number.isFinite(floor) && Number.isFinite(oldest) && oldest < floor)) return "none";
+        if (!page.startCursor) return "unread";
+        const cursor = page.startCursor;
+        page = await c.fetchAgentTimeline(id, { direction: "before", cursor, limit: 200, projection: "projected" });
+        // A reset history cannot show what was before it; stop rather than loop.
+        if (page.epoch !== epoch || page.staleCursor || page.reset ||
+          (page.startCursor && page.startCursor.seq >= cursor.seq)) return "unread";
+      }
+    };
+    const [q, t] = await Promise.allSettled([inQueue(), inTimeline()]), said = [q, t].map((r) => (r.status === "fulfilled" ? r.value : "unread"));
+    if (said.includes("seen")) return { stands: "seen" };
+    return { stands: said.every((r) => r === "none") ? "none" : "unread", ...(q.status === "rejected" && t.status === "rejected" ? { fault: t.reason } : {}) };
+  };
   const answering = new Set<string>();
   const port: PaseoPort = {
     // "ls" asks as "paseo ls -g" does (the newest first); "all" asks as the doctor of the bash tools does (with the background ones)
@@ -420,37 +448,24 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     // The queue and the timeline are read independently: either one proves it; a miss in one that read is not proof.
     // The timeline is paged back to before the intent (since, with an hour's allowance for clock skew), or its start.
     messageSeen: (id, messageId, since) => as("Failed to look for the message", async () => {
-      const inQueue = async () => {
-        const q = await c.listAgentQueue(id);
-        return Array.isArray(q.items) && q.items.some((i: any) => i?.id === messageId);
-      };
-      const inTimeline = async () => {
-        const floor = since ? Date.parse(since) - 3600e3 : NaN;
-        let page = await c.fetchAgentTimeline(id, { direction: "tail", limit: 200, projection: "projected" });
-        for (const epoch = page.epoch; ;) {
-          const entries: any[] = page.entries ?? [];
-          if (entries.some(e => e.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId)
-            // with a sender it is shown as a call of its own (Paseo's agent-messages/envelope.js projectAgentMessage)
-            || e.item?.type === "tool_call" && e.item.callId === "paseo-agent-message:" + messageId)) return true;
-          const oldest = Date.parse(entries[0]?.timestamp ?? "");
-          if (!page.hasOlder || !page.startCursor || (Number.isFinite(floor) && Number.isFinite(oldest) && oldest < floor)) return false;
-          const cursor = page.startCursor;
-          page = await c.fetchAgentTimeline(id, { direction: "before", cursor, limit: 200, projection: "projected" });
-          // A reset history cannot show what was before it; stop rather than loop.
-          if (page.epoch !== epoch || page.staleCursor || page.reset ||
-            (page.startCursor && page.startCursor.seq >= cursor.seq)) return false;
-        }
-      };
-      const [q, t] = await Promise.allSettled([inQueue(), inTimeline()]);
-      if ((q.status === "fulfilled" && q.value) || (t.status === "fulfilled" && t.value)) return true;
-      if (q.status === "rejected" && t.status === "rejected") throw t.reason;
-      return false;
+      const r = await lookFor(id, messageId, since);
+      if (r.fault !== undefined) throw r.fault;
+      return r.stands === "seen";
     }),
+    messageStands: async (id, messageId, since) => (await lookFor(id, messageId, since)).stands,
     // the tail of an agent's timeline, each item's kind and time (idle compaction: when the model last answered)
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () =>
       ((await c.fetchAgentTimeline(id, { direction: "tail", limit, projection: "projected" })).entries ?? [])
         .map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? ""),
-          ...(e.item?.type === "assistant_message" && /^\s*\[System Error\]/.test(String(e.item.text ?? "")) ? { error: true as const } : {}) }))),
+          ...(e.item?.type === "assistant_message" && /^\s*\[System Error\]/.test(String(e.item.text ?? "")) ? { error: true as const } : {}),
+          ...(e.item?.type === "provider_switch" ? { to: String(e.item.toProvider ?? "") } : {}),
+          // no input and no output of a call leaves this place
+          ...(e.item?.type === "tool_call" ? { tool: { name: String(e.item.name ?? ""), server: String(e.item.mcp?.server ?? ""), tool: String(e.item.mcp?.tool ?? ""), status: String(e.item.status ?? "") } } : {}) }))),
+    moveModels: (provider, cwd) => as("Failed to list provider models", async () => {
+      const r: any = await c.listProviderModels(provider, { cwd });
+      if (r?.error || !Array.isArray(r?.models)) throw new Error(String(r?.error ?? "no list"));
+      return r.models.filter((m: any) => m?.isSelectable !== false).map((m: any) => ({ id: String(m?.id ?? ""), names: (m?.aliases ?? []).map(String), efforts: (m?.thinkingOptions ?? []).map((o: any) => String(o?.id ?? "")) }));
+    }),
     // a move to another harness keeps the lead's mode only where the target has it (src/mission/accounts.ts planMoves)
     providerModes: (providers) => as("Failed to list provider modes", async () => Object.fromEntries(await Promise.all(providers.map(async (p) => {
       const r: any = await c.listProviderModes(p).catch(() => null);
