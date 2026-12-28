@@ -140,6 +140,7 @@ doer.answer value writes{}
 doer.answerSays value writes{}
 doer.args value writes{}
 doer.came value writes{}
+doer.cameAgain value writes{}
 doer.close value writes{}
 doer.crew value writes{}
 doer.decided value writes{}
