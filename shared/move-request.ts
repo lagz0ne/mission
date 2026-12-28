@@ -33,11 +33,12 @@ export function moveWords(argv: readonly string[]): Words {
 
 /** What the person agreed to: when one of these is another, their yes is not for it. last: the agent's last request, so that a review does not work twice. */
 export interface Agreed {
+  place: string; born: string;
   mission: string; part: Part; from: string; to: string; logins: [string, string]; server: string; agentId: string; gen: string; workspace: string;
   model: string | null; mode: string | null; thinking: string | null; last: string;
 }
 /** The check id is the sha256 of this. The caller makes it: Paseo refuses node:crypto in shared code. */
-export const agreedText = (a: Agreed): string => JSON.stringify([2, a.mission, a.part, a.from, a.to, a.logins, a.server, a.agentId, a.gen, a.workspace, a.model, a.mode, a.thinking, a.last]);
+export const agreedText = (a: Agreed): string => JSON.stringify([3, a.born, a.place, a.mission, a.part, a.from, a.to, a.logins, a.server, a.agentId, a.gen, a.workspace, a.model, a.mode, a.thinking, a.last]);
 /** A second tap has the same check id, so it finds the first one's request. */
 export const requestIdOf = (checkId: string): string => "move-" + checkId.slice(0, 16);
 export const requestFile = (requestId: string): string => `.account-${requestId}.json`;
@@ -125,7 +126,7 @@ export class Unreadable extends Error {}
 export function readRequest(text: string | null, name: string): Saved | null {
   if (text === null) return null;
   const v = saved.parse(JSON.parse(text));
-  if (v.requestId !== requestIdOf(v.checkId) || name !== requestFile(v.requestId)) throw new Error("the saved move is not its own");
+  if (v.asked !== "account-" + v.requestId || v.requestId !== requestIdOf(v.checkId) || name !== requestFile(v.requestId)) throw new Error("the saved move is not its own");
   return v;
 }
 /** What does not read back is never written: it would hold the agent back for good. */

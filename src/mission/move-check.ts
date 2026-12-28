@@ -102,7 +102,7 @@ export interface Review {
   /** the agent that was looked at; null until it is confirmed that it is the one */
   agentId: string | null;
   from: string; to: string; checks: Check[]; stays: { kind: "workspace"; name: string; why: string }[]; canMove: boolean; canWait: boolean;
-  requestId: string | null; until: string | null; checkId: string; at?: Agreed & { place: string; born: string };
+  requestId: string | null; until: string | null; checkId: string; at?: Agreed;
 }
 const WHY = "Files, services and container data stay on the same machine.";
 

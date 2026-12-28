@@ -101,7 +101,7 @@ doer is confirmed, and stays in each answer after that: refused, in a turn, `oth
 
 ## 2. The saved request
 
-`<ledger folder>/.account-move-<16 hex>.json`, mode 0600: ids, the facts agreed to, state, reason, times, the switch's message id.
+`<ledger folder>/.account-move-<16 hex>.json`, mode 0600: ids, the facts agreed to, state, reason, times, the switch's message id (`account-` plus request id, otherwise `unreadable`). Birth time and placement are part of the check id. A stale tap returns `refused/check`.
 No secret, no mail address, no chat text. The ledger does not change. The command makes the file once
 under the mission's lock: a temporary file, fsync, then a link to the final name, which fails when that name is there. So nobody reads a
 half file. After that only the controller writes it, a *pending* one under the same lock, as a retire, migrate or start may

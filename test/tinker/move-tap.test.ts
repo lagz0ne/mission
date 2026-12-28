@@ -209,3 +209,12 @@ test("only a person moves an account or asks for its status, and wrong words rea
   }
   expect(f.saves).toEqual({});
 });
+
+test("the tap binds birth and the request binds its message", async () => {
+  const f = facts(), first = await check(f);
+  f.agent.createdAt = new Date(now - 1000).toISOString();
+  expect(JSON.parse((await tap(f, first.checkId)).out)).toMatchObject({ state: "refused", reason: { code: "check" } });
+  const saved = JSON.parse((await tap(f, (await check(f)).checkId)).out);
+  later(f, { asked: "other" });
+  expect(await status(f, saved.requestId)).toMatchObject({ state: "unknown", reason: { code: "unreadable" } });
+});
