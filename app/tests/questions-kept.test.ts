@@ -18,6 +18,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 import { chatKey, questions } from "@/board/contract";
 import { link, paseoServer, type Told } from "@/paseo/bridge.server";
 import { moveQuestions, questionDisk, questionServer, seeAnswer } from "@/questions/keeper.server";
+import { UNPINNED_MOST } from "@/questions/rules.server";
 
 import { chatLog } from "./browser/chat-log";
 import { fakeLink } from "./browser/paseo-side";
@@ -279,6 +280,66 @@ test("two leads of one chat: no reply is matched until both were read once; a cl
   }
 });
 
+test("two leads of one chat: a move of one that is not read yet, or could not be, holds the other's match", async () => {
+  const [old, now] = [chatLog(), chatLog(began + 60_000)];
+  const app = await server({ " old": old, " now": now }, folder());
+  await app.moves(agent("old"));
+  await app.moves(agent("now"));
+
+  // both were read once; now the old lead has a question, and its chat can not be read
+  old.ask("old", "Where is the log for the app?");
+  old.peer();
+  old.state.down = true;
+  await app.moves(agent("old"));
+  now.ask("now", "Where is the log for the server?");
+  now.peer();
+  now.say(`${markOf("where is the log for the")}Here.`);
+  now.ends();
+  await app.moves(agent("now"));
+  expect(app.shows()).toEqual({ now: "pinned" });
+
+  old.state.down = false;
+  app.clock.advance(30_000);
+  await app.rest();
+  await app.rest();
+  expect(app.shows()).toEqual({ now: "pinned ? now:3", old: "pinned ? now:3" });
+});
+
+test("a question unpinned by hand stays when Unpinned is full, and Undo brings it back; one that is gone is said", async () => {
+  const log = chatLog();
+  const app = await server({ " lead": log }, folder());
+  // the oldest question of all, then as many as Unpinned keeps
+  log.ask("first", "What is the first one?");
+  for (let at = 1; at < UNPINNED_MOST; at++) log.ask(`${at}`, `What is number ${at}?`);
+  await app.moves(agent("lead", "running"));
+  const move = async (names: string[], off: boolean) => {
+    app.clock.advance(1000);
+    const ids = names.map((one) => `mission-human-${one}`);
+    return app.scope.run(moveQuestions, { input: { chat: "x/y", ids, off } });
+  };
+  const rest = Array.from({ length: UNPINNED_MOST - 1 }, (_, at) => `${at + 1}`);
+  expect(await move(rest, true)).toEqual({ kind: "kept" });
+  log.ask("last", "And the last one?");
+  await app.moves(agent("lead", "running"));
+  expect(await move(["last"], true)).toEqual({ kind: "kept" });
+  expect(app.shows().first).toBe("pinned");
+  expect(await move(["first"], true)).toEqual({ kind: "kept" });
+
+  log.peer();
+  await app.moves(agent("lead", "running"));
+  expect(Object.keys(app.shows())).toHaveLength(UNPINNED_MOST);
+  expect(app.shows().first).toBe("unpinned");
+  expect(app.shows()[1]).toBeUndefined();
+  expect(await move(["first"], false)).toEqual({ kind: "kept" });
+  expect(app.shows().first).toBe("pinned");
+  expect(await move(["1"], false)).toEqual({
+    kind: "refused",
+    why: "A question is not kept any more",
+  });
+  await app.moves(agent("lead", "running"));
+  expect(app.shows().first).toBe("pinned");
+});
+
 test("an agent that left and is back is read from the kept place: no lines of before are kept in memory", async () => {
   const log = chatLog();
   const app = await server({ " lead": log }, folder());
@@ -478,7 +539,8 @@ test("9. moved by hand, back, and opened: kept over a restart; the file is priva
     app.scope.run(moveQuestions, { input: { chat: "x/y", ids: ["mission-human-2", "gone"], off } });
   expect(await move(true)).toEqual({ kind: "kept" });
   expect(app.shows()[2]).toBe("unpinned ? lead:6");
-  expect(await move(false)).toEqual({ kind: "kept" });
+  // the one that is there comes back, and the one that is gone is said
+  expect(await move(false)).toEqual({ kind: "refused", why: "A question is not kept any more" });
   expect(app.shows()[2]).toBe("pinned ? lead:6");
   await move(true);
   const seen = { chat: "x/y", id: "mission-human-one", agent: "lead", seq: 3 };

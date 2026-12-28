@@ -928,7 +928,7 @@ push.test exits{off,sent} faults{} reads{} writes{} calls{push.notify} uses{} ne
 push.unsubscribe exits{dropped,off} faults{} reads{} writes{} calls{} uses{push.devices} needs{await,bun,node,state} tables{} tree{if} own{1} depth{1} reach{0} weight{1}
 questions.asks exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{|| if || &&} own{4} depth{1} reach{0} weight{4}
 questions.bound exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter(&&) .map .map(?:) fn(.sort .filter) .filter .filter(&&) .filter} own{4} depth{2} reach{0} weight{4}
-questions.move exits{kept,refused} faults{} reads{} writes{} calls{} uses{questions.store} needs{await,given,page,state} tables{} tree{.change(if .map(?:)) catch(?:)} own{8} depth{3} reach{0} weight{8}
+questions.move exits{kept,refused} faults{} reads{} writes{} calls{} uses{questions.store} needs{await,clock,given,page,state} tables{} tree{.change(if .map(if || if ?:)) &&(.some) if catch(?:)} own{17} depth{3} reach{0} weight{17}
 questions.place exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{fn(&&) ?: ?: || ?: ?: ?:} own{7} depth{1} reach{0} weight{7}
 questions.see exits{kept,refused} faults{} reads{} writes{} calls{} uses{questions.store} needs{await,given,page,state} tables{} tree{.change(if .map(?:)) catch(?:)} own{8} depth{3} reach{0} weight{8}
 questions.start exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if ||} own{2} depth{1} reach{0} weight{2}
@@ -1623,4 +1623,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{339} lines{93876}
+outside tests files{339} lines{93930}

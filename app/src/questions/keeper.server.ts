@@ -150,7 +150,7 @@ type Watched = {
 
 /**
  * One that is read now. `live`: its agent is still there and not closed, so the next page can be asked for. `whole`: the
- * other agents of its chat were read too since the server's start, so all the questions of the chat are known.
+ * other agents of its chat were read too since they last moved, so all the questions of the chat are known.
  */
 type Reading = Watched & { live: () => boolean; whole: () => boolean };
 
@@ -407,8 +407,9 @@ export const questionKeeper = resource({
     const seen = new Map<string, Watched>();
     const moved = new Map<string, Watched>();
     const held = new Set<string>();
-    // the agents that were read since the server's start (or since they woke), and the ones that wait for another's read
-    const once = new Set<string>();
+    // each agent's row as it was when its chat was last read well (none: not since the start, or since it woke), and the
+    // ones that wait for another's read
+    const known = new Map<string, string>();
     const waits = new Set<string>();
     const count = { reads: 0 };
     const self = {
@@ -459,15 +460,20 @@ export const questionKeeper = resource({
 
       /** It closed or left: what it says when it is back is new. */
       gone: (key: string) => {
-        once.delete(key);
+        known.delete(key);
         waits.delete(key);
         reader.drop(key);
       },
 
-      /** Is each agent of this chat read, but the closed ones? What those asked is kept, or not known for now. */
+      /**
+       * Is each agent of this chat read, but the closed ones? What those asked is kept, or not known for now. One that
+       * moved since, or whose last read failed, can have a question that is not known. One that waits itself is read: its
+       * questions are in, so two never wait for each other.
+       */
       whole: (chat: string, but: string) =>
         [...seen].every(
-          ([key, one]) => key === but || one.chat !== chat || one.closed || once.has(key),
+          ([key, one]) =>
+            key === but || one.chat !== chat || one.closed || known.get(key) === one.stamp,
         ),
 
       /** The ones that waited for another agent of their chat are read again, once it was read or is gone. */
@@ -505,7 +511,7 @@ export const questionKeeper = resource({
         const how = await reader.read({ ...one, live, whole }, sure).catch(() => undefined);
         count.reads--;
         if (how && live()) {
-          once.add(key);
+          known.set(key, one.stamp);
           if (how.waits) waits.add(key);
         }
         self.free();
@@ -538,20 +544,35 @@ export const questionKeeper = resource({
   },
 });
 
-/** Moves questions to Unpinned by hand, or back. One the chat has no more is passed over. */
+/**
+ * Moves questions to Unpinned by hand, or back. One the chat has no more needs no unpin; it can not come back, and that is
+ * said.
+ */
 export const moveQuestions = operation({
   label: "questions.move",
   input: pinsApi["question.move"].input,
   depends: { store: questionStore },
-  run: async ({ store }, { input: { chat, ids, off } }) => {
+  run: async ({ store }, { input: { chat, ids, off }, clock }) => {
+    const found = new Set<string>();
     try {
       await store.change(chat, ({ questions, reads, lost }) => {
         // a broken file has none to move, and stays broken for the next read to see
         if (lost) return undefined;
 
-        const next = questions.map((one) => (ids.includes(one.id) ? { ...one, off } : one));
+        const now = clock.currentTimeMillis();
+        const next = questions.map((one) => {
+          if (!ids.includes(one.id)) return one;
+          found.add(one.id);
+          // one with an answer keeps the time it got it
+          if (one.answer || one.off === off) return { ...one, off };
+          return { ...one, off, left: off ? now : 0 };
+        });
         return { questions: next, reads };
       });
+      if (!off && ids.some((id) => !found.has(id))) {
+        return { kind: "refused", why: "A question is not kept any more" } as const;
+      }
+
       return { kind: "kept" } as const;
     } catch (error) {
       return {
