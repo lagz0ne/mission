@@ -269,7 +269,7 @@ test("a Claude lead is refused while a .mcp.json is above its checkout; a Codex 
 });
 
 for (const linked of [false, true]) {
-  test(`the private ${linked ? "linked" : "local"} shell reads only its reporter's board at open and after compact`, async () => {
+  test(`the private ${linked ? "linked" : "local"} shell reads its reporter's board at open and after compact, never in a check`, async () => {
     buildWorld();
     const { rep, l0 } = agents(fixtures());
     const root = mkdtempSync(join(realpathSync(tmpdir()), "private-"));
@@ -316,6 +316,10 @@ for (const linked of [false, true]) {
           expect((await shell("mission", "board", ...args)).code).not.toBe(0);
         }
         expect((await shell("mission", "news", "alpha", "--mark")).code).not.toBe(0);
+        const check = await shell("/usr/bin/env", "MISSION_IN_CHECK=1", "mission", "board", "alpha");
+        expect(check.code).toBe(1);
+        expect(check.out).toBe("");
+        expect(check.err).toContain("board outside this isolated shell");
         const compact = await shell(process.execPath, "--no-env-file", join(clean.env.CLAUDE_CONFIG_DIR, "mission-compact.cjs"));
         for (const r of [board, compact]) {
           expect(r.code).toBe(0);

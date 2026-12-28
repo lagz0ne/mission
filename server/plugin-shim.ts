@@ -86,7 +86,7 @@ export function pluginShim(call: Link["call"], connected: Link["connected"], iso
         try { q = JSON.parse(line); } catch { return socket.destroy(); }
         const spec = SHELL_TOOLS.find(t => t.name === q?.cmd);
         if (!spec || !q.input || typeof q.input !== "object" || Array.isArray(q.input)) return socket.destroy();
-        if (spec.name === "board" && (!isolated || !board || q.input.project !== board || Object.keys(q.input).length !== 1)) {
+        if (spec.name === "board" && (q.check || !isolated || !board || q.input.project !== board || Object.keys(q.input).length !== 1)) {
           socket.end(JSON.stringify({ exit: 1, out: "", err: "mission: board outside this isolated shell\n" }));
           return;
         }
