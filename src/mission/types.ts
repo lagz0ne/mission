@@ -390,8 +390,8 @@ export interface PaseoPort {
   movesOnce?(): Promise<boolean>;
   /** whether a message with this id is in the agent's queue or the tail of its timeline (a resume's evidence) */
   messageSeen?(agentId: string, messageId: string, since?: string): Promise<boolean>;
-  /** the same look for a proof: "none" only when the queue and the timeline were both read whole and it is in neither; "unread": nobody knows */
-  messageStands?(agentId: string, messageId: string, since?: string): Promise<"seen" | "none" | "unread">;
+  /** "none" requires both reads to be whole. Only automatic retries may stop at the host time of the original ask. */
+  messageStands?(agentId: string, messageId: string, since?: string, scope?: "automatic"): Promise<"seen" | "none" | "unread">;
   /** the models of a provider that can be chosen, asked in this folder, each with its other names and its efforts. It throws when the list does not read */
   moveModels?(provider: string, cwd: string): Promise<{ id: string; names: string[]; efforts: string[] }[]>;
   /** what the daemon says of the agent creation with this key; null: it knows none (yet), or surely keeps none (an

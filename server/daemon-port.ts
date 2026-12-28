@@ -458,21 +458,28 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       return { ...failed, mail };
     }),
     withdrawQueued: (id, item) => as("Failed to take a message out of the queue", async () => (await c.withdrawAgentQueueItem(id, item))?.withdrawn === true),
-    // a promote releases the queue up to its item. "steer" cuts no turn: one that began meanwhile reads them (seen on 0.22.3)
+    // Paseo 0.22.3 opens the whole inbox when promoting. A later Stop must survive the end of this turn too.
     letGo: (id, personal) => as("Failed to set off the messages of the queue", async () => {
-      const items: any[] = (await c.listAgentQueue(id)).items;
-      if (!Array.isArray(items) || (personal && items.some(i => typeof i?.id !== "string" || !i.id))) throw new Error("queue did not read");
-      if (personal && items.some(i => i.id === "account-" + personal.request)) return { n: -1, went: false };
-      const next = items.findIndex((i) => i?.providerSwitch != null), wait = next < 0 ? items : items.slice(0, next);
-      // Promotion releases a prefix. Never include mail held by a subsequent Stop.
-      let n = wait.length;
-      if (personal) {
-        const ids = new Set(personal.ids);
-        n = wait.findLastIndex(i => i.held === true && ids.has(i.id)) + 1;
-        if (wait.slice(0, n).some(i => !ids.has(i.id))) return { n: -1, went: false };
+      const promote = async (n: number, key: string) => ({ n, went: (await c.promoteAgentQueueItem?.(id, key, "steer"))?.promoted === true });
+      const read = async (): Promise<any[]> => {
+        const items = (await c.listAgentQueue(id)).items;
+        if (!Array.isArray(items) || (personal && items.some(i => typeof i?.id !== "string" || !i.id))) throw new Error("queue did not read");
+        return items;
+      };
+      if (!personal) {
+        const items = await read(), next = items.findIndex(i => i?.providerSwitch != null), wait = next < 0 ? items : items.slice(0, next);
+        if (!wait.some(i => i?.held === true)) return { n: 0, went: false };
+        return promote(wait.length, String(wait.at(-1).id));
       }
-      if (!n || !wait.some(i => i?.held === true)) return { n: 0, went: false };
-      return { n, went: (await c.promoteAgentQueueItem?.(id, String(wait[n - 1].id), "steer"))?.promoted === true };
+      const ids = new Set(personal.ids);
+      for (let pass = 1; ; pass++) {
+        const items = await read();
+        if (items.some(i => i.id === "account-" + personal.request)) return { n: -1, went: false };
+        const last = items.findLastIndex(i => i.held === true && ids.has(i.id));
+        if (last < 0) return { n: 0, went: false };
+        if (items.some(i => i.providerSwitch != null || !ids.has(i.id))) return { n: -1, went: false };
+        if (pass === 2) return promote(last + 1, items[last].id);
+      }
     }),
     // a queued item's id is its messageId (withdraw and promote take it); a delivered one is a user_message in the timeline.
     // Not found proves nothing: the caller keeps holding.
@@ -483,7 +490,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       if (r.fault !== undefined) throw r.fault;
       return r.stands === "seen";
     }),
-    messageStands: async (id, messageId) => (await lookFor(id, messageId)).stands,
+    messageStands: async (id, messageId, since, scope) => (await lookFor(id, messageId, scope === "automatic" ? since : undefined)).stands,
     // the tail of an agent's timeline, each item's kind and time (idle compaction: when the model last answered)
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () => {
       const { entries, whole } = await timelinePage(id, limit);

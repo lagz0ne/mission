@@ -478,15 +478,16 @@ for (const failure of ["refused", "offline", "unread"]) test("personal mail retr
       if (reads === 1 && failure === "unread") return {};
       return { items: [{ id: "mail", held: true }] };
     },
-    promoteAgentQueueItem: async () => { if (reads === 1) return { promoted: false }; promoted++; return { promoted: true }; },
+    promoteAgentQueueItem: async () => { if (failure === "refused" && reads === 2) return { promoted: false }; promoted++; return { promoted: true }; },
   }).letGo;
   await keeper(m).look();
   expect(w.says(s)).toBe("refused declined");
-  expect([reads, promoted]).toEqual([1, 0]);
+  const first = failure === "refused" ? 2 : 1;
+  expect([reads, promoted]).toEqual([first, 0]);
   const k = keeper(open());
-  w.server = "another"; await k.look(); expect(reads).toBe(1);
+  w.server = "another"; await k.look(); expect(reads).toBe(first);
   w.server = s.server; await k.look(); await k.look(); await keeper(open()).look();
-  expect([reads, promoted]).toEqual([2, 1]);
+  expect([reads, promoted]).toEqual([first + 2, 1]);
   expect(w.calls).toEqual(["withdraw " + s.asked]);
 });
 
@@ -545,6 +546,22 @@ for (const lost of ["withdraw", "promote"]) for (const left of ["gone", "one", "
   const remain = left === "one" ? ["first"] : left === "both" ? ["first", "second"] : [];
   items = [...remain, "later-stop"].map(mail);
   await w.keeper({ mail: open() }).look();
+  expect(promoted).toEqual(initial);
+  expect(open().awaiting(s.place, s.agentId, s.requestId)).toBe(remain.length > 0);
+  items = remain.map(mail);
+  await w.keeper({ mail: open() }).look();
   expect(promoted).toEqual([...initial, ...remain.slice(-1)]);
   expect(open().awaiting(s.place, s.agentId, s.requestId)).toBe(false);
+});
+
+test("a personal reminder checks again for a Stop immediately before promoting", async () => {
+  const m = accountMemory();
+  m.takesOut("home", "one", { request: "request", ids: ["original"] });
+  let reads = 0, promoted = 0;
+  const p = portOn({
+    listAgentQueue: async () => ({ items: (++reads === 1 ? ["original"] : ["original", "later-stop"]).map(id => ({ id, held: true })) }),
+    promoteAgentQueueItem: async () => { promoted++; return { promoted: true }; },
+  });
+  await m.behind("home", "one", p.letGo, "request");
+  expect([reads, promoted, m.awaiting("home", "one", "request")]).toEqual([2, 0, true]);
 });

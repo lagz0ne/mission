@@ -22,6 +22,8 @@ export const TOLD_MS = 10 * 60_000;
 export const START_MS = 2 * 60_000;
 // A preparation admitted after this wait and a new ID can cause a second switch.
 export const ADMISSION_MS = 15 * 60_000;
+// Without a host timestamp a look may read the entire chat. Both keepers share this budget.
+const SCAN_MS = 10 * 60_000;
 
 /** One told to go on after a refused login, and refused again, is told no more for this long: the refusal may be its own. */
 export const GO_ON_MS = 60 * 60_000;
@@ -172,7 +174,7 @@ interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[];
   /** the full windows of each account's last reading, by host and account */
   full?: [string, LastRead][];
   /** the last switch of each agent, and the moves that failed inside the daemon, by host, agent and account */
-  sent?: [string, Sent][]; broke?: [string, Fail][];
+  scanned?: [string, number][]; sent?: [string, Sent][]; broke?: [string, Fail][];
   /** the agents whose failed switch was taken out, with mail still to check, by host and agent. A personal move names the request and held messages */
   behind?: [string, number | Mail][] }
 export interface MemoryStore { read(): unknown; write(kept: Kept): void }
@@ -230,6 +232,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const told = new Map<string, { by: Keeper; at: number }>();
   const moving = new Set<string>();
   const refusals = new Map<string, Told>(), worked = new Map<string, Told>(), went = new Map<string, Went>();
+  const scanned = new Map<string, number>();
   const sent = new Map<string, Sent>(), fails = new Map<string, Fail>(), reads = new Map<string, LastRead>(), readsFiled = new Map<string, LastRead>(), waits = new Map<string, number | Mail>();
   const withdrawn = new Set<string>(), promoting = new Set<string>();
   const keyOf = (host: string, id: string): string => host + "\n" + id;
@@ -254,6 +257,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       const of = get(w, "of"), at = get(w, "at"), n = get(w, "n");
       if (typeof of === "number" && past(at)) went.set(key, { of, at, n: typeof n === "number" ? n : 1 });
     }
+    for (const [key, at] of pairs(get(kept, "scanned"))) if (past(at)) scanned.set(key, Math.min(now(), at));
     for (const [key, s] of pairs(get(kept, "sent"))) {
       const event = get(s, "event"), from = get(s, "from"), to = get(s, "to"), at = protectedAt(get(s, "at"));
       if (typeof event === "string" && typeof from === "string" && typeof to === "string" && at !== undefined) sent.set(key, { event, from, to, at, pending: payloadOf(get(s, "pending")), ...(get(s, "repeated") === true ? { repeated: true as const } : {}), ...(get(s, "out") === true ? { out: true as const } : {}) });
@@ -293,6 +297,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const keep = (): void => {
     if (!store) return;
     for (const key of [...asks.keys()]) asked(key);
+    for (const [key, at] of scanned) if (now() - at >= SCAN_MS) scanned.delete(key);
     for (const [key, word] of told) if (now() - word.at >= TOLD_MS) told.delete(key);
     for (const [key, w] of went) if (w.n < GO_ONS && w.at + REFUSED_MS <= now()) went.delete(key);
     for (const map of [sent, fails]) for (const [key, x] of map) if (now() - x.at >= SENT_MS) map.delete(key);
@@ -300,6 +305,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     const models = [...outs].flatMap(([host, m]) => [...m].flatMap(([slot, x]) => { const { id, model } = partsOf(slot); return model === undefined ? [] : [{ host, id, model, ...x }]; }));
     const all: Kept = { version: 1, outs: [...outs].map(([h, m]): [string, [string, Out][]] => [h, [...m].filter(([slot]) => !slot.includes(ONE))]).filter(([, m]) => m.length > 0), known: [...known], asks: [...asks], told: [...told],
       ...(models.length > 0 ? { models } : {}), ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}),
+      ...(scanned.size ? { scanned: [...scanned] } : {}),
       ...(sent.size > 0 ? { sent: [...sent] } : {}), ...(fails.size > 0 ? { broke: [...fails] } : {}), ...(waits.size > 0 ? { behind: [...waits] } : {}), ...(readsFiled.size > 0 ? { full: [...readsFiled].map(([key, { at, from, windows }]) => [key, { at, from, windows }]) } : {}) };
     const text = JSON.stringify(all);
     if (text === wrote) return;
@@ -508,7 +514,13 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         const uncertain = prior && (prior.pending !== undefined ||
           (prior.out ? prior.repeated : previous?.failed && port.messageStands !== undefined));
         const queued = await port.switching?.(planned.id);
-        const evidence = uncertain && prior ? await port.messageStands?.(planned.id, prior.event) : undefined;
+        const since = previous?.seen;
+        const full = !since || !Number.isFinite(Date.parse(since)), scan = scanned.get(key);
+        let evidence: "seen" | "none" | "unread" = "unread";
+        if (uncertain && prior && port.messageStands && (!full || scan === undefined || now() - scan >= SCAN_MS)) {
+          if (full) { scanned.set(key, now()); keep(); }
+          evidence = await port.messageStands(planned.id, prior.event, since, "automatic").catch(() => "unread" as const);
+        }
         const a = (await port.agents("all")).find((x) => x.id === planned.id);
         if (prior && uncertain && (evidence === "seen" || a?.provider === prior.to)) {
           if (previous) previous.failed = false;
@@ -518,7 +530,8 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
           return "its move is asked already";
         }
         if (queued) return "a switch waits in its queue" + (running(planned) ? "" : " and no turn runs");
-        if (uncertain && evidence !== "none") return "its last switch could not be checked";
+        // After six hours unread history no longer blocks a fresh ID. A late admission can then duplicate a switch.
+        if (uncertain && prior && evidence === "unread" && now() - prior.at < ASKED_MS) return "its last switch could not be checked";
         if (!a) return "it is gone";
         if (a.provider !== planned.provider) return `it is on ${a.provider ?? "no provider"} now`;
         // the move was planned for the mode of that look: the next one plans it again
@@ -530,11 +543,11 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         if (was) return `its move to ${goal} did not go: no second move there before ${minute(was.until)}`;
         if (not.includes(goal)) return asked(key).some((x) => x.by === by && x.refused && x.from === goal) ? `its login was refused on ${goal} less than ${ASKED_MS / 3_600_000} h ago` : `${asked(key).findLast((x) => x.from === goal)?.by === "person" ? "a person" : "the other keeper"} took it off ${goal} less than ${ASKED_MS / 3_600_000} h ago`;
         const known = await port.movesOnce?.() === true;
-        const replay = known && prior?.pending && prior.from === from && prior.to === goal ? prior : undefined;
+        const replay = known && evidence === "none" && prior?.pending && prior.from === from && prior.to === goal ? prior : undefined;
         if (prior && uncertain && !replay && now() - prior.at < ADMISSION_MS)
           return "its previous switch may still arrive";
         const event = replay?.event ?? crypto.randomUUID();
-        const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: a.updatedAt ?? "", ...(REFUSED.test(a.lastError ?? "") ? { refused: true as const } : {}) };
+        const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: replay ? since ?? "" : a.updatedAt ?? "", ...(REFUSED.test(a.lastError ?? "") ? { refused: true as const } : {}) };
         const history = asked(key);
         asks.set(key, [...(replay ? history.filter(x => x !== previous) : history), ask]);
         const attempt: Sent = { event, from, to: goal, at: ask.at, ...(replay ? { pending: replay.pending, repeated: true as const } : {}) };

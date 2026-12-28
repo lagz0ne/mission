@@ -1265,13 +1265,20 @@ test("the kept windows by themselves: two keepers with a point of their own, an 
 function lateRotation() {
   const dir = mkdtempSync(join(tmpdir(), "late-rotation-")), file = join(dir, "memory");
   const a = lead("late", "claude", "running");
+  a.updatedAt = at(0);
   const w = { now: NOW, to: "claude-b", agents: [a], calls: [] as { agent: string; messageId: string; provider: string; text: string }[],
-    queued: "", seen: "", unread: false, fail: true, refused: false, held: false, memory: accountMemory() };
+    pages: 0, long: false, queued: "", seen: "", unread: false, fail: true, refused: false, held: false, memory: accountMemory() };
   const daemon = portOn({
     getLastServerInfoMessage: () => ({ features: { providerSwitching: true, agentMessageQueue: true } }),
     listAgentQueue: async () => ({ items: w.queued ? [{ id: w.queued, providerSwitch: { provider: "claude-b" }, held: w.held, state: "queued" }] : [] }),
     withdrawAgentQueueItem: async () => { w.queued = ""; return { withdrawn: true }; },
-    fetchAgentTimeline: async () => {
+    fetchAgentTimeline: async (_: string, opts: { cursor?: { seq: number } }) => {
+      w.pages++;
+      if (w.long) {
+        const seq = (opts.cursor?.seq ?? 60) - 1;
+        return { entries: [{ item: { type: "user_message" }, timestamp: at(seq - 49.5) }], epoch: "test",
+          gap: false, reset: false, staleCursor: false, hasOlder: seq > 0, hasNewer: false, startCursor: { epoch: "test", seq } };
+      }
       if (w.unread) throw new Error("offline");
       return { entries: w.seen ? [{ item: { type: "user_message", messageId: w.seen }, timestamp: at(0) }] : [], epoch: "test", gap: false, reset: false, staleCursor: false, hasOlder: false, hasNewer: false };
     },
@@ -1285,7 +1292,7 @@ function lateRotation() {
     w.memory = accountMemory(() => w.now, memoryFile(file));
     const port = { ...daemon, agents: async () => structuredClone(w.agents), providerBases: async () => KINDS,
       providers: async () => rot.accounts, queued: async () => false, rotationProfiles: undefined, providerModes: undefined,
-      usage: async () => [used("claude", [99, at(4)]), used("claude-b", [w.to === "claude-b" ? 1 : 80, at(3)]), used("claude-c", [w.to === "claude-c" ? 1 : 80, at(3)])] };
+      usage: async () => [used("claude", [99, at(24)]), used("claude-b", [w.to === "claude-b" ? 1 : 80, at(3)]), used("claude-c", [w.to === "claude-c" ? 1 : 80, at(3)])] };
     await keepAccounts({ cfg: { ...base, rotation: rot }, ports: async () => ({ ports: [{ name: "home", id: "home", port }], close: async () => {} }),
       memory: w.memory, now: () => w.now, everyMs: 0 }).look();
   };
@@ -1386,5 +1393,52 @@ test("late rotation cannot replay a legacy ask whose settings were never saved",
     w.now += 15 * 60_000; await w.look();
     expect(w.calls).toHaveLength(2);
     expect(w.calls[1]!.messageId).not.toBe(w.calls[0]!.messageId);
+  } finally { w.close(); }
+});
+
+test("late rotation bounds a long chat by the first ask on the host clock", async () => {
+  const w = lateRotation();
+  try {
+    w.long = true;
+    w.a.updatedAt = at(10);
+    await w.look();
+    w.a.updatedAt = at(12); // A subsequent change must not move the original floor forward.
+    w.now += 60_000; await w.look();
+    expect(w.pages).toBe(2); // 9.5 h then 8.5 h, past the host timestamp minus the one-hour allowance.
+    w.now += 60_000; await w.look();
+    expect(w.pages).toBe(4);
+    expect(w.calls).toHaveLength(3);
+  } finally { w.close(); }
+});
+
+for (const missing of ["", "invalid"]) test("late rotation bounds a full scan across restarts with seen " + JSON.stringify(missing), async () => {
+  const w = lateRotation();
+  try {
+    w.a.updatedAt = missing; w.long = true;
+    await w.look();
+    w.now += 60_000; await w.look();
+    expect(w.pages).toBe(60);
+    w.now += 600_000 - 1; await w.look();
+    expect([w.pages, w.calls.length]).toEqual([60, 2]);
+    w.now++; await w.look();
+    expect([w.pages, w.calls.length]).toEqual([120, 3]);
+  } finally { w.close(); }
+});
+
+for (const queued of [false, true]) test("late rotation bounds unread history at six hours from the last send, queued=" + queued, async () => {
+  const w = lateRotation();
+  try {
+    w.a.updatedAt = at(0);
+    await w.look();
+    w.now += 60_000; await w.look();
+    expect(w.calls).toHaveLength(2);
+    const original = w.calls[0]!.messageId;
+    w.unread = true; w.fail = false;
+    w.now += 6 * 3_600_000 - 1; await w.look();
+    expect(w.calls).toHaveLength(2);
+    if (queued) w.queued = original;
+    w.now++; await w.look();
+    expect(w.calls).toHaveLength(queued ? 2 : 3);
+    if (!queued) expect(w.calls[2]!.messageId).not.toBe(original);
   } finally { w.close(); }
 });
