@@ -60,6 +60,7 @@ export const paseoLink = resource({
           rotationProfiles: p.rotationProfiles?.bind(p),
           agentProviderBases: p.agentProviderBases,
           providerBases: p.providerBases,
+          providerModels: p.providerModels,
           workspacePort: p.workspacePort,
           workspaceHost: p.workspaceHost,
           serverId: p.serverId,

@@ -135,6 +135,7 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     pauseSchedule: async (id, agentId) => (await planAt(id)).pauseSchedule(id, agentId),
     // the accounts of the home: a lead starts there, and its usage is the home's to say
     ...(home.providerBases ? { providerBases: () => home.providerBases!() } : {}),
+    ...(home.providerModels ? { providerModels: (p: string, cwd: string) => home.providerModels!(p, cwd) } : {}),
     ...(home.usage ? { usage: () => home.usage?.() ?? Promise.resolve([]) } : {}),
     // Workspace IDs may overlap. Resolve permission profiles by the exact agent from the complete roster.
     agentProviderBases: async (id) => {

@@ -20,7 +20,7 @@ import { STAMP } from "./stamp.ts";
 export const VERSION = 8;
 /** So many whole commands run in the plugin at one time. One more is refused, and the bin runs it itself. */
 export const MAX_RUNS = 4;
-const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "localAgent", "agentProviderBases", "providerBases", "run", "creation", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
+const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "localAgent", "agentProviderBases", "providerBases", "providerModels", "run", "creation", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
   "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule", "cancelAgent", "setAgent", "answerAgent", "silent"];
 
 /** A whole command for the plugin to run: its arguments, the config the bin read, and who asks. */

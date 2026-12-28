@@ -48,6 +48,22 @@ test("the port reads a doer's open prompts and answers one, and fails when the d
   await expect(gone.answerAgent?.("d1", "perm-9", { allow: true, why: "x" })).rejects.toThrow("Failed to answer agent: Timeout waiting for message");
 });
 
+test("a yes/no question has its options, and an allow names the one it takes; the models of a provider in a folder, or why it cannot say", async () => {
+  const ask = (questions: unknown) => ({ id: "q", provider: "pi", name: "confirm", kind: "question", title: "Run this outside the box?", input: { questions } }), sent: unknown[] = [];
+  const agent = (id: string, pending: unknown) => ({ agent: { id, status: "running", labels: {}, cwd: "/p", createdAt: "", pendingPermissions: [pending] } });
+  const c = {
+    fetchAgents: async () => ({ entries: [agent("d1", ask([{ options: [{ label: "Yes" }, { label: "No" }] }])), agent("d2", ask([{}, {}])), agent("d3", { ...ask(undefined), kind: "tool" })] }),
+    respondToPermissionAndWait: async (_: string, __: string, r: unknown) => { sent.push(r); return { resolution: r }; },
+    listProviderModels: async (provider: string, o: { cwd: string }) => (provider === "pi" ? { models: [{ id: "a/b", label: "one in " + o.cwd }, {}] } : { error: "no such provider" }),
+  }, p = portOn(c);
+  // two questions in one prompt are no yes or no
+  expect((await p.agents("all")).map((a) => a.asks?.[0]?.options)).toEqual([["Yes", "No"], undefined, undefined]);
+  await p.answerAgent?.("d1", "q", { allow: true, why: "x", option: "Yes" });
+  expect(sent).toEqual([{ behavior: "allow", selectedActionId: "Yes" }]);
+  expect(await p.providerModels?.("pi", "/p")).toEqual([{ id: "a/b", label: "one in /p" }, { id: "", label: "" }]);
+  await expect(p.providerModels?.("ink", "/p")).rejects.toThrow("Failed to list provider models: no such provider");
+});
+
 test("the files of a diff: its headers only, never a hunk's lines; a quoted name is unsure; a Codex move names where it goes", async () => {
   // a removed line "-- /other/example" is "--- /other/example" in the hunk: no file
   const one = "diff --git a/file.ts b/file.ts\n--- a/file.ts\n+++ b/file.ts\n@@ -1,3 +1,3 @@\n a\n--- /other/example\n++++ /other/added\n\\ No newline at end of file\n";

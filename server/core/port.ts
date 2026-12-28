@@ -37,7 +37,7 @@ export interface PortAgent {
   inputTokens?: number;
   /** its open permission prompts (Paseo's pendingPermissions): each its request id, tool name, kind, title and the files
    *  it names (its detail or input); unsure: a change whose files it cannot read in full (a quoted name in its diff) */
-  asks?: { id: string; provider?: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean }[];
+  asks?: { id: string; provider?: string; name: string; kind: string; title?: string; options?: string[]; paths?: string[]; unsure?: boolean }[];
 }
 export interface PortWorkspace {
   id: string;
@@ -100,7 +100,7 @@ export interface PaseoPort extends MoveRead {
   setAgent?(agentId: string, change: { model?: string; thinking?: string; mode?: string }): Promise<void>;
   /** answers an open permission prompt of the agent (Paseo's respondToPermission): allow, or deny with the why; only a
    *  port on a daemon has it (mission doer answer) */
-  answerAgent?(agentId: string, requestId: string, answer: { allow: boolean; why: string }): Promise<void>;
+  answerAgent?(agentId: string, requestId: string, answer: { allow: boolean; why: string; option?: string }): Promise<void>;
   createWorkspace(dir: string, title: string, metadata: Record<string, any>): Promise<string>;
   setWorkspaceMetadata(id: string, metadata: Record<string, any>): Promise<void>;
   setWorkspaceTitle(id: string, title: string): Promise<void>;
@@ -164,6 +164,8 @@ export interface PaseoPort extends MoveRead {
   timeline?(agentId: string, limit: number): Promise<PortTimelineItem[]>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */
   providerModes?(providers: string[]): Promise<Record<string, string[]>>;
+  /** the models a provider can start in a folder, or why it cannot say */
+  providerModels?(provider: string, cwd: string): Promise<{ id: string; label: string }[]>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   localAgent?(id: string): Promise<boolean>;
@@ -226,6 +228,6 @@ export function remember(p: PaseoPort): PaseoPort {
     createWorkspace: change((d, t, m) => p.createWorkspace(d, t, m)), setWorkspaceMetadata: change((i, m) => p.setWorkspaceMetadata(i, m)),
     setWorkspaceTitle: change((i, t) => p.setWorkspaceTitle(i, t)), archiveWorkspace: change((i) => p.archiveWorkspace(i)), createWorktree: change((r) => p.createWorktree(r)), pauseSchedule: change((i, agentId) => p.pauseSchedule(i, agentId)),
     ...(cancel ? { cancelAgent: change((a: string) => cancel(a)) } : {}), ...(setA ? { setAgent: change((a: string, ch: { model?: string; thinking?: string; mode?: string }) => setA(a, ch)) } : {}),
-    ...(answer ? { answerAgent: change((a: string, r: string, x: { allow: boolean; why: string }) => answer(a, r, x)) } : {}),
+    ...(answer ? { answerAgent: change((a: string, r: string, x: { allow: boolean; why: string; option?: string }) => answer(a, r, x)) } : {}),
   };
 }

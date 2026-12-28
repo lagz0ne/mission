@@ -74,7 +74,7 @@ const agentOf = (a: any): PortAgent => ({
   ...(typeof a.lastUserMessageAt === "string" ? { lastUserMessageAt: a.lastUserMessageAt } : {}),
   // its open permission prompts, for mission doer answer
   ...(Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0
-    ? { asks: a.pendingPermissions.map((p: any) => ({ id: String(p.id), ...(typeof p.provider === "string" ? { provider: p.provider } : {}), name: String(p.name ?? ""), kind: String(p.kind ?? ""), ...(typeof p.title === "string" ? { title: p.title } : {}), ...pathsOf(p) })) } : {}),
+    ? { asks: a.pendingPermissions.map((p: any) => ({ id: String(p.id), ...(typeof p.provider === "string" ? { provider: p.provider } : {}), name: String(p.name ?? ""), kind: String(p.kind ?? ""), ...(typeof p.title === "string" ? { title: p.title } : {}), ...(p.kind === "question" && p.input?.questions?.length === 1 ? { options: (p.input.questions[0].options ?? []).map((o: any) => String(o?.label ?? "")) } : {}), ...pathsOf(p) })) } : {}),
   // busy: a turn runs or is queued, a permission is open, it waits on other agents, or work of its own runs in the background.
   // A schedule that targets the agent is a heartbeat item of its background work: not work that runs (the migrate proof,
   // scripts/ops-migrate.ts: a lead with a schedule was never idle)
@@ -205,7 +205,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
         const config = r.labels.role === "lead" && c.getDaemonConfig ? (await c.getDaemonConfig()).config : undefined;
         if (config?.providers?.[provider]?.enabled === false) throw new Error("Lead profile disabled. Choose an enabled account.");
         const defaults = config?.agentProfiles?.find((one: { provider: string; id: string }) => one.provider === provider && one.id === "mission-" + provider);
-        const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode, model: model ?? defaults?.model, thinkingOptionId: (!model || model === defaults?.model ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: r.prompt,
+        const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode || undefined, model: model ?? defaults?.model, thinkingOptionId: (!model || model === defaults?.model ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: r.prompt,
           labels: Object.keys(r.labels).length > 0 ? r.labels : undefined,
           // the session of a lead on Mission's daemon (src/mission/lead-cmds.ts leadSession); the core's RunRequest has none
           ...(s ? { agentId: s.agentId, systemPrompt: s.systemPrompt, mcpServers: s.mcpServers } : {}),
@@ -264,7 +264,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       if (answering.has(k)) throw new Error(`an answer to prompt ${rid} runs already`);
       answering.add(k);
       try {
-        const r = await c.respondToPermissionAndWait(id, rid, x.allow ? { behavior: "allow" } : { behavior: "deny", message: x.why });
+        const r = await c.respondToPermissionAndWait(id, rid, x.allow ? { behavior: "allow", ...(x.option !== undefined ? { selectedActionId: x.option } : {}) } : { behavior: "deny", message: x.why });
         const got = r?.resolution?.behavior, msg = r?.resolution?.message;
         if (got !== (x.allow ? "allow" : "deny") || (!x.allow && msg !== x.why)) throw new Error(`prompt ${rid} was resolved as ${String(got ?? "nothing")}, not by this answer`);
       } finally { answering.delete(k); }
@@ -456,6 +456,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       const r: any = await c.listProviderModes(p).catch(() => null);
       return [p, !r || r.error || !Array.isArray(r.modes) ? [] : r.modes.map((m: any) => String(m?.id ?? ""))];
     })))),
+    providerModels: (provider, cwd) => as("Failed to list provider models", async () => { const r: any = await c.listProviderModels(provider, { cwd }); if (r?.error) throw new Error(String(r.error)); return (r?.models ?? []).map((m: any) => ({ id: String(m?.id ?? ""), label: String(m?.label ?? "") })); }),
     // after the running turn (queue), so a lead is never moved inside one
     switchProvider: async (id, to, text, messageId) => {
       if (messageId && c.getLastServerInfoMessage) {
