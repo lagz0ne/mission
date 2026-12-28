@@ -1084,7 +1084,7 @@ test("after a restart a reading of the app that may be late frees nothing, and a
   const held = (m: ReturnType<typeof open>) => m.full("home", null, 95).map((l) => [l.until, l.why?.split(" when")[0]]);
   // what the probe of the third minute says beside a week of 98 %, and what holds after it
   const cases: [string, PortUsage, unknown[]][] = [
-    ["the week too", app(3, [["5h", 99, 5], ["7d", 98, 82]]), [[h5, "5h was at 99 %"], [d7, "7d was at 98 %"]]],
+    ["the week too", app(3, [["5h", 99, 5], ["7d", 98, 82]]), [[h5, "five_hour was at 99 %"], [d7, "7d was at 98 %"]]],
     ["room in the five hours", app(3, [["5h", 10, 5], ["7d", 98, 82]]), [[h5, "five_hour was at 97 %"], [d7, "7d was at 98 %"]]],
     ["the five hours with another reset", app(3, [["5h", 10, 4], ["7d", 98, 82]]), [[h5, "five_hour was at 97 %"], [d7, "7d was at 98 %"]]],
     ["a week that is over", app(3, [["5h", 10, 5], ["7d", 98, 1 / 60]]), [[h5, "five_hour was at 97 %"]]],
@@ -1114,6 +1114,36 @@ test("after a restart a reading of the app that may be late frees nothing, and a
       m.full("home", [min === 3 ? cases[0]![1] : app(min, [["5h", 5, 5], ["7d", 5, 82]])], 95);
       expect([min, held(m).length]).toEqual([min, min === 3 ? 2 : n]);
     }
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("a late probe raises a kept window in its place, so the one that came after it does not free it; a request from before that probe ends nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "late-order-")), path = join(dir, "memory.json"), MIN = 60_000, first = NOW + 82 * 3_600_000;
+  let clock = NOW;
+  const open = () => accountMemory(() => clock, memoryFile(path)), held = (m: ReturnType<typeof open>) => m.full("home", null, 95).map((l) => [l.until, l.why?.split(" %")[0]]);
+  try {
+    let m = open();
+    m.full("home", [week("claude", 98, 82)], 95);
+    clock = NOW + MIN;
+    m.full("home", [week("claude", 96, 160)], 95);
+    m = open();
+    clock = NOW + 3 * MIN;
+    m.full("home", [{ ...week("claude", 99, 82, "7d"), at: clock }], 95);
+    clock = NOW + 4 * MIN;
+    m.full("home", [week("claude", 10, 160)], 95);
+    expect(held(m)).toEqual([[first, "weekly was at 99"]]);
+    rmSync(path);
+    clock = NOW;
+    open().full("home", [week("claude", 97, 5, "five_hour")], 95);
+    m = open();
+    clock = NOW + 3 * MIN;
+    m.full("home", [{ ...week("claude", 98, 82, "7d"), at: clock }], 95);
+    clock = NOW + 4 * MIN;
+    m.full("home", [week("claude", 10, 82)], 95, true, NOW + 2 * MIN);
+    expect(held(m)).toEqual([[NOW + 5 * 3_600_000, "five_hour was at 97"], [first, "7d was at 98"]]);
+    // one that was asked for after it counts
+    m.full("home", [week("claude", 10, 82)], 95);
+    expect(held(m)).toEqual([[NOW + 5 * 3_600_000, "five_hour was at 97"]]);
   } finally { rmSync(dir, { recursive: true }); }
 });
 

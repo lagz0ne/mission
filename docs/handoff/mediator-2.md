@@ -608,6 +608,12 @@ Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no read
   all that time, or no agent on the account to read it by. Left as it is for that reason.
 - Open there: an account with no kept full window (never read full, or by an older controller) is not guarded. An event that names no reset time would give the wrong use with the right time. The other way round, an account with room that
   reads full by such a mix stays out up to 50 minutes longer.
+- Open, from Astra's last review (12-28), each needs rare timing:
+  - the clock set back by less than 2 minutes: a reading counts again only when the clock has passed the time of the last one;
+  - each account of each host keeps one empty entry in memory after a reading with room, never in the file: a handful;
+  - a first reading between the two keepers' points (92 %, with 95 and 90) that the higher one read later is not kept, so the lower one's own earlier request frees nothing it knew, but does not learn of it either;
+  - `server/token-room.ts` drops a window of the app that has no percent, so its reset time cannot end a doubt; Paseo's can;
+  - `fullOuts` (the commands that start a lead) dates a reading by the `now` of its caller, taken before it asks.
 - Open: the app's Engines view (`app/src/paseo/engines.server.ts`) and `mission move --check` do not look at the kept windows. For the view, `fullOuts` beside `modelOuts` is enough.
 
 ## A lead goes only to a Codex that is known to work (12-27, leg lead-known-room; live on smith since 12-27 22:01 UTC)

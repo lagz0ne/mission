@@ -8,8 +8,8 @@ interface Read { id: string; status: string; at?: number; windows: readonly { id
 /** since: when a reading first gave it another reset time, or did not list it: it is in doubt from then. */
 interface Full { id: string; usedPct: number; until: number; since?: number }
 /** The windows that the last reading of an account showed at from % or more (none: it had room), and when it was read. One in doubt stands before the one that
- *  was read full in its place. filed: at is the file's, which can be FILE_MS too early. */
-export interface LastRead { at: number; from: number; windows: Full[]; filed?: true }
+ *  was read full in its place. filed: at is the file's, which can be FILE_MS too early; seen: the newest reading in that time. */
+export interface LastRead { at: number; from: number; windows: Full[]; filed?: true; seen?: number }
 
 /** The file takes the time of a reading that says the same as the last one in it only so long after that one. */
 export const FILE_MS = 10 * 60_000;
@@ -34,7 +34,7 @@ const same = (id: string, until: number, w: Full): boolean => windowName(id) ===
 export const afterLook = (was: LastRead | undefined, u: Read | undefined, from: number, now: number, read = now): { last?: LastRead; holds: Full[] } => {
   const old = (was?.windows ?? []).filter((w) => w.until > now), at = u?.at ?? read;
   // a time ahead of now was taken before the clock was set back
-  const older = was !== undefined && was.at <= now + AHEAD_MS && at < was.at;
+  const older = was !== undefined && was.at <= now + AHEAD_MS && at < (was.seen ?? was.at);
   if (!u || older) return { last: was && { ...was, windows: old }, holds: old };
   // the old window's own time is back, though nothing is said of its use, nor of any other
   if (!readsUsed([u], u.id, now)) return { last: was && { ...was, windows: old.map((w) => (u.windows.some((x) => same(x.id, Date.parse(x.resetsAt), w)) ? { id: w.id, usedPct: w.usedPct, until: w.until } : w)) }, holds: old };
@@ -47,8 +47,9 @@ export const afterLook = (was: LastRead | undefined, u: Read | undefined, from: 
   });
   // what a look reads itself is newer than what the file has, whatever its time is
   if (was?.filed && u.at !== undefined && at <= was.at + FILE_MS) {
-    const kept = old.filter((o) => !full.some((f) => same(f.id, f.until, o) && f.usedPct > o.usedPct));
-    return { last: { ...was, from: least, windows: [...kept, ...full.filter((f) => !kept.some((o) => same(f.id, f.until, o)))] }, holds: old };
+    // raised in its place: which one came after which says whose window goes when the old time is back
+    const kept = old.map((o) => ({ ...o, usedPct: Math.max(o.usedPct, ...full.filter((f) => same(f.id, f.until, o)).map((f) => f.usedPct)) }));
+    return { last: { ...was, seen: at, from: least, windows: [...kept, ...full.filter((f) => !old.some((o) => same(f.id, f.until, o)))] }, holds: old };
   }
   const holds = old.flatMap((w, i): Full[] => {
     const shown = u.windows.filter((y) => windowName(y.id) === windowName(w.id)), x = shown.find((y) => y.usedPct !== null) ?? shown[0];
