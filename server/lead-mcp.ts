@@ -64,8 +64,8 @@ export interface LeadMcpOptions {
   hold?: (lead: Lead, facts: TurnFacts) => Promise<string | null>;
   /** a session of this lead, or of a doer with its own credential, asked for its tools, as each does at its start (server/tools-came.ts) */
   listed?: (agentId: string, serverId: string) => void;
-  /** the mission command of a doer on its lead's token called home: it has no session with home that would show it */
-  called?: (agentId: string, serverId: string) => void;
+  /** a call of the mission command of a doer on its lead's token went well: it has no session with home that would show it. at: when the call came */
+  called?: (agentId: string, serverId: string, at: number) => void;
 }
 export interface LeadMcp {
   port: number;
@@ -334,10 +334,10 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
   const tools = toolsWatch({
     file: resolve(ledgerDir, MISSING_FILE), far: () => farAgents(ledgerDir), say: (l) => say("lead-mcp: " + l + "\n"),
   });
-  // when a doer on its lead's token last called home, for the proof of its move (server/move-keeper.ts)
+  // when the last call home that went well came, of a doer on its lead's token, for the proof of its move (server/move-keeper.ts)
   const calls = new Map<string, number>();
   let s: Awaited<ReturnType<typeof startLeadMcp>>;
-  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, listed: tools.came, called: (agent, host) => { calls.set(host + "\n" + agent, Date.now()); }, doers: mail ? homeDoers(mail,ledgerDir,configFile) : undefined, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile), firstDoer: COMMAND_VERSION }); }
+  try { s = await startLeadMcp({ ledgerDir, configFile, port, daemon, listed: tools.came, called: (agent, host, at) => { calls.set(host + "\n" + agent, at); }, doers: mail ? homeDoers(mail,ledgerDir,configFile) : undefined, say: (l) => say("lead-mcp: " + l + "\n"), hold: holdAtHome(process.env, configFile), firstDoer: COMMAND_VERSION }); }
   catch (e) {
     // another one runs: its own code (3), so systemd does not start this one again and again (server/controller.ts)
     if (e instanceof Error && /already runs/.test(e.message)) { say(`lead-mcp: ${e.message}\n`); return 3; }
@@ -514,7 +514,8 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     },
     other: (place, port) => othersMove({ cfg: moveCfg(), memory, moves }, place, port),
     sent: (s) => memory.person(s.place, { id: s.agentId }, s.from, s.to),
-    back: (s) => memory.personStays(s.place, s.agentId),
+    takesOut: (s) => memory.takesOut(s.place, s.agentId),
+    back: async (s, port) => { memory.personStays(s.place, s.agentId); await memory.behind(s.place, s.agentId, port.letGo); },
     called: (place, id) => calls.get(place + "\n" + id) ?? 0,
     say: (l) => say("lead-mcp: " + l + "\n"),
   });
@@ -745,7 +746,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       // version 2 is the doer's: with no doer word it would run as the lead
       if (d === undefined && shim === DOER_SHIM_VERSION) { send(res, 400, { error: `x-mission-shim ${DOER_SHIM_VERSION} is a doer's call: it needs x-mission-doer` }); return; }
       const doer = d ?? "";
-      if (doer !== "") o.called?.(doer, lead.serverId);
+      const came = Date.now(), ran = (x: unknown, a: object | null): void => { if (doer !== "" && x !== null && typeof x === "object" && Reflect.get(x, "method") === "tools/call" && a && "result" in a && a.result && Reflect.get(Object(a.result), "isError") !== true) o.called?.(doer, lead.serverId, came); };
       // the reviewer's label, as that host has it: another word, or none (a command from before it), says nothing
       const role = doer !== "" && req.headers["x-mission-role"] === "reviewer" ? "reviewer" : "";
       const text = await body(req);
@@ -757,12 +758,13 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
         if (version !== "2025-03-26" || m.length === 0 || m.length > MAX_BATCH) { send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: m.length === 0 ? "an empty batch" : m.length > MAX_BATCH ? `at most ${MAX_BATCH} in a batch` : `no batch in ${version}` } }); return; }
         // in the order they came: a read after a write in one batch sees that write
         const got: object[] = [];
-        for (const x of m) { const a = await answer(lead, who, x, still, false, doer, role); if (a !== null) got.push(a); }
+        for (const x of m) { const a = await answer(lead, who, x, still, false, doer, role); ran(x, a); if (a !== null) got.push(a); }
         if (got.length === 0) send(res, 202); else send(res, 200, got);
         return;
       }
       if (shim === undefined && doer === "" && lead.kind !== "sender" && m !== null && typeof m === "object" && "method" in m && m.method === "tools/list") o.listed?.(lead.agentId, lead.serverId);
       const a = await answer(lead, who, m, still, false, doer, role);
+      ran(m, a);
       if (a === null) send(res, 202); else send(res, 200, a);
     } catch (err) {
       if (!res.headersSent) send(res, 500, { jsonrpc: "2.0", id: null, error: { code: -32603, message: String(err) } });

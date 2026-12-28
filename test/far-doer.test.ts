@@ -169,6 +169,17 @@ test("far: an agent of a mission does not send by the host's sender token; a pla
   expect(ran).toEqual([]);
 });
 
+test("home: a doer's call is heard once it went well, and by when it came: not one that was refused, not a list, not a hook's", async () => {
+  const heard: [string, string, number][] = [], s = await serveLeadMcp({ tokens, scope: await scope, called: (doer, host, at) => { heard.push([doer, host, at]); } });
+  try {
+    const post = async (body: unknown) => (await fetch("http://127.0.0.1:" + s.port + "/mcp", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "content-type": "application/json", authorization: "Bearer " + perfToken, "mcp-protocol-version": "2025-06-18", "x-mission-shim": "2", "x-mission-doer": "doer-perf" } })).status;
+    const call = (name: string, id: number) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: { mission: "proj/perf", text: "x" } } });
+    await post("{"); await post(call("send", 1)); await post(call("no-such-tool", 2)); await post({ jsonrpc: "2.0", id: 3, method: "tools/list" }); await post({ jsonrpc: "2.0", id: 4, method: "mission/hold", params: { end: null, road: false, board: false } });
+    expect(heard).toEqual([]);
+    const from = Date.now(); expect(await post({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "road", arguments: { mission: "proj/perf" } } })).toBe(200); expect(heard).toEqual([["doer-perf", "srv_b", expect.any(Number)]]); expect(heard[0]![2]).toBeWithin(from, Date.now() + 1);
+  } finally { await s.close(); }
+});
+
 test("home: the doer word needs shim version 2; a doer's turn gets no hold, the lead's does", async () => {
   const held = await serveLeadMcp({ tokens, scope: await scope, hold: async () => "HOLD" });
   try {
