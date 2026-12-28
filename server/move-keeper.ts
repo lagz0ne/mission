@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import { QUESTION_MS } from "./profile-usage.ts";
 import type { LastReading, MoveRead, Review } from "mission-core/move-check.ts";
 import type { PaseoPort, PortAgent, PortTimelineItem } from "mission-core/types.ts";
-import { age, guardsQueue, hasWords, holds, isFollowed, latestRequest, isOpen, isSpent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
+import { age, hasWords, isFollowed, latestRequest, isOpen, isSpent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
 import type { AccountMemory } from "./account-memory.ts";
 import { tryFlock } from "./core/lock.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
@@ -30,9 +30,8 @@ export interface KeepMoves {
   ports: () => Promise<{ ports: ({ name: string; id?: string; port: MovePort } | { name: string; error: string })[]; close: () => Promise<void> }>;
   /** the whole check again (src/mission/move-check.ts moveReview), with the request's own file out of its way */
   review: (s: Saved, gate?: Gate) => Promise<Review>;
-  /** reads whether a keeper's switch, a stopped turn or a doer recovery is under way on this Paseo. What it gives says so for the
-   *  moment it is asked, with no wait in it: directly before the switch */
-  other?: (place: string, port: MovePort) => Promise<() => boolean>;
+  /** A keeper may have asked for this agent before its switch reached the queue. */
+  other?: (place: string, agent: string) => boolean;
   /** hears of the one switch before it goes: the keepers leave the agent where a person put it */
   sent?: (s: Saved) => void;
   /** its failed switch is about to be taken out of the queue: what waits behind it has to be let go */
@@ -112,8 +111,7 @@ const AWAY: Step = { state: "pending", code: "host" };
 /** Why a request does not start now, by the check's last word. */
 async function waitsFor(s: Saved, r: Review, port: MovePort): Promise<Step> {
   const code = r.checks.at(-1)?.code ?? "read";
-  if (code === "pending") return { state: "pending", code: "guard" };
-  if (code === "other" || code === "switch_pending") return { state: "pending", code: "other_move" };
+  if (code === "pending" || code === "other") return { state: "pending", code: "guard" };
   if (code === "changed") return { state: s.state, code: s.code };
   // what did not answer, and what has no words, is no refusal
   if (code !== "running" && code !== "busy") return hasWords("refused", code) ? { state: "refused", code } : AWAY;
@@ -133,7 +131,6 @@ async function misfit(at: Agreement, port: MovePort): Promise<string> {
 async function gate(s: Saved, port: MovePort, o: KeepMoves, proof: NonNullable<Review["proof"]>, seen: LastReading["seen"], ports: Map<string, MovePort>) {
   const home = ports.get("home");
   if (!home || !port.switchProvider || await port.serverId?.() !== s.server) throw new Error("no route");
-  const others = await o.other?.(s.place, port) ?? (() => false);
   const target = await port.moveProfiles?.(s.from, s.to);
   if (!target?.family || target.family !== proof.family) throw new Error("profile changed");
   const last = await o.review(s, { home: { ...home, host: async id => {
@@ -144,7 +141,7 @@ async function gate(s: Saved, port: MovePort, o: KeepMoves, proof: NonNullable<R
   const fresh = last.proof;
   if (!last.canMove || !fresh || !isDeepStrictEqual(fresh.agent, proof.agent)
     || fresh.home !== proof.home || last.checkId !== s.checkId || !last.at || !isDeepStrictEqual({ ...s, ...last.at }, s)) throw new Error("agreement changed");
-  return { seen: new Date(fresh.agent.updatedAt ?? "").toISOString(), others, fresh };
+  return { seen: new Date(fresh.agent.updatedAt ?? "").toISOString(), fresh };
 }
 
 export interface MoveKeeper { look: () => Promise<void>; close: (waitMs?: number) => Promise<void> }
@@ -157,6 +154,7 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
   const list = (): Saved[] => {
     let names: string[] = [];
     try { names = readdirSync(o.ledgerDir); } catch { return []; }
+    for (const name of odd) if (!names.includes(name)) odd.delete(name);
     return names.flatMap((n) => {
       const id = REQUEST_FILE.exec(n)?.[1];
       if (!id) return [];
@@ -200,11 +198,11 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
       return stands === "seen" ? s : settle(s, stands === "none" ? { state: "refused", code: "declined", queued: false } : { state: "unknown", code: "reply_lost" }, port);
     }
   };
-  const start = async (s: Saved, port: MovePort | null, before: boolean, ports: Map<string, MovePort>): Promise<Saved> => {
+  const start = async (s: Saved, port: MovePort | null, ports: Map<string, MovePort>): Promise<Saved> => {
     const over = (): boolean => age(s.at, now()) >= WAIT_MS, says = (x: Step): Promise<Saved> => locked(s, () => save(s, x));
     if (over()) return says({ state: "refused", code: "waited" });
-    if (before) return says({ state: "pending", code: "other_move" });
-    if (!port) return says(AWAY);
+    if (o.other?.(s.place, s.agentId)) return says({ state: "pending", code: "other_move" });
+    if (!port || odd.size) return says(AWAY);
     let at: Review["at"], proof: Review["proof"];
     try {
       const r = await within(o.review(s));
@@ -231,15 +229,8 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
       if (!isDeepStrictEqual(read(s.requestId), s)) return s;
       try {
         for (const [file, text] of last.fresh.files) if (readFileSync(file, "utf8") !== text) return save(s, AWAY);
-        for (const name of readdirSync(o.ledgerDir)) {
-          const id = REQUEST_FILE.exec(name)?.[1];
-          if (!id) continue;
-          const other = read(id);
-          if (!other) return save(s, AWAY);
-          if (other.place === s.place && guardsQueue(other, now())) return save(s, { state: "pending", code: "other_move" });
-        }
       } catch { return save(s, AWAY); }
-      if (last.others()) return save(s, { state: "pending", code: "other_move" });
+      if (o.other?.(s.place, s.agentId)) return save(s, { state: "pending", code: "other_move" });
       const next = save(s, { state: "moving", code: "switch", queued: true }, { sent: iso(), seen: last.seen });
       mine = true;
       return next;
@@ -263,16 +254,13 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
       if (s.state === "pending" && latest(s) !== s.requestId && age(s.at, now()) >= WAIT_MS)
         await locked(s, () => save(s, { state: "refused", code: "waited" }));
     }
-    // one that a later request followed is not looked at again. First those that went, then the others in the order asked
-    const turn = (s: Saved): number => s.state === "pending" ? s.sequence : -1;
-    const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && latest(s) === s.requestId).sort((a, b) => turn(a) - turn(b));
+    const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && latest(s) === s.requestId);
     for (const id of witnessed.keys()) if (!mine.some((s) => s.requestId === id)) witnessed.delete(id);
     if ((!mine.length && !retry.length) || closed) return;
     const got = await o.ports().catch((e: unknown) => { o.say?.("move: " + err(e)); return { ports: [], close: async () => {} }; });
     try {
       const ports = new Map<string, MovePort>();
       for (const x of got.ports) if ("port" in x) ports.set(x.id ?? x.name, x.port);
-      // each Paseo on its own; on one of them one at a time
       await Promise.all([...new Set([...retry, ...mine].map((s) => s.place))].map(async (place) => {
         const one = got.ports.find((x) => "port" in x && (x.id ?? x.name) === place), port = one && "port" in one ? one.port : null;
         for (const s of retry.filter(x => x.place === place)) {
@@ -281,16 +269,13 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
             if (await original(s, port)) await within(o.mail?.behind(place, s.agentId, port.letGo));
           } catch (e) { o.say?.("move: " + s.mission + ": " + err(e)); }
         }
-        let before = false;
         for (const x of mine.filter((s) => s.place === place)) {
           if (closed) return;
           try {
             const s = read(x.requestId);
             if (!s || !isOpen(s)) continue;
             if (s.state === "pending") {
-              const tie = mine.some(y => y !== x && y.place === place && turn(y) === turn(x));
-              const next = await start(s, port, before || tie, ports);
-              before ||= holds(next, now()) || guardsQueue(next, now());
+              await start(s, port, ports);
               continue;
             }
             let step = await follow(s, port, now(), o.called?.(place, s.agentId) ?? 0, witnessed);
@@ -301,14 +286,13 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
                 ? await within(port?.failedSwitch?.(s.agentId)) : null;
               if (item?.id !== s.asked || item.to !== s.to) {
                 await settle(s, { state: "unknown", code: "reply_lost", queued: true }, port);
-                before = true;
                 continue;
               }
               noted(s, () => o.takesOut?.(s));
               step = await within(port?.withdrawQueued?.(s.agentId, s.asked)).catch(() => false) ? { state: "refused", code: "declined", queued: false } : { state: "unknown", code: "reply_lost" };
             }
-            before = guardsQueue(await settle(s, step, port), now()) || before;
-          } catch (e) { before = true; o.say?.("move: " + x.mission + ": " + err(e)); }
+            await settle(s, step, port);
+          } catch (e) { o.say?.("move: " + x.mission + ": " + err(e)); }
         }
       }));
     } finally { await got.close().catch(() => {}); }

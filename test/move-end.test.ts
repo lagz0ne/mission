@@ -14,7 +14,7 @@ import { NOW, STATE, worldConfig } from "./world.ts";
 const key = "gamma/bgm", sent = new Date(NOW - 60_000).toISOString();
 const request = (more: Partial<Saved> = {}, digit = "a"): Saved => {
   const checkId = digit.repeat(64), id = requestIdOf(checkId);
-  return { version: 1, sequence: 1, requestId: id, checkId, mission: key, part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born: sent, gen: "1", workspace: "work", logins: ["1", "2"],
+  return { version: 1, requestId: id, checkId, mission: key, part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born: sent, gen: "1", workspace: "work", logins: ["1", "2"],
     model: null, mode: null, thinking: null, last: "", state: "pending", code: "turn", revision: 3, at: sent, since: sent, looked: sent, asked: "account-" + id, ...more };
 };
 let root: string, cwd: string, env: Record<string, string>;

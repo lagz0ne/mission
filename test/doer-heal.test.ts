@@ -90,14 +90,14 @@ test("a doer does not go to an account that the other keeper read full after the
   expect(w.events).toEqual([]);
 });
 
-test("a doer that a person moves is left alone, and none is moved on a Paseo while a person's switch goes there", async () => {
+test("a doer that a person moves is left alone, another can move on that Paseo", async () => {
   const w = world(), requestId = requestIdOf("a".repeat(64)), time = new Date(now).toISOString();
-  const save = (more: Partial<Saved>) => writeFileSync(join(w.dir, requestFile(requestId)), requestText({ version: 1, sequence: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "doer", from: "claude", to: "claude-b", place: "home", server: "s", agentId: id, born: at, gen: "", workspace: "w",
+  const save = (more: Partial<Saved>) => writeFileSync(join(w.dir, requestFile(requestId)), requestText({ version: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "doer", from: "claude", to: "claude-b", place: "home", server: "s", agentId: id, born: at, gen: "", workspace: "w",
     logins: ["1", "2"], model: null, mode: null, thinking: null, last: "", state: "pending", code: "turn", revision: 1, at: time, since: time, looked: time, asked: "account-" + requestId, ...more }));
   save({}); await w.keeper().look(); expect(w.events).toHaveLength(0);
   expect(w.logs.filter((l) => l.includes("a person asked to move it"))).toHaveLength(1);
-  save({ agentId: "another", state: "moving", code: "switch", sent: time }); await w.keeper().look(); expect(w.events).toHaveLength(0);
-  save({ agentId: "another", state: "moving", code: "switch", sent: time, place: "srv" }); await w.keeper().look(); expect(w.events).toHaveLength(1);
+  save({ state: "moving", code: "switch", sent: time }); await w.keeper().look(); expect(w.events).toHaveLength(0);
+  save({ agentId: "another", state: "moving", code: "switch", sent: time }); await w.keeper().look(); expect(w.events).toHaveLength(1);
 });
 
 test("a doer that a person moved stays there for 6 hours, unless a turn failed there since; it does not go back either", async () => {

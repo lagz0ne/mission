@@ -21,13 +21,12 @@ Each answer and each refusal is this object with exit 0; without `--json` it is 
 
 The request id is made from the check id: a second tap gives the status of the first. `revision` and `since` change with state or
 reason. `stale`: an open request that no controller looked at for 3 minutes. `canRetry`: after a new review.
-A possible queued switch on the same Paseo blocks a new review with `switch_pending`, “A switch may still be queued on this machine. Check again later.”
-The tap returns `refused/switch_pending` with no request id. A saved tap waits as `pending/other_move`. An omitted agent or arrival alone cannot clear this guard.
-The keeper needs a queue read showing no switch, a confirmed withdrawal or the six-hour expiry of uncertainty.
+Each check reads this agent's queue afresh. A switch or another item still there gives `busy`, even after the provider changes.
+An unreadable queue cannot authorize a move. A saved request may wait as `pending/other_move` for a keeper switching this chat.
 `unknown/settings` keeps `canRetry:true` for a fresh check. No automatic resend follows.
 
-The code `other` means an open request for this same agent, not for the mission: doer-3 may be asked while doer-2 is open, and is then
-`pending`, `other_move`. Its `requestId` is that of the open one, also in the answer of `--check`: a page that was loaded again, or
+The code `other` means an open request for this same agent. Doer-3 can move while doer-2 is moving.
+Its `requestId` is that of the open one, also in the answer of `--check`: a page that was loaded again, or
 another phone, finds it so. A tap whose answer was lost is found the same way, and is never repeated by the page itself. `--status` only reads the file and never asks a daemon (the page asks it every 10 s while one is open).
 
 | state | final | codes |
@@ -110,7 +109,7 @@ doer is confirmed, and stays in each answer after that: refused, in a turn, `oth
 No secret, no mail address, no chat text. The ledger does not change. The command makes the file once
 under the mission's lock: a temporary file, fsync, then a link to the final name, which fails when that name is there. So nobody reads a
 half file. After that only the controller writes it, a *pending* one under the same lock, as a retire, migrate or start may
-end that one. Each file names the agent's request before it, and so says which of two came later; their times only date them. A short ledger-wide lock assigns a required positive sequence across missions. Equal sequences wait as `other_move`. Missing sequences and contradictory dispatch fields give `unreadable`. Pending and pre-dispatch refusals have no sent, seen, queued or there fields. Moving, moved, unknown and the two post-dispatch refusals (declined and not_taken) require sent. Final states have no queue guard. Only a completed arrival can be moved. A future timestamp proves no elapsed time and can extend a wait or guard. Cleanup removes only a final file at the start of an unbroken chain after 30 days. It keeps the last one of an agent and any links needed by retained history. Cycles or ambiguous histories block review. Even in a broken chain a pending request expires after an hour and a moving one becomes unknown after ten minutes, keeping its queue guard until expiry. This keeps confirmations single use: the next check id holds its id, so an
+end that one. Each file names the agent's request before it, and so says which of two came later; their times only date them. Contradictory dispatch fields give `unreadable`. Pending and pre-dispatch refusals have no sent, seen, queued or there fields. Moving, moved, unknown and the two post-dispatch refusals (declined and not_taken) require sent. Final states have no queue guard. Only a completed arrival can be moved. A future timestamp proves no elapsed time and can extend a wait or guard. Cleanup removes only a final file at the start of an unbroken chain after 30 days. It keeps the last one of an agent and any links needed by retained history. Cycles or ambiguous histories block review. Even in a broken chain a pending request expires after an hour and a moving one becomes unknown after ten minutes, keeping its hold on that agent until expiry. This keeps confirmations single use: the next check id holds its id, so an
 old confirmation is never good again.
 
 A keeper of its own in the controller (made beside lead-mcp.ts:437) looks every 10 s while one is open. **Gap**: the rotation's look
@@ -156,12 +155,11 @@ and for "one did not read". Way: a third answer. A page that is not whole proves
 After restart the keeper confirms the server, birth and workspace before using evidence. A mismatch cannot prove absence.
 It withdraws a failed item only after confirming the original account again and matching both message id and destination.
 
-**One move at a time for each Paseo**, in the order asked. A request waits (`other_move`) while another one, a stopped-turn move, a
-doer recovery or a keeper's queued switch is under way there; while one is moving, the keepers start none there, and so for as long as its switch
-may still stand in Paseo's queue, also when it is `unknown`. Each side notes its own switch first, and asks for the other's directly before that note with no wait
-between the two: they run in one program, so one of them always sees the other.
-The personal keeper checks automatic switches from memory even if the roster omits the agent. An omitted agent blocks a personal switch for
-the first two minutes, then until its queue reads clear or six hours pass. Moves of the keepers among themselves stay as they are.
+**One move at a time for each agent.** Different agents on one Paseo can switch independently.
+An open personal request holds back keepers for that agent. A personal move needs its own queue clear and no stopped-turn intent.
+A pending recovery receipt, an unreadable receipt or a switch asked for less than two minutes ago also prevents dispatch.
+The keeper checks recent automatic calls in memory just before saving. Doer recovery and personal dispatch use the same mission lock.
+Seeing a new provider or losing sight of the agent cannot prove its queue clear.
 
 ## 4. The look before, the proof after
 
@@ -232,8 +230,7 @@ Made-up daemons, each test red first, no real account:
   model, agent or request; an agent and a far caller refused.
 - **2**: two taps at once give one file and one switch; a controller stopped after each write and in the call: never a second
   switch; no `rotation` in the config.
-- **3**: each row of the table held, then let go; two requests and a rotation on one Paseo, one at a time, another Paseo goes
-  on; each hold ends.
+- **3**: each row of the table held, then let go; independent agents on the same Paseo can switch while the same agent stays protected in both directions.
 - **4**: the list older than 10 and than 70 minutes, a changed login in the list and on the machine alone, a full account that the list shows with room, each missed reading;
   a turn, permission or message between review and switch; target full, refused, or without the model or mode; replaced lead,
   changed slot; a lost reply that came, did not come, cannot be read; "accepted: false" but queued; a failed switch taken
@@ -246,3 +243,11 @@ and that `withdrawAgentQueueItem` takes one switch out and the next message then
 
 The lead, 12-27: `--check` for a doer is in the first version, and in the question to the human; `canWait` and its check id; 1 hour; no code
 of the move before the human's yes and the lead's word.
+
+
+## Known limits
+
+- After a failed memory write, a full window known only to the running controller can be missed by a personal move.
+- A damaged full-window entry can be skipped while the rest of the file still reads.
+- Contradictory timeline cursors from a faulty daemon can give false proof of arrival or absence.
+- A damaged request can report a revision too low for its state.

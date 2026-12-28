@@ -136,7 +136,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   // the accounts a lead can be on: the rotation's and its fallback's
   const every = (c: Config): string[] => [...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])];
   const memory = o.memory ?? accountMemory(now);
-  const mover = o.moves ? interrupter(o.moves, now, undefined, memory.personMoves) : null;
+  const mover = o.moves ? interrupter(o.moves, now, undefined, memory.personOpen) : null;
   // why a planned move was not sent, as last said: said once, until it changes or the lead has no move planned
   const left = new Map<string, string>();
   // why a doer on an account that is out was not moved: each reason once, until it is on another account or its own has room

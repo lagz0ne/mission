@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { accountMemory } from "../server/account-memory.ts";
 import { join } from "node:path";
 import { loadConfig } from "../server/core/config.ts";
 import { portOn } from "../server/daemon-port.ts";
@@ -51,7 +52,7 @@ const saved = async (w: ReturnType<typeof world>): Promise<Saved> => {
   const r = await w.look();
   if (!r.at) throw new Error("the check said no: " + JSON.stringify(r.checks));
   const at = r.at, id = requestIdOf(r.checkId), t = new Date(now).toISOString();
-  const s: Saved = { version: 1, sequence: 1, requestId: id, checkId: r.checkId, ...at, state: "pending", code: "queued", revision: 1, at: t, since: t, looked: t, asked: "account-" + id };
+  const s: Saved = { version: 1, requestId: id, checkId: r.checkId, ...at, state: "pending", code: "queued", revision: 1, at: t, since: t, looked: t, asked: "account-" + id };
   writeFileSync(join(w.led, requestFile(id)), requestText(s));
   return s;
 };
@@ -220,7 +221,7 @@ test("ownership and room are read again after model discovery", async () => {
   }
 });
 
-test("doer-2 loses its live lead during model discovery", async () => {
+async function doerWorld() {
   const w = world(), { agent } = w.f;
   Object.assign(agent, { metadata: { mission: { key: "journal/index", role: "lead", workspace: "work" } }, cwd: w.dir });
   const hand = (id: string, workspace: string, cwd: string, age: number) => ({ ...structuredClone(agent), id, createdAt: new Date(now - age).toISOString(),
@@ -232,6 +233,25 @@ test("doer-2 loses its live lead during model discovery", async () => {
   w.look = (requestId = "", gate?: Gate) => reviewAgain({ cfg: w.cfg, home: w.port, ...gate, book: join(w.dir, "book/account-book.json"), at: w.day.now }, { mission: "journal/index", part: "doer-2", to: "sky", requestId });
   const s = await saved(w), models = w.port.moveModels!;
   expect(s.agentId).toBe(second.id);
+  return { w, agent, s, models };
+}
+
+test("a doer's own recovery receipt must read and its switch must have settled", async () => {
+  const { w, s } = await doerWorld(), look = keeper(w, s);
+  const marker = join(w.led, "journal/index.heal-" + createHash("sha256").update(JSON.stringify(s.agentId)).digest("hex"));
+  const receipt = { version: 1, event: "event", from: "ink", target: "sky", at: new Date(now).toISOString() };
+  for (const text of ["{", JSON.stringify(receipt)]) {
+    writeFileSync(marker, text);
+    await look(); expect(w.switched).toEqual([]);
+  }
+  writeFileSync(marker + ".tmp", JSON.stringify(receipt));
+  w.later(3); await look(); expect(w.switched).toEqual([]);
+  rmSync(marker + ".tmp");
+  await look(); expect(w.switched).toHaveLength(1);
+});
+
+test("doer-2 loses its live lead during model discovery", async () => {
+  const { w, agent, s, models } = await doerWorld();
   w.port.moveModels = async (...args) => { w.f.agents.splice(w.f.agents.indexOf(agent), 1); return models(...args); };
   expect([await keeper(w, s)(), w.switched.length]).toEqual(["pending host", 0]);
 });
@@ -256,4 +276,24 @@ test("rollback preserves a full window against older room with rotation off", as
   expect((await w.look(s.requestId)).checks.at(-1)?.code).toBe("room");
   expect(await keeper(w, s)()).toBe("refused room");
   expect(w.switched).toEqual([]);
+});
+
+test("this agent's keeper switch blocks dispatch through withdrawal failure, arrival and a short roster", async () => {
+  const w = world(), s = await saved(w), look = keeper(w, s), a = (await w.port.agents("all")).find(x => x.id === s.agentId)!;
+  const m = accountMemory(() => w.day.now);
+  expect(await m.move("rotation", "home", w.port, a, "sky", async id => {
+    w.queue.items.push({ id, held: true, state: "queued", providerSwitch: { provider: "sky" } });
+  })).toBe("");
+  expect(await look()).toBe("pending messages");
+  await expect(m.failed("home", { ...w.port, withdrawQueued: async () => false }, a)).rejects.toThrow("not there");
+  w.later(3);
+  expect(await look()).toBe("pending messages");
+  const list = w.port.moveAgents!;
+  let once = true;
+  w.port.moveAgents = async () => { if (once) { once = false; return []; } return list(); };
+  await look();
+  expect(w.switched).toEqual([]);
+  w.f.agent.provider = "sky"; w.record();
+  expect((await w.look(s.requestId)).canMove).toBe(false);
+  await look(); expect(w.switched).toEqual([]);
 });

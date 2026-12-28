@@ -17,7 +17,7 @@ import { flock } from "./core/lock.ts";
 import { pageText } from "./core/pair.ts";
 import { MISSION, leadTokensFile, tokenStore, type Lead } from "./lead-tokens.ts";
 import { doerCredentials } from "./remote-doer.ts";
-import { PERSON_MOVES, PERSONS } from "./account-memory.ts";
+import { PERSONS } from "./account-memory.ts";
 import { moveHolds } from "./move-holds.ts";
 
 type Route = { name: string; id?: string; port: PaseoPort } | { name: string; error: string };
@@ -307,15 +307,6 @@ export function didNotGo(c: Config, host: string, a: PortAgent, x: { event: stri
   rewrite(receiptPath(c, a), { version: 1, event: x.event, binding: binding(a, host), at, from: x.from, target: x.to, mode: x.mode, taken: at });
 }
 
-/** Whether a doer's switch that this keeper asked for may be on its way: its receipt names an account that it is not on yet. */
-export function recovering(c: Config, a: PortAgent): { at: number } | null {
-  if (a.labels.role !== "doer" || !MISSION.test(keyOf(a))) return null;
-  const marker = receiptPath(c, a), text = launchStore.read(marker + ".tmp") ?? launchStore.read(marker);
-  if (text === null || !text.startsWith("{")) return null;
-  const r = JSON.parse(text);
-  return r.target && !r.taken && a.provider === r.from ? { at: Date.parse(r.at) } : null;
-}
-
 /** Why a doer whose turn this controller stopped may not be moved or told to go on now; "" when it may: its place may have been
  *  taken from it since (server/interrupt.ts asks at each later look). */
 export async function standing(c: Config, routes: Route[], host: string, id: string): Promise<string> {
@@ -390,7 +381,6 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
     // read again under the mission's lock, which a person's request is saved under too
     const persons = moveHolds(c.ledgerDir, now);
     if (persons.agent(host, id)) return blocked(PERSONS);
-    if ("to" in proposal && persons.moving(host)) return blocked(PERSON_MOVES);
     if (!current()) return blocked("the rotation's settings changed while it was looked at");
     if (launchStore.read(marker + ".tmp") !== null) return blocked("what was sent to it before is not confirmed");
     const receipt = launchStore.read(marker);

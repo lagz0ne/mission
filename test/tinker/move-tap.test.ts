@@ -227,19 +227,14 @@ test("a cycle cannot authorize another tap", async () => {
   expect((await check(f)).canMove).toBe(false);
 });
 
-test("a possible queued switch has its own check code even after arrival", async () => {
+test("after arrival a fresh check asks the agent’s queue even if its saved request still says queued", async () => {
   const f = facts(), id = JSON.parse((await tap(f, (await check(f)).checkId)).out).requestId;
   later(f, { state: "unknown", code: "settings", there: true, queued: true, sent: at });
   expect((await status(f, id)).canRetry).toBe(true);
-  expect((await check(f)).checks.at(-1).code).toBe("switch_pending");
-});
-
-test("the tap assigns a durable sequence under the save lock", async () => {
-  const f = facts();
-  const first = JSON.parse((await tap(f, (await check(f)).checkId)).out);
-  later(f, { state: "refused", code: "waited" });
-  const second = JSON.parse((await tap(f, (await check(f)).checkId)).out);
-  expect([first, second].map(x => JSON.parse(f.saves[requestFile(x.requestId)]!).sequence)).toEqual([1, 2]);
+  f.queue.items.push({ providerSwitch: { provider: "ink" } });
+  expect((await check(f)).checks.at(-1).code).toBe("busy");
+  f.queue.items = [];
+  expect((await check(f)).canMove).toBe(true);
 });
 
 test("saved move states reject missing or contradictory dispatch fields", async () => {
@@ -247,7 +242,7 @@ test("saved move states reject missing or contradictory dispatch fields", async 
   await tap(f, checkId);
   const initial = f.saves[n]!;
   for (const change of [
-    { sequence: undefined }, { sequence: 0 }, { sent: at }, { seen: at }, { queued: true }, { there: true },
+    { sent: at }, { seen: at }, { queued: true }, { there: true },
     { state: "moving", code: "switch" }, { state: "moving", code: "tools", sent: at },
     { state: "moved", code: "done", there: true }, { state: "moved", code: "done", sent: at, there: true, queued: true },
     { state: "unknown", code: "reply_lost" }, { state: "unknown", code: "no_request", sent: at },

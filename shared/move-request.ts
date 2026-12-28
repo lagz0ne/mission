@@ -53,7 +53,7 @@ const SAYS: Record<State, Record<string, (from: string, to: string, the: string)
     turn: () => "Waiting for this turn to end.",
     permission: () => "Waiting for an answer to a question in the chat.",
     messages: () => "Waiting for the messages in the queue to be read.",
-    other_move: () => "Waiting for another move on this machine to end.",
+    other_move: () => "Waiting for Mission to finish switching this chat.",
     host: () => "Waiting for the machine of this chat to answer.",
     guard: () => "Waiting for another step of Mission on this chat to end.",
   },
@@ -87,7 +87,6 @@ const SAYS: Record<State, Record<string, (from: string, to: string, the: string)
     mode: () => "The new account does not have this permission mode.",
     check: () => "Something changed since your review. Review it again.",
     busy: () => "Mission is busy with this mission now, so nothing was saved. Try again.",
-    switch_pending: () => "A switch may still be queued on this machine. Check again later.",
     other: () => "A move of this chat is open already.",
     declined: (from) => `Paseo did not take the move. The chat is still on ${from}.`,
     not_taken: (from) => `The move did not arrive. The chat is still on ${from}.`,
@@ -112,7 +111,6 @@ export const sayOf = (state: State, code: string, from: string, to: string, part
  *  controller looked at it last. asked: the message id of the one switch; sent: when it went; seen: the agent's last change before it, by its
  *  own machine's clock. queued: the switch may still stand in Paseo's queue. there: the agent was seen on the new account. */
 const saved = z.object({
-  sequence: z.number().int().positive(),
   version: z.literal(1), requestId: z.string().regex(REQUEST), checkId: z.string().regex(CHECK_ID), mission: z.string().regex(MISSION), part: z.enum(PARTS), from: profileId, to: profileId,
   place: z.string().min(1), server: z.string().min(1), agentId: z.string().min(1), born: z.string(), gen: z.string(), workspace: z.string().min(1), logins: z.tuple([z.string(), z.string()]),
   model: z.string().nullable(), mode: z.string().nullable(), thinking: z.string().nullable(), last: z.union([z.literal(""), z.string().regex(REQUEST)]),
@@ -157,9 +155,6 @@ export const age = (at: string, now: number): number => Math.max(0, now - Date.p
 export const isSpent = (s: Pick<Saved, "state" | "sent" | "since">, now: number): boolean => s.state === "unknown" && age(s.sent ?? s.since, now) >= HOLD_MS;
 /** Who holds back asks this: pending, moving, or unknown with the agent not seen on the new account, for HOLD_MS at most. After it a person may review and move the agent again. */
 export const holds = (s: Pick<Saved, "state" | "sent" | "since" | "there">, now: number): boolean => isOpen(s) && !(s.state === "unknown" && (s.there === true || isSpent(s, now)));
-/** A queue guard is independent of whether the agent was seen at its destination. */
-export const guardsQueue = (s: Saved, now: number): boolean =>
-  s.state === "moving" || (s.state === "unknown" && s.queued === true && !isSpent(s, now));
 /** The files of the saved requests, as a command reaches them: it holds the mission's lock, as the controller does when it writes one. */
 export interface MoveFiles { list(): string[]; read(name: string): string | null; replace(name: string, text: string): void }
 /** What a start, a migrate or a retire does with the open moves of its mission: one that did not start yet ends, and the command goes on.

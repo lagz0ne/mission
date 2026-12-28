@@ -36,10 +36,10 @@ export type Keeper = "rotation" | "Codex watch";
 /** Who asked for a move: a keeper, or a person (server/move-keeper.ts). */
 type By = Keeper | "person";
 const who = (by: By): string => (by === "person" ? "a person" : "the " + by);
-/** Why a keeper leaves an agent, or a whole Paseo, that a person moves (server/move-holds.ts). */
-export const PERSONS = "a person asked to move it", PERSON_MOVES = "a move that a person asked for is under way there";
+/** Why a keeper leaves an agent that a person moves (server/move-holds.ts). */
+export const PERSONS = "a person asked to move it";
 /** Why a move is not sent that needs no word: it is on its way, or only waits a little. */
-export const ON_ITS_WAY: readonly string[] = ["its move is asked already", "its move is under way", "a switch waits in its queue", PERSON_MOVES];
+export const ON_ITS_WAY: readonly string[] = ["its move is asked already", "its move is under way", "a switch waits in its queue"];
 
 /** What a keeper reads of an agent to move it. */
 type Moved = Pick<PortAgent, "id" | "provider" | "mode" | "status" | "lastError" | "updatedAt">;
@@ -85,8 +85,8 @@ export interface AccountMemory {
   held(by: Keeper, host: string, a: Moved): { why: string; not: string[] };
   /** The same of a person's own moves only: doer recovery keeps no note of its moves here. */
   personHeld(host: string, a: Moved): { why: string; not: string[] };
-  /** Whether a switch that a person asked for is under way on this Paseo. */
-  personMoves(host: string): boolean;
+  /** Whether a person has an open request for this agent. */
+  personOpen(host: string, id: string): boolean;
   /** Sends a move to an account, once: right before it the agent is read again. Gives "" when it was sent, or why it was
    *  not: the agent is gone, is on another provider than planned, a move of it is under way, queued or asked before, or
    *  the other keeper holds it. An agent or a queue that does not read fails, and nothing is sent; a daemon with no
@@ -119,8 +119,8 @@ export interface AccountMemory {
   person(host: string, a: Pick<PortAgent, "id" | "updatedAt">, from: string, to: string, request?: string): void;
   /** It did not go: the agent is where it was, and the keepers may move it. */
   personStays(host: string, id: string): void;
-  /** The agents of a host whose switch a keeper asked for and nobody saw arrive, and since when. */
-  under(host: string): { id: string; from: string; at: number }[];
+  /** A keeper's call may not be in the queue yet. */
+  recent(host: string, id: string): boolean;
   /** The agents whose last turn ended well, and when its prompt came: after a word to go on, its words count from none. */
   fine(host: string, turns: { agent: string; at: number }[]): void;
 }
@@ -205,7 +205,7 @@ const minute = (at: number): string => new Date(at).toISOString().slice(0, 16) +
 
 /** store: where it is kept over a restart; none: only in this process. say: hears a store that does not write (the
  *  memory in this process goes on). persons: the moves that a person asked for; none: nobody can. */
-export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void, persons?: Pick<MoveHolds, "agent" | "moving" | "requests">): AccountMemory {
+export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void, persons?: Pick<MoveHolds, "agent" | "requests">): AccountMemory {
   const outs = new Map<string, Map<string, Out>>();
   // the outs an earlier controller found, as long as this one has not seen them itself
   const old = new Set<string>();
@@ -464,10 +464,9 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       keep();
       return live;
     },
-    held, personHeld: (host, a) => held("", host, a), personMoves: (host) => persons?.moving(host) === true,
+    held, personHeld: (host, a) => held("", host, a), personOpen: (host, id) => persons?.agent(host, id) === true,
     move: async (by, host, port, planned, to, send, idle = false) => {
       const key = keyOf(host, planned.id), from = account(planned.provider), goal = account(to);
-      if (persons?.moving(host)) return PERSON_MOVES;
       const last = asked(key).findLast((x) => !x.failed);
       if (last?.from === from) {
         if (running(planned) || now() - last.at <= START_MS) return "its move is asked already";
@@ -493,8 +492,6 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         const was = broke(host, a.id).find((x) => x.to === goal && now() < x.until);
         if (was) return `its move to ${goal} did not go: no second move there before ${minute(was.until)}`;
         if (not.includes(goal)) return asked(key).some((x) => x.by === by && x.refused && x.from === goal) ? `its login was refused on ${goal} less than ${ASKED_MS / 3_600_000} h ago` : `${asked(key).findLast((x) => x.from === goal)?.by === "person" ? "a person" : "the other keeper"} took it off ${goal} less than ${ASKED_MS / 3_600_000} h ago`;
-        // asked again after the last wait, directly before its note is written: a person's move that began since then goes first
-        if (persons?.moving(host)) return PERSON_MOVES;
         const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: a.updatedAt ?? "", ...(REFUSED.test(a.lastError ?? "") ? { refused: true as const } : {}) }, event = crypto.randomUUID();
         asks.set(key, [...asked(key), ask]);
         sent.set(key, { event, from, to: goal, at: now() });
@@ -574,7 +571,10 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       last.failed = true;
       keep();
     },
-    under: (host) => [...sent].flatMap(([key, s]) => (key.startsWith(host + "\n") && !s.out ? [{ id: key.slice(host.length + 1), from: s.from, at: s.at }] : [])),
+    recent: (host, id) => {
+      const key = keyOf(host, id);
+      return moving.has(key) || asked(key).some(x => x.by !== "person" && now() - x.at < START_MS);
+    },
     fine: (host, turns) => {
       for (const t of turns) {
         const key = keyOf(host, t.agent), w = went.get(key);

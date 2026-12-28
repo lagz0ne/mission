@@ -54,10 +54,10 @@ function world() {
       const current = rows.find(a => a.id === s.agentId);
       const { mission, part, from, to, logins, server, place, agentId, born, gen, workspace, model, mode, thinking, last } = { ...s, ...w.agreed };
       return { ...(w.proof && current ? { proof: { files: new Map<string, string>(), agent: current, home: w.server, family: "claude", since: w.now, until: w.now + 10 * MIN } } : {}), agentId, from, to, checks: [w.look], stays: [], canMove: w.canMove && (!gate || w.clear), canWait: w.canWait, requestId: null, until: null, checkId: w.checkId || s.checkId, ...(w.canMove || w.canWait ? { at: { mission, part, from, to, logins, server, place, agentId, born, gen, workspace, model, mode, thinking, last } } : {}) } satisfies Review; },
-    other: async () => { const was = w.other; return () => was || w.other; }, sent: (s) => { w.sent.push(s.requestId); }, called: () => w.called, ...more });
+    other: () => w.other, sent: (s) => { w.sent.push(s.requestId); }, called: () => w.called, ...more });
   const save = (more: Partial<Saved> = {}, digit = "a"): Saved => {
     const checkId = digit.repeat(64), id = requestIdOf(checkId), at = w.iso();
-    const s: Saved = { version: 1, sequence: 1, requestId: id, checkId, mission: "journal/index", part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born, gen: "1", workspace: "work", logins: ["sub:1", "sub:2"],
+    const s: Saved = { version: 1, requestId: id, checkId, mission: "journal/index", part: "lead", from: "ink", to: "sky", place: "home", server: "local", agentId: "one", born, gen: "1", workspace: "work", logins: ["sub:1", "sub:2"],
       model: "sonnet", mode: "auto", thinking: "high", last: "", state: "pending", code: "queued", revision: 1, at, since: at, looked: at, asked: "account-" + id, ...more };
     writeFileSync(join(dir, requestFile(id)), requestText(s), { mode: 0o600 });
     return s;
@@ -95,7 +95,7 @@ describe("before the switch", () => {
   });
   test("it waits, says why, and goes when that is over", async () => {
     const w = world(), s = w.save(), k = w.keeper();
-    for (const [code, want] of [["host", "host"], ["daemon", "host"], ["read", "host"], ["unreadable", "host"], ["pending", "guard"], ["other", "other_move"]] as const) { w.no(code); await k.look(); expect(w.says(s)).toBe("pending " + want); }
+    for (const [code, want] of [["host", "host"], ["daemon", "host"], ["read", "host"], ["unreadable", "host"], ["pending", "guard"], ["other", "guard"]] as const) { w.no(code); await k.look(); expect(w.says(s)).toBe("pending " + want); }
     w.no("busy"); w.agents[0]!.asks = [{}]; await k.look(); expect(w.says(s)).toBe("pending permission");
     w.agents[0]!.asks = []; w.clear = false; await k.look(); expect(w.says(s)).toBe("pending messages");
     w.clear = true; w.canWait = true; w.look = { code: "running", ok: false, message: "in a turn" }; await k.look(); expect(w.says(s)).toBe("pending turn");
@@ -166,11 +166,9 @@ describe("before the switch", () => {
       const w = world(), s = w.save(); w.agents.push(agent("three")); w.agreed = other; await w.keeper().look(); expect([other, w.says(s)]).toEqual([other, "refused check"]); expect(w.calls).toEqual([]);
     }
   });
-  test("the clock set back: a new request is taken up, does not expire early, and one that went stands before it", async () => {
+  test("the clock set back: a new request is taken up, does not expire early", async () => {
     const w = world(), old = w.save({ state: "refused", code: "waited" }); w.now -= 5 * MIN; const s = w.save({ last: old.requestId }, "b"), k = w.keeper(); w.no("host"); await k.look(); expect(w.says(s)).toBe("pending host");
     w.now -= 61 * MIN; await k.look(); expect(w.says(s)).toBe("pending host");
-    const b = world(); b.agents.push(agent("two", "doer")); const went = b.save({ state: "moving", code: "switch", sent: b.iso(), queued: true }); b.queue.push({ id: went.asked, to: "sky" }); b.now -= MIN;
-    const next = b.save({ agentId: "two", part: "doer" }, "b"); await b.keeper().look(); expect(b.says(next)).toBe("pending other_move"); expect(b.calls).toEqual([]);
   });
   test("one that another command ended after the files were listed is not carried out", async () => {
     const w = world(), s = w.save(), k = w.keeper({ ports: async () => { w.save({ state: "refused", code: "ended" }); return { ports: [{ name: "home", id: "home", port: w.port }], close: async () => {} }; } });
@@ -181,11 +179,13 @@ describe("before the switch", () => {
     // the other one wrote it while this one looked
     const x = world(), t = x.save(); let reads = 0; x.slow = async () => { if (++reads === 2) x.save({ state: "moving", code: "switch", sent: x.iso(), queued: true }); }; await x.keeper().look(); expect(x.calls).toEqual([]); expect(x.says(t)).toBe("moving switch");
   });
-  test("one at a time on a Paseo, in the order asked", async () => {
+  test("different agents on one Paseo can both switch in one look", async () => {
     const w = world(); w.agents.push(agent("two", "doer"));
-    const first = w.save({ sequence: 1 }); w.now += 1000; const second = w.save({ agentId: "two", part: "doer", sequence: 2 }, "b"), k = w.keeper();
-    await k.look(); expect([w.says(first), w.says(second)]).toEqual(["moving switch", "pending other_move"]); expect(w.calls.length).toBe(1);
-    w.carry(); w.road(); w.word(); await k.look(); expect(w.says(first)).toBe("moved done"); expect(w.says(second)).toBe("moving switch"); expect(w.calls.length).toBe(2);
+    const first = w.save(), second = w.save({ agentId: "two", part: "doer" }, "b");
+    const k = w.keeper();
+    await k.look(); await k.look();
+    expect([w.says(first), w.says(second)]).toEqual(["moving switch", "moving switch"]);
+    expect(w.calls.sort()).toEqual(["one sky " + first.asked, "two sky " + second.asked]);
   });
 });
 
@@ -221,10 +221,10 @@ describe("after the switch", () => {
     }
   });
   test("a switch that may still stand in the queue holds the other movers back, also when it is not known where it is", async () => {
-    const { w, s, k } = await out((x) => { x.does = "lost"; }), h = moveHolds(w.dir, () => w.now); expect(w.says(s)).toBe("unknown reply_lost"); expect(h.moving("home")).toBe(true);
-    await k.look(); expect(h.moving("home")).toBe(true); w.up = false; w.now += 11 * MIN; await k.look(); expect(h.moving("home")).toBe(true);
+    const { w, s, k } = await out((x) => { x.does = "lost"; }), h = moveHolds(w.dir, () => w.now); expect(w.says(s)).toBe("unknown reply_lost"); expect(h.agent("home", "one")).toBe(true);
+    await k.look(); expect(h.agent("home", "one")).toBe(true); w.up = false; w.now += 11 * MIN; await k.look(); expect(h.agent("home", "one")).toBe(true);
     // read, and not there: it holds its own agent only
-    w.up = true; w.queue = []; w.agents[0]!.status = "running"; await k.look(); expect(w.says(s)).toBe("unknown reply_lost"); expect(h.moving("home")).toBe(false); expect(h.agent("home", "one")).toBe(true);
+    w.up = true; w.queue = []; w.agents[0]!.status = "running"; await k.look(); expect(w.says(s)).toBe("unknown reply_lost"); expect(h.agent("home", "one")).toBe(true);
   });
   test("that it did not go is told before the request says so, and what waited behind it is let go", async () => {
     const { w, s, k } = await out(); w.queue[0]!.failed = true; const said: string[] = [];
@@ -329,20 +329,6 @@ test("usage has its own five seconds even when it takes longer than the gate", a
   expect(w.calls).toHaveLength(1);
 }, QUESTION_MS + 3_000);
 
-test("the competing search finishes before the final roster and queue", async () => {
-  for (const change of ["mode", "queue"]) {
-    const w = world(), s = w.save();
-    await w.keeper({ other: async () => {
-      await Bun.sleep(10);
-      if (change === "mode") w.agents[0]!.mode = "plan";
-      if (change === "queue") w.clear = false;
-      return () => false;
-    } }).look();
-    expect(w.says(s)).toBe("pending host");
-    expect(w.calls).toEqual([]);
-  }
-});
-
 test("restart checks route, birth, workspace and failed destination before withdrawal", async () => {
   for (const change of ["server", "birth", "workspace", "destination"]) {
     const w = world(), s = w.save({ state: "moving", code: "switch", sent: w.iso(), queued: true });
@@ -369,16 +355,16 @@ test("cleanup never cuts the middle, and a followed pending request still expire
   expect(() => w.save({ last: a.requestId })).toThrow();
 });
 
-test("an omitted agent and an arrival with the switch queued keep the Paseo guarded", async () => {
+test("an omitted agent and an arrival with the switch queued cannot prove completion", async () => {
   const w = world(), s = w.save({ state: "moving", code: "switch", sent: w.iso(), queued: true });
   const h = moveHolds(w.dir, () => w.now), k = w.keeper();
   w.now += 11 * MIN;
   w.queue.push({ id: s.asked, to: s.to });
   const a = w.agents.shift()!;
-  await k.look(); expect(h.moving("home")).toBe(true);
+  await k.look(); expect(h.agent("home", "one")).toBe(true);
   a.provider = s.to; w.agents.push(a);
-  await k.look(); expect(h.agent("home", a.id)).toBe(false); expect(h.moving("home")).toBe(true);
-  w.queue = []; await k.look(); expect(h.moving("home")).toBe(false);
+  await k.look(); expect(w.says(s)).toBe("unknown no_reply");
+  w.queue = []; await k.look(); expect(h.agent("home", "one")).toBe(false);
 });
 
 test("a broken middle cannot strand the latest moving or pending request", async () => {
@@ -392,17 +378,11 @@ test("a broken middle cannot strand the latest moving or pending request", async
     expect(w.says(c)).toBe(state === "moving" ? "unknown reply_lost" : "refused waited");
     expect(w.calls).toEqual([]);
     w.now += HOLD_MS;
-    expect(moveHolds(w.dir, () => w.now).moving("home")).toBe(false);
+    expect(moveHolds(w.dir, () => w.now).agent("home", c.agentId)).toBe(false);
   }
 });
 
-test("a backward clock cannot reorder two taps or prove absence early", async () => {
-  const w = world(); w.agents.push(agent("two", "doer"));
-  const first = w.save({ sequence: 1 }, "b");
-  w.now -= MIN;
-  const second = w.save({ agentId: "two", part: "doer", sequence: 2 });
-  await w.keeper().look();
-  expect([w.says(first), w.says(second)]).toEqual(["moving switch", "pending other_move"]);
+test("a backward clock cannot prove absence early", async () => {
   const x = world(), lost = x.save({ state: "unknown", code: "reply_lost", sent: x.iso(), queued: true });
   x.now -= 11 * MIN;
   await x.keeper().look(); expect(x.says(lost)).toBe("unknown reply_lost");
@@ -438,7 +418,7 @@ test("a broken tail cannot prove done even with the switch, answer and successfu
 });
 
 test("a damaged pending request with dispatch evidence cannot send a second switch", async () => {
-  const w = world(), s = w.save({ sequence: 1 });
+  const w = world(), s = w.save();
   w.does = "lost";
   await w.keeper().look();
   expect(w.says(s)).toBe("unknown reply_lost");
@@ -450,20 +430,8 @@ test("a damaged pending request with dispatch evidence cannot send a second swit
   expect(w.said.some(l => l.includes("does not read"))).toBe(true);
 });
 
-test("a later unnumbered request cannot jump ahead of a numbered request", async () => {
-  const w = world();
-  w.agents.push(agent("two", "doer"));
-  w.save({ sequence: 1 });
-  w.now++;
-  const s = w.save({ part: "doer", agentId: "two", sequence: 2 }, "b");
-  writeFileSync(join(w.dir, requestFile(s.requestId)), JSON.stringify({ ...s, sequence: undefined }));
-  await w.keeper().look();
-  expect(w.calls).toEqual([]);
-  expect(w.said.some(l => l.includes("does not read"))).toBe(true);
-});
-
 test("one unread tail before the deadline waits for a whole one without going unknown", async () => {
-  const w = world(), s = w.save({ sequence: 1 }), k = w.keeper();
+  const w = world(), s = w.save(), k = w.keeper();
   await k.look(); w.carry(); w.road(); w.word();
   w.slow = async () => { throw new Error("timeline unavailable"); };
   await k.look();

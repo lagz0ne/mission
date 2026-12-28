@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { accountMemory, memoryFile, PERSON_MOVES } from "../server/account-memory.ts";
+import { accountMemory, memoryFile, PERSONS } from "../server/account-memory.ts";
 import { portOn } from "../server/daemon-port.ts";
 import { interrupter, LOOKS, moveFiles, type MoveStore } from "../server/interrupt.ts";
 import { RecoveryRefused } from "../server/recovery-receipt.ts";
@@ -288,10 +288,10 @@ test("the count of failed stops is of looks in a row in one turn: a look that di
   expect(await stop(LOOKS - 1)).toEqual(row);
 });
 
-test("a person's move on the same Paseo that began while the agent was read goes first: no turn is stopped, and no move is noted", async () => {
+test("a person's move of this agent that began while the agent was read goes first: no turn is stopped, and no move is noted", async () => {
   const w = world(), store = moveFiles(w.dir); let person = false;
-  const port = { ...w.daemon, queued: async () => { person = true; return false; } } as unknown as PaseoPort, k = interrupter(store, () => w.clock.now, async () => {}, (host) => person && host === "home");
-  await expect(k.stop(port, "home", structuredClone(w.a), { from: "claude", to: "work", model: null, mode: null, thinking: null })).rejects.toThrow(PERSON_MOVES);
+  const port = { ...w.daemon, queued: async () => { person = true; return false; } } as unknown as PaseoPort, k = interrupter(store, () => w.clock.now, async () => {}, (host, id) => person && host === "home" && id === w.a.id);
+  await expect(k.stop(port, "home", structuredClone(w.a), { from: "claude", to: "work", model: null, mode: null, thinking: null })).rejects.toThrow(PERSONS);
   expect([w.calls, w.told, store.list()]).toEqual([[], [], []]);
 });
 

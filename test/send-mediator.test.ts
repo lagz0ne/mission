@@ -372,7 +372,7 @@ test("quiet-mail: the --now note's delivered line names what it carried, so a ca
 
 test("quiet-mail: a message that goes at once takes no held notes along while a person moves the lead", async () => {
   const requestId = requestIdOf("a".repeat(64)), time = new Date(NOW).toISOString();
-  const file = (more: Partial<Saved>) => ({ [requestFile(requestId)]: requestText({ version: 1, sequence: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "lead", from: "ink", to: "sky", place: "home", server: "s", agentId: "tttttttt-1", born: time, gen: "1", workspace: "w",
+  const file = (more: Partial<Saved>) => ({ [requestFile(requestId)]: requestText({ version: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "lead", from: "ink", to: "sky", place: "home", server: "s", agentId: "tttttttt-1", born: time, gen: "1", workspace: "w",
     logins: ["1", "2"], model: null, mode: null, thinking: null, last: "", state: "pending", code: "turn", revision: 1, at: time, since: time, looked: time, asked: "account-" + requestId, ...more }) });
   for (const [more, along] of [[{}, false], [{ mission: "p/x" }, true], [{ state: "moved", code: "done", sent: time, there: true }, true]] as const) {
     const r = await run([send("a note", { agentId: "lead-q-1" }), send("stop the deploy", { agentId: "lead-q-1" }, ["--now"])], { mediator: "on", beside: file(more) });

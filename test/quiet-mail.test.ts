@@ -60,7 +60,7 @@ test("quiet-mail: a turn that did not get the block (a closed pipe), or a mail l
 
 test("quiet-mail: a turn of a lead that a person is moving gets none of its held notes; they come after the move", async () => {
   const x = ledger([note("a", 0)]), requestId = requestIdOf("a".repeat(64)), time = new Date(T).toISOString();
-  const save = (more: Partial<Saved>) => writeFileSync(join(x.dir, requestFile(requestId)), requestText({ version: 1, sequence: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "lead", from: "ink", to: "sky", place: "home", server: "s", agentId: "one", born: time, gen: "1", workspace: "w",
+  const save = (more: Partial<Saved>) => writeFileSync(join(x.dir, requestFile(requestId)), requestText({ version: 1, requestId, checkId: "a".repeat(64), mission: "p/m", part: "lead", from: "ink", to: "sky", place: "home", server: "s", agentId: "one", born: time, gen: "1", workspace: "w",
     logins: ["1", "2"], model: null, mode: null, thinking: null, last: "", state: "pending", code: "turn", revision: 1, at: time, since: time, looked: time, asked: "account-" + requestId, ...more }));
   save({}); expect(await turn(x, 1)).toEqual({ n: 0, text: "", during: -1 }); expect(x.read()).toHaveLength(1);
   save({ state: "moved", code: "done", sent: time, there: true }); expect((await turn(x, 2)).n).toBe(1);

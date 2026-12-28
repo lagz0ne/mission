@@ -2,7 +2,7 @@
 // here, from the saved requests themselves, so a controller that restarts holds back from its first look on.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { guardsQueue, holds, readRequest, REQUEST_FILE, type Saved } from "../shared/move-request.ts";
+import { holds, readRequest, REQUEST_FILE, type Saved } from "../shared/move-request.ts";
 
 /** The saved moves of a ledger folder. bad: hears a file that does not read, by its name; it holds nobody, as it does not say whom. */
 export function savedMoves(dir: string, bad?: (name: string) => void): Saved[] {
@@ -20,8 +20,7 @@ export interface MoveHolds {
   agent(place: string, id: string): boolean;
   /** the lead of this mission: its held notes stay held */
   lead(mission: string): boolean;
-  /** a switch of a person is under way on this Paseo, or may still stand in its queue: no keeper starts one there */
-  moving(place: string): boolean;
+
 }
 export function moveHolds(dir: string, now: () => number = Date.now): MoveHolds {
   const open = (): Saved[] => savedMoves(dir).filter((s) => holds(s, now()));
@@ -29,6 +28,5 @@ export function moveHolds(dir: string, now: () => number = Date.now): MoveHolds 
     requests: () => savedMoves(dir),
     agent: (place, id) => open().some((s) => s.place === place && s.agentId === id),
     lead: (mission) => open().some((s) => s.part === "lead" && s.mission === mission),
-    moving: (place) => savedMoves(dir).some((s) => s.place === place && guardsQueue(s, now())),
   };
 }

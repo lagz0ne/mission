@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { START_MS } from "../../server/account-memory.ts";
 import { bornHand, doerSince, ordered } from "../../shared/doer-slots.ts";
-import { type Answer, type Agreed, agreedText, answerOf, bare, endMoves, guardsQueue, holds, latestRequest, moveWords, ONLY_A_PERSON, type Part, profileId as profile, readRequest, REQUEST_FILE, requestFile, requestIdOf, requestText, sayOf, type Saved, Unreadable, unreadable } from "../../shared/move-request.ts";
+import { type Answer, type Agreed, agreedText, answerOf, bare, endMoves, holds, latestRequest, moveWords, ONLY_A_PERSON, type Part, profileId as profile, readRequest, REQUEST_FILE, requestFile, requestIdOf, requestText, sayOf, type Saved, Unreadable, unreadable } from "../../shared/move-request.ts";
 import { operation, type Operation } from "@tinkered/core";
 import { z } from "zod";
 import { modelNow } from "../../shared/model-window.ts";
@@ -216,11 +216,22 @@ export const moveDecision = operation({
       if (lastId === null || (agreed && latestRequest(history) !== own)) return finish("read", NO_ANSWER);
       const open = asked.find(s => holds(s, clock.currentTimeMillis()));
       if (open) return finish("other", "A move of this " + role + " is open already.", { open: open.requestId });
-      if (moves.some(s => s !== agreed && s.place === place && guardsQueue(s, clock.currentTimeMillis())))
-        return finish("switch_pending");
       // The interrupted move file is scoped to the daemon and the agent (server/interrupt.ts).
       if (intents.includes(".move-" + createHash("sha256").update(slot).digest("hex").slice(0, 32) + ".json"))
         return finish("pending", "Another account switch may still be in progress.");
+      if (role === "doer") {
+        const name = slug + ".heal-" + createHash("sha256").update(JSON.stringify(lead.id)).digest("hex");
+        if (launches.includes(name + ".tmp")) return finish("pending", "Another account switch may still be in progress.");
+        if (launches.includes(name)) {
+          const text = read(dir + "/" + project + "/" + name);
+          if (!/^[0-9a-f]{64}$/.test(text)) {
+            const prior = JSON.parse(text);
+            if (prior.version !== 1 || !prior.event || !Number.isFinite(Date.parse(prior.at)) ||
+                !(prior.target === null || typeof prior.target === "string" && prior.target)) return finish("read", NO_ANSWER);
+            if (prior.target && !prior.taken && clock.currentTimeMillis() - Date.parse(prior.at) < START_MS) return finish("pending", "Another account switch may still be in progress.");
+          }
+        }
+      }
       if (first && (!matchesLead(first) || first.workspaceId !== lead.workspaceId || first.provider !== lead.provider ||
           first.model !== lead.model || first.mode !== lead.mode || first.thinking !== lead.thinking))
         return finish("changed", the + " changed during the check. Check again.");
@@ -337,7 +348,7 @@ const LOCK_S = 3, ANSWER_MS = 9_000;
 
 export const cmdMove = operation({
   label: "cmd.move",
-  depends: { cfg, host: host.required, caller: caller.controller, moveReview, savedMoves },
+  depends: { cfg, host: host.required, caller: caller.controller, moveReview },
   run: async (d, { input: { argv, bookFile }, clock }: Operation.Ctx<{ argv: string[]; bookFile?: string }>): Promise<number> => {
     const h = d.host.get(), dir = d.cfg.ledgerDir, who = d.caller.get();
     const refuse = (line: string) => { h.err(line + "\n"); return 2; };
@@ -385,19 +396,10 @@ export const cmdMove = operation({
       if (r.requestId) return no("other", { from: r.from, open: r.requestId });
       if (!r.at || !(r.canMove || r.canWait)) return no(why?.code ?? "read", { from: r.from, message: why?.message });
       if (r.checkId !== w.checkId) return no("check", { from: r.from });
-      // Different missions share a Paseo. Serialize just the number and the create-once write.
-      const release = await h.flock(dir + "/.account-move.lock", 0);
-      if (release === "busy") return no("busy");
-      try {
-        let all: Saved[];
-        try { all = d.savedMoves.run(); } catch { return no("busy"); }
-        const sequence = all.reduce((n, x) => Math.max(n, x.sequence), 0) + 1;
-        if (late() || !Number.isSafeInteger(sequence)) return no("busy");
-        const stamp = new Date(now()).toISOString();
-        const s: Saved = { version: 1, sequence, requestId: id, checkId: w.checkId, ...r.at, state: "pending", code: r.canWait ? "turn" : "queued", revision: 1, at: stamp, since: stamp, looked: stamp, asked: "account-" + id };
-        const mine = h.once?.(dir + "/" + requestFile(id), requestText(s)) ?? false, kept = mine ? s : find(id);
-        return kept ? again(kept) : no("busy");
-      } finally { await release(); }
+      const stamp = new Date(now()).toISOString();
+      const s: Saved = { version: 1, requestId: id, checkId: w.checkId, ...r.at, state: "pending", code: r.canWait ? "turn" : "queued", revision: 1, at: stamp, since: stamp, looked: stamp, asked: "account-" + id };
+      const mine = h.once?.(dir + "/" + requestFile(id), requestText(s)) ?? false, kept = mine ? s : find(id);
+      return kept ? again(kept) : no("busy");
     } finally { await free(); }
   },
 });
