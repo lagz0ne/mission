@@ -100,7 +100,7 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
     const said = { out: "", err: "" };
     const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, check: async (at, cmd, s) => (w.cut === "log" && cmd.includes("'log' '-g'") ? { rc: 128, out: "" } : disk.check(at, cmd, s)), out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; } }) });
     const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
-    const a = missionApp({ cfg: { ...cfg(), ...(argv.includes("--roles") ? { commandSha: commandSha() } : {}), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
+    const a = missionApp({ cfg: { ...cfg(), ...(argv.includes("--roles") ? { commandSha } : {}), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
     const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
     try { const code = await live.run(a.main, { input: { argv, agentId: id, taskActor: "", cwd: wt, tty: more.tty ?? false, tool: more.tool ?? id === LEAD } }); return { code: code === 0 ? 0 : 1, ...said }; } finally { await live.close(); }
   };

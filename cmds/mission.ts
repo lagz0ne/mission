@@ -35,7 +35,6 @@ import { disk } from "../server/disk.ts";
 import { daemonPids, procFs, providerCalls } from "../server/provider-call.ts";
 import { quit } from "../server/quit.ts";
 import { type Opener, paseoLink } from "./link.ts";
-import { commandSha } from "./revision.ts";
 import { spoolDisk } from "./spool.ts";
 
 const env = process.env, home = env.HOME || homedir();
@@ -163,7 +162,7 @@ if (bad === "" && raw.linkedHost !== undefined && typeof raw.linkedHost !== "boo
 const linkedHost = raw.linkedHost === true;
 if (argv[0] === "rules" && argv.includes("--roles")) {
   cfg.linkedHost = linkedHost || Boolean(env.PASEO_HOST || env.MISSION_FAR_SENDER);
-  cfg.commandSha = commandSha();
+  cfg.commandSha = (await import("./revision.ts")).commandSha;
 }
 if (bad === "" && process.argv[2] === "daemon") {
   const w = {
