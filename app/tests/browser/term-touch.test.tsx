@@ -183,6 +183,13 @@ async function open(
     typed,
     waiting,
     key,
+    end: async (error: string | null = null) => {
+      await act(async () => screens.at(-1)?.({ kind: "end", error }));
+      await expect
+        .poll(() => host.querySelector("[data-terminal-state]")?.textContent)
+        .toBe(error ?? "exited");
+      expect(field.isConnected).toBe(true);
+    },
     show: (data: string) => screens.at(-1)?.({ kind: "data", data: btoa(data) }),
     /** A finger on a key, still; `during` happens while it is down. */
     tap: async (name: string, during = () => undefined as void) => {
@@ -566,3 +573,711 @@ test("a line break while a word is composed waits for the word", async () => {
   await cdp().send("Input.insertText", { text: "ls" });
   await expect.poll(() => typed.join("")).toBe("ls\r");
 });
+
+const compose = (text: string) =>
+  cdp().send("Input.imeSetComposition", {
+    text,
+    selectionStart: text.length,
+    selectionEnd: text.length,
+  });
+
+// Simulate a browser that refuses the focus change. Chromium still drives the IME and xterm.
+// Only tests of the pending-word path use this. Rule 4a exercises the unmodified field.
+function refuseBlur(field: HTMLTextAreaElement) {
+  Object.defineProperty(field, "blur", { configurable: true, value: () => undefined });
+}
+
+function keyboardEnter(field: HTMLTextAreaElement) {
+  const how = { inputType: "insertLineBreak", isComposing: true, bubbles: true, cancelable: true };
+  field.dispatchEvent(new InputEvent("beforeinput", how));
+}
+
+for (const order of ["bar only", "keyboard first", "bar first"]) {
+  test("word in progress: bar Enter waits and submits once, " + order, async () => {
+    const { field, tap, typed } = await open();
+    refuseBlur(field);
+    field.focus();
+    await compose("vie");
+    if (order === "keyboard first") keyboardEnter(field);
+    await tap("Enter");
+    if (order === "bar first") keyboardEnter(field);
+    expect.soft(typed.slice()).toEqual([]);
+
+    await cdp().send("Input.insertText", { text: "viết" });
+    await until(200);
+    expect(typed).toEqual(["viết", "\r"]);
+  });
+}
+
+test("word in progress: cancellation drops the pending Enter but a fresh Enter works", async () => {
+  const { field, tap, typed } = await open();
+  refuseBlur(field);
+  field.focus();
+  await compose("vie");
+  await tap("Enter");
+  keyboardEnter(field);
+  await compose("");
+  await until(200);
+  expect(typed).toEqual([]);
+
+  await tap("Enter");
+  await expect.poll(() => typed).toEqual(["\r"]);
+});
+
+test("stream end drops queued keys behind an unanswered send on a mounted screen", async () => {
+  let how: null | "later" = "later";
+  const { tap, end, waiting, typed } = await open(() => how);
+  await tap("Tab");
+  await tap("Enter");
+  await tap("Escape");
+  expect(typed).toEqual(["\t"]);
+  await end();
+
+  how = null;
+  waiting.shift()?.(null);
+  await until(200);
+  expect(typed).toEqual(["\t"]);
+});
+
+test("stream end drops a late paste and the Enter behind it on a mounted screen", async () => {
+  let give: (text: string) => void = () => undefined;
+  clipboard(() => new Promise((done) => (give = done)));
+  const { tap, end, typed } = await open();
+  await tap("Paste");
+  await tap("Enter");
+  await end("link ended");
+
+  give(dummy);
+  await until(200);
+  expect(typed).toEqual([]);
+});
+
+test("stream end drops a word and keyboard Enter still pending on a mounted screen", async () => {
+  const { field, typed, end } = await open();
+  field.focus();
+  await compose("vie");
+  keyboardEnter(field);
+  await end();
+
+  await cdp().send("Input.insertText", { text: "viết" });
+  await until(200);
+  expect(typed).toEqual([]);
+});
+
+// xterm can flush its textarea synchronously on a native keydown. The second order dispatches
+// in the same turn as compositionend, after it bubbles through the screen and before xterm's timer.
+for (const order of ["before", "after"]) {
+  test("pending bar Enter: native keydown " + order + " compositionend", async () => {
+    const { field, host, tap, typed } = await open();
+    refuseBlur(field);
+    field.focus();
+    await compose("viết");
+    await tap("Enter");
+    let presses = 0;
+    const enter = () => {
+      presses++;
+      const key = { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true };
+      field.dispatchEvent(new KeyboardEvent("keydown", key));
+      field.dispatchEvent(new KeyboardEvent("keyup", key));
+    };
+
+    if (order === "before") enter();
+    else host.addEventListener("compositionend", enter, { once: true });
+    await cdp().send("Input.insertText", { text: "viết" });
+    await until(200);
+    expect(presses).toBe(1);
+    expect(typed).toEqual(["viết", "\r"]);
+  });
+}
+
+test("pending bar Enter: a later Paste waits for the word and Enter", async () => {
+  clipboard(async () => dummy);
+  const { field, tap, typed } = await open();
+  refuseBlur(field);
+  field.focus();
+  await compose("vie");
+  await tap("Enter");
+  await tap("Paste");
+  expect.soft(typed.slice()).toEqual([]);
+
+  await cdp().send("Input.insertText", { text: "viết" });
+  await until(200);
+  expect(typed).toEqual(["viết", "\r", dummy]);
+});
+
+// Control the order in a single turn. xterm itself still reads the textarea on its next turn.
+function composition(field: HTMLTextAreaElement) {
+  let start = field.value.length;
+  const fire = (type: string, data: string) =>
+    field.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
+  return {
+    begin: (text: string) => {
+      start = field.value.length;
+      fire("compositionstart", "");
+      fire("compositionupdate", text);
+      field.value += text;
+    },
+    commit: () => fire("compositionend", field.value.slice(start)),
+    cancel: () => {
+      field.value = field.value.slice(0, start);
+      fire("compositionend", "");
+    },
+  };
+}
+
+test("input order: an unfinished word times out without sending the waiting line", async () => {
+  clipboard(async () => "A");
+  const { field, tap, typed, says } = await open();
+  refuseBlur(field);
+  field.focus();
+  await compose("vie");
+  await tap("Enter");
+  await tap("Paste");
+  await tap("Tab");
+  await until(1550);
+
+  expect.soft(typed.slice()).toEqual([]);
+  expect.soft(field.value).toContain("vie");
+  expect.soft(says()).toBe("Not sent. Finish the word, then tap Enter again.");
+  await compose("");
+  await tap("Tab");
+  expect(typed).toEqual(["\t"]);
+});
+
+test("input order: a second word starts before xterm delivers the first", async () => {
+  clipboard(async () => "A");
+  const { field, tap, typed } = await open();
+  const word = composition(field);
+  word.begin("W");
+  await tap("Enter");
+  await tap("Paste");
+
+  word.commit();
+  word.begin("Z");
+  await until(100);
+  word.commit();
+  await until(150);
+  expect(typed).toEqual(["W", "\r", "A", "Z"]);
+});
+
+test("input order: each of two bar taps 250 ms apart gets its own Enter", async () => {
+  const { field, tap, typed } = await open();
+  field.focus();
+  await compose("W");
+  await tap("Enter");
+  await until(130);
+  await tap("Enter");
+
+  await until(150);
+  expect(typed).toEqual(["W", "\r", "\r"]);
+});
+
+// Each action takes its place immediately. Only "deliver" yields to xterm's pending timer.
+const orders = [
+  ["W bar native commit deliver", "W\r"],
+  ["W bar commit native deliver", "W\r"],
+  ["W bar commit deliver native", "W\r\r"],
+  ["W native paste bar commit deliver", "W\rA"],
+  ["W paste tab bar commit deliver", "WA\t\r"],
+  ["W bar paste bar native commit deliver", "W\rA\r"],
+  ["W bar native native commit deliver", "W\r\r"],
+  ["W bar paste commit Z deliver tab bar commit deliver", "W\rAZ\t\r"],
+  ["W bar paste cancel tab", "A\t"],
+  ["W bar paste commit Z deliver bar cancel", "W\rA"],
+  ["W bar paste tab end commit deliver", ""],
+  ["bar native bar", "\r\r\r"],
+] as const;
+
+for (const [order, expected] of orders) {
+  test("ordered input: " + order, async () => {
+    clipboard(async () => "A");
+    const { field, tap, typed, end } = await open();
+    field.focus();
+    const word = composition(field);
+    const actions: Record<string, () => unknown> = {
+      W: () => word.begin("W"),
+      Z: () => word.begin("Z"),
+      commit: word.commit,
+      cancel: word.cancel,
+      deliver: () => until(100),
+      bar: () => tap("Enter"),
+      paste: () => tap("Paste"),
+      tab: () => tap("Tab"),
+      end: () => end(),
+      native: () => {
+        const key = { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true };
+        field.dispatchEvent(new KeyboardEvent("keydown", key));
+        field.dispatchEvent(new KeyboardEvent("keyup", key));
+      },
+    };
+
+    for (const action of order.split(" ")) {
+      const run = actions[action];
+      if (!run) throw Error("Unknown test action");
+      await run();
+    }
+    await until(150);
+    expect(typed.join("")).toBe(expected);
+  });
+}
+
+test("input order: another composition update restarts the wait", async () => {
+  const { field, tap, typed, says } = await open();
+  refuseBlur(field);
+  field.focus();
+  await compose("vi");
+  await tap("Enter");
+  await until(800);
+  await compose("vie");
+  await until(800);
+
+  expect(says()).toBe("");
+  expect(typed).toEqual([]);
+  await cdp().send("Input.insertText", { text: "viết" });
+  await until(150);
+  expect(typed).toEqual(["viết", "\r"]);
+});
+
+test("input order: timeout drops even a late clipboard result ahead of the word", async () => {
+  const read = Promise.withResolvers<string>();
+  clipboard(() => read.promise);
+  const { field, tap, typed, says } = await open();
+  await tap("Paste");
+  refuseBlur(field);
+  field.focus();
+  await compose("vie");
+  await tap("Enter");
+  await until(1550);
+
+  expect(says()).toContain("Not sent.");
+  await compose("");
+  await tap("Tab");
+  read.resolve("A");
+  await until(150);
+  expect(typed).toEqual(["\t"]);
+});
+
+test("input order: editing resumes after timeout without a new compositionstart", async () => {
+  const { field, tap, typed, says } = await open();
+  refuseBlur(field);
+  field.focus();
+  await compose("vi");
+  await tap("Enter");
+  await until(1550);
+  expect(says()).toContain("Not sent.");
+
+  await compose("vie");
+  await tap("Enter");
+  expect.soft(typed.slice()).toEqual([]);
+  await cdp().send("Input.insertText", { text: "viết" });
+  await until(150);
+  expect(typed).toEqual(["viết", "\r"]);
+});
+
+for (const [key, data] of [
+  ["Enter", "\r"],
+  ["Tab", "\t"],
+  ["Paste", "A"],
+] as const) {
+  test(
+    "rule 4a: Chromium IME holds ls until the bar's " + key + " tap and keeps focus",
+    async () => {
+      clipboard(async () => "A");
+      const { field, tap, typed } = await open();
+      const seen: string[] = [];
+      field.addEventListener("compositionstart", () => seen.push("start"));
+      field.addEventListener("compositionend", () => seen.push("end"));
+      field.focus();
+      await compose("ls");
+
+      expect(field.value).toContain("ls");
+      expect(seen).toEqual(["start"]);
+      expect(typed).toEqual([]);
+      await tap(key);
+      await until(150);
+
+      expect.soft(seen).toEqual(["start", "end"]);
+      expect.soft(document.activeElement === field).toBe(true);
+      expect(typed).toEqual(["ls", data]);
+    },
+  );
+}
+
+test("rule 4b: the first waiting act starts the fallback even after a long pause", async () => {
+  const { field, tap, typed, says } = await open();
+  const word = composition(field);
+  word.begin("W");
+  await until(1000);
+  await tap("Enter");
+  await until(750);
+  expect.soft(says()).toBe("");
+  expect.soft(typed.slice()).toEqual([]);
+
+  await until(850);
+  expect(says()).toContain("Not sent.");
+  expect(typed).toEqual([]);
+  word.cancel();
+  await tap("Tab");
+  expect(typed).toEqual(["\t"]);
+});
+
+test("rule 4c: a three second pause in Chromium IME with nothing waiting is silent", async () => {
+  const { field, typed, says } = await open();
+  field.focus();
+  await compose("vie");
+  await until(3000);
+  expect.soft(says()).toBe("");
+  expect.soft(typed.slice()).toEqual([]);
+
+  await cdp().send("Input.insertText", { text: "viết" });
+  await until(150);
+  expect(typed).toEqual(["viết"]);
+});
+
+test("rule 4d: xterm answers cursor and status queries before a stalled word times out", async () => {
+  const { field, tap, typed, show, says } = await open();
+  composition(field).begin("W");
+  await tap("Enter");
+  show("\x1b[3;5H\x1b[6n\x1b[5n");
+  await until(150);
+  expect.soft(typed.slice()).toEqual(["\x1b[3;5R", "\x1b[0n"]);
+
+  await until(1500);
+  expect(says()).toContain("Not sent.");
+  expect(typed).toEqual(["\x1b[3;5R", "\x1b[0n"]);
+});
+
+test("rule 4a: consecutive Chromium compositions keep their own text and focus", async () => {
+  const { field, tap, typed, show } = await open();
+  field.focus();
+  // An internal focus change must not look like a user leaving a focus-reporting program.
+  show("\x1b[?1004h");
+  await expect.poll(() => typed).toEqual(["\x1b[I"]);
+
+  await compose("viết");
+  await tap("Enter");
+  await until(150);
+
+  await compose("tiếp");
+  await tap("Tab");
+  await until(150);
+  expect(document.activeElement === field).toBe(true);
+  expect(typed).toEqual(["\x1b[I", "viết", "\r", "tiếp", "\t"]);
+});
+
+test("rule 4b: another bar key cannot keep a stalled word waiting indefinitely", async () => {
+  const { field, tap, typed, says } = await open();
+  composition(field).begin("W");
+  await tap("Tab");
+  await until(850);
+  await tap("Enter");
+  await until(700);
+
+  expect(says()).toContain("Not sent.");
+  expect(typed).toEqual([]);
+});
+
+for (const [modifier, expected] of [
+  ["Control", "\x03"],
+  ["Alt", "\x1bc"],
+] as const) {
+  test("rule 5: " + modifier + " belongs to the Chromium-composed c only", async () => {
+    const { field, tap, typed } = await open();
+    field.focus();
+    await tap(modifier);
+    await compose("c");
+    expect(field.value).toContain("c");
+    await cdp().send("Input.insertText", { text: "c" });
+
+    await until(150);
+    await userEvent.keyboard("d");
+    await until(100);
+    expect(typed).toEqual([expected, "d"]);
+  });
+}
+
+test("rule 5: Control tapped inside a Chromium word goes to the next key", async () => {
+  const { field, tap, typed } = await open();
+  field.focus();
+  await compose("c");
+  await tap("Control");
+  await until(100);
+
+  await userEvent.keyboard("d");
+  await until(100);
+  expect(typed).toEqual(["c", "\x04"]);
+});
+
+test("rule 5: a cancelled Chromium word leaves Control for d", async () => {
+  const { field, tap, typed } = await open();
+  field.focus();
+  await tap("Control");
+  await compose("c");
+  await compose("");
+  await until(100);
+
+  await userEvent.keyboard("d");
+  await until(100);
+  expect(typed).toEqual(["\x04"]);
+});
+
+for (const [key, data] of [
+  ["Enter", "\r"],
+  ["Paste", "A"],
+  ["Tab", "\t"],
+] as const) {
+  test("rule 6: " + key + " retries the same unfinished Chromium word after timeout", async () => {
+    clipboard(async () => "A");
+    const { field, tap, typed, says } = await open();
+    field.focus();
+    refuseBlur(field);
+    await compose("ls");
+    await tap("Enter");
+    await until(1550);
+    expect(says()).toContain("Not sent.");
+
+    Reflect.deleteProperty(field, "blur");
+    await tap(key);
+    await until(150);
+    expect(typed).toEqual(["ls", data]);
+    expect(document.activeElement === field).toBe(true);
+  });
+}
+
+test("rule 6: two failed Enter taps leave the word free to finish by itself", async () => {
+  const { field, tap, typed, says } = await open();
+  field.focus();
+  refuseBlur(field);
+  await compose("ls");
+  await tap("Enter");
+  await until(1550);
+  expect(says()).toContain("Not sent.");
+
+  await tap("Enter");
+  await until(1550);
+  expect.soft(typed.slice()).toEqual([]);
+  expect(says()).toContain("Not sent.");
+  await cdp().send("Input.insertText", { text: "ls" });
+  await until(150);
+  expect(typed).toEqual(["ls"]);
+});
+
+for (const between of ["nothing", "Enter", "Paste", "Tab"]) {
+  test("rule 7: xterm delivers WZ together with " + between + " between", async () => {
+    clipboard(async () => "A");
+    const { field, tap, typed, says } = await open();
+    const word = composition(field);
+    word.begin("W");
+    if (between !== "nothing") await tap(between);
+    word.commit();
+    word.begin("Z");
+    word.commit();
+
+    await until(150);
+    expect.soft(typed.slice()).toEqual(["WZ"]);
+    if (between === "nothing") expect.soft(says()).toBe("");
+    else expect.soft(says()).toContain("Not sent.");
+    await tap("Tab");
+    expect(typed).toEqual(["WZ", "\t"]);
+  });
+}
+
+test("rule 8: four plain keys after a lost end arrive immediately, late text arrives once", async () => {
+  const { field, tap, typed, says } = await open();
+  field.focus();
+  const word = composition(field);
+  word.begin("W");
+  await tap("Enter");
+  await until(1550);
+  expect(says()).toContain("Not sent.");
+
+  await userEvent.keyboard("abcd");
+  await until(100);
+  expect.soft(typed.join("")).toBe("abcd");
+  word.commit();
+  await until(150);
+  expect(typed.join("")).toBe("abcdW");
+});
+
+test("rule 8: ordinary input without keydown frees a word with no end", async () => {
+  const { field, tap, typed } = await open();
+  field.focus();
+  composition(field).begin("W");
+  await tap("Enter");
+
+  for (const data of "abcd") {
+    field.dispatchEvent(new InputEvent("input", { inputType: "insertText", data, bubbles: true }));
+  }
+  await until(100);
+
+  expect(typed.join("")).toBe("abcd");
+});
+
+test("rule 8: a second composition cancels an unfinished word and its Enter", async () => {
+  const { field, tap, typed } = await open();
+  const word = composition(field);
+  word.begin("W");
+  await tap("Enter");
+
+  word.begin("Z");
+  word.commit();
+  await until(150);
+
+  expect(typed).toEqual(["Z"]);
+});
+
+test("rule 8: composing keys, 229 and modifiers do not abandon a word", async () => {
+  const { field, tap, typed } = await open();
+  const word = composition(field);
+  word.begin("W");
+  await tap("Enter");
+  for (const key of [
+    { key: "Shift", keyCode: 16 },
+    { key: "a", keyCode: 229 },
+    { key: "Process", keyCode: 229, isComposing: true },
+  ]) {
+    field.dispatchEvent(new KeyboardEvent("keydown", { ...key, bubbles: true }));
+  }
+
+  word.commit();
+  await until(150);
+  expect(typed).toEqual(["W", "\r"]);
+});
+
+test("rule 9: joined words drop the trailing Enter and Tab, then a new Enter works", async () => {
+  const { field, tap, typed, key, says } = await open();
+  const word = composition(field);
+  word.begin("W");
+  await tap("Enter");
+  word.commit();
+  word.begin("Z");
+  word.commit();
+  key("Tab").click();
+  keyboardEnter(field);
+
+  await until(150);
+  expect(says()).toContain("Not sent.");
+  expect.soft(typed.slice()).toEqual(["WZ"]);
+  await tap("Enter");
+  expect(typed).toEqual(["WZ", "\r"]);
+});
+
+for (const modifier of ["Control", "Alt"]) {
+  test("rule 10: cancel respects two taps that turn " + modifier + " back off", async () => {
+    const { field, tap, typed, key } = await open();
+    refuseBlur(field);
+    field.focus();
+    await tap(modifier);
+    await compose("c");
+    await tap(modifier);
+    await tap(modifier);
+
+    await compose("");
+    await until(100);
+    expect.soft(key(modifier).getAttribute("aria-pressed")).toBe("false");
+    await userEvent.keyboard("d");
+    await until(100);
+    expect(typed).toEqual(["d"]);
+  });
+}
+
+test("rule 11: a late failed send keeps the open word ahead of the next bar Enter", async () => {
+  clipboard(async () => "A");
+  let how: null | "later" = "later";
+  const { field, tap, typed, waiting, says } = await open(() => how);
+  field.focus();
+  await tap("Paste");
+  await expect.poll(() => typed).toEqual(["A"]);
+  await compose("W");
+
+  how = null;
+  waiting.shift()?.("cannot write A");
+  await expect.poll(says).toContain("Not sent: the terminal cannot be reached.");
+  expect.soft(typed).toEqual(["A"]);
+
+  await tap("Enter");
+  await until(200);
+  expect(typed).toEqual(["A", "W", "\r"]);
+});
+
+test("rule 11: a paste with nothing to give keeps the open word ahead of the next bar Enter", async () => {
+  let give: (text: string) => void = () => undefined;
+  clipboard(() => new Promise((done) => (give = done)));
+  const { field, tap, typed, says } = await open();
+  field.focus();
+  await tap("Paste");
+  await compose("W");
+
+  give("\n");
+  await expect.poll(says).toContain("Nothing to paste");
+  expect.soft(typed).toEqual([]);
+
+  await tap("Enter");
+  await until(200);
+  expect(typed).toEqual(["W", "\r"]);
+});
+
+test("rule 11: a word open during a failure goes once when it ends later with nothing waiting", async () => {
+  let give: (text: string) => void = () => undefined;
+  clipboard(() => new Promise((done) => (give = done)));
+  const { field, tap, typed, says } = await open();
+  field.focus();
+  await tap("Paste");
+  await compose("W");
+
+  give("\n");
+  await expect.poll(says).toContain("Nothing to paste");
+  expect.soft(typed).toEqual([]);
+
+  await cdp().send("Input.insertText", { text: "W" });
+  await until(200);
+  expect(typed).toEqual(["W"]);
+});
+
+test("rule 11: a send with no answer times out and keeps the open word ahead of the next bar Enter", async () => {
+  clipboard(async () => "A");
+  let how: null | "later" = "later";
+  const waits = { slow: 100, lost: 600, clipboard: 10_000 };
+  const { field, tap, typed, says, waiting } = await open(() => how, waits);
+  field.focus();
+  await tap("Paste");
+  await expect.poll(() => typed).toEqual(["A"]);
+  await compose("W");
+
+  await expect.poll(() => says(), { timeout: 3_000 }).toContain("did not answer");
+  expect.soft(typed).toEqual(["A"]);
+
+  waiting.shift()?.(null);
+  how = null;
+  await tap("Enter");
+  await until(200);
+  expect(typed).toEqual(["A", "W", "\r"]);
+});
+
+for (const word of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+  test("rule 12: composed word " + word + " with Enter and a plain key arrives once", async () => {
+    const { field, tap, typed } = await open();
+    field.focus();
+    await compose(word);
+
+    await tap("Enter");
+    await userEvent.keyboard("d");
+    await until(200);
+
+    expect(typed).toEqual([word, "\r", "d"]);
+  });
+
+  test("rule 12: composed word " + word + " with Ctrl held goes as it is and uses the hold once", async () => {
+    const { field, tap, typed, key } = await open();
+    field.focus();
+    await tap("Control");
+    await compose(word);
+
+    await tap("Enter");
+    await userEvent.keyboard("d");
+
+    await until(200);
+    expect(typed).toEqual([word, "\r", "d"]);
+    expect(key("Control").getAttribute("aria-pressed")).toBe("false");
+  });
+}

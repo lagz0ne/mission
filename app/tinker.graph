@@ -908,7 +908,7 @@ paseo.terminals.cursorKey exits{value} faults{} reads{} writes{} calls{} uses{} 
 paseo.terminals.encodeKey exits{value} faults{} reads{} writes{} calls{paseo.terminals.cursorKey,paseo.terminals.keyBytes} uses{} needs{} tables{} tree{paseo.terminals.cursorKey if paseo.terminals.keyBytes ?:(?:)} own{4} depth{3} reach{3} weight{27}
 paseo.terminals.first exits{gone,here,unknown} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/terminal.follow} uses{} needs{await,signal} tables{} tree{paseo.bridge.api/terminal.follow for(if && if ??) catch(?:)} own{9} depth{2} reach{1} weight{9}
 paseo.terminals.heard exits{value} faults{} reads{paseo.terminals.get} writes{paseo.terminals.set} calls{} uses{} needs{} tables{} tree{&& ?:} own{2} depth{1} reach{0} weight{2}
-paseo.terminals.heldData exits{value} faults{} reads{} writes{} calls{paseo.terminals.encodeKey} uses{} needs{} tables{} tree{if ??(?:) &&(paseo.terminals.encodeKey) ??} own{3} depth{3} reach{4} weight{30}
+paseo.terminals.heldData exits{value} faults{} reads{} writes{} calls{paseo.terminals.encodeKey} uses{} needs{} tables{} tree{&& if if ??(?:) &&(paseo.terminals.encodeKey) ??} own{5} depth{3} reach{4} weight{32}
 paseo.terminals.heldKey exits{send,xterm} faults{} reads{} writes{} calls{paseo.terminals.encodeKey} uses{} needs{} tables{} tree{|| if paseo.terminals.encodeKey || || ?:} own{5} depth{3} reach{4} weight{32}
 paseo.terminals.hold exits{value} faults{} reads{paseo.terminals.held.get} writes{paseo.terminals.held.set} calls{} uses{} needs{} tables{} tree{?? if ?: || if} own{4} depth{1} reach{0} weight{4}
 paseo.terminals.host exits{value} faults{} reads{paseo.live.farLeads.where,paseo.terminals.farTerms.get} writes{} calls{} uses{} needs{} tables{} tree{if .find if ?:} own{3} depth{1} reach{0} weight{3}
@@ -1636,4 +1636,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{234}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{342} lines{96370}
+outside tests files{342} lines{97001}

@@ -24,50 +24,67 @@ type KeyOrBytes = Extract<KeyRoute, { kind: "xterm" | "send" }>;
 const none: Held = { ctrl: false, alt: false };
 
 // the keys a CSI sequence ends with, the ones "~" ends, and the ones with a byte of their own
-const csi: Record<string, string> = {
-  ArrowUp: "A",
-  ArrowDown: "B",
-  ArrowRight: "C",
-  ArrowLeft: "D",
-  Home: "H",
-  End: "F",
-};
+const csi = new Map<string, string>([
+  ["ArrowUp", "A"],
+  ["ArrowDown", "B"],
+  ["ArrowRight", "C"],
+  ["ArrowLeft", "D"],
+  ["Home", "H"],
+  ["End", "F"],
+]);
 
-const tilde: Record<string, string> = { Insert: "2", Delete: "3", PageUp: "5", PageDown: "6" };
+const tilde = new Map<string, string>([
+  ["Insert", "2"],
+  ["Delete", "3"],
+  ["PageUp", "5"],
+  ["PageDown", "6"],
+]);
 
-const plain: Record<string, string> = { Escape: "\x1b", Tab: "\t", Enter: "\r", Backspace: "\x7f" };
+const plain = new Map<string, string>([
+  ["Escape", "\x1b"],
+  ["Tab", "\t"],
+  ["Enter", "\r"],
+  ["Backspace", "\x7f"],
+]);
 
 // Ctrl and a key that is no letter, as xterm sends it
-const ctrlSign: Record<string, number> = {
-  "@": 0,
-  " ": 0,
-  "2": 0,
-  "[": 27,
-  "\\": 28,
-  "]": 29,
-  "^": 30,
-  "6": 30,
-  "-": 31,
-  _: 31,
-  "/": 31,
-  "7": 31,
-  "?": 127,
-  "8": 127,
-};
+const ctrlSign = new Map<string, number>([
+  ["@", 0],
+  [" ", 0],
+  ["2", 0],
+  ["[", 27],
+  ["\\", 28],
+  ["]", 29],
+  ["^", 30],
+  ["6", 30],
+  ["-", 31],
+  ["_", 31],
+  ["/", 31],
+  ["7", 31],
+  ["?", 127],
+  ["8", 127],
+]);
 
 // a Mac's edit keys: ⌘ moves to the line's start and end and kills it; ⌥ moves a word
-const macCommand: Record<string, string> = { ArrowLeft: "\x01", ArrowRight: "\x05", Backspace: "\x15" };
+const macCommand = new Map<string, string>([
+  ["ArrowLeft", "\x01"],
+  ["ArrowRight", "\x05"],
+  ["Backspace", "\x15"],
+]);
 
-const macOption: Record<string, string> = { ArrowLeft: "\x1bb", ArrowRight: "\x1bf" };
+const macOption = new Map<string, string>([
+  ["ArrowLeft", "\x1bb"],
+  ["ArrowRight", "\x1bf"],
+]);
 
 // what the soft keyboard types that is a key of its own
-const typedKey: Record<string, string> = {
-  "\r": "Enter",
-  "\x7f": "Backspace",
-  "\b": "Backspace",
-  "\t": "Tab",
-  "\x1b": "Escape",
-};
+const typedKey = new Map<string, string>([
+  ["\r", "Enter"],
+  ["\x7f", "Backspace"],
+  ["\b", "Backspace"],
+  ["\t", "Tab"],
+  ["\x1b", "Escape"],
+]);
 
 const press = z.object({
   key: z.string(),
@@ -84,7 +101,7 @@ export const ctrlSignOf = operation({
   run: (_, { input: key }): string => {
     if (/^[a-z]$/i.test(key)) return String.fromCharCode(key.toUpperCase().charCodeAt(0) - 64);
 
-    const sign = ctrlSign[key];
+    const sign = ctrlSign.get(key);
     return sign === undefined ? key : String.fromCharCode(sign);
   },
 });
@@ -97,7 +114,8 @@ export const keyBytes = operation({
   run: ({ ctrlSignOf }, { input: { key, ctrl, shift } }): string | null => {
     if (key === "Tab" && shift) return "\x1b[Z";
     if (key === "Backspace" && ctrl) return "\b";
-    if (plain[key]) return plain[key];
+    const named = plain.get(key);
+    if (named !== undefined) return named;
     if ([...key].length !== 1) return null;
 
     return ctrl ? ctrlSignOf.run({ input: key }) : key;
@@ -110,13 +128,16 @@ export const cursorKey = operation({
   input: z.object({ key: z.string(), mod: z.number(), appCursor: z.boolean() }),
   run: (_, { input: { key, mod, appCursor } }): string | null => {
     // Alt and ← or → moves a word, as on a Mac: a shell prints a stray "D" for CSI 1;3D
-    if (mod === 3 && macOption[key]) return macOption[key];
+    const option = macOption.get(key);
+    if (mod === 3 && option !== undefined) return option;
 
-    const end = csi[key];
-    if (end) return mod > 1 ? `\x1b[1;${mod}${end}` : `${appCursor ? "\x1bO" : "\x1b["}${end}`;
+    const end = csi.get(key);
+    if (end !== undefined) {
+      return mod > 1 ? `\x1b[1;${mod}${end}` : `${appCursor ? "\x1bO" : "\x1b["}${end}`;
+    }
 
-    const code = tilde[key];
-    return code ? `\x1b[${code}${mod > 1 ? `;${mod}` : ""}~` : null;
+    const code = tilde.get(key);
+    return code !== undefined ? `\x1b[${code}${mod > 1 ? `;${mod}` : ""}~` : null;
   },
 });
 
@@ -153,7 +174,7 @@ const event = z.object({
 });
 
 // a modifier pressed alone, or a key the browser cannot name: xterm's, and what is held stays
-const lone = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock", "Dead", "Unidentified", "Process"]);
+export const lone = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock", "Dead", "Unidentified", "Process"]);
 
 /** A key while Ctrl or Alt is held from the key bar: it goes with them, and they let go. */
 export const heldKey = operation({
@@ -185,9 +206,9 @@ export const macKey = operation({
     const only = (one: boolean) =>
       one && [input.ctrl, input.alt, input.meta, input.shift].filter(Boolean).length === 1;
     const data = only(input.meta)
-      ? macCommand[input.key]
+      ? macCommand.get(input.key)
       : only(input.alt)
-        ? macOption[input.key]
+        ? macOption.get(input.key)
         : only(input.ctrl) && input.ios && input.key.toLowerCase() === "c"
           ? "\x03"
           : undefined;
@@ -239,11 +260,15 @@ export const heldData = operation({
   }),
   depends: { encodeKey },
   run: ({ encodeKey }, { input }): { data: string; done: boolean } => {
+    // a word with nothing held goes as it is, with no key lookup or encoding
+    if (!input.held.ctrl && !input.held.alt) return { data: input.data, done: false };
+
     // a mouse report or the screen's own reply (cursor place, colours, focus): no key, so what is held waits
     if (/^\x1b[[\]PO]/.test(input.data)) return { data: input.data, done: false };
 
     // one key: one the soft keyboard has (Enter, ⌫), or one sign; a word ("Home" too) is no key
-    const key = typedKey[input.data] ?? ([...input.data].length === 1 ? input.data : null);
+    const named = typedKey.get(input.data);
+    const key = named ?? ([...input.data].length === 1 ? input.data : null);
     const data = key && encodeKey.run({ input: { key, ...input.held, appCursor: input.appCursor } });
     return { data: data ?? input.data, done: true };
   },

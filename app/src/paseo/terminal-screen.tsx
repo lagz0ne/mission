@@ -336,13 +336,13 @@ function KeyBar({ terminal, live }: { terminal: string; live: boolean }) {
           disabled={!live}
           // the terminal keeps the focus, so a phone's keyboard stays up
           onPointerDown={(event) => event.preventDefault()}
-          onClick={() =>
-            "hold" in key
-              ? void hold.runAsync({ input: { terminal, change: key.hold } })
-              : "paste" in key
-                ? void kit.paste(terminal)
-                : kit.press(terminal, key)
-          }
+          onClick={() => {
+            if ("hold" in key) {
+              void hold.runAsync({ input: { terminal, change: key.hold } });
+              kit.finishWord(terminal, key.hold);
+            } else if ("paste" in key) kit.paste(terminal);
+            else kit.press(terminal, key);
+          }}
         >
           {key.label}
         </Button>

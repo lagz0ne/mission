@@ -90,11 +90,25 @@ type Typed = { kind: "text"; data: string; says?: string };
 /** Nothing came to send: `tell` says why, with `more` when what was typed after it is dropped. */
 type Nothing = { kind: "none"; tell: (more: string) => void };
 
-/** A place in the line, for a text that is still on its way (the clipboard's). */
-type Later = { kind: "later"; get: () => Promise<Typed | Nothing> };
+/** A place for the clipboard or a composed word. Null releases a cancelled composition. */
+type Later = { kind: "later"; get: () => Promise<Typed | Nothing | null> };
 
 /** What waits behind the send on its way; shut: its terminal closed. */
-type Line = { waits: (Typed | Later)[]; shut: boolean };
+type Line = { waits: (Typed | Later)[]; words: Word[]; shut: boolean };
+
+/** The modifier state at compositionstart belongs to that word, even after a timeout. */
+type WordKeys = { touched: Set<"ctrl" | "alt">; encode: (data: string) => string; restore: () => void };
+
+/** xterm may deliver one text for several already committed words. */
+type Word = {
+  slot: Later;
+  keys: WordKeys;
+  committed: boolean;
+  wait: () => void;
+  touch: () => void;
+  finish: (text: string) => void;
+  enter: (source: "bar" | "native", data: string) => void;
+};
 
 const dropped = " What you typed after it was not sent.";
 
@@ -127,28 +141,128 @@ export const termSend = resource({
       type: (terminal: string, server: string | undefined, next: Typed | Later) => {
         const line = lines.get(terminal);
         if (!line) {
-          const made = { waits: [], shut: false };
+          const made: Line = { waits: [], words: [], shut: false };
           lines.set(terminal, made);
           void self.drain(terminal, server, made, next);
-          return;
+          return made;
         }
 
+        // A pause in composition is harmless until something actually waits behind it.
+        for (const word of line.words) word.wait();
         const last = line.waits.at(-1);
         const joins = [last, next].every(
           (one) => one?.kind === "text" && !one.says && letters.test(one.data),
         );
         if (joins && last?.kind === "text" && next.kind === "text") last.data += next.data;
         else line.waits.push(next);
+        return line;
+      },
+      /** Reserve the word at compositionstart. Each following act takes a separate place in this same line. */
+      start: (terminal: string, server: string | undefined, keys: WordKeys) => {
+        const ready = Promise.withResolvers<string>();
+        const reserve = (key?: string): Later => {
+          const get = async (): Promise<Typed | null> => {
+            const text = await ready.promise;
+            return text ? { kind: "text", data: key ?? text } : null;
+          };
+          return { kind: "later", get };
+        };
+
+        const slot = reserve();
+        const line = self.type(terminal, server, slot);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        // Unpaired Enters can only be from one source at a time. Keep the earlier place of each pair.
+        let unmatched = 0;
+        const word: Word = {
+          slot,
+          keys,
+          committed: false,
+          wait: () => {
+            if (timer !== undefined) return;
+            timer = setTimeout(() => {
+              if (lines.get(terminal) !== line) return;
+              // Drop every queued act, but the IME may still own the unfinished word.
+              const open = line.words.find((one) => !one.committed);
+              self.close(terminal);
+              if (open) self.start(terminal, server, open.keys);
+              say(terminal, {
+                kind: "failed",
+                text: "Not sent. Finish the word, then tap Enter again.",
+              });
+            }, 1500);
+          },
+          touch: () => {
+            if (timer === undefined) return;
+            clearTimeout(timer);
+            timer = undefined;
+            word.wait();
+          },
+          finish: (text) => {
+            clearTimeout(timer);
+            line.words.splice(line.words.indexOf(word), 1);
+            ready.resolve(text);
+          },
+          enter: (source, data) => {
+            const change = source === "bar" ? 1 : -1;
+            if (unmatched * change >= 0) self.type(terminal, server, reserve(data));
+            unmatched += change;
+          },
+        };
+        line.words.push(word);
+        return word;
+      },
+      /** Keyboard events refer to the newest word. Text from xterm fills the oldest committed place. */
+      word: (terminal: string) => lines.get(terminal)?.words.at(-1),
+      cancel: (terminal: string) => {
+        const word = self.word(terminal);
+        if (!word || word.committed) return false;
+        word.keys.restore();
+        word.finish("");
+        return true;
+      },
+      deliver: (terminal: string, data: string) => {
+        const line = lines.get(terminal);
+        if (!line || !letters.test(data)) return false;
+        const [first, ...rest] = line.words.filter((one) => one.committed);
+        if (!first) return false;
+
+        // xterm reads the textarea once for all commits in this turn. The text is indivisible.
+        // The first slot may already be draining. After a gap, no queued Enter may submit the incomplete line.
+        const last = rest.at(-1);
+        if (last) {
+          const from = line.waits.indexOf(first.slot) + 1;
+          const through = line.waits.indexOf(last.slot) + 1;
+          const removed = line.waits.splice(from, through - from);
+          if (removed.length > rest.length) {
+            line.waits.splice(from);
+            const open = line.words.find((one) => !one.committed);
+            if (open) line.waits.push(open.slot);
+            say(terminal, {
+              kind: "failed",
+              text: "Not sent. The words arrived together. Check the line before pressing Enter.",
+            });
+          }
+          for (const word of rest) word.finish(data);
+        }
+
+        first.finish(first.keys.encode(data));
+        return true;
+      },
+      /** A protocol reply belongs to xterm, independent of the person's pending input. */
+      reply: (terminal: string, server: string | undefined, data: string) => {
+        const message = { type: "input", data } as const;
+        void input.run({ input: { terminal, server, message } }).catch(() => undefined);
       },
       /** The terminal closed: what waits for it never goes. */
-      close: (terminal: string) => {
+      close: (terminal: string, clearNote = true) => {
         const line = lines.get(terminal);
         if (!line) return;
 
         line.shut = true;
         line.waits = [];
+        while (line.words.length) line.words[0]?.finish("");
         lines.delete(terminal);
-        say(terminal);
+        if (clearNote) say(terminal);
       },
       drain: async (
         terminal: string,
@@ -159,7 +273,18 @@ export const termSend = resource({
         for (let next: Typed | Later | undefined = first; next; next = line.waits.shift()) {
           const went = await self.step(terminal, server, line, next);
           if (line.shut) return;
-          if (!went) break;
+          if (!went) {
+            // A failure is not a close: drop the line's waits, but keep a word still in composition.
+            const open = line.words.find((one) => !one.committed);
+            line.shut = true;
+            line.waits = [];
+
+            while (line.words.length) line.words[0]?.finish("");
+            if (lines.get(terminal) === line) lines.delete(terminal);
+
+            if (open) self.start(terminal, server, open.keys);
+            return;
+          }
         }
         lines.delete(terminal);
       },
@@ -172,6 +297,7 @@ export const termSend = resource({
       ) => {
         const got = next.kind === "later" ? await next.get() : next;
         if (line.shut) return false;
+        if (got === null) return true;
 
         const more = () => (line.waits.length ? dropped : "");
         if (got.kind === "none") {

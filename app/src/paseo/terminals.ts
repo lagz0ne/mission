@@ -6,7 +6,7 @@ import { termsApi } from "@/terms/contract";
 
 import { bridge } from "./bridge";
 import type { TermInput, TermSeen } from "./contract";
-import { encodeKey, heldData, holdTerminal, type KeyRoute, routeKey } from "./term-keys";
+import { encodeKey, heldData, holdTerminal, type KeyRoute, lone, routeKey } from "./term-keys";
 import { termLinks } from "./term-links";
 import { askPaste, noteTerminal, pastedText, termSend, termWaits } from "./term-send";
 
@@ -368,6 +368,10 @@ export const markTerminal = operation({
   },
 });
 
+// xterm's device, cursor, mode, window and focus reports, plus OSC color and DCS status replies.
+// onKey distinguishes a physical key that encodes to the same bytes as a report.
+const report = /^(?:\??\d+;\d+R|0n|[?>][\d;]+c|\??\d+;\d+\$y|[468];\d+;\d+t|[IO])$/;
+
 type Replay = {
   rows: number;
   cols: number;
@@ -443,10 +447,38 @@ export const terminalKit = resource({
         const input = { ...key, ctrl: held.ctrl || !!key.ctrl, alt: held.alt, appCursor };
         return encodeKey.run({ input }) ?? "";
       },
+      /** Commit in the tap. Hide just this focus round trip from xterm: its blur handler empties
+       * the textarea before its own delayed composition reader gets a chance to read it. */
+      finishWord: (terminal: string, tapped?: "ctrl" | "alt") => {
+        const word = termSend.word(terminal);
+        if (tapped) word?.keys.touched.add(tapped);
+        const field = screens.get(terminal)?.textarea;
+        if (!word || word.committed || !field || field !== document.activeElement) return;
+
+        const keep = (event: FocusEvent) => event.stopImmediatePropagation();
+        field.addEventListener("blur", keep, true);
+        field.addEventListener("focus", keep, true);
+        try {
+          field.blur();
+          field.focus({ preventScroll: true });
+        } finally {
+          field.removeEventListener("blur", keep, true);
+          field.removeEventListener("focus", keep, true);
+        }
+      },
       /** A key of the key bar, in its turn. */
       press: (terminal: string, key: { key: string; ctrl?: boolean }) => {
-        const data = self.bytes(terminal, key);
-        if (data) termSend.type(terminal, hosts.get(terminal), { kind: "text", data });
+        const screen = screens.get(terminal);
+        if (!screen) return;
+
+        const word = termSend.word(terminal);
+        if (word && key.key === "Enter") {
+          word.enter("bar", self.bytes(terminal, key));
+        } else {
+          const data = self.bytes(terminal, key);
+          if (data) termSend.type(terminal, hosts.get(terminal), { kind: "text", data });
+        }
+        self.finishWord(terminal);
       },
       /**
        * The clipboard's text, pasted. It has its place in the line from the tap on: what is typed after it waits for it.
@@ -462,6 +494,9 @@ export const terminalKit = resource({
         const read = self.clipboard();
         const get = async () => {
           const got = await read;
+          if (screens.get(terminal) !== screen) {
+            return { kind: "none", tell: () => undefined } as const;
+          }
           if (got.text) return self.ready(terminal, screen, got.text);
 
           const tell = (more: string) =>
@@ -469,6 +504,7 @@ export const terminalKit = resource({
           return { kind: "none", tell } as const;
         };
         termSend.type(terminal, hosts.get(terminal), { kind: "later", get });
+        self.finishWord(terminal);
       },
       /** The clipboard's text, asked now, as a browser gives it only in a tap; or why there is none. */
       clipboard: async () => {
@@ -544,9 +580,20 @@ export const terminalKit = resource({
         const fitter = new fit.FitAddon();
         screen.loadAddon(fitter);
 
+        if (screens.has(terminal)) termSend.close(terminal);
         screens.set(terminal, screen);
+        const current = () => screens.get(terminal) === screen;
+        // A stream can end while its last screen is still on the page. Retire only this view's input.
+        const stopInput = () => {
+          if (!current()) return;
+          screens.delete(terminal);
+          termSend.close(terminal);
+
+          void holdTerminal.run({ input: { terminal, change: "clear" } });
+          void askPaste.run({ input: { terminal } });
+        };
         const send = (data: string) =>
-          void (data && termSend.type(terminal, server, { kind: "text", data }));
+          void (data && current() && termSend.type(terminal, server, { kind: "text", data }));
         const held = () => holdTerminal.run({ input: { terminal, change: "read" } });
         // the selection to the clipboard; with no Clipboard API, the browser's copy, which xterm fills
         const copy = async () => {
@@ -565,10 +612,48 @@ export const terminalKit = resource({
           if (route.kind === "send") send(route.data);
           if (route.kind === "copy") void copy();
         };
+        const nativeEnter = () => {
+          const word = termSend.word(terminal);
+          if (!word) return false;
+
+          word.enter("native", self.bytes(terminal, { key: "Enter" }));
+          return true;
+        };
+        // Keep the same key's keypress and beforeinput out of the queue. Let the IME finish naturally.
+        let nativeDown = false;
+        const composingEnter = (event: KeyboardEvent) => {
+          if (event.key !== "Enter") return false;
+          if (event.type === "keydown") nativeDown = nativeEnter();
+          if (!nativeDown) return false;
+
+          if (event.type === "keyup") nativeDown = false;
+          if (!event.isComposing) event.preventDefault();
+          return true;
+        };
+        // A plain key proves the IME has moved on, even if it never sent compositionend.
+        let abandoned = false;
+        let flushing = false;
+        const independentKey = (event: KeyboardEvent) => {
+          if (event.keyCode === 229 || !event.key || lone.has(event.key)) return;
+          if (termSend.cancel(terminal)) abandoned = true;
+          if (!abandoned) return;
+
+          // xterm flushes stale textarea text synchronously before firing onKey for the new key.
+          flushing = true;
+          queueMicrotask(() => { flushing = false; });
+        };
+        const independentInput = (event: Event) => {
+          if (!current() || !(event instanceof InputEvent) || event.isComposing) return;
+          if (event.inputType !== "insertText" || !event.data || /[\r\n]/.test(event.data)) return;
+          if (termSend.cancel(terminal)) abandoned = true;
+        };
+        box.addEventListener("input", independentInput, { capture: true, signal: quit.signal });
         // a key the bar's Ctrl or Alt goes with, or a Mac's or a PC's own (term-keys.ts)
         screen.attachCustomKeyEventHandler((event) => {
+          if (!current() || composingEnter(event)) return false;
           if (event.type !== "keydown" || event.isComposing) return true;
 
+          independentKey(event);
           const route = routeKey.run({
             input: {
               key: event.key,
@@ -592,6 +677,7 @@ export const terminalKit = resource({
         const pasted = (event: ClipboardEvent) => {
           event.preventDefault();
           event.stopPropagation();
+          if (!current()) return;
           const text = event.clipboardData?.getData("text/plain") ?? "";
           if (text) return self.given(terminal, text);
 
@@ -599,23 +685,93 @@ export const terminalKit = resource({
           void noteTerminal.run({ input: { terminal, note } }).catch(() => undefined);
         };
         box.addEventListener("paste", pasted, { capture: true, signal: quit.signal });
-        // A soft keyboard's Enter can come with no key's name, and then as a line break of xterm's hidden field: xterm
-        // sent it as a line feed. An Enter xterm knew never gets here. After the word that was composed: xterm sends
-        // that on its next turn.
+        // The next composition can start before xterm's textarea timer delivers this one.
+        const startWord = () => {
+          if (!current()) return;
+          termSend.cancel(terminal);
+          abandoned = false;
+          const touched = new Set<"ctrl" | "alt">();
+
+          const saved = held();
+          const appCursor = screen.modes.applicationCursorKeysMode;
+          if (saved.ctrl || saved.alt) {
+            void holdTerminal.run({ input: { terminal, change: "clear" } });
+          }
+
+          termSend.start(terminal, server, {
+            touched,
+            encode: (data) => {
+              try {
+                return heldData.run({ input: { data, held: saved, appCursor } }).data;
+              } catch {
+                return data;
+              }
+            },
+            restore: () => {
+              for (const change of ["ctrl", "alt"] as const) {
+                if (saved[change] && !touched.has(change) && !held()[change]) {
+                  void holdTerminal.run({ input: { terminal, change } });
+                }
+              }
+            },
+          });
+        };
+        const updateWord = () => {
+          if (!current()) return;
+          const word = termSend.word(terminal);
+          if (word) word.touch();
+          else startWord();
+        };
+        let late = "";
+        const finishWord = (event: CompositionEvent) => {
+          if (!current()) return;
+          if (abandoned) {
+            abandoned = false;
+            late = event.data;
+            setTimeout(() => { late = ""; }, 0);
+            return;
+          }
+
+          if (!event.data) {
+            termSend.cancel(terminal);
+            return;
+          }
+
+          const word = termSend.word(terminal);
+          if (!word || word.committed) return;
+          word.committed = true;
+          word.touch();
+        };
+        box.addEventListener("compositionstart", startWord, { signal: quit.signal });
+        box.addEventListener("compositionupdate", updateWord, { signal: quit.signal });
+        box.addEventListener("compositionend", finishWord, { signal: quit.signal });
+
+        // A nameless soft key comes as a line break of xterm's hidden field.
         const broken = (event: InputEvent) => {
-          if (!event.cancelable) return;
+          if (!event.cancelable || !current()) return;
           if (!["insertLineBreak", "insertParagraph"].includes(event.inputType)) return;
 
           event.preventDefault();
-          const enter = () => void setTimeout(() => !quit.signal.aborted && screen.input("\r"), 0);
-          if (!event.isComposing) return enter();
-
-          // the word is still composed: it goes first, when it is done
-          box.addEventListener("compositionend", enter, { once: true, signal: quit.signal });
+          if (nativeDown) return;
+          if (event.isComposing && !termSend.word(terminal)) startWord();
+          if (nativeEnter()) return;
+          setTimeout(() => current() && screen.input("\r"), 0);
         };
         box.addEventListener("beforeinput", broken, { capture: true, signal: quit.signal });
+        let keyData: string | undefined;
+        screen.onKey(({ key }) => {
+          flushing = false;
+          keyData = key;
+        });
+        const isReply = (data: string) => {
+          const fromKey = keyData === data;
+          keyData = undefined;
+          if (fromKey) return false;
+          if (data.startsWith("\x1b[")) return report.test(data.slice(2));
+          return (data.startsWith("\x1b]") || data.startsWith("\x1bP")) && data.endsWith("\x1b\\");
+        };
         // what the soft keyboard types goes with the bar's Ctrl or Alt, if it holds one
-        screen.onData((data) => {
+        const keyboardData = (data: string) => {
           const now = held();
           if (!now.ctrl && !now.alt) return send(data);
 
@@ -623,6 +779,28 @@ export const terminalKit = resource({
           const typed = heldData.run({ input: { data, held: now, appCursor } });
           if (typed.done) void holdTerminal.run({ input: { terminal, change: "clear" } });
           send(typed.data);
+        };
+        const deliverData = (data: string) => {
+          if (data && data === late) {
+            send(data);
+            return;
+          }
+
+          if (termSend.deliver(terminal, data)) return;
+
+          if (data === "\r" && nativeEnter()) return;
+          keyboardData(data);
+        };
+        screen.onData((data) => {
+          if (!current()) return;
+
+          if (isReply(data)) {
+            termSend.reply(terminal, server, data);
+            return;
+          }
+
+          if (flushing) return;
+          deliverData(data);
         });
         // A view, unlike a terminal id, is unique even when two tabs share a server connection.
         const viewer = crypto.randomUUID();
@@ -699,6 +877,7 @@ export const terminalKit = resource({
           previous = grid;
           screen.resize(grid.cols, grid.rows);
           void read(grid).catch((failed: unknown) => {
+            stopInput();
             const state = failed instanceof Error ? failed.message : String(failed);
             if (!signal.aborted) void markTerminal.run({ input: { terminal, state } });
           });
@@ -792,10 +971,18 @@ export const terminalKit = resource({
           };
 
           for await (const seen of stream) {
-            if (signal.aborted) break;
-            if (seen.kind === "ready" || seen.kind === "end") await finish(seen);
+            if (signal.aborted) return;
+            if (seen.kind === "end") {
+              stopInput();
+              return finish(seen);
+            }
+            if (seen.kind === "ready") await finish(seen);
             else output(seen);
           }
+
+          if (signal.aborted) return;
+          stopInput();
+          return finish({ kind: "end", error: null });
         };
         void document.fonts
           .load(`13px ${look.fontFamily}`)
@@ -807,13 +994,7 @@ export const terminalKit = resource({
 
         return () => {
           quit.abort();
-          if (screens.get(terminal) === screen) {
-            screens.delete(terminal);
-            termSend.close(terminal);
-          }
-          void holdTerminal.run({ input: { terminal, change: "clear" } });
-          void askPaste.run({ input: { terminal } });
-
+          stopInput();
           clearTimeout(pending);
           sized.disconnect();
           screen.dispose();

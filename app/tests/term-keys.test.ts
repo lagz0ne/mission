@@ -177,3 +177,19 @@ test("a pasted text cannot end its brackets: its control signs are left out, tab
   });
   expect(await paste("\x1b", true)).toEqual({ kind: "none" });
 });
+
+test("rule 12: a word with no held Ctrl or Alt goes as it is, and only real key names are keys", async () => {
+  const typed = (data: string, held = { ctrl: true, alt: false }) =>
+    scope.run(heldData, { input: { data, held, appCursor: false } });
+  const none = { ctrl: false, alt: false };
+  for (const word of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    expect.soft(await typed(word, none), "plain " + word).toEqual({ data: word, done: false });
+    expect.soft(await typed(word), "ctrl " + word).toEqual({ data: word, done: true });
+    expect.soft(await key({ key: word }), "encode " + word).toBeNull();
+    expect.soft(await key({ key: word, ctrl: true }), "encode ctrl " + word).toBeNull();
+    expect.soft(await key({ key: word, alt: true }), "encode alt " + word).toBeNull();
+  }
+
+  expect(await key({ key: "c", ctrl: true })).toBe("\x03");
+  expect(await typed("c")).toEqual({ data: "\x03", done: true });
+});
