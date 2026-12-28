@@ -17,6 +17,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { chatKey, questions } from "@/board/contract";
 import { link, paseoServer, type Told } from "@/paseo/bridge.server";
+import { fsModule } from "@/paseo/own.server";
 import { moveQuestions, questionDisk, questionServer, seeAnswer } from "@/questions/keeper.server";
 import { UNPINNED_MOST } from "@/questions/rules.server";
 
@@ -79,6 +80,26 @@ async function server(
   const clock = makeTestClock({ now });
   const asked: string[] = [];
   const far: { tell?: (told: Told) => void } = {};
+  const work = { pending: 0 };
+  const track = async <T>(one: Promise<T>): Promise<T> => {
+    work.pending++;
+    try {
+      return await one;
+    } finally {
+      work.pending--;
+    }
+  };
+  const realFs = await import("node:fs/promises");
+  const tracked = new Set<PropertyKey>(["readFile", "mkdir", "writeFile", "rename", "rm"]);
+  const fs = new Proxy(realFs, {
+    get(target, key, receiver) {
+      const value: unknown = Reflect.get(target, key, receiver);
+      if (tracked.has(key) && typeof value === "function") {
+        return (...args: unknown[]) => track(Promise.resolve(Reflect.apply(value, target, args)));
+      }
+      return value;
+    },
+  });
   const fake = fakeLink([], false, {
     hosts: async () => ({ self: { label: "home" }, hosts: [host] }),
     watchHost: (_server, listener) => {
@@ -87,10 +108,14 @@ async function server(
       return () => undefined;
     },
     timeline: async (id, limit, after, before, on = "") => {
-      asked.push(`${on} ${id}`);
-      const log = logs[`${on} ${id}`];
-      if (!log) throw new Error("no such chat");
-      return log.page(limit, after, before);
+      return track(
+        (async () => {
+          asked.push(`${on} ${id}`);
+          const log = logs[`${on} ${id}`];
+          if (!log) throw new Error("no such chat");
+          return log.page(limit, after, before);
+        })(),
+      );
     },
   });
   const scope = await createScope({
@@ -100,15 +125,27 @@ async function server(
       paseoServer({ url: "ws://test/ws", env: {} }),
       questionServer({ env: { APP_STATE_DIR: dir } }),
     ],
-    presets: [preset(link, async () => fake.link), ...more],
+    presets: [preset(link, async () => fake.link), preset(fsModule, async () => fs), ...more],
   }).ready;
   const moves = { count: 0 };
   /** What the daemon of a server says of an agent. */
   const tell = (told: Told, on = "") => (on === "" ? fake.tell(told) : far.tell?.(told));
   /** The rests after a read go by, and what waits is read. */
   const rest = async () => {
+    const settled = async () => {
+      const limit = Date.now() + 5000;
+      for (;;) {
+        await new Promise((done) => setTimeout(done, 1));
+        if (work.pending === 0) {
+          await new Promise((done) => setTimeout(done, 0));
+          if (work.pending === 0) return;
+        }
+        if (Date.now() > limit) throw new Error("the read or store did not settle");
+      }
+    };
     for (let at = 0; at < 5; at++) {
       await new Promise((done) => setTimeout(done, 12));
+      await settled();
       clock.advance(2000);
     }
   };
