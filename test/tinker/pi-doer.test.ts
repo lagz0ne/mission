@@ -13,6 +13,7 @@ import { BWRAP_ENV } from "../../server/doer-box.ts";
 import { keepFirstDoers } from "../../server/first-doer.ts";
 import { startPlugin } from "../../server/plugin.ts";
 import { runOnApp } from "../../server/send-app.ts";
+import { type CrewBook, type Place, settle } from "../../shared/crew.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
 import { GUARDED } from "../../shared/provider-mode.ts";
 import { fakePort, type FakeState, loadState } from "../fake-paseo.ts";
@@ -149,6 +150,21 @@ test("the ledger has the line of a start on it before Paseo is asked, so a cut o
   expect((await u.run("app", ["doer", "start", KEY, "the brief", ...ask])).code).toBe(0);
   const now = u.agents().at(-1)!.id;
   expect([now === gone, of(u, gone), of(u, now)]).toEqual([false, ["start: " + START, "stop: its start made no doer"], ["start: " + START]]);
+  // that is said before its place gets another id: a cut there finds it still named
+  const order: string[] = [], one = { request: "r", agentId: gone, state: "starting", serverId: "srv", workspaceId: "ws", at: "2026-12-28T06:00:00Z", how: "start", runs: "pi" } as unknown as Place;
+  const book = { key: KEY, hand: "doer", there: () => true, look: () => [one], read: () => [one], save: () => { order.push("saved"); } } as unknown as CrewBook;
+  await settle(book, "srv", [], async () => ({ phase: "failed", agentId: null, error: "no", failedStage: "agent", outcomeUnknown: false }) as never, async () => [], [], (p) => { order.push("ended " + p.agentId); });
+  expect(order).toEqual(["ended " + gone, "saved"]);
+  // cut there, and it is there after all: its start once more, as it was, so the last word on it is true
+  const back = world(), it = await cut(back, true, ...ask);
+  back.lines({ stream: "-", kind: "step", text: `decided: doer ${it} start: ${START}` }, { stream: "-", kind: "step", text: `decided: doer ${it} stop: its start made no doer` });
+  expect((await back.run("app", ["doer", "start", KEY, "the brief", ...ask])).out).toContain("(an earlier start made it)");
+  expect(of(back, it)).toEqual(["start: " + START, "stop: its start made no doer", "start: " + START]);
+  // one that was there and is gone, as a person ended it: its start did make a doer
+  const x = world(); await x.run("app", ["doer", "start", KEY, "the brief", ...ask]);
+  const was = x.agents().at(-1)!.id; x.put((s) => { s.agents.pop(); });
+  expect((await x.run("app", ["doer", "start", KEY, "the brief"])).code).toBe(0);
+  expect([of(x, was), places(x).some((p) => p.agentId === was)]).toEqual([["start: " + START], false]);
   // any other doer: as before, after it came
   const c = world(); let early = -1;
   c.over = { run: async () => { early = c.ledger().length; throw new BeforeCreate("no"); } };
@@ -289,8 +305,9 @@ test("the first doer of a new mission: the same rule", async () => {
     const deps = { cfg: w.cfg(), agentId: "", tty: true, cwd: w.tree, now: () => NOW, paseo: async () => w.port(), check: async () => ({ rc: 0, out: "" }), controllerVersion: () => 1 };
     const made = await runCli(["new", key, "make it", "--first-doer", "v1", ...ask.map((x) => x.replace(/^--(model|effort|mode)$/, "--doer-$1"))], deps);
     expect([ask, made.code, made.stderr]).toEqual([ask, 0, expect.any(String)]);
-    w.over = { run: async (x) => { then = its(); if (no === "not made" && x.birth) throw new BeforeCreate("no such model"); return run(x); } };
-    await keepFirstDoers({ cfg: () => w.cfg(), ports: async () => ({ listed: true, ports: [{ name: "home", id: "home", port: w.port() }], close: async () => {} }), now: () => NOW, everyMs: 0 }).look();
+    w.over = { run: async (x) => { then = its(); if (no !== "not made" || !x.birth) return run(x); await run(x); w.put((s) => { late = s.agents.pop(); s.calls.pop(); }); throw new BeforeCreate("no such model"); } };
+    let late: unknown; const look = () => keepFirstDoers({ cfg: () => w.cfg(), ports: async () => ({ listed: true, ports: [{ name: "home", id: "home", port: w.port() }], close: async () => {} }), now: () => NOW, everyMs: 0 }).look();
+    await look();
     const s = JSON.parse((await runCli(["doer", "status", key, "--json"], deps)).stdout), doers = w.runs().filter((r) => r.labels.role === "doer");
     if (no === "") {
       expect(doers).toEqual([expect.objectContaining({ provider: "pi/" + GO, mode: "", thinking: "high" })]);
@@ -298,6 +315,9 @@ test("the first doer of a new mission: the same rule", async () => {
       expect([then, its()]).toEqual([[start], [start]]);
     } else if (no === "not made") {
       expect([s.state, then, its()]).toEqual(["blocked", [start], [start, "stop: its start made no doer"]]);
+      // it is there after all
+      w.over = {}; w.put((x) => { x.agents.push(late as FakeState["agents"][number]); }); await look();
+      expect([JSON.parse((await runCli(["doer", "status", key, "--json"], deps)).stdout).state, its()]).toEqual(["confirmed", [start, "stop: its start made no doer", start]]);
     } else expect([s.state, s.reason.message, doers]).toEqual(["blocked", no === "unguarded" ? `pi/${GO} does not start here: its guard or its key is missing (Paseo lists no model). No doer was started` : no, []]);
   }
 });

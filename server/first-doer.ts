@@ -8,7 +8,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Limit } from "mission-core/accounts.ts";
 import type { Line, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
-import { crewBook, old, PLACED, placedDoer, placeOf as holds, standing } from "../shared/crew.ts";
+import { cameAfterAll, crewBook, NONE_CAME, old, PLACED, placedDoer, placeOf as holds, standing } from "../shared/crew.ts";
 import { DOER_ROLE } from "../shared/doer-brief.ts";
 import { MAX_DOERS, pageIds, remoteSlots } from "../shared/doer-slots.ts";
 import { type Attempt, type FirstDoer, firstBrief, firstDoer, firstNotice, isDue, isPast, madeNone, type Reason } from "../shared/first-doer.ts";
@@ -209,7 +209,8 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
   const lineOf = (c: Config, w: Work, id: string, verb: "start" | "stop", text: string, after = ""): void => {
     const file = `${c.ledgerDir}/${w.p}/${w.s}.jsonl`, has = (v: string): boolean => lines.some((l) => typeof l.text === "string" && l.text.startsWith(`decided: doer ${id} ${v}:`));
     const lines: Line[] = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
-    if (!has(verb) && (after === "" || has(after))) append(file, { t: iso(), by: "mission", stream: "-", kind: "step", text: `decided: doer ${id} ${verb}: ${text}` });
+    const anew = verb === "start" ? cameAfterAll(lines, "doer", id) : "";
+    if (anew !== "" || (!has(verb) && (after === "" || has(after)))) append(file, { t: iso(), by: "mission", stream: "-", kind: "step", text: anew || `decided: doer ${id} ${verb}: ${text}` });
   };
   /** One request, under its mission's lock. busy: a command holds that lock, so nothing was looked at. */
   async function step(c: Config, w: Work, listed: boolean, routes: Route[]): Promise<"busy" | void> {
@@ -220,7 +221,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
       const F = record(c, w);
       let r = F.read();
       if (!isDue(r, now())) return;
-      ends = () => { for (const x of F.read()?.attempts ?? []) if (x.end === "no_create") lineOf(c, w, x.agentId, "stop", "its start made no doer", "start"); };
+      ends = () => { for (const x of F.read()?.attempts ?? []) if (x.end === "no_create") lineOf(c, w, x.agentId, "stop", NONE_CAME("doer"), "start"); };
       const open = r.state === "pending" || r.state === "blocked", lost = r.attempts.some((a) => a.end === null), requestId = r.requestId;
       const unsure = (message: string): void => { if (F.read()?.state === "pending") F.wait({ code: lost ? "launch_unknown" : "lead_unconfirmed", message }, iso()); };
       const net = await netOf(listed, routes).catch((e) => words(e));

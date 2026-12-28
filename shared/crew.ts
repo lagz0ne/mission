@@ -224,13 +224,24 @@ export function looked(before: Places, at: string, has: readonly Listed[], word:
   return { all, came, gone, busy };
 }
 
-/** What a start finds: the unfinished place, those that came, and those that came free. Throws when the daemon does not say what became of a creation. */
-export async function settle(book: CrewBook, at: string, has: readonly Listed[], ask: (p: Place) => Promise<Creation | null | undefined>, relist: () => Promise<readonly Listed[]>, leads: readonly string[] = []): Promise<{ open: Place | undefined; came: Place[]; gone: Place[]; busy: boolean }> {
+/** The last word of the ledger on a start of a doer that did not come (config "doerOnly": its line is there before it is). */
+export const NONE_CAME = (hand: Hand): string => `its start made no ${hand}`;
+/** It is there after all: the text of its start to write once more, as it was, or "" when the last word on it is another. */
+export function cameAfterAll(lines: readonly { text?: unknown }[], hand: Hand, id: string): string {
+  const its = lines.flatMap((l) => (typeof l.text === "string" && l.text.startsWith(`decided: ${hand} ${id} `) ? [l.text] : [])), word = (v: string): string => `decided: ${hand} ${id} ${v}: `;
+  const last = its.findLast((t) => ["start", "adopt", "stop"].some((v) => t.startsWith(word(v))));
+  return last === word("stop") + NONE_CAME(hand) ? its.find((t) => t.startsWith(word("start"))) ?? "" : "";
+}
+
+/** What a start finds: the unfinished place, those that came, and those that came free. ended: hears each place whose agent has none now. Throws when the daemon does not say what became of a creation. */
+export async function settle(book: CrewBook, at: string, has: readonly Listed[], ask: (p: Place) => Promise<Creation | null | undefined>, relist: () => Promise<readonly Listed[]>, leads: readonly string[] = [], ended: (p: Place) => void = () => {}): Promise<{ open: Place | undefined; came: Place[]; gone: Place[]; busy: boolean }> {
   const before = book.read(), words = new Map<string, Word>();
   for (const p of before) if (p.state === "starting" && p.serverId === at && !has.some((a) => a.id === p.agentId)) words.set(p.request, wordOf(await ask(p)));
   const list = words.size > 0 ? await relist() : has, { all: left, came, gone, busy } = looked(before, at, list, (p) => words.get(p.request) ?? "unknown", () => crypto.randomUUID());
   // no file: a mission from before it. Its first start takes in all its doers (base), also those that only the page names
   const all = book.there() && book.hand !== "reviewer" ? older(left, at, list, book.key, leads) : left;
+  // said before the place gets another id: nothing names the old one after that
+  for (const p of before) if (!all.some((x) => x.agentId === p.agentId)) ended(p);
   if (JSON.stringify(all) !== JSON.stringify(before)) book.save(all);
   return { open: openPlace(all), came, gone, busy };
 }

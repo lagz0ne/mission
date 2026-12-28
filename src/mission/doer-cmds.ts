@@ -10,7 +10,7 @@ import { ADOPT_USE, asked, bornAs, doerSince, modelSays, remoteSlots, management
 // fifth in worktrees of their own there (site.ts). --reviewer: the mission's one reviewer, in a worktree of its own on <mission branch>-r; it counts as no
 // doer, and its one write is mission verdict (verdict.ts). Each start holds a place on disk first (shared/crew.ts). The plugin's core (server/core/doer-cmds.ts) has no host in its port and refuses it.
 import { bornElsewhere, cutAdopt, judged, type Held, seenBook } from "../../shared/crew-see.ts";
-import { base, type CrewBook, crewBook, cutAdopts, doersIn, type Hand, holders, leadsIn, mend, noAgent, PARENT, type Place, placedDoer, placeOf as holds, PLACED, REST, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
+import { base, cameAfterAll, type CrewBook, crewBook, cutAdopts, doersIn, type Hand, holders, leadsIn, mend, noAgent, NONE_CAME, PARENT, type Place, placedDoer, placeOf as holds, PLACED, REST, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE, hearSays, REVIEWER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
@@ -362,7 +362,9 @@ export const doerCame = operation({
   run: (d, { input: { m, id, dir, br, extra, label, what, why, again, hand, verb = "start" }, clock }: Operation.Ctx<{ m: Mission; hand: Hand; again: boolean; verb?: "start" | "adopt"; id: string; dir: string; br: string; extra: string; label: string; what: string; why: string }>): void => {
     const f = d.lfile.run({ input: m }), had = d.readLedger.run({ input: f }), says = (x: string): boolean => again && had.some((l) => typeof l.text === "string" && l.text.startsWith(x)), tree = `doer worktree: ${dir} on ${br} for ${id}`;
     if (dir !== "" && !says(tree)) d.append.run({ input: { file: f, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: tree } } });
-    if (!says(`decided: ${hand} ${id} ${verb}: `)) d.decided.run({ input: { m, slotReason: extra, said: `${hand} ${id} ${verb}: ${what}${extra ? `; ${label}: ${extra}` : ""}: ${why}` } });
+    const anew = cameAfterAll(had, hand, id);
+    if (anew !== "") d.decided.run({ input: { m, slotReason: extra, said: anew.replace("decided: ", "") } });
+    else if (!says(`decided: ${hand} ${id} ${verb}: `)) d.decided.run({ input: { m, slotReason: extra, said: `${hand} ${id} ${verb}: ${what}${extra ? `; ${label}: ${extra}` : ""}: ${why}` } });
   },
 });
 
@@ -383,9 +385,10 @@ export const noneCame = operation({
   label: "doer.noneCame",
   depends: { lfile, readLedger, decided },
   run: (d, { input: { m, hand, p } }: Operation.Ctx<{ m: Mission; hand: Hand; p: Place }>): void => {
-    if (p.runs === undefined) return;
+    // one that was live did come
+    if (p.runs === undefined || p.state === "live") return;
     const lines = d.readLedger.run({ input: d.lfile.run({ input: m }) }), said = (verb: string): boolean => lines.some((l) => typeof l.text === "string" && l.text.startsWith(`decided: ${hand} ${p.agentId} ${verb}: `));
-    if (said("start") && !said("stop")) d.decided.run({ input: { m, said: `${hand} ${p.agentId} stop: its start made no ${hand}` } });
+    if (said("start") && !said("stop")) d.decided.run({ input: { m, said: `${hand} ${p.agentId} stop: ${NONE_CAME(hand)}` } });
   },
 });
 
@@ -445,11 +448,9 @@ export const placesNow = operation({
     const leads = far ? [far.lead] : leadsIn(A, key);
     const theirs = (): PortAgent[] => (hand === "reviewer" ? reviewersBy(listed(), lines) : doers()), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }), leads);
     if (lost !== "") throw new Die(`${lost}. Nothing was ${verb}ed. Look first: mission status ${key}. Then run the same ${verb} again`);
-    const had = book.look();
-    const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of ${hand} ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. ${again}`); }), async () => { A = await list(); return theirs(); }, leads);
+    const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of ${hand} ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. ${again}`); }), async () => { A = await list(); return theirs(); }, leads, (p) => { d.noneCame.run({ input: { m, hand, p } }); });
     if (left.busy) throw new Die(`${hand} ${left.open?.agentId.slice(0, 7)} of ${key} is starting now. ${again} in a minute${verb === "start" ? ": it makes no second one" : ""}`);
     for (const p of left.gone) d.treeNamed.run({ input: { m, p, came: false } });
-    if (typeof had !== "string") for (const p of had) if (!holds(book.read(), p.agentId)) d.noneCame.run({ input: { m, hand, p } });
     if (left.gone.length > 0) lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
     const came: { x: PortAgent; p: Place; i: number; label: string; said: string }[] = [], all = listed();
     for (const p of left.came) {
