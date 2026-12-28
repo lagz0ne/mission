@@ -46,6 +46,13 @@ test("a tap saves the request once and answers it; a second tap has the status o
   expect((await run(f, ["move", "journal/index", "--status", id])).out).toBe("Waiting for Mission to look at it.\n");
 });
 
+test("two taps at the same time save one request, and both have its status", async () => {
+  // the stand-in for the lock lets both in: the file itself is made once
+  const f = facts(), { checkId } = await check(f), two = await Promise.all([tap(f, checkId), tap(f, checkId)]), said = two.map((r) => JSON.parse(r.out));
+  expect(two.map((r) => r.code)).toEqual([0, 0]); expect(Object.keys(f.saves)).toEqual([requestFile(requestIdOf(checkId))]);
+  expect(said[0]).toMatchObject({ requestId: requestIdOf(checkId), revision: 1, state: "pending" }); expect(said[1]).toEqual(said[0]);
+});
+
 test("a tap in a turn waits for its end", async () => {
   const f = facts(); f.agent.status = "running";
   expect(JSON.parse((await tap(f, (await check(f)).checkId)).out)).toMatchObject({ state: "pending", reason: { code: "turn", message: "Waiting for this turn to end." } });
