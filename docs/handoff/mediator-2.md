@@ -10,6 +10,12 @@ through Mission on Pi. Switching an existing chat to Pi lacks its start record.
 The lead coordinates both teams and the manager. Check the live roster and
 the back-to-claude leg before acting. Q77 and Q78 remain separate.
 
+At 14:58 UTC the manager and both leads were seen on Opus 5.6 high. This
+lead's chat has no doer tool on Claude either: its saved Mission server is
+release 6994c6b, older than the doer word, and a reload keeps that path. So
+Q77 stays open, and the registered reviewer (`doer start --reviewer`) has
+the same gap.
+
 For each review, give the registered reviewer
 [the mediator brief](../../docs/research/mediator-2/reviewer.md) and append the
 leg, base and candidate SHAs, criteria, proof paths and previous findings.
